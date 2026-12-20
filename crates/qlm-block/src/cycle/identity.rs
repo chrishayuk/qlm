@@ -107,7 +107,7 @@ pub const PENDING_SCOPE_KINDS: [NodeKind; 1] = [NodeKind::Sentence];
 #[derive(Clone, Debug, PartialEq)]
 pub enum IdentityRefusal {
     Malformed(IdentityReadError),
-    /// The candidate set is empty: a mention with no candidate has no identity write (remove the set instead).
+    /// The candidate set is empty: a mention with no candidate has no identity write.
     Empty,
     /// A weight is not finite or not above zero.
     Weight(f64),
@@ -119,6 +119,8 @@ pub enum IdentityRefusal {
     SelfIdentity,
     /// An identity or pending edge was written as a plain edge: each is written only by its own write.
     NotByEdge,
+    /// A generic write would change the history of an identity.
+    ProtectedRevision(NodeId),
     /// A pending write names a scope whose kind is not one a role waits in ([`PENDING_SCOPE_KINDS`]).
     ScopeKind(NodeKind),
     /// The node already waits for this role.
@@ -142,6 +144,7 @@ impl std::fmt::Display for IdentityRefusal {
                 write!(f, "a mention cannot be identified with a {k:?} node")
             }
             IdentityRefusal::SelfIdentity => write!(f, "a mention cannot be its own identity"),
+            IdentityRefusal::ProtectedRevision(n) => write!(f, "protected identity revision {n}"),
             IdentityRefusal::NotByEdge => {
                 write!(
                     f,

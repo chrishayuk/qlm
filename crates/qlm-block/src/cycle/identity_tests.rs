@@ -723,3 +723,48 @@ fn latest_mixed_identity_blocks_namesakes_and_labels_until_entity_binding() {
         );
     }
 }
+
+#[test]
+fn revision_metadata_cannot_be_mutated_before_a_dependency_write() {
+    use crate::effects::state::names::{STATE_OF, VERSION_OF};
+    let (mut g, [m, r, c, ..]) = graph(8);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r), 1., IdentityReason::Said)])],
+    )
+    .unwrap();
+    let rev = revision(&g, m).unwrap().unwrap();
+    for (n, relation) in [
+        (rev, STATE_OF),
+        (m, IDENTITY),
+        (rev, IDENTITY),
+        (rev, VERSION_OF),
+    ] {
+        let mut trial = g.clone();
+        let writes = [
+            GraphWrite::RemoveEdges {
+                from: Place::Node(n),
+                relation: relation.into(),
+            },
+            GraphWrite::Edge {
+                from: Place::Node(c),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.,
+            },
+        ];
+        let result = apply_writes(&mut trial, None, &writes);
+        for (src, name) in [
+            (rev, STATE_OF),
+            (rev, IDENTITY),
+            (rev, VERSION_OF),
+            (c, DERIVED_FROM),
+        ] {
+            let edges = |graph: &Graph| graph.types.get(name).map(|t| graph.edges(src, t));
+            assert_eq!(edges(&trial), edges(&g));
+        }
+        assert_eq!(revision(&trial, m), Ok(Some(rev)));
+        assert!(matches!(result, Err(WriteRefusal::Identity(_))));
+    }
+}

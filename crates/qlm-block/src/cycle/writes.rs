@@ -426,6 +426,19 @@ pub fn apply_writes(
         Place::Node(n) if g.kind(n).is_some() => Ok(Source::Old(n)),
         Place::Node(n) => Err(WriteRefusal::NoNode(n)),
     };
+    // The dependency pass reads revision metadata before any writes. Only
+    // Identity may extend that history. Never invalidate it during application.
+    let writable = |fresh, p: &Place| {
+        let src = place(g, fresh, p)?;
+        if let Source::Old(n) = src {
+            if identity::is_revision(g, n) {
+                return Err(WriteRefusal::Identity(IdentityRefusal::ProtectedRevision(
+                    n,
+                )));
+            }
+        }
+        Ok(src)
+    };
     let existing = |g: &Graph, src: Source, relation: Option<&str>| match src {
         Source::Fresh(_) => 0,
         Source::Old(n) => match relation {
@@ -469,8 +482,12 @@ pub fn apply_writes(
                 if relation == IDENTITY || relation == AWAITS {
                     return Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge));
                 }
-                let src = place(g, fresh, from)?;
-                let dst = place(g, fresh, to)?;
+                let src = writable(fresh, from)?;
+                let dst = if relation == VERSION_OF {
+                    writable(fresh, to)?
+                } else {
+                    place(g, fresh, to)?
+                };
                 change(src, relation, &|now| now + 1);
                 // depending on an identified mention depends on what it is now: the edge pins its current revision
                 if relation == DERIVED_FROM {
@@ -490,13 +507,16 @@ pub fn apply_writes(
                 }
             }
             GraphWrite::RemoveEdges { from, relation } => {
-                let src = place(g, fresh, from)?;
+                if relation == IDENTITY {
+                    return Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge));
+                }
+                let src = writable(fresh, from)?;
                 change(src, relation, &|_| 0);
                 cleared.insert((src, relation.clone()));
                 planned.retain(|e| (e.0, e.1) != (src, relation.as_str()));
             }
             GraphWrite::Attr { at, value, .. } => {
-                if let Source::Old(n) = place(g, fresh, at)? {
+                if let Source::Old(n) = writable(fresh, at)? {
                     touched.insert(n);
                 }
                 if let Value::Ref(r) = value {
@@ -520,7 +540,7 @@ pub fn apply_writes(
                 if *widths.entry(name.clone()).or_insert(values.len()) != values.len() {
                     return Err(WriteRefusal::RowWidth(name.clone()));
                 }
-                let src = place(g, fresh, at)?;
+                let src = writable(fresh, at)?;
                 let has = match src {
                     Source::Old(n) => {
                         touched.insert(n);
@@ -541,7 +561,7 @@ pub fn apply_writes(
                 if candidates.is_empty() {
                     return refuse(IdentityRefusal::Empty);
                 }
-                let src = place(g, fresh, mention)?;
+                let src = writable(fresh, mention)?;
                 if let Source::Old(n) = src {
                     identity::revision(g, n).map_err(malformed)?;
                 }
@@ -595,7 +615,7 @@ pub fn apply_writes(
             }
             GraphWrite::Pending { at, scope, role } => {
                 let refuse = |e| Err(WriteRefusal::Identity(e));
-                let src = place(g, fresh, at)?;
+                let src = writable(fresh, at)?;
                 let kind = match place(g, fresh, scope)? {
                     Source::Old(n) => g.kind(n).expect("placed on the graph"),
 

@@ -69,12 +69,38 @@ fn equivalent(
         if found == Some(r) {
             continue;
         }
-        let same = g.kind(r) == Some(qlm_wgraph::NodeKind::Result)
-            && g.provenance(r) == Some(prov)
-            && g.attr(r, t.quantity.level) == level
-            && g.attr(r, t.quantity.value).is_some()
-            && (g.edges(r, from).iter().map(|e| e.dst)).eq(operands.iter().copied())
-            && super::selection::is_held(g, r);
+        if g.kind(r) != Some(qlm_wgraph::NodeKind::Result)
+            || g.provenance(r) != Some(prov)
+            || g.attr(r, t.quantity.level) != level
+            || g.attr(r, t.quantity.value).is_none()
+            || !super::selection::is_held(g, r)
+        {
+            continue;
+        }
+        // Match the exact C1 write order including every current revision.
+        // A committed result remains historically valid even when it can
+        // no longer serve a fresh application under a different identity.
+        let edges = g.edges(r, from);
+        let mut dependencies = edges.iter().map(|e| e.dst);
+        let mut same = true;
+        for &operand in operands {
+            if dependencies.next() != Some(operand) || super::identity::is_revision(g, operand) {
+                same = false;
+                break;
+            }
+            let pin = super::identity::revision(g, operand).map_err(|e| {
+                StepRefusal::new(RefusalReason::Undecided(Undecided::Eligibility(
+                    super::selection::EligibilityError::Identity(e),
+                )))
+            })?;
+            if let Some(pin) = pin {
+                if dependencies.next() != Some(pin) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        let same = same && dependencies.next().is_none();
         let undecided = |u| StepRefusal::new(RefusalReason::Undecided(u));
         if same
             && super::selection::is_eligible(g, r)
