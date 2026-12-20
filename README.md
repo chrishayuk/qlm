@@ -9,6 +9,8 @@ while their neighbours stay frozen. See the [learning constraints](docs/architec
 
 [CLI](docs/CLI.md) · [Workbench](docs/WORKBENCH.md) · [Roadmap](ROADMAP.md) · [Architecture](docs/architecture/README.md) · [Status and debt](docs/architecture/status.md) · [Run the Rust example](docs/architecture/occurrence-acquisition.md#reproduce-with-synthetic-data)
 
+**Next milestone · [DEL4 Stable](ROADMAP.md#del4-stable)**. Production work is focused on correctness, shared execution and reproducibility. Transfer and native-0b fitting are paused.
+
 ## What graph-native means here
 
 A relationship can change a prediction while the text and learned parameters

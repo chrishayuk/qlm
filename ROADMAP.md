@@ -2,10 +2,58 @@
 
 **20 December 2026 · [Engine baseline 57839f59](https://github.com/chrishayuk/qlm/commit/57839f59d9045104b27add8ddcaf1708e6cb7a39)**
 
-Production integration is focused on correctness and consolidation.
-The next research question is whether a pretrained QLM can learn a new procedure and keep its
-existing language skills. The [native acquisition milestone](docs/architecture/occurrence-acquisition.md#20-december-2026--native-relational-acquisition)
-established cold execution on a bounded research model. Transfer remains unmeasured.
+## DEL4 Stable
+
+**Open.** The [native acquisition milestone](docs/architecture/occurrence-acquisition.md#20-december-2026--native-relational-acquisition)
+demonstrated learned relational computation in a bounded setting. The next
+milestone is a dependable engine revision for subsequent research.
+
+### Acceptance criteria
+
+Check each item against the same proposed main commit. Link the failing
+regression on the affected revision, the correction, passing controls and
+the reviewer’s verdict. A local fix or a green PR alone leaves an item open.
+
+- [ ] **Session integrity.** Resolve all known corruption and rollback defects.
+  Test failed writes, observer failures, edits, undo and repeated replay.
+  Compare transitions, rows, types, dependencies and predictions.
+- [ ] **Explicit refusals.** Reject malformed inputs, invalid IDs, non-finite
+  values and exhausted budgets atomically. Distinguish missing evidence
+  from a failed read through the public API.
+- [ ] **One mutation contract.** Enforce the same protections for graph
+  structure, pending roles, versions and pins in every writer and binding.
+- [ ] **Eligibility and time.** Both addressing and invocation exclude expired
+  and stale results. Reallocation and value edits cannot change what came earlier.
+- [ ] **Shared primitives.** Consolidate duplicate normalisation, operand
+  enumeration and provenance construction. Confirm parity and remove old callers.
+- [ ] **Rust model lifecycle.** Acquire, save, load, predict and decode through
+  the same Rust contracts without a Python model writer or scoring callback.
+- [ ] **Tracked Workbench.** Rebuild one versioned app from pinned inputs.
+  Compare token IDs, distributions, refusals, decoded answers and interventions
+  with Rust on identical inputs. Show unavailable measurements as unavailable.
+- [ ] **Reproducibility.** Pin engine, checkpoint, configuration, population
+  and scorer. Repeat the frozen acquisition, cold reload, veto and negative
+  controls, causal interventions, undo, replay and unaffected comparisons.
+- [ ] **Enforced CI.** Verify main rejects direct pushes and failed or absent
+  required checks. Test missing fixtures, placeholder answers, guard coverage
+  and retirement of previously deleted Python code.
+- [ ] **Independent acceptance.** Record the guardian’s architecture,
+  information-loss and causal verdicts and Delivery’s qualification on the
+  candidate SHA. Recheck the integrated tree after any change.
+
+### Progress and freeze
+
+At each review report four counts with links to evidence. Count a defect once
+when its regression passes on integrated main. Count a duplicate when its last
+redundant caller disappears. Count debt when its registered exit test passes
+and the guardian accepts retirement. Count an invariant when a negative test
+demonstrates that CI blocks a violation. Keep newly discovered issues and
+reopened items visible alongside those counts.
+
+Once all ten items pass, record the exact accepted commit and tree, archive
+the manifests and reports, and tag that revision as the DEL4 Stable baseline.
+Keep the earlier WRRU archive intact. Reassess transfer and native-0b fitting
+against the approved baseline and their own evaluation gates.
 
 ## Stabilisation first
 
