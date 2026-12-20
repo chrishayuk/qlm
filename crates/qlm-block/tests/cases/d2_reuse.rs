@@ -489,3 +489,54 @@ fn supplied_holder_evidence_reverses_the_weaker_witness_of_a_said_value_and_noth
         assert_eq!(g.attr(w, t.committed), None);
     }
 }
+
+#[test]
+fn graph_dependence_001_reuse() {
+    use super::score::{compare, measure, Expect};
+    let run = |edit: bool| {
+        measure(|| {
+            let mut s = bound_session(false).0;
+            push(
+                &mut s,
+                &["question", ":", "3", "and", "4", "and", "4", "?", "END"],
+                &[],
+            );
+            push(&mut s, &["answer", ":", "7", "END"], &[2]);
+            let parents = said(&s);
+            let fours = mentions_of(&s, 4);
+            assert_eq!((parents.len(), fours.len()), (4, 2));
+            if edit {
+                s.apply_graph_edit(R::MentionValue {
+                    mention: fours[1],
+                    value: Value::int(5),
+                })
+                .unwrap();
+            }
+            for (r, ops) in &parents {
+                let g = s.document().graph();
+                assert_eq!(is_eligible(&g, *r), Ok(!edit || !ops.contains(&fours[1])));
+            }
+            push(&mut s, &["and", "4", "?", "END", "answer", ":"], &[]);
+            let p = s.next_log_probs().unwrap();
+            push(&mut s, &["3", "END"], &[0]);
+            let seven = mentions_of(&s, 7)[0];
+            let via = said(&s)
+                .into_iter()
+                .filter(|(_, ops)| ops.contains(&seven))
+                .collect::<Vec<_>>();
+            assert!(!via.is_empty());
+            assert_eq!(s.replay_difference().unwrap(), None);
+            (
+                vec![p],
+                serde_json::json!({"parents":parents,"via":via,"seven":seven,"edit":edit,"work":s.step_costs().work}),
+            )
+        })
+    };
+    compare(
+        "reuse/replace-second-parent",
+        &[id("3")],
+        &run(false),
+        &run(true),
+        Expect::Observe,
+    );
+}

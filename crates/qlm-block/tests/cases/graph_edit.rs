@@ -679,6 +679,53 @@ fn a_mention_edit_under_a_committed_result_is_refused_with_nothing_changed() {
     .unwrap();
 }
 
+#[test]
+fn graph_dependence_001_arithmetic() {
+    use super::score::{compare, measure, Expect};
+    let run = |which: usize, control: bool| {
+        measure(|| {
+            // Identical supplied Results in both graphs. Only the chosen endpoint changes.
+            let (mut s, results) = with_earlier_results(&["3", "10"]);
+            let mention = s.mentions()[0].node;
+            let to = results[which];
+            s.apply_graph_edit(R::MentionRepoint { mention, to })
+                .unwrap();
+            assert_eq!(s.mentions()[0].is, Some(to));
+            if control {
+                let order = s.document().graph().token_sequence().unwrap();
+                s.apply_graph_edit(R::ControlEdge {
+                    from: order[2],
+                    to: order[0],
+                })
+                .unwrap();
+            }
+            push_words(&mut s, &ANSWER);
+            let p = s.next_log_probs().unwrap();
+            let g = s.document().graph();
+            (
+                vec![p],
+                serde_json::json!({"supplied":results,"mention":mention,"to":to,
+            "mode":g.provenance(to).unwrap().mode.name(),"work":s.step_costs().work,"control":control}),
+            )
+        })
+    };
+    let full = run(0, false);
+    compare(
+        "arithmetic/control",
+        &[id("7")],
+        &full,
+        &run(0, true),
+        Expect::Equal,
+    );
+    compare(
+        "arithmetic/redirect",
+        &[id("7")],
+        &full,
+        &run(1, false),
+        Expect::Lower,
+    );
+}
+
 /// The guardian's as-of regression (#216, finding 3): an edit writes a new version of the mention, so successive edits
 /// 3 → 4 → 5 leave a chain of versions, each keeping the value it held. Each read computes from the version current
 /// at its time, and every Result reaches exactly the value it read: the first read's from 3, the second's from 4, the

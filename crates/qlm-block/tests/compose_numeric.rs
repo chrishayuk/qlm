@@ -1769,3 +1769,6 @@ fn a_mention_that_says_a_held_result_is_that_result() {
         .unwrap_err()
         .contains("unknown field"));
 }
+
+#[path = "dependence/score.rs"]
+mod score;
