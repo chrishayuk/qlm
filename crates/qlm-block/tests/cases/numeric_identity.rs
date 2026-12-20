@@ -590,8 +590,8 @@ fn changing_one_use_invalidates_its_offer_without_invalidating_shared_arithmetic
         (source, other, identity::revision(&g, m).unwrap().unwrap())
     };
     push_words(&mut s, &ANSWER);
+    let goal = s.reads().pop().unwrap().goal;
     let mut g = s.document().graph_mut();
-    let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
     let t = QuantityTypes::lookup(&g).unwrap();
     assert_eq!(g.edges(goal, t.candidate)[0].dst, source);
     assert!(is_eligible(&g, goal).unwrap());

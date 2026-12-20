@@ -897,7 +897,7 @@ fn offered_identity_is_pinned_until_expiry_and_remains_readable_after_an_edit() 
     s.next_log_probs().unwrap();
     let (goal, pin) = {
         let g = s.document().graph();
-        let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
+        let goal = s.reads().pop().unwrap().goal;
         let t = QuantityTypes::lookup(&g).unwrap();
         assert_eq!(g.edges(goal, t.candidate)[0].dst, rs[0]);
         (goal, identity::revision(&g, mention).unwrap().unwrap())
@@ -930,4 +930,53 @@ fn offered_identity_is_pinned_until_expiry_and_remains_readable_after_an_edit() 
         rs[0]
     );
     assert_eq!(identity::candidates(&g, mention).unwrap()[0].node, rs[1]);
+}
+
+#[test]
+fn two_independent_offers_share_arithmetic_but_only_one_loses_eligibility() {
+    use qlm_block::cycle::selection::is_eligible;
+    let run = |edit| {
+        let (mut s, rs) = with_earlier_results(&["3", "9"]);
+        let mention = s.mentions()[0].node;
+        let repoint = |mention, to| R::MentionRepoint { mention, to };
+        s.apply_graph_edit(repoint(mention, rs[0])).unwrap();
+        push_words(&mut s, &ANSWER);
+        s.next_log_probs().unwrap();
+        let first = s.reads().pop().unwrap();
+        assert_eq!(first.operands[0], rs[0]);
+        push_words(&mut s, &["END"]);
+        push_words(&mut s, &QUESTION);
+        let other = s.mentions()[2].node;
+        assert_ne!(mention, other);
+        s.apply_graph_edit(repoint(other, rs[0])).unwrap();
+        push_words(&mut s, &ANSWER);
+        s.next_log_probs().unwrap();
+        let second = s.reads().pop().unwrap();
+        assert_ne!(first.goal, second.goal);
+        assert_eq!(second.operands[0], rs[0]);
+        push_words(&mut s, &["END"]);
+        if edit {
+            s.apply_graph_edit(repoint(mention, rs[1])).unwrap();
+        }
+        {
+            let g = s.document().graph();
+            assert_eq!(is_eligible(&g, first.goal).unwrap(), !edit);
+            assert!(is_eligible(&g, second.goal).unwrap());
+            assert!(is_eligible(&g, rs[0]).unwrap());
+        }
+        // The open-read guard requires expiry before an edit. Read the
+        // second frame again and compare every prediction bit to the control.
+        push_words(&mut s, &ANSWER);
+        let bits: Vec<_> = s
+            .next_log_probs()
+            .unwrap()
+            .iter()
+            .map(|x| x.to_bits())
+            .collect();
+        let repeated = s.reads().pop().unwrap();
+        assert_ne!(repeated.goal, second.goal);
+        assert_eq!(repeated.operands, second.operands);
+        bits
+    };
+    assert_eq!(run(true), run(false));
 }
