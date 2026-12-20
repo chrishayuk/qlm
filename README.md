@@ -9,6 +9,21 @@ while their neighbours stay frozen. See the [learning constraints](docs/architec
 
 [CLI](docs/CLI.md) · [Workbench](docs/WORKBENCH.md) · [Roadmap](ROADMAP.md) · [Architecture](docs/architecture/README.md) · [Status and debt](docs/architecture/status.md) · [Run the Rust example](docs/architecture/occurrence-acquisition.md#reproduce-with-synthetic-data)
 
+## What graph-native means here
+
+A relationship can change a prediction while the text and learned parameters
+stay fixed. In the experiment below, swapping two links changed which food
+the model preferred. Restoring those links restored the original predictions
+in all 120 cases. This demonstrates graph-driven computation in one learned
+read. How much ordinary language prediction depends on semantic relationships
+remains an open question.
+
+QLM uses arrays and statistical weights to score alternatives. The architectural
+test is whether later computations can still address the right occurrence,
+interpretation and supporting evidence. Some reads still rely on word equality
+or allocation order. The [stabilisation plan](ROADMAP.md#stabilisation-first)
+covers those limits and the correctness findings from the latest review.
+
 ## Native relational acquisition
 
 On 20 December 2026, QLM acquired nine rules and one veto from 64 raw stories,

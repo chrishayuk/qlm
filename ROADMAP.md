@@ -2,9 +2,27 @@
 
 **20 December 2026 · [Engine baseline 57839f59](https://github.com/chrishayuk/qlm/commit/57839f59d9045104b27add8ddcaf1708e6cb7a39)**
 
-The next question is whether a pretrained QLM can learn a new procedure and keep its
+Production integration is focused on correctness and consolidation.
+The next research question is whether a pretrained QLM can learn a new procedure and keep its
 existing language skills. The [native acquisition milestone](docs/architecture/occurrence-acquisition.md#20-december-2026--native-relational-acquisition)
 established cold execution on a bounded research model. Transfer remains unmeasured.
+
+## Stabilisation first
+
+The [six-part review of 57839f59](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7892466272)
+is a source audit. Treat suspected runtime failures as open until a regression
+reproduces them. Keep the frozen acquisition result unchanged. Pause native-0b
+and transfer fitting pending independent review of the consolidated tree.
+
+| Priority | Work | Evidence needed to close |
+|---|---|---|
+| P0 | Protect main and harden CI | Require PRs and passing checks. Demonstrate that missing tests, incomplete answers and unauthorised changes fail. Reconcile Python retirement with the historical deletion commits. |
+| P0 | Restore session integrity | Edit a token that changes word-start reads. Replay twice, undo and compare transition kinds and graph state. Force a failed read after a row or type write and check complete rollback. |
+| P0 | Enforce graph contracts | Reject direct pending-role removal, non-finite weights and protected writes through Rust and Python. Propagate addressing errors. Exclude expired and stale operands from both invocation and capability addressing. |
+| P0 | Preserve time and identity | Repoint after a value edit and reject a later Result under arbitrary node numbering. Test version retention with dead consumers and namesakes. Refuse duplicate vocabulary entries. |
+| P1 | Consolidate implementations | Share operand selection, normalisation and dependency writes. Remove duplicate callers under parity tests. Record any remaining exceptions and their owners. |
+| P1 | Version Workbench | Reconcile both local copies, track one build and pin its configuration. Dispatch by verified capabilities. Require Rust decoding, link restoration and score parity before using UI results for qualification. |
+| P2 | Repeat independent review | Pin the combined revision. Re-run architecture, information-loss and causal reviews plus the frozen WRRU controls. Publish all differences, coverage and the Delivery verdict before further fitting. |
 
 ## What landed
 
@@ -16,7 +34,7 @@ established cold execution on a bounded research model. Transfer remains unmeasu
 | Lossless source round-trip | [#266](https://github.com/chrishayuk/qlm/pull/266) | The standalone probe has no influence on predictions. |
 | Native relational acquisition | [#265](https://github.com/chrishayuk/qlm/pull/265) | The 64-story result used an empirical F0 prior. F1 composition was tested separately on synthetic data. |
 
-## Next gates
+## Lexical and acquisition gates
 
 1. **Preserve unfamiliar words.** Both pretrained F1 vocabularies lack `plum` in
    32 of the 64 original stories. Keep the input unchanged. Use the same Rust

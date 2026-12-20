@@ -7,6 +7,20 @@ build 14. Its app bundle, models and workers are distributed separately from
 this repository. Building `qlm-cli` does not install or update Workbench.
 Without the preview, use the [Rust example](CLI.md#acquire-a-small-model-and-reopen-it).
 
+## Evidence limits
+
+Use this preview for exploration. **Workbench scores are excluded from
+qualification pending engine parity.** The [audit](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7892466272)
+found two untracked source copies with different link-edit conventions.
+The native chat chooses a displayed answer from a distribution in Swift.
+The benchmark adapter can combine case variants and omit boundary symbols.
+The historical B2Y adapter has its own tokenizer and decoder.
+
+The selector dispatches by model name. In this preview, `DEL4-base-3` uses
+DEL3-B2Y weights on engine `ef9570a`. Record the actual identities. Treat
+zero milliseconds and zero MB on native frames as unavailable measurements.
+Use the [CLI](CLI.md) to record raw distributions and generated IDs separately.
+
 ## Inspect a prediction
 
 1. Open **QLM Workbench** from Applications and start a new chat with ⌘N.

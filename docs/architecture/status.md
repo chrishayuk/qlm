@@ -10,7 +10,10 @@ The [roadmap](../../ROADMAP.md) lists the next acceptance tests.
 
 The [earlier integrated review](integration-b18bc928.md) rated four conditions
 partial and two unmet at b18bc928. That score belongs to its reviewed tree.
-A new three-part integrated verdict remains outstanding.
+The [full source review](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7892466272)
+identified additional correctness and Workbench issues. See the
+[stabilisation gates](../../ROADMAP.md#stabilisation-first). The review did
+not execute the failure cases. A new integrated verdict remains outstanding.
 
 **18 December 2026.** The original recount is pinned below. The updates through #212
 reflect main at `9215e5c9`. See the [guardian review](guardian.md) for acceptance criteria.
