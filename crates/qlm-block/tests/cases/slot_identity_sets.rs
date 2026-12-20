@@ -12,8 +12,9 @@ use qlm_wgraph::NodeKind;
 type Session = ComposedSession<Arc<Model>>;
 
 fn pushed(c: &Composition, m: &Arc<Model>, words: &[u32]) -> Session {
+    let scorer = (!c.config().top.is_empty()).then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
     let mut s = c
-        .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+        .session_with(m.clone(), Policy::Threshold, 200, scorer)
         .unwrap();
     for &w in words {
         s.push(w).unwrap();
@@ -177,12 +178,16 @@ const BESIDE: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityP
 };
 
 fn composition(m: &Model, identity: qlm_block::compose::IdentityPolicy) -> Composition {
+    Composition::new(slot_config(m, identity), data(m), m.v1()).unwrap()
+}
+
+fn slot_config(m: &Model, identity: qlm_block::compose::IdentityPolicy) -> ComposeConfig {
     let mut cfg = config(m);
     let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
         unreachable!()
     };
     stage.rules.identity = identity;
-    Composition::new(cfg, data(m), m.v1()).unwrap()
+    cfg
 }
 
 /// The span the slot tests' document opens with, which writes slots.
@@ -317,14 +322,29 @@ fn a_read_over_two_candidates_is_their_marginal_and_records_its_support() {
 
 #[test]
 fn a_repoint_resolves_the_read_and_its_trace_names_the_identity_edge() {
+    let m = model();
+    check_repoint(&m, &composition(&m, BESIDE));
+}
+
+#[test]
+fn identity_controls_word_prediction_without_a_numeric_stage() {
+    let m = model();
+    let mut cfg = slot_config(&m, BESIDE);
+    cfg.top.clear();
+    let mut inputs = data(&m);
+    inputs.numeric = None;
+    inputs.words = None;
+    let c = Composition::new(cfg, inputs, m.v1()).unwrap();
+    check_repoint(&m, &c);
+}
+
+fn check_repoint(m: &Arc<Model>, c: &Composition) {
     use qlm_block::compose::edit_request::GraphEditRequest as R;
     use qlm_block::slots::read_support;
-    let m = model();
-    let c = composition(&m, BESIDE);
-    let mut two = span(&m);
-    two.extend(span(&m));
+    let mut two = span(m);
+    two.extend(span(m));
     // the third span's key mention: unresolved between the two earlier Entities and one introduced beside them
-    let probe = three_spans(&c, &m);
+    let probe = three_spans(c, m);
     let (at, mention, first, beside) = {
         let g = probe.document().graph();
         let tokens = last_span(&g, m.end() as u32);
@@ -344,15 +364,27 @@ fn a_repoint_resolves_the_read_and_its_trace_names_the_identity_edge() {
         (i, t, set[0].node, set[2].node)
     };
     // the session up to and including the key mention, then (perhaps) one re-point, then the rest of the span
-    let run = |to: &[usize]| {
-        let mut s = pushed(&c, &m, &two);
-        let words = span(&m);
+    let run = |to: &[usize], control: bool| {
+        let mut s = pushed(c, m, &two);
+        let words = span(m);
         for &w in &words[..=at] {
             s.push(w).unwrap();
         }
         for &to in to {
             s.apply_graph_edit(R::MentionRepoint { mention, to })
                 .unwrap();
+        }
+        if control {
+            use qlm_block::compose::control_edit::CONTROL_RELATION;
+            let from = mention;
+            let to = s.document().graph().token_nodes()[0];
+            assert_ne!(from, to);
+            s.apply_graph_edit(R::ControlEdge { from, to }).unwrap();
+            let g = s.document().graph();
+            assert!(g
+                .edges(from, g.types.get(CONTROL_RELATION).unwrap())
+                .iter()
+                .any(|e| e.dst == to));
         }
         let mut lps = Vec::new();
         for &w in &words[at + 1..] {
@@ -361,23 +393,49 @@ fn a_repoint_resolves_the_read_and_its_trace_names_the_identity_edge() {
         }
         (s, lps)
     };
-    let (open, open_lp) = run(&[]);
-    let (to_first, first_lp) = run(&[first]);
-    let (to_beside, beside_lp) = run(&[beside]);
+    let (open, open_lp) = run(&[], false);
+    let (to_first, first_lp) = run(&[first], false);
+    let (to_beside, beside_lp) = run(&[beside], false);
     // only the first Entity holds values: the open read's marginal, normalised, is its read (a candidate holding
     // nothing adds no support); re-pointed to the newcomer, which holds nothing, the prediction moves
     assert_eq!(first_lp, open_lp);
     assert_ne!(first_lp, beside_lp);
+    // Same prefix and suffix, with an irrelevant relationship from the very mention under test.
+    // Check all outcomes under uncertainty and under each resolution.
+    for (target, expected) in [
+        (&[][..], &open_lp),
+        (&[first][..], &first_lp),
+        (&[beside][..], &beside_lp),
+    ] {
+        let (control, actual) = run(target, true);
+        let bits = |rows: &[Vec<f64>]| {
+            rows.iter()
+                .map(|row| row.iter().map(|x| x.to_bits()).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(&actual), bits(expected));
+        assert_eq!(control.replay_difference().unwrap(), None);
+    }
     // re-pointed, the reads through it are resolved, and their trace names the re-pointed identity edge
     let g = to_first.document().graph();
     let mut traced = 0;
-    for t in last_span(&g, m.end() as u32).into_iter().skip(at + 1) {
+    let mut raised = 0;
+    for (row, t) in last_span(&g, m.end() as u32)
+        .into_iter()
+        .skip(at + 1)
+        .enumerate()
+    {
         for r in read_support(&g, t) {
             if r.identities
                 .iter()
                 .any(|&(mm, e, share)| mm == mention && e == first && share == 1.0)
             {
                 assert_eq!(r.node, None, "a resolved read has no support node");
+                let word = usize::try_from(label(&g, r.value).unwrap()).unwrap();
+                assert_eq!(word, span(m)[at + 1 + row] as usize);
+                if first_lp[row][word] > beside_lp[row][word] {
+                    raised += 1;
+                }
                 traced += 1;
             }
         }
@@ -386,12 +444,16 @@ fn a_repoint_resolves_the_read_and_its_trace_names_the_identity_edge() {
         traced > 0,
         "the changed prediction came through the re-pointed identity edge"
     );
+    assert!(
+        raised > 0,
+        "the holder must raise a value traced through its identity"
+    );
     // a sham re-point (the set it already has, again) moves nothing
-    let (_, sham_lp) = run(&[first, first]);
+    let (_, sham_lp) = run(&[first, first], false);
     assert_eq!(sham_lp, first_lp);
     // a re-point to a node that is not an Entity is refused, and changes nothing
-    let mut bad = pushed(&c, &m, &two);
-    for &w in &span(&m)[..=at] {
+    let mut bad = pushed(c, m, &two);
+    for &w in &span(m)[..=at] {
         bad.push(w).unwrap();
     }
     let before = bad.next_log_probs().unwrap();
