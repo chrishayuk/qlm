@@ -117,6 +117,7 @@ fn cold_acquisition_retains_the_active_veto_and_training_loss() {
         bits -= row["log_probs"][target].as_f64().unwrap() / std::f64::consts::LN_2;
     }
     assert!((12. * bits - report["winner"]["loss"].as_f64().unwrap()).abs() < 1e-10);
+    transport_parity(&dir);
     interventions(&dir, "A x B y A", 2, 3);
     interventions(&dir, "Zorvik Elmina A Jasmin Zorvik", 4, 5);
     let mut invalid = ck;
@@ -210,4 +211,61 @@ fn interventions(dir: &Path, prompt: &str, left: usize, right: usize) {
             variants[i]["evidence"]["decisions"]
         );
     }
+}
+
+fn transport_parity(dir: &Path) {
+    let req = json!({"prompt":"A x B y A","max_tokens":1,"distribution":true,
+        "sample":{"temperature":1.0,"top":2,"uniforms":[0.375]},
+        "edits":[{"distance":1,"changes":[{"source":1,"old":2,"new":4},{"source":3,"old":4,"new":2}]}]});
+    let api = qlm_api::rpc::Engine::open(dir.join("model").to_str().unwrap(), 64).unwrap();
+    let expected = api.run(&req).unwrap();
+    assert!(expected.get("error").is_none(), "{expected}");
+    let invoke = |args: &[&str], lines: Vec<Value>| {
+        let mut child = engine(dir)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        for line in lines {
+            writeln!(stdin, "{line}").unwrap();
+        }
+        drop(stdin);
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout)
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let cli = invoke(&["run", "model", "--max-tokens", "64"], vec![req.clone()]);
+    let rpc = |id: usize, method: &str, params: Value| json!({"id":id,"method":method,"params":params,"jsonrpc":"2.0"});
+    let rows = invoke(
+        &["rpc", "model", "--max-tokens", "64"],
+        vec![
+            rpc(0, "model.info", json!({})),
+            rpc(1, "model.run", req.clone()),
+            rpc(2, "session.open", req),
+            rpc(3, "graph.explain", json!({"session":1,"position":5})),
+            rpc(4, "session.replay", json!({"session":1})),
+            rpc(5, "session.close", json!({"session":1})),
+            rpc(6, "session.replay", json!({"session":1})),
+            rpc(7, "unknown", json!({})),
+        ],
+    );
+    assert_eq!(rows.len(), 8);
+    for (id, r) in rows.iter().enumerate() {
+        assert_eq!(r["id"], id);
+    }
+    assert_eq!(rows[0]["result"]["checkpoint_id"], cli[0]["checkpoint_id"]);
+    let normal: Value = serde_json::from_str(&expected.to_string()).unwrap();
+    assert_eq!(cli[1], normal);
+    assert_eq!(rows[1]["result"], normal);
+    assert_eq!(rows[2]["result"]["answer"], normal);
+    assert_eq!(rows[3]["result"]["position"], 5, "{}", rows[3]);
+    assert_eq!(rows[4]["result"]["replay_equal"], true);
+    assert_eq!(rows[6]["error"]["code"], -32001);
+    assert_eq!(rows[7]["error"]["code"], -32601);
 }

@@ -154,7 +154,11 @@ pub fn trace(m: &Model, text: &str, read: ValueKind) -> Result<Trace, String> {
 }
 
 const USAGE: &str = "\
-qlm: Q-LM's working graph, with the WG-001 (w, w) model built in (300 TinyStories stories, counted)
+qlm: local Rust model execution and acquisition
+  qlm rpc CKPT --max-tokens N                 JSON-RPC 2.0 over stdio
+  qlm serve --model CKPT --port PORT --max-tokens N   loopback HTTP
+  qlm acquire CORPUS OUT LEDGER CREATED MAX_DOCS MAX_TOKENS MAX_PATHS MAX_TRIALS MAX_RULES MAX_POSITIONS MAX_SYMBOLS MAX_BYTES
+  qlm source-check MAX_BYTES                  UTF-8 round trip
 
 Historical demonstrations (the closed WG-001 experiment; not the delivered QLM model or its inference):
   qlm trace \"<text>\" [--read word|after] [--passes]
@@ -192,6 +196,7 @@ fn main() {
         Some("block") => block::main(&args[1..]),
         Some("story") => block::story::main(&args[1..]),
         Some("acquire") => acquire::main(&args[1..]),
+        Some("rpc" | "serve") => qlm_server::start(&args).unwrap_or_else(|e| fail(&e)),
         Some("run") => run::main(&args[1..]),
         Some("source-check") => source::main(&args[1..]),
         Some("pull") => pull::main(&args[1..]),
