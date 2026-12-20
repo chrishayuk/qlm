@@ -270,7 +270,14 @@ impl<'ast> Visit<'ast> for Scan {
 fn inventory() -> String {
     let mut scan = Scan::default();
     let root = Path::new("..");
-    for package in ["qlm-block", "qlm-python", "qlm-cli", "qlm-format"] {
+    for package in [
+        "qlm-block",
+        "qlm-python",
+        "qlm-cli",
+        "qlm-format",
+        "qlm-api",
+        "qlm-server",
+    ] {
         scan.walk(root, &root.join(package).join("src"));
     }
     scan.inventory()

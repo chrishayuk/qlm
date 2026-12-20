@@ -1,0 +1,12 @@
+[package]
+name = "qlm-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+qlm-wgraph.workspace = true
+qlm-block.workspace = true
+qlm-format.workspace = true

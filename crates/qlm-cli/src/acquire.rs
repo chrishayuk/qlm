@@ -1,5 +1,5 @@
 //! Acquire an occurrence read from UTF-8 documents, one per line.
-use qlm_block::fit::occurrence::{acquire, Limits};
+use qlm_api::acquisition::{acquire, Limits};
 use std::{
     fs,
     io::{BufWriter, Read, Write},

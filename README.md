@@ -369,6 +369,8 @@ QLM_BC_CKPT=../esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC cargo test -p qlm-c
 
 ## Layout
 
+For the local Rust API, Workbench JSON-RPC and the OpenAI-compatible HTTP subset, see the [local API guide](docs/LOCAL-API.md).
+
 ```
 crates/qlm-wgraph   working graph: basics.rs (ids, values, budgets, py_sum), node.rs, ops.rs, lift.rs, graph.rs, state.rs (typed state),
                     region.rs (scoped regions), dense.rs and dense_address.rs (dense node features), typed_features.rs,
@@ -381,6 +383,8 @@ crates/qlm-block    the embedding-native block: one module per stage (readout/ w
                     (learning over a frozen model: attention, value tables, Baum-Welch) (+ bench_data, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per bound area: import qlm
+crates/qlm-api      shared checkpoint execution and document inspection
+crates/qlm-server   local stdio and loopback HTTP transports
 crates/qlm-cli      the qlm command: WG-001's token-occurrence graph (closed experiment, built in) and qlm block (a checkpoint)
 crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
 crates/qlm-store    register file and addressable memory, read-only registers, atomic batched writes
