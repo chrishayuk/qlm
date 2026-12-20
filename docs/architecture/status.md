@@ -1,9 +1,19 @@
 # Status: implemented, transitional, target
 
-**20 December 2026 · [Integrated review and native-0b gate](integration-b18bc928.md).**
-At b18bc928 the provisional score remains zero complete, four partial and two unmet.
-The integrated review supersedes earlier snapshots where they disagree. The benchmark
-demonstrates supplied-policy dependence. Fitting and promotion remain paused.
+## Published baseline · 20 December 2026
+
+[Main 57839f59](https://github.com/chrishayuk/qlm/commit/57839f59d9045104b27add8ddcaf1708e6cb7a39)
+includes typed alphabet refusals, the standalone [UTF-8 probe](source-occurrences.md)
+and [bounded relational acquisition](occurrence-acquisition.md). The latter is
+approved under a temporary rule 9 exception. It does not qualify native-0b.
+The [roadmap](../../ROADMAP.md) lists the next acceptance tests.
+
+The [earlier integrated review](integration-b18bc928.md) rated four conditions
+partial and two unmet at b18bc928. That score belongs to its reviewed tree.
+The [full source review](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7892466272)
+identified additional correctness and Workbench issues. See the
+[stabilisation gates](../../ROADMAP.md#stabilisation-first). The review did
+not execute the failure cases. A new integrated verdict remains outstanding.
 
 **18 December 2026.** The original recount is pinned below. The updates through #212
 reflect main at `9215e5c9`. See the [guardian review](guardian.md) for acceptance criteria.
@@ -14,8 +24,7 @@ reflect main at `9215e5c9`. See the [guardian review](guardian.md) for acceptanc
 - **Target**: not yet built.
 
 The full inventory is [`../stocktake/`](../stocktake/README.md). The gap register for identity and reductions is
-[graph-native-audit.md](graph-native-audit.md). Sections below "Current state" are the history of earlier windows;
-where they disagree with "Current state", "Current state" is right.
+[graph-native-audit.md](graph-native-audit.md). Dated inventories describe their pinned trees. Use the published baseline above for later changes.
 
 See the [19 December source assessment](native-acquisition.md) and
 [Python dependency register](python-debt.md). Component tests cannot close a production

@@ -139,4 +139,35 @@ On its separate veto probe disabling only the veto restored rule 1's mass from
 zero to one third. Rules 8 and 9 retained the same witnesses and masses. All 26
 log probabilities changed and both sessions replayed exactly. This intervention
 isolates the learned veto on that checkpoint. It does not test namesake binding.
-The revised checkpoint schema requires fresh qualification.
+
+## 20 December 2026 · Native relational acquisition
+
+[The archived revision](https://github.com/chrishayuk/qlm/tree/archive/native-relational-acquisition-2026-12-20)
+pins the implementation merged at 57839f59. The [fresh acquisition and cold execution](https://github.com/chrishayuk/qlm/pull/265#issuecomment-7892044024)
+qualified a4041efd, which has the same file tree. Acquisition used the original
+64 raw stories and explicit resource limits. A separate process loaded the
+checkpoint and answered prompts without the training ledger or reference answers.
+
+| WRRU-004-D development measure | Result |
+|---|---|
+| Search | 141,242 trials, winning trial 125,335 |
+| Acquired policy | Nine rules, one veto |
+| Original questions | 8/8 |
+| Expected food outranked the paired alternative | 104/120 |
+| Expected food was the unique top prediction over the whole vocabulary | 88/120 |
+| Strict pairwise reversals after exchanging links | 88/120 |
+| Relevant links removed | 56 pairwise wins and 8 ties |
+| Unrelated edit, swap undo and removal undo | Exact restoration on all 120 cases for each control |
+
+A pairwise win can still leave another symbol ahead of both foods. The two
+88/120 counts measure different properties. The matched gapped control tied
+the reference result, and several wording changes eliminated strict reversals.
+These development cases cannot establish generalisation to new constructions.
+
+[Delivery](https://github.com/chrishayuk/qlm/pull/265#issuecomment-7892139092)
+checked 407 derivations and 340 answers against 3a44dbc3. Replay matched on
+335 inputs and both revisions refused the same five prompts containing `+`.
+The [guardian approval](https://github.com/chrishayuk/qlm/pull/265#issuecomment-7892164149)
+covers bounded research. The empirical F0 result and the synthetic F1
+composition test leave pretrained retention and transfer open. See the
+[roadmap](../../ROADMAP.md) for the controls required before native-0b.
