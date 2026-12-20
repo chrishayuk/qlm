@@ -209,6 +209,25 @@ Its success cannot establish that later readers can still address individual occ
 | F5 / M10 | Story counts and `readout/rows.rs` terms are lexical priors. Story candidates still depend on a derived word cache with debug checks. | Rebuild from the graph. Separate namesakes in the addressed read even when their lexical prior agrees. |
 | N-B | Counted binding in `invoke/step.rs` and `cycle/invoke.rs` uses quantity rank and one result class. Exhaustive binding is a separate path. | Preserve binding under allocation permutation and distinguish results by derivation. Reversing a holder edge must move the matching operand. |
 
+### Correlated identity assignments (open, separate from N-A)
+
+Engine convergence owns this investigation. In `slots/support.rs`, `read_scope` forms the
+Cartesian product across focus mentions and multiplies shares. This is valid for independent
+choices. The graph currently supplies no joint compatibility test here. A common spelling
+or endpoint alone cannot establish that two choices share an interpretation.
+
+For example, two equally weighted branches licensing only (A, red) and (B, blue)
+have the same per-mention marginals as four independent pairs. The product assigns
+one quarter each to (A, blue) and (B, red), giving incompatible pairs half the mass.
+This is a counterexample to the independence assumption under shared choices. Its
+reach on ordinary documents remains unmeasured.
+
+For the exit test, hold words, weights and marginals fixed. Change only shared branch evidence.
+Require zero mass on incompatible pairs, total mass one, both legal witnesses with their
+revision dependencies, selective invalidation and exact undo. The independent control
+must retain all four pairs. Refuse incomplete enumeration. Word projection in #260
+happens downstream and leaves this question open.
+
 **Authority fallback** (the graph silently stops being authoritative):
 
 | id | priority | mechanism | production use | replacement | closure evidence required | built / active / causal |
