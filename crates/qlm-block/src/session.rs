@@ -178,7 +178,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     /// The appended tokens. On the graph path the sentence's Token nodes are authoritative: the session's own list
-    /// is a derived index of their ids (extended on push), used only while it matches them by number and last id,
+    /// is a derived index of their ids (extended on push), used only while every word matches the directed order,
     /// else rebuilt by walking the nodes; debug builds check it against the full walk on every call.
     pub fn tokens(&self) -> std::borrow::Cow<'_, [usize]> {
         match &self.graph {

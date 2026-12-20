@@ -144,7 +144,9 @@ impl Composition {
             budgets.max_nodes = budgets.max_nodes.saturating_add(l.len());
         }
         // The base story's Token and Sentence nodes and their rows.
-        let tokens = token_graph::budgets(max_tokens, token_graph::row_width(model));
+        let mut tokens = token_graph::budgets(max_tokens, token_graph::row_width(model));
+        // Reserve sequence room once, after all existing section maxima.
+        tokens.max_edges = 0;
         budgets = token_graph::add_budgets(budgets, tokens);
         // what the distribution steps keep on each Token node
         let (values, edges) = steps::token_room(steps::steps_of(&self.data.order));
@@ -177,6 +179,9 @@ impl Composition {
             budgets.max_dense_values =
                 (budgets.max_dense_values).saturating_add(s.document_room(max_tokens));
         }
+        budgets.max_edges = budgets
+            .max_edges
+            .saturating_add(token_graph::SEQUENCE_EDGES);
         budgets
     }
 }

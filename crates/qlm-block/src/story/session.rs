@@ -464,14 +464,18 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         };
         let g = tg.graph();
         let g = g.borrow();
-        let toks = g.token_nodes();
+        let toks = g.token_sequence().expect("valid story order");
         let nodes: Vec<_> = match &self.admitted {
             Some(a) => a.nodes(&g),
             None => {
                 // the kept sentences' tokens (each followed by its END) stand just before the
                 // current sentence's
                 let kept: usize = self.state.recent().map(|s| s.len() + 1).sum();
-                let mut at = toks.partition_point(|&n| n < tg.sentence()) - kept;
+                let mut at = toks.len()
+                    - g.sentence_order(tg.sentence())
+                        .expect("current sentence")
+                        .len()
+                    - kept;
                 let mut nodes = Vec::new();
                 for s in self.state.recent() {
                     nodes.extend_from_slice(&toks[at..at + s.len()]);

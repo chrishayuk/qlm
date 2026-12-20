@@ -11,6 +11,10 @@ fn fixture() -> Graph {
     let t = g.declare_dense("row", 2).unwrap();
     for (i, w) in [1, 2, 0, 2, 0, 1, 2].into_iter().enumerate() {
         g.add(w);
+        if i > 0 {
+            let rel = g.types.id(sequence::PRECEDES);
+            g.add_edge(i - 1, rel, i, 1.).unwrap();
+        }
         g.set_provenance(
             i,
             Provenance {

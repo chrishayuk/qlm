@@ -36,11 +36,16 @@ fn graph(words: &[u32]) -> Graph {
     let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
-        max_edges: 0,
+        max_edges: 2,
         max_dense_values: 0,
     });
+    let next = g.types.id(qlm_wgraph::sequence::PRECEDES);
     words.iter().for_each(|&w| {
+        let prev = g.current();
         g.add(w as i64);
+        if let Some(n) = prev {
+            g.add_edge(n, next, g.current().unwrap(), 1.).unwrap();
+        }
     });
     g
 }
@@ -74,8 +79,8 @@ fn the_operator_reads_its_context_from_the_token_nodes() {
         let bound = op.physical(&g);
         assert!(out.work <= op.work());
         assert!(out.counted.nodes_read <= bound.nodes_read && out.counted.held <= bound.held);
-        // only the document's words are read from nodes; the prefix is model data
-        assert_eq!(out.counted.nodes_read, n.min(3) as u64);
+        // Two order traversals and the bounded suffix.
+        assert_eq!(out.counted.nodes_read, (2 * n + n.min(3)) as u64);
     }
     // a memory of order 1 reads no word at all
     let unigram = ExactMixStep::new(memory(1), params(vec![])).unwrap();
@@ -116,4 +121,28 @@ fn a_bad_mixture_or_prefix_is_refused() {
     // a row of another width than the memory's vocabulary
     let op = ExactMixStep::new(memory(3), params(vec![6])).unwrap();
     assert!(op.apply(&graph(&[1, 2]), 0, 0, &[0.0; V + 1]).is_err());
+}
+
+#[test]
+fn exact_context_follows_edges_and_refuses_a_broken_chain() {
+    let op = ExactMixStep::new(memory(3), params(vec![])).unwrap();
+    let mut g = graph(&[4, 1, 3]);
+    let [a, b, c] = g.token_nodes() else {
+        unreachable!()
+    };
+    let (a, b, c) = (*a, *b, *c);
+    let next = g.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
+    assert_eq!(op.context(&g).unwrap(), [1, 3]);
+    g.remove_edges(a, next).unwrap();
+    assert!(matches!(
+        op.context(&g),
+        Err(qlm_wgraph::StateError::Malformed(_))
+    ));
+    assert!(op.apply(&g, 0, 0, &row()).is_err());
+    g.add_edge(c, next, a, 1.).unwrap();
+    assert_eq!(op.context(&g).unwrap(), [3, 4]);
+    assert_eq!(
+        op.apply(&g, 0, b, &row()).unwrap().row,
+        op.apply(&graph(&[1, 3, 4]), 0, 0, &row()).unwrap().row
+    );
 }

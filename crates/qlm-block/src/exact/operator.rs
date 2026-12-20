@@ -9,7 +9,7 @@ use crate::mix;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
+use qlm_wgraph::{Graph, StateError};
 use std::sync::Arc;
 
 /// The version of what an exact mix's content means. Part of its id.
@@ -80,15 +80,20 @@ impl ExactMixStep {
     }
 
     /// The context the memory reads on `g`: the last `order − 1` words of prefix + the graph's Token nodes.
-    pub fn context(&self, g: &Graph) -> Result<Vec<u32>, String> {
+    pub fn context(&self, g: &Graph) -> Result<Vec<u32>, StateError> {
         let keep = self.mem.config().order.saturating_sub(1);
-        let nodes = g.token_nodes();
+        if keep == 0 {
+            return Ok(Vec::new());
+        }
+        let nodes = g.token_sequence()?;
         let last = &nodes[nodes.len().saturating_sub(keep)..];
         let from_prefix = (keep - last.len()).min(self.params.prefix.len());
         let mut c = self.params.prefix[self.params.prefix.len() - from_prefix..].to_vec();
         for &n in last {
             let t = g.token(n).and_then(|t| u32::try_from(t).ok());
-            c.push(t.ok_or("exact mix: a Token node without a word")?);
+            c.push(t.ok_or(StateError::Malformed(
+                "exact mix: a Token node without a word",
+            ))?);
         }
         Ok(c)
     }
@@ -107,10 +112,14 @@ impl Operator for ExactMixStep {
         row: &[f64],
     ) -> Result<Output, String> {
         let p = &self.params;
-        let context = self.context(g)?;
+        let context = self
+            .context(g)
+            .map_err(|e| format!("exact context: {e:?}"))?;
         // the words taken from Token nodes (the rest of the context is the configured prefix)
         let keep = self.mem.config().order.saturating_sub(1);
-        let nodes_read = g.token_nodes().len().min(keep) as u64;
+        // Validate incoming links, follow the chain, then read the suffix.
+        let n = if keep == 0 { 0 } else { g.token_nodes().len() };
+        let nodes_read = (2 * n + n.min(keep)) as u64;
         let memory = self.mem.dist(&context)?;
         Ok(Output {
             row: mix::log_linear(row, &memory, p.k_base, p.w, p.floor)?,
@@ -118,7 +127,7 @@ impl Operator for ExactMixStep {
             work: self.work(),
             counted: Physical {
                 nodes_read,
-                held: (memory.len() + context.len()) as u64,
+                held: (memory.len().max(n) + context.len()) as u64,
             },
         })
     }
@@ -128,12 +137,17 @@ impl Operator for ExactMixStep {
         self.mem.vocab() as u64 * (self.mem.config().order as u64 + 2)
     }
 
-    /// The last `order − 1` Token nodes; the memory's distribution and the context held.
-    fn physical(&self, _g: &Graph) -> Physical {
+    /// Ordering workspace is released before the distribution is built.
+    fn physical(&self, g: &Graph) -> Physical {
         let keep = self.mem.config().order.saturating_sub(1) as u64;
+        let n = if keep == 0 {
+            0
+        } else {
+            g.token_nodes().len() as u64
+        };
         Physical {
-            nodes_read: keep,
-            held: self.mem.vocab() as u64 + keep,
+            nodes_read: 2 * n + keep,
+            held: (self.mem.vocab() as u64).max(n) + keep,
         }
     }
 }

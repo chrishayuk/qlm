@@ -99,11 +99,16 @@ fn graph(words: &[(u32, Option<Mode>)]) -> Graph {
     let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
-        max_edges: 0,
+        max_edges: 1,
         max_dense_values: 64,
     });
     for &(w, o) in words {
+        let prior = g.current();
         g.add(w as i64);
+        if let Some(before) = prior {
+            let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+            g.add_edge(before, rel, g.current().unwrap(), 1.).unwrap();
+        }
         if let Some(mode) = o {
             let n = *g.token_nodes().last().unwrap();
             g.set_provenance(n, origin(mode)).unwrap();

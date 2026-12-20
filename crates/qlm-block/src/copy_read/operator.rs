@@ -60,7 +60,9 @@ impl CopyRead {
     fn gather(&self, g: &Graph, position: NodeId) -> Result<Gathered, String> {
         let p = &*self.params;
         let history = history(g, u32::MAX)?;
-        let nodes = g.token_nodes();
+        let nodes = g
+            .token_sequence()
+            .map_err(|e| format!("copy sequence: {e:?}"))?;
         if nodes.len() > p.max_words {
             return Err(format!(
                 "copy read: the document has {} words, the read is bounded at {}",
@@ -94,11 +96,14 @@ impl CopyRead {
             pairs = policy
                 .scores(g, nodes[nodes.len() - 1])
                 .map_err(|e| format!("copy address: {e:?}"))?;
-            pairs.sort_unstable_by_key(|x| x.0);
         }
-        let (places, scores) = pairs
-            .into_iter()
-            .map(|(n, s)| (nodes.binary_search(&n).expect("addressed Token"), s))
+        // Score order is independent of occurrence order. Restore the latter
+        // for the reduction and for its settlement witness.
+        let mut by_node: std::collections::HashMap<_, _> = pairs.into_iter().collect();
+        let (places, scores) = nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, n)| by_node.remove(n).map(|score| (i, score)))
             .unzip();
         let running = (nodes.last())
             .and_then(|&n| self.dense(g, n, &p.row(RUNNING)))
@@ -175,7 +180,9 @@ impl Operator for CopyRead {
         rows: &[(String, Vec<f64>)],
     ) -> Result<Vec<(String, Vec<f64>)>, String> {
         let p = &*self.params;
-        let nodes = g.token_nodes();
+        let nodes = g
+            .token_sequence()
+            .map_err(|e| format!("copy sequence: {e:?}"))?;
         let Some(&newest) = nodes.last() else {
             return Ok(Vec::new());
         };
@@ -221,7 +228,10 @@ impl Operator for CopyRead {
             out.writes.push(GraphWrite::Edge {
                 from: Place::Token,
                 relation: p.row(READ),
-                to: Place::Node(g.token_nodes()[place + 1]),
+                to: Place::Node(
+                    g.token_sequence()
+                        .map_err(|e| format!("copy sequence: {e:?}"))?[place + 1],
+                ),
                 weight,
             });
         }

@@ -96,8 +96,11 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let (state, memory) = {
             let shared = tg.graph();
             let g = shared.borrow();
-            let toks =
-                (g.token_nodes().iter()).map(|&n| g.token(n).expect("a token node") as usize);
+            let toks = g
+                .token_sequence()
+                .map_err(|_| IndexMismatch::Counts)?
+                .into_iter()
+                .map(|n| g.token(n).expect("a token node") as usize);
             let (limits, keep) = (self.state.limits(), self.state.kept());
             let state = StoryState::of_tokens(self.model.end(), limits, keep, toks)
                 .map_err(IndexMismatch::NotAStory)?;
