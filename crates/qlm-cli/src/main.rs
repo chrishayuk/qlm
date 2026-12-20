@@ -18,6 +18,7 @@
 mod block;
 mod pull;
 mod run;
+mod source;
 
 use indexmap::IndexMap;
 use qlm_wgraph::{Graph, LiftTable, Op, PassTrace, Predict, ValueKind};
@@ -190,6 +191,7 @@ fn main() {
         Some("block") => block::main(&args[1..]),
         Some("story") => block::story::main(&args[1..]),
         Some("run") => run::main(&args[1..]),
+        Some("source-check") => source::main(&args[1..]),
         Some("pull") => pull::main(&args[1..]),
         Some("trace") => {
             let Some(text) = args.get(1).filter(|t| !t.starts_with("--")) else {
