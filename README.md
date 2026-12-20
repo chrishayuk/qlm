@@ -7,13 +7,22 @@ networks or end-to-end neural training. Its operations run on a CPU. Training us
 expectation maximisation, matrix factorisation and local optimisation of individual components
 while their neighbours stay frozen. See the [learning constraints](docs/architecture/principles.md#3-learning-constraints-2026-12-08-tightened-the-same-day).
 
-Imagine that two people named Tom enter a story. Both could explain the next word, “he”.
-QLM should be able to predict that word, keep both identities available and use a later clue to
-decide which Tom acted. A record of the winning word alone would leave nothing to reconsider.
+[CLI](docs/CLI.md) · [Workbench](docs/WORKBENCH.md) · [Roadmap](ROADMAP.md) · [Architecture](docs/architecture/README.md) · [Status and debt](docs/architecture/status.md) · [Run the Rust example](docs/architecture/occurrence-acquisition.md#reproduce-with-synthetic-data)
 
-This is the design goal. Tests demonstrate parts of it with supplied identities and a test operator.
-Ordinary slot writes still use words as keys. The [production scorecards](docs/architecture/status.md#two-del4-scorecards)
-distinguish what the engine can represent from what a model has learned to do.
+## Native relational acquisition
+
+On 20 December 2026, QLM acquired nine rules and one veto from 64 raw stories,
+saved them in a format-3 checkpoint and ran them in a fresh process. On the
+120 development cases it preferred the expected answer over the paired alternative
+104 times. The expected answer was the unique top prediction across the entire
+vocabulary 88 times. Redirecting the relevant links produced 88 strict reversals.
+
+This [bounded experiment](docs/architecture/occurrence-acquisition.md#20-december-2026--native-relational-acquisition)
+used an empirical prior. A separate synthetic test shows that the same read can
+work alongside a native language model and exact memory. The next test is whether
+the model can add a procedure to a pretrained checkpoint while retaining existing
+language skills. The first obstacle is a single word, `plum`, missing from both
+pretrained vocabularies.
 
 ## One graph, five decisions
 
@@ -44,13 +53,13 @@ replacement to remove its predecessor. See the [implementation status and regist
   capability, semantic-effect, dense and distribution-valued transforms, under caller budgets. A composed session's
   prediction is one ordered list of distribution steps on that cycle: exact memory, mask evidence, the slot read,
   the open vocabulary (spelling), the computation reads (numeric and Boolean), the provenance-weighted evidence read
-  and the gated copy read. The numeric read uses graph mentions for marked segments. It still parses
+  and the gated copy read. A native exact mixture can also run a terminal acquired occurrence read. The numeric read uses graph mentions for marked segments. It still parses
   open segments and can fall back to text when it cannot store a closed segment.
 - **Admission.** A caller can say which earlier sentences each story reader sees, by their origin: given text or the
   model's own output.
 - **Still transitional.**
   - The base story session (token history, first-pass states, role filters, story context and counts) uses
-    caches checked against Token nodes. The token array read path remains available for parity.
+    caches checked against Token nodes in debug builds. The token array read path remains available for parity.
   - Standalone sessions (`SlotSession`, `SpellSession`) keep their own state; the composed path uses neither of them.
     `SpanCopySession` was retired on 14 Dec 2026 (tag `archive/span-copy-2026-12-14`).
   - The cycle runs numeric derivations. The numeric read retains its own scoring policy and lexical gate.
@@ -70,6 +79,22 @@ model is still short of a small transformer trained on the same data, and its st
 yet coherent.
 
 ## Quick start
+
+Build the current research engine from a checkout with Rust and Cargo. These tests
+exercise acquisition, checkpoint reload, combined prediction and graph edits.
+
+```sh
+cargo test --locked -p qlm-cli --test occurrence
+cargo test --locked -p qlm-block --test native_write acquired_read_composes
+cargo build --release --locked -p qlm-cli
+printf 'Lily has 3+5 apples. π × 2' | target/release/qlm source-check 128
+```
+
+The last command reconstructs the input. It tests the standalone UTF-8 probe.
+The [acquisition walkthrough](docs/architecture/occurrence-acquisition.md) includes
+a complete training and inference example.
+
+### Published Python package
 
 Python 3.11 or later, on macOS (Apple Silicon), Linux (x86_64) or Windows:
 
@@ -94,7 +119,7 @@ Works* is in
 [transformer-series](https://github.com/chrishayuk/transformer-series/blob/main/studies/01-attention/REPLICATE.md).
 The `qlm` command is a prebuilt binary on the [releases page](https://github.com/chrishayuk/qlm/releases).
 
-What it runs today:
+### Other engine features and historical examples
 - **WG-001's token-occurrence graph (`qlm trace`, `qlm lift`; a closed experiment, kept as a historical
   demonstration and separate from current-model inference, which is `qlm run`, `qlm story` and `qlm block`):** a node per token occurrence, typed sparse
   features, an inverted index, learned addressing (query and key types with lift tables), bounded writes, and
@@ -212,12 +237,17 @@ Attention routing and memory lookup share one selection rule (`address::top_k`).
 
 **Acquisition.** Implement model learning and optimisation in Rust from the first fit.
 Apply the [learning constraints and Rust-only rule](docs/architecture/principles.md).
-The [native acquisition audit](docs/architecture/native-acquisition.md) distinguishes
-working Rust components from the remaining CLI integration.
+See the [current Rust acquisition workflow](docs/architecture/occurrence-acquisition.md) and the [19 December audit](docs/architecture/native-acquisition.md).
 
-## Run it: `qlm`
+## CLI and Workbench
 
-The `qlm` command runs WG-001's token-occurrence graph (a closed experiment, not the typed working graph) on your own
+Use the [CLI walkthrough](docs/CLI.md) to acquire a model, reload it and inspect a prediction.
+The [Workbench guide](docs/WORKBENCH.md) covers the separate macOS preview, including
+Playground, model comparison and benchmarks.
+
+### Historical WG-001 demonstration
+
+The `trace` and `lift` commands run WG-001's token-occurrence graph (a closed experiment, not the typed working graph) on your own
 sentence, with one learned operation and its counted lift table built in (WG-001's (w, w) model: 300 TinyStories
 stories, 40,182 pairs; `crates/qlm-cli/data/NOTICE.md`). It needs only Rust.
 
@@ -269,9 +299,8 @@ qlm block generate CKPT --prompt "once upon a time" --seed 1 --samples 4   # rep
 qlm block bench    CKPT --sentences 500                    # session, Fast and parallel throughput
 ```
 
-Text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
-stays one token, so prepared text scores as in the research layer). The model is
-sentence-level: a prefix is the start of one sentence.
+For the sentence-level block examples, text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
+stays one token, so prepared text scores as in the research layer). A block prefix starts one sentence. The composed runner uses the checkpoint’s own text policy.
 
 **Published checkpoints** are fetched and verified with `qlm pull NAME` (`checkpoints.json`
 lists them; an entry without a URL is not published yet). The archive's sha256 is checked, and

@@ -1,5 +1,7 @@
 # Native acquisition and graph convergence
 
+> This audit predates the [native acquisition CLI and cold reload](occurrence-acquisition.md). The [roadmap](../../ROADMAP.md) tracks the remaining work.
+
 Source audit, 19 December 2026. Immutable baseline [main 681bedcd](https://github.com/chrishayuk/qlm/tree/681bedcd),
 [pretraining ad60c254](https://github.com/chrishayuk/qlm/tree/ad60c254/python/research/del4_native_1),
 [plan #218 at b80b438b](https://github.com/chrishayuk/qlm/blob/b80b438b/docs/architecture/unification-plan.md)

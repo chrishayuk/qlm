@@ -1,5 +1,7 @@
 # DEL4 integration review · 20 December 2026
 
+> This review is pinned to b18bc928. See the [published baseline](status.md) and [roadmap](../../ROADMAP.md) for subsequent milestones.
+
 Base bf93783b. Integrated main b18bc9281937b56b9595174219c551d47ba0a2bc,
 tree 8611018c17bdf490b3833e67ba9ba2bc8564d283. The reviewed heads were #256
 1cf07de9, #257 f0f87547, #235 7fa6ebf5 and #252 9a929652. The engine owner
