@@ -19,5 +19,5 @@ jobs:
           plutil -lint Info.plist
           plutil -extract engine raw -o - preview.json
           common=(Worker.swift Session.swift NativeRead.swift)
-          swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" DEL4.swift Playground.swift History.swift Graph.swift Evidence.swift Workbench.swift
+          swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" DEL4.swift Playground.swift History.swift Graph.swift Evidence.swift MessageSelection.swift StudioControls.swift Workbench.swift
           swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" NativeChecks.swift

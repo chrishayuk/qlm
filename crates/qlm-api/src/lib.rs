@@ -30,6 +30,7 @@ pub struct Loaded {
     max_tokens: usize,
 }
 
+pub const MAX_EDITS: usize = 64;
 const KEYS: [&str; 9] = [
     "edits",
     "distribution",
@@ -43,7 +44,7 @@ const KEYS: [&str; 9] = [
 ];
 
 /// The whole model and what the checkpoint says of itself.
-pub fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), String> {
+pub fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
     let ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
     let mut sections = Sections::from_checkpoint(&ck).map_err(|e| e.to_string())?;
     let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
@@ -78,10 +79,12 @@ fn field<T>(
     r: &Map<String, Value>,
     k: &str,
     read: impl Fn(&Value) -> Option<T>,
-) -> Result<Option<T>, String> {
+) -> Result<Option<T>, Refusal> {
     match r.get(k) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => read(v).map(Some).ok_or(format!("{k}: not {v}")),
+        Some(v) => read(v)
+            .map(Some)
+            .ok_or_else(|| Refusal::Invalid(format!("{k}: not {v}"))),
     }
 }
 
@@ -109,14 +112,18 @@ fn sampler(v: &Value) -> Option<(Sampler, Vec<f64>)> {
 }
 
 impl Loaded {
-    pub fn answer(&self, line: &str, timings: bool) -> Result<Value, String> {
-        let r: Value = serde_json::from_str(line).map_err(|e| format!("not a request: {e}"))?;
+    pub fn answer(&self, line: &str, timings: bool) -> Result<Value, Refusal> {
+        let r: Value = serde_json::from_str(line)
+            .map_err(|e| Refusal::Invalid(format!("not a request: {e}")))?;
         self.run_document(&r, timings).map(|(out, _, _)| out)
     }
-    fn run_document(&self, r: &Value, timings: bool) -> Result<(Value, Session, u32), String> {
+    fn run_document(&self, r: &Value, timings: bool) -> Result<(Value, Session, u32), Refusal> {
         let r = r.as_object().ok_or("a request is an object")?;
         if let Some(k) = r.keys().find(|k| !KEYS.contains(&k.as_str())) {
-            return Err(format!("unknown field {k:?} ({})", KEYS.join(", ")));
+            return Err(Refusal::Invalid(format!(
+                "unknown field {k:?} ({})",
+                KEYS.join(", ")
+            )));
         }
         let prompt = field(r, "prompt", |v| v.as_str().map(str::to_string))?.ok_or("no prompt")?;
         let n = field(r, "max_tokens", number)?.ok_or("no max_tokens")?;
@@ -124,9 +131,12 @@ impl Loaded {
         let close = field(r, "close", Value::as_bool)?.unwrap_or(false);
         let derivations = field(r, "derivations", Value::as_bool)?.unwrap_or(false);
         let sample = field(r, "sample", sampler)?;
+        let settings = json!({"max_tokens":n,"close":close,"ends":ends,"derivations":derivations,
+            "sample":sample.as_ref().map(|(s,_)|json!({"temperature":s.temperature,"top":s.top}))});
         let admission = (r.get("admission").filter(|a| !a.is_null()))
             .map(StoryAdmission::from_json)
-            .transpose()?;
+            .transpose()
+            .map_err(Refusal::Invalid)?;
 
         // the command's step allowance is the standard one, named here: a document longer than it admits is
         // refused before anything is written (see StepAllowance)
@@ -173,7 +183,7 @@ impl Loaded {
         let mut interventions = Vec::new();
         let distribution = if field(r, "distribution", Value::as_bool)?.unwrap_or(false) {
             use qlm_block::compose::edit_request::GraphEditRequest as Request;
-            let mut observe = |edit: Option<Request>| -> Result<Value, String> {
+            let mut observe = |edit: Option<Request>| -> Result<Value, Refusal> {
                 if let Some(request) = edit {
                     s.apply_graph_edit(request).map_err(|e| e.to_string())?;
                 }
@@ -181,7 +191,7 @@ impl Loaded {
                 let mut row = json!({"log_probs":lp,"evidence":evidence.to_json()});
                 if let Some(read) = &runtime.occurrences {
                     if let Some(diff) = s.replay_difference().map_err(|e| format!("{e:?}"))? {
-                        return Err(format!("replay difference {diff:?}"));
+                        return Err(Refusal::Engine(format!("replay difference {diff:?}")));
                     }
                     row["vocab"] = json!(runtime.text.vocab());
                     row["links"] = json!(read.links(&s.document().graph())?);
@@ -193,7 +203,7 @@ impl Loaded {
             if let Some(v) = r.get("edits") {
                 use qlm_block::compose::edit_request::GraphEditRequest as E;
                 let batch = v.as_array().ok_or("invalid edits")?;
-                if runtime.occurrences.is_none() || batch.len() > 64 {
+                if runtime.occurrences.is_none() || batch.len() > MAX_EDITS {
                     return Err("unsupported edits or budget".into());
                 }
                 for action in batch {
@@ -213,7 +223,7 @@ impl Loaded {
                             changes: serde_json::from_value(
                                 obj.get("changes").ok_or("missing changes")?.clone(),
                             )
-                            .map_err(|e| e.to_string())?,
+                            .map_err(|e| Refusal::Invalid(e.to_string()))?,
                         }
                     };
                     interventions.push(observe(Some(request))?);
@@ -250,6 +260,7 @@ impl Loaded {
         drop(doc);
         let n_prompt = prompt_ids.len();
         let mut out = json!({
+            "settings": settings,
             "prompt_ids": prompt_ids,
             "text": runtime.text.decode(&ids)?,
             "ids": ids,

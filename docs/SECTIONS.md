@@ -1,5 +1,7 @@
 # Checkpoint sections for the ported mechanisms
 
+> This guide covers format 2. See the [format-3 contract](architecture/del4-native-format.md). For the format-3 research read, see [native occurrence acquisition](architecture/occurrence-acquisition.md).
+
 The exact memory, its mixture, the slot memory and the open vocabulary
 (`qlm-block` modules `exact`, `mix`, `slots`, `spell`) are data plus parameters. This
 note describes how a checkpoint carries them (`qlm_block::sections`, `qlm-format` version 2), and

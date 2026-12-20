@@ -1,9 +1,19 @@
 # Status: implemented, transitional, target
 
-**20 December 2026 · [Integrated review and native-0b gate](integration-b18bc928.md).**
-At b18bc928 the provisional score remains zero complete, four partial and two unmet.
-The integrated review supersedes earlier snapshots where they disagree. The benchmark
-demonstrates supplied-policy dependence. Fitting and promotion remain paused.
+## Published baseline · 20 December 2026
+
+[Main 57839f59](https://github.com/chrishayuk/qlm/commit/57839f59d9045104b27add8ddcaf1708e6cb7a39)
+includes typed alphabet refusals, the standalone [UTF-8 probe](source-occurrences.md)
+and [bounded relational acquisition](occurrence-acquisition.md). The latter is
+approved under a temporary rule 9 exception. It does not qualify native-0b.
+The [roadmap](../../ROADMAP.md) lists the next acceptance tests.
+
+The [earlier integrated review](integration-b18bc928.md) rated four conditions
+partial and two unmet at b18bc928. That score belongs to its reviewed tree.
+The [full source review](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7892466272)
+identified additional correctness and Workbench issues. See the
+[stabilisation gates](../../ROADMAP.md#stabilisation-first). The review did
+not execute the failure cases. A new integrated verdict remains outstanding.
 
 **18 December 2026.** The original recount is pinned below. The updates through #212
 reflect main at `9215e5c9`. See the [guardian review](guardian.md) for acceptance criteria.
@@ -14,8 +24,7 @@ reflect main at `9215e5c9`. See the [guardian review](guardian.md) for acceptanc
 - **Target**: not yet built.
 
 The full inventory is [`../stocktake/`](../stocktake/README.md). The gap register for identity and reductions is
-[graph-native-audit.md](graph-native-audit.md). Sections below "Current state" are the history of earlier windows;
-where they disagree with "Current state", "Current state" is right.
+[graph-native-audit.md](graph-native-audit.md). Dated inventories describe their pinned trees. Use the published baseline above for later changes.
 
 See the [19 December source assessment](native-acquisition.md) and
 [Python dependency register](python-debt.md). Component tests cannot close a production
@@ -204,6 +213,8 @@ Its success cannot establish that later readers can still address individual occ
 | F3 | #256 uses sequence edges for block membership, exact context, copy and evidence order. See the F3 consumer list above for remaining uses of allocation order. | Permute every node including Tokens and compare predictions and provenance, then change a relevant link. Detached relabelling in #257 preserves token order. |
 | F1 / N-D | `compose/session/push.rs` pushes spelled words as UNK to base readers. Copy excludes unknown successors. `fit/corpus.rs` drops unseen forms during encoding. | Preserve two distinct unseen names and a repeated occurrence through preparation, graph writes, addressing, copy, reload and correction. Keep in-vocabulary controls exact. |
 | F1 / N-D temporary exception (rule 9, #266) | Tokenisation owns the [source probe](source-occurrences.md). `SourceText` and `qlm source-check` use a standalone Document and leave closed native input unchanged. | Before attachment, give characters a separate typed field, never a scalar in the word ID, and enforce a caller work limit and cancellation. Replace closed input in acquisition and inference using the ordinary session’s single Document. Round-trip all five SVAMP `+` prompts exactly and keep two unseen names and their repeated occurrences independently addressable through copy, edit, replay and reload. If unattached by native-0b, delete `SourceText` and `source-check`. |
+| E3 generic version removal (#268) | Engine convergence owns generic `RemoveEdges` clearing `value_of`, `version_of`, `state_of` and `derived_from` pins. Protecting `awaits` leaves this open. | Refuse generic removal outside the owning version or dependency writer, including mixed lists, with no partial changes. Verify legitimate slot version replacement and retirement, preserved historical pins, eligibility and exact replay. |
+| E4 non-finite lift scores (#268) | Engine convergence owns scores entering through `Graph::add` and ranking in `address_rows`. Direct token write validation covers only one entry point. | Inject NaN and both infinities through lift and address paths. Require typed refusal, intact indexes and no panic. Distinguish refusal from a valid empty address. |
 | E2 source refusals (#266) | Tokenisation owns `SourceError::Append(String)`, which loses the underlying refusal type at the Document boundary. | Before attachment, propagate typed refusals through the public API. Test exhausted work and cancellation for exact variants and no partial writes. |
 | N-A | `slots::project` now takes the strongest node marginal per word. Settlement reads all witnesses before word projection. | `projection_tests` swaps same-word value IDs under unequal support and checks distribution bits. Partial evidence only. Engine convergence must compare max against summing distinct referent marginals on held-out fitted namesakes with fixed relationships, then reverse one binding and check direction, each surviving witness and bit-identical relabelling. Max preserves the prior non-additive policy. The test establishes order independence only. |
 | F2 | `evidence_read/history.rs` and sentence candidates infer distance from END values. | Move membership at fixed words and verify distance follows the sentence relations. |

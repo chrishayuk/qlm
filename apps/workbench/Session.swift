@@ -51,7 +51,7 @@ struct Experiment: Codable, Equatable {
     var valid: Bool {
         chatModels.contains(model) && other == "Off" &&
         actions.count <= 128 && actions.allSatisfy {
-            $0.mode == "Continue" && $0.limit == 1 && $0.text.utf8.count <= 4096
+            $0.mode == "Continue" && $0.limit == 1 && $0.text.utf8.count <= PreviewLimits.promptBytes
         }
     }
 }
@@ -233,7 +233,7 @@ struct ModelProfile: Decodable {
         guard nonce == revision else { throw CancellationError() }
         identity = "Rust · " + info.checkpoint_id.prefix(12) + " / " + info.engine_revision.prefix(9)
         profile = ModelProfile(name:model,weights:"Native checkpoint",modelID:info.checkpoint_id,
-            engine:info.engine_revision,manifest:try Pins.read(readerURL).manifest,sections:["occurrence_read"],
+            engine:info.engine_revision,manifest:try Pins.read(readerURL).manifest,sections:[PreviewLimits.occurrenceStep],
             context:info.max_tokens,experimental:true,evidence:info.capabilities.position_evidence)
     }
     func play(_ a: Action, history: [Action]) async throws {
@@ -258,7 +258,7 @@ struct ComposerReturn: NSViewRepresentable {
     var recall: (() -> Void)? = nil
 
     static func blocked(_ text: String, locked: Bool) -> Bool {
-        locked || text.utf8.count > 4096 || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
+        locked || text.utf8.count > PreviewLimits.promptBytes || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty
     }
 
     static func handles(_ key: UInt16, modifiers: NSEvent.ModifierFlags, marked: Bool) -> Bool {

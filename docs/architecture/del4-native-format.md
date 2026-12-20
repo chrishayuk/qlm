@@ -1,0 +1,32 @@
+# DEL4 native checkpoint format 3
+
+This describes the implementation at [59a4c6ef](https://github.com/chrishayuk/qlm/commit/59a4c6ef14251667fa3e6e6b4f2aeda2e002c836). It replaces the [pre-implementation proposal](https://github.com/chrishayuk/qlm/pull/233). The frozen format-2 package has a [separate guide](../SECTIONS.md).
+
+## Required policies
+
+The [format validator](../../crates/qlm-format/src/native.rs) requires exactly seven keys in `config.policies`.
+
+```json
+{"search":null,"versions":null,"identity":null,"commit":null,"reweight":null,"wake":null,"retention":null}
+```
+
+Each value can be an object or explicit null at the file layer. The [engine](../../crates/qlm-block/src/model/native_config.rs) currently refuses every non-null group with `UnreadPolicy`. An omitted key fails validation. The occurrence read carries its acquired rules in its own section. Its presence does not enable a general identity or retention policy.
+
+## Accepted today, refused in format 3
+
+The native config requires explicit `attention`, `memory_semantics` and `use_memory`. It rejects legacy `role` and `use_ffn`, the enabled memory stage, unknown required features and unsupported read content. The [read allow-list](../../crates/qlm-block/src/sections/mod.rs) contains `exact_memory`, `mixture`, `composition` and `occurrence_read`. Listing a read does not admit arbitrary combinations. The [occurrence specification](occurrence-acquisition.md) describes the bounded research composition.
+
+The shared checkpoint checker applies these rules only to version 3. Older loading paths still exist. Retiring those paths and demonstrating typed rejection at each native entry point remain engine work. Keep historical comparisons on frozen binaries. Identity and versioned slot admission require their own controls before native-0b.
+
+## Export without a base
+
+[The native writer](../../crates/qlm-block/src/sections/native.rs) takes fitted model parts and sections. Preserve the model writer and source hashes. The format rejects provenance naming `sections_base` or `derived_from`. Record engine and population digests from the acquisition run. The writer computes the canonical config digest. Record the resulting checkpoint ID separately with all three digests.
+
+To check admission without fitting, run these from the repository root.
+
+```sh
+cargo test --locked -p qlm-block --lib model::native_config::tests
+cargo test --locked -p qlm-format --test native
+```
+
+Require missing keys, unread groups, unadmitted stages and altered provenance to fail. A successful file load alone says nothing about whether a role binding survives edits. See the [stability gates](../../ROADMAP.md) for replay and behavioural acceptance.

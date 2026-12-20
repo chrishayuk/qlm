@@ -52,8 +52,20 @@ pub fn encode(model: &Value, a: &Value, chat: bool, stream: bool) -> Response {
         .unwrap_or_default()
         .as_secs();
     let text = &a["text"];
-    let input = a["prompt_ids"].as_array().unwrap().len();
-    let output = a["ids"].as_array().unwrap().len();
+    let invalid = || {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "invalid_answer",
+            "Incomplete engine answer",
+        )
+    };
+    let (Some(input), Some(output)) = (a["prompt_ids"].as_array(), a["ids"].as_array()) else {
+        return invalid();
+    };
+    if !text.is_string() || !matches!(a["finish_reason"].as_str(), Some("length" | "stop")) {
+        return invalid();
+    }
+    let (input, output) = (input.len(), output.len());
     let mut events = Vec::new();
     let limit = a["finish_reason"] == "length";
     if chat {
@@ -64,7 +76,10 @@ pub fn encode(model: &Value, a: &Value, chat: bool, stream: bool) -> Response {
             return Json(body).into_response();
         }
         body["object"] = json!("chat.completion.chunk");
-        body.as_object_mut().unwrap().remove("usage");
+        let Some(fields) = body.as_object_mut() else {
+            return invalid();
+        };
+        fields.remove("usage");
         for choice in [
             json!({"index":0,"delta":{"role":"assistant","content":text},"finish_reason":null}),
             json!({"index":0,"delta":{},"finish_reason":reason}),
@@ -165,5 +180,14 @@ mod tests {
         )
         .is_err());
         assert!(decode(json!({"input":"a","max_output_tokens":11}), false, 10).is_err());
+    }
+
+    #[test]
+    fn malformed_answer_is_a_worker_error() {
+        let response = encode(&json!("local"), &json!({}), true, false);
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
     }
 }

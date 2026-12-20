@@ -261,7 +261,22 @@ fn transport_parity(dir: &Path) {
     }
     assert_eq!(rows[0]["result"]["checkpoint_id"], cli[0]["checkpoint_id"]);
     let normal: Value = serde_json::from_str(&expected.to_string()).unwrap();
-    assert_eq!(cli[1], normal);
+    let mut legacy = normal.clone();
+    let settings = legacy.as_object_mut().unwrap().remove("settings").unwrap();
+    assert_eq!(
+        settings,
+        json!({"max_tokens":1,"ends":1,"close":false,"derivations":false,
+                                "sample":{"temperature":1.0,"top":2}})
+    );
+    assert_eq!(cli[1], legacy);
+    assert!(matches!(
+        api.run(&json!({"prompt":3,"max_tokens":1})),
+        Err(qlm_api::Refusal::Invalid(_))
+    ));
+    let defaulted = api
+        .run(&json!({"prompt":"A x B y A","max_tokens":1,"sample":{"uniforms":[0.4]}}))
+        .unwrap();
+    assert_eq!(defaulted["settings"]["sample"]["temperature"], 1.0);
     assert_eq!(rows[1]["result"], normal);
     assert_eq!(rows[2]["result"]["answer"], normal);
     assert_eq!(rows[3]["result"]["position"], 5, "{}", rows[3]);

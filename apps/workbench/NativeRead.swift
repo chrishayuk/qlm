@@ -42,7 +42,7 @@ struct DEL4Read: Decodable, Equatable {
         guard d.replay_equal, d.log_probs.count == d.vocab.count + 1,
               d.log_probs.allSatisfy({ $0.isFinite && $0 <= 0 }),
               d.evidence.decisions.count == 1, let decision = d.evidence.decisions.first,
-              decision.step == "occurrence_read" else { throw invalid }
+              decision.step == PreviewLimits.occurrenceStep else { throw invalid }
         var index = [Int:Int](), tokens = [String]()
         for t in d.evidence.tokens {
             guard t.count == 2, index[t[0]] == nil, d.vocab.indices.contains(t[1]) else { throw invalid }

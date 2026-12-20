@@ -3,8 +3,10 @@
 > **QLM learns representations, relationships and executable transformations. It addresses and applies those
 > transformations over a working graph to produce predictions.**
 
-QLM is a **graph-native, neural-network-free** language model. Pre-training, mid-training and inference are different
-processes that operate on one architecture:
+Start with the [roadmap](../../ROADMAP.md), [current implementation status](status.md)
+and [native acquisition example](occurrence-acquisition.md). The engine can learn
+and reload bounded occurrence procedures. Many ordinary predictions still rely on
+words and statistical rows. The diagram describes the target architecture.
 
 ```
                  ┌──────────────────────────── MODEL GRAPH (immutable, content-addressed, mergeable) ───────────────────────────┐

@@ -1,6 +1,14 @@
 import Foundation
 import CryptoKit
 
+enum PreviewLimits {
+    static let responseTimeout: TimeInterval = 15
+    static let responseMiB = 16
+    static let responseBytes = responseMiB * 1024 * 1024
+    static let promptBytes = 4096
+    static let occurrenceStep = "occurrence_read"
+}
+
 // This client never chooses a token. A worker is bound to one verified bundle.
 struct Pins: Decodable {
     let checkpoint, engine, manifest, binary, api: String
@@ -91,15 +99,15 @@ actor Worker {
         let frame: [String:Any] = ["jsonrpc":"2.0","id":serial,"method":method,"params":params]
         let bytes = try JSONSerialization.data(withJSONObject:frame) + Data([10])
         let watchdog = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline:.now()+15,execute:watchdog)
+        DispatchQueue.global().asyncAfter(deadline:.now()+PreviewLimits.responseTimeout,execute:watchdog)
         defer { watchdog.cancel() }
         do {
             try input.write(contentsOf:bytes)
             var data = Data()
             while data.last != 10 {
                 let chunk = output.availableData
-                guard !chunk.isEmpty, data.count + chunk.count <= 16*1024*1024 else {
-                    throw RPCError(message:"Engine stopped or exceeded the 16 MiB response limit.")
+                guard !chunk.isEmpty, data.count + chunk.count <= PreviewLimits.responseBytes else {
+                    throw RPCError(message:"Engine stopped or exceeded the \(PreviewLimits.responseMiB) MiB response limit.")
                 }
                 data.append(chunk)
             }
@@ -117,7 +125,7 @@ actor Worker {
     }
 
     func predict(_ text:String, removing:[Int]?) throws -> DEL4Read {
-        guard text.utf8.count <= 4096 else { throw RPCError(message:"Use at most 4096 bytes.") }
+        guard text.utf8.count <= PreviewLimits.promptBytes else { throw RPCError(message:"Use at most \(PreviewLimits.promptBytes) bytes.") }
         _ = try start()
         var params:[String:Any] = ["prompt":text,"distribution":true,"max_tokens":1]
         let intact: DEL4Read.Row = try request("model.run",params)

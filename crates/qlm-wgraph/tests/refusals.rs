@@ -171,3 +171,17 @@ fn reads_by_a_stale_or_out_of_range_id_do_not_panic() {
     let w = t.types.get("w").unwrap();
     assert!(t.address_from(99, w, w, &LiftTable::default()).is_empty());
 }
+
+#[test]
+fn nonfinite_token_writes_are_atomic() {
+    let mut g = tokens();
+    let tok = g.current().unwrap();
+    let t = g.types.id("x");
+    g.write(tok, t, &[(7, 0.5)].into_iter().collect()).unwrap();
+    let before = g.features(tok, "x").clone();
+    for weight in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let f: Features = [(8, 0.25), (7, weight)].into_iter().collect();
+        assert_eq!(g.write(tok, t, &f), Err(StateError::Weight));
+        assert_eq!(g.features(tok, "x"), before);
+    }
+}
