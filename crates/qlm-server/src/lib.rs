@@ -64,6 +64,7 @@ type Job = (
 #[derive(Clone)]
 struct Service {
     info: Arc<Value>,
+    limit: u64,
     jobs: tokio::sync::mpsc::Sender<Job>,
 }
 async fn serve(path: String, limit: usize, port: u16) -> std::io::Result<()> {
@@ -104,8 +105,10 @@ async fn serve(path: String, limit: usize, port: u16) -> std::io::Result<()> {
     );
     let state = Service {
         info: Arc::new(info),
+        limit: limit as u64,
         jobs,
     };
+    let port = listener.local_addr()?.port();
     let app = Router::new()
         .route("/v1/models", get(models))
         .route("/v1/responses", post(responses))
@@ -116,6 +119,18 @@ async fn serve(path: String, limit: usize, port: u16) -> std::io::Result<()> {
         )
         .route("/qlm/v1/run", post(native))
         .layer(DefaultBodyLimit::max(LIMIT))
+        .layer(axum::middleware::from_fn(
+            move |req: axum::extract::Request, next: axum::middleware::Next| async move {
+                if !local_headers(req.headers(), port) {
+                    return fail(
+                        StatusCode::FORBIDDEN,
+                        "local_only",
+                        "Expected a local Host and no browser Origin",
+                    );
+                }
+                next.run(req).await
+            },
+        ))
         .with_state(state);
     axum::serve(listener, app).await
 }
@@ -125,14 +140,14 @@ async fn models(State(s): State<Service>) -> Json<Value> {
         json!({"object":"list","data":[{"id":s.info["checkpoint_id"],"object":"model","created":0,"owned_by":"local"}]}),
     )
 }
-async fn responses(State(s): State<Service>, headers: HeaderMap, Json(v): Json<Value>) -> Response {
-    request(s, headers, v, Some(false)).await
+async fn responses(State(s): State<Service>, Json(v): Json<Value>) -> Response {
+    request(s, v, Some(false)).await
 }
-async fn chat(State(s): State<Service>, headers: HeaderMap, Json(v): Json<Value>) -> Response {
-    request(s, headers, v, Some(true)).await
+async fn chat(State(s): State<Service>, Json(v): Json<Value>) -> Response {
+    request(s, v, Some(true)).await
 }
-async fn native(State(s): State<Service>, headers: HeaderMap, Json(v): Json<Value>) -> Response {
-    request(s, headers, v, None).await
+async fn native(State(s): State<Service>, Json(v): Json<Value>) -> Response {
+    request(s, v, None).await
 }
 fn fail(status: StatusCode, code: &str, message: &str) -> Response {
     (
@@ -141,10 +156,7 @@ fn fail(status: StatusCode, code: &str, message: &str) -> Response {
     )
         .into_response()
 }
-async fn request(s: Service, headers: HeaderMap, v: Value, chat: Option<bool>) -> Response {
-    if headers.contains_key("origin") {
-        return fail(StatusCode::FORBIDDEN, "origin", "Browser requests disabled");
-    }
+async fn request(s: Service, v: Value, chat: Option<bool>) -> Response {
     let model = &s.info["checkpoint_id"];
     let (params, stream) = if let Some(chat) = chat {
         if v.get("model") != Some(model) {
@@ -154,7 +166,7 @@ async fn request(s: Service, headers: HeaderMap, v: Value, chat: Option<bool>) -
                 "Use the checkpoint ID from /v1/models",
             );
         }
-        match wire::decode(v, chat, s.info["max_tokens"].as_u64().unwrap()) {
+        match wire::decode(v, chat, s.limit) {
             Ok(args) => args,
             Err(e) => return fail(StatusCode::BAD_REQUEST, "unsupported_request", &e),
         }
@@ -187,4 +199,41 @@ async fn request(s: Service, headers: HeaderMap, v: Value, chat: Option<bool>) -
         return fail(StatusCode::BAD_REQUEST, "refused", err);
     }
     wire::encode(model, &answer, chat, stream)
+}
+
+fn local_headers(headers: &HeaderMap, port: u16) -> bool {
+    let mut host = headers.get_all("host").iter();
+    let Some(value) = host.next().and_then(|v| v.to_str().ok()) else {
+        return false;
+    };
+    !headers.contains_key("origin")
+        && host.next().is_none()
+        && ["localhost", "127.0.0.1"].iter().any(|name| {
+            value.eq_ignore_ascii_case(&format!("{name}:{port}"))
+                || (port == 80 && value.eq_ignore_ascii_case(name))
+        })
+}
+
+#[test]
+fn require_one_loopback_authority_and_no_origin() {
+    let mut h = HeaderMap::new();
+    assert!(!local_headers(&h, 8080));
+    for host in [
+        "example.org:8080",
+        "localhost.example.org:8080",
+        "user@localhost:8080",
+        "127.0.0.1:443",
+    ] {
+        h.insert("host", host.parse().unwrap());
+        assert!(!local_headers(&h, 8080));
+    }
+    for host in ["127.0.0.1:8080", "LOCALHOST:8080"] {
+        h.insert("host", host.parse().unwrap());
+        assert!(local_headers(&h, 8080));
+    }
+    h.append("host", "localhost:8080".parse().unwrap());
+    assert!(!local_headers(&h, 8080));
+    h.insert("host", "localhost:8080".parse().unwrap());
+    h.insert("origin", "null".parse().unwrap());
+    assert!(!local_headers(&h, 8080));
 }

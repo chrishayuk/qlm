@@ -89,9 +89,13 @@ pub fn main(args: &[String]) {
         if line.trim().is_empty() {
             continue;
         }
-        let answer = l
+        let mut answer = l
             .answer(&line, timings)
-            .unwrap_or_else(|e| json!({"error": e}));
+            .unwrap_or_else(|e| json!({"error": e.to_string()}));
+        // Preserve the frozen CLI record. The native API additionally reports resolved options.
+        if let Some(fields) = answer.as_object_mut() {
+            fields.remove("settings");
+        }
         failed |= answer.get("error").is_some();
         put(&answer);
     }

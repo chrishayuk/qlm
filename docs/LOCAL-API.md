@@ -52,7 +52,22 @@ The application must display the engine's generated IDs and decoded text.
 Do not choose a token from the distribution or merge case variants. A zero
 generation budget is an inspection request. Handle RPC errors and check
 each answer for a partial generation error. A stale handle gives -32001.
-Engine refusals give -32002. No long-lived handle survives a restart.
+Engine failures give -32002, occurrence refusals -32003 and invalid parameters -32602. No long-lived handle survives a restart.
+
+### Resolved options
+
+Native answers include `settings` with the required output `max_tokens`
+and the resolved values of `ends` (1), `close` (false), `derivations`
+(false) and `sample` (null for greedy generation). When sampling, supply
+`uniforms` explicitly. The answer reports the temperature (default 1.0)
+and top cutoff (default null, no truncation). Omitted `distribution` means
+no distribution is returned. The frozen CLI omits this extra settings
+object to preserve its record schema. The Rust API distinguishes invalid
+requests, stale sessions, unsupported operations, occurrence refusals and
+engine failures. Older internal engine errors can still carry text.
+
+The `max_edits` capability reports the separate `MAX_EDITS` limit of 64
+edit requests per document. This is independent of the token budget.
 
 ## Loopback HTTP
 
@@ -62,8 +77,9 @@ Engine refusals give -32002. No long-lived handle survives a restart.
 
 The listener binds to 127.0.0.1. Use only on a trusted local machine. The
 worker has no authentication or TLS. Any local process can submit requests.
-Do not proxy the port to a network. Requests with an Origin header are
-refused for inference. One worker serialises execution, with room for four
+Do not proxy the port to a network. All routes require a single Host of
+`127.0.0.1` or `localhost` with the listening port (optional on port 80).
+Requests with an Origin header are refused on every route. One worker serialises execution, with room for four
 queued requests. Request bodies are capped at 1 MiB. The document budget
 includes the prompt. Set a smaller output limit to leave room for input.
 
