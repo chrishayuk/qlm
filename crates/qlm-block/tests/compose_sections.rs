@@ -564,7 +564,7 @@ fn a_composed_session_keeps_one_document_graph() {
     };
     let (mut a, mut g) = (on(), on());
     let v = g.spell().unwrap().vocab().clone();
-    let ch = |c: char| v.first_char_id() + v.symbol(c) as u32;
+    let ch = |c: char| v.first_char_id() + v.symbol(c).unwrap() as u32;
     let end = m.end() as u32;
     let mut doc = vec![20, 5, 7, 22, 9, end, 10, 11, 12, 13, 14, end, 10, 11];
     doc.extend([

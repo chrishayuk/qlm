@@ -1,6 +1,6 @@
 # Occurrence acquisition development gate
 
-This draft tests whether one bounded read can be acquired, saved and executed through
+This standalone research family tests whether one bounded read can be acquired, saved and executed through
 the ordinary composition. It admits no slot or semantic identity section. It makes no
 claim about the frequency of useful semantic reads in an existing model.
 
@@ -80,3 +80,42 @@ the negative control and positive acquisition, all misses, the separate active v
 and surviving paths, matched interventions, gapped and lag controls, and exact undo.
 Only then remove the duplicate experimental execution route. The research comparator
 and the Playground's experimental path cannot supply runtime state or decisions.
+
+## Scope and evidence
+
+The [rule 9 register](status.md#occurrence-and-sequence-audit) limits this family to a
+constant F0 bias prior and a single occurrence stage. Ordinary composed execution
+does not imply composition with a varying base. The existing copy operator scores
+immediate successors with dense keys. Its successor relation alone cannot redirect
+a distance-two link, select an older query and apply a separately learned veto.
+The adjacent case overlaps. Preserve the existing copy operator until the shared
+addressing and replacement tests pass.
+
+The WRRU-004-D growth protocol supplies the search biases for codec 1. Three bits
+per axis select one of eight distances and eight recencies. A two-bit index selects
+a probability in the checkpoint's four-entry decimal grid. The acquisition grid
+starts at 0.25, 0.5, 0.75 and 0.875. Five bits bound the rule count to 31.
+A trigger indexes one of three positions. A 64-bit position mask limits each
+document to 64 tokens. Walks share a caller budget capped at 65,536 per prefix.
+The reserved residual is named `<other>`. The byte spelling mass underflows at
+120 bytes. The cap prevents integer overflow and a zero-mass novel form refuses.
+
+The description charges 40 header bits plus eight per byte of a defined compact
+count table. Count braces, commas, quoted UTF-8 keys with short escapes or
+six-byte control escapes, colons and decimal counts. Each rule costs ten bits.
+A veto costs seven bits before its condition. Each condition costs two bits plus
+the ceiling of log2 of the observed symbol count. The charge is independent of
+the checkpoint serializer.
+
+Acquisition, expansion and ordinary prompts use TextLayer with the declared
+`document/1` policy. Case and punctuation are significant. Explicit document
+close contributes one END. This policy discards whitespace. Lossless source
+attachment is still required before native-0b. Earlier draft checkpoints missing
+the text policy or weight values are refused.
+
+The [original sealed run](https://github.com/chrishayuk/qlm/pull/265) used 4e7783ea.
+On its separate veto probe disabling only the veto restored rule 1's mass from
+zero to one third. Rules 8 and 9 retained the same witnesses and masses. All 26
+log probabilities changed and both sessions replayed exactly. This intervention
+isolates the learned veto on that checkpoint. It does not test namesake binding.
+The revised checkpoint schema requires fresh qualification.

@@ -5,6 +5,7 @@ import time
 
 CASES = {
     "ARCH-01": [
+        ("spell", "spelling_copy_uses_directed_occurrence_order_for_groups_and_age"),
         ("token_graph", "token_sequence::allocation_permutation_and_relationship_controls"),
         ("token_graph", "token_sequence::malformed_sequence_and_edge_exhaustion_are_refused"),
         ("qlm_block", "fit::native::tests::readout_features_match_every_frozen_reference_row_before_push"),

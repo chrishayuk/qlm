@@ -120,14 +120,38 @@ fn cold_acquisition_retains_the_active_veto_and_training_loss() {
     interventions(&dir, "A x B y A", 2, 3);
     interventions(&dir, "Zorvik Elmina A Jasmin Zorvik", 4, 5);
     let mut invalid = ck;
+    let typed = |c: &qlm_format::Checkpoint| {
+        assert!(matches!(
+            qlm_block::Sections::from_checkpoint(c),
+            Err(qlm_format::Error::Native(
+                qlm_format::NativeRefusal::Unadmitted(_)
+            ))
+        ))
+    };
+    let residual = invalid.vocab.pop().unwrap();
+    invalid.vocab.push("wrong".into());
+    typed(&invalid);
+    *invalid.vocab.last_mut().unwrap() = residual;
+    invalid.manifest["format_version"] = json!(2);
+    typed(&invalid);
+    invalid.manifest["format_version"] = json!(3);
+    let saved = invalid.manifest["config"]["occurrence_read"].clone();
+    for (name, bad) in [
+        ("text", json!("unrecognized")),
+        ("weights", json!(["0.0", "0.5", "0.75", "0.875"])),
+    ] {
+        invalid.manifest["config"]["occurrence_read"][name] = bad;
+        typed(&invalid);
+        invalid.manifest["config"]["occurrence_read"] = saved.clone();
+    }
     let policy = &mut invalid.manifest["config"]["occurrence_read"]["policy"];
     policy["veto"][1]["symbol"] = json!(4);
-    assert!(qlm_block::Sections::from_checkpoint(&invalid).is_err());
+    typed(&invalid);
     invalid.manifest["config"]["occurrence_read"]["policy"]
         .as_object_mut()
         .unwrap()
         .remove("veto");
-    assert!(qlm_block::Sections::from_checkpoint(&invalid).is_err());
+    typed(&invalid);
     fs::remove_dir_all(dir).unwrap();
 }
 

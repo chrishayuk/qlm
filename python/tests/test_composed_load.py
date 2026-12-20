@@ -37,8 +37,12 @@ def refused(f, want, what):
 def main():
     bc = qlm.load("bc")
     v = bc.engine.v
-    voc = qlm.SpellVocab(v + 1, bc.index["<unk>"], "abcdefghijklmnopqrstuvwxyz?", 26)
-    ng = qlm.CharNgram.count([w for w in bc.vocab if w.isalpha()], 3, voc)
+    # Include every letter in the fixture, including non-ASCII vocabulary.
+    words = [w for w in bc.vocab if w.isalpha()]
+    alphabet = "abcdefghijklmnopqrstuvwxyz?"
+    alphabet += "".join(sorted(set("".join(words)) - set(alphabet)))
+    voc = qlm.SpellVocab(v + 1, bc.index["<unk>"], alphabet, alphabet.index("?"))
+    ng = qlm.CharNgram.count(words, 3, voc)
     spell = qlm.SpellSession(voc, ng, lam=0.5, half=2.0, beta=1.0, max_len=12)
     tmp = tempfile.mkdtemp()
     try:

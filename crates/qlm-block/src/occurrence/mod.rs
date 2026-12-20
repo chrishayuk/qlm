@@ -20,10 +20,20 @@ use std::collections::BTreeSet;
 mod edit;
 mod lexicon;
 pub use edit::{Change, Refusal};
-pub(crate) use lexicon::spelling_mass;
 pub use lexicon::Binding;
+pub(crate) use lexicon::{spelling_mass, EMPIRICAL, END_MASS, SPELLING};
+mod error;
+pub use error::ReadError;
 pub const NAME: &str = "occurrence_read";
 pub const FEATURE: &str = "occurrence-read/1";
+// Frozen WRRU-004-D growth codec. Three bits per axis, two per
+// weight, five for a rule index. Numeric weights travel with the read.
+pub(crate) const CONTEXT: usize = 3;
+pub(crate) const RULE_LIMIT: usize = (1 << 5) - 1;
+pub(crate) const TOKEN_LIMIT: usize = u64::BITS as usize;
+pub(crate) const PATH_LIMIT: usize = 65536;
+pub(crate) const ARM: &str = "F0";
+pub(crate) const RESIDUAL: &str = "<other>";
 pub(crate) const SIDE: usize = 8;
 pub(crate) const ADDRESSES: usize = SIDE * SIDE;
 pub(crate) const WEIGHTS: [f64; 4] = [0.25, 0.5, 0.75, 0.875];
@@ -50,9 +60,12 @@ pub struct Policy {
     pub veto: Option<(usize, Condition)>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Read {
+    pub text: String,
+    #[serde(with = "weight_values")]
+    pub weights: [f64; 4],
     pub version: u32,
     pub policy: Policy,
     pub max_tokens: usize,
@@ -71,6 +84,7 @@ pub struct Witness {
     pub activation: Option<NodeId>,
     pub veto: Option<NodeId>,
     pub mass: f64,
+    pub before_veto: f64,
 }
 #[derive(Debug)]
 pub(crate) struct Observation {
@@ -112,10 +126,10 @@ impl Observation {
         g: &Graph,
         addresses: impl Iterator<Item = usize>,
         mut remaining: usize,
-    ) -> Result<Self, String> {
-        let nodes = g.token_sequence().map_err(|e| format!("{e:?}"))?;
+    ) -> Result<Self, ReadError> {
+        let nodes = g.token_sequence().map_err(ReadError::Graph)?;
         if nodes.len() > u64::BITS as usize {
-            return Err("occurrence address width exhausted".into());
+            return Err(ReadError::TokenLimit);
         }
         let words = nodes
             .iter()
@@ -153,7 +167,7 @@ impl Observation {
                     through: None,
                     scoring: EdgeScore::Weight,
                 };
-                let found = walk.paths(g, remaining).map_err(|e| format!("{e:?}"))?;
+                let found = walk.paths(g, remaining).map_err(ReadError::Graph)?;
                 remaining -= found.len();
                 for path in found {
                     if path.weight != 1.0 {
@@ -184,8 +198,9 @@ impl Observation {
     fn proposal(
         &self,
         policy: &Policy,
+        weights: &[f64; 4],
         mut witness: impl FnMut(Witness),
-    ) -> Result<Option<ReadProposal>, String> {
+    ) -> Result<Option<ReadProposal>, ReadError> {
         let mut mass = [0.0_f64; 64];
         for (index, r) in policy.rules.iter().enumerate() {
             let activation = r.when.and_then(|c| self.trigger(c));
@@ -200,7 +215,7 @@ impl Observation {
             if mask == 0 {
                 continue;
             }
-            let w = WEIGHTS[r.weight];
+            let w = weights[r.weight];
             let share = (w / (1. - w)) / mask.count_ones() as f64;
             for &(i, j) in &self.paths[r.address] {
                 witness(Witness {
@@ -210,6 +225,7 @@ impl Observation {
                     destination: self.nodes[j],
                     activation,
                     veto,
+                    before_veto: share,
                     mass: if veto.is_some() { 0. } else { share },
                 });
             }
@@ -234,39 +250,68 @@ impl Observation {
             .map(|(&word, m)| (word as usize, m / z))
             .collect();
         let proposal =
-            ReadProposal::new(z / (1. + z), terms, Scale::Gate).map_err(|e| format!("{e:?}"))?;
+            ReadProposal::new(z / (1. + z), terms, Scale::Gate).map_err(ReadError::Selection)?;
         Ok(Some(proposal))
     }
     pub(crate) fn predict(
         &self,
         policy: &Policy,
+        weights: &[f64; 4],
         base: &[f64],
         witness: impl FnMut(Witness),
-    ) -> Result<Vec<f64>, String> {
-        let proposal = self.proposal(policy, witness)?;
+    ) -> Result<Vec<f64>, ReadError> {
+        let proposal = self.proposal(policy, weights, witness)?;
         Selection {
             opens: Opens::Always,
             floor: Floor::None,
             empty: Empty::Skip,
         }
         .apply(base, proposal.as_ref())
-        .map_err(|e| format!("{e:?}"))
+        .map_err(ReadError::Selection)
     }
 }
+pub(crate) fn invalid_policy() -> qlm_format::Error {
+    qlm_format::Error::Native(qlm_format::NativeRefusal::Unadmitted(
+        "config.occurrence_read: invalid or non-native policy",
+    ))
+}
+
 impl Read {
-    pub fn check(&self, width: usize) -> Result<(), String> {
+    pub(crate) fn admitted(
+        value: &serde_json::Value,
+        version: u64,
+        width: Option<usize>,
+    ) -> qlm_format::Result<Self> {
+        if version != qlm_format::VERSION_NATIVE {
+            return Err(invalid_policy());
+        }
+        let read: Self = serde_json::from_value(value.clone()).map_err(|_| invalid_policy())?;
+        read.check(width.unwrap_or(read.width))
+            .map_err(|_| invalid_policy())?;
+        if serde_json::to_value(&read).map_err(|_| invalid_policy())? != *value {
+            return Err(invalid_policy());
+        }
+        Ok(read)
+    }
+
+    pub fn check(&self, width: usize) -> Result<(), ReadError> {
         let p = &self.policy;
-        let valid = |c: Condition| c.back < 3 && (c.symbol as usize) < width - 2;
+        let valid = |c: Condition| c.back < CONTEXT && (c.symbol as usize) < width - 2;
         if self.version != 1
+            || self.text != crate::TextLayer::DOCUMENT_1
+            || self
+                .weights
+                .iter()
+                .any(|&v| !v.is_finite() || v <= 0. || v >= 1.)
             || width < 3
             || width != self.width
             || width > u32::MAX as usize
-            || !(1..=64).contains(&self.max_tokens)
-            || !(1..=65536).contains(&self.max_paths)
-            || p.rules.len() > 31
+            || !(1..=TOKEN_LIMIT).contains(&self.max_tokens)
+            || !(1..=PATH_LIMIT).contains(&self.max_paths)
+            || p.rules.len() > RULE_LIMIT
             || p.rules.iter().any(|r| {
                 r.address >= ADDRESSES
-                    || r.weight >= WEIGHTS.len()
+                    || r.weight >= self.weights.len()
                     || r.when.is_some_and(|c| !valid(c))
             })
             || p.veto.is_some_and(|(i, c)| i >= p.rules.len() || !valid(c))
@@ -286,9 +331,9 @@ impl Read {
             .collect()
     }
     /// All editable links, including ones that did not contribute to this prediction.
-    pub fn links(&self, g: &Graph) -> Result<Vec<(usize, NodeId, NodeId)>, String> {
+    pub fn links(&self, g: &Graph) -> Result<Vec<(usize, NodeId, NodeId)>, ReadError> {
         self.check(self.width)?;
-        let nodes = g.token_sequence().map_err(|e| format!("{e:?}"))?;
+        let nodes = g.token_sequence().map_err(ReadError::Graph)?;
         let mut out = Vec::new();
         for d in self.distances() {
             if let Some(t) = g.types.get(&relation(d)) {
@@ -306,16 +351,16 @@ impl Read {
         g: &Graph,
         base: &[f64],
         witness: impl FnMut(Witness),
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, ReadError> {
         self.check(base.len())?;
         if g.token_nodes().len() > self.max_tokens {
-            return Err("occurrence token budget".into());
+            return Err(ReadError::TokenLimit);
         }
         let frame = Observation::gather(g, self.addresses().into_iter(), self.max_paths)?;
         if frame.words.iter().any(|&w| w as usize >= base.len()) {
             return Err("occurrence outside vocabulary".into());
         }
-        frame.predict(&self.policy, base, witness)
+        frame.predict(&self.policy, &self.weights, base, witness)
     }
 }
 impl Operator for Read {
@@ -358,21 +403,18 @@ impl Operator for Read {
     }
 }
 
-/// Case-sensitive lexical units. Each ASCII punctuation mark is a symbol.
-pub fn tokens(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut word = String::new();
-    for ch in text.chars().chain([' ']) {
-        if ch.is_ascii_whitespace() || ch.is_ascii_punctuation() {
-            if !word.is_empty() {
-                out.push(std::mem::take(&mut word));
-            }
-            if ch.is_ascii_punctuation() {
-                out.push(ch.to_string());
-            }
-        } else {
-            word.push(ch);
-        }
+// Format 3 stores scalar probabilities as canonical decimal strings.
+// The wire representation must round-trip each bit and rejects alternate spellings.
+mod weight_values {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    pub fn serialize<S: Serializer>(values: &[f64; 4], s: S) -> Result<S::Ok, S::Error> {
+        values.map(|x| format!("{x:?}")).serialize(s)
     }
-    out
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[f64; 4], D::Error> {
+        let mut grid = [0.; 4];
+        for (x, raw) in grid.iter_mut().zip(<[String; 4]>::deserialize(d)?) {
+            *x = raw.parse().map_err(serde::de::Error::custom)?;
+        }
+        Ok(grid)
+    }
 }

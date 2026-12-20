@@ -28,7 +28,7 @@ fn incomplete_search_does_not_return_a_checkpoint() {
             paths: 1,
             ..limits()
         }),
-        Some(Refusal::Engine(_))
+        Some(Refusal::Limit("paths"))
     ));
     assert_eq!(
         acquire(raw, limits(), &|| true, &mut |_| true).err(),
@@ -82,6 +82,12 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
     };
     let (row, paths) = run(sections.clone());
     assert_eq!(paths[0]["mass"], 0.);
+    assert_eq!(paths[0]["before_veto"], 1.);
+    let mut weaker = sections.clone();
+    weaker.occurrences.as_mut().unwrap().weights[1] = 0.25;
+    let (changed, observed) = run(weaker);
+    assert_ne!(changed, row);
+    assert_eq!(observed[1]["mass"], 1.0 / 3.0);
     assert_eq!(paths[0]["veto"], paths[0]["query"]);
     assert_eq!(paths[1]["mass"], 1.);
     assert_ne!(paths[0]["destination"], paths[1]["destination"]);
@@ -91,4 +97,41 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
     let (control, _) = run(no_veto);
     assert_eq!(control[1], control[2]);
     assert_ne!(control, row);
+}
+
+#[test]
+fn description_charge_counts_utf8_escapes_and_decimal_digits() {
+    let counts = BTreeMap::from([(String::new(), 12), ("π".to_owned(), 1)]);
+    assert_eq!(
+        count_bits(&counts),
+        HEADER_BITS + 8 * r#"{"":12,"π":1}"#.len()
+    );
+    let escaped = BTreeMap::from([(String::from("\"\\\n\u{1}"), 10)]);
+    assert_eq!(
+        count_bits(&escaped),
+        HEADER_BITS + 8 * (2 + 3 + 2 + 2 + 2 + 2 + 6)
+    );
+}
+#[test]
+fn mask_limit_is_a_typed_refusal() {
+    let read = acquire("A x A x", limits(), &|| false, &mut |_| true)
+        .unwrap()
+        .read;
+    let mut doc = crate::compose::Document::new(qlm_wgraph::StateBudgets {
+        max_nodes: 0,
+        max_edges: 1,
+        max_dense_values: 0,
+    });
+    for _ in 0..=TOKEN_LIMIT {
+        doc.push(1).unwrap();
+    }
+    assert_eq!(
+        Observation::gather(&doc.graph(), 0..1, 256).unwrap_err(),
+        ReadError::TokenLimit
+    );
+    assert_eq!(
+        read.predict(&doc.graph(), &vec![0.; read.width], |_| {})
+            .unwrap_err(),
+        ReadError::TokenLimit
+    );
 }

@@ -2,7 +2,8 @@
 //! prefix graph and occurrence selection serve every candidate. No model,
 //! ledger or policy decisions are input to the search.
 use crate::occurrence::{
-    Condition, Observation, Policy, Read, Rule, ADDRESSES, NAME, SIDE, WEIGHTS,
+    Condition, Observation, Policy, Read, ReadError, Rule, ADDRESSES, ARM, CONTEXT, EMPIRICAL,
+    END_MASS, NAME, PATH_LIMIT, RESIDUAL, RULE_LIMIT, SIDE, SPELLING, TOKEN_LIMIT, WEIGHTS,
 };
 use crate::sections::{write_native, CompositionStage, NativeModel, Sections};
 use crate::{AttentionConfig, Composition, Model};
@@ -29,9 +30,20 @@ pub enum Refusal {
     Cancelled,
     InvalidPrior,
     Engine(String),
+    Encoding(crate::spell::EncodeError),
+    Read(ReadError),
     Sink,
 }
 type Result<T> = std::result::Result<T, Refusal>;
+impl From<ReadError> for Refusal {
+    fn from(e: ReadError) -> Self {
+        match e {
+            ReadError::Graph(qlm_wgraph::StateError::Budget("walk paths")) => Self::Limit("paths"),
+            ReadError::TokenLimit => Self::Limit("tokens"),
+            other => Self::Read(other),
+        }
+    }
+}
 impl From<String> for Refusal {
     fn from(e: String) -> Self {
         Self::Engine(e)
@@ -55,6 +67,31 @@ impl Trial {
     fn cost(&self) -> f64 {
         self.loss + self.bits as f64
     }
+}
+// WRRU-004-D description code. Fixed header = length (32), family
+// (2), rule count (5), veto flag (1). Rule = kind, address, weight.
+// Veto = kind and producer. Context position needs two bits.
+const HEADER_BITS: usize = 32 + 2 + 5 + 1;
+const RULE_BITS: usize = 2 + 6 + 2;
+const VETO_BITS: usize = 2 + 5;
+const BACK_BITS: usize = 2;
+
+/// Charge a deterministic compact count table independent of the serializer.
+/// Braces, comma separators, quoted UTF-8 keys, colon and unsigned decimal counts.
+fn count_bits(counts: &BTreeMap<String, usize>) -> usize {
+    let mut bytes = 2 + counts.len().saturating_sub(1);
+    for (word, &count) in counts {
+        bytes += 3 + count.checked_ilog10().unwrap_or(0) as usize + 1;
+        bytes += word
+            .bytes()
+            .map(|b| match b {
+                b'"' | b'\\' | 8 | 9 | 10 | 12 | 13 => 2,
+                0..=31 => 6,
+                _ => 1,
+            })
+            .sum::<usize>();
+    }
+    HEADER_BITS + 8 * bytes
 }
 struct Search<'a> {
     obs: Vec<(Observation, usize)>,
@@ -81,7 +118,7 @@ impl Search<'_> {
             if (self.cancel)() {
                 return Err(Refusal::Cancelled);
             }
-            let row = obs.predict(&p, &self.base, |_| {})?;
+            let row = obs.predict(&p, &WEIGHTS, &self.base, |_| {})?;
             loss -= row[*y] / std::f64::consts::LN_2;
         }
         if !loss.is_finite() || loss < 0. {
@@ -92,9 +129,9 @@ impl Search<'_> {
         let bits = self.bits
             + p.rules
                 .iter()
-                .map(|r| 10 + usize::from(r.when.is_some()) * (2 + literal))
+                .map(|r| RULE_BITS + usize::from(r.when.is_some()) * (BACK_BITS + literal))
                 .sum::<usize>()
-            + usize::from(p.veto.is_some()) * (7 + 2 + literal);
+            + usize::from(p.veto.is_some()) * (VETO_BITS + BACK_BITS + literal);
         self.trials += 1;
         let t = Trial {
             ordinal: self.trials,
@@ -118,7 +155,7 @@ impl Search<'_> {
         let mut best = None;
         for address in 0..ADDRESSES {
             for weight in 0..WEIGHTS.len() {
-                let n = if first { 1 } else { 3 * self.symbols };
+                let n = if first { 1 } else { CONTEXT * self.symbols };
                 for i in 0..n {
                     let when = (!first).then_some(Condition {
                         back: i / self.symbols,
@@ -145,7 +182,7 @@ impl Search<'_> {
         loop {
             let mut veto = None;
             for target in 0..cur.policy.rules.len() {
-                for back in 0..3 {
+                for back in 0..CONTEXT {
                     for symbol in 0..self.symbols {
                         let mut p = cur.policy.clone();
                         p.veto = Some((
@@ -226,21 +263,21 @@ impl Acquired {
 /// unenumerated spellings. No inherited parameters or attention.
 fn base(counts: &BTreeMap<String, usize>, provenance: Value) -> Result<NativeModel> {
     let total = counts.values().sum::<usize>() as f64;
-    let mut rest = 0.25;
+    let mut rest = SPELLING;
     let mut vocab = Vec::new();
     let mut prior = Vec::new();
     for (word, &count) in counts.iter().filter(|(w, _)| !w.is_empty()) {
         let spelling = crate::occurrence::spelling_mass(word);
         rest -= spelling;
-        prior.push((spelling + 0.5 * count as f64 / total).ln());
+        prior.push((spelling + EMPIRICAL * count as f64 / total).ln());
         vocab.push(word.clone());
     }
     if rest <= 0. {
         return Err(Refusal::InvalidPrior);
     }
-    vocab.push("<other>".into());
+    vocab.push(RESIDUAL.into());
     prior.push(rest.ln());
-    prior.push((0.25 + 0.5 * counts[""] as f64 / total).ln());
+    prior.push((END_MASS + EMPIRICAL * counts[""] as f64 / total).ln());
     let n = prior.len();
     let mut weights = vec![0.; n];
     weights.extend(prior);
@@ -251,7 +288,7 @@ fn base(counts: &BTreeMap<String, usize>, provenance: Value) -> Result<NativeMod
         ("bb".into(), Array::new(vec![4], vec![0.; 4])),
         ("w".into(), Array::new(vec![2, n], weights)),
     ]);
-    let config = json!({"arm":"F0","d":1,"dq":0,"top":1,"bands":[1,3,7],"soft":1,"use_att":false,"use_memory":false,"memory_semantics":2,"attention":AttentionConfig::legacy(1).to_json()});
+    let config = json!({"arm":ARM,"d":1,"dq":0,"top":1,"bands":[1,3,7],"soft":1,"use_att":false,"use_memory":false,"memory_semantics":2,"attention":AttentionConfig::legacy(1).to_json()});
     Ok(NativeModel {
         vocab,
         arrays,
@@ -266,13 +303,14 @@ pub fn acquire(
     cancel: &dyn Fn() -> bool,
     record: &mut dyn FnMut(&Trial) -> bool,
 ) -> Result<Acquired> {
-    if !(1..=31).contains(&limits.rules)
-        || !(1..=64).contains(&limits.tokens)
-        || !(1..=65536).contains(&limits.paths)
+    if !(1..=RULE_LIMIT).contains(&limits.rules)
+        || !(1..=TOKEN_LIMIT).contains(&limits.tokens)
+        || !(1..=PATH_LIMIT).contains(&limits.paths)
         || limits.symbols > u16::MAX as usize
     {
         return Err(Refusal::Limit("codec"));
     }
+    let segmentation = crate::TextLayer::closed_named(Vec::new(), crate::TextLayer::DOCUMENT_1)?;
     let mut counts = BTreeMap::new();
     let mut docs = vec![];
     let mut positions = 0;
@@ -283,7 +321,7 @@ pub fn acquire(
         if docs.len() >= limits.documents {
             return Err(Refusal::Limit("documents"));
         }
-        let words = crate::occurrence::tokens(line);
+        let words = segmentation.tokens(line);
         if words.is_empty() {
             return Err(Refusal::Empty);
         }
@@ -297,7 +335,7 @@ pub fn acquire(
                 return Err(Refusal::Limit("symbols"));
             }
         }
-        docs.push(words);
+        docs.push(line);
     }
     if docs.is_empty() {
         return Err(Refusal::Empty);
@@ -307,13 +345,15 @@ pub fn acquire(
     let population = format!("{:x}", Sha256::digest(raw.as_bytes()));
     let provenance = json!({"writer":"occurrence-read/1","sources":[{"path":"corpus","sha256":population}],"limits":limits});
     let model = base(&counts, provenance)?;
-    let layer = crate::TextLayer::closed(model.vocab.clone())?;
+    let layer = crate::TextLayer::closed_named(model.vocab.clone(), segmentation.name())?;
     let width = layer.n_ids();
     let m = Arc::new(Model::from_checkpoint_base_only(
         &model.parts(Default::default(), policies()),
     )?);
     let mut read = Read {
         version: 1,
+        text: segmentation.name().into(),
+        weights: WEIGHTS,
         policy: Policy::default(),
         max_tokens: limits.tokens,
         max_paths: limits.paths,
@@ -333,7 +373,7 @@ pub fn acquire(
     let mut prior = None;
     for doc in docs {
         let mut s = composition.session(m.clone(), crate::Policy::Threshold, limits.tokens)?;
-        for y in layer.ids(&doc)?.into_iter().chain([layer.end()]) {
+        for y in layer.encode_document(doc).map_err(Refusal::Encoding)? {
             if cancel() {
                 return Err(Refusal::Cancelled);
             }
@@ -349,10 +389,7 @@ pub fn acquire(
             }
         }
     }
-    let bits = 40
-        + 8 * serde_json::to_vec(&counts)
-            .map_err(|_| Refusal::InvalidPrior)?
-            .len();
+    let bits = count_bits(&counts);
     let mut search = Search {
         obs,
         base: prior.ok_or(Refusal::Empty)?,

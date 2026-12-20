@@ -556,7 +556,7 @@ fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
         })
         .unwrap();
     let v = s.spell().unwrap().vocab().clone();
-    let ch = |c: char| v.first_char_id() + v.symbol(c) as u32;
+    let ch = |c: char| v.first_char_id() + v.symbol(c).unwrap() as u32;
     for t in [v.spell_id(), ch('1')] {
         s.next_log_probs().unwrap();
         s.push(t).unwrap();

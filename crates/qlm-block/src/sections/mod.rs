@@ -212,7 +212,8 @@ impl Sections {
     /// Each section's consistency with the others and with the composition.
     pub fn check(&self) -> Result<()> {
         if let Some(r) = &self.occurrences {
-            r.check(r.width).map_err(Error::Format)?;
+            r.check(r.width)
+                .map_err(|_| crate::occurrence::invalid_policy())?;
             if self.composition != [CompositionStage::Occurrences] || !self.steps.is_empty() {
                 return bad("occurrence step requires its declared order");
             }
@@ -389,16 +390,10 @@ impl Sections {
         let s = Sections {
             occurrences: get(crate::occurrence::NAME)
                 .map(|v| {
-                    let read: crate::occurrence::Read = serde_json::from_value(v.clone())
-                        .map_err(|e| Error::Format(e.to_string()))?;
-                    if ck.format_version() != 3
-                        || serde_json::to_value(&read).map_err(|e| Error::Format(e.to_string()))?
-                            != *v
-                    {
-                        return bad("incomplete or non-native occurrence policy");
-                    }
-                    read.check(v1).map_err(Error::Format)?;
-                    Ok::<_, Error>(read)
+                    let r = crate::occurrence::Read::admitted(v, ck.format_version(), Some(v1))?;
+                    r.check_vocab(&ck.vocab)
+                        .map_err(|_| crate::occurrence::invalid_policy())?;
+                    Ok::<_, Error>(r)
                 })
                 .transpose()?,
             exact: get(exact::NAME)
@@ -499,7 +494,8 @@ impl Sections {
         let mut out = Out::default();
         let mut secs = Vec::new();
         if let Some(r) = &self.occurrences {
-            r.check(vocab.len() + 1).map_err(Error::Format)?;
+            r.check_vocab(vocab)
+                .map_err(|_| crate::occurrence::invalid_policy())?;
             secs.push((
                 crate::occurrence::NAME,
                 serde_json::to_value(r).map_err(|e| Error::Format(e.to_string()))?,

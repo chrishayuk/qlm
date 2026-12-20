@@ -222,6 +222,18 @@ fn value_read_contracts_and_errors() {
         values: vec![("12".into(), 1.0)],
     };
     assert_eq!(s.next_log_probs(&lp, None, &weak).unwrap(), lp);
+    for text in ["99é", "-99é"] {
+        let invalid = ValueRead {
+            lam: 0.5,
+            values: vec![(text.into(), 1.)],
+        };
+        assert!(s
+            .next_log_probs(&lp, None, &invalid)
+            .unwrap_err()
+            .contains("outside spelling alphabet"));
+        assert!(s.push(cfg.vocab.spell_id(), &lp, &invalid).is_err());
+        assert!(!s.spelling());
+    }
     // a read: the mixture is normalised, and puts the value's mass on its word
     let r = ValueRead {
         lam: 0.5,
@@ -235,7 +247,7 @@ fn value_read_contracts_and_errors() {
     // the spelled value's posterior carries to its digits: after SPELL, "9" is most likely
     s.push(cfg.vocab.spell_id(), &lp, &r).unwrap();
     let out = s.next_log_probs(&lp, None, &r).unwrap();
-    let nine = cfg.vocab.first_char_id() as usize + cfg.vocab.symbol('9');
+    let nine = cfg.vocab.first_char_id() as usize + cfg.vocab.symbol('9').unwrap();
     assert!(out[nine].exp() > 0.4);
     // errors: wrong length, a base token inside a spelled word, a token outside the vocabulary
     assert!(s.next_log_probs(&lp[1..], None, &r).is_err());

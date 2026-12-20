@@ -80,6 +80,7 @@ fn closed_without_unk_refuses_unknown_words() {
     assert!(t
         .encode("a b")
         .unwrap_err()
+        .to_string()
         .contains("\"b\" is not in the vocabulary"));
     assert!(t.ids(&["b"]).is_err());
     assert_eq!(t.encode("a. a").unwrap(), [0, 1, 2, 0]);
@@ -118,10 +119,19 @@ fn open_encode_spells_unknown_words_and_the_literal_unk() {
         t.encode("the cat.").unwrap(),
         [0, sp, c0 + 2, c0, c0 + 19, eow, 3]
     );
-    // "<unk>" in the text is the vocabulary's unknown word: it is spelled too ('<', '>' fall back)
     assert_eq!(
-        t.encode("<unk>").unwrap(),
-        [sp, c0 + 36, c0 + 20, c0 + 13, c0 + 10, c0 + 36, eow]
+        t.encode("<unk>"),
+        Err(EncodeError::UnsupportedCharacter('<'))
+    );
+    let mut prefix = vec![0];
+    assert_eq!(
+        t.append_word("abé", &mut prefix),
+        Err(EncodeError::UnsupportedCharacter('é'))
+    );
+    assert_eq!(prefix, [0]);
+    assert_eq!(
+        t.encode("the cat æ"),
+        Err(EncodeError::UnsupportedCharacter('æ'))
     );
 }
 
@@ -148,7 +158,7 @@ fn open_decode_keeps_base_unk_and_falls_back_when_counts_disagree() {
     let (sp, eow, c0) = (17, 18, 19);
     assert_eq!(t.decode(&[14, sp, c0, eow]).unwrap(), "<unk> a");
     let mut ids = vec![sp, c0 + 23, eow, 14];
-    ids.extend(t.spell_vocab().unwrap().spell("y"));
+    ids.extend(t.spell_vocab().unwrap().spell("y").unwrap());
     assert_eq!(t.decode(&ids).unwrap(), "x <unk> y");
     // a vocabulary word containing "<unk>" makes the counts disagree: the base text is kept
     let v = vocab(&["a<unk>b", "<unk>"]);
@@ -175,9 +185,47 @@ fn open_refuses_inconsistent_spell_sections() {
 #[test]
 fn unicode_and_whitespace_runs_are_tokenised_like_ts_prep() {
     let t = open();
-    let ids = t.encode("Café  naïve\t\tdog\u{2029}é 3.5%").unwrap();
-    // a non-ASCII letter is a word of its own, spelled as the fallback symbol; a terminal
-    // before a word ends a sentence, digits included
-    assert_eq!(t.decode(&ids).unwrap(), "caf ? na ? ve dog ? 3.\n5%");
+    let input = "Café  naïve\t\tdog\u{2029}é 3.5%";
+    assert_eq!(
+        t.tokens(input),
+        ["caf", "é", "na", "ï", "ve", "dog", "é", "3", ".", "5", "%"]
+    );
+    assert_eq!(t.encode(input), Err(EncodeError::UnsupportedCharacter('é')));
+    let ids = t.encode("cat\t\tdog\u{2029}3.5%").unwrap();
+    assert_eq!(t.decode(&ids).unwrap(), "cat dog 3.\n5%");
     assert_eq!(closed().encode("ÉÉ").unwrap(), [14, 14]);
+}
+
+#[test]
+fn document_prefix_and_training_differ_only_by_final_end() {
+    let words = vocab(&["Tom", "tom", ".", "?", "+", "π", "!", "<unk>"]);
+    let layer = TextLayer::closed_named(words, TextLayer::DOCUMENT_1).unwrap();
+    let input = "Tom.\t tom?\nπ++!";
+    assert_eq!(
+        layer.tokens(input),
+        ["Tom", ".", "tom", "?", "π", "+", "+", "!"]
+    );
+    let prefix = layer.encode(input).unwrap();
+    assert_eq!(prefix, [0, 2, 1, 3, 5, 4, 4, 6]);
+    assert_eq!(layer.ids(&layer.tokens(input)).unwrap(), prefix);
+    assert_eq!(
+        layer.encode_document(input).unwrap(),
+        [0, 2, 1, 3, 5, 4, 4, 6, 8]
+    );
+    assert!(layer.encode("TOM").is_err());
+    assert!(TextLayer::closed_named(vec![], "document/2").is_err());
+}
+
+#[test]
+fn document_policy_preserves_every_ascii_punctuation_and_non_ascii_surface() {
+    let layer = TextLayer::closed_named(vec![], TextLayer::DOCUMENT_1).unwrap();
+    let marks: String = (0u8..=127)
+        .filter(u8::is_ascii_punctuation)
+        .map(char::from)
+        .collect();
+    assert_eq!(
+        layer.tokens(&marks),
+        marks.chars().map(|c| c.to_string()).collect::<Vec<_>>()
+    );
+    assert_eq!(layer.tokens("a−π\u{a0}b"), ["a−π\u{a0}b"]);
 }

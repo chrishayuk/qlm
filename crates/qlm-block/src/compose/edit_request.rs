@@ -186,7 +186,7 @@ impl std::fmt::Display for GraphEditError {
             }
             GraphEditError::Mention(e) => e.fmt(f),
             GraphEditError::Slot(e) => e.fmt(f),
-            GraphEditError::Occurrence(e)=>write!(f,"occurrence edit {e:?}"),
+            GraphEditError::Occurrence(e) => write!(f, "occurrence edit {e:?}"),
             GraphEditError::Control(e) => e.fmt(f),
             GraphEditError::Route(e) => e.fmt(f),
         }

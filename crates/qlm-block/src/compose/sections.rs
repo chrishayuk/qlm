@@ -61,7 +61,7 @@ impl Composition {
             match st {
                 CompositionStage::Occurrences => {
                     let read = occurrences.as_ref().ok_or("missing occurrence policy")?;
-                    read.check(v1)?;
+                    read.check_vocab(vocab)?;
                     data.order = super::order_of(
                         0,
                         [(
