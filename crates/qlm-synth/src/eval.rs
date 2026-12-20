@@ -16,11 +16,73 @@ use crate::cache::Calls;
 use qlm_alu::{AluOp, Value};
 use qlm_program::exec::Work;
 use qlm_program::graph::{Action, Call, Control, Memory, Next, Operation, ProgramGraph};
-use qlm_step::{Instr, Operand};
+use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
 
 /// The operations this evaluator supports (others are refused when the search space is built).
 pub const SUPPORTED: [AluOp; 5] = [AluOp::Add, AluOp::Sub, AluOp::Mul, AluOp::Quot, AluOp::Mod];
+
+/// A step of an operation's graph this evaluator cannot run: the search space refuses the operation
+/// (`crate::space::SpaceError::Unrunnable`) rather than let every call of it fail unseen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unrunnable {
+    /// A write to memory: search examples' memory is read only.
+    MemoryWrite,
+    /// `HALT` as a node's action (a graph halts through its control).
+    Halt,
+    /// An `APPLY` of an operation outside [`SUPPORTED`], or with other than two operands.
+    Apply { op: AluOp, args: usize },
+    /// A literal that is not an integer.
+    Literal,
+}
+
+/// The first node of `g` (or of an operation it calls, reported at the calling node) holding a step
+/// this evaluator cannot run.
+pub fn unrunnable(g: &ProgramGraph) -> Option<(usize, Unrunnable)> {
+    // Operation indices are local to this graph. A callee is immutable, so
+    // validating its body twice would traverse its entire call tree again.
+    let mut checked = vec![false; g.operations.len()];
+    let lit = |o: &Operand| matches!(o, Operand::Lit(v) if !matches!(v, Value::Int(_)));
+    for (i, n) in g.nodes.iter().enumerate() {
+        let why = match &n.action {
+            Action::Instr(Instr::Halt) => Some(Unrunnable::Halt),
+            Action::Instr(Instr::Write {
+                target: Target::Mem(_),
+                ..
+            }) => Some(Unrunnable::MemoryWrite),
+            Action::Instr(Instr::Write { src, .. }) => lit(src).then_some(Unrunnable::Literal),
+            Action::Instr(Instr::Read { addr, .. }) => lit(addr).then_some(Unrunnable::Literal),
+            Action::Instr(Instr::Apply { op, args, .. }) => {
+                if args.len() != 2 || !SUPPORTED.contains(op) {
+                    Some(Unrunnable::Apply {
+                        op: *op,
+                        args: args.len(),
+                    })
+                } else {
+                    args.iter().any(lit).then_some(Unrunnable::Literal)
+                }
+            }
+            Action::Call(c) => {
+                // Graph validity checks the index separately.
+                let Some(op) = g.operations.get(c.operation) else {
+                    continue;
+                };
+                if checked[c.operation] {
+                    continue;
+                }
+                if let Some((_, why)) = unrunnable(&op.graph) {
+                    return Some((i, why));
+                }
+                checked[c.operation] = true;
+                None
+            }
+        };
+        if let Some(why) = why {
+            return Some((i, why));
+        }
+    }
+    None
+}
 
 /// `op(x, y)`, or `None` (undefined, or outside `i64`).
 pub fn apply(op: AluOp, x: i64, y: i64) -> Option<i64> {
@@ -96,7 +158,8 @@ fn operand(op: &Operand, regs: &[i64]) -> Option<i64> {
     }
 }
 
-/// Executes `instr` on `regs` (`APPLY` of a supported operation with two operands, or `READ`).
+/// Executes `instr` on `regs` (`APPLY` of a supported operation with two operands, `READ`, or `WRITE` to a
+/// register).
 /// `None`: undefined here (the ALU would fail, a value leaves `i64`, an address is outside
 /// memory) or an instruction this evaluator does not run.
 pub fn execute(instr: &Instr, regs: &mut [i64], memory: &[i64]) -> Option<()> {
@@ -110,6 +173,11 @@ fn execute_in(instr: &Instr, regs: &mut [i64], memory: &Mem) -> Option<()> {
             apply(*op, operand(&args[0], regs)?, operand(&args[1], regs)?)?,
         ),
         Instr::Read { dst, addr } => (dst.0, memory.read(operand(addr, regs)?)?),
+        // a register copy, as the machine writes it
+        Instr::Write {
+            target: Target::Reg(dst),
+            src,
+        } => (dst.0, operand(src, regs)?),
         _ => return None,
     };
     *regs.get_mut(dst)? = value;
@@ -202,9 +270,14 @@ fn results(
 /// The registers `action` writes, if it is one this evaluator runs.
 fn written(action: &Action) -> Option<&[Reg]> {
     match action {
-        Action::Instr(Instr::Apply { dst, .. } | Instr::Read { dst, .. }) => {
-            Some(std::slice::from_ref(dst))
-        }
+        Action::Instr(
+            Instr::Apply { dst, .. }
+            | Instr::Read { dst, .. }
+            | Instr::Write {
+                target: Target::Reg(dst),
+                ..
+            },
+        ) => Some(std::slice::from_ref(dst)),
         Action::Call(c) => Some(&c.dsts),
         Action::Instr(_) => None,
     }
