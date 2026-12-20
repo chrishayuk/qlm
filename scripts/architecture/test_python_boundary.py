@@ -32,6 +32,41 @@ qlm.block.write_sections(out)
             with self.assertRaisesRegex(SystemExit, "New Python debt"):
                 check("base")
 
+    def test_review_of_already_integrated_replacements(self):
+        # Self-contained so removing drivers in future does not break the fixtures.
+        sources = {
+            BASE: "learn.readout_corpus(); learn.native_readout()",
+            EXACT: "learn.exact_corpus(); learn.native_mixture()",
+            "crates/qlm-python/src/native_fit.rs": """
+fn native_readout() { native::readout() }
+fn native_mixture() { native::mixture() }
+fn readout_corpus() { corpus::readout() }
+fn exact_corpus() { corpus::exact() }
+""",
+            "crates/qlm-block/src/fit/native.rs": "pub fn readout() {} pub fn mixture() {}",
+            "crates/qlm-block/src/fit/corpus.rs": "pub fn readout() {} pub fn exact() {}",
+        }
+
+        def read(path):
+            return sources.get(path, "")
+
+        ids = {f"PY-{i:02}" for i in range(1, 7)}
+        self.assertFalse(list(retirement_errors(ids, read, read)))
+        for item in ("PY-07", "PY-08", "PY-09"):
+            self.assertTrue(list(retirement_errors({item}, read, read)))
+        for path, old in [(BASE, "learn.native_readout"), (EXACT, "learn.native_mixture"),
+                          ("crates/qlm-python/src/native_fit.rs", "native::mixture"),
+                          ("crates/qlm-block/src/fit/native.rs", "pub fn readout")]:
+            def broken(p):
+                return read(p).replace(old, "missing") if p == path else read(p)
+            for before, after in [(broken, broken), (read, broken), (broken, read)]:
+                self.assertTrue(list(retirement_errors({"PY-03"}, before, after)), path)
+        for stale in ("m.states(rows)", "import story_files", "from integrity import check"):
+            def remaining(p):
+                return read(p) + ("\n" + stale if p == EXACT else "")
+            self.assertTrue(list(retirement_errors({"PY-03"}, remaining, remaining)))
+        self.assertTrue(list(retirement_errors(ids, lambda _: "", lambda _: "")))
+
     def test_new_paths_helpers_and_aliases(self):
         source = """import mlx.core as mx
 import jax.numpy as jnp

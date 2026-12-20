@@ -11,16 +11,31 @@ jobs:
   answers:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: The PR answers the constitution's questions
-        shell: python
+        shell: python3 -I {0}
         run: |
           import json
           import os
           import re
+          import subprocess
           import sys
 
           with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
-              body = json.load(event)["pull_request"]["body"] or ""
+              pr = json.load(event)["pull_request"]
+          body = pr["body"] or ""
+          changed = subprocess.check_output(
+              ["git", "diff", "--no-renames", "--name-only", "-z", pr["base"]["sha"], "HEAD"],
+              text=True,
+          ).rstrip("\0").split("\0")
+          # Both sides of a rename count. Don't exempt a mixed production and test PR.
+          def documentation_or_test(path):
+              return (path.endswith((".md", ".rst")) or path.startswith(("python/tests/", "tests/"))
+                      or re.match(r"crates/[^/]+/tests/", path))
+          allow_na = all(map(documentation_or_test, changed))
           body = re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.S)
           missing = {
               "What did we unify?", "What did we remove?", "Which principle does this advance?",
@@ -33,7 +48,9 @@ jobs:
               if line.startswith("## "):
                   current = line[3:].strip()
               elif line and not line.startswith("#"):
-                  missing.discard(current)
+                  words = re.sub(r"[^\w]+|_", "", line.casefold())
+                  if words and (allow_na or words not in {"na", "notapplicable"}):
+                      missing.discard(current)
           for heading in sorted(missing):
               print(f"Unanswered question — {heading}")
           sys.exit(bool(missing))
