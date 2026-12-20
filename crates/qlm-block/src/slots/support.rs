@@ -79,8 +79,12 @@ impl ReadScope {
 
 /// Resolve before considering older mentions or a label-only read. A pending
 /// identity has no candidates yet and must still stop the search.
-pub(crate) fn focus_set(g: &Graph, word: u32) -> Result<FocusSet, SlotWriteError> {
-    for &t in g.token_nodes().iter().rev() {
+pub(crate) fn focus_set(
+    g: &Graph,
+    sequence: &[NodeId],
+    word: u32,
+) -> Result<FocusSet, SlotWriteError> {
+    for &t in sequence.iter().rev() {
         if g.token(t) != Some(i64::from(word)) {
             continue;
         }
@@ -124,9 +128,10 @@ pub(crate) fn read_scope(
     exclude: &[u32],
     max_assignments: usize,
 ) -> Result<ReadScope, SlotWriteError> {
+    let sequence = g.token_sequence().map_err(SlotWriteError::Sequence)?;
     let mut sets = Vec::new();
     for &w in focus {
-        if let FocusSet::Referents { mention, members } = focus_set(g, w)? {
+        if let FocusSet::Referents { mention, members } = focus_set(g, &sequence, w)? {
             sets.push((mention, members));
         }
     }
@@ -166,7 +171,7 @@ pub(crate) fn read_scope(
     }
     let mut excluded = Vec::new();
     for &w in exclude {
-        if let FocusSet::Referents { members, .. } = focus_set(g, w)? {
+        if let FocusSet::Referents { members, .. } = focus_set(g, &sequence, w)? {
             excluded.extend(members.into_iter().map(|m| m.0));
         }
     }

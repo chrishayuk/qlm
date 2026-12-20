@@ -714,3 +714,30 @@ mod reconstruction {
         assert_eq!(word(&s, eleventh), Some(22));
     }
 }
+
+#[test]
+fn distinct_unfamiliar_forms_keep_all_occurrences_on_the_live_graph() {
+    use qlm_block::spell::{TextLayer, SENTENCES_1};
+    let m = model();
+    let c = composition(&m, params(&m, 6.0));
+    let mut s = session(&c, &m);
+    let mut base = vocab(&m);
+    base[UNK as usize] = "<unk>".into();
+    let text = TextLayer::open(base, s.spell().unwrap().vocab().clone(), SENTENCES_1).unwrap();
+    for id in text.encode("123 124 123").unwrap() {
+        s.push_from(id, Mode::Observed).unwrap();
+    }
+    {
+        let g = s.document().graph();
+        let nodes = g.token_sequence().unwrap();
+        assert_eq!(nodes.len(), 3);
+        assert_ne!(nodes[0], nodes[2]);
+        let spell = s.spell().unwrap();
+        let forms: Vec<_> = nodes
+            .iter()
+            .map(|&n| spell.token_word(&g, n).unwrap())
+            .collect();
+        assert_eq!(forms, ["123", "124", "123"]);
+    }
+    assert_eq!(s.replay_difference().unwrap(), None);
+}

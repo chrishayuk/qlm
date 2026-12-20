@@ -161,6 +161,24 @@ impl TextLayer {
             .ok_or_else(|| format!("{w:?} is not in the vocabulary, which has no <unk>"))
     }
 
+    /// The same vocabulary decision for prepared sentences and live text.
+    /// Each caller owns its sentence boundaries. Prepared words are already
+    /// segmented and must never be tokenized again.
+    pub(crate) fn append_word(&self, word: &str, out: &mut Vec<u32>) -> Result<(), String> {
+        match &self.spell {
+            Some(sv) => match self.id(word) {
+                Some(i) if Some(i) != self.unk => out.push(i),
+                _ => out.extend(sv.spell(word)),
+            },
+            None => out.push(self.closed_id(word)?),
+        }
+        Ok(())
+    }
+
+    pub(crate) fn into_vocab(self) -> Vec<String> {
+        self.vocab
+    }
+
     /// Text to ids: END at each sentence end; a word outside the vocabulary spelled (open) or
     /// `<unk>` (closed).
     pub fn encode(&self, text: &str) -> Result<Vec<u32>, String> {
@@ -173,13 +191,7 @@ impl TextLayer {
                 }
                 TextWord::Word(w) => w,
             };
-            match &self.spell {
-                Some(sv) => match self.id(&w) {
-                    Some(i) if Some(i) != self.unk => out.push(i),
-                    _ => out.extend(sv.spell(&w)),
-                },
-                None => out.push(self.closed_id(&w)?),
-            }
+            self.append_word(&w, &mut out)?;
         }
         Ok(out)
     }

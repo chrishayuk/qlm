@@ -1,6 +1,7 @@
 //! Acquisition from prepared, whitespace-tokenized text. The source manifest
 //! and its two payloads are verified before any document is exposed. A story
 //! ID identifies one document across the supplied splits, never a referent.
+use crate::spell::TextLayer;
 use qlm_format::sha256_hex;
 use std::{
     collections::{HashMap, HashSet},
@@ -136,18 +137,18 @@ fn vocabulary(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<Vec<String>,
     Ok(pairs.into_iter().map(|(t, _)| t.to_owned()).collect())
 }
 
+// The statistical base has a closed vocabulary. Construct its index once
+// for all splits and use the engine text layer for every vocabulary lookup.
+fn base_text(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<TextLayer, Refusal> {
+    TextLayer::closed(vocabulary(stats, cancel)?).map_err(|_| Refusal::Limit)
+}
+
 fn encode(
     stories: &Stories,
-    vocab: &[String],
+    text: &TextLayer,
     mut sentences: usize,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Documents, Refusal> {
-    let words: HashMap<_, _> = vocab
-        .iter()
-        .enumerate()
-        .map(|(i, w)| (w.as_str(), i as u32))
-        .collect();
-    let unk = *words.get(UNKNOWN).ok_or(Refusal::MissingUnknown)?;
     if sentences == 0 {
         return Err(Refusal::Limit);
     }
@@ -157,16 +158,16 @@ fn encode(
             return Err(Refusal::Cancelled);
         }
         let n = story.len().min(sentences);
-        out.push(
-            story[..n]
-                .iter()
-                .map(|s| {
-                    s.split_whitespace()
-                        .map(|w| words.get(w).copied().unwrap_or(unk))
-                        .collect()
-                })
-                .collect(),
-        );
+        let mut document = Vec::with_capacity(n);
+        for sentence in &story[..n] {
+            let mut ids = Vec::new();
+            for word in sentence.split_whitespace() {
+                text.append_word(word, &mut ids)
+                    .map_err(|_| Refusal::MissingUnknown)?;
+            }
+            document.push(ids);
+        }
+        out.push(document);
         sentences -= n;
         if sentences == 0 {
             break;
@@ -193,14 +194,14 @@ pub fn readout(
     let mut seen = HashSet::new();
     let stats = load(statistics, &mut seen, cancel)?;
     let rows = load(readout, &mut seen, cancel)?;
-    let vocab = vocabulary(&stats, cancel)?;
-    let statistics = encode(&stats, &vocab, stats_limit.unwrap_or(usize::MAX), cancel)?
+    let text = base_text(&stats, cancel)?;
+    let statistics = encode(&stats, &text, stats_limit.unwrap_or(usize::MAX), cancel)?
         .into_iter()
         .flatten()
         .collect();
-    let readout = encode(&rows, &vocab, readout_limit, cancel)?;
+    let readout = encode(&rows, &text, readout_limit, cancel)?;
     Ok(ReadoutCorpus {
-        vocab,
+        vocab: text.into_vocab(),
         statistics,
         readout,
     })
@@ -250,17 +251,17 @@ pub fn exact(
     let mut stats = load(statistics, &mut seen, cancel)?;
     let rows = load(readout, &mut seen, cancel)?;
     let held = load(heldout, &mut seen, cancel)?;
-    let vocab = vocabulary(&stats, cancel)?;
+    let text = base_text(&stats, cancel)?;
     // The model reserves the first ID after the encoded vocabulary for END.
-    let end = u32::try_from(vocab.len()).map_err(|_| Refusal::Limit)?;
+    let end = text.end();
     let prefix = vec![end];
-    let mut held = encode(&held, &vocab, usize::MAX, cancel)?
+    let mut held = encode(&held, &text, usize::MAX, cancel)?
         .into_iter()
         .peekable();
     let train = take(&mut held, positions)?;
     let check = take(&mut held, positions)?;
     stats.extend(rows);
-    let docs = encode(&stats, &vocab, usize::MAX, cancel)?;
+    let docs = encode(&stats, &text, usize::MAX, cancel)?;
     let mut memory = Vec::with_capacity(docs.len());
     for doc in docs {
         if cancel() {
@@ -274,7 +275,7 @@ pub fn exact(
         memory.push(tokens);
     }
     Ok(ExactCorpus {
-        vocab,
+        vocab: text.into_vocab(),
         memory,
         prefix,
         train,
@@ -308,6 +309,30 @@ mod tests {
         );
         assert_eq!(vocabulary(&rows, &|| false), Err(Refusal::MissingUnknown));
         assert_eq!(vocabulary(&rows, &|| true), Err(Refusal::Cancelled));
+    }
+
+    #[test]
+    fn prepared_forms_follow_the_live_spelling_contract_without_resegmentation() {
+        use crate::spell::{SpellVocab, SENTENCES_1};
+        let vocab = vec!["gave".into(), "<unk>".into(), "a-b".into()];
+        let spell =
+            SpellVocab::new(4, 1, "abcdefghijklmnopqrstuvwxyz?".chars().collect(), 26).unwrap();
+        let text = TextLayer::open(vocab.clone(), spell, SENTENCES_1).unwrap();
+        let rows = vec![
+            (5, vec!["zorvik gave elmina".into(), "zorvik".into()]),
+            (8, vec!["a-b".into()]),
+        ];
+        let docs = encode(&rows, &text, 3, &|| false).unwrap();
+        assert_eq!(docs[0][0], text.encode("zorvik gave elmina").unwrap());
+        assert_eq!(docs[0][1], text.encode("zorvik").unwrap());
+        assert_eq!(text.decode(&docs[0][0]).unwrap(), "zorvik gave elmina");
+        assert_ne!(docs[0][1], text.encode("elmina").unwrap());
+        assert_eq!(docs[1], [vec![2]]);
+        let base = TextLayer::closed(vocab).unwrap();
+        assert_eq!(
+            encode(&rows, &base, 3, &|| false).unwrap()[0],
+            [vec![1, 0, 1], vec![1]]
+        );
     }
 
     #[test]

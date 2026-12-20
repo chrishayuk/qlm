@@ -219,12 +219,18 @@ enum Source {
     Text,
 }
 
+#[derive(Clone, Copy)]
+struct Binding {
+    mention: NodeId,
+    operand: NodeId,
+}
+
 struct Segment {
     range: Range<usize>,
     source: Source,
     mentions: Vec<Mention>,
-    /// Each mention's node (Source::Graph: the mention or the Result it is; otherwise none yet).
-    nodes: Vec<Option<NodeId>>,
+    /// The mention and the operand it currently supplies, in segment order.
+    nodes: Vec<Option<Binding>>,
 }
 
 /// A frame's state as a read takes it: the frame's words, its text and tokens, its records, and each record's node on
@@ -240,6 +246,17 @@ pub(crate) struct FrameState {
     segments: Vec<Segment>,
     /// Each record's (segment, mention).
     from: Vec<(usize, usize)>,
+}
+
+impl FrameState {
+    /// Preserve record order, including repeated uses. An open segment has no
+    /// written binding. Only a resolved identity replaces its mention as input.
+    pub(crate) fn resolved_uses(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.from.iter().filter_map(|&(s, m)| {
+            let b = self.segments[s].nodes[m]?;
+            (b.operand != b.mention).then_some(b.mention)
+        })
+    }
 }
 
 impl NumericStep {
@@ -300,7 +317,10 @@ impl NumericStep {
         let q = question(&views, lex);
         let recs = frame_records(&views, lex);
         let from: Vec<(usize, usize)> = recs.iter().map(|r| (r.segment, r.mention)).collect();
-        let nodes = from.iter().map(|&(s, m)| segments[s].nodes[m]).collect();
+        let nodes = from
+            .iter()
+            .map(|&(s, m)| segments[s].nodes[m].map(|b| b.operand))
+            .collect();
         let record_words = (recs.iter())
             .map(|r| tokens_at[segments[r.segment].range.start + r.record.position].word)
             .collect();
@@ -373,7 +393,7 @@ impl NumericStep {
                 })
                 .collect();
             let types = (&qt, &mt, seg_t);
-            let written: Vec<Option<NodeId>> =
+            let written: Vec<Option<Binding>> =
                 write_segment(g, types, &segment, nodes[last.word], mark)
                     .map_err(|e| match e {
                         WriteRefusal::Budget(_) => String::from(room),
@@ -381,14 +401,19 @@ impl NumericStep {
                     })?
                     .into_iter()
                     .zip(&identities)
-                    .map(|(n, held)| Some(operand(n, held)))
+                    .map(|(n, held)| {
+                        Some(Binding {
+                            mention: n,
+                            operand: operand(n, held),
+                        })
+                    })
                     .collect();
             let seg = &mut f.segments[si];
             seg.source = Source::Graph;
             seg.nodes = written;
         }
         for (i, &(s, m)) in f.from.iter().enumerate() {
-            f.nodes[i] = f.segments[s].nodes[m];
+            f.nodes[i] = f.segments[s].nodes[m].map(|b| b.operand);
         }
         Ok(())
     }
@@ -429,11 +454,11 @@ impl NumericStep {
         t: &MentionTypes,
         tokens_at: &[At],
         s: Range<usize>,
-    ) -> Result<Vec<(Mention, Option<NodeId>)>, String> {
+    ) -> Result<Vec<(Mention, Option<Binding>)>, String> {
         let qt = QuantityTypes::lookup(g).ok_or("mentions without quantity types")?;
         let nodes = g.token_nodes();
         let (first, last) = (tokens_at[s.start].word, tokens_at[s.end - 1].word);
-        let mut out: Vec<(usize, Mention, Option<NodeId>)> = Vec::new();
+        let mut out: Vec<(usize, Mention, Option<Binding>)> = Vec::new();
         for w in first..=last {
             for e in g.edges(nodes[w], t.mentions) {
                 let m = e.dst;
@@ -477,7 +502,14 @@ impl NumericStep {
                     word: flag(t.word),
                     skip_in_question: flag(t.skip),
                 };
-                out.push((k, mention, Some(node)));
+                out.push((
+                    k,
+                    mention,
+                    Some(Binding {
+                        mention: m,
+                        operand: node,
+                    }),
+                ));
             }
         }
         out.sort_by_key(|x| x.0);

@@ -559,3 +559,52 @@ fn a_saying_with_no_supported_explanation_refuses_the_read_never_uniform_weights
     let e = r.expect_err("the 7's mention has no supported identity");
     assert!(e.contains(UNSUPPORTED_REFUSED), "{e}");
 }
+
+#[test]
+fn changing_one_use_invalidates_its_offer_without_invalidating_shared_arithmetic() {
+    use qlm_block::cycle::{identity, selection::is_eligible};
+    let mut s = session();
+    push_words(&mut s, &QUESTION);
+    let m = mention_at(&s, 2);
+    let (source, other, pin) = {
+        let mut g = s.document().graph_mut();
+        let t = QuantityTypes::intern(&mut g);
+        let make = |g: &mut Graph| {
+            let n = write_result(
+                g,
+                (t.value, t.derived_from),
+                Value::int(3),
+                &[],
+                Provenance {
+                    mode: Mode::Supplied,
+                    by: None,
+                    op: "ADD".into(),
+                },
+            )
+            .unwrap();
+            g.set_attr(n, t.committed, Value::Bool(true)).unwrap();
+            n
+        };
+        let (source, other) = (make(&mut g), make(&mut g));
+        identify(&mut g, m, &[source], IdentityReason::Said);
+        (source, other, identity::revision(&g, m).unwrap().unwrap())
+    };
+    push_words(&mut s, &ANSWER);
+    let goal = s.reads().pop().unwrap().goal;
+    let mut g = s.document().graph_mut();
+    let t = QuantityTypes::lookup(&g).unwrap();
+    assert_eq!(g.edges(goal, t.candidate)[0].dst, source);
+    assert!(is_eligible(&g, goal).unwrap());
+    identify(&mut g, m, &[other], IdentityReason::Intervention);
+    assert!(!is_eligible(&g, goal).unwrap());
+    assert!(is_eligible(&g, source).unwrap());
+    assert!(is_eligible(&g, other).unwrap());
+    assert_eq!(
+        g.edges(goal, t.derived_from)
+            .iter()
+            .map(|e| e.dst)
+            .collect::<Vec<_>>(),
+        [m, pin]
+    );
+    assert_eq!(g.edges(goal, t.candidate)[0].dst, source);
+}
