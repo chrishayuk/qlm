@@ -8,6 +8,8 @@
 demonstrated learned relational computation in a bounded setting. The next
 milestone is a dependable engine revision for subsequent research.
 
+See the [completion queue and daily report](docs/architecture/stable-queue.md) for owners, archived tests and review order.
+
 ### Acceptance criteria
 
 Check each item against the same proposed main commit. Link the failing
