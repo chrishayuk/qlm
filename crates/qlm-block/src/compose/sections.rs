@@ -27,6 +27,9 @@ impl Composition {
     /// boost, more than one mask term), the slot stage without its decision rules, or the spell stage
     /// without its section. A composition without the open vocabulary has no unknown token.
     pub fn from_sections(s: Sections, vocab: &[String]) -> Result<Composition, String> {
+        if s.occurrences.is_some() {
+            s.check().map_err(|e| e.to_string())?;
+        }
         let v1 = vocab.len() + 1;
         let end = vocab.len() as u32;
         let Sections {
@@ -49,7 +52,7 @@ impl Composition {
         if composition.is_empty() {
             return Err("the checkpoint has no composition section".into());
         }
-        let mut stages = Vec::new();
+        let mut stages: Vec<StageConfig> = Vec::new();
         // per listed stage: how many composed stages there are once it is in place
         let mut placed: Vec<(CompositionStage, usize)> = Vec::new();
         let mut data = ComposeData::default();
@@ -63,14 +66,25 @@ impl Composition {
                     let read = occurrences.as_ref().ok_or("missing occurrence policy")?;
                     read.check_vocab(vocab)?;
                     data.order = super::order_of(
-                        0,
+                        stages.len(),
                         [(
-                            Some(0),
+                            Some(stages.len()),
                             PlacedStep {
                                 rows: false,
                                 reads: vec![],
                                 name: crate::occurrence::NAME.into(),
-                                from: super::STEPS_BASE.into(),
+                                from: match stages.as_slice() {
+                                    [] => super::STEPS_BASE.into(),
+                                    [stage @ StageConfig::Exact(_)] => {
+                                        Self::stage_output(stage.kind())
+                                    }
+                                    _ => {
+                                        return Err(
+                                            "occurrence read requires the base or exact stage"
+                                                .into(),
+                                        )
+                                    }
+                                },
                                 to: "prediction/occurrence".into(),
                                 op: StepOperator::Occurrences(Arc::new(read.clone())),
                             },

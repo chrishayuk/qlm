@@ -31,6 +31,18 @@ pub struct Binding {
 impl Read {
     pub(crate) fn check_vocab(&self, vocab: &[String]) -> Result<(), ReadError> {
         self.check(vocab.len() + 1)?;
+        if self.text == crate::spell::SENTENCES_1 {
+            if vocab.iter().any(String::is_empty)
+                || vocab
+                    .iter()
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+                    != vocab.len()
+            {
+                return Err("invalid vocabulary".into());
+            }
+            return Ok(());
+        }
         let Some((last, known)) = vocab.split_last() else {
             return Err("empty occurrence vocabulary".into());
         };
@@ -56,7 +68,20 @@ impl Read {
         prompt: &str,
     ) -> Result<Option<Binding>, ReadError> {
         self.check(text.n_ids())?;
-        if text.name() != self.text || text.vocab().last().map(String::as_str) != Some(RESIDUAL) {
+        if text.name() != self.text {
+            return Err("wrong text policy".into());
+        }
+        if text.name() == crate::spell::SENTENCES_1 {
+            if text
+                .tokens(prompt)
+                .iter()
+                .any(|word| text.id(word).is_none())
+            {
+                return Err(ReadError::UnboundSurface);
+            }
+            return Ok(None);
+        }
+        if text.vocab().last().map(String::as_str) != Some(RESIDUAL) {
             return Err("wrong text policy".into());
         }
         let words = text.tokens(prompt);

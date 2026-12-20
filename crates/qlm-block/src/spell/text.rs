@@ -59,10 +59,13 @@ impl TextLayer {
     ) -> Result<Self, String> {
         match &sections.occurrences {
             Some(read) => {
-                if sections.spell.is_some() || read.text != Self::DOCUMENT_1 {
+                if sections.spell.is_some() {
                     return Err("invalid occurrence text layer".into());
                 }
-                Self::closed_named(vocab, &read.text)
+                read.check_vocab(&vocab)?;
+                let mut layer = Self::closed_named(vocab, &read.text)?;
+                layer.unk = None;
+                Ok(layer)
             }
             None => Self::of_checkpoint(vocab, sections.spell.as_ref()),
         }

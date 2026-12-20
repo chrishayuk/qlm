@@ -3,7 +3,7 @@
 //! witnesses belong to the same observed document. No latent assignments
 //! are pooled by this operator.
 use crate::cycle::{
-    selection::Empty, GraphWrite, Opens, Operator, Output, Physical, Place, ReadProposal, Scale,
+    selection::Empty, GraphWrite, Opens, Operator, Output, Physical, Place, ReadProposal,
     Selection, Settlement,
 };
 use crate::mix::Floor;
@@ -247,10 +247,9 @@ impl Observation {
             .iter()
             .zip(mass)
             .filter(|(_, m)| *m > 0.)
-            .map(|(&word, m)| (word as usize, m / z))
-            .collect();
-        let proposal =
-            ReadProposal::new(z / (1. + z), terms, Scale::Gate).map_err(ReadError::Selection)?;
+            .map(|(&word, m)| (word, m / z));
+        let proposal = crate::copy_read::compute::copy_proposal(z / (1. + z), terms)
+            .map_err(ReadError::Selection)?;
         Ok(Some(proposal))
     }
     pub(crate) fn predict(
@@ -296,9 +295,14 @@ impl Read {
 
     pub fn check(&self, width: usize) -> Result<(), ReadError> {
         let p = &self.policy;
-        let valid = |c: Condition| c.back < CONTEXT && (c.symbol as usize) < width - 2;
+        let symbols =
+            width.saturating_sub(1 + usize::from(self.text == crate::TextLayer::DOCUMENT_1));
+        let valid = |c: Condition| c.back < CONTEXT && (c.symbol as usize) < symbols;
         if self.version != 1
-            || self.text != crate::TextLayer::DOCUMENT_1
+            || !matches!(
+                self.text.as_str(),
+                crate::TextLayer::DOCUMENT_1 | crate::spell::SENTENCES_1
+            )
             || self
                 .weights
                 .iter()
@@ -320,6 +324,18 @@ impl Read {
         }
         Ok(())
     }
+    /// Physical bound for a session at the declared token budget. One
+    /// destination per source and address. Smaller explicit limits still refuse.
+    pub fn allowance(&self) -> crate::compose::StepAllowance {
+        let base = crate::compose::StepAllowance::STANDARD;
+        let addresses = self.addresses().len() as u64;
+        crate::compose::StepAllowance {
+            nodes_per_token: base.nodes_per_token.max(3 + addresses),
+            held_per_token: base.held_per_token.max(4 + 2 * addresses),
+            ..base
+        }
+    }
+
     fn addresses(&self) -> BTreeSet<usize> {
         self.policy.rules.iter().map(|r| r.address).collect()
     }

@@ -185,6 +185,24 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(out)
     }
 
+    /// Observe the actual input of the terminal occurrence read. Acquisition
+    /// may vary its policy, but cannot reconstruct or substitute upstream scores.
+    pub(crate) fn occurrence_input(&mut self) -> Result<Vec<f64>, String> {
+        use crate::compose::steps::{PlacedStep, StepOperator};
+        let row = std::cell::RefCell::new(None);
+        let observe = |_: &qlm_wgraph::Graph, _, _, step: &PlacedStep, input: &[f64], _: &[f64]| {
+            if matches!(step.op, StepOperator::Occurrences(_))
+                && row.replace(Some(input.to_vec())).is_some()
+            {
+                return Err("duplicate occurrence read".into());
+            }
+            Ok(())
+        };
+        self.next_observed(Some(&observe))?;
+        row.into_inner()
+            .ok_or_else(|| "no fresh occurrence input".into())
+    }
+
     /// Observe one ordinary exact-only transition. The same graph lookup
     /// and reduction must reproduce the actual output at every position.
     pub(crate) fn exact_inputs(&mut self) -> Result<(Vec<f64>, Vec<f64>), String> {

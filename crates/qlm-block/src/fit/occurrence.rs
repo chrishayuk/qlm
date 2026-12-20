@@ -94,8 +94,7 @@ fn count_bits(counts: &BTreeMap<String, usize>) -> usize {
     HEADER_BITS + 8 * bytes
 }
 struct Search<'a> {
-    obs: Vec<(Observation, usize)>,
-    base: Vec<f64>,
+    obs: Vec<(Observation, usize, Vec<f64>)>,
     bits: usize,
     symbols: usize,
     limits: Limits,
@@ -114,11 +113,11 @@ impl Search<'_> {
             return Err(Refusal::Limit("trials"));
         }
         let mut loss = 0.;
-        for (obs, y) in &self.obs {
+        for (obs, y, base) in &self.obs {
             if (self.cancel)() {
                 return Err(Refusal::Cancelled);
             }
-            let row = obs.predict(&p, &WEIGHTS, &self.base, |_| {})?;
+            let row = obs.predict(&p, &WEIGHTS, base, |_| {})?;
             loss -= row[*y] / std::f64::consts::LN_2;
         }
         if !loss.is_finite() || loss < 0. {
@@ -340,77 +339,32 @@ pub fn acquire(
     if docs.is_empty() {
         return Err(Refusal::Empty);
     }
-    let symbols = counts.len();
     counts.insert(String::new(), docs.len());
     let population = format!("{:x}", Sha256::digest(raw.as_bytes()));
     let provenance = json!({"writer":"occurrence-read/1","sources":[{"path":"corpus","sha256":population}],"limits":limits});
     let model = base(&counts, provenance)?;
-    let layer = crate::TextLayer::closed_named(model.vocab.clone(), segmentation.name())?;
-    let width = layer.n_ids();
-    let m = Arc::new(Model::from_checkpoint_base_only(
-        &model.parts(Default::default(), policies()),
-    )?);
-    let mut read = Read {
-        version: 1,
-        text: segmentation.name().into(),
-        weights: WEIGHTS,
-        policy: Policy::default(),
-        max_tokens: limits.tokens,
-        max_paths: limits.paths,
-        width,
-    };
-    // Union of candidate write distances for frozen observations. No
-    // candidate predictions, activations or winners are supplied.
-    read.policy.rules = (0..SIDE)
-        .map(|d| Rule {
-            address: d * SIDE,
-            weight: 0,
-            when: None,
-        })
-        .collect();
-    let composition = Composition::from_sections(sections(read.clone()), &model.vocab)?;
-    let mut obs = Vec::new();
-    let mut prior = None;
-    for doc in docs {
-        let mut s = composition.session(m.clone(), crate::Policy::Threshold, limits.tokens)?;
-        for y in layer.encode_document(doc).map_err(Refusal::Encoding)? {
-            if cancel() {
-                return Err(Refusal::Cancelled);
-            }
-            let lp = s.base().next_log_probs();
-            if prior.as_ref().is_some_and(|v| v != &lp) {
-                return Err(Refusal::InvalidPrior);
-            }
-            prior = Some(lp);
-            let f = Observation::gather(&s.document().graph(), 0..ADDRESSES, limits.paths)?;
-            obs.push((f, y as usize));
-            if y != layer.end() {
-                s.push_unscored_from(y, qlm_wgraph::Mode::Observed)?;
-            }
-        }
-    }
-    let bits = count_bits(&counts);
-    let mut search = Search {
-        obs,
-        base: prior.ok_or(Refusal::Empty)?,
-        bits,
-        symbols,
+    let fit = fit_documents(
+        &model,
+        Sections::default(),
+        docs,
         limits,
-        trials: 0,
+        count_bits(&counts),
         cancel,
         record,
-    };
-    let (winner, stop) = search.run()?;
-    read.policy = winner.policy.clone();
+    )?;
     Ok(Acquired {
         model,
-        read,
+        read: fit.read,
         population,
-        trials: search.trials,
-        winner,
-        stop,
+        trials: fit.trials,
+        winner: fit.winner,
+        stop: fit.stop,
     })
 }
+
+mod composed;
+use composed::fit_documents;
+pub use composed::{fit_on, Estimate};
 
 #[cfg(test)]
 #[path = "occurrence_tests.rs"]

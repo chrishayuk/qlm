@@ -1,7 +1,7 @@
 # Occurrence acquisition development gate
 
-This standalone research family tests whether one bounded read can be acquired, saved and executed through
-the ordinary composition. It admits no slot or semantic identity section. It makes no
+The bounded occurrence read can be acquired over the live rows of an ordinary native
+exact mixture. The raw-document CLI uses the same search with an empirical base. It admits no slot or semantic identity section. It makes no
 claim about the frequency of useful semantic reads in an existing model.
 
 ## Reproduce with synthetic data
@@ -26,7 +26,7 @@ winner and stop separately. Protect the binary, corpus and checkpoint hashes.
 
 ## What the model learns
 
-One UTF-8 line is one document. Case is preserved, ASCII punctuation is tokenized
+For the empirical configuration one UTF-8 line is one document. Case is preserved, ASCII punctuation is tokenized
 individually, and ASCII whitespace separates words. The prior is an empirical
 distribution mixed equally with a spelling prior. The spelling component reserves
 half its mass for END and assigns a spelling of b bytes probability 0.5 × 2^(-9b).
@@ -83,13 +83,33 @@ and the Playground's experimental path cannot supply runtime state or decisions.
 
 ## Scope and evidence
 
-The [rule 9 register](status.md#occurrence-and-sequence-audit) limits this family to a
-constant F0 bias prior and a single occurrence stage. Ordinary composed execution
-does not imply composition with a varying base. The existing copy operator scores
-immediate successors with dense keys. Its successor relation alone cannot redirect
-a distance-two link, select an older query and apply a separately learned veto.
-The adjacent case overlaps. Preserve the existing copy operator until the shared
-addressing and replacement tests pass.
+Run `cargo test --locked -p qlm-block --test native_write acquired_read_composes`.
+The fixture fits on a native F1 model with exact memory and a log-linear mixture.
+The Rust API `fit::occurrence::fit_on` takes fitted parts, the upstream sections,
+raw text and caller budgets. It observes the distribution immediately before
+the occurrence operator on each normal session transition. This lets one
+search score changing context distributions. The input row includes every
+earlier stage and excludes the provisional occurrence proposal. The upstream
+description is fixed across candidates and excluded from the incremental cost.
+
+Append the resulting read as the terminal stage and persist through
+`sections::write_native`. The fixture reloads that checkpoint, compares the
+multi-sentence training loss bit for bit at the same 12-token limit, removes each read independently and requires both
+to affect the same prediction. A sham leaves the prediction unchanged.
+Redirecting one learned successor reduces its old outcome and increases its new
+one. Undo restores all probability bits and each edited state passes replay.
+The CLI and acquisition use `Read::allowance()` to bound the number of nodes
+visited per token from the distinct addresses. Direct callers use
+`session.with_allowance(read.allowance())` for that same budget. A smaller
+allowance can refuse. Both paths still enforce the explicit token and path caps.
+
+The [rule 9 register](status.md#occurrence-and-sequence-audit) tracks overlap
+with dense copy. Both use the same gated copy proposal and Selection. Dense
+copy requires a predecessor, scores immediate successors using projected
+context and uses a running gate. The acquired policy also admits the first
+source, earlier queries, editable non-adjacent destinations and conditional
+vetoes. Summing repeated symbols before scaling by the gate changes rounding,
+so the occurrence read retains separate terms through projection.
 
 The WRRU-004-D growth protocol supplies the search biases for codec 1. Three bits
 per axis select one of eight distances and eight recencies. A two-bit index selects
@@ -107,8 +127,9 @@ A veto costs seven bits before its condition. Each condition costs two bits plus
 the ceiling of log2 of the observed symbol count. The charge is independent of
 the checkpoint serializer.
 
-Acquisition, expansion and ordinary prompts use TextLayer with the declared
-`document/1` policy. Case and punctuation are significant. Explicit document
+Acquisition and ordinary prompts use TextLayer. Combined exact-memory models
+use `sentences/1` and refuse unbound words before observation. The empirical
+configuration declares `document/1` and binds novel forms in the visible prefix. Case and punctuation are significant. Explicit document
 close contributes one END. This policy discards whitespace. Lossless source
 attachment is still required before native-0b. Earlier draft checkpoints missing
 the text policy or weight values are refused.

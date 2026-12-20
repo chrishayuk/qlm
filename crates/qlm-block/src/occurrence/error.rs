@@ -4,6 +4,7 @@ use qlm_wgraph::StateError;
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReadError {
     TokenLimit,
+    UnboundSurface,
     Graph(StateError),
     Selection(SelectionError),
     Invalid(&'static str),

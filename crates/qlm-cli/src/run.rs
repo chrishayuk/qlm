@@ -229,7 +229,12 @@ impl Loaded {
         let runtime = bound.as_ref().unwrap_or(self);
         let mut s = (runtime.composition)
             .session(runtime.model.clone(), Policy::Threshold, runtime.max_tokens)?
-            .with_allowance(StepAllowance::STANDARD);
+            .with_allowance(
+                runtime
+                    .occurrences
+                    .as_ref()
+                    .map_or(StepAllowance::STANDARD, |read| read.allowance()),
+            );
         if let Some(a) = admission {
             s = s.with_admission(a).map_err(|e| e.to_string())?;
         }

@@ -40,6 +40,31 @@ fn sourced(p: &Value) -> bool {
         })
 }
 
+/// The shared admission boundary for native acquisition and writing. Check
+/// all supplied section names before a consumer can discard a section.
+pub(crate) fn check_parts(model: &NativeModel, sections: &Sections) -> Result<()> {
+    if let Some(k) = native_config::WRITER_KEYS
+        .iter()
+        .find(|k| model.config.contains_key(**k))
+    {
+        return bad(format!("the model config holds {k}, which the writer sets"));
+    }
+    native_config::check(&model.config)?;
+    native_config::check_admitted(&model.config)?;
+    // the sections given, by name, before anything else reads them: format 3 admits the reads of NATIVE_READS
+    // (their content is checked on the assembled config below)
+    let (given, _) = sections.to_parts(&model.vocab)?;
+    for (n, _) in given {
+        native_config::check_admitted_name(n)?;
+    }
+    if !sourced(&model.provenance) {
+        return bad(format!(
+            "provenance of the model ({MODEL_PROVENANCE}): an object with \"writer\" and \"sources\" [{{\"path\", \"sha256\"}}]"
+        ));
+    }
+    Ok(())
+}
+
 /// Write a format-3 checkpoint at `out`: `model`, with its `sections` (format 3 admits the base model's language-only
 /// stages, the reads of [`super::NATIVE_READS`] and null policies; anything else is refused:
 /// [`native_config::check_admitted`]), `policies` as `config.policies`, per-section `provenance` as for [`super::write`], `dependencies`
@@ -61,25 +86,7 @@ pub fn write_native(
     out: impl AsRef<Path>,
     created: &str,
 ) -> Result<String> {
-    if let Some(k) = native_config::WRITER_KEYS
-        .iter()
-        .find(|k| model.config.contains_key(**k))
-    {
-        return bad(format!("the model config holds {k}, which the writer sets"));
-    }
-    native_config::check(&model.config)?;
-    native_config::check_admitted(&model.config)?;
-    // the sections given, by name, before anything else reads them: format 3 admits the reads of NATIVE_READS
-    // (their content is checked on the assembled config below)
-    let (given, _) = sections.to_parts(&model.vocab)?;
-    for (n, _) in given {
-        native_config::check_admitted_name(n)?;
-    }
-    if !sourced(&model.provenance) {
-        return bad(format!(
-            "provenance of the model ({MODEL_PROVENANCE}): an object with \"writer\" and \"sources\" [{{\"path\", \"sha256\"}}]"
-        ));
-    }
+    check_parts(model, sections)?;
     let deps = Dependency::manifest(dependencies)?;
     let parts = model.parts(out.as_ref().into(), policies);
     let m = Model::from_checkpoint_base_only(&parts)?;

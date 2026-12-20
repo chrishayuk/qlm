@@ -214,8 +214,15 @@ impl Sections {
         if let Some(r) = &self.occurrences {
             r.check(r.width)
                 .map_err(|_| crate::occurrence::invalid_policy())?;
-            if self.composition != [CompositionStage::Occurrences] || !self.steps.is_empty() {
-                return bad("occurrence step requires its declared order");
+            let admitted = match self.composition.as_slice() {
+                [CompositionStage::Occurrences] => true,
+                [CompositionStage::ExactMemory, CompositionStage::Occurrences] => {
+                    r.text == crate::spell::SENTENCES_1
+                }
+                _ => false,
+            };
+            if !admitted || !self.steps.is_empty() {
+                return Err(crate::occurrence::invalid_policy());
             }
         }
         let has = |s: CompositionStage| match s {
