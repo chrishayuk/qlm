@@ -60,6 +60,7 @@ mod sections;
 mod session;
 pub mod slot_edit;
 mod slot_step;
+pub mod source;
 mod spell_step;
 mod steps;
 mod trace;
