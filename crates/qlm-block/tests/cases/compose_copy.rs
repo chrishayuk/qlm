@@ -305,7 +305,7 @@ fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
     let before = counts(&s);
     // a generated spelled word: inside it the step is silent and nothing of the copy's is written
     let v = s.spell().unwrap().vocab().clone();
-    let ch = |x: char| v.first_char_id() + v.symbol(x) as u32;
+    let ch = |x: char| v.first_char_id() + v.symbol(x).unwrap() as u32;
     for (i, t) in [v.spell_id(), ch('1'), ch('2')].into_iter().enumerate() {
         s.push_from(t, Mode::Statistical).unwrap();
         plain.push_from(t, Mode::Statistical).unwrap();
@@ -351,7 +351,7 @@ fn a_spelled_word_pushed_without_reads_settles_the_copy_read() {
     let c = composition(&m, params(&m, 6.0));
     let (mut read, mut pushed) = (session(&c, &m), session(&c, &m));
     let v = read.spell().unwrap().vocab().clone();
-    let ch = |x: char| v.first_char_id() + v.symbol(x) as u32;
+    let ch = |x: char| v.first_char_id() + v.symbol(x).unwrap() as u32;
     let mut ids: Vec<(u32, Mode)> = pushes(&m).into_iter().take(12).collect();
     for word in [['1', '2'], ['2', '1'], ['1', '2']] {
         ids.push((v.spell_id(), Mode::Observed));

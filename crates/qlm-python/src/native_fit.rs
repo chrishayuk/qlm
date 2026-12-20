@@ -34,6 +34,9 @@ fn corpus_error(reason: corpus::Refusal) -> PyErr {
         OutOfOrder(row) => StoryOrderError::new_err(row),
         Overlap(id) => StoryOverlap::new_err(id),
         Empty => EmptyCorpus::new_err("Empty"),
+        UnsupportedCharacter(c) => {
+            crate::spell::encode_error(qlm_block::spell::EncodeError::UnsupportedCharacter(c))
+        }
         MissingUnknown => self::MissingUnknown::new_err("MissingUnknown"),
         Limit => CorpusLimit::new_err("Limit"),
         Cancelled => CorpusCancelled::new_err("Cancelled"),

@@ -36,7 +36,7 @@ fn ctx_symbols(v: &SpellVocab, s: &str) -> Vec<u16> {
             if c == '^' {
                 CharNgram::BOW
             } else {
-                v.symbol(c) as u16
+                v.symbol(c).unwrap() as u16
             }
         })
         .collect()
@@ -53,8 +53,23 @@ fn sessions_match_the_reference() {
             .unwrap()
             .iter()
             .map(|w| {
-                let s = w.as_str().unwrap();
-                (s.chars().map(|ch| v.symbol(ch) as u16).collect(), 1.0)
+                // The frozen reference counted eé as e?. Verify its historical
+                // numerical tables with those literal symbols, and independently
+                // require lossless encoding to reject the original spelling.
+                let s = match w.as_str().unwrap() {
+                    "eé" => {
+                        assert_eq!(
+                            v.spell("eé"),
+                            Err(qlm_block::spell::EncodeError::UnsupportedCharacter('é'))
+                        );
+                        "e?"
+                    }
+                    word => word,
+                };
+                (
+                    s.chars().map(|ch| v.symbol(ch).unwrap() as u16).collect(),
+                    1.0,
+                )
             })
             .collect();
         let ng = CharNgram::count(&words, order, v.n_sym()).unwrap();
@@ -135,8 +150,12 @@ fn token_extension_and_spelling() {
         (v.spell_id(), v.eow_id(), v.first_char_id(), v.len()),
         (5, 6, 7, 11)
     );
-    assert_eq!(v.spell("abz"), vec![5, 7, 8, 10, 6], "z falls back to ?");
-    assert_eq!(v.symbol('?'), 3);
+    assert_eq!(
+        v.spell("abz"),
+        Err(qlm_block::spell::EncodeError::UnsupportedCharacter('z'))
+    );
+    assert_eq!(v.spell("ab?").unwrap(), vec![5, 7, 8, 10, 6]);
+    assert_eq!(v.symbol('?'), Ok(3));
     assert_eq!(v.spelled_words(&[0, 5, 7, 8, 6, 2, 5, 9]), vec!["ab", "c"]);
     assert_eq!(v.char_symbol(6), None);
 }

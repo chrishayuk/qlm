@@ -3,7 +3,7 @@
 //!
 //! - **Token extension** ([`SpellVocab`]): ids appended after the base's V ids: SPELL = V,
 //!   EOW = V + 1, then one id per character symbol of an alphabet (data). A character outside
-//!   the alphabet maps to its fallback symbol. A spelled word is [SPELL, c1, ..., ck, EOW].
+//!   the alphabet is refused before a spelling is emitted. A spelled word is [SPELL, c1, ..., ck, EOW].
 //! - **Character n-gram** ([`CharNgram`]): interpolated Witten-Bell over character symbols and
 //!   an end-of-word symbol, with a begin-of-word context marker; its tables are data (counted
 //!   from word spellings by [`CharNgram::count`], or supplied).
@@ -25,6 +25,27 @@ pub use ngram::CharNgram;
 pub use session::{SpellParams, SpellSession};
 pub use text::{TextLayer, TextWord, SENTENCES_1, TEXT_LAYERS};
 
+/// An input the vocabulary cannot represent. The rejected character is
+/// preserved even when two inputs used to map to the same symbol.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EncodeError {
+    UnsupportedCharacter(char),
+    MissingUnknown(String),
+}
+
+impl std::fmt::Display for EncodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedCharacter(c) => write!(f, "character {c:?} outside spelling alphabet"),
+            Self::MissingUnknown(w) => {
+                write!(f, "{w:?} is not in the vocabulary, which has no <unk>")
+            }
+        }
+    }
+}
+
+impl std::error::Error for EncodeError {}
+
 /// One piece of a sequence of extended ids ([`SpellVocab::pieces`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Piece {
@@ -43,7 +64,7 @@ pub struct SpellVocab {
     pub unk: u32,
     /// Character symbols, in id order.
     pub symbols: Vec<char>,
-    /// The symbol of characters outside the alphabet.
+    /// Checkpoint metadata. The designated symbol represents only itself.
     pub fallback: usize,
 }
 
@@ -96,27 +117,26 @@ impl SpellVocab {
         self.symbols.len()
     }
     /// The symbol of a character.
-    pub fn symbol(&self, c: char) -> usize {
+    pub fn symbol(&self, c: char) -> Result<usize, EncodeError> {
         self.symbols
             .iter()
             .position(|&s| s == c)
-            .filter(|&k| k != self.fallback)
-            .unwrap_or(self.fallback)
+            .ok_or(EncodeError::UnsupportedCharacter(c))
     }
+
     /// The symbol of an extended id, if it is a character id.
     pub fn char_symbol(&self, id: u32) -> Option<usize> {
         let c0 = self.first_char_id();
         (id >= c0 && ((id - c0) as usize) < self.symbols.len()).then(|| (id - c0) as usize)
     }
     /// [SPELL, c1, ..., ck, EOW] for a word.
-    pub fn spell(&self, word: &str) -> Vec<u32> {
+    pub fn spell(&self, word: &str) -> Result<Vec<u32>, EncodeError> {
         let mut out = vec![self.spell_id()];
-        out.extend(
-            word.chars()
-                .map(|c| self.first_char_id() + self.symbol(c) as u32),
-        );
+        for c in word.chars() {
+            out.push(self.first_char_id() + self.symbol(c)? as u32);
+        }
         out.push(self.eow_id());
-        out
+        Ok(out)
     }
     /// `ids` read as base ids and spelled words, in order: a spelled word is complete at its
     /// EOW, or unfinished at the end (kept when it has a character); a SPELL restarts the

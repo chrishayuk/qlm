@@ -24,6 +24,7 @@ pub enum Refusal {
     Overlap(u64),
     Empty,
     MissingUnknown,
+    UnsupportedCharacter(char),
     Limit,
     Cancelled,
 }
@@ -162,8 +163,12 @@ fn encode(
         for sentence in &story[..n] {
             let mut ids = Vec::new();
             for word in sentence.split_whitespace() {
-                text.append_word(word, &mut ids)
-                    .map_err(|_| Refusal::MissingUnknown)?;
+                text.append_word(word, &mut ids).map_err(|e| match e {
+                    crate::spell::EncodeError::MissingUnknown(_) => Refusal::MissingUnknown,
+                    crate::spell::EncodeError::UnsupportedCharacter(c) => {
+                        Refusal::UnsupportedCharacter(c)
+                    }
+                })?;
             }
             document.push(ids);
         }
@@ -328,6 +333,11 @@ mod tests {
         assert_eq!(text.decode(&docs[0][0]).unwrap(), "zorvik gave elmina");
         assert_ne!(docs[0][1], text.encode("elmina").unwrap());
         assert_eq!(docs[1], [vec![2]]);
+        let invalid = vec![(5, vec!["zorvik".into(), "elminé".into()])];
+        assert_eq!(
+            encode(&invalid, &text, 2, &|| false),
+            Err(Refusal::UnsupportedCharacter('é'))
+        );
         let base = TextLayer::closed(vocab).unwrap();
         assert_eq!(
             encode(&rows, &base, 3, &|| false).unwrap()[0],

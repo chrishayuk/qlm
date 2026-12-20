@@ -16,7 +16,7 @@
 //!
 //! The layer is lossy (case, spacing); decode(encode(text)) is a normalised text.
 
-use super::{Piece, SpellVocab};
+use super::{EncodeError, Piece, SpellVocab};
 use std::collections::HashMap;
 
 /// The text layer of the research candidates.
@@ -152,23 +152,26 @@ impl TextLayer {
     /// Base ids of words (no spelling, no sentence ends): a word outside the vocabulary is
     /// `<unk>`, refused without one.
     pub fn ids<S: AsRef<str>>(&self, words: &[S]) -> Result<Vec<u32>, String> {
-        words.iter().map(|w| self.closed_id(w.as_ref())).collect()
+        words
+            .iter()
+            .map(|w| self.closed_id(w.as_ref()).map_err(|e| e.to_string()))
+            .collect()
     }
 
-    fn closed_id(&self, w: &str) -> Result<u32, String> {
+    fn closed_id(&self, w: &str) -> Result<u32, EncodeError> {
         self.id(w)
             .or(self.unk)
-            .ok_or_else(|| format!("{w:?} is not in the vocabulary, which has no <unk>"))
+            .ok_or_else(|| EncodeError::MissingUnknown(w.to_owned()))
     }
 
     /// The same vocabulary decision for prepared sentences and live text.
     /// Each caller owns its sentence boundaries. Prepared words are already
     /// segmented and must never be tokenized again.
-    pub(crate) fn append_word(&self, word: &str, out: &mut Vec<u32>) -> Result<(), String> {
+    pub(crate) fn append_word(&self, word: &str, out: &mut Vec<u32>) -> Result<(), EncodeError> {
         match &self.spell {
             Some(sv) => match self.id(word) {
                 Some(i) if Some(i) != self.unk => out.push(i),
-                _ => out.extend(sv.spell(word)),
+                _ => out.extend(sv.spell(word)?),
             },
             None => out.push(self.closed_id(word)?),
         }
@@ -181,7 +184,7 @@ impl TextLayer {
 
     /// Text to ids: END at each sentence end; a word outside the vocabulary spelled (open) or
     /// `<unk>` (closed).
-    pub fn encode(&self, text: &str) -> Result<Vec<u32>, String> {
+    pub fn encode(&self, text: &str) -> Result<Vec<u32>, EncodeError> {
         let mut out = Vec::new();
         for w in sentence_words(text) {
             let w = match w {

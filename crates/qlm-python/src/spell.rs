@@ -8,8 +8,19 @@ use pyo3::prelude::*;
 use qlm_block as b;
 use std::collections::HashMap;
 
+pyo3::create_exception!(qlm.block, UnsupportedCharacter, PyValueError);
+
+pub(crate) fn encode_error(e: b::spell::EncodeError) -> PyErr {
+    match e {
+        b::spell::EncodeError::UnsupportedCharacter(_) => {
+            UnsupportedCharacter::new_err(e.to_string())
+        }
+        b::spell::EncodeError::MissingUnknown(_) => err(e),
+    }
+}
+
 /// The extended vocabulary: the base's ids, then SPELL, EOW and one id per character symbol
-/// (`symbols`, a string; characters outside it map to `symbols[fallback]`).
+/// (`symbols`, a string; characters outside it are refused).
 #[pyclass(name = "SpellVocab", module = "qlm", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub struct PySpellVocab {
@@ -31,16 +42,16 @@ impl PySpellVocab {
         })
     }
     /// [SPELL, c1, ..., ck, EOW] for a word.
-    fn spell(&self, word: &str) -> Vec<u32> {
-        self.inner.spell(word)
+    fn spell(&self, word: &str) -> PyResult<Vec<u32>> {
+        self.inner.spell(word).map_err(encode_error)
     }
     /// The words spelled in a sequence of extended ids.
     fn spelled_words(&self, ids: Vec<u32>) -> Vec<String> {
         self.inner.spelled_words(&ids)
     }
     /// The symbol index of a character.
-    fn symbol(&self, c: char) -> usize {
-        self.inner.symbol(c)
+    fn symbol(&self, c: char) -> PyResult<usize> {
+        self.inner.symbol(c).map_err(encode_error)
     }
     #[getter]
     fn spell_id(&self) -> u32 {
@@ -65,13 +76,13 @@ impl PySpellVocab {
     }
 }
 
-fn symbols(v: &b::SpellVocab, s: &str) -> Vec<u16> {
+fn context(v: &b::SpellVocab, s: &str) -> PyResult<Vec<u16>> {
     s.chars()
         .map(|c| {
             if c == '^' {
-                b::CharNgram::BOW
+                Ok(b::CharNgram::BOW)
             } else {
-                v.symbol(c) as u16
+                v.symbol(c).map(|k| k as u16).map_err(encode_error)
             }
         })
         .collect()
@@ -104,8 +115,16 @@ impl PyCharNgram {
         let ws: Vec<(Vec<u16>, f64)> = words
             .iter()
             .zip(w)
-            .map(|(s, n)| (s.chars().map(|c| v.symbol(c) as u16).collect(), n))
-            .collect();
+            .map(|(s, n)| {
+                Ok((
+                    s.chars()
+                        .map(|c| v.symbol(c).map(|k| k as u16))
+                        .collect::<Result<_, _>>()
+                        .map_err(encode_error)?,
+                    n,
+                ))
+            })
+            .collect::<PyResult<_>>()?;
         Ok(PyCharNgram {
             inner: b::CharNgram::count(&ws, order, v.n_sym()).map_err(err)?,
             vocab: v.clone(),
@@ -122,7 +141,7 @@ impl PyCharNgram {
         let v = &vocab.inner;
         let mut entries = Vec::with_capacity(tables.len());
         for (k, c) in tables {
-            entries.push((symbols(v, &k), c.as_array().to_vec()));
+            entries.push((context(v, &k)?, c.as_array().to_vec()));
         }
         Ok(PyCharNgram {
             inner: b::CharNgram::from_tables(order, v.n_sym(), entries).map_err(err)?,
@@ -131,12 +150,13 @@ impl PyCharNgram {
     }
 
     /// P(symbol | start of word + prefix) over the n_sym symbols (end-of-word last).
-    fn cond<'py>(&self, py: Python<'py>, prefix: &str) -> Bound<'py, PyArray1<f64>> {
+    fn cond<'py>(&self, py: Python<'py>, prefix: &str) -> PyResult<Bound<'py, PyArray1<f64>>> {
         let p: Vec<u16> = prefix
             .chars()
-            .map(|c| self.vocab.symbol(c) as u16)
-            .collect();
-        self.inner.cond(&p).into_pyarray(py)
+            .map(|c| self.vocab.symbol(c).map(|k| k as u16))
+            .collect::<Result<_, _>>()
+            .map_err(encode_error)?;
+        Ok(self.inner.cond(&p).into_pyarray(py))
     }
 
     /// {context string: counts}.
@@ -238,6 +258,10 @@ impl PySpellSession {
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add(
+        "UnsupportedCharacter",
+        m.py().get_type::<UnsupportedCharacter>(),
+    )?;
     m.add_class::<PySpellVocab>()?;
     m.add_class::<PyCharNgram>()?;
     m.add_class::<PySpellSession>()?;

@@ -58,7 +58,8 @@ impl PyTextLayer {
     /// Text to ids: END after each sentence; a word outside the vocabulary spelled (open) or
     /// `<unk>` (closed).
     fn encode(&self, py: Python<'_>, text: &str) -> PyResult<Vec<u32>> {
-        py.detach(|| self.inner.encode(text)).map_err(err)
+        py.detach(|| self.inner.encode(text))
+            .map_err(crate::spell::encode_error)
     }
     /// Ids to text: END a line break, spelled words reassembled. Closed: every id in 0..=END.
     /// Open: ids that are neither base ids nor part of a spelled word are skipped; negative

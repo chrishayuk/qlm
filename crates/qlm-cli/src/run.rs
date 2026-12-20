@@ -216,7 +216,7 @@ impl Loaded {
         }
         let t1 = Instant::now();
         let end = self.text.end();
-        let mut prompt_ids = self.text.encode(&prompt)?;
+        let mut prompt_ids = self.text.encode(&prompt).map_err(|e| e.to_string())?;
         if close && prompt_ids.last() != Some(&end) {
             prompt_ids.push(end);
         }
