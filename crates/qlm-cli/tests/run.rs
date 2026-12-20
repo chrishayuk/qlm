@@ -10,9 +10,14 @@ use serde_json::{json, Value};
 
 fn composed(tag: &str) -> (Tmp, String, String) {
     let (t, base, _, v1) = base(tag, &["<unk>"]);
-    let vocab = SpellVocab::new(v1, 0, "abc?".chars().collect(), 3).unwrap();
+    let vocab = SpellVocab::new(v1, 0, "abc?.".chars().collect(), 3).unwrap();
     let words: Vec<(Vec<u16>, f64)> = (["ab", "cab", "a"].iter())
-        .map(|w| (w.chars().map(|c| vocab.symbol(c) as u16).collect(), 1.0))
+        .map(|w| {
+            (
+                w.chars().map(|c| vocab.symbol(c).unwrap() as u16).collect(),
+                1.0,
+            )
+        })
         .collect();
     let s = Sections {
         spell: Some(SpellSection {
@@ -143,6 +148,10 @@ fn a_bad_request_is_answered_with_its_error_and_the_next_one_runs() {
     let good = json!({"prompt": "wb", "max_tokens": 1});
     let bad = [
         (json!({"prompt": "wb"}), "max_tokens"),
+        (
+            json!({"prompt": "wb cab abz", "max_tokens": 1}),
+            "outside spelling alphabet",
+        ),
         (json!({"prompt": 3, "max_tokens": 1}), "prompt"),
         (
             json!({"prompt": "wb", "max_tokens": 1, "temprature": 1}),

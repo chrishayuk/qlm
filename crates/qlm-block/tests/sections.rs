@@ -146,7 +146,12 @@ fn spell() -> SpellSection {
     let vocab = SpellVocab::new(V1, 1, "abc?".chars().collect(), 3).unwrap();
     let words: Vec<(Vec<u16>, f64)> = ["ab", "cab", "a", "bbc", "ca"]
         .iter()
-        .map(|w| (w.chars().map(|c| vocab.symbol(c) as u16).collect(), 1.0))
+        .map(|w| {
+            (
+                w.chars().map(|c| vocab.symbol(c).unwrap() as u16).collect(),
+                1.0,
+            )
+        })
         .collect();
     SpellSection {
         ngram: std::sync::Arc::new(CharNgram::count(&words, 3, vocab.n_sym()).unwrap()),

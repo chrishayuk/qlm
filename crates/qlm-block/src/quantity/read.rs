@@ -200,7 +200,20 @@ impl ValueReadSession {
         }
         let mass = (r.values.iter()).map(|(s, p)| (self.said_first_id(s).0 as usize, *p));
         let p = proposal(r.lam, mass, Scale::Gate)?;
-        Ok(self.selection().applies(&p).then(|| (r.clone(), p)))
+        if !self.selection().applies(&p) {
+            return Ok(None);
+        }
+        // Validate the entire future spelling before offering SPELL or
+        // the sign. No prefix may be accepted for an impossible value.
+        for (value, _) in &r.values {
+            let magnitude = value.strip_prefix('-').unwrap_or(value);
+            if !self.cfg.base_words.contains_key(magnitude) {
+                for c in magnitude.chars() {
+                    self.char_id(c)?;
+                }
+            }
+        }
+        Ok(Some((r.clone(), p)))
     }
 
     /// What the value read `r` offers: the ids its values begin with (a base word, or the sign word) and the values
@@ -332,8 +345,9 @@ impl ValueReadSession {
         }
     }
 
-    fn char_id(&self, c: char) -> usize {
-        self.cfg.vocab.first_char_id() as usize + self.cfg.vocab.symbol(c)
+    fn char_id(&self, c: char) -> Result<usize, String> {
+        let v = &self.cfg.vocab;
+        Ok(v.first_char_id() as usize + v.symbol(c).map_err(|e| e.to_string())?)
     }
 
     /// The next-token log-probabilities: `lp` (the backend's) mixed with the reads.
@@ -356,6 +370,7 @@ impl ValueReadSession {
         self.check(lp)?;
         let e = |e: crate::cycle::SelectionError| e.to_string();
         let Some(pre) = &self.spell else {
+            let offered = self.value_proposal(&self.in_force(read))?;
             self.support_ids.clear();
             self.support_values.clear();
             let sel = self.selection();
@@ -376,7 +391,7 @@ impl ValueReadSession {
                 record(super::ReadStage::Boolean, &sel, &p);
                 lp = sel.apply(&lp, Some(&p)).map_err(e)?;
             }
-            let Some((r, p)) = self.value_proposal(&self.in_force(read))? else {
+            let Some((r, p)) = offered else {
                 return Ok(lp);
             };
             self.offer_support(&r);
@@ -393,7 +408,7 @@ impl ValueReadSession {
                 tot += p;
                 let i = match rest.chars().next() {
                     None => self.cfg.vocab.eow_id() as usize,
-                    Some(c) => self.char_id(c),
+                    Some(c) => self.char_id(c)?,
                 };
                 mass.push((i, *p));
             }

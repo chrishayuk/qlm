@@ -251,9 +251,9 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
         .session_with(m.clone(), Policy::Threshold, 100, None)
         .unwrap();
     let mut ids = vec![5u32];
-    ids.extend(v.spell("cab"));
+    ids.extend(v.spell("cab").unwrap());
     ids.push(7);
-    ids.extend(v.spell("cab"));
+    ids.extend(v.spell("cab").unwrap());
     let mut total = 0.0;
     for &t in &ids {
         let lp = s.next_log_probs().unwrap();
@@ -779,7 +779,7 @@ fn the_spelling_step_is_the_spelling_session_and_its_state_is_the_graph() {
     let mut r = SpellSession::new(v.clone(), ngram(), spell_cfg().params).unwrap();
     let mut ids = vec![5u32];
     for w in ["cab", "ab", "cab", "cabbac", "ab"] {
-        ids.extend(v.spell(w));
+        ids.extend(v.spell(w).unwrap());
         ids.push(7);
     }
     let nodes = |s: &ComposedSession<Arc<Model>>| s.document().graph().len();
@@ -894,7 +894,7 @@ fn the_declared_budget_of_spelled_words_refuses_spell_by_name() {
     let c = Composition::new(cfg, d, m.v1()).unwrap();
     let v = c.vocab().unwrap().clone();
     let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
-    for t in v.spell("ab") {
+    for t in v.spell("ab").unwrap() {
         s.push_unscored(t).unwrap();
     }
     let state = |s: &mut ComposedSession<Arc<Model>>| {

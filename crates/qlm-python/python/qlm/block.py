@@ -19,9 +19,9 @@ its checkpoints.
 from ._engine import (AddressTable, BlockModel, CheckpointSections, Session, StoryFeatures, StorySession, address_vectors, band,  # noqa: F401
                       checkpoint_manifest, content_scores, distance_scores, embedding, explain, logit_parts, logits,
                       nearest, open_checkpoint, open_model, query_distance_scores, read, story_section, weigh,
-                      write_sections, TextLayer)
+                      write_sections, TextLayer, UnsupportedCharacter)
 
 __all__ = ["AddressTable", "BlockModel", "Session", "StorySession", "StoryFeatures",
-           "open_checkpoint", "open_model", "TextLayer", "checkpoint_manifest", "CheckpointSections", "write_sections", "story_section",
+           "open_checkpoint", "open_model", "TextLayer", "UnsupportedCharacter", "checkpoint_manifest", "CheckpointSections", "write_sections", "story_section",
            "embedding", "address_vectors", "band", "content_scores", "distance_scores", "query_distance_scores",
            "weigh", "read", "logits", "nearest", "explain", "logit_parts"]
