@@ -228,7 +228,9 @@ impl SlotStep {
     }
 
     fn position(&self, g: &Graph) -> Result<Position, String> {
-        let nodes = g.token_nodes();
+        let nodes = g
+            .token_sequence()
+            .map_err(crate::slots::SlotWriteError::Sequence)?;
         let context = self.tables.context;
         let tail = |upto: usize| -> Result<Vec<u32>, String> {
             (nodes[upto.saturating_sub(context)..upto].iter())

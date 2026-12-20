@@ -11,6 +11,8 @@ use std::collections::BTreeSet;
 /// write writes nothing).
 #[derive(Debug, Clone, PartialEq)]
 pub enum SlotWriteError {
+    /// A focus or exclusion requires one directed occurrence sequence.
+    Sequence(StateError),
     /// Every retained occurrence of `source`'s slot `class` is pinned by a live dependency: none can retire.
     AllVersionsRequired {
         source: NodeId,
@@ -69,6 +71,7 @@ impl std::fmt::Display for SlotWriteError {
                 f,
                 "slot version budget {limit} exhausted: every occurrence of {source}/{class} is required"
             ),
+            Self::Sequence(e) => write!(f, "slot sequence: {e:?}"),
             Self::NotEntity(n) => write!(f, "node {n} is not a labelled Entity"),
             Self::Identity(e) => write!(f, "{e}"),
             Self::Unscoped { word } => write!(

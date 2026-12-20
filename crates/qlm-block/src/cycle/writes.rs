@@ -398,23 +398,25 @@ pub(crate) fn write_sequence(
     g: &mut Graph,
     n: NodeId,
     previous: Option<NodeId>,
-    sentence: NodeId,
-    position: usize,
+    membership: Option<(NodeId, usize)>,
 ) -> Result<AppliedWrites, WriteRefusal> {
     use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
-    let mut writes = vec![
-        GraphWrite::Attr {
+    // Standalone stage documents have no sentence model. Both writers
+    // always link successive occurrences through the same transaction.
+    let mut writes = vec![];
+    if let Some((sentence, position)) = membership {
+        writes.push(GraphWrite::Attr {
             at: Place::Token,
             name: crate::token_graph::POSITION.into(),
             value: qlm_alu::Value::int(position as u64),
-        },
-        GraphWrite::Edge {
+        });
+        writes.push(GraphWrite::Edge {
             from: Place::Token,
             relation: IN_SENTENCE.into(),
             to: Place::Node(sentence),
             weight: 1.0,
-        },
-    ];
+        });
+    }
     if let Some(p) = previous {
         writes.push(GraphWrite::Edge {
             from: Place::Node(p),

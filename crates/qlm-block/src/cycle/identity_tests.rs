@@ -621,16 +621,27 @@ fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() 
             mention,
             members: vec![(e, 1.)],
         };
-        assert_eq!(focus_set(&g, 1).unwrap(), referents(older.then_some(old)));
+        assert_eq!(
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+            referents(older.then_some(old))
+        );
         g.add(1);
         let current = g.token_nodes()[1];
+        let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+        g.add_edge(old, rel, current, 1.).unwrap();
         apply_writes(&mut g, None, &[wait(current, scope)]).unwrap();
         assert_eq!(resolve(&g, current).unwrap(), Resolution::Pending { scope });
-        assert_eq!(focus_set(&g, 1).unwrap(), FocusSet::Waiting);
+        assert_eq!(
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+            FocusSet::Waiting
+        );
         let blocked = read_scope(&g, &[1], &[], 1).unwrap();
         assert!(blocked.assignments.iter().all(|a| a.starts.is_empty()));
         apply_writes(&mut g, None, &[bind(current)]).unwrap();
-        assert_eq!(focus_set(&g, 1).unwrap(), referents(Some(current)));
+        assert_eq!(
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+            referents(Some(current))
+        );
         assert_eq!(
             read_scope(&g, &[1], &[], 1).unwrap().assignments[0].starts,
             [e]
@@ -699,6 +710,8 @@ fn latest_mixed_identity_blocks_namesakes_and_labels_until_entity_binding() {
         }
         g.add(1);
         let latest = g.token_nodes()[1];
+        let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+        g.add_edge(g.token_nodes()[0], rel, latest, 1.).unwrap();
         let mixed = set(
             latest,
             &[
@@ -707,7 +720,10 @@ fn latest_mixed_identity_blocks_namesakes_and_labels_until_entity_binding() {
             ],
         );
         apply_writes(&mut g, None, &[mixed]).unwrap();
-        assert_eq!(focus_set(&g, 1).unwrap(), FocusSet::Waiting);
+        assert_eq!(
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+            FocusSet::Waiting
+        );
         assert!(read_scope(&g, &[1], &[], 1)
             .unwrap()
             .assignments
@@ -715,7 +731,7 @@ fn latest_mixed_identity_blocks_namesakes_and_labels_until_entity_binding() {
             .all(|a| a.starts.is_empty()));
         apply_writes(&mut g, None, &[bind(latest)]).unwrap();
         assert_eq!(
-            focus_set(&g, 1).unwrap(),
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
             FocusSet::Referents {
                 mention: Some(latest),
                 members: vec![(e, 1.)]
@@ -767,4 +783,40 @@ fn revision_metadata_cannot_be_mutated_before_a_dependency_write() {
         assert_eq!(revision(&trial, m), Ok(Some(rev)));
         assert!(matches!(result, Err(WriteRefusal::Identity(_))));
     }
+}
+
+#[test]
+fn slot_focus_and_exclusion_follow_the_sequence_between_namesakes() {
+    use crate::slots::support::read_scope;
+    let (mut g, [_, _, _, a, _]) = graph(40);
+    let b = g.add_node(NodeKind::Entity, prov()).unwrap();
+    g.add(1);
+    let first = g.token_nodes()[0];
+    let second = g.token_nodes()[1];
+    apply_writes(
+        &mut g,
+        None,
+        &[
+            set(first, &[(Place::Node(a), 1., IdentityReason::Lexical)]),
+            set(second, &[(Place::Node(b), 1., IdentityReason::Lexical)]),
+        ],
+    )
+    .unwrap();
+    let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    for (before, after, expected) in [(second, first, a), (first, second, b)] {
+        let mut ordered = g.clone();
+        ordered.add_edge(before, rel, after, 1.).unwrap();
+        let scope = read_scope(&ordered, &[1], &[], 1).unwrap();
+        assert_eq!(scope.assignments[0].starts, [expected]);
+        assert_eq!(
+            read_scope(&ordered, &[], &[1], 1).unwrap().exclude,
+            [expected]
+        );
+    }
+    assert!(matches!(
+        read_scope(&g, &[1], &[], 1),
+        Err(crate::slots::SlotWriteError::Sequence(
+            qlm_wgraph::StateError::Malformed(_)
+        ))
+    ));
 }
