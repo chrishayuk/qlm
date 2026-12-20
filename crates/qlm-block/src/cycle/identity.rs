@@ -12,7 +12,7 @@
 //! [`DEPENDENCY`] lists both relations, and a write that would close a cycle over them is refused.
 
 pub use super::selection::names::DEPENDENCY;
-use super::selection::names::{AWAITS, IDENTITY};
+use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
 
@@ -106,7 +106,8 @@ pub const PENDING_SCOPE_KINDS: [NodeKind; 1] = [NodeKind::Sentence];
 /// Why an identity write was refused (nothing was written).
 #[derive(Clone, Debug, PartialEq)]
 pub enum IdentityRefusal {
-    /// The candidate set is empty: a mention with no candidate has no identity write (remove the set instead).
+    Malformed(IdentityReadError),
+    /// The candidate set is empty: a mention with no candidate has no identity write.
     Empty,
     /// A weight is not finite or not above zero.
     Weight(f64),
@@ -118,6 +119,8 @@ pub enum IdentityRefusal {
     SelfIdentity,
     /// An identity or pending edge was written as a plain edge: each is written only by its own write.
     NotByEdge,
+    /// A generic write would change the history of an identity.
+    ProtectedRevision(NodeId),
     /// A pending write names a scope whose kind is not one a role waits in ([`PENDING_SCOPE_KINDS`]).
     ScopeKind(NodeKind),
     /// The node already waits for this role.
@@ -131,6 +134,7 @@ pub enum IdentityRefusal {
 impl std::fmt::Display for IdentityRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Malformed(e) => e.fmt(f),
             IdentityRefusal::Empty => write!(f, "an identity set needs at least one candidate"),
             IdentityRefusal::Weight(w) => {
                 write!(f, "identity weight {w} is not finite and above zero")
@@ -140,6 +144,7 @@ impl std::fmt::Display for IdentityRefusal {
                 write!(f, "a mention cannot be identified with a {k:?} node")
             }
             IdentityRefusal::SelfIdentity => write!(f, "a mention cannot be its own identity"),
+            IdentityRefusal::ProtectedRevision(n) => write!(f, "protected identity revision {n}"),
             IdentityRefusal::NotByEdge => {
                 write!(
                     f,
@@ -159,7 +164,7 @@ impl std::fmt::Display for IdentityRefusal {
 }
 
 /// Why an identity set could not be read.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IdentityReadError {
     /// An identity edge carries no qualifier, or one outside [`IdentityReason`]'s closed set.
     Qualifier { mention: NodeId, candidate: NodeId },
@@ -169,6 +174,16 @@ pub enum IdentityReadError {
     PendingAndIdentified(NodeId),
     /// The set's evidence ratio cannot be represented in shares (the write refuses such a set).
     Unrepresentable(NodeId),
+    /// A mention's identity edges do not head one identity revision ([`revision`]): a malformed graph (the writes
+    /// never leave this), never read as unidentified.
+    Head { mention: NodeId },
+    /// The requested revision is outside the mention's chain.
+    ForeignRevision { mention: NodeId, revision: NodeId },
+    /// A malformed version chain cannot justify a dependency.
+    History {
+        mention: NodeId,
+        error: crate::slots::versions::VersionError,
+    },
 }
 
 impl std::fmt::Display for IdentityReadError {
@@ -184,6 +199,17 @@ impl std::fmt::Display for IdentityReadError {
             IdentityReadError::PendingAndIdentified(n) => {
                 write!(f, "node {n} both waits for its identity and has one")
             }
+            Self::ForeignRevision { mention, revision } => write!(
+                f,
+                "revision {revision} does not belong to mention {mention}"
+            ),
+            Self::History { mention, error } => {
+                write!(f, "invalid identity history for {mention}: {error}")
+            }
+            IdentityReadError::Head { mention } => write!(
+                f,
+                "mention {mention}'s identity edges do not lead to one identity revision"
+            ),
             IdentityReadError::Unrepresentable(n) => {
                 write!(
                     f,
@@ -203,12 +229,139 @@ pub struct Candidate {
     pub reason: IdentityReason,
 }
 
-/// The identity set of `mention`, in written order (empty: no identity written).
-pub fn candidates(g: &Graph, mention: NodeId) -> Result<Vec<Candidate>, IdentityReadError> {
+/// The kind of an identity revision node (C2: a stated identity is an event of the text or of an intervention, as a
+/// slot version is).
+pub const REVISION_KIND: NodeKind = crate::slots::versions::VERSION_KIND;
+
+/// The edges an identity revision holds besides its candidates: its mention (`state_of`) and the revision it
+/// supersedes (`version_of`).
+pub const REVISION_EXTRA_EDGES: usize = 2;
+
+/// The revisions one dependency edge pins at most: a `derived_from` edge to an identified mention also pins that
+/// mention's current revision, written by C1 beside it ([`super::apply_writes`]). Budgets that size a consumer's
+/// dependency edges size its pins with this.
+pub const PINS_PER_DEPENDENCY: usize = 1;
+
+/// Whether `r` is an identity revision: of [`REVISION_KIND`], holding identity edges and the mention it belongs to.
+pub fn is_revision(g: &Graph, r: NodeId) -> bool {
+    let has = |name: &str| (g.types.get(name)).is_some_and(|t| !g.edges(r, t).is_empty());
+    g.kind(r) == Some(REVISION_KIND)
+        && g.types.get(IDENTITY).is_some_and(|t| {
+            crate::slots::versions::relation(g, r) == Ok(crate::slots::versions::RelationKey(t))
+        })
+        && has(IDENTITY)
+        && has(crate::effects::state::names::STATE_OF)
+}
+
+/// The current identity revision of `mention` (C2, S3 §3): the node its one `identity` edge heads to (None: no
+/// identity written). Each identity write adds a revision holding the whole set and superseding the previous one,
+/// which keeps its set: what a consumer read through it stays readable ([`history`]), and a consumer pinned to it
+/// is no longer eligible once it is superseded ([`super::selection::is_eligible`]).
+pub fn revision(g: &Graph, mention: NodeId) -> Result<Option<NodeId>, IdentityReadError> {
+    Ok(history(g, mention)?.first().copied())
+}
+
+/// A consumer that predates identification lacks the corresponding pin.
+/// A pin itself holds qualified candidates, not another mention head.
+pub fn read_under_identity(g: &Graph, c: NodeId, d: NodeId) -> Result<bool, IdentityReadError> {
+    if is_revision(g, d) {
+        let mention = pin_owner(g, d)?;
+        return Ok(g
+            .types
+            .get(DERIVED_FROM)
+            .is_some_and(|rel| g.edges(c, rel).iter().any(|e| e.dst == mention)));
+    }
+    let read = history(g, d)?;
+    Ok(read.is_empty()
+        || g.types
+            .get(DERIVED_FROM)
+            .is_some_and(|from| g.edges(c, from).iter().any(|e| read.contains(&e.dst))))
+}
+
+fn owner(g: &Graph, r: NodeId) -> Option<NodeId> {
+    let rel = g.types.get(crate::effects::state::names::STATE_OF)?;
+    match g.edges(r, rel).as_slice() {
+        [one] if one.qualifier.is_none() && is_revision(g, r) => Some(one.dst),
+        _ => None,
+    }
+}
+
+/// A pin is metadata for a dependency on its owner. Validate both ends
+/// before any consumer treats it as evidence about that dependency.
+pub(crate) fn pin_owner(g: &Graph, r: NodeId) -> Result<NodeId, IdentityReadError> {
+    let mention = owner(g, r).ok_or(IdentityReadError::Head { mention: r })?;
+    validate_revision(g, mention, r)?;
+    Ok(mention)
+}
+
+pub(super) fn validate_dependency(g: &Graph, n: NodeId) -> Result<(), IdentityReadError> {
+    if is_revision(g, n) {
+        pin_owner(g, n).map(|_| ())
+    } else {
+        history(g, n).map(|_| ())
+    }
+}
+
+/// Every identity revision of the mention, newest first. Check membership
+/// even for superseded revisions before exposing any part of the chain.
+pub fn history(g: &Graph, mention: NodeId) -> Result<Vec<NodeId>, IdentityReadError> {
+    use crate::slots::versions;
     let Some(rel) = g.types.get(IDENTITY) else {
-        return Ok(Vec::new());
+        return Ok(vec![]);
     };
-    (g.edges(mention, rel).into_iter())
+    let belongs = |r| owner(g, r) == Some(mention);
+    let head = match g.edges(mention, rel).as_slice() {
+        [] => return Ok(vec![]),
+        [one] if one.qualifier.is_none() && belongs(one.dst) => one.dst,
+        _ => return Err(IdentityReadError::Head { mention }),
+    };
+    let malformed = |error| IdentityReadError::History { mention, error };
+    let chain = versions::history(g, Some(head), belongs).map_err(malformed)?;
+    if versions::current_of(g, &chain).map_err(malformed)? != Some(head) {
+        return Err(IdentityReadError::Head { mention });
+    }
+    Ok(chain)
+}
+
+fn validate_revision(g: &Graph, mention: NodeId, r: NodeId) -> Result<(), IdentityReadError> {
+    if history(g, mention)?.contains(&r) {
+        Ok(())
+    } else {
+        Err(IdentityReadError::ForeignRevision {
+            mention,
+            revision: r,
+        })
+    }
+}
+
+/// The current revision's candidates, in written order.
+pub fn candidates(g: &Graph, mention: NodeId) -> Result<Vec<Candidate>, IdentityReadError> {
+    match revision(g, mention)? {
+        Some(r) => read_candidates(g, mention, r),
+        None => Ok(vec![]),
+    }
+}
+
+/// The identity set held by revision `r` of `mention` (current or superseded), in written order.
+pub fn revision_candidates(
+    g: &Graph,
+    mention: NodeId,
+    r: NodeId,
+) -> Result<Vec<Candidate>, IdentityReadError> {
+    validate_revision(g, mention, r)?;
+    read_candidates(g, mention, r)
+}
+
+fn read_candidates(
+    g: &Graph,
+    mention: NodeId,
+    r: NodeId,
+) -> Result<Vec<Candidate>, IdentityReadError> {
+    let rel = g
+        .types
+        .get(IDENTITY)
+        .ok_or(IdentityReadError::Head { mention })?;
+    (g.edges(r, rel).into_iter())
         .map(|e| {
             let reason = (e.qualifier)
                 .and_then(|q| IdentityReason::from_qualifier(g.types.name(q)))
@@ -228,9 +381,10 @@ pub fn candidates(g: &Graph, mention: NodeId) -> Result<Vec<Candidate>, Identity
 /// The nodes `mention` may be (the identity relation's targets, in written order), for traversals that follow the
 /// relation's structure: lifetime, eligibility and edits. Weights and reasons are read with [`candidates`].
 pub fn targets(g: &Graph, mention: NodeId) -> Vec<NodeId> {
-    match g.types.get(IDENTITY) {
-        Some(rel) => g.edges(mention, rel).iter().map(|e| e.dst).collect(),
-        None => Vec::new(),
+    // Structural traversal only. Never pick a head from an ambiguous relation.
+    match (g.types.get(IDENTITY), revision(g, mention)) {
+        (Some(rel), Ok(Some(r))) => g.edges(r, rel).iter().map(|e| e.dst).collect(),
+        _ => Vec::new(),
     }
 }
 

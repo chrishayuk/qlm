@@ -311,7 +311,9 @@ pub(crate) fn derivations_of(
             ))
             }
         };
+        // its operands: what it was derived from, less the identity revisions C1 pinned beside them
         let operands: Vec<Operand> = (g.edges(n, t.derived_from).iter())
+            .filter(|e| !crate::cycle::identity::is_revision(g, e.dst))
             .map(|e| {
                 let i = (nodes.iter().position(|&m| m == e.dst))
                     .ok_or("a derivation consumed a node outside its read")?;

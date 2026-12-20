@@ -51,6 +51,8 @@ pub enum HoldersError {
     NoSources { node: NodeId },
     /// An operand that is neither a Result nor a quantity mention.
     NotQuantity { node: NodeId },
+    /// A pin has no matching operand or the operand now has another identity.
+    InvalidPin { node: NodeId },
     /// The walk through a witness's sources reached a node twice on one path.
     Cycle { node: NodeId },
     /// The identity set could not be read.
@@ -80,6 +82,9 @@ impl std::fmt::Display for HoldersError {
             HoldersError::NoSources { node } => write!(f, "Result {node} has no operand"),
             HoldersError::NotQuantity { node } => {
                 write!(f, "operand {node} is neither a Result nor a quantity")
+            }
+            HoldersError::InvalidPin { node } => {
+                write!(f, "identity pin {node} is stale or has no operand")
             }
             HoldersError::Cycle { node } => write!(f, "a source cycle through node {node}"),
             HoldersError::Identity(e) => write!(f, "{e}"),
@@ -183,7 +188,17 @@ fn sources(
     if from.is_empty() {
         return Err(HoldersError::NoSources { node: n });
     }
-    for s in from {
+    for &s in &from {
+        // C1 records a revision beside its operand. A loose pin cannot
+        // substitute for that operand, even if its owner is a valid mention.
+        if identity::is_revision(g, s) {
+            if !identity::read_under_identity(g, n, s).map_err(HoldersError::Identity)?
+                || !crate::slots::is_current(g, s)
+            {
+                return Err(HoldersError::InvalidPin { node: s });
+            }
+            continue;
+        }
         if g.kind(s) == Some(NodeKind::Result) {
             sources(g, s, derived, held, path)?;
         } else if g.kind(s) != Some(NodeKind::Quantity) {

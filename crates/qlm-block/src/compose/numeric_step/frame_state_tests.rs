@@ -1,5 +1,5 @@
 //! [`super::write_segment`]: a closed segment's mentions are one checked list, whose budgets are counted where each
-//! edge lands (a mentions edge on its anchor Token, identity edges on the new mention), all or nothing.
+//! edge lands (a mentions edge on its anchor Token, candidate edges on its revision), all or nothing.
 use super::*;
 use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
 
@@ -54,11 +54,11 @@ fn write(
 
 #[test]
 fn an_anchor_with_room_for_its_mentions_edge_is_written_whatever_the_mentions_identity_set() {
-    // the anchor Token has room for exactly one more edge; the mention's three identity edges land on the new node
-    let (mut g, tk, rs) = graph(3);
+    // the anchor Token has room for exactly one more edge; the mention's three candidates land on its revision
+    let (mut g, tk, rs) = graph(5);
     let held: Vec<(NodeId, f64)> = rs.iter().map(|&r| (r, 1.0)).collect();
     let mt = MentionTypes::intern(&mut g);
-    for _ in 0..2 {
+    for _ in 0..4 {
         let n = g.add_node(NodeKind::Quantity, prov()).unwrap();
         g.add_edge(tk[0], mt.mentions, n, 1.0).unwrap();
     }
@@ -66,16 +66,16 @@ fn an_anchor_with_room_for_its_mentions_edge_is_written_whatever_the_mentions_id
     let [m] = written[..] else {
         panic!("one mention")
     };
-    assert_eq!(g.edges(tk[0], mt.mentions).len(), 3);
+    assert_eq!(g.edges(tk[0], mt.mentions).len(), 5);
     assert_eq!(crate::cycle::identity::targets(&g, m), rs);
 }
 
 #[test]
 fn an_anchor_without_room_is_refused_by_the_budget_and_nothing_is_written() {
-    let (mut g, tk, rs) = graph(2);
+    let (mut g, tk, rs) = graph(3);
     let held = [(rs[0], 1.0)];
     let mt = MentionTypes::intern(&mut g);
-    for _ in 0..2 {
+    for _ in 0..3 {
         let n = g.add_node(NodeKind::Quantity, prov()).unwrap();
         g.add_edge(tk[0], mt.mentions, n, 1.0).unwrap();
     }
@@ -85,7 +85,7 @@ fn an_anchor_without_room_is_refused_by_the_budget_and_nothing_is_written() {
         Err(WriteRefusal::Budget("max_edges"))
     );
     assert_eq!(g.len(), len);
-    assert_eq!(g.edges(tk[0], mt.mentions).len(), 2);
+    assert_eq!(g.edges(tk[0], mt.mentions).len(), 3);
     assert_eq!(g.attr(tk[1], seg), None, "the segment is not marked");
 }
 

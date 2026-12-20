@@ -232,3 +232,30 @@ fn a_result_without_a_value_is_never_equivalent() {
         Ok(None)
     );
 }
+
+#[test]
+fn repeated_identified_operands_reuse_only_under_the_current_revision() {
+    use crate::cycle::{apply_writes, identity::IdentityReason, GraphWrite, Place};
+    let (mut g, t) = graph();
+    let [a, b] = operands(&mut g);
+    let identify = |g: &mut Graph| {
+        let to = g.add_node(NodeKind::Result, prov(2)).unwrap();
+        apply_writes(
+            g,
+            None,
+            &[GraphWrite::Identity {
+                mention: Place::Node(a),
+                candidates: vec![(Place::Node(to), 1., IdentityReason::Said)],
+            }],
+        )
+        .unwrap();
+    };
+    identify(&mut g);
+    let r = retained(&mut g, &t, prov(1), &[a, a, b]);
+    let find = |g: &Graph, ops: &[NodeId]| equivalent(g, &t, &prov(1), ops, Some(&Value::int(1)));
+    assert_eq!(find(&g, &[a, a, b]), Ok(Some(r)));
+    assert_eq!(find(&g, &[a, b]), Ok(None));
+    assert_eq!(find(&g, &[a, b, a]), Ok(None));
+    identify(&mut g);
+    assert_eq!(find(&g, &[a, a, b]), Ok(None));
+}

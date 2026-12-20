@@ -1624,21 +1624,18 @@ fn a_later_read_computes_once_from_every_result_its_operand_may_be() {
     s.next_log_probs().unwrap();
     let g = s.document().graph();
     let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g).unwrap();
-    let is = g
-        .types
-        .get(qlm_block::cycle::selection::names::IDENTITY)
-        .unwrap();
     let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
     let candidates: Vec<_> = g.edges(goal, t.candidate).iter().map(|e| e.dst).collect();
-    // the operand standing for the said 7: a mention with two identity edges, both to held Results of 7
+    // the operand standing for the said 7: a mention with two identity candidates, both held Results of 7
     let mention = *candidates
         .iter()
-        .find(|&&n| g.edges(n, is).len() == 2)
+        .find(|&&n| qlm_block::cycle::identity::targets(&g, n).len() == 2)
         .expect("the said 7's mention is an operand");
-    for e in g.edges(mention, is) {
-        assert_eq!(g.attr(e.dst, t.value), Some(&Value::Int(7.into())));
-        assert!(qlm_block::cycle::selection::is_held(&g, e.dst));
-        assert!(e.dst < mention, "an earlier read's Result");
+    let witnesses = qlm_block::cycle::identity::targets(&g, mention);
+    for &w in &witnesses {
+        assert_eq!(g.attr(w, t.value), Some(&Value::Int(7.into())));
+        assert!(qlm_block::cycle::selection::is_held(&g, w));
+        assert!(w < mention, "an earlier read's Result");
     }
     // the later read's derivations that use the 7 consume the one mention node (computed once, not per witness)
     let users: Vec<_> = (candidates.iter().copied())
@@ -1646,7 +1643,6 @@ fn a_later_read_computes_once_from_every_result_its_operand_may_be() {
         .filter(|&r| g.edges(r, t.derived_from).iter().any(|e| e.dst == mention))
         .collect();
     assert!(!users.is_empty(), "a derivation from the said 7");
-    let witnesses: Vec<_> = g.edges(mention, is).iter().map(|e| e.dst).collect();
     for r in users {
         assert!(
             (g.edges(r, t.derived_from).iter()).all(|e| !witnesses.contains(&e.dst)),

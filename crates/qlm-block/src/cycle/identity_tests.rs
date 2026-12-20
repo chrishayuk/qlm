@@ -257,7 +257,8 @@ fn a_new_entity_candidate_is_scoped_to_its_settlement() {
 
 #[test]
 fn a_set_over_the_edge_budget_is_refused_and_leaves_the_old_set() {
-    let (mut g, [m, r1, r2, e, _]) = graph(2);
+    // a revision holds its candidates, its mention and its predecessor: one candidate fits in 4, three do not
+    let (mut g, [m, r1, r2, e, _]) = graph(4);
     apply_writes(
         &mut g,
         None,
@@ -292,15 +293,29 @@ fn every_reason_round_trips_through_its_qualifier_and_no_other_name_reads() {
         IdentityReason::from_qualifier("identity.reason/guessed"),
         None
     );
-    // an identity edge without a declared qualifier is a read error, not a silent default
+    // an identity edge that does not head a revision is a read error, never read as unidentified
     let (mut g, [m, r1, ..]) = graph(4);
     let rel = g.types.id(IDENTITY);
     g.add_edge(m, rel, r1, 1.0).unwrap();
     assert_eq!(
         candidates(&g, m),
+        Err(IdentityReadError::Head { mention: m })
+    );
+    // a revision's candidate edge without a declared qualifier is a read error, not a silent default
+    let (mut g, [m, r1, r2, ..]) = graph(4);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    let rev = crate::cycle::identity::revision(&g, m).unwrap().unwrap();
+    g.add_edge(rev, rel, r2, 1.0).unwrap();
+    assert_eq!(
+        candidates(&g, m),
         Err(IdentityReadError::Qualifier {
             mention: m,
-            candidate: r1
+            candidate: r2
         })
     );
 }
@@ -484,6 +499,112 @@ fn an_absent_or_non_token_accepted_word_is_a_typed_refusal_with_the_graph_unchan
     );
 }
 
+/// S3 §3 (LI-9): a consumer pins the identity revision it read; a re-point supersedes it, so the consumer is not
+/// eligible, while the pin still names what it read and the history keeps the old set.
+#[test]
+fn a_consumer_pins_the_revision_it_read_and_a_repoint_makes_it_ineligible() {
+    use crate::cycle::identity::{history, revision, revision_candidates};
+    use crate::cycle::selection::is_eligible;
+    let (mut g, [m, r1, r2, ..]) = graph(8);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    let first = revision(&g, m).unwrap().expect("a revision");
+    // a consumer derived from the mention pins its current revision, reported beside the edge
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: prov(),
+            },
+            GraphWrite::Edge {
+                from: Place::New(0),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.0,
+            },
+        ],
+    )
+    .unwrap();
+    let c = out.nodes[0].1;
+    assert_eq!(out.pins, [(c, first)]);
+    assert!(is_eligible(&g, c).unwrap());
+    // the re-point: a new revision supersedes the one the consumer read
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[set(
+            m,
+            &[(Place::Node(r2), 1.0, IdentityReason::Intervention)],
+        )],
+    )
+    .unwrap();
+    let second = revision(&g, m).unwrap().unwrap();
+    assert_eq!(out.revisions, [(m, second)]);
+    assert_ne!(second, first);
+    assert_eq!(targets(&g, m), [r2]);
+    assert!(
+        !is_eligible(&g, c).unwrap(),
+        "computed under the old referent: no stale ownership"
+    );
+    // history: the pin still names the revision read, which keeps its set
+    let read: Vec<NodeId> = g
+        .edges(c, g.types.get(DERIVED_FROM).unwrap())
+        .iter()
+        .map(|e| e.dst)
+        .collect();
+    assert!(read.contains(&first) && !read.contains(&second));
+    assert_eq!(history(&g, m).unwrap(), [second, first]);
+    let old: Vec<NodeId> = revision_candidates(&g, m, first)
+        .unwrap()
+        .iter()
+        .map(|c| c.node)
+        .collect();
+    assert_eq!(old, [r1]);
+    // a consumer written after the re-point pins the new revision and is eligible
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: prov(),
+            },
+            GraphWrite::Edge {
+                from: Place::New(0),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.0,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(out.pins, [(out.nodes[0].1, second)]);
+    assert!(is_eligible(&g, out.nodes[0].1).unwrap());
+}
+
+/// A dependency edge to a node with no identity pins nothing.
+#[test]
+fn an_unidentified_source_is_not_pinned() {
+    let (mut g, [m, r1, ..]) = graph(8);
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[GraphWrite::Edge {
+            from: Place::Node(r1),
+            relation: DERIVED_FROM.into(),
+            to: Place::Node(m),
+            weight: 1.0,
+        }],
+    )
+    .unwrap();
+    assert!(out.pins.is_empty());
+}
 #[test]
 fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() {
     use crate::slots::support::{focus_set, read_scope, FocusSet};
@@ -515,6 +636,53 @@ fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() 
             [e]
         );
     }
+}
+
+#[test]
+fn revisions_are_readable_only_under_their_own_mentions() {
+    use crate::cycle::selection::{is_eligible, EligibilityError};
+    use crate::effects::state::names::{STATE_OF, VERSION_OF};
+    let (mut g, [a, x, y, _, _]) = graph(12);
+    let b = g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let bind = |m, t| set(m, &[(Place::Node(t), 1., IdentityReason::Said)]);
+    apply_writes(&mut g, None, &[bind(a, x), bind(b, y)]).unwrap();
+    let ra = revision(&g, a).unwrap().unwrap();
+    let rb = revision(&g, b).unwrap().unwrap();
+    for (mention, own, foreign, target) in [(a, ra, rb, x), (b, rb, ra, y)] {
+        assert_eq!(
+            revision_candidates(&g, mention, own).unwrap()[0].node,
+            target
+        );
+        assert_eq!(
+            revision_candidates(&g, mention, foreign),
+            Err(IdentityReadError::ForeignRevision {
+                mention,
+                revision: foreign
+            })
+        );
+    }
+    for (src, relation, dst) in [(a, IDENTITY, rb), (ra, STATE_OF, b), (ra, VERSION_OF, rb)] {
+        let mut broken = g.clone();
+        let rel = broken.types.id(relation);
+        broken.add_edge(src, rel, dst, 1.).unwrap();
+        let err = history(&broken, a).unwrap_err();
+        assert_eq!(revision(&broken, a), Err(err));
+        assert_eq!(revision_candidates(&broken, a, ra), Err(err));
+        assert_eq!(
+            is_eligible(&broken, a),
+            Err(EligibilityError::Identity(err))
+        );
+        let count = broken.len();
+        assert_eq!(
+            apply_writes(&mut broken, None, &[bind(a, y)]).unwrap_err(),
+            WriteRefusal::Identity(IdentityRefusal::Malformed(err))
+        );
+        assert_eq!(broken.len(), count);
+        assert_eq!(history(&broken, a), Err(err));
+    }
+    apply_writes(&mut g, None, &[bind(a, y)]).unwrap();
+    assert_eq!(revision_candidates(&g, a, ra).unwrap()[0].node, x);
+    assert_eq!(candidates(&g, a).unwrap()[0].node, y);
 }
 
 #[test]
@@ -553,5 +721,50 @@ fn latest_mixed_identity_blocks_namesakes_and_labels_until_entity_binding() {
                 members: vec![(e, 1.)]
             }
         );
+    }
+}
+
+#[test]
+fn revision_metadata_cannot_be_mutated_before_a_dependency_write() {
+    use crate::effects::state::names::{STATE_OF, VERSION_OF};
+    let (mut g, [m, r, c, ..]) = graph(8);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r), 1., IdentityReason::Said)])],
+    )
+    .unwrap();
+    let rev = revision(&g, m).unwrap().unwrap();
+    for (n, relation) in [
+        (rev, STATE_OF),
+        (m, IDENTITY),
+        (rev, IDENTITY),
+        (rev, VERSION_OF),
+    ] {
+        let mut trial = g.clone();
+        let writes = [
+            GraphWrite::RemoveEdges {
+                from: Place::Node(n),
+                relation: relation.into(),
+            },
+            GraphWrite::Edge {
+                from: Place::Node(c),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.,
+            },
+        ];
+        let result = apply_writes(&mut trial, None, &writes);
+        for (src, name) in [
+            (rev, STATE_OF),
+            (rev, IDENTITY),
+            (rev, VERSION_OF),
+            (c, DERIVED_FROM),
+        ] {
+            let edges = |graph: &Graph| graph.types.get(name).map(|t| graph.edges(src, t));
+            assert_eq!(edges(&trial), edges(&g));
+        }
+        assert_eq!(revision(&trial, m), Ok(Some(rev)));
+        assert!(matches!(result, Err(WriteRefusal::Identity(_))));
     }
 }

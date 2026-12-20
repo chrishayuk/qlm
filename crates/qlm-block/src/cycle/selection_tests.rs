@@ -493,7 +493,6 @@ fn eligibility_follows_dependencies_and_separates_history_from_current() {
         op: "test".into(),
     };
     let from = g.types.id(names::DERIVED_FROM);
-    let is = g.types.id(names::IDENTITY);
     let version_of = g.types.id(crate::effects::state::names::VERSION_OF);
     let q = |g: &mut Graph| g.add_node(NodeKind::Quantity, prov()).unwrap();
     let (m1, m2) = (q(&mut g), q(&mut g));
@@ -503,10 +502,29 @@ fn eligibility_follows_dependencies_and_separates_history_from_current() {
     g.add_edge(r3, from, r1, 1.0).unwrap();
     // mentions identified with Results: one only with r1, one with r1 and r2 (shared)
     let (only, shared) = (q(&mut g), q(&mut g));
-    g.add_edge(only, is, r1, 1.0).unwrap();
-    g.add_edge(shared, is, r1, 1.0).unwrap();
-    g.add_edge(shared, is, r2, 1.0).unwrap();
-    g.add_edge(r4, from, only, 1.0).unwrap();
+    use crate::cycle::{apply_writes, identity::IdentityReason, GraphWrite, Place};
+    let identify = |m, rs: &[NodeId]| GraphWrite::Identity {
+        mention: Place::Node(m),
+        candidates: rs
+            .iter()
+            .map(|&r| (Place::Node(r), 1., IdentityReason::Said))
+            .collect(),
+    };
+    apply_writes(
+        &mut g,
+        None,
+        &[
+            identify(only, &[r1]),
+            identify(shared, &[r1, r2]),
+            GraphWrite::Edge {
+                from: Place::Node(r4),
+                relation: names::DERIVED_FROM.into(),
+                to: Place::Node(only),
+                weight: 1.,
+            },
+        ],
+    )
+    .unwrap();
     for n in [r1, r2, r3, r4, only, shared] {
         assert_eq!(is_eligible(&g, n), Ok(true), "nothing changed yet: {n}");
     }
@@ -608,4 +626,17 @@ fn a_held_result_derived_through_an_unresolved_mention_holds_every_witness() {
 #[test]
 fn the_dependency_list_is_derived_from_then_identity() {
     assert_eq!(names::DEPENDENCY, [names::DERIVED_FROM, names::IDENTITY]);
+    // every dependency relation states its rule, and nothing else has one
+    for name in names::DEPENDENCY {
+        assert!(
+            names::requires(name).is_some(),
+            "{name} has no eligibility rule"
+        );
+    }
+    assert_eq!(
+        names::requires(names::DERIVED_FROM),
+        Some(super::Requires::Every)
+    );
+    assert_eq!(names::requires(names::IDENTITY), Some(super::Requires::Any));
+    assert_eq!(names::requires(names::EXPRESSES), None);
 }

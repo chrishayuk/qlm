@@ -7,6 +7,9 @@ use super::*;
 const MENTIONS_PER_TOKEN: usize = 1;
 /// A mention's edges: from its Token, and to the Result it is.
 const EDGES_PER_MENTION: usize = 2;
+/// Identity revisions a pushed id may bring (C2, S3 §3): its slot mention's set and its quantity mention's, each a
+/// revision node; re-points are interventions, budgeted by the edit that makes them.
+const IDENTITY_REVISIONS_PER_TOKEN: usize = 2;
 /// Edges per kept numeric node: its links from the Goal and to what it consumed.
 const EDGES_PER_KEPT_NODE: usize = 4;
 /// Edges the numeric read keeps on each Token whatever its depth (as sized before T3: 2 + 1).
@@ -139,6 +142,9 @@ impl Composition {
             budgets.max_edges = (budgets.max_edges)
                 .saturating_add(max_tokens.saturating_mul(MENTIONS_PER_TOKEN * EDGES_PER_MENTION));
         }
+        // the identity revisions written at mention time
+        budgets.max_nodes = (budgets.max_nodes)
+            .saturating_add(max_tokens.saturating_mul(IDENTITY_REVISIONS_PER_TOKEN));
         // One Capability node per library capability: the budget grows by exactly the library's size.
         if let Some(l) = &self.capabilities {
             budgets.max_nodes = budgets.max_nodes.saturating_add(l.len());

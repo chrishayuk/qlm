@@ -33,10 +33,12 @@ use super::identity::{
     self, IdentityReason, IdentityRefusal, PendingRole, CANDIDATE_KINDS, DEPENDENCY,
     PENDING_SCOPE_KINDS,
 };
-use super::selection::names::{AWAITS, IDENTITY};
+use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
+use crate::effects::state::names::{STATE_OF, VERSION_OF};
+use identity::REVISION_EXTRA_EDGES;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind, Provenance, StateError};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The attribute an Entity node carries its word in.
@@ -66,6 +68,13 @@ pub enum GraphWrite {
         provenance: Provenance,
     },
     /// An edge `from --relation--> to` with `weight`, added beside any other `relation` edges out of `from`.
+    ///
+    /// **The pin (C1 contract, S3 §3).** Depending on an identified mention depends on what it is now. A `derived_from`
+    /// edge (the one [`DEPENDENCY`] relation written by edge) to a node with a current identity revision
+    /// ([`identity::revision`]) also writes `from --derived_from--> revision`, the revision current when the list
+    /// applies it: the one the consumer read. A later re-point supersedes that revision, so the consumer is no longer
+    /// eligible ([`super::selection::is_eligible`]) while the pin still names what it read. Each pin is reported
+    /// in [`AppliedWrites::pins`] and counted in the edge budget.
     Edge {
         from: Place,
         relation: String,
@@ -88,9 +97,11 @@ pub enum GraphWrite {
         name: String,
         values: Vec<f64>,
     },
-    /// The whole identity set of the mention at `mention` ([`super::identity`]): it replaces every identity edge out
-    /// of it by one edge to each candidate, weighted by the evidence's strength (finite, above zero, unnormalised)
-    /// and qualified by its kind. Refused: an empty set, a candidate named twice, a candidate of a kind outside
+    /// The whole identity set of the mention at `mention` ([`super::identity`]), as a new **identity revision** (C2,
+    /// S3 §3): a node of [`identity::REVISION_KIND`] holding one edge to each candidate, weighted by the evidence's
+    /// strength (finite, above zero, unnormalised) and qualified by its kind, `state_of` its mention, and
+    /// superseding the mention's previous revision (`version_of`), which keeps its set. The mention's one `identity`
+    /// edge moves to the new revision. Nothing is replaced in place: what a consumer read stays readable. Refused: an empty set, a candidate named twice, a candidate of a kind outside
     /// [`CANDIDATE_KINDS`], the mention as its own candidate, and a set that would close a cycle over
     /// [`DEPENDENCY`].
     /// The write also retires the mention's pending identity ([`GraphWrite::Pending`]).
@@ -205,6 +216,10 @@ pub struct AppliedWrites {
     pub rows: Vec<(NodeId, String)>,
     /// Each identity set written: the mention and its candidates (node, weight, reason).
     pub identities: Vec<(NodeId, Vec<(NodeId, f64, IdentityReason)>)>,
+    /// Each identity revision written, in order: (mention, revision node) (C2, S3 §3).
+    pub revisions: Vec<(NodeId, NodeId)>,
+    /// Each revision a `derived_from` edge pinned beside it, in order: (consumer, revision) ([`GraphWrite::Edge`]).
+    pub pins: Vec<(NodeId, NodeId)>,
     /// Each role a node was set to wait for: (node, scope, role).
     pub pending: Vec<(NodeId, NodeId, PendingRole)>,
     /// Each pending role a write retired by binding it: (node, role).
@@ -219,6 +234,8 @@ impl AppliedWrites {
             && self.attrs.is_empty()
             && self.rows.is_empty()
             && self.identities.is_empty()
+            && self.revisions.is_empty()
+            && self.pins.is_empty()
             && self.pending.is_empty()
             && self.bound.is_empty()
     }
@@ -250,6 +267,12 @@ impl AppliedWrites {
                     Some((id(m)?, set))
                 })
                 .collect(),
+            revisions: (self.revisions.into_iter())
+                .filter_map(|(m, r)| Some((id(m)?, id(r)?)))
+                .collect(),
+            pins: (self.pins.into_iter())
+                .filter_map(|(c, r)| Some((id(c)?, id(r)?)))
+                .collect(),
             pending: (self.pending.into_iter())
                 .filter_map(|(n, sc, r)| Some((id(n)?, id(sc)?, r)))
                 .collect(),
@@ -267,6 +290,8 @@ impl AppliedWrites {
         self.attrs.extend(other.attrs);
         self.rows.extend(other.rows);
         self.identities.extend(other.identities);
+        self.revisions.extend(other.revisions);
+        self.pins.extend(other.pins);
         self.pending.extend(other.pending);
         self.bound.extend(other.bound);
     }
@@ -409,6 +434,7 @@ fn apply_writes(
     if writes.is_empty() {
         return Ok(AppliedWrites::default());
     }
+    let malformed = |e| WriteRefusal::Identity(IdentityRefusal::Malformed(e));
     let max_edges = g.scope_budgets().map_err(state)?.max_edges;
     let earlier = |k: usize| -> Result<NodeId, WriteRefusal> {
         let t = token.ok_or(WriteRefusal::NoToken)?;
@@ -426,6 +452,8 @@ fn apply_writes(
     let mut fresh = 0usize;
     // the kind of each node the list adds, in order (an identity candidate's kind is checked against it)
     let mut fresh_kinds: Vec<NodeKind> = Vec::new();
+    // the identity revisions the list adds (one per identity write; never named by a place)
+    let mut revisions = 0usize;
     // dependency edges the list adds, and the (source, relation) pairs whose existing edges it clears
     let mut planned: Vec<(Source, &str, Source)> = Vec::new();
     let mut cleared: BTreeSet<(Source, String)> = BTreeSet::new();
@@ -449,6 +477,19 @@ fn apply_writes(
         Place::Earlier(k) => earlier(k).map(Source::Old),
         Place::Node(n) if g.kind(n).is_some() => Ok(Source::Old(n)),
         Place::Node(n) => Err(WriteRefusal::NoNode(n)),
+    };
+    // The dependency pass reads revision metadata before any writes. Only
+    // Identity may extend that history. Never invalidate it during application.
+    let writable = |fresh, p: &Place| {
+        let src = place(g, fresh, p)?;
+        if let Source::Old(n) = src {
+            if identity::is_revision(g, n) {
+                return Err(WriteRefusal::Identity(IdentityRefusal::ProtectedRevision(
+                    n,
+                )));
+            }
+        }
+        Ok(src)
     };
     let existing = |g: &Graph, src: Source, relation: Option<&str>| match src {
         Source::Fresh(_) => 0,
@@ -493,21 +534,41 @@ fn apply_writes(
                 if relation == IDENTITY || relation == AWAITS {
                     return Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge));
                 }
-                let src = place(g, fresh, from)?;
-                let dst = place(g, fresh, to)?;
+                let src = writable(fresh, from)?;
+                let dst = if relation == VERSION_OF {
+                    writable(fresh, to)?
+                } else {
+                    place(g, fresh, to)?
+                };
                 change(src, relation, &|now| now + 1);
+                // depending on an identified mention depends on what it is now: the edge pins its current revision
+                if relation == DERIVED_FROM {
+                    let identified_now = match dst {
+                        Source::Old(n) if !identity::is_revision(g, n) => {
+                            identity::revision(g, n).map_err(malformed)?.is_some()
+                        }
+                        _ => false,
+                    };
+                    let identified_now = *identified.entry(dst).or_insert(identified_now);
+                    if identified_now {
+                        change(src, relation, &|now| now + 1);
+                    }
+                }
                 if let Some(&rel) = DEPENDENCY.iter().find(|r| **r == relation.as_str()) {
                     planned.push((src, rel, dst));
                 }
             }
             GraphWrite::RemoveEdges { from, relation } => {
-                let src = place(g, fresh, from)?;
+                if relation == IDENTITY {
+                    return Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge));
+                }
+                let src = writable(fresh, from)?;
                 change(src, relation, &|_| 0);
                 cleared.insert((src, relation.clone()));
                 planned.retain(|e| (e.0, e.1) != (src, relation.as_str()));
             }
             GraphWrite::Attr { at, value, .. } => {
-                if let Source::Old(n) = place(g, fresh, at)? {
+                if let Source::Old(n) = writable(fresh, at)? {
                     touched.insert(n);
                 }
                 if let Value::Ref(r) = value {
@@ -531,7 +592,7 @@ fn apply_writes(
                 if *widths.entry(name.clone()).or_insert(values.len()) != values.len() {
                     return Err(WriteRefusal::RowWidth(name.clone()));
                 }
-                let src = place(g, fresh, at)?;
+                let src = writable(fresh, at)?;
                 let has = match src {
                     Source::Old(n) => {
                         touched.insert(n);
@@ -552,7 +613,10 @@ fn apply_writes(
                 if candidates.is_empty() {
                     return refuse(IdentityRefusal::Empty);
                 }
-                let src = place(g, fresh, mention)?;
+                let src = writable(fresh, mention)?;
+                if let Source::Old(n) = src {
+                    identity::revision(g, n).map_err(malformed)?;
+                }
                 let mut set: BTreeSet<Source> = BTreeSet::new();
                 for (c, w, _) in candidates {
                     if !(w.is_finite() && *w > 0.0) {
@@ -578,7 +642,13 @@ fn apply_writes(
                 if identity::shares(&weights).is_none() {
                     return refuse(IdentityRefusal::Unrepresentable);
                 }
-                change(src, IDENTITY, &|_| candidates.len());
+                // the mention holds one head edge to its new revision; the revision holds the set, its mention and
+                // its predecessor (C2: identity revisions, S3 §3)
+                change(src, IDENTITY, &|_| 1);
+                if candidates.len() + REVISION_EXTRA_EDGES > max_edges {
+                    return Err(WriteRefusal::Budget("max_edges"));
+                }
+                revisions += 1;
                 // the set binds the mention's pending identity: that edge goes in the same list
                 let waits =
                     *(waiting.entry((src, PendingRole::Identity))).or_insert_with(|| match src {
@@ -597,7 +667,7 @@ fn apply_writes(
             }
             GraphWrite::Pending { at, scope, role } => {
                 let refuse = |e| Err(WriteRefusal::Identity(e));
-                let src = place(g, fresh, at)?;
+                let src = writable(fresh, at)?;
                 let kind = match place(g, fresh, scope)? {
                     Source::Old(n) => g.kind(n).expect("placed on the graph"),
 
@@ -649,8 +719,12 @@ fn apply_writes(
             Source::Fresh(_) => {}
         }
     }
-    g.room_for(fresh, &room).map_err(state)?;
+    g.room_for(fresh + revisions, &room).map_err(state)?;
     g.room_for_dense(dense).map_err(state)?;
+    // The cycle owns one fixed identity relation, independent of the candidate data.
+    if revisions > 0 {
+        crate::slots::declare_relations(g, &[crate::slots::Declared::Identity]);
+    }
     // write
     let mut out = AppliedWrites::default();
     let node = |g: &Graph, out: &AppliedWrites, p: &Place| match *p {
@@ -681,6 +755,15 @@ fn apply_writes(
                 let r = g.types.id(relation);
                 g.add_edge(src, r, dst, *weight).map_err(state)?;
                 out.edges.push((src, relation.clone(), dst, *weight));
+                if relation == DERIVED_FROM {
+                    if identity::is_revision(g, dst) {
+                        continue;
+                    }
+                    if let Some(rev) = identity::revision(g, dst).map_err(malformed)? {
+                        g.add_edge(src, r, rev, 1.0).map_err(state)?;
+                        out.pins.push((src, rev));
+                    }
+                }
             }
             GraphWrite::RemoveEdges { from, relation } => {
                 let src = node(g, &out, from);
@@ -709,15 +792,47 @@ fn apply_writes(
                 if identity::retire_pending(g, m, PendingRole::Identity).map_err(state)? > 0 {
                     out.bound.push((m, PendingRole::Identity));
                 }
-                let rel = g.types.id(IDENTITY);
+                let rel = g.types.get(IDENTITY).expect("cycle declares identity");
+                // the set is a new revision of the mention's identity (C2): the previous revision keeps its set
+                // and is superseded; the mention's head edge moves to the new one
+                let previous = identity::revision(g, m).map_err(malformed)?;
+                let mode = match candidates
+                    .iter()
+                    .any(|c| c.2 == IdentityReason::Intervention)
+                {
+                    true => Mode::Intervention,
+                    false => Mode::Observed,
+                };
+                let provenance = Provenance {
+                    mode,
+                    by: None,
+                    op: IDENTITY.into(),
+                };
+                let rev = g
+                    .add_node(identity::REVISION_KIND, provenance)
+                    .map_err(state)?;
+                let key = g.types.id(crate::slots::versions::names::RELATION);
+                g.set_attr(rev, key, Value::Int(rel.into()))
+                    .map_err(state)?;
                 g.remove_edges(m, rel).map_err(state)?;
+                g.add_edge(m, rel, rev, 1.0).map_err(state)?;
+                let state_of = g.types.id(STATE_OF);
+                g.add_edge(rev, state_of, m, 1.0).map_err(state)?;
                 let mut set = Vec::with_capacity(candidates.len());
                 for (c, w, r) in candidates {
                     let (c, q) = (node(g, &out, c), g.types.id(r.qualifier()));
-                    g.add_qualified_edge(m, rel, c, *w, Some(q))
+                    g.add_qualified_edge(rev, rel, c, *w, Some(q))
                         .map_err(state)?;
                     set.push((c, *w, *r));
                 }
+                if let Some(p) = previous {
+                    {
+                        let version_of = g.types.id(VERSION_OF);
+                        g.add_edge(rev, version_of, p, 1.0)
+                    }
+                    .map_err(state)?;
+                }
+                out.revisions.push((m, rev));
                 out.identities.push((m, set));
             }
             GraphWrite::Pending { at, scope, role } => {

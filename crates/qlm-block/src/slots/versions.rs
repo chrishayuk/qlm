@@ -166,6 +166,8 @@ pub enum Declared {
     SlotClasses(u32),
     /// An entity's state, [`names::ENTITY_STATE`].
     EntityState,
+    /// Built-in identity relation of the cycle.
+    Identity,
 }
 
 /// Interns the relations `declared` (the one place a relation enters the type table): called when a stage, session
@@ -177,6 +179,9 @@ pub fn declare_relations(g: &mut Graph, declared: &[Declared]) {
                 for c in 0..n {
                     g.types.id(&slot_relation_name(c));
                 }
+            }
+            Declared::Identity => {
+                g.types.id(crate::cycle::selection::names::IDENTITY);
             }
             Declared::EntityState => {
                 g.types.id(names::ENTITY_STATE);
@@ -213,7 +218,7 @@ fn is_declared_name(name: &str) -> bool {
     let slot = (name.strip_prefix(super::SLOT_PREFIX))
         .and_then(|c| c.parse::<u32>().ok())
         .is_some_and(|c| slot_relation_name(c) == name);
-    slot || name == names::ENTITY_STATE
+    slot || name == names::ENTITY_STATE || name == crate::cycle::selection::names::IDENTITY
 }
 
 /// The attribute write of a version's relation.

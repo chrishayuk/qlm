@@ -341,3 +341,42 @@ fn no_holder_said_is_no_evidence_whatever_the_witness() {
     let bare = g.add_node(NodeKind::Result, prov()).unwrap();
     assert_eq!(likelihood(&g, bare, &[]), Ok(1.0));
 }
+
+#[test]
+fn a_revision_pin_is_evidence_for_its_operand_and_cannot_replace_it() {
+    let (mut g, tk, _, q) = graph(2);
+    name(&mut g, tk[0], 1);
+    let earlier = g.add_node(NodeKind::Result, prov()).unwrap();
+    let result = g.add_node(NodeKind::Result, prov()).unwrap();
+    let identify = || GraphWrite::Identity {
+        mention: Place::Node(q[0]),
+        candidates: vec![(Place::Node(earlier), 1., IdentityReason::Said)],
+    };
+    let writes = [
+        held_by(q[0], tk[0]),
+        held_by(q[1], tk[0]),
+        identify(),
+        GraphWrite::Edge {
+            from: Place::Node(result),
+            relation: names::DERIVED_FROM.into(),
+            to: Place::Node(q[0]),
+            weight: 1.,
+        },
+    ];
+    let pin = apply_writes(&mut g, None, &writes).unwrap().pins[0].1;
+    let of = holders(&g, q[1]).unwrap();
+    assert_eq!(likelihood(&g, result, &of), Ok(1.));
+    let mut orphan = g.clone();
+    let from = orphan.types.id(names::DERIVED_FROM);
+    orphan.remove_edges(result, from).unwrap();
+    orphan.add_edge(result, from, pin, 1.).unwrap();
+    assert_eq!(
+        likelihood(&orphan, result, &of),
+        Err(HoldersError::InvalidPin { node: pin })
+    );
+    apply_writes(&mut g, None, &[identify()]).unwrap();
+    assert_eq!(
+        likelihood(&g, result, &of),
+        Err(HoldersError::InvalidPin { node: pin })
+    );
+}
