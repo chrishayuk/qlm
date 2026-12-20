@@ -205,33 +205,30 @@ pub fn offered_nodes(g: &Graph) -> usize {
         .sum()
 }
 
-/// One read, in a region of its own on the document graph: the records and the Goal are written, the derivations
-/// run on the graph (each operand read from a node, each result written as it is derived), and the Goal is linked
-/// to every item by its probability (`candidate`). The selector's choice (the most probable derivation of the most
-/// probable said value) is linked `asked` and committed with what it consumed. The region then keeps the Goal and
-/// all it reaches: **the offer**. The other Results are candidates (neither committed nor rejected) until the
-/// offer expires ([`super::NumericStep`]). Returns the Goal with the choice's writes ([`selection::commit`], one
-/// list through [`crate::cycle::apply_writes`], recorded under the ids the region's commit gives), or None when the
-/// frame says no value (nothing is kept). A refusal (the region's budget, the document's, or the declared budget
-/// `max_offered`) keeps nothing.
-///
-/// [`selection::commit`]: crate::cycle::selection::commit
+/// Keep the weighted candidates and the identity revisions this offer used
+/// together in one region. The offer depends on each mention that selected a
+/// Result. A separate use of the same arithmetic has its own dependencies.
+/// Refusal or an empty offer discards the whole region.
 pub(super) fn offer_in_region(
     g: &mut Graph,
-    state: &QuantityState,
+    frame: &super::numeric_step::FrameState,
     policy: &mut dyn ReadPolicy,
     cfg: &NumericReadConfig,
     alu: &Alu,
-    bound: &[Option<NodeId>],
 ) -> Result<Option<NodeId>, String> {
+    use crate::cycle::{apply_writes, GraphWrite, Place};
+    let state = &frame.state;
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     let t = QuantityTypes::intern(g);
     let kept = g.declare_dense(NUMERIC_KEPT, 1).map_err(e)?;
-    let region = g
-        .open_region(question_budgets(state, &cfg.derive))
-        .map_err(e)?;
+    let mut budget = question_budgets(state, &cfg.derive);
+    let uses = frame.resolved_uses().count();
+    budget.max_edges = budget
+        .max_edges
+        .saturating_add(uses.saturating_mul(1 + crate::cycle::identity::PINS_PER_DEPENDENCY));
+    let region = g.open_region(budget).map_err(e)?;
     let made = (|| {
-        let records = write_records_bound(state, g, &t, bound).map_err(|x| x.to_string())?;
+        let records = write_records_bound(state, g, &t, &frame.nodes).map_err(|x| x.to_string())?;
         let prov = QuantityOp::Question.observed();
         let goal = g.add_node(NodeKind::Goal, prov).map_err(e)?;
         let (d, nodes) = derive_on_graph(
@@ -256,6 +253,16 @@ pub(super) fn offer_in_region(
         if !top.is_some_and(|(said, _)| !trace::support(&d, said, &cfg.expression).is_empty()) {
             return Ok(None);
         }
+        let dependencies: Vec<_> = frame
+            .resolved_uses()
+            .map(|mention| GraphWrite::Edge {
+                from: Place::Node(goal),
+                relation: crate::cycle::selection::names::DERIVED_FROM.into(),
+                to: Place::Node(mention),
+                weight: 1.0,
+            })
+            .collect();
+        apply_writes(g, None, &dependencies).map_err(|x| x.to_string())?;
         // every record is an item: the items' nodes and the Goal
         let count = nodes.len() + 1;
         if let Some(max) = cfg.max_offered {
