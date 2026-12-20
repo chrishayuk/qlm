@@ -198,12 +198,12 @@ impl SpellStep {
             return Ok(vec![]);
         };
         let groups = candidates
-            .groups(g)
+            .occurrences(g)
             .map_err(|e| format!("spelling candidates: {e:?}"))?;
         groups
             .into_iter()
             .map(|group| {
-                let n = group[0];
+                let n = group[0].1;
                 let len = g.types.get(SPELL_LENGTH).ok_or("missing length")?;
                 let width = g.dense(n, len).ok_or("missing length row")?[0] as usize;
                 let row = g
@@ -212,28 +212,21 @@ impl SpellStep {
                     .and_then(|t| g.dense(n, t))
                     .ok_or("missing sequence")?;
                 let word = row.iter().map(|&s| s as u16).collect();
-                let at = group
-                    .into_iter()
-                    .map(|n| {
-                        (
-                            g.token_nodes().binary_search(&n).expect("Token occurrence"),
-                            n,
-                        )
-                    })
-                    .collect();
-                Ok(Remembered { word, at })
+                Ok(Remembered { word, at: group })
             })
             .collect()
     }
 
     /// The spellings remembered, with their occurrence counts, in first-seen order.
-    pub fn remembered(&self, g: &Graph) -> Vec<(String, usize)> {
-        (self.remembered_nodes(g).unwrap_or_default().iter())
+    pub fn remembered(&self, g: &Graph) -> Result<Vec<(String, usize)>, String> {
+        Ok(self
+            .remembered_nodes(g)?
+            .iter()
             .map(|r| {
                 let w = r.word.iter().map(|&k| self.vocab.symbols[k as usize]);
                 (w.collect(), r.at.len())
             })
-            .collect()
+            .collect())
     }
 
     /// SPELL: opens the word's region and writes its Goal, with the position's key (from the base distribution
@@ -376,15 +369,19 @@ impl SpellStep {
                     .get(&spell_weights(words.len()))
                     .ok_or("missing spelling weights")?,
             };
-            let mut pairs = policy
+            // Scores are ranked. Join by occurrence, then reduce in the
+            // same directed order as the spelling rows on the Goal.
+            let mut scores: std::collections::BTreeMap<_, _> = policy
                 .scores(g, goal)
-                .map_err(|e| format!("spelling address: {e:?}"))?;
-            pairs.sort_unstable_by_key(|x| x.0);
-            for ((node, weight), group) in pairs.into_iter().zip(&memory) {
-                if node != group.at[0].1 {
-                    return Err("spelling address has a different anchor".into());
-                }
-                weights.push(weight);
+                .map_err(|e| format!("spelling address: {e:?}"))?
+                .into_iter()
+                .collect();
+            for group in &memory {
+                weights.push(
+                    scores
+                        .remove(&group.at[0].1)
+                        .ok_or("missing spelling anchor")?,
+                );
             }
         }
         let (v, p) = (&self.vocab, &self.params);

@@ -477,8 +477,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
     /// The spellings the document remembers, with their occurrence counts, in first-seen order: read from the
     /// spelled words' Token nodes.
-    pub fn remembered(&self) -> Vec<(String, usize)> {
-        (self.spell.as_ref()).map_or(Vec::new(), |s| s.remembered(&self.doc.graph()))
+    pub fn remembered(&self) -> Result<Vec<(String, usize)>, String> {
+        (self.spell.as_ref()).map_or(Ok(Vec::new()), |s| s.remembered(&self.doc.graph()))
     }
     fn has_slots(&self) -> bool {
         self.slot_config().is_some()

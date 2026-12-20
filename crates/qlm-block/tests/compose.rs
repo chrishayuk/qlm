@@ -810,9 +810,9 @@ fn the_spelling_step_is_the_spelling_session_and_its_state_is_the_graph() {
         }
     }
     assert_eq!(words, 5);
-    assert_eq!(s.remembered(), r.remembered());
+    assert_eq!(s.remembered().unwrap(), r.remembered());
     assert_eq!(
-        s.remembered(),
+        s.remembered().unwrap(),
         vec![("cab".into(), 2), ("ab".into(), 2), ("cabbac".into(), 1)]
     );
     // the memory is rows on the spelled words' Token nodes: the symbols, their number and the key

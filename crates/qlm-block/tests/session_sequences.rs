@@ -361,7 +361,7 @@ fn same_composed(s: &mut Composed, clean: &mut Composed, at: &str) {
         "{at}"
     );
     assert_eq!(s.words(), clean.words(), "{at}");
-    let spelt = |s: &Composed| s.remembered();
+    let spelt = |s: &Composed| s.remembered().unwrap();
     assert_eq!(spelt(s), spelt(clean), "{at}");
     same_story(s.base(), clean.base(), at);
     let (a, b) = (s.next_log_probs().unwrap(), clean.next_log_probs().unwrap());

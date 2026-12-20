@@ -239,3 +239,62 @@ fn errors_and_limits() {
         "a base token inside a spelled word"
     );
 }
+
+#[test]
+fn spelling_copy_uses_directed_occurrence_order_for_groups_and_age() {
+    use qlm_block::compose::{spell_word, SpellStep, SPELL_LENGTH};
+    use qlm_block::cycle::Operator;
+    use qlm_wgraph::{sequence, Graph, Predict, StateBudgets};
+    let vocab = small();
+    let ng = CharNgram::count(&[(vec![0], 1.), (vec![1], 1.)], 2, vocab.n_sym()).unwrap();
+    let a = vocab.first_char_id() as usize;
+    let step = SpellStep::new(
+        vocab,
+        ng.into(),
+        SpellParams {
+            lam: 0.9,
+            half: 1.,
+            beta: 0.,
+            max_len: 3,
+        },
+        None,
+    )
+    .unwrap();
+    let lp = vec![0.2f64.ln(); 5];
+    let run = |symbols: [f64; 3], order: &[usize]| {
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 16,
+            max_edges: 16,
+            max_dense_values: 64,
+        });
+        let length = g.declare_dense(SPELL_LENGTH, 1).unwrap();
+        let word = g.declare_dense(&spell_word(1), 1).unwrap();
+        let precedes = g.types.id(sequence::PRECEDES);
+        for (n, sym) in symbols.into_iter().enumerate() {
+            g.add(1);
+            g.set_dense(n, length, &[1.]).unwrap();
+            g.set_dense(n, word, &[sym]).unwrap();
+        }
+        for pair in order.windows(2) {
+            g.add_edge(pair[0], precedes, pair[1], 1.).unwrap();
+        }
+        let (_, goal, _) = step.begin(&mut g, &lp, None, 3)?;
+        let row = step.apply(&g, goal, goal, &lp)?.row;
+        Ok::<_, String>((step.remembered(&g)?, row))
+    };
+    let original = run([0., 1., 0.], &[0, 1, 2]).unwrap();
+    assert_eq!(original.0, [("a".into(), 2), ("b".into(), 1)]);
+    let permuted = run([1., 0., 0.], &[2, 0, 1]).unwrap();
+    assert_eq!(original.0, permuted.0);
+    assert_eq!(
+        original.1.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+        permuted.1.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    );
+    let edited = run([0., 1., 0.], &[0, 2, 1]).unwrap();
+    assert!(original.1[a] > original.1[a + 1]);
+    assert!(edited.1[a] < edited.1[a + 1]);
+    assert!(run([0., 1., 0.], &[0, 1])
+        .unwrap_err()
+        .contains("linear Token sequence"));
+}

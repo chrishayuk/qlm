@@ -364,8 +364,16 @@ fn a_spelled_word_pushed_without_reads_settles_the_copy_read() {
         read.push_from(t, origin).unwrap();
         pushed.push_unscored_from(t, origin).unwrap();
     }
-    assert_eq!(pushed.remembered(), read.remembered());
-    assert_eq!(pushed.remembered().iter().map(|r| r.1).sum::<usize>(), 3);
+    assert_eq!(pushed.remembered().unwrap(), read.remembered().unwrap());
+    assert_eq!(
+        pushed
+            .remembered()
+            .unwrap()
+            .iter()
+            .map(|r| r.1)
+            .sum::<usize>(),
+        3
+    );
     let rows = |s: &ComposedSession<Arc<Model>>| {
         let g = s.document().graph();
         let t = g.types.get("copy.running").unwrap();
