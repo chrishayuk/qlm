@@ -10,10 +10,15 @@
 //! - **Set** writes a new version of the slot at the memory's clock (the newest transition's tick, never before the slot's newest version), so it reads as the newest fact of
 //!   its key. A set to the value a slot already holds is inert (bit-identical reads) only when that fact is already at
 //!   the clock; an older fact is made newest, which changes its recency.
-//! - An edit that would add a node (an Entity not yet on the graph) is refused while a region is open
-//!   ([`NEW_NODE_IN_REGION`]): the node would be the region's and released when it closes.
-//! - **Move** relocates a fact to another entity's slot of the same class, keeping its write time.
-//! - **Clear** removes the slot.
+//! - **Move** gives another entity's slot of the same class the value and clears the slot it came from.
+//! - **Clear** writes a version of the slot that holds no value.
+//!
+//! **One lifecycle.** Each of the three supersedes the version it ends, whether or not an observation read it. That
+//! version keeps its value and is read as of its revision; an observation derived from it is no longer eligible
+//! ([`crate::cycle::selection::ineligibility`] names the version and why). An edit at the version's own tick shares
+//! its revision: the old version is then reached by its node, as an as-of read answers the newest of a tick.
+//! Every edit adds a version node, so each is refused while a region is open ([`NEW_NODE_IN_REGION`]): the node would
+//! be the region's and released when it closes.
 //!
 //! A slot edit is a request of the one graph-edit entry point (`GraphEditRequest::SlotSet`, `SlotMove`, `SlotClear`:
 //! [`super::ComposedSession::apply_graph_edit`]); its refusals are typed ([`SlotEditError`], wrapped in
@@ -26,7 +31,7 @@ use crate::cycle::construct::IdentityPolicy;
 use crate::cycle::{apply_writes, AppliedWrites, GraphWrite, Place, WriteRefusal};
 use crate::slots::referents::{Referents, Referred};
 use crate::slots::versions::{BindingWrite, Retain};
-use crate::slots::{Pins, RetirementReason, SlotConfig, SlotView, SlotWriteError};
+use crate::slots::{Pins, SlotConfig, SlotView, SlotWriteError};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, Provenance, StateError};
 
@@ -190,46 +195,57 @@ fn version(
     new: usize,
 ) -> Result<Vec<GraphWrite>, SlotEditError> {
     let pins = Pins::default();
-    let view = SlotView::of(g);
     let existing = on_graph(holder);
-    // restated at the memory's clock, never before the slot's newest version
-    let newest = match existing {
-        Some(n) => (view.chain(n, class).map_err(SlotEditError::Version)?)
+    let at = restated(g, existing, class, new)?;
+    SlotView::of(g)
+        .plan_binding(
+            holder.clone(),
+            existing,
+            class,
+            value.clone(),
+            Retain::Span {
+                max: max_versions as usize,
+                pins: &pins,
+                restate: true,
+            },
+            at,
+        )
+        .map_err(SlotEditError::Version)
+}
+
+/// Where an edit's version of `holder`'s slot `class` is written: at the memory's clock, never before the slot's
+/// newest version, by the experimenter.
+fn restated(
+    g: &Graph,
+    holder: Option<NodeId>,
+    class: u32,
+    new: usize,
+) -> Result<BindingWrite, SlotEditError> {
+    let newest = match holder {
+        Some(n) => (SlotView::of(g).chain(n, class))
+            .map_err(SlotEditError::Version)?
             .first()
             .map_or(0, |v| v.revision),
         None => 0,
     };
-    view.plan_binding(
-        holder.clone(),
-        existing,
-        class,
-        value.clone(),
-        Retain::Span {
-            max: max_versions as usize,
-            pins: &pins,
-            restate: true,
-        },
-        BindingWrite {
-            revision: clock(g)?.max(newest).max(1),
-            new,
-            observed_at: None,
-            provenance: provenance(),
-        },
-    )
-    .map_err(SlotEditError::Version)
+    Ok(BindingWrite {
+        revision: clock(g)?.max(newest).max(1),
+        new,
+        observed_at: None,
+        provenance: provenance(),
+    })
 }
 
-/// The writes that retire the version `key`'s slot `class` holds now, for an intervention. Refused for a version
-/// a consumer depends on, as the span policy refuses it ([`SlotWriteError::Pinned`]).
-fn retire_current(g: &Graph, key: NodeId, class: u32) -> Result<Vec<GraphWrite>, SlotEditError> {
-    let view = SlotView::of(g);
-    let chain = view.chain(key, class).map_err(SlotEditError::Version)?;
-    match chain.first() {
-        Some(v) if v.target.is_some() => view
-            .retire(v.node, RetirementReason::Intervention, &None)
-            .map_err(SlotEditError::Version),
-        _ => Err(SlotEditError::Version(SlotWriteError::Incomplete)),
-    }
+/// The writes that empty `holder`'s slot `class`: a new version that holds no value, restated at the memory's clock.
+/// The version it supersedes keeps its value. `new`: the index the version node takes in the list.
+fn cleared(
+    g: &Graph,
+    holder: NodeId,
+    class: u32,
+    new: usize,
+) -> Result<Vec<GraphWrite>, SlotEditError> {
+    (SlotView::of(g).plan_clear(holder, class, restated(g, Some(holder), class, new)?))
+        .map_err(SlotEditError::Version)
 }
 
 /// Slot class `class` is one of the memory's (`0..=max(slot_of)`).
@@ -321,11 +337,11 @@ pub fn set_slot(
     })
 }
 
-/// Moves the value in slot `class` of entity `key` to the same slot of entity `to_key`: the key's version is
-/// retired and `to_key`'s slot gets a new version holding the value at the memory's clock (what it held stays in its
-/// history). One write list: both slots change or neither. Refused for a word outside the vocabulary, a class
-/// outside the memory's, the same entity, a move onto the value itself, an empty slot, a version a consumer depends
-/// on, while a region is open, and past the version or graph budgets.
+/// Moves the value in slot `class` of entity `key` to the same slot of entity `to_key`: the key's slot is
+/// cleared ([`clear_slot`]) and `to_key`'s slot gets a new version holding the value at the memory's clock (what it
+/// held stays in its history). One write list: both slots change or neither. Refused for a word outside the
+/// vocabulary, a class outside the memory's, the same entity, a move onto the value itself, an empty slot, while a
+/// region is open, and past the version or graph budgets.
 pub fn move_slot(
     g: &mut Graph,
     cfg: &SlotConfig,
@@ -345,7 +361,7 @@ pub fn move_slot(
     if value == to_key {
         return Err(SlotEditError::OwnValue { entity: to_key });
     }
-    let mut writes = retire_current(g, from, class)?;
+    let mut writes = cleared(g, from, class, 0)?;
     let [to_holder, target]: [Place; 2] = (referents(g, identity, &mut writes, &[to_key, value])?)
         .try_into()
         .expect("one referent per word");
@@ -365,8 +381,9 @@ pub fn move_slot(
     })
 }
 
-/// Empties slot `class` of entity `key`: its version is retired (it stays in the slot's history). Refused for a
-/// word outside the vocabulary, a class outside the memory's, an empty slot and a version a consumer depends on.
+/// Empties slot `class` of entity `key`: a new version at the memory's clock holds no value, and the one it
+/// supersedes stays readable in the slot's history. Refused for a word outside the vocabulary, a class outside the
+/// memory's, an empty slot, while a region is open, and past the graph budgets.
 pub fn clear_slot(
     g: &mut Graph,
     cfg: &SlotConfig,
@@ -377,7 +394,8 @@ pub fn clear_slot(
     class_in(cfg, class)?;
     let (old, node) =
         held(g, key, class)?.ok_or(SlotEditError::EmptySlot { entity: key, class })?;
-    let writes = retire_current(g, node, class)?;
+    adds_no_node_in_region(g, key)?;
+    let writes = cleared(g, node, class, 0)?;
     apply_writes(g, None, &writes).map_err(SlotEditError::Write)?;
     Ok(GraphEdit::SlotClear {
         key,

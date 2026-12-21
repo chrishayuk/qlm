@@ -33,9 +33,9 @@ pub(crate) use retention::Pins;
 pub use retention::{RetirementReason, SlotWriteError, Visibility};
 pub mod versions;
 pub use versions::{
-    commit_binding, current_of, declare_relations, history, is_current, is_version,
+    commit_binding, current_of, declare_relations, history, is_current, is_version, not_current,
     relation as version_relation, supersede, value as version_value, Binding, Declared,
-    RelationKey, VersionError, VersionValue, VERSION_EDGES,
+    NotCurrentCause, RelationKey, VersionError, VersionValue, VERSION_EDGES,
 };
 mod session;
 

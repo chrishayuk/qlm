@@ -3,7 +3,7 @@ use cycle_support::*;
 use qlm_alu::Value;
 use qlm_block::cycle::*;
 use qlm_block::invoke::{BindTable, Bindings};
-use qlm_wgraph::NodeKind;
+use qlm_wgraph::{basics::NodeId, Graph, NodeKind};
 
 #[test]
 fn saved_proposals_cannot_consume_expired_support() {
@@ -247,7 +247,7 @@ fn one_expired_branch_does_not_abort_its_live_sibling() {
 fn saved_proposals_cannot_consume_a_superseded_mention() {
     use qlm_block::capability_address::{fit_capability_address, CapabilityRecord};
     use qlm_block::invoke::{invoke_step, InvokeConfig, Operand};
-    use qlm_block::slots::{is_current, supersede};
+    use qlm_block::slots::{is_current, supersede, NotCurrentCause};
     let caps = caps(&["arithmetic.add"]);
     let alu = alu();
     let score = uniform(1);
@@ -296,6 +296,7 @@ fn saved_proposals_cannot_consume_a_superseded_mention() {
         )
         .unwrap();
         assert!(!is_current(&g, old) && is_current(&g, new));
+        let cause = NotCurrentCause::Superseded;
         let before = fingerprint(&g);
         let err = transform
             .apply(&mut g, &t, &at, &saved, &bounds, 10000)
@@ -303,9 +304,9 @@ fn saved_proposals_cannot_consume_a_superseded_mention() {
         assert_eq!(err.work, 0);
         assert_eq!(
             err.reason,
-            RefusalReason::Undecided(Undecided::NotCurrent { node: old })
+            RefusalReason::Undecided(Undecided::NotCurrent { node: old, cause })
         );
-        let stale = ScorerError::NotCurrent { node: old };
+        let stale = ScorerError::NotCurrent { node: old, cause };
         assert_eq!(
             propose(&g, &at).err(),
             Some(TransformError::Scorer(stale.clone()))
@@ -349,4 +350,59 @@ fn saved_proposals_cannot_consume_a_superseded_mention() {
             .unwrap();
         assert_eq!(value(&g, &t, applied.results[0]), Some(10));
     }
+}
+
+/// A problem quantity an edit superseded is one fault of the search's arguments: refused once, before any depth, with
+/// nothing written. It was N undecided cuts, one per extension it was offered to.
+#[test]
+fn a_search_over_a_superseded_input_is_refused_at_its_start() {
+    use qlm_block::slots::{supersede, NotCurrentCause};
+    let caps = caps(&["arithmetic.add"]);
+    let alu = alu();
+    let score = uniform(1);
+    let transform = InvokeTransform {
+        caps: &caps,
+        alu: &alu,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &score,
+        },
+    };
+    let goal = |_: &Graph, _: &CycleTypes, _: &[NodeId], _: &Partial| Verdict::Accept;
+    let search = |g: &mut Graph, t: &CycleTypes, inputs: &[NodeId], constants: &[NodeId]| {
+        let cfg = config(1, 32, Bindings::Distinct);
+        run_cycle(
+            g,
+            t,
+            None,
+            inputs,
+            constants,
+            &[&transform],
+            &goal,
+            &cfg,
+            None,
+        )
+    };
+    let (mut g, t) = graph();
+    let [old, other, new] = [3, 4, 6].map(|v| quantity(&mut g, &t, v));
+    apply_writes(
+        &mut g,
+        None,
+        &[supersede(Place::Node(old), Place::Node(new))],
+    )
+    .unwrap();
+    let before = fingerprint(&g);
+    for (inputs, constants) in [(vec![old, other], vec![]), (vec![other], vec![old])] {
+        assert_eq!(
+            search(&mut g, &t, &inputs, &constants).unwrap_err(),
+            CycleError::Config(ConfigError::NotCurrent {
+                node: old,
+                cause: NotCurrentCause::Superseded
+            })
+        );
+        assert_eq!(fingerprint(&g), before);
+    }
+    // the control: its new version is an input like any other
+    let out = search(&mut g, &t, &[new, other], &[]).unwrap();
+    assert_eq!(out.status, Status::Reached);
 }

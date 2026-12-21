@@ -40,9 +40,6 @@ pub enum SlotWriteError {
     Revision,
     /// A dependency on a retired version of the slot (nothing may depend on a version it no longer holds).
     Dependency,
-    /// Retiring version `version`, which a consumer depends on (an incoming `derived_from`): refused, so no consumer
-    /// is left on a version that no longer holds what it read.
-    Pinned { version: NodeId },
     /// The one write routine refused the planned writes (`cycle::apply_writes`): a budget, or a malformed
     /// reference. Kept typed, so resource exhaustion and malformed state stay distinguishable.
     Write(crate::cycle::WriteRefusal),
@@ -99,9 +96,6 @@ impl std::fmt::Display for SlotWriteError {
             Self::Bound { limit } => write!(f, "slot version bound {limit} exceeded"),
             Self::Revision => f.write_str("expected an increasing exact slot revision"),
             Self::Dependency => f.write_str("invalid slot dependency"),
-            Self::Pinned { version } => {
-                write!(f, "slot version {version} is required by a live dependency")
-            }
             Self::Write(e) => write!(f, "{e}"),
             Self::Transition(s) => f.write_str(s),
         }
@@ -125,12 +119,13 @@ impl From<SlotWriteError> for String {
     }
 }
 
-/// Why a version was retired. Recorded on the version node as its code ([`RetirementReason::code`]).
+/// Why a version is retired (it holds no value). Recorded on the version node as its code ([`RetirementReason::code`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetirementReason {
     /// The span policy's version budget: the oldest unpinned version made room.
     VersionBudget,
-    /// An experimenter's edit superseded or cleared it.
+    /// An experimenter's edit emptied the slot: this version is the emptying, and the one it supersedes keeps its
+    /// value.
     Intervention,
 }
 
@@ -226,7 +221,7 @@ impl SlotView<'_> {
     }
 
     /// Whether a consumer depends on version `v` (an incoming `derived_from`).
-    pub(super) fn pinned(&self, v: NodeId) -> bool {
+    fn pinned(&self, v: NodeId) -> bool {
         (self.g.types.get(DERIVED_FROM)).is_some_and(|t| !self.g.incoming(v, t).is_empty())
     }
 

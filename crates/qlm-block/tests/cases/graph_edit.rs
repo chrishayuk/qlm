@@ -1032,3 +1032,36 @@ fn a_superseded_mention_is_history_and_never_a_whole_graph_operand() {
     // the control: no edit, the same operands, ranks and features
     assert_eq!(read(&say_seven("and")), (before, features));
 }
+
+/// A Token's `mentions` edge that names a mention something has superseded (an edit re-points the Token in the same
+/// list, so only a damaged graph has one) refuses the numeric read: history is never read as the current mention.
+#[test]
+fn a_token_that_names_a_superseded_mention_refuses_the_frame_read() {
+    use qlm_block::compose::HISTORY_REFUSED;
+    use qlm_block::cycle::{apply_writes, GraphWrite, Place};
+    use qlm_block::slots::{supersede, NotCurrentCause};
+    let damaged = |supersedes: bool| {
+        let mut s = session();
+        push_words(&mut s, &QUESTION);
+        push_words(&mut s, &ANSWER);
+        let old = s.mentions()[0].node;
+        {
+            let mut g = s.document().graph_mut();
+            let mut writes = vec![GraphWrite::Node {
+                kind: NodeKind::Quantity,
+                provenance: g.provenance(old).unwrap().clone(),
+            }];
+            if supersedes {
+                writes.push(supersede(Place::Node(old), Place::New(0)));
+            }
+            apply_writes(&mut g, None, &writes).unwrap();
+        }
+        (old, s.next_log_probs().map(|_| ()))
+    };
+    let (old, read) = damaged(true);
+    let e = read.expect_err("a superseded mention");
+    let cause = NotCurrentCause::Superseded;
+    assert_eq!(e, format!("{HISTORY_REFUSED}: mention {old} is {cause}"));
+    // the control: the same node without the `version_of` edge is no part of the mention's chain
+    assert_eq!(damaged(false).1, Ok(()));
+}

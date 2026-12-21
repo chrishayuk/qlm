@@ -12,13 +12,19 @@
 //! a stated value). The chain from that head is the whole history, newest first, in **chain order** (the order of
 //! the writes; revisions do not decrease along an observed chain, and an intervention keeps the revision it is given).
 //!
+//! **Every edit supersedes** ([`SlotView::plan_binding`], [`SlotView::plan_clear`]): the new head is a version that
+//! holds a value (a set, a move's target) or none (a clear, a move's source: retired for
+//! [`RetirementReason::Intervention`]). The old head keeps its value and is read as of its revision. What was
+//! derived from it is no longer eligible, for the cause [`NotCurrentCause::Superseded`].
+//!
 //! **Retirement** marks a version with [`names::RETIRED`] (its [`RetirementReason`]) and an optional
-//! `retired_at` edge to the observation Token, and removes its `value_of` edge: the node and its place in the chain
+//! `retired_at` edge to the observation Token. A retired version holds no value: the span budget removes its
+//! `value_of` edge, a clearing version never had one. The node and its place in the chain
 //! stay, so an as-of read of its revision answers [`Visibility::Retired`] and never falls back to an older value.
 //! A retired version is not current ([`is_current`]), so nothing current may depend on it (C6).
 //!
 //! **Dependencies** are `derived_from` edges from a consumer straight to the version it read
-//! ([`super::retention`]); a pinned version is never retired, by the span budget or by an edit.
+//! ([`super::retention`]); the span budget never retires a pinned version, and no edit retires one that held a value.
 //!
 //! Every write is a write list applied by [`crate::cycle::apply_writes`] (all or nothing).
 
@@ -126,9 +132,46 @@ pub fn is_version(g: &Graph, v: NodeId) -> bool {
 /// current, and as a successor it supersedes nothing, as an effect state's rejected step never did. The one definition every eligibility check and
 /// every state chain uses.
 pub fn is_current(g: &Graph, n: NodeId) -> bool {
-    // a node that is not on the graph is not current; any `retired` attribute retires (its code is read elsewhere)
-    let on_graph = g.kind(n).is_some();
-    on_graph && !crate::cycle::is_rejected(g, n) && !superseded(g, n) && !is_retired(g, n)
+    not_current(g, n).is_none()
+}
+
+/// Why a node is not current ([`not_current`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotCurrentCause {
+    /// It is not a node of the graph.
+    Absent,
+    /// The cycle's goal test rejected it.
+    Rejected,
+    /// It was retired: it holds no value.
+    Retired,
+    /// A later version of its relation supersedes it: it keeps what it held, as history.
+    Superseded,
+}
+
+impl std::fmt::Display for NotCurrentCause {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NotCurrentCause::Absent => "absent",
+            NotCurrentCause::Rejected => "rejected",
+            NotCurrentCause::Retired => "retired",
+            NotCurrentCause::Superseded => "superseded",
+        })
+    }
+}
+
+/// Why node `n` is not current, `None` when it is ([`is_current`]). A version both retired and superseded is
+/// [`NotCurrentCause::Retired`]: its value is gone.
+pub fn not_current(g: &Graph, n: NodeId) -> Option<NotCurrentCause> {
+    // any `retired` attribute retires (its code is read elsewhere)
+    if g.kind(n).is_none() {
+        Some(NotCurrentCause::Absent)
+    } else if crate::cycle::is_rejected(g, n) {
+        Some(NotCurrentCause::Rejected)
+    } else if is_retired(g, n) {
+        Some(NotCurrentCause::Retired)
+    } else {
+        superseded(g, n).then_some(NotCurrentCause::Superseded)
+    }
 }
 
 /// Whether a version of `n`'s own relation, not rejected by the cycle, supersedes `n` (an incoming `version_of`).
@@ -610,44 +653,43 @@ pub(crate) struct BindingWrite {
     pub(crate) provenance: Provenance,
 }
 
-/// Only a slot retention plan can authorise detaching a version's value.
+/// Only a slot plan can authorise a version that holds no value.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlotRetirement {
-    version: NodeId,
+    version: Place,
     reason: RetirementReason,
 }
 
 impl SlotRetirement {
-    pub(crate) fn parts(&self) -> (NodeId, RetirementReason) {
-        (self.version, self.reason)
+    pub(crate) fn parts(&self) -> (&Place, RetirementReason) {
+        (&self.version, self.reason)
+    }
+    /// The same retirement of the version at `version` (a list joined into another).
+    pub(crate) fn at(&self, version: Place) -> Self {
+        SlotRetirement {
+            version,
+            reason: self.reason,
+        }
     }
 }
 
 impl SlotView<'_> {
-    /// The writes that retire version `v` for `reason` at `at`: the one way to plan a retirement, whoever asks.
-    /// Refused for a version a consumer depends on ([`SlotWriteError::Pinned`]).
-    pub(crate) fn retire(
+    /// The writes that empty `source`'s slot `class` at `at.revision`, for an intervention: a new version that holds
+    /// no value supersedes the one held, which keeps its value as history. Refused for a slot that holds nothing
+    /// ([`SlotWriteError::Incomplete`]) and a revision before the newest version's.
+    pub(crate) fn plan_clear(
         &self,
-        v: NodeId,
-        reason: RetirementReason,
-        at: &Option<Place>,
+        source: NodeId,
+        class: u32,
+        at: BindingWrite,
     ) -> Result<Vec<GraphWrite>, SlotWriteError> {
-        if self.pinned(v) {
-            return Err(SlotWriteError::Pinned { version: v });
+        let head = (self.chain(source, class)?.into_iter().next())
+            .filter(|v| v.target.is_some())
+            .ok_or(SlotWriteError::Incomplete)?;
+        if at.revision < head.revision {
+            return Err(SlotWriteError::Revision);
         }
-        let mut out = vec![GraphWrite::RetireSlot(SlotRetirement {
-            version: v,
-            reason,
-        })];
-        if let Some(t) = at {
-            out.push(GraphWrite::Edge {
-                from: Place::Node(v),
-                relation: RETIRED_AT.into(),
-                to: t.clone(),
-                weight: 1.0,
-            });
-        }
-        Ok(out)
+        self.new_head(Place::Node(source), class, Some(head.node), None, at)
     }
 
     /// The writes of a new version of `from`'s slot `class` holding `to` at `at.revision`: room made under
@@ -687,8 +729,34 @@ impl SlotView<'_> {
                 return Err(SlotWriteError::Bound { limit: max });
             };
             let victim = self.victim(source, class, &chain, max, pins)?;
-            writes.extend(self.retire(victim, RetirementReason::VersionBudget, &at.observed_at)?);
+            writes.push(GraphWrite::RetireSlot(SlotRetirement {
+                version: Place::Node(victim),
+                reason: RetirementReason::VersionBudget,
+            }));
+            if let Some(t) = &at.observed_at {
+                writes.push(GraphWrite::Edge {
+                    from: Place::Node(victim),
+                    relation: RETIRED_AT.into(),
+                    to: t.clone(),
+                    weight: 1.0,
+                });
+            }
         }
+        writes.extend(self.new_head(from, class, current, Some(to), at)?);
+        Ok(writes)
+    }
+
+    /// The writes of a new version of `from`'s slot `class` that supersedes `current` and takes its place as the
+    /// slot's head: it holds `value`, or none (the slot is emptied by an intervention).
+    fn new_head(
+        &self,
+        from: Place,
+        class: u32,
+        current: Option<NodeId>,
+        value: Option<Place>,
+        at: BindingWrite,
+    ) -> Result<Vec<GraphWrite>, SlotWriteError> {
+        let mut writes = Vec::new();
         let key = slot_key(self.g, class).ok_or(SlotWriteError::Undeclared { class })?;
         let version = Place::New(at.new);
         writes.push(GraphWrite::Node {
@@ -699,7 +767,7 @@ impl SlotView<'_> {
         writes.push(GraphWrite::Attr {
             at: version.clone(),
             name: REVISION.into(),
-            value: Value::Int(revision.into()),
+            value: Value::Int(at.revision.into()),
         });
         let edge = |from: Place, relation: &str, to: Place| GraphWrite::Edge {
             from,
@@ -708,7 +776,13 @@ impl SlotView<'_> {
             weight: 1.0,
         };
         writes.push(edge(version.clone(), STATE_OF, from.clone()));
-        writes.push(edge(version.clone(), VALUE_OF, to));
+        writes.push(match value {
+            Some(to) => edge(version.clone(), VALUE_OF, to),
+            None => GraphWrite::RetireSlot(SlotRetirement {
+                version: version.clone(),
+                reason: RetirementReason::Intervention,
+            }),
+        });
         if let Some(c) = current {
             writes.push(supersede(Place::Node(c), version.clone()));
         }
