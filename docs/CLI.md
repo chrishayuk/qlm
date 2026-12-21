@@ -4,7 +4,7 @@
 
 These commands target [57839f59](https://github.com/chrishayuk/qlm/commit/57839f59d9045104b27add8ddcaf1708e6cb7a39).
 Run them in a POSIX shell at the repository root with Rust and Cargo installed.
-Use the checkout binary throughout. Older releases and the top-level help at
+`qlm fit` is newer than that revision. Use the checkout binary throughout. Older releases and the top-level help at
 this revision omit some research commands.
 
 ## Acquire a small model and reopen it
@@ -35,6 +35,39 @@ paths per prefix, trials, rules, target positions including END, distinct
 symbols and input bytes. A search that exhausts its budget before finishing
 must be reported as incomplete. See the [acquisition contract](architecture/occurrence-acquisition.md).
 
+## Fit a base model
+
+`qlm fit` builds the DEL4 base model from prepared text: embedding, relevance, exact memory, readout and mixture, in
+that order, saved as one [format 3 checkpoint](architecture/del4-native-format.md#fitted-by-the-command).
+
+```sh
+"$qlm" fit request.json --plan
+"$qlm" fit request.json "$d/base" "$d/progress.jsonl" 2026-12-21T00:00:00Z
+"$qlm" run "$d/base" requests.jsonl
+```
+
+Start from [the example request](examples/fit-request.json). Replace its three digests and file names. The request is
+the whole declaration. Every field is required, an unknown field is refused, and nothing has a default.
+
+* **Sources.** Each split names a manifest, the sha256 you expect of it and a role in it. The role's entry gives
+  `text`, `text_sha256` and `story_ids_sha256`. The text has one tokenised sentence on each line, and
+  `<text>.story` beside it has the document id of each line. No document may appear in two splits. Manifest paths are
+  relative to the folder you run in.
+* **Shape.** `model` declares the arm and the composition. This command builds arm `F1` with `["exact_memory"]` and
+  refuses any other.
+* **Vocabulary.** Words seen fewer than `min_count` times in the statistics split share the `<unk>` row, which is
+  always present. At `min_count` 1 that row has no evidence unless the text holds a literal `<unk>`. The plan shows
+  the count as `statistics_unknown`.
+* **Limits.** `at_limit` says what a stage does when its iterations run out: `fail`, or `keep` the best estimate and
+  record that it did not converge. Each budget must cover the sizes that `--plan` prints.
+
+`--plan` reads and checks the sources, prints those sizes and fits nothing. A fit writes one JSON object a line to
+PROGRESS, with the time, the memory held so far and each iteration's objective. OUT and PROGRESS must not exist.
+
+Ctrl-C stops the fit with a refusal that names the stage, and leaves no output folder. The readout and the mixture stop
+at the next row or evaluation. The embedding, relevance and exact memory stages finish first. A second Ctrl-C ends the
+process at once.
+
 ## Read a prediction
 
 The first output line is a header. Keep `engine_revision` and `checkpoint_id`
@@ -60,6 +93,7 @@ printf '%s\n' '{"prompt":"A x B y A","max_tokens":3,"ends":1}' > "$d/requests.js
 
 | Goal | Command | Scope |
 |---|---|---|
+| Fit a base model from prepared text | `"$qlm" fit REQUEST OUT PROGRESS CREATED` | One arm and one composition. See [above](#fit-a-base-model). |
 | Verify text survives the source probe | `printf '3+5 π' \| "$qlm" source-check 128` | Byte limit on UTF-8 input. This tests reconstruction only. |
 | Fetch a published checkpoint | `"$qlm" pull NAME` | Use a downloadable entry from [the registry](../checkpoints.json). The archive and unpacked files are verified. |
 | Execute the whole composition | `"$qlm" run CKPT requests.jsonl` | The checkpoint determines the text policy and active reads. |

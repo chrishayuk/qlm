@@ -1,5 +1,6 @@
 //! Fit a base model from prepared text. The request file declares every source, setting and budget.
-use qlm_api::base::{fit, Event, Prepared, Request, Stage};
+use crate::interrupt;
+use qlm_api::base::{fit, Event, Prepared, Refusal, Stage};
 use serde_json::{json, Value};
 use std::{cell::RefCell, fs, io::Write, path::Path, time::Instant};
 
@@ -17,16 +18,15 @@ fn text(e: impl std::fmt::Display) -> String {
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    let request = |path: &String| -> Result<Request, String> {
-        serde_json::from_slice(&fs::read(path).map_err(text)?).map_err(|e| format!("{path}: {e}"))
-    };
+    interrupt::watch();
+    let request = |path: &String| fs::read(path).map_err(|e| format!("{path}: {e}"));
     match args {
         [path, flag] if flag == PLAN => {
-            let prepared = Prepared::new(request(path)?, &|| false).map_err(text)?;
+            let prepared = Prepared::new(&request(path)?, &interrupt::requested).map_err(text)?;
             println!("{}", prepared.summary());
             Ok(())
         }
-        [path, out, progress, created] => train(request(path)?, Path::new(out), progress, created),
+        [path, out, progress, created] => train(&request(path)?, Path::new(out), progress, created),
         _ => Err(USAGE.into()),
     }
 }
@@ -54,8 +54,6 @@ impl Log {
     }
 
     fn event(&mut self, stage: Stage, event: Event) {
-        let name = json!(stage);
-        let name = name.as_str().unwrap_or_default();
         let (event, finished) = match event {
             Event::Done(mark, result) => {
                 let mut row = json!(mark);
@@ -64,14 +62,33 @@ impl Log {
             }
             other => (json!(other), false),
         };
-        let row = self.line(name, event);
+        let row = self.line(stage.name(), event);
         if finished {
             self.stages.push(row);
         }
     }
 }
 
-fn train(request: Request, out: &Path, progress: &str, created: &str) -> Result<(), String> {
+/// Why no checkpoint was written, and the event the progress log ends with.
+struct Stopped {
+    event: &'static str,
+    reason: String,
+}
+
+impl From<Refusal> for Stopped {
+    fn from(e: Refusal) -> Self {
+        let event = match e {
+            Refusal::Cancelled(_) => "cancelled",
+            _ => "refused",
+        };
+        Self {
+            event,
+            reason: e.to_string(),
+        }
+    }
+}
+
+fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<(), String> {
     if out.exists() {
         return Err(format!("{} already exists", out.display()));
     }
@@ -82,24 +99,27 @@ fn train(request: Request, out: &Path, progress: &str, created: &str) -> Result<
         stages: vec![],
         error: None,
     });
-    let model = || -> Result<(Value, String), String> {
-        let prepared = Prepared::new(request, &|| false).map_err(text)?;
+    let model = || -> Result<(Value, String), Stopped> {
+        let prepared = Prepared::new(request, &interrupt::requested)?;
         let corpus = prepared.summary();
         let row = json!({"event": "done", "result": corpus.clone()});
-        log.borrow_mut().line("corpus", row);
+        log.borrow_mut().line(Stage::Corpus.name(), row);
         let observe = |stage, event| log.borrow_mut().event(stage, event);
-        let fitted = fit(prepared, &|| false, &observe).map_err(text)?;
-        let id = fitted.save(out, engine.clone(), created).map_err(text)?;
+        let fitted = fit(prepared, &interrupt::requested, &observe)?;
+        let id = fitted.save(out, engine.clone(), created)?;
         // the model that was written, as a later process will read it
-        qlm_api::load(&out.to_string_lossy(), 1).map_err(|e| format!("{e:?}"))?;
+        qlm_api::load(&out.to_string_lossy(), 1).map_err(|e| Stopped {
+            event: "refused",
+            reason: format!("{e:?}"),
+        })?;
         Ok((corpus, id))
     }();
     let mut log = log.into_inner();
     let (corpus, id) = match model {
         Ok(done) => done,
         Err(e) => {
-            log.line("fit", json!({"event": "refused", "reason": e}));
-            return Err(e);
+            log.line("fit", json!({"event": e.event, "reason": e.reason}));
+            return Err(e.reason);
         }
     };
     log.line("fit", json!({"event": "saved", "checkpoint_id": id}));
@@ -112,7 +132,14 @@ fn train(request: Request, out: &Path, progress: &str, created: &str) -> Result<
     Ok(())
 }
 
+/// Not measured on this platform.
+#[cfg(not(unix))]
+fn peak_bytes() -> Option<u64> {
+    None
+}
+
 /// The most memory this process has held so far (it never falls, so a stage's own peak is at most this).
+#[cfg(unix)]
 fn peak_bytes() -> Option<u64> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
     // SAFETY: getrusage fills the struct it is given, and it is read only when the call reports success.

@@ -18,7 +18,6 @@ pyo3::create_exception!(qlm.learn, InvalidStoryId, CorpusError);
 pyo3::create_exception!(qlm.learn, StoryOrderError, CorpusError);
 pyo3::create_exception!(qlm.learn, StoryOverlap, CorpusError);
 pyo3::create_exception!(qlm.learn, EmptyCorpus, CorpusError);
-pyo3::create_exception!(qlm.learn, MissingUnknown, CorpusError);
 pyo3::create_exception!(qlm.learn, CorpusLimit, CorpusError);
 pyo3::create_exception!(qlm.learn, CorpusCancelled, CorpusError);
 
@@ -37,7 +36,6 @@ fn corpus_error(reason: corpus::Refusal) -> PyErr {
         UnsupportedCharacter(c) => {
             crate::spell::encode_error(qlm_block::spell::EncodeError::UnsupportedCharacter(c))
         }
-        MissingUnknown => self::MissingUnknown::new_err("MissingUnknown"),
         Limit => CorpusLimit::new_err("Limit"),
         Cancelled => CorpusCancelled::new_err("Cancelled"),
     }
@@ -198,7 +196,6 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("StoryOrderError", m.py().get_type::<StoryOrderError>())?;
     m.add("StoryOverlap", m.py().get_type::<StoryOverlap>())?;
     m.add("EmptyCorpus", m.py().get_type::<EmptyCorpus>())?;
-    m.add("MissingUnknown", m.py().get_type::<MissingUnknown>())?;
     m.add("CorpusLimit", m.py().get_type::<CorpusLimit>())?;
     m.add("CorpusCancelled", m.py().get_type::<CorpusCancelled>())?;
     m.add_function(wrap_pyfunction!(readout_corpus, m)?)?;

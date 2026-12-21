@@ -23,7 +23,6 @@ pub enum Refusal {
     OutOfOrder(usize),
     Overlap(u64),
     Empty,
-    MissingUnknown,
     UnsupportedCharacter(char),
     Limit,
     Cancelled,
@@ -184,7 +183,9 @@ fn encode(
             let mut ids = Vec::new();
             for word in sentence.split_whitespace() {
                 text.append_word(word, &mut ids).map_err(|e| match e {
-                    crate::spell::EncodeError::MissingUnknown(_) => Refusal::MissingUnknown,
+                    crate::spell::EncodeError::MissingUnknown(_) => {
+                        unreachable!("the vocabulary always reserves {UNKNOWN}")
+                    }
                     crate::spell::EncodeError::UnsupportedCharacter(c) => {
                         Refusal::UnsupportedCharacter(c)
                     }

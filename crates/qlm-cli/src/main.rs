@@ -18,6 +18,7 @@
 mod acquire;
 mod block;
 mod fit;
+mod interrupt;
 mod pull;
 mod run;
 mod source;
