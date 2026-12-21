@@ -18,7 +18,7 @@ use qlm_format::{Checkpoint, Error, IntData, Result};
 use serde_json::{json, Value};
 
 pub const NAME: &str = "word_associations";
-pub(super) const FEATURE: &str = "word-associations/1";
+pub const FEATURE: &str = "word-associations/1";
 const FIELDS: &[&str] = &["version", "vocab", "classes", "limit"];
 
 fn array(part: &str) -> String {

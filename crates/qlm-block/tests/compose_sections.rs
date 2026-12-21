@@ -186,6 +186,7 @@ fn data(m: &Model) -> ComposeData {
         .number_words
         .insert("x30".into(), "2".parse().unwrap());
     ComposeData {
+        word_associations: None,
         exact: Some(Arc::new(exact)),
         evidence_mask: Some(Arc::new((0..v1).map(|i| i % 4 == 1).collect())),
         slots: Some(SlotData {

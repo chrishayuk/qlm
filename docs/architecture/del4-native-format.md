@@ -18,6 +18,36 @@ The native config requires explicit `attention`, `memory_semantics` and `use_mem
 
 The shared checkpoint checker applies these rules only to version 3. Older loading paths still exist. Retiring those paths and demonstrating typed rejection at each native entry point remain engine work. Keep historical comparisons on frozen binaries. Identity and versioned slot admission require their own controls before native-0b.
 
+## Fitted by the command
+
+[`qlm fit`](../CLI.md#fit-a-base-model) is the acquisition route for the base model with an exact memory. Three things
+in its checkpoints need reading with care.
+
+* **`provenance.hashes.population` covers the whole text the model saw.** It is the sha256 of the compact JSON array
+  `[[role, manifest sha256], ...]` for the statistics, readout and held-out splits, in that order. Earlier native
+  checkpoints recorded the sha256 of one population manifest there and named the held-out manifest elsewhere. The two
+  kinds of digest cannot be compared, and equal text does not give equal values across them.
+* **`provenance.model.request_sha256`** is the sha256 of the request file's bytes as read. A request with the same
+  settings in another layout has another digest, and so gives another checkpoint id.
+* **The exact memory counts more text than the readout is fitted on.** It counts every document of the statistics
+  split and of the readout split, whole. `readout_fit.sentences` limits only the readout's rows. The memory's
+  provenance says this in words, with the number of documents.
+
+The request declares the model's shape. It declares no policy, because this format admits only null for each group.
+
+A request with a `parent` replaces the exact memory and mixture of a native checkpoint, adds word associations, or both.
+The copy is native too.
+
+* **`provenance.parents`** gains one entry with the parent's id and the sections replaced. The parent's own
+  `engine_revision` and `hashes` move there, under `recorded`. The copy's top-level ones are this build's.
+* **`provenance.hashes.population`** is the sha256 of the compact JSON object
+  `{"heldout":[role, sha256],"parent":id,"text":[[role, sha256], ...],"word_associations":[[role, sha256], ...]}`. A
+  stage that is not declared has no entry.
+* **`provenance.model`** stays the parent's, because its arrays do. Its `readout` still says whether that fit converged.
+* **The word associations** are model data keyed by vocabulary row, as the exact memory's counts are. They are not a
+  relation of the model graph. They do the job of the older story read and story memory, which are not ported.
+* **Each replaced section** records `request_sha256`. The exact memory also records what each split held.
+
 ## Export without a base
 
 [The native writer](../../crates/qlm-block/src/sections/native.rs) takes fitted model parts and sections. Preserve the model writer and source hashes. The format rejects provenance naming `sections_base` or `derived_from`. Record engine and population digests from the acquisition run. The writer computes the canonical config digest. Record the resulting checkpoint ID separately with all three digests.

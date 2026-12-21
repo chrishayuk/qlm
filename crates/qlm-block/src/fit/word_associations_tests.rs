@@ -2,15 +2,28 @@ use super::*;
 
 const WORDS: [&str; 7] = [".", "the", "park", "swing", "sick", "<unk>", "doctor"];
 
+type Documents = Vec<Vec<u32>>;
+const END: u32 = 7;
+
+fn slices(docs: &Documents) -> Vec<&[u32]> {
+    docs.iter().map(Vec::as_slice).collect()
+}
+
 fn vocab() -> Vec<String> {
     WORDS.map(String::from).to_vec()
 }
 
 fn docs(stories: &[&str]) -> Documents {
     let id = |w: &str| WORDS.iter().position(|x| *x == w).unwrap_or(5) as u32;
-    let sentence = |s: &str| s.split_whitespace().map(id).collect();
+    // one END before the document and one after each sentence, as the text is encoded
+    let sentence = |s: &str| -> Vec<u32> { s.split_whitespace().map(id).chain([END]).collect() };
     (stories.iter())
-        .map(|s| s.split('/').map(sentence).collect())
+        .map(|s| {
+            [END]
+                .into_iter()
+                .chain(s.split('/').flat_map(sentence))
+                .collect()
+        })
         .collect()
 }
 
@@ -27,6 +40,7 @@ fn corpus() -> Documents {
 
 fn settings(entries: usize) -> Settings {
     Settings {
+        forms: Forms::Letters,
         common: 2,
         smoothing: 5.0,
         class_smoothing: 1.0,
@@ -43,19 +57,21 @@ fn settings(entries: usize) -> Settings {
 const CLASS: [u16; 7] = [0, 0, 1, 1, 1, 0, 1];
 
 fn made(docs: &Documents, s: &Settings) -> Result<(WordAssociations, Measured)> {
-    let gives = evidence(&vocab(), &occurrences(docs, 7)?, s.common);
-    let counted = Counted::new(docs, &gives, s.limits, &|| false)?;
+    let gives = evidence(&vocab(), &occurrences(&slices(docs), 7)?, s.forms, s.common);
+    let counted = Counted::new(&slices(docs), &gives, s.limits, &|| false)?;
     table(&counted, gives, Some(5), CLASS.to_vec(), s, &|| false)
 }
 
 #[test]
 fn evidence_is_a_word_of_letters_that_is_not_common() {
-    let counts = occurrences(&corpus(), 7).unwrap();
+    let counts = occurrences(&slices(&corpus()), 7).unwrap();
     assert_eq!(counts, [8, 11, 3, 3, 2, 1, 3]);
-    let gives = |common| evidence(&vocab(), &counts, common);
+    let gives = |common| evidence(&vocab(), &counts, Forms::Letters, common);
     assert_eq!(gives(0), [false, true, true, true, true, false, true]);
     assert_eq!(gives(2), [false, false, true, true, true, false, true]);
     assert_eq!(gives(3), [false, false, false, true, true, false, true]);
+    let any = evidence(&vocab(), &counts, Forms::Any, 0);
+    assert_eq!(any, [true, true, true, true, true, false, true]);
 }
 
 /// Every count and value against the definition, computed without the rows, lists and pools of the count.
@@ -64,7 +80,7 @@ fn the_table_is_its_definition_over_every_pair() {
     let docs = corpus();
     let (t, m) = made(&docs, &settings(100)).unwrap();
     let gives = [false, false, true, true, true, false, true];
-    let holds = |s: &Vec<Vec<u32>>, w: usize| s.iter().flatten().any(|&x| x as usize == w);
+    let holds = |s: &Vec<u32>, w: usize| s.iter().any(|&x| x as usize == w);
     let n = |a: usize, b: usize| {
         let both = docs.iter().filter(|s| holds(s, a) && holds(s, b)).count();
         if gives[a] && a != b {
@@ -117,8 +133,13 @@ fn the_table_is_its_definition_over_every_pair() {
 fn a_smaller_table_holds_the_entries_that_tell_most() {
     let docs = corpus();
     let (full, all) = made(&docs, &settings(100)).unwrap();
-    let gives = evidence(&vocab(), &occurrences(&docs, 7).unwrap(), 2);
-    let c = Counted::new(&docs, &gives, settings(1).limits, &|| false).unwrap();
+    let gives = evidence(
+        &vocab(),
+        &occurrences(&slices(&docs), 7).unwrap(),
+        Forms::Letters,
+        2,
+    );
+    let c = Counted::new(&slices(&docs), &gives, settings(1).limits, &|| false).unwrap();
     let mut ranked: Vec<(f64, u32, Related)> = (0..7u32)
         .flat_map(|a| full.related(a).iter().map(move |e| (a, *e)))
         .map(|(a, e)| {
@@ -152,8 +173,15 @@ fn a_story_counts_a_pair_once_and_stories_do_not_mix() {
     let mut s = settings(100);
     s.common = 0;
     let count = |d: &Documents| {
-        let gives = evidence(&vocab(), &occurrences(d, 7).unwrap(), 0);
-        Counted::new(d, &gives, s.limits, &|| false).unwrap().row(2)
+        let gives = evidence(
+            &vocab(),
+            &occurrences(&slices(d), 7).unwrap(),
+            Forms::Letters,
+            0,
+        );
+        Counted::new(&slices(d), &gives, s.limits, &|| false)
+            .unwrap()
+            .row(2)
     };
     assert_eq!(count(&one), [1, 1, 0, 1, 0, 0, 0]);
     assert_eq!(count(&two), [1, 1, 0, 0, 0, 0, 0]);
@@ -189,16 +217,21 @@ fn a_count_beyond_its_budget_or_without_a_pair_is_refused() {
         Refusal::Table(Invalid::Class { row: 2 })
     ));
     assert!(matches!(
-        occurrences(&vec![vec![vec![1, 9]]], 7),
+        occurrences(&[&[1, 9]], 7),
         Err(Refusal::Word { story: 0, id: 9 })
     ));
-    let gives = evidence(&vocab(), &occurrences(&d, 7).unwrap(), 2);
+    let gives = evidence(
+        &vocab(),
+        &occurrences(&slices(&d), 7).unwrap(),
+        Forms::Letters,
+        2,
+    );
     let limits = settings(9).limits;
     assert!(matches!(
-        Counted::new(&d, &gives, limits, &|| true),
+        Counted::new(&slices(&d), &gives, limits, &|| true),
         Err(Refusal::Cancelled)
     ));
-    let counted = Counted::new(&d, &gives, limits, &|| false).unwrap();
+    let counted = Counted::new(&slices(&d), &gives, limits, &|| false).unwrap();
     let stopped = table(
         &counted,
         gives,

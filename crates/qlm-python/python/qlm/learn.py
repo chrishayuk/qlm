@@ -28,7 +28,6 @@ from ._engine import (  # noqa: F401
     StoryOrderError,
     StoryOverlap,
     EmptyCorpus,
-    MissingUnknown,
     CorpusLimit,
     CorpusCancelled,
 )
@@ -48,7 +47,6 @@ __all__ = [
     "StoryOrderError",
     "StoryOverlap",
     "EmptyCorpus",
-    "MissingUnknown",
     "CorpusLimit",
     "CorpusCancelled",
     "readout_corpus", "exact_corpus", "native_readout", "native_mixture", "linear_logits", "linear_log_probs", "linear_nll", "linear_nll_grad", "linear_nll_grad_l2",

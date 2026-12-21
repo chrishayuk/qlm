@@ -1,4 +1,6 @@
 //! `qlm fit` end to end on a small corpus without an unknown marker: fit, save, exit, then load in a new process.
+use qlm_api::base::{fit as fit_model, request::Unbuildable, Prepared, Refusal, Stage};
+use qlm_block::fit::corpus;
 use qlm_format::{sha256_hex, Checkpoint};
 use serde_json::{json, Value};
 use std::io::Write;
@@ -53,6 +55,7 @@ fn corpus(tag: &str) -> (Dir, Value) {
     };
     let request = json!({
         "statistics": source("statistics"), "readout": source("readout"), "heldout": source("heldout"),
+        "model": {"arm": "F1", "composition": ["exact_memory"]},
         "min_count": 2,
         "embedding": {"offsets": [-2, -1, 1, 2], "alpha": 0.75, "dims": 4, "oversample": 4, "power_iters": 8,
             "seed": 0, "max_sweeps": 64},
@@ -139,9 +142,8 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
             "mixture"
         ]
     );
-    assert!(stages
-        .iter()
-        .all(|s| s["process_peak_bytes"].as_u64().unwrap() > 0));
+    let measured = |s: &&Value| s["process_peak_bytes"].as_u64().is_some_and(|n| n > 0);
+    assert!(!cfg!(unix) || stages.iter().all(measured));
     let readout = &stages[3]["result"];
     // one end for each of the readout's eight sentences
     assert_eq!(
@@ -155,6 +157,18 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
     assert!(!ck.vocab.iter().any(|w| w == "plum" || w == "zorbin"));
     let settings = &ck.provenance()["model"]["settings"];
     assert_eq!(settings["min_count"], 2);
+    let read = std::fs::read(dir.join("model.json")).unwrap();
+    assert_eq!(
+        ck.provenance()["model"]["request_sha256"],
+        sha256_hex(&read)
+    );
+    assert_eq!(
+        settings["model"],
+        json!({"arm": "F1", "composition": ["exact_memory"]})
+    );
+    let counted = &ck.provenance()["sections"]["exact_memory"]["counted"];
+    assert_eq!(counted["documents"], 8, "five statistics, three readout");
+    assert!(counted["rule"].as_str().unwrap().contains("every document"));
     let rows = &ck.provenance()["model"]["readout_rows"];
     assert_eq!(
         (&rows["sentences"], &rows["documents"]),
@@ -226,6 +240,23 @@ fn an_undeclared_choice_or_changed_source_is_refused_before_a_fit() {
     let mut r = request.clone();
     r["memory_budget"] = json!(1);
     refused(&r, "unknown-key", "memory_budget");
+    // format 3 admits only null policies, so there is none to declare
+    let mut r = request.clone();
+    r["policies"] = json!({"identity": {}});
+    refused(&r, "policy", "policies");
+    let mut r = request.clone();
+    r["model"].as_object_mut().unwrap().remove("composition");
+    refused(&r, "no-composition", "composition");
+    for (key, value) in [
+        ("arm", json!("F3")),
+        ("composition", json!([])),
+        ("composition", json!(["exact_memory", "slots"])),
+    ] {
+        let mut r = request.clone();
+        r["model"][key] = value;
+        refused(&r, "shape", "cannot be built");
+        std::fs::remove_file(dir.join("shape.progress")).unwrap();
+    }
     let mut r = request.clone();
     r["min_count"] = json!(0);
     refused(&r, "no-count", "Limit");
@@ -238,4 +269,111 @@ fn an_undeclared_choice_or_changed_source_is_refused_before_a_fit() {
     std::fs::create_dir(dir.join("taken")).unwrap();
     let result = fit(dir, &request, "taken");
     assert!(String::from_utf8_lossy(&result.stderr).contains("already exists"));
+}
+
+/// The documented example is a whole, buildable request: only its placeholder sources are missing.
+#[test]
+fn the_documented_example_is_a_valid_request() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples/fit-request.json");
+    let example = std::fs::read(path).unwrap();
+    let result = Prepared::new(&example, &|| false);
+    assert!(
+        matches!(&result, Err(Refusal::Corpus(corpus::Refusal::Io(p))) if p == Path::new("population.json")),
+        "{:?}",
+        result.err()
+    );
+}
+
+#[test]
+fn a_refusal_names_the_shape_or_the_stage_it_stopped_in() {
+    let (dir, mut request) = corpus("typed");
+    let manifest = json!(dir.0.join("population.json"));
+    for split in ["statistics", "readout", "heldout"] {
+        request[split]["manifest"] = manifest.clone();
+    }
+    let go = || false;
+    let new =
+        |r: &Value, cancel: &dyn Fn() -> bool| Prepared::new(r.to_string().as_bytes(), cancel);
+    let mut wrong = request.clone();
+    wrong["model"]["arm"] = json!("F3");
+    assert!(matches!(new(&wrong, &go), Err(Refusal::Shape(Unbuildable::Arm(a))) if a == "F3"));
+    let mut wrong = request.clone();
+    wrong["model"]["composition"] = json!(["slots"]);
+    assert!(
+        matches!(new(&wrong, &go), Err(Refusal::Shape(Unbuildable::Composition(c))) if c == ["slots"])
+    );
+    assert!(matches!(
+        new(&request, &|| true),
+        Err(Refusal::Cancelled(Stage::Corpus))
+    ));
+    // stop as soon as each stage has begun: the stage itself refuses, or the next one never starts
+    for (stop, refused) in [
+        (Stage::Embedding, Stage::Relevance),
+        (Stage::Relevance, Stage::ExactMemory),
+        (Stage::ExactMemory, Stage::Readout),
+        (Stage::Readout, Stage::Readout),
+        (Stage::Mixture, Stage::Mixture),
+    ] {
+        let reached = std::cell::Cell::new(false);
+        let result = fit_model(
+            new(&request, &go).unwrap(),
+            &|| reached.get(),
+            &|stage, _| reached.set(reached.get() || stage == stop),
+        );
+        assert!(matches!(result, Err(Refusal::Cancelled(s)) if s == refused));
+    }
+}
+
+/// The signal a terminal sends on Ctrl-C, sent while the readout runs.
+#[cfg(unix)]
+#[test]
+fn an_interrupt_refuses_and_leaves_no_output() {
+    let (dir, mut request) = corpus("interrupt");
+    let dir = &dir.0;
+    // tolerances of zero and many rows: without the interrupt this fit runs far longer than the test
+    let story = vec!["the cat sat on the mat ."; 40].join("\n");
+    let many = vec![story.as_str(); 400];
+    let mut manifest: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("population.json")).unwrap()).unwrap();
+    manifest["readout"] = split(dir, "read.txt", 100, &many);
+    let manifest = manifest.to_string();
+    std::fs::write(dir.join("population.json"), &manifest).unwrap();
+    for name in ["statistics", "readout", "heldout"] {
+        request[name]["sha256"] = json!(sha256_hex(manifest.as_bytes()));
+    }
+    request["readout_fit"]["sentences"] = json!(1_000_000);
+    request["readout_fit"]["limits"] = json!({"positions": 1_000_000, "values": 100_000_000, "iterations": 1_000_000,
+        "trials": 32, "memory": 10, "ftol": 0.0, "gtol": 0.0, "at_limit": "fail"});
+    std::fs::write(dir.join("r.json"), request.to_string()).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_qlm"))
+        .current_dir(dir)
+        .env_clear()
+        .args(["fit", "r.json", "stopped", "stopped.progress", CREATED])
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let reading = || {
+        std::fs::read_to_string(dir.join("stopped.progress"))
+            .is_ok_and(|t| t.contains("\"stage\":\"readout\""))
+    };
+    while !reading() {
+        assert!(child.try_wait().unwrap().is_none(), "ended by itself");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    // SAFETY: the process is this test's own child, not yet waited for, so its id is still its own.
+    assert_eq!(unsafe { libc::kill(child.id() as i32, libc::SIGINT) }, 0);
+    let out = child.wait_with_output().unwrap();
+    let error = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(2), "{error}");
+    assert!(error.contains("cancelled during readout"), "{error}");
+    assert!(out.stdout.is_empty());
+    let last = progress(dir, "stopped").pop().unwrap();
+    assert_eq!(last["event"], "cancelled");
+    let left: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.contains("stopped"))
+        .collect();
+    assert_eq!(left, ["stopped.progress"]);
 }

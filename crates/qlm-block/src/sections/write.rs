@@ -41,7 +41,7 @@ pub fn write(
         sections.model.clone().apply(m)?;
     }
     let deps = Dependency::manifest(dependencies)?;
-    add(base, out, sections, provenance, created, |po, secs| {
+    let parts = assemble(base, sections, provenance, |po, secs| {
         if po.contains_key("sections") || po.contains_key("sections_base") {
             return bad("the base provenance already records sections");
         }
@@ -54,7 +54,8 @@ pub fn write(
         po.insert("sections".into(), Value::Object(secs));
         po.insert("sections_base".into(), base.id.clone().into());
         Ok(())
-    })
+    })?;
+    save(parts, &base.vocab, out, created)
 }
 
 /// Write a copy of `parent` with `sections` in place of its own sections of those names, or added
@@ -65,7 +66,8 @@ pub fn write(
 /// gains `{"id", "replaced", "added", "engine_revision"}`; the rest of the parent's provenance is
 /// kept. For a section of the parent's that is not given, `provenance` may add fields to its entry
 /// (an audit's findings), never change one. `label`, if given, is recorded as `provenance.label`. The sections together must pass the same checks as
-/// any checkpoint's. Returns the new checkpoint id.
+/// any checkpoint's. Returns the new checkpoint id. The copy has format version 1 or 2, a native parent's too:
+/// [`super::replace_native`] keeps such a copy native.
 pub fn replace(
     parent: &Checkpoint,
     out: impl AsRef<Path>,
@@ -74,6 +76,20 @@ pub fn replace(
     label: Option<&str>,
     created: &str,
 ) -> Result<String> {
+    let parts = replacement(parent, sections, provenance, label)?;
+    save(parts, &parent.vocab, out, created)
+}
+
+/// The provenance list of the checkpoints a copy was made from, the last step last.
+pub(super) const PARENTS: &str = "parents";
+
+/// The parts [`replace`] writes.
+pub(super) fn replacement(
+    parent: &Checkpoint,
+    sections: &Sections,
+    provenance: &BTreeMap<String, Value>,
+    label: Option<&str>,
+) -> Result<Assembled> {
     if sections.occurrences.is_some() {
         return bad("occurrence reads require the native writer");
     }
@@ -113,13 +129,13 @@ pub fn replace(
     let replaced: Vec<&str> = gone.iter().map(|(n, _)| *n).collect();
     let (notes, provenance) =
         (provenance.clone().into_iter()).partition::<BTreeMap<_, _>, _>(|(n, _)| kept.contains(n));
-    add(&base, out, sections, &provenance, created, |po, secs| {
+    assemble(&base, sections, &provenance, |po, secs| {
         let added: Vec<&String> = (secs.keys())
             .filter(|n| !replaced.contains(&n.as_str()))
             .collect();
         let step = json!({"id": parent.id, "replaced": replaced, "added": added,
             "engine_revision": qlm_format::ENGINE_REVISION});
-        match po.entry("parents").or_insert(json!([])) {
+        match po.entry(PARENTS).or_insert(json!([])) {
             Value::Array(p) => p.push(step),
             _ => return bad("the parent's provenance.parents is not a list"),
         }
@@ -161,21 +177,13 @@ pub(super) struct Assembled {
     pub provenance: Value,
 }
 
-/// `base` with `sections` added, which it must not have, written as a version 1 or 2 checkpoint.
-fn add(
-    base: &Checkpoint,
-    out: impl AsRef<Path>,
-    sections: &Sections,
-    provenance: &BTreeMap<String, Value>,
-    created: &str,
-    record: impl FnOnce(&mut Object, Object) -> Result<()>,
-) -> Result<String> {
-    let a = assemble(base, sections, provenance, record)?;
+/// Write assembled parts as a version 1 or 2 checkpoint.
+fn save(a: Assembled, vocab: &[String], out: impl AsRef<Path>, created: &str) -> Result<String> {
     qlm_format::write_typed(
         out,
         &a.floats,
         &a.ints,
-        &base.vocab,
+        vocab,
         a.config,
         a.data,
         a.provenance,
