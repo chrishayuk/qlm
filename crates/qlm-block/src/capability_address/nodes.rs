@@ -7,7 +7,7 @@ use crate::cycle::{
     Chain, CycleTypes, Kind, Partial, PolicyIdentity, Scored, Scorer, ScorerError, StepScore,
     TemplateStep, Verdict,
 };
-use crate::invoke::{is_constant, Invocable};
+use crate::invoke::{operand_nodes, Invocable};
 use crate::model_library::ModelLibrary;
 use crate::quantity::graph::QuantityTypes;
 use crate::quantity::Domain;
@@ -82,24 +82,6 @@ pub fn capability_candidates(
     Ok(out)
 }
 
-/// The whole-graph state with no derivation: inputs are the Quantity nodes carrying a value (constants apart;
-/// entity state versions excluded), results the Result nodes carrying one. `goal` is the goal node.
-fn graph_view(g: &Graph, t: &QuantityTypes) -> (Vec<NodeId>, Vec<NodeId>, Vec<Vec<NodeId>>) {
-    let q: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
-        .filter(|&n| {
-            g.attr(n, t.value).is_some()
-                && !crate::cycle::is_rejected(g, n)
-                && !crate::effects::is_state_node(g, n)
-        })
-        .collect();
-    let (constants, inputs): (Vec<NodeId>, Vec<NodeId>) =
-        q.into_iter().partition(|&n| is_constant(g, n));
-    let results: Vec<NodeId> = (g.nodes_of(NodeKind::Result).into_iter())
-        .filter(|&n| g.attr(n, t.value).is_some() && !crate::cycle::is_rejected(g, n))
-        .collect();
-    (inputs, constants, vec![results])
-}
-
 impl CapabilityAddress {
     /// The table's features of `view` ([`capability_features`] over its own families).
     pub fn features(&self, g: &Graph, t: &QuantityTypes, view: &StateView) -> Vec<String> {
@@ -114,17 +96,17 @@ impl CapabilityAddress {
         t: &QuantityTypes,
         goal: Option<NodeId>,
         caps: &[Invocable],
-    ) -> Vec<f64> {
-        let (inputs, constants, results) = graph_view(g, t);
+    ) -> Result<Vec<f64>, crate::cycle::selection::EligibilityError> {
+        let nodes = operand_nodes(g, t)?;
         let view = StateView {
-            inputs: &inputs,
-            constants: &constants,
+            inputs: &nodes.inputs,
+            constants: &nodes.constants,
             steps: &[],
-            results: &results,
+            results: &[nodes.results],
             goal,
         };
         let ids: Vec<Id> = caps.iter().map(|c| c.id).collect();
-        self.log_scores(&self.features(g, t, &view), &ids)
+        Ok(self.log_scores(&self.features(g, t, &view), &ids))
     }
 
     /// Log-scores of `caps` for the derivation `at` (its inputs, constants, steps so far and their Results) and
@@ -136,7 +118,8 @@ impl CapabilityAddress {
         goal: Option<NodeId>,
         at: &Partial,
         caps: &[Invocable],
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, ScorerError> {
+        at.check_invoke_results(g)?;
         let steps: Vec<TemplateStep> = at.steps.iter().map(|s| s.step.clone()).collect();
         let results: Vec<Vec<NodeId>> = at.steps.iter().map(|s| s.results.clone()).collect();
         let view = StateView {
@@ -147,7 +130,7 @@ impl CapabilityAddress {
             goal,
         };
         let ids: Vec<Id> = caps.iter().map(|c| c.id).collect();
-        self.log_scores(&self.features(g, t, &view), &ids)
+        Ok(self.log_scores(&self.features(g, t, &view), &ids))
     }
 
     /// The cycle's scorer for an [`crate::cycle::InvokeTransform`] offering `caps`: pass it as the transform's
@@ -189,9 +172,9 @@ impl Scorer for AddressScorer<'_> {
 
     fn score(&self, g: &Graph, _t: &CycleTypes, what: Scored<'_>) -> Result<Vec<f64>, ScorerError> {
         match what {
-            Scored::Proposal { at, .. } => {
-                Ok((self.table).score_partial(g, self.types, self.goal, at, self.caps))
-            }
+            Scored::Proposal { at, .. } => self
+                .table
+                .score_partial(g, self.types, self.goal, at, self.caps),
             Scored::Executed { .. } => Err(ScorerError::WrongCall {
                 scores: StepScore::Proposal,
                 called: StepScore::Executed,
@@ -206,8 +189,7 @@ impl Scorer for AddressScorer<'_> {
 
 /// **An [`Address`] over the Capability nodes**: from the query node (the goal), every candidate Capability node,
 /// scored by the fitted table's log-probability given the whole graph's state ([`CapabilityAddress::score_graph`]),
-/// highest first, ties by node id. A graph whose Capability nodes the library cannot resolve addresses nothing
-/// (call [`capability_candidates`] to see why).
+/// highest first, ties by node id. A graph whose Capability nodes the library cannot resolve returns a candidate error.
 pub struct CapabilityNodes<'a> {
     pub table: &'a CapabilityAddress,
     pub library: &'a ModelLibrary,
@@ -220,7 +202,7 @@ pub struct CapabilityNodes<'a> {
 
 impl CapabilityNodes<'_> {
     /// The scored candidates, or the refusal.
-    pub fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, String> {
+    pub fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, ScorerError> {
         let c = capability_candidates(
             g,
             self.library,
@@ -228,18 +210,22 @@ impl CapabilityNodes<'_> {
             self.domain,
             self.work,
             self.store_bits,
-        )?;
+        )
+        .map_err(ScorerError::Candidates)?;
         let goal = g.kind(from).map(|_| from);
-        let s = self.table.score_graph(g, self.types, goal, &c.caps);
+        let s = self
+            .table
+            .score_graph(g, self.types, goal, &c.caps)
+            .map_err(ScorerError::Eligibility)?;
         let mut out: Vec<(NodeId, f64)> = c.nodes.into_iter().zip(s).collect();
         out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         Ok(out)
     }
 }
 
-impl Address for CapabilityNodes<'_> {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
-        self.scores(g, from).unwrap_or_default()
+impl Address<ScorerError> for CapabilityNodes<'_> {
+    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, ScorerError> {
+        self.scores(g, from)
     }
 }
 

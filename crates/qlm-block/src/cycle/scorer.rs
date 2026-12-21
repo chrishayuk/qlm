@@ -130,6 +130,13 @@ pub fn check_scores(scores: &[f64], want: usize, when: StepScore) -> Result<(), 
 /// Why scoring failed: typed, one variant per cause.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ScorerError {
+    /// A fixed derivation cannot silently drop or renumber a historical Result.
+    IneligibleResult {
+        node: qlm_wgraph::basics::NodeId,
+    },
+    Eligibility(super::selection::EligibilityError),
+    /// The supplied library could not resolve the capability candidates.
+    Candidates(String),
     /// It gave `got` scores where `want` were asked.
     Count {
         got: usize,
@@ -148,7 +155,9 @@ pub enum ScorerError {
         called: StepScore,
     },
     /// A caller's scorer (a closure, a Python callable) refused; its own message.
-    Caller { message: String },
+    Caller {
+        message: String,
+    },
     /// The numeric read's derivation policy refused.
     Policy(PolicyError),
 }
@@ -156,6 +165,10 @@ pub enum ScorerError {
 impl std::fmt::Display for ScorerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ScorerError::IneligibleResult { node } => {
+                write!(f, "Result {node} is no longer eligible")
+            }
+            ScorerError::Eligibility(e) => write!(f, "{e}"),
             ScorerError::Count { got, want, when } => {
                 write!(
                     f,
@@ -180,7 +193,9 @@ impl std::fmt::Display for ScorerError {
                 scores.name(),
                 called.name()
             ),
-            ScorerError::Caller { message } => write!(f, "{message}"),
+            ScorerError::Candidates(message) | ScorerError::Caller { message } => {
+                write!(f, "{message}")
+            }
             ScorerError::Policy(e) => write!(f, "{e}"),
         }
     }

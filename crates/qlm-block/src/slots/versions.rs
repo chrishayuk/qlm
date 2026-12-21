@@ -610,6 +610,19 @@ pub(crate) struct BindingWrite {
     pub(crate) provenance: Provenance,
 }
 
+/// Only a slot retention plan can authorise detaching a version's value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SlotRetirement {
+    version: NodeId,
+    reason: RetirementReason,
+}
+
+impl SlotRetirement {
+    pub(crate) fn parts(&self) -> (NodeId, RetirementReason) {
+        (self.version, self.reason)
+    }
+}
+
 impl SlotView<'_> {
     /// The writes that retire version `v` for `reason` at `at`.
     pub(crate) fn retire(
@@ -617,17 +630,10 @@ impl SlotView<'_> {
         reason: RetirementReason,
         at: &Option<Place>,
     ) -> Vec<GraphWrite> {
-        let mut out = vec![
-            GraphWrite::Attr {
-                at: Place::Node(v),
-                name: RETIRED.into(),
-                value: Value::Int(reason.code().into()),
-            },
-            GraphWrite::RemoveEdges {
-                from: Place::Node(v),
-                relation: VALUE_OF.into(),
-            },
-        ];
+        let mut out = vec![GraphWrite::RetireSlot(SlotRetirement {
+            version: v,
+            reason,
+        })];
         if let Some(t) = at {
             out.push(GraphWrite::Edge {
                 from: Place::Node(v),

@@ -139,7 +139,7 @@ fn dense_bilinear_refuses_a_non_finite_score() {
         causal: false,
     };
     assert_eq!(addr.scores(&g, q), Err(StateError::Weight));
-    assert!(addr.address(&mut g, q).is_empty());
+    assert_eq!(addr.address(&mut g, q), Err(StateError::Weight));
 }
 
 #[test]

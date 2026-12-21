@@ -138,6 +138,27 @@ impl ResultBound {
     }
 }
 
+impl Partial {
+    /// The scorer sees the whole derivation. Keep positions intact and refuse
+    /// a stale branch before scoring, and again before applying a saved proposal.
+    pub(crate) fn check_invoke_results(&self, g: &Graph) -> Result<(), super::ScorerError> {
+        for &node in self
+            .inputs
+            .iter()
+            .chain(&self.constants)
+            .chain(self.steps.iter().flat_map(|s| &s.results))
+        {
+            if g.kind(node) == Some(qlm_wgraph::NodeKind::Result)
+                && !super::selection::is_eligible(g, node)
+                    .map_err(super::ScorerError::Eligibility)?
+            {
+                return Err(super::ScorerError::IneligibleResult { node });
+            }
+        }
+        Ok(())
+    }
+}
+
 impl InvokeTransform<'_> {
     /// The derivation's operands with a value, as `invoke::operands` features them: inputs (`kind:quantity`,
     /// `rank:<i>` among the inputs with a value), constants (`kind:constant`, `constant:<v>`), its own Results
@@ -204,6 +225,7 @@ impl Transform for InvokeTransform<'_> {
         b: &StepBounds,
         allowance: u64,
     ) -> Result<Proposed, TransformError> {
+        at.check_invoke_results(g)?;
         let (address, bind) = match &self.binding {
             Binding::Counted { address, bind, .. } => (address, *bind),
             Binding::Exhaustive { .. } => return self.exhaustive(g, t, at),
@@ -266,6 +288,17 @@ impl Transform for InvokeTransform<'_> {
         allowance: u64,
     ) -> Result<Applied, StepRefusal> {
         let invalid = StepRefusal::invalid;
+        at.check_invoke_results(g).map_err(|err| match err {
+            super::ScorerError::Eligibility(e) => {
+                StepRefusal::new(RefusalReason::Undecided(Undecided::Eligibility(e)))
+            }
+            super::ScorerError::IneligibleResult { node } => {
+                StepRefusal::new(RefusalReason::Undecided(Undecided::IneligibleResult {
+                    node,
+                }))
+            }
+            other => invalid(&other.to_string()),
+        })?;
         let cap = (self.caps.iter())
             .find(|c| c.id == p.op)
             .ok_or_else(|| invalid("no capability with the proposal's id"))?;

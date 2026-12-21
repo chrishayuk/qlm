@@ -183,7 +183,7 @@ fn a_set_that_closes_a_dependency_cycle_is_refused() {
 }
 
 #[test]
-fn a_cleared_dependency_no_longer_closes_a_cycle() {
+fn generic_removal_cannot_bypass_the_dependency_cycle_check() {
     let (mut g, [m, r1, ..]) = graph(4);
     let dep = GraphWrite::Edge {
         from: Place::Node(r1),
@@ -199,10 +199,14 @@ fn a_cleared_dependency_no_longer_closes_a_cycle() {
         },
         set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)]),
     ];
-    apply_writes(&mut g, None, &list).expect("the edge that closed the cycle is removed first");
     assert_eq!(
-        resolve(&g, m).unwrap(),
-        Resolution::Identified(vec![(r1, 1.0)])
+        apply_writes(&mut g, None, &list),
+        Err(WriteRefusal::ProtectedRelation(DERIVED_FROM.into()))
+    );
+    assert!(candidates(&g, m).unwrap().is_empty());
+    assert_eq!(
+        apply_writes(&mut g, None, &list[1..]),
+        Err(WriteRefusal::Cycle)
     );
 }
 
@@ -552,6 +556,16 @@ fn a_consumer_pins_the_revision_it_read_and_a_repoint_makes_it_ineligible() {
         !is_eligible(&g, c).unwrap(),
         "computed under the old referent: no stale ownership"
     );
+    // Detaching the original witnesses would falsely revive this consumer.
+    let clear = GraphWrite::RemoveEdges {
+        from: Place::Node(c),
+        relation: DERIVED_FROM.into(),
+    };
+    assert_eq!(
+        apply_writes(&mut g, None, &[clear]),
+        Err(WriteRefusal::ProtectedRelation(DERIVED_FROM.into()))
+    );
+    assert!(!is_eligible(&g, c).unwrap());
     // history: the pin still names the revision read, which keeps its set
     let read: Vec<NodeId> = g
         .edges(c, g.types.get(DERIVED_FROM).unwrap())

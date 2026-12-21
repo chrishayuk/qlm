@@ -136,7 +136,7 @@ fn parity_with_the_synthetic_reference() {
     };
     let (mut ds, mut dw, mut dr, mut d_o) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     for (i, &qn) in s.queries.clone().iter().enumerate() {
-        let scored = a.address(&mut s.g, qn);
+        let scored = a.address(&mut s.g, qn).unwrap();
         assert_eq!(scored.len(), 11, "every key node is a candidate");
         assert!(scored.windows(2).all(|w| w[0].1 >= w[1].1), "highest first");
         // Scores and weights by key index.
@@ -317,17 +317,20 @@ fn bilinear_addressing_contract() {
     };
     // From n[1] (q = 2): n[0] 2 + 10, n[2] 4, n[3] 1. Equal scores by id: tested below.
     assert_eq!(
-        a.address(&mut g, n[1]),
+        a.address(&mut g, n[1]).unwrap(),
         vec![(n[0], 12.0), (n[2], 4.0), (n[3], 1.0)]
     );
-    assert!(a.address(&mut g, n[4]).is_empty());
+    assert!(a.address(&mut g, n[4]).unwrap().is_empty());
     a.causal = true;
-    assert_eq!(a.address(&mut g, n[2]), vec![(n[0], 12.0), (n[1], 4.0)]);
+    assert_eq!(
+        a.address(&mut g, n[2]).unwrap(),
+        vec![(n[0], 12.0), (n[1], 4.0)]
+    );
     a.causal = false;
     a.bias = None;
     // From n[3] (q = 0.5): n[1] and n[2] tie at 1, broken by id.
     assert_eq!(
-        a.address(&mut g, n[3]),
+        a.address(&mut g, n[3]).unwrap(),
         vec![(n[1], 1.0), (n[2], 1.0), (n[0], 0.5)]
     );
     // An addresser that does not fit the graph is refused by `scores` and addresses nothing.
@@ -345,7 +348,7 @@ fn bilinear_addressing_contract() {
     ] {
         assert!(bad.check(&g).is_err());
         assert!(bad.scores(&g, n[0]).is_err());
-        assert!(bad.address(&mut g, n[0]).is_empty());
+        assert!(bad.address(&mut g, n[0]).is_err());
     }
 }
 
@@ -396,7 +399,7 @@ fn regions_release_and_remap_dense_rows() {
         bias: None,
         causal: false,
     };
-    assert_eq!(a.address(&mut g, base), vec![(y2, 7.0)]);
+    assert_eq!(a.address(&mut g, base).unwrap(), vec![(y2, 7.0)]);
 
     // A commit must fit the enclosing scope's dense budget, and a refused commit changes nothing.
     let mut h = typed(budgets(16, 3));
@@ -465,7 +468,7 @@ fn successive_computation_through_written_vectors() {
     // Round 1: every query node writes its transformed read as "h1".
     let mut out1 = Vec::new();
     for &qn in &s.queries {
-        let w = normalise(&a.address(&mut s.g, qn), soft).unwrap();
+        let w = normalise(&a.address(&mut s.g, qn).unwrap(), soft).unwrap();
         let read = s.g.read_dense(&w, s.tx).unwrap();
         s.g.set_dense_transformed(qn, h1, &s.vmap, &read).unwrap();
         out1.push(s.vmap.apply(&read).unwrap());
@@ -485,7 +488,7 @@ fn successive_computation_through_written_vectors() {
         bias: None,
         causal: true,
     };
-    let scored = a2.address(&mut s.g, last);
+    let scored = a2.address(&mut s.g, last).unwrap();
     let earlier = &s.queries[..s.queries.len() - 1];
     assert_eq!(
         scored.len(),

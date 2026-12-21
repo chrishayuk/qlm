@@ -187,23 +187,27 @@ fn address_implementations() {
     g.set_attr(a, v, int(5)).unwrap();
     g.set_attr(b, v, int(5)).unwrap();
     g.set_attr(c, v, int(6)).unwrap();
-    assert_eq!(Same { q: v, k: v }.address(&mut g, a), vec![(b, 1.0)]);
+    assert_eq!(
+        Same { q: v, k: v }.address(&mut g, a).unwrap(),
+        vec![(b, 1.0)]
+    );
     assert_eq!(
         HasValue {
             k: v,
             value: int(5)
         }
-        .address(&mut g, 0),
+        .address(&mut g, 0)
+        .unwrap(),
         vec![(a, 1.0), (b, 1.0)]
     );
     let r = g.types.id("derived_from");
     g.add_edge(c, r, a, 0.25).unwrap();
     g.add_edge(c, r, b, 0.75).unwrap();
     assert_eq!(
-        Follow { rel: r }.address(&mut g, c),
+        Follow { rel: r }.address(&mut g, c).unwrap(),
         vec![(b, 0.75), (a, 0.25)]
     );
-    assert_eq!(Back { rel: r }.address(&mut g, a), vec![(c, 1.0)]);
+    assert_eq!(Back { rel: r }.address(&mut g, a).unwrap(), vec![(c, 1.0)]);
 }
 
 #[test]
@@ -223,7 +227,8 @@ fn lift_address_is_graph_address() {
         k,
         table: &prog.lifts[0],
     }
-    .address(&mut g, cur);
+    .address(&mut g, cur)
+    .unwrap();
     assert_eq!(want, got);
 }
 

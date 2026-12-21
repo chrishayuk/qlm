@@ -411,8 +411,11 @@ impl Graph {
         }
         let mut out: Vec<(NodeId, f64)> = score.into_iter().collect();
         out.sort_by(|a, b| {
-            b.1.partial_cmp(&a.1)
-                .expect("no NaN scores")
+            // Keep invalid scores visible to the fallible Address contract
+            // even when the window truncates the candidate list.
+            a.1.is_finite()
+                .cmp(&b.1.is_finite())
+                .then_with(|| b.1.partial_cmp(&a.1).unwrap_or_else(|| b.1.total_cmp(&a.1)))
                 .then(a.0.cmp(&b.0))
         });
         out.truncate(self.budgets.max_addr);

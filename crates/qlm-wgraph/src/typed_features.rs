@@ -107,7 +107,11 @@ pub struct LiftTyped<'a> {
 }
 
 impl Address for LiftTyped<'_> {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
-        g.address_typed(from, self.q, self.k, self.table)
+    fn address(
+        &self,
+        g: &mut Graph,
+        from: NodeId,
+    ) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
+        crate::address::checked_scores(g.address_typed(from, self.q, self.k, self.table))
     }
 }

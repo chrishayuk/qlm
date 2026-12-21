@@ -136,15 +136,16 @@ impl PyBindTable {
 fn operands(
     graph: &mut PyGraph,
     extra: Option<HashMap<NodeId, Vec<String>>>,
-) -> Vec<(NodeId, Vec<String>)> {
+) -> PyResult<Vec<(NodeId, Vec<String>)>> {
     let t = QuantityTypes::intern(&mut graph.inner);
     let ex = extra.unwrap_or_default();
-    iv::operands(&graph.inner, &t, &|n| {
+    Ok(iv::operands(&graph.inner, &t, &|n| {
         ex.get(&n).cloned().unwrap_or_default()
     })
+    .map_err(|e| PyValueError::new_err(e.to_string()))?
     .into_iter()
     .map(|o| (o.node, o.feats))
-    .collect()
+    .collect())
 }
 
 /// Writes a caller-declared constant operand (a Quantity node marked `constant`, provenance supplied) holding
@@ -165,9 +166,9 @@ fn is_constant(graph: &PyGraph, node: NodeId) -> bool {
 
 /// Features of the graph's typed state.
 #[pyfunction]
-fn state_features(graph: &mut PyGraph) -> Vec<String> {
+fn state_features(graph: &mut PyGraph) -> PyResult<Vec<String>> {
     let t = QuantityTypes::intern(&mut graph.inner);
-    iv::state_features(&graph.inner, &t)
+    iv::state_features(&graph.inner, &t).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
 /// One step of the cycle (see `qlm_block::invoke::invoke_step`): `address` holds the log-scores of

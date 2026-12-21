@@ -147,6 +147,7 @@ fn a_later_derivation_consumes_an_earlier_result_node() {
         rel: t.derived_from
     }
     .address(&mut g, nodes[inner])
+    .unwrap()
     .iter()
     .any(|&(n, _)| n == nodes[top]));
     // Results are addressable by their exact value.
@@ -154,7 +155,8 @@ fn a_later_derivation_consumes_an_earlier_result_node() {
         k: t.value,
         value: Value::int(5),
     }
-    .address(&mut g, q);
+    .address(&mut g, q)
+    .unwrap();
     assert!(fives.iter().any(|&(n, _)| n == nodes[inner]));
 }
 

@@ -225,7 +225,9 @@ impl PyScorer {
         goal: Option<NodeId>,
     ) -> Result<Vec<f64>, String> {
         match self {
-            PyScorer::Address(a) => Ok(a.score_partial(g, &t.quantity, goal, at, caps)),
+            PyScorer::Address(a) => a
+                .score_partial(g, &t.quantity, goal, at, caps)
+                .map_err(String::from),
             _ => self.score(g, t, at),
         }
     }

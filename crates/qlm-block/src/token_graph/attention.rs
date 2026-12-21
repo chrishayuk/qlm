@@ -105,15 +105,14 @@ impl BlockAttention<'_> {
 }
 
 impl Address for BlockAttention<'_> {
-    /// [`BlockAttention::scored`], highest first, ties in sentence order with START first; a refused query
-    /// addresses nothing.
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
-        let mut out = self.scored(g, from).unwrap_or_default();
+    /// [`BlockAttention::scored`], highest first, ties in sentence order with START first.
+    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
+        let mut out = self.scored(g, from)?;
         out.sort_by(|a, b| {
             b.1.total_cmp(&a.1)
                 .then_with(|| (b.0 == self.sentence).cmp(&(a.0 == self.sentence)))
         });
-        out
+        Ok(out)
     }
 }
 

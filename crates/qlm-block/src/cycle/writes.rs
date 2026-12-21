@@ -35,6 +35,10 @@ use super::identity::{
 };
 use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
+use crate::slots::versions::{
+    names::{RETIRED, VALUE_OF},
+    SlotRetirement,
+};
 use identity::REVISION_EXTRA_EDGES;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
@@ -84,6 +88,8 @@ pub enum GraphWrite {
     /// Every `relation` edge out of `from` is removed (none: nothing to remove). Edges a later write of the
     /// same list adds out of `from` take the room these held.
     RemoveEdges { from: Place, relation: String },
+    /// Mark an authorised slot version retired and release its value together.
+    RetireSlot(SlotRetirement),
     /// Attribute `name` of the node at `at` is set to `value` (attributes take no budget).
     Attr {
         at: Place,
@@ -124,6 +130,8 @@ pub enum GraphWrite {
 pub enum WriteRefusal {
     /// Structural relations belong to the document token writer.
     ReservedSequence,
+    /// Only the owning writer may detach history or a dependency.
+    ProtectedRelation(String),
     /// A budget of the graph would be exceeded (named).
     Budget(&'static str),
     /// An edge names a node that is not on the graph.
@@ -155,6 +163,7 @@ pub enum WriteRefusal {
 impl std::fmt::Display for WriteRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            WriteRefusal::ProtectedRelation(name) => write!(f, "cannot clear protected relation {name}"),
             WriteRefusal::ReservedSequence => write!(f,"reserved sequence relation"),
             WriteRefusal::Budget(b) => write!(f, "graph writes refused: budget {b}"),
             WriteRefusal::NoNode(n) => write!(f, "graph writes refused: no node {n}"),
@@ -323,7 +332,7 @@ pub fn join_scoped<'a>(
         };
         for w in list {
             let w = match w {
-                GraphWrite::Node { .. } => w.clone(),
+                GraphWrite::Node { .. } | GraphWrite::RetireSlot(_) => w.clone(),
                 GraphWrite::Edge {
                     from,
                     relation,
@@ -565,9 +574,18 @@ fn apply_writes(
                     return Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge));
                 }
                 let src = writable(fresh, from)?;
+                if matches!(relation.as_str(), VALUE_OF | VERSION_OF | STATE_OF)
+                    || DEPENDENCY.contains(&relation.as_str())
+                {
+                    return Err(WriteRefusal::ProtectedRelation(relation.clone()));
+                }
                 change(src, relation, &|_| 0);
-                cleared.insert((src, relation.clone()));
-                planned.retain(|e| (e.0, e.1) != (src, relation.as_str()));
+            }
+            GraphWrite::RetireSlot(retirement) => {
+                let (version, _) = retirement.parts();
+                let src = writable(fresh, &Place::Node(version))?;
+                touched.insert(version);
+                change(src, VALUE_OF, &|_| 0);
             }
             GraphWrite::Attr { at, value, .. } => {
                 if let Source::Old(n) = writable(fresh, at)? {
@@ -766,6 +784,16 @@ fn apply_writes(
                         out.pins.push((src, rev));
                     }
                 }
+            }
+            GraphWrite::RetireSlot(retirement) => {
+                let (version, reason) = retirement.parts();
+                let value = Value::Int(reason.code().into());
+                let attr = g.types.id(RETIRED);
+                g.set_attr(version, attr, value.clone()).map_err(state)?;
+                out.attrs.push((version, RETIRED.into(), value));
+                let relation = g.types.id(VALUE_OF);
+                g.remove_edges(version, relation).map_err(state)?;
+                out.removed.push((version, VALUE_OF.into()));
             }
             GraphWrite::RemoveEdges { from, relation } => {
                 let src = node(g, &out, from);

@@ -369,9 +369,11 @@ fn state_versions_are_not_operands_or_quantities() {
     let e = entity(&mut g, &t, 10);
     observe(&mut g, &t.effect, e, State::Value(7), observed(), 16).unwrap();
     let q = quantity(&mut g, &t, 3);
-    let ops = operands(&g, &t.quantity, &|_| vec![]);
+    let ops = operands(&g, &t.quantity, &|_| vec![]).unwrap();
     assert_eq!(ops.iter().map(|o| o.node).collect::<Vec<_>>(), vec![q]);
-    assert!(state_features(&g, &t.quantity).contains(&"state:quantities=1".to_string()));
+    assert!(state_features(&g, &t.quantity)
+        .unwrap()
+        .contains(&"state:quantities=1".to_string()));
 }
 
 // 5. The evidence bound counts every kept node.

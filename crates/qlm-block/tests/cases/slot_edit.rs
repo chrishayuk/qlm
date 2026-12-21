@@ -1331,6 +1331,21 @@ fn span_versions_charge_retirement_metadata_to_the_document_bound() {
             .filter(|&n| g.attr(n, retired) == Some(&budget))
             .count();
         assert_eq!(markers, values.len() - 1);
+        let value_of = g
+            .types
+            .get(qlm_block::slots::versions::names::VALUE_OF)
+            .unwrap();
+        let mut live = 0;
+        for version in g.incoming(source, state_of) {
+            let targets = g.edges(version, value_of);
+            if g.attr(version, retired) == Some(&budget) {
+                assert!(targets.is_empty());
+            } else {
+                assert_eq!(targets.len(), 1);
+                live += 1;
+            }
+        }
+        assert_eq!(live, 1);
         for i in 1..values.len() {
             assert_eq!(
                 SlotView::of(&g).visibility_at(source, 2, i as u64).unwrap(),
