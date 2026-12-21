@@ -225,10 +225,11 @@ impl Parent {
         });
         for (here, t) in words {
             let row = session.next_log_probs().map_err(Refusal::Session)?;
-            let (found, _) = self
+            let found = self
                 .read
                 .candidates(&session.document().graph(), &row)
-                .map_err(|e| Refusal::Session(e.to_string()))?;
+                .map_err(|e| Refusal::Session(e.to_string()))?
+                .candidates;
             let added = found.len() * self.read.paths.len();
             if held.fetch_add(added, Ordering::Relaxed) + added > limit {
                 return Err(Refusal::Fit(native::Refusal::Limit));

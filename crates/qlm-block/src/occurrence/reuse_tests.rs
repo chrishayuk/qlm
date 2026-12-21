@@ -1,7 +1,7 @@
 use super::*;
 use crate::compose::Document;
 use crate::lexical::{write_occurrence, FormLimits, LexicalIdentity};
-use qlm_wgraph::StateBudgets;
+use qlm_wgraph::{Mode, Provenance, StateBudgets};
 
 const UNKNOWN_ID: u32 = 4;
 const END: u32 = 5;
@@ -76,14 +76,18 @@ fn a_used_word_gains_and_the_rest_keep_their_ratios() {
 #[test]
 fn an_unknown_word_is_neither_a_candidate_nor_a_matching_context() {
     let r = read(&[(Path::Link1, 1.0)]);
-    let (c, unresolved) = r
+    let Found {
+        candidates: c,
+        unresolved,
+        ..
+    } = r
         .candidates(&document(&[UNKNOWN_ID, 1, UNKNOWN_ID]).graph(), &base())
         .unwrap();
     assert_eq!(c.iter().map(|c| c.word).collect::<Vec<_>>(), [1]);
     assert_eq!(c[0].values, [0.0]);
     assert_eq!(unresolved.len(), 2);
     // the control: a known word in the same places is a matching context
-    let (c, _) = r
+    let Found { candidates: c, .. } = r
         .candidates(&document(&[3, 1, 3]).graph(), &base())
         .unwrap();
     assert_eq!(c[0].values, [1.0]);
@@ -98,7 +102,11 @@ fn a_token_without_a_form_is_unresolved_whatever_its_word() {
         max_dense_values: 0,
     });
     d.push(1).unwrap();
-    let (c, unresolved) = read(&[(Path::Used, 1.0)])
+    let Found {
+        candidates: c,
+        unresolved,
+        ..
+    } = read(&[(Path::Used, 1.0)])
         .candidates(&d.graph(), &base())
         .unwrap();
     assert!(c.is_empty());
@@ -114,7 +122,7 @@ fn recency_and_counts_follow_the_document() {
         (Path::LastWord, 1.0),
         (Path::SentenceStart, 1.0),
     ]);
-    let (c, _) = r
+    let Found { candidates: c, .. } = r
         .candidates(&document(&[0, 1, END, 1, 2]).graph(), &base())
         .unwrap();
     let values: Vec<_> = c
@@ -186,7 +194,7 @@ fn a_candidates_values_do_not_depend_on_which_other_words_are_candidates() {
     let paths: Vec<_> = Path::ALL.iter().map(|&p| (p, 1.0)).collect();
     let r = read(&paths);
     let of = |ids: &[u32], word: u32| {
-        let (c, _) = r.candidates(&document(ids).graph(), &base()).unwrap();
+        let Found { candidates: c, .. } = r.candidates(&document(ids).graph(), &base()).unwrap();
         let c = c.into_iter().find(|c| c.word == word).unwrap();
         (c.witnesses.len(), c.values)
     };
@@ -208,10 +216,50 @@ fn a_link_in_this_sentence_is_told_apart_from_one_in_an_earlier_sentence() {
         (Path::Link2SameSentence, 1.0),
     ]);
     let of = |ids: &[u32]| {
-        let (c, _) = r.candidates(&document(ids).graph(), &base()).unwrap();
+        let Found { candidates: c, .. } = r.candidates(&document(ids).graph(), &base()).unwrap();
         c.into_iter().find(|c| c.word == 2).unwrap().values
     };
     assert_eq!(of(&[3, 1, 2, 0, 3, 1]), [1.0, 1.0, 1.0]);
     assert_eq!(of(&[3, 1, 2, END, 0, 3, 1]), [1.0, 0.0, 0.0]);
     assert_eq!(of(&[0, 1, 2, 3, 1]), [1.0, 1.0, 0.0]);
+}
+
+/// The model's own repeat is no second sighting, in count, recency or link; its first mention is a use; and an observed
+/// repeat still counts. The Token keeps its form.
+#[test]
+fn a_generated_repeat_adds_no_evidence() {
+    let r = read(&[
+        (Path::Uses2, 1.0),
+        (Path::Gap1, 1.0),
+        (Path::Link1, 1.0),
+        (Path::LastWord, 1.0),
+    ]);
+    // "0 1 END 2 0 1 0": the last four written by `mode`
+    let of = |mode| {
+        let d = document(&[0, 1, END, 2, 0, 1, 0]);
+        let order = d.graph().token_sequence().unwrap();
+        for &n in &order[3..] {
+            let by = Provenance {
+                mode,
+                by: None,
+                op: "test".into(),
+            };
+            d.graph_mut().set_provenance(n, by).unwrap();
+        }
+        let found = r.candidates(&d.graph(), &base()).unwrap();
+        let values = found
+            .candidates
+            .iter()
+            .map(|c| (c.word, c.witnesses.len(), c.values.clone()));
+        (values.collect::<Vec<_>>(), found.dependent == order[4..])
+    };
+    let (said, dependent) = of(Mode::Observed);
+    assert!(!dependent);
+    assert_eq!(said[0], (0, 3, vec![0.0, 0.0, 0.0, 1.0]));
+    assert_eq!(said[1], (1, 2, vec![1.0, 0.0, 1.0, 0.0]));
+    let (own, dependent) = of(Mode::Statistical);
+    assert!(dependent);
+    assert_eq!(own[0], (0, 1, vec![0.0, 1.0, 0.0, 1.0]));
+    assert_eq!(own[1], (1, 1, vec![0.0, 1.0, 1.0, 0.0]));
+    assert_eq!(own[2], (2, 1, vec![0.0, 0.0, 0.0, 0.0]));
 }
