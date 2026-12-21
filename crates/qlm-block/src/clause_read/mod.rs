@@ -7,8 +7,9 @@
 //! 2. The used words that exactly one earlier clause holds are the read's members. Their total in the row it is given
 //!    stays as it is, and is shared out in proportion to `row(w) · p(clause of w)^weight`.
 //!
-//! It only shares out. Every other outcome (END, the unknown row, new words, words that several clauses hold, words
-//! of the current sentence alone) keeps the row's value bit for bit. The row may be the native model's or that of the
+//! It redistributes only: it cannot raise what the used words get together. Every other outcome (END, the unknown row,
+//! new words, words that several clauses hold, words of the current sentence alone) keeps the row's value bit for bit;
+//! the members' total is kept to the rounding of one sum. The row may be the native model's or that of the
 //! occurrence read: neither is known here.
 //!
 //! Clauses, their words and the shared words are read from the graph through the lexical identity edge at every

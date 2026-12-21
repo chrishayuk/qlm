@@ -177,6 +177,8 @@ fn shares_out(before: &Opened, after: &Opened, r: &Request) {
         for t in doc.iter().flat_map(|x| x.iter().copied().chain([end])) {
             let (a, b) = (old.next_log_probs().unwrap(), new.next_log_probs().unwrap());
             let found = read.read(&new.document().graph()).unwrap();
+            // the session's row is the arithmetic of the read on the row below it
+            assert_eq!(bits(&b), bits(&read.combine(&a, &found).unwrap()));
             let members: Vec<u32> = found.members.iter().map(|m| m.word).collect();
             for w in (0..=end).filter(|w| !members.contains(w)) {
                 assert_eq!(a[w as usize].to_bits(), b[w as usize].to_bits());

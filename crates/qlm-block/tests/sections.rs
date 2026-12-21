@@ -338,6 +338,7 @@ fn associations() -> Arc<WordAssociations> {
 
 fn all(reverse: bool) -> Sections {
     Sections {
+        clauses: None,
         occurrences: None,
         word_associations: Some(associations()),
         steps: vec![step()],

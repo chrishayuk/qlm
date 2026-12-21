@@ -252,7 +252,8 @@ mod tests {
                 crate::occurrence::FEATURE,
                 "exact-memory/1",
                 "mixture/1",
-                "composition/1"
+                "composition/1",
+                crate::clause_read::FEATURE,
             ]
         );
         for n in crate::sections::NATIVE_READS {
