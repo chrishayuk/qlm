@@ -15,7 +15,6 @@
 
 use qlm_block::bench_data::lcg;
 use qlm_block::exact::{ExactConfig, ExactMemory};
-use qlm_block::fit::base::Split;
 use qlm_block::fit::word_associations as associations;
 use qlm_block::mix::ExactMix;
 use qlm_block::model::native_config::EXCLUDED;
@@ -23,8 +22,8 @@ use qlm_block::model::native_config::UNADMITTED_GATED_MIXTURE;
 use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
 use qlm_block::sections::word_associations::NAME as WORD_ASSOCIATIONS;
 use qlm_block::sections::{
-    write_native, CompositionStage, Mixture, ModelSections, NativeModel, Sections, FEATURES,
-    MODEL_FEATURES, NATIVE_READS,
+    replace_native, write_native, CompositionStage, Mixture, ModelSections, NativeModel, Sections,
+    FEATURES, MODEL_FEATURES, NATIVE_READS,
 };
 use qlm_block::*;
 use qlm_format::native::{
@@ -668,7 +667,7 @@ fn associations_parent(dir: &Path) -> (Model, Checkpoint) {
 
 fn associations_settings() -> associations::Settings {
     serde_json::from_value(
-        json!({"common": 1, "smoothing": 5.0, "class_smoothing": 1.0, "classes": 2, "rounds": 9,
+        json!({"forms": "letters", "common": 1, "smoothing": 5.0, "class_smoothing": 1.0, "classes": 2, "rounds": 9,
         "limits": {"stories": 9, "pairs": 1000, "entries": 6}}),
     )
     .unwrap()
@@ -680,34 +679,24 @@ fn associations_settings() -> associations::Settings {
 fn word_associations_are_saved_with_their_parent_and_reload() {
     let dir = tmp("associations");
     let (m, parent) = associations_parent(&dir);
-    let docs = vec![
-        vec![vec![0, 1, 2], vec![0, 3]],
-        vec![vec![0, 1, 2]],
-        vec![vec![0, 4, 5], vec![4]],
-        vec![vec![0, 1, 6]],
+    let end = m.v as u32;
+    let docs: [&[u32]; 4] = [
+        &[end, 0, 1, 2, end, 0, 3, end],
+        &[end, 0, 1, 2, end],
+        &[end, 0, 4, 5, end, 4, end],
+        &[end, 0, 1, 6, end],
     ];
     let settings = associations_settings();
     let fitted = associations::fit(&parent, &docs, &settings, &|| false).unwrap();
     assert_eq!(fitted.measured.entries, 6);
-    let text = Split {
-        manifest: "text/population.json".into(),
-        sha256: SOURCE.into(),
-        role: "statistics".into(),
+    let added = Sections {
+        word_associations: Some(fitted.table.clone().into()),
+        ..Default::default()
     };
+    let source = json!({"writer": "test", "sources": [{"path": "text", "sha256": SOURCE}]});
+    let provenance = BTreeMap::from([(WORD_ASSOCIATIONS.to_string(), source)]);
     let out = dir.join("child");
-    let save = |parent: &Checkpoint, out: &Path| {
-        associations::save(
-            parent,
-            &fitted,
-            &settings,
-            &text,
-            SOURCE,
-            ENGINE.into(),
-            out,
-            CREATED,
-        )
-    };
-    let id = save(&parent, &out).unwrap();
+    let id = replace_native(&parent, &out, &added, &provenance, &hashes(), CREATED).unwrap();
     let ck = Checkpoint::open(&out).unwrap();
     assert_eq!(
         (ck.id.as_str(), ck.format_version()),
@@ -718,19 +707,11 @@ fn word_associations_are_saved_with_their_parent_and_reload() {
     for (name, a) in &parent.arrays {
         assert_eq!(&ck.arrays[name], a, "{name}");
     }
-    let recorded = Sections::provenance(&ck, WORD_ASSOCIATIONS).unwrap();
-    assert_eq!(recorded["parent"], json!(parent.id));
-    assert_eq!(recorded["text_sha256"], json!(SOURCE));
-    assert_eq!(recorded["settings"]["smoothing"], json!("5.0"));
     let before = Sections::from_checkpoint(&parent).unwrap();
     assert_eq!(
         composed(&m, read, &ck.vocab),
         composed(&m, before, &parent.vocab)
     );
-
-    // a parent that has a table already is refused by the fit, and by the writer
-    let again = associations::fit(&ck, &docs, &settings, &|| false);
-    assert!(matches!(again, Err(associations::Refusal::Parent(_))));
 
     // a changed section is refused by the loader
     let refused = |change: &dyn Fn(&mut Checkpoint), says: &str| {
@@ -782,7 +763,7 @@ fn word_associations_are_saved_with_their_parent_and_reload() {
 fn a_table_of_another_vocabulary_is_not_written() {
     let dir = tmp("associations-refuse");
     let (m, parent) = associations_parent(&dir);
-    let docs = vec![vec![vec![0, 1, 2]], vec![vec![0, 1, 3]]];
+    let docs: [&[u32]; 2] = [&[0, 1, 2], &[0, 1, 3]];
     let fitted = associations::fit(&parent, &docs, &associations_settings(), &|| false).unwrap();
     let mut sections = exact_sections(&m);
     sections.word_associations = Some(fitted.table.into());

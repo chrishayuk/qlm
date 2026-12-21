@@ -19,6 +19,7 @@ mod acquire;
 mod block;
 mod fit;
 mod fit_reuse;
+mod interrupt;
 mod pull;
 mod run;
 mod source;

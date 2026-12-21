@@ -1,31 +1,54 @@
 //! Counting the word associations ([`crate::word_associations`]) of a text's stories, over a finished checkpoint.
 //!
-//! A pair of different words counts once for each story that holds both. The evidence is a word of letters only that is
-//! not among the most frequent. Chance is the product of the two words' totals over the total of all pairs. The words'
+//! A pair of different words counts once for each story that holds both. The evidence is a word of the
+//! declared forms that is not among the most frequent. Chance is the product of the two words' totals over the total of all pairs. The words'
 //! classes come from the checkpoint's own embedding ([`super::word_classes`]), and the pair of classes takes the place
 //! of counts that are not there. Entries are kept where they tell most: by expected count times the squared distance
 //! from their classes' value.
 //!
+//! The table is model data keyed by vocabulary row, as the exact memory's counts are. It is not a relation of the model
+//! graph. It does the job of the older story read and story memory, which are not ported to native checkpoints.
+//!
+//! The classes in a model come only from [`super::word_classes`]: `qlm fit` makes them with [`fit`], and no request can
+//! name a file of classes. [`table`] takes classes from its caller so that a count can be compared outside the engine.
+//!
 //! One word's row is counted at a time, from the list of its stories, so memory follows the text and not the square of
 //! the vocabulary.
-mod save;
-pub use save::save;
-
-use super::corpus::Documents;
 use super::word_classes::{self, by_count, classes};
-use crate::sections::Sections;
 use crate::word_associations::{Invalid, Parts, Related, WordAssociations};
 use qlm_format::Checkpoint;
 use qlm_wgraph::linalg::Matrix;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 
 /// Rows counted between two questions to `cancel`.
 const CHUNK: usize = 256;
 
+/// The forms that can give evidence, by their characters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Forms {
+    /// Every form.
+    Any,
+    /// Forms of alphabetic characters only.
+    Letters,
+}
+
+impl Forms {
+    fn admits(self, form: &str) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Letters => !form.is_empty() && form.chars().all(char::is_alphabetic),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Settings {
+    /// Which forms can give evidence.
+    pub forms: Forms,
     /// This many of the most frequent words give no evidence.
     pub common: usize,
     /// How many stories the value of a pair's classes counts as.
@@ -50,9 +73,10 @@ pub struct Limits {
 
 #[derive(Debug)]
 pub enum Refusal {
-    /// The checkpoint cannot take associations (named).
-    Parent(&'static str),
-    Format(qlm_format::Error),
+    /// The parent has no embedding of its words.
+    Embedding(qlm_format::Error),
+    /// Its embedding has no row for each word.
+    Vectors,
     /// A smoothing that is not positive and finite (named).
     Setting(&'static str),
     Stories {
@@ -78,8 +102,8 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Parent(e) => write!(f, "parent: {e}"),
-            Self::Format(e) => write!(f, "parent: {e}"),
+            Self::Embedding(e) => write!(f, "parent: {e}"),
+            Self::Vectors => write!(f, "parent: its embedding has no row for each word"),
             Self::Setting(k) => write!(f, "{k} is not positive and finite"),
             Self::Stories { limit, found } => write!(f, "{found} stories; the limit is {limit}"),
             Self::Pairs { limit, found } => write!(f, "{found} pairs; the limit is {limit}"),
@@ -96,22 +120,28 @@ impl std::fmt::Display for Refusal {
 impl std::error::Error for Refusal {}
 type Result<T> = std::result::Result<T, Refusal>;
 
+/// A document's words, over a vocabulary of `v`: its tokens without the END after each sentence, whose id is `v`.
+fn words(doc: &[u32], v: usize) -> impl Iterator<Item = u32> + '_ {
+    doc.iter().copied().filter(move |&id| id as usize != v)
+}
+
 /// How often each row of a vocabulary of `v` words comes in the text.
-pub fn occurrences(docs: &Documents, v: usize) -> Result<Vec<u64>> {
+pub fn occurrences(docs: &[&[u32]], v: usize) -> Result<Vec<u64>> {
     let mut counts = vec![0; v];
     for (story, doc) in docs.iter().enumerate() {
-        for &id in doc.iter().flatten() {
+        for id in words(doc, v) {
             *(counts.get_mut(id as usize)).ok_or(Refusal::Word { story, id })? += 1;
         }
     }
     Ok(counts)
 }
 
-/// Which words give evidence: letters only, not the shared unknown row, and not among the `common` most frequent.
-pub fn evidence(vocab: &[String], occurrences: &[u64], common: usize) -> Vec<bool> {
+/// Which words give evidence: of the `forms` asked for, not the shared unknown row, and not among the `common` most
+/// frequent.
+pub fn evidence(vocab: &[String], occurrences: &[u64], forms: Forms, common: usize) -> Vec<bool> {
     let unknown = crate::spell::unknown_row(vocab);
     let mut gives: Vec<bool> = (vocab.iter().zip(0..))
-        .map(|(w, row)| Some(row) != unknown && !w.is_empty() && w.chars().all(char::is_alphabetic))
+        .map(|(w, row)| Some(row) != unknown && forms.admits(w))
         .collect();
     for &row in by_count(occurrences).iter().take(common) {
         gives[row] = false;
@@ -132,7 +162,7 @@ pub struct Counted {
 impl Counted {
     /// Word ids must be below `evidence`'s length, as [`occurrences`] checks.
     pub fn new(
-        docs: &Documents,
+        docs: &[&[u32]],
         evidence: &[bool],
         limits: Limits,
         cancel: &dyn Fn() -> bool,
@@ -155,7 +185,7 @@ impl Counted {
             if story % CHUNK == 0 && cancel() {
                 return Err(Refusal::Cancelled);
             }
-            let mut words: Vec<u32> = doc.iter().flatten().copied().collect();
+            let mut words: Vec<u32> = words(doc, v).collect();
             words.sort_unstable();
             words.dedup();
             let gives = |w: &u32| evidence[*w as usize];
@@ -366,31 +396,24 @@ pub struct Fitted {
     pub settled: bool,
 }
 
-/// The associations of `docs` (encoded over the parent's vocabulary), with classes from the parent's embedding. A
-/// parent that already has a read or a table is refused: a read is fitted over its parent's data, last.
+/// The associations of `docs` (encoded over the parent's vocabulary, one END after each sentence), with classes from the
+/// parent's embedding.
 pub fn fit(
     parent: &Checkpoint,
-    docs: &Documents,
+    docs: &[&[u32]],
     settings: &Settings,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Fitted> {
-    let sections = Sections::from_checkpoint(parent).map_err(Refusal::Format)?;
-    if sections.occurrences.is_some() {
-        return Err(Refusal::Parent("it already has a read fitted on it"));
-    }
-    if sections.word_associations.is_some() {
-        return Err(Refusal::Parent("it already has word associations"));
-    }
     let v = parent.vocab.len();
-    let words = parent.array("ein").map_err(Refusal::Format)?;
+    let words = parent.array("ein").map_err(Refusal::Embedding)?;
     // the words come first, then END and START
     let vectors = match words.shape.as_slice() {
         &[rows, d] if rows >= v => Matrix::new(v, d, words.data[..v * d].to_vec()).ok(),
         _ => None,
     }
-    .ok_or(Refusal::Parent("its embedding has no row for each word"))?;
+    .ok_or(Refusal::Vectors)?;
     let counts = occurrences(docs, v)?;
-    let gives = evidence(&parent.vocab, &counts, settings.common);
+    let gives = evidence(&parent.vocab, &counts, settings.forms, settings.common);
     let counted = Counted::new(docs, &gives, settings.limits, cancel)?;
     let of = classes(&vectors, &counts, settings.classes, settings.rounds, cancel)
         .map_err(Refusal::Classes)?;
@@ -402,6 +425,13 @@ pub fn fit(
         rounds: of.rounds,
         settled: of.settled,
     })
+}
+
+impl Fitted {
+    /// The count and the classes, as the progress log and provenance state them.
+    pub fn measured(&self) -> Value {
+        json!({"count": self.measured, "classes": {"rounds": self.rounds, "settled": self.settled}})
+    }
 }
 
 #[cfg(test)]

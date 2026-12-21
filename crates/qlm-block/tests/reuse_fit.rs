@@ -6,7 +6,6 @@ use qlm_block::compose::{Composition, StepAllowance};
 use qlm_block::fit::base::{self, Split};
 use qlm_block::fit::native::{AtLimit, Limits};
 use qlm_block::fit::reuse::{fit, Kind, Parent, Refusal, Request};
-use qlm_block::fit::word_associations::{fit as count, Refusal as CountRefusal, Settings};
 use qlm_block::occurrence::reuse::Path as Use;
 use qlm_block::{lexical, Model, Policy, Sections};
 use qlm_format::{sha256_hex, Checkpoint};
@@ -48,6 +47,7 @@ fn parent(dir: &Path) -> (PathBuf, String, Split) {
     };
     let request = json!({
         "statistics": source("statistics"), "readout": source("readout"), "heldout": source("heldout"),
+        "model": {"arm": "F1", "composition": ["exact_memory"]},
         "min_count": 2,
         "embedding": {"offsets": [-2, -1, 1, 2], "alpha": 0.75, "dims": 4, "oversample": 4, "power_iters": 8,
             "seed": 0, "max_sweeps": 64},
@@ -58,9 +58,8 @@ fn parent(dir: &Path) -> (PathBuf, String, Split) {
         "exact_memory": {"order": 3, "discount": 0.75, "floor": 0.01},
         "mixture": {"floor": 1e-30, "start": [1.0, 0.0], "limits": limits(45)},
     });
-    let request: base::Request = serde_json::from_value(request).unwrap();
     let never = || false;
-    let prepared = base::Prepared::new(request, &never).unwrap();
+    let prepared = base::Prepared::new(request.to_string().as_bytes(), &never).unwrap();
     let out = dir.join("parent");
     let id = base::fit(prepared, &never, &|_, _| ())
         .unwrap()
@@ -196,17 +195,6 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     assert!([Kind::Earlier, Kind::First, Kind::End]
         .iter()
         .all(|k| kinds.contains(k)));
-
-    // the word associations are counted before a read is fitted over them
-    let associations: Settings = serde_json::from_value(json!({"common": 1, "smoothing": 5.0,
-        "class_smoothing": 1.0, "classes": 2, "rounds": 9,
-        "limits": {"stories": 9, "pairs": 1000, "entries": 6}}))
-    .unwrap();
-    assert!(count(&old, &docs, &associations, &|| false).is_ok());
-    assert!(matches!(
-        count(&ck, &docs, &associations, &|| false),
-        Err(CountRefusal::Parent(_))
-    ));
 
     // refusals before anything is written
     let mut wrong = r.clone();
