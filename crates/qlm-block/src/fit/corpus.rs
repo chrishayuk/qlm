@@ -32,7 +32,7 @@ pub enum Refusal {
 /// Manifest path, independently declared digest, and population role.
 pub type Source = (PathBuf, String, String);
 type Stories = Vec<(u64, Vec<String>)>;
-type Documents = Vec<Vec<Vec<u32>>>;
+pub type Documents = Vec<Vec<Vec<u32>>>;
 
 fn checked(path: &Path, expected: &str) -> Result<Vec<u8>, Refusal> {
     let bytes = std::fs::read(path).map_err(|_| Refusal::Io(path.to_owned()))?;
@@ -199,6 +199,17 @@ fn encode(
         }
     }
     Ok(out)
+}
+
+/// The documents of one split over a vocabulary already acquired.
+pub fn documents(
+    source: &Source,
+    vocab: &[String],
+    cancel: &dyn Fn() -> bool,
+) -> Result<Documents, Refusal> {
+    let rows = load(source, &mut HashSet::new(), cancel)?;
+    let text = TextLayer::closed(vocab.to_vec()).map_err(|_| Refusal::Limit)?;
+    encode(&rows, &text, usize::MAX, cancel)
 }
 
 /// The vocabulary always uses the complete statistics split. Cost probes

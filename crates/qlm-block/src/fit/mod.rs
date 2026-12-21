@@ -23,6 +23,7 @@ mod optim;
 pub mod plan;
 pub mod reads;
 pub mod relevance;
+pub mod reuse;
 pub mod story_read;
 pub mod values;
 
