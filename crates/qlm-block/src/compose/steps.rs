@@ -220,6 +220,7 @@ pub fn refuse_reads(steps: &[PlacedStep], offset: usize) -> Result<(), Placement
 #[derive(Clone)]
 pub enum StepOperator {
     Occurrences(Arc<crate::occurrence::Form>),
+    Clauses(Arc<crate::clause_read::ClauseRead>),
     EvidenceRead(Arc<crate::evidence_read::EvidenceRead>),
     CopyRead(Arc<crate::copy_read::CopyRead>),
     ExactMix(Arc<crate::exact::ExactMixStep>),
@@ -249,6 +250,7 @@ impl StepOperator {
             StepOperator::Spell(_) => "spell",
             StepOperator::Numeric(_) => "numeric_read",
             StepOperator::Occurrences(_) => crate::occurrence::NAME,
+            StepOperator::Clauses(_) => crate::clause_read::NAME,
             StepOperator::Other(_) => "operator",
         }
     }
@@ -268,6 +270,7 @@ impl StepOperator {
             StepOperator::Spell(r) => &**r,
             StepOperator::Numeric(r) => &**r,
             StepOperator::Occurrences(r) => r.operator(),
+            StepOperator::Clauses(r) => &**r,
             StepOperator::Other(r) => &**r,
         }
     }

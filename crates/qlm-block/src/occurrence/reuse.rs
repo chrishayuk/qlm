@@ -146,20 +146,23 @@ pub fn name(evidence: impl Serialize) -> String {
 }
 
 /// The fitted log score, or log-odds, of these values.
-fn total<T>(weights: &[Weighted<T>], values: &[f64]) -> f64 {
+pub(crate) fn total<T>(weights: &[Weighted<T>], values: &[f64]) -> f64 {
     let terms = weights.iter().zip(values);
     terms.map(|(w, v)| w.weight * v).sum()
 }
 
 /// The non-zero contributions by name.
-fn terms<T: Copy + Serialize>(weights: &[Weighted<T>], values: &[f64]) -> BTreeMap<String, f64> {
+pub(crate) fn terms<T: Copy + Serialize>(
+    weights: &[Weighted<T>],
+    values: &[f64],
+) -> BTreeMap<String, f64> {
     let used = weights.iter().zip(values).filter(|(_, v)| **v != 0.0);
     used.map(|(w, v)| (name(w.evidence), w.weight * v))
         .collect()
 }
 
 /// No type twice, at least one, every scale positive and every weight a number.
-fn declared<T: Copy + Ord>(weights: &[Weighted<T>]) -> bool {
+pub(crate) fn declared<T: Copy + Ord>(weights: &[Weighted<T>]) -> bool {
     let distinct: BTreeSet<T> = weights.iter().map(|w| w.evidence).collect();
     !weights.is_empty()
         && distinct.len() == weights.len()

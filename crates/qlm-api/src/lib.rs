@@ -2,6 +2,8 @@
 pub mod rpc;
 /// Fitting a base model from prepared text, stage by stage.
 pub use qlm_block::fit::base;
+/// Fitting the clause read over a saved checkpoint (an experiment).
+pub use qlm_block::fit::clauses;
 /// Typed acquisition retains the engine's caller budgets, cancellation and ledger callback.
 pub use qlm_block::fit::occurrence as acquisition;
 /// Fitting the count-and-recency read over a saved checkpoint.
@@ -28,6 +30,7 @@ use std::time::Instant;
 
 pub struct Loaded {
     occurrences: Option<qlm_block::occurrence::Form>,
+    clauses: Option<qlm_block::clause_read::ClauseRead>,
     model: Arc<Model>,
     composition: Composition,
     text: TextLayer,
@@ -54,6 +57,7 @@ pub fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
     let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
     // the model sections, read once with the others, build the model (the composition does not read them)
     let occurrences = sections.occurrences.clone();
+    let clauses = sections.clauses.clone();
     let model_sections = std::mem::take(&mut sections.model);
     let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
     let model =
@@ -70,6 +74,7 @@ pub fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
     });
     let l = Loaded {
         occurrences,
+        clauses,
         model: Arc::new(model),
         composition,
         text,
@@ -116,6 +121,13 @@ fn sampler(v: &Value) -> Option<(Sampler, Vec<f64>)> {
 }
 
 impl Loaded {
+    /// What the model's reads of the graph need of a session.
+    fn allowance(&self) -> StepAllowance {
+        let form = self.occurrences.as_ref();
+        let base = form.map_or(StepAllowance::STANDARD, |read| read.allowance());
+        (self.clauses.as_ref()).map_or(base, |read| read.allowance(base))
+    }
+
     pub fn answer(&self, line: &str, timings: bool) -> Result<Value, Refusal> {
         let r: Value = serde_json::from_str(line)
             .map_err(|e| Refusal::Invalid(format!("not a request: {e}")))?;
@@ -154,6 +166,7 @@ impl Loaded {
             .flatten()
             .map(|b| Loaded {
                 occurrences: Some(b.read.into()),
+                clauses: None,
                 model: Arc::new(b.model),
                 composition: b.composition,
                 text: b.text,
@@ -162,12 +175,7 @@ impl Loaded {
         let runtime = bound.as_ref().unwrap_or(self);
         let mut s = (runtime.composition)
             .session(runtime.model.clone(), Policy::Threshold, runtime.max_tokens)?
-            .with_allowance(
-                runtime
-                    .occurrences
-                    .as_ref()
-                    .map_or(StepAllowance::STANDARD, |read| read.allowance()),
-            );
+            .with_allowance(runtime.allowance());
         if let Some(a) = admission {
             s = s.with_admission(a).map_err(|e| e.to_string())?;
         }
@@ -194,13 +202,20 @@ impl Loaded {
                 }
                 let (lp, evidence) = s.next_with_evidence().map_err(|e| format!("{e:?}"))?;
                 let mut row = json!({"log_probs":lp,"evidence":evidence.to_json()});
-                if let Some(read) = &runtime.occurrences {
+                let graph_reads = (&runtime.occurrences, &runtime.clauses);
+                if !matches!(graph_reads, (None, None)) {
                     if let Some(diff) = s.replay_difference().map_err(|e| format!("{e:?}"))? {
                         return Err(Refusal::Engine(format!("replay difference {diff:?}")));
                     }
                     row["vocab"] = json!(runtime.text.vocab());
-                    row["links"] = json!(read.links(&s.document().graph())?);
-                    let identities = read.identities(&s.document().graph())?;
+                    let g = s.document().graph();
+                    let links = graph_reads.0.as_ref().map(|read| read.links(&g));
+                    row["links"] = json!(links.transpose()?.unwrap_or_default());
+                    let identities = match graph_reads {
+                        (Some(read), _) => read.identities(&g)?,
+                        (None, Some(read)) => read.identities(&g)?,
+                        (None, None) => vec![],
+                    };
                     row["identity_links"] = (identities.into_iter())
                         .map(|(token, form, attached)| json!({"token": token, "form": form, "attached": attached}))
                         .collect();
@@ -212,7 +227,8 @@ impl Loaded {
             if let Some(v) = r.get("edits") {
                 use qlm_block::compose::edit_request::GraphEditRequest as E;
                 let batch = v.as_array().ok_or("invalid edits")?;
-                if runtime.occurrences.is_none() || batch.len() > MAX_EDITS {
+                let editable = runtime.occurrences.is_some() || runtime.clauses.is_some();
+                if !editable || batch.len() > MAX_EDITS {
                     return Err("unsupported edits or budget".into());
                 }
                 for action in batch {
