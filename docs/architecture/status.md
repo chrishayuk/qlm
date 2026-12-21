@@ -15,6 +15,11 @@ identified additional correctness and Workbench issues. See the
 [stabilisation gates](../../ROADMAP.md#stabilisation-first). The review did
 not execute the failure cases. A new integrated verdict remains outstanding.
 
+The [guardian assessment of e324a565](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7916378819) found no regression from #268 to #281
+and withheld independent acceptance. A superseded mention remains a whole-graph operand (G-1).
+Intervention retirement ignores pins (G-2). The A1 exit test is unmet and main is unprotected.
+Delivery assigned G-1 and G-2 to a separate change and G-3 to lexical identity (F1/N-D).
+
 **18 December 2026.** The original recount is pinned below. The updates through #212
 reflect main at `9215e5c9`. See the [guardian review](guardian.md) for acceptance criteria.
 
@@ -36,7 +41,7 @@ identity, history or acquisition gap.
 
 | ID | Owner | Risk and required exit test |
 |---|---|---|
-| A1 | Session | Replay shifts log entries. Vary WordStart count and kind during TokenSet. Refuse before adoption, preserve all keys and verify subsequent undo and replay. |
+| A1 | Session | Replay shifts log entries. Vary WordStart count and kind during TokenSet. Refuse before adoption, preserve all keys and verify subsequent undo and replay. At e324a565 both regressions inject the fault. No test applies a TokenSet that changes the WordStart count. |
 | A2 | Graph writes | Pending role deletion fixed by #268. Keep mixed-list and legal binding controls. E3 must cover version and dependency clears separately. |
 | A3 | Computation | Whole-graph invocation and scoring now enumerate eligible Results together. A fixed derivation refuses stale Results before scoring and application. Verify the [repointing control](../../crates/qlm-block/tests/capability_address.rs) and [saved proposals](../../crates/qlm-block/tests/cycle_result_eligibility.rs) on main. The fallible `Address` adapter propagates dependency cycles as `ScorerError::Eligibility`. An expired extension leaves sibling derivations available. |
 | A4 | Session | Earlier Results depend on allocation. Edit a value, renumber nodes and refuse a later Result while preserving the earlier one. Check open-sentence membership by relation. |
@@ -63,6 +68,9 @@ identity, history or acquisition gap.
 | A13l | Graph writes | Reject generic changes to block.position and other sequence-owned attributes while the token writer still works. |
 | A13m | Session | Clear step faults per request. A second refusal must report its own cause and a subsequent success no stale fault. |
 | A14 | Bindings | Guard standalone Python add_edge, set_edge, remove_edges, set_attr and set_dense. Attempt reserved rewrites before cycle, invoke and effects. Verify unchanged state and ordinary writes. |
+| A15 | Session and API | [Guardian G-4 at e324a565](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7916378819). Cache rebuild checks run only in debug builds: `check_indexes` in `story/session.rs` and the numeric word index in `compose/numeric_step.rs` sit under `debug_assert`. The shared API runs `replay_difference` only when an occurrence section is present. Engine convergence owns this. Inject a stale story store and a stale word index in a release build. Require a typed refusal or a detected replay difference for every composition, and bit-identical output without the fault. |
+| A16 | Computation | [Guardian G-6 at e324a565](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7916378819). `cycle/selection.rs` reports one boolean for five causes of ineligibility: expired, rejected, superseded source, retired source and no eligible identity candidate. `IneligibleResult` carries no cause and the driver files it under `cut.undecided`. Engine convergence owns this. Expire one operand and supersede the source of another. `Completeness` must name each node with its own cause, and a fully evaluated rejection must add no cut. |
+| A17 | Graph dependence | [Guardian G-7 at e324a565](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7916378819). `graph-dependence-001` covers the slot and numeric reads on supplied fixtures only. Copy, story, exact memory and Boolean have no relationship intervention and no unmeasured record. `ownership/remove-identity` costs zero bits with no declared expectation (see LI-1a). `tests/dependence/score.rs` writes constant policy, refusal and pairing fields. Engine convergence owns the harness and Delivery freezes the population. Add one redirect, matched same-relation sham, undo and sequence-only control per active read, or an explicit unmeasured record. Predeclare the identity-removal outcome on a namesake fixture where label and identity disagree. Report measured eligible, refused and paired counts. |
 | P1 | Repository owner | Protect main. Demonstrate that a missing required check prevents merge and verify the effective rules with a read-back. |
 | P2 | Architecture CI | Allow documented historical deletion evidence for PY-01 through PY-06. Test missing proof and reintroduced code. Retire rows separately after the base checker changes. |
 | P3 | Architecture CI | Require non-empty Rust-only test runs. A renamed or ignored test must fail the check. |
