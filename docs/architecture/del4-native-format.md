@@ -33,6 +33,9 @@ in its checkpoints need reading with care.
   split and of the readout split, whole. `readout_fit.sentences` limits only the readout's rows. The memory's
   provenance says this in words, with the number of documents.
 
+Fits made by engine 084099ee read the request with a parser that could miss the last digit. A declared mixture floor of
+`1e-30` is recorded, and was used, as `9.999999999999999e-31` in those checkpoints. They load unchanged.
+
 The request declares the model's shape. It declares no policy, because this format admits only null for each group.
 
 ## Export without a base

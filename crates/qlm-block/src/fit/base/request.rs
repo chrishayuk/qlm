@@ -1,6 +1,7 @@
 //! What a base-model fit is asked for: every source, setting and budget, and the shape of the model.
 use super::super::corpus::Source;
 use super::super::native::Limits;
+use super::super::request_json;
 use super::Refusal;
 use crate::sections::CompositionStage;
 use qlm_format::sha256_hex;
@@ -166,7 +167,7 @@ impl Request {
     /// Read a request and refuse a shape that cannot be built, before any source is opened. Returns the sha256 of the
     /// bytes read, which provenance records.
     pub(super) fn read(bytes: &[u8]) -> Result<(Self, String), Refusal> {
-        let request: Self = serde_json::from_slice(bytes).map_err(Refusal::Request)?;
+        let request: Self = request_json::read(bytes).map_err(Refusal::Request)?;
         request.model.check().map_err(Refusal::Shape)?;
         Ok((request, sha256_hex(bytes)))
     }

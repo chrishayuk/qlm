@@ -195,6 +195,29 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
     assert_eq!(again["checkpoint_id"], report["checkpoint_id"]);
 }
 
+/// The checkpoint records the reals the request file spells, not a neighbour of them.
+#[test]
+fn a_request_real_is_recorded_as_declared() {
+    let (dir, request) = corpus("reals");
+    let dir = &dir.0;
+    let discount = "0.18114780545376238";
+    let text = request
+        .to_string()
+        .replace("\"discount\":0.75", &format!("\"discount\":{discount}"));
+    assert!(text.contains(discount) && text.contains("1e-30"), "{text}");
+    std::fs::write(dir.join("reals.json"), text).unwrap();
+    let out = qlm(dir, &["fit", "reals.json", "model", "progress", CREATED]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{error}");
+    let ck = Checkpoint::open(dir.join("model")).unwrap();
+    let sections = &ck.provenance()["sections"];
+    assert_eq!(sections["exact_memory"]["settings"]["discount"], discount);
+    let config = |section| ck.config(section).unwrap();
+    assert_eq!(config("exact_memory")["discount"], discount);
+    assert_eq!(sections["mixture"]["settings"]["floor"], "1e-30");
+    assert_eq!(config("mixture")["exact"]["floor"], "1e-30");
+}
+
 #[test]
 fn an_exhausted_fit_is_kept_only_when_asked_and_says_so() {
     let (dir, mut request) = corpus("limit");
