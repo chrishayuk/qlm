@@ -79,7 +79,7 @@ pub enum SlotEditError {
     /// The entity has no slot of the class.
     EmptySlot { entity: u32, class: u32 },
     /// The slot's version chain refused the edit (a malformed history, a revision before the slot's newest, every
-    /// version required): nothing written.
+    /// version required, retiring one a consumer depends on): nothing written.
     Version(SlotWriteError),
     /// The shared write routine refused the slot's write (nothing written).
     Write(WriteRefusal),
@@ -219,16 +219,15 @@ fn version(
     .map_err(SlotEditError::Version)
 }
 
-/// The writes that retire the version `key`'s slot `class` holds now, for an intervention.
+/// The writes that retire the version `key`'s slot `class` holds now, for an intervention. Refused for a version
+/// a consumer depends on, as the span policy refuses it ([`SlotWriteError::Pinned`]).
 fn retire_current(g: &Graph, key: NodeId, class: u32) -> Result<Vec<GraphWrite>, SlotEditError> {
     let view = SlotView::of(g);
     let chain = view.chain(key, class).map_err(SlotEditError::Version)?;
     match chain.first() {
-        Some(v) if v.target.is_some() => Ok(SlotView::retire(
-            v.node,
-            RetirementReason::Intervention,
-            &None,
-        )),
+        Some(v) if v.target.is_some() => view
+            .retire(v.node, RetirementReason::Intervention, &None)
+            .map_err(SlotEditError::Version),
         _ => Err(SlotEditError::Version(SlotWriteError::Incomplete)),
     }
 }
@@ -325,8 +324,8 @@ pub fn set_slot(
 /// Moves the value in slot `class` of entity `key` to the same slot of entity `to_key`: the key's version is
 /// retired and `to_key`'s slot gets a new version holding the value at the memory's clock (what it held stays in its
 /// history). One write list: both slots change or neither. Refused for a word outside the vocabulary, a class
-/// outside the memory's, the same entity, a move onto the value itself, an empty slot, while a region is open, and
-/// past the version or graph budgets.
+/// outside the memory's, the same entity, a move onto the value itself, an empty slot, a version a consumer depends
+/// on, while a region is open, and past the version or graph budgets.
 pub fn move_slot(
     g: &mut Graph,
     cfg: &SlotConfig,
@@ -367,7 +366,7 @@ pub fn move_slot(
 }
 
 /// Empties slot `class` of entity `key`: its version is retired (it stays in the slot's history). Refused for a
-/// word outside the vocabulary, a class outside the memory's and an empty slot.
+/// word outside the vocabulary, a class outside the memory's, an empty slot and a version a consumer depends on.
 pub fn clear_slot(
     g: &mut Graph,
     cfg: &SlotConfig,

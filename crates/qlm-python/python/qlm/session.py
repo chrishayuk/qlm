@@ -179,9 +179,9 @@ class Session:
           outside the memory's, a word of another class, an entity as its own value, and past the graph's budgets.
         - ``SlotMove(key, slot_class, to_key)``: the value moves to the same slot of ``to_key`` (replacing what it
           held), keeping its write time. Refused without a slot read, for a word outside the vocabulary, the same
-          entity and an empty slot.
+          entity, an empty slot and a value an earlier read depends on.
         - ``SlotClear(key, slot_class)``: the slot is emptied. Refused without a slot read, for a word outside the
-          vocabulary and an empty slot.
+          vocabulary, an empty slot and a value an earlier read depends on.
           A slot edit is refused with a ValueError. Reverse links are not maintained: each is a slot of its own, set,
           moved or cleared like any other.
         - ``ControlEdge(from_, to)``: an edge of ``control.unused``, a relation no read addresses, between two Token
