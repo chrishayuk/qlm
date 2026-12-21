@@ -18,7 +18,8 @@ pub enum Choice {
 /// One role edge as the read sees it: the word at its end, the side it stands on and its weight.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Link {
-    pub word: String,
+    /// None: the Token's word is not resolved, so it is no evidence.
+    pub word: Option<String>,
     pub side: Side,
     pub weight: f64,
 }
@@ -113,12 +114,16 @@ impl RelationTable {
 
     /// The Goal's evidence for `choice` over its links. No link: none.
     pub fn goal_evidence(&self, choice: Choice, links: &[Link]) -> Option<f64> {
-        self.evidence(links, |l| self.goal_ratio(choice, &l.word))
+        self.evidence(links, |l| {
+            (l.word.as_deref()).map_or(1.0, |w| self.goal_ratio(choice, w))
+        })
     }
 
     /// The evidence that the quantity with `links` fills `slot` of `choice`. No link: none.
     pub fn slot_evidence(&self, choice: Choice, slot: usize, links: &[Link]) -> Option<f64> {
-        self.evidence(links, |l| self.slot_ratio(choice, slot, l.side, &l.word))
+        self.evidence(links, |l| {
+            (l.word.as_deref()).map_or(1.0, |w| self.slot_ratio(choice, slot, l.side, w))
+        })
     }
 
     fn evidence(&self, links: &[Link], ratio: impl Fn(&Link) -> f64) -> Option<f64> {

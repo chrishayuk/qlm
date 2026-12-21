@@ -195,7 +195,7 @@ fn several_words_support_one_program_when_each_word_links_on_its_own() {
     // "?" is in every text: it tells no program from another, though it is counted
     let link = |word: &str| {
         [Link {
-            word: word.into(),
+            word: Some(word.into()),
             side: Side::Before,
             weight: 0.9,
         }]

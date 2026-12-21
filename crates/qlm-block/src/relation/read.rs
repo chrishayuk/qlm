@@ -6,6 +6,13 @@ use super::Example;
 use crate::invoke::Invocable;
 use qlm_alu::{Alu, Value};
 
+/// The integer a word writes in digits, if it does.
+pub fn numeral(word: &str) -> Option<Value> {
+    let digits = word.strip_prefix('-').unwrap_or(word);
+    let all = !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit());
+    all.then(|| word.parse::<i64>().ok().map(Value::int))?
+}
+
 /// A choice as it is applied to quantities.
 #[derive(Clone, Copy)]
 pub enum Offered<'a> {
@@ -81,7 +88,7 @@ pub fn links_of(t: &RelationTable, e: &Example, s: usize, anchor: Anchor) -> Vec
     let p = probabilities(t.weights.of(anchor), &cands, t.config.linking);
     (cands.iter().zip(p))
         .map(|(c, weight)| Link {
-            word: e.sentences[s][c.position].clone(),
+            word: Some(e.sentences[s][c.position].clone()),
             side: c.side,
             weight,
         })

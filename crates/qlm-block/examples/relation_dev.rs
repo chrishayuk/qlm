@@ -8,8 +8,8 @@ use qlm_alu::{Alu, Limits, Value};
 use qlm_block::invoke::Invocable;
 use qlm_block::quantity::Domain;
 use qlm_block::relation::{
-    answers, fit_relations, links_of, readings, Anchor, Choice, Example, FitBounds, GoalOrigin,
-    LinkConfig, Linking, Quantity,
+    answers, fit_relations, links_of, numeral, readings, Anchor, Choice, Example, FitBounds,
+    GoalOrigin, LinkConfig, Linking, Quantity,
 };
 use serde_json::{json, Value as Json};
 use std::fmt::Write;
@@ -24,10 +24,6 @@ const PROGRAMS: [&str; 8] = [
     "arithmetic.max2",
     "arithmetic.min2",
 ];
-
-fn number(w: &str) -> Option<Value> {
-    w.parse::<i64>().ok().map(Value::int)
-}
 
 fn example(text: &str, answer: Option<Value>) -> Example {
     let mut sentences: Vec<Vec<String>> = vec![vec![]];
@@ -44,7 +40,7 @@ fn example(text: &str, answer: Option<Value>) -> Example {
                 Some(Quantity {
                     sentence,
                     position,
-                    value: number(w)?,
+                    value: numeral(w)?,
                 })
             })
         })
@@ -116,7 +112,7 @@ fn main() {
         .iter()
         .map(|r| {
             let text = r["text"].as_str().expect("text");
-            example(text, number(r["answer"].as_str().expect("answer")))
+            example(text, numeral(r["answer"].as_str().expect("answer")))
         })
         .collect();
     let (t, report) = fit_relations(&examples, &caps, &alu, config, bounds).expect("the fit");

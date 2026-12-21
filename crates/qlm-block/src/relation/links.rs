@@ -154,46 +154,58 @@ pub struct Candidate {
     pub features: Vec<usize>,
 }
 
+/// Whether a quantity stands strictly between positions `a` and `b`.
+fn past(a: usize, b: usize, quantity: &[bool]) -> bool {
+    let (lo, hi) = (a.min(b) + 1, a.max(b));
+    lo < hi && quantity[lo..hi].iter().any(|&q| q)
+}
+
+/// The link of the quantity at `at` to the Token at `j`. It reads nothing past the later of the two, so it is known
+/// when that one is accepted.
+pub fn quantity_link(at: usize, j: usize, quantity: &[bool], c: &LinkConfig) -> Candidate {
+    let side = if j < at { Side::Before } else { Side::After };
+    Candidate {
+        position: j,
+        side,
+        features: c.features(side, past(at, j, quantity), at.abs_diff(j)),
+    }
+}
+
+fn goal_link(j: usize, quantity: &[bool], c: &LinkConfig) -> Candidate {
+    let n = quantity.len();
+    let near = (0..n)
+        .filter(|&q| quantity[q])
+        .min_by_key(|&q| (q.abs_diff(j), q));
+    let (side, features) = match (c.goal_origin, near) {
+        (GoalOrigin::SentenceEnd, _) => (
+            Side::Before,
+            c.features(Side::Before, past(j, n, quantity), n - j),
+        ),
+        (GoalOrigin::Quantities, Some(q)) => {
+            let side = if j < q { Side::Before } else { Side::After };
+            // whether it lies between two quantities
+            let between = [&quantity[..j], &quantity[j..]]
+                .iter()
+                .all(|part| part.contains(&true));
+            (side, c.features(side, between, q.abs_diff(j)))
+        }
+        (GoalOrigin::Quantities, None) => (Side::Before, c.features(Side::Before, false, 0)),
+    };
+    Candidate {
+        position: j,
+        side,
+        features,
+    }
+}
+
 /// The Tokens `anchor` may link to in a sentence, in order: every Token that is not a quantity
 /// (`quantity[i]`: Token i is one).
 pub fn candidates(anchor: Anchor, quantity: &[bool], c: &LinkConfig) -> Vec<Candidate> {
-    let n = quantity.len();
-    let past = |a: usize, b: usize| {
-        let (lo, hi) = (a.min(b) + 1, a.max(b));
-        lo < hi && quantity[lo..hi].iter().any(|&q| q)
-    };
-    (0..n)
+    (0..quantity.len())
         .filter(|&j| !quantity[j])
-        .map(|j| {
-            let (side, features) = match (anchor, c.goal_origin) {
-                (Anchor::Quantity(at), _) => {
-                    let side = if j < at { Side::Before } else { Side::After };
-                    (side, c.features(side, past(at, j), at.abs_diff(j)))
-                }
-                (Anchor::Goal, GoalOrigin::SentenceEnd) => {
-                    (Side::Before, c.features(Side::Before, past(j, n), n - j))
-                }
-                (Anchor::Goal, GoalOrigin::Quantities) => {
-                    let near = (0..n)
-                        .filter(|&q| quantity[q])
-                        .min_by_key(|&q| (q.abs_diff(j), q));
-                    match near {
-                        Some(q) => {
-                            let side = if j < q { Side::Before } else { Side::After };
-                            // whether it lies between two quantities
-                            let between = quantity[..j].iter().any(|&x| x)
-                                && quantity[j..].iter().any(|&x| x);
-                            (side, c.features(side, between, q.abs_diff(j)))
-                        }
-                        None => (Side::Before, c.features(Side::Before, false, 0)),
-                    }
-                }
-            };
-            Candidate {
-                position: j,
-                side,
-                features,
-            }
+        .map(|j| match anchor {
+            Anchor::Quantity(at) => quantity_link(at, j, quantity, c),
+            Anchor::Goal => goal_link(j, quantity, c),
         })
         .collect()
 }
@@ -230,18 +242,25 @@ impl LinkWeights {
     }
 }
 
-/// Each candidate's link weight under `w` (empty for none): a distribution over them, or each its own probability.
-pub fn probabilities(w: &[f64], cands: &[Candidate], linking: Linking) -> Vec<f64> {
-    let s: Vec<f64> = (cands.iter())
-        .map(|c| c.features.iter().map(|&i| w[i]).sum())
-        .collect();
+/// A candidate's link weight under `w`, as an edge carries it: the probability that it is linked, or, where an anchor
+/// has one word, its odds among the anchor's candidates ([`Linking::evidence`] divides by their sum).
+pub fn edge_weight(w: &[f64], c: &Candidate, linking: Linking) -> f64 {
+    let s: f64 = c.features.iter().map(|&i| w[i]).sum();
     match linking {
-        _ if s.is_empty() => s,
+        Linking::OneWord => s.exp(),
+        Linking::EachWord => 1.0 / (1.0 + (-s).exp()),
+    }
+}
+
+/// Each candidate's link probability under `w` (empty for none): a distribution over them, or each its own.
+pub fn probabilities(w: &[f64], cands: &[Candidate], linking: Linking) -> Vec<f64> {
+    let p: Vec<f64> = cands.iter().map(|c| edge_weight(w, c, linking)).collect();
+    match linking {
         Linking::OneWord => {
-            let z = qlm_wgraph::linalg::logsumexp(&s);
-            s.iter().map(|x| (x - z).exp()).collect()
+            let z: f64 = p.iter().sum();
+            p.iter().map(|x| x / z).collect()
         }
-        Linking::EachWord => s.iter().map(|x| 1.0 / (1.0 + (-x).exp())).collect(),
+        Linking::EachWord => p,
     }
 }
 

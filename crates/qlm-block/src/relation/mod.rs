@@ -13,11 +13,15 @@
 //! otherwise, a role is a learned offset template and is not called a holder, a unit or an operator.
 
 pub mod fit;
+pub mod graph;
 pub mod links;
+pub mod operator;
 pub mod read;
 pub mod table;
 
 pub use fit::{fit_relations, Example, FitBounds, FitReport, Quantity};
-pub use links::{Anchor, GoalOrigin, LinkConfig, LinkWeights, Linking, Side};
-pub use read::{answers, links_of, readings, Reading};
+pub use graph::{observe, Observed, Words, AFTER, BEFORE};
+pub use links::{candidates, Anchor, GoalOrigin, LinkConfig, LinkWeights, Linking, Side};
+pub use operator::{Offer, RelationRead, RelationStep, Silent};
+pub use read::{answers, links_of, numeral, readings, Reading};
 pub use table::{Choice, Link, RelationTable};
