@@ -225,3 +225,21 @@ fn a_wording_repeated_with_other_numbers_counts_once() {
     assert!((few.goal_ratio(add, "blick") - many.goal_ratio(add, "blick")).abs() < 1e-9);
     assert!((r.log_likelihood[0] - s.log_likelihood[0]).abs() < 1e-9);
 }
+
+#[test]
+fn a_word_never_counted_borrows_and_a_counted_one_hardly_moves() {
+    let (caps, t, _) = fitted();
+    let add = Choice::Program(caps[0].id);
+    let near = |w: &str, v: &str| (w.to_string(), vec![(v.to_string(), 0.9)]);
+    let similar = BTreeMap::from([near("zorp", "blick"), near("blick", "wug")]);
+    let b = t.clone().with_borrowing(0.01, &similar).unwrap();
+    assert_eq!(b.goal_ratio(add, "zorp"), t.goal_ratio(add, "blick"));
+    let (own, moved) = (t.goal_ratio(add, "blick"), b.goal_ratio(add, "blick"));
+    assert!(moved < own && moved > 0.98 * own, "{own} {moved}");
+    // a word nothing is like keeps its own evidence
+    assert_eq!(b.goal_ratio(add, "wug"), t.goal_ratio(add, "wug"));
+    assert_eq!(b.goal_ratio(add, "dorn"), 1.0);
+    assert!(t.clone().with_borrowing(0.0, &similar).is_err());
+    let bad = BTreeMap::from([("zorp".to_string(), vec![("wug".to_string(), 1.5)])]);
+    assert!(t.with_borrowing(1.0, &bad).is_err());
+}

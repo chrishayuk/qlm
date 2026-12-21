@@ -1,6 +1,6 @@
 //! Fits the relation read on texts and answers and writes its reading of other texts, one JSON object a line.
 //!
-//! `relation_dev FIT.jsonl TEXTS.jsonl LINKING STEPS ORIGIN SMOOTHING OUT.jsonl`: rows have `id`, `text` and `answer` (empty: no
+//! `relation_dev FIT.jsonl TEXTS.jsonl LINKING STEPS ORIGIN SMOOTHING OUT.jsonl [SIMILAR.json STRENGTH..]`: rows have `id`, `text` and `answer` (empty: no
 //! number). An answer that is not a numeral is read as "no number": this read says numbers only. The answers of
 //! TEXTS are never read.
 
@@ -9,7 +9,7 @@ use qlm_block::invoke::Invocable;
 use qlm_block::quantity::Domain;
 use qlm_block::relation::{
     answers, fit_relations, links_of, numeral, readings, Anchor, Choice, Example, FitBounds,
-    GoalOrigin, LinkConfig, Linking, Quantity,
+    GoalOrigin, LinkConfig, Linking, Quantity, RelationTable,
 };
 use serde_json::{json, Value as Json};
 use std::fmt::Write;
@@ -61,10 +61,21 @@ fn rows(path: &str) -> Vec<Json> {
         .collect()
 }
 
+fn name_of(caps: &[Invocable], c: Choice) -> String {
+    match c {
+        Choice::Nothing => "nothing".to_string(),
+        Choice::Stated => "stated".to_string(),
+        Choice::Program(id) => (caps.iter().find(|c| c.id == id).expect("offered").name).clone(),
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let [fit, texts, linking, steps, origin, smoothing, out] = a.as_slice() else {
-        panic!("usage: relation_dev FIT TEXTS LINKING STEPS ORIGIN SMOOTHING OUT")
+    let ([fit, texts, linking, steps, origin, smoothing, out], borrow) = a.split_at(a.len().min(7))
+    else {
+        panic!(
+            "usage: relation_dev FIT TEXTS LINKING STEPS ORIGIN SMOOTHING OUT [SIMILAR STRENGTH..]"
+        )
     };
     let export: Json = serde_json::from_str(include_str!(
         "../../qlm-synth/tests/fixtures/curriculum001-library.json"
@@ -86,16 +97,7 @@ fn main() {
             }
         })
         .collect();
-    let name = |c: Choice| match c {
-        Choice::Nothing => "nothing".to_string(),
-        Choice::Stated => "stated".to_string(),
-        Choice::Program(id) => caps
-            .iter()
-            .find(|c| c.id == id)
-            .expect("offered")
-            .name
-            .clone(),
-    };
+    let name = |c: Choice| name_of(&caps, c);
     let alu = Alu::new(Limits::bounded(256, 1024));
     let config = LinkConfig {
         steps: steps.parse().expect("STEPS"),
@@ -122,15 +124,36 @@ fn main() {
             "log_likelihood": report.log_likelihood, "weights": t.weights.report(&config),
             "prior": t.prior.iter().map(|(c, n)| (name(*c), json!(n))).collect::<serde_json::Map<_, _>>()})
     );
+    write_readings(&t, &caps, &alu, texts, out);
+    let Some((similar, strengths)) = borrow.split_first() else {
+        return;
+    };
+    let similar = serde_json::from_str(&std::fs::read_to_string(similar).expect(similar))
+        .expect("word: [[word, similarity], ..]");
+    for b in strengths {
+        let t = (t.clone()).with_borrowing(b.parse().expect("STRENGTH"), &similar);
+        write_readings(
+            &t.expect("a table"),
+            &caps,
+            &alu,
+            texts,
+            &format!("{out}.{b}"),
+        );
+    }
+}
+
+/// Writes the reading of each of `texts` to `out`.
+fn write_readings(t: &RelationTable, caps: &[Invocable], alu: &Alu, texts: &str, out: &str) {
+    let name = |c: Choice| name_of(caps, c);
     let mut lines = String::new();
     for r in rows(texts) {
         let e = example(r["text"].as_str().expect("text"), None);
         let q: Vec<_> = (e.quantities.iter())
-            .map(|q| links_of(&t, &e, q.sentence, Anchor::Quantity(q.position)))
+            .map(|q| links_of(t, &e, q.sentence, Anchor::Quantity(q.position)))
             .collect();
         let values: Vec<Value> = e.quantities.iter().map(|q| q.value.clone()).collect();
-        let goal = links_of(&t, &e, e.goal, Anchor::Goal);
-        let read = readings(&t, &goal, &q, &values, &caps, &alu);
+        let goal = links_of(t, &e, e.goal, Anchor::Goal);
+        let read = readings(t, &goal, &q, &values, caps, alu);
         let top = &read[0];
         let said: Vec<Json> = (answers(&read).iter().take(3))
             .map(|(v, p)| json!([v.as_ref().map(|v| v.to_string()), p]))

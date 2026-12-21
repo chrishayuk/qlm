@@ -38,6 +38,19 @@ impl WordCounts {
     }
 }
 
+/// The nearest fitted words a word borrows from.
+const NEAREST: usize = 10;
+
+/// Evidence borrowed from words used alike (an experiment: no fitted table has it unless a caller gives it).
+///
+/// A word counted `c` times keeps `c / (c + strength)` of its own ratio and takes the rest from the pooled ratio of its
+/// nearest counted words, each weighted by its similarity times its count.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Borrowing {
+    strength: f64,
+    near: BTreeMap<String, Vec<(String, f64)>>,
+}
+
 /// The fitted table of the relation read.
 ///
 /// The words of a text are drawn from the background, except the word at each used link, which is drawn from its
@@ -57,6 +70,9 @@ pub struct RelationTable {
     pub slot: BTreeMap<(Choice, usize, Side), WordCounts>,
     /// The background's counts, one per word occurrence of the fitted texts.
     pub background: BTreeMap<String, u64>,
+    /// The background's occurrences in all.
+    occurrences: u64,
+    borrowing: Option<Borrowing>,
 }
 
 impl RelationTable {
@@ -74,17 +90,70 @@ impl RelationTable {
             prior: choices.into_iter().map(|p| (p, 0.0)).collect(),
             goal: BTreeMap::new(),
             slot: BTreeMap::new(),
+            occurrences: background.values().sum(),
             background,
+            borrowing: None,
         }
+    }
+
+    /// The same table read with evidence borrowed from `similar`: for a word, others with their similarity, the most
+    /// similar first. Refused: a strength that is not positive, or a similarity that is not in (0, 1].
+    pub fn with_borrowing(
+        mut self,
+        strength: f64,
+        similar: &BTreeMap<String, Vec<(String, f64)>>,
+    ) -> Result<Self, String> {
+        let bad = |s: &f64| !(*s > 0.0 && *s <= 1.0);
+        if !(strength > 0.0 && strength.is_finite()) {
+            return Err(format!("the borrowing strength {strength} is not positive"));
+        }
+        if let Some((w, _)) = similar
+            .iter()
+            .find(|(_, near)| near.iter().any(|n| bad(&n.1)))
+        {
+            return Err(format!("a similarity of {w:?} is not in (0, 1]"));
+        }
+        let counted = |w: &str, near: &[(String, f64)]| {
+            (near.iter())
+                .filter(|(v, _)| v != w && self.background.contains_key(v))
+                .take(NEAREST)
+                .cloned()
+                .collect()
+        };
+        let near = similar
+            .iter()
+            .map(|(w, n)| (w.clone(), counted(w, n)))
+            .collect();
+        self.borrowing = Some(Borrowing { strength, near });
+        Ok(self)
     }
 
     /// P(word), or none for a word the background never counted.
     pub fn background_probability(&self, word: &str) -> Option<f64> {
         let n = *self.background.get(word)?;
-        Some(n as f64 / self.background.values().sum::<u64>() as f64)
+        Some(n as f64 / self.occurrences as f64)
     }
 
     fn ratio(&self, counts: Option<&WordCounts>, word: &str) -> f64 {
+        let own = self.own_ratio(counts, word);
+        let Some(b) = &self.borrowing else {
+            return own;
+        };
+        let count = |w: &str| self.background.get(w).copied().unwrap_or(0) as f64;
+        let near = b.near.get(word).map_or(&[][..], Vec::as_slice);
+        let weight: f64 = near.iter().map(|(v, s)| s * count(v)).sum();
+        if weight == 0.0 {
+            return own;
+        }
+        let pooled = (near.iter())
+            .map(|(v, s)| s * count(v) * self.own_ratio(counts, v))
+            .sum::<f64>()
+            / weight;
+        let keep = count(word) / (count(word) + b.strength);
+        keep * own + (1.0 - keep) * pooled
+    }
+
+    fn own_ratio(&self, counts: Option<&WordCounts>, word: &str) -> f64 {
         let Some(p) = self.background_probability(word) else {
             return 1.0;
         };
