@@ -980,3 +980,55 @@ fn two_independent_offers_share_arithmetic_but_only_one_loses_eligibility() {
     };
     assert_eq!(run(true), run(false));
 }
+
+/// Guardian finding G-1 at e324a565: a value edit supersedes the mention, so the whole-graph operands, their ranks and
+/// the state features read the current versions only. The superseded version keeps its value and its Results as
+/// history, and an unedited session is as it was.
+#[test]
+fn a_superseded_mention_is_history_and_never_a_whole_graph_operand() {
+    use qlm_block::invoke::{operands, state_features};
+    let read = |s: &Session| {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        let ops = operands(&g, &t, &|_| vec![]).unwrap();
+        (ops, state_features(&g, &t).unwrap())
+    };
+    let mut s = say_seven("and");
+    let (before, features) = read(&s);
+    let old = s.mentions()[0].node;
+    assert!(before.iter().any(|o| o.node == old), "current: an operand");
+    let held = said_seven(&s).1;
+    s.apply_graph_edit(R::MentionValue {
+        mention: old,
+        value: Value::int(4),
+    })
+    .unwrap();
+    let new = s.mentions()[0].node;
+    let (after, edited) = read(&s);
+    let quantities = |ops: &[qlm_block::invoke::Operand]| {
+        (ops.iter())
+            .filter(|o| o.feats[0] == "kind:quantity")
+            .map(|o| (o.node, o.feats[1].clone()))
+            .collect::<Vec<_>>()
+    };
+    let nodes: Vec<NodeId> = quantities(&after).iter().map(|q| q.0).collect();
+    assert!(!nodes.contains(&old), "superseded: {after:?}");
+    assert!(nodes.contains(&new), "its new version: {after:?}");
+    // as many quantities as before the edit, ranked without a gap
+    assert_eq!(nodes.len(), quantities(&before).len());
+    for (rank, (_, feature)) in quantities(&after).iter().enumerate() {
+        assert_eq!(feature, &format!("rank:{rank}"));
+    }
+    assert_eq!(edited[0], features[0], "the count of quantities");
+    {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        assert_eq!(g.attr(old, t.value), Some(&Value::int(3)));
+        for (r, _) in &held {
+            assert_eq!(g.attr(*r, t.value), Some(&Value::int(7)), "history");
+        }
+    }
+    assert_eq!(s.replay_difference().unwrap(), None);
+    // the control: no edit, the same operands, ranks and features
+    assert_eq!(read(&say_seven("and")), (before, features));
+}

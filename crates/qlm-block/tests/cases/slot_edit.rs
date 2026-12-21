@@ -1371,3 +1371,108 @@ fn span_versions_charge_retirement_metadata_to_the_document_bound() {
     verify(&s);
     assert!(s.replay_difference().unwrap().is_none());
 }
+
+/// A session whose slot memory keeps two versions, after `words`.
+fn bounded(words: &[u32]) -> Session {
+    let m = model();
+    let mut cfg = config(&m);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.max_versions = 2;
+    let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
+    let mut s = session(&c, &m);
+    for &t in words {
+        s.push(t).unwrap();
+    }
+    s
+}
+
+/// The edits that retire the version slot 2 of entity 7 holds.
+const RETIRING: [R; 2] = [
+    R::SlotClear { key: 7, class: 2 },
+    R::SlotMove {
+        key: 7,
+        class: 2,
+        to_key: 27,
+    },
+];
+
+/// Three later spans that each write slot 2 of entity 7: past a bound of two live versions.
+fn write_past_the_bound(s: &mut Session) {
+    for value in [23, 29, 35] {
+        for t in [7, value, model().end() as u32] {
+            s.push(t).unwrap();
+        }
+    }
+    assert_eq!(entries(s)[&7][&2].value, 35);
+}
+
+/// Guardian finding G-2 at e324a565: an intervention retires a version through the check the span policy uses. A
+/// version an observation depends on is not retired by a clear or a move: the refusal is typed, nothing changes, the
+/// value stays readable, and later span writes at the bound still find a version to retire.
+#[test]
+fn an_intervention_never_retires_a_version_a_consumer_depends_on() {
+    use qlm_block::slots::{is_current, SlotView, SlotWriteError};
+    let end = model().end() as u32;
+    for edit in RETIRING {
+        // the second span reads revision one of 7's slot 2: its Token depends on that version
+        let mut s = bounded(&[7, 5, end, 7, 5, 14, end]);
+        let (before, nodes) = (entries(&s), s.document().graph().len());
+        let pinned = {
+            let g = s.document().graph();
+            let view = SlotView::of(&g);
+            view.version_at(view.candidates(7)[0], 2, 1)
+                .unwrap()
+                .unwrap()
+        };
+        assert_eq!(
+            s.apply_graph_edit(edit),
+            Err(GraphEditError::Slot(SlotEditError::Version(
+                SlotWriteError::Pinned { version: pinned }
+            )))
+        );
+        assert_eq!((entries(&s), s.document().graph().len()), (before, nodes));
+        assert!(s.graph_edits().is_empty() && !s.broken());
+        assert!(is_current(&s.document().graph(), pinned));
+        write_past_the_bound(&mut s);
+        {
+            let g = s.document().graph();
+            let view = SlotView::of(&g);
+            assert_eq!(
+                view.binding_at(view.candidates(7)[0], 2, 1)
+                    .unwrap()
+                    .unwrap()
+                    .target,
+                view.candidates(5)[0]
+            );
+        }
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}
+
+/// The control: the same slot, written and never read, is cleared and moved as before, and written past its bound.
+#[test]
+fn an_intervention_retires_a_version_nothing_depends_on() {
+    use qlm_block::slots::{RetirementReason, SlotView, Visibility};
+    let end = model().end() as u32;
+    for edit in RETIRING {
+        let mut s = bounded(&[7, 5, end]);
+        s.apply_graph_edit(edit).unwrap();
+        assert!(!entries(&s).get(&7).is_some_and(|x| x.contains_key(&2)));
+        {
+            let g = s.document().graph();
+            let view = SlotView::of(&g);
+            assert!(matches!(
+                view.visibility_at(view.candidates(7)[0], 2, 1).unwrap(),
+                Visibility::Retired {
+                    revision: 1,
+                    reason: RetirementReason::Intervention,
+                    ..
+                }
+            ));
+        }
+        write_past_the_bound(&mut s);
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}

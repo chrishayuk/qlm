@@ -6,11 +6,12 @@ use super::enumerate::{candidates, Enumerate};
 #[cfg(doc)]
 use super::keys::CountedKeys;
 use crate::cycle::selection::{is_eligible, EligibilityError};
-use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place};
-use crate::cycle::{is_rejected, Defined, DefinitionError};
+use crate::cycle::{apply_writes, check_operand, join_scoped, GraphWrite, Place};
+use crate::cycle::{Defined, DefinitionError};
 use crate::effects::is_state_node;
 use crate::quantity::graph::{result_writes, QuantityTypes};
 use crate::quantity::{Domain, Transform};
+use crate::slots::is_current;
 use qlm_alu::{Alu, Value};
 use qlm_program::capability::Id;
 use qlm_program::contract::{ContractId, Limit, Outcome, Plan};
@@ -296,7 +297,7 @@ pub(crate) fn operand_nodes(
     let (constants, inputs) = g
         .nodes_of(NodeKind::Quantity)
         .into_iter()
-        .filter(|&n| g.attr(n, t.value).is_some() && !is_rejected(g, n) && !is_state_node(g, n))
+        .filter(|&n| g.attr(n, t.value).is_some() && is_current(g, n) && !is_state_node(g, n))
         .partition(|&n| is_constant(g, n));
     let mut results = Vec::new();
     for n in g.nodes_of(NodeKind::Result) {
@@ -317,9 +318,10 @@ pub(crate) fn operand_nodes(
 ///    (they take no rank, so declaring a constant leaves the quantities' features unchanged);
 /// 3. Result nodes, features `kind:result`, `rank:result`;
 ///
-/// each followed by `extra(node)`. A node the cycle's goal test rejected (`crate::cycle::REJECTED`) is not an
-/// operand, nor is an entity's state version (a Quantity node with a `state_of` edge,
-/// [`crate::effects::is_state_node`]): entity state is read through effects, not as a problem quantity.
+/// each followed by `extra(node)`. Only a current node ([`is_current`]) is an operand: not one the cycle's goal test
+/// rejected (`crate::cycle::REJECTED`), nor a mention an edit has superseded (it stays readable as history). Nor
+/// is an entity's state version (a Quantity node with a `state_of` edge, [`crate::effects::is_state_node`]): entity
+/// state is read through effects, not as a problem quantity.
 pub fn operands(
     g: &Graph,
     t: &QuantityTypes,
@@ -347,8 +349,8 @@ pub fn operands(
 }
 
 /// Counts and value kinds follow the live operand set used by invocation.
-/// Unlike raw node counts, these exclude valueless or rejected quantities and
-/// stale results. Tables fitted on such graphs may therefore score differently.
+/// Unlike raw node counts, these exclude valueless, rejected or superseded
+/// quantities and stale results. Tables fitted on such graphs may therefore score differently.
 /// Counts are capped. Constants and entity state versions are excluded.
 pub fn state_features(g: &Graph, t: &QuantityTypes) -> Result<Vec<String>, EligibilityError> {
     let nodes = operand_nodes(g, t)?;
@@ -426,12 +428,8 @@ pub fn invoke_step(
     }
     let values: Vec<Value> = (ops.iter())
         .map(|o| {
-            // A caller may retain operands across expiry or an identity edit.
-            if g.kind(o.node) == Some(NodeKind::Result)
-                && !is_eligible(g, o.node).map_err(|e| e.to_string())?
-            {
-                return Err(format!("ineligible result operand {}", o.node));
-            }
+            // A caller may retain operands across expiry or an edit.
+            check_operand(g, o.node).map_err(|e| format!("ineligible operand: {e}"))?;
             g.attr(o.node, t.value)
                 .cloned()
                 .ok_or(format!("operand {} has no value", o.node))

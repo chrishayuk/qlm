@@ -138,22 +138,39 @@ impl ResultBound {
     }
 }
 
+/// Whether node `n`, given to an application, may still supply it: a Result must be eligible
+/// ([`super::selection::is_eligible`]), a problem quantity current ([`crate::slots::is_current`]). An entity's state
+/// version is read as of its step, so a later version does not refuse it. The one check of operands a caller kept
+/// (a derivation's, a saved proposal's, [`crate::invoke::invoke_step`]'s).
+pub(crate) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::ScorerError> {
+    use qlm_wgraph::NodeKind;
+    match g.kind(node) {
+        Some(NodeKind::Result)
+            if !super::selection::is_eligible(g, node)
+                .map_err(super::ScorerError::Eligibility)? =>
+        {
+            Err(super::ScorerError::IneligibleResult { node })
+        }
+        Some(NodeKind::Quantity)
+            if !crate::effects::is_state_node(g, node) && !crate::slots::is_current(g, node) =>
+        {
+            Err(super::ScorerError::NotCurrent { node })
+        }
+        _ => Ok(()),
+    }
+}
+
 impl Partial {
     /// The scorer sees the whole derivation. Keep positions intact and refuse
     /// a stale branch before scoring, and again before applying a saved proposal.
-    pub(crate) fn check_invoke_results(&self, g: &Graph) -> Result<(), super::ScorerError> {
+    pub(crate) fn check_operands(&self, g: &Graph) -> Result<(), super::ScorerError> {
         for &node in self
             .inputs
             .iter()
             .chain(&self.constants)
             .chain(self.steps.iter().flat_map(|s| &s.results))
         {
-            if g.kind(node) == Some(qlm_wgraph::NodeKind::Result)
-                && !super::selection::is_eligible(g, node)
-                    .map_err(super::ScorerError::Eligibility)?
-            {
-                return Err(super::ScorerError::IneligibleResult { node });
-            }
+            check_operand(g, node)?;
         }
         Ok(())
     }
@@ -225,7 +242,7 @@ impl Transform for InvokeTransform<'_> {
         b: &StepBounds,
         allowance: u64,
     ) -> Result<Proposed, TransformError> {
-        at.check_invoke_results(g)?;
+        at.check_operands(g)?;
         let (address, bind) = match &self.binding {
             Binding::Counted { address, bind, .. } => (address, *bind),
             Binding::Exhaustive { .. } => return self.exhaustive(g, t, at),
@@ -288,7 +305,7 @@ impl Transform for InvokeTransform<'_> {
         allowance: u64,
     ) -> Result<Applied, StepRefusal> {
         let invalid = StepRefusal::invalid;
-        at.check_invoke_results(g).map_err(|err| match err {
+        at.check_operands(g).map_err(|err| match err {
             super::ScorerError::Eligibility(e) => {
                 StepRefusal::new(RefusalReason::Undecided(Undecided::Eligibility(e)))
             }
@@ -296,6 +313,9 @@ impl Transform for InvokeTransform<'_> {
                 StepRefusal::new(RefusalReason::Undecided(Undecided::IneligibleResult {
                     node,
                 }))
+            }
+            super::ScorerError::NotCurrent { node } => {
+                StepRefusal::new(RefusalReason::Undecided(Undecided::NotCurrent { node }))
             }
             other => invalid(&other.to_string()),
         })?;

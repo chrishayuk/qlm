@@ -18,7 +18,7 @@
 //! A retired version is not current ([`is_current`]), so nothing current may depend on it (C6).
 //!
 //! **Dependencies** are `derived_from` edges from a consumer straight to the version it read
-//! ([`super::retention`]); a pinned version is never retired by the span budget.
+//! ([`super::retention`]); a pinned version is never retired, by the span budget or by an edit.
 //!
 //! Every write is a write list applied by [`crate::cycle::apply_writes`] (all or nothing).
 
@@ -624,12 +624,17 @@ impl SlotRetirement {
 }
 
 impl SlotView<'_> {
-    /// The writes that retire version `v` for `reason` at `at`.
+    /// The writes that retire version `v` for `reason` at `at`: the one way to plan a retirement, whoever asks.
+    /// Refused for a version a consumer depends on ([`SlotWriteError::Pinned`]).
     pub(crate) fn retire(
+        &self,
         v: NodeId,
         reason: RetirementReason,
         at: &Option<Place>,
-    ) -> Vec<GraphWrite> {
+    ) -> Result<Vec<GraphWrite>, SlotWriteError> {
+        if self.pinned(v) {
+            return Err(SlotWriteError::Pinned { version: v });
+        }
         let mut out = vec![GraphWrite::RetireSlot(SlotRetirement {
             version: v,
             reason,
@@ -642,7 +647,7 @@ impl SlotView<'_> {
                 weight: 1.0,
             });
         }
-        out
+        Ok(out)
     }
 
     /// The writes of a new version of `from`'s slot `class` holding `to` at `at.revision`: room made under
@@ -682,11 +687,7 @@ impl SlotView<'_> {
                 return Err(SlotWriteError::Bound { limit: max });
             };
             let victim = self.victim(source, class, &chain, max, pins)?;
-            writes.extend(Self::retire(
-                victim,
-                RetirementReason::VersionBudget,
-                &at.observed_at,
-            ));
+            writes.extend(self.retire(victim, RetirementReason::VersionBudget, &at.observed_at)?);
         }
         let key = slot_key(self.g, class).ok_or(SlotWriteError::Undeclared { class })?;
         let version = Place::New(at.new);
