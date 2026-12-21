@@ -7,11 +7,16 @@ import sys
 
 REGISTER = "scripts/architecture/sites.txt"
 GUARDED = (
-    "Cargo.toml", "Cargo.lock", "AGENTS.md", "docs/architecture/python-debt.md", "docs/architecture/principles.md",
+    ".cargo/", "Cargo.toml", "Cargo.lock", "AGENTS.md", "docs/architecture/python-debt.md", "docs/architecture/principles.md",
     "python/research/", "python/bin/", "crates/qlm-python/",
     "scripts/architecture/", "docs/architecture/guardian.md", "docs/architecture/code.md",
-    ".github/pull_request_template.md", ".github/workflows/constitution.yml",
-    ".github/workflows/architecture.yml",
+    ".github/pull_request_template.md", ".github/workflows/",
+    "crates/qlm-cli/tests/", "crates/qlm-block/tests/dependence/",
+    "crates/qlm-block/tests/compose_numeric.rs", "crates/qlm-block/tests/compose_sections.rs",
+    "crates/qlm-block/tests/cases/graph_edit.rs", "crates/qlm-block/tests/cases/d2_reuse.rs",
+    "bench/graph-dependence-001/population.tsv",
+    "crates/qlm-synth/tests/acquire.rs", "crates/qlm-block/tests/native_write.rs",
+    "crates/qlm-block/tests/checkpoint_capabilities.rs", "crates/qlm-block/tests/exact_mix.rs",
     "crates/qlm-block/tests/architecture.rs",
     "crates/qlm-block/tests/architecture_structure.rs",
 )
@@ -22,7 +27,7 @@ def git(*args):
 
 
 def review_required(base):
-    paths = git("diff", "--no-renames", "--name-only", base, "HEAD").splitlines()
+    paths = git("diff", "--no-renames", "--name-only", "-z", base, "HEAD").split("\0")
     if REGISTER in paths:
         old = git("show", f"{base}:{REGISTER}").splitlines()
         added = set(Path(REGISTER).read_text().splitlines()) - set(old)
@@ -35,7 +40,7 @@ def review_required(base):
     for path in paths:
         if path == REGISTER:  # removals are checked against actual syntax by Rust
             continue
-        if path.endswith(".py") or path.startswith(GUARDED) or (path.startswith("crates/") and
+        if path == "Makefile" or path.endswith(".py") or path.startswith(GUARDED) or (path.startswith("crates/") and
                                         ("/src/" in path or path.endswith(("Cargo.toml", "build.rs")))):
             return True
         if path.startswith("crates/qlm-block/") and path.endswith(".rs"):

@@ -1,7 +1,7 @@
 """Detect known Python execution and fitting regressions without importing candidate code."""
 import ast
 from collections import Counter
-from pathlib import Path
+from functools import lru_cache
 import re
 import subprocess
 import sys
@@ -89,18 +89,68 @@ def implements(source, symbol):
     return False
 
 
+# #246/#249 landed the Rust replacements with their supported drivers.
+# Their old driver bodies were never on main. A later ledger-only retirement
+# must prove continuity of the specific integrated path on both sides.
+READOUT = (BASE, "native_readout", "native", "readout")
+MIXTURE = (EXACT, "native_mixture", "native", "mixture")
+CORPUS = (BASE, "readout_corpus", "corpus", "readout")
+EXACT_CORPUS = (EXACT, "exact_corpus", "corpus", "exact")
+INTEGRATED = {
+    "PY-01": [CORPUS, EXACT_CORPUS],
+    "PY-02": [CORPUS, EXACT_CORPUS],
+    "PY-03": [READOUT, MIXTURE],
+    "PY-04": [READOUT],
+    "PY-05": [MIXTURE],
+    "PY-06": [MIXTURE],
+}
+
+
+def integrated(item, before, after):
+    # These syntax witnesses do not establish lineage or Delivery acceptance.
+    # Both remain independent guardian checks under python-debt.md.
+    for path, binding, module, entry in INTEGRATED[item]:
+        source = before(path)
+        bridge = "crates/qlm-python/src/native_fit.rs"
+        rust = f"crates/qlm-block/src/fit/{module}.rs"
+        if any(before(p) != after(p) for p in (path, bridge, rust)):
+            return False
+        tree = ast.parse(source)
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                names = [a.name for a in node.names] + [getattr(node, "module", "") or ""]
+                if any(set(n.split(".")) & {"story_files", "integrity"} for n in names):
+                    return False
+        if not any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                   and n.func.attr == binding and isinstance(n.func.value, ast.Name)
+                   and n.func.value.id == "learn" for n in ast.walk(tree)):
+            return False
+        if (f"fn {binding}(" not in before(bridge)
+                or f"{module}::{entry}(" not in before(bridge)
+                or f"pub fn {entry}(" not in before(rust)):
+            return False
+    return True
+
+
 def retirement_errors(retired, before, after):
+    before, after = lru_cache(None)(before), lru_cache(None)(after)
     for item in sorted(retired):
         if item not in RETIRE:
             yield f"{item} has no registered deletion evidence"
-        for path, symbol in RETIRE.get(item, ()):
+            continue
+        sites = RETIRE[item]
+        if item in INTEGRATED and not any(implements(before(p), s) for p, s in sites):
+            if not integrated(item, before, after):
+                yield f"{item} missing unchanged integrated replacement"
+            continue
+        for path, symbol in sites:
             if not implements(before(path), symbol) or implements(after(path), symbol):
                 yield f"{item} requires deletion of {path} {symbol}"
 
 
 def check(base):
-    paths = git("diff", "--no-renames", "--name-only", "--diff-filter=AMT", base, "HEAD").splitlines()
-    old = set(git("ls-tree", "-r", "--name-only", base).splitlines())
+    paths = git("diff", "--no-renames", "--name-only", "--diff-filter=AMT", "-z", base, "HEAD").split("\0")
+    old = set(git("ls-tree", "-r", "--name-only", "-z", base).split("\0"))
     errors = []
     for path in paths:
         if not path.endswith(".py"):
@@ -119,7 +169,7 @@ def check(base):
         if current - prior:
             errors.append(f"New Python debt {sorted(current - prior)}")
         if prior - current:
-            head = set(git("ls-tree", "-r", "--name-only", "HEAD").splitlines())
+            head = set(git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0"))
             errors.extend(retirement_errors(prior - current,
                           lambda p: git("show", f"{base}:{p}") if p in old else "",
                           lambda p: git("show", f"HEAD:{p}") if p in head else ""))

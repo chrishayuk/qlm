@@ -74,3 +74,90 @@ class Decisions(unittest.TestCase):
             self.check(reviews=[ok, dict(ok, state="CHANGES_REQUESTED")])
         with self.assertRaises(SystemExit):
             self.check(reviews=[dict(ok, user={"login": "writer"})])
+
+
+class RustOnly(unittest.TestCase):
+    def test_named_rust_gates_must_run(self):
+        """Simulate missing or ignored filters without starting a build."""
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as directory:
+            cargo = Path(directory) / "cargo"
+            cargo.write_text("""#!/bin/sh
+case "$1" in
+    tree|build) exit 0 ;;
+    test) echo "$*" >> "$LOG"; cat "$RESULTS" ;;
+    *) exit 1 ;;
+esac
+""")
+            cargo.chmod(0o755)
+            script = Path(__file__).with_name("rust-only.sh")
+            log = cargo.with_name("calls")
+            results = cargo.with_name("results")
+
+            def run(output):
+                results.write_text(output)
+                log.write_text("")
+                env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
+                           QLM_REQUIRE_NO_PYTHON="0", LOG=str(log), RESULTS=str(results))
+                return subprocess.run(["sh", str(script)], env=env, capture_output=True, text=True)
+
+            names = [line.split()[1] for line in script.read_text().splitlines()
+                     if line.startswith("require_test ")] or ["acquires_repeated_addition"]
+            passed = "".join(f"test {name} ... ok\n" for name in names)
+            success = run(passed)
+            self.assertEqual(success.returncode, 0, success.stderr)
+            for flag in ("--lib fit::embed", "--lib fit::relevance", "--test occurrence"):
+                self.assertIn(flag, log.read_text())
+            for name in ("fit::embed::tests::the_embedding_is_u_root_s_and_deterministic",
+                         "fit::relevance::tests::running_sums_form_the_reference_system",
+                         "cold_acquisition_retains_the_active_veto_and_training_loss"):
+                for status in ("running 0 tests", f"test {name} ... ignored"):
+                    failed = run(passed.replace(f"test {name} ... ok", status))
+                    self.assertNotEqual(failed.returncode, 0)
+                    self.assertIn(name, failed.stderr)
+
+
+class Coverage(unittest.TestCase):
+    def test_guard_the_integration_gates_and_cli(self):
+        for path in (".cargo/config.toml", ".github/workflows/workbench.yml", "Makefile",
+                     "crates/qlm-block/tests/dependence/score.rs",
+                     "crates/qlm-cli/tests/occurrence.rs",
+                     "crates/qlm-cli/tests/common/mod.rs"):
+            with self.subTest(path=path), patch.object(review, "git", side_effect=[path, "", ""]):
+                self.assertTrue(review.review_required("base"))
+
+    def test_ordinary_docs_do_not_add_an_approval(self):
+        with patch.object(review, "git", side_effect=["docs/README.md", ""]):
+            self.assertFalse(review.review_required("base"))
+
+    def test_constitution_answers(self):
+        from pathlib import Path
+        import textwrap
+
+        workflow = Path(__file__).resolve().parents[2] / ".github/workflows/constitution.yml"
+        source = textwrap.dedent(workflow.read_text().split("run: |\n")[-1])
+        template = workflow.parents[1] / "pull_request_template.md"
+        headings = [line for line in template.read_text().splitlines() if line.startswith("## ")]
+        self.assertEqual(len(headings), 7)
+
+        def check(paths, answer):
+            body = "\n".join(h + "\n" + answer for h in headings)
+            event = {"pull_request": {"body": body, "base": {"sha": "base"}}}
+            with patch.dict(os.environ, GITHUB_EVENT_PATH="event"), \
+                    patch("builtins.open", unittest.mock.mock_open(read_data=json.dumps(event))), \
+                    patch("subprocess.check_output", return_value=paths), patch("builtins.print"), \
+                    self.assertRaises(SystemExit) as result:
+                exec(source, {})
+            return bool(result.exception.code)
+
+        docs = "docs/architecture/guide.md\0crates/qlm-block/tests/test.rs\0"
+        mixed = docs + "crates/qlm-block/src/lib.rs\0"
+        self.assertFalse(check(docs, "N/A"))
+        self.assertTrue(check(docs, "<!-- hidden -->"))
+        self.assertTrue(check(mixed, "n/a"))
+        self.assertTrue(check(mixed, "**N/A**."))
+        self.assertTrue(check(mixed, "Not applicable"))
+        self.assertFalse(check(mixed, "Tested against the base in fixture X."))
