@@ -6,7 +6,8 @@ Each file is what the example `crates/qlm-api/examples/outputs.rs` wrote, built 
 ids of the nodes made after them, and nothing else. So a node id in a field of NODE_FIELDS is replaced, on both sides,
 by its rank among the nodes that are not forms, and then every byte must be equal: predictions, log-probabilities,
 text, refusals and every field not listed are compared as they are. Never add a field here to hide a difference: it
-must hold a working-graph node id and nothing else. Exit 1: they differ.
+must hold a working-graph node id and nothing else. The one other exception is the build's own stamp in a record
+(REVISION_FIELDS): each file must carry one revision throughout, and the two are printed. Exit 1: they differ.
 """
 import json
 import sys
@@ -71,6 +72,18 @@ NODE_FIELDS = [
     *("record." + f for f in _EDITS),
 ]
 
+# Which build wrote a record.
+_RECORDS = [
+    "answer.record",
+    "answer.distribution.evidence.provenance",
+    "answer.interventions.*.evidence.provenance",
+    "evidence.provenance",
+    "read.evidence.provenance",
+    "record",
+]
+REVISION_FIELDS = [f"{r}.engine_revision" for r in _RECORDS]
+_REVISION = "engine revision"
+
 
 class Different(Exception):
     pass
@@ -80,17 +93,32 @@ class Float(str):
     """A number with a fraction or exponent, as it was written."""
 
 
-def _tree(fields):
+def _tree(rules):
     root = {}
-    for f in fields:
-        at = root
-        for part in f.split("."):
-            at = at.setdefault(part, {})
-        at[""] = True
+    for fields, rule in rules:
+        for f in fields:
+            at = root
+            for part in f.split("."):
+                at = at.setdefault(part, {})
+            at[""] = rule
     return root
 
 
-_FIELDS = _tree(NODE_FIELDS)
+_NODE, _BUILD = "node", "build"
+_FIELDS = _tree([(NODE_FIELDS, _NODE), (REVISION_FIELDS, _BUILD)])
+
+
+class Side:
+    """One file: the one revision its records name."""
+
+    def __init__(self):
+        self.revision = None
+
+    def stamp(self, revision, path):
+        if self.revision not in (None, revision):
+            raise Different(f"{path}: revision {revision} in a file of {self.revision}")
+        self.revision = revision
+        return _REVISION
 
 
 def _rank(node, forms, path):
@@ -104,16 +132,16 @@ def _rank(node, forms, path):
     return node - i
 
 
-def _ranked(x, at, forms, path):
+def _ranked(x, at, forms, path, side):
     """`x` with the ids in listed fields replaced by their rank."""
     if at is None:
         return x
     if "" in at:
-        return _rank(x, forms, path)
+        return _rank(x, forms, path) if at[""] == _NODE else side.stamp(x, path)
     if type(x) is dict:
-        return {k: _ranked(v, at.get(k), forms, f"{path}.{k}") for k, v in x.items()}
+        return {k: _ranked(v, at.get(k), forms, f"{path}.{k}", side) for k, v in x.items()}
     if type(x) is list:
-        return [_ranked(v, at.get("*", at.get(str(i))), forms, f"{path}[{i}]") for i, v in enumerate(x)]
+        return [_ranked(v, at.get("*", at.get(str(i))), forms, f"{path}[{i}]", side) for i, v in enumerate(x)]
     return x
 
 
@@ -134,25 +162,26 @@ def _difference(a, b, path):
     return next((d for p, x, y in pairs if (d := _difference(x, y, p))), None)
 
 
-def _line(text):
+def _line(text, side):
     x = json.loads(text, parse_float=Float)
     forms = x.pop("forms")
     if forms != sorted(set(forms)):
         raise Different("forms: not node ids in order")
-    x["output"] = _ranked(x["output"], _FIELDS, forms, f"request {x['request']} {x['stage']}")
+    x["output"] = _ranked(x["output"], _FIELDS, forms, f"request {x['request']} {x['stage']}", side)
     return x
 
 
 def compare(base, head):
-    """Raises [Different] at the first difference between two runs' lines; returns how many were compared."""
+    """Raises [Different] at the first difference between two runs' lines; returns the two revisions."""
     if len(base) != len(head):
         raise Different(f"{len(base)} and {len(head)} lines")
+    one, two = Side(), Side()
     for a, b in zip(base, head):
-        a, b = _line(a), _line(b)
+        a, b = _line(a, one), _line(b, two)
         d = _difference(a, b, f"request {a['request']} {a['stage']}")
         if d:
             raise Different(d)
-    return len(base)
+    return one.revision, two.revision
 
 
 def main(argv):
@@ -162,10 +191,11 @@ def main(argv):
     if not base:
         sys.exit("nothing to compare")
     try:
-        n = compare(base, head)
+        revisions = compare(base, head)
     except Different as e:
         sys.exit(f"DIFFERENT: {e}")
-    print(f"identical: {n} outputs; node ids by rank in {len(NODE_FIELDS)} listed fields, all else as written")
+    print(f"identical: {len(base)} outputs of {revisions[0]} and {revisions[1]}; node ids by rank in "
+          f"{len(NODE_FIELDS)} listed fields, all else as written")
 
 
 if __name__ == "__main__":

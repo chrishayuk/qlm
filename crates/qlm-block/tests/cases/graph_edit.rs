@@ -500,12 +500,26 @@ fn say_seven(middle: &str) -> Session {
     s
 }
 
+/// The history an edit leaves on the graph beside its mark: the form of `word`, retired.
+fn retired_form(g: &mut qlm_wgraph::Graph, word: u32) {
+    use qlm_block::lexical::{row_name, FORM, FORM_STATE};
+    let said = Provenance {
+        mode: Mode::Observed,
+        by: None,
+        op: FORM.into(),
+    };
+    let form = g.add_node(NodeKind::Form, said).unwrap();
+    g.set_model_ref(form, row_name(word)).unwrap();
+    let state = g.types.id(FORM_STATE);
+    g.set_attr(form, state, Value::int(1)).unwrap();
+}
+
 /// A Token edit that changes the operands of held Results rederives them (D1, deferred commitment), traced end to
 /// end. A real offered value is said: 7, held as 3 + 4 and 4 + 3, neither committed. The edit makes `and` (word 3 of
 /// the completed question) a `4`, so that Token now supplies an operand. The reconstruction rederives the said 7's
 /// explanations from 3, 4 and 4: it is held by more Results, some derived from the new mention on the edited Token.
-/// The graph (but the edit's mark) and the next distribution equal a fresh session of the edited text, bit for bit.
-/// (A numeral's own Token is not Token-edited: its mention is edited, and that edit is prospective; and what it
+/// The graph (but the edit's mark, and the retired form of the word no longer said) and the next distribution equal a
+/// fresh session of the edited text, bit for bit. (A numeral's own Token is not Token-edited: its mention is edited, and that edit is prospective; and what it
 /// was computed from becomes history: see `a_mention_edit_makes_held_results_computed_from_it_ineligible_history`.)
 #[test]
 fn a_token_edit_that_changes_held_results_operands_rederives_them() {
@@ -548,9 +562,11 @@ fn a_token_edit_that_changes_held_results_operands_rederives_them() {
         );
     }
     let mut fresh = say_seven("4");
-    let (eg, fg) = (s.document().graph(), fresh.document().graph());
-    assert_eq!(eg.first_difference(&fg, &|n| n == NODE_MARK), None);
-    drop((eg, fg));
+    {
+        let (eg, mut fg) = (s.document().graph(), fresh.document().graph().clone());
+        retired_form(&mut fg, id("and"));
+        assert_eq!(eg.first_difference(&fg, &|n| n == NODE_MARK), None);
+    }
     let bits = |s: &mut Session| -> Vec<u64> {
         (s.next_log_probs().unwrap().iter())
             .map(|x| x.to_bits())

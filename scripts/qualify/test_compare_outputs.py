@@ -42,7 +42,15 @@ class Compare(unittest.TestCase):
             compare(lines(BASE, []), self.head(change))
 
     def test_moved_ids_in_listed_fields_are_identical(self):
-        self.assertEqual(compare(lines(BASE, []), lines(HEAD, FORMS)), 1)
+        self.assertEqual(compare(lines(BASE, []), lines(HEAD, FORMS)), (None, None))
+
+    def test_each_file_is_of_one_revision(self):
+        def run(*revisions):
+            return [x for r in revisions for x in lines({"record": {"engine_revision": r, "model": "m"}}, [])]
+
+        self.assertEqual(compare(run("a", "a"), run("b", "b")), ("a", "b"))
+        with self.assertRaisesRegex(Different, "revision c in a file of b"):
+            compare(run("a", "a"), run("b", "c"))
 
     def test_one_log_probability_that_differs_by_a_bit_fails(self):
         self.refused(lambda x: x["read"]["log_prob_bits"].__setitem__(1, 5), r"log_prob_bits\[1\]: 4 and 5")
