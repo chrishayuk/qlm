@@ -353,23 +353,28 @@ impl Reuse {
                 }
             }
         }
-        let mut candidates: Vec<Candidate> = uses
-            .into_iter()
-            .filter_map(|(form, u)| Some((self.rows.row(g, form)?, form, u)))
-            // a word the base rules out has no mass to raise
-            .filter(|(word, ..)| base[*word as usize].is_finite())
-            .map(|(word, form, u)| {
-                let (rarity, base) = (self.rarity[word as usize], base[word as usize]);
-                let value = |p: &Weighted| p.path.value(&u, &at, rarity, base);
-                let values = self.paths.iter().map(value).collect();
-                Candidate {
-                    word,
-                    form,
-                    witnesses: u.nodes,
-                    values,
+        let mut candidates = Vec::with_capacity(uses.len());
+        for (form, u) in uses {
+            let Some(word) = self.rows.row(g, form) else {
+                if g.model_ref(form).is_some() {
+                    return Err("a form of another vocabulary".into());
                 }
-            })
-            .collect();
+                continue;
+            };
+            let (rarity, base) = (self.rarity[word as usize], base[word as usize]);
+            // a word the base rules out has no mass to raise
+            if !base.is_finite() {
+                continue;
+            }
+            let value = |p: &Weighted| p.path.value(&u, &at, rarity, base);
+            let values = self.paths.iter().map(value).collect();
+            candidates.push(Candidate {
+                word,
+                form,
+                witnesses: u.nodes,
+                values,
+            });
+        }
         candidates.sort_by_key(|c| c.word);
         Ok((candidates, unresolved))
     }
