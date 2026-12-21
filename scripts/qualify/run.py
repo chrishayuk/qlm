@@ -269,6 +269,7 @@ def g_rust():
     check("cargo fmt --check", "rust", "cargo fmt --all --check")
     check("cargo clippy", "rust", "cargo clippy --workspace --release --all-targets -- -D warnings", timeout=3600)
     check("cargo test --workspace", "rust", "cargo test --workspace --release", timeout=3600, parse=parse_cargo_test)
+    check("output comparison self-test", "rust", f"{shlex.quote(sys.executable)} -B -m unittest discover -s scripts/qualify -p 'test_*.py'")
 
 
 def suite_env():
