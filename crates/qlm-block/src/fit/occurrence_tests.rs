@@ -66,7 +66,10 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
     std::fs::remove_dir_all(tmp).unwrap();
     assert_eq!(id, ck.id);
     let sections = Sections::from_checkpoint(&ck).unwrap();
-    assert_eq!(sections.occurrences.as_ref(), Some(&acquired.read));
+    assert_eq!(
+        sections.occurrences.as_ref(),
+        Some(&acquired.read.clone().into())
+    );
     let model = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
     let run = |sections| {
         let mut s = Composition::from_sections(sections, &ck.vocab)
@@ -84,7 +87,13 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
     assert_eq!(paths[0]["mass"], 0.);
     assert_eq!(paths[0]["before_veto"], 1.);
     let mut weaker = sections.clone();
-    weaker.occurrences.as_mut().unwrap().weights[1] = 0.25;
+    weaker
+        .occurrences
+        .as_mut()
+        .unwrap()
+        .rules_mut()
+        .unwrap()
+        .weights[1] = 0.25;
     let (changed, observed) = run(weaker);
     assert_ne!(changed, row);
     assert_eq!(observed[1]["mass"], 1.0 / 3.0);
@@ -93,7 +102,14 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
     assert_ne!(paths[0]["destination"], paths[1]["destination"]);
     assert!(row[2] > row[1]);
     let mut no_veto = sections;
-    no_veto.occurrences.as_mut().unwrap().policy.veto = None;
+    no_veto
+        .occurrences
+        .as_mut()
+        .unwrap()
+        .rules_mut()
+        .unwrap()
+        .policy
+        .veto = None;
     let (control, _) = run(no_veto);
     assert_eq!(control[1], control[2]);
     assert_ne!(control, row);

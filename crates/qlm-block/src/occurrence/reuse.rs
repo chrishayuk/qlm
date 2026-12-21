@@ -1,0 +1,389 @@
+//! A count-and-recency read over the document's own words: the second policy form of the occurrence read.
+//!
+//! Every distinct word the document has used is a candidate for the next word. For a candidate `w`,
+//! `p(w)` is proportional to `base(w) · exp(Σ weight · path(w))`, and every other outcome keeps its base mass, so
+//! "none of these" is the base's own remainder. The row is combined by [`Reduction::LogScore`]. A document with no
+//! candidate leaves the row untouched.
+//!
+//! A path type counts once for a word however many occurrences witness it. The witnesses are kept in the evidence.
+//! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / BASE_SCALE)`.
+use super::{ReadError, NAME};
+use crate::cycle::selection::Reduction;
+use crate::cycle::{Operator, Output, Physical};
+use qlm_program::capability::Id;
+use qlm_wgraph::{basics::NodeId, Graph};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+pub const VERSION: u32 = 2;
+/// The word every out-of-vocabulary surface shares: it says nothing about which word was used.
+pub(crate) const UNKNOWN: &str = "<unk>";
+/// How an occurrence's identity is resolved, as a checkpoint's provenance states it. PREVIEW: the vocabulary id of
+/// the Token. The merged read follows the Token's identity edge.
+pub const IDENTITY: &str = "preview: the Token's vocabulary id, not an identity edge";
+
+// The encodings of version 2: each keeps its path near one, so one ridge suits every weight.
+const RARITY_SCALE: f64 = 10.0;
+const BASE_SCALE: f64 = 10.0;
+const DISTANCE_SCALE: f64 = 5.0;
+/// Words before an earlier occurrence that are compared with the words before the pending position.
+const DEPTH: usize = 3;
+
+/// What a candidate's uses in the document say about it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Path {
+    /// The word was used.
+    Used,
+    /// Last used in this sentence, or one, two, or three to four sentences before it.
+    SameSentence,
+    Gap1,
+    Gap2,
+    Gap3To4,
+    /// Used twice, three to four times, or more.
+    Uses2,
+    Uses3To4,
+    Uses5Up,
+    /// A use followed the same one, two or three words that come before the pending position.
+    Link1,
+    Link2,
+    Link3,
+    /// The share of the uses of the previous word that this word followed.
+    LinkShare,
+    /// The word's surprise in the statistics text, alone and with other paths.
+    Rarity,
+    RaritySquared,
+    RaritySameSentence,
+    RarityGap1,
+    RarityLink1,
+    BaseLogp,
+    BaseLogpSameSentence,
+    LogDistance,
+    LastWord,
+    PreviousWord,
+    SentenceStart,
+}
+
+/// One path type and its fitted weight.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Weighted {
+    pub path: Path,
+    #[serde(with = "decimal")]
+    pub weight: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reuse {
+    pub version: u32,
+    pub text: String,
+    pub width: usize,
+    pub unknown: Option<u32>,
+    pub max_tokens: usize,
+    pub paths: Vec<Weighted>,
+    /// Each outcome's surprise in nats in the statistics text (a checkpoint array).
+    #[serde(skip)]
+    pub rarity: Vec<f64>,
+}
+
+/// A distinct word of the document, with the Tokens that witness it and one value per path type of the policy.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Candidate {
+    pub word: u32,
+    pub witnesses: Vec<NodeId>,
+    pub values: Vec<f64>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Symbol {
+    Word(u32),
+    End,
+    /// Two unknown words are not known to be the same word.
+    Unresolved,
+}
+
+impl Symbol {
+    fn matches(self, other: Symbol) -> bool {
+        self == other && self != Symbol::Unresolved
+    }
+}
+
+#[derive(Default)]
+struct Uses {
+    nodes: Vec<NodeId>,
+    last: usize,
+    sentence: usize,
+    links: [usize; DEPTH],
+}
+
+/// The pending position, as every candidate sees it.
+struct Pending {
+    length: usize,
+    sentence: usize,
+    starts: bool,
+    followed: usize,
+}
+
+fn flag(b: bool) -> f64 {
+    f64::from(u8::from(b))
+}
+
+impl Path {
+    /// Its name in checkpoints, requests and evidence.
+    pub fn name(self) -> String {
+        let v = serde_json::to_value(self).expect("a unit variant serialises");
+        v.as_str().unwrap_or_default().into()
+    }
+
+    fn value(self, u: &Uses, at: &Pending, rarity: f64, base: f64) -> f64 {
+        let gap = at.sentence - u.sentence;
+        let count = u.nodes.len();
+        let r = rarity / RARITY_SCALE;
+        let b = base / BASE_SCALE;
+        match self {
+            Path::Used => 1.0,
+            Path::SameSentence => flag(gap == 0),
+            Path::Gap1 => flag(gap == 1),
+            Path::Gap2 => flag(gap == 2),
+            Path::Gap3To4 => flag((3..=4).contains(&gap)),
+            Path::Uses2 => flag(count == 2),
+            Path::Uses3To4 => flag((3..=4).contains(&count)),
+            Path::Uses5Up => flag(count >= 5),
+            Path::Link1 => flag(u.links[0] > 0),
+            Path::Link2 => flag(u.links[1] > 0),
+            Path::Link3 => flag(u.links[2] > 0),
+            Path::LinkShare if at.followed == 0 => 0.0,
+            Path::LinkShare => u.links[0] as f64 / at.followed as f64,
+            Path::Rarity => r,
+            Path::RaritySquared => r * r,
+            Path::RaritySameSentence => r * flag(gap == 0),
+            Path::RarityGap1 => r * flag(gap == 1),
+            Path::RarityLink1 => r * flag(u.links[0] > 0),
+            Path::BaseLogp => b,
+            Path::BaseLogpSameSentence => b * flag(gap == 0),
+            Path::LogDistance => ((at.length - u.last) as f64).ln() / DISTANCE_SCALE,
+            Path::LastWord => flag(u.last + 1 == at.length),
+            Path::PreviousWord => flag(u.last + 2 == at.length),
+            Path::SentenceStart => flag(at.starts),
+        }
+    }
+}
+
+impl Reuse {
+    pub(crate) fn header(value: &Value) -> Option<Self> {
+        let read: Self = serde_json::from_value(value.clone()).ok()?;
+        // one spelling of each policy: a hashed manifest has no second form
+        (serde_json::to_value(&read).ok()? == *value && read.check_policy().is_ok()).then_some(read)
+    }
+
+    fn check_policy(&self) -> Result<(), ReadError> {
+        let distinct: std::collections::BTreeSet<_> = self.paths.iter().map(|p| p.path).collect();
+        if self.version != VERSION
+            || self.text != crate::spell::SENTENCES_1
+            || self.width < 3
+            || self.width > u32::MAX as usize
+            || self.max_tokens == 0
+            || self.paths.is_empty()
+            || distinct.len() != self.paths.len()
+            || self.paths.iter().any(|p| !p.weight.is_finite())
+            || self.unknown.is_some_and(|u| u as usize >= self.width - 1)
+        {
+            return Err("invalid reuse policy or limits".into());
+        }
+        Ok(())
+    }
+
+    pub fn check(&self, width: usize) -> Result<(), ReadError> {
+        self.check_policy()?;
+        if width != self.width
+            || self.rarity.len() != width
+            || self.rarity.iter().any(|r| !r.is_finite() || *r < 0.0)
+        {
+            return Err("invalid reuse rarity table or width".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_vocab(&self, vocab: &[String]) -> Result<(), ReadError> {
+        self.check(vocab.len() + 1)?;
+        let unknown = vocab.iter().position(|w| w == UNKNOWN);
+        if unknown != self.unknown.map(|u| u as usize) {
+            return Err("the reuse policy names another unknown word".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn allowance(&self) -> crate::compose::StepAllowance {
+        let base = crate::compose::StepAllowance::STANDARD;
+        crate::compose::StepAllowance {
+            held_per_token: base.held_per_token.max(self.held_per_token()),
+            ..base
+        }
+    }
+
+    /// Values held for one Token at most: its place in the order, its use, and one value per path type.
+    fn held_per_token(&self) -> u64 {
+        (4 + DEPTH + self.paths.len()) as u64
+    }
+
+    fn sequence(&self, g: &Graph) -> Result<Vec<(NodeId, Symbol)>, ReadError> {
+        let nodes = g.token_sequence().map_err(ReadError::Graph)?;
+        if nodes.len() > self.max_tokens {
+            return Err(ReadError::TokenLimit);
+        }
+        let end = self.width - 1;
+        nodes
+            .into_iter()
+            .map(|n| {
+                let t = g.token(n).and_then(|t| u32::try_from(t).ok());
+                let symbol = match t {
+                    Some(t) if Some(t) == self.unknown => Symbol::Unresolved,
+                    Some(t) if t as usize == end => Symbol::End,
+                    Some(t) if (t as usize) < end => Symbol::Word(t),
+                    _ => return Err("occurrence outside vocabulary".into()),
+                };
+                Ok((n, symbol))
+            })
+            .collect()
+    }
+
+    /// The document's distinct words in id order, and the Tokens whose word is not known.
+    pub fn candidates(
+        &self,
+        g: &Graph,
+        base: &[f64],
+    ) -> Result<(Vec<Candidate>, Vec<NodeId>), ReadError> {
+        if base.len() != self.width || self.rarity.len() != self.width {
+            return Err("reuse row or rarity width".into());
+        }
+        let tokens = self.sequence(g)?;
+        let n = tokens.len();
+        let mut uses: BTreeMap<u32, Uses> = BTreeMap::new();
+        let mut unresolved = vec![];
+        let mut at = Pending {
+            length: n,
+            sentence: 0,
+            starts: tokens.last().is_none_or(|t| t.1 == Symbol::End),
+            followed: 0,
+        };
+        for (i, &(node, symbol)) in tokens.iter().enumerate() {
+            let depth = (0..DEPTH)
+                .take_while(|&d| i > d && tokens[i - 1 - d].1.matches(tokens[n - 1 - d].1))
+                .count();
+            at.followed += usize::from(depth > 0);
+            match symbol {
+                Symbol::End => at.sentence += 1,
+                Symbol::Unresolved => unresolved.push(node),
+                Symbol::Word(word) => {
+                    let u = uses.entry(word).or_default();
+                    u.nodes.push(node);
+                    u.last = i;
+                    u.sentence = at.sentence;
+                    u.links[..depth].iter_mut().for_each(|l| *l += 1);
+                }
+            }
+        }
+        let candidates = uses
+            .into_iter()
+            // a word the base rules out has no mass to raise
+            .filter(|(word, _)| base[*word as usize].is_finite())
+            .map(|(word, u)| {
+                let (rarity, base) = (self.rarity[word as usize], base[word as usize]);
+                let value = |p: &Weighted| p.path.value(&u, &at, rarity, base);
+                let values = self.paths.iter().map(value).collect();
+                Candidate {
+                    word,
+                    witnesses: u.nodes,
+                    values,
+                }
+            })
+            .collect();
+        Ok((candidates, unresolved))
+    }
+
+    fn score(&self, c: &Candidate) -> f64 {
+        self.paths
+            .iter()
+            .zip(&c.values)
+            .map(|(p, v)| p.weight * v)
+            .sum()
+    }
+
+    fn combine(&self, base: &[f64], candidates: &[Candidate]) -> Result<Vec<f64>, ReadError> {
+        if candidates.is_empty() {
+            return Ok(base.to_vec());
+        }
+        let terms = candidates.iter().map(|c| (c.word as usize, self.score(c)));
+        Reduction::LogScore
+            .apply(base.to_vec(), terms, None)
+            .ok_or(ReadError::Invalid("the reuse read leaves no mass"))
+    }
+
+    pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
+        self.combine(base, &self.candidates(g, base)?.0)
+    }
+
+    /// The row, and which uses gave each candidate which contribution.
+    pub(crate) fn evidence(&self, g: &Graph, base: &[f64]) -> Result<(Vec<f64>, Value), ReadError> {
+        let (candidates, unresolved) = self.candidates(g, base)?;
+        let row = self.combine(base, &candidates)?;
+        let paths: Vec<Value> = candidates
+            .iter()
+            .map(|c| {
+                let terms: BTreeMap<String, f64> = self
+                    .paths
+                    .iter()
+                    .zip(&c.values)
+                    .filter(|(_, v)| **v != 0.0)
+                    .map(|(p, v)| (p.path.name(), p.weight * v))
+                    .collect();
+                json!({"word": c.word, "witnesses": c.witnesses, "score": self.score(c), "terms": terms})
+            })
+            .collect();
+        Ok((row, json!({"candidates": paths, "unresolved": unresolved})))
+    }
+}
+
+impl Operator for Reuse {
+    fn content(&self) -> Id {
+        let mut h = Sha256::new();
+        h.update(serde_json::to_vec(&(NAME, self)).expect("a plain policy serialises"));
+        self.rarity.iter().for_each(|r| h.update(r.to_le_bytes()));
+        Id::from_bytes(h.finalize().into())
+    }
+    fn apply(&self, g: &Graph, _: NodeId, _: NodeId, row: &[f64]) -> Result<Output, String> {
+        Ok(Output {
+            row: self.predict(g, row)?,
+            work: self.work(),
+            counted: self.physical(g),
+        })
+    }
+    fn work(&self) -> u64 {
+        (self.max_tokens * (DEPTH + self.paths.len()) + self.width) as u64
+    }
+    fn physical(&self, g: &Graph) -> Physical {
+        let n = g.token_nodes().len() as u64;
+        Physical {
+            nodes_read: 3 * n,
+            held: n * self.held_per_token() + 2 * self.width as u64,
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "reuse_tests.rs"]
+mod tests;
+
+/// Reals travel as their shortest exact decimal string.
+mod decimal {
+    use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
+    pub fn serialize<S: Serializer>(x: &f64, s: S) -> Result<S::Ok, S::Error> {
+        format!("{x:?}").serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+        String::deserialize(d)?.parse().map_err(D::Error::custom)
+    }
+}

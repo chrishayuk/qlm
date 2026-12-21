@@ -484,7 +484,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.slot_config().is_some()
     }
     /// The acquired occurrence policy, when present.
-    pub(super) fn occurrence_read(&self) -> Option<&crate::occurrence::Read> {
+    pub(super) fn occurrence_read(&self) -> Option<&crate::occurrence::Form> {
         self.order.iter().find_map(|s| match &s.op {
             super::steps::StepOperator::Occurrences(x) => Some(x.as_ref()),
             _ => None,

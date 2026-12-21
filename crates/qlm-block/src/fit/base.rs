@@ -208,7 +208,7 @@ fn positions(docs: &[Vec<Vec<u32>>]) -> usize {
 }
 
 impl Split {
-    fn source(&self) -> Source {
+    pub(super) fn source(&self) -> Source {
         (
             self.manifest.clone(),
             self.sha256.clone(),
@@ -216,7 +216,7 @@ impl Split {
         )
     }
     /// The manifest as provenance names it: its folder and file, not where this machine keeps them.
-    fn record(&self) -> Value {
+    pub(super) fn record(&self) -> Value {
         let name =
             |p: Option<&std::ffi::OsStr>| p.unwrap_or_default().to_string_lossy().into_owned();
         let folder = name(self.manifest.parent().and_then(Path::file_name));
@@ -283,7 +283,7 @@ fn policies() -> Value {
 }
 
 /// Reals as exact decimal strings: a hashed manifest holds no floats.
-fn decimals(v: Value) -> Value {
+pub(super) fn decimals(v: Value) -> Value {
     match v {
         Value::Number(n) if n.is_f64() => Value::String(n.to_string()),
         Value::Array(a) => a.into_iter().map(decimals).collect(),
@@ -300,7 +300,7 @@ fn table(m: &Matrix) -> Array {
     Array::new(vec![m.rows(), m.cols()], m.data().to_vec())
 }
 
-fn outcome(e: &Estimate) -> Value {
+pub(super) fn outcome(e: &Estimate) -> Value {
     json!({
         "converged": e.criterion.converged(), "criterion": e.criterion, "iterations": e.iterations,
         "objective": e.loss, "gradient_inf": e.gradient_inf, "positions": e.positions, "end_targets": e.ends,

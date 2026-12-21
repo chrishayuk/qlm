@@ -18,6 +18,7 @@
 mod acquire;
 mod block;
 mod fit;
+mod fit_reuse;
 mod pull;
 mod run;
 mod source;
@@ -199,6 +200,7 @@ fn main() {
         Some("story") => block::story::main(&args[1..]),
         Some("acquire") => acquire::main(&args[1..]),
         Some("fit") => fit::main(&args[1..]),
+        Some("fit-reuse") => fit_reuse::main(&args[1..]),
         Some("rpc" | "serve") => qlm_server::start(&args).unwrap_or_else(|e| fail(&e)),
         Some("run") => run::main(&args[1..]),
         Some("source-check") => source::main(&args[1..]),

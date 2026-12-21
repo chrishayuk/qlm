@@ -62,6 +62,7 @@ pub mod mixture;
 pub mod model;
 pub mod native;
 pub mod numeric;
+mod occurrences;
 pub mod policy;
 pub mod read_templates;
 pub mod readout_refit;
@@ -172,7 +173,7 @@ impl CompositionStage {
 /// The sections of a checkpoint (all optional).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sections {
-    pub occurrences: Option<crate::occurrence::Read>,
+    pub occurrences: Option<crate::occurrence::Form>,
     /// Shared ([`Arc`]): a composition built from these sections holds the same tables, not a copy.
     pub exact: Option<std::sync::Arc<ExactMemory>>,
     pub mixture: Option<Mixture>,
@@ -212,12 +213,12 @@ impl Sections {
     /// Each section's consistency with the others and with the composition.
     pub fn check(&self) -> Result<()> {
         if let Some(r) = &self.occurrences {
-            r.check(r.width)
+            r.check_self()
                 .map_err(|_| crate::occurrence::invalid_policy())?;
             let admitted = match self.composition.as_slice() {
                 [CompositionStage::Occurrences] => true,
                 [CompositionStage::ExactMemory, CompositionStage::Occurrences] => {
-                    r.text == crate::spell::SENTENCES_1
+                    r.text() == crate::spell::SENTENCES_1
                 }
                 _ => false,
             };
@@ -397,7 +398,7 @@ impl Sections {
         let s = Sections {
             occurrences: get(crate::occurrence::NAME)
                 .map(|v| {
-                    let r = crate::occurrence::Read::admitted(v, ck.format_version(), Some(v1))?;
+                    let r = occurrences::from_section(ck, v, v1)?;
                     r.check_vocab(&ck.vocab)
                         .map_err(|_| crate::occurrence::invalid_policy())?;
                     Ok::<_, Error>(r)
@@ -505,7 +506,7 @@ impl Sections {
                 .map_err(|_| crate::occurrence::invalid_policy())?;
             secs.push((
                 crate::occurrence::NAME,
-                serde_json::to_value(r).map_err(|e| Error::Format(e.to_string()))?,
+                occurrences::to_section(r, &mut out)?,
             ));
         }
         let ms = &self.model;

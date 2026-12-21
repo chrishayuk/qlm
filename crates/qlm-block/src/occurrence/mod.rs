@@ -18,10 +18,14 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 mod edit;
+mod form;
 mod lexicon;
+pub mod reuse;
 pub use edit::{Change, Refusal};
+pub use form::Form;
 pub use lexicon::Binding;
 pub(crate) use lexicon::{spelling_mass, EMPIRICAL, END_MASS, SPELLING};
+pub use reuse::Reuse;
 mod error;
 pub use error::ReadError;
 pub const NAME: &str = "occurrence_read";

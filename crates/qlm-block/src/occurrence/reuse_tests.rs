@@ -1,0 +1,149 @@
+use super::*;
+use crate::compose::Document;
+use qlm_wgraph::StateBudgets;
+
+const UNKNOWN_ID: u32 = 4;
+const END: u32 = 5;
+const WIDTH: usize = 6;
+
+fn read(paths: &[(Path, f64)]) -> Reuse {
+    Reuse {
+        version: VERSION,
+        text: crate::spell::SENTENCES_1.into(),
+        width: WIDTH,
+        unknown: Some(UNKNOWN_ID),
+        max_tokens: 16,
+        paths: (paths.iter())
+            .map(|&(path, weight)| Weighted { path, weight })
+            .collect(),
+        rarity: vec![1.0, 2.0, 3.0, 4.0, 0.0, 0.5],
+    }
+}
+/// A document of these Tokens, written by the document's own writer.
+fn document(ids: &[u32]) -> Document {
+    let mut d = Document::new(StateBudgets {
+        max_nodes: 64,
+        max_edges: 8,
+        max_dense_values: 0,
+    });
+    ids.iter().for_each(|&t| d.push(t).unwrap());
+    d
+}
+fn base() -> Vec<f64> {
+    [0.1, 0.2, 0.05, 0.25, 0.3, 0.1_f64].map(f64::ln).to_vec()
+}
+fn bits(row: &[f64]) -> Vec<u64> {
+    row.iter().map(|x| x.to_bits()).collect()
+}
+
+#[test]
+fn without_a_known_used_word_the_row_is_untouched() {
+    let r = read(&[(Path::Used, 3.0)]);
+    for ids in [&[][..], &[UNKNOWN_ID, UNKNOWN_ID], &[END]] {
+        let d = document(ids);
+        assert_eq!(
+            bits(&r.predict(&d.graph(), &base()).unwrap()),
+            bits(&base()),
+            "{ids:?}"
+        );
+    }
+}
+
+#[test]
+fn a_used_word_gains_and_the_rest_keep_their_ratios() {
+    let r = read(&[(Path::Used, 1.5)]);
+    let row = r.predict(&document(&[2, 1, 2]).graph(), &base()).unwrap();
+    // two uses are two witnesses of one path, not two contributions
+    let raised = 1.5_f64.exp();
+    let z = 1.0 - 0.25 + 0.25 * raised;
+    for (i, p) in base().iter().enumerate() {
+        let up = if i == 1 || i == 2 { raised } else { 1.0 };
+        assert!((row[i].exp() - p.exp() * up / z).abs() < 1e-12, "{i}");
+    }
+}
+
+#[test]
+fn an_unknown_word_is_neither_a_candidate_nor_a_matching_context() {
+    let r = read(&[(Path::Link1, 1.0)]);
+    let (c, unresolved) = r
+        .candidates(&document(&[UNKNOWN_ID, 1, UNKNOWN_ID]).graph(), &base())
+        .unwrap();
+    assert_eq!(c.iter().map(|c| c.word).collect::<Vec<_>>(), [1]);
+    assert_eq!(c[0].values, [0.0]);
+    assert_eq!(unresolved.len(), 2);
+    // the control: a known word in the same places is a matching context
+    let (c, _) = r
+        .candidates(&document(&[3, 1, 3]).graph(), &base())
+        .unwrap();
+    assert_eq!(c[0].values, [1.0]);
+}
+
+#[test]
+fn recency_and_counts_follow_the_document() {
+    let r = read(&[
+        (Path::SameSentence, 1.0),
+        (Path::Gap1, 1.0),
+        (Path::Uses2, 1.0),
+        (Path::LastWord, 1.0),
+        (Path::SentenceStart, 1.0),
+    ]);
+    let (c, _) = r
+        .candidates(&document(&[0, 1, END, 1, 2]).graph(), &base())
+        .unwrap();
+    let values: Vec<_> = c
+        .iter()
+        .map(|c| (c.word, c.witnesses.len(), c.values.clone()))
+        .collect();
+    assert_eq!(
+        values,
+        [
+            (0, 1, vec![0.0, 1.0, 0.0, 0.0, 0.0]),
+            (1, 2, vec![1.0, 0.0, 1.0, 0.0, 0.0]),
+            (2, 1, vec![1.0, 0.0, 0.0, 1.0, 0.0]),
+        ]
+    );
+}
+
+#[test]
+fn a_word_the_base_rules_out_stays_ruled_out() {
+    let mut row = base();
+    row[1] = f64::NEG_INFINITY;
+    let r = read(&[(Path::BaseLogp, -1.0), (Path::Used, 1.0)]);
+    let out = r.predict(&document(&[1, 2]).graph(), &row).unwrap();
+    assert_eq!(out[1], f64::NEG_INFINITY);
+    assert!(out.iter().all(|x| !x.is_nan()));
+}
+
+#[test]
+fn limits_and_malformed_policies_are_refused() {
+    let r = read(&[(Path::Used, 1.0)]);
+    assert_eq!(
+        r.predict(&document(&[1; 17]).graph(), &base()),
+        Err(ReadError::TokenLimit)
+    );
+    assert!(r.predict(&document(&[9]).graph(), &base()).is_err());
+    assert!(r.predict(&document(&[1]).graph(), &base()[1..]).is_err());
+    let good = serde_json::to_value(&r).unwrap();
+    let back = Reuse::header(&good).unwrap();
+    assert_eq!(back.paths, r.paths);
+    let with = |k: &str, v: Value| {
+        let mut x = good.clone();
+        x[k] = v;
+        Reuse::header(&x)
+    };
+    assert!(with("max_tokens", json!(0)).is_none());
+    assert!(with("version", json!(3)).is_none());
+    assert!(with("unknown", json!(END)).is_none());
+    assert!(with("extra", json!(1)).is_none());
+    let path = |w: &str| json!({"path": "used", "weight": w});
+    assert!(with("paths", json!([])).is_none());
+    assert!(with("paths", json!([path("NaN")])).is_none());
+    assert!(
+        with("paths", json!([path("1.00")])).is_none(),
+        "one spelling"
+    );
+    assert!(with("paths", json!([path("1.0"), path("2.0")])).is_none());
+    let mut short = r.clone();
+    short.rarity.pop();
+    assert!(short.check(WIDTH).is_err());
+}

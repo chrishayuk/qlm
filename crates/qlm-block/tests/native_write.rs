@@ -533,7 +533,7 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
     let fit = fit_on(&model, &upstream, doc, limits, &|| false, &mut |_| true).unwrap();
     assert!(!fit.read.policy.rules.is_empty());
     let mut joint = upstream.clone();
-    joint.occurrences = Some(fit.read.clone());
+    joint.occurrences = Some(fit.read.clone().into());
     joint.composition.push(CompositionStage::Occurrences);
     let mut reversed = joint.clone();
     reversed.composition.reverse();

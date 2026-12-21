@@ -124,6 +124,36 @@ pub fn write_native(
 }
 
 impl NativeModel {
+    /// The model's own parts of a written native checkpoint, without its sections' arrays and keys: what a later
+    /// stage needs to write the same model with one more section.
+    pub(crate) fn of_checkpoint(ck: &Checkpoint, sections: &Sections) -> Result<Self> {
+        let (given, out) = sections.to_parts(&ck.vocab)?;
+        let provenance = |k: &str| ck.manifest.get("provenance").and_then(|p| p.get(k));
+        let (Some(config), Some(model)) = (
+            ck.manifest.get("config").and_then(Value::as_object),
+            provenance(MODEL_PROVENANCE),
+        ) else {
+            return bad("a native checkpoint has a config and its model's provenance");
+        };
+        let own = |k: &str| {
+            !native_config::WRITER_KEYS.contains(&k) && !given.iter().any(|(name, _)| *name == k)
+        };
+        let keep = |(k, v): (&String, &Value)| own(k).then(|| (k.clone(), v.clone()));
+        Ok(Self {
+            vocab: ck.vocab.clone(),
+            arrays: (ck.arrays.iter())
+                .filter(|(k, _)| !out.floats.contains_key(*k))
+                .map(|(k, a)| (k.clone(), a.clone()))
+                .collect(),
+            ints: (ck.ints.iter())
+                .filter(|(k, _)| !out.ints.contains_key(*k))
+                .map(|(k, a)| (k.clone(), a.clone()))
+                .collect(),
+            config: config.iter().filter_map(keep).collect(),
+            provenance: model.clone(),
+        })
+    }
+
     pub(crate) fn parts(&self, path: PathBuf, policies: Value) -> Checkpoint {
         let mut config = self.config.clone();
         config.insert(POLICIES.into(), policies);
