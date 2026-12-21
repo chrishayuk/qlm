@@ -3,6 +3,27 @@ import Foundation
 
 // What the engine reported about one prediction. Every word, weight and link comes from
 // its evidence. A read it did not report is listed as not available.
+// A relationship the engine lists as editable. The client never constructs one.
+enum Removal: Equatable {
+    case path([Int])   // distance, source, destination
+    case use(Int)      // the Token whose link to its word is detached
+
+    var edit: [String:Any] {
+        switch self {
+        case .path(let link): return ["distance":link[0],"changes":[["source":link[1],"old":link[2],"new":NSNull()] as [String:Any]]]
+        case .use(let token): return ["token":token,"attached":false]
+        }
+    }
+    func confirmed(_ row: [String:Any]) -> Bool {
+        switch self {
+        case .path(let link): return (row["links"] as? [[Int]])?.contains(link) == false
+        case .use(let token):
+            let links = row["identity_links"] as? [[String:Any]]
+            return links?.contains { $0["token"] as? Int == token && $0["attached"] as? Bool == false } == true
+        }
+    }
+}
+
 struct ReadPointer: Identifiable {
     let id: Int
     let node: Int
@@ -10,7 +31,11 @@ struct ReadPointer: Identifiable {
     let next: (node: Int, word: String)?
     let weight: Double
     let note: String
-    let link: [Int]?
+    let link: Removal?
+    var name: String {
+        if case .use(let token) = link { return "use #\(token) of \(word)" }
+        return "\(word) #\(node)" + (next.map { " → \($0.word) #\($0.node)" } ?? "")
+    }
 }
 
 struct ReadSummary: Identifiable {
@@ -24,7 +49,7 @@ struct TurnReads {
     let unavailable: [String]
     let removable: Bool
 
-    init(evidence: [String:Any], links: [[Int]]?, words: [String], end: Int) throws {
+    init(evidence: [String:Any], links: [[Int]]?, identities: [[String:Any]]? = nil, words: [String], end: Int) throws {
         func label(_ id: Int) -> String { id == end ? "〈end〉" : words.indices.contains(id) ? words[id] : "#\(id)" }
         let bad = RPCError(message:"Unreadable engine evidence.")
         guard let tokens = evidence["tokens"] as? [[Int]], tokens.allSatisfy({ $0.count == 2 }),
@@ -62,9 +87,25 @@ struct TurnReads {
                     let matches = (links ?? []).filter { $0.count == 3 && $0[1] == from && $0[2] == to }
                     let held = path["veto"] is NSNull || path["veto"] == nil ? "" : ", withheld"
                     return ReadPointer(id:i,node:from,word:try word(from),next:(to,try word(to)),weight:mass,
-                                       note:"rule \(rule + 1) from \(try word(query)) #\(query)\(held)",link:matches.count == 1 ? matches[0] : nil)
+                                       note:"rule \(rule + 1) from \(try word(query)) #\(query)\(held)",link:matches.count == 1 ? .path(matches[0]) : nil)
                 }
                 add("Occurrence read","mass",rows.isEmpty ? "No path matched." : "",rows)
+            } else if let candidates = terms["candidates"] as? [[String:Any]] {
+                // Words the document has used, each with the uses that witness it. Highest score first.
+                let rows = try candidates.map { candidate -> (score: Double, id: Int, uses: [Int]) in
+                    guard let id = candidate["word"] as? Int, let uses = candidate["witnesses"] as? [Int], !uses.isEmpty,
+                          uses.allSatisfy({ spelled[$0] != nil }), let score = candidate["score"] as? Double else { throw bad }
+                    return (score,id,uses)
+                }.sorted { ($0.score,$1.id) > ($1.score,$0.id) }
+                let attached = Set((identities ?? []).filter { $0["attached"] as? Bool == true }.compactMap { $0["token"] as? Int })
+                let unknown = (terms["unresolved"] as? [Int])?.count ?? 0
+                found.append(ReadSummary(id:found.count,name:"Reuse read",measure:"score",
+                    note:"Words already used, and where." + (unknown > 0 ? " Unknown words it could not use: \(unknown)." : ""),
+                    pointers:rows.enumerated().map { i, row in
+                        ReadPointer(id:i,node:row.uses[0],word:label(row.id),next:nil,weight:row.score,
+                                    note:row.uses.count > 1 ? "also used at " + row.uses.dropFirst().map { "#\($0)" }.joined(separator:" ") : "",
+                                    link:row.uses.last.flatMap { attached.contains($0) ? .use($0) : nil })
+                    }))
             } else if family == "copy", let places = terms["places"] as? [[String:Any]] {
                 let rows = try places.enumerated().map { i, place -> ReadPointer in
                     guard let node = place["node"] as? Int, let next = place["successor"] as? Int,
@@ -86,21 +127,23 @@ struct TurnReads {
                 add(step,"","The engine reported this step without word positions.",[])
             }
         }
-        reads = found
+        // Reads that can be tested by removing a link come first. The engine's order is kept otherwise.
+        let testable = found.filter { $0.pointers.contains { $0.link != nil } }
+        reads = testable + found.filter { read in !testable.contains { $0.id == read.id } }
         var missing = [String]()
         for gap in gaps { missing.append("\(gap["step"] as? String ?? "A step") ran, but the engine does not itemise it.") }
         for (family,name) in [("block","Block read"),("story","Story read"),("copy","Copy read")]
         where refused.contains(where:{ $0["family"] as? String == family && $0["reason"] as? String == "not_at_position" }) {
             missing.append("\(name): not available for this prediction.")
         }
-        if !decisions.contains(where:{ ($0["terms"] as? [String:Any])?["paths"] != nil }) {
+        if !decisions.contains(where:{ ($0["terms"] as? [String:Any])?["paths"] != nil || ($0["terms"] as? [String:Any])?["candidates"] != nil }) {
             missing.append("Occurrence read: not available for this prediction.")
         }
         if refused.contains(where:{ $0["family"] as? String == "base_readout" }) {
             missing.append("The base distribution is not broken down by word.")
         }
         unavailable = missing
-        removable = links != nil
+        removable = found.contains { $0.pointers.contains { $0.link != nil } }
     }
 }
 
@@ -120,7 +163,7 @@ struct LinkEffect {
               let rows = answer["interventions"] as? [[String:Any]], rows.count == 1,
               let after = rows[0]["log_probs"] as? [Double], after.count == before.count,
               rows[0]["replay_equal"] as? Bool == true,
-              let links = rows[0]["links"] as? [[Int]], !links.contains(link),
+              link.confirmed(rows[0]),
               let ids = answer["ids"] as? [Int], let text = answer["text"] as? String else {
             throw RPCError(message:"The engine did not confirm the removal.")
         }
@@ -161,23 +204,24 @@ extension Worker {
         let name = label(turn.ids[index])
         if index == 0 { return TurnStep(id:0,label:name,reads:turn.reads,basis:turn) }
         _ = try start()
-        let opened = try object("session.open",["prompt":turn.prompt,"max_tokens":turn.limit,"ends":turn.ends,"distribution":true])
+        let opened = try object("session.open",Sampling.request(turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling))
         guard let session = opened["session"] as? Int, let answer = opened["answer"] as? [String:Any] else {
             throw RPCError(message:"Unexpected session response.")
         }
-        let again = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,model:local,answer:answer)
+        let again = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling,model:local,answer:answer)
         guard again.digest == turn.digest else { throw RPCError(message:"The turn was not reproduced, so its later tokens are not shown.") }
         let evidence = try object("graph.explain",["session":session,"position":turn.promptIDs.count + index])
         _ = try exchange("session.close",["session":session])
-        let links = (answer["distribution"] as? [String:Any])?["links"] as? [[Int]]
-        let reads = try TurnReads(evidence:evidence,links:links,words:turn.words,end:turn.end)
+        let reads = try TurnReads(evidence:evidence,links:nil,words:turn.words,end:turn.end)
 
         let earlier = Array(turn.ids[..<index])
         let prefix = ([turn.prompt] + earlier.map { $0 == turn.end ? "\n" : label($0) }).joined(separator:" ")
         let left = turn.ends - earlier.filter { $0 == turn.end }.count
         guard prefix.utf8.count <= PreviewLimits.promptBytes else { return TurnStep(id:index,label:name,reads:reads,basis:nil) }
-        let rerun = try object("model.run",["prompt":prefix,"max_tokens":turn.limit - index,"ends":left,"distribution":true])
-        let basis = try LocalTurn(input:turn.input,prompt:prefix,limit:turn.limit - index,ends:left,model:local,answer:rerun)
+        // Each token uses one random number, so the rest of the reply starts at its own.
+        let rest = turn.sampling.map { Sampling(temperature:$0.temperature,seed:$0.seed,skip:$0.skip + index) }
+        let rerun = try object("model.run",Sampling.request(prefix,limit:turn.limit - index,ends:left,sampling:rest))
+        let basis = try LocalTurn(input:turn.input,prompt:prefix,limit:turn.limit - index,ends:left,sampling:rest,model:local,answer:rerun)
         let same = basis.promptIDs == turn.promptIDs + earlier && basis.ids == Array(turn.ids[index...])
             && basis.end == turn.end && basis.words == turn.words
         guard same, try LocalTurn.canonical(evidence) == basis.evidence else {
@@ -189,9 +233,9 @@ extension Worker {
     func removing(_ pointer: ReadPointer, from turn: LocalTurn) throws -> LinkEffect {
         guard let link = pointer.link else { throw RPCError(message:"This read has no removable link.") }
         _ = try start()
-        let change: [String:Any] = ["source":link[1],"old":link[2],"new":NSNull()]
-        let data = try exchange("model.run",["prompt":turn.prompt,"max_tokens":turn.limit,"ends":turn.ends,"distribution":true,
-                                             "edits":[["distance":link[0],"changes":[change]]]])
+        var params = Sampling.request(turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling)
+        params["edits"] = [link.edit]
+        let data = try exchange("model.run",params)
         guard let envelope = try JSONSerialization.jsonObject(with:data) as? [String:Any],
               let answer = envelope["result"] as? [String:Any] else { throw RPCError(message:"Missing engine result.") }
         return try LinkEffect(turn:turn,pointer:pointer,words:turn.words,end:turn.end,answer:answer)
