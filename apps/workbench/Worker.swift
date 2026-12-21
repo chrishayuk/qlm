@@ -224,6 +224,7 @@ struct LocalCheckpoint {
     let budget: Int
     let end: Int
     let unknown: Int?
+    let words: [String]
     private let manifestHash: Data
 
     init(_ directory: URL, budget: Int) throws {
@@ -244,6 +245,7 @@ struct LocalCheckpoint {
         manifestHash = Data(SHA256.hash(data:data))
         end = words.count
         unknown = words.lastIndex(of:"<unk>")
+        self.words = words
     }
 
     func verify() throws {
@@ -266,6 +268,8 @@ struct LocalTurn: Identifiable {
     let distribution: Data
     let digest: Data
     let distributionDigest: Data
+    struct Outcome { let id: Int; let label: String; let p: Double }
+    let top: [Outcome]
 
     static func prompt(history: [LocalTurn], input: String) -> String {
         guard let last = history.last else { return input }
@@ -306,6 +310,11 @@ struct LocalTurn: Identifiable {
         evidence = try Self.canonical(graph)
         distribution = try Self.canonical(logs)
         distributionDigest = Data(SHA256.hash(data:distribution))
+        // Display only. The engine has already chosen its output.
+        let names = vocabulary ?? model.words
+        top = logs.indices.sorted { (logs[$0],$1) > (logs[$1],$0) }.prefix(5).map { id in
+            Outcome(id:id,label:id == end ? "〈end〉" : names.indices.contains(id) ? names[id] : "#\(id)",p:exp(logs[id]))
+        }
         var payload = answer
         payload.removeValue(forKey:"settings")
         digest = Data(SHA256.hash(data:try Self.canonical(payload)))

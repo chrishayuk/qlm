@@ -111,6 +111,26 @@ import Foundation
         check("queued request cancelled before it is sent",dropped && answered == true,"")
         await shared.stop()
         try? FileManager.default.removeItem(at:hold.deletingLastPathComponent().deletingLastPathComponent())
+
+        // Checkpoint discovery reads manifests only.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("qlm-scan-" + UUID().uuidString)
+        func place(_ path: String, _ manifest: String, age: TimeInterval) throws {
+            let folder = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+            let file = folder.appendingPathComponent("manifest.json")
+            try Data(manifest.utf8).write(to:file)
+            try FileManager.default.setAttributes([.modificationDate:Date(timeIntervalSinceNow:-age)],ofItemAtPath:file.path)
+        }
+        try place("old/weights",#"{"checkpoint_id":"a","vocab":{},"provenance":{"hashes":{"engine":"e","config":"c","population":"p"},"model":{"readout":{"converged":true}}}}"#,age:60)
+        try place("new",#"{"checkpoint_id":"b","vocab":{},"provenance":{"model":{"readout":{"converged":false},"mixture":{"converged":true}}}}"#,age:1)
+        try place("label",#"{"checkpoint_id":"d","vocab":{},"provenance":{"model":{"note":"readout not converged"}}}"#,age:30)
+        try place("partial","{",age:0)
+        let list = CheckpointFolder.scan(root)
+        check("checkpoints listed newest first",list.map(\.name) == ["new","label","old/weights"],"\(list.map(\.name))")
+        check("convergence and hashes as recorded",list.map(\.fitLabel) == ["NOT CONVERGED (model.readout)","NOT CONVERGED (model.note)","converged"]
+              && list.last?.population == "p" && list.first?.engine == nil,"\(list.map(\.fitLabel))")
+        check("a chosen checkpoint directory lists itself",CheckpointFolder.scan(root.appendingPathComponent("new")).map(\.checkpoint) == ["b"],"")
+        try? FileManager.default.removeItem(at:root)
         if failed > 0 { print("\(failed) failed"); exit(1) }
         print("Transport failure checks passed.")
     }

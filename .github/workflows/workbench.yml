@@ -18,8 +18,8 @@ jobs:
           bash -n build.sh
           plutil -lint Info.plist
           plutil -extract engine raw -o - preview.json
-          common=(Worker.swift Session.swift NativeRead.swift)
-          swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" DEL4.swift Playground.swift History.swift Graph.swift Evidence.swift MessageSelection.swift StudioControls.swift Workbench.swift
+          common=(Worker.swift Session.swift NativeRead.swift Checkpoints.swift)
+          swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" DEL4.swift Playground.swift LocalPlayground.swift History.swift Graph.swift Evidence.swift MessageSelection.swift StudioControls.swift Workbench.swift
           swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" NativeChecks.swift
           swiftc -swift-version 5 -parse-as-library "${common[@]}" FaultChecks.swift -o "$RUNNER_TEMP/FaultChecks"
           perl -e 'alarm 60; exec @ARGV' "$RUNNER_TEMP/FaultChecks"
