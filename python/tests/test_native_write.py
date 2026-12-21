@@ -133,7 +133,8 @@ try:
     assert abs(docs.dist([1]).sum() - 1.) < 1e-12
     # Synthetic contracts only. Verify the fitted head against the independent
     # array reference and check the exact objective against an ordinary session.
-    limits = dict(positions=20, values=1000, iterations=100, trials=30, memory=5, ftol=1e-10, gtol=1e-7)
+    limits = dict(positions=20, values=1000, iterations=100, trials=30, memory=5, ftol=1e-10, gtol=1e-7,
+                  at_limit="fail")
     parts = native()
     train = [[[0, 1], [2, 3]], [[2, 1, 4]]]
     holdout = [[[1, 4, 0]]]
@@ -150,6 +151,8 @@ try:
         if report["criterion"] == "gtol":
             check(report["gradient_inf"] <= limits["gtol"], "gradient tolerance met")
     check(estimate["positions"] == 10 and validation["positions"] == 4, "fit and validation stay separate")
+    undeclared = {k: v for k, v in limits.items() if k != "at_limit"}
+    refused("undeclared at_limit", lambda: native_readout(parts, train, [.1, .1], undeclared))
     refused("graph row budget", lambda: native_readout(parts, train, [.1, .1], dict(limits, positions=9)))
     mem = ExactMemory(stream, V + 1, order=3, discount=0.75, floor=0.01)
     mix = {"exact": {"kind": "log_linear", "k_base": 0.65, "w": 0.35, "floor": 1e-30}, "mask_terms": []}
