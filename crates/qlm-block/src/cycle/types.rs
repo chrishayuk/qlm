@@ -125,6 +125,8 @@ pub enum RefusalReason {
 /// Why a step could not decide what its application is, from the graph it read ([`RefusalReason::Undecided`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Undecided {
+    /// A saved proposal lost its support before execution.
+    IneligibleResult { node: NodeId },
     /// Whether an equivalent held Result may stand for this application could not be decided
     /// ([`super::selection::is_eligible`]).
     Eligibility(super::selection::EligibilityError),
@@ -136,6 +138,9 @@ pub enum Undecided {
 impl std::fmt::Display for Undecided {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Undecided::IneligibleResult { node } => {
+                write!(f, "Result {node} is no longer eligible")
+            }
             Undecided::Eligibility(e) => write!(f, "{e}"),
             Undecided::Ambiguous { first, second } => {
                 write!(

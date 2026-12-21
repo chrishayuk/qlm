@@ -214,7 +214,7 @@ fn the_address_scores_equal_the_array_addressing() {
                 // the Address contract: the same scores, highest first, ties by node id
                 let mut sorted = at.scored(&g, from).unwrap();
                 sorted.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-                assert_eq!(at.address(&mut g, from), sorted);
+                assert_eq!(at.address(&mut g, from).unwrap(), sorted);
                 drop(g);
                 tg.push(&m, seq[t]).unwrap();
             }

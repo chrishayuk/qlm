@@ -49,7 +49,7 @@ fn typed_scores_preserve_candidate_identity_and_refuse_ambiguous_rows() {
     };
     assert_eq!(candidates.groups(&g).unwrap(), vec![vec![1, 5], vec![4]]);
     let a = Typed { candidates, row: t };
-    assert_eq!(a.address(&mut g, 1), vec![(1, 1.), (4, 1.)]);
+    assert_eq!(a.address(&mut g, 1).unwrap(), vec![(1, 1.), (4, 1.)]);
     assert_eq!(a.scores(&g, 0).unwrap(), vec![(4, 1.), (1, 0.)]);
     assert!(Typed {
         candidates: TypedNodes::All(kind),
@@ -75,7 +75,7 @@ fn kernels_and_windows() {
         bias: Bias::None,
         kernel: Kernel::NegSquaredDistance,
     };
-    assert_eq!(a.address(&mut g, 6), vec![(5, -1.), (4, -4.)]);
+    assert_eq!(a.address(&mut g, 6).unwrap(), vec![(5, -1.), (4, -4.)]);
     let m = Matrix::new(3, 2, vec![0., 0., 1., 2., 2., 3.]).unwrap();
     let b = Bilinear {
         query: Query::Vector(&[0.5, -1.]),
@@ -127,7 +127,7 @@ fn bounded_walk_combines_after_expanding_excluded_intermediates() {
         through: None,
         scoring: EdgeScore::Weight,
     };
-    assert_eq!(a.address(&mut g, 0), vec![(2, 0.25)]);
+    assert_eq!(a.address(&mut g, 0).unwrap(), vec![(2, 0.25)]);
     assert_eq!(
         Walk {
             combine: Combine::Sum,
@@ -192,7 +192,7 @@ fn equal_values_do_not_collapse_distinct_mentions_or_versions() {
         value: qlm_alu::Value::int(3),
     };
     assert_eq!(
-        equal.address(&mut g, owner),
+        equal.address(&mut g, owner).unwrap(),
         vec![(a, 1.), (b, 1.), (result, 1.)]
     );
     for (start, rel, next) in [
@@ -202,7 +202,10 @@ fn equal_values_do_not_collapse_distinct_mentions_or_versions() {
         (current, previous, old),
         (current, committed, result),
     ] {
-        assert_eq!(Follow { rel }.address(&mut g, start), vec![(next, 1.)]);
+        assert_eq!(
+            Follow { rel }.address(&mut g, start).unwrap(),
+            vec![(next, 1.)]
+        );
     }
     let walk = Walk {
         starts: &[owner],

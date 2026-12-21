@@ -292,6 +292,11 @@ impl Transform for InvokeTransform<'_> {
             super::ScorerError::Eligibility(e) => {
                 StepRefusal::new(RefusalReason::Undecided(Undecided::Eligibility(e)))
             }
+            super::ScorerError::IneligibleResult { node } => {
+                StepRefusal::new(RefusalReason::Undecided(Undecided::IneligibleResult {
+                    node,
+                }))
+            }
             other => invalid(&other.to_string()),
         })?;
         let cap = (self.caps.iter())

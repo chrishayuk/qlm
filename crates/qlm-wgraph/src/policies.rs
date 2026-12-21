@@ -535,8 +535,8 @@ impl ReadAddress for Walk<'_> {
 macro_rules! address {
     ($policy:ty) => {
         impl Address for $policy {
-            fn address(&self, g: &mut Graph, from: NodeId) -> Scores {
-                self.scores(g, from).unwrap_or_default()
+            fn address(&self, g: &mut Graph, from: NodeId) -> Result<Scores, StateError> {
+                self.scores(g, from)
             }
         }
     };

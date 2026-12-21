@@ -504,8 +504,15 @@ fn propose_for(
         let tr = transforms[ti];
         let k = tr.kind().index();
         let allowance = cfg.max_work[k].saturating_sub(work[k]);
-        let proposed =
-            (tr.propose(g, t, at, &cfg.step, allowance)).map_err(ProposalError::Transform)?;
+        let proposed = match tr.propose(g, t, at, &cfg.step, allowance) {
+            // An expired operand invalidates this extension only. Malformed
+            // dependencies and other scorer failures still abort the search.
+            Err(super::TransformError::Scorer(super::ScorerError::IneligibleResult { .. })) => {
+                cut.undecided += 1;
+                continue;
+            }
+            other => other.map_err(ProposalError::Transform)?,
+        };
         work[k] = work[k].saturating_add(proposed.work);
         cut.unexamined += proposed.unexamined;
         if proposed.spent || proposed.work > allowance {

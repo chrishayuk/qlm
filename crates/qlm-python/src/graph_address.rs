@@ -35,7 +35,7 @@ impl PyLift {
             table: table.inner.clone(),
         }
     }
-    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> Scored {
+    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
         let (q, k) = (graph.tid(&self.q), graph.tid(&self.k));
         let a = g::Lift {
             q,
@@ -43,6 +43,7 @@ impl PyLift {
             table: &self.table,
         };
         a.address(&mut graph.inner, from_node)
+            .map_err(crate::graph_state::state_err)
     }
 }
 
@@ -66,7 +67,7 @@ impl PyLiftTyped {
             table: table.inner.clone(),
         }
     }
-    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> Scored {
+    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
         let (q, k) = (graph.tid(&self.q), graph.tid(&self.k));
         let a = g::LiftTyped {
             q,
@@ -74,6 +75,7 @@ impl PyLiftTyped {
             table: &self.table,
         };
         a.address(&mut graph.inner, from_node)
+            .map_err(crate::graph_state::state_err)
     }
 }
 
@@ -91,10 +93,12 @@ impl PySame {
     fn new(q: String, k: String) -> Self {
         PySame { q, k }
     }
-    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> Scored {
+    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
         match (graph.known(&self.q), graph.known(&self.k)) {
-            (Some(q), Some(k)) => g::Same { q, k }.address(&mut graph.inner, from_node),
-            _ => Vec::new(),
+            (Some(q), Some(k)) => g::Same { q, k }
+                .address(&mut graph.inner, from_node)
+                .map_err(crate::graph_state::state_err),
+            _ => Ok(Vec::new()),
         }
     }
 }
@@ -115,14 +119,15 @@ impl PyHasValue {
             value: exact(value)?,
         })
     }
-    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> Scored {
+    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
         match graph.known(&self.k) {
             Some(k) => g::HasValue {
                 k,
                 value: self.value.clone(),
             }
-            .address(&mut graph.inner, from_node),
-            None => Vec::new(),
+            .address(&mut graph.inner, from_node)
+            .map_err(crate::graph_state::state_err),
+            None => Ok(Vec::new()),
         }
     }
 }
@@ -139,10 +144,12 @@ impl PyFollow {
     fn new(rel: String) -> Self {
         PyFollow { rel }
     }
-    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> Scored {
+    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
         match graph.known(&self.rel) {
-            Some(rel) => g::Follow { rel }.address(&mut graph.inner, from_node),
-            None => Vec::new(),
+            Some(rel) => g::Follow { rel }
+                .address(&mut graph.inner, from_node)
+                .map_err(crate::graph_state::state_err),
+            None => Ok(Vec::new()),
         }
     }
 }
@@ -159,10 +166,12 @@ impl PyBack {
     fn new(rel: String) -> Self {
         PyBack { rel }
     }
-    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> Scored {
+    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
         match graph.known(&self.rel) {
-            Some(rel) => g::Back { rel }.address(&mut graph.inner, from_node),
-            None => Vec::new(),
+            Some(rel) => g::Back { rel }
+                .address(&mut graph.inner, from_node)
+                .map_err(crate::graph_state::state_err),
+            None => Ok(Vec::new()),
         }
     }
 }

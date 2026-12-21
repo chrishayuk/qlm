@@ -108,7 +108,7 @@ fn unseen_program_is_addressed_by_content_and_executed() {
         work: 256,
         store_bits: 4096,
     };
-    let nodes = address.address(&mut g, goal);
+    let nodes = address.address(&mut g, goal).unwrap();
     assert_eq!(nodes.len(), 1);
     let candidates = capability_candidates(
         &g,

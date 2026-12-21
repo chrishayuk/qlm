@@ -13,10 +13,10 @@ use crate::basics::{NodeId, TypeId};
 use crate::{Graph, LiftTable};
 use qlm_alu::Value as Exact;
 
-/// One addressing mechanism.
-pub trait Address {
+/// A successful query may have no matches. A refused query preserves its typed error.
+pub trait Address<E = crate::StateError> {
     /// Scores nodes for the query node `from`, highest first, ties by node id.
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)>;
+    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, E>;
 }
 
 /// Statistical addressing: `from`'s q-features meet earlier nodes' k-features through a lift table
@@ -28,8 +28,12 @@ pub struct Lift<'a> {
 }
 
 impl Address for Lift<'_> {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
-        g.address_from(from, self.q, self.k, self.table)
+    fn address(
+        &self,
+        g: &mut Graph,
+        from: NodeId,
+    ) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
+        checked_scores(g.address_from(from, self.q, self.k, self.table))
     }
 }
 
@@ -40,15 +44,19 @@ pub struct Same {
 }
 
 impl Address for Same {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
+    fn address(
+        &self,
+        g: &mut Graph,
+        from: NodeId,
+    ) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
         let Some(v) = g.attr(from, self.q).cloned() else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        g.with_attr(self.k, &v)
+        Ok(g.with_attr(self.k, &v)
             .into_iter()
             .filter(|&n| n != from)
             .map(|n| (n, 1.0))
-            .collect()
+            .collect())
     }
 }
 
@@ -59,11 +67,15 @@ pub struct HasValue {
 }
 
 impl Address for HasValue {
-    fn address(&self, g: &mut Graph, _from: NodeId) -> Vec<(NodeId, f64)> {
-        g.with_attr(self.k, &self.value)
+    fn address(
+        &self,
+        g: &mut Graph,
+        _from: NodeId,
+    ) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
+        Ok(g.with_attr(self.k, &self.value)
             .into_iter()
             .map(|n| (n, 1.0))
-            .collect()
+            .collect())
     }
 }
 
@@ -73,13 +85,17 @@ pub struct Follow {
 }
 
 impl Address for Follow {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
-        sorted(
+    fn address(
+        &self,
+        g: &mut Graph,
+        from: NodeId,
+    ) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
+        checked_scores(sorted(
             g.edges(from, self.rel)
                 .into_iter()
                 .map(|e| (e.dst, e.weight))
                 .collect(),
-        )
+        ))
     }
 }
 
@@ -89,14 +105,27 @@ pub struct Back {
 }
 
 impl Address for Back {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
-        sorted(
+    fn address(
+        &self,
+        g: &mut Graph,
+        from: NodeId,
+    ) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
+        checked_scores(sorted(
             g.incoming(from, self.rel)
                 .into_iter()
                 .map(|n| (n, 1.0))
                 .collect(),
-        )
+        ))
     }
+}
+
+pub(crate) fn checked_scores(
+    scores: Vec<(NodeId, f64)>,
+) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
+    if scores.iter().any(|(_, s)| !s.is_finite()) {
+        return Err(crate::StateError::Weight);
+    }
+    Ok(scores)
 }
 
 /// Merges repeated nodes (scores summed in order) and sorts: highest first, ties by id.

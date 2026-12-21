@@ -561,7 +561,7 @@ fn the_address_over_capability_nodes_ranks_them_and_reads_nothing_else() {
         store_bits: 1 << 12,
     };
     let goal = t.goal;
-    let out = a.address(&mut t.g, goal);
+    let out = a.address(&mut t.g, goal).unwrap();
     assert_eq!(fingerprint(&t.g), before, "addressing writes nothing");
     assert_eq!(out.len(), t.cands.nodes.len());
     assert!(out
@@ -578,10 +578,13 @@ fn the_address_over_capability_nodes_ranks_them_and_reads_nothing_else() {
         .max_by(|&i, &j| s[i].total_cmp(&s[j]).then(j.cmp(&i)))
         .unwrap();
     assert_eq!(out[0].0, t.cands.nodes[best]);
-    // a graph whose nodes the library cannot resolve addresses nothing
+    // a graph whose nodes the library cannot resolve returns a candidate error
     let n = t.g.add_node(NodeKind::Capability, observed()).unwrap();
     t.g.set_model_ref(n, qlm_wgraph::ModelRef([9; 32])).unwrap();
-    assert!(a.address(&mut t.g, goal).is_empty());
+    assert!(matches!(
+        a.address(&mut t.g, goal),
+        Err(ScorerError::Candidates(_))
+    ));
     assert!(matches!(
         a.scores(&t.g, goal),
         Err(ScorerError::Candidates(_))
@@ -718,7 +721,7 @@ fn graph_scores_ignore_expired_evidence_and_refuse_dependency_cycles() {
         store_bits: 1 << 12,
     };
     assert_eq!(
-        address.scores(g, task.goal),
+        address.address(g, task.goal),
         Err(ScorerError::Eligibility(
             selection::EligibilityError::Cycle { node: r }
         ))

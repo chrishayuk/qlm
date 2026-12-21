@@ -8,14 +8,25 @@ kinds of evidence.
 ## The contract (`qlm_wgraph::address`)
 
 ```rust
-pub trait Address {
+pub trait Address<E = StateError> {
     /// Scores nodes for the query node `from`, highest first, ties by node id.
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)>;
+    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, E>;
 }
-pub fn normalise(scored: &[(NodeId, f64)], norm: Norm) -> Vec<(NodeId, f64)>; // Raw | Sum | Softmax{temperature} | TopK(k)
+pub fn normalise(scored: &[(NodeId, f64)], norm: Norm) -> Result<Vec<(NodeId, f64)>, String>; // Raw | Sum | Softmax{temperature} | TopK(k)
 ```
 
 Scores are unnormalised and deterministic. Turning them into read weights is one shared step, `normalise`.
+
+A successful query can return an empty list. A refused query returns a typed error.
+Rust callers must now handle the result. The Python bindings raise on scoring errors.
+Capability addressing preserves candidate resolution and eligibility errors separately.
+A stale Invoke extension counts as an undecided cut. Other branches can continue.
+A malformed dependency still fails the query.
+
+Whole-graph `state_features` now counts the same valued, eligible operands that invocation
+can use. Rejected and valueless quantities and stale results previously affected these
+counts. This changes features exposed by the Python binding and can change fitted tables
+and predictions on graphs containing those nodes. Counts on fully eligible graphs are unchanged.
 
 ## Implementations
 

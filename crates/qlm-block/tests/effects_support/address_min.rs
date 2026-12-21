@@ -31,11 +31,12 @@ fn equal_names_leave_two_occurrences_and_no_unique_referent() {
             q: name,
             k: occurrence,
         }
-        .address(&mut g, tokens[2]);
+        .address(&mut g, tokens[2])
+        .unwrap();
         assert_eq!(hits, [(tokens[0], 1.), (tokens[1], 1.)]);
         let mut candidates = vec![];
         for (token, w) in hits {
-            let bound = Follow { rel: denotes }.address(&mut g, token);
+            let bound = Follow { rel: denotes }.address(&mut g, token).unwrap();
             assert_eq!(bound.len(), 1);
             candidates.push((bound[0].0, w));
         }
@@ -47,21 +48,27 @@ fn equal_names_leave_two_occurrences_and_no_unique_referent() {
     let role = g.types.id("speaker");
     for (i, &target) in toms.iter().enumerate() {
         g.set_edge(tokens[2], role, target, 1.).unwrap();
-        let supported = Follow { rel: role }.address(&mut g, tokens[2]);
+        let supported = Follow { rel: role }.address(&mut g, tokens[2]).unwrap();
         assert_eq!(supported, [(target, 1.)]);
         assert_eq!(
-            Back { rel: denotes }.address(&mut g, supported[0].0),
+            Back { rel: denotes }
+                .address(&mut g, supported[0].0)
+                .unwrap(),
             [(tokens[1 - i], 1.)]
         );
     }
     g.remove_edges(tokens[2], role).unwrap();
-    assert!(Follow { rel: role }.address(&mut g, tokens[2]).is_empty());
+    assert!(Follow { rel: role }
+        .address(&mut g, tokens[2])
+        .unwrap()
+        .is_empty());
     assert_eq!(
         Same {
             q: name,
             k: occurrence
         }
-        .address(&mut g, tokens[2]),
+        .address(&mut g, tokens[2])
+        .unwrap(),
         [(tokens[0], 1.), (tokens[1], 1.)]
     );
     // Renaming one mention changes the lexical hit, without replacing its referent.
@@ -71,11 +78,12 @@ fn equal_names_leave_two_occurrences_and_no_unique_referent() {
             q: name,
             k: occurrence
         }
-        .address(&mut g, tokens[2]),
+        .address(&mut g, tokens[2])
+        .unwrap(),
         [(tokens[0], 1.)]
     );
     assert_eq!(
-        Follow { rel: denotes }.address(&mut g, tokens[1]),
+        Follow { rel: denotes }.address(&mut g, tokens[1]).unwrap(),
         [(toms[0], 1.)]
     );
 }
@@ -93,14 +101,14 @@ fn inverse_lookup_resolves_the_object_version_before_filtering_the_holder() {
     }
     // Two simultaneously true facts are not competing explanations.
     assert_eq!(
-        Back { rel: owner }.address(&mut g, people[0]),
+        Back { rel: owner }.address(&mut g, people[0]).unwrap(),
         [(old, 1.), (unchanged, 1.)]
     );
     let new = observe(&mut g, &t, objects[0], State::Unknown, observed(), 16).unwrap();
     g.add_edge(new, owner, people[1], 1.).unwrap();
     // Negative control: traversing the inverse index alone still finds the stale fact.
     assert_eq!(
-        Back { rel: owner }.address(&mut g, people[0]),
+        Back { rel: owner }.address(&mut g, people[0]).unwrap(),
         [(old, 1.), (unchanged, 1.)]
     );
     // Discover the scope from the graph, without preselecting objects by owner.
@@ -111,6 +119,7 @@ fn inverse_lookup_resolves_the_object_version_before_filtering_the_holder() {
     }
     let current: Vec<_> = Follow { rel: member }
         .address(&mut g, scope)
+        .unwrap()
         .into_iter()
         .map(|(o, _)| o)
         .map(|o| current_node(&g, &t, o).unwrap().unwrap())
@@ -120,13 +129,13 @@ fn inverse_lookup_resolves_the_object_version_before_filtering_the_holder() {
         let hits: Vec<_> = current
             .iter()
             .copied()
-            .filter(|&v| Follow { rel: owner }.address(&mut g, v) == [(who, 1.)])
+            .filter(|&v| Follow { rel: owner }.address(&mut g, v).unwrap() == [(who, 1.)])
             .collect();
         assert_eq!(hits, [expected]);
     }
     assert_eq!(versions(&g, &t, objects[0]).unwrap(), [old, new]);
     assert_eq!(
-        Follow { rel: owner }.address(&mut g, old),
+        Follow { rel: owner }.address(&mut g, old).unwrap(),
         [(people[0], 1.)]
     );
     assert_eq!(versions(&g, &t, objects[1]).unwrap(), [unchanged]);
@@ -162,8 +171,8 @@ fn identical_answers_do_not_revalidate_a_superseded_operand() {
     let back = Back {
         rel: t.derived_from,
     };
-    assert!(back.address(&mut g, visible).is_empty());
-    assert_eq!(back.address(&mut g, fixed), [(old, 1.)]);
+    assert!(back.address(&mut g, visible).unwrap().is_empty());
+    assert_eq!(back.address(&mut g, fixed).unwrap(), [(old, 1.)]);
     let Applied::Answer {
         result: new,
         value: now,
@@ -173,9 +182,9 @@ fn identical_answers_do_not_revalidate_a_superseded_operand() {
     };
     assert_eq!(now, prior);
     assert_ne!(old, new);
-    assert_eq!(back.address(&mut g, fixed), [(old, 1.), (new, 1.)]);
-    assert_eq!(back.address(&mut g, visible), [(new, 1.)]);
-    assert_eq!(back.address(&mut g, first), [(old, 1.)]);
+    assert_eq!(back.address(&mut g, fixed).unwrap(), [(old, 1.), (new, 1.)]);
+    assert_eq!(back.address(&mut g, visible).unwrap(), [(new, 1.)]);
+    assert_eq!(back.address(&mut g, first).unwrap(), [(old, 1.)]);
     for (result, left) in [(old, first), (new, visible)] {
         assert_eq!(
             g.provenance(result).unwrap().by,

@@ -88,9 +88,7 @@ impl DenseBilinear<'_> {
 }
 
 impl Address for DenseBilinear<'_> {
-    /// [`DenseBilinear::scores`]; an addresser that does not fit the graph (an undeclared type, maps of the wrong
-    /// shape, a score that overflows) addresses nothing. Call [`DenseBilinear::check`] or [`DenseBilinear::scores`] to see why.
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
-        self.scores(g, from).unwrap_or_default()
+    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
+        self.scores(g, from)
     }
 }

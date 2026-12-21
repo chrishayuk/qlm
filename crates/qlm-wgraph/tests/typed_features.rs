@@ -52,7 +52,8 @@ fn typed_nodes_are_scored_as_token_nodes_are() {
         k: val,
         table: &lift,
     }
-    .address(&mut g, qn);
+    .address(&mut g, qn)
+    .unwrap();
     assert_eq!(via_contract, vec![(r0, 2.0), (r1, 2.0)]);
     // Token addressing does not see typed features.
     assert!(g.address_from(qn, w, val, &lift).is_empty());
@@ -150,4 +151,14 @@ fn regions_release_and_reindex_typed_features() {
         g.address_typed(qn, w, val, &lift),
         vec![(kept, 8.0), (r0, 2.0), (r1, 2.0)]
     );
+}
+
+#[test]
+fn lift_overflow_is_distinct_from_no_match() {
+    let (mut g, qn, [r0, r1, _], lift, q, k) = setup();
+    let address = LiftTyped { q, k, table: &lift };
+    assert_eq!(address.address(&mut g, r1), Ok(vec![]));
+    g.budgets.max_addr = 1;
+    g.set_features(r0, k, &[(5, -f64::MAX)]).unwrap();
+    assert_eq!(address.address(&mut g, qn), Err(StateError::Weight));
 }

@@ -50,13 +50,31 @@ fn saved_proposals_cannot_consume_expired_support() {
             .apply(&mut g, &t, &at, &saved, &bounds, 10000)
             .unwrap_err();
         assert_eq!(err.work, 0);
-        assert!(propose(&g).is_err());
+        assert_eq!(
+            err.reason,
+            RefusalReason::Undecided(Undecided::IneligibleResult { node: r })
+        );
+        assert!(
+            matches!(propose(&g), Err(TransformError::Scorer(ScorerError::IneligibleResult {node})) if node==r)
+        );
         assert_eq!(fingerprint(&g), before);
         g.set_attr(source, expired, Value::Bool(false)).unwrap();
         let applied = transform
             .apply(&mut g, &t, &at, &saved, &bounds, 10000)
             .unwrap();
         assert_eq!(value(&g, &t, applied.results[0]), Some(9));
+        g.add_edge(r, t.quantity.derived_from, r, 1.0).unwrap();
+        let before = fingerprint(&g);
+        let err = transform
+            .apply(&mut g, &t, &at, &saved, &bounds, 10000)
+            .unwrap_err();
+        assert_eq!(
+            err.reason,
+            RefusalReason::Undecided(Undecided::Eligibility(selection::EligibilityError::Cycle {
+                node: r
+            }))
+        );
+        assert_eq!(fingerprint(&g), before);
     }
 }
 
@@ -119,4 +137,105 @@ fn scoring_requires_live_step_outputs_and_reports_dependency_cycles() {
         ))
     );
     assert_eq!(score(&g, &independent).unwrap(), baseline);
+}
+
+#[test]
+fn state_counts_only_valued_live_operands() {
+    use qlm_block::invoke::state_features;
+    let (mut g, t) = graph();
+    quantity(&mut g, &t, 3);
+    let baseline = state_features(&g, &t.quantity).unwrap();
+    assert_eq!(baseline, ["state:quantities=1", "state:results=0"]);
+    let missing = g.add_node(NodeKind::Quantity, observed()).unwrap();
+    let rejected = g.types.id(REJECTED);
+    let other = quantity(&mut g, &t, 4);
+    g.set_attr(other, rejected, Value::Bool(true)).unwrap();
+    assert_eq!(state_features(&g, &t.quantity).unwrap(), baseline);
+    g.set_attr(missing, t.quantity.value, Value::Bool(true))
+        .unwrap();
+    assert_eq!(
+        state_features(&g, &t.quantity).unwrap(),
+        ["state:quantities=2", "state:results=0", "state:bool-values"]
+    );
+}
+
+#[test]
+fn one_expired_branch_does_not_abort_its_live_sibling() {
+    use qlm_wgraph::{basics::NodeId, Graph};
+    struct ExpireFirst<'a>(InvokeTransform<'a>, std::cell::Cell<bool>);
+    impl Transform for ExpireFirst<'_> {
+        fn kind(&self) -> Kind {
+            Kind::Invoke
+        }
+        fn scorer(&self) -> &dyn Scorer {
+            self.0.scorer()
+        }
+        fn propose(
+            &self,
+            g: &Graph,
+            t: &CycleTypes,
+            at: &Partial,
+            b: &StepBounds,
+            w: u64,
+        ) -> Result<Proposed, TransformError> {
+            self.0.propose(g, t, at, b, w)
+        }
+        fn apply(
+            &self,
+            g: &mut Graph,
+            t: &CycleTypes,
+            at: &Partial,
+            p: &Proposal,
+            b: &StepBounds,
+            w: u64,
+        ) -> Result<Applied, StepRefusal> {
+            let applied = self.0.apply(g, t, at, p, b, w)?;
+            if !self.1.replace(true) {
+                let expired = g.types.id(selection::names::EXPIRED);
+                g.set_attr(applied.results[0], expired, Value::Bool(true))
+                    .unwrap();
+            }
+            Ok(applied)
+        }
+    }
+    let (mut g, t) = graph();
+    let inputs = [2, 3, 7].map(|v| quantity(&mut g, &t, v));
+    let caps = caps(&["arithmetic.add"]);
+    let alu = alu();
+    let score = uniform(1);
+    let tr = ExpireFirst(
+        InvokeTransform {
+            caps: &caps,
+            alu: &alu,
+            binding: Binding::Exhaustive {
+                bound: None,
+                scorer: &score,
+            },
+        },
+        false.into(),
+    );
+    let goal = |_: &Graph, _: &CycleTypes, _: &[NodeId], at: &Partial| {
+        if at.depth() == 2 {
+            Verdict::Accept
+        } else {
+            Verdict::Continue
+        }
+    };
+    let out = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &goal,
+        &config(2, 32, Bindings::Distinct),
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.status, Status::Reached);
+    assert!(!out.chains.is_empty());
+    assert!(
+        matches!(out.completeness,Completeness::Cut(ref cuts) if cuts.contains(&CutBy::Undecided{refused:1}))
+    );
 }

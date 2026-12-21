@@ -20,7 +20,7 @@ fn one(g: &mut Graph, from: NodeId, rel: TypeId) -> NodeId {
     }
     .scores(g, from)
     .unwrap();
-    assert_eq!(hits, Follow { rel }.address(g, from));
+    assert_eq!(hits, Follow { rel }.address(g, from).unwrap());
     let [(node, _)] = hits[..] else {
         panic!("a role must identify one node")
     };

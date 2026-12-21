@@ -189,8 +189,7 @@ impl Scorer for AddressScorer<'_> {
 
 /// **An [`Address`] over the Capability nodes**: from the query node (the goal), every candidate Capability node,
 /// scored by the fitted table's log-probability given the whole graph's state ([`CapabilityAddress::score_graph`]),
-/// highest first, ties by node id. A graph whose Capability nodes the library cannot resolve addresses nothing
-/// (call [`capability_candidates`] to see why).
+/// highest first, ties by node id. A graph whose Capability nodes the library cannot resolve returns a candidate error.
 pub struct CapabilityNodes<'a> {
     pub table: &'a CapabilityAddress,
     pub library: &'a ModelLibrary,
@@ -224,9 +223,9 @@ impl CapabilityNodes<'_> {
     }
 }
 
-impl Address for CapabilityNodes<'_> {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
-        self.scores(g, from).unwrap_or_default()
+impl Address<ScorerError> for CapabilityNodes<'_> {
+    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, ScorerError> {
+        self.scores(g, from)
     }
 }
 

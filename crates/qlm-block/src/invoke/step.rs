@@ -346,9 +346,10 @@ pub fn operands(
     Ok(out)
 }
 
-/// Features of the typed state: how many quantities and results it holds (capped), and which
-/// kinds of value. Caller-declared constants and entity state versions are not part of the problem's quantities
-/// and are not counted.
+/// Counts and value kinds follow the live operand set used by invocation.
+/// Unlike raw node counts, these exclude valueless or rejected quantities and
+/// stale results. Tables fitted on such graphs may therefore score differently.
+/// Counts are capped. Constants and entity state versions are excluded.
 pub fn state_features(g: &Graph, t: &QuantityTypes) -> Result<Vec<String>, EligibilityError> {
     let nodes = operand_nodes(g, t)?;
     Ok(state_features_of(g, t, &nodes.inputs, &nodes.results))
