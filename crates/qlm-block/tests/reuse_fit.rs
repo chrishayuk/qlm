@@ -194,8 +194,10 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     let mut at = rows.iter();
     let mut kinds = std::collections::BTreeSet::new();
     for doc in &docs {
+        // a session of exactly the document's length admits the read at the last position
+        let size = doc.iter().map(|x| x.len() + 1).sum();
         let mut s = composition
-            .session(&model, Policy::Threshold, 64)
+            .session(&model, Policy::Threshold, size)
             .unwrap()
             .with_allowance(allowance);
         let mut base = before.session(&plain, Policy::Threshold, 64).unwrap();
@@ -214,6 +216,7 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
             kinds.insert(p.kind);
             s.push_unscored_from(t, Mode::Observed).unwrap();
         }
+        s.next_log_probs().unwrap();
         assert!(s.replay_difference().unwrap().is_none());
     }
     assert!(at.next().is_none());
