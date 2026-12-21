@@ -36,6 +36,7 @@ struct Studio: View {
     let toggleTemporary: (() -> Void)?
     @State var presenting = false
     @State var benchmarking = false
+    @State var talking = false
     let change: (HistoryItem,ChatCommand) -> Void
     @EnvironmentObject var hub: MenuHub
     @State var query = ""
@@ -69,6 +70,8 @@ struct Studio: View {
         Group {
         if presenting {
             Playground(lane:left,turns:turns,model:doc.model) { presenting = false }
+        } else if talking {
+            LocalPlayground { talking = false }
         } else if benchmarking {
             PrefixDiagnostics { benchmarking = false }
         } else {
@@ -140,7 +143,7 @@ struct Studio: View {
     }
 
     func perform(_ command: Shortcut) {
-        presenting = false; benchmarking = false
+        presenting = false; benchmarking = false; talking = false
         switch command {
         case .newChat: if !locked { switchChat(nil) } else { error = "Finish or stop generation before starting a new chat." }
         case .search: query = ""; sheet = "Search"

@@ -59,6 +59,10 @@ extension Studio {
             HStack(spacing:3) {
                 tab("Chat","bubble.left")
                 tab("Inspect","point.3.connected.trianglepath.dotted")
+                Button { talking = true } label: {
+                    Label("Models",systemImage:"cpu").font(.system(size:13,weight:.medium))
+                        .foregroundStyle(.secondary).padding(.horizontal,13).frame(height:29)
+                }.disabled(locked).help("Load a local checkpoint and talk to it")
             }.padding(3).background(.white.opacity(0.045),in:Capsule())
         }.buttonStyle(.plain).padding(.horizontal,20).frame(height:60)
     }
