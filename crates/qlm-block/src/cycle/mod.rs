@@ -64,11 +64,11 @@ pub use types::{
     RefusalClass, RefusalReason, Rejection, Scope, Status, StepBounds, StepRecord, StepRefusal,
     Template, TemplateStep, Transform, Undecided, Verdict, Version,
 };
-pub(crate) use writes::write_sequence;
 pub use writes::{
     apply_operator_writes as apply_writes, join_scoped, AppliedWrites, GraphWrite, Place,
     WriteRefusal, ENTITY_WORD,
 };
+pub(crate) use writes::{write_occurrence_lists, write_sequence};
 
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
