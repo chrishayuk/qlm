@@ -410,3 +410,25 @@ fn a_reified_hop_contributes_once_per_value_edge_with_the_selected_edge_score() 
     g.remove_edges(vs[0].0, value_of).unwrap();
     assert!(walk.scores(&g, holder).unwrap().is_empty());
 }
+
+#[test]
+fn preceding_tokens_are_nearest_first_and_a_pending_position_follows_the_last() {
+    let mut g = fixture();
+    let two = Preceding { most: 2 };
+    assert_eq!(two.scores(&g, 4).unwrap(), [(3, 0.), (2, -1.)]);
+    assert_eq!(two.scores(&g, 1).unwrap(), [(0, 0.)]);
+    assert!(two.scores(&g, 0).unwrap().is_empty());
+    assert!(Preceding { most: 0 }.scores(&g, 4).unwrap().is_empty());
+    assert_eq!(two.scores(&g, 99), Err(StateError::NoNode(99)));
+    let provenance = Provenance {
+        mode: Mode::Statistical,
+        by: None,
+        op: String::new(),
+    };
+    let at = g.add_node(NodeKind::Result, provenance).unwrap();
+    assert_eq!(two.scores(&g, at).unwrap(), [(6, 0.), (5, -1.)]);
+    assert_eq!(two.address(&mut g, at), two.scores(&g, at));
+    let rel = g.types.id(sequence::PRECEDES);
+    g.remove_edges(0, rel).unwrap();
+    assert!(matches!(two.scores(&g, at), Err(StateError::Malformed(_))));
+}
