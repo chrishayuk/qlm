@@ -4,6 +4,29 @@
 use super::*;
 
 impl NumericStep {
+    /// Check before upstream reads populate any caches, and again at the
+    /// write boundary where earlier steps may have consumed room.
+    pub(in crate::compose) fn read_target(&self, g: &Graph) -> Result<Option<NodeId>, String> {
+        let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
+        if self.spell.open(g).is_some() {
+            return Ok(None);
+        }
+        let Some(&newest) = g.token_nodes().last() else {
+            return Ok(None);
+        };
+        if one(g, newest, NUMERIC_READ).is_some() || flag(g, newest, NUMERIC_CONTINUES) {
+            return Ok(None);
+        }
+        // the read is written on the document's Token nodes: not while the caller holds a region open
+        if g.open_regions() > 0 {
+            return Err("the numeric read while a region is open on the document graph".into());
+        }
+        // room for the read's mark and its offer edge, before anything is derived or written
+        dense_room(g, 1)?;
+        g.room_for(0, &[(newest, 1)]).map_err(e)?;
+        Ok(Some(newest))
+    }
+
     /// The said values a Goal offers, read from its `candidate` edges.
     pub(super) fn values(&self, g: &Graph, goal: NodeId) -> Vec<(String, f64)> {
         match QuantityTypes::lookup(g) {
@@ -110,22 +133,9 @@ impl NumericStep {
         written: &mut crate::cycle::AppliedWrites,
     ) -> Result<bool, String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
-        if self.spell.open(g).is_some() {
-            return Ok(false);
-        }
-        let Some(&newest) = g.token_nodes().last() else {
+        let Some(newest) = self.read_target(g)? else {
             return Ok(false);
         };
-        if one(g, newest, NUMERIC_READ).is_some() || flag(g, newest, NUMERIC_CONTINUES) {
-            return Ok(false);
-        }
-        // the read is written on the document's Token nodes: not while the caller holds a region open
-        if g.open_regions() > 0 {
-            return Err("the numeric read while a region is open on the document graph".into());
-        }
-        // room for the read's mark and its offer edge, before anything is derived or written
-        dense_room(g, 1)?;
-        g.room_for(0, &[(newest, 1)]).map_err(e)?;
         let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;
         let words = self.words(g);
         // the frame, taken once for this word start (by the address table's features and by the read): its closed

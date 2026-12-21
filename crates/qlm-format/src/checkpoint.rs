@@ -131,6 +131,7 @@ impl Checkpoint {
         if !ended {
             return bad("vocab is longer than its stated size");
         }
+        crate::text::check_unique_vocabulary(&vocab).map_err(Error::Format)?;
         let mut arrays = BTreeMap::new();
         let mut ints = BTreeMap::new();
         for (name, m) in obj
@@ -352,6 +353,7 @@ pub(crate) fn write_versioned(
             "array name {k:?} differs from another only in case"
         ));
     }
+    crate::text::check_unique_vocabulary(vocab).map_err(Error::Format)?;
     // a carriage return too: readers in text mode take it as a line end
     if let Some(w) = vocab.iter().find(|w| w.contains(['\n', '\r'])) {
         return bad(format!("vocabulary word {w:?} holds a line end"));

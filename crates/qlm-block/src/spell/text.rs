@@ -71,7 +71,7 @@ impl TextLayer {
         }
     }
 
-    /// A closed vocabulary: a word outside it is `<unk>` (its last occurrence if repeated).
+    /// A closed vocabulary: a word outside it is `<unk>`.
     pub fn closed(vocab: Vec<String>) -> Result<Self, String> {
         Self::closed_named(vocab, SENTENCES_1)
     }
@@ -88,6 +88,7 @@ impl TextLayer {
                 vocab.len()
             ));
         }
+        qlm_format::text::check_unique_vocabulary(&vocab)?;
         let index: HashMap<String, u32> = vocab
             .iter()
             .enumerate()
@@ -251,23 +252,23 @@ impl TextLayer {
         Ok(out)
     }
 
-    /// Ids to text. Closed: every id in 0..=END. Open: base ids and spelled words, other ids
-    /// skipped (see [`SpellVocab::pieces`]).
+    /// Refuse out-of-range ids before interpreting spelling controls.
+    /// Valid unfinished spellings can occur at generation limits.
     pub fn decode(&self, ids: &[u32]) -> Result<String, String> {
+        let size = self.n_ids();
+        let bad: Vec<u32> = ids
+            .iter()
+            .copied()
+            .filter(|&t| t as usize >= size)
+            .take(5)
+            .collect();
+        if !bad.is_empty() {
+            return Err(format!(
+                "ids {bad:?} are outside 0..{size} (END = {})",
+                self.end()
+            ));
+        }
         let Some(sv) = &self.spell else {
-            let bad: Vec<u32> = ids
-                .iter()
-                .copied()
-                .filter(|&t| t > self.end())
-                .take(5)
-                .collect();
-            if !bad.is_empty() {
-                return Err(format!(
-                    "ids {bad:?} are outside 0..{} (END = {})",
-                    self.end(),
-                    self.end()
-                ));
-            }
             return Ok(base_decode(&self.vocab, ids));
         };
         let unk = sv.unk;

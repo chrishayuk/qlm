@@ -207,6 +207,7 @@ impl Graph {
             }
         }
         let t = self.types.id(name);
+        self.mark_write();
         self.state.dense.stores.insert(
             t,
             DenseStore {
@@ -246,6 +247,7 @@ impl Graph {
         if new_row && scope.dense_used.saturating_add(s.width) > scope.budgets.max_dense_values {
             return Err(StateError::Budget("max_dense_values"));
         }
+        self.mark_write();
         let s = self.state.dense.stores.get_mut(&t).expect("checked");
         match s.rows.get(&n) {
             Some(&r) => s.data[r * s.width..(r + 1) * s.width].copy_from_slice(v),

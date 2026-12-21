@@ -9,7 +9,7 @@ use crate::{
 };
 
 // WRRU-004-D prior gives half the mass to counts and splits the
-// balance equally between END and a byte code. Beyond 120 bytes
+// balance equally between END and a byte code. From 120 bytes
 // the per-form mass underflows binary64 and binding must refuse.
 pub(crate) const EMPIRICAL: f64 = 0.5;
 pub(crate) const SPELLING: f64 = 0.25;
@@ -17,7 +17,10 @@ pub(crate) const END_MASS: f64 = 0.25;
 const BYTE_BITS: i32 = 9;
 const ZERO_AT_BYTES: usize = 120;
 pub(crate) fn spelling_mass(word: &str) -> f64 {
-    SPELLING * 2f64.powi(-BYTE_BITS * word.len().min(ZERO_AT_BYTES) as i32)
+    // powi can form the overflowing positive power before taking its
+    // reciprocal. exp2 computes the negative exponent directly.
+    let bits = BYTE_BITS * word.len().min(ZERO_AT_BYTES) as i32;
+    SPELLING * f64::from(-bits).exp2()
 }
 /// A per-document vocabulary binding. The model still executes through the
 /// ordinary composition and session. Record the vocabulary with its rows.
@@ -31,14 +34,10 @@ pub struct Binding {
 impl Read {
     pub(crate) fn check_vocab(&self, vocab: &[String]) -> Result<(), ReadError> {
         self.check(vocab.len() + 1)?;
+        qlm_format::text::check_unique_vocabulary(vocab)
+            .map_err(|_| ReadError::Invalid("duplicate vocabulary word"))?;
         if self.text == crate::spell::SENTENCES_1 {
-            if vocab.iter().any(String::is_empty)
-                || vocab
-                    .iter()
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .len()
-                    != vocab.len()
-            {
+            if vocab.iter().any(String::is_empty) {
                 return Err("invalid vocabulary".into());
             }
             return Ok(());
@@ -46,14 +45,7 @@ impl Read {
         let Some((last, known)) = vocab.split_last() else {
             return Err("empty occurrence vocabulary".into());
         };
-        if last != RESIDUAL
-            || known.iter().any(|s| s.is_empty() || s == RESIDUAL)
-            || known
-                .iter()
-                .collect::<std::collections::BTreeSet<_>>()
-                .len()
-                != known.len()
-        {
+        if last != RESIDUAL || known.iter().any(String::is_empty) {
             return Err("invalid occurrence vocabulary".into());
         }
         Ok(())
@@ -155,4 +147,20 @@ impl Read {
             read,
         }))
     }
+}
+#[test]
+fn representable_spelling_mass_survives_subnormal_range() {
+    for n in 0..=113 {
+        assert_eq!(
+            spelling_mass(&"a".repeat(n)),
+            SPELLING * 2f64.powi(-9 * n as i32)
+        );
+    }
+    for n in 114..=119 {
+        assert_eq!(
+            spelling_mass(&"a".repeat(n)).to_bits(),
+            1u64 << (1072 - 9 * n)
+        );
+    }
+    assert_eq!(spelling_mass(&"π".repeat(60)), 0.);
 }

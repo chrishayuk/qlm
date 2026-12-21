@@ -51,6 +51,7 @@ impl Graph {
                 .insert(n);
         }
         *self.nodes[n].slot(t) = f;
+        self.mark_write();
         Ok(())
     }
 

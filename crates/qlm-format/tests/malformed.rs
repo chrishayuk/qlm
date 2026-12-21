@@ -548,3 +548,33 @@ fn a_leftover_partial_directory_does_not_block_a_write() {
     assert!(left.iter().all(|d| d.join("theirs").exists()));
     assert_eq!(names(&t.0).len(), 64 + 2, "its own directory is gone");
 }
+
+#[test]
+fn duplicate_vocabulary_refused_before_write() {
+    let (tmp, _) = valid("duplicate-write");
+    let out = tmp.0.join("duplicate");
+    let error = write(
+        &out,
+        &BTreeMap::new(),
+        &["a".into(), "a".into()],
+        json!({}),
+        json!({}),
+        json!({}),
+        "now",
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("duplicate vocabulary"),
+        "{error}"
+    );
+    assert!(!out.exists());
+}
+
+#[test]
+fn duplicate_vocabulary_refused_on_open_even_with_valid_hashes() {
+    let (_tmp, ck) = valid("duplicate-open");
+    let bytes = b"a\na\n";
+    fs::write(ck.join("vocab.txt"), bytes).unwrap();
+    edit_manifest(&ck, |m| m["vocab"]["sha256"] = sha256_hex(bytes).into());
+    refused(&ck, "duplicate vocabulary");
+}
