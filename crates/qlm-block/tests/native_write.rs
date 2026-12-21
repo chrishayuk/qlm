@@ -15,10 +15,13 @@
 
 use qlm_block::bench_data::lcg;
 use qlm_block::exact::{ExactConfig, ExactMemory};
+use qlm_block::fit::base::Split;
+use qlm_block::fit::word_associations as associations;
 use qlm_block::mix::ExactMix;
 use qlm_block::model::native_config::EXCLUDED;
 use qlm_block::model::native_config::UNADMITTED_GATED_MIXTURE;
 use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
+use qlm_block::sections::word_associations::NAME as WORD_ASSOCIATIONS;
 use qlm_block::sections::{
     write_native, CompositionStage, Mixture, ModelSections, NativeModel, Sections, FEATURES,
     MODEL_FEATURES, NATIVE_READS,
@@ -375,7 +378,7 @@ fn exact_sections(m: &Model) -> Sections {
 fn read_provenance() -> BTreeMap<String, Value> {
     NATIVE_READS
         .iter()
-        .filter(|&&name| name != qlm_block::occurrence::NAME)
+        .filter(|&&name| name != qlm_block::occurrence::NAME && name != WORD_ASSOCIATIONS)
         .map(|n| {
             let p = json!({"writer": "test", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]});
             ((*n).to_string(), p)
@@ -647,4 +650,143 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
         .enumerate()
         .any(|(i, row)| row != &only_exact[i] && row != &only_occurrences[i]));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A native checkpoint with an exact memory, over words of letters.
+fn associations_parent(dir: &Path) -> (Model, Checkpoint) {
+    let m = with_roles(false, &[], 18);
+    let mut model = parts(&m);
+    let letter = |i: usize| char::from(b'a' + i as u8);
+    model.vocab = (0..m.v)
+        .map(|i| format!("w{}{}", letter(i / 26), letter(i % 26)))
+        .collect();
+    model.vocab[m.v - 1] = "<unk>".into();
+    let out = dir.join("parent");
+    write_with(&model, &exact_sections(&m), &out).unwrap();
+    (m, Checkpoint::open(&out).unwrap())
+}
+
+fn associations_settings() -> associations::Settings {
+    serde_json::from_value(
+        json!({"common": 1, "smoothing": 5.0, "class_smoothing": 1.0, "classes": 2, "rounds": 9,
+        "limits": {"stories": 9, "pairs": 1000, "entries": 6}}),
+    )
+    .unwrap()
+}
+
+/// The table goes from the count to a checkpoint and back unchanged, beside the parent's own parts, and changes no
+/// prediction: no read uses it yet.
+#[test]
+fn word_associations_are_saved_with_their_parent_and_reload() {
+    let dir = tmp("associations");
+    let (m, parent) = associations_parent(&dir);
+    let docs = vec![
+        vec![vec![0, 1, 2], vec![0, 3]],
+        vec![vec![0, 1, 2]],
+        vec![vec![0, 4, 5], vec![4]],
+        vec![vec![0, 1, 6]],
+    ];
+    let settings = associations_settings();
+    let fitted = associations::fit(&parent, &docs, &settings, &|| false).unwrap();
+    assert_eq!(fitted.measured.entries, 6);
+    let text = Split {
+        manifest: "text/population.json".into(),
+        sha256: SOURCE.into(),
+        role: "statistics".into(),
+    };
+    let out = dir.join("child");
+    let save = |parent: &Checkpoint, out: &Path| {
+        associations::save(
+            parent,
+            &fitted,
+            &settings,
+            &text,
+            SOURCE,
+            ENGINE.into(),
+            out,
+            CREATED,
+        )
+    };
+    let id = save(&parent, &out).unwrap();
+    let ck = Checkpoint::open(&out).unwrap();
+    assert_eq!(
+        (ck.id.as_str(), ck.format_version()),
+        (id.as_str(), VERSION_NATIVE)
+    );
+    let read = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(read.word_associations.as_deref(), Some(&fitted.table));
+    for (name, a) in &parent.arrays {
+        assert_eq!(&ck.arrays[name], a, "{name}");
+    }
+    let recorded = Sections::provenance(&ck, WORD_ASSOCIATIONS).unwrap();
+    assert_eq!(recorded["parent"], json!(parent.id));
+    assert_eq!(recorded["text_sha256"], json!(SOURCE));
+    assert_eq!(recorded["settings"]["smoothing"], json!("5.0"));
+    let before = Sections::from_checkpoint(&parent).unwrap();
+    assert_eq!(
+        composed(&m, read, &ck.vocab),
+        composed(&m, before, &parent.vocab)
+    );
+
+    // a parent that has a table already is refused by the fit, and by the writer
+    let again = associations::fit(&ck, &docs, &settings, &|| false);
+    assert!(matches!(again, Err(associations::Refusal::Parent(_))));
+
+    // a changed section is refused by the loader
+    let refused = |change: &dyn Fn(&mut Checkpoint), says: &str| {
+        let mut bad = ck.clone();
+        change(&mut bad);
+        let e = Sections::from_checkpoint(&bad).unwrap_err().to_string();
+        assert!(e.contains(says), "{e} / {says}");
+    };
+    let int = |part: &str| format!("{WORD_ASSOCIATIONS}_{part}");
+    refused(
+        &|c| c.manifest["config"][WORD_ASSOCIATIONS]["limit"] = json!(5),
+        "limit",
+    );
+    refused(
+        &|c| c.manifest["config"][WORD_ASSOCIATIONS]["vocab"] = json!(5),
+        "vocab",
+    );
+    refused(
+        &|c| c.manifest["config"][WORD_ASSOCIATIONS]["classes"] = json!(3),
+        "shape",
+    );
+    refused(
+        &|c| c.manifest["config"][WORD_ASSOCIATIONS]["other"] = json!(1),
+        "unknown field",
+    );
+    refused(
+        &|c| {
+            c.manifest["config"]["requires"] =
+                json!(["exact-memory/1", "mixture/1", "composition/1"])
+        },
+        "word",
+    );
+    refused(&|c| drop(c.ints.remove(&int("stories"))), "stories");
+    refused(
+        &|c| c.arrays.get_mut(&int("lift")).unwrap().data[0] = f64::NAN,
+        "finite",
+    );
+    refused(
+        &|c| match &mut c.ints.get_mut(&int("row")).unwrap().data {
+            qlm_format::IntData::U4(rows) => rows[0] = u32::MAX,
+            _ => unreachable!("rows are u4"),
+        },
+        "entry",
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn a_table_of_another_vocabulary_is_not_written() {
+    let dir = tmp("associations-refuse");
+    let (m, parent) = associations_parent(&dir);
+    let docs = vec![vec![vec![0, 1, 2]], vec![vec![0, 1, 3]]];
+    let fitted = associations::fit(&parent, &docs, &associations_settings(), &|| false).unwrap();
+    let mut sections = exact_sections(&m);
+    sections.word_associations = Some(fitted.table.into());
+    // the parts' own vocabulary has no unknown row
+    assert!(write_with(&parts(&m), &sections, &dir.join("other")).is_err());
+    std::fs::remove_dir_all(&dir).ok();
 }

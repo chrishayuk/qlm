@@ -6,6 +6,7 @@ use qlm_block::compose::{Composition, StepAllowance};
 use qlm_block::fit::base::{self, Split};
 use qlm_block::fit::native::{AtLimit, Limits};
 use qlm_block::fit::reuse::{fit, Kind, Parent, Refusal, Request, Scaled};
+use qlm_block::fit::word_associations::{fit as count, Refusal as CountRefusal, Settings};
 use qlm_block::occurrence::gate::Input;
 use qlm_block::occurrence::reuse::Path as Use;
 use qlm_block::{lexical, Model, Policy, Sections};
@@ -220,6 +221,17 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     assert!([Kind::Earlier, Kind::First, Kind::End]
         .iter()
         .all(|k| kinds.contains(k)));
+
+    // the word associations are counted before a read is fitted over them
+    let associations: Settings = serde_json::from_value(json!({"common": 1, "smoothing": 5.0,
+        "class_smoothing": 1.0, "classes": 2, "rounds": 9,
+        "limits": {"stories": 9, "pairs": 1000, "entries": 6}}))
+    .unwrap();
+    assert!(count(&old, &docs, &associations, &|| false).is_ok());
+    assert!(matches!(
+        count(&ck, &docs, &associations, &|| false),
+        Err(CountRefusal::Parent(_))
+    ));
 
     // refusals before anything is written
     let mut wrong = r.clone();

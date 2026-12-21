@@ -11,6 +11,8 @@
 //! - [`story_read`]: the story read's reads over a corpus of stories and its credit
 //!   ([`crate::story::StoryRead`]: value table and addressing);
 //! - [`embed`]: static word embeddings from corpus statistics (PPMI over positional contexts, truncated SVD);
+//! - [`word_associations`]: which words the stories of a text hold together, against chance, smoothed towards
+//!   [`word_classes`] (k-means over the embedding's rows);
 //! - [`hmm`]: Baum-Welch for the HMM of contextual roles ([`crate::hmm::Hmm`]).
 //!
 //! The readout's objective lives with its forward pass, in [`crate::readout::linear`].
@@ -26,6 +28,8 @@ pub mod relevance;
 pub mod reuse;
 pub mod story_read;
 pub mod values;
+pub mod word_associations;
+pub mod word_classes;
 
 pub mod base;
 pub mod corpus;
