@@ -1,6 +1,8 @@
 //! The lexical form of every Token of a composed session ([`qlm_block::lexical`]).
 use super::*;
-use qlm_block::lexical::{form_of, same_form, vocabulary_entry, FormLimits, Unresolved};
+use qlm_block::lexical::{
+    cause, form_of, same_form, vocabulary_entry, FormLimits, FormlessCause, Unresolved,
+};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::NodeKind;
 
@@ -57,6 +59,8 @@ fn every_resolved_token_has_one_form_and_replay_makes_the_same() {
         assert_eq!(entry_of(end), Some(vocabulary_entry(m.end() as u32)));
         assert_eq!(same_form(&g, spelled_entry, entry), Ok(true));
         assert_eq!(form_of(&g, unknown), Err(Unresolved::NoForm(unknown)));
+        assert_eq!(cause(&g, unknown), Some(FormlessCause::SharedUnknown));
+        assert_eq!(cause(&g, twelve), None);
         assert_eq!(g.nodes_of(NodeKind::Form).len(), 5);
     }
     assert_eq!(s.replay_difference().unwrap(), None);
@@ -94,6 +98,7 @@ fn a_composition_without_a_vocabulary_leaves_a_spelled_word_unresolved() {
         Some(vocabulary_entry(KNOWN))
     );
     assert_eq!(form_of(&g, spelled), Err(Unresolved::NoForm(spelled)));
+    assert_eq!(cause(&g, spelled), Some(FormlessCause::NoTextPolicy));
 }
 
 #[test]
@@ -136,4 +141,32 @@ fn a_checkpoint_whose_unknown_id_and_vocabulary_disagree_does_not_load() {
         e.contains("configured unknown id is 3") && e.contains("names no shared unknown row"),
         "{e}"
     );
+}
+
+/// An alphabet with a symbol the text policy never produces: a word spelled with it is a fault, not an unknown word.
+#[test]
+fn a_spelled_surface_the_text_policy_cannot_produce_is_refused_and_rolled_back() {
+    let m = model();
+    let mut cfg = config(&m);
+    let spell = cfg.spell.as_mut().unwrap();
+    *spell.symbols.last_mut().unwrap() = 'A';
+    let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
+    let s = c.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let c = Composition::from_sections(s, &vocab(&m)).unwrap();
+    let mut s = session(&c, &m);
+    say(&mut s, "12").unwrap();
+    let ids = s.spell().unwrap().vocab().spell("1A").unwrap();
+    let (end, word) = ids.split_last().unwrap();
+    for &id in word {
+        s.push_unscored(id).unwrap();
+    }
+    let before = s.document().graph().clone();
+    let e = s.push_unscored(*end).unwrap_err();
+    assert!(
+        e.contains("\"1A\" is not a surface of the text policy"),
+        "{e}"
+    );
+    let same = before.first_difference(&s.document().graph(), &|_| false);
+    assert_eq!(same, None, "nothing of the refused word's end is left");
+    assert!(s.spelling());
 }

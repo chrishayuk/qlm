@@ -32,6 +32,8 @@ pub const FORM: &str = "lexical.form";
 /// The attribute saying whether a form is in use: absent until it is first retired ([`retirement`]).
 pub const FORM_STATE: &str = "lexical.state";
 const IN_USE: u64 = 0;
+/// The attribute of a Token written without a form: why its word had no identity ([`cause`]).
+pub const CAUSE: &str = "lexical.unresolved";
 /// The domain of a vocabulary entry's content name.
 const ENTRY_DOMAIN: &str = "qlm-vocabulary-entry/1";
 
@@ -304,6 +306,55 @@ pub fn form_of(g: &Graph, token: NodeId) -> Result<NodeId, Unresolved> {
         [e] if g.kind(e.dst) == Some(NodeKind::Form) => Ok(e.dst),
         _ => Err(Unresolved::Malformed(token)),
     }
+}
+
+/// Why a Token could be written without a form. Every other cause is a fault, and the word is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormlessCause {
+    /// Only the shared unknown row is known.
+    SharedUnknown,
+    /// The composition was made without a vocabulary to resolve a spelled word with.
+    NoTextPolicy,
+}
+
+impl FormlessCause {
+    pub const ALL: [Self; 2] = [Self::SharedUnknown, Self::NoTextPolicy];
+    const fn code(self) -> u64 {
+        match self {
+            Self::SharedUnknown => 0,
+            Self::NoTextPolicy => 1,
+        }
+    }
+}
+
+/// Which causes leave an occurrence without a form; any other is returned as the fault it is.
+impl TryFrom<Unresolved> for FormlessCause {
+    type Error = Unresolved;
+    fn try_from(e: Unresolved) -> Result<Self, Unresolved> {
+        match e {
+            Unresolved::SharedUnknown => Ok(Self::SharedUnknown),
+            Unresolved::NoTextPolicy => Ok(Self::NoTextPolicy),
+            fault => Err(fault),
+        }
+    }
+}
+
+/// Why occurrence `token` was written without a form; `None`: it has one, or an edit took the one it had.
+pub fn cause(g: &Graph, token: NodeId) -> Option<FormlessCause> {
+    if form_of(g, token).is_ok() {
+        return None;
+    }
+    let held = g.attr(token, g.types.get(CAUSE)?)?;
+    (FormlessCause::ALL.into_iter()).find(|c| *held == Value::int(c.code()))
+}
+
+/// The write that records why occurrence `token` has no form.
+pub(crate) fn formless_writes(token: NodeId, cause: FormlessCause) -> Vec<GraphWrite> {
+    vec![GraphWrite::Attr {
+        at: Place::Node(token),
+        name: CAUSE.into(),
+        value: Value::int(cause.code()),
+    }]
 }
 
 /// Whether two occurrences are the same word. An unresolved one is an outcome, never a match.

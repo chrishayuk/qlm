@@ -324,6 +324,22 @@ fn a_configured_unknown_id_the_vocabulary_disagrees_with_is_refused_at_load() {
 }
 
 #[test]
+fn only_an_unknown_word_or_a_missing_vocabulary_leaves_a_token_without_a_form() {
+    let formless = |e: Unresolved| FormlessCause::try_from(e);
+    assert_eq!(
+        formless(Unresolved::SharedUnknown),
+        Ok(FormlessCause::SharedUnknown)
+    );
+    assert_eq!(
+        formless(Unresolved::NoTextPolicy),
+        Ok(FormlessCause::NoTextPolicy)
+    );
+    for fault in [Unresolved::NotCanonical("A".into()), Unresolved::NotOneWord] {
+        assert_eq!(formless(fault.clone()), Err(fault));
+    }
+}
+
+#[test]
 fn the_layer_alone_says_which_row_is_unknown() {
     // no row is shared here: the third word is a word like another
     let renamed = ["cat", "ran", "unknown"].map(String::from).to_vec();

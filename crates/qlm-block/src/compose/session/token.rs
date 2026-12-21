@@ -2,7 +2,7 @@
 //! own writers link it to.
 
 use super::ComposedSession;
-use crate::lexical;
+use crate::lexical::{self, FormlessCause};
 use crate::model::Model;
 use qlm_wgraph::Mode;
 use std::ops::Deref;
@@ -30,11 +30,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             Some(word) => lexicon.of_surface(word),
             None => lexicon.of_id(id),
         };
-        // an unresolved word gets no edge: a reader is told so ([`lexical::form_of`])
         let form = match identity {
             Ok(i) => lexical::occurrence_writes(&g, token, &i, self.recipe.form_limits)
                 .map_err(|e| e.to_string())?,
-            Err(_) => vec![],
+            // no edge, and the cause on the Token; a word the text policy cannot have produced is refused
+            Err(e) => {
+                let cause = FormlessCause::try_from(e).map_err(|fault| fault.to_string())?;
+                lexical::formless_writes(token, cause)
+            }
         };
         crate::cycle::write_occurrence_lists(&mut g, &[form]).map_err(|e| e.to_string())?;
         Ok(())
