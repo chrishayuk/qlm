@@ -6,13 +6,8 @@
 //! candidate leaves the row untouched.
 //!
 //! A path type counts once for a word however many occurrences witness it. The witnesses are kept in the evidence.
-//!
-//! A repeat that the model generated depends on the use it repeats, so it is not a further witness: it adds no count, no
-//! recency and no link. A word the model generated and the document had not used is a use like any other. The words
-//! just before the pending position are its context whoever wrote them.
 //! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / BASE_SCALE)`.
 use super::{ReadError, NAME};
-use crate::compose::author::produced;
 use crate::compose::form_edit::detached_form;
 use crate::cycle::selection::Reduction;
 use crate::cycle::{Operator, Output, Physical};
@@ -118,17 +113,6 @@ pub struct Candidate {
     pub values: Vec<f64>,
 }
 
-/// What the document's words offer the pending position.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Found {
-    /// The distinct words, in id order.
-    pub candidates: Vec<Candidate>,
-    /// Tokens whose word is not known.
-    pub unresolved: Vec<NodeId>,
-    /// Generated repeats: no witnesses of their own.
-    pub dependent: Vec<NodeId>,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Symbol {
     /// The word, by its form on the graph.
@@ -154,16 +138,12 @@ struct Uses {
     linked_in: [Option<usize>; DEPTH],
 }
 
-/// The pending position, as a candidate sees it.
-#[derive(Clone, Copy)]
+/// The pending position, as every candidate sees it.
 struct Pending {
     length: usize,
     sentence: usize,
     starts: bool,
     followed: usize,
-    /// The candidate is the last word before the position, or the one before that.
-    last: bool,
-    previous: bool,
 }
 
 fn flag(b: bool) -> f64 {
@@ -237,8 +217,8 @@ impl Path {
             Path::BaseLogp => b,
             Path::BaseLogpSameSentence => b * flag(gap == 0),
             Path::LogDistance => ((at.length - u.last) as f64).ln() / DISTANCE_SCALE,
-            Path::LastWord => flag(at.last),
-            Path::PreviousWord => flag(at.previous),
+            Path::LastWord => flag(u.last + 1 == at.length),
+            Path::PreviousWord => flag(u.last + 2 == at.length),
             Path::SentenceStart => flag(at.starts),
         }
     }
@@ -338,39 +318,34 @@ impl Reuse {
         Ok(self.sequence(g)?.into_iter().filter_map(known).collect())
     }
 
-    /// What the document's words offer. A word outside the vocabulary is a context like any other, but no outcome, so
-    /// never a candidate.
-    pub fn candidates(&self, g: &Graph, base: &[f64]) -> Result<Found, ReadError> {
+    /// The document's distinct words in id order, and the Tokens whose word is not known. A word outside the
+    /// vocabulary is a context like any other, but no outcome, so never a candidate.
+    pub fn candidates(
+        &self,
+        g: &Graph,
+        base: &[f64],
+    ) -> Result<(Vec<Candidate>, Vec<NodeId>), ReadError> {
         if base.len() != self.width || self.rarity.len() != self.width {
             return Err("reuse row or rarity width".into());
         }
         let tokens = self.sequence(g)?;
         let n = tokens.len();
         let mut uses: BTreeMap<NodeId, Uses> = BTreeMap::new();
-        let mut found = Found::default();
+        let mut unresolved = vec![];
         let mut at = Pending {
             length: n,
             sentence: 0,
             starts: tokens.last().is_none_or(|t| t.1 == Symbol::End),
             followed: 0,
-            last: false,
-            previous: false,
         };
         for (i, &(node, symbol)) in tokens.iter().enumerate() {
             let depth = (0..DEPTH)
                 .take_while(|&d| i > d && tokens[i - 1 - d].1.matches(tokens[n - 1 - d].1))
                 .count();
-            let generated = g.provenance(node).is_some_and(|p| produced(p.mode));
-            if let Symbol::Word(form) = symbol {
-                if generated && uses.contains_key(&form) {
-                    found.dependent.push(node);
-                    continue;
-                }
-            }
             at.followed += usize::from(depth > 0);
             match symbol {
                 Symbol::End => at.sentence += 1,
-                Symbol::Unresolved => found.unresolved.push(node),
+                Symbol::Unresolved => unresolved.push(node),
                 Symbol::Word(word) => {
                     let u = uses.entry(word).or_default();
                     u.nodes.push(node);
@@ -381,35 +356,25 @@ impl Reuse {
                 }
             }
         }
-        for (form, u) in uses {
-            let Some(word) = self.rows.row(g, form) else {
-                if g.model_ref(form).is_some() {
-                    return Err("a form of another vocabulary".into());
-                }
-                continue;
-            };
-            let base = base[word as usize];
+        let mut candidates: Vec<Candidate> = uses
+            .into_iter()
+            .filter_map(|(form, u)| Some((self.rows.row(g, form)?, form, u)))
             // a word the base rules out has no mass to raise
-            if !base.is_finite() {
-                continue;
-            }
-            let before = |d: usize| n > d && tokens[n - 1 - d].1 == Symbol::Word(form);
-            let pending = Pending {
-                last: before(0),
-                previous: before(1),
-                ..at
-            };
-            let rarity = self.rarity[word as usize];
-            let value = |p: &Weighted| p.path.value(&u, &pending, rarity, base);
-            found.candidates.push(Candidate {
-                word,
-                form,
-                values: self.paths.iter().map(value).collect(),
-                witnesses: u.nodes,
-            });
-        }
-        found.candidates.sort_by_key(|c| c.word);
-        Ok(found)
+            .filter(|(word, ..)| base[*word as usize].is_finite())
+            .map(|(word, form, u)| {
+                let (rarity, base) = (self.rarity[word as usize], base[word as usize]);
+                let value = |p: &Weighted| p.path.value(&u, &at, rarity, base);
+                let values = self.paths.iter().map(value).collect();
+                Candidate {
+                    word,
+                    form,
+                    witnesses: u.nodes,
+                    values,
+                }
+            })
+            .collect();
+        candidates.sort_by_key(|c| c.word);
+        Ok((candidates, unresolved))
     }
 
     fn score(&self, c: &Candidate) -> f64 {
@@ -431,16 +396,12 @@ impl Reuse {
     }
 
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
-        self.combine(base, &self.candidates(g, base)?.candidates)
+        self.combine(base, &self.candidates(g, base)?.0)
     }
 
     /// The row, and which uses gave each candidate which contribution.
     pub(crate) fn evidence(&self, g: &Graph, base: &[f64]) -> Result<(Vec<f64>, Value), ReadError> {
-        let Found {
-            candidates,
-            unresolved,
-            dependent,
-        } = self.candidates(g, base)?;
+        let (candidates, unresolved) = self.candidates(g, base)?;
         let row = self.combine(base, &candidates)?;
         let paths: Vec<Value> = candidates
             .iter()
@@ -457,7 +418,7 @@ impl Reuse {
             .collect();
         Ok((
             row,
-            json!({"form": FORM, "candidates": paths, "unresolved": unresolved, "dependent": dependent}),
+            json!({"form": FORM, "candidates": paths, "unresolved": unresolved}),
         ))
     }
 }
