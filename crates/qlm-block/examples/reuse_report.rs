@@ -1,5 +1,6 @@
 //! Held-out bits, controls and calibration of a count-and-recency fit. Evidence only: it writes no checkpoint.
-//! reuse_report REQUEST SKIP TAKE
+//! reuse_report REQUEST SKIP TAKE [read]
+//! With `read`, only the read itself is fitted and scored, without its controls.
 //! Every arm is fitted on the request's stories and scored on TAKE stories of the same split after the first SKIP.
 use qlm_block::fit::reuse::{shuffle, weights, Kind, Parent, Position, Request};
 use qlm_block::occurrence::reuse::Path;
@@ -142,6 +143,9 @@ fn main() {
         worst(&held, &e.parameters);
     };
     arm("read", &request, false);
+    if a.get(3).is_some_and(|x| x == "read") {
+        return;
+    }
     arm("shuffled candidates", &request, true);
     let base_only = Request {
         paths: vec![Path::BaseLogp],
