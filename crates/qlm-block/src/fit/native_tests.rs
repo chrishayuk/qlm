@@ -135,7 +135,14 @@ fn bounded_local_estimates_and_explicit_refusals() {
         (Convergence::Iterations, 1)
     );
     assert!(stopped.loss > a.loss);
-    assert_eq!(ends([1, 2].into_iter(), &m), Err(Refusal::NoEnds));
+    // two sentences: no end, and one lost end, are both refused
+    for (seen, targets) in [(vec![1, 2], 0), (vec![1, m.end()], 1)] {
+        let want = Refusal::Ends {
+            sentences: 2,
+            targets,
+        };
+        assert_eq!(ends(seen.into_iter(), &docs, &m), Err(want));
+    }
     assert_eq!(a.parameters, fit(LIMITS).unwrap().parameters);
     assert_eq!(
         fit(Limits {

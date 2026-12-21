@@ -22,8 +22,11 @@ pub enum Refusal {
     LineSearch,
     Dimension,
     Iterations,
-    /// No sentence end among the targets.
-    NoEnds,
+    /// The sentence ends among the targets are not one for each sentence given.
+    Ends {
+        sentences: usize,
+        targets: usize,
+    },
 }
 
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
@@ -290,7 +293,7 @@ pub fn readout(
             Ok(())
         },
     )?;
-    let ends = ends(y.iter().copied(), model)?;
+    let ends = ends(y.iter().copied(), docs, model)?;
     let start = vec![0.; (d + 1) * v];
     let [lam_w, lam_b] = penalties;
     let estimate = minimize(start, limits, y.len(), cancel, report, |theta| {
@@ -307,12 +310,18 @@ fn observed(positions: usize, report: &dyn Fn(Progress)) {
     }
 }
 
-/// Sentence ends among the targets as observed. A fit that never sees one cannot learn to stop.
-fn ends(targets: impl Iterator<Item = usize>, model: &Model) -> Result<usize, Refusal> {
-    match targets.filter(|&t| t == model.end()).count() {
-        0 => Err(Refusal::NoEnds),
-        n => Ok(n),
+/// Sentence ends among the targets as observed: exactly one for each sentence, or the fit cannot learn to stop.
+fn ends(
+    targets: impl Iterator<Item = usize>,
+    docs: &Documents,
+    model: &Model,
+) -> Result<usize, Refusal> {
+    let sentences = docs.iter().map(Vec::len).sum();
+    let targets = targets.filter(|&t| t == model.end()).count();
+    if targets == 0 || targets != sentences {
+        return Err(Refusal::Ends { sentences, targets });
     }
+    Ok(targets)
 }
 
 struct Row {
@@ -403,7 +412,7 @@ pub fn mixture(
     report: &dyn Fn(Progress),
 ) -> Result<(Estimate, f64, f64, f64, usize), Refusal> {
     let train = rows(model, mem.clone(), &params, fit, limits, cancel, report)?;
-    let ends = ends(train.iter().map(|r| r.target), model)?;
+    let ends = ends(train.iter().map(|r| r.target), fit, model)?;
     let loss_and_gradient = |x: &[f64]| objective(&train, params.floor, x, cancel);
     let baseline = loss_and_gradient(&[1., 0.])?.0;
     let estimate = minimize(

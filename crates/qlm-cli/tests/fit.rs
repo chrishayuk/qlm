@@ -155,6 +155,11 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
     assert!(!ck.vocab.iter().any(|w| w == "plum" || w == "zorbin"));
     let settings = &ck.provenance()["model"]["settings"];
     assert_eq!(settings["min_count"], 2);
+    let rows = &ck.provenance()["model"]["readout_rows"];
+    assert_eq!(
+        (&rows["sentences"], &rows["documents"]),
+        (&json!(8), &json!(3))
+    );
     assert_eq!(settings["readout"]["limits"]["at_limit"], "fail");
 
     let log = progress(dir, "model");

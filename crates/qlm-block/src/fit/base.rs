@@ -27,6 +27,8 @@ use std::sync::Arc;
 const WRITER: &str = concat!("qlm-block/fit/base ", env!("CARGO_PKG_VERSION"));
 /// The stages of this base: a graph read over the embedding, and no story memory.
 const ARM: &str = "F1";
+/// Which rows the readout is fitted on, as provenance states it.
+const READOUT_ROWS: &str = "the first sentences of the readout split, in file order";
 
 /// One split of prepared text: a manifest, the digest the caller expects of it, and the split's name in it.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -431,6 +433,8 @@ pub fn fit(
         "writer": WRITER, "sources": sources,
         "settings": recorded(json!({"min_count": request.min_count, "embedding": e, "relevance": r,
             "read": request.read, "readout": f})),
+        "readout_rows": {"rule": READOUT_ROWS, "sentences": base.readout.iter().map(Vec::len).sum::<usize>(),
+            "documents": base.readout.len()},
         "readout": decimals(head_outcome.clone()),
     });
     done(Stage::Readout, head_outcome);
