@@ -7,7 +7,7 @@ use crate::cycle::{
     Chain, CycleTypes, Kind, Partial, PolicyIdentity, Scored, Scorer, ScorerError, StepScore,
     TemplateStep, Verdict,
 };
-use crate::invoke::{is_constant, Invocable};
+use crate::invoke::{operand_nodes, Invocable};
 use crate::model_library::ModelLibrary;
 use crate::quantity::graph::QuantityTypes;
 use crate::quantity::Domain;
@@ -82,24 +82,6 @@ pub fn capability_candidates(
     Ok(out)
 }
 
-/// The whole-graph state with no derivation: inputs are the Quantity nodes carrying a value (constants apart;
-/// entity state versions excluded), results the Result nodes carrying one. `goal` is the goal node.
-fn graph_view(g: &Graph, t: &QuantityTypes) -> (Vec<NodeId>, Vec<NodeId>, Vec<Vec<NodeId>>) {
-    let q: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
-        .filter(|&n| {
-            g.attr(n, t.value).is_some()
-                && !crate::cycle::is_rejected(g, n)
-                && !crate::effects::is_state_node(g, n)
-        })
-        .collect();
-    let (constants, inputs): (Vec<NodeId>, Vec<NodeId>) =
-        q.into_iter().partition(|&n| is_constant(g, n));
-    let results: Vec<NodeId> = (g.nodes_of(NodeKind::Result).into_iter())
-        .filter(|&n| g.attr(n, t.value).is_some() && !crate::cycle::is_rejected(g, n))
-        .collect();
-    (inputs, constants, vec![results])
-}
-
 impl CapabilityAddress {
     /// The table's features of `view` ([`capability_features`] over its own families).
     pub fn features(&self, g: &Graph, t: &QuantityTypes, view: &StateView) -> Vec<String> {
@@ -114,17 +96,17 @@ impl CapabilityAddress {
         t: &QuantityTypes,
         goal: Option<NodeId>,
         caps: &[Invocable],
-    ) -> Vec<f64> {
-        let (inputs, constants, results) = graph_view(g, t);
+    ) -> Result<Vec<f64>, crate::cycle::selection::EligibilityError> {
+        let nodes = operand_nodes(g, t)?;
         let view = StateView {
-            inputs: &inputs,
-            constants: &constants,
+            inputs: &nodes.inputs,
+            constants: &nodes.constants,
             steps: &[],
-            results: &results,
+            results: &[nodes.results],
             goal,
         };
         let ids: Vec<Id> = caps.iter().map(|c| c.id).collect();
-        self.log_scores(&self.features(g, t, &view), &ids)
+        Ok(self.log_scores(&self.features(g, t, &view), &ids))
     }
 
     /// Log-scores of `caps` for the derivation `at` (its inputs, constants, steps so far and their Results) and
@@ -231,7 +213,10 @@ impl CapabilityNodes<'_> {
             self.store_bits,
         )?;
         let goal = g.kind(from).map(|_| from);
-        let s = self.table.score_graph(g, self.types, goal, &c.caps);
+        let s = self
+            .table
+            .score_graph(g, self.types, goal, &c.caps)
+            .map_err(|e| e.to_string())?;
         let mut out: Vec<(NodeId, f64)> = c.nodes.into_iter().zip(s).collect();
         out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         Ok(out)

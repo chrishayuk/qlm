@@ -534,8 +534,12 @@ fn fitting_and_scoring_are_deterministic_and_round_trip() {
     assert!(CapabilityAddress::from_json(&bare).is_err());
     // scores are a probability distribution over the candidates, the same every time
     let t = task(&lib, &[5]);
-    let s1 = a.score_graph(&t.g, &t.t.quantity, Some(t.goal), &t.cands.caps);
-    let s2 = a.score_graph(&t.g, &t.t.quantity, Some(t.goal), &t.cands.caps);
+    let s1 = a
+        .score_graph(&t.g, &t.t.quantity, Some(t.goal), &t.cands.caps)
+        .unwrap();
+    let s2 = a
+        .score_graph(&t.g, &t.t.quantity, Some(t.goal), &t.cands.caps)
+        .unwrap();
     assert_eq!(s1, s2);
     let z: f64 = s1.iter().map(|x| x.exp()).sum();
     assert!((z - 1.0).abs() < 1e-9, "{z}");
@@ -567,7 +571,9 @@ fn the_address_over_capability_nodes_ranks_them_and_reads_nothing_else() {
         .windows(2)
         .all(|w| w[0].1 > w[1].1 || (w[0].1 == w[1].1 && w[0].0 < w[1].0)));
     // its best node is the capability the table ranks first for this state
-    let s = table.score_graph(&t.g, &types, Some(goal), &t.cands.caps);
+    let s = table
+        .score_graph(&t.g, &types, Some(goal), &t.cands.caps)
+        .unwrap();
     let best = (0..s.len())
         .max_by(|&i, &j| s[i].total_cmp(&s[j]).then(j.cmp(&i)))
         .unwrap();
@@ -596,10 +602,12 @@ fn the_caller_vector_path_is_unchanged_and_the_graph_scores_feed_invoke_step() {
     let step = |scores: Option<&[f64]>| {
         let mut t = task(&lib, &[5]);
         let types = t.t.quantity;
-        let ops = operands(&t.g, &types, &|_| vec![]);
+        let ops = operands(&t.g, &types, &|_| vec![]).unwrap();
         let s = match scores {
             Some(s) => s.to_vec(),
-            None => table.score_graph(&t.g, &types, Some(t.goal), &t.cands.caps),
+            None => table
+                .score_graph(&t.g, &types, Some(t.goal), &t.cands.caps)
+                .unwrap(),
         };
         let caps: Vec<Invocable> = t.cands.caps.clone();
         let out = invoke_step(
@@ -656,4 +664,114 @@ fn the_goal_is_read_through_an_allow_list() {
         capability_features(&g, &t.quantity, &view(goal), &fam),
         ["goal:kind=goal", "goal:attr=type"]
     );
+}
+
+#[test]
+fn graph_scores_ignore_expired_evidence_and_refuse_dependency_cycles() {
+    let lib = model_library();
+    let mut task = task(&lib, &[5]);
+    let records: Vec<_> = task
+        .cands
+        .caps
+        .iter()
+        .take(2)
+        .enumerate()
+        .map(|(i, c)| CapabilityRecord {
+            capability: c.id,
+            features: vec![format!("state:results={i}")],
+        })
+        .collect();
+    let table = fit_capability_address(&records, 0.5, &families(&["state"])).unwrap();
+    let g = &mut task.g;
+    let t = &task.t.quantity;
+    let scores = |g: &Graph| table.score_graph(g, t, Some(task.goal), &task.cands.caps);
+    let expected = scores(g).unwrap();
+    let r = g.add_node(NodeKind::Result, observed()).unwrap();
+    g.set_attr(r, t.value, qlm_alu::Value::int(12)).unwrap();
+    let live = scores(g).unwrap();
+    assert_ne!(live, expected);
+    for name in [selection::names::EXPIRED, REJECTED] {
+        let flag = g.types.id(name);
+        g.set_attr(r, flag, qlm_alu::Value::Bool(true)).unwrap();
+        assert_eq!(scores(g).unwrap(), expected);
+        assert!(operands(g, t, &|_| vec![])
+            .unwrap()
+            .iter()
+            .all(|o| o.node != r));
+        g.set_attr(r, flag, qlm_alu::Value::Bool(false)).unwrap();
+        assert_eq!(scores(g).unwrap(), live);
+    }
+    g.add_edge(r, t.derived_from, r, 1.0).unwrap();
+    assert_eq!(
+        scores(g),
+        Err(selection::EligibilityError::Cycle { node: r })
+    );
+    assert!(
+        matches!(operands(g,t,&|_| vec![]), Err(selection::EligibilityError::Cycle { node }) if node == r)
+    );
+}
+
+#[test]
+fn repointing_a_mention_excludes_only_its_consumer_from_both_paths() {
+    use identity::IdentityReason;
+    let lib = model_library();
+    let mut task = task(&lib, &[5, 5]);
+    let records: Vec<_> = task
+        .cands
+        .caps
+        .iter()
+        .take(2)
+        .enumerate()
+        .map(|(i, c)| CapabilityRecord {
+            capability: c.id,
+            features: vec![format!("state:results={}", i + 1)],
+        })
+        .collect();
+    let table = fit_capability_address(&records, 0.5, &families(&["state"])).unwrap();
+    let g = &mut task.g;
+    let t = &task.t.quantity;
+    let scores = |g: &Graph| {
+        table
+            .score_graph(g, t, Some(task.goal), &task.cands.caps)
+            .unwrap()
+    };
+    let m = task.inputs[0];
+    let a = g.add_node(NodeKind::Result, observed()).unwrap();
+    let b = g.add_node(NodeKind::Result, observed()).unwrap();
+    let other = task.inputs[1];
+    let identity = |mention, to| GraphWrite::Identity {
+        mention: Place::Node(mention),
+        candidates: vec![(Place::Node(to), 1.0, IdentityReason::Intervention)],
+    };
+    apply_writes(g, None, &[identity(m, a), identity(other, a)]).unwrap();
+    let consume = |g: &mut Graph, source| {
+        let node = g.add_node(NodeKind::Result, observed()).unwrap();
+        g.set_attr(node, t.value, qlm_alu::Value::int(5)).unwrap();
+        let writes = apply_writes(
+            g,
+            None,
+            &[GraphWrite::Edge {
+                from: Place::Node(node),
+                relation: selection::names::DERIVED_FROM.into(),
+                to: Place::Node(source),
+                weight: 1.0,
+            }],
+        )
+        .unwrap();
+        assert_eq!(writes.pins.len(), 1);
+        node
+    };
+    let independent = consume(g, other);
+    let expected = scores(g);
+    let consumer = consume(g, m);
+    assert_ne!(scores(g), expected);
+    assert!(operands(g, t, &|_| vec![])
+        .unwrap()
+        .iter()
+        .any(|o| o.node == consumer));
+    apply_writes(g, None, &[identity(m, b)]).unwrap();
+    assert_eq!(scores(g), expected);
+    let live = operands(g, t, &|_| vec![]).unwrap();
+    assert!(live.iter().any(|o| o.node == independent));
+    assert!(live.iter().all(|o| o.node != consumer));
 }

@@ -462,7 +462,7 @@ fn a_rejected_result_is_never_an_operand() {
         assert!(ch.results.iter().flatten().all(|n| !rejected.contains(n)));
     }
     // invoke's graph-wide operands skip them too
-    let ops = operands(&g, &t.quantity, &|_| vec![]);
+    let ops = operands(&g, &t.quantity, &|_| vec![]).unwrap();
     assert!(ops.iter().all(|o| !rejected.contains(&o.node)));
 }
 

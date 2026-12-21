@@ -5,6 +5,7 @@ use super::constant::is_constant;
 use super::enumerate::{candidates, Enumerate};
 #[cfg(doc)]
 use super::keys::CountedKeys;
+use crate::cycle::selection::{is_eligible, EligibilityError};
 use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place};
 use crate::cycle::{is_rejected, Defined, DefinitionError};
 use crate::effects::is_state_node;
@@ -281,6 +282,35 @@ pub struct StepCandidate {
     pub node: Option<NodeId>,
 }
 
+/// One whole-graph operand population for invocation, features and addressing.
+pub(crate) struct OperandNodes {
+    pub inputs: Vec<NodeId>,
+    pub constants: Vec<NodeId>,
+    pub results: Vec<NodeId>,
+}
+
+pub(crate) fn operand_nodes(
+    g: &Graph,
+    t: &QuantityTypes,
+) -> Result<OperandNodes, EligibilityError> {
+    let (constants, inputs) = g
+        .nodes_of(NodeKind::Quantity)
+        .into_iter()
+        .filter(|&n| g.attr(n, t.value).is_some() && !is_rejected(g, n) && !is_state_node(g, n))
+        .partition(|&n| is_constant(g, n));
+    let mut results = Vec::new();
+    for n in g.nodes_of(NodeKind::Result) {
+        if g.attr(n, t.value).is_some() && is_eligible(g, n)? {
+            results.push(n);
+        }
+    }
+    Ok(OperandNodes {
+        inputs,
+        constants,
+        results,
+    })
+}
+
 /// Operand nodes of the graph carrying a value, in three groups, each in node order:
 /// 1. Quantity nodes, features `kind:quantity`, `rank:<i>` (order among these);
 /// 2. caller-declared constants ([`super::write_constant`]), features `kind:constant`, `constant:<value>`
@@ -294,45 +324,34 @@ pub fn operands(
     g: &Graph,
     t: &QuantityTypes,
     extra: &dyn Fn(NodeId) -> Vec<String>,
-) -> Vec<Operand> {
+) -> Result<Vec<Operand>, EligibilityError> {
     let mut out = Vec::new();
-    let quantities: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
-        .filter(|&n| g.attr(n, t.value).is_some() && !is_rejected(g, n) && !is_state_node(g, n))
-        .collect();
-    for (i, &n) in quantities
-        .iter()
-        .filter(|&&n| !is_constant(g, n))
-        .enumerate()
-    {
+    let nodes = operand_nodes(g, t)?;
+    for (i, n) in nodes.inputs.into_iter().enumerate() {
         let mut feats = vec!["kind:quantity".to_string(), format!("rank:{i}")];
         feats.extend(extra(n));
         out.push(Operand { node: n, feats });
     }
-    for &n in quantities.iter().filter(|&&n| is_constant(g, n)) {
+    for n in nodes.constants {
         let v = g.attr(n, t.value).expect("filtered on a value");
         let mut feats = vec!["kind:constant".to_string(), format!("constant:{v}")];
         feats.extend(extra(n));
         out.push(Operand { node: n, feats });
     }
-    for n in g.nodes_of(NodeKind::Result) {
-        if g.attr(n, t.value).is_none() || is_rejected(g, n) {
-            continue;
-        }
+    for n in nodes.results {
         let mut feats = vec!["kind:result".to_string(), "rank:result".to_string()];
         feats.extend(extra(n));
         out.push(Operand { node: n, feats });
     }
-    out
+    Ok(out)
 }
 
 /// Features of the typed state: how many quantities and results it holds (capped), and which
 /// kinds of value. Caller-declared constants and entity state versions are not part of the problem's quantities
 /// and are not counted.
-pub fn state_features(g: &Graph, t: &QuantityTypes) -> Vec<String> {
-    let quantities: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
-        .filter(|&n| !is_constant(g, n) && !is_state_node(g, n))
-        .collect();
-    state_features_of(g, t, &quantities, &g.nodes_of(NodeKind::Result))
+pub fn state_features(g: &Graph, t: &QuantityTypes) -> Result<Vec<String>, EligibilityError> {
+    let nodes = operand_nodes(g, t)?;
+    Ok(state_features_of(g, t, &nodes.inputs, &nodes.results))
 }
 
 /// [`state_features`] over given nodes: `quantities` (the problem's quantities, constants excluded) and `results`.
@@ -406,6 +425,12 @@ pub fn invoke_step(
     }
     let values: Vec<Value> = (ops.iter())
         .map(|o| {
+            // A caller may retain operands across expiry or an identity edit.
+            if g.kind(o.node) == Some(NodeKind::Result)
+                && !is_eligible(g, o.node).map_err(|e| e.to_string())?
+            {
+                return Err(format!("ineligible result operand {}", o.node));
+            }
             g.attr(o.node, t.value)
                 .cloned()
                 .ok_or(format!("operand {} has no value", o.node))

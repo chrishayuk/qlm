@@ -101,7 +101,7 @@ fn cfg(write: bool, require: Option<usize>) -> InvokeConfig {
 fn addresses_binds_executes_and_writes() {
     let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
     let (mut g, t, goal) = setup(&[9, 4]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let out = invoke_step(
         &mut g,
         &t,
@@ -136,7 +136,7 @@ fn addresses_binds_executes_and_writes() {
 fn a_later_step_consumes_the_written_result() {
     let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
     let (mut g, t, goal) = setup(&[3, 4]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let s1 = invoke_step(
         &mut g,
         &t,
@@ -152,7 +152,7 @@ fn a_later_step_consumes_the_written_result() {
     assert_eq!(s1[0].value, Value::int(7));
     let r = s1[0].node.unwrap();
     // Re-address: the result is an operand now; the chain requires it.
-    let ops2 = operands(&g, &t, &|_| vec![]);
+    let ops2 = operands(&g, &t, &|_| vec![]).unwrap();
     assert!(ops2
         .iter()
         .any(|o| o.node == r && o.feats.contains(&"kind:result".to_string())));
@@ -179,7 +179,7 @@ fn writes_disabled_leave_the_graph_unchanged() {
     let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
     let (mut g, t, goal) = setup(&[3, 4]);
     let before = g.nodes_of(NodeKind::Result).len();
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let out = invoke_step(
         &mut g,
         &t,
@@ -202,7 +202,7 @@ fn the_state_filters_arity_domain_and_definedness() {
     let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
     // One operand: binary capabilities are not proposed, whatever the address says.
     let (mut g, t, goal) = setup(&[6]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let out = invoke_step(
         &mut g,
         &t,
@@ -219,7 +219,7 @@ fn the_state_filters_arity_domain_and_definedness() {
     assert_eq!(out[0].value, Value::int(12));
     // Outside the declared domain: refused, not guessed.
     let (mut g, t, goal) = setup(&[-6]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let out = invoke_step(
         &mut g,
         &t,
@@ -239,7 +239,7 @@ fn the_state_filters_arity_domain_and_definedness() {
         x.work = 0;
     }
     let (mut g, t, goal) = setup(&[2, 3]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let out = invoke_step(
         &mut g,
         &t,
@@ -259,7 +259,7 @@ fn the_state_filters_arity_domain_and_definedness() {
 fn bounds_and_errors_are_named() {
     let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
     let (mut g, t, goal) = setup(&[1, 2, 3, 4, 5]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let mut small = cfg(false, None);
     small.max_operands = 4;
     let e = invoke_step(
@@ -328,7 +328,7 @@ fn bounds_and_errors_are_named() {
         max_edges: 1000,
         max_dense_values: 0,
     });
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let e = invoke_step(
         &mut g,
         &t,
@@ -345,7 +345,7 @@ fn bounds_and_errors_are_named() {
     assert!(g.nodes_of(NodeKind::Result).is_empty());
     assert!(g.edges(goal, t.candidate).is_empty());
     let (mut g, t, goal) = setup(&[2, 3]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let e = invoke_step(
         &mut g,
         &t,
@@ -359,7 +359,7 @@ fn bounds_and_errors_are_named() {
     );
     assert!(e.unwrap_err().contains("goal"));
     assert!(g.nodes_of(NodeKind::Result).is_empty());
-    assert_eq!(operands(&g, &t, &|_| vec![]).len(), 2);
+    assert_eq!(operands(&g, &t, &|_| vec![]).unwrap().len(), 2);
     let _ = goal;
 }
 
@@ -368,7 +368,7 @@ fn bounds_and_errors_are_named() {
 fn a_masked_capability_is_not_proposed() {
     let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
     let (mut g, t, goal) = setup(&[9, 4]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let mut lp = keys().log_posterior(&w("minus"));
     let best = (0..lp.len())
         .max_by(|&a, &b| lp[a].total_cmp(&lp[b]))
@@ -417,7 +417,7 @@ fn deterministic_and_counting_is_a_posterior() {
     let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
     let run = || {
         let (mut g, t, goal) = setup(&[9, 4, 2]);
-        let ops = operands(&g, &t, &|_| vec![]);
+        let ops = operands(&g, &t, &|_| vec![]).unwrap();
         invoke_step(
             &mut g,
             &t,
@@ -440,7 +440,7 @@ fn deterministic_and_counting_is_a_posterior() {
 fn a_step_in_a_region_is_checked_against_the_regions_budgets() {
     let c = caps(&["arithmetic.quotient"]);
     let (mut g, t, _) = setup(&[8, 0]); // 0 / 8 is the only defined binding
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let r = g
         .open_region(StateBudgets {
             max_nodes: 8,
@@ -488,7 +488,7 @@ fn an_invocable_whose_id_is_not_its_programs_is_refused() {
         }
     ));
     let (mut g, t, goal) = setup(&[8, 0]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let len = g.len();
     let out = invoke_step(
         &mut g,
@@ -534,7 +534,7 @@ fn reuse_expresses_square_and_double() {
     for (name, x, want) in [("arithmetic.multiply", 7, 49), ("arithmetic.add", 6, 12)] {
         let c = caps(&[name]);
         let (mut g, t, goal) = setup(&[x]);
-        let ops = operands(&g, &t, &|_| vec![]);
+        let ops = operands(&g, &t, &|_| vec![]).unwrap();
         assert!(step(&mut g, &t, goal, &c, &ops, &cfg(true, None))
             .unwrap()
             .is_empty());
@@ -556,7 +556,10 @@ fn reuse_expresses_square_and_double() {
 fn a_declared_constant_expresses_successor() {
     let c = caps(&["arithmetic.add"]);
     let (mut g, t, goal) = setup(&[9]);
-    let (ops0, f0) = (operands(&g, &t, &|_| vec![]), state_features(&g, &t));
+    let (ops0, f0) = (
+        operands(&g, &t, &|_| vec![]).unwrap(),
+        state_features(&g, &t).unwrap(),
+    );
     let one = write_constant(&mut g, &t, Value::int(1)).unwrap();
     assert!(is_constant(&g, one) && !is_constant(&g, ops0[0].node));
     let p = g.provenance(one).unwrap();
@@ -564,8 +567,8 @@ fn a_declared_constant_expresses_successor() {
         (p.mode, p.by, p.op.as_str()),
         (Mode::Supplied, None, "constant")
     );
-    assert_eq!(state_features(&g, &t), f0);
-    let ops = operands(&g, &t, &|_| vec![]);
+    assert_eq!(state_features(&g, &t).unwrap(), f0);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     assert_eq!(ops[0], ops0[0]);
     assert_eq!(ops[1].node, one);
     assert_eq!(ops[1].feats, vec!["kind:constant", "constant:1"]);
@@ -613,7 +616,7 @@ fn a_declared_constant_expresses_successor() {
 fn binding_order_and_bound() {
     let c = caps(&["arithmetic.add"]);
     let (mut g, t, goal) = setup(&[1, 10, 100]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let x: Vec<usize> = ops.iter().map(|o| o.node).collect();
     // A never-counted binding table and one capability: every candidate ties, so the output is the enumeration.
     let all = step(&mut g, &t, goal, &c, &ops, &reuse(false)).unwrap();
@@ -655,7 +658,7 @@ fn binding_order_and_bound() {
 fn a_reuse_step_refused_in_a_region_writes_nothing() {
     let c = caps(&["arithmetic.multiply"]);
     let (mut g, t, _) = setup(&[5]);
-    let ops = operands(&g, &t, &|_| vec![]);
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
     let r = g
         .open_region(StateBudgets {
             max_nodes: 8,
@@ -678,4 +681,53 @@ fn a_reuse_step_refused_in_a_region_writes_nothing() {
     assert!(e.contains("at most 1 edges"), "{e}");
     assert_eq!(g.len(), len, "nothing was written");
     g.discard_region(&r).unwrap();
+}
+
+#[test]
+fn stale_results_leave_the_operand_set_and_cannot_be_resubmitted() {
+    use qlm_block::cycle::selection::names::EXPIRED;
+    let (mut g, t, goal) = setup(&[]);
+    let mut result = || {
+        let n = g
+            .add_node(
+                NodeKind::Result,
+                Provenance {
+                    mode: Mode::Observed,
+                    by: None,
+                    op: "fixture".into(),
+                },
+            )
+            .unwrap();
+        g.set_attr(n, t.value, Value::int(4)).unwrap();
+        n
+    };
+    let (old, child, other) = (result(), result(), result());
+    g.add_edge(child, t.derived_from, old, 1.0).unwrap();
+    let cached = operands(&g, &t, &|_| vec![]).unwrap();
+    assert_eq!(cached.len(), 3);
+    let flag = g.types.id(EXPIRED);
+    g.set_attr(old, flag, Value::Bool(true)).unwrap();
+    let live = operands(&g, &t, &|_| vec![]).unwrap();
+    assert_eq!(live.iter().map(|o| o.node).collect::<Vec<_>>(), vec![other]);
+    assert!(state_features(&g, &t)
+        .unwrap()
+        .contains(&"state:results=1".to_owned()));
+    let c = caps(&["arithmetic.double"]);
+    let before = g.len();
+    for op in &cached[..2] {
+        let err = invoke_step(
+            &mut g,
+            &t,
+            goal,
+            &c,
+            &[0.0],
+            &binds(),
+            std::slice::from_ref(op),
+            &cfg(true, None),
+            &alu(),
+        )
+        .unwrap_err();
+        assert!(err.contains("ineligible"), "{err}");
+        assert_eq!(g.len(), before);
+    }
 }
