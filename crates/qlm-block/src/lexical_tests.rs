@@ -281,3 +281,57 @@ fn matching_does_not_depend_on_node_ids() {
     };
     assert_eq!(matches(0), matches(5));
 }
+
+/// The sections of a checkpoint whose spell section says the unknown row is `configured`.
+fn sections(configured: u32) -> Sections {
+    let symbols: Vec<char> = "abc".chars().collect();
+    let vocab = SpellVocab::new(4, configured, symbols, 0).unwrap();
+    let ngram = crate::spell::CharNgram::count(&[(vec![0, 1], 1.0)], 2, 4).unwrap();
+    Sections {
+        spell: Some(crate::sections::SpellSection {
+            vocab,
+            ngram: Arc::new(ngram),
+            params: crate::spell::SpellParams {
+                lam: 0.9,
+                half: 1e9,
+                beta: 5.0,
+                max_len: 6,
+            },
+            max_words: None,
+            text: SENTENCES_1.into(),
+        }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_configured_unknown_id_the_vocabulary_disagrees_with_is_refused_at_load() {
+    assert!(Lexicon::for_sections(&vocab(), &sections(UNK)).is_ok());
+    let refused = |vocab: &[String], configured, vocabulary| {
+        assert_eq!(
+            Lexicon::for_sections(vocab, &sections(configured)).unwrap_err(),
+            LexiconError::UnknownRow {
+                configured,
+                vocabulary
+            }
+        );
+    };
+    // another row than the one the vocabulary shares
+    refused(&vocab(), 0, Some(UNK));
+    // the unknown row under another name: the vocabulary names none
+    let renamed = ["cat", "ran", "unknown"].map(String::from);
+    refused(&renamed, UNK, None);
+}
+
+#[test]
+fn the_layer_alone_says_which_row_is_unknown() {
+    // no row is shared here: the third word is a word like another
+    let renamed = ["cat", "ran", "unknown"].map(String::from).to_vec();
+    let t = TextLayer::closed(renamed).unwrap();
+    assert_eq!(t.shared_unknown(), None);
+    assert_eq!(t.lexical_of_ids(&[UNK]), Ok(LexicalIdentity::entry(UNK)));
+    // without a vocabulary the configured id says it, whatever the row is called
+    let ids = Lexicon::Entries { unknown: Some(UNK) };
+    assert_eq!(ids.of_id(UNK), Err(Unresolved::SharedUnknown));
+    assert_eq!(ids.of_id(0), Ok(LexicalIdentity::entry(0)));
+}

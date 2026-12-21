@@ -50,6 +50,7 @@ fn model() -> Arc<Model> {
 /// The checkpoint vocabulary (V words; a few carry text the numeric read uses).
 fn vocab(m: &Model) -> Vec<String> {
     let mut w: Vec<String> = (0..m.v).map(|i| format!("x{i}")).collect();
+    w[UNK as usize] = "<unk>".into();
     for (i, s) in W {
         w[i] = s.to_string();
     }

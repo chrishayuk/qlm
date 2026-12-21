@@ -8,19 +8,11 @@ const KNOWN: u32 = 20;
 /// The base id of the word "3".
 const THREE: u32 = 12;
 
-/// The composition a checkpoint with a named unknown word gives.
+/// The composition a checkpoint gives.
 fn composition(m: &Arc<Model>) -> Composition {
-    let mut v = vocab(m);
-    v[UNK as usize] = "<unk>".into();
-    let mut w = v.clone();
-    w.push("\n".into());
-    let d = ComposeData {
-        words: Some(Arc::new(w)),
-        ..data(m)
-    };
-    let c = Composition::new(config(m), d, m.v1()).unwrap();
-    let s = c.to_sections(&v, "sentences/1").unwrap();
-    Composition::from_sections(s, &v).unwrap()
+    let c = Composition::new(config(m), data(m), m.v1()).unwrap();
+    let s = c.to_sections(&vocab(m), "sentences/1").unwrap();
+    Composition::from_sections(s, &vocab(m)).unwrap()
 }
 
 fn session(c: &Composition, m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
@@ -124,4 +116,24 @@ fn a_word_edit_moves_the_edge_through_the_same_writer() {
         assert_eq!(g.model_ref(form), Some(vocabulary_entry(word)));
     }
     assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+#[test]
+fn a_checkpoint_whose_unknown_id_and_vocabulary_disagree_does_not_load() {
+    let m = model();
+    let mut v = vocab(&m);
+    v[UNK as usize] = "x3".into();
+    let mut words = v.clone();
+    words.push("\n".into());
+    let d = ComposeData {
+        words: Some(Arc::new(words)),
+        ..data(&m)
+    };
+    let c = Composition::new(config(&m), d, m.v1()).unwrap();
+    let s = c.to_sections(&v, "sentences/1").unwrap();
+    let e = Composition::from_sections(s, &v).unwrap_err();
+    assert!(
+        e.contains("configured unknown id is 3") && e.contains("names no shared unknown row"),
+        "{e}"
+    );
 }

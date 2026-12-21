@@ -44,6 +44,8 @@ fn model() -> Arc<Model> {
 /// The checkpoint vocabulary (V words; a few carry text the numeric read uses).
 fn vocab(m: &Model) -> Vec<String> {
     let mut w: Vec<String> = (0..m.v).map(|i| format!("x{i}")).collect();
+    // the row the spell section configures as unknown ([`UNK`])
+    w[UNK as usize] = "<unk>".into();
     for (i, s) in [(10, "question"), (11, ":"), (12, "3"), (13, "4"), (14, "?")] {
         w[i] = s.to_string();
     }
