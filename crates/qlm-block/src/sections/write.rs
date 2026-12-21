@@ -178,7 +178,16 @@ pub(super) struct Assembled {
 }
 
 /// Write assembled parts as a version 1 or 2 checkpoint.
-fn save(a: Assembled, vocab: &[String], out: impl AsRef<Path>, created: &str) -> Result<String> {
+fn save(
+    mut a: Assembled,
+    vocab: &[String],
+    out: impl AsRef<Path>,
+    created: &str,
+) -> Result<String> {
+    if let Some(provenance) = a.provenance.as_object_mut() {
+        // it names what wrote the base, not this copy
+        provenance.remove(super::ENTRY_POINT);
+    }
     qlm_format::write_typed(
         out,
         &a.floats,

@@ -47,7 +47,8 @@ that order, saved as one [format 3 checkpoint](architecture/del4-native-format.m
 ```
 
 Start from [the example request](examples/fit-request.json). Replace its three digests and file names. The request is
-the whole declaration. Every field is required, an unknown field is refused, and nothing has a default.
+the whole declaration. Every field is required, an unknown field is refused, and nothing has a default. A real is
+recorded as the value its digits name: `1e-30` stays `1e-30`.
 
 * **Sources.** Each split names a manifest, the sha256 you expect of it and a role in it. The role's entry gives
   `text`, `text_sha256` and `story_ids_sha256`. The text has one tokenised sentence on each line, and

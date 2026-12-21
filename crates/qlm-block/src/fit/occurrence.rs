@@ -5,7 +5,7 @@ use crate::occurrence::{
     Condition, Observation, Policy, Read, ReadError, Rule, ADDRESSES, ARM, CONTEXT, EMPIRICAL,
     END_MASS, NAME, PATH_LIMIT, RESIDUAL, RULE_LIMIT, SIDE, SPELLING, TOKEN_LIMIT, WEIGHTS,
 };
-use crate::sections::{write_native, CompositionStage, NativeModel, Sections};
+use crate::sections::{write_native, CompositionStage, EntryPoint, NativeModel, Sections};
 use crate::{AttentionConfig, Composition, Model};
 use qlm_format::{native::POLICY_KEYS, Array, NativeHashes};
 use serde::Serialize;
@@ -238,7 +238,13 @@ pub struct Acquired {
     pub stop: &'static str,
 }
 impl Acquired {
-    pub fn save(&self, out: &Path, engine: String, created: &str) -> Result<String> {
+    pub fn save(
+        &self,
+        out: &Path,
+        by: EntryPoint,
+        engine: String,
+        created: &str,
+    ) -> Result<String> {
         let p = self.model.provenance.clone();
         let hashes = NativeHashes {
             engine,
@@ -252,6 +258,7 @@ impl Acquired {
             &provenance,
             &[],
             &hashes,
+            by,
             out,
             created,
         )?)

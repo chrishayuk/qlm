@@ -18,6 +18,11 @@ The native config requires explicit `attention`, `memory_semantics` and `use_mem
 
 The shared checkpoint checker applies these rules only to version 3. Older loading paths still exist. Retiring those paths and demonstrating typed rejection at each native entry point remain engine work. Keep historical comparisons on frozen binaries. Identity and versioned slot admission require their own controls before native-0b.
 
+## Which entry point wrote it
+
+`provenance.entry_point` is written by Rust: `qlm fit`, `qlm acquire` or `qlm.block.write_sections`. No caller supplies
+it, and a copy made by another writer drops it. A checkpoint without it is older, and loads as before.
+
 ## Fitted by the command
 
 [`qlm fit`](../CLI.md#fit-a-base-model) is the acquisition route for the base model with an exact memory. Three things
@@ -32,6 +37,9 @@ in its checkpoints need reading with care.
 * **The exact memory counts more text than the readout is fitted on.** It counts every document of the statistics
   split and of the readout split, whole. `readout_fit.sentences` limits only the readout's rows. The memory's
   provenance says this in words, with the number of documents.
+
+Fits made by engine 084099ee read the request with a parser that could miss the last digit. A declared mixture floor of
+`1e-30` is recorded, and was used, as `9.999999999999999e-31` in those checkpoints. They load unchanged.
 
 The request declares the model's shape. It declares no policy, because this format admits only null for each group.
 

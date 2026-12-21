@@ -19,7 +19,7 @@
 use super::embed::{embedding, ppmi, PpmiSpec};
 use super::native::{readout, Progress};
 use super::relevance::{baseline_map, inputs, relevance, InputSpec};
-use crate::sections::{write_native, NativeModel, Sections};
+use crate::sections::{write_native, EntryPoint, NativeModel, Sections};
 use crate::{ExactMemory, Model};
 use qlm_format::{Array, NativeHashes};
 use qlm_wgraph::factorise::SvdBudget;
@@ -263,8 +263,14 @@ pub fn fit(
 }
 
 impl Fitted {
-    /// Write the checkpoint and return its id. `engine` is the digest of the running program.
-    pub fn save(&self, out: &Path, engine: String, created: &str) -> Result<String, Refusal> {
+    /// Write the checkpoint and return its id. `engine` is the digest of the running program, and `by` its entry point.
+    pub fn save(
+        &self,
+        out: &Path,
+        by: EntryPoint,
+        engine: String,
+        created: &str,
+    ) -> Result<String, Refusal> {
         let hashes = NativeHashes {
             engine,
             population: self.population.clone(),
@@ -276,6 +282,7 @@ impl Fitted {
             &self.provenance,
             &[],
             &hashes,
+            by,
             out,
             created,
         )?)

@@ -26,6 +26,8 @@ pub enum Refusal {
     Overlap(u64),
     Empty,
     UnsupportedCharacter(char),
+    /// The vocabulary has no row for a word it does not hold.
+    MissingUnknown,
     Limit,
     Cancelled,
 }
@@ -189,9 +191,7 @@ fn base_text(
 
 fn append(text: &TextLayer, word: &str, ids: &mut Vec<u32>) -> Result<(), Refusal> {
     text.append_word(word, ids).map_err(|e| match e {
-        crate::spell::EncodeError::MissingUnknown(_) => {
-            unreachable!("the vocabulary always reserves {UNKNOWN}")
-        }
+        crate::spell::EncodeError::MissingUnknown(_) => Refusal::MissingUnknown,
         crate::spell::EncodeError::UnsupportedCharacter(c) => Refusal::UnsupportedCharacter(c),
     })
 }
@@ -228,8 +228,7 @@ fn encode(
     Ok(out)
 }
 
-/// The vocabulary always uses the complete statistics split. Cost probes
-/// may cap the rows used by each fit without changing vocabulary IDs.
+/// The complete statistics split, and the readout split's first sentences over its vocabulary.
 pub struct ReadoutCorpus {
     pub vocab: Vec<String>,
     pub statistics: Vec<Vec<u32>>,
@@ -240,7 +239,6 @@ pub fn readout(
     statistics: &Source,
     readout: &Source,
     min_count: usize,
-    stats_limit: Option<usize>,
     readout_limit: usize,
     cancel: &dyn Fn() -> bool,
 ) -> Result<ReadoutCorpus, Refusal> {
@@ -248,7 +246,7 @@ pub fn readout(
     let stats = load(statistics, &mut seen, cancel)?;
     let rows = load(readout, &mut seen, cancel)?;
     let text = base_text(&stats, min_count, cancel)?;
-    let statistics = encode(&stats, &text, stats_limit.unwrap_or(usize::MAX), cancel)?
+    let statistics = encode(&stats, &text, usize::MAX, cancel)?
         .into_iter()
         .flatten()
         .collect();
@@ -463,9 +461,9 @@ mod tests {
         let stats = write("stats", "b a é <unk>\na b a", "1\n1");
         let rows = write("rows", "a\nx\nb\na", "2\n2\n3\n3");
         let held = write("held", "unknown\na\nb a", "4\n4\n5");
-        let r = readout(&stats, &rows, 1, Some(1), 3, &|| false).unwrap();
+        let r = readout(&stats, &rows, 1, 3, &|| false).unwrap();
         assert_eq!(r.vocab, ["a", "b", "<unk>", "é"]);
-        assert_eq!(r.statistics, [vec![1, 0, 3, 2]]);
+        assert_eq!(r.statistics, [vec![1, 0, 3, 2], vec![0, 1, 0]]);
         assert_eq!(r.readout, [vec![vec![0], vec![2]], vec![vec![1]]]);
         let e = exact(&stats, &rows, &held, 1, 4, &|| false).unwrap();
         assert_eq!(r.vocab, e.vocab);

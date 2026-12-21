@@ -20,8 +20,8 @@ use qlm_block::model::native_config::EXCLUDED;
 use qlm_block::model::native_config::UNADMITTED_GATED_MIXTURE;
 use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
 use qlm_block::sections::{
-    write_native, CompositionStage, Mixture, ModelSections, NativeModel, Sections, FEATURES,
-    MODEL_FEATURES, NATIVE_READS,
+    write_native, CompositionStage, EntryPoint, Mixture, ModelSections, NativeModel, Sections,
+    ENTRY_POINT, FEATURES, MODEL_FEATURES, NATIVE_READS,
 };
 use qlm_block::*;
 use qlm_format::native::{
@@ -138,6 +138,7 @@ fn write(model: &NativeModel, policies: Value, out: &Path) -> qlm_format::Result
         &BTreeMap::new(),
         &[],
         &hashes(),
+        EntryPoint::FitCommand,
         out,
         CREATED,
     )
@@ -249,6 +250,7 @@ fn refusals_come_before_anything_is_written() {
             &BTreeMap::new(),
             &[],
             &hashes(),
+            EntryPoint::FitCommand,
             &out,
             CREATED,
         ),
@@ -391,6 +393,7 @@ fn write_with(model: &NativeModel, sections: &Sections, out: &Path) -> qlm_forma
         &read_provenance(),
         &[],
         &hashes(),
+        EntryPoint::FitCommand,
         out,
         CREATED,
     )
@@ -552,6 +555,7 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
         &provenance,
         &[],
         &hashes(),
+        EntryPoint::FitCommand,
         &out,
         CREATED,
     )
@@ -647,4 +651,46 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
         .enumerate()
         .any(|(i, row)| row != &only_exact[i] && row != &only_occurrences[i]));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The name comes from the entry point alone, and a copy made by another writer does not inherit it.
+#[test]
+fn a_checkpoint_names_the_entry_point_that_wrote_it() {
+    let m = with_roles(false, &[], 18);
+    let dir = tmp("entry-point");
+    let mut model = parts(&m);
+    model.provenance[ENTRY_POINT] = json!(EntryPoint::FitCommand.name());
+    let named = |by: EntryPoint, out: &Path| {
+        write_native(
+            &model,
+            &Sections::default(),
+            policies(),
+            &BTreeMap::new(),
+            &[],
+            &hashes(),
+            by,
+            out,
+            CREATED,
+        )
+        .unwrap();
+        Checkpoint::open(out).unwrap()
+    };
+    let every = [
+        EntryPoint::FitCommand,
+        EntryPoint::AcquireCommand,
+        EntryPoint::PythonBinding,
+    ];
+    for by in every {
+        let ck = named(by, &dir.join(by.name().replace(' ', "-")));
+        assert_eq!(ck.provenance()[ENTRY_POINT], by.name());
+    }
+    let fitted = Checkpoint::open(dir.join("qlm-fit")).unwrap();
+    let copy = dir.join("copy");
+    let provenance = read_provenance();
+    let new = exact_sections(&m);
+    qlm_block::sections::replace(&fitted, &copy, &new, &provenance, None, CREATED).unwrap();
+    let copied = Checkpoint::open(&copy).unwrap();
+    assert_eq!(copied.provenance()["parents"][0]["id"], fitted.id);
+    assert!(copied.provenance().get(ENTRY_POINT).is_none());
+    std::fs::remove_dir_all(&dir).ok();
 }
