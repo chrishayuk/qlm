@@ -341,7 +341,6 @@ fn all(reverse: bool) -> Sections {
         clauses: None,
         occurrences: None,
         word_associations: Some(associations()),
-        clauses: None,
         steps: vec![step()],
         exact: Some(std::sync::Arc::new(exact())),
         mixture: Some(Mixture {
