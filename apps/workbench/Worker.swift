@@ -75,7 +75,7 @@ private final class Flight: @unchecked Sendable {
 actor Worker {
     private let flight = Flight()
     private let cli: URL
-    private let local: LocalCheckpoint?
+    let local: LocalCheckpoint?
     private let timeout: TimeInterval
     private var process: Process?
     private var input: FileHandle?
@@ -270,6 +270,7 @@ struct LocalTurn: Identifiable {
     let distributionDigest: Data
     struct Outcome { let id: Int; let label: String; let p: Double }
     let top: [Outcome]
+    let chosen: Outcome?
     let reads: TurnReads
     let words: [String]
     let end: Int
@@ -318,9 +319,11 @@ struct LocalTurn: Identifiable {
         words = names
         self.end = end
         reads = try TurnReads(evidence:graph,links:dist["links"] as? [[Int]],words:names,end:end)
-        top = logs.indices.sorted { (logs[$0],$1) > (logs[$1],$0) }.prefix(5).map { id in
+        func outcome(_ id: Int) -> Outcome {
             Outcome(id:id,label:id == end ? "〈end〉" : names.indices.contains(id) ? names[id] : "#\(id)",p:exp(logs[id]))
         }
+        chosen = ids.first.map(outcome)
+        top = logs.indices.sorted { (logs[$0],$1) > (logs[$1],$0) }.prefix(5).map(outcome)
         var payload = answer
         payload.removeValue(forKey:"settings")
         digest = Data(SHA256.hash(data:try Self.canonical(payload)))

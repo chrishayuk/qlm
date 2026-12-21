@@ -139,6 +139,16 @@ extension NativeChecks {
         print("Removed \(support.word) #\(support.node) → apple:",answer.before,"→",answer.after,"reply",effect.text.debugDescription)
         let intact = try await worker.generate(input:relation,prompt:relation,limit:1)
         precondition(intact.digest == original.digest)
+        // Later tokens: the engine's evidence for each, and the same step rebuilt from its input.
+        let story = try await worker.generate(input:relation,prompt:relation,limit:8)
+        precondition(story.ids.count > 2)
+        for index in story.ids.indices {
+            let step = try await worker.step(index,of:story)
+            guard let basis = step.basis, basis.chosen?.id == story.ids[index] else {
+                throw RPCError(message:"Token \(index + 1) was not reproduced.")
+            }
+            print("Token",index + 1,step.label.debugDescription,basis.chosen?.p ?? 0,"reads",step.reads.reads.map { "\($0.name) \($0.pointers.count)" })
+        }
         for (text,count) in [("hi",65),(String(repeating:"a",count:4097),1)] {
             do {
                 _ = try await worker.generate(input:text,prompt:text,limit:count)
