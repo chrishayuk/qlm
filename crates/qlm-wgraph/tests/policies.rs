@@ -425,6 +425,15 @@ fn preceding_tokens_are_nearest_first_and_a_pending_position_follows_the_last() 
         by: None,
         op: String::new(),
     };
+    let entity = g.add_node(NodeKind::Entity, provenance.clone()).unwrap();
+    let sentence = g.add_node(NodeKind::Sentence, provenance.clone()).unwrap();
+    for elsewhere in [entity, sentence] {
+        assert_eq!(
+            two.scores(&g, elsewhere),
+            Err(StateError::Malformed("expected Token or Result query")),
+            "a node with no place in the text"
+        );
+    }
     let at = g.add_node(NodeKind::Result, provenance).unwrap();
     assert_eq!(two.scores(&g, at).unwrap(), [(6, 0.), (5, -1.)]);
     assert_eq!(two.address(&mut g, at), two.scores(&g, at));

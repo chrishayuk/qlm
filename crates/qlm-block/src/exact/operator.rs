@@ -105,7 +105,7 @@ impl ExactMixStep {
     ) -> Result<ExactReading, String> {
         let nodes = (self.address(g, position)).map_err(|e| format!("exact context: {e:?}"))?;
         let prefix = &self.params.prefix;
-        let from_prefix = (self.reach() - nodes.len()).min(prefix.len());
+        let from_prefix = (self.reach().saturating_sub(nodes.len())).min(prefix.len());
         let mut context = prefix[prefix.len() - from_prefix..].to_vec();
         for &n in &nodes {
             let word = g.token(n).and_then(|t| u32::try_from(t).ok());
