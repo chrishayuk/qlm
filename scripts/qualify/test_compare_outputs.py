@@ -42,15 +42,36 @@ class Compare(unittest.TestCase):
             compare(lines(BASE, []), self.head(change))
 
     def test_moved_ids_in_listed_fields_are_identical(self):
-        self.assertEqual(compare(lines(BASE, []), lines(HEAD, FORMS)), (None, None))
+        self.assertEqual(compare(lines(BASE, []), lines(HEAD, FORMS)), ({}, {}))
 
     def test_each_file_is_of_one_revision(self):
         def run(*revisions):
             return [x for r in revisions for x in lines({"record": {"engine_revision": r, "model": "m"}}, [])]
 
-        self.assertEqual(compare(run("a", "a"), run("b", "b")), ("a", "b"))
+        self.assertEqual(compare(run("a", "a"), run("b", "b")), ({"revision": "a"}, {"revision": "b"}))
         with self.assertRaisesRegex(Different, "revision c in a file of b"):
             compare(run("a", "a"), run("b", "c"))
+
+    def test_only_the_copy_read_s_version_and_new_report_are_excepted(self):
+        def run(family="copy", terms=None, policy="v1", bits=4):
+            d = {"family": family, "policy_id": policy, "terms": {"places": [], **(terms or {})}}
+            return lines({"read": {"log_prob_bits": [bits], "evidence": {"decisions": [d]}}}, [])
+
+        new = {"unresolved": [2]}
+        compare(run(), run(terms=new, policy="v2"))
+        with self.assertRaisesRegex(Different, r"log_prob_bits\[0\]"):
+            compare(run(), run(terms=new, policy="v2", bits=5))
+        with self.assertRaisesRegex(Different, "policy_id"):
+            compare(run("exact"), run("exact", policy="v2"))
+        with self.assertRaisesRegex(Different, r"terms: fields \['unresolved'\]"):
+            compare(run("exact"), run("exact", terms=new))
+        with self.assertRaisesRegex(Different, r"terms: fields \['other'\]"):
+            compare(run(), run(terms={"other": 1}, policy="v2"))
+        # both sides report: the report is compared
+        with self.assertRaisesRegex(Different, r"unresolved\[0\]: 2 and 1"):
+            compare(run(terms=new), run(terms={"unresolved": [1]}))
+        with self.assertRaisesRegex(Different, "copy policy v3 in a file of v2"):
+            compare(run() * 2, run(terms=new, policy="v2") + run(terms=new, policy="v3"))
 
     def test_one_log_probability_that_differs_by_a_bit_fails(self):
         self.refused(lambda x: x["read"]["log_prob_bits"].__setitem__(1, 5), r"log_prob_bits\[1\]: 4 and 5")
