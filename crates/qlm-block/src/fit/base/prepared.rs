@@ -23,7 +23,7 @@ impl Prepared {
         let [s, r, h] =
             [&request.statistics, &request.readout, &request.heldout].map(Split::source);
         let sentences = request.readout_fit.sentences;
-        let base = corpus::readout(&s, &r, request.min_count, None, sentences, cancel)?;
+        let base = corpus::readout(&s, &r, request.min_count, sentences, cancel)?;
         let held = request.mixture.limits.positions;
         let exact = corpus::exact(&s, &r, &h, request.min_count, held, cancel)?;
         if exact.vocab != base.vocab {
