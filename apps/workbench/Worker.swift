@@ -3,6 +3,8 @@ import CryptoKit
 
 enum PreviewLimits {
     static let responseTimeout: TimeInterval = 15
+    // Reading a checkpoint can take much longer than answering from it.
+    static let loadTimeout: TimeInterval = 180
     static let responseMiB = 16
     static let responseBytes = responseMiB * 1024 * 1024
     static let promptBytes = 4096
@@ -76,16 +78,19 @@ actor Worker {
     private let flight = Flight()
     private let cli: URL
     let local: LocalCheckpoint?
-    private let timeout: TimeInterval
+    private let timeout, loadTimeout: TimeInterval
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
     private var serial = 0
     private var loaded: WorkerInfo?
+    private var complaints: FileHandle?
 
-    init(_ executable: URL, local: LocalCheckpoint? = nil, timeout: TimeInterval = PreviewLimits.responseTimeout) {
+    init(_ executable: URL, local: LocalCheckpoint? = nil, timeout: TimeInterval = PreviewLimits.responseTimeout,
+         loadTimeout: TimeInterval = PreviewLimits.loadTimeout) {
         cli = executable
         self.timeout = timeout
+        self.loadTimeout = loadTimeout
         self.local = local
     }
     deinit { if let p = process, p.isRunning { p.terminate() } }
@@ -102,6 +107,8 @@ actor Worker {
         if let p = process, p.isRunning { p.terminate() }
         input = nil
         output = nil
+        try? complaints?.close()
+        complaints = nil
         loaded = nil
         process = nil
     }
@@ -117,7 +124,15 @@ actor Worker {
                           "--max-tokens", String(local?.budget ?? pins.limit)]
         task.standardInput = writer
         task.standardOutput = reader
+        // The engine explains a refusal on its error output. A file cannot block it as a full pipe would.
+        let notes = FileManager.default.temporaryDirectory.appendingPathComponent("qlm-worker-" + UUID().uuidString)
+        try Data().write(to:notes)
+        defer { try? FileManager.default.removeItem(at:notes) }
+        let sink = try FileHandle(forWritingTo:notes)
+        complaints = try FileHandle(forReadingFrom:notes)
+        task.standardError = sink
         try task.run()
+        try? sink.close()
         process = task
         input = writer.fileHandleForWriting
         // Writing to a worker that has exited must throw here, not end the app.
@@ -145,6 +160,16 @@ actor Worker {
         } catch { stop(); throw error }
     }
 
+    // The engine's own reason is always quoted. These words are how it names a form it does not know.
+    static func refusal(_ said: String, engine: String) -> String {
+        let reason = said.trimmingCharacters(in:.whitespacesAndNewlines)
+        let form = ["admitted","unknown field","unsupported"].contains { reason.contains($0) }
+        let plain = form ?
+            "This app's engine (\(engine.prefix(8))) does not accept this checkpoint's format. It probably needs a different engine version, so open it in the app built for it." :
+            "The engine could not open this checkpoint."
+        return plain + " The engine said: " + reason
+    }
+
     private struct Header: Decodable {
         let id: Int
         let jsonrpc: String
@@ -154,18 +179,23 @@ actor Worker {
     func exchange(_ method: String, _ params: [String:Any]) throws -> Data {
         guard let p = process, let input, let output else { throw CancellationError() }
         try Task.checkCancellation()
+        // The first reply arrives only after the checkpoint has been read.
+        let allowed = loaded == nil ? loadTimeout : timeout
         serial += 1
         let frame: [String:Any] = ["jsonrpc":"2.0","id":serial,"method":method,"params":params]
         let bytes = try JSONSerialization.data(withJSONObject:frame) + Data([10])
         flight.begin(p)
         let watchdog = DispatchWorkItem { [flight] in flight.end(.timedOut) }
-        DispatchQueue.global().asyncAfter(deadline:.now()+timeout,execute:watchdog)
+        DispatchQueue.global().asyncAfter(deadline:.now()+allowed,execute:watchdog)
         defer { watchdog.cancel() }
         do {
             try input.write(contentsOf:bytes)
             var data = Data()
             while data.last != 10 {
                 let chunk = output.availableData
+                if chunk.isEmpty, loaded == nil, let said = (try? complaints?.read(upToCount:2000)) ?? nil, !said.isEmpty {
+                    throw RPCError(message:Self.refusal(String(decoding:said,as:UTF8.self),engine:(try? Pins.read(cli).engine) ?? "unknown"))
+                }
                 guard !chunk.isEmpty, data.count + chunk.count <= PreviewLimits.responseBytes else {
                     throw RPCError(message:"Engine stopped or exceeded the \(PreviewLimits.responseMiB) MiB response limit.")
                 }
@@ -184,7 +214,7 @@ actor Worker {
             switch ending {
             case .interrupted: throw CancellationError()
             case .timedOut:
-                throw RPCError(message:"The engine did not answer within \(Int(timeout)) s and was stopped.")
+                throw RPCError(message:"The engine did not answer within \(Int(allowed)) s and was stopped.")
             case nil: throw error
             }
         }
@@ -329,7 +359,7 @@ struct LocalTurn: Identifiable {
         let names = vocabulary ?? model.words
         words = names
         self.end = end
-        reads = try TurnReads(evidence:graph,links:dist["links"] as? [[Int]],words:names,end:end)
+        reads = try TurnReads(evidence:graph,links:dist["links"] as? [[Int]],identities:dist["identity_links"] as? [[String:Any]],words:names,end:end)
         func outcome(_ id: Int) -> Outcome {
             Outcome(id:id,label:id == end ? "〈end〉" : names.indices.contains(id) ? names[id] : "#\(id)",p:exp(logs[id]))
         }

@@ -8,6 +8,7 @@ struct CheckpointEntry: Identifiable, Hashable, Sendable {
     let modified: Date
     let engine, config, population: String?
     let stages: [Stage]
+    let note: String?
 
     var id: URL { url }
     // The readout must say so itself. Another stage's success cannot stand in for it.
@@ -33,6 +34,19 @@ struct CheckpointEntry: Identifiable, Hashable, Sendable {
         config = hashes["config"] as? String
         population = hashes["population"] as? String
         stages = Self.stages(provenance)
+        note = Self.note(directory)
+    }
+
+    // Written beside the checkpoint as NAME.note.txt. Shown as it is, never interpreted.
+    static let noteBytes = 4096
+    static func note(_ directory: URL) -> String? {
+        let file = directory.deletingLastPathComponent().appendingPathComponent(directory.lastPathComponent + ".note.txt")
+        guard let kind = try? file.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey]), kind.isRegularFile == true,
+              let handle = try? FileHandle(forReadingFrom:file) else { return nil }
+        defer { try? handle.close() }
+        guard (kind.fileSize ?? 0) <= noteBytes, let data = try? handle.read(upToCount:noteBytes + 1), data.count <= noteBytes,
+              let text = String(data:data,encoding:.utf8) else { return "The note beside this checkpoint is not plain text of up to \(noteBytes) bytes." }
+        return text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? nil : text
     }
 
     // A `converged` flag names its stage by its path. A text label counts only as a failure.

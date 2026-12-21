@@ -74,7 +74,7 @@ struct TurnReadsView: View {
         Text("Not available").bold()
         ForEach(step.reads.unavailable,id:\.self) { Text(verbatim:$0).foregroundStyle(.secondary) }
         if !step.reads.removable {
-            Text("Link removal: not available. This checkpoint has no occurrence read.").foregroundStyle(.secondary)
+            Text("Link removal: not available. The engine lists no removable link for this prediction.").foregroundStyle(.secondary)
         }
         Text("A weight shows what a read used. Only a removal shows whether it changed the prediction.")
             .font(.caption).foregroundStyle(.secondary)
@@ -82,7 +82,7 @@ struct TurnReadsView: View {
 
     private func row(_ p: ReadPointer, _ measure: String, _ basis: LocalTurn?) -> some View {
         HStack {
-            Text(verbatim:"\(p.word) #\(p.node)" + (p.next.map { " → \($0.word) #\($0.node)" } ?? ""))
+            Text(verbatim:"\(p.word) #\(p.node)" + (p.next.map { " → \($0.word) #\($0.node)" } ?? "")).help(p.name)
             Text(verbatim:"\(measure) \(p.weight.formatted(.number.precision(.significantDigits(3))))").monospacedDigit().foregroundStyle(ice)
             if !p.note.isEmpty { Text(verbatim:p.note).foregroundStyle(.secondary) }
             Spacer()
@@ -93,7 +93,7 @@ struct TurnReadsView: View {
     private func result(_ e: LinkEffect, end: Int) -> some View {
         VStack(alignment:.leading,spacing:6) {
             HStack {
-                Text(verbatim:"Without \(e.pointer.word) #\(e.pointer.node) → \(e.pointer.next?.word ?? "") #\(e.pointer.next?.node ?? 0)").bold()
+                Text(verbatim:"Without \(e.pointer.name)").bold()
                 Spacer()
                 Button("Restore") { effect = nil }
             }

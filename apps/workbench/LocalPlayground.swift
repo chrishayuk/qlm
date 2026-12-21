@@ -20,6 +20,7 @@ struct LocalPlayground: View {
     @State private var job: Task<Void,Never>?
     @State private var detail = "Output"
     @State private var picking = false
+    @State private var began: Date?
 
     private var active: LocalTurn? { turns.first { $0.id == selected } ?? turns.last }
     private var busy: Bool { job != nil }
@@ -56,6 +57,11 @@ struct LocalPlayground: View {
             if busy {
                 HStack {
                     ProgressView().controlSize(.small)
+                    if let began {
+                        TimelineView(.periodic(from:began,by:1)) { now in
+                            Text("Reading the checkpoint, \(max(0,Int(now.date.timeIntervalSince(began)))) s. A large one can take a minute.").monospacedDigit()
+                        }
+                    }
                     Button("Stop") { job?.cancel() }
                 }
             }
@@ -70,6 +76,9 @@ struct LocalPlayground: View {
                     """).font(.caption.monospaced()).textSelection(.enabled)
                     Text(verbatim:"Fit: " + loaded.fitLabel).font(.callout.bold())
                         .foregroundStyle(loaded.converged ? ice : .orange)
+                    if let note = (entries.first { $0.url == loaded.url } ?? loaded).note {
+                        Text(verbatim:note).font(.callout).textSelection(.enabled)
+                    }
                 }
                 if let newest = entries.first, newest != loaded, newest.modified > loaded.modified {
                     Text("A newer checkpoint is available: \(newest.name)").foregroundStyle(ice)
@@ -213,8 +222,9 @@ struct LocalPlayground: View {
     private func load(_ entry: CheckpointEntry) {
         status = "Loading \(entry.name)…"
         let bound = budget, previous = worker
+        began = .now
         job = Task { @MainActor in
-            defer { job = nil }
+            defer { job = nil; began = nil }
             do {
                 let model = try await Task.detached { try LocalCheckpoint(entry.url,budget:bound) }.value
                 guard model.id == entry.checkpoint else { throw RPCError(message:"The checkpoint changed while loading. Try again.") }
@@ -269,8 +279,9 @@ struct LocalPlayground: View {
 
     private func reload(_ current: Worker) {
         status = "Reopening checkpoint…"
+        began = .now
         job = Task { @MainActor in
-            defer { job = nil }
+            defer { job = nil; began = nil }
             await current.stop()
             do {
                 info = try await current.start()
