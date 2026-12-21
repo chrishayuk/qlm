@@ -103,3 +103,22 @@ extension DEL4Read {
                      ms:(ProcessInfo.processInfo.systemUptime-start)*1000,turn:turn)
     }
 }
+
+// Keep duplicate prompts and whitespace. Each nonblank line is a separate trial.
+enum PrefixBatch {
+    static let limit = 128
+    static func prompts(_ input: String) throws -> [String] {
+        guard input.utf8.count <= limit * (PreviewLimits.promptBytes + 2) else {
+            throw RPCError(message:"Input exceeds the batch byte limit.")
+        }
+        let lines = input.split(whereSeparator: { $0.isNewline }).map(String.init)
+            .filter { !$0.trimmingCharacters(in:.whitespaces).isEmpty }
+        guard (1...limit).contains(lines.count) else {
+            throw RPCError(message:"Enter between 1 and \(limit) nonblank lines.")
+        }
+        guard lines.allSatisfy({ $0.utf8.count <= PreviewLimits.promptBytes }) else {
+            throw RPCError(message:"A prefix exceeds \(PreviewLimits.promptBytes) UTF-8 bytes.")
+        }
+        return lines
+    }
+}

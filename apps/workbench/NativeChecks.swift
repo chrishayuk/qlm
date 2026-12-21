@@ -6,11 +6,21 @@ import Foundation
         let lane = Lane(readerURL:executable)
         try await lane.start(chatModels[0])
         print(lane.identity)
+        let lines = try PrefixBatch.prompts(" hi \r\n \nhi\nhi")
+        precondition(lines == [" hi ", "hi", "hi"])
+        for invalid in ["  ", String(repeating:"a\n",count:PrefixBatch.limit + 1),
+                        String(repeating:"é",count:PreviewLimits.promptBytes)] {
+            precondition((try? PrefixBatch.prompts(invalid)) == nil)
+        }
+        let greeting = try await DEL4Read.next("hi",turn:0,worker:lane.worker)
+        precondition(greeting.selectedEnd && greeting.answer == "〈end〉")
+        try await parity(executable,lane.worker,"hi",nil)
+        print("END, CLI parity and prefix limits passed.")
         let prefix = "Lily gave Tom the apple. Lily gave Sam the pear."
         for (name, answer) in [("Tom","apple"),("Sam","pear")] {
             let prompt = prefix + " " + name + " ate the"
             try await lane.play(Action(mode:"Continue",text:prompt,limit:1),history:[])
-            guard let f = lane.frame, f.answer == answer, let generated = f.generatedID else {
+            guard let f = lane.frame, f.answer == answer, !f.selectedEnd, let generated = f.generatedID else {
                 throw RPCError(message:"Unexpected prediction for \(name)")
             }
             print(f.answer, f.predictions[generated].p)
@@ -26,6 +36,17 @@ import Foundation
         }
         let veto = try await lane.worker.predict(prefix,removing:nil)
         precondition(veto.veto != nil)
+        if CommandLine.arguments.count == 3 {
+            let input = try String(contentsOfFile:CommandLine.arguments[2],encoding:.utf8)
+            let prompts = try PrefixBatch.prompts(input)
+            var ends = 0
+            for (index,prompt) in prompts.enumerated() {
+                let frame = try await DEL4Read.next(prompt,turn:index,worker:lane.worker)
+                if frame.selectedEnd { ends += 1 }
+                try await parity(executable,lane.worker,prompt,nil)
+            }
+            print("CLI parity passed for \(prompts.count) prefixes. END first \(ends)/\(prompts.count).")
+        }
         await lane.worker.stop()
         print("Chat, edits, restoration and veto passed.")
     }
@@ -43,7 +64,7 @@ extension Worker {
 }
 
 extension NativeChecks {
-    static func parity(_ cli: URL, _ worker: Worker, _ prompt: String, _ edge: Link) async throws {
+    static func parity(_ cli: URL, _ worker: Worker, _ prompt: String, _ edge: Link?) async throws {
         let pins = try Pins.read(cli)
         var params: [String:Any] = ["prompt":prompt,"distribution":true,"max_tokens":1]
         for edited in [false,true] {
@@ -66,6 +87,7 @@ extension NativeChecks {
             let direct = try JSONDecoder().decode(DEL4Read.Row.self,from:Data(lines[1]))
             guard row == direct, row.error == nil, (row.interventions?.count ?? 0) == (edited ? 1 : 0)
             else { throw RPCError(message:"CLI and Workbench differ") }
+            guard let edge else { return }
             if edited { continue }
             let d = row.distribution
             let a = d.evidence.tokens[edge.source][0], b = d.evidence.tokens[edge.target][0]

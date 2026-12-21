@@ -204,7 +204,7 @@ extension Studio {
                     HStack {
                         VStack(alignment:.leading,spacing:4) {
                             Text(name).font(.headline)
-                            Text("Rust · one prediction per independent message").foregroundStyle(.secondary)
+                            Text("Graph experiment · one token per prefix").foregroundStyle(.secondary)
                             Text("Engineering preview · DEL4 qualification pending").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -301,7 +301,13 @@ extension Studio {
                 }))
                 .padding(.horizontal,6).padding(.top,4)
             HStack(spacing:8) {
-                Text("Next token · independent turns").font(.caption).foregroundStyle(.secondary)
+                Text("Independent prefixes").font(.caption).foregroundStyle(.secondary)
+                if draft.isEmpty {
+                    Button("Try example") {
+                        draft = "Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the"
+                        composing = true
+                    }.disabled(locked)
+                }
                 Spacer()
                 Menu {
                     if !doc.actions.isEmpty { Text("Switching models starts a new chat") }

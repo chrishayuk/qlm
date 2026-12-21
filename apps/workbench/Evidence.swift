@@ -141,7 +141,9 @@ struct Transcript: View {
             if turns.isEmpty {
                 VStack(spacing:16) {
                     Image(systemName:"circle.hexagongrid.fill").font(.system(size:36)).foregroundStyle(ice)
-                    Text("What’s on your mind?").font(.system(size:26,weight:.medium))
+                    Text("Predict the next token").font(.system(size:26,weight:.medium))
+                    Text("This graph experiment reads each prefix independently.")
+                        .foregroundStyle(.secondary)
                 }.padding(20)
             } else {
                 ScrollViewReader { proxy in
@@ -222,6 +224,10 @@ struct Transcript: View {
                 SelectableMessage(text:reply == "\n" ? "↵" : reply.trimmingCharacters(in:.newlines),size:fontSize,spacing:5,group:messageSelection,order:2*i+1)
                     .frame(maxWidth:.infinity,alignment:.leading)
                     .background(DragMargin(group:messageSelection,order:2*i+1))
+            }
+            if let j = step, lane.frames[j].selectedEnd {
+                Text("The model chose END. No word followed this prefix.")
+                    .foregroundStyle(.secondary)
             }
             HStack(spacing:14) {
                 if showEvidence, let j = step {

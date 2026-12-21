@@ -70,12 +70,7 @@ struct Studio: View {
         if presenting {
             Playground(lane:left,turns:turns,model:doc.model) { presenting = false }
         } else if benchmarking {
-            VStack(spacing:18) {
-                Text("Benchmark qualification paused").font(.title2)
-                Text("This preview runs predictions through Rust. Benchmark scoring is unavailable until the engine and app pass independent parity checks.")
-                    .multilineTextAlignment(.center).frame(maxWidth:460)
-                Button("Back to chat") { benchmarking = false }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+            PrefixDiagnostics { benchmarking = false }
         } else {
         GeometryReader { size in
             let narrow = size.size.width < 1020 && page != "Chat"
@@ -323,5 +318,89 @@ struct Studio: View {
             try await left.play(a,history:context)
             try await second
         } else { try await left.play(a,history:context) }
+    }
+}
+
+private struct PrefixDiagnostics: View {
+    let close: () -> Void
+    @State private var input = ""
+    @State private var rows: [ResultRow] = []
+    @State private var job: Task<Void, Never>?
+    @State private var status = ""
+    @State private var identity = ""
+
+    private struct ResultRow: Identifiable {
+        let id: Int
+        let prompt: String
+        let frame: Frame
+    }
+
+    var body: some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Text("First-token diagnostics").font(.title2.bold())
+                Spacer()
+                Button("Back to predictions",action:close)
+            }
+            Text("Paste one prefix per line. Each starts a fresh graph. Blank lines are skipped.")
+            Text("END measures how often generation stops immediately. Accuracy requires expected answers. Matching a previous run only checks repeatability.")
+                .foregroundStyle(.secondary)
+            TextEditor(text:$input).font(.body.monospaced()).frame(height:120)
+                .disabled(job != nil)
+                .onChange(of:input) { _,_ in rows = []; status = ""; identity = "" }
+            HStack {
+                if let job {
+                    Button("Stop") { job.cancel() }
+                } else {
+                    Button("Run prefixes") { run() }.disabled(input.isEmpty)
+                }
+                Text(status)
+                Spacer()
+                if !rows.isEmpty {
+                    Text("END first  \(rows.filter { $0.frame.selectedEnd }.count)/\(rows.count)").bold()
+                }
+            }
+            Text(identity).font(.caption.monospaced()).textSelection(.enabled)
+            List(rows) { row in
+                HStack {
+                    Text("#\(row.id)").foregroundStyle(.secondary)
+                    Text(row.prompt).textSelection(.enabled)
+                    Spacer()
+                    Text(row.frame.answer).bold()
+                    if let id = row.frame.generatedID {
+                        Text("ID \(id)")
+                        Text(row.frame.predictions[id].p,format:.percent.precision(.fractionLength(2)))
+                            .monospacedDigit()
+                    }
+                }
+            }
+            Text("Diagnostics stay in this view. Benchmark qualification remains paused.")
+                .font(.caption).foregroundStyle(.secondary)
+        }.padding(24).onDisappear { job?.cancel() }
+    }
+
+    private func run() {
+        rows = []
+        status = "Starting…"
+        job = Task { @MainActor in
+            let worker = Worker(DEL4Read.executable)
+            do {
+                let prompts = try PrefixBatch.prompts(input)
+                let info = try await worker.start()
+                identity = "Checkpoint \(info.checkpoint_id)\nEngine \(info.engine_revision)"
+                for (index,prompt) in prompts.enumerated() {
+                    try Task.checkCancellation()
+                    status = "Running \(index + 1) of \(prompts.count)"
+                    let frame = try await DEL4Read.next(prompt,turn:index,worker:worker)
+                    try Task.checkCancellation()
+                    rows.append(ResultRow(id:index + 1,prompt:prompt,frame:frame))
+                }
+                status = "Complete"
+            } catch {
+                status = Task.isCancelled ? "Stopped" : "Stopped after \(rows.count) prefixes. \(error.localizedDescription)"
+            }
+            await worker.stop()
+            job = nil
+        }
     }
 }
