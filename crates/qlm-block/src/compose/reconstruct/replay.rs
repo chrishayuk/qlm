@@ -114,6 +114,36 @@ enum Step<'a> {
     Pending(&'a Pending),
 }
 
+impl Step<'_> {
+    // TokenSet may change the pushed word, but never the occurrence or its origin.
+    fn check_alignment(&self, at: usize, actual: &Transition) -> Result<(), ReconstructError> {
+        let aligned = match (self, actual) {
+            (Step::Pending(_), Transition::Intervention { .. }) => true,
+            (
+                Step::Committed(Transition::Push { origin, token, .. }),
+                Transition::Push {
+                    origin: replay_origin,
+                    token: replay_token,
+                    ..
+                },
+            ) => origin == replay_origin && token == replay_token,
+            (Step::Committed(expected), actual) => *expected == actual,
+            _ => false,
+        };
+        if !aligned {
+            return Err(ReconstructError::Replay {
+                at,
+                message: "transition kind or anchor changed during reconstruction".into(),
+            });
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "alignment_tests.rs"]
+mod alignment_tests;
+
 /// A transition still to be committed with the replay: a Token edit (logged, its word folded into its push).
 pub(crate) struct Pending {
     pub edit: LoggedEdit,
@@ -252,24 +282,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let Some(entry) = side.log.get(at).filter(|_| side.log.len() == at + 1) else {
                 return Err(rep("transition count changed during reconstruction".into()));
             };
-            let aligned = match (step, &entry.transition) {
-                (Step::Pending(_), Transition::Intervention { .. }) => true,
-                (
-                    Step::Committed(Transition::Push { origin, token, .. }),
-                    Transition::Push {
-                        origin: replay_origin,
-                        token: replay_token,
-                        ..
-                    },
-                ) => origin == replay_origin && token == replay_token,
-                (Step::Committed(expected), actual) => expected == actual,
-                _ => false,
-            };
-            if !aligned {
-                return Err(rep(
-                    "transition kind or anchor changed during reconstruction".into(),
-                ));
-            }
+            step.check_alignment(at, &entry.transition)?;
         }
         side.depth = 0;
         self.inject(total)?;

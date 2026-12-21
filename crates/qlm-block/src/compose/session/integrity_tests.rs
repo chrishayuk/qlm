@@ -92,3 +92,60 @@ fn failed_edits_to_existing_token_restore_the_committed_prefix() {
         );
     }
 }
+
+#[test]
+fn failed_value_change_restores_the_actual_prediction() {
+    fn change(s: &mut ComposedSession<Arc<Model>>) {
+        let mut g = s.doc.graph_mut();
+        let node = g.token_nodes()[0];
+        let ty = g.types.get(crate::token_graph::VALUE).unwrap();
+        let row = g.dense(node, ty).unwrap();
+        let altered: Vec<_> = row.iter().map(|x| -x).collect();
+        g.set_dense(node, ty, &altered).unwrap();
+    }
+    // The current position is cached. Advance once so the next query
+    // reads the changed value from its earlier Token through attention.
+    let predict = |s: &mut ComposedSession<Arc<Model>>| {
+        s.push_unscored(2).unwrap();
+        s.next_log_probs()
+            .unwrap()
+            .into_iter()
+            .map(f64::to_bits)
+            .collect::<Vec<_>>()
+    };
+    let expected = predict(&mut session());
+    let mut control = session();
+    change(&mut control);
+    assert_ne!(predict(&mut control), expected);
+
+    let mut s = session();
+    let before = s.log.clone();
+    let result: Result<(), &str> = s.transition(|s| {
+        change(s);
+        Err("refusal after changing a live row")
+    });
+    assert!(result.is_err());
+    assert_eq!(s.log, before);
+    assert_eq!(s.replay_difference().unwrap(), None);
+    assert_eq!(predict(&mut s), expected);
+}
+
+#[test]
+fn changed_push_anchor_refuses_before_history_adoption() {
+    let mut s = session();
+    s.push_unscored(2).unwrap();
+    let original = s.log.clone();
+    let epoch = s.epoch();
+    let Transition::Push { token, .. } = &mut s.log[1].transition else {
+        panic!("expected a push")
+    };
+    *token = Some(0);
+    let faulty = s.log.clone();
+    assert!(
+        matches!(s.replay(None), Err(ReconstructError::Replay { at:1, message }) if message.contains("kind or anchor"))
+    );
+    assert_eq!(s.log, faulty);
+    assert_eq!(s.epoch(), epoch);
+    s.log = original;
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
