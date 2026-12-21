@@ -989,11 +989,17 @@ fn said_on_graph(
             .count(),
         results.iter().filter(|&&r| is(r, "rejected")).count(),
     );
-    // The final occurrence also has exactly one structural membership.
+    // The final occurrence also has exactly one structural membership and at most one lexical form (none where the
+    // composition has no vocabulary to resolve a spelled word with).
     let sentence = g.sentence_of(token).unwrap();
     let membership = ty(qlm_wgraph::sequence::IN_SENTENCE);
+    let form = qlm_block::lexical::form_of(&g, token).ok();
     let out = (g.out_edges(token).iter())
         .filter(|e| {
+            if g.types.name(e.rel) == qlm_block::lexical::FORM {
+                assert_eq!((Some(e.dst), e.weight), (form, 1.0));
+                return false;
+            }
             if e.rel == membership {
                 assert_eq!((e.dst, e.weight), (sentence, 1.0));
                 return false;

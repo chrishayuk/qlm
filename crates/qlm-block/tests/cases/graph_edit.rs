@@ -420,16 +420,17 @@ fn an_edited_session_makes_no_fitting_rows() {
 }
 
 /// The mention edits' records, byte for byte what `ComposedSession::set_mention_value` and `repoint_mention` wrote
-/// before they moved onto `apply_graph_edit` (captured from those methods on 16 Dec 2026, on this fixture).
+/// before they moved onto `apply_graph_edit` (captured from those methods on 16 Dec 2026, on this fixture;
+/// the mentions' node ids are after the lexical forms, which the graph has held since).
 #[test]
 fn the_mention_edits_records_are_those_of_the_methods_they_replaced() {
-    const VALUE_RECORD: &str = r#"[{"kind":"mention_value","mention":22,"new":"40","old":"3","provenance":"intervention"}]"#;
+    const VALUE_RECORD: &str = r#"[{"kind":"mention_value","mention":28,"new":"40","old":"3","provenance":"intervention"}]"#;
     const REPOINT_RECORD: &str =
-        r#"[{"from":null,"kind":"repoint","mention":23,"provenance":"intervention","to":3}]"#;
+        r#"[{"from":null,"kind":"repoint","mention":29,"provenance":"intervention","to":5}]"#;
     let mut s = session();
     push_words(&mut s, &QUESTION);
     let mention = s.mentions()[0].node;
-    assert_eq!(mention, 22, "the fixture's first mention");
+    assert_eq!(mention, 28, "the fixture's first mention");
     s.apply_graph_edit(R::MentionValue {
         mention,
         value: "40".parse().unwrap(),
@@ -441,7 +442,7 @@ fn the_mention_edits_records_are_those_of_the_methods_they_replaced() {
     let mention = s.mentions()[0].node;
     assert_eq!(
         (mention, rs[0]),
-        (23, 3),
+        (29, 5),
         "the fixture's mention and Result"
     );
     s.apply_graph_edit(R::MentionRepoint { mention, to: rs[0] })

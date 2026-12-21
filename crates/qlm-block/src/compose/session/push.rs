@@ -173,8 +173,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             // settles. The other steps write rows on the newest Token as they settle, and nothing outside a
             // region can be written while it is open.
             let mut spelled = Vec::new();
+            let mut surface = None;
             if let (Some(s), Some(open)) = (&self.spell, self.spelling.take()) {
                 let mut g = self.doc.graph_mut();
+                surface = Some(s.text(&g, open.goal));
                 spelled.extend(crate::cycle::Operator::settle(&**s, &g, open.goal, b)?);
                 g.discard_region(&open.region)
                     .map_err(|e| format!("{e:?}"))?;
@@ -210,12 +212,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             settled.extend(spelled);
             // what the steps' transitions by this id leave on the word's Token
             settled.extend(advanced.into_iter().filter_map(|a| a.settlement));
-            match origin {
-                None => self.base.push_unscored(b as usize),
-                Some(m) => self.base.push_unscored_from(b as usize, m),
-            }
-            .map_err(|e| e.to_string())?;
-            self.doc.push(b)?;
+            self.write_token(b, origin, surface.as_deref())?;
             if !settled.is_empty() {
                 let mut g = self.doc.graph_mut();
                 let token = *g

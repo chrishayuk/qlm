@@ -457,7 +457,14 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
     let (a, b) = (story(&after), story(&plain));
     assert_eq!(a.candidates[0].node, node);
     assert_ne!(a.candidates[0].value, b.candidates[0].value);
-    assert_eq!(a.candidates[1..], b.candidates[1..]);
+    // the same later candidates, bit for bit; their node ids belong to their epochs (the edit changes which words
+    // have forms before them)
+    let later = |r: &ReadEvidence| {
+        let mut v = r.candidates[1..].to_vec();
+        v.iter_mut().for_each(|c| c.node = node);
+        v
+    };
+    assert_eq!(later(&a), later(&b));
     assert_ne!(a.retrieved, b.retrieved);
     assert_eq!(s.record(), record);
     assert_eq!(s.replay_difference().unwrap(), None);

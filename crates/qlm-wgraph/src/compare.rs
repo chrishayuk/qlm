@@ -2,7 +2,7 @@
 //! left out ([`Graph::first_difference`]). Types are compared by name, not by id: two graphs built the same way may
 //! intern a name at different ids.
 //!
-//! Compared, per node in id order: its kind, provenance, model-graph object and successor token; its sparse features
+//! Compared, per node in id order: its kind, provenance, model-graph object, surface and successor token; its sparse features
 //! and their discarded mass; its exact attributes; its edges in order (relation by name, target id, weight); its dense
 //! rows. And for the graph: the number of nodes, the Token nodes in order, the sentence and position counters.
 //! Floating-point values are compared by their bits (so -0.0 differs from 0.0, and a NaN equals itself).
@@ -16,7 +16,7 @@ use crate::Graph;
 pub enum GraphDifference {
     /// The node counts, the Token node lists, or the sentence or position counters differ.
     Structure(&'static str),
-    /// Node `node` differs in what it is: kind, provenance, model-graph object or successor token.
+    /// Node `node` differs in what it is: kind, provenance, model-graph object, surface or successor token.
     Node { node: NodeId, what: &'static str },
     /// Node `node` differs in its state of type `name` (a sparse feature, an attribute, a relation or a dense row).
     State {
@@ -91,6 +91,9 @@ impl Graph {
             }
             if a.model != b.model {
                 return node("model-graph object");
+            }
+            if a.surface != b.surface {
+                return node("surface");
             }
             if a.succ != b.succ {
                 return node("successor token");

@@ -115,6 +115,7 @@ pub use trace::{Node, ReadRecord, ValueTrace};
 
 use crate::exact::ExactMemory;
 use crate::execution_contracts::ExecutionContracts;
+use crate::lexical::{FormLimits, Lexicon};
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::quantity::scorer::{ScorerData, TemplateScorer};
@@ -182,9 +183,19 @@ pub struct Composition {
     contracts: Option<Arc<ExecutionContracts>>,
     /// The checkpoint it was read from, for a session's record.
     checkpoint: Option<String>,
+    /// How its sessions resolve a word's lexical identity.
+    lexicon: Lexicon,
+    /// The caller's bounds on a session's forms; `None`: what its token limit can need.
+    form_limits: Option<FormLimits>,
 }
 
 impl Composition {
+    /// Bounds the lexical forms of every session made from here on ([`crate::lexical`]).
+    pub fn with_form_limits(mut self, limits: FormLimits) -> Self {
+        self.form_limits = Some(limits);
+        self
+    }
+
     /// Names the checkpoint this composition was read from, unchanged, for the record of its
     /// sessions ([`ComposedSession::record`]). Whoever opened the checkpoint says so; nothing here
     /// checks it.
@@ -399,6 +410,9 @@ impl Composition {
                 TopStageConfig::Numeric(c) => Arc::new(c.clone()),
             })
             .collect();
+        let lexicon = Lexicon::Entries {
+            unknown: config.unk,
+        };
         let c = Composition {
             config,
             data,
@@ -413,6 +427,8 @@ impl Composition {
             capabilities,
             contracts: None,
             checkpoint: None,
+            lexicon,
+            form_limits: None,
         };
         // the order's sequences are chains, and what a step reads by name is made before it
         let (below, complete) = c.order();

@@ -22,6 +22,7 @@ mod invoke_rows;
 mod log;
 mod push;
 mod reads;
+mod token;
 pub use invoke_rows::{InvokeRowsConfig, RowPositions};
 use std::sync::Arc;
 
