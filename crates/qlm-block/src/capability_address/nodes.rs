@@ -136,7 +136,8 @@ impl CapabilityAddress {
         goal: Option<NodeId>,
         at: &Partial,
         caps: &[Invocable],
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, ScorerError> {
+        at.check_invoke_results(g)?;
         let steps: Vec<TemplateStep> = at.steps.iter().map(|s| s.step.clone()).collect();
         let results: Vec<Vec<NodeId>> = at.steps.iter().map(|s| s.results.clone()).collect();
         let view = StateView {
@@ -147,7 +148,7 @@ impl CapabilityAddress {
             goal,
         };
         let ids: Vec<Id> = caps.iter().map(|c| c.id).collect();
-        self.log_scores(&self.features(g, t, &view), &ids)
+        Ok(self.log_scores(&self.features(g, t, &view), &ids))
     }
 
     /// The cycle's scorer for an [`crate::cycle::InvokeTransform`] offering `caps`: pass it as the transform's
@@ -189,9 +190,9 @@ impl Scorer for AddressScorer<'_> {
 
     fn score(&self, g: &Graph, _t: &CycleTypes, what: Scored<'_>) -> Result<Vec<f64>, ScorerError> {
         match what {
-            Scored::Proposal { at, .. } => {
-                Ok((self.table).score_partial(g, self.types, self.goal, at, self.caps))
-            }
+            Scored::Proposal { at, .. } => self
+                .table
+                .score_partial(g, self.types, self.goal, at, self.caps),
             Scored::Executed { .. } => Err(ScorerError::WrongCall {
                 scores: StepScore::Proposal,
                 called: StepScore::Executed,
