@@ -156,18 +156,20 @@ impl Position {
 
 const CHUNK: usize = 2048;
 
-/// The weights of one step that minimise its mean loss plus `ridge` times their squared length. A type of evidence
-/// that is not `used` keeps weight zero: that is how a control leaves evidence out.
-pub fn weights(
-    rows: &[Position],
-    step: Step,
+/// The weights that minimise the mean of `credit` over `rows` plus `ridge` times their squared length. `credit`
+/// returns a row's loss and adds its gradient. A type of evidence that is not `used` keeps weight zero: that is how
+/// a control leaves evidence out.
+#[allow(clippy::too_many_arguments)] // as the two callers' public functions, plus the loss
+pub(in crate::fit) fn solve<T: Sync>(
+    rows: &[T],
+    chunk: usize,
     used: &[bool],
     ridge: f64,
     limits: Limits,
     cancel: &dyn Fn() -> bool,
     report: &dyn Fn(Progress),
+    credit: impl Fn(&T, &[f64], &mut [f64]) -> f64 + Sync,
 ) -> Result<Estimate, native::Refusal> {
-    let rows: Vec<&Position> = rows.iter().filter(|p| p.counts(step)).collect();
     if rows.is_empty() {
         return Err(native::Refusal::Empty);
     }
@@ -176,10 +178,10 @@ pub fn weights(
     let objective = |x: &[f64]| {
         // fixed chunks reduced in order: the result does not depend on the threads
         let parts: Vec<(f64, Vec<f64>)> = rows
-            .par_chunks(CHUNK)
+            .par_chunks(chunk)
             .map(|chunk| {
                 let mut g = zeros();
-                let loss = chunk.iter().map(|p| p.credit(step, x, &mut g)).sum();
+                let loss = chunk.iter().map(|p| credit(p, x, &mut g)).sum();
                 (loss, g)
             })
             .collect();
@@ -194,4 +196,19 @@ pub fn weights(
         Ok((loss / n + ridge * dot(x, x), g))
     };
     minimize(zeros(), limits, rows.len(), cancel, report, objective)
+}
+
+/// The weights of one step ([`solve`]), over the positions where it had to choose.
+pub fn weights(
+    rows: &[Position],
+    step: Step,
+    used: &[bool],
+    ridge: f64,
+    limits: Limits,
+    cancel: &dyn Fn() -> bool,
+    report: &dyn Fn(Progress),
+) -> Result<Estimate, native::Refusal> {
+    let rows: Vec<&Position> = rows.iter().filter(|p| p.counts(step)).collect();
+    let credit = |p: &&Position, x: &[f64], g: &mut [f64]| p.credit(step, x, g);
+    solve(&rows, CHUNK, used, ridge, limits, cancel, report, credit)
 }

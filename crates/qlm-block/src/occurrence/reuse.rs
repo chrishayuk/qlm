@@ -9,17 +9,18 @@
 //! A path type counts once for a word however many occurrences witness it. The witnesses are kept in the evidence.
 //! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / scale)`.
 use super::gate::{Input, Position};
+use super::weighted::{declared, flag, terms, total, Weighted};
+use super::words::{sequence, Symbol};
 use super::{ReadError, NAME};
-use crate::compose::form_edit::detached_form;
 use crate::cycle::selection::Branches;
 use crate::cycle::{Operator, Output, Physical};
-use crate::lexical::{form_of, Rows, Unresolved};
+use crate::lexical::Rows;
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub const VERSION: u32 = 3;
@@ -54,18 +55,6 @@ pub enum Path {
     PreviousWord,
 }
 
-/// One type of evidence with its supplied scale and its fitted weight: it adds `weight · value / scale`. A scale that
-/// keeps the scaled value near one lets one ridge suit every weight.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Weighted<T> {
-    pub evidence: T,
-    #[serde(with = "decimal")]
-    pub scale: f64,
-    #[serde(with = "decimal")]
-    pub weight: f64,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Reuse {
@@ -76,7 +65,7 @@ pub struct Reuse {
     pub max_tokens: usize,
     /// Words rarer than this probability in the statistics text count as this rare: a count of one or two is no
     /// evidence of how rare a word is.
-    #[serde(with = "decimal")]
+    #[serde(with = "super::weighted::decimal")]
     pub rarity_floor: f64,
     /// The log-odds that the next word is a used one, from the pending position.
     pub gate: Vec<Weighted<Input>>,
@@ -117,15 +106,6 @@ pub struct Reading {
     pub gate: Option<Vec<f64>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Symbol {
-    /// The word, by its form on the graph.
-    Word(NodeId),
-    End,
-    /// No identity: not known to be the same word as any other occurrence.
-    Unresolved,
-}
-
 #[derive(Default)]
 struct Uses {
     nodes: Vec<NodeId>,
@@ -137,37 +117,6 @@ struct Uses {
 struct Pending {
     length: usize,
     sentence: usize,
-}
-
-/// What evidence calls one type of evidence, as in checkpoints and requests.
-pub fn name(evidence: impl Serialize) -> String {
-    let v = serde_json::to_value(evidence).expect("a unit variant serialises");
-    v.as_str().unwrap_or_default().into()
-}
-
-/// The fitted log score, or log-odds, of these values.
-fn total<T>(weights: &[Weighted<T>], values: &[f64]) -> f64 {
-    let terms = weights.iter().zip(values);
-    terms.map(|(w, v)| w.weight * v).sum()
-}
-
-/// The non-zero contributions by name.
-fn terms<T: Copy + Serialize>(weights: &[Weighted<T>], values: &[f64]) -> BTreeMap<String, f64> {
-    let used = weights.iter().zip(values).filter(|(_, v)| **v != 0.0);
-    used.map(|(w, v)| (name(w.evidence), w.weight * v))
-        .collect()
-}
-
-/// No type twice, at least one, every scale positive and every weight a number.
-fn declared<T: Copy + Ord>(weights: &[Weighted<T>]) -> bool {
-    let distinct: BTreeSet<T> = weights.iter().map(|w| w.evidence).collect();
-    !weights.is_empty()
-        && distinct.len() == weights.len()
-        && (weights.iter()).all(|w| w.weight.is_finite() && w.scale.is_finite() && w.scale > 0.0)
-}
-
-fn flag(b: bool) -> f64 {
-    f64::from(u8::from(b))
 }
 
 impl Path {
@@ -281,36 +230,8 @@ impl Reuse {
         unknown.into_iter().chain([self.width - 1]).collect()
     }
 
-    fn sequence(&self, g: &Graph) -> Result<Vec<(NodeId, Symbol)>, ReadError> {
-        let nodes = g.token_sequence().map_err(ReadError::Graph)?;
-        if nodes.len() > self.max_tokens {
-            return Err(ReadError::TokenLimit);
-        }
-        let end = self.width - 1;
-        nodes
-            .into_iter()
-            .map(|n| {
-                // END is the text's structure, not a word: nothing repeats it, and no edit takes it away
-                if g.token(n).and_then(|t| usize::try_from(t).ok()) == Some(end) {
-                    return Ok((n, Symbol::End));
-                }
-                match form_of(g, n) {
-                    Ok(form) => Ok((n, Symbol::Word(form))),
-                    Err(Unresolved::NoForm(_)) => Ok((n, Symbol::Unresolved)),
-                    Err(e) => Err(ReadError::Identity(e)),
-                }
-            })
-            .collect()
-    }
-
-    /// Every occurrence of a word that has, or had, an identity edge ([`super::Form::identities`]).
     pub(super) fn identities(&self, g: &Graph) -> Result<Vec<(NodeId, NodeId, bool)>, ReadError> {
-        let known = |(n, symbol)| match symbol {
-            Symbol::Word(form) => Some((n, form, true)),
-            Symbol::Unresolved => detached_form(g, n).map(|form| (n, form, false)),
-            Symbol::End => None,
-        };
-        Ok(self.sequence(g)?.into_iter().filter_map(known).collect())
+        super::words::identities(g, self.width - 1, self.max_tokens)
     }
 
     /// The document's distinct words, and what the gate sees. A word outside the vocabulary is no outcome, so never
@@ -319,7 +240,7 @@ impl Reuse {
         if base.len() != self.width || self.rarity.len() != self.width {
             return Err("reuse row or rarity width".into());
         }
-        let tokens = self.sequence(g)?;
+        let tokens = sequence(g, self.width - 1, self.max_tokens)?;
         let mut uses: BTreeMap<NodeId, Uses> = BTreeMap::new();
         let mut unresolved = vec![];
         let mut at = Pending {
@@ -455,14 +376,3 @@ impl Operator for Reuse {
 #[cfg(test)]
 #[path = "reuse_tests.rs"]
 mod tests;
-
-/// Reals travel as their shortest exact decimal string.
-mod decimal {
-    use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
-    pub fn serialize<S: Serializer>(x: &f64, s: S) -> Result<S::Ok, S::Error> {
-        format!("{x:?}").serialize(s)
-    }
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
-        String::deserialize(d)?.parse().map_err(D::Error::custom)
-    }
-}

@@ -74,22 +74,30 @@ impl Branches {
         }
         let mass = (self.members + self.others).ln();
         let (member, other) = log_shares(odds);
-        let within = Reduction::LogScore.apply(
-            members.iter().map(|m| row[m.0]).collect(),
-            members.iter().map(|m| m.1).enumerate(),
-            None,
-        )?;
-        let mut next = members.iter().zip(within).peekable();
         let shift = mass + other - self.others.ln();
+        let mut next = members.iter().peekable();
         for (i, x) in row.iter_mut().enumerate() {
-            if let Some((_, share)) = next.next_if(|(m, _)| m.0 == i) {
-                *x = mass + member + share;
-            } else if !kept.contains(&i) {
+            if next.next_if(|m| m.0 == i).is_none() && !kept.contains(&i) {
                 *x += shift;
             }
         }
+        share_out(&mut row, members, mass + member)?;
         Some(row)
     }
+}
+
+/// The second step alone: `members`, each with its score, share a mass of `e^mass`, weighed by the row and their
+/// scores. Every other outcome keeps its value bit for bit.
+pub(crate) fn share_out(row: &mut [f64], members: &[(usize, f64)], mass: f64) -> Option<()> {
+    let within = Reduction::LogScore.apply(
+        members.iter().map(|m| row[m.0]).collect(),
+        members.iter().map(|m| m.1).enumerate(),
+        None,
+    )?;
+    for (m, share) in members.iter().zip(within) {
+        row[m.0] = mass + share;
+    }
+    Some(())
 }
 
 #[cfg(test)]

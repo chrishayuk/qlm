@@ -49,6 +49,7 @@ impl Composition {
             exact_prefix,
             slot_rules,
             steps,
+            word_associations,
             ..
         } = s;
         if composition.is_empty() {
@@ -57,7 +58,10 @@ impl Composition {
         let mut stages: Vec<StageConfig> = Vec::new();
         // per listed stage: how many composed stages there are once it is in place
         let mut placed: Vec<(CompositionStage, usize)> = Vec::new();
-        let mut data = ComposeData::default();
+        let mut data = ComposeData {
+            word_associations,
+            ..ComposeData::default()
+        };
         let mut cfg_spell = None;
         let mut top = Vec::new();
         let mut exact = exact;
@@ -403,6 +407,7 @@ impl Composition {
             });
         }
         s.capabilities = self.capabilities.as_ref().map(|l| (**l).clone());
+        s.word_associations = d.word_associations.clone();
         s.execution_contracts = self.execution_contracts().map(|c| (**c).clone());
         s.check().map_err(|e| e.to_string())?;
         Ok(s)

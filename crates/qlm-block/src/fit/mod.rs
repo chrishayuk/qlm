@@ -19,8 +19,10 @@
 
 pub mod attention;
 pub mod embed;
+pub mod frozen;
 pub mod hmm;
 pub mod interact;
+pub mod new_words;
 mod optim;
 pub mod plan;
 pub mod reads;

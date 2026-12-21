@@ -3,69 +3,15 @@
 //! With `read`, only the read itself is fitted and scored, without its controls. Stories from CLOSED_FROM on are
 //! scored only with `final`. Every arm is fitted on the request's stories and scored on TAKE stories of the same
 //! split after the first SKIP, on the same positions.
-use qlm_block::fit::reuse::{shuffle, weights, Kind, Parent, Position, Request, Step, Weights};
+use qlm_block::fit::reuse::{shuffle, weights, Parent, Position, Request, Step, Weights};
 use qlm_block::occurrence::gate::Input;
 use qlm_block::occurrence::reuse::Path;
 use std::collections::BTreeMap;
 
-const Z95: f64 = 1.96;
+mod story_bits;
+use story_bits::{check_open, table, Place};
+
 const BINS: usize = 10;
-/// Stories from here on are closed until the last scoring of the read.
-const CLOSED_FROM: usize = 2400;
-
-/// The mean of `gain` (bits) over these positions, with an interval over stories.
-fn mean(rows: &[Position], of: Positions, gain: impl Fn(usize) -> f64) -> (f64, f64, usize) {
-    let mut by: BTreeMap<usize, f64> = BTreeMap::new();
-    let mut n = 0;
-    for (i, p) in rows.iter().enumerate() {
-        let counts = match of {
-            Positions::All => true,
-            Positions::Acts => p.gate.is_some(),
-            Positions::Of(kind) => kind == p.kind,
-        };
-        if counts {
-            *by.entry(p.document).or_default() += gain(i);
-            n += 1;
-        }
-    }
-    let (count, m) = (n as f64, by.len() as f64);
-    let mean = by.values().sum::<f64>() / m;
-    let var = by.values().map(|x| (x - mean).powi(2)).sum::<f64>() / (m - 1.0);
-    (mean * m / count, Z95 * (var / m).sqrt() * m / count, n)
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Positions {
-    All,
-    /// Where some used word can be chosen. Elsewhere the read changes nothing, and gains nothing.
-    Acts,
-    Of(Kind),
-}
-
-const REPORTED: [Positions; 7] = [
-    Positions::All,
-    Positions::Acts,
-    Positions::Of(Kind::Earlier),
-    Positions::Of(Kind::SameSentence),
-    Positions::Of(Kind::First),
-    Positions::Of(Kind::End),
-    Positions::Of(Kind::Unknown),
-];
-
-/// Bits gained by `to` over `from`, for each kind of position.
-fn table(rows: &[Position], from: &[f64], to: &[f64]) {
-    for of in REPORTED {
-        let (gain, half, n) = mean(rows, of, |i| to[i] - from[i]);
-        if n > 0 {
-            let name = format!("{of:?}");
-            println!(
-                "  {name:16} n={n:7} gain={gain:+.4} ci95=[{:+.4},{:+.4}]",
-                gain - half,
-                gain + half
-            );
-        }
-    }
-}
 
 /// Bins of equal size by the read's probability that the next word was used before.
 fn calibration(rows: &[Position], w: &Weights) {
@@ -128,14 +74,7 @@ fn main() {
     let number = |i: usize| a[i].parse::<usize>().unwrap();
     let (skip, take) = (number(1), number(2));
     let mode = a.get(3).map(String::as_str);
-    assert!(
-        skip >= request.take,
-        "the scored stories must not be fitted on"
-    );
-    assert!(
-        skip + take <= CLOSED_FROM || mode == Some("final"),
-        "stories from {CLOSED_FROM} on are closed"
-    );
+    check_open(request.take, skip, take, mode == Some("final"));
     let never = || false;
     let parent = Parent::open(&request).unwrap();
     let rows = |skip, take| {
@@ -172,6 +111,13 @@ fn main() {
     };
     let (every_input, every_path) = (gate(&|_| true), words(&|_| true));
 
+    let place = |p: &Position| Place {
+        document: p.document,
+        kind: p.kind,
+        acts: p.gate.is_some(),
+    };
+    let places: Vec<Place> = held.iter().map(place).collect();
+
     println!("read");
     let w = fit(&fitting, &every_input, &every_path);
     show(&request.gate, &w.gate);
@@ -180,7 +126,7 @@ fn main() {
     let read = bits(&held, &w);
     let mean_bits = -base.iter().sum::<f64>() / base.len() as f64;
     println!("  base {mean_bits:.4} bits a position");
-    table(&held, &base, &read);
+    table(&places, &base, &read);
     calibration(&held, &w);
     worst(&held, &w);
     if mode == Some("read") {
@@ -219,9 +165,9 @@ fn main() {
         }
         let w = fit(&fitting, &gate, &words);
         let control = bits(&held, &w);
-        table(&held, &base, &control);
+        table(&places, &base, &control);
         calibration(&held, &w);
         println!("  the read against it, paired");
-        table(&held, &control, &read);
+        table(&places, &control, &read);
     }
 }

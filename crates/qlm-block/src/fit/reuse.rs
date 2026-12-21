@@ -4,33 +4,23 @@
 //! so the fit and the model compute the same thing.
 mod loss;
 
+pub(super) use loss::solve;
 pub use loss::{shuffle, weights, Choice, Kind, Position, Step, Weights};
 
 use super::base::Split;
-use super::corpus::{self, Documents};
+use super::corpus::Documents;
+use super::frozen::{fitted, session, unfitted, At, Frozen, Record, Result};
+pub use super::frozen::{Refusal, Scaled};
 use super::native::{self, Estimate, Limits, Progress};
 use crate::occurrence::gate::Input;
-use crate::occurrence::reuse::{Candidate, Path, Reuse, Weighted, VERSION};
-use crate::sections::{native::MODEL_PROVENANCE, write_native, CompositionStage, NativeModel};
-use crate::{ComposedSession, Composition, Model, Policy, Sections};
-use qlm_format::native::{HASH_POPULATION, POLICIES};
-use qlm_format::{sha256_hex, Checkpoint, NativeHashes};
+use crate::occurrence::reuse::{Candidate, Path, Reuse, VERSION};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::path::{Path as File, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const WRITER: &str = concat!("qlm-block/fit/reuse ", env!("CARGO_PKG_VERSION"));
-
-/// A type of evidence the read may use, and what its value is divided by.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Scaled<T> {
-    pub evidence: T,
-    pub scale: f64,
-}
 
 /// Everything the fit depends on, apart from the engine.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -53,124 +43,31 @@ pub struct Request {
     pub limits: Limits,
 }
 
-#[derive(Debug)]
-pub enum Refusal {
-    Format(qlm_format::Error),
-    Parent {
-        expected: String,
-        found: String,
-    },
-    /// The parent has no exact memory to take each word's rarity from, or already has an occurrence read.
-    Composition(&'static str),
-    Corpus(corpus::Refusal),
-    TooFewStories {
-        asked: usize,
-        found: usize,
-    },
-    Session(String),
-    Fit(native::Refusal),
-}
-impl std::fmt::Display for Refusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Format(e) => write!(f, "{e}"),
-            Self::Parent { expected, found } => {
-                write!(f, "parent {found}, but the request expects {expected}")
-            }
-            Self::Composition(e) => write!(f, "parent: {e}"),
-            Self::Corpus(e) => write!(f, "stories: {e:?}"),
-            Self::TooFewStories { asked, found } => {
-                write!(
-                    f,
-                    "the split has {found} stories; the request takes {asked}"
-                )
-            }
-            Self::Session(e) => write!(f, "session: {e}"),
-            Self::Fit(e) => write!(f, "weights: {e:?}"),
-        }
-    }
-}
-impl std::error::Error for Refusal {}
-impl From<qlm_format::Error> for Refusal {
-    fn from(e: qlm_format::Error) -> Self {
-        Self::Format(e)
-    }
-}
-type Result<T> = std::result::Result<T, Refusal>;
-
-fn unfitted<T: Copy>(declared: &[Scaled<T>]) -> Vec<Weighted<T>> {
-    let zero = |d: &Scaled<T>| Weighted {
-        evidence: d.evidence,
-        scale: d.scale,
-        weight: 0.0,
-    };
-    declared.iter().map(zero).collect()
-}
-
-fn fitted<T>(evidence: &mut [Weighted<T>], weights: &[f64]) {
-    for (e, &w) in evidence.iter_mut().zip(weights) {
-        e.weight = w;
-    }
-}
-
 /// A parent checkpoint opened for the fit, and the unfitted read over it.
 pub struct Parent {
-    checkpoint: Checkpoint,
-    sections: Sections,
-    model: Model,
-    composition: Composition,
+    frozen: Frozen,
     pub read: Reuse,
 }
 
 impl Parent {
     pub fn open(request: &Request) -> Result<Self> {
-        let checkpoint = Checkpoint::open(&request.parent)?;
-        if checkpoint.id != request.parent_id {
-            return Err(Refusal::Parent {
-                expected: request.parent_id.clone(),
-                found: checkpoint.id,
-            });
-        }
-        let sections = Sections::from_checkpoint(&checkpoint)?;
-        if sections.occurrences.is_some() {
-            return Err(Refusal::Composition("it already has an occurrence read"));
-        }
-        let memory = sections
-            .exact
-            .as_ref()
-            .ok_or(Refusal::Composition("it has no exact memory"))?;
-        let unknown = crate::spell::unknown_row(&checkpoint.vocab);
-        let mut rarity: Vec<f64> = (memory.unigram().iter())
-            .map(|p| -p.max(request.rarity_floor).ln())
-            .collect();
-        if let Some(u) = unknown {
-            rarity[u as usize] = 0.0; // never a candidate: its row pools many words
-        }
+        let frozen = Frozen::open(&request.parent, &request.parent_id)?;
+        let width = frozen.width();
         let read = Reuse {
             version: VERSION,
             text: crate::spell::SENTENCES_1.into(),
-            width: checkpoint.vocab.len() + 1,
-            unknown,
+            width,
+            unknown: frozen.unknown(),
             max_tokens: request.max_tokens,
             rarity_floor: request.rarity_floor,
             gate: unfitted(&request.gate),
             paths: unfitted(&request.paths),
             fitted_words: 0,
-            rarity,
-            rows: crate::lexical::Rows::of(checkpoint.vocab.len() + 1).into(),
+            rarity: frozen.rarity(request.rarity_floor)?,
+            rows: crate::lexical::Rows::of(width).into(),
         };
-        read.check(checkpoint.vocab.len() + 1)
-            .map_err(|e| Refusal::Session(e.to_string()))?;
-        let composition = Composition::from_sections(sections.clone(), &checkpoint.vocab)
-            .map_err(Refusal::Session)?;
-        let model = Model::from_checkpoint_base_only(&checkpoint)?;
-        Ok(Self {
-            checkpoint,
-            sections,
-            model,
-            composition,
-            read,
-        })
+        read.check(width).map_err(session)?;
+        Ok(Self { frozen, read })
     }
 
     pub fn stories(
@@ -180,17 +77,7 @@ impl Parent {
         take: usize,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Documents> {
-        let docs = corpus::documents(&split.source(), &self.checkpoint.vocab, cancel)
-            .map_err(Refusal::Corpus)?;
-        let found = docs.len();
-        let docs: Documents = docs.into_iter().skip(skip).take(take).collect();
-        if docs.len() < take {
-            return Err(Refusal::TooFewStories {
-                asked: skip + take,
-                found,
-            });
-        }
-        Ok(docs)
+        self.frozen.stories(split, skip, take, cancel)
     }
 
     /// Every position of `docs`, in document order, as the parent's session and the read see it.
@@ -211,52 +98,35 @@ impl Parent {
         held: &AtomicUsize,
         limit: usize,
     ) -> Result<Vec<Position>> {
-        let end = self.model.end() as u32;
-        let size = doc.iter().map(|s| s.len() + 1).sum();
-        let mut session: ComposedSession<&Model> = self
-            .composition
-            .session(&self.model, Policy::Threshold, size)
-            .map_err(Refusal::Session)?;
-        let mut out = Vec::with_capacity(size);
-        let words = doc.iter().flat_map(|s| {
-            s.iter()
-                .copied()
-                .chain([end])
-                .enumerate()
-                .map(move |(i, t)| (&s[..i], t))
-        });
-        for (here, t) in words {
-            let row = session.next_log_probs().map_err(Refusal::Session)?;
-            let reading = self
-                .read
-                .read(&session.document().graph(), &row)
-                .map_err(|e| Refusal::Session(e.to_string()))?;
-            let found = reading.candidates;
-            let added = found.len() * self.read.paths.len() + self.read.gate.len();
-            if held.fetch_add(added, Ordering::Relaxed) + added > limit {
-                return Err(Refusal::Fit(native::Refusal::Limit));
-            }
-            let hit = found.iter().position(|c| c.word == t);
-            out.push(Position {
-                document,
-                kind: match hit {
-                    _ if t == end => Kind::End,
-                    _ if Some(t) == self.read.unknown => Kind::Unknown,
-                    None => Kind::First,
-                    Some(_) if here.contains(&t) => Kind::SameSentence,
-                    Some(_) => Kind::Earlier,
-                },
-                target: row[t as usize],
-                hit,
-                candidates: found.into_iter().map(|c| choice(c, &row)).collect(),
-                distinct_words: reading.distinct_words,
-                gate: reading.gate,
-                branches: reading.branches,
-            });
-            session
-                .push_unscored_from(t, qlm_wgraph::Mode::Observed)
-                .map_err(Refusal::Session)?;
-        }
+        let mut out = Vec::new();
+        self.frozen.walk(
+            doc,
+            |At {
+                 g,
+                 row,
+                 here,
+                 word: t,
+             }| {
+                let reading = self.read.read(g, row).map_err(session)?;
+                let found = reading.candidates;
+                let added = found.len() * self.read.paths.len() + self.read.gate.len();
+                if held.fetch_add(added, Ordering::Relaxed) + added > limit {
+                    return Err(Refusal::Fit(native::Refusal::Limit));
+                }
+                let hit = found.iter().position(|c| c.word == t);
+                out.push(Position {
+                    document,
+                    kind: self.frozen.kind(t, here, hit.is_some()),
+                    target: row[t as usize],
+                    hit,
+                    candidates: found.into_iter().map(|c| choice(c, row)).collect(),
+                    distinct_words: reading.distinct_words,
+                    gate: reading.gate,
+                    branches: reading.branches,
+                });
+                Ok(())
+            },
+        )?;
         Ok(out)
     }
 }
@@ -331,57 +201,20 @@ impl Fitted {
 
     /// Write the parent's model and sections with the read added, and return the new checkpoint's id.
     pub fn save(&self, out: &File, engine: String, created: &str) -> Result<String> {
-        let Parent {
-            checkpoint,
-            sections,
-            read,
-            ..
-        } = &self.parent;
-        let recorded = |keys: &[&str]| {
-            let mut v = checkpoint.manifest.get("provenance");
-            for k in keys {
-                v = v.and_then(|v| v.get(k));
-            }
-            v.cloned()
-        };
-        let native = Refusal::Composition("it is not a native checkpoint");
-        let (Some(Value::Object(old)), Some(population), Some(policies), Some(_)) = (
-            recorded(&["sections"]),
-            recorded(&["hashes", HASH_POPULATION]),
-            checkpoint.config(POLICIES).cloned(),
-            recorded(&[MODEL_PROVENANCE]),
-        ) else {
-            return Err(native);
-        };
-        let mut provenance: BTreeMap<String, Value> = old.into_iter().collect();
         let r = &self.request;
         let settings = json!({"take": r.take, "ridge": r.ridge, "limits": r.limits});
-        provenance.insert(
-            crate::occurrence::NAME.into(),
-            json!({
-                "writer": WRITER, "sources": [r.stories.record()], "parent": checkpoint.id,
-                "identity": crate::lexical::FORM, "settings": super::base::decimals(settings),
-                "fit": super::base::decimals(self.outcomes()),
-            }),
-        );
-        let mut joint = sections.clone();
-        joint.occurrences = Some(read.clone().into());
-        joint.composition.push(CompositionStage::Occurrences);
-        let model = NativeModel::of_checkpoint(checkpoint, sections)?;
-        let seen = json!([population, [r.stories.role, r.stories.sha256]]);
-        let hashes = NativeHashes {
-            engine,
-            population: sha256_hex(seen.to_string().as_bytes()),
+        let record = Record {
+            writer: WRITER,
+            source: &r.stories,
+            settings,
+            outcomes: self.outcomes(),
         };
-        Ok(write_native(
-            &model,
-            &joint,
-            policies,
-            &provenance,
-            &[],
-            &hashes,
+        (self.parent.frozen).save(
+            self.parent.read.clone().into(),
+            record,
             out,
+            engine,
             created,
-        )?)
+        )
     }
 }

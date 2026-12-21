@@ -222,6 +222,11 @@ impl Sections {
         if let Some(r) = &self.occurrences {
             r.check_self()
                 .map_err(|_| crate::occurrence::invalid_policy())?;
+            if let crate::occurrence::Form::NewWords(r) = r {
+                if r.data.table() != self.word_associations.as_ref() {
+                    return bad("the new-word read uses the checkpoint's own word associations");
+                }
+            }
             let admitted = match self.composition.as_slice() {
                 [CompositionStage::Occurrences] => true,
                 [CompositionStage::ExactMemory, CompositionStage::Occurrences] => {
@@ -402,10 +407,13 @@ impl Sections {
         let execution_contracts = get(execution_contracts::NAME)
             .map(|v| execution_contracts::from_section(v, capabilities.as_ref()))
             .transpose()?;
+        let associations = get(word_associations::NAME)
+            .map(|v| word_associations::from_section(ck, v).map(std::sync::Arc::new))
+            .transpose()?;
         let s = Sections {
             occurrences: get(crate::occurrence::NAME)
                 .map(|v| {
-                    let r = occurrences::from_section(ck, v, v1)?;
+                    let r = occurrences::from_section(ck, v, v1, associations.as_ref())?;
                     r.check_vocab(&ck.vocab)
                         .map_err(|_| crate::occurrence::invalid_policy())?;
                     Ok::<_, Error>(r)
@@ -437,9 +445,7 @@ impl Sections {
                 .map(capability_address::from_section)
                 .transpose()?,
             execution_contracts,
-            word_associations: get(word_associations::NAME)
-                .map(|v| word_associations::from_section(ck, v).map(std::sync::Arc::new))
-                .transpose()?,
+            word_associations: associations,
             composition: Vec::new(),
             exact_prefix: Vec::new(),
             slot_rules: None,

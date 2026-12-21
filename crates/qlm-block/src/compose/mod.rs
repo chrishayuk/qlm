@@ -151,6 +151,8 @@ pub struct ComposeData {
     pub numeric: Option<NumericData>,
     /// Scores the numeric read's derivations where a session is given no policy.
     pub scorer: Option<Arc<ScorerData>>,
+    /// Which words stories hold together: carried for the checkpoint, and read by a step that holds it too.
+    pub word_associations: Option<Arc<crate::WordAssociations>>,
     /// The order: the configuration's stages and the distribution steps among them, as they are applied
     /// (empty: the stages alone, in the configuration's order).
     pub order: Vec<Entry>,
