@@ -90,9 +90,10 @@ pub(super) fn observe(
                     .zip(&r.weights)
                     .map(|(&i, &w)| json!({"node":nodes[i],"successor":nodes[i+1],"weight":w}))
                     .collect();
+                let unresolved: Vec<_> = r.unresolved.iter().map(|&i| nodes[i]).collect();
                 add(
                     Family::Copy,
-                    json!({"places":places,"selection":selection,"features":r.features}),
+                    json!({"places":places,"selection":selection,"features":r.features,"unresolved":unresolved}),
                     None,
                 );
             }

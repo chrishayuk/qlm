@@ -8,7 +8,8 @@
 //!   the weights are a softmax of −|q_j − q_t|²;
 //! - **copy distribution**: each weight goes to the word that followed its place;
 //! - **gate**: a logistic on standardised features (best score, log of the largest copy mass, entropy of an
-//!   evidence distribution, weight on places whose last two words are the present two, the running evidences);
+//!   evidence distribution, weight on places whose last two words are the present two by lexical form, [`crate::lexical`]:
+//!   a word without one matches nothing and is reported; the running evidences);
 //!   above the threshold the output is (1 − g) p + g d, otherwise the input row, bit for bit;
 //! - **running evidence**: after the word is known, each rate's evidence becomes rate · e + δ, with δ the clipped
 //!   log ratio of the copy mass of that word to its evidence probability.
@@ -29,3 +30,6 @@ mod params;
 pub use compute::{address, mix, project, read, settle, Reading};
 pub use operator::{CopyRead, COPY_READ_SEMANTICS};
 pub use params::{CopyParams, FIXED_FEATURES};
+
+#[cfg(test)]
+mod identity_tests;

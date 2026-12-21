@@ -3,7 +3,7 @@
 //! generated words, gates that open and gates that stay closed. The reference takes every matrix product as an
 //! ordered sum, as the engine does, so the comparison is **bit for bit**.
 
-use qlm_block::copy_read::{address, mix, project, read, settle, CopyParams, Reading};
+use qlm_block::copy_read::{self, address, mix, project, settle, CopyParams, Reading};
 use qlm_block::evidence_read::{History, Use};
 use qlm_wgraph::Mode;
 use serde_json::Value;
@@ -17,6 +17,18 @@ fn nums(v: &Value) -> Vec<f64> {
 }
 
 /// A float of the fixture: its IEEE-754 bit pattern, written as an integer.
+/// The read as the reference makes it: it tells words apart by id, the unknown one included.
+fn read(
+    p: &CopyParams,
+    h: &History,
+    q: &[Vec<f64>],
+    evidence: &[f64],
+    running: &[f64],
+) -> Result<Option<Reading>, String> {
+    let words: Vec<_> = h.uses.iter().map(|u| Some(u.word)).collect();
+    copy_read::read(p, h, &words, q, evidence, running)
+}
+
 fn num(v: &Value) -> f64 {
     f64::from_bits(v.as_u64().unwrap())
 }
@@ -213,6 +225,10 @@ fn malformed_inputs_and_model_data_are_refused() {
     assert!(read(&p, &h, &q[..3], &ev, &run)
         .unwrap_err()
         .contains("address rows"));
+    let ids = [Some(3); 3];
+    assert!(copy_read::read(&p, &h, &ids, &q, &ev, &run)
+        .unwrap_err()
+        .contains("one identity per word"));
     assert!(read(&p, &h, &q, &ev[1..], &run).is_err());
     assert!(read(&p, &h, &q, &ev, &run[1..]).is_err());
     let mut short = q.clone();
