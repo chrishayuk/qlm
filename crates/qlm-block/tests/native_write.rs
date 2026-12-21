@@ -377,7 +377,10 @@ fn exact_sections(m: &Model) -> Sections {
 fn read_provenance() -> BTreeMap<String, Value> {
     NATIVE_READS
         .iter()
-        .filter(|&&name| name != qlm_block::occurrence::NAME && name != WORD_ASSOCIATIONS)
+        .filter(|&&name| {
+            let absent = [qlm_block::occurrence::NAME, qlm_block::clause_read::NAME, WORD_ASSOCIATIONS];
+            !absent.contains(&name)
+        })
         .map(|n| {
             let p = json!({"writer": "test", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]});
             ((*n).to_string(), p)

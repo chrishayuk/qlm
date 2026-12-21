@@ -34,6 +34,7 @@ fn bad<T>(s: String) -> Result<T> {
 /// [`Model::from_checkpoint_base_only`]. A test keeps the lists in step.
 pub const SUPPORTED: &[&str] = &[
     crate::occurrence::FEATURE,
+    crate::clause_read::FEATURE,
     crate::story::FEATURE,
     crate::story::OPENING_FEATURE,
     VALUES_FEATURE,

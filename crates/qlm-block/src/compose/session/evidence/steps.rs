@@ -180,6 +180,11 @@ pub(super) fn observe(
             check(Family::Other, row)?;
             add(Family::Other, terms, Some(crate::occurrence::NAME));
         }
+        StepOperator::Clauses(read) => {
+            let (row, terms) = read.evidence(g, input)?;
+            check(Family::Other, row)?;
+            add(Family::Other, terms, Some(crate::clause_read::NAME));
+        }
         StepOperator::Other(_) => add(Family::Other, Value::Null, None),
     }
     Ok(())
