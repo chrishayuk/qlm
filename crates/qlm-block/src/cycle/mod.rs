@@ -31,6 +31,7 @@ mod executed;
 mod goal;
 pub mod identity;
 mod invoke;
+pub(crate) use invoke::check_operand;
 mod policy;
 mod scoped;
 mod scorer;

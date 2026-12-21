@@ -505,9 +505,11 @@ fn propose_for(
         let k = tr.kind().index();
         let allowance = cfg.max_work[k].saturating_sub(work[k]);
         let proposed = match tr.propose(g, t, at, &cfg.step, allowance) {
-            // An expired operand invalidates this extension only. Malformed
+            // An expired or superseded operand invalidates this extension only. Malformed
             // dependencies and other scorer failures still abort the search.
-            Err(super::TransformError::Scorer(super::ScorerError::IneligibleResult { .. })) => {
+            Err(super::TransformError::Scorer(
+                super::ScorerError::IneligibleResult { .. } | super::ScorerError::NotCurrent { .. },
+            )) => {
                 cut.undecided += 1;
                 continue;
             }
