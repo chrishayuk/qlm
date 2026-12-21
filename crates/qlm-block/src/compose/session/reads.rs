@@ -114,7 +114,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// inside the chain. Each read is made once per word start (the policy's `begin` is not called again); a refusal
     /// writes nothing of the read (the frame's quantity mentions are document state and stay). True when it wrote.
     /// The word start's read as a push makes it when it was not asked for ([`Self::make_reads`]), committed as its own
-    /// transition when it wrote ([`ReadKind::WordStart`]: it stays made whatever the id turns out to be, and a refused
+    /// transition when it wrote ([`ReadKind::WordStart`]: the enclosing push rolls it back on failure. A refused
     /// read keeps the frame's mentions it wrote). What a replay runs for that transition.
     pub(in crate::compose) fn word_start_read(&mut self) -> Result<bool, String> {
         let start = self.transition_start();
@@ -198,9 +198,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             }
             Ok(())
         };
-        self.next_observed(Some(&observe))?;
-        row.into_inner()
-            .ok_or_else(|| "no fresh occurrence input".into())
+        self.usable()?;
+        self.transition(|s| {
+            s.next_observed(Some(&observe))?;
+            row.take().ok_or_else(|| "no fresh occurrence input".into())
+        })
     }
 
     /// Observe one ordinary exact-only transition. The same graph lookup
@@ -226,15 +228,20 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 row.replace(Some((input.to_vec(), memory)));
                 Ok(())
             };
-        self.next_observed(Some(&observe))?;
-        row.into_inner()
-            .ok_or_else(|| "no fresh exact evidence".into())
+        self.usable()?;
+        self.transition(|s| {
+            s.next_observed(Some(&observe))?;
+            row.take().ok_or_else(|| "no fresh exact evidence".into())
+        })
     }
 
     pub(super) fn read_recorded(
         &mut self,
         observe: Option<&crate::compose::steps::Observer<'_>>,
     ) -> Result<Vec<f64>, String> {
+        if let Some(step) = &self.numeric {
+            step.read_target(&self.doc.graph())?;
+        }
         let lp = self.below_top_recorded(observe)?;
         let range = self.read_range();
         if range.is_empty() {

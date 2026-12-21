@@ -195,6 +195,7 @@ fn declarations() {
 fn writes_are_checked_and_refusals_change_nothing() {
     let mut g = typed(budgets(4, 100));
     let t = g.declare_dense("h", 3).unwrap();
+    let declared = g.dense_revision();
     let undeclared = g.types.id("plain");
     let n = g.add_node(NodeKind::Entity, prov("n")).unwrap();
     assert!(matches!(
@@ -218,9 +219,12 @@ fn writes_are_checked_and_refusals_change_nothing() {
     );
     assert_eq!(g.dense(n, t), None);
     assert_eq!(g.dense_values(), 0);
-    // A write, then an overwrite in place; a refused overwrite keeps the old vector.
+    assert_eq!(g.dense_revision(), declared);
     g.set_dense(n, t, &[1.0, 2.0, 3.0]).unwrap();
+    let inserted = g.dense_revision();
+    assert_ne!(inserted, declared);
     g.set_dense(n, t, &[4.0, 5.0, 6.0]).unwrap();
+    assert_ne!(g.dense_revision(), inserted);
     assert_eq!(g.dense(n, t), Some(&[4.0, 5.0, 6.0][..]));
     assert_eq!(
         g.set_dense(n, t, &[0.0, f64::NAN, 0.0]),

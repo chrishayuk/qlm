@@ -595,3 +595,6 @@ struct Spelling {
     /// How many regions were open once the word's was: its own is the innermost while this holds.
     depth: usize,
 }
+
+#[cfg(test)]
+mod integrity_tests;

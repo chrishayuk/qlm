@@ -33,6 +33,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let before = Before {
             committed_nodes: self.log.last().map_or(0, |c| c.nodes.end),
             nodes: self.doc.graph().len(),
+            types: self.doc.graph().types.len(),
+            dense_revision: self.doc.graph().dense_revision(),
             log: self.log.len(),
             traces: self.traces.len(),
             history: self.base.history().len(),
@@ -62,9 +64,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// Whether the request that started at `before` changed the session: committed a transition (a read made inside
-    /// it), wrote a node, or left a push's in-progress flag.
+    /// it), wrote a node, interned a type, changed dense state, or left a push's in-progress flag.
     fn wrote_uncommitted(&self, before: &Before) -> bool {
-        self.incomplete || self.log.len() > before.log || self.doc.graph().len() > before.nodes
+        self.incomplete
+            || self.log.len() > before.log
+            || self.doc.graph().len() > before.nodes
+            || self.doc.graph().types.len() != before.types
+            || self.doc.graph().dense_revision() != before.dense_revision
     }
 
     /// Restores the session to the committed transitions it had before the failed one began, keeping
@@ -216,6 +222,8 @@ struct Before {
     /// The end of the nodes of the committed transitions.
     committed_nodes: usize,
     nodes: usize,
+    types: usize,
+    dense_revision: u64,
     log: usize,
     traces: usize,
     history: usize,

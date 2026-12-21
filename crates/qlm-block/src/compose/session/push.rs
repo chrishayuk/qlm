@@ -254,8 +254,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             s.op.operator().room(&self.doc.graph())?;
         }
         if self.word_start_read()? {
-            // the read took room on the graph: the id is checked again, so it is refused whole (the read of the
-            // word start stays made, as if it had been asked for) rather than part-way
+            // Recheck after the read consumed graph capacity. A failed push
+            // rolls back its internal read with the rest of the request.
             self.admissible(tok, origin)?;
         }
         let author = self.word_author_with(origin);

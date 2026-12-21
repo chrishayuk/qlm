@@ -196,6 +196,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             .assemble(numeric)
             .map_err(|message| ReconstructError::Replay { at: 0, message })?;
         side = side.with_allowance(self.allowance());
+        // A failed side reconstruction is discarded as a whole. Do not run
+        // another rollback recursively while evaluating its transitions.
+        side.depth = 1;
         let words = self.logged_words(end, pending);
         let live = KeyMap::of(&self.document().graph(), &self.log);
         let total = end + usize::from(pending.is_some());
@@ -244,11 +247,35 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 Step::Committed(&Transition::DeriveEvery(every)) => side.set_derive_every(every),
                 Step::Pending(p) => side.reapply(at, &p.edit, &p.record, &live)?,
             }
+            // A word edit may introduce or suppress a productive WordStart.
+            // Check while aligned, before any subsequent record is replayed.
+            let Some(entry) = side.log.get(at).filter(|_| side.log.len() == at + 1) else {
+                return Err(rep("transition count changed during reconstruction".into()));
+            };
+            let aligned = match (step, &entry.transition) {
+                (Step::Pending(_), Transition::Intervention { .. }) => true,
+                (
+                    Step::Committed(Transition::Push { origin, token, .. }),
+                    Transition::Push {
+                        origin: replay_origin,
+                        token: replay_token,
+                        ..
+                    },
+                ) => origin == replay_origin && token == replay_token,
+                (Step::Committed(expected), actual) => expected == actual,
+                _ => false,
+            };
+            if !aligned {
+                return Err(rep(
+                    "transition kind or anchor changed during reconstruction".into(),
+                ));
+            }
         }
+        side.depth = 0;
         self.inject(total)?;
         // history is never rewritten: the log keeps the transitions as they were committed (a push's original
         // word), with the node ids the replay gave them
-        for (s, l) in side.log.iter_mut().zip(&self.log) {
+        for (s, l) in side.log[..end].iter_mut().zip(&self.log[..end]) {
             s.transition = l.transition.clone();
         }
         Ok(side)
