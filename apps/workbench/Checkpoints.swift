@@ -2,20 +2,20 @@ import Foundation
 
 // What a checkpoint directory says about itself. The Rust worker verifies the arrays on load.
 struct CheckpointEntry: Identifiable, Hashable, Sendable {
-    enum Fit: Hashable, Sendable { case converged, notConverged(String), unrecorded }
+    struct Stage: Hashable, Sendable { let name: String; let converged: Bool }
     let url: URL
     let name, checkpoint: String
     let modified: Date
     let engine, config, population: String?
-    let fit: Fit
+    let stages: [Stage]
 
     var id: URL { url }
+    // The readout must say so itself. Another stage's success cannot stand in for it.
+    var readout: Stage? { stages.first { $0.name.split(separator:".").contains("readout") } }
+    var converged: Bool { readout?.converged == true && stages.allSatisfy(\.converged) }
     var fitLabel: String {
-        switch fit {
-        case .converged: return "converged"
-        case .notConverged(let source): return "NOT CONVERGED (\(source))"
-        case .unrecorded: return "convergence not recorded"
-        }
+        let recorded = stages.map { $0.name + ($0.converged ? " converged" : " NOT CONVERGED") }
+        return (recorded + (readout == nil ? ["readout convergence not recorded"] : [])).joined(separator:" · ")
     }
 
     init?(_ directory: URL, name: String) {
@@ -32,30 +32,27 @@ struct CheckpointEntry: Identifiable, Hashable, Sendable {
         engine = hashes["engine"] as? String
         config = hashes["config"] as? String
         population = hashes["population"] as? String
-        fit = Self.fit(provenance)
+        stages = Self.stages(provenance)
     }
 
-    // Any recorded failure wins. Absence is reported as absence.
-    static func fit(_ provenance: Any) -> Fit {
-        var passed = false, failed: String?
+    // A `converged` flag names its stage by its path. A text label counts only as a failure.
+    static func stages(_ provenance: Any) -> [Stage] {
+        var found = [Stage]()
         func visit(_ value: Any, _ path: String) {
             if let object = value as? [String:Any] {
                 for key in object.keys.sorted() {
-                    let place = path.isEmpty ? key : path + "." + key
-                    if key == "converged", let flag = object[key] as? Bool {
-                        if flag { passed = true } else { failed = failed ?? (path.isEmpty ? key : path) }
-                    } else { visit(object[key]!,place) }
+                    if key == "converged", let flag = object[key] as? Bool { found.append(Stage(name:path.isEmpty ? key : path,converged:flag)) }
+                    else { visit(object[key]!,path.isEmpty ? key : path + "." + key) }
                 }
             } else if let list = value as? [Any] {
                 for item in list { visit(item,path) }
             } else if let text = value as? String,
                       text.lowercased().replacingOccurrences(of:"_",with:" ").contains("not converged") {
-                failed = failed ?? path
+                found.append(Stage(name:path,converged:false))
             }
         }
         visit(provenance,"")
-        if let failed { return .notConverged(failed) }
-        return passed ? .converged : .unrecorded
+        return found.sorted { ($0.converged ? 1 : 0,$0.name) < ($1.converged ? 1 : 0,$1.name) }
     }
 }
 

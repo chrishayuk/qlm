@@ -151,7 +151,7 @@ actor Worker {
         let error: RPCError?
     }
 
-    private func exchange(_ method: String, _ params: [String:Any]) throws -> Data {
+    func exchange(_ method: String, _ params: [String:Any]) throws -> Data {
         guard let p = process, let input, let output else { throw CancellationError() }
         try Task.checkCancellation()
         serial += 1
@@ -270,6 +270,9 @@ struct LocalTurn: Identifiable {
     let distributionDigest: Data
     struct Outcome { let id: Int; let label: String; let p: Double }
     let top: [Outcome]
+    let reads: TurnReads
+    let words: [String]
+    let end: Int
 
     static func prompt(history: [LocalTurn], input: String) -> String {
         guard let last = history.last else { return input }
@@ -312,6 +315,9 @@ struct LocalTurn: Identifiable {
         distributionDigest = Data(SHA256.hash(data:distribution))
         // Display only. The engine has already chosen its output.
         let names = vocabulary ?? model.words
+        words = names
+        self.end = end
+        reads = try TurnReads(evidence:graph,links:dist["links"] as? [[Int]],words:names,end:end)
         top = logs.indices.sorted { (logs[$0],$1) > (logs[$1],$0) }.prefix(5).map { id in
             Outcome(id:id,label:id == end ? "〈end〉" : names.indices.contains(id) ? names[id] : "#\(id)",p:exp(logs[id]))
         }
