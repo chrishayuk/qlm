@@ -102,8 +102,7 @@ try:
     check(man["provenance"]["entry_point"] == binding, "entry point stamped")
     claim = dict(n["model_provenance"], writer=command, entry_point=command)
     claimed = os.path.join(tmp, "claimed")
-    write_sections(None, claimed, CREATED, provenance={"entry_point": {"writer": command, "sources": []}},
-                   native=native(model_provenance=claim))
+    write_sections(None, claimed, CREATED, provenance={}, native=native(model_provenance=claim))
     check(json.load(open(os.path.join(claimed, "manifest.json")))["provenance"]["entry_point"] == binding,
           "a claimed entry point is not taken")
     check("sections_base" not in man["provenance"] and "derived_from" not in man["provenance"], "no base named")
@@ -129,6 +128,8 @@ try:
                                                      native=native(hashes={"engine": "abc", "population": POPULATION})))
     nn = native(); nn["shortcut"] = 1
     refused("unknown native key", lambda: write_sections(None, bad, CREATED, provenance={}, native=nn))
+    section = {"entry_point": {"writer": command, "sources": []}}
+    refused("an entry point as a section", lambda: write_sections(None, bad, CREATED, provenance=section, native=native()))
     ne = dict(native(), entry_point=command)
     refused("a given entry point", lambda: write_sections(None, bad, CREATED, provenance={}, native=ne))
     c = dict(native()["config"]); c["requires"] = []
