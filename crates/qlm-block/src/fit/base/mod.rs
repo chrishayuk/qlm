@@ -11,15 +11,16 @@
 //! to choose, so a request that names a policy is refused as an unknown field and the checkpoint states the nulls. When
 //! a read consumes a group, that group becomes a declared field here.
 //!
-//! Layout: [`request`] (what is asked for), [`prepared`] (its verified text), `record` (config and provenance),
-//! `refusal` (why not).
+//! A second request, [`recount`], counts another text's exact memory over a finished checkpoint and fits only the
+//! mixture. [`Task`] is either request.
+//!
+//! Layout: [`request`] (what is asked for), [`prepared`] (its verified text), [`parent`] (a finished checkpoint to build
+//! on), `exact` (the stages both requests share), `record` (config and provenance), `refusal` (why not).
 use super::embed::{embedding, ppmi, PpmiSpec};
-use super::native::{mixture, readout, Progress};
+use super::native::{readout, Progress};
 use super::relevance::{baseline_map, inputs, relevance, InputSpec};
-use crate::compose::ExactMixConfig;
-use crate::mix::ExactMix;
-use crate::sections::{exact, mixture as mixed, write_native, Mixture, NativeModel, Sections};
-use crate::{ExactConfig, ExactMemory, Model};
+use crate::sections::{write_native, NativeModel, Sections};
+use crate::{ExactMemory, Model};
 use qlm_format::{Array, NativeHashes};
 use qlm_wgraph::factorise::SvdBudget;
 use serde::Serialize;
@@ -28,20 +29,25 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod exact;
+pub mod parent;
 pub mod prepared;
 mod record;
+pub mod recount;
 mod refusal;
 pub mod request;
+mod task;
 
 pub use prepared::Prepared;
 pub use refusal::Refusal;
 pub use request::Request;
+pub use task::{Product, Task};
 
+use exact::Heldout;
 use record::{
-    config, decimals, outcome, policies, recorded, section, table, MEMORY_DOCUMENTS, READOUT_ROWS,
-    WRITER,
+    config, decimals, outcome, policies, recorded, table, MEMORY_DOCUMENTS, READOUT_ROWS, WRITER,
 };
-use request::{Split, COMPOSITION};
+use request::Split;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -84,6 +90,27 @@ pub enum Mark {
     Done,
 }
 
+/// Who watches a fit and who may stop it.
+#[derive(Clone, Copy)]
+struct Observer<'a> {
+    cancel: &'a dyn Fn() -> bool,
+    report: &'a dyn Fn(Stage, Event),
+}
+
+impl Observer<'_> {
+    fn start(self, stage: Stage) -> Result<(), Refusal> {
+        if (self.cancel)() {
+            return Err(Refusal::Cancelled(stage));
+        }
+        (self.report)(stage, Event::Start(Mark::Start));
+        Ok(())
+    }
+
+    fn done(self, stage: Stage, measured: Value) {
+        (self.report)(stage, Event::Done(Mark::Done, measured));
+    }
+}
+
 /// A fitted base model, not yet saved.
 pub struct Fitted {
     model: NativeModel,
@@ -105,14 +132,9 @@ pub fn fit(
         base,
         exact: held,
     } = prepared;
-    let start = |stage| {
-        if cancel() {
-            return Err(Refusal::Cancelled(stage));
-        }
-        report(stage, Event::Start(Mark::Start));
-        Ok(())
-    };
-    let done = |stage, v| report(stage, Event::Done(Mark::Done, v));
+    let observer = Observer { cancel, report };
+    let start = |stage| observer.start(stage);
+    let done = |stage, v| observer.done(stage, v);
 
     start(Stage::Embedding)?;
     let ids = |s: &Vec<u32>| s.iter().map(|&t| t as usize).collect::<Vec<_>>();
@@ -157,21 +179,12 @@ pub fn fit(
     start(Stage::ExactMemory)?;
     let docs: Vec<&[u32]> = held.memory.iter().map(Vec::as_slice).collect();
     let m = &request.exact_memory;
-    let settings = ExactConfig {
-        order: m.order,
-        discount: m.discount,
-        floor: m.floor,
-    };
     let memory = Arc::new(ExactMemory::build_documents(
         &docs,
         base.vocab.len() + 1,
-        settings,
+        m.config(),
     )?);
-    let rows: Vec<usize> = memory.tables().iter().map(|t| t.len()).collect();
-    done(
-        Stage::ExactMemory,
-        json!({"documents": docs.len(), "rows": rows}),
-    );
+    done(Stage::ExactMemory, exact::counted(&memory, docs.len()));
 
     let splits = [&request.statistics, &request.readout];
     let sources = json!(splits.map(Split::record));
@@ -221,69 +234,23 @@ pub fn fit(
     done(Stage::Readout, head_outcome);
 
     start(Stage::Mixture)?;
-    let progress = |p| report(Stage::Mixture, Event::Progress(p));
     let live = Model::from_checkpoint_base_only(&model.parts(PathBuf::new(), policies()))?;
     let x = &request.mixture;
-    let from = ExactMixConfig {
-        k_base: x.start[0],
-        w: x.start[1],
-        floor: x.floor,
-        prefix: held.prefix.clone(),
+    let heldout = Heldout {
+        prefix: &held.prefix,
+        train: &held.train,
+        check: &held.check,
     };
-    let (weights, alone, check, check_alone, checked) = mixture(
-        &live,
-        memory.clone(),
-        from,
-        &held.train,
-        &held.check,
-        x.limits,
-        cancel,
-        &progress,
-    )
-    .map_err(Refusal::of(Stage::Mixture))?;
-    let (k_base, w) = (weights.parameters[0], weights.parameters[1]);
-    let mut mix_outcome = outcome(&weights);
-    mix_outcome["k_base"] = json!(k_base);
-    mix_outcome["w"] = json!(w);
-    mix_outcome["base_alone"] = json!(alone);
-    mix_outcome["check"] =
-        json!({"objective": check, "base_alone": check_alone, "positions": checked});
-    let provenance = BTreeMap::from([
-        (
-            exact::NAME.into(),
-            section(
-                &sources,
-                json!({"settings": recorded(m),
-                    "counted": {"rule": MEMORY_DOCUMENTS, "documents": docs.len()}}),
-            ),
-        ),
-        (
-            mixed::NAME.into(),
-            section(
-                &json!([request.heldout.record()]),
-                json!({"settings": recorded(x), "fit": decimals(mix_outcome.clone())}),
-            ),
-        ),
-        (
-            crate::sections::COMPOSITION.into(),
-            section(&sources, Value::Null),
-        ),
-    ]);
-    done(Stage::Mixture, mix_outcome);
-    let sections = Sections {
-        exact: Some(memory),
-        mixture: Some(Mixture {
-            exact: Some(ExactMix::LogLinear {
-                k_base,
-                w,
-                floor: x.floor,
-            }),
-            mask_terms: vec![],
-        }),
-        composition: COMPOSITION.to_vec(),
-        exact_prefix: held.prefix,
-        ..Default::default()
-    };
+    let (mix, measured) = exact::mix(&live, &memory, x, &heldout, observer)?;
+    let provenance = exact::provenance(
+        [&sources, &json!([request.heldout.record()])],
+        m,
+        json!({"rule": MEMORY_DOCUMENTS, "documents": docs.len()}),
+        x,
+        &measured,
+    );
+    done(Stage::Mixture, measured);
+    let sections = exact::composed(memory, mix, held.prefix);
     if cancel() {
         return Err(Refusal::Cancelled(Stage::Mixture));
     }

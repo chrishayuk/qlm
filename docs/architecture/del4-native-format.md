@@ -35,6 +35,15 @@ in its checkpoints need reading with care.
 
 The request declares the model's shape. It declares no policy, because this format admits only null for each group.
 
+A request with a `parent` replaces the exact memory and mixture of a native checkpoint, and the copy is native too.
+
+* **`provenance.parents`** gains one entry with the parent's id and the sections replaced. The parent's own
+  `engine_revision` and `hashes` move there, under `recorded`. The copy's top-level ones are this build's.
+* **`provenance.hashes.population`** is the sha256 of the compact JSON object
+  `{"heldout":[role, sha256],"parent":id,"text":[[role, sha256], ...]}`.
+* **`provenance.model`** stays the parent's, because its arrays do.
+* **Each replaced section** records `request_sha256`. The exact memory also records what each split held.
+
 ## Export without a base
 
 [The native writer](../../crates/qlm-block/src/sections/native.rs) takes fitted model parts and sections. Preserve the model writer and source hashes. The format rejects provenance naming `sections_base` or `derived_from`. Record engine and population digests from the acquisition run. The writer computes the canonical config digest. Record the resulting checkpoint ID separately with all three digests.
