@@ -124,13 +124,32 @@ import Foundation
         try place("old/weights",#"{"checkpoint_id":"a","vocab":{},"provenance":{"hashes":{"engine":"e","config":"c","population":"p"},"model":{"readout":{"converged":true}}}}"#,age:60)
         try place("new",#"{"checkpoint_id":"b","vocab":{},"provenance":{"model":{"readout":{"converged":false},"mixture":{"converged":true}}}}"#,age:1)
         try place("label",#"{"checkpoint_id":"d","vocab":{},"provenance":{"model":{"note":"readout not converged"}}}"#,age:30)
+        try place("mixture",#"{"checkpoint_id":"m","vocab":{},"provenance":{"model":{"mixture":{"converged":true}}}}"#,age:90)
         try place("partial","{",age:0)
         let list = CheckpointFolder.scan(root)
-        check("checkpoints listed newest first",list.map(\.name) == ["new","label","old/weights"],"\(list.map(\.name))")
-        check("convergence and hashes as recorded",list.map(\.fitLabel) == ["NOT CONVERGED (model.readout)","NOT CONVERGED (model.note)","converged"]
-              && list.last?.population == "p" && list.first?.engine == nil,"\(list.map(\.fitLabel))")
+        check("checkpoints listed newest first",list.map(\.name) == ["new","label","old/weights","mixture"],"\(list.map(\.name))")
+        check("convergence and hashes as recorded",list.map(\.fitLabel) == ["model.readout NOT CONVERGED · model.mixture converged",
+              "model.note NOT CONVERGED · readout convergence not recorded","model.readout converged","model.mixture converged · readout convergence not recorded"]
+              && list.map(\.converged) == [false,false,true,false] && list[2].population == "p" && list.first?.engine == nil,"\(list.map(\.fitLabel))")
         check("a chosen checkpoint directory lists itself",CheckpointFolder.scan(root.appendingPathComponent("new")).map(\.checkpoint) == ["b"],"")
         try? FileManager.default.removeItem(at:root)
+
+        // Reads come from the engine's fields only, with namesakes kept apart by node.
+        let words = ["tom","apple","pear"]
+        let fixture: [String:Any] = ["tokens":[[1,0],[2,1],[3,0],[4,2]],"reads":[],"uncovered_steps":[["step":"slots"]],
+            "refused":[["family":"story","reason":"not_at_position"]],
+            "decisions":[["family":"copy","step":"copy","terms":["places":[["node":1,"successor":2,"weight":0.2],["node":3,"successor":4,"weight":0.8]]]]]]
+        let encoded = try JSONSerialization.data(withJSONObject:fixture)
+        let copied = try JSONSerialization.jsonObject(with:encoded) as! [String:Any]
+        let copy = try TurnReads(evidence:copied,links:nil,words:words,end:3)
+        let rows = copy.reads.first?.pointers ?? []
+        check("copy read keeps namesakes apart",rows.map(\.node) == [3,1] && rows.map { $0.next?.word } == ["pear","apple"] && !copy.removable,"")
+        check("absent and unitemised reads are named",copy.unavailable.contains("Story read: not available for this prediction.")
+              && copy.unavailable.contains("slots ran, but the engine does not itemise it.")
+              && copy.unavailable.contains("Occurrence read: not available for this prediction."),"\(copy.unavailable)")
+        var dangling = copied
+        dangling["tokens"] = [[1,0]]
+        check("a read of an unknown node is refused",(try? TurnReads(evidence:dangling,links:nil,words:words,end:3)) == nil,"")
         if failed > 0 { print("\(failed) failed"); exit(1) }
         print("Transport failure checks passed.")
     }

@@ -67,8 +67,8 @@ struct LocalPlayground: View {
                     Population       \(loaded.population ?? "not recorded")
                     Running engine   \(info.engine_revision)
                     """).font(.caption.monospaced()).textSelection(.enabled)
-                    Text("Readout: " + loaded.fitLabel).font(.callout.bold())
-                        .foregroundStyle(loaded.fit == .converged ? ice : .orange)
+                    Text(verbatim:"Fit: " + loaded.fitLabel).font(.callout.bold())
+                        .foregroundStyle(loaded.converged ? ice : .orange)
                 }
                 if let newest = entries.first, newest != loaded, newest.modified > loaded.modified {
                     Text("A newer checkpoint is available: \(newest.name)").foregroundStyle(ice)
@@ -154,7 +154,7 @@ struct LocalPlayground: View {
     private func inspector(_ turn: LocalTurn) -> some View {
         VStack(alignment:.leading,spacing:8) {
             Picker("Inspect",selection:$detail) {
-                ForEach(["Input","Output","Evidence","Scores"],id:\.self) { Text($0) }
+                ForEach(["Input","Output","Reads","Evidence","Scores"],id:\.self) { Text($0) }
             }.pickerStyle(.segmented)
             if let index = turns.firstIndex(where:{ $0.id == turn.id }), index > 0 {
                 let previous = turns[index - 1]
@@ -182,6 +182,8 @@ struct LocalPlayground: View {
                                 .monospacedDigit()
                         }
                         Text(turn.limit == 0 ? "Context only" : turn.stopped ? "END selected" : "Generation budget reached")
+                    case "Reads":
+                        if let worker { TurnReadsView(turn:turn,worker:worker,busy:busy) }
                     case "Scores":
                         Text("First prediction · log probabilities in token ID order")
                         Text(String(decoding:turn.distribution,as:UTF8.self)).font(.caption.monospaced())

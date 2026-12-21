@@ -125,6 +125,20 @@ extension NativeChecks {
             let cold = try await worker.generate(input:text,prompt:text,limit:count)
             precondition(cold.digest == turn.digest)
         }
+        // Remove the supporting link through the same path the Models page uses.
+        let relation = "Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the"
+        let original = try await worker.generate(input:relation,prompt:relation,limit:1)
+        guard let read = original.reads.reads.first(where:{ $0.name == "Occurrence read" }),
+              let support = read.pointers.first(where:{ $0.word.lowercased() == "tom" && $0.next?.word == "apple" && $0.link != nil }) else {
+            throw RPCError(message:"Missing removable witness.")
+        }
+        let effect = try await worker.removing(support,from:original)
+        guard let answer = effect.changes.first(where:{ $0.label == "apple" }), answer.after < answer.before else {
+            throw RPCError(message:"The removal did not lower the supported answer.")
+        }
+        print("Removed \(support.word) #\(support.node) → apple:",answer.before,"→",answer.after,"reply",effect.text.debugDescription)
+        let intact = try await worker.generate(input:relation,prompt:relation,limit:1)
+        precondition(intact.digest == original.digest)
         for (text,count) in [("hi",65),(String(repeating:"a",count:4097),1)] {
             do {
                 _ = try await worker.generate(input:text,prompt:text,limit:count)
