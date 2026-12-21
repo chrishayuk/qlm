@@ -213,7 +213,7 @@ private struct LocalPlayground: View {
                     Spacer()
                     Button("Clear turns") { turns = []; selected = nil; status = "" }.disabled(busy)
                 }
-                Text(history ? "Rust reads the transcript again on each turn. Inputs and decoded replies are separated by newlines." :
+                Text(history ? "Each turn starts a new session. Rust re-encodes earlier replies as observed text. Graph edits and generated-token origins are lost." :
                      "Each input starts a fresh document. Each result is compared with the previous input IDs.")
                     .font(.callout).foregroundStyle(.secondary)
                 HSplitView {
@@ -239,7 +239,7 @@ private struct LocalPlayground: View {
                     Button("Generate") { send(worker,limit) }.keyboardShortcut(.defaultAction)
                 }.disabled(busy || turns.count >= 128)
                 HStack {
-                    Text("\(prompt.utf8.count) / 4096 bytes")
+                    Text("\(prompt.utf8.count) / \(PreviewLimits.promptBytes) bytes · \(turns.count) / 128 turns")
                     Spacer()
                     let generated = turns.filter { $0.limit > 0 }
                     let measured = turns.compactMap(\.unknownPositions)
