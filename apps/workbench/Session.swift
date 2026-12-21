@@ -167,6 +167,11 @@ struct Frame: Codable {
     let predictions: [Score]
     let numeric: Computation?
     let emitted, generatedID: Int?
+    // The pinned occurrence protocol appends END after every vocabulary entry.
+    var selectedEnd: Bool {
+        guard let id = generatedID else { return false }
+        return predictions.indices.contains(id) && id == predictions.count - 1
+    }
     let highlights: [Int]
     let nodes: [Vertex]
     let edges: [Link]
