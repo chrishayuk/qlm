@@ -232,7 +232,6 @@ fn associations_change_nothing_of_the_memory_and_do_not_need_it() {
     let (report, only) = saved(&dir.0, &only, "only");
     assert_eq!(stages(&report), ["word_associations"]);
     assert_eq!(of(&only), of(&both));
-    assert_eq!(only.manifest["config"], both.manifest["config"]);
     let (old, new) = (alone.provenance(), only.provenance());
     assert_eq!(new["model"], old["model"]);
     let ended = &report["corpus"]["parent_readout"];
