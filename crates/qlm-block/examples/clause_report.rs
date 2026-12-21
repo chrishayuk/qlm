@@ -69,6 +69,7 @@ fn questions(text: &str, key: &str, vocab: &[String]) -> Vec<Question> {
 fn pairs(parent: &Parent, qs: &[Question], arms: &[(&str, Option<&ClauseRead>, Control)]) {
     let mut one: BTreeMap<(usize, &str), Vec<bool>> = BTreeMap::new();
     let mut both: BTreeMap<(usize, &str, &str), Vec<bool>> = BTreeMap::new();
+    let mut first: BTreeMap<(usize, &str), Vec<bool>> = BTreeMap::new();
     let mut step: BTreeMap<(usize, &str), Vec<bool>> = BTreeMap::new();
     for (n, q) in qs.iter().enumerate() {
         for (a, (_, read, control)) in arms.iter().enumerate() {
@@ -78,9 +79,19 @@ fn pairs(parent: &Parent, qs: &[Question], arms: &[(&str, Option<&ClauseRead>, C
                 None => native,
             };
             let right = row[q.answer as usize] > row[q.other as usize];
+            let top = row.iter().all(|x| *x <= row[q.answer as usize]);
             let source = found.members.iter().find(|m| m.word == q.answer);
+            let p = |w: u32| row[w as usize].exp();
+            let used: f64 = found.members.iter().map(|m| p(m.word)).sum();
+            let above = row.iter().filter(|x| **x > row[q.answer as usize]).count();
+            println!(
+                "{}",
+                json!({"question": n, "pair": q.pair, "kind": q.kind, "arm": arms[a].0, "answer": p(q.answer),
+                    "other": p(q.other), "members": used, "rank": above + 1, "member": source.is_some()})
+            );
             for kind in [q.kind.as_str(), "all"] {
                 one.entry((a, kind)).or_default().push(right);
+                first.entry((a, kind)).or_default().push(top);
                 both.entry((a, kind, &q.pair)).or_default().push(right);
                 if let (Some(r), Some(m)) = (read, source) {
                     let p = r.choose(&found).unwrap();
@@ -100,7 +111,7 @@ fn pairs(parent: &Parent, qs: &[Question], arms: &[(&str, Option<&ClauseRead>, C
         let clause = step.get(&(a, kind)).map(|s| json!([share(s), s.len()]));
         println!(
             "{}",
-            json!({"arm": arms[a].0, "kind": kind, "right": share(right), "passages": right.len(),
+            json!({"arm": arms[a].0, "kind": kind, "right": share(right), "first_word": share(&first[&(a, kind)]), "passages": right.len(),
                 "both_right": share(&v), "pairs": v.len(), "clause_right": clause})
         );
     }

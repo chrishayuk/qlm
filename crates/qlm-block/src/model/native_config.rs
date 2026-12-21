@@ -254,7 +254,7 @@ mod tests {
                 "mixture/1",
                 "composition/1",
                 crate::sections::word_associations::FEATURE,
-                crate::clause_read::FEATURE
+                crate::clause_read::FEATURE,
             ]
         );
         for n in crate::sections::NATIVE_READS {
