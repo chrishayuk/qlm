@@ -119,7 +119,7 @@ impl CapabilityAddress {
         at: &Partial,
         caps: &[Invocable],
     ) -> Result<Vec<f64>, ScorerError> {
-        at.check_invoke_results(g)?;
+        at.check_operands(g)?;
         let steps: Vec<TemplateStep> = at.steps.iter().map(|s| s.step.clone()).collect();
         let results: Vec<Vec<NodeId>> = at.steps.iter().map(|s| s.results.clone()).collect();
         let view = StateView {

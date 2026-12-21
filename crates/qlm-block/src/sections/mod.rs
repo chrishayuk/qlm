@@ -77,7 +77,7 @@ mod write;
 pub use dependency::Dependency;
 pub use mixture::Mixture;
 pub use model::{ModelSections, MODEL_FEATURES};
-pub use native::{write_native, NativeModel};
+pub use native::{replace_native, write_native, EntryPoint, NativeModel, ENTRY_POINT};
 pub use numeric::NumericSection;
 pub use policy::ReadPolicySection;
 pub use read_templates::{ReadTemplates, ScorerParamNames};
@@ -113,7 +113,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     (COMPOSITION, "composition/1"),
 ];
 
-const COMPOSITION: &str = "composition";
+pub(crate) const COMPOSITION: &str = "composition";
 
 /// Format 3 admits an exact memory with log-linear mixture or a standalone occurrence read. Checked by
 /// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.

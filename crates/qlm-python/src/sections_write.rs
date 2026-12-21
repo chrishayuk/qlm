@@ -475,9 +475,10 @@ pub(crate) fn write_sections(
     if !replace && label.is_some() {
         return Err(PyValueError::new_err("label goes with replace"));
     }
+    let by = sections::EntryPoint::PythonBinding;
     py.detach(|| match (&target, replace) {
-        (Target::Base(ck), true) => sections::replace(ck, out, &s, &prov, label, created),
-        (Target::Base(ck), false) => sections::write(ck, out, &s, &prov, &deps, created),
+        (Target::Base(ck), true) => sections::replace(ck, out, &s, &prov, label, by, created),
+        (Target::Base(ck), false) => sections::write(ck, out, &s, &prov, &deps, by, created),
         (Target::Native(n), _) => sections::write_native(
             &n.model,
             &s,
@@ -485,6 +486,7 @@ pub(crate) fn write_sections(
             &prov,
             &deps,
             &n.hashes,
+            by,
             out,
             created,
         ),

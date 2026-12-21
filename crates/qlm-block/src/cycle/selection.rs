@@ -58,6 +58,7 @@ mod lifetime;
 mod reduction;
 use super::{GraphWrite, Place};
 use crate::mix::{self, Floor};
+use crate::slots::NotCurrentCause;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
@@ -325,8 +326,46 @@ pub fn is_held(g: &Graph, n: NodeId) -> bool {
 /// once. A dependency cycle is refused ([`EligibilityError::Cycle`]; the write plan refuses one, so meeting it means the
 /// graph was written around it), never defaulted.
 pub fn is_eligible(g: &Graph, n: NodeId) -> Result<bool, EligibilityError> {
+    Ok(ineligibility(g, n)?.is_none())
+}
+
+/// Why node `n` is not eligible, `None` when it is ([`is_eligible`]): the first cause its walk meets, at the node that
+/// has it, which may be a source of a source.
+pub fn ineligibility(g: &Graph, n: NodeId) -> Result<Option<Ineligible>, EligibilityError> {
     let mut memo = std::collections::HashMap::new();
-    eligible(g, n, &mut memo)
+    ineligible(g, n, &mut memo)
+}
+
+/// A cause of ineligibility and the node that has it ([`ineligibility`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ineligible {
+    /// A Result whose offer ended without its commitment.
+    Expired { node: NodeId },
+    /// A Result the cycle's goal test rejected.
+    Rejected { node: NodeId },
+    /// A source that is not current ([`crate::slots::not_current`]).
+    Source {
+        node: NodeId,
+        cause: NotCurrentCause,
+    },
+    /// A source read under an identity it no longer has.
+    Identity { node: NodeId },
+    /// A mention none of whose identity candidates is eligible.
+    NoCandidate { node: NodeId },
+}
+
+impl std::fmt::Display for Ineligible {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Ineligible::Expired { node } => write!(f, "Result {node} expired"),
+            Ineligible::Rejected { node } => write!(f, "Result {node} was rejected"),
+            Ineligible::Source { node, cause } => write!(f, "source {node} is {cause}"),
+            Ineligible::Identity { node } => write!(f, "source {node} has another identity"),
+            Ineligible::NoCandidate { node } => {
+                write!(f, "mention {node} has no eligible candidate")
+            }
+        }
+    }
 }
 
 /// Why eligibility could not be decided (typed: a reader refuses its read with it, never assumes either answer).
@@ -357,14 +396,14 @@ impl std::error::Error for EligibilityError {}
 enum Walk {
     /// Being decided: meeting it again is a cycle.
     InProgress,
-    Decided(bool),
+    Decided(Option<Ineligible>),
 }
 
-fn eligible(
+fn ineligible(
     g: &Graph,
     n: NodeId,
     memo: &mut std::collections::HashMap<NodeId, Walk>,
-) -> Result<bool, EligibilityError> {
+) -> Result<Option<Ineligible>, EligibilityError> {
     match memo.get(&n) {
         Some(Walk::Decided(known)) => return Ok(*known),
         Some(Walk::InProgress) => return Err(EligibilityError::Cycle { node: n }),
@@ -373,12 +412,14 @@ fn eligible(
     memo.insert(n, Walk::InProgress);
     let result = g.kind(n) == Some(NodeKind::Result);
     let verdict = if result && is_true(g, n, names::COMMITTED) {
-        true
-    } else if result && (is_true(g, n, names::EXPIRED) || is_true(g, n, super::REJECTED)) {
-        false
+        None
+    } else if result && is_true(g, n, names::EXPIRED) {
+        Some(Ineligible::Expired { node: n })
+    } else if result && is_true(g, n, super::REJECTED) {
+        Some(Ineligible::Rejected { node: n })
     } else {
         // every dependency relation, by its declared rule (names::requires): the one walk for every node kind
-        let mut ok = true;
+        let mut found = None;
         for name in names::DEPENDENCY {
             let Some(rel) = g.types.get(name) else {
                 continue;
@@ -387,43 +428,57 @@ fn eligible(
             if to.is_empty() {
                 continue;
             }
-            let pass = match names::requires(name).expect("every DEPENDENCY relation has a rule") {
-                Requires::Every => {
-                    let mut all = true;
-                    for d in to {
-                        if !crate::slots::is_current(g, d)
-                            || !crate::cycle::identity::read_under_identity(g, n, d)
-                                .map_err(EligibilityError::Identity)?
-                            || !eligible(g, d, memo)?
-                        {
-                            all = false;
-                            break;
-                        }
-                    }
-                    all
-                }
-                Requires::Any => {
-                    super::identity::validate_dependency(g, n)
-                        .map_err(EligibilityError::Identity)?;
-                    let mut any = false;
-                    for d in to {
-                        if eligible(g, d, memo)? {
-                            any = true;
-                            break;
-                        }
-                    }
-                    any
-                }
+            found = match names::requires(name).expect("every DEPENDENCY relation has a rule") {
+                Requires::Every => every(g, n, &to, memo)?,
+                Requires::Any => any(g, n, &to, memo)?,
             };
-            if !pass {
-                ok = false;
+            if found.is_some() {
                 break;
             }
         }
-        ok
+        found
     };
     memo.insert(n, Walk::Decided(verdict));
     Ok(verdict)
+}
+
+/// [`Requires::Every`]: the first of `n`'s sources `to` that it may no longer stand on.
+fn every(
+    g: &Graph,
+    n: NodeId,
+    to: &[NodeId],
+    memo: &mut std::collections::HashMap<NodeId, Walk>,
+) -> Result<Option<Ineligible>, EligibilityError> {
+    for &node in to {
+        if let Some(cause) = crate::slots::not_current(g, node) {
+            return Ok(Some(Ineligible::Source { node, cause }));
+        }
+        if !crate::cycle::identity::read_under_identity(g, n, node)
+            .map_err(EligibilityError::Identity)?
+        {
+            return Ok(Some(Ineligible::Identity { node }));
+        }
+        if let Some(cause) = ineligible(g, node, memo)? {
+            return Ok(Some(cause));
+        }
+    }
+    Ok(None)
+}
+
+/// [`Requires::Any`]: `n` has an identity candidate in `to` that is eligible, or none.
+fn any(
+    g: &Graph,
+    n: NodeId,
+    to: &[NodeId],
+    memo: &mut std::collections::HashMap<NodeId, Walk>,
+) -> Result<Option<Ineligible>, EligibilityError> {
+    super::identity::validate_dependency(g, n).map_err(EligibilityError::Identity)?;
+    for &d in to {
+        if ineligible(g, d, memo)?.is_none() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(Ineligible::NoCandidate { node: n }))
 }
 
 /// The selector's choice, as one list: `goal` asked for Result `chosen` (an [`names::ASKED`] edge), and `chosen`

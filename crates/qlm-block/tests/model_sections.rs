@@ -15,7 +15,7 @@ mod common;
 use common::story_ck::{checkpoint, tmp};
 use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg};
-use qlm_block::sections::{self, Dependency, MODEL_FEATURES};
+use qlm_block::sections::{self, Dependency, EntryPoint, MODEL_FEATURES};
 use qlm_block::*;
 use qlm_format::Checkpoint;
 use serde_json::{json, Value};
@@ -117,7 +117,7 @@ fn write(
         ..Default::default()
     };
     let p = prov(&s.model);
-    sections::write(base, &out, &s, &p, deps, "now").map(|id| (out, id))
+    sections::write(base, &out, &s, &p, deps, EntryPoint::PythonBinding, "now").map(|id| (out, id))
 }
 
 fn stories(m: &Model) -> Vec<Vec<Vec<usize>>> {

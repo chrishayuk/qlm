@@ -107,29 +107,17 @@ pub(super) fn observe(
             )?;
         }
         StepOperator::ExactMix(x) => {
-            let history = x.context(g).map_err(|e| format!("exact context: {e:?}"))?;
             let mut hits = vec![];
-            let dist = x
-                .memory()
-                .dist_recorded(&history, |order, word, count, back| {
-                    hits.push((order, word, count, back))
-                })?;
-            let p = x.params();
+            let read = x.read_recorded(g, position, |order, word, count, back| {
+                hits.push((order, word, count, back))
+            })?;
             let mut weighted = Vec::new();
-            check(
-                Family::Exact,
-                crate::mix::log_linear_recorded(
-                    input,
-                    &dist,
-                    p.k_base,
-                    p.w,
-                    p.floor,
-                    |base, memory| weighted.push((base, memory)),
-                )?,
-            )?;
+            let row = x.mix_recorded(input, &read, |base, memory| weighted.push((base, memory)))?;
+            check(Family::Exact, row)?;
+            let p = x.params();
             add(
                 Family::Exact,
-                json!({"weighted":weighted,"context":history,"hits":hits,"memory":dist,"k_base":p.k_base,"weight":p.w,"floor":p.floor}),
+                json!({"weighted":weighted,"nodes":read.nodes,"context":read.context,"hits":hits,"memory":read.memory,"k_base":p.k_base,"weight":p.w,"floor":p.floor}),
                 None,
             );
         }

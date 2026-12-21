@@ -211,21 +211,18 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         use crate::compose::steps::{PlacedStep, StepOperator};
         let row = std::cell::RefCell::new(None);
         let observe =
-            |g: &qlm_wgraph::Graph, _, _, step: &PlacedStep, input: &[f64], output: &[f64]| {
+            |g: &qlm_wgraph::Graph, at, _, step: &PlacedStep, input: &[f64], output: &[f64]| {
                 let StepOperator::ExactMix(x) = &step.op else {
                     return Err("expected the exact step".into());
                 };
                 if row.borrow().is_some() {
                     return Err("multiple exact steps".into());
                 }
-                let p = x.params();
-                let memory = x
-                    .memory()
-                    .dist(&x.context(g).map_err(|e| format!("exact context: {e:?}"))?)?;
-                if crate::mix::log_linear(input, &memory, p.k_base, p.w, p.floor)? != output {
+                let read = x.read(g, at)?;
+                if x.mix(input, &read)? != output {
                     return Err("exact evidence differs from execution".into());
                 }
-                row.replace(Some((input.to_vec(), memory)));
+                row.replace(Some((input.to_vec(), read.memory)));
                 Ok(())
             };
         self.usable()?;

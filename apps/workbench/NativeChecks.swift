@@ -125,6 +125,53 @@ extension NativeChecks {
             let cold = try await worker.generate(input:text,prompt:text,limit:count)
             precondition(cold.digest == turn.digest)
         }
+        // Remove the supporting link through the same path the Models page uses.
+        let relation = "Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the"
+        let original = try await worker.generate(input:relation,prompt:relation,limit:1)
+        guard let read = original.reads.reads.first(where:{ $0.name == "Occurrence read" }),
+              let support = read.pointers.first(where:{ $0.word.lowercased() == "tom" && $0.next?.word == "apple" && $0.link != nil }) else {
+            throw RPCError(message:"Missing removable witness.")
+        }
+        let effect = try await worker.removing(support,from:original)
+        guard let answer = effect.changes.first(where:{ $0.label == "apple" }), answer.after < answer.before else {
+            throw RPCError(message:"The removal did not lower the supported answer.")
+        }
+        print("Removed \(support.word) #\(support.node) → apple:",answer.before,"→",answer.after,"reply",effect.text.debugDescription)
+        let intact = try await worker.generate(input:relation,prompt:relation,limit:1)
+        precondition(intact.digest == original.digest)
+        // Later tokens: the engine's evidence for each, and the same step rebuilt from its input.
+        let story = try await worker.generate(input:relation,prompt:relation,limit:8)
+        precondition(story.ids.count > 2)
+        for index in story.ids.indices {
+            let step = try await worker.step(index,of:story)
+            guard let basis = step.basis, basis.chosen?.id == story.ids[index] else {
+                throw RPCError(message:"Token \(index + 1) was not reproduced.")
+            }
+            print("Token",index + 1,step.label.debugDescription,basis.chosen?.p ?? 0,"reads",step.reads.reads.map { "\($0.name) \($0.pointers.count)" })
+        }
+        // Two ENDs: a longer reply that starts with the same tokens, with both ENDs marked.
+        let longer = try await worker.generate(input:relation,prompt:relation,limit:20,ends:2)
+        guard longer.stopped, Array(longer.ids.prefix(story.ids.count)) == story.ids, longer.ids.count > story.ids.count,
+              longer.marked.components(separatedBy:"〈end〉").count == 3 else { throw RPCError(message:"The second sentence differs.") }
+        try direct(cli,local,longer)
+        print("Two sentences:",longer.marked.debugDescription)
+        // Sampled: the engine draws with the seeded numbers. The CLI, a repeat and every later token must agree.
+        let draw = Sampling(temperature:0.8,seed:1)
+        let drawn = try await worker.generate(input:relation,prompt:relation,limit:20,sampling:draw)
+        try direct(cli,local,drawn)
+        let repeated = try await worker.generate(input:relation,prompt:relation,limit:20,sampling:draw)
+        guard repeated.digest == drawn.digest else { throw RPCError(message:"A seed did not repeat.") }
+        for index in drawn.ids.indices {
+            guard try await worker.step(index,of:drawn).basis?.ids.first == drawn.ids[index] else {
+                throw RPCError(message:"Sampled token \(index + 1) was not reproduced.")
+            }
+        }
+        var others = Set<Data>()
+        for seed in 2...6 {
+            others.insert(try await worker.generate(input:relation,prompt:relation,limit:20,sampling:Sampling(temperature:1.5,seed:seed)).digest)
+        }
+        guard others.count > 1 else { throw RPCError(message:"The seed has no effect.") }
+        print("Sampled:",drawn.marked.debugDescription,"tokens",drawn.ids.count,"· distinct replies from 5 seeds",others.count)
         for (text,count) in [("hi",65),(String(repeating:"a",count:4097),1)] {
             do {
                 _ = try await worker.generate(input:text,prompt:text,limit:count)
@@ -145,7 +192,7 @@ extension NativeChecks {
         task.standardOutput = output
         try task.run()
         defer { if task.isRunning { task.terminate() } }
-        let request: [String:Any] = ["prompt":turn.prompt,"max_tokens":turn.limit,"distribution":true]
+        let request: [String:Any] = Sampling.request(turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling)
         try input.fileHandleForWriting.write(contentsOf:LocalTurn.canonical(request) + Data([10]))
         try input.fileHandleForWriting.close()
         let lines = output.fileHandleForReading.readDataToEndOfFile().split(separator:10)
@@ -157,7 +204,7 @@ extension NativeChecks {
               let row = try JSONSerialization.jsonObject(with:lines[1]) as? [String:Any] else {
             throw RPCError(message:"Local CLI failed.")
         }
-        let expected = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,model:model,answer:row)
+        let expected = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling,model:model,answer:row)
         guard turn.digest == expected.digest else { throw RPCError(message:"CLI answer differs.") }
     }
 
@@ -207,7 +254,7 @@ extension NativeChecks {
         }
         await worker.stop()
         for turn in samples {
-            let cold = try await worker.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit)
+            let cold = try await worker.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends)
             guard cold.digest == turn.digest else { throw RPCError(message:"Cold reload changed a row.") }
         }
         print("Cold replay and CLI parity",samples.count)

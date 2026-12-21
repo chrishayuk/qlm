@@ -2,6 +2,7 @@
 
 use super::error::{ConfigError, CycleError, GoalError, ProposalError};
 use super::executed::{score_executed, stop_term};
+use super::invoke::check_operand;
 use super::search::{Cut, Dedup, OnStateRefusal, SearchError, StepScore};
 use super::template::{step_content, template_id};
 use super::types::*;
@@ -103,6 +104,13 @@ pub fn run_cycle(
     }
     if (1..all.len()).any(|i| all[..i].contains(&all[i])) {
         return Err(ConfigError::DuplicateInput.into());
+    }
+    // the whole search shares its inputs: a quantity that is history is refused here, once, not once
+    // per extension. An ineligible Result stays a cut of the extensions that meet it
+    for &n in &all {
+        if let Err(super::ScorerError::NotCurrent { node, cause }) = check_operand(g, n) {
+            return Err(ConfigError::NotCurrent { node, cause }.into());
+        }
     }
     let mut initial = Vec::with_capacity(inputs.len());
     for &n in inputs {
@@ -505,8 +513,8 @@ fn propose_for(
         let k = tr.kind().index();
         let allowance = cfg.max_work[k].saturating_sub(work[k]);
         let proposed = match tr.propose(g, t, at, &cfg.step, allowance) {
-            // An expired operand invalidates this extension only. Malformed
-            // dependencies and other scorer failures still abort the search.
+            // An expired Result invalidates this extension only. A quantity is a problem input, checked
+            // when the search started. Malformed dependencies and other scorer failures abort the search.
             Err(super::TransformError::Scorer(super::ScorerError::IneligibleResult { .. })) => {
                 cut.undecided += 1;
                 continue;

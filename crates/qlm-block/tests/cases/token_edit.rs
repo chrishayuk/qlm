@@ -457,14 +457,18 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
     let (a, b) = (story(&after), story(&plain));
     assert_eq!(a.candidates[0].node, node);
     assert_ne!(a.candidates[0].value, b.candidates[0].value);
-    // the same later candidates, bit for bit; their node ids belong to their epochs (the edit changes which words
-    // have forms before them)
-    let later = |r: &ReadEvidence| {
+    // the same later candidates, bit for bit, naming the same Tokens. A node id belongs to its epoch (the edit
+    // changes which words have forms before them), so each is read as its Token's position in its own session
+    let later = |s: &Session, r: &ReadEvidence| {
+        let tokens = s.document().graph().token_nodes().to_vec();
         let mut v = r.candidates[1..].to_vec();
-        v.iter_mut().for_each(|c| c.node = node);
+        for c in &mut v {
+            c.node =
+                (tokens.iter().position(|&n| n == c.node)).expect("a story candidate is a Token");
+        }
         v
     };
-    assert_eq!(later(&a), later(&b));
+    assert_eq!(later(&s, &a), later(&control, &b));
     assert_ne!(a.retrieved, b.retrieved);
     assert_eq!(s.record(), record);
     assert_eq!(s.replay_difference().unwrap(), None);

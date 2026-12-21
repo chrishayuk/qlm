@@ -3,7 +3,7 @@
 //! follows it. Neither step changes the candidate order used by a weighted read.
 use crate::basics::{NodeId, Token, TypeId};
 use crate::linalg::{dot, pairwise_sum};
-use crate::{Address, Graph, Matrix, Mode, StateError};
+use crate::{Address, Graph, Matrix, Mode, NodeKind, StateError};
 use std::collections::BTreeMap;
 
 type Scores = Vec<(NodeId, f64)>;
@@ -532,6 +532,32 @@ impl ReadAddress for Walk<'_> {
         ranked(weights.into_iter().collect())
     }
 }
+/// The Tokens before the query, nearest first, at most `most` of them. A score is minus the number of Tokens between.
+/// A Token stands after its own predecessors. A Result is a pending prediction's position, after the document's last
+/// Token. No other kind of node has a place in the text, so any other is refused.
+#[derive(Clone, Copy, Debug)]
+pub struct Preceding {
+    pub most: usize,
+}
+impl ReadAddress for Preceding {
+    fn scores(&self, g: &Graph, from: NodeId) -> Result<Scores, StateError> {
+        if self.most == 0 {
+            return Ok(Vec::new());
+        }
+        let tokens = g.token_sequence()?;
+        let before = match g.kind(from).ok_or(StateError::NoNode(from))? {
+            NodeKind::Token => (tokens.iter().position(|&t| t == from))
+                .ok_or(StateError::Malformed("expected Token query"))?,
+            NodeKind::Result => tokens.len(),
+            _ => return Err(StateError::Malformed("expected Token or Result query")),
+        };
+        let nearest = tokens[..before].iter().rev().take(self.most);
+        Ok(nearest
+            .enumerate()
+            .map(|(between, &n)| (n, 0.0 - between as f64))
+            .collect())
+    }
+}
 macro_rules! address {
     ($policy:ty) => {
         impl Address for $policy {
@@ -544,3 +570,4 @@ macro_rules! address {
 address!(Bilinear<'_>);
 address!(Typed<'_>);
 address!(Walk<'_>);
+address!(Preceding);

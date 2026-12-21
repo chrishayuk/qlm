@@ -46,7 +46,16 @@ fn composed(tag: &str) -> (Tmp, String, String) {
         .collect();
     let out = t.0.join("composed");
     let bk = Checkpoint::open(&base).unwrap();
-    sections::write(&bk, &out, &s, &prov, &[], "now").unwrap();
+    sections::write(
+        &bk,
+        &out,
+        &s,
+        &prov,
+        &[],
+        qlm_block::sections::EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap();
     let path = |p: std::path::PathBuf| p.to_str().unwrap().to_string();
     (t, path(out), path(base))
 }

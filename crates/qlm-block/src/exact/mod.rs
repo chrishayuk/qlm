@@ -27,7 +27,7 @@ mod build;
 mod operator;
 
 pub use build::count_rows;
-pub use operator::{ExactMixConfig, ExactMixStep, EXACT_MIX_SEMANTICS};
+pub use operator::{ExactMixConfig, ExactMixStep, ExactReading, EXACT_MIX_SEMANTICS};
 
 /// The memory's parameters, all supplied by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -100,6 +100,8 @@ pub enum DocumentError {
     Config(String),
     Tables(String),
     Capacity,
+    /// The caller asked to stop. No table is returned.
+    Cancelled,
     Token {
         document: usize,
         offset: usize,
@@ -113,6 +115,7 @@ impl std::fmt::Display for DocumentError {
         match self {
             Self::Config(msg) | Self::Tables(msg) => f.write_str(msg),
             Self::Capacity=>f.write_str("exact memory corpus exceeds u32 count capacity"),
+            Self::Cancelled=>f.write_str("cancelled"),
             Self::Token {document, offset, id, vocab} => write!(
                 f,
                 "token {id} outside the vocabulary 0..{vocab} at document {document}, offset {offset}"
@@ -140,6 +143,16 @@ impl ExactMemory {
         vocab: usize,
         config: ExactConfig,
     ) -> Result<Self, DocumentError> {
+        Self::build_documents_until(docs, vocab, config, &|| false)
+    }
+
+    /// [`ExactMemory::build_documents`] that asks `cancel` before every order and every part of its sort.
+    pub fn build_documents_until(
+        docs: &[&[u32]],
+        vocab: usize,
+        config: ExactConfig,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Self, DocumentError> {
         check_config(&config, vocab).map_err(DocumentError::Config)?;
         docs.iter().try_fold(0u32, |total, doc| {
             let size = u32::try_from(doc.len()).map_err(|_| DocumentError::Capacity)?;
@@ -156,7 +169,8 @@ impl ExactMemory {
                 });
             }
         }
-        let orders = build::document_rows(docs, config.order, key_bits(vocab));
+        let orders = build::document_rows(docs, config.order, key_bits(vocab), cancel)
+            .ok_or(DocumentError::Cancelled)?;
         Self::from_tables(vocab, config, orders).map_err(DocumentError::Tables)
     }
 

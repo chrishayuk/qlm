@@ -8,7 +8,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const UNKNOWN: &str = "<unk>";
+pub mod encoded;
+
+pub(super) const UNKNOWN: &str = "<unk>";
 const ID_SUFFIX: &str = ".story";
 const CANCEL_STRIDE: usize = 1024;
 
@@ -23,8 +25,9 @@ pub enum Refusal {
     OutOfOrder(usize),
     Overlap(u64),
     Empty,
-    MissingUnknown,
     UnsupportedCharacter(char),
+    /// The vocabulary has no row for a word it does not hold.
+    MissingUnknown,
     Limit,
     Cancelled,
 }
@@ -49,14 +52,8 @@ struct Entry {
     story_ids_sha256: String,
 }
 
-fn load(
-    (path, digest, role): &Source,
-    seen: &mut HashSet<u64>,
-    cancel: &dyn Fn() -> bool,
-) -> Result<Stories, Refusal> {
-    if cancel() {
-        return Err(Refusal::Cancelled);
-    }
+/// A role's entry in its verified manifest. Its payloads are not verified yet.
+fn entry((path, digest, role): &Source) -> Result<Entry, Refusal> {
     let manifest: serde_json::Value = serde_json::from_slice(&checked(path, digest)?)
         .map_err(|_| Refusal::Manifest(role.clone()))?;
     let entry: Entry = serde_json::from_value(manifest[role].clone())
@@ -64,8 +61,20 @@ fn load(
     if Path::new(&entry.text).file_name() != Some(entry.text.as_ref()) {
         return Err(Refusal::Manifest(role.clone()));
     }
+    Ok(entry)
+}
+
+fn load(
+    source: &Source,
+    seen: &mut HashSet<u64>,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Stories, Refusal> {
+    if cancel() {
+        return Err(Refusal::Cancelled);
+    }
+    let entry = entry(source)?;
     let read = |name: &str, hash: &str| {
-        let p = path.with_file_name(name);
+        let p = source.0.with_file_name(name);
         String::from_utf8(checked(&p, hash)?).map_err(|_| Refusal::InvalidText(p))
     };
     let text = read(&entry.text, &entry.text_sha256)?;
@@ -74,6 +83,35 @@ fn load(
         &entry.story_ids_sha256,
     )?;
     group(&text, &ids, seen, cancel)
+}
+
+/// The document each row belongs to. A document is one run of rows, its id above the last one's, in one split only.
+struct Rows<'a> {
+    last: Option<u64>,
+    seen: &'a mut HashSet<u64>,
+}
+
+impl Rows<'_> {
+    /// The id of the document this row starts, or None when it continues the last one.
+    fn starts(&mut self, row: usize, line: &str, id: &str) -> Result<Option<u64>, Refusal> {
+        if line.trim().is_empty() {
+            return Err(Refusal::Empty);
+        }
+        if !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(Refusal::InvalidId(row));
+        }
+        let id = id.parse().map_err(|_| Refusal::InvalidId(row))?;
+        match self.last {
+            Some(last) if last > id => return Err(Refusal::OutOfOrder(row)),
+            Some(last) if last == id => return Ok(None),
+            _ => {}
+        }
+        if !self.seen.insert(id) {
+            return Err(Refusal::Overlap(id));
+        }
+        self.last = Some(id);
+        Ok(Some(id))
+    }
 }
 
 fn group(
@@ -86,30 +124,17 @@ fn group(
         return Err(Refusal::Alignment);
     }
     let mut out: Stories = Vec::new();
+    let mut rows = Rows { last: None, seen };
     for (row, (line, id)) in text.lines().zip(ids.lines()).enumerate() {
         if row % CANCEL_STRIDE == 0 && cancel() {
             return Err(Refusal::Cancelled);
         }
-        if line.trim().is_empty() {
-            return Err(Refusal::Empty);
+        if let Some(id) = rows.starts(row, line, id)? {
+            out.push((id, vec![]));
         }
-        if !id.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(Refusal::InvalidId(row));
+        if let Some((_, lines)) = out.last_mut() {
+            lines.push(line.to_owned());
         }
-        let id = id.parse().map_err(|_| Refusal::InvalidId(row))?;
-        if let Some((last, lines)) = out.last_mut() {
-            if *last > id {
-                return Err(Refusal::OutOfOrder(row));
-            }
-            if *last == id {
-                lines.push(line.to_owned());
-                continue;
-            }
-        }
-        if !seen.insert(id) {
-            return Err(Refusal::Overlap(id));
-        }
-        out.push((id, vec![line.to_owned()]));
     }
     if out.is_empty() {
         return Err(Refusal::Empty);
@@ -117,7 +142,16 @@ fn group(
     Ok(out)
 }
 
-fn vocabulary(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<Vec<String>, Refusal> {
+/// Words by descending count then spelling. A word seen fewer than `min_count` times gives its count to the
+/// unknown row. That row is always reserved, last among equals at count zero, so a corpus needs no literal marker.
+fn vocabulary(
+    stats: &Stories,
+    min_count: usize,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Vec<String>, Refusal> {
+    if min_count == 0 {
+        return Err(Refusal::Limit);
+    }
     let mut counts = HashMap::<&str, usize>::new();
     for (_, story) in stats {
         if cancel() {
@@ -127,9 +161,16 @@ fn vocabulary(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<Vec<String>,
             *counts.entry(word).or_default() += 1;
         }
     }
-    if !counts.contains_key(UNKNOWN) {
-        return Err(Refusal::MissingUnknown);
+    let mut unknown = counts.remove(UNKNOWN).unwrap_or(0);
+    counts.retain(|_, n| {
+        let kept = *n >= min_count;
+        unknown += if kept { 0 } else { *n };
+        kept
+    });
+    if counts.is_empty() {
+        return Err(Refusal::Empty);
     }
+    counts.insert(UNKNOWN, unknown);
     if counts.len() >= u32::MAX as usize {
         return Err(Refusal::Limit);
     }
@@ -140,8 +181,19 @@ fn vocabulary(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<Vec<String>,
 
 // The statistical base has a closed vocabulary. Construct its index once
 // for all splits and use the engine text layer for every vocabulary lookup.
-fn base_text(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<TextLayer, Refusal> {
-    TextLayer::closed(vocabulary(stats, cancel)?).map_err(|_| Refusal::Limit)
+fn base_text(
+    stats: &Stories,
+    min_count: usize,
+    cancel: &dyn Fn() -> bool,
+) -> Result<TextLayer, Refusal> {
+    TextLayer::closed(vocabulary(stats, min_count, cancel)?).map_err(|_| Refusal::Limit)
+}
+
+fn append(text: &TextLayer, word: &str, ids: &mut Vec<u32>) -> Result<(), Refusal> {
+    text.append_word(word, ids).map_err(|e| match e {
+        crate::spell::EncodeError::MissingUnknown(_) => Refusal::MissingUnknown,
+        crate::spell::EncodeError::UnsupportedCharacter(c) => Refusal::UnsupportedCharacter(c),
+    })
 }
 
 fn encode(
@@ -163,12 +215,7 @@ fn encode(
         for sentence in &story[..n] {
             let mut ids = Vec::new();
             for word in sentence.split_whitespace() {
-                text.append_word(word, &mut ids).map_err(|e| match e {
-                    crate::spell::EncodeError::MissingUnknown(_) => Refusal::MissingUnknown,
-                    crate::spell::EncodeError::UnsupportedCharacter(c) => {
-                        Refusal::UnsupportedCharacter(c)
-                    }
-                })?;
+                append(text, word, &mut ids)?;
             }
             document.push(ids);
         }
@@ -181,8 +228,7 @@ fn encode(
     Ok(out)
 }
 
-/// The vocabulary always uses the complete statistics split. Cost probes
-/// may cap the rows used by each fit without changing vocabulary IDs.
+/// The complete statistics split, and the readout split's first sentences over its vocabulary.
 pub struct ReadoutCorpus {
     pub vocab: Vec<String>,
     pub statistics: Vec<Vec<u32>>,
@@ -192,15 +238,15 @@ pub struct ReadoutCorpus {
 pub fn readout(
     statistics: &Source,
     readout: &Source,
-    stats_limit: Option<usize>,
+    min_count: usize,
     readout_limit: usize,
     cancel: &dyn Fn() -> bool,
 ) -> Result<ReadoutCorpus, Refusal> {
     let mut seen = HashSet::new();
     let stats = load(statistics, &mut seen, cancel)?;
     let rows = load(readout, &mut seen, cancel)?;
-    let text = base_text(&stats, cancel)?;
-    let statistics = encode(&stats, &text, stats_limit.unwrap_or(usize::MAX), cancel)?
+    let text = base_text(&stats, min_count, cancel)?;
+    let statistics = encode(&stats, &text, usize::MAX, cancel)?
         .into_iter()
         .flatten()
         .collect();
@@ -243,12 +289,36 @@ fn take(
     Ok(out)
 }
 
+/// Read a held-out split and take its whole documents for a mixture's fit, then for its check, each up to `positions`.
+pub fn heldout(
+    source: &Source,
+    text: &TextLayer,
+    positions: usize,
+    seen: &mut HashSet<u64>,
+    cancel: &dyn Fn() -> bool,
+) -> Result<[Documents; 2], Refusal> {
+    pool(&load(source, seen, cancel)?, text, positions, cancel)
+}
+
+fn pool(
+    held: &Stories,
+    text: &TextLayer,
+    positions: usize,
+    cancel: &dyn Fn() -> bool,
+) -> Result<[Documents; 2], Refusal> {
+    let mut held = encode(held, text, usize::MAX, cancel)?
+        .into_iter()
+        .peekable();
+    Ok([take(&mut held, positions)?, take(&mut held, positions)?])
+}
+
 /// Count one END prefix per document. The prefix is context only. It is
 /// passed unchanged to the composed reader and never becomes a fit target.
 pub fn exact(
     statistics: &Source,
     readout: &Source,
     heldout: &Source,
+    min_count: usize,
     positions: usize,
     cancel: &dyn Fn() -> bool,
 ) -> Result<ExactCorpus, Refusal> {
@@ -256,15 +326,11 @@ pub fn exact(
     let mut stats = load(statistics, &mut seen, cancel)?;
     let rows = load(readout, &mut seen, cancel)?;
     let held = load(heldout, &mut seen, cancel)?;
-    let text = base_text(&stats, cancel)?;
+    let text = base_text(&stats, min_count, cancel)?;
     // The model reserves the first ID after the encoded vocabulary for END.
     let end = text.end();
     let prefix = vec![end];
-    let mut held = encode(&held, &text, usize::MAX, cancel)?
-        .into_iter()
-        .peekable();
-    let train = take(&mut held, positions)?;
-    let check = take(&mut held, positions)?;
+    let [train, check] = pool(&held, &text, positions, cancel)?;
     stats.extend(rows);
     let docs = encode(&stats, &text, usize::MAX, cancel)?;
     let mut memory = Vec::with_capacity(docs.len());
@@ -312,8 +378,20 @@ mod tests {
             group("c", "9", &mut seen, &|| false),
             Err(Refusal::Overlap(9))
         );
-        assert_eq!(vocabulary(&rows, &|| false), Err(Refusal::MissingUnknown));
-        assert_eq!(vocabulary(&rows, &|| true), Err(Refusal::Cancelled));
+        assert_eq!(
+            vocabulary(&rows, 1, &|| false).unwrap(),
+            ["a", "b", "c", UNKNOWN]
+        );
+        assert_eq!(vocabulary(&rows, 0, &|| false), Err(Refusal::Limit));
+        assert_eq!(vocabulary(&rows, 2, &|| false), Err(Refusal::Empty));
+        assert_eq!(vocabulary(&rows, 1, &|| true), Err(Refusal::Cancelled));
+        // rare words give their counts to the unknown row; a literal marker is never pruned
+        let rows = group("a a b\na c <unk>", "1\n1", &mut HashSet::new(), &|| false).unwrap();
+        assert_eq!(vocabulary(&rows, 2, &|| false).unwrap(), [UNKNOWN, "a"]);
+        assert_eq!(
+            vocabulary(&rows, 1, &|| false).unwrap(),
+            ["a", UNKNOWN, "b", "c"]
+        );
     }
 
     #[test]
@@ -383,11 +461,11 @@ mod tests {
         let stats = write("stats", "b a é <unk>\na b a", "1\n1");
         let rows = write("rows", "a\nx\nb\na", "2\n2\n3\n3");
         let held = write("held", "unknown\na\nb a", "4\n4\n5");
-        let r = readout(&stats, &rows, Some(1), 3, &|| false).unwrap();
+        let r = readout(&stats, &rows, 1, 3, &|| false).unwrap();
         assert_eq!(r.vocab, ["a", "b", "<unk>", "é"]);
-        assert_eq!(r.statistics, [vec![1, 0, 3, 2]]);
+        assert_eq!(r.statistics, [vec![1, 0, 3, 2], vec![0, 1, 0]]);
         assert_eq!(r.readout, [vec![vec![0], vec![2]], vec![vec![1]]]);
-        let e = exact(&stats, &rows, &held, 4, &|| false).unwrap();
+        let e = exact(&stats, &rows, &held, 1, 4, &|| false).unwrap();
         assert_eq!(r.vocab, e.vocab);
         assert_eq!(e.prefix, [4]);
         assert_eq!(
@@ -401,18 +479,18 @@ mod tests {
         assert_eq!(e.train, [vec![vec![2], vec![0]]]);
         assert_eq!(e.check, [vec![vec![1, 0]]]);
         assert!(matches!(
-            exact(&stats, &rows, &held, 3, &|| false),
+            exact(&stats, &rows, &held, 1, 3, &|| false),
             Err(Refusal::Limit)
         ));
         assert!(matches!(
-            exact(&stats, &rows, &rows, 4, &|| false),
+            exact(&stats, &rows, &rows, 1, 4, &|| false),
             Err(Refusal::Overlap(2))
         ));
         for name in ["held.story", "held", "held.json"] {
             let path = root.join(name);
             std::fs::write(&path, "changed").unwrap();
             assert!(
-                matches!(exact(&stats,&rows,&held,4,&||false),Err(Refusal::Digest(p)) if p==path)
+                matches!(exact(&stats,&rows,&held,1,4,&||false),Err(Refusal::Digest(p)) if p==path)
             );
             write("held", "unknown\na\nb a", "4\n4\n5");
         }
