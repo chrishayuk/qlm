@@ -1,0 +1,265 @@
+//! The link model: a log-linear distribution over the Tokens an anchor can stand in a role to.
+//!
+//! Its features are the direction, whether another quantity lies between, and (when the configuration has any) the
+//! number of order steps, capped. The feature vector never names a word, a Token id or a sentence position.
+
+use serde_json::{json, Value};
+
+/// Where a Token stands from its anchor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Side {
+    Before,
+    After,
+}
+
+impl Side {
+    pub fn name(self) -> &'static str {
+        match self {
+            Side::Before => "before",
+            Side::After => "after",
+        }
+    }
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+/// What a Goal's links are measured from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoalOrigin {
+    /// Back from the last Token of the Goal's sentence.
+    SentenceEnd,
+    /// From the nearest quantity of the Goal's sentence (the earlier on a tie). A sentence without one gives every
+    /// Token the same features, so the links are uniform.
+    Quantities,
+}
+
+impl GoalOrigin {
+    pub fn name(self) -> &'static str {
+        match self {
+            GoalOrigin::SentenceEnd => "sentence_end",
+            GoalOrigin::Quantities => "quantities",
+        }
+    }
+    pub fn from_name(s: &str) -> Option<Self> {
+        [GoalOrigin::SentenceEnd, GoalOrigin::Quantities]
+            .into_iter()
+            .find(|o| o.name() == s)
+    }
+}
+
+/// What the link model reads. The caller states both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LinkConfig {
+    /// The largest step count told apart (0: the step count is not a feature).
+    pub steps: usize,
+    pub goal_origin: GoalOrigin,
+}
+
+impl LinkConfig {
+    /// Per side: a bias, whether a quantity lies between, and one indicator for each step count.
+    fn per_side(&self) -> usize {
+        2 + self.steps
+    }
+    /// The number of features of one anchor kind.
+    pub fn width(&self) -> usize {
+        2 * self.per_side()
+    }
+    /// What feature `i` means, for a report of the fitted weights.
+    pub fn feature_name(&self, i: usize) -> String {
+        let side = match i / self.per_side() {
+            0 => Side::Before,
+            _ => Side::After,
+        };
+        match i % self.per_side() {
+            0 => side.name().to_string(),
+            1 => format!("{}:past_quantity", side.name()),
+            k if k - 1 == self.steps => format!("{}:steps>={}", side.name(), k - 1),
+            k => format!("{}:steps={}", side.name(), k - 1),
+        }
+    }
+    fn features(&self, side: Side, past_quantity: bool, steps: usize) -> Vec<usize> {
+        let at = side.index() * self.per_side();
+        let mut f = vec![at];
+        if past_quantity {
+            f.push(at + 1);
+        }
+        if self.steps > 0 && steps > 0 {
+            f.push(at + 1 + steps.min(self.steps));
+        }
+        f
+    }
+}
+
+/// An anchor of links in a sentence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Anchor {
+    /// The quantity at this position.
+    Quantity(usize),
+    Goal,
+}
+
+/// One Token an anchor may link to: its position in the sentence, its side and its active features.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Candidate {
+    pub position: usize,
+    pub side: Side,
+    pub features: Vec<usize>,
+}
+
+/// The Tokens `anchor` may link to in a sentence, in order: every Token that is not a quantity
+/// (`quantity[i]`: Token i is one).
+pub fn candidates(anchor: Anchor, quantity: &[bool], c: &LinkConfig) -> Vec<Candidate> {
+    let n = quantity.len();
+    let past = |a: usize, b: usize| {
+        let (lo, hi) = (a.min(b) + 1, a.max(b));
+        lo < hi && quantity[lo..hi].iter().any(|&q| q)
+    };
+    (0..n)
+        .filter(|&j| !quantity[j])
+        .map(|j| {
+            let (side, features) = match (anchor, c.goal_origin) {
+                (Anchor::Quantity(at), _) => {
+                    let side = if j < at { Side::Before } else { Side::After };
+                    (side, c.features(side, past(at, j), at.abs_diff(j)))
+                }
+                (Anchor::Goal, GoalOrigin::SentenceEnd) => {
+                    (Side::Before, c.features(Side::Before, past(j, n), n - j))
+                }
+                (Anchor::Goal, GoalOrigin::Quantities) => {
+                    let near = (0..n)
+                        .filter(|&q| quantity[q])
+                        .min_by_key(|&q| (q.abs_diff(j), q));
+                    match near {
+                        Some(q) => {
+                            let side = if j < q { Side::Before } else { Side::After };
+                            // whether it lies between two quantities
+                            let between = quantity[..j].iter().any(|&x| x)
+                                && quantity[j..].iter().any(|&x| x);
+                            (side, c.features(side, between, q.abs_diff(j)))
+                        }
+                        None => (Side::Before, c.features(Side::Before, false, 0)),
+                    }
+                }
+            };
+            Candidate {
+                position: j,
+                side,
+                features,
+            }
+        })
+        .collect()
+}
+
+/// The fitted weights of the two anchor kinds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinkWeights {
+    pub quantity: Vec<f64>,
+    pub goal: Vec<f64>,
+}
+
+impl LinkWeights {
+    /// Every link equally likely.
+    pub fn uniform(c: &LinkConfig) -> Self {
+        LinkWeights {
+            quantity: vec![0.0; c.width()],
+            goal: vec![0.0; c.width()],
+        }
+    }
+    pub fn of(&self, a: Anchor) -> &[f64] {
+        match a {
+            Anchor::Quantity(_) => &self.quantity,
+            Anchor::Goal => &self.goal,
+        }
+    }
+    /// The fitted weights by feature name.
+    pub fn report(&self, c: &LinkConfig) -> Value {
+        let named = |w: &[f64]| -> serde_json::Map<String, Value> {
+            (w.iter().enumerate())
+                .map(|(i, x)| (c.feature_name(i), json!(x)))
+                .collect()
+        };
+        json!({"quantity": named(&self.quantity), "goal": named(&self.goal)})
+    }
+}
+
+/// P(link) over `cands` under `w` (empty for none).
+pub fn probabilities(w: &[f64], cands: &[Candidate]) -> Vec<f64> {
+    let s: Vec<f64> = (cands.iter())
+        .map(|c| c.features.iter().map(|&i| w[i]).sum())
+        .collect();
+    if s.is_empty() {
+        return s;
+    }
+    let z = qlm_wgraph::linalg::logsumexp(&s);
+    s.iter().map(|x| (x - z).exp()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(steps: usize, goal_origin: GoalOrigin) -> LinkConfig {
+        LinkConfig { steps, goal_origin }
+    }
+
+    /// "what is # minus # ?"
+    const Q: [bool; 6] = [false, false, true, false, true, false];
+
+    #[test]
+    fn a_quantity_links_to_the_words_of_its_sentence_by_path() {
+        let c = config(2, GoalOrigin::SentenceEnd);
+        let got = candidates(Anchor::Quantity(2), &Q, &c);
+        let at: Vec<usize> = got.iter().map(|x| x.position).collect();
+        assert_eq!(at, [0, 1, 3, 5], "no quantity is a candidate");
+        let names = |i: usize| -> Vec<String> {
+            got[i].features.iter().map(|&f| c.feature_name(f)).collect()
+        };
+        assert_eq!(names(1), ["before", "before:steps=1"]);
+        assert_eq!(names(0), ["before", "before:steps>=2"]);
+        assert_eq!(names(2), ["after", "after:steps=1"]);
+        assert_eq!(names(3), ["after", "after:past_quantity", "after:steps>=2"]);
+    }
+
+    #[test]
+    fn without_step_counts_distance_is_not_a_feature() {
+        let c = config(0, GoalOrigin::SentenceEnd);
+        assert_eq!(c.width(), 4);
+        let got = candidates(Anchor::Quantity(2), &Q, &c);
+        assert_eq!(got[0].features, got[1].features);
+        assert_ne!(got[1].features, got[2].features);
+    }
+
+    #[test]
+    fn a_goal_is_measured_from_the_declared_origin() {
+        let end = candidates(Anchor::Goal, &Q, &config(9, GoalOrigin::SentenceEnd));
+        assert!(end.iter().all(|x| x.side == Side::Before));
+        let near = candidates(Anchor::Goal, &Q, &config(9, GoalOrigin::Quantities));
+        // "minus": the earlier quantity on a tie, between the two
+        assert_eq!(near[2].side, Side::After);
+        // a cue keeps its features from the quantities when words are added at the sentence end
+        let longer = [&Q[..5], &[false, false, false][..]].concat();
+        let c = config(9, GoalOrigin::Quantities);
+        assert_eq!(candidates(Anchor::Goal, &longer, &c)[2], near[2]);
+        let c = config(9, GoalOrigin::SentenceEnd);
+        assert_ne!(
+            candidates(Anchor::Goal, &longer, &c)[2].features,
+            end[2].features
+        );
+        // no quantity: every Token alike
+        let none = candidates(
+            Anchor::Goal,
+            &[false; 3],
+            &config(9, GoalOrigin::Quantities),
+        );
+        let p = probabilities(&LinkWeights::uniform(&c).goal, &none);
+        assert!(p.iter().all(|x| (x - 1.0 / 3.0).abs() < 1e-12));
+    }
+
+    #[test]
+    fn no_candidate_is_no_distribution() {
+        let c = config(1, GoalOrigin::SentenceEnd);
+        assert!(candidates(Anchor::Quantity(0), &[true], &c).is_empty());
+        assert!(probabilities(&LinkWeights::uniform(&c).quantity, &[]).is_empty());
+    }
+}

@@ -121,6 +121,7 @@ pub mod quantity;
 pub mod read;
 pub mod read_parts;
 pub mod readout;
+pub mod relation;
 pub mod role;
 pub mod route;
 pub mod sample;
