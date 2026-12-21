@@ -149,6 +149,12 @@ extension NativeChecks {
             }
             print("Token",index + 1,step.label.debugDescription,basis.chosen?.p ?? 0,"reads",step.reads.reads.map { "\($0.name) \($0.pointers.count)" })
         }
+        // Two ENDs: a longer reply that starts with the same tokens, with both ENDs marked.
+        let longer = try await worker.generate(input:relation,prompt:relation,limit:20,ends:2)
+        guard longer.stopped, Array(longer.ids.prefix(story.ids.count)) == story.ids, longer.ids.count > story.ids.count,
+              longer.marked.components(separatedBy:"〈end〉").count == 3 else { throw RPCError(message:"The second sentence differs.") }
+        try direct(cli,local,longer)
+        print("Two sentences:",longer.marked.debugDescription)
         for (text,count) in [("hi",65),(String(repeating:"a",count:4097),1)] {
             do {
                 _ = try await worker.generate(input:text,prompt:text,limit:count)
@@ -169,7 +175,7 @@ extension NativeChecks {
         task.standardOutput = output
         try task.run()
         defer { if task.isRunning { task.terminate() } }
-        let request: [String:Any] = ["prompt":turn.prompt,"max_tokens":turn.limit,"distribution":true]
+        let request: [String:Any] = ["prompt":turn.prompt,"max_tokens":turn.limit,"ends":turn.ends,"distribution":true]
         try input.fileHandleForWriting.write(contentsOf:LocalTurn.canonical(request) + Data([10]))
         try input.fileHandleForWriting.close()
         let lines = output.fileHandleForReading.readDataToEndOfFile().split(separator:10)
@@ -181,7 +187,7 @@ extension NativeChecks {
               let row = try JSONSerialization.jsonObject(with:lines[1]) as? [String:Any] else {
             throw RPCError(message:"Local CLI failed.")
         }
-        let expected = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,model:model,answer:row)
+        let expected = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,model:model,answer:row)
         guard turn.digest == expected.digest else { throw RPCError(message:"CLI answer differs.") }
     }
 
@@ -231,7 +237,7 @@ extension NativeChecks {
         }
         await worker.stop()
         for turn in samples {
-            let cold = try await worker.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit)
+            let cold = try await worker.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends)
             guard cold.digest == turn.digest else { throw RPCError(message:"Cold reload changed a row.") }
         }
         print("Cold replay and CLI parity",samples.count)

@@ -59,7 +59,7 @@ struct TurnReadsView: View {
         if let basis = step.basis {
             Text(verbatim:basis.top.map { "\($0.label) \(percent($0.p))" }.joined(separator:"   ")).monospacedDigit()
         } else {
-            Text("Probabilities: not available. The engine reports them only for the first token after an input, and giving it these words as input did not reproduce this step exactly.")
+            Text("Probabilities: not available. The engine reports them only for the first token after an input, and giving it these words as input did not reproduce this step exactly. The first word of a new sentence is always such a step.")
                 .foregroundStyle(.secondary)
         }
         if let effect, effect.turn == step.basis?.id { result(effect,end:turn.end) }
