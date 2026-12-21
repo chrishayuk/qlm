@@ -29,6 +29,8 @@ pub struct Recipe<M: Deref<Target = Model> + Clone> {
     pub(crate) policy: Policy,
     pub(crate) max_tokens: usize,
     pub(crate) budgets: StateBudgets,
+    pub(crate) lexicon: crate::lexical::Lexicon,
+    pub(crate) form_limits: crate::lexical::FormLimits,
     pub(crate) capabilities: Option<Arc<ModelLibrary>>,
     pub(crate) exact: Option<Arc<ExactMemory>>,
     pub(crate) stages: Vec<PlacedStep>,

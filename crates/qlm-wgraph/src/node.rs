@@ -17,6 +17,8 @@ pub(crate) struct Node {
     pub(crate) edges: Vec<crate::state::Edge>,
     pub(crate) prov: Option<crate::state::Provenance>,
     pub(crate) model: Option<crate::state::ModelRef>,
+    /// A Form's canonical text, where no model-graph object names its word.
+    pub(crate) surface: Option<Box<str>>,
 }
 
 impl Node {

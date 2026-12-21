@@ -798,6 +798,8 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
     }
 }
 
+#[path = "cases/compose_forms.rs"]
+mod compose_forms;
 #[path = "cases/compose_copy.rs"]
 mod copy_cases;
 

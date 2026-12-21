@@ -834,7 +834,7 @@ fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() 
                 class,
                 old: Some(value),
                 new: 15,
-                node: 188
+                node: 194
             },
             GraphEdit::SlotMove {
                 key,
@@ -842,7 +842,7 @@ fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() 
                 class,
                 value: 15,
                 replaced: None,
-                nodes: [188, zero]
+                nodes: [194, zero]
             },
             GraphEdit::SlotClear {
                 key: 0,

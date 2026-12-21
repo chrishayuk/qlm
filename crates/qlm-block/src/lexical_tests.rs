@@ -1,0 +1,283 @@
+//! The occurrence-to-form edge: one identity per surface, one writer, one resolver.
+use super::*;
+use crate::spell::{SpellVocab, TextLayer, SENTENCES_1};
+use qlm_wgraph::{Graph, NodeKind, Predict, StateBudgets};
+
+const LIMITS: FormLimits = FormLimits {
+    max_forms: 8,
+    max_surface_bytes: 64,
+};
+const UNK: u32 = 2;
+
+fn vocab() -> Vec<String> {
+    ["cat", "ran", "<unk>"].map(String::from).to_vec()
+}
+fn closed() -> TextLayer {
+    TextLayer::closed(vocab()).unwrap()
+}
+fn document() -> TextLayer {
+    TextLayer::closed_named(vocab(), TextLayer::DOCUMENT_1).unwrap()
+}
+fn open() -> TextLayer {
+    let symbols: Vec<char> = "abcdefghijklmnopqrstuvwxyz".chars().collect();
+    TextLayer::open(
+        vocab(),
+        SpellVocab::new(4, UNK, symbols, 0).unwrap(),
+        SENTENCES_1,
+    )
+    .unwrap()
+}
+fn graph(max_nodes: usize, max_edges: usize) -> Graph {
+    let mut g = Graph::new(&[], vec![], vec![], 3, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes,
+        max_edges,
+        max_dense_values: 0,
+    });
+    g
+}
+/// One Token holding the shared unknown id, whatever the surface: only the form tells them apart.
+fn occurrence(g: &mut Graph) -> NodeId {
+    g.add(UNK.into());
+    g.current().unwrap()
+}
+fn write(g: &mut Graph, layer: &TextLayer, word: &str) -> (NodeId, NodeId) {
+    let n = occurrence(g);
+    let identity = layer.lexical(word).unwrap();
+    (n, write_occurrence(g, n, &identity, LIMITS).unwrap())
+}
+
+#[test]
+fn a_repeated_unknown_surface_shares_one_form_and_another_does_not() {
+    let (mut g, t) = (graph(8, 1), closed());
+    let (a, form) = write(&mut g, &t, "marla");
+    let (b, again) = write(&mut g, &t, "marla");
+    let (c, other) = write(&mut g, &t, "zorvik");
+    assert_eq!(form, again);
+    assert_ne!(form, other);
+    assert_eq!(g.token(a), g.token(c), "the shared unknown id is equal");
+    assert_eq!(form_of(&g, a), Ok(form));
+    assert_eq!(form_of(&g, b), Ok(form));
+    assert_eq!(form_of(&g, c), Ok(other));
+    assert_eq!(g.kind(form), Some(NodeKind::Form));
+    assert_eq!(g.surface(form), Some("marla"));
+    assert_eq!(g.model_ref(form), None);
+    assert_eq!(g.nodes_of(NodeKind::Form), [form, other]);
+}
+
+#[test]
+fn a_known_word_has_a_form_that_names_its_vocabulary_entry() {
+    let (mut g, t) = (graph(8, 1), closed());
+    let (_, cat) = write(&mut g, &t, "cat");
+    let (_, again) = write(&mut g, &t, "cat");
+    let (_, ran) = write(&mut g, &t, "ran");
+    assert_eq!(cat, again);
+    assert_ne!(cat, ran);
+    assert_eq!(g.model_ref(cat), Some(vocabulary_entry(0)));
+    assert_eq!(g.model_ref(ran), Some(vocabulary_entry(1)));
+    assert_eq!(g.surface(cat), None);
+}
+
+#[test]
+fn every_route_to_one_surface_gives_one_identity() {
+    let t = open();
+    for word in ["marla", "cat"] {
+        let spelled = t.spell_vocab().unwrap().spell(word).unwrap();
+        assert_eq!(t.lexical_of_ids(&spelled), t.lexical(word), "{word}");
+    }
+    assert_eq!(t.lexical_of_ids(&[0]), t.lexical("cat"));
+    assert_eq!(t.lexical_of_ids(&[t.end()]), Ok(LexicalIdentity::entry(3)));
+}
+
+#[test]
+fn the_shared_unknown_row_is_unresolved_and_takes_no_edge() {
+    for t in [closed(), open()] {
+        assert_eq!(t.lexical_of_ids(&[UNK]), Err(Unresolved::SharedUnknown));
+        assert_eq!(t.lexical("<unk>"), Err(Unresolved::SharedUnknown));
+    }
+    let mut g = graph(4, 1);
+    let (a, b) = (occurrence(&mut g), occurrence(&mut g));
+    assert_eq!(form_of(&g, a), Err(Unresolved::NoForm(a)));
+    assert_eq!(same_form(&g, a, b), Err(Unresolved::NoForm(a)));
+}
+
+#[test]
+fn the_checkpoint_policy_decides_whether_case_separates_forms() {
+    let word = |t: &TextLayer, s: &str| t.lexical(&t.tokens(s)[0]).unwrap();
+    assert_eq!(word(&closed(), "Marla"), word(&closed(), "marla"));
+    assert_ne!(word(&document(), "Marla"), word(&document(), "marla"));
+    // a surface the policy did not produce is refused, never folded here
+    let refused = |s: &str| Err(Unresolved::NotCanonical(s.into()));
+    for s in ["Marla", "mar la", "", " "] {
+        assert_eq!(closed().lexical(s), refused(s));
+    }
+}
+
+#[test]
+fn a_moved_occurrence_retires_the_form_it_leaves_empty() {
+    let (mut g, t) = (graph(8, 1), closed());
+    let (a, marla) = write(&mut g, &t, "marla");
+    let (b, _) = write(&mut g, &t, "marla");
+    let cat = t.lexical("cat").unwrap();
+    let form = write_occurrence(&mut g, a, &cat, LIMITS).unwrap();
+    assert_eq!(form_of(&g, a), Ok(form));
+    assert_eq!(retirement(&g, marla), None, "one occurrence remains");
+    write_occurrence(&mut g, b, &cat, LIMITS).unwrap();
+    assert_eq!(
+        retirement(&g, marla),
+        Some(FormRetirement::NoOccurrence),
+        "none remains"
+    );
+    assert_eq!(g.surface(marla), Some("marla"), "still readable");
+    // a later occurrence of the surface finds the same node, in use again
+    let (_, back) = write(&mut g, &t, "marla");
+    assert_eq!(back, marla);
+    assert_eq!(retirement(&g, marla), None);
+}
+
+#[test]
+fn writing_the_same_identity_again_changes_nothing() {
+    let (mut g, t) = (graph(8, 1), closed());
+    let (a, form) = write(&mut g, &t, "marla");
+    let before = g.mutation_revision();
+    let identity = t.lexical("marla").unwrap();
+    assert_eq!(write_occurrence(&mut g, a, &identity, LIMITS), Ok(form));
+    assert_eq!(g.mutation_revision(), before);
+}
+
+#[test]
+fn each_caller_supplied_limit_refuses_by_name_and_writes_nothing() {
+    let t = closed();
+    let refused = |nodes, edges, limits: FormLimits| {
+        let mut g = graph(nodes, edges);
+        let n = occurrence(&mut g);
+        let before = g.clone();
+        let e = write_occurrence(&mut g, n, &t.lexical("marla").unwrap(), limits).unwrap_err();
+        assert_eq!(before.first_difference(&g, &|_| false), None);
+        e
+    };
+    let with = |max_forms, max_surface_bytes| FormLimits {
+        max_forms,
+        max_surface_bytes,
+    };
+    assert_eq!(refused(8, 1, with(0, 64)), FormRefusal::Forms { limit: 0 });
+    assert_eq!(
+        refused(8, 1, with(8, 4)),
+        FormRefusal::SurfaceBytes { limit: 4 }
+    );
+    assert_eq!(
+        refused(0, 1, LIMITS),
+        FormRefusal::Write(WriteRefusal::Budget("max_nodes"))
+    );
+    assert_eq!(
+        refused(8, 0, LIMITS),
+        FormRefusal::Write(WriteRefusal::Budget("max_edges"))
+    );
+    // a form already on the graph takes no room
+    let mut g = graph(1, 1);
+    write(&mut g, &t, "marla");
+    let n = occurrence(&mut g);
+    let identity = t.lexical("marla").unwrap();
+    assert!(write_occurrence(&mut g, n, &identity, with(1, 5)).is_ok());
+}
+
+#[test]
+fn only_a_token_has_an_occurrence_edge() {
+    let (mut g, t) = (graph(8, 1), closed());
+    let (_, form) = write(&mut g, &t, "marla");
+    let identity = t.lexical("cat").unwrap();
+    assert_eq!(
+        write_occurrence(&mut g, form, &identity, LIMITS),
+        Err(FormRefusal::NotAnOccurrence(form))
+    );
+    assert_eq!(form_of(&g, form), Err(Unresolved::NotAnOccurrence(form)));
+}
+
+#[test]
+fn an_operator_can_neither_add_a_form_nor_touch_the_edge() {
+    use crate::cycle::apply_writes;
+    let (mut g, t) = (graph(8, 2), closed());
+    let (n, form) = write(&mut g, &t, "marla");
+    let identity = t.lexical("cat").unwrap();
+    let lists = [
+        GraphWrite::Form(identity),
+        GraphWrite::Edge {
+            from: Place::Node(n),
+            relation: FORM.into(),
+            to: Place::Node(form),
+            weight: 1.0,
+        },
+        GraphWrite::RemoveEdges {
+            from: Place::Node(n),
+            relation: FORM.into(),
+        },
+        GraphWrite::Attr {
+            at: Place::Node(form),
+            name: FORM_STATE.into(),
+            value: qlm_alu::Value::int(1u64),
+        },
+    ];
+    for w in lists {
+        assert_eq!(
+            apply_writes(&mut g, None, std::slice::from_ref(&w)),
+            Err(WriteRefusal::ReservedLexical),
+            "{w:?}"
+        );
+    }
+    let bare = GraphWrite::Node {
+        kind: NodeKind::Form,
+        provenance: provenance(),
+    };
+    assert_eq!(
+        apply_writes(&mut g, None, &[bare]),
+        Err(WriteRefusal::Kind(NodeKind::Form)),
+        "a form without an identity"
+    );
+}
+
+/// Two people called Marla: one form, two mentions. A form is never what a mention is.
+#[test]
+fn two_people_with_one_name_share_a_form_and_stay_two_mentions() {
+    use crate::cycle::{apply_writes, IdentityReason, IdentityRefusal};
+    let (mut g, t) = (graph(8, 4), closed());
+    let (a, form) = write(&mut g, &t, "marla");
+    let (b, _) = write(&mut g, &t, "marla");
+    let person = || GraphWrite::Node {
+        kind: NodeKind::Entity,
+        provenance: provenance(),
+    };
+    let people = apply_writes(&mut g, None, &[person(), person()]).unwrap();
+    let (one, two) = (people.nodes[0].1, people.nodes[1].1);
+    let is = |mention, candidate| GraphWrite::Identity {
+        mention: Place::Node(mention),
+        candidates: vec![(Place::Node(candidate), 1.0, IdentityReason::ALL[0])],
+    };
+    apply_writes(&mut g, None, &[is(a, one), is(b, two)]).unwrap();
+    let who = |g: &Graph, n| crate::cycle::identity::targets(g, n);
+    assert_eq!(same_form(&g, a, b), Ok(true));
+    assert_ne!(who(&g, a), who(&g, b));
+    assert_eq!(
+        apply_writes(&mut g, None, &[is(a, form)]),
+        Err(WriteRefusal::Identity(IdentityRefusal::Kind(
+            NodeKind::Form
+        )))
+    );
+}
+
+/// The nodes made in another order: other ids, the same matches.
+#[test]
+fn matching_does_not_depend_on_node_ids() {
+    let t = closed();
+    let matches = |padding: usize| {
+        let mut g = graph(16, 1);
+        for _ in 0..padding {
+            g.add_node(NodeKind::Goal, provenance()).unwrap();
+        }
+        let ns: Vec<_> = ["marla", "cat", "zorvik", "marla", "cat"]
+            .map(|w| write(&mut g, &t, w).0)
+            .to_vec();
+        let pair = |a: &NodeId| ns.iter().map(|b| same_form(&g, *a, *b)).collect::<Vec<_>>();
+        ns.iter().map(pair).collect::<Vec<_>>()
+    };
+    assert_eq!(matches(0), matches(5));
+}

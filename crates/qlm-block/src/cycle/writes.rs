@@ -35,6 +35,7 @@ use super::identity::{
 };
 use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
+use crate::lexical::{LexicalIdentity, FORM, FORM_STATE};
 use crate::slots::versions::{
     names::{RETIRED, VALUE_OF},
     SlotRetirement,
@@ -90,6 +91,9 @@ pub enum GraphWrite {
     RemoveEdges { from: Place, relation: String },
     /// Mark an authorised slot version retired and release its value together.
     RetireSlot(SlotRetirement),
+    /// Add the form node of a word; the writes after it name it [`Place::New`]. Only the lexical writer
+    /// ([`crate::lexical::write_occurrence`]) supplies one.
+    Form(LexicalIdentity),
     /// Attribute `name` of the node at `at` is set to `value` (attributes take no budget).
     Attr {
         at: Place,
@@ -130,6 +134,8 @@ pub enum GraphWrite {
 pub enum WriteRefusal {
     /// Structural relations belong to the document token writer.
     ReservedSequence,
+    /// Forms and their edges belong to the lexical writer.
+    ReservedLexical,
     /// Only the owning writer may detach history or a dependency.
     ProtectedRelation(String),
     /// A budget of the graph would be exceeded (named).
@@ -145,7 +151,7 @@ pub enum WriteRefusal {
     RowWidth(String),
     /// An attribute names a node that is not on the graph.
     NoReference,
-    /// A node of a kind a list cannot add (Token nodes are the document's).
+    /// A node of a kind a list cannot add bare (Token nodes are the document's, a Form needs its identity).
     Kind(NodeKind),
     /// A write names a node the list has not added yet ([`Place::New`]).
     NoNew(usize),
@@ -165,6 +171,7 @@ impl std::fmt::Display for WriteRefusal {
         match self {
             WriteRefusal::ProtectedRelation(name) => write!(f, "cannot clear protected relation {name}"),
             WriteRefusal::ReservedSequence => write!(f,"reserved sequence relation"),
+            WriteRefusal::ReservedLexical => write!(f, "reserved lexical write"),
             WriteRefusal::Budget(b) => write!(f, "graph writes refused: budget {b}"),
             WriteRefusal::NoNode(n) => write!(f, "graph writes refused: no node {n}"),
             WriteRefusal::NoToken => write!(f, "graph writes refused: no word is being accepted"),
@@ -332,7 +339,9 @@ pub fn join_scoped<'a>(
         };
         for w in list {
             let w = match w {
-                GraphWrite::Node { .. } | GraphWrite::RetireSlot(_) => w.clone(),
+                GraphWrite::Node { .. } | GraphWrite::Form(_) | GraphWrite::RetireSlot(_) => {
+                    w.clone()
+                }
                 GraphWrite::Edge {
                     from,
                     relation,
@@ -373,7 +382,7 @@ pub fn join_scoped<'a>(
                     role: *role,
                 },
             };
-            if matches!(w, GraphWrite::Node { .. }) {
+            if matches!(w, GraphWrite::Node { .. } | GraphWrite::Form(_)) {
                 added += 1;
             }
             out.push(w);
@@ -397,6 +406,17 @@ pub fn apply_operator_writes(
             if relation.starts_with("sequence.") {
                 return Err(WriteRefusal::ReservedSequence);
             }
+        }
+        let lexical = match write {
+            GraphWrite::Form(_) => true,
+            GraphWrite::Edge { relation, .. } | GraphWrite::RemoveEdges { relation, .. } => {
+                relation == FORM
+            }
+            GraphWrite::Attr { name, .. } => name == FORM_STATE,
+            _ => false,
+        };
+        if lexical {
+            return Err(WriteRefusal::ReservedLexical);
         }
     }
     apply_writes(g, token, writes)
@@ -435,6 +455,17 @@ pub(crate) fn write_sequence(
         });
     }
     apply_writes(g, Some(n), &writes)
+}
+
+/// Applies, as one list, what the engine's own writers plan for an occurrence beside its sequence: one list per
+/// writer (the lexical form today), each with its own [`Place::New`] references. Operators write through
+/// [`apply_operator_writes`], which refuses these relations.
+pub(crate) fn write_occurrence_lists(
+    g: &mut Graph,
+    lists: &[Vec<GraphWrite>],
+) -> Result<AppliedWrites, WriteRefusal> {
+    let joined = join_scoped(lists.iter().map(Vec::as_slice))?;
+    apply_writes(g, None, &joined)
 }
 
 fn apply_writes(
@@ -527,11 +558,15 @@ fn apply_writes(
         };
         match w {
             GraphWrite::Node { kind, .. } => {
-                if *kind == NodeKind::Token {
+                if matches!(kind, NodeKind::Token | NodeKind::Form) {
                     return Err(WriteRefusal::Kind(*kind));
                 }
                 fresh += 1;
                 fresh_kinds.push(*kind);
+            }
+            GraphWrite::Form(_) => {
+                fresh += 1;
+                fresh_kinds.push(NodeKind::Form);
             }
             GraphWrite::Edge {
                 from,
@@ -764,6 +799,18 @@ fn apply_writes(
             GraphWrite::Node { kind, provenance } => {
                 let n = g.add_node(*kind, provenance.clone()).map_err(state)?;
                 out.nodes.push((*kind, n));
+            }
+            GraphWrite::Form(identity) => {
+                let n = g
+                    .add_node(NodeKind::Form, crate::lexical::provenance())
+                    .map_err(state)?;
+                if let Some(entry) = identity.model_ref() {
+                    g.set_model_ref(n, entry).map_err(state)?;
+                }
+                if let Some(surface) = identity.surface() {
+                    g.set_surface(n, surface).map_err(state)?;
+                }
+                out.nodes.push((NodeKind::Form, n));
             }
             GraphWrite::Edge {
                 from,
