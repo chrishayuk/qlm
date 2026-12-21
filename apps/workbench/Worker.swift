@@ -93,6 +93,7 @@ actor Worker {
     nonisolated func interrupt() { flight.end(.interrupted) }
 
     // Cancelling the surrounding task ends the request instead of waiting for its reply.
+    // Use one request at a time per worker. Cancelling a queued one also ends the one in flight.
     nonisolated func cancellable<T: Sendable>(_ body: () async throws -> T) async throws -> T {
         try await withTaskCancellationHandler(operation:body,onCancel:{ interrupt() })
     }
@@ -183,7 +184,7 @@ actor Worker {
             switch ending {
             case .interrupted: throw CancellationError()
             case .timedOut:
-                throw RPCError(message:"The engine did not answer within \(Int(timeout)) seconds and was stopped.")
+                throw RPCError(message:"The engine did not answer within \(Int(timeout)) s and was stopped.")
             case nil: throw error
             }
         }

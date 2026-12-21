@@ -66,6 +66,15 @@ import Foundation
         check("missing result refused",empty.0 == "Missing engine result.",empty.0)
         let gone = try await failure("exit 0",timeout:5,reads:false)
         check("write to an exited worker refused",gone.0 != "accepted" && gone.1 < 2,gone.0)
+        // An interruption without a request in flight must leave the loaded worker usable.
+        let calm = try bundle(ok)
+        let idle = Worker(calm,timeout:5)
+        _ = try await idle.start()
+        idle.interrupt()
+        let served: Reply? = try? await idle.request("model.run",[:])
+        check("interrupting an idle worker keeps it loaded",served?.ok == true,"")
+        await idle.stop()
+        try? FileManager.default.removeItem(at:calm.deletingLastPathComponent().deletingLastPathComponent())
         let slow = try await failure("exec sleep 6",timeout:1)
         check("timeout names itself",slow.0.contains("did not answer") && slow.1 < 3,"\(slow.0) after \(slow.1)s")
 
@@ -86,6 +95,22 @@ import Foundation
         check("worker restarts after stop",again != nil,"")
         await worker.stop()
         try? FileManager.default.removeItem(at:cli.deletingLastPathComponent().deletingLastPathComponent())
+
+        // A request cancelled while it waits for the actor is never sent or answered.
+        let hold = try bundle("sleep 1; " + ok)
+        let shared = Worker(hold,timeout:5)
+        _ = try await shared.start()
+        let first = Task { let r: Reply = try await shared.request("model.run",[:]); return r.ok }
+        try await Task.sleep(nanoseconds:200_000_000)
+        let queued = Task { let _: Reply = try await shared.request("model.run",[:]) }
+        try await Task.sleep(nanoseconds:200_000_000)
+        queued.cancel()
+        let answered = try? await first.value
+        var dropped = false
+        if case .failure(let error) = await queued.result { dropped = error is CancellationError }
+        check("queued request cancelled before it is sent",dropped && answered == true,"")
+        await shared.stop()
+        try? FileManager.default.removeItem(at:hold.deletingLastPathComponent().deletingLastPathComponent())
         if failed > 0 { print("\(failed) failed"); exit(1) }
         print("Transport failure checks passed.")
     }
