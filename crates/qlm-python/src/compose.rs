@@ -94,6 +94,7 @@ impl PyComposition {
                 )),
             };
         let data = ComposeData {
+            word_associations: None,
             exact: exact.map(|e| e.inner.clone()),
             evidence_mask: evidence_mask
                 .map(|m| m.as_slice().map(|s| Arc::new(s.to_vec())))
