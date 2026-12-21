@@ -101,6 +101,8 @@ impl Composition {
             policy: policy.clone(),
             max_tokens,
             budgets: self.document_budgets(&model, max_tokens),
+            lexicon: self.lexicon.clone(),
+            form_limits: self.form_limits(max_tokens),
             capabilities: self.capabilities.clone(),
             exact: self.data.exact.clone(),
             stages,
@@ -113,6 +115,11 @@ impl Composition {
             admission: Default::default(),
         };
         std::rc::Rc::new(recipe).assemble(numeric)
+    }
+
+    fn form_limits(&self, max_tokens: usize) -> FormLimits {
+        (self.form_limits)
+            .unwrap_or_else(|| FormLimits::for_document(max_tokens, self.lexicon.longest_word()))
     }
 
     /// The budgets of a session's document graph over `model`, for `max_tokens` pushed ids: the base story's, each
@@ -187,7 +194,11 @@ impl Composition {
         }
         budgets.max_edges = budgets
             .max_edges
-            .saturating_add(token_graph::SEQUENCE_EDGES);
+            .saturating_add(token_graph::SEQUENCE_EDGES)
+            .saturating_add(crate::lexical::FORM_EDGES);
+        // the lexical forms have room of their own: they take none of the other populations'
+        budgets.max_nodes =
+            (budgets.max_nodes).saturating_add(self.form_limits(max_tokens).max_forms);
         budgets
     }
 }

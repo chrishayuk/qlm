@@ -9,6 +9,7 @@ use super::{
     ComposeConfig, ComposeData, Composition, Entry, ExactMixConfig, PlacedStep, SlotData,
     SlotStageConfig, SpellStageConfig, StageConfig, StepOperator, TopStageConfig,
 };
+use crate::lexical::Lexicon;
 use crate::mix::{ExactMix, MaskTerm};
 use crate::sections::{
     CompositionStage, Mixture, NumericSection, Sections, SlotRead, SlotSection, SpellSection,
@@ -32,6 +33,7 @@ impl Composition {
         }
         let v1 = vocab.len() + 1;
         let end = vocab.len() as u32;
+        let lexicon = Lexicon::for_sections(vocab, &s).map_err(|e| e.to_string())?;
         let Sections {
             occurrences,
             exact,
@@ -246,7 +248,8 @@ impl Composition {
             spell: cfg_spell,
             top,
         };
-        let c = Composition::new_with(config, data, v1, capabilities.map(Arc::new))?;
+        let mut c = Composition::new_with(config, data, v1, capabilities.map(Arc::new))?;
+        c.lexicon = lexicon;
         match execution_contracts {
             Some(x) => c.with_execution_contracts(x),
             None => Ok(c),

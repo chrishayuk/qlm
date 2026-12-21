@@ -44,6 +44,9 @@ pub enum NodeKind {
     /// mention): the value, the candidates taken, and what it was derived from. Derived, read only as a read's
     /// account.
     Support,
+    /// One word as written, shared by every occurrence of it: the content name of the word and its surface
+    /// ([`Graph::surface`]). Never a referent.
+    Form,
 }
 
 /// The content identity of an immutable model-graph object (for a capability, its
@@ -474,6 +477,26 @@ impl Graph {
         self.nodes[n].model = Some(m);
         self.mark_write();
         Ok(())
+    }
+
+    /// Gives Form `n` its surface, once: a form's identity does not change.
+    pub fn set_surface(&mut self, n: NodeId, surface: &str) -> Result<(), StateError> {
+        self.writable(n)?;
+        let node = &mut self.nodes[n];
+        if node.kind != NodeKind::Form || surface.is_empty() {
+            return Err(StateError::Malformed("a surface needs a Form and a text"));
+        }
+        if node.surface.is_some() {
+            return Err(StateError::Malformed("the Form already has a surface"));
+        }
+        node.surface = Some(surface.into());
+        self.mark_write();
+        Ok(())
+    }
+
+    /// The word that Form `n` is, as written (`None`: not a Form, or one that is no text).
+    pub fn surface(&self, n: NodeId) -> Option<&str> {
+        self.nodes.get(n).and_then(|x| x.surface.as_deref())
     }
 
     pub fn model_ref(&self, n: NodeId) -> Option<ModelRef> {

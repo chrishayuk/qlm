@@ -47,6 +47,7 @@ impl Scan {
             | "set_dense"
             | "set_dense_transformed"
             | "set_model_ref"
+            | "set_surface"
                 if !(file == "qlm-block/src/cycle/writes.rs" && self.scope == "apply_writes") =>
             {
                 self.record("mutation", name, site)

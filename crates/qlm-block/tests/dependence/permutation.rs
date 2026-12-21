@@ -57,6 +57,9 @@ pub fn relabel(g: &Graph, map: &[usize], end: i64) -> Option<Graph> {
         if let Some(m) = g.model_ref(i) {
             out.set_model_ref(j, m).unwrap();
         }
+        if let Some(s) = g.surface(i) {
+            out.set_surface(j, s).unwrap();
+        }
         for t in types.clone() {
             let name = g.types.name(t);
             let f = g.features(i, name);

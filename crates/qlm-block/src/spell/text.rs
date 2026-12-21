@@ -24,6 +24,15 @@ pub const SENTENCES_1: &str = "sentences/1";
 /// Layers supported by an open spelling vocabulary.
 pub const TEXT_LAYERS: &[&str] = &[SENTENCES_1];
 
+/// The word of the row that words outside the vocabulary share.
+const UNKNOWN: &str = "<unk>";
+
+/// The shared unknown row that `vocab` names, if it does.
+pub(crate) fn unknown_row(vocab: &[String]) -> Option<u32> {
+    let at = vocab.iter().position(|w| w == UNKNOWN)?;
+    u32::try_from(at).ok()
+}
+
 const TERMINAL: [&str; 3] = [".", "!", "?"];
 const NO_SPACE_BEFORE: [char; 9] = ['.', ',', '!', '?', ';', ':', '%', ')', '\''];
 const NO_SPACE_AFTER: [char; 2] = ['(', '$'];
@@ -44,6 +53,8 @@ pub struct TextLayer {
     vocab: Vec<String>,
     index: HashMap<String, u32>,
     unk: Option<u32>,
+    /// The row every word outside the vocabulary shares, whether or not text may be encoded to it.
+    shared: Option<u32>,
     spell: Option<SpellVocab>,
 }
 
@@ -65,6 +76,9 @@ impl TextLayer {
                 read.check_vocab(&vocab)?;
                 let mut layer = Self::closed_named(vocab, &read.text)?;
                 layer.unk = None;
+                if layer.name == Self::DOCUMENT_1 {
+                    layer.shared = layer.id(crate::occurrence::RESIDUAL);
+                }
                 Ok(layer)
             }
             None => Self::of_checkpoint(vocab, sections.spell.as_ref()),
@@ -94,16 +108,14 @@ impl TextLayer {
             .enumerate()
             .map(|(i, w)| (w.clone(), i as u32))
             .collect();
-        let unk = if name == Self::DOCUMENT_1 {
-            None
-        } else {
-            index.get("<unk>").copied()
-        };
+        let shared = index.get(UNKNOWN).copied();
+        let unk = shared.filter(|_| name != Self::DOCUMENT_1);
         Ok(TextLayer {
             name: name.to_string(),
             vocab,
             index,
             unk,
+            shared,
             spell: None,
         })
     }
@@ -160,6 +172,12 @@ impl TextLayer {
     /// The base's unknown token, if it has one.
     pub fn unk(&self) -> Option<u32> {
         self.unk
+    }
+    /// The row that every word outside the vocabulary shares, if there is one: it says which word it was of none.
+    /// The one definition of it ([`crate::lexical`]); unlike [`Self::unk`], it is named also where the policy
+    /// refuses to encode to it.
+    pub fn shared_unknown(&self) -> Option<u32> {
+        self.shared
     }
     /// The open vocabulary's token extension, if open.
     pub fn spell_vocab(&self) -> Option<&SpellVocab> {

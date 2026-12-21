@@ -62,6 +62,25 @@ def test_tokens_are_not_typed_nodes_and_names_are_checked():
         g.add_node("entity", mode="observed", op="x", by="abc")
 
 
+def test_the_lexical_writer_alone_writes_forms_and_their_edges():
+    g = typed()
+    g.add(0)
+    word, other = g.nodes_of("token")[0], g.add_node("entity", mode="observed", op="x")
+    writes = [
+        lambda: g.add_node("form", mode="observed", op="x"),
+        lambda: g.add_edge(word, "lexical.form", other),
+        lambda: g.set_edge(word, "lexical.form", other),
+        lambda: g.remove_edges(word, "lexical.form"),
+        lambda: g.set_attr(word, "lexical.state", 1),
+        lambda: g.set_attr(word, "lexical.unresolved", 1),
+    ]
+    for write in writes:
+        with pytest.raises(StateError, match="reserved lexical"):
+            write()
+    assert g.nodes_of("form") == [] and g.edges(word, "lexical.form") == []
+    assert g.surface(word) is None
+
+
 def test_kind_provenance_and_model_ref():
     g = typed()
     cid = capability_id(PLUS1)

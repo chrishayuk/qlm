@@ -57,11 +57,15 @@ pub const AUTHORITATIVE_TYPES: [&str; 20] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 40] = [
+pub const DERIVED_TYPES: [&str; 43] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
     qlm_wgraph::basics::ORIGINAL[3],
+    // an occurrence's lexical form and whether a form is in use: from the Token's word, by the lexical writer
+    crate::lexical::FORM,
+    crate::lexical::FORM_STATE,
+    crate::lexical::CAUSE,
     // the cycle's read state (crate::quantity::graph::QuantityTypes, crate::cycle::REJECTED)
     quantity::SENTENCE,
     quantity::POSITION,
@@ -151,6 +155,8 @@ pub fn node_is_authoritative(g: &Graph, n: NodeId) -> bool {
         Some(NodeKind::Result) => is_committed(g, n),
         // a read's account: derived, rebuilt by replay
         Some(NodeKind::Support) => false,
+        // a word's identity: derived from the Tokens' words, rebuilt by replay
+        Some(NodeKind::Form) => false,
         _ => false,
     }
 }

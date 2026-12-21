@@ -204,6 +204,7 @@ impl RefusalReason {
                 | W::NoToken
                 | W::ProtectedRelation(_)
                 | W::ReservedSequence
+                | W::ReservedLexical
                 | W::Weight
                 | W::RowWidth(_)
                 | W::NoReference
