@@ -36,7 +36,7 @@ use super::identity::{
 use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use crate::compose::form_edit::DETACHED;
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
-use crate::lexical::{LexicalIdentity, FORM, FORM_STATE};
+use crate::lexical::{LexicalIdentity, CAUSE, FORM, FORM_STATE};
 use crate::slots::versions::{
     names::{RETIRED, VALUE_OF},
     SlotRetirement,
@@ -413,7 +413,7 @@ pub fn apply_operator_writes(
             GraphWrite::Edge { relation, .. } | GraphWrite::RemoveEdges { relation, .. } => {
                 relation == FORM || relation == DETACHED
             }
-            GraphWrite::Attr { name, .. } => name == FORM_STATE,
+            GraphWrite::Attr { name, .. } => name == FORM_STATE || name == CAUSE,
             _ => false,
         };
         if lexical {

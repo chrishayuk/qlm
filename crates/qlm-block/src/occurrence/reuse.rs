@@ -23,8 +23,6 @@ use std::sync::Arc;
 pub const VERSION: u32 = 2;
 /// What evidence calls this policy form.
 pub const FORM: &str = "count_and_recency";
-/// The word every out-of-vocabulary surface shares: it says nothing about which word was used.
-pub(crate) const UNKNOWN: &str = "<unk>";
 
 // The encodings of version 2: each keeps its path near one, so one ridge suits every weight.
 const RARITY_SCALE: f64 = 10.0;
@@ -266,8 +264,7 @@ impl Reuse {
 
     pub(crate) fn check_vocab(&self, vocab: &[String]) -> Result<(), ReadError> {
         self.check(vocab.len() + 1)?;
-        let unknown = vocab.iter().position(|w| w == UNKNOWN);
-        if unknown != self.unknown.map(|u| u as usize) {
+        if crate::spell::unknown_row(vocab) != self.unknown {
             return Err("the reuse policy names another unknown word".into());
         }
         Ok(())

@@ -23,6 +23,7 @@ mod text;
 
 pub use ngram::CharNgram;
 pub use session::{SpellParams, SpellSession};
+pub(crate) use text::unknown_row;
 pub use text::{TextLayer, TextWord, SENTENCES_1, TEXT_LAYERS};
 
 /// An input the vocabulary cannot represent. The rejected character is

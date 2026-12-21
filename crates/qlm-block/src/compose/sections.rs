@@ -15,7 +15,6 @@ use crate::sections::{
     CompositionStage, Mixture, NumericSection, Sections, SlotRead, SlotSection, SpellSection,
 };
 use crate::slots::SlotConfig;
-use crate::spell::TextLayer;
 use std::sync::Arc;
 
 /// The spell stage listed with no spell section.
@@ -34,9 +33,7 @@ impl Composition {
         }
         let v1 = vocab.len() + 1;
         let end = vocab.len() as u32;
-        // a vocabulary its own text layer refuses (no `<unk>` for the spell section, say) cannot resolve a spelled
-        // word: base ids still name their entries, and a spelled one is left unresolved, typed
-        let text = TextLayer::for_sections(vocab.to_vec(), &s).ok();
+        let lexicon = Lexicon::for_sections(vocab, &s).map_err(|e| e.to_string())?;
         let Sections {
             occurrences,
             exact,
@@ -252,9 +249,7 @@ impl Composition {
             top,
         };
         let mut c = Composition::new_with(config, data, v1, capabilities.map(Arc::new))?;
-        if let Some(text) = text {
-            c.lexicon = Lexicon::Text(Arc::new(text));
-        }
+        c.lexicon = lexicon;
         match execution_contracts {
             Some(x) => c.with_execution_contracts(x),
             None => Ok(c),

@@ -19,6 +19,7 @@
 //! - **No map.** Forms are addressed as the set of Form nodes on the graph; nothing beside the graph holds them.
 
 use crate::cycle::{write_occurrence_lists, GraphWrite, Place, WriteRefusal};
+use crate::sections::Sections;
 use crate::spell::TextLayer;
 use qlm_alu::Value;
 use qlm_program::template::ContentHasher;
@@ -31,10 +32,10 @@ pub const FORM: &str = "lexical.form";
 /// The attribute saying whether a form is in use: absent until it is first retired ([`retirement`]).
 pub const FORM_STATE: &str = "lexical.state";
 const IN_USE: u64 = 0;
+/// The attribute of a Token written without a form: why its word had no identity ([`cause`]).
+pub const CAUSE: &str = "lexical.unresolved";
 /// The domain of a vocabulary entry's content name.
 const ENTRY_DOMAIN: &str = "qlm-vocabulary-entry/1";
-/// The shared unknown row's word, as every vocabulary writes it.
-const UNKNOWN: &str = "<unk>";
 
 /// The identity of a word: its vocabulary entry, or its surface when the vocabulary has none. Made only by the text
 /// layer's resolver or from an entry's id.
@@ -110,7 +111,57 @@ pub enum Lexicon {
     Entries { unknown: Option<u32> },
 }
 
+/// Why a checkpoint gives no lexicon: it is refused at load.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LexiconError {
+    /// The checkpoint's configured unknown id is not the row its vocabulary shares among unknown words
+    /// (`vocabulary`; `None`: it names none).
+    UnknownRow {
+        configured: u32,
+        vocabulary: Option<u32>,
+    },
+    /// The vocabulary and the sections make no text layer (the layer's own refusal).
+    TextLayer(String),
+}
+
+impl std::fmt::Display for LexiconError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnknownRow {
+                configured,
+                vocabulary: Some(row),
+            } => write!(
+                f,
+                "the configured unknown id is {configured}, the vocabulary's shared unknown row is {row}"
+            ),
+            Self::UnknownRow { configured, .. } => write!(
+                f,
+                "the configured unknown id is {configured}, the vocabulary names no shared unknown row"
+            ),
+            Self::TextLayer(e) => f.write_str(e),
+        }
+    }
+}
+
+impl std::error::Error for LexiconError {}
+
 impl Lexicon {
+    /// The lexicon of a checkpoint. Its configured unknown id and its vocabulary must name the same row: under two
+    /// definitions of it, unknown words would take one identity and match.
+    pub fn for_sections(vocab: &[String], s: &Sections) -> Result<Self, LexiconError> {
+        if let Some(configured) = s.spell.as_ref().map(|s| s.vocab.unk) {
+            let vocabulary = crate::spell::unknown_row(vocab);
+            if vocabulary != Some(configured) {
+                return Err(LexiconError::UnknownRow {
+                    configured,
+                    vocabulary,
+                });
+            }
+        }
+        let layer = TextLayer::for_sections(vocab.to_vec(), s).map_err(LexiconError::TextLayer)?;
+        Ok(Self::Text(Arc::new(layer)))
+    }
+
     /// The identity of base id `id`.
     pub fn of_id(&self, id: u32) -> Result<LexicalIdentity, Unresolved> {
         match self {
@@ -237,11 +288,11 @@ impl FormRetirement {
 impl TextLayer {
     /// The identity of one word as this layer segments it ([`TextLayer::tokens`]).
     pub fn lexical(&self, word: &str) -> Result<LexicalIdentity, Unresolved> {
-        if word == UNKNOWN {
-            return Err(Unresolved::SharedUnknown);
-        }
         if let Some(id) = self.id(word) {
-            return Ok(LexicalIdentity::entry(id));
+            return match self.shared_unknown() == Some(id) {
+                true => Err(Unresolved::SharedUnknown),
+                false => Ok(LexicalIdentity::entry(id)),
+            };
         }
         // the policy's own output is unchanged by the policy; whether a word is one segment is its caller's
         if word.is_empty() || self.tokens(word).concat() != word {
@@ -280,6 +331,55 @@ pub fn form_of(g: &Graph, token: NodeId) -> Result<NodeId, Unresolved> {
         [e] if g.kind(e.dst) == Some(NodeKind::Form) => Ok(e.dst),
         _ => Err(Unresolved::Malformed(token)),
     }
+}
+
+/// Why a Token could be written without a form. Every other cause is a fault, and the word is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FormlessCause {
+    /// Only the shared unknown row is known.
+    SharedUnknown,
+    /// The composition was made without a vocabulary to resolve a spelled word with.
+    NoTextPolicy,
+}
+
+impl FormlessCause {
+    pub const ALL: [Self; 2] = [Self::SharedUnknown, Self::NoTextPolicy];
+    const fn code(self) -> u64 {
+        match self {
+            Self::SharedUnknown => 0,
+            Self::NoTextPolicy => 1,
+        }
+    }
+}
+
+/// Which causes leave an occurrence without a form; any other is returned as the fault it is.
+impl TryFrom<Unresolved> for FormlessCause {
+    type Error = Unresolved;
+    fn try_from(e: Unresolved) -> Result<Self, Unresolved> {
+        match e {
+            Unresolved::SharedUnknown => Ok(Self::SharedUnknown),
+            Unresolved::NoTextPolicy => Ok(Self::NoTextPolicy),
+            fault => Err(fault),
+        }
+    }
+}
+
+/// Why occurrence `token` was written without a form; `None`: it has one, or an edit took the one it had.
+pub fn cause(g: &Graph, token: NodeId) -> Option<FormlessCause> {
+    if form_of(g, token).is_ok() {
+        return None;
+    }
+    let held = g.attr(token, g.types.get(CAUSE)?)?;
+    (FormlessCause::ALL.into_iter()).find(|c| *held == Value::int(c.code()))
+}
+
+/// The write that records why occurrence `token` has no form.
+pub(crate) fn formless_writes(token: NodeId, cause: FormlessCause) -> Vec<GraphWrite> {
+    vec![GraphWrite::Attr {
+        at: Place::Node(token),
+        name: CAUSE.into(),
+        value: Value::int(cause.code()),
+    }]
 }
 
 /// Whether two occurrences are the same word. An unresolved one is an outcome, never a match.

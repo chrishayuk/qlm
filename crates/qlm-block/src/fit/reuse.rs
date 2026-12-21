@@ -6,7 +6,7 @@
 use super::base::Split;
 use super::corpus::{self, Documents};
 use super::native::{self, minimize, Estimate, Limits, Progress};
-use crate::occurrence::reuse::{Candidate, Path, Reuse, Weighted, UNKNOWN, VERSION};
+use crate::occurrence::reuse::{Candidate, Path, Reuse, Weighted, VERSION};
 use crate::sections::{native::MODEL_PROVENANCE, write_native, CompositionStage, NativeModel};
 use crate::{ComposedSession, Composition, Model, Policy, Sections};
 use qlm_format::native::{HASH_POPULATION, POLICIES};
@@ -137,18 +137,18 @@ impl Parent {
             .exact
             .as_ref()
             .ok_or(Refusal::Composition("it has no exact memory"))?;
-        let unknown = checkpoint.vocab.iter().position(|w| w == UNKNOWN);
+        let unknown = crate::spell::unknown_row(&checkpoint.vocab);
         let mut rarity: Vec<f64> = (memory.unigram().iter())
             .map(|p| -p.max(request.rarity_floor).ln())
             .collect();
         if let Some(u) = unknown {
-            rarity[u] = 0.0; // never a candidate: its row pools many words
+            rarity[u as usize] = 0.0; // never a candidate: its row pools many words
         }
         let read = Reuse {
             version: VERSION,
             text: crate::spell::SENTENCES_1.into(),
             width: checkpoint.vocab.len() + 1,
-            unknown: unknown.map(|u| u as u32),
+            unknown,
             max_tokens: request.max_tokens,
             rarity_floor: request.rarity_floor,
             paths: (request.paths.iter())
