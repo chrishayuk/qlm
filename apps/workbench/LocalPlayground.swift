@@ -62,7 +62,7 @@ struct LocalPlayground: View {
                 VStack(alignment:.leading,spacing:4) {
                     Text("""
                     Checkpoint       \(info.checkpoint_id)
-                    Trained by       \(loaded.engine ?? "not recorded")
+                    Training engine  \(loaded.engine ?? "not recorded")
                     Configuration    \(loaded.config ?? "not recorded")
                     Population       \(loaded.population ?? "not recorded")
                     Running engine   \(info.engine_revision)
@@ -98,6 +98,7 @@ struct LocalPlayground: View {
                     } else {
                         ContentUnavailableView("No turns yet",systemImage:"text.bubble",
                             description:Text("Add context without generating or send a prompt to the local Rust worker."))
+                            .frame(minWidth:400,maxWidth:.infinity,maxHeight:.infinity)
                     }
                 }
                 HStack {
@@ -121,10 +122,11 @@ struct LocalPlayground: View {
             } else {
                 ContentUnavailableView("Load a checkpoint to start",systemImage:"cpu",
                     description:Text("Choose a trusted folder that holds one or more checkpoints. New ones appear here without a rebuild. The bundled Rust engine verifies each one when it loads and may refuse a newer format."))
+                    .frame(maxWidth:.infinity,maxHeight:.infinity)
             }
             Text("Temporary session. Loading another checkpoint, unloading or going back discards these turns. Saved conversations are unchanged.")
                 .font(.caption).foregroundStyle(.secondary)
-        }.padding(22).frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(white:0.085))
+        }.padding(22).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).background(Color(white:0.085))
         .fileImporter(isPresented:$picking,allowedContentTypes:[.folder]) { result in
             switch result {
             case .success(let url):
@@ -176,7 +178,7 @@ struct LocalPlayground: View {
                         Text("Generated IDs  \(String(describing:turn.ids))")
                         Text("Most probable first predictions").bold()
                         ForEach(turn.top,id:\.id) { row in
-                            Text("\(row.label.debugDescription)  \(row.p.formatted(.percent.precision(.fractionLength(2))))  ID \(row.id)")
+                            Text(verbatim:"\(row.label)   \((row.p * 100).formatted(.number.precision(.significantDigits(3))))%   ID \(row.id)")
                                 .monospacedDigit()
                         }
                         Text(turn.limit == 0 ? "Context only" : turn.stopped ? "END selected" : "Generation budget reached")
@@ -213,7 +215,7 @@ struct LocalPlayground: View {
                 info = verified; worker = candidate; loaded = entry
                 turns = []; selected = nil
                 status = "Loaded \(entry.name)."
-                composing = true
+                DispatchQueue.main.async { composing = true }
             } catch is CancellationError { status = "Loading stopped."
             } catch { status = "\(entry.name) was not loaded. \(error.localizedDescription)" }
         }
@@ -232,7 +234,11 @@ struct LocalPlayground: View {
         let input = draft, request = prompt
         status = "Running…"
         job = Task { @MainActor in
-            defer { job = nil }
+            defer {
+                job = nil
+                // The field is disabled during a request and drops focus.
+                DispatchQueue.main.async { composing = true }
+            }
             do {
                 let turn = try await current.cancellable {
                     try await current.generate(input:input,prompt:request,limit:count)
