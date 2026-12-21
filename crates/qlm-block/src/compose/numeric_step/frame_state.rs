@@ -102,6 +102,12 @@ pub enum FrameRefusal {
     /// The saying that covers word `word` expresses Results with that value, and every one of them has zero (or no
     /// finite) weight: nothing supports it, and no weight is invented (deferred-commitment.md, minimum semantics 2).
     Unsupported { word: usize },
+    /// A Token names mention `mention`, which is no longer current (a mention edit re-points the Token in the list
+    /// that supersedes it, so the graph is damaged): never read as what the Token says now.
+    NotCurrent {
+        mention: NodeId,
+        cause: crate::slots::NotCurrentCause,
+    },
     /// Whether a mention's Result is current could not be decided: the read is refused, never given either answer.
     Eligibility(crate::cycle::selection::EligibilityError),
 }
@@ -128,6 +134,9 @@ impl std::fmt::Display for FrameRefusal {
                 f,
                 "{ROOM_REFUSED}: {mentions} mentions of the segment ending at word {word} (offset {offset})"
             ),
+            FrameRefusal::NotCurrent { mention, cause } => {
+                write!(f, "{HISTORY_REFUSED}: mention {mention} is {cause}")
+            }
             FrameRefusal::Unsupported { word } => write!(f, "{UNSUPPORTED_REFUSED}: at word {word}"),
         }
     }
@@ -145,6 +154,9 @@ pub const ROOM_REFUSED: &str =
 /// The message of [`FrameRefusal::Unsupported`].
 pub const UNSUPPORTED_REFUSED: &str =
     "a saying whose every explanation has zero weight; no numeric read is made";
+/// The message of [`FrameRefusal::NotCurrent`].
+pub const HISTORY_REFUSED: &str =
+    "a Token names a mention that is no longer current; no numeric read is made";
 /// The message of [`FrameRefusal::Split`].
 pub const SPLIT_REFUSED: &str =
     "the frame's words do not split into its tokens one by one; no numeric read is made";
@@ -472,6 +484,9 @@ impl NumericStep {
                 let Some(k) = s.clone().find(|&k| tokens_at[k] == at) else {
                     continue; // a mention of another segment of this word
                 };
+                if let Some(cause) = crate::slots::not_current(g, m) {
+                    return Err(FrameRefusal::NotCurrent { mention: m, cause }.into());
+                }
                 // only an eligible Result is an operand: one computed from a version an edit has since superseded is
                 // history (plan #218, C6). With none current the mention stands for its own observed value.
                 let mut held: Vec<(NodeId, f64)> = Vec::new();

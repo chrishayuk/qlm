@@ -8,7 +8,8 @@
 use qlm_block::cycle::Operator;
 use qlm_block::exact::{ExactConfig, ExactMemory, ExactMixConfig, ExactMixStep};
 use qlm_block::mix;
-use qlm_wgraph::{Graph, Predict, StateBudgets};
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets, StateError};
 use std::sync::Arc;
 
 const V: usize = 7;
@@ -50,6 +51,16 @@ fn graph(words: &[u32]) -> Graph {
     g
 }
 
+/// The node a prediction is made at: no Token, so it stands after the last one.
+fn pending(g: &mut Graph) -> NodeId {
+    let provenance = Provenance {
+        mode: Mode::Statistical,
+        by: None,
+        op: "position".into(),
+    };
+    g.add_node(NodeKind::Result, provenance).unwrap()
+}
+
 fn row() -> Vec<f64> {
     let p: Vec<f64> = (0..V)
         .map(|i| (i as f64 + 1.0) * (i as f64 + 2.0))
@@ -71,9 +82,12 @@ fn the_operator_reads_its_context_from_the_token_nodes() {
         (3, vec![3, 1, 4]),
         (7, vec![5, 2, 6]),
     ] {
-        let g = graph(&doc[..n]);
-        assert_eq!(op.context(&g).unwrap(), want);
-        let out = op.apply(&g, 0, 0, &row()).unwrap();
+        let mut g = graph(&doc[..n]);
+        let at = pending(&mut g);
+        let read = op.read(&g, at).unwrap();
+        assert_eq!(read.context, want);
+        assert_eq!(read.nodes, g.token_nodes()[n - n.min(3)..]);
+        let out = op.apply(&g, at, at, &row()).unwrap();
         let by_hand = mix::log_linear(&row(), &mem.dist(&want).unwrap(), 0.7, 0.3, 1e-30).unwrap();
         assert_eq!(out.row, by_hand);
         let bound = op.physical(&g);
@@ -84,8 +98,9 @@ fn the_operator_reads_its_context_from_the_token_nodes() {
     }
     // a memory of order 1 reads no word at all
     let unigram = ExactMixStep::new(memory(1), params(vec![])).unwrap();
-    let g = graph(&doc);
-    assert!(unigram.context(&g).unwrap().is_empty());
+    let mut g = graph(&doc);
+    let at = pending(&mut g);
+    assert!(unigram.address(&g, at).unwrap().is_empty());
     assert_eq!(unigram.physical(&g).nodes_read, 0);
 }
 
@@ -120,29 +135,53 @@ fn a_bad_mixture_or_prefix_is_refused() {
     assert!(bad(|p| p.prefix = vec![V as u32]));
     // a row of another width than the memory's vocabulary
     let op = ExactMixStep::new(memory(3), params(vec![6])).unwrap();
-    assert!(op.apply(&graph(&[1, 2]), 0, 0, &[0.0; V + 1]).is_err());
+    let mut g = graph(&[1, 2]);
+    let at = pending(&mut g);
+    assert!(op.apply(&g, at, at, &row()).is_ok());
+    assert!(op.apply(&g, at, at, &[0.0; V + 1]).is_err());
 }
 
 #[test]
 fn exact_context_follows_edges_and_refuses_a_broken_chain() {
     let op = ExactMixStep::new(memory(3), params(vec![])).unwrap();
     let mut g = graph(&[4, 1, 3]);
-    let [a, b, c] = g.token_nodes() else {
+    let [a, b, c] = *g.token_nodes() else {
         unreachable!()
     };
-    let (a, b, c) = (*a, *b, *c);
+    let at = pending(&mut g);
     let next = g.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
-    assert_eq!(op.context(&g).unwrap(), [1, 3]);
+    let before = op.read(&g, at).unwrap();
+    assert_eq!((before.nodes, before.context), (vec![b, c], vec![1, 3]));
     g.remove_edges(a, next).unwrap();
-    assert!(matches!(
-        op.context(&g),
-        Err(qlm_wgraph::StateError::Malformed(_))
-    ));
-    assert!(op.apply(&g, 0, 0, &row()).is_err());
+    assert!(matches!(op.address(&g, at), Err(StateError::Malformed(_))));
+    assert!(op.apply(&g, at, at, &row()).is_err());
+    // the same words and nodes in another order: only the relation changed
     g.add_edge(c, next, a, 1.).unwrap();
-    assert_eq!(op.context(&g).unwrap(), [3, 4]);
+    let after = op.read(&g, at).unwrap();
+    assert_eq!((after.nodes, after.context), (vec![c, a], vec![3, 4]));
+    let mut same = graph(&[1, 3, 4]);
+    let end = pending(&mut same);
     assert_eq!(
-        op.apply(&g, 0, b, &row()).unwrap().row,
-        op.apply(&graph(&[1, 3, 4]), 0, 0, &row()).unwrap().row
+        op.apply(&g, at, at, &row()).unwrap().row,
+        op.apply(&same, end, end, &row()).unwrap().row
     );
+}
+
+#[test]
+fn a_reading_names_the_occurrences_it_read_and_a_token_reads_only_what_came_before_it() {
+    let op = ExactMixStep::new(memory(3), params(vec![5, 6])).unwrap();
+    let mut g = graph(&[2, 4, 2, 4]);
+    let nodes = g.token_nodes().to_vec();
+    let at = pending(&mut g);
+    // equal words, different occurrences
+    let last = op.read(&g, at).unwrap();
+    let third = op.read(&g, nodes[2]).unwrap();
+    assert_eq!(last.context, third.context);
+    assert_eq!(last.memory, third.memory);
+    assert_eq!(last.nodes, nodes[2..]);
+    assert_eq!(third.nodes, nodes[..2]);
+    let first = op.read(&g, nodes[0]).unwrap();
+    assert_eq!((first.nodes, first.context), (vec![], vec![5, 6]));
+    let absent = g.len();
+    assert_eq!(op.address(&g, absent), Err(StateError::NoNode(absent)));
 }

@@ -119,12 +119,13 @@ impl From<SlotWriteError> for String {
     }
 }
 
-/// Why a version was retired. Recorded on the version node as its code ([`RetirementReason::code`]).
+/// Why a version is retired (it holds no value). Recorded on the version node as its code ([`RetirementReason::code`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetirementReason {
     /// The span policy's version budget: the oldest unpinned version made room.
     VersionBudget,
-    /// An experimenter's edit superseded or cleared it.
+    /// An experimenter's edit emptied the slot: this version is the emptying, and the one it supersedes keeps its
+    /// value.
     Intervention,
 }
 

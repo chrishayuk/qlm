@@ -20,8 +20,8 @@ use qlm_block::model::native_config::EXCLUDED;
 use qlm_block::model::native_config::UNADMITTED_GATED_MIXTURE;
 use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
 use qlm_block::sections::{
-    write_native, CompositionStage, Mixture, ModelSections, NativeModel, Sections, FEATURES,
-    MODEL_FEATURES, NATIVE_READS,
+    write_native, CompositionStage, EntryPoint, Mixture, ModelSections, NativeModel, Sections,
+    ENTRY_POINT, FEATURES, MODEL_FEATURES, NATIVE_READS,
 };
 use qlm_block::*;
 use qlm_format::native::{
@@ -138,6 +138,7 @@ fn write(model: &NativeModel, policies: Value, out: &Path) -> qlm_format::Result
         &BTreeMap::new(),
         &[],
         &hashes(),
+        EntryPoint::FitCommand,
         out,
         CREATED,
     )
@@ -249,6 +250,7 @@ fn refusals_come_before_anything_is_written() {
             &BTreeMap::new(),
             &[],
             &hashes(),
+            EntryPoint::FitCommand,
             &out,
             CREATED,
         ),
@@ -391,6 +393,7 @@ fn write_with(model: &NativeModel, sections: &Sections, out: &Path) -> qlm_forma
         &read_provenance(),
         &[],
         &hashes(),
+        EntryPoint::FitCommand,
         out,
         CREATED,
     )
@@ -485,6 +488,17 @@ fn graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries() {
             for read in &report.reads {
                 read.check().unwrap();
             }
+            // the memory's evidence names the Tokens it read
+            let exact = (report.decisions.iter()).find(|r| r.family.name() == "exact");
+            let named: Vec<_> = (exact.unwrap().terms["nodes"].as_array().unwrap().iter())
+                .map(|n| n.as_u64().unwrap() as usize)
+                .collect();
+            assert!(observed
+                .iter()
+                .map(|o| o.0)
+                .collect::<Vec<_>>()
+                .ends_with(&named));
+            assert_eq!(named.is_empty(), observed.is_empty());
             assert_eq!(lp[t].to_bits(), live.push(t as u32).unwrap().to_bits());
             let graph = live.document().graph();
             let node = *graph.token_nodes().last().unwrap();
@@ -492,6 +506,67 @@ fn graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries() {
             observed.push((node, t as u32));
         }
     }
+}
+
+/// The evidence names the Tokens the memory read. Editing one of them changes that read; editing another does not.
+#[test]
+fn only_an_edit_of_a_named_token_changes_the_exact_memorys_read() {
+    use qlm_block::compose::edit_request::GraphEditRequest;
+    let m = with_roles(false, &[], 19);
+    let model = parts(&m);
+    let c = Composition::from_sections(exact_sections(&m), &model.vocab).unwrap();
+    let end = m.end() as u32;
+    let mut live = c.session(&m, Policy::Threshold, 8).unwrap();
+    // the evidence's nodes as Token positions: a node id is valid only in its epoch (a word edit can move the ids
+    // of later Tokens), so each is read in the graph of the report's epoch, and must be a Token there
+    let exact = |live: &mut ComposedSession<&Model>| {
+        let (_, report) = live.next_with_evidence().unwrap();
+        assert_eq!(report.epoch, live.epoch().0 as usize, "the report's epoch");
+        let mut found = (report.decisions.into_iter()).filter(|r| r.family.name() == "exact");
+        let terms = found.next().unwrap().terms;
+        assert!(found.next().is_none());
+        let tokens = live.document().graph().token_nodes().to_vec();
+        let at = |n: &serde_json::Value| {
+            let n = n.as_u64().unwrap() as usize;
+            (tokens.iter().position(|&t| t == n)).expect("the memory names a Token")
+        };
+        (
+            json!(terms["nodes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(at)
+                .collect::<Vec<_>>()),
+            terms["context"].clone(),
+            terms["memory"].clone(),
+        )
+    };
+    // the two words the memory counted before END, with different words after it
+    let (seen, other) = (32, 33);
+    // a new document: no Token yet, so the context is the prefix
+    let (nodes, context, _) = exact(&mut live);
+    assert_eq!((nodes, context), (json!([]), json!([end])));
+    for t in [1, 1, seen, end] {
+        live.push(t).unwrap();
+    }
+    // the Tokens' ids, taken in epoch 0
+    let at = live.document().graph().token_nodes().to_vec();
+    let taken = live.epoch();
+    // the context crosses the end of the sentence
+    let before = exact(&mut live);
+    assert_eq!(before.0, json!([2, 3]));
+    assert_eq!(before.1, json!([seen, end]));
+    let set = |node, token| GraphEditRequest::TokenSet { node, token };
+    live.apply_graph_edit(set(at[0], 2)).unwrap();
+    assert_eq!(exact(&mut live), before, "a Token the memory did not read");
+    // an id is read in the epoch it was taken in, which carries it to the same Token
+    live.apply_graph_edit(set(at[2], other).at(taken)).unwrap();
+    let after = exact(&mut live);
+    assert_eq!(after.0, before.0, "the same occurrences");
+    assert_eq!(after.1, json!([other, end]));
+    assert_ne!(after.2, before.2);
+    live.apply_graph_edit(set(at[2], seen).at(taken)).unwrap();
+    assert_eq!(exact(&mut live), before, "undone");
 }
 
 #[test]
@@ -552,6 +627,7 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
         &provenance,
         &[],
         &hashes(),
+        EntryPoint::FitCommand,
         &out,
         CREATED,
     )
@@ -647,4 +723,46 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
         .enumerate()
         .any(|(i, row)| row != &only_exact[i] && row != &only_occurrences[i]));
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The name comes from the entry point alone, and a copy made by another writer does not inherit it.
+#[test]
+fn a_checkpoint_names_the_entry_point_that_wrote_it() {
+    let m = with_roles(false, &[], 18);
+    let dir = tmp("entry-point");
+    let mut model = parts(&m);
+    model.provenance[ENTRY_POINT] = json!(EntryPoint::FitCommand.name());
+    let named = |by: EntryPoint, out: &Path| {
+        write_native(
+            &model,
+            &Sections::default(),
+            policies(),
+            &BTreeMap::new(),
+            &[],
+            &hashes(),
+            by,
+            out,
+            CREATED,
+        )
+        .unwrap();
+        Checkpoint::open(out).unwrap()
+    };
+    let every = [
+        EntryPoint::FitCommand,
+        EntryPoint::AcquireCommand,
+        EntryPoint::PythonBinding,
+    ];
+    for by in every {
+        let ck = named(by, &dir.join(by.name().replace(' ', "-")));
+        assert_eq!(ck.provenance()[ENTRY_POINT], by.name());
+    }
+    let fitted = Checkpoint::open(dir.join("qlm-fit")).unwrap();
+    let copy = dir.join("copy");
+    let provenance = read_provenance();
+    let new = exact_sections(&m);
+    qlm_block::sections::replace(&fitted, &copy, &new, &provenance, None, CREATED).unwrap();
+    let copied = Checkpoint::open(&copy).unwrap();
+    assert_eq!(copied.provenance()["parents"][0]["id"], fitted.id);
+    assert!(copied.provenance().get(ENTRY_POINT).is_none());
+    std::fs::remove_dir_all(&dir).ok();
 }

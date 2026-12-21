@@ -22,9 +22,14 @@ pub enum Refusal {
     LineSearch,
     Dimension,
     Iterations,
+    /// The sentence ends among the targets are not one for each sentence given.
+    Ends {
+        sentences: usize,
+        targets: usize,
+    },
 }
 
-#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
     pub positions: usize,
@@ -35,13 +40,48 @@ pub struct Limits {
     pub memory: usize,
     pub gtol: f64,
     pub ftol: f64,
+    pub at_limit: AtLimit,
 }
+
+/// What a fit does when its iterations run out before it converges. The caller always says which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AtLimit {
+    Fail,
+    /// Return the last accepted (lowest) estimate, with [`Convergence::Iterations`] as its criterion.
+    Keep,
+}
+
+/// What a running fit reports. An observer reads values only, so it cannot change an estimate.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(tag = "event", rename_all = "lowercase")]
+pub enum Progress {
+    /// Fitting rows read from the graph so far.
+    Observed { positions: usize },
+    /// The objective minimised (nats per position, with any penalty) at an accepted iterate.
+    Iteration {
+        iteration: usize,
+        objective: f64,
+        gradient_inf: f64,
+        positions: usize,
+    },
+}
+
+/// Graph rows between two [`Progress::Observed`] reports.
+const OBSERVED_STRIDE: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Convergence {
     Gtol,
     Ftol,
+    Iterations,
+}
+
+impl Convergence {
+    pub fn converged(self) -> bool {
+        self != Self::Iterations
+    }
 }
 
 #[derive(Debug)]
@@ -52,6 +92,8 @@ pub struct Estimate {
     pub loss: f64,
     pub iterations: usize,
     pub positions: usize,
+    /// How many of the positions had the sentence end as their target.
+    pub ends: usize,
 }
 
 type Documents = [Vec<Vec<u32>>];
@@ -151,6 +193,7 @@ fn minimize(
     limits: Limits,
     positions: usize,
     cancel: &dyn Fn() -> bool,
+    report: &dyn Fn(Progress),
     loss_and_gradient: impl Fn(&[f64]) -> Result<(f64, Vec<f64>), Refusal>,
 ) -> Result<Estimate, Refusal> {
     limits.validate()?;
@@ -164,26 +207,39 @@ fn minimize(
     if !loss.is_finite() || g.iter().any(|v| !v.is_finite()) {
         return Err(Refusal::NonFinite);
     }
+    let estimate = |criterion, gradient_inf, parameters, loss, iterations| Estimate {
+        criterion,
+        gradient_inf,
+        parameters,
+        loss,
+        iterations,
+        positions,
+        ends: 0,
+    };
     let mut hist = Lbfgs::new(limits.memory);
     let mut small_change = false;
     for iterations in 0..=limits.iterations {
         let gradient_inf = g.iter().map(|a| a.abs()).fold(0., f64::max);
+        report(Progress::Iteration {
+            iteration: iterations,
+            objective: loss,
+            gradient_inf,
+            positions,
+        });
         if small_change || gradient_inf <= limits.gtol {
-            return Ok(Estimate {
-                criterion: if gradient_inf <= limits.gtol {
-                    Convergence::Gtol
-                } else {
-                    Convergence::Ftol
-                },
-                gradient_inf,
-                parameters: x,
-                loss,
-                iterations,
-                positions,
-            });
+            let criterion = if gradient_inf <= limits.gtol {
+                Convergence::Gtol
+            } else {
+                Convergence::Ftol
+            };
+            return Ok(estimate(criterion, gradient_inf, x, loss, iterations));
         }
         if iterations == limits.iterations {
-            return Err(Refusal::Iterations);
+            let stop = Convergence::Iterations;
+            return match limits.at_limit {
+                AtLimit::Keep => Ok(estimate(stop, gradient_inf, x, loss, iterations)),
+                AtLimit::Fail => Err(Refusal::Iterations),
+            };
         }
         let direction = hist.direction(&g);
         let (next, f, grad, _) = armijo(&x, loss, &g, &direction, limits.trials, |trial| {
@@ -211,6 +267,7 @@ pub fn readout(
     penalties: [f64; 2],
     limits: Limits,
     cancel: &dyn Fn() -> bool,
+    report: &dyn Fn(Progress),
 ) -> Result<Estimate, Refusal> {
     let (d, v) = (model.width(), model.v1());
     if penalties.iter().any(|x| !x.is_finite() || *x < 0.) {
@@ -232,20 +289,39 @@ pub fn readout(
             }
             x.extend(row);
             y.push(target);
+            observed(y.len(), report);
             Ok(())
         },
     )?;
-    minimize(vec![0.; (d + 1) * v], limits, y.len(), cancel, |theta| {
+    let ends = ends(y.iter().copied(), docs, model)?;
+    let start = vec![0.; (d + 1) * v];
+    let [lam_w, lam_b] = penalties;
+    let estimate = minimize(start, limits, y.len(), cancel, report, |theta| {
         Ok(crate::readout::linear::nll_grad_l2(
-            &x,
-            &y,
-            d,
-            theta,
-            v,
-            penalties[0],
-            penalties[1],
+            &x, &y, d, theta, v, lam_w, lam_b,
         ))
-    })
+    })?;
+    Ok(Estimate { ends, ..estimate })
+}
+
+fn observed(positions: usize, report: &dyn Fn(Progress)) {
+    if positions.is_multiple_of(OBSERVED_STRIDE) {
+        report(Progress::Observed { positions });
+    }
+}
+
+/// Sentence ends among the targets as observed: exactly one for each sentence, or the fit cannot learn to stop.
+fn ends(
+    targets: impl Iterator<Item = usize>,
+    docs: &Documents,
+    model: &Model,
+) -> Result<usize, Refusal> {
+    let sentences = docs.iter().map(Vec::len).sum();
+    let targets = targets.filter(|&t| t == model.end()).count();
+    if targets == 0 || targets != sentences {
+        return Err(Refusal::Ends { sentences, targets });
+    }
+    Ok(targets)
 }
 
 struct Row {
@@ -261,6 +337,7 @@ fn rows(
     docs: &Documents,
     limits: Limits,
     cancel: &dyn Fn() -> bool,
+    report: &dyn Fn(Progress),
 ) -> Result<Vec<Row>, Refusal> {
     let mut rows = vec![];
     let data = ComposeData {
@@ -281,6 +358,7 @@ fn rows(
                 memory,
                 target,
             });
+            observed(rows.len(), report);
             Ok(())
         },
     )?;
@@ -322,6 +400,7 @@ fn objective(
 
 /// Fit only the two local weights. Drop the fitting rows before replaying
 /// disjoint validation documents through the fitted composition.
+#[allow(clippy::too_many_arguments)]
 pub fn mixture(
     model: &Model,
     mem: Arc<ExactMemory>,
@@ -330,8 +409,10 @@ pub fn mixture(
     check: &Documents,
     limits: Limits,
     cancel: &dyn Fn() -> bool,
+    report: &dyn Fn(Progress),
 ) -> Result<(Estimate, f64, f64, f64, usize), Refusal> {
-    let train = rows(model, mem.clone(), &params, fit, limits, cancel)?;
+    let train = rows(model, mem.clone(), &params, fit, limits, cancel, report)?;
+    let ends = ends(train.iter().map(|r| r.target), fit, model)?;
     let loss_and_gradient = |x: &[f64]| objective(&train, params.floor, x, cancel);
     let baseline = loss_and_gradient(&[1., 0.])?.0;
     let estimate = minimize(
@@ -339,17 +420,19 @@ pub fn mixture(
         limits,
         train.len(),
         cancel,
+        report,
         loss_and_gradient,
     )?;
     drop(train);
     params.k_base = estimate.parameters[0];
     params.w = estimate.parameters[1];
-    let holdout = rows(model, mem, &params, check, limits, cancel)?;
+    let holdout = rows(model, mem, &params, check, limits, cancel, report)?;
     let loss = objective(&holdout, params.floor, &estimate.parameters, cancel)?.0;
     let control = objective(&holdout, params.floor, &[1., 0.], cancel)?.0;
     if ![loss, control, baseline].iter().all(|f| f.is_finite()) {
         return Err(Refusal::NonFinite);
     }
+    let estimate = Estimate { ends, ..estimate };
     Ok((estimate, baseline, loss, control, holdout.len()))
 }
 

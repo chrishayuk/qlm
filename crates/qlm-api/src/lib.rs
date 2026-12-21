@@ -1,5 +1,7 @@
 //! The checkpoint runner shared by CLI, local RPC and HTTP.
 pub mod rpc;
+/// Fitting a base model from prepared text, stage by stage.
+pub use qlm_block::fit::base;
 /// Typed acquisition retains the engine's caller budgets, cancellation and ledger callback.
 pub use qlm_block::fit::occurrence as acquisition;
 pub use rpc::{Engine, Refusal, VERSION};

@@ -178,11 +178,12 @@ class Session:
           clock (the newest fact of its key). Refused without a slot read, for a word outside the vocabulary, a class
           outside the memory's, a word of another class, an entity as its own value, and past the graph's budgets.
         - ``SlotMove(key, slot_class, to_key)``: the value moves to the same slot of ``to_key`` (replacing what it
-          held), keeping its write time. Refused without a slot read, for a word outside the vocabulary, the same
-          entity and an empty slot.
+          held), at the memory's clock. Refused without a slot read, for a word outside the vocabulary, the same
+          entity and an empty slot, and inside an open spelled word.
         - ``SlotClear(key, slot_class)``: the slot is emptied. Refused without a slot read, for a word outside the
-          vocabulary and an empty slot.
-          A slot edit is refused with a ValueError. Reverse links are not maintained: each is a slot of its own, set,
+          vocabulary and an empty slot, and inside an open spelled word.
+          Every slot edit succeeds whether or not an earlier read depends on the value it ends: that value stays
+          readable as history, and what was read from it is no longer eligible. A slot edit is refused with a ValueError. Reverse links are not maintained: each is a slot of its own, set,
           moved or cleared like any other.
         - ``ControlEdge(from_, to)``: an edge of ``control.unused``, a relation no read addresses, between two Token
           nodes: the control arm of a graph-dependence comparison (predictions afterwards are expected bit-identical).

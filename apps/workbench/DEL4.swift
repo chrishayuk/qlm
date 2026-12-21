@@ -25,6 +25,7 @@ struct LinkExperiment: View {
                                 do {
                                     preview = try await DEL4Read.next(prefix,turn:original.turn,
                                         removing:[e.source,e.target],worker:worker)
+                                } catch is CancellationError {
                                 } catch { failure=error.localizedDescription }
                             }
                         }

@@ -164,19 +164,41 @@ fn interventions_are_versions_and_keep_bound_history() {
     let view = SlotView::of(&g);
     assert_eq!(view.binding_at(0, 0, 1).unwrap(), Some(fact(0, 2, 1)));
     assert_eq!(view.slots(0).unwrap().unwrap()[&0].value, 4);
-    // move: one write list, the key's version retired by the intervention, the other key's new version holds it
+    // move: one write list, the key's slot emptied by the intervention, the other key's new version holds it
     move_slot(&mut g, &cfg, (3, &IDENTITY), 0, 0, 1).unwrap();
     let view = SlotView::of(&g);
     assert!(view.slots(0).unwrap().is_none_or(|s| !s.contains_key(&0)));
     assert_eq!(view.slots(1).unwrap().unwrap()[&0].value, 4);
     assert_eq!(view.binding_at(0, 0, 1).unwrap(), Some(fact(0, 2, 1)));
-    // clear: the current version retired; nothing left to clear
+    // clear: the current version superseded by one that holds nothing; nothing left to clear
     clear_slot(&mut g, &cfg, 1, 0).unwrap();
     assert!(clear_slot(&mut g, &cfg, 1, 0).is_err());
     assert!(SlotView::of(&g)
         .slots(1)
         .unwrap()
         .is_none_or(|s| s.is_empty()));
+    // each cause a node is not current for, told apart: the cleared version is superseded and keeps its value
+    {
+        use qlm_block::slots::{not_current, NotCurrentCause as Cause};
+        let class0 = g.types.get("slot/0").unwrap();
+        let version_of = g.types.get("version_of").unwrap();
+        let value_of = g.types.get("value_of").unwrap();
+        let emptied = g.edges(1, class0)[0].dst;
+        let cleared = g.edges(emptied, version_of)[0].dst;
+        assert_eq!(not_current(&g, emptied), Some(Cause::Retired));
+        assert!(g.edges(emptied, value_of).is_empty());
+        assert_eq!(not_current(&g, cleared), Some(Cause::Superseded));
+        assert_eq!(g.edges(cleared, value_of)[0].dst, 4);
+        assert_eq!(not_current(&g, g.len()), Some(Cause::Absent));
+        assert_eq!(not_current(&g, 4), None);
+        let rejected = g.types.id(qlm_block::cycle::REJECTED);
+        let evidence = g
+            .add_node(NodeKind::Goal, g.provenance(4).unwrap().clone())
+            .unwrap();
+        g.set_attr(evidence, rejected, qlm_alu::Value::Bool(true))
+            .unwrap();
+        assert_eq!(not_current(&g, evidence), Some(Cause::Rejected));
+    }
     // an entity as its own value and a move onto itself are refused, writing nothing
     let before = g.len();
     assert!(set_slot(&mut g, &cfg, (3, &IDENTITY), 2, 0, 2).is_err());

@@ -18,7 +18,7 @@ use crate::mix::{ExactMix, Gate, GateFeature, MaskTerm};
 use qlm_format::{Checkpoint, Error, Result};
 use serde_json::{json, Value};
 
-pub(super) const NAME: &str = "mixture";
+pub(crate) const NAME: &str = "mixture";
 
 /// The mixture section: the exact memory's composition (with an exact memory section) and the
 /// mask terms.

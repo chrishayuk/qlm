@@ -170,7 +170,11 @@ fn add(
     created: &str,
     record: impl FnOnce(&mut Object, Object) -> Result<()>,
 ) -> Result<String> {
-    let a = assemble(base, sections, provenance, record)?;
+    let a = assemble(base, sections, provenance, |po, secs| {
+        // it names what wrote the base, not this copy
+        po.remove(super::ENTRY_POINT);
+        record(po, secs)
+    })?;
     qlm_format::write_typed(
         out,
         &a.floats,

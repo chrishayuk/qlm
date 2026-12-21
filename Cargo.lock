@@ -737,6 +737,7 @@ name = "qlm-cli"
 version = "0.2.2"
 dependencies = [
  "indexmap",
+ "libc",
  "qlm-api",
  "qlm-block",
  "qlm-format",

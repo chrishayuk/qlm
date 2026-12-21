@@ -1,6 +1,6 @@
 //! The exact-context memory as the operator of a distribution step ([`crate::cycle::DistributionSteps`]): the
-//! context is read from the working graph's Token nodes (the last `order − 1` words, after a configured prefix),
-//! the memory's distribution for it is mixed log-linearly ([`crate::mix::log_linear`]) into the input row.
+//! context is addressed on the working graph (the `order − 1` Tokens before the position, [`Preceding`], after a
+//! configured prefix), the memory's distribution for it is mixed log-linearly ([`crate::mix::log_linear`]) into the input row.
 //! It keeps no state: the graph is the only place the document's words are read from.
 
 use super::ExactMemory;
@@ -9,6 +9,7 @@ use crate::mix;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::policies::{Preceding, ReadAddress};
 use qlm_wgraph::{Graph, StateError};
 use std::sync::Arc;
 
@@ -79,24 +80,70 @@ impl ExactMixStep {
         &self.params
     }
 
-    /// The context the memory reads on `g`: the last `order − 1` words of prefix + the graph's Token nodes.
-    pub fn context(&self, g: &Graph) -> Result<Vec<u32>, StateError> {
-        let keep = self.mem.config().order.saturating_sub(1);
-        if keep == 0 {
-            return Ok(Vec::new());
-        }
-        let nodes = g.token_sequence()?;
-        let last = &nodes[nodes.len().saturating_sub(keep)..];
-        let from_prefix = (keep - last.len()).min(self.params.prefix.len());
-        let mut c = self.params.prefix[self.params.prefix.len() - from_prefix..].to_vec();
-        for &n in last {
-            let t = g.token(n).and_then(|t| u32::try_from(t).ok());
-            c.push(t.ok_or(StateError::Malformed(
-                "exact mix: a Token node without a word",
-            ))?);
-        }
-        Ok(c)
+    /// How many words of context the memory uses.
+    fn reach(&self) -> usize {
+        self.mem.config().order.saturating_sub(1)
     }
+
+    /// The Token nodes the memory reads at `position`, oldest first.
+    pub fn address(&self, g: &Graph, position: NodeId) -> Result<Vec<NodeId>, StateError> {
+        let nearest = Preceding { most: self.reach() }.scores(g, position)?;
+        Ok(nearest.into_iter().rev().map(|(n, _)| n).collect())
+    }
+
+    /// What the memory says at `position`. The prediction, its evidence and the fit all read it here.
+    pub fn read(&self, g: &Graph, position: NodeId) -> Result<ExactReading, String> {
+        self.read_recorded(g, position, |_, _, _, _| {})
+    }
+
+    /// [`Self::read`], with each count used: (context length, next word, count, back-off weight).
+    pub(crate) fn read_recorded(
+        &self,
+        g: &Graph,
+        position: NodeId,
+        record: impl FnMut(usize, u32, u64, f64),
+    ) -> Result<ExactReading, String> {
+        let nodes = (self.address(g, position)).map_err(|e| format!("exact context: {e:?}"))?;
+        let prefix = &self.params.prefix;
+        let from_prefix = (self.reach().saturating_sub(nodes.len())).min(prefix.len());
+        let mut context = prefix[prefix.len() - from_prefix..].to_vec();
+        for &n in &nodes {
+            let word = g.token(n).and_then(|t| u32::try_from(t).ok());
+            context.push(word.ok_or_else(|| format!("exact context: Token {n} has no word"))?);
+        }
+        Ok(ExactReading {
+            memory: self.mem.dist_recorded(&context, record)?,
+            nodes,
+            context,
+        })
+    }
+
+    /// The input row with a reading mixed in.
+    pub fn mix(&self, row: &[f64], reading: &ExactReading) -> Result<Vec<f64>, String> {
+        self.mix_recorded(row, reading, |_, _| {})
+    }
+
+    /// [`Self::mix`], with each outcome's two terms: the input's, then the memory's.
+    pub(crate) fn mix_recorded(
+        &self,
+        row: &[f64],
+        reading: &ExactReading,
+        record: impl FnMut(f64, f64),
+    ) -> Result<Vec<f64>, String> {
+        let p = &self.params;
+        mix::log_linear_recorded(row, &reading.memory, p.k_base, p.w, p.floor, record)
+    }
+}
+
+/// One read of the memory.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExactReading {
+    /// The Tokens read, oldest first: the witnesses of the prediction.
+    pub nodes: Vec<NodeId>,
+    /// Their words, after the words of the prefix that fill a context the document is too short for.
+    pub context: Vec<u32>,
+    /// The memory's probabilities after that context.
+    pub memory: Vec<f64>,
 }
 
 impl Operator for ExactMixStep {
@@ -107,27 +154,25 @@ impl Operator for ExactMixStep {
     fn apply(
         &self,
         g: &Graph,
-        _position: NodeId,
+        position: NodeId,
         _newest: NodeId,
         row: &[f64],
     ) -> Result<Output, String> {
-        let p = &self.params;
-        let context = self
-            .context(g)
-            .map_err(|e| format!("exact context: {e:?}"))?;
-        // the words taken from Token nodes (the rest of the context is the configured prefix)
-        let keep = self.mem.config().order.saturating_sub(1);
+        let reading = self.read(g, position)?;
         // Validate incoming links, follow the chain, then read the suffix.
-        let n = if keep == 0 { 0 } else { g.token_nodes().len() };
-        let nodes_read = (2 * n + n.min(keep)) as u64;
-        let memory = self.mem.dist(&context)?;
+        let n = if self.reach() == 0 {
+            0
+        } else {
+            g.token_nodes().len()
+        };
+        let nodes_read = (2 * n + reading.nodes.len()) as u64;
         Ok(Output {
-            row: mix::log_linear(row, &memory, p.k_base, p.w, p.floor)?,
+            row: self.mix(row, &reading)?,
             // charged at its declared bound: the lookup and the mixture do not count their own operations
             work: self.work(),
             counted: Physical {
                 nodes_read,
-                held: (memory.len().max(n) + context.len()) as u64,
+                held: (reading.memory.len().max(n) + reading.context.len()) as u64,
             },
         })
     }
@@ -139,7 +184,7 @@ impl Operator for ExactMixStep {
 
     /// Ordering workspace is released before the distribution is built.
     fn physical(&self, g: &Graph) -> Physical {
-        let keep = self.mem.config().order.saturating_sub(1) as u64;
+        let keep = self.reach() as u64;
         let n = if keep == 0 {
             0
         } else {
