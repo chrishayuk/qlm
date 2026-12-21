@@ -51,13 +51,17 @@ private struct Reply<T: Decodable>: Decodable {
 // so a late response cannot be mistaken for the next request.
 actor Worker {
     private let cli: URL
+    private let local: LocalCheckpoint?
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
     private var serial = 0
     private var loaded: WorkerInfo?
 
-    init(_ executable: URL) { cli = executable }
+    init(_ executable: URL, local: LocalCheckpoint? = nil) {
+        cli = executable
+        self.local = local
+    }
     deinit { if let p = process, p.isRunning { p.terminate() } }
     func stop() {
         if let p = process, p.isRunning { p.terminate() }
@@ -71,10 +75,11 @@ actor Worker {
         if let info = loaded, process?.isRunning == true { return info }
         stop()
         let pins = try Pins.read(cli)
+        try local?.verify()
         let task = Process(), reader = Pipe(), writer = Pipe()
         task.executableURL = cli
-        task.arguments = ["rpc", Pins.resources(cli).appendingPathComponent("model").path,
-                          "--max-tokens", String(pins.limit)]
+        task.arguments = ["rpc", local?.directory.path ?? Pins.resources(cli).appendingPathComponent("model").path,
+                          "--max-tokens", String(local?.budget ?? pins.limit)]
         task.standardInput = writer
         task.standardOutput = reader
         try task.run()
@@ -83,8 +88,8 @@ actor Worker {
         output = reader.fileHandleForReading
         let info: WorkerInfo = try request("model.info", [:])
         guard info.api == pins.api, info.engine_revision == pins.engine,
-              info.checkpoint_id == pins.checkpoint, info.max_tokens == pins.limit,
-              info.capabilities.generation, info.capabilities.occurrence_links,
+              info.checkpoint_id == (local?.id ?? pins.checkpoint), info.max_tokens == (local?.budget ?? pins.limit),
+              info.capabilities.generation, local != nil || info.capabilities.occurrence_links,
               info.capabilities.position_evidence else {
             stop()
             throw RPCError(message:"Worker identity or required capabilities do not match.")
@@ -94,6 +99,22 @@ actor Worker {
     }
 
     func request<T: Decodable>(_ method: String, _ params: [String:Any]) throws -> T {
+        let data = try exchange(method,params)
+        do {
+            guard let result = try JSONDecoder().decode(Reply<T>.self,from:data).result else {
+                throw RPCError(message:"Missing engine result.")
+            }
+            return result
+        } catch { stop(); throw error }
+    }
+
+    private struct Header: Decodable {
+        let id: Int
+        let jsonrpc: String
+        let error: RPCError?
+    }
+
+    private func exchange(_ method: String, _ params: [String:Any]) throws -> Data {
         guard let p = process, let input, let output else { throw CancellationError() }
         serial += 1
         let frame: [String:Any] = ["jsonrpc":"2.0","id":serial,"method":method,"params":params]
@@ -111,13 +132,12 @@ actor Worker {
                 }
                 data.append(chunk)
             }
-            let reply = try JSONDecoder().decode(Reply<T>.self,from:data)
+            let reply = try JSONDecoder().decode(Header.self,from:data)
             guard reply.jsonrpc == "2.0", reply.id == serial else {
                 throw RPCError(message:"Unexpected engine response ID.")
             }
             if let error = reply.error { throw error }
-            guard let result = reply.result else { throw RPCError(message:"Missing engine result.") }
-            return result
+            return data
         } catch {
             stop()
             throw error
@@ -143,5 +163,133 @@ actor Worker {
         guard edited.interventions?.count == 1, let d = edited.interventions?.first,
               !d.links.contains(matches[0]) else { throw RPCError(message:"Edit not applied.") }
         return try DEL4Read.display(edited,d)
+    }
+}
+
+// Only the bundled executable runs. A local directory supplies data, never code.
+struct LocalCheckpoint {
+    private struct Manifest: Decodable {
+        struct Vocabulary: Decodable { let file, sha256: String; let size: Int }
+        let checkpoint_id: String
+        let vocab: Vocabulary
+    }
+    let directory: URL
+    let id: String
+    let budget: Int
+    let end: Int
+    let unknown: Int?
+    private let manifestHash: Data
+
+    init(_ directory: URL, budget: Int) throws {
+        guard (1...4096).contains(budget) else { throw RPCError(message:"Invalid context budget.") }
+        let data = try Data(contentsOf:directory.appendingPathComponent("manifest.json"))
+        let manifest = try JSONDecoder().decode(Manifest.self,from:data)
+        let v = manifest.vocab
+        guard v.file == "vocab.txt", v.size > 0 else { throw RPCError(message:"Unsupported vocabulary.") }
+        let bytes = try Data(contentsOf:directory.appendingPathComponent(v.file))
+        guard SHA256.hash(data:bytes).map({String(format:"%02x",$0)}).joined() == v.sha256,
+              let text = String(data:bytes,encoding:.utf8) else { throw RPCError(message:"Vocabulary mismatch.") }
+        var words = text.components(separatedBy:"\n")
+        if words.last == "" { words.removeLast() }
+        guard words.count == v.size else { throw RPCError(message:"Vocabulary size mismatch.") }
+        self.directory = directory
+        self.budget = budget
+        id = manifest.checkpoint_id
+        manifestHash = Data(SHA256.hash(data:data))
+        end = words.count
+        unknown = words.lastIndex(of:"<unk>")
+    }
+
+    func verify() throws {
+        guard try LocalCheckpoint(directory,budget:budget).manifestHash == manifestHash else {
+            throw RPCError(message:"Checkpoint changed. Reopen the directory to start a new conversation.")
+        }
+    }
+}
+
+struct LocalTurn: Identifiable {
+    let id = UUID()
+    let input, prompt: String
+    let limit: Int
+    let text: String
+    let promptIDs, ids: [Int]
+    let unknownPositions: [Int]?
+    let firstEnd: Bool
+    let stopped: Bool
+    let evidence: Data
+    let distribution: Data
+    let digest: Data
+    let distributionDigest: Data
+
+    static func prompt(history: [LocalTurn], input: String) -> String {
+        guard let last = history.last else { return input }
+        return [last.prompt,last.text,input].filter { !$0.isEmpty }.joined(separator:"\n")
+    }
+
+    static func canonical(_ object: Any) throws -> Data {
+        try JSONSerialization.data(withJSONObject:object,options:[.sortedKeys,.withoutEscapingSlashes])
+    }
+
+    init(input: String, prompt: String, limit: Int, model: LocalCheckpoint,
+         answer: [String:Any]) throws {
+        if let error = answer["error"] as? String { throw RPCError(message:error) }
+        guard let ids = answer["ids"] as? [Int], ids.count <= limit,
+              (limit == 0 || !ids.isEmpty),
+              let text = answer["text"] as? String, let encoded = answer["prompt_ids"] as? [Int],
+              let dist = answer["distribution"] as? [String:Any],
+              let logs = dist["log_probs"] as? [Double], logs.indices.contains(model.end),
+              ids.allSatisfy({ logs.indices.contains($0) }),
+              let graph = dist["evidence"] as? [String:Any] else {
+            throw RPCError(message:"Missing generation or graph evidence.")
+        }
+        self.input = input
+        self.prompt = prompt
+        self.limit = limit
+        self.ids = ids
+        self.text = text
+        promptIDs = encoded
+        // Occurrence readers can extend the vocabulary for this document.
+        // Spelling IDs can follow END, so distribution length alone is insufficient.
+        let vocabulary = dist["vocab"] as? [String]
+        let end = vocabulary?.count ?? model.end
+        guard logs.indices.contains(end) else { throw RPCError(message:"Missing END position.") }
+        firstEnd = ids.first == end
+        stopped = ids.last == end
+        let unknownID = vocabulary == nil ? model.unknown : vocabulary?.lastIndex(of:"<unk>")
+        unknownPositions = unknownID.map { unknown in encoded.indices.filter { encoded[$0] == unknown } }
+        evidence = try Self.canonical(graph)
+        distribution = try Self.canonical(logs)
+        distributionDigest = Data(SHA256.hash(data:distribution))
+        var payload = answer
+        payload.removeValue(forKey:"settings")
+        digest = Data(SHA256.hash(data:try Self.canonical(payload)))
+    }
+}
+
+extension Worker {
+    func generate(input: String, prompt: String, limit: Int) throws -> LocalTurn {
+        guard let local, (0...64).contains(limit), limit <= local.budget,
+              !input.isEmpty, prompt.utf8.count <= PreviewLimits.promptBytes else {
+            throw RPCError(message:"Check the token limit and the 4096-byte transcript limit.")
+        }
+        _ = try start()
+        do {
+            let data = try exchange("session.open",["prompt":prompt,"max_tokens":limit,"distribution":true])
+            guard let envelope = try JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  let result = envelope["result"] as? [String:Any], let session = result["session"] as? Int,
+                  let answer = result["answer"] as? [String:Any],
+                  let settings = answer["settings"] as? [String:Any],
+                  settings["max_tokens"] as? Int == limit,
+                  settings["ends"] as? Int == 1, settings["close"] as? Bool == false,
+                  settings["sample"] is NSNull, settings["derivations"] as? Bool == false else { throw RPCError(message:"Unexpected session response.") }
+            let turn = try LocalTurn(input:input,prompt:prompt,limit:limit,model:local,answer:answer)
+            struct Replay: Decodable { let replay_equal: Bool }
+            let replay: Replay = try request("session.replay",["session":session])
+            guard replay.replay_equal else { throw RPCError(message:"Session replay differs.") }
+            let closed = try exchange("session.close",["session":session])
+            guard let reply = try JSONSerialization.jsonObject(with:closed) as? [String:Any],
+                  reply["result"] is NSNull else { throw RPCError(message:"Session close failed.") }
+            return turn
+        } catch { stop(); throw error }
     }
 }
