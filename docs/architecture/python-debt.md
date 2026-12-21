@@ -2,20 +2,30 @@
 
 Baseline 19 December 2026. The [source audit](native-acquisition.md) pins the engine and
 pretraining revisions. Count one responsibility per open ID, regardless of files, sites,
-experiments or languages wrapping the call. **7 open, 1 retired** across the active
-native acquisition path (six) and the legacy callable policy (one). None is permission
+experiments or languages wrapping the call. **8 open, 0 retired** across the active
+native acquisition path (seven) and the legacy callable policy (one). None is permission
 to use that path in a new candidate. Acquisition convergence owns every row. The guardian
 verifies the deletion diff and independent test. Remove a row only after the Rust replacement
 and caller deletion land together. Preserve the history in Git. New findings reopen the
 assessment explicitly. Do not trade one debt item for a different one.
 
-## Retired
+## PY-07 after the drivers' deletion
 
-**PY-07**: checkpoint assembly. `qlm fit` constructs, validates, writes and reopens the base model from one declared
-request ([command](../CLI.md#fit-a-base-model)). The two drivers in python/research/del4_native_1, their tests and the
-corpus bindings only they called are deleted. On a bounded slice of the frozen text the command and the drivers at
-e324a565 gave the same bytes for every array, the exact memory's tables included, and the same mixture weights.
-`sh scripts/fit-parity/run.sh` repeats that. The comparison on the whole frozen inputs has not been run.
+`qlm fit` constructs, validates, writes and reopens the base model from one declared request
+([command](../CLI.md#fit-a-base-model)). The two drivers in python/research/del4_native_1, their tests and the corpus
+bindings only they called are deleted. **The responsibility stays open**, narrowed to one route:
+`qlm.block.write_sections` with `native=` still takes arrays, configuration, policies, provenance and both identity
+hashes from Python, and writes a format 3 checkpoint.
+
+Rust now records the entry point as `provenance.entry_point`: `qlm fit`, `qlm acquire` or
+`qlm.block.write_sections`. No argument of the binding reaches it. It names a route and is no signature: someone who
+edits files by hand can still write any name. Checkpoints made before it have none.
+
+`sh scripts/fit-parity/run.sh` compares the command with the drivers at e324a565. On a bounded slice of the frozen
+text they gave the same bytes for every array, the exact memory's tables included, and the same mixture weights. Both
+sides call the same Rust kernels, so this shows that order and assembly agree. It is not independent evidence for the
+numbers. The slice counts every word (`min_count` 1). A higher `min_count` is new behaviour that the drivers never had,
+covered by unit tests only. The comparison on the whole frozen inputs has not been run.
 
 The deletion leaves these open, with acquisition convergence as owner:
 
@@ -48,7 +58,7 @@ Callable policy (PY-08) and causal qualification of native-0b remain outstanding
 ### Duplicate drivers pending adoption (PY-01 through PY-06)
 
 Acquisition convergence owns the duplicate until the guardian verifies
-retirement. The supported pair came to main through #249 and was deleted with PY-07. Freeze the copies
+retirement. The supported pair came to main through #249 and was deleted with the `qlm fit` change. Freeze the copies
 of fit_n0a.py and fit_n0a_x.py on pretraining/del4-native-1 and the #247 stack, including
 the Python grouping and verification in story_files.py and integrity.py. Preserve the old
 revisions for reproducibility. No new fits or backports on those copies.
@@ -68,6 +78,7 @@ until the deletion and acceptance checks above pass.
 | PY-04 | fit_n0a.fit_readout. SciPy chooses steps and stopping, Rust computes penalised NLL and gradient | Rust bounded optimiser over the existing objective. Test gradients, deterministic replay, limits and non-convergence. |
 | PY-05 | fit_n0a_x.tables rebuilds history and calls dist beside the model | Observe the ordinary composed read on the same graph. Verify all positions, prefix, END, document reset, edits and replay with no private history. |
 | PY-06 | fit_n0a_x.objective, fit_mixture. NumPy softmax, mean loss, two gradients and SciPy search | Rust local objective over shared reduction and bounded optimisation. Compare values and finite differences against isolated references. No credit through the frozen base. |
+| PY-07 | `qlm.block.write_sections` with `native=`. Python supplies the arrays, configuration, policies, provenance and identity hashes of a format 3 checkpoint. Rust checks and serialises | Python can no longer write a format 3 checkpoint, or no caller can set the entry point. Keep the writer's contract tests in Rust. |
 | PY-08 | qlm/session.py policy_for and register_read_policy, qlm.transitional and numop_policy.py allow named Python derivation scores on older models | Replace live callable selection with engine data through Address and the cycle. Remove registry, callback route and dependent adapters. Refuse incompatible legacy inputs explicitly. |
 
 ## Scope of the count

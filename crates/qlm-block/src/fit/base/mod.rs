@@ -18,7 +18,9 @@ use super::native::{mixture, readout, Progress};
 use super::relevance::{baseline_map, inputs, relevance, InputSpec};
 use crate::compose::ExactMixConfig;
 use crate::mix::ExactMix;
-use crate::sections::{exact, mixture as mixed, write_native, Mixture, NativeModel, Sections};
+use crate::sections::{
+    exact, mixture as mixed, write_native, EntryPoint, Mixture, NativeModel, Sections,
+};
 use crate::{ExactConfig, ExactMemory, Model};
 use qlm_format::{Array, NativeHashes};
 use qlm_wgraph::factorise::SvdBudget;
@@ -296,8 +298,14 @@ pub fn fit(
 }
 
 impl Fitted {
-    /// Write the checkpoint and return its id. `engine` is the digest of the running program.
-    pub fn save(&self, out: &Path, engine: String, created: &str) -> Result<String, Refusal> {
+    /// Write the checkpoint and return its id. `engine` is the digest of the running program, and `by` its entry point.
+    pub fn save(
+        &self,
+        out: &Path,
+        by: EntryPoint,
+        engine: String,
+        created: &str,
+    ) -> Result<String, Refusal> {
         let hashes = NativeHashes {
             engine,
             population: self.population.clone(),
@@ -309,6 +317,7 @@ impl Fitted {
             &self.provenance,
             &[],
             &hashes,
+            by,
             out,
             created,
         )?)

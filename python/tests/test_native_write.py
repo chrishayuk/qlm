@@ -97,6 +97,15 @@ try:
     h = man["provenance"]["hashes"]
     check(h["engine"] == ENGINE and h["population"] == POPULATION and len(h["config"]) == 64, "identity hashes")
     check(man["provenance"]["model"] == n["model_provenance"], "model provenance")
+    # Rust names the entry point. No argument reaches it, so this route cannot pass for the command.
+    binding, command = "qlm.block.write_sections", "qlm fit"
+    check(man["provenance"]["entry_point"] == binding, "entry point stamped")
+    claim = dict(n["model_provenance"], writer=command, entry_point=command)
+    claimed = os.path.join(tmp, "claimed")
+    write_sections(None, claimed, CREATED, provenance={"entry_point": {"writer": command, "sources": []}},
+                   native=native(model_provenance=claim))
+    check(json.load(open(os.path.join(claimed, "manifest.json")))["provenance"]["entry_point"] == binding,
+          "a claimed entry point is not taken")
     check("sections_base" not in man["provenance"] and "derived_from" not in man["provenance"], "no base named")
     m1, s1 = open_checkpoint(out)
     m2, _ = open_checkpoint(out)
@@ -120,6 +129,8 @@ try:
                                                      native=native(hashes={"engine": "abc", "population": POPULATION})))
     nn = native(); nn["shortcut"] = 1
     refused("unknown native key", lambda: write_sections(None, bad, CREATED, provenance={}, native=nn))
+    ne = dict(native(), entry_point=command)
+    refused("a given entry point", lambda: write_sections(None, bad, CREATED, provenance={}, native=ne))
     c = dict(native()["config"]); c["requires"] = []
     refused("a key the writer sets", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(config=c)))
     refused("replace", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(), replace=True))

@@ -153,6 +153,7 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
 
     let ck = Checkpoint::open(dir.join("model")).unwrap();
     assert_eq!(report["checkpoint_id"], ck.id);
+    assert_eq!(ck.provenance()["entry_point"], "qlm fit");
     assert!(ck.vocab.iter().any(|w| w == "<unk>"));
     assert!(!ck.vocab.iter().any(|w| w == "plum" || w == "zorbin"));
     let settings = &ck.provenance()["model"]["settings"];

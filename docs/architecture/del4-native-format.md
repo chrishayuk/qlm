@@ -18,6 +18,11 @@ The native config requires explicit `attention`, `memory_semantics` and `use_mem
 
 The shared checkpoint checker applies these rules only to version 3. Older loading paths still exist. Retiring those paths and demonstrating typed rejection at each native entry point remain engine work. Keep historical comparisons on frozen binaries. Identity and versioned slot admission require their own controls before native-0b.
 
+## Which entry point wrote it
+
+`provenance.entry_point` is written by Rust: `qlm fit`, `qlm acquire` or `qlm.block.write_sections`. No caller supplies
+it, and a copy made by another writer drops it. A checkpoint without it is older, and loads as before.
+
 ## Fitted by the command
 
 [`qlm fit`](../CLI.md#fit-a-base-model) is the acquisition route for the base model with an exact memory. Three things

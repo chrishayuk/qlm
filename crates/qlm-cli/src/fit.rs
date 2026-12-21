@@ -1,6 +1,7 @@
 //! Fit a base model from prepared text. The request file declares every source, setting and budget.
 use crate::interrupt;
 use qlm_api::base::{fit, Event, Prepared, Refusal, Stage};
+use qlm_block::sections::EntryPoint;
 use serde_json::{json, Value};
 use std::{cell::RefCell, fs, io::Write, path::Path, time::Instant};
 
@@ -106,7 +107,7 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
         log.borrow_mut().line(Stage::Corpus.name(), row);
         let observe = |stage, event| log.borrow_mut().event(stage, event);
         let fitted = fit(prepared, &interrupt::requested, &observe)?;
-        let id = fitted.save(out, engine.clone(), created)?;
+        let id = fitted.save(out, EntryPoint::FitCommand, engine.clone(), created)?;
         // the model that was written, as a later process will read it
         qlm_api::load(&out.to_string_lossy(), 1).map_err(|e| Stopped {
             event: "refused",

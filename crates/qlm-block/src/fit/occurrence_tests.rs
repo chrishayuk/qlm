@@ -60,7 +60,12 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
     };
     let tmp = std::env::temp_dir().join(format!("qlm-policy-{}", std::process::id()));
     let id = acquired
-        .save(&tmp, "ab".repeat(32), "2026-12-20T00:00:00Z")
+        .save(
+            &tmp,
+            crate::sections::EntryPoint::AcquireCommand,
+            "ab".repeat(32),
+            "2026-12-20T00:00:00Z",
+        )
         .unwrap();
     let ck = Checkpoint::open(&tmp).unwrap();
     std::fs::remove_dir_all(tmp).unwrap();
