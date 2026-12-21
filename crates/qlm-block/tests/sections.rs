@@ -540,12 +540,12 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
     let req = ck.requires().unwrap();
     assert_eq!(req[0], "story/1");
     for (_, f) in FEATURES {
-        // Occurrences are admitted only by the format-3 writer.
-        assert_eq!(
-            req.iter().any(|r| r == f),
-            *f != qlm_block::occurrence::FEATURE,
-            "{f}"
-        );
+        // the occurrence and clause reads are admitted only by the format-3 writer
+        let native = [
+            qlm_block::occurrence::FEATURE,
+            qlm_block::clause_read::FEATURE,
+        ];
+        assert_eq!(req.iter().any(|r| r == f), !native.contains(f), "{f}");
     }
     assert_eq!(ck.provenance()["engine_revision"], "base");
     assert_eq!(ck.provenance()["sections_base"], base(&t).id);

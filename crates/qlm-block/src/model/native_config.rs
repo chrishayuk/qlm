@@ -242,7 +242,7 @@ mod tests {
         c
     }
 
-    /// The admitted reads pass, and are exactly the four sections and their four features.
+    /// The admitted reads pass, and are exactly the sections of [`crate::sections::NATIVE_READS`] and their features.
     #[test]
     fn the_exact_memory_composition_is_admitted() {
         assert!(check_admitted(&with_exact()).is_ok());
@@ -253,6 +253,7 @@ mod tests {
                 "exact-memory/1",
                 "mixture/1",
                 "composition/1",
+                "word-associations/1",
                 crate::clause_read::FEATURE,
             ]
         );

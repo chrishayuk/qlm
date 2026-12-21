@@ -24,6 +24,7 @@
 //! | `execution_contracts` | `execution-contracts/1` | the execution contracts of the library's acquired programs, by content id, and their evidence ([`crate::execution_contracts`]; `sections/execution_contracts.rs`) |
 //! | `steps` | `steps/1` | distribution steps and their places in the composition's order, with their operators' model data ([`steps`]) |
 //! | `word_associations` | `word-associations/1` | which words stories hold together, data for a read and not a stage ([`crate::WordAssociations`]; [`word_associations`]) |
+//! | `clause_read` | `clause-read/1` | experiment: a read that shares out the used words' part by the earlier clause each stands in ([`crate::clause_read`]; `sections/clauses.rs`) |
 //! | `composition` | `composition/1` | the stages in order, innermost first; the exact memory's history prefix and the slot decision rules |
 //!
 //! `config.composition` is `{"version": 1, "stages": [...]}`, optionally with `"exact_prefix"`
