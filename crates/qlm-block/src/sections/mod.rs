@@ -113,7 +113,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     (COMPOSITION, "composition/1"),
 ];
 
-const COMPOSITION: &str = "composition";
+pub(crate) const COMPOSITION: &str = "composition";
 
 /// Format 3 admits an exact memory with log-linear mixture or a standalone occurrence read. Checked by
 /// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.

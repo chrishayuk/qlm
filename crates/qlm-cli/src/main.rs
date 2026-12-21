@@ -17,6 +17,7 @@
 //! the lift table was counted (`qlm_wgraph::count_lift`), and everything else is the graph.
 mod acquire;
 mod block;
+mod fit;
 mod pull;
 mod run;
 mod source;
@@ -158,6 +159,7 @@ qlm: local Rust model execution and acquisition
   qlm rpc CKPT --max-tokens N                 JSON-RPC 2.0 over stdio
   qlm serve --model CKPT --port PORT --max-tokens N   loopback HTTP
   qlm acquire CORPUS OUT LEDGER CREATED MAX_DOCS MAX_TOKENS MAX_PATHS MAX_TRIALS MAX_RULES MAX_POSITIONS MAX_SYMBOLS MAX_BYTES
+  qlm fit REQUEST OUT PROGRESS CREATED        fit a base model (REQUEST --plan: check the sources only)
   qlm source-check MAX_BYTES                  UTF-8 round trip
 
 Historical demonstrations (the closed WG-001 experiment; not the delivered QLM model or its inference):
@@ -196,6 +198,7 @@ fn main() {
         Some("block") => block::main(&args[1..]),
         Some("story") => block::story::main(&args[1..]),
         Some("acquire") => acquire::main(&args[1..]),
+        Some("fit") => fit::main(&args[1..]),
         Some("rpc" | "serve") => qlm_server::start(&args).unwrap_or_else(|e| fail(&e)),
         Some("run") => run::main(&args[1..]),
         Some("source-check") => source::main(&args[1..]),
@@ -255,6 +258,14 @@ fn main() {
             }
         }
     }
+}
+
+/// The digest that names this program in the checkpoints it writes.
+fn engine_digest() -> Result<String, String> {
+    let program = std::env::current_exe().and_then(std::fs::read);
+    program
+        .map(|bytes| qlm_format::sha256_hex(&bytes))
+        .map_err(|e| e.to_string())
 }
 
 fn fail(msg: &str) -> ! {

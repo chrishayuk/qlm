@@ -48,10 +48,8 @@ fn run(args: &[String]) -> Result<(), String> {
     })
     .map_err(|e| format!("{e:?}"))?;
     out.flush().map_err(io)?;
-    let engine =
-        qlm_format::sha256_hex(&fs::read(std::env::current_exe().map_err(io)?).map_err(io)?);
     let id = model
-        .save(Path::new(output), engine, created)
+        .save(Path::new(output), super::engine_digest()?, created)
         .map_err(|e| format!("{e:?}"))?;
     println!(
         "{}",

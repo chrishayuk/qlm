@@ -60,7 +60,8 @@ fn report(estimate: &native::Estimate) -> serde_json::Value {
         "positions":estimate.positions,
         "criterion":estimate.criterion,
         "gradient_inf":estimate.gradient_inf,
-        "converged":true,
+        "ends":estimate.ends,
+        "converged":estimate.criterion.converged(),
     })
 }
 
@@ -76,7 +77,7 @@ fn native_readout(
     let limits = limits(py, settings)?;
     let m = args.model.before_readout(args.policies).map_err(err)?;
     let estimate = py
-        .detach(|| native::readout(&m, &documents, penalties, limits, &cancelled))
+        .detach(|| native::readout(&m, &documents, penalties, limits, &cancelled, &|_| ()))
         .map_err(|e| err(format!("readout acquisition: {e:?}")))?;
     let report = crate::to_py_json(py, &report(&estimate))?;
     let w = Array2::from_shape_vec((m.width() + 1, m.v1()), estimate.parameters)
@@ -115,6 +116,7 @@ fn native_mixture(
                 &check,
                 limits,
                 &cancelled,
+                &|_| (),
             )
         })
         .map_err(|e| err(format!("mixture acquisition: {e:?}")))?;
@@ -125,6 +127,9 @@ fn native_mixture(
     let validation = json!({"nll":nll,"nll_base_alone":control,"positions":check_positions});
     crate::to_py_json(py, &json!([fitted, validation]))
 }
+
+/// This binding serves the frozen drivers, whose vocabulary held every statistics word.
+const EVERY_WORD: usize = 1;
 
 #[pyfunction]
 #[pyo3(signature=(statistics, readout, stats_limit, readout_limit))]
@@ -140,6 +145,7 @@ fn readout_corpus(
             corpus::readout(
                 &statistics,
                 &readout,
+                EVERY_WORD,
                 stats_limit,
                 readout_limit,
                 &cancelled,
@@ -161,7 +167,16 @@ fn exact_corpus(
     positions: usize,
 ) -> PyResult<Py<PyAny>> {
     let r = py
-        .detach(|| corpus::exact(&statistics, &readout, &heldout, positions, &cancelled))
+        .detach(|| {
+            corpus::exact(
+                &statistics,
+                &readout,
+                &heldout,
+                EVERY_WORD,
+                positions,
+                &cancelled,
+            )
+        })
         .map_err(corpus_error)?;
     Ok((r.vocab, r.memory, r.prefix, r.train, r.check)
         .into_pyobject(py)?

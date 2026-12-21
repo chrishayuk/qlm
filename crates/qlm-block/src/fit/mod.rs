@@ -26,6 +26,7 @@ pub mod relevance;
 pub mod story_read;
 pub mod values;
 
+pub mod base;
 pub mod corpus;
 pub mod native;
 pub mod occurrence;

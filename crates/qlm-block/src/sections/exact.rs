@@ -13,7 +13,7 @@ use crate::exact::{key_bits, ExactConfig, ExactMemory, OrderRows};
 use qlm_format::{Checkpoint, IntData, Result};
 use serde_json::{json, Value};
 
-pub(super) const NAME: &str = "exact_memory";
+pub(crate) const NAME: &str = "exact_memory";
 const FIELDS: &[&str] = &["version", "vocab", "order", "key_bits", "discount", "floor"];
 
 pub(super) fn to_section(m: &ExactMemory, out: &mut Out) -> Value {
