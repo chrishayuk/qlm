@@ -127,6 +127,12 @@ pub enum RefusalReason {
 pub enum Undecided {
     /// A saved proposal lost its support before execution.
     IneligibleResult { node: NodeId },
+    /// A saved proposal names a quantity that is no longer current, and why ([`crate::slots::not_current`]). A
+    /// superseded one stays readable as history.
+    NotCurrent {
+        node: NodeId,
+        cause: crate::slots::NotCurrentCause,
+    },
     /// Whether an equivalent held Result may stand for this application could not be decided
     /// ([`super::selection::is_eligible`]).
     Eligibility(super::selection::EligibilityError),
@@ -140,6 +146,9 @@ impl std::fmt::Display for Undecided {
         match self {
             Undecided::IneligibleResult { node } => {
                 write!(f, "Result {node} is no longer eligible")
+            }
+            Undecided::NotCurrent { node, cause } => {
+                write!(f, "quantity {node} is no longer current: {cause}")
             }
             Undecided::Eligibility(e) => write!(f, "{e}"),
             Undecided::Ambiguous { first, second } => {

@@ -488,6 +488,17 @@ fn graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries() {
             for read in &report.reads {
                 read.check().unwrap();
             }
+            // the memory's evidence names the Tokens it read
+            let exact = (report.decisions.iter()).find(|r| r.family.name() == "exact");
+            let named: Vec<_> = (exact.unwrap().terms["nodes"].as_array().unwrap().iter())
+                .map(|n| n.as_u64().unwrap() as usize)
+                .collect();
+            assert!(observed
+                .iter()
+                .map(|o| o.0)
+                .collect::<Vec<_>>()
+                .ends_with(&named));
+            assert_eq!(named.is_empty(), observed.is_empty());
             assert_eq!(lp[t].to_bits(), live.push(t as u32).unwrap().to_bits());
             let graph = live.document().graph();
             let node = *graph.token_nodes().last().unwrap();
@@ -495,6 +506,53 @@ fn graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries() {
             observed.push((node, t as u32));
         }
     }
+}
+
+/// The evidence names the Tokens the memory read. Editing one of them changes that read; editing another does not.
+#[test]
+fn only_an_edit_of_a_named_token_changes_the_exact_memorys_read() {
+    use qlm_block::compose::edit_request::GraphEditRequest;
+    let m = with_roles(false, &[], 19);
+    let model = parts(&m);
+    let c = Composition::from_sections(exact_sections(&m), &model.vocab).unwrap();
+    let end = m.end() as u32;
+    let mut live = c.session(&m, Policy::Threshold, 8).unwrap();
+    let exact = |live: &mut ComposedSession<&Model>| {
+        let (_, report) = live.next_with_evidence().unwrap();
+        let mut found = (report.decisions.into_iter()).filter(|r| r.family.name() == "exact");
+        let terms = found.next().unwrap().terms;
+        assert!(found.next().is_none());
+        (
+            terms["nodes"].clone(),
+            terms["context"].clone(),
+            terms["memory"].clone(),
+        )
+    };
+    // the two words the memory counted before END, with different words after it
+    let (seen, other) = (32, 33);
+    // a new document: no Token yet, so the context is the prefix
+    let (nodes, context, _) = exact(&mut live);
+    assert_eq!((nodes, context), (json!([]), json!([end])));
+    for t in [1, 1, seen, end] {
+        live.push(t).unwrap();
+    }
+    let at = live.document().graph().token_nodes().to_vec();
+    // the context crosses the end of the sentence
+    let before = exact(&mut live);
+    assert_eq!(before.0, json!([at[2], at[3]]));
+    assert_eq!(before.1, json!([seen, end]));
+    let set = |node, token| GraphEditRequest::TokenSet { node, token };
+    live.apply_graph_edit(set(at[0], 2)).unwrap();
+    assert_eq!(exact(&mut live), before, "a Token the memory did not read");
+    let now = live.epoch();
+    live.apply_graph_edit(set(at[2], other).at(now)).unwrap();
+    let after = exact(&mut live);
+    assert_eq!(after.0, before.0, "the same occurrences");
+    assert_eq!(after.1, json!([other, end]));
+    assert_ne!(after.2, before.2);
+    let now = live.epoch();
+    live.apply_graph_edit(set(at[2], seen).at(now)).unwrap();
+    assert_eq!(exact(&mut live), before, "undone");
 }
 
 #[test]

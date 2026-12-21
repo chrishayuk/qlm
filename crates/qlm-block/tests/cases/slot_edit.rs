@@ -565,21 +565,29 @@ fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
         s.document().graph().open_regions() > 0,
         "inside a spelled word"
     );
-    for r in [
-        s.apply_graph_edit(R::SlotSet {
-            key: fresh,
-            class,
-            value: fact.value,
-        }),
-        s.apply_graph_edit(R::SlotMove {
-            key,
-            class,
-            to_key: fresh,
-        }),
+    // every slot edit adds a version node, a clear included
+    for (named, edit) in [
+        (
+            fresh,
+            R::SlotSet {
+                key: fresh,
+                class,
+                value: fact.value,
+            },
+        ),
+        (
+            fresh,
+            R::SlotMove {
+                key,
+                class,
+                to_key: fresh,
+            },
+        ),
+        (key, R::SlotClear { key, class }),
     ] {
-        let e = r.unwrap_err();
+        let e = s.apply_graph_edit(edit).unwrap_err();
         assert!(
-            matches!(e, GraphEditError::Slot(SlotEditError::NewNodeInRegion { entity, .. }) if entity == fresh),
+            matches!(e, GraphEditError::Slot(SlotEditError::NewNodeInRegion { entity, .. }) if entity == named),
             "{e}"
         );
         assert!(e.to_string().contains(NEW_NODE_IN_REGION), "{e}");
@@ -1012,8 +1020,8 @@ fn a_relation_move_and_its_inverse_control_the_composed_read() {
         to_key: other,
     })
     .unwrap();
-    // the move is one write list: the key's version retired, one new version node on the other key
-    assert_eq!(s.document().graph().len(), count + 1);
+    // the move is one write list, a new version on each key: the key's holds nothing, the other's the value
+    assert_eq!(s.document().graph().len(), count + 2);
     assert!(address(&s, key).is_empty());
     assert_eq!(address(&s, other), old);
     assert_eq!(s.document().tokens(), words);
@@ -1370,4 +1378,170 @@ fn span_versions_charge_retirement_metadata_to_the_document_bound() {
     assert!(s.push(7).is_err());
     verify(&s);
     assert!(s.replay_difference().unwrap().is_none());
+}
+
+/// A session whose slot memory keeps two versions, after `words`.
+fn bounded(words: &[u32]) -> Session {
+    let m = model();
+    let mut cfg = config(&m);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.max_versions = 2;
+    let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
+    let mut s = session(&c, &m);
+    for &t in words {
+        s.push(t).unwrap();
+    }
+    s
+}
+
+/// Every slot edit that ends the version slot 2 of entity 7 holds, with what the slot holds after it.
+fn ending() -> [(Vec<R>, Option<u32>); 4] {
+    let set = R::SlotSet {
+        key: 7,
+        class: 2,
+        value: 11,
+    };
+    let clear = R::SlotClear { key: 7, class: 2 };
+    let moved = R::SlotMove {
+        key: 7,
+        class: 2,
+        to_key: 27,
+    };
+    [
+        (vec![set.clone()], Some(11)),
+        (vec![clear.clone()], None),
+        (vec![moved], None),
+        (vec![set, clear], None),
+    ]
+}
+
+/// The version slot 2 of entity 7 held at revision `at`.
+fn version_of_seven(s: &Session, at: u64) -> usize {
+    let g = s.document().graph();
+    let view = qlm_block::slots::SlotView::of(&g);
+    view.version_at(view.candidates(7)[0], 2, at)
+        .unwrap()
+        .unwrap()
+}
+
+/// The word slot 2 of entity 7 held as of revision 1.
+fn first_value(s: &Session) -> usize {
+    let g = s.document().graph();
+    let view = qlm_block::slots::SlotView::of(&g);
+    let source = view.candidates(7)[0];
+    view.binding_at(source, 2, 1).unwrap().unwrap().target
+}
+
+/// The nodes that depend on version `v`.
+fn readers(s: &Session, v: usize) -> Vec<usize> {
+    let g = s.document().graph();
+    let derived = g
+        .types
+        .get(qlm_block::cycle::selection::names::DERIVED_FROM)
+        .unwrap();
+    g.incoming(v, derived)
+}
+
+/// Three later spans that each write slot 2 of entity 7: past a bound of two live versions.
+fn write_past_the_bound(s: &mut Session) {
+    for value in [23, 29, 35] {
+        for t in [7, value, model().end() as u32] {
+            s.push(t).unwrap();
+        }
+    }
+    assert_eq!(entries(s)[&7][&2].value, 35);
+}
+
+/// One lifecycle for every edit of a version an observation depends on (guardian finding G-2 at e324a565): the edit
+/// succeeds, the version keeps its value as history, and each reader is no longer eligible, for a cause that names the
+/// version. Later writes past the bound never retire it, and replay is equal.
+#[test]
+fn an_edit_of_a_read_version_leaves_it_as_history_and_its_readers_ineligible() {
+    use qlm_block::cycle::selection::{ineligibility, is_eligible, Ineligible};
+    use qlm_block::slots::{NotCurrentCause, RetirementReason, SlotView, Visibility};
+    let end = model().end() as u32;
+    for (edits, holds) in ending() {
+        // the second span reads revision one of 7's slot 2: its Token depends on that version. The third moves the
+        // clock on: an edit at a version's own tick shares its revision, and the old one is then read by its node
+        let mut s = bounded(&[7, 5, end, 7, 5, 14, end, 27, 23, end]);
+        let read = version_of_seven(&s, 1);
+        let readers = readers(&s, read);
+        assert!(!readers.is_empty());
+        let old = first_value(&s);
+        {
+            let g = s.document().graph();
+            assert!(readers.iter().all(|&r| is_eligible(&g, r) == Ok(true)));
+        }
+        for edit in edits {
+            s.apply_graph_edit(edit).unwrap();
+        }
+        let held = |s: &Session| Some(entries(s).get(&7)?.get(&2)?.value);
+        assert_eq!(held(&s), holds);
+        {
+            let g = s.document().graph();
+            let superseded = Ineligible::Source {
+                node: read,
+                cause: NotCurrentCause::Superseded,
+            };
+            for &r in &readers {
+                assert_eq!(ineligibility(&g, r), Ok(Some(superseded)));
+            }
+            // emptied by an intervention is not the same as never bound
+            let view = SlotView::of(&g);
+            let now = view
+                .visibility_at(view.candidates(7)[0], 2, u64::MAX)
+                .unwrap();
+            match holds {
+                Some(_) => assert!(matches!(now, Visibility::Live(_))),
+                None => assert!(matches!(
+                    now,
+                    Visibility::Retired {
+                        reason: RetirementReason::Intervention,
+                        at_token: None,
+                        ..
+                    }
+                )),
+            }
+        }
+        assert_eq!(first_value(&s), old, "readable as of its revision");
+        assert!(s.replay_difference().unwrap().is_none());
+        write_past_the_bound(&mut s);
+        assert_eq!(
+            first_value(&s),
+            old,
+            "the span policy keeps a pinned version"
+        );
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}
+
+/// The control: a version nothing depends on takes the same edits, and is the one the span policy retires at the
+/// bound.
+#[test]
+fn an_edited_version_nothing_depends_on_retires_at_the_bound() {
+    use qlm_block::slots::{RetirementReason, SlotView, Visibility};
+    let end = model().end() as u32;
+    for (edits, _) in ending() {
+        let mut s = bounded(&[7, 5, end]);
+        assert!(readers(&s, version_of_seven(&s, 1)).is_empty());
+        for edit in edits {
+            s.apply_graph_edit(edit).unwrap();
+        }
+        write_past_the_bound(&mut s);
+        {
+            let g = s.document().graph();
+            let view = SlotView::of(&g);
+            assert!(matches!(
+                view.visibility_at(view.candidates(7)[0], 2, 2).unwrap(),
+                Visibility::Retired {
+                    revision: 2,
+                    reason: RetirementReason::VersionBudget,
+                    ..
+                }
+            ));
+        }
+        assert!(s.replay_difference().unwrap().is_none());
+    }
 }

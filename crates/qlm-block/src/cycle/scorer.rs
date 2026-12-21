@@ -134,6 +134,11 @@ pub enum ScorerError {
     IneligibleResult {
         node: qlm_wgraph::basics::NodeId,
     },
+    /// A derivation's quantity that is no longer current ([`crate::slots::not_current`]): history, never an operand.
+    NotCurrent {
+        node: qlm_wgraph::basics::NodeId,
+        cause: crate::slots::NotCurrentCause,
+    },
     Eligibility(super::selection::EligibilityError),
     /// The supplied library could not resolve the capability candidates.
     Candidates(String),
@@ -167,6 +172,9 @@ impl std::fmt::Display for ScorerError {
         match self {
             ScorerError::IneligibleResult { node } => {
                 write!(f, "Result {node} is no longer eligible")
+            }
+            ScorerError::NotCurrent { node, cause } => {
+                write!(f, "quantity {node} is no longer current: {cause}")
             }
             ScorerError::Eligibility(e) => write!(f, "{e}"),
             ScorerError::Count { got, want, when } => {

@@ -3,7 +3,7 @@ use cycle_support::*;
 use qlm_alu::Value;
 use qlm_block::cycle::*;
 use qlm_block::invoke::{BindTable, Bindings};
-use qlm_wgraph::NodeKind;
+use qlm_wgraph::{basics::NodeId, Graph, NodeKind};
 
 #[test]
 fn saved_proposals_cannot_consume_expired_support() {
@@ -238,4 +238,171 @@ fn one_expired_branch_does_not_abort_its_live_sibling() {
     assert!(
         matches!(out.completeness,Completeness::Cut(ref cuts) if cuts.contains(&CutBy::Undecided{refused:1}))
     );
+}
+
+/// Guardian finding G-1 at e324a565: a proposal saved before a mention was edited names a version that is no longer
+/// current. It is refused, typed, before any work and with nothing written, as are proposing from it and scoring
+/// it. The version an edit put in its place, and a derivation that never read it, are as they were.
+#[test]
+fn saved_proposals_cannot_consume_a_superseded_mention() {
+    use qlm_block::capability_address::{fit_capability_address, CapabilityRecord};
+    use qlm_block::invoke::{invoke_step, InvokeConfig, Operand};
+    use qlm_block::slots::{is_current, supersede, NotCurrentCause};
+    let caps = caps(&["arithmetic.add"]);
+    let alu = alu();
+    let score = uniform(1);
+    let bind = BindTable::new(0.5).unwrap();
+    let bounds = config(2, 4, Bindings::Distinct).step;
+    let record = CapabilityRecord {
+        capability: caps[0].id,
+        features: vec!["state:quantities=2".into()],
+    };
+    let table = fit_capability_address(&[record], 0.5, &["state".into()]).unwrap();
+    for binding in [
+        Binding::Exhaustive {
+            bound: None,
+            scorer: &score,
+        },
+        Binding::Counted {
+            address: &score,
+            bind: &bind,
+            extra: None,
+        },
+    ] {
+        let transform = InvokeTransform {
+            caps: &caps,
+            binding,
+            alu: &alu,
+        };
+        let (mut g, t) = graph();
+        let [old, other, third] = [3, 4, 5].map(|v| quantity(&mut g, &t, v));
+        let over = |a, b| Partial {
+            inputs: vec![a, b],
+            initial: vec![None; 2],
+            constants: vec![],
+            steps: vec![],
+            log_score: 0.0,
+        };
+        let (at, independent) = (over(old, other), over(other, third));
+        let propose =
+            |g: &qlm_wgraph::Graph, at: &Partial| transform.propose(g, &t, at, &bounds, 10000);
+        let saved = propose(&g, &at).unwrap().proposals.remove(0);
+        let unaffected = propose(&g, &independent).unwrap().proposals;
+        let new = quantity(&mut g, &t, 6);
+        apply_writes(
+            &mut g,
+            None,
+            &[supersede(Place::Node(old), Place::Node(new))],
+        )
+        .unwrap();
+        assert!(!is_current(&g, old) && is_current(&g, new));
+        let cause = NotCurrentCause::Superseded;
+        let before = fingerprint(&g);
+        let err = transform
+            .apply(&mut g, &t, &at, &saved, &bounds, 10000)
+            .unwrap_err();
+        assert_eq!(err.work, 0);
+        assert_eq!(
+            err.reason,
+            RefusalReason::Undecided(Undecided::NotCurrent { node: old, cause })
+        );
+        let stale = ScorerError::NotCurrent { node: old, cause };
+        assert_eq!(
+            propose(&g, &at).err(),
+            Some(TransformError::Scorer(stale.clone()))
+        );
+        assert_eq!(
+            table.score_partial(&g, &t.quantity, None, &at, &caps),
+            Err(stale.clone())
+        );
+        // the standalone step refuses an operand its caller kept, too
+        let kept = [old, other].map(|node| Operand {
+            node,
+            feats: vec![],
+        });
+        let step = InvokeConfig {
+            top_caps: 1,
+            max_operands: 2,
+            max_bindings: 2,
+            bindings: Bindings::Distinct,
+            require: None,
+            write: false,
+        };
+        let refused = invoke_step(
+            &mut g,
+            &t.quantity,
+            other,
+            &caps,
+            &[0.0],
+            &bind,
+            &kept,
+            &step,
+            &alu,
+        )
+        .unwrap_err();
+        assert!(refused.contains(&stale.to_string()), "{refused}");
+        assert_eq!(fingerprint(&g), before);
+        assert_eq!(value(&g, &t, old), Some(3), "history stays readable");
+        // controls: a derivation that never read it proposes what it did, and the new version is an operand
+        assert_eq!(propose(&g, &independent).unwrap().proposals, unaffected);
+        let applied = transform
+            .apply(&mut g, &t, &over(new, other), &saved, &bounds, 10000)
+            .unwrap();
+        assert_eq!(value(&g, &t, applied.results[0]), Some(10));
+    }
+}
+
+/// A problem quantity an edit superseded is one fault of the search's arguments: refused once, before any depth, with
+/// nothing written. It was N undecided cuts, one per extension it was offered to.
+#[test]
+fn a_search_over_a_superseded_input_is_refused_at_its_start() {
+    use qlm_block::slots::{supersede, NotCurrentCause};
+    let caps = caps(&["arithmetic.add"]);
+    let alu = alu();
+    let score = uniform(1);
+    let transform = InvokeTransform {
+        caps: &caps,
+        alu: &alu,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &score,
+        },
+    };
+    let goal = |_: &Graph, _: &CycleTypes, _: &[NodeId], _: &Partial| Verdict::Accept;
+    let search = |g: &mut Graph, t: &CycleTypes, inputs: &[NodeId], constants: &[NodeId]| {
+        let cfg = config(1, 32, Bindings::Distinct);
+        run_cycle(
+            g,
+            t,
+            None,
+            inputs,
+            constants,
+            &[&transform],
+            &goal,
+            &cfg,
+            None,
+        )
+    };
+    let (mut g, t) = graph();
+    let [old, other, new] = [3, 4, 6].map(|v| quantity(&mut g, &t, v));
+    apply_writes(
+        &mut g,
+        None,
+        &[supersede(Place::Node(old), Place::Node(new))],
+    )
+    .unwrap();
+    let before = fingerprint(&g);
+    for (inputs, constants) in [(vec![old, other], vec![]), (vec![other], vec![old])] {
+        assert_eq!(
+            search(&mut g, &t, &inputs, &constants).unwrap_err(),
+            CycleError::Config(ConfigError::NotCurrent {
+                node: old,
+                cause: NotCurrentCause::Superseded
+            })
+        );
+        assert_eq!(fingerprint(&g), before);
+    }
+    // the control: its new version is an input like any other
+    let out = search(&mut g, &t, &[new, other], &[]).unwrap();
+    assert_eq!(out.status, Status::Reached);
 }
