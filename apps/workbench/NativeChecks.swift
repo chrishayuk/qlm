@@ -155,6 +155,23 @@ extension NativeChecks {
               longer.marked.components(separatedBy:"〈end〉").count == 3 else { throw RPCError(message:"The second sentence differs.") }
         try direct(cli,local,longer)
         print("Two sentences:",longer.marked.debugDescription)
+        // Sampled: the engine draws with the seeded numbers. The CLI, a repeat and every later token must agree.
+        let draw = Sampling(temperature:0.8,seed:1)
+        let drawn = try await worker.generate(input:relation,prompt:relation,limit:20,sampling:draw)
+        try direct(cli,local,drawn)
+        let repeated = try await worker.generate(input:relation,prompt:relation,limit:20,sampling:draw)
+        guard repeated.digest == drawn.digest else { throw RPCError(message:"A seed did not repeat.") }
+        for index in drawn.ids.indices {
+            guard try await worker.step(index,of:drawn).basis?.ids.first == drawn.ids[index] else {
+                throw RPCError(message:"Sampled token \(index + 1) was not reproduced.")
+            }
+        }
+        var others = Set<Data>()
+        for seed in 2...6 {
+            others.insert(try await worker.generate(input:relation,prompt:relation,limit:20,sampling:Sampling(temperature:1.5,seed:seed)).digest)
+        }
+        guard others.count > 1 else { throw RPCError(message:"The seed has no effect.") }
+        print("Sampled:",drawn.marked.debugDescription,"tokens",drawn.ids.count,"· distinct replies from 5 seeds",others.count)
         for (text,count) in [("hi",65),(String(repeating:"a",count:4097),1)] {
             do {
                 _ = try await worker.generate(input:text,prompt:text,limit:count)
@@ -175,7 +192,7 @@ extension NativeChecks {
         task.standardOutput = output
         try task.run()
         defer { if task.isRunning { task.terminate() } }
-        let request: [String:Any] = ["prompt":turn.prompt,"max_tokens":turn.limit,"ends":turn.ends,"distribution":true]
+        let request: [String:Any] = Sampling.request(turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling)
         try input.fileHandleForWriting.write(contentsOf:LocalTurn.canonical(request) + Data([10]))
         try input.fileHandleForWriting.close()
         let lines = output.fileHandleForReading.readDataToEndOfFile().split(separator:10)
@@ -187,7 +204,7 @@ extension NativeChecks {
               let row = try JSONSerialization.jsonObject(with:lines[1]) as? [String:Any] else {
             throw RPCError(message:"Local CLI failed.")
         }
-        let expected = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,model:model,answer:row)
+        let expected = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling,model:model,answer:row)
         guard turn.digest == expected.digest else { throw RPCError(message:"CLI answer differs.") }
     }
 

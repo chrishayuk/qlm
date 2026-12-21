@@ -285,11 +285,48 @@ struct LocalCheckpoint {
     }
 }
 
+// The app supplies the random numbers. The engine draws every word with them.
+struct Sampling: Equatable, Sendable {
+    static let top = 40
+    let temperature: Double
+    let seed: Int
+    // Numbers already used by earlier tokens of the same reply.
+    var skip = 0
+
+    var label: String { "Sampled · temperature \(temperature.formatted(.number.precision(.fractionLength(1)))) · top \(Self.top) · seed \(seed)" }
+
+    // SplitMix64: a fixed seed always gives the same numbers, each at least 0 and below 1.
+    func uniforms(_ count: Int) -> [Double] {
+        var state = UInt64(bitPattern:Int64(seed))
+        return Array((0..<(skip + count)).map { _ in
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return Double((z ^ (z >> 31)) >> 11) * 0x1p-53
+        }.dropFirst(skip))
+    }
+
+    static func request(_ prompt: String, limit: Int, ends: Int, sampling: Sampling?) -> [String:Any] {
+        var params: [String:Any] = ["prompt":prompt,"max_tokens":limit,"ends":ends,"distribution":true]
+        if let sampling { params["sample"] = ["temperature":sampling.temperature,"top":top,"uniforms":sampling.uniforms(limit)] as [String:Any] }
+        return params
+    }
+
+    // The engine must report the settings that were asked for.
+    static func matches(_ reported: Any?, _ asked: Sampling?) -> Bool {
+        guard let asked else { return reported is NSNull }
+        guard let row = reported as? [String:Any] else { return false }
+        return row["temperature"] as? Double == asked.temperature && row["top"] as? Int == top
+    }
+}
+
 struct LocalTurn: Identifiable {
     let id = UUID()
     let input, prompt: String
     let limit: Int
     let ends: Int
+    let sampling: Sampling?
     let text: String
     let promptIDs, ids: [Int]
     let unknownPositions: [Int]?
@@ -324,7 +361,7 @@ struct LocalTurn: Identifiable {
     // The first token closed the sentence that was typed, and one END was allowed.
     var closedInput: Bool { firstEnd && ids.count == 1 && ends == 1 }
 
-    init(input: String, prompt: String, limit: Int, ends: Int, model: LocalCheckpoint,
+    init(input: String, prompt: String, limit: Int, ends: Int, sampling: Sampling? = nil, model: LocalCheckpoint,
          answer: [String:Any]) throws {
         if let error = answer["error"] as? String { throw RPCError(message:error) }
         guard let ids = answer["ids"] as? [Int], ids.count <= limit,
@@ -340,6 +377,7 @@ struct LocalTurn: Identifiable {
         self.prompt = prompt
         self.limit = limit
         self.ends = ends
+        self.sampling = sampling
         self.ids = ids
         self.text = text
         promptIDs = encoded
@@ -372,22 +410,22 @@ struct LocalTurn: Identifiable {
 }
 
 extension Worker {
-    func generate(input: String, prompt: String, limit: Int, ends: Int = 1) throws -> LocalTurn {
+    func generate(input: String, prompt: String, limit: Int, ends: Int = 1, sampling: Sampling? = nil) throws -> LocalTurn {
         guard let local, (0...64).contains(limit), (1...3).contains(ends), limit <= local.budget,
               !input.isEmpty, prompt.utf8.count <= PreviewLimits.promptBytes else {
             throw RPCError(message:"Check the token limit and the 4096-byte transcript limit.")
         }
         _ = try start()
         do {
-            let data = try exchange("session.open",["prompt":prompt,"max_tokens":limit,"ends":ends,"distribution":true])
+            let data = try exchange("session.open",Sampling.request(prompt,limit:limit,ends:ends,sampling:sampling))
             guard let envelope = try JSONSerialization.jsonObject(with:data) as? [String:Any],
                   let result = envelope["result"] as? [String:Any], let session = result["session"] as? Int,
                   let answer = result["answer"] as? [String:Any],
                   let settings = answer["settings"] as? [String:Any],
                   settings["max_tokens"] as? Int == limit,
                   settings["ends"] as? Int == ends, settings["close"] as? Bool == false,
-                  settings["sample"] is NSNull, settings["derivations"] as? Bool == false else { throw RPCError(message:"Unexpected session response.") }
-            let turn = try LocalTurn(input:input,prompt:prompt,limit:limit,ends:ends,model:local,answer:answer)
+                  Sampling.matches(settings["sample"],sampling), settings["derivations"] as? Bool == false else { throw RPCError(message:"Unexpected session response.") }
+            let turn = try LocalTurn(input:input,prompt:prompt,limit:limit,ends:ends,sampling:sampling,model:local,answer:answer)
             struct Replay: Decodable { let replay_equal: Bool }
             let replay: Replay = try request("session.replay",["session":session])
             guard replay.replay_equal else { throw RPCError(message:"Session replay differs.") }

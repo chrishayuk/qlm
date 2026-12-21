@@ -204,11 +204,11 @@ extension Worker {
         let name = label(turn.ids[index])
         if index == 0 { return TurnStep(id:0,label:name,reads:turn.reads,basis:turn) }
         _ = try start()
-        let opened = try object("session.open",["prompt":turn.prompt,"max_tokens":turn.limit,"ends":turn.ends,"distribution":true])
+        let opened = try object("session.open",Sampling.request(turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling))
         guard let session = opened["session"] as? Int, let answer = opened["answer"] as? [String:Any] else {
             throw RPCError(message:"Unexpected session response.")
         }
-        let again = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,model:local,answer:answer)
+        let again = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling,model:local,answer:answer)
         guard again.digest == turn.digest else { throw RPCError(message:"The turn was not reproduced, so its later tokens are not shown.") }
         let evidence = try object("graph.explain",["session":session,"position":turn.promptIDs.count + index])
         _ = try exchange("session.close",["session":session])
@@ -218,8 +218,10 @@ extension Worker {
         let prefix = ([turn.prompt] + earlier.map { $0 == turn.end ? "\n" : label($0) }).joined(separator:" ")
         let left = turn.ends - earlier.filter { $0 == turn.end }.count
         guard prefix.utf8.count <= PreviewLimits.promptBytes else { return TurnStep(id:index,label:name,reads:reads,basis:nil) }
-        let rerun = try object("model.run",["prompt":prefix,"max_tokens":turn.limit - index,"ends":left,"distribution":true])
-        let basis = try LocalTurn(input:turn.input,prompt:prefix,limit:turn.limit - index,ends:left,model:local,answer:rerun)
+        // Each token uses one random number, so the rest of the reply starts at its own.
+        let rest = turn.sampling.map { Sampling(temperature:$0.temperature,seed:$0.seed,skip:$0.skip + index) }
+        let rerun = try object("model.run",Sampling.request(prefix,limit:turn.limit - index,ends:left,sampling:rest))
+        let basis = try LocalTurn(input:turn.input,prompt:prefix,limit:turn.limit - index,ends:left,sampling:rest,model:local,answer:rerun)
         let same = basis.promptIDs == turn.promptIDs + earlier && basis.ids == Array(turn.ids[index...])
             && basis.end == turn.end && basis.words == turn.words
         guard same, try LocalTurn.canonical(evidence) == basis.evidence else {
@@ -231,8 +233,9 @@ extension Worker {
     func removing(_ pointer: ReadPointer, from turn: LocalTurn) throws -> LinkEffect {
         guard let link = pointer.link else { throw RPCError(message:"This read has no removable link.") }
         _ = try start()
-        let data = try exchange("model.run",["prompt":turn.prompt,"max_tokens":turn.limit,"ends":turn.ends,"distribution":true,
-                                             "edits":[link.edit]])
+        var params = Sampling.request(turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling)
+        params["edits"] = [link.edit]
+        let data = try exchange("model.run",params)
         guard let envelope = try JSONSerialization.jsonObject(with:data) as? [String:Any],
               let answer = envelope["result"] as? [String:Any] else { throw RPCError(message:"Missing engine result.") }
         return try LinkEffect(turn:turn,pointer:pointer,words:turn.words,end:turn.end,answer:answer)

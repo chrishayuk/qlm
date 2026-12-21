@@ -15,6 +15,9 @@ struct LocalPlayground: View {
     @State private var status = ""
     @State private var limit = 40
     @State private var ends = 1
+    @State private var sampled = false
+    @State private var tenths = 8
+    @State private var seed = 1
     @State private var budget = 1024
     @State private var history = true
     @State private var job: Task<Void,Never>?
@@ -101,6 +104,7 @@ struct LocalPlayground: View {
                             Text(turn.input).lineLimit(3)
                             Text(turn.limit == 0 ? "Context only" : turn.marked)
                                 .foregroundStyle(ice).lineLimit(8)
+                            if let sampling = turn.sampling { Text(verbatim:sampling.label).font(.caption).foregroundStyle(.secondary) }
                             if turn.closedInput {
                                 Text("The model ended your sentence and stopped. Choose 2 sentences to let it go on.")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -115,6 +119,19 @@ struct LocalPlayground: View {
                             .frame(minWidth:400,maxWidth:.infinity,maxHeight:.infinity)
                     }
                 }
+                HStack {
+                    Picker("Next word",selection:$sampled) {
+                        Text("Most likely word").tag(false)
+                        Text("Sampled").tag(true)
+                    }.fixedSize().help("The engine chooses every word in both cases.")
+                    if sampled {
+                        Stepper("Temperature \((Double(tenths) / 10).formatted(.number.precision(.fractionLength(1))))",value:$tenths,in:1...15).fixedSize()
+                        Stepper("Seed \(seed)",value:$seed,in:1...9999).fixedSize()
+                        Text("The same input, temperature and seed give the same reply. Change the seed for another.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }.disabled(busy)
                 HStack {
                     TextField("Say something…",text:$draft,axis:.vertical).lineLimit(1...4).focused($composing)
                         .textFieldStyle(.roundedBorder).disabled(busy)
@@ -252,6 +269,7 @@ struct LocalPlayground: View {
             return
         }
         let input = draft, request = prompt, sentences = ends
+        let sampling = sampled && count > 0 ? Sampling(temperature:Double(tenths) / 10,seed:seed) : nil
         status = "Running…"
         job = Task { @MainActor in
             defer {
@@ -261,7 +279,7 @@ struct LocalPlayground: View {
             }
             do {
                 let turn = try await current.cancellable {
-                    try await current.generate(input:input,prompt:request,limit:count,ends:sentences)
+                    try await current.generate(input:input,prompt:request,limit:count,ends:sentences,sampling:sampling)
                 }
                 try Task.checkCancellation()
                 let retained = turns.reduce(0) { $0 + $1.evidence.count + $1.distribution.count }
@@ -288,7 +306,7 @@ struct LocalPlayground: View {
                 for (index,turn) in turns.enumerated() {
                     try Task.checkCancellation()
                     let replay = try await current.cancellable {
-                        try await current.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends)
+                        try await current.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling)
                     }
                     guard turn.digest == replay.digest else {
                         throw RPCError(message:"Cold replay differs at turn \(index+1).")

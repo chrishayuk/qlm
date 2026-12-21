@@ -13,7 +13,7 @@ struct TurnReadsView: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
-            Text("Choose a generated token. The figure is the probability the model gave it.").foregroundStyle(.secondary)
+            Text("Choose a generated token. The figure is the probability the model gave it" + (turn.sampling == nil ? "." : ", before the temperature and the limit to the \(Sampling.top) most likely words.")).foregroundStyle(.secondary)
             LazyVGrid(columns:[GridItem(.adaptive(minimum:92),spacing:6)],alignment:.leading,spacing:6) {
                 ForEach(turn.ids.indices,id:\.self) { chip($0) }
             }

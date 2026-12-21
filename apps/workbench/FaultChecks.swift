@@ -144,6 +144,14 @@ import Foundation
         await shared.stop()
         try? FileManager.default.removeItem(at:hold.deletingLastPathComponent().deletingLastPathComponent())
 
+        let draws = Sampling(temperature:0.8,seed:0).uniforms(64)
+        check("random numbers follow SplitMix64 and continue after a skip",
+              draws[0] == Double(UInt64(0xE220A8397B1DCDAF) >> 11) * 0x1p-53 && draws.allSatisfy { (0..<1).contains($0) }
+              && Sampling(temperature:0.8,seed:0,skip:5).uniforms(3) == Array(draws[5..<8]),"\(draws[0])")
+        check("sampling settings must match the request",Sampling.matches(NSNull(),nil) && !Sampling.matches(NSNull(),Sampling(temperature:0.8,seed:1))
+              && Sampling.matches(["temperature":0.8,"top":40] as [String:Any],Sampling(temperature:0.8,seed:1))
+              && !Sampling.matches(["temperature":0.7,"top":40] as [String:Any],Sampling(temperature:0.8,seed:1)),"")
+
         // Checkpoint discovery reads manifests only.
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("qlm-scan-" + UUID().uuidString)
         func place(_ path: String, _ manifest: String, age: TimeInterval) throws {
