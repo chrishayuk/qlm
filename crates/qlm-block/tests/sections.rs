@@ -8,7 +8,7 @@
 //!   vocabulary, dtypes or mask values, an inconsistent composition, a write without provenance
 //!   or over an existing section.
 
-use qlm_block::sections::{self, CompositionStage as St, FEATURES};
+use qlm_block::sections::{self, CompositionStage as St, EntryPoint, FEATURES};
 use qlm_block::*;
 use qlm_format::{Array, Checkpoint};
 use serde_json::{json, Value};
@@ -494,7 +494,7 @@ fn write_all(t: &Tmp, name: &str, s: &Sections, created: &str) -> (PathBuf, Stri
     if s.composition.is_empty() {
         prov.remove("composition");
     }
-    let id = sections::write(&b, &out, s, &prov, &[], created).unwrap();
+    let id = sections::write(&b, &out, s, &prov, &[], EntryPoint::PythonBinding, created).unwrap();
     (out, id)
 }
 
@@ -574,6 +574,7 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
         &real,
         &provenance(&real),
         &[],
+        EntryPoint::PythonBinding,
         "now",
     )
     .unwrap_err()
@@ -611,6 +612,7 @@ fn checkpoints_without_sections_are_unchanged() {
         &Sections::default(),
         &BTreeMap::new(),
         &[],
+        EntryPoint::PythonBinding,
         "now"
     )
     .is_err());
@@ -889,26 +891,71 @@ fn writes_need_provenance_and_a_fresh_base() {
     let s = all(false);
     let mut prov = provenance(&s);
     prov.remove("slots");
-    let e = sections::write(&b, t.0.join("a"), &s, &prov, &[], "now").unwrap_err();
+    let e = sections::write(
+        &b,
+        t.0.join("a"),
+        &s,
+        &prov,
+        &[],
+        EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap_err();
     assert!(
         e.to_string().contains("no provenance for section slots"),
         "{e}"
     );
     let mut prov = provenance(&s);
     prov.insert("slots".into(), json!({"writer": "x"}));
-    assert!(sections::write(&b, t.0.join("b"), &s, &prov, &[], "now").is_err());
+    assert!(sections::write(
+        &b,
+        t.0.join("b"),
+        &s,
+        &prov,
+        &[],
+        EntryPoint::PythonBinding,
+        "now"
+    )
+    .is_err());
     let mut prov = provenance(&s);
     prov.insert("other".into(), json!({"writer": "x", "sources": []}));
-    assert!(sections::write(&b, t.0.join("c"), &s, &prov, &[], "now").is_err());
+    assert!(sections::write(
+        &b,
+        t.0.join("c"),
+        &s,
+        &prov,
+        &[],
+        EntryPoint::PythonBinding,
+        "now"
+    )
+    .is_err());
     // sections on a checkpoint that has them already
     let (p, _) = write_all(&t, "d", &s, "now");
     let ck = Checkpoint::open(&p).unwrap();
-    let e = sections::write(&ck, t.0.join("e"), &s, &provenance(&s), &[], "now").unwrap_err();
+    let e = sections::write(
+        &ck,
+        t.0.join("e"),
+        &s,
+        &provenance(&s),
+        &[],
+        EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("already has"), "{e}");
     // inconsistent sections: an exact memory without its composition
     let mut s2 = all(false);
     s2.mixture.as_mut().unwrap().exact = None;
-    assert!(sections::write(&b, t.0.join("f"), &s2, &provenance(&s2), &[], "now").is_err());
+    assert!(sections::write(
+        &b,
+        t.0.join("f"),
+        &s2,
+        &provenance(&s2),
+        &[],
+        EntryPoint::PythonBinding,
+        "now"
+    )
+    .is_err());
     // a section over another vocabulary
     let mut c = slots(false);
     c.config.slot_of.push(0);
@@ -919,14 +966,32 @@ fn writes_need_provenance_and_a_fresh_base() {
         composition: vec![St::Slots],
         ..Default::default()
     };
-    let e = sections::write(&b, t.0.join("g"), &s3, &provenance(&s3), &[], "now").unwrap_err();
+    let e = sections::write(
+        &b,
+        t.0.join("g"),
+        &s3,
+        &provenance(&s3),
+        &[],
+        EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("outcomes"), "{e}");
     // a capability address without the library, or naming a capability the library does not hold
     let s4 = Sections {
         capability_address: Some(address()),
         ..Default::default()
     };
-    let e = sections::write(&b, t.0.join("h"), &s4, &provenance(&s4), &[], "now").unwrap_err();
+    let e = sections::write(
+        &b,
+        t.0.join("h"),
+        &s4,
+        &provenance(&s4),
+        &[],
+        EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap_err();
     assert!(
         e.to_string().contains("without the capabilities section"),
         "{e}"
@@ -935,7 +1000,16 @@ fn writes_need_provenance_and_a_fresh_base() {
         capabilities: Some(ModelLibrary::new(store().0).unwrap()),
         ..s4
     };
-    let e = sections::write(&b, t.0.join("i"), &s5, &provenance(&s5), &[], "now").unwrap_err();
+    let e = sections::write(
+        &b,
+        t.0.join("i"),
+        &s5,
+        &provenance(&s5),
+        &[],
+        EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap_err();
     assert!(
         e.to_string().contains("not in the capabilities section"),
         "{e}"
@@ -1098,9 +1172,22 @@ fn a_copy_with_sections_replaced_keeps_everything_else() {
     let out = t.0.join("copy");
     let mut prov = given(&["read_policy", "read_templates"]);
     prov.insert("spell".into(), json!({"audit": {"fitted": "no"}}));
-    let id = sections::replace(&parent, &out, &new, &prov, Some("a label"), "now").unwrap();
+    let id = sections::replace(
+        &parent,
+        &out,
+        &new,
+        &prov,
+        Some("a label"),
+        EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap();
     let ck = Checkpoint::open(&out).unwrap();
     assert!(ck.id == id && id != pid);
+    for written in [&parent, &ck] {
+        let by = EntryPoint::PythonBinding.name();
+        assert_eq!(written.provenance()["entry_point"], by);
+    }
     let want = Sections {
         read_policy: new.read_policy.clone(),
         read_templates: new.read_templates.clone(),
@@ -1146,7 +1233,16 @@ fn a_copy_with_sections_replaced_keeps_everything_else() {
         read_templates: Some(read_templates()),
         ..Default::default()
     };
-    sections::replace(&ck, &again, &same, &given(&["read_templates"]), None, "now").unwrap();
+    sections::replace(
+        &ck,
+        &again,
+        &same,
+        &given(&["read_templates"]),
+        None,
+        EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap();
     let c2 = Checkpoint::open(&again).unwrap();
     assert_eq!(entries(&c2), entries(&ck));
     assert_eq!(c2.manifest["config"], ck.manifest["config"]);
@@ -1154,7 +1250,16 @@ fn a_copy_with_sections_replaced_keeps_everything_else() {
 
     // the whole must still hold together, and the sources be given
     let refused = |s: &Sections, p: &[&str], want: &str| {
-        let e = sections::replace(&parent, t.0.join("no"), s, &given(p), None, "now").unwrap_err();
+        let e = sections::replace(
+            &parent,
+            t.0.join("no"),
+            s,
+            &given(p),
+            None,
+            EntryPoint::PythonBinding,
+            "now",
+        )
+        .unwrap_err();
         assert!(e.to_string().contains(want), "{want}: {e}");
         assert!(!t.0.join("no").exists());
     };

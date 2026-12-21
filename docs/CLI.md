@@ -69,6 +69,22 @@ Ctrl-C stops the fit with a refusal that names the stage, and leaves no output f
 at the next row or evaluation. The embedding, relevance and exact memory stages finish first. A second Ctrl-C ends the
 process at once.
 
+### Count a finished base's exact memory from another text
+
+A request with a `parent` takes a finished base instead of fitting one. It counts the exact memory from the splits in
+`text`, fits the two mixture weights on `heldout` and saves a new checkpoint. Everything else is the parent's. The
+command and `--plan` are the same. Start from [its example](examples/fit-recount-request.json).
+
+* **Parent.** `path` and the `id` you expect it to have. It must be a format 3 checkpoint whose composition is
+  `["exact_memory"]`. A stage over the memory was fitted to the memory this replaces, so such a parent is refused.
+* **Settings.** The memory's order, discount and floor and the mixture's floor are the parent's. The request cannot
+  state them.
+* **Vocabulary.** The parent's. A word it does not hold is read as `<unk>`. The plan gives each split's `words` and
+  `unknown`.
+* **Documents.** Every document of every split counts, in the order given. None may also be in `heldout`.
+
+The text is encoded as it is read. Ctrl-C stops this request while it reads, while it counts and while it fits.
+
 ## Read a prediction
 
 The first output line is a header. Keep `engine_revision` and `checkpoint_id`

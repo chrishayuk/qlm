@@ -1,6 +1,7 @@
-//! Fit a base model from prepared text. The request file declares every source, setting and budget.
+//! Fit a base model from prepared text, or count a finished one's exact memory again from another text. The request file
+//! declares which, with every source, setting and budget.
 use crate::interrupt;
-use qlm_api::base::{fit, Event, Prepared, Refusal, Stage};
+use qlm_api::base::{Event, Product, Refusal, Stage, Task};
 use qlm_block::sections::EntryPoint;
 use serde_json::{json, Value};
 use std::{cell::RefCell, fs, io::Write, path::Path, time::Instant};
@@ -23,8 +24,8 @@ fn run(args: &[String]) -> Result<(), String> {
     let request = |path: &String| fs::read(path).map_err(|e| format!("{path}: {e}"));
     match args {
         [path, flag] if flag == PLAN => {
-            let prepared = Prepared::new(&request(path)?, &interrupt::requested).map_err(text)?;
-            println!("{}", prepared.summary());
+            let task = Task::new(&request(path)?, &interrupt::requested).map_err(text)?;
+            println!("{}", task.summary());
             Ok(())
         }
         [path, out, progress, created] => train(&request(path)?, Path::new(out), progress, created),
@@ -101,13 +102,18 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
         error: None,
     });
     let model = || -> Result<(Value, String), Stopped> {
-        let prepared = Prepared::new(request, &interrupt::requested)?;
-        let corpus = prepared.summary();
+        let task = Task::new(request, &interrupt::requested)?;
+        let corpus = task.summary();
         let row = json!({"event": "done", "result": corpus.clone()});
         log.borrow_mut().line(Stage::Corpus.name(), row);
         let observe = |stage, event| log.borrow_mut().event(stage, event);
-        let fitted = fit(prepared, &interrupt::requested, &observe)?;
-        let id = fitted.save(out, EntryPoint::FitCommand, engine.clone(), created)?;
+        let fitted = task.fit(&interrupt::requested, &observe)?;
+        let by = match fitted {
+            Product::Base(_) => EntryPoint::FitCommand,
+            Product::Recount(_) => EntryPoint::RecountCommand,
+        };
+        let id = fitted.save(out, by, engine.clone(), created)?;
+        drop(fitted);
         // the model that was written, as a later process will read it
         qlm_api::load(&out.to_string_lossy(), 1).map_err(|e| Stopped {
             event: "refused",

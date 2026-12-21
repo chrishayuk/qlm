@@ -14,7 +14,7 @@ mod common;
 
 use qlm_block::bench_data;
 use qlm_block::compose::*;
-use qlm_block::sections::{self, CompositionStage as St};
+use qlm_block::sections::{self, CompositionStage as St, EntryPoint};
 use qlm_block::spell::SpellParams;
 use qlm_block::DerivationPolicy;
 use qlm_block::*;
@@ -266,7 +266,7 @@ fn write(c: &Composition, m: &Model, tag: &str) -> (Tmp, PathBuf) {
         .collect();
     let out = t.0.join("ck");
     let b = Checkpoint::open(&base).unwrap();
-    sections::write(&b, &out, &s, &prov, &[], "now").unwrap();
+    sections::write(&b, &out, &s, &prov, &[], EntryPoint::PythonBinding, "now").unwrap();
     (t, out)
 }
 

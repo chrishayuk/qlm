@@ -12,7 +12,7 @@ pub struct Prepared {
     pub(super) exact: corpus::ExactCorpus,
 }
 
-fn positions(docs: &[Vec<Vec<u32>>]) -> usize {
+pub(super) fn positions(docs: &[Vec<Vec<u32>>]) -> usize {
     docs.iter().flatten().map(|s| s.len() + 1).sum()
 }
 

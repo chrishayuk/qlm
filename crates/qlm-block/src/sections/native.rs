@@ -4,12 +4,12 @@
 //! [`qlm_format::write_native`] and the model config's by [`crate::model::native_config`].
 
 use super::fields::bad;
-use super::write::{assemble, Object};
+use super::write::{assemble, replacement, Object, PARENTS};
 use super::{Dependency, Sections};
 use crate::model::native_config;
 use crate::Model;
-use qlm_format::native::{NativeHashes, POLICIES};
-use qlm_format::{Array, Checkpoint, IntArray, Result};
+use qlm_format::native::{NativeHashes, HASHES, POLICIES};
+use qlm_format::{Array, Checkpoint, IntArray, Result, VERSION_NATIVE};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 /// The provenance key of the model's own stages (embedding, attention, readout): one object like a section's,
 /// `{"writer", "sources": [{"path", "sha256"}]}`.
 pub const MODEL_PROVENANCE: &str = "model";
+/// The provenance key of the build that wrote a checkpoint.
+const ENGINE_REVISION: &str = "engine_revision";
 
 /// The provenance key naming the entry point that wrote the checkpoint.
 pub const ENTRY_POINT: &str = "entry_point";
@@ -26,6 +28,8 @@ pub const ENTRY_POINT: &str = "entry_point";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryPoint {
     FitCommand,
+    /// The fit command over a finished checkpoint.
+    RecountCommand,
     AcquireCommand,
     PythonBinding,
 }
@@ -34,6 +38,7 @@ impl EntryPoint {
     pub fn name(self) -> &'static str {
         match self {
             Self::FitCommand => "qlm fit",
+            Self::RecountCommand => "qlm fit with a parent",
             Self::AcquireCommand => "qlm acquire",
             Self::PythonBinding => "qlm.block.write_sections",
         }
@@ -140,6 +145,56 @@ pub fn write_native(
         &a.floats,
         &a.ints,
         &model.vocab,
+        a.config,
+        a.data,
+        prov,
+        hashes,
+        created,
+    )
+}
+
+/// Write a native copy of the native checkpoint `parent` with `sections` in place of its own, as [`super::replace`]
+/// does. The copy records this build and `hashes` as its own. The parent's engine revision and hashes move to the entry
+/// this step adds to `provenance.parents`, under `recorded`, with the name of its entry point. The copy's is `by`.
+/// Refuses a parent of another format version.
+pub fn replace_native(
+    parent: &Checkpoint,
+    out: impl AsRef<Path>,
+    sections: &Sections,
+    provenance: &BTreeMap<String, Value>,
+    hashes: &NativeHashes,
+    by: EntryPoint,
+    created: &str,
+) -> Result<String> {
+    if parent.format_version() != VERSION_NATIVE {
+        return bad(format!(
+            "a native copy needs a v{VERSION_NATIVE} parent, not v{}",
+            parent.format_version()
+        ));
+    }
+    let a = replacement(parent, sections, provenance, None)?;
+    let (Value::Object(config), Value::Object(mut prov)) = (&a.config, a.provenance) else {
+        return bad("the assembled config or provenance is not an object");
+    };
+    native_config::check(config)?;
+    native_config::check_admitted(config)?;
+    let recorded: Map<String, Value> = [ENGINE_REVISION, HASHES, ENTRY_POINT]
+        .iter()
+        .filter_map(|&k| prov.remove(k).map(|v| (k.into(), v)))
+        .collect();
+    if let Some(step) = prov
+        .get_mut(PARENTS)
+        .and_then(Value::as_array_mut)
+        .and_then(|steps| steps.last_mut())
+    {
+        step["recorded"] = Value::Object(recorded);
+    }
+    prov.insert(ENTRY_POINT.into(), by.name().into());
+    qlm_format::write_native(
+        out,
+        &a.floats,
+        &a.ints,
+        &parent.vocab,
         a.config,
         a.data,
         prov,

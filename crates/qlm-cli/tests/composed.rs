@@ -37,7 +37,16 @@ fn checkpoints(tag: &str) -> (Tmp, PathBuf, PathBuf) {
         .collect();
     let composed = t.0.join("composed");
     let bk = Checkpoint::open(&base).unwrap();
-    sections::write(&bk, &composed, &s, &prov, &[], "now").unwrap();
+    sections::write(
+        &bk,
+        &composed,
+        &s,
+        &prov,
+        &[],
+        qlm_block::sections::EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap();
     (t, base, composed)
 }
 

@@ -1,0 +1,39 @@
+{
+  "parent": {
+    "path": "base",
+    "id": "<checkpoint id of base>"
+  },
+  "text": [
+    {
+      "manifest": "population.json",
+      "sha256": "<sha256 of population.json>",
+      "role": "statistics"
+    },
+    {
+      "manifest": "population.json",
+      "sha256": "<sha256 of population.json>",
+      "role": "readout"
+    }
+  ],
+  "heldout": {
+    "manifest": "mixture.json",
+    "sha256": "<sha256 of mixture.json>",
+    "role": "mixture-heldout"
+  },
+  "mixture": {
+    "start": [
+      1,
+      0
+    ],
+    "limits": {
+      "positions": 25000,
+      "values": 1000000000,
+      "iterations": 100,
+      "trials": 32,
+      "memory": 10,
+      "ftol": 2.22e-9,
+      "gtol": 0.00001,
+      "at_limit": "fail"
+    }
+  }
+}
