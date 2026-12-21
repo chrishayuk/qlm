@@ -47,6 +47,37 @@ fn write(g: &mut Graph, layer: &TextLayer, word: &str) -> (NodeId, NodeId) {
     (n, write_occurrence(g, n, &identity, LIMITS).unwrap())
 }
 
+/// Whole texts whose names no vocabulary has: which words are one form under each policy.
+#[test]
+fn the_words_of_a_text_share_forms_as_its_policy_segments_them() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../tests/fixtures/lexical_identity.json")).unwrap();
+    let limits = FormLimits::for_document(64, 0);
+    for case in cases.as_array().unwrap() {
+        for (policy, layer) in [(TextLayer::DOCUMENT_1, document()), (SENTENCES_1, closed())] {
+            let what = format!("{} under {policy}", case["id"]);
+            let words = layer.tokens(case["raw"].as_str().unwrap());
+            assert_eq!(serde_json::json!(words), case[policy]["surfaces"], "{what}");
+            let mut g = graph(128, 1);
+            let mut uses: Vec<(NodeId, Vec<usize>)> = vec![];
+            for (i, word) in words.iter().enumerate() {
+                let n = occurrence(&mut g);
+                let form =
+                    write_occurrence(&mut g, n, &layer.lexical(word).unwrap(), limits).unwrap();
+                match uses.iter_mut().find(|(f, _)| *f == form) {
+                    Some((_, at)) => at.push(i),
+                    None => uses.push((form, vec![i])),
+                }
+            }
+            let shared: Vec<_> = (uses.into_iter())
+                .map(|(_, at)| at)
+                .filter(|at| at.len() > 1)
+                .collect();
+            assert_eq!(serde_json::json!(shared), case[policy]["same"], "{what}");
+        }
+    }
+}
+
 #[test]
 fn a_repeated_unknown_surface_shares_one_form_and_another_does_not() {
     let (mut g, t) = (graph(8, 1), closed());
