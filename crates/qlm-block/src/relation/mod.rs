@@ -18,6 +18,6 @@ pub mod read;
 pub mod table;
 
 pub use fit::{fit_relations, Example, FitBounds, FitReport, Quantity};
-pub use links::{Anchor, GoalOrigin, LinkConfig, LinkWeights, Side};
+pub use links::{Anchor, GoalOrigin, LinkConfig, LinkWeights, Linking, Side};
 pub use read::{answers, links_of, readings, Reading};
 pub use table::{Choice, Link, RelationTable};

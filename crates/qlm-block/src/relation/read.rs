@@ -78,7 +78,7 @@ pub fn links_of(t: &RelationTable, e: &Example, s: usize, anchor: Anchor) -> Vec
         marks[q.position] = true;
     }
     let cands = candidates(anchor, &marks, &t.config);
-    let p = probabilities(t.weights.of(anchor), &cands);
+    let p = probabilities(t.weights.of(anchor), &cands, t.config.linking);
     (cands.iter().zip(p))
         .map(|(c, weight)| Link {
             word: e.sentences[s][c.position].clone(),

@@ -13,6 +13,7 @@ const BOUNDS: FitBounds = FitBounds {
 const CONFIG: LinkConfig = LinkConfig {
     steps: 4,
     goal_origin: GoalOrigin::SentenceEnd,
+    linking: Linking::OneWord,
 };
 
 fn alu() -> Alu {
@@ -177,4 +178,50 @@ fn a_new_pair_of_operands_is_computed_and_a_text_that_asks_nothing_gives_nothing
     assert_eq!(read("what is 31 wug 17 ?").0, Some(Value::int(14)));
     assert_eq!(read("dax 31 out of 17 ?").0, Some(Value::int(-14)));
     assert_eq!(read("room 19 is shut .").0, None);
+}
+
+#[test]
+fn several_words_support_one_program_when_each_word_links_on_its_own() {
+    let caps = ops(&[AluOp::Add, AluOp::Sub, AluOp::Mul]);
+    let config = LinkConfig {
+        steps: 0,
+        linking: Linking::EachWord,
+        ..CONFIG
+    };
+    let (t, r) = fit_relations(&invented(), &caps, &alu(), config, BOUNDS).unwrap();
+    assert!(r.log_likelihood.last() > r.log_likelihood.first());
+    let [add, sub] = [0, 1].map(|i: usize| Choice::Program(caps[i].id));
+    assert!(t.goal_ratio(add, "blick") > t.goal_ratio(sub, "blick"));
+    // "?" is in every text: it tells no program from another, though it is counted
+    let link = |word: &str| {
+        [Link {
+            word: word.into(),
+            side: Side::Before,
+            weight: 0.9,
+        }]
+    };
+    let told =
+        |w: &str| t.goal_evidence(add, &link(w)).unwrap() / t.goal_evidence(sub, &link(w)).unwrap();
+    assert!((told("?") - 1.0).abs() < 0.2, "{}", told("?"));
+    assert!(told("blick") > 10.0, "{}", told("blick"));
+}
+
+#[test]
+fn a_wording_repeated_with_other_numbers_counts_once() {
+    let caps = ops(&[AluOp::Add, AluOp::Sub]);
+    let fit = |e: &[Example]| fit_relations(e, &caps, &alu(), CONFIG, BOUNDS).unwrap();
+    let (few, r) = fit(&[
+        example("what is 9 blick 4 ?", 13),
+        example("dax 7 of 2 ?", 5),
+    ]);
+    let (many, s) = fit(&[
+        example("what is 9 blick 4 ?", 13),
+        example("what is 30 blick 5 ?", 35),
+        example("what is 6 blick 5 ?", 11),
+        example("dax 7 of 2 ?", 5),
+    ]);
+    assert_eq!(few.background, many.background);
+    let add = Choice::Program(caps[0].id);
+    assert!((few.goal_ratio(add, "blick") - many.goal_ratio(add, "blick")).abs() < 1e-9);
+    assert!((r.log_likelihood[0] - s.log_likelihood[0]).abs() < 1e-9);
 }

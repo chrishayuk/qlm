@@ -4,7 +4,7 @@
 //! Goal and for each bound quantity. The E step executes every program on every binding and keeps those whose value
 //! is the answer; the M step takes expected counts and refits the link weights by ridge-penalised Newton steps.
 
-use super::links::{candidates, probabilities, Anchor, Candidate, LinkConfig};
+use super::links::{candidates, probabilities, Anchor, Candidate, LinkConfig, Linking};
 use super::read::{choices, options};
 use super::table::{Choice, RelationTable};
 use crate::invoke::Invocable;
@@ -46,7 +46,7 @@ pub struct FitBounds {
 /// What the fit did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FitReport {
-    /// log P(texts, answers) up to the background, before each M step.
+    /// log P(texts, answers) up to the background, each wording counted once, before each M step.
     pub log_likelihood: Vec<f64>,
     /// Examples no choice and binding explains: they give no evidence.
     pub unexplained: usize,
@@ -60,10 +60,24 @@ struct Links {
 }
 
 struct Row {
+    /// What the row counts for: 1 over the rows of its wording ([`wording`]).
+    share: f64,
     goal: Links,
     quantities: Vec<Links>,
     /// (choice, the quantity in each slot).
     explained: Vec<(Choice, Vec<usize>)>,
+}
+
+/// The text with every quantity blanked. Rows of one wording count as one example together: the same words said again
+/// with other numbers are not independent evidence about the words.
+fn wording(e: &Example) -> Vec<Vec<Option<&str>>> {
+    let mut text: Vec<Vec<Option<&str>>> = (e.sentences.iter())
+        .map(|s| s.iter().map(|w| Some(w.as_str())).collect())
+        .collect();
+    for q in &e.quantities {
+        text[q.sentence][q.position] = None;
+    }
+    text
 }
 
 fn row(e: &Example, caps: &[Invocable], alu: &Alu, c: &LinkConfig) -> Result<Row, String> {
@@ -104,6 +118,7 @@ fn row(e: &Example, caps: &[Invocable], alu: &Alu, c: &LinkConfig) -> Result<Row
         }
     }
     Ok(Row {
+        share: 1.0,
         goal: links(e.goal, Anchor::Goal),
         quantities: (e.quantities.iter())
             .map(|q| links(q.sentence, Anchor::Quantity(q.position)))
@@ -136,6 +151,7 @@ pub fn fit_relations(
     }
     let mut background: BTreeMap<String, u64> = BTreeMap::new();
     let mut rows = Vec::with_capacity(examples.len());
+    let mut wordings: BTreeMap<_, Vec<usize>> = BTreeMap::new();
     for (i, e) in examples.iter().enumerate() {
         if e.quantities.len() > b.max_quantities {
             return Err(format!(
@@ -145,16 +161,13 @@ pub fn fit_relations(
             ));
         }
         rows.push(row(e, caps, alu, &config).map_err(|x| format!("example {i}: {x}"))?);
-        for (s, words) in e.sentences.iter().enumerate() {
-            for (p, w) in words.iter().enumerate() {
-                if !e
-                    .quantities
-                    .iter()
-                    .any(|q| (q.sentence, q.position) == (s, p))
-                {
-                    *background.entry(w.clone()).or_default() += 1;
-                }
-            }
+        wordings.entry(wording(e)).or_default().push(i);
+    }
+    for (text, of) in &wordings {
+        of.iter()
+            .for_each(|&i| rows[i].share = 1.0 / of.len() as f64);
+        for w in text.iter().flatten().flatten() {
+            *background.entry(w.to_string()).or_default() += 1;
         }
     }
     let start = |background| {
@@ -182,15 +195,42 @@ pub fn fit_relations(
             ll += expect(r, &t, &mut next, &mut goal, &mut quantity);
         }
         report.log_likelihood.push(ll);
-        newton(&mut next.weights.goal, &goal, b.ridge)?;
-        newton(&mut next.weights.quantity, &quantity, b.ridge)?;
+        newton(&mut next.weights.goal, &goal, b.ridge, config.linking)?;
+        newton(
+            &mut next.weights.quantity,
+            &quantity,
+            b.ridge,
+            config.linking,
+        )?;
         t = next;
     }
     Ok((t, report))
 }
 
-/// An anchor's candidates and the expected use of each.
-type Expected<'a> = (&'a [Candidate], Vec<f64>);
+/// An anchor's candidates, the expected use of each and the expected use of the anchor.
+struct Expected<'a> {
+    cands: &'a [Candidate],
+    used: Vec<f64>,
+    mass: f64,
+}
+
+impl<'a> Expected<'a> {
+    fn none(cands: &'a [Candidate]) -> Self {
+        Expected {
+            cands,
+            used: vec![0.0; cands.len()],
+            mass: 0.0,
+        }
+    }
+    /// The anchor was used with probability `p`, its links as `links` says.
+    fn add(&mut self, p: f64, links: &[f64]) {
+        self.mass += p;
+        self.used
+            .iter_mut()
+            .zip(links)
+            .for_each(|(u, l)| *u += p * l);
+    }
+}
 
 /// One example's E step: its expected counts are added to `next`, its expected links to `goal` and `quantity`.
 /// Returns its log-likelihood.
@@ -201,78 +241,75 @@ fn expect<'a>(
     goal: &mut Vec<Expected<'a>>,
     quantity: &mut Vec<Expected<'a>>,
 ) -> f64 {
-    // per link: P(link) · its ratio
-    let terms = |l: &Links, w: &[f64], ratio: &dyn Fn(usize) -> f64| -> Vec<f64> {
-        (probabilities(w, &l.cands).iter().enumerate())
-            .map(|(i, p)| p * ratio(i))
-            .collect()
-    };
-    let sum = |x: &[f64]| {
-        if x.is_empty() {
-            1.0
-        } else {
-            x.iter().sum::<f64>()
-        }
-    };
+    let linking = t.config.linking;
+    let goal_p = probabilities(&t.weights.goal, &r.goal.cands, linking);
+    let quantity_p: Vec<Vec<f64>> = (r.quantities.iter())
+        .map(|l| probabilities(&t.weights.quantity, &l.cands, linking))
+        .collect();
     let mut joint = Vec::with_capacity(r.explained.len());
-    for (c, b) in &r.explained {
-        let id = *c;
-        let g = terms(&r.goal, &t.weights.goal, &|i| {
-            t.goal_ratio(id, &r.goal.words[i])
-        });
-        let slots: Vec<Vec<f64>> = (b.iter().enumerate())
+    for (choice, binding) in &r.explained {
+        let ratio: Vec<f64> = r
+            .goal
+            .words
+            .iter()
+            .map(|w| t.goal_ratio(*choice, w))
+            .collect();
+        let g = linking.evidence(&goal_p, &ratio);
+        let slots: Vec<(f64, Vec<f64>)> = (binding.iter().enumerate())
             .map(|(slot, &q)| {
                 let l = &r.quantities[q];
-                terms(l, &t.weights.quantity, &|i| {
-                    t.slot_ratio(id, slot, l.cands[i].side, &l.words[i])
-                })
+                let ratio: Vec<f64> = (l.words.iter().zip(&l.cands))
+                    .map(|(w, c)| t.slot_ratio(*choice, slot, c.side, w))
+                    .collect();
+                linking.evidence(&quantity_p[q], &ratio)
             })
             .collect();
         let n = r.quantities.len();
-        let bindings: usize = (0..b.len()).map(|k| n - k).product();
-        let p = t.choice_probability(id) / bindings as f64
-            * sum(&g)
-            * slots.iter().map(|s| sum(s)).product::<f64>();
-        joint.push((p, g, slots));
+        let bindings: usize = (0..binding.len()).map(|k| n - k).product();
+        let p = t.choice_probability(*choice) / bindings as f64
+            * g.0
+            * slots.iter().map(|s| s.0).product::<f64>();
+        joint.push((p, g.1, slots));
     }
     let z: f64 = joint.iter().map(|j| j.0).sum();
-    let mut goal_use = vec![0.0; r.goal.cands.len()];
-    let mut quantity_use: Vec<Vec<f64>> = (r.quantities.iter())
-        .map(|l| vec![0.0; l.cands.len()])
+    let mut of_goal = Expected::none(&r.goal.cands);
+    let mut of_quantity: Vec<Expected<'a>> = r
+        .quantities
+        .iter()
+        .map(|l| Expected::none(&l.cands))
         .collect();
-    for ((c, b), (p, g, slots)) in r.explained.iter().zip(&joint) {
-        let (id, post) = (*c, p / z);
-        *next.prior.entry(id).or_default() += post;
-        let gz = sum(g);
-        for (i, x) in g.iter().enumerate() {
-            let e = post * x / gz;
-            goal_use[i] += e;
-            next.goal.entry(id).or_default().add(&r.goal.words[i], e);
+    for ((choice, binding), (p, g, slots)) in r.explained.iter().zip(&joint) {
+        let post = r.share * p / z;
+        *next.prior.entry(*choice).or_default() += post;
+        of_goal.add(post, g);
+        let words = next.goal.entry(*choice).or_default();
+        for (w, x) in r.goal.words.iter().zip(g) {
+            words.add(w, post * x);
         }
-        for (slot, (&q, s)) in b.iter().zip(slots).enumerate() {
-            let (sz, l) = (sum(s), &r.quantities[q]);
-            for (i, x) in s.iter().enumerate() {
-                let e = post * x / sz;
-                quantity_use[q][i] += e;
-                (next.slot.entry((id, slot, l.cands[i].side)).or_default()).add(&l.words[i], e);
+        for (slot, (&q, (_, s))) in binding.iter().zip(slots).enumerate() {
+            of_quantity[q].add(post, s);
+            let l = &r.quantities[q];
+            for ((w, c), x) in l.words.iter().zip(&l.cands).zip(s) {
+                (next.slot.entry((*choice, slot, c.side)).or_default()).add(w, post * x);
             }
         }
     }
-    goal.push((&r.goal.cands, goal_use));
-    for (l, u) in r.quantities.iter().zip(quantity_use) {
-        quantity.push((&l.cands, u));
-    }
-    z.ln()
+    goal.push(of_goal);
+    quantity.extend(of_quantity);
+    r.share * z.ln()
 }
 
-/// Σ expected · log P(link) − ridge/2 |w|².
-fn objective(w: &[f64], rows: &[Expected<'_>], ridge: f64) -> f64 {
+/// The expected log-probability of the links, less the ridge penalty.
+fn objective(w: &[f64], rows: &[Expected<'_>], ridge: f64, linking: Linking) -> f64 {
+    let term = |x: f64, p: f64| if x > 0.0 { x * p.ln() } else { 0.0 };
     let fit: f64 = (rows.iter())
-        .map(|(c, e)| {
-            (probabilities(w, c).iter().zip(e))
-                .filter(|(_, e)| **e > 0.0)
-                .map(|(p, e)| e * p.ln())
-                .sum::<f64>()
+        .flat_map(|r| {
+            (probabilities(w, r.cands, linking).into_iter().zip(&r.used)).map(|(p, &u)| {
+                match linking {
+                    Linking::OneWord => term(u, p),
+                    Linking::EachWord => term(u, p) + term(r.mass - u, 1.0 - p),
+                }
+            })
         })
         .sum();
     fit - ridge / 2.0 * w.iter().map(|x| x * x).sum::<f64>()
@@ -282,36 +319,53 @@ fn objective(w: &[f64], rows: &[Expected<'_>], ridge: f64) -> f64 {
 const NEWTON_STEPS: usize = 4;
 const HALVINGS: usize = 12;
 
-fn newton(w: &mut Vec<f64>, rows: &[Expected<'_>], ridge: f64) -> Result<(), String> {
+fn newton(
+    w: &mut Vec<f64>,
+    rows: &[Expected<'_>],
+    ridge: f64,
+    linking: Linking,
+) -> Result<(), String> {
     let n = w.len();
     for _ in 0..NEWTON_STEPS {
         let mut grad: Vec<f64> = w.iter().map(|x| -ridge * x).collect();
         let mut h = vec![0.0; n * n];
         (0..n).for_each(|i| h[i * n + i] = ridge);
-        for (c, e) in rows {
-            let mass: f64 = e.iter().sum();
+        for r in rows {
             let mut mean = vec![0.0; n];
-            for ((x, p), e) in c.iter().zip(probabilities(w, c)).zip(e) {
+            for ((x, p), u) in r
+                .cands
+                .iter()
+                .zip(probabilities(w, r.cands, linking))
+                .zip(&r.used)
+            {
+                let curve = match linking {
+                    Linking::OneWord => p,
+                    Linking::EachWord => p * (1.0 - p),
+                };
                 for &i in &x.features {
-                    grad[i] += e - mass * p;
+                    grad[i] += u - r.mass * p;
                     mean[i] += p;
-                    x.features.iter().for_each(|&j| h[i * n + j] += mass * p);
+                    x.features
+                        .iter()
+                        .for_each(|&j| h[i * n + j] += r.mass * curve);
                 }
             }
-            for i in 0..n {
-                for j in 0..n {
-                    h[i * n + j] -= mass * mean[i] * mean[j];
+            if linking == Linking::OneWord {
+                for i in 0..n {
+                    for j in 0..n {
+                        h[i * n + j] -= r.mass * mean[i] * mean[j];
+                    }
                 }
             }
         }
         let step = (Cholesky::factor(&h, n).and_then(|c| c.solve(&grad)))
             .map_err(|e| format!("the link weights' M step: {e:?}"))?;
-        let now = objective(w, rows, ridge);
+        let now = objective(w, rows, ridge, linking);
         let mut scale = 1.0;
         let better = (0..HALVINGS).find_map(|_| {
             let to: Vec<f64> = w.iter().zip(&step).map(|(a, s)| a + scale * s).collect();
             scale /= 2.0;
-            (objective(&to, rows, ridge) > now).then_some(to)
+            (objective(&to, rows, ridge, linking) > now).then_some(to)
         });
         match better {
             Some(to) => *w = to,

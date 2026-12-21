@@ -48,12 +48,59 @@ impl GoalOrigin {
     }
 }
 
-/// What the link model reads. The caller states both.
+/// How many Tokens an anchor stands in a role to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Linking {
+    /// Exactly one: the link weights are a distribution over the candidates.
+    OneWord,
+    /// Any number, each candidate on its own: a link weight is the probability that its Token is linked.
+    EachWord,
+}
+
+impl Linking {
+    pub fn name(self) -> &'static str {
+        match self {
+            Linking::OneWord => "one_word",
+            Linking::EachWord => "each_word",
+        }
+    }
+    pub fn from_name(s: &str) -> Option<Self> {
+        [Linking::OneWord, Linking::EachWord]
+            .into_iter()
+            .find(|l| l.name() == s)
+    }
+
+    /// The evidence of links with weights `p` and word ratios `ratio`, summed over every link assignment, and each
+    /// link's posterior. No link: no evidence either way.
+    pub fn evidence(self, p: &[f64], ratio: &[f64]) -> (f64, Vec<f64>) {
+        if p.is_empty() {
+            return (1.0, Vec::new());
+        }
+        match self {
+            Linking::OneWord => {
+                let z: f64 = p.iter().sum();
+                let total: f64 = p.iter().zip(ratio).map(|(p, r)| p * r).sum();
+                let post = p.iter().zip(ratio).map(|(p, r)| p * r / total).collect();
+                (total / z, post)
+            }
+            Linking::EachWord => {
+                let each: Vec<f64> = p.iter().zip(ratio).map(|(p, r)| 1.0 - p + p * r).collect();
+                let post = (p.iter().zip(ratio).zip(&each))
+                    .map(|((p, r), e)| p * r / e)
+                    .collect();
+                (each.iter().product(), post)
+            }
+        }
+    }
+}
+
+/// What the link model reads. The caller states all of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkConfig {
     /// The largest step count told apart (0: the step count is not a feature).
     pub steps: usize,
     pub goal_origin: GoalOrigin,
+    pub linking: Linking,
 }
 
 impl LinkConfig {
@@ -183,16 +230,19 @@ impl LinkWeights {
     }
 }
 
-/// P(link) over `cands` under `w` (empty for none).
-pub fn probabilities(w: &[f64], cands: &[Candidate]) -> Vec<f64> {
+/// Each candidate's link weight under `w` (empty for none): a distribution over them, or each its own probability.
+pub fn probabilities(w: &[f64], cands: &[Candidate], linking: Linking) -> Vec<f64> {
     let s: Vec<f64> = (cands.iter())
         .map(|c| c.features.iter().map(|&i| w[i]).sum())
         .collect();
-    if s.is_empty() {
-        return s;
+    match linking {
+        _ if s.is_empty() => s,
+        Linking::OneWord => {
+            let z = qlm_wgraph::linalg::logsumexp(&s);
+            s.iter().map(|x| (x - z).exp()).collect()
+        }
+        Linking::EachWord => s.iter().map(|x| 1.0 / (1.0 + (-x).exp())).collect(),
     }
-    let z = qlm_wgraph::linalg::logsumexp(&s);
-    s.iter().map(|x| (x - z).exp()).collect()
 }
 
 #[cfg(test)]
@@ -200,7 +250,11 @@ mod tests {
     use super::*;
 
     fn config(steps: usize, goal_origin: GoalOrigin) -> LinkConfig {
-        LinkConfig { steps, goal_origin }
+        LinkConfig {
+            steps,
+            goal_origin,
+            linking: Linking::OneWord,
+        }
     }
 
     /// "what is # minus # ?"
@@ -252,7 +306,7 @@ mod tests {
             &[false; 3],
             &config(9, GoalOrigin::Quantities),
         );
-        let p = probabilities(&LinkWeights::uniform(&c).goal, &none);
+        let p = probabilities(&LinkWeights::uniform(&c).goal, &none, Linking::OneWord);
         assert!(p.iter().all(|x| (x - 1.0 / 3.0).abs() < 1e-12));
     }
 
@@ -260,6 +314,22 @@ mod tests {
     fn no_candidate_is_no_distribution() {
         let c = config(1, GoalOrigin::SentenceEnd);
         assert!(candidates(Anchor::Quantity(0), &[true], &c).is_empty());
-        assert!(probabilities(&LinkWeights::uniform(&c).quantity, &[]).is_empty());
+        assert!(
+            probabilities(&LinkWeights::uniform(&c).quantity, &[], Linking::OneWord).is_empty()
+        );
+    }
+
+    #[test]
+    fn a_word_like_any_other_is_no_evidence_and_words_support_together() {
+        let each = Linking::EachWord;
+        assert_eq!(each.evidence(&[0.5, 0.9], &[1.0, 1.0]).0, 1.0);
+        let (one, _) = each.evidence(&[0.5], &[3.0]);
+        let (two, post) = each.evidence(&[0.5, 0.5], &[3.0, 3.0]);
+        assert!(two > one && post == [0.75, 0.75]);
+        // one word: a distribution, so a second equal word adds nothing
+        let (a, _) = Linking::OneWord.evidence(&[1.0], &[3.0]);
+        let (b, post) = Linking::OneWord.evidence(&[0.5, 0.5], &[3.0, 3.0]);
+        assert!(a == b && post == [0.5, 0.5]);
+        assert_eq!(each.evidence(&[], &[]), (1.0, vec![]));
     }
 }

@@ -111,19 +111,19 @@ impl RelationTable {
         (n + self.smoothing) / (z + self.smoothing * self.prior.len() as f64)
     }
 
-    /// The Goal's evidence for `choice`, summed over its links. No link: none.
+    /// The Goal's evidence for `choice` over its links. No link: none.
     pub fn goal_evidence(&self, choice: Choice, links: &[Link]) -> Option<f64> {
-        sum(links, |l| self.goal_ratio(choice, &l.word))
+        self.evidence(links, |l| self.goal_ratio(choice, &l.word))
     }
 
     /// The evidence that the quantity with `links` fills `slot` of `choice`. No link: none.
     pub fn slot_evidence(&self, choice: Choice, slot: usize, links: &[Link]) -> Option<f64> {
-        sum(links, |l| self.slot_ratio(choice, slot, l.side, &l.word))
+        self.evidence(links, |l| self.slot_ratio(choice, slot, l.side, &l.word))
     }
-}
 
-/// Σ weight · ratio over the links, normalised by their weight, so an edited edge set is read as a distribution.
-fn sum(links: &[Link], ratio: impl Fn(&Link) -> f64) -> Option<f64> {
-    let z: f64 = links.iter().map(|l| l.weight).sum();
-    (z > 0.0).then(|| links.iter().map(|l| l.weight * ratio(l)).sum::<f64>() / z)
+    fn evidence(&self, links: &[Link], ratio: impl Fn(&Link) -> f64) -> Option<f64> {
+        let p: Vec<f64> = links.iter().map(|l| l.weight).collect();
+        let r: Vec<f64> = links.iter().map(ratio).collect();
+        (!links.is_empty()).then(|| self.config.linking.evidence(&p, &r).0)
+    }
 }

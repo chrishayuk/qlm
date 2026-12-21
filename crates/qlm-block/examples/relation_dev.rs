@@ -1,6 +1,6 @@
 //! Fits the relation read on texts and answers and writes its reading of other texts, one JSON object a line.
 //!
-//! `relation_dev FIT.jsonl TEXTS.jsonl STEPS ORIGIN OUT.jsonl`: rows have `id`, `text` and `answer` (empty: no
+//! `relation_dev FIT.jsonl TEXTS.jsonl LINKING STEPS ORIGIN SMOOTHING OUT.jsonl`: rows have `id`, `text` and `answer` (empty: no
 //! number). An answer that is not a numeral is read as "no number": this read says numbers only. The answers of
 //! TEXTS are never read.
 
@@ -9,7 +9,7 @@ use qlm_block::invoke::Invocable;
 use qlm_block::quantity::Domain;
 use qlm_block::relation::{
     answers, fit_relations, links_of, readings, Anchor, Choice, Example, FitBounds, GoalOrigin,
-    LinkConfig, Quantity,
+    LinkConfig, Linking, Quantity,
 };
 use serde_json::{json, Value as Json};
 use std::fmt::Write;
@@ -67,8 +67,8 @@ fn rows(path: &str) -> Vec<Json> {
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let [fit, texts, steps, origin, out] = a.as_slice() else {
-        panic!("usage: relation_dev FIT TEXTS STEPS ORIGIN OUT")
+    let [fit, texts, linking, steps, origin, smoothing, out] = a.as_slice() else {
+        panic!("usage: relation_dev FIT TEXTS LINKING STEPS ORIGIN SMOOTHING OUT")
     };
     let export: Json = serde_json::from_str(include_str!(
         "../../qlm-synth/tests/fixtures/curriculum001-library.json"
@@ -104,10 +104,11 @@ fn main() {
     let config = LinkConfig {
         steps: steps.parse().expect("STEPS"),
         goal_origin: GoalOrigin::from_name(origin).expect("ORIGIN"),
+        linking: Linking::from_name(linking).expect("LINKING"),
     };
     let bounds = FitBounds {
         iterations: 30,
-        smoothing: 0.5,
+        smoothing: smoothing.parse().expect("SMOOTHING"),
         ridge: 1.0,
         max_quantities: 6,
     };
