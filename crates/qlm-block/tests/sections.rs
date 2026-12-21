@@ -320,9 +320,26 @@ fn step() -> sections::StepSection {
     }
 }
 
+/// Two words of evidence in two classes, one of them with entries.
+fn associations() -> Arc<WordAssociations> {
+    use qlm_block::word_associations::{Parts, Related};
+    let entry = |row, stories, lift| Related { row, stories, lift };
+    let parts = Parts {
+        limit: 4,
+        unknown: None,
+        class: vec![0, 1, 0, 1, 0, 1, 0],
+        class_lift: vec![0.25, -0.5, 0.125, 1.0 / 3.0],
+        evidence: (0..V).map(|w| w == 2 || w == 4).collect(),
+        starts: vec![0, 0, 0, 2, 2, 2, 2, 2],
+        entries: vec![entry(1, 7, 0.1), entry(6, 0, -0.7)],
+    };
+    Arc::new(WordAssociations::new(parts).unwrap())
+}
+
 fn all(reverse: bool) -> Sections {
     Sections {
         occurrences: None,
+        word_associations: Some(associations()),
         steps: vec![step()],
         exact: Some(std::sync::Arc::new(exact())),
         mixture: Some(Mixture {
@@ -471,6 +488,7 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
         ("execution_contracts", s.execution_contracts.is_some()),
         ("capability_address", s.capability_address.is_some()),
         ("steps", !s.steps.is_empty()),
+        ("word_associations", s.word_associations.is_some()),
     ] {
         if present {
             names.push(n);

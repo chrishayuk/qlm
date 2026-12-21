@@ -51,6 +51,7 @@ pub const SUPPORTED: &[&str] = &[
     "capability-address/1",
     "steps/1",
     "composition/1",
+    "word-associations/1",
     "readout-refit/1",
     "story-read/1",
     "interaction/1",

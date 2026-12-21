@@ -23,6 +23,7 @@
 //! | `capability_address` | `capability-address/1` | a fitted [`crate::capability_address::CapabilityAddress`] (its JSON form, content id verified; `sections/capability_address.rs`) |
 //! | `execution_contracts` | `execution-contracts/1` | the execution contracts of the library's acquired programs, by content id, and their evidence ([`crate::execution_contracts`]; `sections/execution_contracts.rs`) |
 //! | `steps` | `steps/1` | distribution steps and their places in the composition's order, with their operators' model data ([`steps`]) |
+//! | `word_associations` | `word-associations/1` | which words stories hold together, data for a read and not a stage ([`crate::WordAssociations`]; [`word_associations`]) |
 //! | `composition` | `composition/1` | the stages in order, innermost first; the exact memory's history prefix and the slot decision rules |
 //!
 //! `config.composition` is `{"version": 1, "stages": [...]}`, optionally with `"exact_prefix"`
@@ -73,6 +74,7 @@ pub mod steps;
 mod steps_copy;
 pub mod story_params;
 pub mod story_read;
+pub mod word_associations;
 mod write;
 
 pub use dependency::Dependency;
@@ -112,17 +114,20 @@ pub const FEATURES: &[(&str, &str)] = &[
     (execution_contracts::NAME, "execution-contracts/1"),
     (steps::NAME, "steps/1"),
     (COMPOSITION, "composition/1"),
+    (word_associations::NAME, word_associations::FEATURE),
 ];
 
 pub(crate) const COMPOSITION: &str = "composition";
 
-/// Format 3 admits an exact memory with log-linear mixture or a standalone occurrence read. Checked by
+/// Format 3 admits an exact memory with log-linear mixture, an occurrence read, and word associations as data for one.
+/// Checked by
 /// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.
-pub const NATIVE_READS: [&str; 4] = [
+pub const NATIVE_READS: [&str; 5] = [
     exact::NAME,
     mixture::NAME,
     COMPOSITION,
     crate::occurrence::NAME,
+    word_associations::NAME,
 ];
 
 /// A stage of the composition.
@@ -192,6 +197,8 @@ pub struct Sections {
     /// The execution contracts of the library's acquired programs and their evidence (section
     /// `execution_contracts`), checked against the library.
     pub execution_contracts: Option<ExecutionContracts>,
+    /// Which words stories hold together (section `word_associations`): data for a read, not a stage.
+    pub word_associations: Option<std::sync::Arc<crate::WordAssociations>>,
     /// The stages in composition order, innermost (next to the base model) first; empty
     /// exactly when there are no composition sections.
     pub composition: Vec<CompositionStage>,
@@ -430,6 +437,9 @@ impl Sections {
                 .map(capability_address::from_section)
                 .transpose()?,
             execution_contracts,
+            word_associations: get(word_associations::NAME)
+                .map(|v| word_associations::from_section(ck, v).map(std::sync::Arc::new))
+                .transpose()?,
             composition: Vec::new(),
             exact_prefix: Vec::new(),
             slot_rules: None,
@@ -473,6 +483,7 @@ impl Sections {
             capabilities,
             capability_address,
             execution_contracts,
+            word_associations,
             model.readout,
             model.story_read,
             model.interaction,
@@ -557,6 +568,10 @@ impl Sections {
                 execution_contracts::NAME,
                 execution_contracts::to_section(c),
             ));
+        }
+        if let Some(t) = &self.word_associations {
+            let section = word_associations::to_section(t, vocab, &mut out)?;
+            secs.push((word_associations::NAME, section));
         }
         if !self.steps.is_empty() {
             secs.push((steps::NAME, steps::to_section(&self.steps, &mut out)));

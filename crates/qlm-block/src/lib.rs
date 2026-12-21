@@ -134,6 +134,7 @@ pub mod state_read;
 pub mod story;
 pub mod token_graph;
 pub mod transitional;
+pub mod word_associations;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
@@ -179,3 +180,4 @@ pub use story::{
     StoryLimits, StoryMemory, StoryParams, StoryRead, StoryReadParts, StorySession, StoryState,
 };
 pub use token_graph::{BlockAttention, ReadPath, TokenGraph};
+pub use word_associations::WordAssociations;
