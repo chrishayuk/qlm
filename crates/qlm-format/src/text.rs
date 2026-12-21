@@ -1,6 +1,20 @@
 //! **Text** as the training data was prepared (`q-lm/tools/ts_prep.py`): one tokenizer for the CLI
 //! and the Python bindings.
 
+/// A vocabulary row is addressable by its exact spelling. Case and Unicode
+/// normalization are deliberately outside this check.
+pub fn check_unique_vocabulary(vocab: &[String]) -> Result<(), String> {
+    let mut ids = std::collections::HashMap::with_capacity(vocab.len());
+    for (id, word) in vocab.iter().enumerate() {
+        if let Some(previous) = ids.insert(word.as_str(), id) {
+            return Err(format!(
+                "duplicate vocabulary word at ids {previous} and {id}"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// ts_prep's normalisation: lowercase; [a-z]+ | [0-9]+ | one other non-space character. The
 /// literal `<unk>`, which ts_prep writes for out-of-vocabulary words, stays one token, so prepared
 /// text (such as the dev split) round-trips.

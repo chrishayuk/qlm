@@ -87,12 +87,6 @@ fn closed_without_unk_refuses_unknown_words() {
 }
 
 #[test]
-fn repeated_vocabulary_words_take_their_last_id() {
-    let t = TextLayer::closed(vocab(&["a", "b", "a"])).unwrap();
-    assert_eq!(t.id("a"), Some(2));
-}
-
-#[test]
 fn decode_joins_words_and_drops_spaces_around_punctuation() {
     let t = closed();
     let d = |ids: &[u32]| t.decode(ids).unwrap();
@@ -140,11 +134,11 @@ fn open_decode_reassembles_spelled_words() {
     let t = open();
     let ids = t.encode("The cat ran. A zebra! 42 dogs").unwrap();
     assert_eq!(t.decode(&ids).unwrap(), "the cat ran.\na zebra!\n42 dogs");
-    // an unfinished spelled word is kept; SPELL restarts a word; stray ids are skipped
+    // an unfinished spelled word is kept; SPELL restarts a word; in-range controls outside a spelling are skipped
     let (sp, eow, c0) = (17, 18, 19);
     assert_eq!(t.decode(&[0, sp, c0, c0 + 1]).unwrap(), "the ab");
     assert_eq!(t.decode(&[sp, c0, sp, c0 + 1, eow]).unwrap(), "b");
-    assert_eq!(t.decode(&[eow, c0, 0, 9999]).unwrap(), "the");
+    assert_eq!(t.decode(&[eow, c0, 0]).unwrap(), "the");
     // a base id inside a spelled word is passed through; the word goes on
     assert_eq!(t.decode(&[sp, c0, 1, c0 + 1, eow]).unwrap(), "dog ab");
     // an empty spelled word decodes to nothing; an unfinished empty one is dropped
@@ -228,4 +222,21 @@ fn document_policy_preserves_every_ascii_punctuation_and_non_ascii_surface() {
         marks.chars().map(|c| c.to_string()).collect::<Vec<_>>()
     );
     assert_eq!(layer.tokens("a−π\u{a0}b"), ["a−π\u{a0}b"]);
+}
+
+#[test]
+fn duplicate_vocabulary_is_rejected() {
+    for word in ["a", "<unk>", "π"] {
+        assert!(TextLayer::closed(vocab(&[word, "b", word])).is_err());
+        assert!(TextLayer::closed_named(vocab(&[word, word]), TextLayer::DOCUMENT_1).is_err());
+    }
+    assert!(TextLayer::closed(vocab(&["A", "a", "é", "e\u{301}"])).is_ok());
+}
+#[test]
+fn invalid_open_ids_refuse_even_inside_spelling() {
+    let layer = open();
+    for id in [layer.n_ids() as u32, 9999, u32::MAX] {
+        assert!(layer.decode(&[0, id, 1]).is_err());
+        assert!(layer.decode(&[17, 19, id, 18]).is_err());
+    }
 }
