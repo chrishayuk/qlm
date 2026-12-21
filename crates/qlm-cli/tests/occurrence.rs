@@ -109,8 +109,15 @@ fn cold_acquisition_retains_the_active_veto_and_training_loss() {
     let novel = &rows[10];
     assert_eq!(novel["vocab"][4], "Elmina");
     assert_eq!(novel["vocab"][5], "Zorvik");
-    assert_eq!(novel["evidence"]["tokens"], json!([[1, 5], [2, 4], [3, 5]]));
-    assert_eq!(path(10)["destination"], 2);
+    let tokens = nodes(&dir, "Zorvik Elmina Zorvik");
+    let words = [5, 4, 5];
+    let expected: Vec<_> = tokens
+        .iter()
+        .zip(words)
+        .map(|(n, w)| json!([n, w]))
+        .collect();
+    assert_eq!(novel["evidence"]["tokens"], json!(expected));
+    assert_eq!(path(10)["destination"], tokens[1]);
     assert!(novel["log_probs"][4].as_f64().unwrap() > novel["log_probs"][5].as_f64().unwrap());
     let mut bits = 0.;
     for (row, target) in rows.iter().zip([0usize, 2, 0, 2, 5, 1, 3, 1, 3, 5]) {
@@ -156,11 +163,23 @@ fn cold_acquisition_retains_the_active_veto_and_training_loss() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+/// The Token nodes of `prompt`, in the order of its words.
+fn nodes(dir: &Path, prompt: &str) -> Vec<usize> {
+    let api = qlm_api::rpc::Engine::open(dir.join("model").to_str().unwrap(), 64).unwrap();
+    let answer = api
+        .run(&json!({"prompt":prompt,"max_tokens":0,"distribution":true}))
+        .unwrap();
+    let tokens = answer["distribution"]["evidence"]["tokens"].as_array();
+    let id = |t: &Value| t[0].as_u64().unwrap() as usize;
+    tokens.unwrap().iter().map(id).collect()
+}
+
 fn interventions(dir: &Path, prompt: &str, left: usize, right: usize) {
+    let at = nodes(dir, prompt);
     let change = |source: usize, old: Option<usize>, new: Option<usize>| json!({"source":source,"old":old,"new":new});
-    let pair = |a, b, c, d| json!({"distance":1,"changes":[change(1,a,b),change(3,c,d)]});
-    let x = Some(2);
-    let y = Some(4);
+    let pair = |a, b, c, d| json!({"distance":1,"changes":[change(at[0],a,b),change(at[2],c,d)]});
+    let x = Some(at[1]);
+    let y = Some(at[3]);
     let request = |edits: Vec<Value>| json!({"prompt":prompt,"distribution":true,"max_tokens":0,"edits":edits});
     let mut child = engine(dir)
         .args(["run", "model"])
@@ -174,7 +193,7 @@ fn interventions(dir: &Path, prompt: &str, left: usize, right: usize) {
         input,
         "{}",
         request(vec![
-            json!({"from":1,"to":3}),
+            json!({"from":at[0],"to":at[2]}),
             pair(x, y, y, x),
             pair(y, x, x, y),
             pair(x, None, y, None),
@@ -214,9 +233,10 @@ fn interventions(dir: &Path, prompt: &str, left: usize, right: usize) {
 }
 
 fn transport_parity(dir: &Path) {
+    let at = nodes(dir, "A x B y A");
     let req = json!({"prompt":"A x B y A","max_tokens":1,"distribution":true,
         "sample":{"temperature":1.0,"top":2,"uniforms":[0.375]},
-        "edits":[{"distance":1,"changes":[{"source":1,"old":2,"new":4},{"source":3,"old":4,"new":2}]}]});
+        "edits":[{"distance":1,"changes":[{"source":at[0],"old":at[1],"new":at[3]},{"source":at[2],"old":at[3],"new":at[1]}]}]});
     let api = qlm_api::rpc::Engine::open(dir.join("model").to_str().unwrap(), 64).unwrap();
     let expected = api.run(&req).unwrap();
     assert!(expected.get("error").is_none(), "{expected}");
