@@ -97,6 +97,14 @@ try:
     h = man["provenance"]["hashes"]
     check(h["engine"] == ENGINE and h["population"] == POPULATION and len(h["config"]) == 64, "identity hashes")
     check(man["provenance"]["model"] == n["model_provenance"], "model provenance")
+    # Rust names the entry point. No argument reaches it, so this route cannot pass for the command.
+    binding, command = "qlm.block.write_sections", "qlm fit"
+    check(man["provenance"]["entry_point"] == binding, "entry point stamped")
+    claim = dict(n["model_provenance"], writer=command, entry_point=command)
+    claimed = os.path.join(tmp, "claimed")
+    write_sections(None, claimed, CREATED, provenance={}, native=native(model_provenance=claim))
+    check(json.load(open(os.path.join(claimed, "manifest.json")))["provenance"]["entry_point"] == binding,
+          "a claimed entry point is not taken")
     check("sections_base" not in man["provenance"] and "derived_from" not in man["provenance"], "no base named")
     m1, s1 = open_checkpoint(out)
     m2, _ = open_checkpoint(out)
@@ -120,6 +128,10 @@ try:
                                                      native=native(hashes={"engine": "abc", "population": POPULATION})))
     nn = native(); nn["shortcut"] = 1
     refused("unknown native key", lambda: write_sections(None, bad, CREATED, provenance={}, native=nn))
+    section = {"entry_point": {"writer": command, "sources": []}}
+    refused("an entry point as a section", lambda: write_sections(None, bad, CREATED, provenance=section, native=native()))
+    ne = dict(native(), entry_point=command)
+    refused("a given entry point", lambda: write_sections(None, bad, CREATED, provenance={}, native=ne))
     c = dict(native()["config"]); c["requires"] = []
     refused("a key the writer sets", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(config=c)))
     refused("replace", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(), replace=True))
@@ -133,7 +145,8 @@ try:
     assert abs(docs.dist([1]).sum() - 1.) < 1e-12
     # Synthetic contracts only. Verify the fitted head against the independent
     # array reference and check the exact objective against an ordinary session.
-    limits = dict(positions=20, values=1000, iterations=100, trials=30, memory=5, ftol=1e-10, gtol=1e-7)
+    limits = dict(positions=20, values=1000, iterations=100, trials=30, memory=5, ftol=1e-10, gtol=1e-7,
+                  at_limit="fail")
     parts = native()
     train = [[[0, 1], [2, 3]], [[2, 1, 4]]]
     holdout = [[[1, 4, 0]]]
@@ -150,6 +163,8 @@ try:
         if report["criterion"] == "gtol":
             check(report["gradient_inf"] <= limits["gtol"], "gradient tolerance met")
     check(estimate["positions"] == 10 and validation["positions"] == 4, "fit and validation stay separate")
+    undeclared = {k: v for k, v in limits.items() if k != "at_limit"}
+    refused("undeclared at_limit", lambda: native_readout(parts, train, [.1, .1], undeclared))
     refused("graph row budget", lambda: native_readout(parts, train, [.1, .1], dict(limits, positions=9)))
     mem = ExactMemory(stream, V + 1, order=3, discount=0.75, floor=0.01)
     mix = {"exact": {"kind": "log_linear", "k_base": 0.65, "w": 0.35, "floor": 1e-30}, "mask_terms": []}

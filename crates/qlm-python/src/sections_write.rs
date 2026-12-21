@@ -485,6 +485,7 @@ pub(crate) fn write_sections(
             &prov,
             &deps,
             &n.hashes,
+            sections::EntryPoint::PythonBinding,
             out,
             created,
         ),

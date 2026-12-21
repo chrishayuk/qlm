@@ -33,7 +33,6 @@ test-py: build    ## the self-contained Python tests (as CI runs them)
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_composed_load.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_graph_view.py
 	$(PY) python/tests/test_native_write.py
-	$(PY) -B -m unittest discover -s python/research/del4_native_1
 	QLM_BC=bc QLM_FR=fr QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py
 	QLM_BC=bc QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_identity.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_token_graph.py

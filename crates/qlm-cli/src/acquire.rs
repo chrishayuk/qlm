@@ -1,5 +1,6 @@
 //! Acquire an occurrence read from UTF-8 documents, one per line.
 use qlm_api::acquisition::{acquire, Limits};
+use qlm_block::sections::EntryPoint;
 use std::{
     fs,
     io::{BufWriter, Read, Write},
@@ -48,10 +49,13 @@ fn run(args: &[String]) -> Result<(), String> {
     })
     .map_err(|e| format!("{e:?}"))?;
     out.flush().map_err(io)?;
-    let engine =
-        qlm_format::sha256_hex(&fs::read(std::env::current_exe().map_err(io)?).map_err(io)?);
     let id = model
-        .save(Path::new(output), engine, created)
+        .save(
+            Path::new(output),
+            EntryPoint::AcquireCommand,
+            super::engine_digest()?,
+            created,
+        )
         .map_err(|e| format!("{e:?}"))?;
     println!(
         "{}",

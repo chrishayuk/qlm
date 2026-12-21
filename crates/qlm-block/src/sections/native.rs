@@ -18,6 +18,28 @@ use std::path::{Path, PathBuf};
 /// `{"writer", "sources": [{"path", "sha256"}]}`.
 pub const MODEL_PROVENANCE: &str = "model";
 
+/// The provenance key naming the entry point that wrote the checkpoint.
+pub const ENTRY_POINT: &str = "entry_point";
+
+/// Which entry point wrote a checkpoint. Each passes its own, never one its caller supplied, so a model that a command
+/// fitted can be told from one that Python assembled. It records a route. It is no signature.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EntryPoint {
+    FitCommand,
+    AcquireCommand,
+    PythonBinding,
+}
+
+impl EntryPoint {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::FitCommand => "qlm fit",
+            Self::AcquireCommand => "qlm acquire",
+            Self::PythonBinding => "qlm.block.write_sections",
+        }
+    }
+}
+
 /// The model's own parts, as fitted: its vocabulary, arrays, config and their provenance. No section's arrays or
 /// config keys, no `requires` and no `policies` (the checkpoint's are given to [`write_native`]).
 #[derive(Clone, Debug)]
@@ -68,7 +90,8 @@ pub(crate) fn check_parts(model: &NativeModel, sections: &Sections) -> Result<()
 /// Write a format-3 checkpoint at `out`: `model`, with its `sections` (format 3 admits the base model's language-only
 /// stages, the reads of [`super::NATIVE_READS`] and null policies; anything else is refused:
 /// [`native_config::check_admitted`]), `policies` as `config.policies`, per-section `provenance` as for [`super::write`], `dependencies`
-/// recorded as there, and `hashes` (engine binary and acquisition population) recorded with the config's hash.
+/// recorded as there, `hashes` (engine binary and acquisition population) recorded with the config's hash, and
+/// `entry_point` as `provenance.entry_point`.
 ///
 /// Before anything is written, the model is loaded from these parts ([`Model::from_checkpoint_base_only`]): a
 /// part that does not make a model is refused here, not by a later reader. Refuses the format's own refusals
@@ -83,6 +106,7 @@ pub fn write_native(
     provenance: &BTreeMap<String, Value>,
     dependencies: &[Dependency],
     hashes: &NativeHashes,
+    entry_point: EntryPoint,
     out: impl AsRef<Path>,
     created: &str,
 ) -> Result<String> {
@@ -96,6 +120,7 @@ pub fn write_native(
     }
     let a = assemble(&parts, sections, provenance, |po: &mut Object, secs| {
         po.insert(MODEL_PROVENANCE.into(), model.provenance.clone());
+        po.insert(ENTRY_POINT.into(), entry_point.name().into());
         po.insert("sections".into(), Value::Object(secs));
         if let Some(d) = deps {
             po.insert("dependencies".into(), d);
