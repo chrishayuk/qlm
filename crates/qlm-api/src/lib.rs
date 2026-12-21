@@ -200,6 +200,10 @@ impl Loaded {
                     }
                     row["vocab"] = json!(runtime.text.vocab());
                     row["links"] = json!(read.links(&s.document().graph())?);
+                    let identities = read.identities(&s.document().graph())?;
+                    row["identity_links"] = (identities.into_iter())
+                        .map(|(token, form, attached)| json!({"token": token, "form": form, "attached": attached}))
+                        .collect();
                     row["replay_equal"] = json!(true);
                 }
                 Ok(row)
@@ -221,6 +225,12 @@ impl Loaded {
                         E::ControlEdge {
                             from: get("from")?,
                             to: get("to")?,
+                        }
+                    } else if obj.contains_key("attached") {
+                        E::FormLink {
+                            token: get("token")?,
+                            attached: field(obj, "attached", Value::as_bool)?
+                                .ok_or("invalid edit")?,
                         }
                     } else {
                         E::OccurrenceLinks {

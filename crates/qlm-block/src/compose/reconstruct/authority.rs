@@ -57,7 +57,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 20] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 42] = [
+pub const DERIVED_TYPES: [&str; 43] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -65,6 +65,9 @@ pub const DERIVED_TYPES: [&str; 42] = [
     // an occurrence's lexical form and whether a form is in use: from the Token's word, by the lexical writer
     crate::lexical::FORM,
     crate::lexical::FORM_STATE,
+    // the form an identity edit took from an occurrence. Its writer puts the FORM edge back on every replayed push, so
+    // that relation alone among the derived ones carries a logged intervention, which replay re-applies
+    crate::compose::form_edit::DETACHED,
     // the cycle's read state (crate::quantity::graph::QuantityTypes, crate::cycle::REJECTED)
     quantity::SENTENCE,
     quantity::POSITION,

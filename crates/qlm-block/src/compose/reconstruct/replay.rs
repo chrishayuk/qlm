@@ -464,6 +464,16 @@ fn same_outcome(
                         && same_key(b.new, a.new)
                 })
         }
+        (
+            E::FormLink {
+                token: x,
+                attached: a,
+            },
+            E::FormLink {
+                token: y,
+                attached: b,
+            },
+        ) => a == b && same_key(Some(*y), Some(*x)),
         (E::ControlEdge { from: x, to: y }, E::ControlEdge { from: p, to: q }) => {
             same_key(Some(*p), Some(*x)) && same_key(Some(*q), Some(*y))
         }

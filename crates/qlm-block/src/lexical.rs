@@ -77,6 +77,31 @@ pub fn vocabulary_entry(id: u32) -> ModelRef {
     ModelRef(h.finish().bytes())
 }
 
+/// Which row of the vocabulary each entry's form names: the frozen index a reader turns a form into an outcome with.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rows(std::collections::BTreeMap<ModelRef, u32>);
+
+impl Rows {
+    /// The index of a vocabulary of `width` rows.
+    pub fn of(width: usize) -> Self {
+        Self(
+            (0..width as u32)
+                .map(|id| (vocabulary_entry(id), id))
+                .collect(),
+        )
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// The row of `form`; none for a word outside the vocabulary.
+    pub fn row(&self, g: &Graph, form: NodeId) -> Option<u32> {
+        self.0.get(&g.model_ref(form)?).copied()
+    }
+}
+
 /// How a session resolves the words it writes: the checkpoint's text layer, or the entry ids alone where a
 /// composition was made without a vocabulary.
 #[derive(Clone, Debug)]

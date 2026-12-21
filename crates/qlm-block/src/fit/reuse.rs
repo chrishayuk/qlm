@@ -6,7 +6,7 @@
 use super::base::Split;
 use super::corpus::{self, Documents};
 use super::native::{self, minimize, Estimate, Limits, Progress};
-use crate::occurrence::reuse::{Candidate, Path, Reuse, Weighted, IDENTITY, UNKNOWN, VERSION};
+use crate::occurrence::reuse::{Candidate, Path, Reuse, Weighted, UNKNOWN, VERSION};
 use crate::sections::{native::MODEL_PROVENANCE, write_native, CompositionStage, NativeModel};
 use crate::{ComposedSession, Composition, Model, Policy, Sections};
 use qlm_format::native::{HASH_POPULATION, POLICIES};
@@ -155,6 +155,7 @@ impl Parent {
                 .map(|&path| Weighted { path, weight: 0.0 })
                 .collect(),
             rarity,
+            rows: crate::lexical::Rows::of(checkpoint.vocab.len() + 1).into(),
         };
         read.check(checkpoint.vocab.len() + 1)
             .map_err(|e| Refusal::Session(e.to_string()))?;
@@ -427,7 +428,7 @@ impl Fitted {
             crate::occurrence::NAME.into(),
             json!({
                 "writer": WRITER, "sources": [r.stories.record()], "parent": checkpoint.id,
-                "identity": IDENTITY, "settings": super::base::decimals(settings),
+                "identity": crate::lexical::FORM, "settings": super::base::decimals(settings),
                 "fit": super::base::decimals(super::base::outcome(&self.estimate)),
             }),
         );

@@ -8,23 +8,23 @@
 //! A path type counts once for a word however many occurrences witness it. The witnesses are kept in the evidence.
 //! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / BASE_SCALE)`.
 use super::{ReadError, NAME};
+use crate::compose::form_edit::detached_form;
 use crate::cycle::selection::Reduction;
 use crate::cycle::{Operator, Output, Physical};
+use crate::lexical::{form_of, Rows, Unresolved};
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub const VERSION: u32 = 2;
 /// What evidence calls this policy form.
 pub const FORM: &str = "count_and_recency";
 /// The word every out-of-vocabulary surface shares: it says nothing about which word was used.
 pub(crate) const UNKNOWN: &str = "<unk>";
-/// How an occurrence's identity is resolved, as a checkpoint's provenance states it. PREVIEW: the vocabulary id of
-/// the Token. The merged read follows the Token's identity edge.
-pub const IDENTITY: &str = "preview: the Token's vocabulary id, not an identity edge";
 
 // The encodings of version 2: each keeps its path near one, so one ridge suits every weight.
 const RARITY_SCALE: f64 = 10.0;
@@ -98,21 +98,27 @@ pub struct Reuse {
     /// Each outcome's surprise in nats in the statistics text (a checkpoint array).
     #[serde(skip)]
     pub rarity: Vec<f64>,
+    /// The outcome each form names (from the width alone).
+    #[serde(skip)]
+    pub rows: Arc<Rows>,
 }
 
 /// A distinct word of the document, with the Tokens that witness it and one value per path type of the policy.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candidate {
     pub word: u32,
+    /// The form its witnesses share.
+    pub form: NodeId,
     pub witnesses: Vec<NodeId>,
     pub values: Vec<f64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Symbol {
-    Word(u32),
+    /// The word, by its form on the graph.
+    Word(NodeId),
     End,
-    /// Two unknown words are not known to be the same word.
+    /// No identity: not known to be the same word as any other occurrence.
     Unresolved,
 }
 
@@ -247,6 +253,7 @@ impl Reuse {
         self.check_policy()?;
         if width != self.width
             || self.rarity.len() != width
+            || self.rows.len() != width
             || self
                 .rarity
                 .iter()
@@ -288,19 +295,31 @@ impl Reuse {
         nodes
             .into_iter()
             .map(|n| {
-                let t = g.token(n).and_then(|t| u32::try_from(t).ok());
-                let symbol = match t {
-                    Some(t) if Some(t) == self.unknown => Symbol::Unresolved,
-                    Some(t) if t as usize == end => Symbol::End,
-                    Some(t) if (t as usize) < end => Symbol::Word(t),
-                    _ => return Err("occurrence outside vocabulary".into()),
-                };
-                Ok((n, symbol))
+                // END is the text's structure, not a word: nothing repeats it, and no edit takes it away
+                if g.token(n).and_then(|t| usize::try_from(t).ok()) == Some(end) {
+                    return Ok((n, Symbol::End));
+                }
+                match form_of(g, n) {
+                    Ok(form) => Ok((n, Symbol::Word(form))),
+                    Err(Unresolved::NoForm(_)) => Ok((n, Symbol::Unresolved)),
+                    Err(e) => Err(ReadError::Identity(e)),
+                }
             })
             .collect()
     }
 
-    /// The document's distinct words in id order, and the Tokens whose word is not known.
+    /// Every occurrence of a word that has, or had, an identity edge ([`super::Form::identities`]).
+    pub(super) fn identities(&self, g: &Graph) -> Result<Vec<(NodeId, NodeId, bool)>, ReadError> {
+        let known = |(n, symbol)| match symbol {
+            Symbol::Word(form) => Some((n, form, true)),
+            Symbol::Unresolved => detached_form(g, n).map(|form| (n, form, false)),
+            Symbol::End => None,
+        };
+        Ok(self.sequence(g)?.into_iter().filter_map(known).collect())
+    }
+
+    /// The document's distinct words in id order, and the Tokens whose word is not known. A word outside the
+    /// vocabulary is a context like any other, but no outcome, so never a candidate.
     pub fn candidates(
         &self,
         g: &Graph,
@@ -311,7 +330,7 @@ impl Reuse {
         }
         let tokens = self.sequence(g)?;
         let n = tokens.len();
-        let mut uses: BTreeMap<u32, Uses> = BTreeMap::new();
+        let mut uses: BTreeMap<NodeId, Uses> = BTreeMap::new();
         let mut unresolved = vec![];
         let mut at = Pending {
             length: n,
@@ -337,21 +356,24 @@ impl Reuse {
                 }
             }
         }
-        let candidates = uses
+        let mut candidates: Vec<Candidate> = uses
             .into_iter()
+            .filter_map(|(form, u)| Some((self.rows.row(g, form)?, form, u)))
             // a word the base rules out has no mass to raise
-            .filter(|(word, _)| base[*word as usize].is_finite())
-            .map(|(word, u)| {
+            .filter(|(word, ..)| base[*word as usize].is_finite())
+            .map(|(word, form, u)| {
                 let (rarity, base) = (self.rarity[word as usize], base[word as usize]);
                 let value = |p: &Weighted| p.path.value(&u, &at, rarity, base);
                 let values = self.paths.iter().map(value).collect();
                 Candidate {
                     word,
+                    form,
                     witnesses: u.nodes,
                     values,
                 }
             })
             .collect();
+        candidates.sort_by_key(|c| c.word);
         Ok((candidates, unresolved))
     }
 
@@ -391,7 +413,7 @@ impl Reuse {
                     .filter(|(_, v)| **v != 0.0)
                     .map(|(p, v)| (p.path.name(), p.weight * v))
                     .collect();
-                json!({"word": c.word, "witnesses": c.witnesses, "score": self.score(c), "terms": terms})
+                json!({"word": c.word, "form": c.form, "witnesses": c.witnesses, "score": self.score(c), "terms": terms})
             })
             .collect();
         Ok((
@@ -421,7 +443,7 @@ impl Operator for Reuse {
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;
         Physical {
-            nodes_read: 3 * n,
+            nodes_read: 4 * n,
             held: n * self.held_per_token() + 2 * self.width as u64,
         }
     }

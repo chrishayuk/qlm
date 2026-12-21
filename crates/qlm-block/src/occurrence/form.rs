@@ -86,6 +86,14 @@ impl Form {
     pub fn links(&self, g: &Graph) -> Result<Vec<(usize, NodeId, NodeId)>, ReadError> {
         self.rules().map_or(Ok(vec![]), |r| r.links(g))
     }
+    /// Every occurrence whose word identity an edit can take away or give back: the Token, its form, and whether it
+    /// is attached. The rule form does not read identity edges.
+    pub fn identities(&self, g: &Graph) -> Result<Vec<(NodeId, NodeId, bool)>, ReadError> {
+        match self {
+            Form::Rules(_) => Ok(vec![]),
+            Form::Reuse(r) => r.identities(g),
+        }
+    }
     pub(crate) fn edit(
         &self,
         g: &mut Graph,

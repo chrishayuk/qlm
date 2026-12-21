@@ -1,5 +1,6 @@
 use super::*;
 use crate::compose::Document;
+use crate::lexical::{write_occurrence, FormLimits, LexicalIdentity};
 use qlm_wgraph::StateBudgets;
 
 const UNKNOWN_ID: u32 = 4;
@@ -18,16 +19,25 @@ fn read(paths: &[(Path, f64)]) -> Reuse {
             .map(|&(path, weight)| Weighted { path, weight })
             .collect(),
         rarity: vec![1.0, 2.0, 3.0, 4.0, 0.0, 0.5],
+        rows: Rows::of(WIDTH).into(),
     }
 }
-/// A document of these Tokens, written by the document's own writer.
+/// A document of these Tokens, each written and given its form by the engine's own writers.
 fn document(ids: &[u32]) -> Document {
     let mut d = Document::new(StateBudgets {
         max_nodes: 64,
         max_edges: 8,
         max_dense_values: 0,
     });
-    ids.iter().for_each(|&t| d.push(t).unwrap());
+    for &t in ids {
+        d.push(t).unwrap();
+        if t != UNKNOWN_ID {
+            let mut g = d.graph_mut();
+            let token = g.current().unwrap();
+            let limits = FormLimits::for_document(ids.len());
+            write_occurrence(&mut g, token, &LexicalIdentity::entry(t), limits).unwrap();
+        }
+    }
     d
 }
 fn base() -> Vec<f64> {
@@ -77,6 +87,22 @@ fn an_unknown_word_is_neither_a_candidate_nor_a_matching_context() {
         .candidates(&document(&[3, 1, 3]).graph(), &base())
         .unwrap();
     assert_eq!(c[0].values, [1.0]);
+}
+
+/// The word is what the edge says: with no edge there is no fall-back to the Token's own word.
+#[test]
+fn a_token_without_a_form_is_unresolved_whatever_its_word() {
+    let mut d = Document::new(StateBudgets {
+        max_nodes: 8,
+        max_edges: 8,
+        max_dense_values: 0,
+    });
+    d.push(1).unwrap();
+    let (c, unresolved) = read(&[(Path::Used, 1.0)])
+        .candidates(&d.graph(), &base())
+        .unwrap();
+    assert!(c.is_empty());
+    assert_eq!(unresolved.len(), 1);
 }
 
 #[test]
@@ -161,7 +187,8 @@ fn a_candidates_values_do_not_depend_on_which_other_words_are_candidates() {
     let r = read(&paths);
     let of = |ids: &[u32], word: u32| {
         let (c, _) = r.candidates(&document(ids).graph(), &base()).unwrap();
-        c.into_iter().find(|c| c.word == word).unwrap()
+        let c = c.into_iter().find(|c| c.word == word).unwrap();
+        (c.witnesses.len(), c.values)
     };
     // 3 is resolved, then unresolved in the same place; the last three words are 0, 1, 2
     let with = of(&[3, 0, END, 3, 1, 2, 1, 0, 1, 2], 1);

@@ -5,6 +5,8 @@ use qlm_wgraph::StateError;
 pub enum ReadError {
     TokenLimit,
     UnboundSurface,
+    /// An occurrence's identity edge is malformed.
+    Identity(crate::lexical::Unresolved),
     Graph(StateError),
     Selection(SelectionError),
     Invalid(&'static str),

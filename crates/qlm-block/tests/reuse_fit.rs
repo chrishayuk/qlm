@@ -1,11 +1,13 @@
 //! The count-and-recency read from fit to checkpoint: what is saved is what was fitted, and the live session, the
 //! saved row and the arithmetic on the frozen parent agree.
-use qlm_block::compose::Composition;
+use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as Edit};
+use qlm_block::compose::form_edit::FormEditError;
+use qlm_block::compose::{Composition, StepAllowance};
 use qlm_block::fit::base::{self, Split};
 use qlm_block::fit::native::{AtLimit, Limits};
 use qlm_block::fit::reuse::{fit, Kind, Parent, Refusal, Request};
 use qlm_block::occurrence::reuse::Path as Use;
-use qlm_block::{Model, Policy, Sections};
+use qlm_block::{lexical, Model, Policy, Sections};
 use qlm_format::{sha256_hex, Checkpoint};
 use qlm_wgraph::Mode;
 use serde_json::{json, Value};
@@ -89,6 +91,58 @@ fn request(parent: PathBuf, parent_id: String, stories: Split) -> Request {
     }
 }
 
+fn bits(row: &[f64]) -> Vec<u64> {
+    row.iter().map(|x| x.to_bits()).collect()
+}
+
+/// One occurrence loses its identity and gets it back: the read alone notices, replay re-applies both, and nothing
+/// falls back to the Token's word.
+fn identity_edits(c: &Composition, model: &Model, allowance: StepAllowance, vocab: &[String]) {
+    let id = |w: &str| vocab.iter().position(|v| v == w).unwrap() as u32;
+    let mut s = c
+        .session(model, Policy::Threshold, 64)
+        .unwrap()
+        .with_allowance(allowance);
+    for w in "the cat sat on the <unk> .".split(' ') {
+        s.push_unscored_from(id(w), Mode::Observed).unwrap();
+    }
+    let order = s.document().graph().token_sequence().unwrap();
+    let cat = order[1];
+    let link = |token, attached| Edit::FormLink { token, attached };
+    let original = s.next_log_probs().unwrap();
+    s.apply_graph_edit(Edit::ControlEdge {
+        from: order[3],
+        to: order[2],
+    })
+    .unwrap();
+    assert_eq!(bits(&original), bits(&s.next_log_probs().unwrap()));
+
+    s.apply_graph_edit(link(cat, false)).unwrap();
+    assert!(matches!(
+        lexical::form_of(&s.document().graph(), cat),
+        Err(lexical::Unresolved::NoForm(_))
+    ));
+    let without = s.next_log_probs().unwrap();
+    assert_ne!(bits(&original), bits(&without));
+    // the replayed push puts the edge back, so an intervention that was not re-applied would differ here
+    assert!(s.replay_difference().unwrap().is_none());
+    assert!(matches!(
+        s.apply_graph_edit(link(cat, false)),
+        Err(GraphEditError::Form(FormEditError::Unresolved(_)))
+    ));
+    // the word known only as the unknown row had no identity to take or to give
+    assert!(s.apply_graph_edit(link(order[5], false)).is_err());
+    assert_eq!(bits(&without), bits(&s.next_log_probs().unwrap()));
+
+    s.apply_graph_edit(link(cat, true)).unwrap();
+    assert_eq!(bits(&original), bits(&s.next_log_probs().unwrap()));
+    assert!(s.replay_difference().unwrap().is_none());
+    assert!(matches!(
+        s.apply_graph_edit(link(cat, true)),
+        Err(GraphEditError::Form(FormEditError::NotDetached(_)))
+    ));
+}
+
 #[test]
 fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     let dir = std::env::temp_dir().join(format!("qlm-reuse-fit-{}", std::process::id()));
@@ -137,6 +191,7 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
         assert!(s.replay_difference().unwrap().is_none());
     }
     assert!(at.next().is_none());
+    identity_edits(&composition, &model, allowance, &ck.vocab);
     assert!([Kind::Earlier, Kind::First, Kind::End]
         .iter()
         .all(|k| kinds.contains(k)));
