@@ -195,9 +195,9 @@ fn declarations() {
 fn writes_are_checked_and_refusals_change_nothing() {
     let mut g = typed(budgets(4, 100));
     let t = g.declare_dense("h", 3).unwrap();
-    let declared = g.dense_revision();
     let undeclared = g.types.id("plain");
     let n = g.add_node(NodeKind::Entity, prov("n")).unwrap();
+    let declared = g.mutation_revision();
     assert!(matches!(
         g.set_dense(n, t, &[1.0, 2.0]),
         Err(StateError::Malformed(_))
@@ -219,12 +219,12 @@ fn writes_are_checked_and_refusals_change_nothing() {
     );
     assert_eq!(g.dense(n, t), None);
     assert_eq!(g.dense_values(), 0);
-    assert_eq!(g.dense_revision(), declared);
+    assert_eq!(g.mutation_revision(), declared);
     g.set_dense(n, t, &[1.0, 2.0, 3.0]).unwrap();
-    let inserted = g.dense_revision();
+    let inserted = g.mutation_revision();
     assert_ne!(inserted, declared);
     g.set_dense(n, t, &[4.0, 5.0, 6.0]).unwrap();
-    assert_ne!(g.dense_revision(), inserted);
+    assert_ne!(g.mutation_revision(), inserted);
     assert_eq!(g.dense(n, t), Some(&[4.0, 5.0, 6.0][..]));
     assert_eq!(
         g.set_dense(n, t, &[0.0, f64::NAN, 0.0]),
@@ -585,4 +585,51 @@ fn a_log_valued_type_holds_negative_infinity_and_is_not_summed() {
     // one kind or the other; the same kind again is the same type
     assert!(g.declare_dense("log", 2).is_err() && g.declare_dense_log("plain", 2).is_err());
     assert_eq!(g.declare_dense_log("log", 2), Ok(log));
+}
+
+#[test]
+fn region_rows_and_commit_advance_the_graph_revision() {
+    let mut g = typed(budgets(4, 100));
+    let t = g.declare_dense("h", 1).unwrap();
+    let region = g.open_region(budgets(2, 10)).unwrap();
+    let n = g.add_node(NodeKind::Entity, prov("n")).unwrap();
+    let before = g.mutation_revision();
+    g.set_dense(n, t, &[2.0]).unwrap();
+    let inserted = g.mutation_revision();
+    assert_ne!(before, inserted);
+    g.set_dense(n, t, &[3.0]).unwrap();
+    let replaced = g.mutation_revision();
+    assert_ne!(inserted, replaced);
+    g.commit_region(&region, &[n]).unwrap();
+    assert_ne!(g.mutation_revision(), replaced);
+    assert_eq!(g.dense(n, t), Some(&[3.0][..]));
+}
+
+#[test]
+fn successful_writes_advance_the_revision_and_refusals_preserve_it() {
+    let mut g = typed(budgets(4, 100));
+    let start = g.mutation_revision();
+    let t = g.types.id("test");
+    assert_ne!(g.mutation_revision(), start);
+    let n = g.add_node(NodeKind::Entity, prov("n")).unwrap();
+    let mut last = g.mutation_revision();
+    let mut changed = |g: &Graph| {
+        let next = g.mutation_revision();
+        assert_ne!(last, next);
+        last = next;
+    };
+    g.set_features(n, t, &[(3, 1.0)]).unwrap();
+    changed(&g);
+    g.set_attr(n, t, qlm_alu::Value::int(4)).unwrap();
+    changed(&g);
+    g.add_edge(n, t, n, 1.0).unwrap();
+    changed(&g);
+    g.remove_edges(n, t).unwrap();
+    changed(&g);
+    g.set_provenance(n, prov("new")).unwrap();
+    changed(&g);
+    let before = g.mutation_revision();
+    assert!(g.add_edge(n, t, n, f64::NAN).is_err());
+    assert!(g.set_features(n, t, &[(3, f64::NAN)]).is_err());
+    assert_eq!(g.mutation_revision(), before);
 }

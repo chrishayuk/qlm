@@ -173,6 +173,7 @@ pub fn shared_graph(budgets: StateBudgets) -> SharedGraph {
 /// Typed state of one graph: per-node data lives on the nodes; these are the indexes.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct State {
+    revision: u64,
     pub(crate) budgets: Option<StateBudgets>,
     pub(crate) typed_nodes: usize,
     /// (attribute type, exact value) → nodes holding it.
@@ -191,9 +192,21 @@ pub(crate) struct State {
 }
 
 impl Graph {
+    /// Local write detector for a single request, including temporary regions.
+    /// Type interning is append-only, so each new type contributes one tick.
+    /// This is not a semantic version and is excluded from replay equality.
+    pub fn mutation_revision(&self) -> u64 {
+        self.state.revision.wrapping_add(self.types.len() as u64)
+    }
+
+    pub(crate) fn mark_write(&mut self) {
+        self.state.revision = self.state.revision.wrapping_add(1);
+    }
+
     /// Sets the typed-state budgets (required before any typed write).
     pub fn set_state_budgets(&mut self, b: StateBudgets) {
         self.state.budgets = Some(b);
+        self.mark_write();
     }
 
     /// The typed-state budgets, if set.
@@ -251,6 +264,7 @@ impl Graph {
             ..Default::default()
         });
         self.state.typed_nodes += 1;
+        self.mark_write();
         Ok(n)
     }
 
@@ -266,6 +280,7 @@ impl Graph {
     pub fn set_provenance(&mut self, n: NodeId, prov: Provenance) -> Result<(), StateError> {
         self.writable(n)?;
         self.nodes[n].prov = Some(prov);
+        self.mark_write();
         Ok(())
     }
 
@@ -308,6 +323,7 @@ impl Graph {
             .entry(v)
             .or_default()
             .insert(n);
+        self.mark_write();
         Ok(())
     }
 
@@ -361,6 +377,7 @@ impl Graph {
             qualifier,
         });
         self.state.incoming.entry(dst).or_default().push((rel, src));
+        self.mark_write();
         Ok(())
     }
 
@@ -408,6 +425,9 @@ impl Graph {
                 }
             }
         }
+        if !gone.is_empty() {
+            self.mark_write();
+        }
         Ok(gone.len())
     }
 
@@ -452,6 +472,7 @@ impl Graph {
     pub fn set_model_ref(&mut self, n: NodeId, m: ModelRef) -> Result<(), StateError> {
         self.writable(n)?;
         self.nodes[n].model = Some(m);
+        self.mark_write();
         Ok(())
     }
 

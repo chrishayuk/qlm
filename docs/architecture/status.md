@@ -50,6 +50,10 @@ The integrated base-4 qualification included 301 arithmetic and 41 story crossch
 Also on main since 13 December, and stale in the sections below:
 - **Atomic requests.** A failed composed request rolls back to the committed transitions
   (`compose/session/log.rs`, `checked_transition`). Only a panic or a failed replay ends the session.
+  A1 refuses a log shift before adopting replayed history. The missing WordStart test injects a fault.
+  A natural trigger has yet to be demonstrated. A5 uses one graph mutation revision for the duration
+  of a request, including type interning and writes inside regions. The revision is local bookkeeping
+  and does not participate in replay equality. See the [fault tests](../../crates/qlm-block/src/compose/session/integrity_tests.rs).
 - **The `Document` holds only the graph.** Its word stream and `seen` index are gone; tokens are read from the
   Token nodes.
 - **The story's stores are caches of the graph.** On the graph path, `StoryState`, the admitted memory, the story

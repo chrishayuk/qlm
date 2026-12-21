@@ -185,6 +185,7 @@ impl Graph {
         let n = self.nodes.len();
         self.current = Some(n);
         self.token_nodes.push(n);
+        self.mark_write();
         let vals = [
             (self.t_w, tok),
             (self.t_c, self.class_of(tok)),
@@ -239,6 +240,7 @@ impl Graph {
     fn write_token(&mut self, n: NodeId, t: TypeId, vals: &Features) {
         let word = (t == self.t_w).then(|| self.token(n));
         self.write_token_features(n, t, vals);
+        self.mark_write();
         if word.is_some_and(|w| w.is_some() && w != self.token(n)) {
             self.token_revision += 1;
         }

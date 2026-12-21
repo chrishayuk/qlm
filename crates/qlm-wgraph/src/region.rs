@@ -101,6 +101,7 @@ impl Graph {
         self.state.budgets.ok_or(StateError::NoBudgets)?;
         let id = self.state.next_region;
         self.state.next_region += 1;
+        self.mark_write();
         let start = self.nodes.len();
         self.state.regions.push(OpenRegion {
             id,
@@ -204,6 +205,7 @@ impl Graph {
         }
         self.state.typed_nodes = open.typed_before + kept.len();
         self.state.regions.pop();
+        self.mark_write();
         Ok(remap)
     }
 

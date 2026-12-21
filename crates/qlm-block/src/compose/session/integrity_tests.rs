@@ -66,3 +66,29 @@ fn missing_observer_output_never_commits_a_read() {
     assert_eq!(s.log, before);
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+#[test]
+fn failed_edits_to_existing_token_restore_the_committed_prefix() {
+    for kind in ["features", "edge", "attribute"] {
+        let mut s = session();
+        let before = s.log.clone();
+        let result: Result<(), &str> = s.transition(|s| {
+            let mut g = s.doc.graph_mut();
+            let n = g.token_nodes()[0];
+            let ty = 0;
+            match kind {
+                "features" => g.write(n, ty, &[(88, 1.0)].into_iter().collect()).unwrap(),
+                "edge" => g.add_edge(n, ty, n, 1.0).unwrap(),
+                _ => g.set_attr(n, ty, qlm_alu::Value::int(55)).unwrap(),
+            }
+            Err("refuse after write")
+        });
+        assert_eq!(result, Err("refuse after write"));
+        assert_eq!(s.log, before);
+        assert_eq!(s.replay_difference().unwrap(), None, "{kind}");
+        assert_eq!(
+            s.next_log_probs().unwrap(),
+            session().next_log_probs().unwrap()
+        );
+    }
+}

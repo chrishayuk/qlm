@@ -134,7 +134,6 @@ impl<'a> DenseRows<'a> {
 /// Every dense type of one graph and the number of values stored.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DenseState {
-    revision: u64,
     stores: HashMap<TypeId, DenseStore>,
     /// Values stored over every type and node (rows × width).
     pub(crate) values: usize,
@@ -188,13 +187,6 @@ impl Graph {
         self.state.dense.stores.get(&t).is_some_and(|s| s.log)
     }
 
-    /// Change detector for successful declarations and writes outside temporary
-    /// regions, including same-width replacement. Compare only within a graph
-    /// across one request. It is not part of the logical state used by replay.
-    pub fn dense_revision(&self) -> u64 {
-        self.state.dense.revision
-    }
-
     fn declare(&mut self, name: &str, width: usize, log: bool) -> Result<TypeId, StateError> {
         if width == 0 {
             return Err(StateError::Malformed("a dense type of width 0"));
@@ -215,7 +207,7 @@ impl Graph {
             }
         }
         let t = self.types.id(name);
-        self.state.dense.revision = self.state.dense.revision.wrapping_add(1);
+        self.mark_write();
         self.state.dense.stores.insert(
             t,
             DenseStore {
@@ -255,9 +247,7 @@ impl Graph {
         if new_row && scope.dense_used.saturating_add(s.width) > scope.budgets.max_dense_values {
             return Err(StateError::Budget("max_dense_values"));
         }
-        if self.state.regions.is_empty() {
-            self.state.dense.revision = self.state.dense.revision.wrapping_add(1);
-        }
+        self.mark_write();
         let s = self.state.dense.stores.get_mut(&t).expect("checked");
         match s.rows.get(&n) {
             Some(&r) => s.data[r * s.width..(r + 1) * s.width].copy_from_slice(v),
