@@ -75,7 +75,7 @@ private final class Flight: @unchecked Sendable {
 actor Worker {
     private let flight = Flight()
     private let cli: URL
-    private let local: LocalCheckpoint?
+    let local: LocalCheckpoint?
     private let timeout: TimeInterval
     private var process: Process?
     private var input: FileHandle?
@@ -259,6 +259,7 @@ struct LocalTurn: Identifiable {
     let id = UUID()
     let input, prompt: String
     let limit: Int
+    let ends: Int
     let text: String
     let promptIDs, ids: [Int]
     let unknownPositions: [Int]?
@@ -270,6 +271,7 @@ struct LocalTurn: Identifiable {
     let distributionDigest: Data
     struct Outcome { let id: Int; let label: String; let p: Double }
     let top: [Outcome]
+    let chosen: Outcome?
     let reads: TurnReads
     let words: [String]
     let end: Int
@@ -283,7 +285,16 @@ struct LocalTurn: Identifiable {
         try JSONSerialization.data(withJSONObject:object,options:[.sortedKeys,.withoutEscapingSlashes])
     }
 
-    init(input: String, prompt: String, limit: Int, model: LocalCheckpoint,
+    // Rust writes each END as a line break. Name them, so an early or empty ending stays visible.
+    var marked: String {
+        let pieces = text.components(separatedBy:"\n")
+        guard pieces.count - 1 == ids.filter({ $0 == end }).count else { return text }
+        return pieces.joined(separator:"〈end〉\n").trimmingCharacters(in:.newlines)
+    }
+    // The first token closed the sentence that was typed, and one END was allowed.
+    var closedInput: Bool { firstEnd && ids.count == 1 && ends == 1 }
+
+    init(input: String, prompt: String, limit: Int, ends: Int, model: LocalCheckpoint,
          answer: [String:Any]) throws {
         if let error = answer["error"] as? String { throw RPCError(message:error) }
         guard let ids = answer["ids"] as? [Int], ids.count <= limit,
@@ -298,6 +309,7 @@ struct LocalTurn: Identifiable {
         self.input = input
         self.prompt = prompt
         self.limit = limit
+        self.ends = ends
         self.ids = ids
         self.text = text
         promptIDs = encoded
@@ -307,7 +319,7 @@ struct LocalTurn: Identifiable {
         let end = vocabulary?.count ?? model.end
         guard logs.indices.contains(end) else { throw RPCError(message:"Missing END position.") }
         firstEnd = ids.first == end
-        stopped = ids.last == end
+        stopped = ids.last == end && ids.filter { $0 == end }.count == ends
         let unknownID = vocabulary == nil ? model.unknown : vocabulary?.lastIndex(of:"<unk>")
         unknownPositions = unknownID.map { unknown in encoded.indices.filter { encoded[$0] == unknown } }
         evidence = try Self.canonical(graph)
@@ -318,9 +330,11 @@ struct LocalTurn: Identifiable {
         words = names
         self.end = end
         reads = try TurnReads(evidence:graph,links:dist["links"] as? [[Int]],words:names,end:end)
-        top = logs.indices.sorted { (logs[$0],$1) > (logs[$1],$0) }.prefix(5).map { id in
+        func outcome(_ id: Int) -> Outcome {
             Outcome(id:id,label:id == end ? "〈end〉" : names.indices.contains(id) ? names[id] : "#\(id)",p:exp(logs[id]))
         }
+        chosen = ids.first.map(outcome)
+        top = logs.indices.sorted { (logs[$0],$1) > (logs[$1],$0) }.prefix(5).map(outcome)
         var payload = answer
         payload.removeValue(forKey:"settings")
         digest = Data(SHA256.hash(data:try Self.canonical(payload)))
@@ -328,22 +342,22 @@ struct LocalTurn: Identifiable {
 }
 
 extension Worker {
-    func generate(input: String, prompt: String, limit: Int) throws -> LocalTurn {
-        guard let local, (0...64).contains(limit), limit <= local.budget,
+    func generate(input: String, prompt: String, limit: Int, ends: Int = 1) throws -> LocalTurn {
+        guard let local, (0...64).contains(limit), (1...3).contains(ends), limit <= local.budget,
               !input.isEmpty, prompt.utf8.count <= PreviewLimits.promptBytes else {
             throw RPCError(message:"Check the token limit and the 4096-byte transcript limit.")
         }
         _ = try start()
         do {
-            let data = try exchange("session.open",["prompt":prompt,"max_tokens":limit,"distribution":true])
+            let data = try exchange("session.open",["prompt":prompt,"max_tokens":limit,"ends":ends,"distribution":true])
             guard let envelope = try JSONSerialization.jsonObject(with:data) as? [String:Any],
                   let result = envelope["result"] as? [String:Any], let session = result["session"] as? Int,
                   let answer = result["answer"] as? [String:Any],
                   let settings = answer["settings"] as? [String:Any],
                   settings["max_tokens"] as? Int == limit,
-                  settings["ends"] as? Int == 1, settings["close"] as? Bool == false,
+                  settings["ends"] as? Int == ends, settings["close"] as? Bool == false,
                   settings["sample"] is NSNull, settings["derivations"] as? Bool == false else { throw RPCError(message:"Unexpected session response.") }
-            let turn = try LocalTurn(input:input,prompt:prompt,limit:limit,model:local,answer:answer)
+            let turn = try LocalTurn(input:input,prompt:prompt,limit:limit,ends:ends,model:local,answer:answer)
             struct Replay: Decodable { let replay_equal: Bool }
             let replay: Replay = try request("session.replay",["session":session])
             guard replay.replay_equal else { throw RPCError(message:"Session replay differs.") }

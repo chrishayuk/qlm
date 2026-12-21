@@ -14,6 +14,7 @@ struct LocalPlayground: View {
     @State private var draft = ""
     @State private var status = ""
     @State private var limit = 40
+    @State private var ends = 1
     @State private var budget = 1024
     @State private var history = true
     @State private var job: Task<Void,Never>?
@@ -89,8 +90,12 @@ struct LocalPlayground: View {
                     List(turns,selection:$selected) { turn in
                         VStack(alignment:.leading,spacing:5) {
                             Text(turn.input).lineLimit(3)
-                            Text(turn.limit == 0 ? "Context only" : turn.firstEnd ? "〈end〉" : turn.text)
-                                .foregroundStyle(ice).lineLimit(5)
+                            Text(turn.limit == 0 ? "Context only" : turn.marked)
+                                .foregroundStyle(ice).lineLimit(8)
+                            if turn.closedInput {
+                                Text("The model ended your sentence and stopped. Choose 2 sentences to let it go on.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                         }.padding(.vertical,4).tag(turn.id)
                     }.frame(minWidth:235,idealWidth:300)
                     if let active {
@@ -106,6 +111,9 @@ struct LocalPlayground: View {
                         .textFieldStyle(.roundedBorder).disabled(busy)
                         .background(ComposerReturn(focused:composing,send:{ if !busy, turns.count < 128 { send(worker,limit) } }))
                     Stepper("Up to \(limit) tokens",value:$limit,in:1...64).fixedSize()
+                    Picker("Stop after",selection:$ends) {
+                        ForEach(1...3,id:\.self) { Text($0 == 1 ? "1 sentence" : "\($0) sentences").tag($0) }
+                    }.fixedSize().help("The number of ENDs the engine generates before it stops. Closing your own sentence counts as one.")
                     Button("Add context") { send(worker,0) }.disabled(!history)
                     Button("Generate") { send(worker,limit) }.keyboardShortcut(.defaultAction)
                 }.disabled(busy || turns.count >= 128)
@@ -181,7 +189,7 @@ struct LocalPlayground: View {
                             Text(verbatim:"\(row.label)   \((row.p * 100).formatted(.number.precision(.significantDigits(3))))%   ID \(row.id)")
                                 .monospacedDigit()
                         }
-                        Text(turn.limit == 0 ? "Context only" : turn.stopped ? "END selected" : "Generation budget reached")
+                        Text(turn.limit == 0 ? "Context only" : turn.stopped ? "Stopped at END \(turn.ends) of \(turn.ends)" : "Generation budget reached")
                     case "Reads":
                         if let worker { TurnReadsView(turn:turn,worker:worker,busy:busy) }
                     case "Scores":
@@ -233,7 +241,7 @@ struct LocalPlayground: View {
             status = "Enter a prompt."
             return
         }
-        let input = draft, request = prompt
+        let input = draft, request = prompt, sentences = ends
         status = "Running…"
         job = Task { @MainActor in
             defer {
@@ -243,7 +251,7 @@ struct LocalPlayground: View {
             }
             do {
                 let turn = try await current.cancellable {
-                    try await current.generate(input:input,prompt:request,limit:count)
+                    try await current.generate(input:input,prompt:request,limit:count,ends:sentences)
                 }
                 try Task.checkCancellation()
                 let retained = turns.reduce(0) { $0 + $1.evidence.count + $1.distribution.count }
@@ -269,7 +277,7 @@ struct LocalPlayground: View {
                 for (index,turn) in turns.enumerated() {
                     try Task.checkCancellation()
                     let replay = try await current.cancellable {
-                        try await current.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit)
+                        try await current.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends)
                     }
                     guard turn.digest == replay.digest else {
                         throw RPCError(message:"Cold replay differs at turn \(index+1).")
