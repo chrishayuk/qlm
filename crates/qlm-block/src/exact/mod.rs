@@ -27,7 +27,7 @@ mod build;
 mod operator;
 
 pub use build::count_rows;
-pub use operator::{ExactMixConfig, ExactMixStep, EXACT_MIX_SEMANTICS};
+pub use operator::{ExactMixConfig, ExactMixStep, ExactReading, EXACT_MIX_SEMANTICS};
 
 /// The memory's parameters, all supplied by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
