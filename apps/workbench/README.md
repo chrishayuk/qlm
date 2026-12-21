@@ -18,6 +18,18 @@ The input accepts 1–128 nonblank lines of up to 4096 UTF-8 bytes each, with a 
 
 This diagnostic measures stopping frequency. Accuracy requires expected answers and a defined scoring rule. A candidate-choice test can succeed even when unrestricted generation ends immediately. Matching a historical run only demonstrates repeatability. The separate 0.7 text profiles and legacy LT scorer remain outside the native preview.
 
+## Local checkpoints in Playground
+
+Open **Playground → Local checkpoint…**. Select a context budget and choose a trusted directory containing `manifest.json`, `vocab.txt` and the checkpoint arrays. Only the bundled Rust worker executes. It must accept the checkpoint and report the expected engine, API, checkpoint ID, limit, generation and position evidence. The packaged model still needs to pass its build checks. No checkpoint is downloaded or substituted. Verify the displayed identity against the model supplier's record.
+
+The local panel is temporary. Unloading it or closing the panel discards its turns. The pinned notebook, graph editor, and saved conversations stay separate.
+
+* Use **Add context** for a zero-token request. Use **Generate** for 1–64 tokens. A session holds up to 128 turns and 64 MiB of displayed evidence and distributions. Each request is subject to the worker and input limits below.
+* With history enabled, the next input follows the preceding prompt and decoded response, separated by newlines. Empty responses add no text. The **Input** tab shows that exact text and the IDs Rust encoded. Rust opens, verifies and closes a document on each turn. This is transcript replay. It cannot preserve a live edited graph or the generated-versus-observed distinction across turns. Workbench owns this limitation until the shared API supports append, observe and replay with identity checks.
+* Clear turns and disable history to compare independent prompts. Different prompts can collapse to the same IDs. Check the warning, output IDs, first distribution and evidence before drawing conclusions about identity.
+* **Cold reload** stops the worker, checks the checkpoint again, then replays each original request. A mismatch is reported. The comparison covers canonical JSON answers excluding checked transport settings, including reads, graph evidence, token IDs, text and first distributions.
+* The unknown count reports occurrences of the checkpoint's literal `<unk>` ID. A model without that marker has no such measurement. Spelling, dynamically bound symbols and the availability of output labels need separate tests. END is a stop token. It does not demonstrate a correct answer or an intentional abstention.
+
 ## Building a local preview
 
 Use macOS 14 or later with Xcode and Rust installed. Supply the qualified native checkpoint locally. The repository contains no weights. Build the worker at the revision in [preview.json](preview.json) so that the compiled revision matches the build record. From the repository root, with `QLM_NATIVE_MODEL` set to an absolute checkpoint directory, run
@@ -45,7 +57,7 @@ The build runs [NativeChecks.swift](NativeChecks.swift) against the packaged eng
 
 This version takes the Swift interface from the later native preview and retains the delivery history and graph views. It replaces the generated source patches, per-request shell invocation and Swift answer selection. Neither historical Python scoring nor the older distance-based removal protocol ships here. The two original development trees remain separate archival inputs.
 
-Workbench owns the single-checkpoint restriction until capability discovery and cross-profile parity are independently verified. Benchmark scoring, multi-model comparisons and legacy profiles are unavailable. Only engine-qualified runs count as evidence. This build does not establish DEL4 Stable.
+The saved notebook stays bound to one checkpoint until cross-profile replay is independently verified. Benchmark scoring, multi-model comparisons and legacy profiles are unavailable. Only engine-qualified runs count as evidence. This build does not establish DEL4 Stable.
 
 To check an external UTF-8 prompt list, use the build output directory containing both the app and `NativeChecks`. Each line is also sent directly to the packaged CLI for comparison.
 
@@ -53,3 +65,17 @@ To check an external UTF-8 prompt list, use the build output directory containin
 perl -e 'alarm 180; exec @ARGV' "$stage/NativeChecks" \
   "$stage/QLM Workbench Stable Preview.app/Contents/MacOS/qlm" "$prompts"
 ```
+
+### Local session controls
+
+The build also checks loading the bundled checkpoint through the local path, observation, generation, dynamic END, input limits, CLI parity and cold restart. To exercise another compatible checkpoint, supply the pretraining fixture directory as a separate argument.
+
+```sh
+perl -e 'alarm 600; exec @ARGV' "$stage/NativeChecks" \
+  "$stage/QLM Workbench Stable Preview.app/Contents/MacOS/qlm" \
+  --local "$checkpoint" "$fixtures"
+```
+
+The external directory contains three UTF-8 files. `chat.tsv` has consecutive session IDs, input and expected answer. A dash marks context only and `<abstain>` marks an unanswerable question. Only input and earlier decoded replies enter a request. Exact text comparison trims boundary whitespace and uses an eight-token budget. `lexical.txt` holds adjacent independent prompt pairs with a three-token budget. Both suites compare the CLI with session opens and a cold repeat. `controls.tsv` holds task, space-separated label set, raw text and formatted text with escaped newlines. Coverage probes use zero generation and no gold answers. Distinct single-ID labels measure representability only. Keep these synthetic diagnostics separate from supervised evaluations.
+
+N1-A can use this same loader once its fitted checkpoint and reference identity are available. Preflight corpus counts do not establish checkpoint compatibility.

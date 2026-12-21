@@ -3,6 +3,12 @@ import Foundation
 @main struct NativeChecks {
     @MainActor static func main() async throws {
         let executable = URL(fileURLWithPath:CommandLine.arguments[1])
+        if CommandLine.arguments.count == 5, CommandLine.arguments[2] == "--local" {
+            try await localChecks(executable,URL(fileURLWithPath:CommandLine.arguments[3]),
+                                  URL(fileURLWithPath:CommandLine.arguments[4]))
+            return
+        }
+        try await localSmoke(executable)
         let lane = Lane(readerURL:executable)
         try await lane.start(chatModels[0])
         print(lane.identity)
@@ -97,5 +103,138 @@ extension NativeChecks {
             params["sample"] = ["uniforms":[0.41]]
         }
         print("CLI parity passed for original and sampled intervention.")
+    }
+}
+
+extension NativeChecks {
+    static func localSmoke(_ cli:URL) async throws {
+        let folder = Pins.resources(cli).appendingPathComponent("model")
+        let local = try LocalCheckpoint(folder,budget:64)
+        let worker = Worker(cli,local:local)
+        for (text,count) in [("hi",1),("Lily gave Tom the apple.",0),
+                             ("Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the",3)] {
+            let turn = try await worker.generate(input:text,prompt:text,limit:count)
+            try direct(cli,local,turn)
+            if count == 1 { precondition(turn.firstEnd) }
+            if count == 0 {
+                precondition(turn.ids.isEmpty && !turn.firstEnd)
+                precondition(LocalTurn.prompt(history:[turn],input:"Tom ate the") == text+"\nTom ate the")
+            }
+            if count == 3 { precondition(turn.ids.count > 1 && !turn.firstEnd) }
+            await worker.stop()
+            let cold = try await worker.generate(input:text,prompt:text,limit:count)
+            precondition(cold.digest == turn.digest)
+        }
+        for (text,count) in [("hi",65),(String(repeating:"a",count:4097),1)] {
+            do {
+                _ = try await worker.generate(input:text,prompt:text,limit:count)
+                fatalError("Local worker accepted an invalid request")
+            } catch is RPCError {}
+        }
+        await worker.stop()
+        print("Local checkpoint, observation, multi-token, END, limits, cold reload and CLI parity passed.")
+    }
+
+    // The CLI runs independently. The session number, RPC envelope and settings
+    // are transport fields. Keep graph evidence, ordered IDs, traces and text.
+    static func direct(_ cli: URL, _ model: LocalCheckpoint, _ turn: LocalTurn) throws {
+        let task = Process(), input = Pipe(), output = Pipe()
+        task.executableURL = cli
+        task.arguments = ["run",model.directory.path,"--max-tokens",String(model.budget)]
+        task.standardInput = input
+        task.standardOutput = output
+        try task.run()
+        defer { if task.isRunning { task.terminate() } }
+        let request: [String:Any] = ["prompt":turn.prompt,"max_tokens":turn.limit,"distribution":true]
+        try input.fileHandleForWriting.write(contentsOf:LocalTurn.canonical(request) + Data([10]))
+        try input.fileHandleForWriting.close()
+        let lines = output.fileHandleForReading.readDataToEndOfFile().split(separator:10)
+        task.waitUntilExit()
+        guard task.terminationStatus == 0, lines.count == 2,
+              let header = try JSONSerialization.jsonObject(with:lines[0]) as? [String:Any],
+              header["checkpoint_id"] as? String == model.id,
+              header["engine_revision"] as? String == (try Pins.read(cli)).engine,
+              let row = try JSONSerialization.jsonObject(with:lines[1]) as? [String:Any] else {
+            throw RPCError(message:"Local CLI failed.")
+        }
+        let expected = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,model:model,answer:row)
+        guard turn.digest == expected.digest else { throw RPCError(message:"CLI answer differs.") }
+    }
+
+    static func localChecks(_ cli: URL, _ directory: URL, _ fixtures: URL) async throws {
+        let model = try LocalCheckpoint(directory,budget:256)
+        let worker = Worker(cli,local:model)
+        let info = try await worker.start()
+        print("Local",info.checkpoint_id,info.engine_revision)
+        func lines(_ file:String) throws -> [String] {
+            try PrefixBatch.prompts(String(contentsOf:fixtures.appendingPathComponent(file),encoding:.utf8))
+        }
+        var previous = "", history = [LocalTurn](), samples = [LocalTurn]()
+        var scored = 0, exact = 0, firstEnd = 0, abstention = 0, contextOnly = 0
+        for line in try lines("chat.tsv") {
+            let fields = line.components(separatedBy:"\t")
+            guard fields.count == 3 else { throw RPCError(message:"Malformed chat fixture.") }
+            if previous != fields[0] { history = []; previous = fields[0] }
+            let input = fields[1], observe = fields[2] == "-"
+            let prompt = LocalTurn.prompt(history:history,input:input)
+            let turn = try await worker.generate(input:input,prompt:prompt,limit:observe ? 0 : 8)
+            try direct(cli,model,turn)
+            history.append(turn)
+            samples.append(turn)
+            print(previous,history.count,"unknown",turn.unknownPositions?.count as Any,"ids",turn.ids)
+            if observe { contextOnly += 1; continue }
+            if turn.firstEnd { firstEnd += 1 }
+            // END does not establish deliberate abstention.
+            if fields[2] == "<abstain>" { abstention += 1; continue }
+            scored += 1
+            if turn.text.trimmingCharacters(in:.whitespacesAndNewlines) == fields[2] { exact += 1 }
+        }
+        print("Context only",contextOnly,"END first",firstEnd,"of",scored+abstention,
+              "answer exact",exact,"of",scored,"abstention unmeasured",abstention)
+        let lexical = try lines("lexical.txt")
+        guard lexical.count.isMultiple(of:2) else { throw RPCError(message:"Unpaired prompts.") }
+        var pairs = [LocalTurn]()
+        for input in lexical {
+            let turn = try await worker.generate(input:input,prompt:input,limit:3)
+            try direct(cli,model,turn)
+            pairs.append(turn)
+            samples.append(turn)
+            if pairs.count == 2 {
+                print("Equal input IDs",pairs[0].promptIDs == pairs[1].promptIDs,
+                      "equal distributions",pairs[0].distributionDigest == pairs[1].distributionDigest)
+                pairs = []
+            }
+        }
+        await worker.stop()
+        for turn in samples {
+            let cold = try await worker.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit)
+            guard cold.digest == turn.digest else { throw RPCError(message:"Cold reload changed a row.") }
+        }
+        print("Cold replay and CLI parity",samples.count)
+        try await coverage(worker,lines("controls.tsv"))
+        await worker.stop()
+    }
+
+    static func coverage(_ worker: Worker, _ rows: [String]) async throws {
+        var labels = [String:LocalTurn]()
+        for line in rows {
+            let fields = line.components(separatedBy:"\t")
+            guard fields.count == 4 else { throw RPCError(message:"Malformed synthetic control.") }
+            let raw = fields[2], formatted = fields[3].replacingOccurrences(of:"\\n",with:"\n")
+            let a = try await worker.generate(input:raw,prompt:raw,limit:0)
+            let b = try await worker.generate(input:formatted,prompt:formatted,limit:0)
+            let choices = fields[1].components(separatedBy:" ")
+            var ids = Set<Int>()
+            for label in choices {
+                if labels[label] == nil {
+                    labels[label] = try await worker.generate(input:label,prompt:label,limit:0)
+                }
+                if let t = labels[label], t.unknownPositions?.isEmpty == true, t.promptIDs.count == 1 {
+                    ids.insert(t.promptIDs[0])
+                }
+            }
+            print("Coverage",fields[0],"raw",a.unknownPositions?.count as Any,
+                  "formatted",b.unknownPositions?.count as Any,"distinct single-ID labels",ids.count,"of",choices.count)
+        }
     }
 }
