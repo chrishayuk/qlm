@@ -53,6 +53,8 @@ Use a trusted local compiler and worker. The build checks the engine revision, c
 
 The build runs [NativeChecks.swift](NativeChecks.swift) against the packaged engine and model. It compares the CLI and RPC paths for a greeting and two relational prefixes. The relational checks run with and without a removed link, using a fixed sampling draw on edited requests. It also checks restoration on a fresh request and a veto. This covers the decoded fields consumed by the app. It does not qualify the full benchmark population or test the graphical interface.
 
+[FaultChecks.swift](FaultChecks.swift) replaces the engine with a scripted worker. It checks that stale, incomplete, empty and late responses are refused, that a timeout says so, that stopping ends a request in flight and that the worker restarts afterwards. It needs no model, so hosted CI runs it too.
+
 ## Scope and retirement
 
 This version takes the Swift interface from the later native preview and retains the delivery history and graph views. It replaces the generated source patches, per-request shell invocation and Swift answer selection. Neither historical Python scoring nor the older distance-based removal protocol ships here. The two original development trees remain separate archival inputs.

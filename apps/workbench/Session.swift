@@ -222,6 +222,7 @@ struct ModelProfile: Decodable {
     init(readerURL: URL = DEL4Read.executable) { worker = Worker(readerURL); self.readerURL = readerURL }
     func park() { stop() }
     func stop() {
+        worker.interrupt()
         revision += 1
         answers = [:]
         selected = nil
