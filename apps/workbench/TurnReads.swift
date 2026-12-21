@@ -90,7 +90,25 @@ struct TurnReads {
                                        note:"rule \(rule + 1) from \(try word(query)) #\(query)\(held)",link:matches.count == 1 ? .path(matches[0]) : nil)
                 }
                 add("Occurrence read","mass",rows.isEmpty ? "No path matched." : "",rows)
-            } else if let candidates = terms["candidates"] as? [[String:Any]] {
+            } else if terms["form"] as? String == "new_words" {
+                // It weighs words the document has not used by those it has. The engine gives no amount for each earlier word.
+                func listed(_ key: String) throws -> [String] {
+                    guard let rows = terms[key] as? [[String:Any]] else { throw bad }
+                    return try rows.map { row in
+                        guard let id = row["word"] as? Int, let uses = row["witnesses"] as? [Int], !uses.isEmpty,
+                              uses.allSatisfy({ spelled[$0] != nil }) else { throw bad }
+                        return label(id) + " " + uses.map { "#\($0)" }.joined(separator:" ")
+                    }
+                }
+                let here = try listed("this_sentence"), before = try listed("earlier")
+                let raised = (terms["candidates"] as? [[String:Any]] ?? []).compactMap { ($0["word"] as? Int).map(label) }
+                let used = [here.isEmpty ? "" : "In this sentence: " + here.joined(separator:", ") + ".",
+                            before.isEmpty ? "" : "In earlier sentences: " + before.joined(separator:", ") + "."].filter { !$0.isEmpty }
+                add("New-word read","",used.isEmpty ? "No earlier word counted, so it changed nothing." :
+                    "Earlier words that counted. " + used.joined(separator:" ") + " The engine does not say how much each one counted."
+                    + (raised.isEmpty ? "" : " Likeliest words not used before: " + raised.joined(separator:", ") + "."),[])
+            } else if terms["form"] == nil || terms["form"] as? String == "count_and_recency",
+                      let candidates = terms["candidates"] as? [[String:Any]] {
                 // Words the document has used, each with the uses that witness it. Highest score first.
                 let rows = try candidates.map { candidate -> (score: Double, id: Int, uses: [Int]) in
                     guard let id = candidate["word"] as? Int, let uses = candidate["witnesses"] as? [Int], !uses.isEmpty,
@@ -124,7 +142,7 @@ struct TurnReads {
                 add("Exact memory","","Looked up by word sequence, not by occurrence: " + context.map(label).joined(separator:" ") +
                     (order.map { ". Highest matching order \($0)." } ?? ". No match."),[])
             } else {
-                add(step,"","The engine reported this step without word positions.",[])
+                add(step,"","The engine reported this step in a form this app does not itemise.",[])
             }
         }
         // Reads that can be tested by removing a link come first. The engine's order is kept otherwise.
@@ -136,7 +154,7 @@ struct TurnReads {
         where refused.contains(where:{ $0["family"] as? String == family && $0["reason"] as? String == "not_at_position" }) {
             missing.append("\(name): not available for this prediction.")
         }
-        if !decisions.contains(where:{ ($0["terms"] as? [String:Any])?["paths"] != nil || ($0["terms"] as? [String:Any])?["candidates"] != nil }) {
+        if !decisions.contains(where:{ ($0["terms"] as? [String:Any])?["paths"] != nil || ($0["terms"] as? [String:Any])?["candidates"] != nil || ($0["terms"] as? [String:Any])?["form"] != nil }) {
             missing.append("Occurrence read: not available for this prediction.")
         }
         if refused.contains(where:{ $0["family"] as? String == "base_readout" }) {

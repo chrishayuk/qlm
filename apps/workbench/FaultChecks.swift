@@ -202,6 +202,18 @@ import Foundation
         let reuse = try TurnReads(evidence:try JSONSerialization.jsonObject(with:reusing) as! [String:Any],links:[],
             identities:[["token":1,"attached":true],["token":3,"attached":true],["token":2,"attached":false]],words:words,end:3)
         let uses = reuse.reads.first?.pointers ?? []
+        func operated(_ terms: [String:Any]) throws -> TurnReads {
+            let data = try JSONSerialization.data(withJSONObject:["tokens":[[1,0],[2,1],[3,0]],"reads":[],"uncovered_steps":[],"refused":[],
+                "decisions":[["family":"operator","step":"occurrence_read","terms":terms]]] as [String:Any])
+            return try TurnReads(evidence:try JSONSerialization.jsonObject(with:data) as! [String:Any],links:[],words:words,end:3)
+        }
+        let fresh = try operated(["form":"new_words","unresolved":[] as [Int],"candidates":[["word":2,"terms":[:] as [String:Any]]],
+            "this_sentence":[] as [Any],"earlier":[["word":0,"form":0,"witnesses":[1,3]]]])
+        check("the new-word read names the words that counted, not amounts",fresh.reads.first?.name == "New-word read"
+              && fresh.reads.first?.note.contains("In earlier sentences: tom #1 #3.") == true && fresh.reads.first?.pointers.isEmpty == true,"\(fresh.reads)")
+        let odd = try operated(["form":"another","candidates":[["x":1]]])
+        check("an unknown form is named, not guessed",odd.reads.first?.name == "occurrence_read" && odd.reads.first?.pointers.isEmpty == true
+              && odd.reads.first?.note.contains("does not itemise") == true,"\(odd.reads)")
         check("reuse read lists words by score with every use",uses.map(\.word) == ["tom","apple"] && uses.first?.note == "also used at #3"
               && uses.map(\.link) == [.use(3),nil] && !reuse.unavailable.contains { $0.hasPrefix("Occurrence") },"\(uses)")
         if failed > 0 { print("\(failed) failed"); exit(1) }

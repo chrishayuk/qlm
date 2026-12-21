@@ -89,3 +89,7 @@ perl -e 'alarm 600; exec @ARGV' "$stage/NativeChecks" \
 The external directory contains three UTF-8 files. `chat.tsv` has consecutive session IDs, input and expected answer. A dash marks context only and `<abstain>` marks an unanswerable question. Only input and earlier decoded replies enter a request. Exact text comparison trims boundary whitespace and uses an eight-token budget. `lexical.txt` holds adjacent independent prompt pairs with a three-token budget. Both suites compare the CLI with session opens and a cold repeat. `controls.tsv` holds task, space-separated label set, raw text and formatted text with escaped newlines. Coverage probes use zero generation and no gold answers. Distinct single-ID labels measure representability only. Keep these synthetic diagnostics separate from supervised evaluations.
 
 N1-A can use this same loader once its fitted checkpoint and reference identity are available. Preflight corpus counts do not establish checkpoint compatibility.
+
+## Experiments edition
+
+`QLM_WORKBENCH_EDITION=experiments apps/workbench/build.sh` builds a second app, QLM Workbench Experiments, from the same source. It has its own bundle identifier, settings and saved chats, opens no document type, and shows an orange banner in every window. Its pins are in `experiments.json`, and its engine is not merged. The stable edition is the default and does not change. The Reads tab lists the earlier words that a new-word read weighed. The engine gives no amount for each of them. A read in a form the app does not know is named and not itemised.

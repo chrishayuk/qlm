@@ -402,6 +402,17 @@ extension Notebook {
     }
 }
 
+// The experiments app is compiled apart. It has its own name, bundle identifier, settings and saved chats.
+enum Edition {
+    #if EXPERIMENTS
+    static let experimental = true
+    static let name = "QLM Workbench Experiments"
+    #else
+    static let experimental = false
+    static let name = "QLM Workbench Stable Preview"
+    #endif
+}
+
 // One local notebook. Portable experiments never use this location.
 final class LocalHistory {
     let file: URL
@@ -409,7 +420,7 @@ final class LocalHistory {
     private var loaded = false
 
     init(file: URL = URL.applicationSupportDirectory
-        .appendingPathComponent("QLM Workbench Stable Preview/History.qlmpreview")) {
+        .appendingPathComponent(Edition.name + "/History.qlmpreview")) {
         self.file = file
     }
 

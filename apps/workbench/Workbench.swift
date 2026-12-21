@@ -3,16 +3,32 @@ import SwiftUI
 @main struct Workbench: App {
     @StateObject var hub = MenuHub()
     var body: some Scene {
-        Window("QLM Workbench Stable Preview",id:"home") {
-            Home().environmentObject(hub)
+        Window(Edition.name,id:"home") {
+            Home().environmentObject(hub).modifier(EditionBanner())
         }.defaultSize(width:1250,height:820)
         .commands { WorkbenchCommands(hub:hub) }
-        MenuBarExtra("QLM Workbench Stable Preview",systemImage:"circle.hexagongrid.fill") {
+        MenuBarExtra(Edition.name,systemImage:Edition.experimental ? "flask.fill" : "circle.hexagongrid.fill") {
             TrayMenu(hub:hub)
         }
         DocumentGroup(newDocument: Notebook()) { file in
-            ConversationWindow(book:file.$document).environmentObject(hub)
+            ConversationWindow(book:file.$document).environmentObject(hub).modifier(EditionBanner())
         }.defaultSize(width:1330,height:840)
+    }
+}
+
+// On every window of the experiments app. The other edition shows nothing.
+struct EditionBanner: ViewModifier {
+    // Read once. It hashes the bundled engine.
+    private static let engine = ((try? Pins.read(DEL4Read.executable).engine) ?? "unknown").prefix(8)
+    func body(content: Content) -> some View {
+        if Edition.experimental {
+            VStack(spacing:0) {
+                Text("Experiments on an unmerged engine (\(Self.engine)). None of them passed for delivery. This is not the delivered app.")
+                    .font(.callout.bold()).foregroundStyle(.black).multilineTextAlignment(.center)
+                    .frame(maxWidth:.infinity).padding(.vertical,6).padding(.horizontal,12).background(.orange)
+                content
+            }
+        } else { content }
     }
 }
 
