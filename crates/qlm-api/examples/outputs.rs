@@ -8,7 +8,8 @@
 //! line     {"request", "stage", "forms": [node ids of the graph's Form nodes], "output"}
 //! ```
 //! Stage "run" is the answer and the evidence at its end. Stage "read" is the prompt's distribution (as bits),
-//! evidence, mentions, reads and record; stage "edit" is the same after each edit, or the edit's refusal.
+//! evidence, mentions, reads and record; stage "edit" is the same with the edits up to each one made before any read
+//! (an open read holds the Tokens it reads), or that edit's refusal.
 use qlm_api::{Engine, Session};
 use qlm_block::compose::edit_request::GraphEditRequest;
 use qlm_block::compose::graph_edit::MentionView;
@@ -98,21 +99,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 emit(i, "run", &s.document().graph(), out);
             }
         }
-        let prompt = request["prompt"].as_str().ok_or("no prompt")?;
-        let mut s = composition.session(model.clone(), Policy::Threshold, max_tokens)?;
-        for id in text.encode(prompt)? {
-            s.push_unscored_from(id, Mode::Observed)?;
-        }
-        let out = observe(&mut s);
-        emit(i, "read", &s.document().graph(), out);
-        for (at, token) in edits {
-            let node = *(s.document().graph().token_nodes().get(at)).ok_or("no such Token")?;
-            let edit = GraphEditRequest::TokenSet { node, token }.at(s.epoch());
-            let out = match s.apply_graph_edit(edit) {
-                Ok(_) => observe(&mut s),
-                Err(e) => json!({"refusal": e.to_string()}),
+        let prompt = text.encode(request["prompt"].as_str().ok_or("no prompt")?)?;
+        for made in 0..=edits.len() {
+            let mut s = composition.session(model.clone(), Policy::Threshold, max_tokens)?;
+            for &id in &prompt {
+                s.push_unscored_from(id, Mode::Observed)?;
+            }
+            let mut refusal = None;
+            for &(at, token) in &edits[..made] {
+                let node = *(s.document().graph().token_nodes().get(at)).ok_or("no such Token")?;
+                let edit = GraphEditRequest::TokenSet { node, token }.at(s.epoch());
+                refusal = s.apply_graph_edit(edit).err();
+            }
+            let out = match refusal {
+                None => observe(&mut s),
+                Some(e) => json!({"refusal": e.to_string()}),
             };
-            emit(i, "edit", &s.document().graph(), out);
+            let stage = if made == 0 { "read" } else { "edit" };
+            emit(i, stage, &s.document().graph(), out);
         }
     }
     Ok(())
