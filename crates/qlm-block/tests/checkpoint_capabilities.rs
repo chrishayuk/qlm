@@ -12,7 +12,7 @@ use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::model_library::model_ref;
 use qlm_block::quantity::{Domain, NumeralTokens, Transform};
-use qlm_block::sections;
+use qlm_block::sections::{self, EntryPoint};
 use qlm_block::spell::SpellParams;
 use qlm_block::DerivationPolicy;
 use qlm_block::*;
@@ -300,6 +300,7 @@ fn write(s: &sections::Sections, m: &Model, t: &Tmp) -> PathBuf {
         s,
         &prov,
         &[],
+        EntryPoint::PythonBinding,
         "now",
     )
     .unwrap();

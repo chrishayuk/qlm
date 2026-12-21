@@ -27,8 +27,8 @@ test "$(hash_file "$res/model/manifest.json")" = "$(expected manifest)"
 plutil -insert binary -string "$(hash_file "$bin/qlm")" -o "$res/worker.json" preview.json
 plutil -convert json "$res/worker.json"
 swift_options=(-module-cache-path "$out/WorkbenchModules" -swift-version 5 -parse-as-library)
-sources=(Worker.swift Session.swift NativeRead.swift)
-perl -e 'alarm 180;exec @ARGV' swiftc "${swift_options[@]}" "${sources[@]}" DEL4.swift Playground.swift History.swift Graph.swift Evidence.swift MessageSelection.swift StudioControls.swift Workbench.swift -o "$bin/Workbench"
+sources=(Worker.swift Session.swift NativeRead.swift Checkpoints.swift TurnReads.swift)
+perl -e 'alarm 180;exec @ARGV' swiftc "${swift_options[@]}" "${sources[@]}" DEL4.swift Playground.swift LocalPlayground.swift TurnReadsView.swift History.swift Graph.swift Evidence.swift MessageSelection.swift StudioControls.swift Workbench.swift -o "$bin/Workbench"
 perl -e 'alarm 60;exec @ARGV' swift -module-cache-path "$out/WorkbenchModules" Icon.swift "$stage/QLM.iconset"
 iconutil -c icns -o "$res/QLM.icns" "$stage/QLM.iconset"
 codesign --force --sign - "$app"

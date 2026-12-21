@@ -17,7 +17,7 @@ bindings only they called are deleted. **The responsibility stays open**, narrow
 `qlm.block.write_sections` with `native=` still takes arrays, configuration, policies, provenance and both identity
 hashes from Python, and writes a format 3 checkpoint.
 
-Rust now records the entry point as `provenance.entry_point`: `qlm fit`, `qlm acquire` or
+Rust now records the entry point as `provenance.entry_point`: the command that fitted it, or
 `qlm.block.write_sections`. No argument of the binding reaches it. It names a route and is no signature: someone who
 edits files by hand can still write any name. Checkpoints made before it have none.
 

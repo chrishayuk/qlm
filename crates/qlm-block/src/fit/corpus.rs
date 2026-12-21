@@ -8,6 +8,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod encoded;
+
 pub(super) const UNKNOWN: &str = "<unk>";
 const ID_SUFFIX: &str = ".story";
 const CANCEL_STRIDE: usize = 1024;
@@ -50,14 +52,8 @@ struct Entry {
     story_ids_sha256: String,
 }
 
-fn load(
-    (path, digest, role): &Source,
-    seen: &mut HashSet<u64>,
-    cancel: &dyn Fn() -> bool,
-) -> Result<Stories, Refusal> {
-    if cancel() {
-        return Err(Refusal::Cancelled);
-    }
+/// A role's entry in its verified manifest. Its payloads are not verified yet.
+fn entry((path, digest, role): &Source) -> Result<Entry, Refusal> {
     let manifest: serde_json::Value = serde_json::from_slice(&checked(path, digest)?)
         .map_err(|_| Refusal::Manifest(role.clone()))?;
     let entry: Entry = serde_json::from_value(manifest[role].clone())
@@ -65,8 +61,20 @@ fn load(
     if Path::new(&entry.text).file_name() != Some(entry.text.as_ref()) {
         return Err(Refusal::Manifest(role.clone()));
     }
+    Ok(entry)
+}
+
+fn load(
+    source: &Source,
+    seen: &mut HashSet<u64>,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Stories, Refusal> {
+    if cancel() {
+        return Err(Refusal::Cancelled);
+    }
+    let entry = entry(source)?;
     let read = |name: &str, hash: &str| {
-        let p = path.with_file_name(name);
+        let p = source.0.with_file_name(name);
         String::from_utf8(checked(&p, hash)?).map_err(|_| Refusal::InvalidText(p))
     };
     let text = read(&entry.text, &entry.text_sha256)?;
@@ -75,6 +83,35 @@ fn load(
         &entry.story_ids_sha256,
     )?;
     group(&text, &ids, seen, cancel)
+}
+
+/// The document each row belongs to. A document is one run of rows, its id above the last one's, in one split only.
+struct Rows<'a> {
+    last: Option<u64>,
+    seen: &'a mut HashSet<u64>,
+}
+
+impl Rows<'_> {
+    /// The id of the document this row starts, or None when it continues the last one.
+    fn starts(&mut self, row: usize, line: &str, id: &str) -> Result<Option<u64>, Refusal> {
+        if line.trim().is_empty() {
+            return Err(Refusal::Empty);
+        }
+        if !id.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(Refusal::InvalidId(row));
+        }
+        let id = id.parse().map_err(|_| Refusal::InvalidId(row))?;
+        match self.last {
+            Some(last) if last > id => return Err(Refusal::OutOfOrder(row)),
+            Some(last) if last == id => return Ok(None),
+            _ => {}
+        }
+        if !self.seen.insert(id) {
+            return Err(Refusal::Overlap(id));
+        }
+        self.last = Some(id);
+        Ok(Some(id))
+    }
 }
 
 fn group(
@@ -87,30 +124,17 @@ fn group(
         return Err(Refusal::Alignment);
     }
     let mut out: Stories = Vec::new();
+    let mut rows = Rows { last: None, seen };
     for (row, (line, id)) in text.lines().zip(ids.lines()).enumerate() {
         if row % CANCEL_STRIDE == 0 && cancel() {
             return Err(Refusal::Cancelled);
         }
-        if line.trim().is_empty() {
-            return Err(Refusal::Empty);
+        if let Some(id) = rows.starts(row, line, id)? {
+            out.push((id, vec![]));
         }
-        if !id.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(Refusal::InvalidId(row));
+        if let Some((_, lines)) = out.last_mut() {
+            lines.push(line.to_owned());
         }
-        let id = id.parse().map_err(|_| Refusal::InvalidId(row))?;
-        if let Some((last, lines)) = out.last_mut() {
-            if *last > id {
-                return Err(Refusal::OutOfOrder(row));
-            }
-            if *last == id {
-                lines.push(line.to_owned());
-                continue;
-            }
-        }
-        if !seen.insert(id) {
-            return Err(Refusal::Overlap(id));
-        }
-        out.push((id, vec![line.to_owned()]));
     }
     if out.is_empty() {
         return Err(Refusal::Empty);
@@ -165,6 +189,13 @@ fn base_text(
     TextLayer::closed(vocabulary(stats, min_count, cancel)?).map_err(|_| Refusal::Limit)
 }
 
+fn append(text: &TextLayer, word: &str, ids: &mut Vec<u32>) -> Result<(), Refusal> {
+    text.append_word(word, ids).map_err(|e| match e {
+        crate::spell::EncodeError::MissingUnknown(_) => Refusal::MissingUnknown,
+        crate::spell::EncodeError::UnsupportedCharacter(c) => Refusal::UnsupportedCharacter(c),
+    })
+}
+
 fn encode(
     stories: &Stories,
     text: &TextLayer,
@@ -184,12 +215,7 @@ fn encode(
         for sentence in &story[..n] {
             let mut ids = Vec::new();
             for word in sentence.split_whitespace() {
-                text.append_word(word, &mut ids).map_err(|e| match e {
-                    crate::spell::EncodeError::MissingUnknown(_) => Refusal::MissingUnknown,
-                    crate::spell::EncodeError::UnsupportedCharacter(c) => {
-                        Refusal::UnsupportedCharacter(c)
-                    }
-                })?;
+                append(text, word, &mut ids)?;
             }
             document.push(ids);
         }
@@ -263,6 +289,29 @@ fn take(
     Ok(out)
 }
 
+/// Read a held-out split and take its whole documents for a mixture's fit, then for its check, each up to `positions`.
+pub fn heldout(
+    source: &Source,
+    text: &TextLayer,
+    positions: usize,
+    seen: &mut HashSet<u64>,
+    cancel: &dyn Fn() -> bool,
+) -> Result<[Documents; 2], Refusal> {
+    pool(&load(source, seen, cancel)?, text, positions, cancel)
+}
+
+fn pool(
+    held: &Stories,
+    text: &TextLayer,
+    positions: usize,
+    cancel: &dyn Fn() -> bool,
+) -> Result<[Documents; 2], Refusal> {
+    let mut held = encode(held, text, usize::MAX, cancel)?
+        .into_iter()
+        .peekable();
+    Ok([take(&mut held, positions)?, take(&mut held, positions)?])
+}
+
 /// Count one END prefix per document. The prefix is context only. It is
 /// passed unchanged to the composed reader and never becomes a fit target.
 pub fn exact(
@@ -281,11 +330,7 @@ pub fn exact(
     // The model reserves the first ID after the encoded vocabulary for END.
     let end = text.end();
     let prefix = vec![end];
-    let mut held = encode(&held, &text, usize::MAX, cancel)?
-        .into_iter()
-        .peekable();
-    let train = take(&mut held, positions)?;
-    let check = take(&mut held, positions)?;
+    let [train, check] = pool(&held, &text, positions, cancel)?;
     stats.extend(rows);
     let docs = encode(&stats, &text, usize::MAX, cancel)?;
     let mut memory = Vec::with_capacity(docs.len());

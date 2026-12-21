@@ -1,5 +1,7 @@
 //! Why a base-model fit was refused.
 use super::super::{corpus, embed::EmbedError, native, relevance::RelevanceError};
+use super::parent::Unfit;
+use super::recount::Fixed;
 use super::request::Unbuildable;
 use super::Stage;
 use crate::exact::DocumentError;
@@ -9,6 +11,10 @@ pub enum Refusal {
     /// The request is not the declared form: a field is missing, unknown or of the wrong kind.
     Request(serde_json::Error),
     Shape(Unbuildable),
+    /// The named checkpoint cannot be the parent this request needs.
+    Parent(Unfit),
+    /// The parent's exact memory cannot be replaced.
+    Fixed(Fixed),
     /// The caller asked to stop. Nothing is written.
     Cancelled(Stage),
     Corpus(corpus::Refusal),
@@ -26,6 +32,8 @@ impl std::fmt::Display for Refusal {
         match self {
             Self::Request(e) => write!(f, "request: {e}"),
             Self::Shape(e) => write!(f, "model: {e}"),
+            Self::Parent(e) => write!(f, "parent: {e}"),
+            Self::Fixed(e) => write!(f, "the parent's exact memory: {e}"),
             Self::Cancelled(stage) => write!(f, "cancelled during {}", stage.name()),
             Self::Corpus(e) => write!(f, "corpus: {e:?}"),
             Self::Vocabulary => write!(f, "corpus: the sources changed between two readings"),
@@ -73,7 +81,10 @@ impl From<RelevanceError> for Refusal {
 
 impl From<DocumentError> for Refusal {
     fn from(e: DocumentError) -> Self {
-        Self::Memory(e)
+        match e {
+            DocumentError::Cancelled => Self::Cancelled(Stage::ExactMemory),
+            e => Self::Memory(e),
+        }
     }
 }
 

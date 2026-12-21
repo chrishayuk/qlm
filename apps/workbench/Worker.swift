@@ -3,6 +3,8 @@ import CryptoKit
 
 enum PreviewLimits {
     static let responseTimeout: TimeInterval = 15
+    // Reading a checkpoint can take much longer than answering from it.
+    static let loadTimeout: TimeInterval = 180
     static let responseMiB = 16
     static let responseBytes = responseMiB * 1024 * 1024
     static let promptBytes = 4096
@@ -75,17 +77,20 @@ private final class Flight: @unchecked Sendable {
 actor Worker {
     private let flight = Flight()
     private let cli: URL
-    private let local: LocalCheckpoint?
-    private let timeout: TimeInterval
+    let local: LocalCheckpoint?
+    private let timeout, loadTimeout: TimeInterval
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
     private var serial = 0
     private var loaded: WorkerInfo?
+    private var complaints: FileHandle?
 
-    init(_ executable: URL, local: LocalCheckpoint? = nil, timeout: TimeInterval = PreviewLimits.responseTimeout) {
+    init(_ executable: URL, local: LocalCheckpoint? = nil, timeout: TimeInterval = PreviewLimits.responseTimeout,
+         loadTimeout: TimeInterval = PreviewLimits.loadTimeout) {
         cli = executable
         self.timeout = timeout
+        self.loadTimeout = loadTimeout
         self.local = local
     }
     deinit { if let p = process, p.isRunning { p.terminate() } }
@@ -102,6 +107,8 @@ actor Worker {
         if let p = process, p.isRunning { p.terminate() }
         input = nil
         output = nil
+        try? complaints?.close()
+        complaints = nil
         loaded = nil
         process = nil
     }
@@ -117,7 +124,15 @@ actor Worker {
                           "--max-tokens", String(local?.budget ?? pins.limit)]
         task.standardInput = writer
         task.standardOutput = reader
+        // The engine explains a refusal on its error output. A file cannot block it as a full pipe would.
+        let notes = FileManager.default.temporaryDirectory.appendingPathComponent("qlm-worker-" + UUID().uuidString)
+        try Data().write(to:notes)
+        defer { try? FileManager.default.removeItem(at:notes) }
+        let sink = try FileHandle(forWritingTo:notes)
+        complaints = try FileHandle(forReadingFrom:notes)
+        task.standardError = sink
         try task.run()
+        try? sink.close()
         process = task
         input = writer.fileHandleForWriting
         // Writing to a worker that has exited must throw here, not end the app.
@@ -145,27 +160,42 @@ actor Worker {
         } catch { stop(); throw error }
     }
 
+    // The engine's own reason is always quoted. These words are how it names a form it does not know.
+    static func refusal(_ said: String, engine: String) -> String {
+        let reason = said.trimmingCharacters(in:.whitespacesAndNewlines)
+        let form = ["admitted","unknown field","unsupported"].contains { reason.contains($0) }
+        let plain = form ?
+            "This app's engine (\(engine.prefix(8))) does not accept this checkpoint's format. It probably needs a different engine version, so open it in the app built for it." :
+            "The engine could not open this checkpoint."
+        return plain + " The engine said: " + reason
+    }
+
     private struct Header: Decodable {
         let id: Int
         let jsonrpc: String
         let error: RPCError?
     }
 
-    private func exchange(_ method: String, _ params: [String:Any]) throws -> Data {
+    func exchange(_ method: String, _ params: [String:Any]) throws -> Data {
         guard let p = process, let input, let output else { throw CancellationError() }
         try Task.checkCancellation()
+        // The first reply arrives only after the checkpoint has been read.
+        let allowed = loaded == nil ? loadTimeout : timeout
         serial += 1
         let frame: [String:Any] = ["jsonrpc":"2.0","id":serial,"method":method,"params":params]
         let bytes = try JSONSerialization.data(withJSONObject:frame) + Data([10])
         flight.begin(p)
         let watchdog = DispatchWorkItem { [flight] in flight.end(.timedOut) }
-        DispatchQueue.global().asyncAfter(deadline:.now()+timeout,execute:watchdog)
+        DispatchQueue.global().asyncAfter(deadline:.now()+allowed,execute:watchdog)
         defer { watchdog.cancel() }
         do {
             try input.write(contentsOf:bytes)
             var data = Data()
             while data.last != 10 {
                 let chunk = output.availableData
+                if chunk.isEmpty, loaded == nil, let said = (try? complaints?.read(upToCount:2000)) ?? nil, !said.isEmpty {
+                    throw RPCError(message:Self.refusal(String(decoding:said,as:UTF8.self),engine:(try? Pins.read(cli).engine) ?? "unknown"))
+                }
                 guard !chunk.isEmpty, data.count + chunk.count <= PreviewLimits.responseBytes else {
                     throw RPCError(message:"Engine stopped or exceeded the \(PreviewLimits.responseMiB) MiB response limit.")
                 }
@@ -184,7 +214,7 @@ actor Worker {
             switch ending {
             case .interrupted: throw CancellationError()
             case .timedOut:
-                throw RPCError(message:"The engine did not answer within \(Int(timeout)) s and was stopped.")
+                throw RPCError(message:"The engine did not answer within \(Int(allowed)) s and was stopped.")
             case nil: throw error
             }
         }
@@ -224,6 +254,7 @@ struct LocalCheckpoint {
     let budget: Int
     let end: Int
     let unknown: Int?
+    let words: [String]
     private let manifestHash: Data
 
     init(_ directory: URL, budget: Int) throws {
@@ -244,6 +275,7 @@ struct LocalCheckpoint {
         manifestHash = Data(SHA256.hash(data:data))
         end = words.count
         unknown = words.lastIndex(of:"<unk>")
+        self.words = words
     }
 
     func verify() throws {
@@ -253,10 +285,48 @@ struct LocalCheckpoint {
     }
 }
 
+// The app supplies the random numbers. The engine draws every word with them.
+struct Sampling: Equatable, Sendable {
+    static let top = 40
+    let temperature: Double
+    let seed: Int
+    // Numbers already used by earlier tokens of the same reply.
+    var skip = 0
+
+    var label: String { "Sampled · temperature \(temperature.formatted(.number.precision(.fractionLength(1)))) · top \(Self.top) · seed \(seed)" }
+
+    // SplitMix64: a fixed seed always gives the same numbers, each at least 0 and below 1.
+    func uniforms(_ count: Int) -> [Double] {
+        var state = UInt64(bitPattern:Int64(seed))
+        return Array((0..<(skip + count)).map { _ in
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return Double((z ^ (z >> 31)) >> 11) * 0x1p-53
+        }.dropFirst(skip))
+    }
+
+    static func request(_ prompt: String, limit: Int, ends: Int, sampling: Sampling?) -> [String:Any] {
+        var params: [String:Any] = ["prompt":prompt,"max_tokens":limit,"ends":ends,"distribution":true]
+        if let sampling { params["sample"] = ["temperature":sampling.temperature,"top":top,"uniforms":sampling.uniforms(limit)] as [String:Any] }
+        return params
+    }
+
+    // The engine must report the settings that were asked for.
+    static func matches(_ reported: Any?, _ asked: Sampling?) -> Bool {
+        guard let asked else { return reported is NSNull }
+        guard let row = reported as? [String:Any] else { return false }
+        return row["temperature"] as? Double == asked.temperature && row["top"] as? Int == top
+    }
+}
+
 struct LocalTurn: Identifiable {
     let id = UUID()
     let input, prompt: String
     let limit: Int
+    let ends: Int
+    let sampling: Sampling?
     let text: String
     let promptIDs, ids: [Int]
     let unknownPositions: [Int]?
@@ -266,6 +336,12 @@ struct LocalTurn: Identifiable {
     let distribution: Data
     let digest: Data
     let distributionDigest: Data
+    struct Outcome { let id: Int; let label: String; let p: Double }
+    let top: [Outcome]
+    let chosen: Outcome?
+    let reads: TurnReads
+    let words: [String]
+    let end: Int
 
     static func prompt(history: [LocalTurn], input: String) -> String {
         guard let last = history.last else { return input }
@@ -276,7 +352,16 @@ struct LocalTurn: Identifiable {
         try JSONSerialization.data(withJSONObject:object,options:[.sortedKeys,.withoutEscapingSlashes])
     }
 
-    init(input: String, prompt: String, limit: Int, model: LocalCheckpoint,
+    // Rust writes each END as a line break. Name them, so an early or empty ending stays visible.
+    var marked: String {
+        let pieces = text.components(separatedBy:"\n")
+        guard pieces.count - 1 == ids.filter({ $0 == end }).count else { return text }
+        return pieces.joined(separator:"〈end〉\n").trimmingCharacters(in:.newlines)
+    }
+    // The first token closed the sentence that was typed, and one END was allowed.
+    var closedInput: Bool { firstEnd && ids.count == 1 && ends == 1 }
+
+    init(input: String, prompt: String, limit: Int, ends: Int, sampling: Sampling? = nil, model: LocalCheckpoint,
          answer: [String:Any]) throws {
         if let error = answer["error"] as? String { throw RPCError(message:error) }
         guard let ids = answer["ids"] as? [Int], ids.count <= limit,
@@ -291,6 +376,8 @@ struct LocalTurn: Identifiable {
         self.input = input
         self.prompt = prompt
         self.limit = limit
+        self.ends = ends
+        self.sampling = sampling
         self.ids = ids
         self.text = text
         promptIDs = encoded
@@ -300,12 +387,22 @@ struct LocalTurn: Identifiable {
         let end = vocabulary?.count ?? model.end
         guard logs.indices.contains(end) else { throw RPCError(message:"Missing END position.") }
         firstEnd = ids.first == end
-        stopped = ids.last == end
+        stopped = ids.last == end && ids.filter { $0 == end }.count == ends
         let unknownID = vocabulary == nil ? model.unknown : vocabulary?.lastIndex(of:"<unk>")
         unknownPositions = unknownID.map { unknown in encoded.indices.filter { encoded[$0] == unknown } }
         evidence = try Self.canonical(graph)
         distribution = try Self.canonical(logs)
         distributionDigest = Data(SHA256.hash(data:distribution))
+        // Display only. The engine has already chosen its output.
+        let names = vocabulary ?? model.words
+        words = names
+        self.end = end
+        reads = try TurnReads(evidence:graph,links:dist["links"] as? [[Int]],identities:dist["identity_links"] as? [[String:Any]],words:names,end:end)
+        func outcome(_ id: Int) -> Outcome {
+            Outcome(id:id,label:id == end ? "〈end〉" : names.indices.contains(id) ? names[id] : "#\(id)",p:exp(logs[id]))
+        }
+        chosen = ids.first.map(outcome)
+        top = logs.indices.sorted { (logs[$0],$1) > (logs[$1],$0) }.prefix(5).map(outcome)
         var payload = answer
         payload.removeValue(forKey:"settings")
         digest = Data(SHA256.hash(data:try Self.canonical(payload)))
@@ -313,22 +410,22 @@ struct LocalTurn: Identifiable {
 }
 
 extension Worker {
-    func generate(input: String, prompt: String, limit: Int) throws -> LocalTurn {
-        guard let local, (0...64).contains(limit), limit <= local.budget,
+    func generate(input: String, prompt: String, limit: Int, ends: Int = 1, sampling: Sampling? = nil) throws -> LocalTurn {
+        guard let local, (0...64).contains(limit), (1...3).contains(ends), limit <= local.budget,
               !input.isEmpty, prompt.utf8.count <= PreviewLimits.promptBytes else {
             throw RPCError(message:"Check the token limit and the 4096-byte transcript limit.")
         }
         _ = try start()
         do {
-            let data = try exchange("session.open",["prompt":prompt,"max_tokens":limit,"distribution":true])
+            let data = try exchange("session.open",Sampling.request(prompt,limit:limit,ends:ends,sampling:sampling))
             guard let envelope = try JSONSerialization.jsonObject(with:data) as? [String:Any],
                   let result = envelope["result"] as? [String:Any], let session = result["session"] as? Int,
                   let answer = result["answer"] as? [String:Any],
                   let settings = answer["settings"] as? [String:Any],
                   settings["max_tokens"] as? Int == limit,
-                  settings["ends"] as? Int == 1, settings["close"] as? Bool == false,
-                  settings["sample"] is NSNull, settings["derivations"] as? Bool == false else { throw RPCError(message:"Unexpected session response.") }
-            let turn = try LocalTurn(input:input,prompt:prompt,limit:limit,model:local,answer:answer)
+                  settings["ends"] as? Int == ends, settings["close"] as? Bool == false,
+                  Sampling.matches(settings["sample"],sampling), settings["derivations"] as? Bool == false else { throw RPCError(message:"Unexpected session response.") }
+            let turn = try LocalTurn(input:input,prompt:prompt,limit:limit,ends:ends,sampling:sampling,model:local,answer:answer)
             struct Replay: Decodable { let replay_equal: Bool }
             let replay: Replay = try request("session.replay",["session":session])
             guard replay.replay_equal else { throw RPCError(message:"Session replay differs.") }

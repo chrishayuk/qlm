@@ -20,8 +20,11 @@ The shared checkpoint checker applies these rules only to version 3. Older loadi
 
 ## Which entry point wrote it
 
-`provenance.entry_point` is written by Rust: `qlm fit`, `qlm acquire` or `qlm.block.write_sections`. No caller supplies
-it, and a copy made by another writer drops it. A checkpoint without it is older, and loads as before.
+`provenance.entry_point` is written by Rust: `qlm fit`, `qlm fit with a parent`, `qlm acquire` or
+`qlm.block.write_sections`. No caller supplies it. Every writer of sections stamps its own name, whatever wrote the
+checkpoint it copies. A native copy keeps the parent's name in `provenance.parents`, under `recorded`. A checkpoint
+without a name was written before the name existed, or holds a base model that the plain format writer wrote without
+sections. Both load as before.
 
 ## Fitted by the command
 
@@ -42,6 +45,15 @@ Fits made by engine 084099ee read the request with a parser that could miss the 
 `1e-30` is recorded, and was used, as `9.999999999999999e-31` in those checkpoints. They load unchanged.
 
 The request declares the model's shape. It declares no policy, because this format admits only null for each group.
+
+A request with a `parent` replaces the exact memory and mixture of a native checkpoint, and the copy is native too.
+
+* **`provenance.parents`** gains one entry with the parent's id and the sections replaced. The parent's own
+  `engine_revision` and `hashes` move there, under `recorded`. The copy's top-level ones are this build's.
+* **`provenance.hashes.population`** is the sha256 of the compact JSON object
+  `{"heldout":[role, sha256],"parent":id,"text":[[role, sha256], ...]}`.
+* **`provenance.model`** stays the parent's, because its arrays do.
+* **Each replaced section** records `request_sha256`. The exact memory also records what each split held.
 
 ## Export without a base
 
