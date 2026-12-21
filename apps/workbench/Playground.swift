@@ -199,8 +199,13 @@ private struct LocalPlayground: View {
                     Button("Unload") { unload(worker) }
                 }
                 Spacer()
-                if busy { ProgressView().controlSize(.small) }
             }.disabled(busy)
+            if busy {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Button("Stop") { job?.cancel() }
+                }
+            }
             if let info {
                 Text("Checkpoint  \(info.checkpoint_id)\nEngine      \(info.engine_revision)")
                     .font(.caption.monospaced()).textSelection(.enabled)
@@ -337,7 +342,9 @@ private struct LocalPlayground: View {
         job = Task { @MainActor in
             defer { job = nil }
             do {
-                let turn = try await current.generate(input:input,prompt:request,limit:count)
+                let turn = try await current.cancellable {
+                    try await current.generate(input:input,prompt:request,limit:count)
+                }
                 try Task.checkCancellation()
                 let retained = turns.reduce(0) { $0 + $1.evidence.count + $1.distribution.count }
                 guard retained + turn.evidence.count + turn.distribution.count <= 64 * 1024 * 1024 else {
@@ -347,6 +354,7 @@ private struct LocalPlayground: View {
                 selected = turn.id
                 draft = ""
                 status = "Session replay matched."
+            } catch is CancellationError { status = "Stopped. No turn was added."
             } catch { status = error.localizedDescription }
         }
     }
@@ -360,12 +368,15 @@ private struct LocalPlayground: View {
                 info = try await current.start()
                 for (index,turn) in turns.enumerated() {
                     try Task.checkCancellation()
-                    let replay = try await current.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit)
+                    let replay = try await current.cancellable {
+                        try await current.generate(input:turn.input,prompt:turn.prompt,limit:turn.limit)
+                    }
                     guard turn.digest == replay.digest else {
                         throw RPCError(message:"Cold replay differs at turn \(index+1).")
                     }
                 }
                 status = "Cold reload matched \(turns.count) turns."
+            } catch is CancellationError { status = "Stopped before every turn was compared."
             } catch { status = error.localizedDescription }
         }
     }

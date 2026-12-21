@@ -47,22 +47,56 @@ private struct Reply<T: Decodable>: Decodable {
     let result: T?
 }
 
+// A request blocks the actor, so stopping one has to reach the process from outside it.
+// The first reason to end a request wins and is what the caller is told.
+private final class Flight: @unchecked Sendable {
+    enum Ending { case interrupted, timedOut }
+    private let lock = NSLock()
+    private var process: Process?
+    private var ending: Ending?
+
+    func begin(_ task: Process) {
+        lock.withLock { process = task; ending = nil }
+    }
+    func end(_ reason: Ending) {
+        lock.withLock {
+            guard let process, ending == nil else { return }
+            ending = reason
+            if process.isRunning { process.terminate() }
+        }
+    }
+    func finish() -> Ending? {
+        lock.withLock { process = nil; return ending }
+    }
+}
+
 // The actor serialises reads from the pipe. The timeout ends the worker,
 // so a late response cannot be mistaken for the next request.
 actor Worker {
+    private let flight = Flight()
     private let cli: URL
     private let local: LocalCheckpoint?
+    private let timeout: TimeInterval
     private var process: Process?
     private var input: FileHandle?
     private var output: FileHandle?
     private var serial = 0
     private var loaded: WorkerInfo?
 
-    init(_ executable: URL, local: LocalCheckpoint? = nil) {
+    init(_ executable: URL, local: LocalCheckpoint? = nil, timeout: TimeInterval = PreviewLimits.responseTimeout) {
         cli = executable
+        self.timeout = timeout
         self.local = local
     }
     deinit { if let p = process, p.isRunning { p.terminate() } }
+    // Ends a request in flight. An idle worker stays loaded.
+    nonisolated func interrupt() { flight.end(.interrupted) }
+
+    // Cancelling the surrounding task ends the request instead of waiting for its reply.
+    nonisolated func cancellable<T: Sendable>(_ body: () async throws -> T) async throws -> T {
+        try await withTaskCancellationHandler(operation:body,onCancel:{ interrupt() })
+    }
+
     func stop() {
         if let p = process, p.isRunning { p.terminate() }
         input = nil
@@ -85,6 +119,8 @@ actor Worker {
         try task.run()
         process = task
         input = writer.fileHandleForWriting
+        // Writing to a worker that has exited must throw here, not end the app.
+        _ = fcntl(writer.fileHandleForWriting.fileDescriptor,F_SETNOSIGPIPE,1)
         output = reader.fileHandleForReading
         let info: WorkerInfo = try request("model.info", [:])
         guard info.api == pins.api, info.engine_revision == pins.engine,
@@ -116,11 +152,13 @@ actor Worker {
 
     private func exchange(_ method: String, _ params: [String:Any]) throws -> Data {
         guard let p = process, let input, let output else { throw CancellationError() }
+        try Task.checkCancellation()
         serial += 1
         let frame: [String:Any] = ["jsonrpc":"2.0","id":serial,"method":method,"params":params]
         let bytes = try JSONSerialization.data(withJSONObject:frame) + Data([10])
-        let watchdog = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline:.now()+PreviewLimits.responseTimeout,execute:watchdog)
+        flight.begin(p)
+        let watchdog = DispatchWorkItem { [flight] in flight.end(.timedOut) }
+        DispatchQueue.global().asyncAfter(deadline:.now()+timeout,execute:watchdog)
         defer { watchdog.cancel() }
         do {
             try input.write(contentsOf:bytes)
@@ -137,10 +175,17 @@ actor Worker {
                 throw RPCError(message:"Unexpected engine response ID.")
             }
             if let error = reply.error { throw error }
+            if flight.finish() == .interrupted { throw CancellationError() }
             return data
         } catch {
+            let ending = flight.finish()
             stop()
-            throw error
+            switch ending {
+            case .interrupted: throw CancellationError()
+            case .timedOut:
+                throw RPCError(message:"The engine did not answer within \(Int(timeout)) seconds and was stopped.")
+            case nil: throw error
+            }
         }
     }
 

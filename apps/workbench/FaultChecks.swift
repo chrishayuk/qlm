@@ -1,0 +1,92 @@
+import CryptoKit
+import Foundation
+
+// Transport failures against a scripted worker. No engine or checkpoint is involved,
+// so these checks run on hosted CI. They establish client behaviour only.
+@main struct FaultChecks {
+    static let info = #"{"api":"qlm/1","checkpoint_id":"c","engine_revision":"e","max_tokens":64,"capabilities":{"occurrence_links":true,"generation":true,"position_evidence":true}}"#
+
+    // The script answers model.info, then applies one fault to the second request.
+    static func bundle(_ fault: String, reads: Bool = true) throws -> URL {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("qlm-fault-" + UUID().uuidString)
+        let bin = root.appendingPathComponent("MacOS"), model = root.appendingPathComponent("Resources/model")
+        for folder in [bin,model] { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true) }
+        let cli = bin.appendingPathComponent("qlm")
+        let script = """
+        #!/bin/bash
+        read -r line
+        [[ $line =~ \\"id\\":([0-9]+) ]]
+        printf '{"jsonrpc":"2.0","id":%s,"result":%s}\\n' "${BASH_REMATCH[1]}" '\(info)'
+        \(reads ? "read -r line" : "")
+        \(fault)
+        """
+        try Data(script.utf8).write(to:cli)
+        try FileManager.default.setAttributes([.posixPermissions:0o755],ofItemAtPath:cli.path)
+        let manifest = Data("{}".utf8)
+        try manifest.write(to:model.appendingPathComponent("manifest.json"))
+        let pins: [String:Any] = ["checkpoint":"c","engine":"e","api":"qlm/1","limit":64,
+                                  "manifest":hex(manifest),"binary":hex(Data(script.utf8))]
+        try JSONSerialization.data(withJSONObject:pins).write(to:root.appendingPathComponent("Resources/worker.json"))
+        return cli
+    }
+
+    static func hex(_ data: Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
+    struct Reply: Decodable { let ok: Bool }
+
+    static func failure(_ fault: String, timeout: TimeInterval, reads: Bool = true) async throws -> (String, TimeInterval) {
+        let cli = try bundle(fault,reads:reads)
+        defer { try? FileManager.default.removeItem(at:cli.deletingLastPathComponent().deletingLastPathComponent()) }
+        let worker = Worker(cli,timeout:timeout)
+        _ = try await worker.start()
+        if !reads { try await Task.sleep(nanoseconds:300_000_000) }
+        let began = ProcessInfo.processInfo.systemUptime
+        var message = "accepted"
+        do { let _: Reply = try await worker.request("model.run",[:]) }
+        catch let error as RPCError { message = error.message }
+        catch { message = String(describing:type(of:error)) }
+        let elapsed = ProcessInfo.processInfo.systemUptime - began
+        await worker.stop()
+        return (message,elapsed)
+    }
+
+    static func main() async throws {
+        var failed = 0
+        func check(_ name: String, _ pass: Bool, _ detail: String) {
+            print(pass ? "PASS" : "FAIL",name,detail)
+            if !pass { failed += 1 }
+        }
+        let ok = #"printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"ok":true}}'"#
+        let control = try await failure(ok,timeout:5)
+        check("control reply accepted",control.0 == "accepted",control.0)
+        let stale = try await failure(#"printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"ok":true}}'"#,timeout:5)
+        check("stale response ID refused",stale.0 == "Unexpected engine response ID.",stale.0)
+        let cut = try await failure(#"printf '%s' '{"jsonrpc":"2.0","id":2,"res'"#,timeout:5)
+        check("incomplete response refused",cut.0.hasPrefix("Engine stopped"),cut.0)
+        let empty = try await failure(#"printf '%s\n' '{"jsonrpc":"2.0","id":2}'"#,timeout:5)
+        check("missing result refused",empty.0 == "Missing engine result.",empty.0)
+        let gone = try await failure("exit 0",timeout:5,reads:false)
+        check("write to an exited worker refused",gone.0 != "accepted" && gone.1 < 2,gone.0)
+        let slow = try await failure("exec sleep 6",timeout:1)
+        check("timeout names itself",slow.0.contains("did not answer") && slow.1 < 3,"\(slow.0) after \(slow.1)s")
+
+        // Stop must end a request in flight. It cannot wait for the reply.
+        let cli = try bundle("exec sleep 6")
+        let worker = Worker(cli,timeout:5)
+        _ = try await worker.start()
+        let began = ProcessInfo.processInfo.systemUptime
+        let job = Task { try await worker.cancellable { let _: Reply = try await worker.request("model.run",[:]) } }
+        try await Task.sleep(nanoseconds:300_000_000)
+        job.cancel()
+        let outcome = await job.result
+        let elapsed = ProcessInfo.processInfo.systemUptime - began
+        var cancelled = false
+        if case .failure(let error) = outcome { cancelled = error is CancellationError }
+        check("stop ends a request in flight",elapsed < 2 && cancelled,"after \(elapsed)s \(outcome)")
+        let again = try? await worker.start()
+        check("worker restarts after stop",again != nil,"")
+        await worker.stop()
+        try? FileManager.default.removeItem(at:cli.deletingLastPathComponent().deletingLastPathComponent())
+        if failed > 0 { print("\(failed) failed"); exit(1) }
+        print("Transport failure checks passed.")
+    }
+}

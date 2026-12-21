@@ -71,7 +71,7 @@ extension DEL4Read {
     static func next(_ prefix: String, turn: Int, removing: [Int]? = nil,
                      worker: Worker) async throws -> Frame {
         let start = ProcessInfo.processInfo.systemUptime
-        let read = try await worker.predict(prefix,removing:removing)
+        let read = try await worker.cancellable { try await worker.predict(prefix,removing:removing) }
         let best = read.scores[read.generated]
         let nodes = read.tokens.enumerated().map { index, token in
             Vertex(id:index,label:token,kind:"token",origin:"Graph node #\(read.handles[index])",status:"Observed",editable:false)
