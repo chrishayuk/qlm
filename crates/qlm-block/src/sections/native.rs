@@ -28,6 +28,8 @@ pub const ENTRY_POINT: &str = "entry_point";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryPoint {
     FitCommand,
+    /// The fit command over a finished checkpoint.
+    RecountCommand,
     AcquireCommand,
     PythonBinding,
 }
@@ -36,6 +38,7 @@ impl EntryPoint {
     pub fn name(self) -> &'static str {
         match self {
             Self::FitCommand => "qlm fit",
+            Self::RecountCommand => "qlm fit with a parent",
             Self::AcquireCommand => "qlm acquire",
             Self::PythonBinding => "qlm.block.write_sections",
         }
@@ -152,13 +155,15 @@ pub fn write_native(
 
 /// Write a native copy of the native checkpoint `parent` with `sections` in place of its own, as [`super::replace`]
 /// does. The copy records this build and `hashes` as its own. The parent's engine revision and hashes move to the entry
-/// this step adds to `provenance.parents`, under `recorded`. Refuses a parent of another format version.
+/// this step adds to `provenance.parents`, under `recorded`, with the name of its entry point. The copy's is `by`.
+/// Refuses a parent of another format version.
 pub fn replace_native(
     parent: &Checkpoint,
     out: impl AsRef<Path>,
     sections: &Sections,
     provenance: &BTreeMap<String, Value>,
     hashes: &NativeHashes,
+    by: EntryPoint,
     created: &str,
 ) -> Result<String> {
     if parent.format_version() != VERSION_NATIVE {
@@ -173,7 +178,7 @@ pub fn replace_native(
     };
     native_config::check(config)?;
     native_config::check_admitted(config)?;
-    let recorded: Map<String, Value> = [ENGINE_REVISION, HASHES]
+    let recorded: Map<String, Value> = [ENGINE_REVISION, HASHES, ENTRY_POINT]
         .iter()
         .filter_map(|&k| prov.remove(k).map(|v| (k.into(), v)))
         .collect();
@@ -184,6 +189,7 @@ pub fn replace_native(
     {
         step["recorded"] = Value::Object(recorded);
     }
+    prov.insert(ENTRY_POINT.into(), by.name().into());
     qlm_format::write_native(
         out,
         &a.floats,

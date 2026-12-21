@@ -20,8 +20,11 @@ The shared checkpoint checker applies these rules only to version 3. Older loadi
 
 ## Which entry point wrote it
 
-`provenance.entry_point` is written by Rust: `qlm fit`, `qlm acquire` or `qlm.block.write_sections`. No caller supplies
-it, and a copy made by another writer drops it. A checkpoint without it is older, and loads as before.
+`provenance.entry_point` is written by Rust: `qlm fit`, `qlm fit with a parent`, `qlm acquire` or
+`qlm.block.write_sections`. No caller supplies it. Every writer of sections stamps its own name, whatever wrote the
+checkpoint it copies. A native copy keeps the parent's name in `provenance.parents`, under `recorded`. A checkpoint
+without a name was written before the name existed, or holds a base model that the plain format writer wrote without
+sections. Both load as before.
 
 ## Fitted by the command
 

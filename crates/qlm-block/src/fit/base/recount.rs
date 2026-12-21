@@ -5,12 +5,13 @@
 //! with a stage beyond its exact memory is refused, because that stage was fitted over the memory this replaces.
 use super::super::corpus::{self, encoded};
 use super::super::native::Limits;
+use super::super::request_json;
 use super::exact::{self, Heldout};
 use super::parent::{Opened, Parent};
 use super::request::{Memory, Mix, Split, COMPOSITION};
 use super::{Event, Observer, Refusal, Stage};
 use crate::mix::ExactMix;
-use crate::sections::{replace_native, Sections};
+use crate::sections::{replace_native, EntryPoint, Sections};
 use crate::{ExactMemory, Model};
 use qlm_format::{sha256_hex, Checkpoint, NativeHashes};
 use serde::{Deserialize, Serialize};
@@ -127,7 +128,7 @@ pub struct Prepared {
 impl Prepared {
     pub fn new(request: &[u8], cancel: &dyn Fn() -> bool) -> Result<Self, Refusal> {
         let request_sha256 = sha256_hex(request);
-        let request: Request = serde_json::from_slice(request).map_err(Refusal::Request)?;
+        let request: Request = request_json::read(request).map_err(Refusal::Request)?;
         let Opened {
             checkpoint,
             sections,
@@ -240,8 +241,14 @@ pub struct Recounted {
 }
 
 impl Recounted {
-    /// Write the checkpoint and return its id. `engine` is the digest of the running program.
-    pub fn save(&self, out: &Path, engine: String, created: &str) -> Result<String, Refusal> {
+    /// Write the checkpoint and return its id. `engine` is the digest of the running program, and `by` its entry point.
+    pub fn save(
+        &self,
+        out: &Path,
+        by: EntryPoint,
+        engine: String,
+        created: &str,
+    ) -> Result<String, Refusal> {
         let hashes = NativeHashes {
             engine,
             population: self.population.clone(),
@@ -252,6 +259,7 @@ impl Recounted {
             &self.sections,
             &self.provenance,
             &hashes,
+            by,
             created,
         )?)
     }

@@ -54,7 +54,7 @@ impl Task {
 }
 
 impl Product {
-    /// Write the checkpoint and return its id. `engine` is the digest of the running program.
+    /// Write the checkpoint and return its id. `engine` is the digest of the running program, and `by` its entry point.
     pub fn save(
         &self,
         out: &Path,
@@ -64,7 +64,7 @@ impl Product {
     ) -> Result<String, Refusal> {
         match self {
             Self::Base(f) => f.save(out, by, engine, created),
-            Self::Recount(r) => r.save(out, engine, created),
+            Self::Recount(r) => r.save(out, by, engine, created),
         }
     }
 }

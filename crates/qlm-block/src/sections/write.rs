@@ -3,7 +3,7 @@
 //! other array, config value and provenance entry over unchanged.
 
 use super::fields::bad;
-use super::{feature_of, Dependency, Sections, COMPOSITION};
+use super::{feature_of, Dependency, EntryPoint, Sections, COMPOSITION, ENTRY_POINT};
 use crate::Model;
 use qlm_format::{Checkpoint, Error, Result};
 use serde_json::{json, Map, Value};
@@ -19,14 +19,15 @@ pub(super) type Object = Map<String, Value>;
 /// provenance, `derived_from` included, is kept). `dependencies`, if any, is recorded as
 /// `provenance.dependencies`, sorted by path: the frozen manifest of the files the checkpoint
 /// was made from, so its id changes when any of them does. Refuses a base that already has any
-/// of these sections, and model sections that do not fit the base's model. Returns the new
-/// checkpoint id.
+/// of these sections, and model sections that do not fit the base's model. `by` is the entry point that
+/// writes, recorded as `provenance.entry_point` in place of the base's. Returns the new checkpoint id.
 pub fn write(
     base: &Checkpoint,
     out: impl AsRef<Path>,
     sections: &Sections,
     provenance: &BTreeMap<String, Value>,
     dependencies: &[Dependency],
+    by: EntryPoint,
     created: &str,
 ) -> Result<String> {
     if sections.occurrences.is_some() {
@@ -55,7 +56,7 @@ pub fn write(
         po.insert("sections_base".into(), base.id.clone().into());
         Ok(())
     })?;
-    save(parts, &base.vocab, out, created)
+    save(parts, &base.vocab, by, out, created)
 }
 
 /// Write a copy of `parent` with `sections` in place of its own sections of those names, or added
@@ -65,7 +66,8 @@ pub fn write(
 /// `provenance.sections` has those entries in place of the parent's, and `provenance.parents`
 /// gains `{"id", "replaced", "added", "engine_revision"}`; the rest of the parent's provenance is
 /// kept. For a section of the parent's that is not given, `provenance` may add fields to its entry
-/// (an audit's findings), never change one. `label`, if given, is recorded as `provenance.label`. The sections together must pass the same checks as
+/// (an audit's findings), never change one. `label`, if given, is recorded as `provenance.label`, and
+/// `by` as for [`write`]. The sections together must pass the same checks as
 /// any checkpoint's. Returns the new checkpoint id. The copy has format version 1 or 2, a native parent's too:
 /// [`super::replace_native`] keeps such a copy native.
 pub fn replace(
@@ -74,10 +76,11 @@ pub fn replace(
     sections: &Sections,
     provenance: &BTreeMap<String, Value>,
     label: Option<&str>,
+    by: EntryPoint,
     created: &str,
 ) -> Result<String> {
     let parts = replacement(parent, sections, provenance, label)?;
-    save(parts, &parent.vocab, out, created)
+    save(parts, &parent.vocab, by, out, created)
 }
 
 /// The provenance list of the checkpoints a copy was made from, the last step last.
@@ -177,26 +180,18 @@ pub(super) struct Assembled {
     pub provenance: Value,
 }
 
-/// Write assembled parts as a version 1 or 2 checkpoint.
+/// Write assembled parts as a version 1 or 2 checkpoint that `by` wrote, whatever wrote the one it is made from.
 fn save(
-    mut a: Assembled,
+    a: Assembled,
     vocab: &[String],
+    by: EntryPoint,
     out: impl AsRef<Path>,
     created: &str,
 ) -> Result<String> {
-    if let Some(provenance) = a.provenance.as_object_mut() {
-        // it names what wrote the base, not this copy
-        provenance.remove(super::ENTRY_POINT);
-    }
+    let mut provenance = a.provenance;
+    provenance[ENTRY_POINT] = by.name().into();
     qlm_format::write_typed(
-        out,
-        &a.floats,
-        &a.ints,
-        vocab,
-        a.config,
-        a.data,
-        a.provenance,
-        created,
+        out, &a.floats, &a.ints, vocab, a.config, a.data, provenance, created,
     )
 }
 

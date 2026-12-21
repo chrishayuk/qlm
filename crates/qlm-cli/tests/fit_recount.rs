@@ -125,6 +125,10 @@ fn the_parents_own_text_gives_its_memory_and_weights_again() {
         assert_eq!(step["recorded"][key], old[key], "{key}");
     }
     assert_eq!(new["hashes"]["engine"], report["engine"]);
+    // the copy names the route that made it, and keeps its parent's apart
+    assert_eq!(old["entry_point"], "qlm fit");
+    assert_eq!(new["entry_point"], "qlm fit with a parent");
+    assert_eq!(step["recorded"]["entry_point"], "qlm fit");
     assert_ne!(new["hashes"]["population"], old["hashes"]["population"]);
 
     let (old, new) = (&old["sections"], &new["sections"]);
@@ -143,6 +147,23 @@ fn the_parents_own_text_gives_its_memory_and_weights_again() {
 
     let again = saved(&dir.0, &request, "again").1;
     assert_eq!(again.id, copy.id);
+}
+
+/// The start weight is one that the default JSON reader misses by a unit in the last place.
+#[test]
+fn a_real_of_the_request_is_read_as_its_digits_name_it() {
+    let (dir, _, request) = base("reals");
+    let start = "0.18114780545376238";
+    let text = request.to_string();
+    let changed = text.replace("\"start\":[1.0,0.0]", &format!("\"start\":[1.0,{start}]"));
+    assert_ne!(text, changed);
+    std::fs::write(dir.0.join("reals.json"), changed).unwrap();
+    let out = qlm(&dir.0, &["fit", "reals.json", "reals", "progress", CREATED]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{error}");
+    let ck = Checkpoint::open(dir.0.join("reals")).unwrap();
+    let mixture = &ck.provenance()["sections"]["mixture"];
+    assert_eq!(mixture["settings"]["start"], json!(["1.0", start]));
 }
 
 #[test]
@@ -186,7 +207,16 @@ fn older(dir: &Path, parent: &Checkpoint) -> Value {
     let written = parent.provenance()["sections"].as_object().unwrap().clone();
     let written: BTreeMap<String, Value> = written.into_iter().collect();
     let path = dir.join("older");
-    let id = replace(parent, &path, &sections, &written, None, CREATED).unwrap();
+    let id = replace(
+        parent,
+        &path,
+        &sections,
+        &written,
+        None,
+        qlm_block::sections::EntryPoint::PythonBinding,
+        CREATED,
+    )
+    .unwrap();
     json!({"path": path, "id": id})
 }
 
