@@ -4,6 +4,20 @@ from python_boundary import check, ids, sites, retirement_errors, BASE, EXACT, N
 
 
 class Boundary(unittest.TestCase):
+    def test_unicode_filename_is_checked_without_git_quoting(self):
+        path = "scripts/π.py"
+        def listing(command, *args):
+            if command == "diff":
+                return path + "\0" if "-z" in args else '"scripts/\\317\\200.py"'
+            if command == "ls-tree":
+                return ""
+            if args == ("HEAD:" + path,):
+                return "import numpy as np\nnp.log(x)"
+            return "0 open, 8 retired"
+        with patch("python_boundary.git", side_effect=listing):
+            with self.assertRaisesRegex(SystemExit, "π.py adds Python model operations"):
+                check("base")
+
     def test_aliases_and_writer_outside_fit_driver(self):
         code = """from scipy.optimize import minimize as solve
 import numpy as xp

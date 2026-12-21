@@ -7,7 +7,7 @@ import sys
 
 REGISTER = "scripts/architecture/sites.txt"
 GUARDED = (
-    "Cargo.toml", "Cargo.lock", "AGENTS.md", "docs/architecture/python-debt.md", "docs/architecture/principles.md",
+    ".cargo/", "Cargo.toml", "Cargo.lock", "AGENTS.md", "docs/architecture/python-debt.md", "docs/architecture/principles.md",
     "python/research/", "python/bin/", "crates/qlm-python/",
     "scripts/architecture/", "docs/architecture/guardian.md", "docs/architecture/code.md",
     ".github/pull_request_template.md", ".github/workflows/",

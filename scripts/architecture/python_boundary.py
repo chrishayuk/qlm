@@ -149,8 +149,8 @@ def retirement_errors(retired, before, after):
 
 
 def check(base):
-    paths = git("diff", "--no-renames", "--name-only", "--diff-filter=AMT", base, "HEAD").splitlines()
-    old = set(git("ls-tree", "-r", "--name-only", base).splitlines())
+    paths = git("diff", "--no-renames", "--name-only", "--diff-filter=AMT", "-z", base, "HEAD").split("\0")
+    old = set(git("ls-tree", "-r", "--name-only", "-z", base).split("\0"))
     errors = []
     for path in paths:
         if not path.endswith(".py"):
@@ -169,7 +169,7 @@ def check(base):
         if current - prior:
             errors.append(f"New Python debt {sorted(current - prior)}")
         if prior - current:
-            head = set(git("ls-tree", "-r", "--name-only", "HEAD").splitlines())
+            head = set(git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0"))
             errors.extend(retirement_errors(prior - current,
                           lambda p: git("show", f"{base}:{p}") if p in old else "",
                           lambda p: git("show", f"HEAD:{p}") if p in head else ""))

@@ -122,7 +122,7 @@ esac
 
 class Coverage(unittest.TestCase):
     def test_guard_the_integration_gates_and_cli(self):
-        for path in (".github/workflows/workbench.yml", "Makefile",
+        for path in (".cargo/config.toml", ".github/workflows/workbench.yml", "Makefile",
                      "crates/qlm-block/tests/dependence/score.rs",
                      "crates/qlm-cli/tests/occurrence.rs",
                      "crates/qlm-cli/tests/common/mod.rs"):
