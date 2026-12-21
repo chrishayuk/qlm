@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const UNKNOWN: &str = "<unk>";
+pub(super) const UNKNOWN: &str = "<unk>";
 const ID_SUFFIX: &str = ".story";
 const CANCEL_STRIDE: usize = 1024;
 
@@ -117,7 +117,16 @@ fn group(
     Ok(out)
 }
 
-fn vocabulary(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<Vec<String>, Refusal> {
+/// Words by descending count then spelling. A word seen fewer than `min_count` times gives its count to the
+/// unknown row. That row is always reserved, last among equals at count zero, so a corpus needs no literal marker.
+fn vocabulary(
+    stats: &Stories,
+    min_count: usize,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Vec<String>, Refusal> {
+    if min_count == 0 {
+        return Err(Refusal::Limit);
+    }
     let mut counts = HashMap::<&str, usize>::new();
     for (_, story) in stats {
         if cancel() {
@@ -127,9 +136,16 @@ fn vocabulary(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<Vec<String>,
             *counts.entry(word).or_default() += 1;
         }
     }
-    if !counts.contains_key(UNKNOWN) {
-        return Err(Refusal::MissingUnknown);
+    let mut unknown = counts.remove(UNKNOWN).unwrap_or(0);
+    counts.retain(|_, n| {
+        let kept = *n >= min_count;
+        unknown += if kept { 0 } else { *n };
+        kept
+    });
+    if counts.is_empty() {
+        return Err(Refusal::Empty);
     }
+    counts.insert(UNKNOWN, unknown);
     if counts.len() >= u32::MAX as usize {
         return Err(Refusal::Limit);
     }
@@ -140,8 +156,12 @@ fn vocabulary(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<Vec<String>,
 
 // The statistical base has a closed vocabulary. Construct its index once
 // for all splits and use the engine text layer for every vocabulary lookup.
-fn base_text(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<TextLayer, Refusal> {
-    TextLayer::closed(vocabulary(stats, cancel)?).map_err(|_| Refusal::Limit)
+fn base_text(
+    stats: &Stories,
+    min_count: usize,
+    cancel: &dyn Fn() -> bool,
+) -> Result<TextLayer, Refusal> {
+    TextLayer::closed(vocabulary(stats, min_count, cancel)?).map_err(|_| Refusal::Limit)
 }
 
 fn encode(
@@ -192,6 +212,7 @@ pub struct ReadoutCorpus {
 pub fn readout(
     statistics: &Source,
     readout: &Source,
+    min_count: usize,
     stats_limit: Option<usize>,
     readout_limit: usize,
     cancel: &dyn Fn() -> bool,
@@ -199,7 +220,7 @@ pub fn readout(
     let mut seen = HashSet::new();
     let stats = load(statistics, &mut seen, cancel)?;
     let rows = load(readout, &mut seen, cancel)?;
-    let text = base_text(&stats, cancel)?;
+    let text = base_text(&stats, min_count, cancel)?;
     let statistics = encode(&stats, &text, stats_limit.unwrap_or(usize::MAX), cancel)?
         .into_iter()
         .flatten()
@@ -249,6 +270,7 @@ pub fn exact(
     statistics: &Source,
     readout: &Source,
     heldout: &Source,
+    min_count: usize,
     positions: usize,
     cancel: &dyn Fn() -> bool,
 ) -> Result<ExactCorpus, Refusal> {
@@ -256,7 +278,7 @@ pub fn exact(
     let mut stats = load(statistics, &mut seen, cancel)?;
     let rows = load(readout, &mut seen, cancel)?;
     let held = load(heldout, &mut seen, cancel)?;
-    let text = base_text(&stats, cancel)?;
+    let text = base_text(&stats, min_count, cancel)?;
     // The model reserves the first ID after the encoded vocabulary for END.
     let end = text.end();
     let prefix = vec![end];
@@ -312,8 +334,20 @@ mod tests {
             group("c", "9", &mut seen, &|| false),
             Err(Refusal::Overlap(9))
         );
-        assert_eq!(vocabulary(&rows, &|| false), Err(Refusal::MissingUnknown));
-        assert_eq!(vocabulary(&rows, &|| true), Err(Refusal::Cancelled));
+        assert_eq!(
+            vocabulary(&rows, 1, &|| false).unwrap(),
+            ["a", "b", "c", UNKNOWN]
+        );
+        assert_eq!(vocabulary(&rows, 0, &|| false), Err(Refusal::Limit));
+        assert_eq!(vocabulary(&rows, 2, &|| false), Err(Refusal::Empty));
+        assert_eq!(vocabulary(&rows, 1, &|| true), Err(Refusal::Cancelled));
+        // rare words give their counts to the unknown row; a literal marker is never pruned
+        let rows = group("a a b\na c <unk>", "1\n1", &mut HashSet::new(), &|| false).unwrap();
+        assert_eq!(vocabulary(&rows, 2, &|| false).unwrap(), [UNKNOWN, "a"]);
+        assert_eq!(
+            vocabulary(&rows, 1, &|| false).unwrap(),
+            ["a", UNKNOWN, "b", "c"]
+        );
     }
 
     #[test]
@@ -383,11 +417,11 @@ mod tests {
         let stats = write("stats", "b a é <unk>\na b a", "1\n1");
         let rows = write("rows", "a\nx\nb\na", "2\n2\n3\n3");
         let held = write("held", "unknown\na\nb a", "4\n4\n5");
-        let r = readout(&stats, &rows, Some(1), 3, &|| false).unwrap();
+        let r = readout(&stats, &rows, 1, Some(1), 3, &|| false).unwrap();
         assert_eq!(r.vocab, ["a", "b", "<unk>", "é"]);
         assert_eq!(r.statistics, [vec![1, 0, 3, 2]]);
         assert_eq!(r.readout, [vec![vec![0], vec![2]], vec![vec![1]]]);
-        let e = exact(&stats, &rows, &held, 4, &|| false).unwrap();
+        let e = exact(&stats, &rows, &held, 1, 4, &|| false).unwrap();
         assert_eq!(r.vocab, e.vocab);
         assert_eq!(e.prefix, [4]);
         assert_eq!(
@@ -401,18 +435,18 @@ mod tests {
         assert_eq!(e.train, [vec![vec![2], vec![0]]]);
         assert_eq!(e.check, [vec![vec![1, 0]]]);
         assert!(matches!(
-            exact(&stats, &rows, &held, 3, &|| false),
+            exact(&stats, &rows, &held, 1, 3, &|| false),
             Err(Refusal::Limit)
         ));
         assert!(matches!(
-            exact(&stats, &rows, &rows, 4, &|| false),
+            exact(&stats, &rows, &rows, 1, 4, &|| false),
             Err(Refusal::Overlap(2))
         ));
         for name in ["held.story", "held", "held.json"] {
             let path = root.join(name);
             std::fs::write(&path, "changed").unwrap();
             assert!(
-                matches!(exact(&stats,&rows,&held,4,&||false),Err(Refusal::Digest(p)) if p==path)
+                matches!(exact(&stats,&rows,&held,1,4,&||false),Err(Refusal::Digest(p)) if p==path)
             );
             write("held", "unknown\na\nb a", "4\n4\n5");
         }
