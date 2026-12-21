@@ -516,3 +516,36 @@ fn node_writes_are_checked_before_anything_is_written() {
     );
     assert_eq!(g.len(), before, "nothing written");
 }
+
+#[test]
+fn generic_clears_cannot_remove_version_or_dependency_edges() {
+    use Place::*;
+    for relation in ["value_of", "version_of", "state_of", "derived_from"] {
+        let (mut g, token) = graph(10, 8);
+        apply_writes(
+            &mut g,
+            Some(token),
+            &[entity(), edge(Token, relation, New(0), 1.0)],
+        )
+        .unwrap();
+        let rel = g.types.get(relation).unwrap();
+        let before = g.edges(token, rel);
+        let size = (g.len(), g.types.len());
+        for writes in [
+            vec![remove(Token, relation)],
+            vec![
+                entity(),
+                edge(Token, "unrelated", New(0), 1.0),
+                remove(Token, relation),
+                edge(Token, relation, New(0), 1.0),
+            ],
+        ] {
+            assert_eq!(
+                apply_writes(&mut g, Some(token), &writes),
+                Err(WriteRefusal::ProtectedRelation(relation.into()))
+            );
+            assert_eq!((g.len(), g.types.len()), size);
+            assert_eq!(g.edges(token, rel), before);
+        }
+    }
+}
