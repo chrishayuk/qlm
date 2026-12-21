@@ -18,6 +18,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 pub const VERSION: u32 = 2;
+/// What evidence calls this policy form.
+pub const FORM: &str = "count_and_recency";
 /// The word every out-of-vocabulary surface shares: it says nothing about which word was used.
 pub(crate) const UNKNOWN: &str = "<unk>";
 /// How an occurrence's identity is resolved, as a checkpoint's provenance states it. PREVIEW: the vocabulary id of
@@ -52,12 +54,17 @@ pub enum Path {
     Link3,
     /// The share of the uses of the previous word that this word followed.
     LinkShare,
+    /// Such a use, after the same one or two words, stands in this very sentence. Text rarely says a pair again
+    /// before its sentence ends, and a link alone cannot tell the two cases apart.
+    Link1SameSentence,
+    Link2SameSentence,
     /// The word's surprise in the statistics text, alone and with other paths.
     Rarity,
     RaritySquared,
     RaritySameSentence,
     RarityGap1,
     RarityLink1,
+    RarityLink1SameSentence,
     BaseLogp,
     BaseLogpSameSentence,
     LogDistance,
@@ -83,6 +90,10 @@ pub struct Reuse {
     pub width: usize,
     pub unknown: Option<u32>,
     pub max_tokens: usize,
+    /// Words rarer than this probability in the statistics text count as this rare: a count of one or two is no
+    /// evidence of how rare a word is.
+    #[serde(with = "decimal")]
+    pub rarity_floor: f64,
     pub paths: Vec<Weighted>,
     /// Each outcome's surprise in nats in the statistics text (a checkpoint array).
     #[serde(skip)]
@@ -117,6 +128,8 @@ struct Uses {
     last: usize,
     sentence: usize,
     links: [usize; DEPTH],
+    /// The last sentence in which a use followed the same one, two or three words.
+    linked_in: [Option<usize>; DEPTH],
 }
 
 /// The pending position, as every candidate sees it.
@@ -132,6 +145,36 @@ fn flag(b: bool) -> f64 {
 }
 
 impl Path {
+    /// Every path type of this version.
+    pub const ALL: [Path; 26] = [
+        Path::Used,
+        Path::SameSentence,
+        Path::Gap1,
+        Path::Gap2,
+        Path::Gap3To4,
+        Path::Uses2,
+        Path::Uses3To4,
+        Path::Uses5Up,
+        Path::Link1,
+        Path::Link2,
+        Path::Link3,
+        Path::LinkShare,
+        Path::Link1SameSentence,
+        Path::Link2SameSentence,
+        Path::Rarity,
+        Path::RaritySquared,
+        Path::RaritySameSentence,
+        Path::RarityGap1,
+        Path::RarityLink1,
+        Path::RarityLink1SameSentence,
+        Path::BaseLogp,
+        Path::BaseLogpSameSentence,
+        Path::LogDistance,
+        Path::LastWord,
+        Path::PreviousWord,
+        Path::SentenceStart,
+    ];
+
     /// Its name in checkpoints, requests and evidence.
     pub fn name(self) -> String {
         let v = serde_json::to_value(self).expect("a unit variant serialises");
@@ -157,11 +200,14 @@ impl Path {
             Path::Link3 => flag(u.links[2] > 0),
             Path::LinkShare if at.followed == 0 => 0.0,
             Path::LinkShare => u.links[0] as f64 / at.followed as f64,
+            Path::Link1SameSentence => flag(u.linked_in[0] == Some(at.sentence)),
+            Path::Link2SameSentence => flag(u.linked_in[1] == Some(at.sentence)),
             Path::Rarity => r,
             Path::RaritySquared => r * r,
             Path::RaritySameSentence => r * flag(gap == 0),
             Path::RarityGap1 => r * flag(gap == 1),
             Path::RarityLink1 => r * flag(u.links[0] > 0),
+            Path::RarityLink1SameSentence => r * flag(u.linked_in[0] == Some(at.sentence)),
             Path::BaseLogp => b,
             Path::BaseLogpSameSentence => b * flag(gap == 0),
             Path::LogDistance => ((at.length - u.last) as f64).ln() / DISTANCE_SCALE,
@@ -186,6 +232,7 @@ impl Reuse {
             || self.width < 3
             || self.width > u32::MAX as usize
             || self.max_tokens == 0
+            || !(self.rarity_floor > 0.0 && self.rarity_floor < 1.0)
             || self.paths.is_empty()
             || distinct.len() != self.paths.len()
             || self.paths.iter().any(|p| !p.weight.is_finite())
@@ -200,7 +247,10 @@ impl Reuse {
         self.check_policy()?;
         if width != self.width
             || self.rarity.len() != width
-            || self.rarity.iter().any(|r| !r.is_finite() || *r < 0.0)
+            || self
+                .rarity
+                .iter()
+                .any(|r| !(0.0..=-self.rarity_floor.ln()).contains(r))
         {
             return Err("invalid reuse rarity table or width".into());
         }
@@ -226,7 +276,7 @@ impl Reuse {
 
     /// Values held for one Token at most: its place in the order, its use, and one value per path type.
     fn held_per_token(&self) -> u64 {
-        (4 + DEPTH + self.paths.len()) as u64
+        (4 + 2 * DEPTH + self.paths.len()) as u64
     }
 
     fn sequence(&self, g: &Graph) -> Result<Vec<(NodeId, Symbol)>, ReadError> {
@@ -283,6 +333,7 @@ impl Reuse {
                     u.last = i;
                     u.sentence = at.sentence;
                     u.links[..depth].iter_mut().for_each(|l| *l += 1);
+                    u.linked_in[..depth].fill(Some(at.sentence));
                 }
             }
         }
@@ -343,7 +394,10 @@ impl Reuse {
                 json!({"word": c.word, "witnesses": c.witnesses, "score": self.score(c), "terms": terms})
             })
             .collect();
-        Ok((row, json!({"candidates": paths, "unresolved": unresolved})))
+        Ok((
+            row,
+            json!({"form": FORM, "candidates": paths, "unresolved": unresolved}),
+        ))
     }
 }
 

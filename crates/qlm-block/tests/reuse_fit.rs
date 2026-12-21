@@ -73,6 +73,7 @@ fn request(parent: PathBuf, parent_id: String, stories: Split) -> Request {
         stories,
         take: 3,
         max_tokens: 64,
+        rarity_floor: 1e-3,
         paths: vec![Use::Used, Use::SameSentence, Use::Link1, Use::BaseLogp],
         ridge: 1e-3,
         limits: Limits {

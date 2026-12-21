@@ -93,7 +93,7 @@ fn cold_acquisition_retains_the_active_veto_and_training_loss() {
         .occurrences
         .unwrap();
     assert_eq!(
-        serde_json::to_value(read.policy).unwrap(),
+        serde_json::to_value(&read.rules().unwrap().policy).unwrap(),
         report["winner"]["policy"]
     );
     for path in ["train", "ledger", "partial"] {

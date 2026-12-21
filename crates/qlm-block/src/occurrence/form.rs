@@ -9,6 +9,9 @@ use crate::cycle::Operator;
 use qlm_wgraph::{basics::NodeId, Graph};
 use serde_json::{json, Value};
 
+/// What evidence calls the rule form.
+const RULES: &str = "rules";
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Form {
     Rules(Rules),
@@ -97,7 +100,7 @@ impl Form {
             Form::Rules(r) => {
                 let mut paths = Vec::new();
                 let out = r.predict(g, row, |w| paths.push(w))?;
-                Ok((out, json!({"paths": paths})))
+                Ok((out, json!({"form": RULES, "paths": paths})))
             }
             Form::Reuse(r) => r.evidence(g, row),
         }

@@ -13,6 +13,7 @@ fn read(paths: &[(Path, f64)]) -> Reuse {
         width: WIDTH,
         unknown: Some(UNKNOWN_ID),
         max_tokens: 16,
+        rarity_floor: 0.01,
         paths: (paths.iter())
             .map(|&(path, weight)| Weighted { path, weight })
             .collect(),
@@ -143,7 +144,47 @@ fn limits_and_malformed_policies_are_refused() {
         "one spelling"
     );
     assert!(with("paths", json!([path("1.0"), path("2.0")])).is_none());
+    assert!(with("rarity_floor", json!("0.0")).is_none());
+    let mut rare = r.clone();
+    rare.rarity[0] = 5.0;
+    assert!(rare.check(WIDTH).is_err(), "rarer than the floor");
     let mut short = r.clone();
     short.rarity.pop();
     assert!(short.check(WIDTH).is_err());
+}
+
+/// What makes detaching one word a controlled edit: another candidate's values see only its own uses, the base, and
+/// the pending position. The words before the pending position are the one exception, as context.
+#[test]
+fn a_candidates_values_do_not_depend_on_which_other_words_are_candidates() {
+    let paths: Vec<_> = Path::ALL.iter().map(|&p| (p, 1.0)).collect();
+    let r = read(&paths);
+    let of = |ids: &[u32], word: u32| {
+        let (c, _) = r.candidates(&document(ids).graph(), &base()).unwrap();
+        c.into_iter().find(|c| c.word == word).unwrap()
+    };
+    // 3 is resolved, then unresolved in the same place; the last three words are 0, 1, 2
+    let with = of(&[3, 0, END, 3, 1, 2, 1, 0, 1, 2], 1);
+    let without = of(&[UNKNOWN_ID, 0, END, UNKNOWN_ID, 1, 2, 1, 0, 1, 2], 1);
+    assert_eq!(with, without);
+    // the exception: the detached word stands among the last three
+    let with = of(&[3, 1, 0, 3], 1);
+    let without = of(&[UNKNOWN_ID, 1, 0, UNKNOWN_ID], 1);
+    assert_ne!(with, without);
+}
+
+#[test]
+fn a_link_in_this_sentence_is_told_apart_from_one_in_an_earlier_sentence() {
+    let r = read(&[
+        (Path::Link1, 1.0),
+        (Path::Link1SameSentence, 1.0),
+        (Path::Link2SameSentence, 1.0),
+    ]);
+    let of = |ids: &[u32]| {
+        let (c, _) = r.candidates(&document(ids).graph(), &base()).unwrap();
+        c.into_iter().find(|c| c.word == 2).unwrap().values
+    };
+    assert_eq!(of(&[3, 1, 2, 0, 3, 1]), [1.0, 1.0, 1.0]);
+    assert_eq!(of(&[3, 1, 2, END, 0, 3, 1]), [1.0, 0.0, 0.0]);
+    assert_eq!(of(&[0, 1, 2, 3, 1]), [1.0, 1.0, 0.0]);
 }

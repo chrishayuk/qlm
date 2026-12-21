@@ -32,6 +32,8 @@ pub struct Request {
     pub take: usize,
     /// The longest document, in Tokens, the fitted read accepts.
     pub max_tokens: usize,
+    /// The least probability a word counts as having in the statistics text.
+    pub rarity_floor: f64,
     pub paths: Vec<Path>,
     pub ridge: f64,
     /// `values` bounds the stored path values of every candidate of every position.
@@ -136,7 +138,9 @@ impl Parent {
             .as_ref()
             .ok_or(Refusal::Composition("it has no exact memory"))?;
         let unknown = checkpoint.vocab.iter().position(|w| w == UNKNOWN);
-        let mut rarity: Vec<f64> = memory.unigram().iter().map(|p| -p.ln()).collect();
+        let mut rarity: Vec<f64> = (memory.unigram().iter())
+            .map(|p| -p.max(request.rarity_floor).ln())
+            .collect();
         if let Some(u) = unknown {
             rarity[u] = 0.0; // never a candidate: its row pools many words
         }
@@ -146,6 +150,7 @@ impl Parent {
             width: checkpoint.vocab.len() + 1,
             unknown: unknown.map(|u| u as u32),
             max_tokens: request.max_tokens,
+            rarity_floor: request.rarity_floor,
             paths: (request.paths.iter())
                 .map(|&path| Weighted { path, weight: 0.0 })
                 .collect(),

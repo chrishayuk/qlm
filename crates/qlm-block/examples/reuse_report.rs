@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 
 const Z95: f64 = 1.96;
 const BINS: usize = 10;
+/// Stories from here on are closed: they are kept to judge a second version of the read.
+const CLOSED_FROM: usize = 2400;
 
 fn table(rows: &[Position], theta: &[f64]) {
     let ln2 = std::f64::consts::LN_2;
@@ -67,6 +69,29 @@ fn calibration(rows: &[Position], theta: &[f64]) {
     }
 }
 
+/// The largest loss on one word, and how many stories the read makes worse.
+fn worst(rows: &[Position], theta: &[f64]) {
+    let ln2 = std::f64::consts::LN_2;
+    let mut stories: BTreeMap<usize, f64> = BTreeMap::new();
+    let mut words: Vec<f64> = vec![];
+    for p in rows {
+        let loss = (p.target - p.log_prob(theta)) / ln2;
+        *stories.entry(p.document).or_default() += loss;
+        words.push(loss);
+    }
+    words.sort_by(|a, b| b.total_cmp(a));
+    let over = |x: f64| words.iter().filter(|w| **w > x).count();
+    let lost = stories.values().filter(|x| **x > 0.0).count();
+    println!(
+        "  worst words {:.2?} bits; words losing over 2, 4, 8 bits: {}, {}, {}; stories losing: {lost} of {}",
+        &words[..words.len().min(5)],
+        over(2.0),
+        over(4.0),
+        over(8.0),
+        stories.len()
+    );
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let request: Request = serde_json::from_slice(&std::fs::read(&a[0]).unwrap()).unwrap();
@@ -75,6 +100,10 @@ fn main() {
     assert!(
         skip >= request.take,
         "the scored stories must not be fitted on"
+    );
+    assert!(
+        skip + take <= CLOSED_FROM,
+        "stories from {CLOSED_FROM} on are closed"
     );
     let never = || false;
     let arm = |name: &str, request: &Request, shuffled: bool| {
@@ -110,6 +139,7 @@ fn main() {
         let held = rows(skip, take);
         table(&held, &e.parameters);
         calibration(&held, &e.parameters);
+        worst(&held, &e.parameters);
     };
     arm("read", &request, false);
     arm("shuffled candidates", &request, true);
