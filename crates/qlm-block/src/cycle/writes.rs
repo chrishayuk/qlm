@@ -35,7 +35,7 @@ use super::identity::{
 };
 use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
-use crate::lexical::{LexicalIdentity, CAUSE, FORM, FORM_STATE};
+use crate::lexical::{LexicalIdentity, RESERVED};
 use crate::slots::versions::{
     names::{RETIRED, VALUE_OF},
     SlotRetirement,
@@ -409,10 +409,9 @@ pub fn apply_operator_writes(
         }
         let lexical = match write {
             GraphWrite::Form(_) => true,
-            GraphWrite::Edge { relation, .. } | GraphWrite::RemoveEdges { relation, .. } => {
-                relation == FORM
-            }
-            GraphWrite::Attr { name, .. } => name == FORM_STATE || name == CAUSE,
+            GraphWrite::Edge { relation: name, .. }
+            | GraphWrite::RemoveEdges { relation: name, .. }
+            | GraphWrite::Attr { name, .. } => RESERVED.contains(&name.as_str()),
             _ => false,
         };
         if lexical {
@@ -804,9 +803,7 @@ fn apply_writes(
                 let n = g
                     .add_node(NodeKind::Form, crate::lexical::provenance())
                     .map_err(state)?;
-                if let Some(entry) = identity.model_ref() {
-                    g.set_model_ref(n, entry).map_err(state)?;
-                }
+                g.set_model_ref(n, identity.name()).map_err(state)?;
                 if let Some(surface) = identity.surface() {
                     g.set_surface(n, surface).map_err(state)?;
                 }

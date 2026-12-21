@@ -44,8 +44,8 @@ pub enum NodeKind {
     /// mention): the value, the candidates taken, and what it was derived from. Derived, read only as a read's
     /// account.
     Support,
-    /// One word as written, shared by every occurrence of it: a vocabulary entry (its model-graph object) or, for a
-    /// word outside the vocabulary, its surface ([`Graph::surface`]). Never a referent.
+    /// One word as written, shared by every occurrence of it: the content name of the word and its surface
+    /// ([`Graph::surface`]). Never a referent.
     Form,
 }
 
@@ -486,15 +486,15 @@ impl Graph {
         if node.kind != NodeKind::Form || surface.is_empty() {
             return Err(StateError::Malformed("a surface needs a Form and a text"));
         }
-        if node.surface.is_some() || node.model.is_some() {
-            return Err(StateError::Malformed("the Form already has an identity"));
+        if node.surface.is_some() {
+            return Err(StateError::Malformed("the Form already has a surface"));
         }
         node.surface = Some(surface.into());
         self.mark_write();
         Ok(())
     }
 
-    /// The surface of a Form whose word is outside the vocabulary.
+    /// The word that Form `n` is, as written (`None`: not a Form, or one that is no text).
     pub fn surface(&self, n: NodeId) -> Option<&str> {
         self.nodes.get(n).and_then(|x| x.surface.as_deref())
     }

@@ -61,21 +61,38 @@ fn a_repeated_unknown_surface_shares_one_form_and_another_does_not() {
     assert_eq!(form_of(&g, c), Ok(other));
     assert_eq!(g.kind(form), Some(NodeKind::Form));
     assert_eq!(g.surface(form), Some("marla"));
-    assert_eq!(g.model_ref(form), None);
+    assert_eq!(g.model_ref(form), Some(word_name("marla")));
     assert_eq!(g.nodes_of(NodeKind::Form), [form, other]);
 }
 
 #[test]
-fn a_known_word_has_a_form_that_names_its_vocabulary_entry() {
+fn a_word_of_the_vocabulary_has_a_form_like_any_other() {
     let (mut g, t) = (graph(8, 1), closed());
     let (_, cat) = write(&mut g, &t, "cat");
     let (_, again) = write(&mut g, &t, "cat");
     let (_, ran) = write(&mut g, &t, "ran");
     assert_eq!(cat, again);
     assert_ne!(cat, ran);
-    assert_eq!(g.model_ref(cat), Some(vocabulary_entry(0)));
-    assert_eq!(g.model_ref(ran), Some(vocabulary_entry(1)));
-    assert_eq!(g.surface(cat), None);
+    assert_eq!(g.model_ref(cat), Some(word_name("cat")));
+    assert_eq!(g.model_ref(ran), Some(word_name("ran")));
+    assert_eq!(g.surface(cat), Some("cat"));
+}
+
+/// Row 0 is "cat" in one vocabulary and "ran" in the other.
+#[test]
+fn a_name_binds_to_the_word_and_not_to_its_row() {
+    let words = ["ran", "cat", "<unk>"].map(String::from).to_vec();
+    let (a, b) = (closed(), TextLayer::closed(words).unwrap());
+    assert_ne!(a.lexical_of_ids(&[0]), b.lexical_of_ids(&[0]));
+    assert_eq!(a.lexical_of_ids(&[0]), b.lexical_of_ids(&[1]));
+    // a word with a row in one and none in the other
+    let short = TextLayer::closed(["ran", "<unk>"].map(String::from).to_vec()).unwrap();
+    assert_eq!(short.id("cat"), None);
+    assert_eq!(a.lexical("cat"), short.lexical("cat"));
+    // the sentence end and a bare row are no word, whatever they are called
+    let names = [word_name("0"), word_name("\n"), end_name(), row_name(0)];
+    let distinct: std::collections::BTreeSet<_> = names.iter().collect();
+    assert_eq!(distinct.len(), names.len());
 }
 
 #[test]
@@ -86,7 +103,7 @@ fn every_route_to_one_surface_gives_one_identity() {
         assert_eq!(t.lexical_of_ids(&spelled), t.lexical(word), "{word}");
     }
     assert_eq!(t.lexical_of_ids(&[0]), t.lexical("cat"));
-    assert_eq!(t.lexical_of_ids(&[t.end()]), Ok(LexicalIdentity::entry(3)));
+    assert_eq!(t.lexical_of_ids(&[t.end()]), Ok(LexicalIdentity::end()));
 }
 
 #[test]
@@ -345,9 +362,12 @@ fn the_layer_alone_says_which_row_is_unknown() {
     let renamed = ["cat", "ran", "unknown"].map(String::from).to_vec();
     let t = TextLayer::closed(renamed).unwrap();
     assert_eq!(t.shared_unknown(), None);
-    assert_eq!(t.lexical_of_ids(&[UNK]), Ok(LexicalIdentity::entry(UNK)));
+    assert_eq!(
+        t.lexical_of_ids(&[UNK]),
+        Ok(LexicalIdentity::word("unknown"))
+    );
     // without a vocabulary the configured id says it, whatever the row is called
-    let ids = Lexicon::Entries { unknown: Some(UNK) };
+    let ids = Lexicon::Rows { unknown: Some(UNK) };
     assert_eq!(ids.of_id(UNK), Err(Unresolved::SharedUnknown));
-    assert_eq!(ids.of_id(0), Ok(LexicalIdentity::entry(0)));
+    assert_eq!(ids.of_id(0), Ok(LexicalIdentity::row(0)));
 }

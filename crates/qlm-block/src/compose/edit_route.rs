@@ -11,7 +11,7 @@ use qlm_wgraph::{Graph, StateError};
 
 /// Why the logged edit route refused an edit, whatever the edit: before it was checked (nothing changed), or after it
 /// was applied and logged when a node it edited could not be marked (the session then ends).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum EditRouteError {
     /// The session has ended ([`super::BROKEN`]): a failed request could not be rolled back (an engine fault, never a
     /// valid input's: a step that panicked, or a replay of the committed transitions that was refused).
@@ -26,6 +26,8 @@ pub enum EditRouteError {
         node: NodeId,
         error: StateError,
     },
+    /// The form of the word a Token edit replaced could not be kept ([`crate::lexical`]).
+    Form(crate::lexical::FormRefusal),
 }
 
 impl std::fmt::Display for EditRouteError {
@@ -34,6 +36,7 @@ impl std::fmt::Display for EditRouteError {
             EditRouteError::SessionEnded => f.write_str("a graph edit after the session ended (a failed request could not be rolled back)"),
             EditRouteError::GraphBorrowed => f.write_str("a graph edit during a push or a read"),
             EditRouteError::NoBudgets => f.write_str("a graph edit on a graph without budgets"),
+            EditRouteError::Form(e) => write!(f, "the replaced word's form: {e}"),
             EditRouteError::NotMarked { index, node, error } => write!(
                 f,
                 "graph edit {index} applied and logged, but not marked: marking edited node {node}: {error:?}"
@@ -129,8 +132,8 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
 }
 
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
-    /// Logs and marks a Token edit a reconstruction made (its word was pushed: nothing else is written), and commits it
-    /// to the session's log.
+    /// Logs and marks a Token edit a reconstruction made (its word was pushed), keeps the replaced word's form, and
+    /// commits the edit to the session's log.
     pub(super) fn log_token_edit(
         &mut self,
         edit: super::reconstruct::LoggedEdit,
@@ -144,7 +147,16 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             let shared = self.document().shared();
             let mut g = (shared.try_borrow_mut()).map_err(|_| EditRouteError::GraphBorrowed)?;
             markable(&g)?;
+            let replaced = match &record {
+                // a word without an identity had no form to keep
+                &GraphEdit::TokenSet { old, .. } => self.recipe.lexicon.of_id(old).ok(),
+                _ => None,
+            };
             log_and_mark(&mut self.graph_edits, &mut g, record, mark)?;
+            if let Some(word) = replaced {
+                crate::lexical::retire_unused(&mut g, &word, self.recipe.form_limits)
+                    .map_err(EditRouteError::Form)?;
+            }
         }
         self.forget_position();
         let index = self.graph_edits.len() - 1;

@@ -118,7 +118,8 @@ impl Composition {
     }
 
     fn form_limits(&self, max_tokens: usize) -> FormLimits {
-        (self.form_limits).unwrap_or_else(|| FormLimits::for_document(max_tokens))
+        (self.form_limits)
+            .unwrap_or_else(|| FormLimits::for_document(max_tokens, self.lexicon.longest_word()))
     }
 
     /// The budgets of a session's document graph over `model`, for `max_tokens` pushed ids: the base story's, each

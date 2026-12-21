@@ -1,11 +1,15 @@
 //! **Lexical identity**: what makes two occurrences the same word.
 //!
-//! Every Token whose word is known has exactly one [`FORM`] edge, to a node of [`NodeKind::Form`]. A word of the
-//! vocabulary has a form that names its entry in the model graph; a surface outside the vocabulary has a form of the
-//! session's own graph that carries the surface. Readers compare form nodes ([`form_of`], [`same_form`]). They never
-//! compare word ids, so two different words that share the unknown id never match, and no reader asks which class a
-//! form is of.
+//! Every Token whose word is known has exactly one [`FORM`] edge, to a node of [`NodeKind::Form`], which carries the
+//! word's surface and its content name. Readers compare form nodes ([`form_of`], [`same_form`]). They never
+//! compare word ids, so two different words that share the unknown id never match.
 //!
+//! - **What a name binds to.** The name of a form ([`word_name`], the node's `ModelRef`) is the hash of the canonical
+//!   word's text, and of nothing else: no row number, no vocabulary, no checkpoint. The same word has the same name
+//!   under two vocabularies; row 5 of two vocabularies does not. Whether a word has a row is a fact about the frozen
+//!   model, asked of its text layer ([`TextLayer::id`]), never of the form. Two things are not words and are named in
+//!   domains of their own: the sentence end ([`end_name`]) and, only in a composition made without a vocabulary
+//!   (never a checkpoint's), a bare row ([`row_name`]), comparable within that composition alone.
 //! - **One resolver.** [`TextLayer::lexical`] (a segmented word) and [`TextLayer::lexical_of_ids`] (what encoding made
 //!   of one) give the identity. The checkpoint's own text policy ([`TextLayer::tokens`], used for acquisition and for
 //!   live text) is the only canonicalisation: under `sentences/1` case variants share a form, under `document/1` they do
@@ -34,56 +38,76 @@ pub const FORM_STATE: &str = "lexical.state";
 const IN_USE: u64 = 0;
 /// The attribute of a Token written without a form: why its word had no identity ([`cause`]).
 pub const CAUSE: &str = "lexical.unresolved";
-/// The domain of a vocabulary entry's content name.
-const ENTRY_DOMAIN: &str = "qlm-vocabulary-entry/1";
+/// The graph names only this module writes: no other writer, in Rust or Python, may use one.
+pub const RESERVED: [&str; 3] = [FORM, FORM_STATE, CAUSE];
+/// The domains of the content names.
+const WORD_DOMAIN: &str = "qlm-lexical-word/1";
+const END_DOMAIN: &str = "qlm-lexical-end/1";
+const ROW_DOMAIN: &str = "qlm-lexical-row/1";
 
-/// The identity of a word: its vocabulary entry, or its surface when the vocabulary has none. Made only by the text
-/// layer's resolver or from an entry's id.
+/// The identity of a word: its content name, and its surface where it is text. Made only by the text layer's resolver
+/// or a [`Lexicon`].
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LexicalIdentity(Class);
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Class {
-    Entry(ModelRef),
-    Surface(String),
+pub struct LexicalIdentity {
+    name: ModelRef,
+    surface: Option<String>,
 }
 
 impl LexicalIdentity {
-    /// The word of vocabulary entry `id`. The caller knows it is not the shared unknown row.
-    pub(crate) fn entry(id: u32) -> Self {
-        Self(Class::Entry(vocabulary_entry(id)))
-    }
-    pub(crate) fn model_ref(&self) -> Option<ModelRef> {
-        match &self.0 {
-            Class::Entry(r) => Some(*r),
-            Class::Surface(_) => None,
+    fn word(surface: &str) -> Self {
+        Self {
+            name: word_name(surface),
+            surface: Some(surface.into()),
         }
+    }
+    fn end() -> Self {
+        Self {
+            name: end_name(),
+            surface: None,
+        }
+    }
+    fn row(id: u32) -> Self {
+        Self {
+            name: row_name(id),
+            surface: None,
+        }
+    }
+    pub(crate) fn name(&self) -> ModelRef {
+        self.name
     }
     pub(crate) fn surface(&self) -> Option<&str> {
-        match &self.0 {
-            Class::Entry(_) => None,
-            Class::Surface(s) => Some(s),
-        }
+        self.surface.as_deref()
     }
     fn is_of(&self, g: &Graph, form: NodeId) -> bool {
-        g.model_ref(form) == self.model_ref() && g.surface(form) == self.surface()
+        g.model_ref(form) == Some(self.name) && g.surface(form) == self.surface()
     }
 }
 
-/// The model-graph name of vocabulary entry `id`: row `id` of the frozen model the graph was made for (the
-/// checkpoint's own hash names the model).
-pub fn vocabulary_entry(id: u32) -> ModelRef {
-    let mut h = ContentHasher::new(ENTRY_DOMAIN);
+/// The name of the word written `surface`, as the text policy writes it.
+pub fn word_name(surface: &str) -> ModelRef {
+    let mut h = ContentHasher::new(WORD_DOMAIN);
+    h.text(surface);
+    ModelRef(h.finish().bytes())
+}
+
+/// The name of the sentence end.
+pub fn end_name() -> ModelRef {
+    ModelRef(ContentHasher::new(END_DOMAIN).finish().bytes())
+}
+
+/// The name of row `id` where a composition has no vocabulary to say which word it is.
+pub fn row_name(id: u32) -> ModelRef {
+    let mut h = ContentHasher::new(ROW_DOMAIN);
     h.n(id.into());
     ModelRef(h.finish().bytes())
 }
 
-/// How a session resolves the words it writes: the checkpoint's text layer, or the entry ids alone where a
+/// How a session resolves the words it writes: the checkpoint's text layer, or the row ids alone where a
 /// composition was made without a vocabulary.
 #[derive(Clone, Debug)]
 pub enum Lexicon {
     Text(Arc<TextLayer>),
-    Entries { unknown: Option<u32> },
+    Rows { unknown: Option<u32> },
 }
 
 /// Why a checkpoint gives no lexicon: it is refused at load.
@@ -141,8 +165,8 @@ impl Lexicon {
     pub fn of_id(&self, id: u32) -> Result<LexicalIdentity, Unresolved> {
         match self {
             Self::Text(layer) => layer.lexical_of_ids(&[id]),
-            Self::Entries { unknown } if *unknown == Some(id) => Err(Unresolved::SharedUnknown),
-            Self::Entries { .. } => Ok(LexicalIdentity::entry(id)),
+            Self::Rows { unknown } if *unknown == Some(id) => Err(Unresolved::SharedUnknown),
+            Self::Rows { .. } => Ok(LexicalIdentity::row(id)),
         }
     }
 
@@ -150,7 +174,15 @@ impl Lexicon {
     pub fn of_surface(&self, word: &str) -> Result<LexicalIdentity, Unresolved> {
         match self {
             Self::Text(layer) => layer.lexical(word),
-            Self::Entries { .. } => Err(Unresolved::NoTextPolicy),
+            Self::Rows { .. } => Err(Unresolved::NoTextPolicy),
+        }
+    }
+
+    /// UTF-8 bytes of the vocabulary's longest word.
+    pub(crate) fn longest_word(&self) -> usize {
+        match self {
+            Self::Text(layer) => layer.vocab().iter().map(String::len).max().unwrap_or(0),
+            Self::Rows { .. } => 0,
         }
     }
 }
@@ -198,17 +230,21 @@ pub struct FormLimits {
     pub max_surface_bytes: usize,
 }
 
-/// UTF-8 bytes one pushed id can add to a surface: a spelled word takes an id per character.
+/// Forms one pushed id is given room for: its word, and a word an edit replaced.
+const FORMS_PER_ID: usize = 2;
+/// UTF-8 bytes one pushed id can add to a spelled surface: a spelled word takes an id per character.
 const BYTES_PER_ID: usize = char::MAX.len_utf8();
 /// Edges a Token holds for its form.
 pub const FORM_EDGES: usize = 1;
 
 impl FormLimits {
-    /// The most a document of `max_tokens` pushed ids can need: one form per id.
-    pub fn for_document(max_tokens: usize) -> Self {
+    /// For a document of `max_tokens` pushed ids over a vocabulary whose longest word has `longest_word` bytes: the
+    /// forms of the words pushed, and as many again for words that edits replaced.
+    pub fn for_document(max_tokens: usize, longest_word: usize) -> Self {
+        let max_forms = max_tokens.saturating_mul(FORMS_PER_ID);
         Self {
-            max_forms: max_tokens,
-            max_surface_bytes: max_tokens.saturating_mul(BYTES_PER_ID),
+            max_forms,
+            max_surface_bytes: max_forms.saturating_mul(longest_word.max(BYTES_PER_ID)),
         }
     }
 }
@@ -266,22 +302,22 @@ impl TextLayer {
         if let Some(id) = self.id(word) {
             return match self.shared_unknown() == Some(id) {
                 true => Err(Unresolved::SharedUnknown),
-                false => Ok(LexicalIdentity::entry(id)),
+                false => Ok(LexicalIdentity::word(word)),
             };
         }
         // the policy's own output is unchanged by the policy; whether a word is one segment is its caller's
         if word.is_empty() || self.tokens(word).concat() != word {
             return Err(Unresolved::NotCanonical(word.into()));
         }
-        Ok(LexicalIdentity(Class::Surface(word.into())))
+        Ok(LexicalIdentity::word(word))
     }
 
-    /// The identity of the word that `ids` encode: one base id, or one whole spelled word. A spelled vocabulary word
-    /// is that entry's.
+    /// The identity of the word that `ids` encode: one base id, or one whole spelled word. Both
+    /// give one identity to one word.
     pub fn lexical_of_ids(&self, ids: &[u32]) -> Result<LexicalIdentity, Unresolved> {
         if let [id] = *ids {
             if id == self.end() {
-                return Ok(LexicalIdentity::entry(id));
+                return Ok(LexicalIdentity::end());
             }
             if let Some(word) = self.vocab().get(id as usize) {
                 return self.lexical(word);
@@ -377,6 +413,70 @@ pub(crate) fn provenance() -> Provenance {
     }
 }
 
+fn state(at: Place, code: u64) -> GraphWrite {
+    GraphWrite::Attr {
+        at,
+        name: FORM_STATE.into(),
+        value: Value::int(code),
+    }
+}
+
+/// Whether `limits` admit one more form beside `forms`.
+fn room(
+    g: &Graph,
+    forms: &[NodeId],
+    identity: &LexicalIdentity,
+    limits: FormLimits,
+) -> Result<(), FormRefusal> {
+    if forms.len() >= limits.max_forms {
+        return Err(FormRefusal::Forms {
+            limit: limits.max_forms,
+        });
+    }
+    let held: usize = forms
+        .iter()
+        .filter_map(|&n| g.surface(n))
+        .map(str::len)
+        .sum();
+    let new = identity.surface().map_or(0, str::len);
+    if new > 0 && held.saturating_add(new) > limits.max_surface_bytes {
+        return Err(FormRefusal::SurfaceBytes {
+            limit: limits.max_surface_bytes,
+        });
+    }
+    Ok(())
+}
+
+/// Leaves the form of `identity`, a word an edit replaced, retired and readable if no occurrence of it remains. A
+/// reconstruction writes the document as edited, so the form may not be on its graph: it is added. A form in use is
+/// not touched.
+pub(crate) fn retire_unused(
+    g: &mut Graph,
+    identity: &LexicalIdentity,
+    limits: FormLimits,
+) -> Result<(), FormRefusal> {
+    let forms = g.nodes_of(NodeKind::Form);
+    let retired = FormRetirement::NoOccurrence.code();
+    let writes = match forms.iter().copied().find(|&n| identity.is_of(g, n)) {
+        Some(form) => {
+            let used = (g.types.get(FORM)).is_some_and(|r| !g.incoming(form, r).is_empty());
+            if used || retirement(g, form).is_some() {
+                return Ok(());
+            }
+            vec![state(Place::Node(form), retired)]
+        }
+        None => {
+            room(g, &forms, identity, limits)?;
+            vec![
+                GraphWrite::Form(identity.clone()),
+                state(Place::New(0), retired),
+            ]
+        }
+    };
+    write_occurrence_lists(g, &[writes]).map_err(FormRefusal::Write)?;
+    Ok(())
+}
+
 /// The writes that link occurrence `token` to the form of `identity`, adding the form if the graph has none (none:
 /// it is linked). A Token linked to another form is moved; the form it leaves is retired when no occurrence remains,
 /// and a retired form that is found again is in use again. Applied with the Token's other occurrence writes.
@@ -395,11 +495,6 @@ pub(crate) fn occurrence_writes(
     };
     let forms = g.nodes_of(NodeKind::Form);
     let found = forms.iter().copied().find(|&n| identity.is_of(g, n));
-    let state = |form, code: u64| GraphWrite::Attr {
-        at: Place::Node(form),
-        name: FORM_STATE.into(),
-        value: Value::int(code),
-    };
     let mut writes = vec![];
     if let Some(old) = old {
         writes.push(GraphWrite::RemoveEdges {
@@ -408,33 +503,18 @@ pub(crate) fn occurrence_writes(
         });
         let rel = g.types.get(FORM).expect("a form was read by it");
         if g.incoming(old, rel).iter().all(|&n| n == token) {
-            writes.push(state(old, FormRetirement::NoOccurrence.code()));
+            writes.push(state(Place::Node(old), FormRetirement::NoOccurrence.code()));
         }
     }
     let to = match found {
         Some(form) => {
             if retirement(g, form).is_some() {
-                writes.push(state(form, IN_USE));
+                writes.push(state(Place::Node(form), IN_USE));
             }
             Place::Node(form)
         }
         None => {
-            if forms.len() >= limits.max_forms {
-                return Err(FormRefusal::Forms {
-                    limit: limits.max_forms,
-                });
-            }
-            let held: usize = forms
-                .iter()
-                .filter_map(|&n| g.surface(n))
-                .map(str::len)
-                .sum();
-            let new = identity.surface().map_or(0, str::len);
-            if new > 0 && held.saturating_add(new) > limits.max_surface_bytes {
-                return Err(FormRefusal::SurfaceBytes {
-                    limit: limits.max_surface_bytes,
-                });
-            }
+            room(g, &forms, identity, limits)?;
             writes.push(GraphWrite::Form(identity.clone()));
             Place::New(0)
         }

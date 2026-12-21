@@ -3,14 +3,24 @@
 
 use crate::graph_state::{
     exact, kind, kind_name, mode_name, model_ref, model_ref_text, provenance, state_err, to_py,
-    PyNodeRef,
+    write_err, PyNodeRef,
 };
 use indexmap::IndexMap;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
+use qlm_block::cycle::WriteRefusal;
 use qlm_wgraph as g;
 use qlm_wgraph::basics::NodeId;
+
+/// Refused: a relation or attribute only the lexical writer writes ([`qlm_block::lexical`]). A graph copied from a
+/// session keeps the forms the session gave it.
+fn unreserved(name: &str) -> PyResult<()> {
+    match qlm_block::lexical::RESERVED.contains(&name) {
+        true => Err(write_err(WriteRefusal::ReservedLexical)),
+        false => Ok(()),
+    }
+}
 
 fn parse_ops(ops: Vec<Vec<String>>) -> PyResult<Vec<g::Op>> {
     ops.into_iter()
@@ -430,6 +440,9 @@ impl PyGraph {
     #[pyo3(signature = (kind, *, mode, op, by=None))]
     fn add_node(&mut self, kind: &str, mode: &str, op: &str, by: Option<&str>) -> PyResult<NodeId> {
         let prov = provenance(mode, op, by)?;
+        if self::kind(kind)? == g::NodeKind::Form {
+            return Err(write_err(WriteRefusal::ReservedLexical));
+        }
         self.inner
             .add_node(self::kind(kind)?, prov)
             .map_err(state_err)
@@ -481,6 +494,9 @@ impl PyGraph {
     fn set_model_ref(&mut self, n: &Bound<'_, PyAny>, id: &str) -> PyResult<()> {
         let n = self.node(n)?;
         let m = model_ref(id)?;
+        if self.inner.kind(n) == Some(g::NodeKind::Form) {
+            return Err(write_err(WriteRefusal::ReservedLexical));
+        }
         self.inner.set_model_ref(n, m).map_err(state_err)
     }
 
@@ -489,10 +505,17 @@ impl PyGraph {
         Ok(self.inner.model_ref(n).map(model_ref_text))
     }
 
+    /// The word that lexical form `n` is, as written (None: not a form, or one that is no text).
+    fn surface(&self, n: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+        let n = self.node(n)?;
+        Ok(self.inner.surface(n).map(str::to_string))
+    }
+
     /// Sets attribute `t` of node `n` to the exact value `v` (replacing a previous one).
     fn set_attr(&mut self, n: &Bound<'_, PyAny>, t: &str, v: &Bound<'_, PyAny>) -> PyResult<()> {
         let n = self.node(n)?;
         let v = exact(v)?;
+        unreserved(t)?;
         let t = self.tid(t);
         self.inner.set_attr(n, t, v).map_err(state_err)
     }
@@ -526,6 +549,7 @@ impl PyGraph {
     ) -> PyResult<()> {
         let src = self.node(src)?;
         let dst = self.node(dst)?;
+        unreserved(rel)?;
         let rel = self.tid(rel);
         self.inner
             .add_edge(src, rel, dst, weight)
@@ -543,6 +567,7 @@ impl PyGraph {
     ) -> PyResult<()> {
         let src = self.node(src)?;
         let dst = self.node(dst)?;
+        unreserved(rel)?;
         let rel = self.tid(rel);
         self.inner
             .set_edge(src, rel, dst, weight)
@@ -552,6 +577,7 @@ impl PyGraph {
     /// Removes every `rel` edge out of `src`; returns how many were removed.
     fn remove_edges(&mut self, src: &Bound<'_, PyAny>, rel: &str) -> PyResult<usize> {
         let src = self.node(src)?;
+        unreserved(rel)?;
         match self.known(rel) {
             Some(rel) => self.inner.remove_edges(src, rel).map_err(state_err),
             None => Ok(0),

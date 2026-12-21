@@ -410,7 +410,7 @@ impl Composition {
                 TopStageConfig::Numeric(c) => Arc::new(c.clone()),
             })
             .collect();
-        let lexicon = Lexicon::Entries {
+        let lexicon = Lexicon::Rows {
             unknown: config.unk,
         };
         let c = Composition {
