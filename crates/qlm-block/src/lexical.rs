@@ -53,6 +53,11 @@ impl LexicalIdentity {
     pub(crate) fn entry(id: u32) -> Self {
         Self(Class::Entry(vocabulary_entry(id)))
     }
+    /// A surface no text layer has checked.
+    #[cfg(test)]
+    pub(crate) fn unchecked_surface(word: &str) -> Self {
+        Self(Class::Surface(word.into()))
+    }
     pub(crate) fn model_ref(&self) -> Option<ModelRef> {
         match &self.0 {
             Class::Entry(r) => Some(*r),

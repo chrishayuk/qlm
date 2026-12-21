@@ -49,7 +49,7 @@ pub fn detached_form(g: &Graph, token: NodeId) -> Option<NodeId> {
 }
 
 /// Moves `token`'s identity edge off (`attached` false) or back; its record.
-pub(super) fn link_form(
+pub(crate) fn link_form(
     g: &mut Graph,
     token: NodeId,
     attached: bool,

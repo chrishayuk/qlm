@@ -5,7 +5,8 @@ use qlm_block::compose::form_edit::FormEditError;
 use qlm_block::compose::{Composition, StepAllowance};
 use qlm_block::fit::base::{self, Split};
 use qlm_block::fit::native::{AtLimit, Limits};
-use qlm_block::fit::reuse::{fit, Kind, Parent, Refusal, Request};
+use qlm_block::fit::reuse::{fit, Kind, Parent, Refusal, Request, Scaled};
+use qlm_block::occurrence::gate::Input;
 use qlm_block::occurrence::reuse::Path as Use;
 use qlm_block::{lexical, Model, Policy, Sections};
 use qlm_format::{sha256_hex, Checkpoint};
@@ -68,6 +69,14 @@ fn parent(dir: &Path) -> (PathBuf, String, Split) {
     (out, id, serde_json::from_value(source("stories")).unwrap())
 }
 
+fn scaled<T: Copy>(types: &[T]) -> Vec<Scaled<T>> {
+    let two = |&evidence: &T| Scaled {
+        evidence,
+        scale: 2.0,
+    };
+    types.iter().map(two).collect()
+}
+
 fn request(parent: PathBuf, parent_id: String, stories: Split) -> Request {
     Request {
         parent,
@@ -76,7 +85,8 @@ fn request(parent: PathBuf, parent_id: String, stories: Split) -> Request {
         take: 3,
         max_tokens: 64,
         rarity_floor: 1e-3,
-        paths: vec![Use::Used, Use::SameSentence, Use::Link1, Use::BaseLogp],
+        gate: scaled(&[Input::Constant, Input::NativeOdds, Input::Position]),
+        paths: scaled(&[Use::SameSentence, Use::LogDistance, Use::BaseLogp]),
         ridge: 1e-3,
         limits: Limits {
             positions: 1000,
@@ -149,8 +159,10 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     std::fs::create_dir_all(&dir).unwrap();
     let (parent, id, stories) = parent(&dir);
     let r = request(parent.clone(), id.clone(), stories.clone());
-    let fitted = fit(r.clone(), &|| false, &|_| ()).unwrap();
-    assert!(fitted.estimate.criterion.converged());
+    let fitted = fit(r.clone(), &|| false, &|_, _| ()).unwrap();
+    for step in [&fitted.gate, &fitted.words] {
+        assert!(step.criterion.converged());
+    }
     let out = dir.join("read");
     let new = fitted.save(&out, "ab".repeat(32), CREATED).unwrap();
     let ck = Checkpoint::open(&out).unwrap();
@@ -169,7 +181,11 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     let opened = Parent::open(&r).unwrap();
     let docs = opened.stories(&stories, 0, 3, &|| false).unwrap();
     let rows = opened.observe(&docs, r.limits.values).unwrap();
-    let weights = &fitted.estimate.parameters;
+    let weights = fitted.weights();
+    let plain = Model::from_checkpoint_base_only(&old).unwrap();
+    let parts = Sections::from_checkpoint(&old).unwrap();
+    let before = Composition::from_sections(parts, &old.vocab).unwrap();
+    let unknown = ck.vocab.iter().position(|w| w == "<unk>").unwrap();
     let model = Model::from_checkpoint_base_only(&ck).unwrap();
     let allowance = sections.occurrences.as_ref().unwrap().allowance();
     let composition = Composition::from_sections(sections, &ck.vocab).unwrap();
@@ -181,10 +197,19 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
             .session(&model, Policy::Threshold, 64)
             .unwrap()
             .with_allowance(allowance);
+        let mut base = before.session(&plain, Policy::Threshold, 64).unwrap();
         for t in doc.iter().flat_map(|x| x.iter().copied().chain([end])) {
             let p = at.next().unwrap();
             let row = s.next_log_probs().unwrap();
-            assert!((row[t as usize] - p.log_prob(weights)).abs() < 1e-9);
+            assert!((row[t as usize] - p.log_prob(&weights)).abs() < 1e-9);
+            // in neither branch: the parent's own value, bit for bit
+            let native = base.next_log_probs().unwrap();
+            for kept in [end as usize, unknown] {
+                assert_eq!(row[kept].to_bits(), native[kept].to_bits());
+            }
+            let sum: f64 = row.iter().map(|x| x.exp()).sum();
+            assert!((sum - 1.0).abs() < 1e-9);
+            base.push_unscored_from(t, Mode::Observed).unwrap();
             kinds.insert(p.kind);
             s.push_unscored_from(t, Mode::Observed).unwrap();
         }
@@ -200,24 +225,24 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     let mut wrong = r.clone();
     wrong.parent_id = "0".repeat(64);
     assert!(matches!(
-        fit(wrong, &|| false, &|_| ()),
+        fit(wrong, &|| false, &|_, _| ()),
         Err(Refusal::Parent { .. })
     ));
     let mut many = r.clone();
     many.take = 100;
     assert!(matches!(
-        fit(many, &|| false, &|_| ()),
+        fit(many, &|| false, &|_, _| ()),
         Err(Refusal::TooFewStories { asked: 100, .. })
     ));
     let mut small = r.clone();
     small.limits.values = 1;
     assert!(matches!(
-        fit(small, &|| false, &|_| ()),
+        fit(small, &|| false, &|_, _| ()),
         Err(Refusal::Fit(_))
     ));
     let again = request(out, new, stories);
     assert!(matches!(
-        fit(again, &|| false, &|_| ()),
+        fit(again, &|| false, &|_, _| ()),
         Err(Refusal::Composition(_))
     ));
     std::fs::remove_dir_all(dir).unwrap();

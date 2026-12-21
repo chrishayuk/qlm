@@ -1,15 +1,17 @@
 //! A count-and-recency read over the document's own words: the second policy form of the occurrence read.
 //!
-//! Every distinct word the document has used is a candidate for the next word. For a candidate `w`,
-//! `p(w)` is proportional to `base(w) · exp(Σ weight · path(w))`, and every other outcome keeps its base mass, so
-//! "none of these" is the base's own remainder. The row is combined by [`Reduction::LogScore`]. A document with no
-//! candidate leaves the row untouched.
+//! Two steps decide the next word ([`Branches`]). The gate says how likely the word is one the document has used,
+//! from the pending position alone ([`super::gate`]). Then, among the used words, `p(w)` is proportional to
+//! `base(w) · exp(Σ weight · path(w))`; among the others the base's proportions stand. A used word is one with a
+//! resolved occurrence. END is the text's structure and the unknown row pools many words, so neither is in a branch:
+//! both keep the base's value bit for bit. A document with no used word leaves the row untouched.
 //!
 //! A path type counts once for a word however many occurrences witness it. The witnesses are kept in the evidence.
-//! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / BASE_SCALE)`.
+//! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / scale)`.
+use super::gate::{Input, Position};
 use super::{ReadError, NAME};
 use crate::compose::form_edit::detached_form;
-use crate::cycle::selection::Reduction;
+use crate::cycle::selection::Branches;
 use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::{form_of, Rows, Unresolved};
 use qlm_program::capability::Id;
@@ -17,26 +19,20 @@ use qlm_wgraph::{basics::NodeId, Graph};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 /// What evidence calls this policy form.
 pub const FORM: &str = "count_and_recency";
 
-// The encodings of version 2: each keeps its path near one, so one ridge suits every weight.
-const RARITY_SCALE: f64 = 10.0;
-const BASE_SCALE: f64 = 10.0;
-const DISTANCE_SCALE: f64 = 5.0;
-/// Words before an earlier occurrence that are compared with the words before the pending position.
-const DEPTH: usize = 3;
+/// Values held for one Token besides its path values: its place in the order and its use.
+const PER_TOKEN: usize = 8;
 
 /// What a candidate's uses in the document say about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Path {
-    /// The word was used.
-    Used,
     /// Last used in this sentence, or one, two, or three to four sentences before it.
     SameSentence,
     Gap1,
@@ -46,36 +42,26 @@ pub enum Path {
     Uses2,
     Uses3To4,
     Uses5Up,
-    /// A use followed the same one, two or three words that come before the pending position.
-    Link1,
-    Link2,
-    Link3,
-    /// The share of the uses of the previous word that this word followed.
-    LinkShare,
-    /// Such a use, after the same one or two words, stands in this very sentence. Text rarely says a pair again
-    /// before its sentence ends, and a link alone cannot tell the two cases apart.
-    Link1SameSentence,
-    Link2SameSentence,
     /// The word's surprise in the statistics text, alone and with other paths.
     Rarity,
     RaritySquared,
     RaritySameSentence,
     RarityGap1,
-    RarityLink1,
-    RarityLink1SameSentence,
     BaseLogp,
     BaseLogpSameSentence,
     LogDistance,
     LastWord,
     PreviousWord,
-    SentenceStart,
 }
 
-/// One path type and its fitted weight.
+/// One type of evidence with its supplied scale and its fitted weight: it adds `weight · value / scale`. A scale that
+/// keeps the scaled value near one lets one ridge suit every weight.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Weighted {
-    pub path: Path,
+pub struct Weighted<T> {
+    pub evidence: T,
+    #[serde(with = "decimal")]
+    pub scale: f64,
     #[serde(with = "decimal")]
     pub weight: f64,
 }
@@ -92,7 +78,13 @@ pub struct Reuse {
     /// evidence of how rare a word is.
     #[serde(with = "decimal")]
     pub rarity_floor: f64,
-    pub paths: Vec<Weighted>,
+    /// The log-odds that the next word is a used one, from the pending position.
+    pub gate: Vec<Weighted<Input>>,
+    /// The most distinct words a document had at any position the gate was fitted on. Beyond it the gate
+    /// extrapolates, and the evidence says so.
+    pub fitted_words: usize,
+    /// Which used word it is.
+    pub paths: Vec<Weighted<Path>>,
     /// Each outcome's surprise in nats in the statistics text (a checkpoint array).
     #[serde(skip)]
     pub rarity: Vec<f64>,
@@ -111,6 +103,20 @@ pub struct Candidate {
     pub values: Vec<f64>,
 }
 
+/// What the read finds at the pending position.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reading {
+    /// The document's distinct words in id order.
+    pub candidates: Vec<Candidate>,
+    /// The Tokens whose word is not known.
+    pub unresolved: Vec<NodeId>,
+    pub(crate) branches: Branches,
+    /// How many different words the document has used.
+    pub distinct_words: usize,
+    /// One scaled value per gate input of the policy, when there is a choice to make.
+    pub gate: Option<Vec<f64>>,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Symbol {
     /// The word, by its form on the graph.
@@ -120,28 +126,44 @@ enum Symbol {
     Unresolved,
 }
 
-impl Symbol {
-    fn matches(self, other: Symbol) -> bool {
-        self == other && self != Symbol::Unresolved
-    }
-}
-
 #[derive(Default)]
 struct Uses {
     nodes: Vec<NodeId>,
     last: usize,
     sentence: usize,
-    links: [usize; DEPTH],
-    /// The last sentence in which a use followed the same one, two or three words.
-    linked_in: [Option<usize>; DEPTH],
 }
 
 /// The pending position, as every candidate sees it.
 struct Pending {
     length: usize,
     sentence: usize,
-    starts: bool,
-    followed: usize,
+}
+
+/// What evidence calls one type of evidence, as in checkpoints and requests.
+pub fn name(evidence: impl Serialize) -> String {
+    let v = serde_json::to_value(evidence).expect("a unit variant serialises");
+    v.as_str().unwrap_or_default().into()
+}
+
+/// The fitted log score, or log-odds, of these values.
+fn total<T>(weights: &[Weighted<T>], values: &[f64]) -> f64 {
+    let terms = weights.iter().zip(values);
+    terms.map(|(w, v)| w.weight * v).sum()
+}
+
+/// The non-zero contributions by name.
+fn terms<T: Copy + Serialize>(weights: &[Weighted<T>], values: &[f64]) -> BTreeMap<String, f64> {
+    let used = weights.iter().zip(values).filter(|(_, v)| **v != 0.0);
+    used.map(|(w, v)| (name(w.evidence), w.weight * v))
+        .collect()
+}
+
+/// No type twice, at least one, every scale positive and every weight a number.
+fn declared<T: Copy + Ord>(weights: &[Weighted<T>]) -> bool {
+    let distinct: BTreeSet<T> = weights.iter().map(|w| w.evidence).collect();
+    !weights.is_empty()
+        && distinct.len() == weights.len()
+        && (weights.iter()).all(|w| w.weight.is_finite() && w.scale.is_finite() && w.scale > 0.0)
 }
 
 fn flag(b: bool) -> f64 {
@@ -150,8 +172,7 @@ fn flag(b: bool) -> f64 {
 
 impl Path {
     /// Every path type of this version.
-    pub const ALL: [Path; 26] = [
-        Path::Used,
+    pub const ALL: [Path; 16] = [
         Path::SameSentence,
         Path::Gap1,
         Path::Gap2,
@@ -159,39 +180,23 @@ impl Path {
         Path::Uses2,
         Path::Uses3To4,
         Path::Uses5Up,
-        Path::Link1,
-        Path::Link2,
-        Path::Link3,
-        Path::LinkShare,
-        Path::Link1SameSentence,
-        Path::Link2SameSentence,
         Path::Rarity,
         Path::RaritySquared,
         Path::RaritySameSentence,
         Path::RarityGap1,
-        Path::RarityLink1,
-        Path::RarityLink1SameSentence,
         Path::BaseLogp,
         Path::BaseLogpSameSentence,
         Path::LogDistance,
         Path::LastWord,
         Path::PreviousWord,
-        Path::SentenceStart,
     ];
 
-    /// Its name in checkpoints, requests and evidence.
-    pub fn name(self) -> String {
-        let v = serde_json::to_value(self).expect("a unit variant serialises");
-        v.as_str().unwrap_or_default().into()
-    }
-
+    /// Before its scale. `rarity` is a surprise in nats, `base` a log-probability.
     fn value(self, u: &Uses, at: &Pending, rarity: f64, base: f64) -> f64 {
         let gap = at.sentence - u.sentence;
         let count = u.nodes.len();
-        let r = rarity / RARITY_SCALE;
-        let b = base / BASE_SCALE;
+        let (r, b) = (rarity, base);
         match self {
-            Path::Used => 1.0,
             Path::SameSentence => flag(gap == 0),
             Path::Gap1 => flag(gap == 1),
             Path::Gap2 => flag(gap == 2),
@@ -199,25 +204,15 @@ impl Path {
             Path::Uses2 => flag(count == 2),
             Path::Uses3To4 => flag((3..=4).contains(&count)),
             Path::Uses5Up => flag(count >= 5),
-            Path::Link1 => flag(u.links[0] > 0),
-            Path::Link2 => flag(u.links[1] > 0),
-            Path::Link3 => flag(u.links[2] > 0),
-            Path::LinkShare if at.followed == 0 => 0.0,
-            Path::LinkShare => u.links[0] as f64 / at.followed as f64,
-            Path::Link1SameSentence => flag(u.linked_in[0] == Some(at.sentence)),
-            Path::Link2SameSentence => flag(u.linked_in[1] == Some(at.sentence)),
             Path::Rarity => r,
             Path::RaritySquared => r * r,
             Path::RaritySameSentence => r * flag(gap == 0),
             Path::RarityGap1 => r * flag(gap == 1),
-            Path::RarityLink1 => r * flag(u.links[0] > 0),
-            Path::RarityLink1SameSentence => r * flag(u.linked_in[0] == Some(at.sentence)),
             Path::BaseLogp => b,
             Path::BaseLogpSameSentence => b * flag(gap == 0),
-            Path::LogDistance => ((at.length - u.last) as f64).ln() / DISTANCE_SCALE,
+            Path::LogDistance => ((at.length - u.last) as f64).ln(),
             Path::LastWord => flag(u.last + 1 == at.length),
             Path::PreviousWord => flag(u.last + 2 == at.length),
-            Path::SentenceStart => flag(at.starts),
         }
     }
 }
@@ -230,16 +225,14 @@ impl Reuse {
     }
 
     fn check_policy(&self) -> Result<(), ReadError> {
-        let distinct: std::collections::BTreeSet<_> = self.paths.iter().map(|p| p.path).collect();
         if self.version != VERSION
             || self.text != crate::spell::SENTENCES_1
             || self.width < 3
             || self.width > u32::MAX as usize
             || self.max_tokens == 0
             || !(self.rarity_floor > 0.0 && self.rarity_floor < 1.0)
-            || self.paths.is_empty()
-            || distinct.len() != self.paths.len()
-            || self.paths.iter().any(|p| !p.weight.is_finite())
+            || !declared(&self.gate)
+            || !declared(&self.paths)
             || self.unknown.is_some_and(|u| u as usize >= self.width - 1)
         {
             return Err("invalid reuse policy or limits".into());
@@ -278,9 +271,14 @@ impl Reuse {
         }
     }
 
-    /// Values held for one Token at most: its place in the order, its use, and one value per path type.
     fn held_per_token(&self) -> u64 {
-        (4 + 2 * DEPTH + self.paths.len()) as u64
+        (PER_TOKEN + self.paths.len()) as u64
+    }
+
+    /// The outcomes in neither branch.
+    pub(crate) fn kept(&self) -> Vec<usize> {
+        let unknown = self.unknown.map(|u| u as usize);
+        unknown.into_iter().chain([self.width - 1]).collect()
     }
 
     fn sequence(&self, g: &Graph) -> Result<Vec<(NodeId, Symbol)>, ReadError> {
@@ -315,58 +313,53 @@ impl Reuse {
         Ok(self.sequence(g)?.into_iter().filter_map(known).collect())
     }
 
-    /// The document's distinct words in id order, and the Tokens whose word is not known. A word outside the
-    /// vocabulary is a context like any other, but no outcome, so never a candidate.
-    pub fn candidates(
-        &self,
-        g: &Graph,
-        base: &[f64],
-    ) -> Result<(Vec<Candidate>, Vec<NodeId>), ReadError> {
+    /// The document's distinct words, and what the gate sees. A word outside the vocabulary is no outcome, so never
+    /// a candidate.
+    pub fn read(&self, g: &Graph, base: &[f64]) -> Result<Reading, ReadError> {
         if base.len() != self.width || self.rarity.len() != self.width {
             return Err("reuse row or rarity width".into());
         }
         let tokens = self.sequence(g)?;
-        let n = tokens.len();
         let mut uses: BTreeMap<NodeId, Uses> = BTreeMap::new();
         let mut unresolved = vec![];
         let mut at = Pending {
-            length: n,
+            length: tokens.len(),
             sentence: 0,
-            starts: tokens.last().is_none_or(|t| t.1 == Symbol::End),
-            followed: 0,
         };
-        for (i, &(node, symbol)) in tokens.iter().enumerate() {
-            let depth = (0..DEPTH)
-                .take_while(|&d| i > d && tokens[i - 1 - d].1.matches(tokens[n - 1 - d].1))
-                .count();
-            at.followed += usize::from(depth > 0);
+        let mut begins = 0;
+        for (i, (node, symbol)) in tokens.into_iter().enumerate() {
             match symbol {
-                Symbol::End => at.sentence += 1,
+                Symbol::End => {
+                    at.sentence += 1;
+                    begins = i + 1;
+                }
                 Symbol::Unresolved => unresolved.push(node),
                 Symbol::Word(word) => {
                     let u = uses.entry(word).or_default();
                     u.nodes.push(node);
                     u.last = i;
                     u.sentence = at.sentence;
-                    u.links[..depth].iter_mut().for_each(|l| *l += 1);
-                    u.linked_in[..depth].fill(Some(at.sentence));
                 }
             }
         }
+        let distinct_words = uses.len();
         let mut candidates = Vec::with_capacity(uses.len());
         for (form, u) in uses {
+            // a spelled word has a form but no vocabulary row: the base gives it no probability to raise, so its
+            // uses are reported with those whose word is not known
             let Some(word) = self.rows.row(g, form) else {
                 if g.model_ref(form).is_some() {
                     return Err("a form of another vocabulary".into());
                 }
+                unresolved.extend(u.nodes);
                 continue;
             };
             let (rarity, base) = (self.rarity[word as usize], base[word as usize]);
-            // a word the base rules out has no mass to raise
-            if !base.is_finite() {
+            // a word the base rules out has no mass to raise, and the pooled row is no word
+            if !base.is_finite() || self.unknown == Some(word) {
                 continue;
             }
-            let value = |p: &Weighted| p.path.value(&u, &at, rarity, base);
+            let value = |p: &Weighted<Path>| p.evidence.value(&u, &at, rarity, base) / p.scale;
             let values = self.paths.iter().map(value).collect();
             candidates.push(Candidate {
                 word,
@@ -376,51 +369,59 @@ impl Reuse {
             });
         }
         candidates.sort_by_key(|c| c.word);
-        Ok((candidates, unresolved))
+        let members: Vec<usize> = candidates.iter().map(|c| c.word as usize).collect();
+        let branches = Branches::of(base, &members, &self.kept());
+        let gate = branches.open().then(|| {
+            let at = Position {
+                native_odds: branches.odds(),
+                distinct_words,
+                in_sentence: at.length - begins,
+            };
+            let value = |w: &Weighted<Input>| w.evidence.value(&at) / w.scale;
+            self.gate.iter().map(value).collect()
+        });
+        Ok(Reading {
+            candidates,
+            unresolved,
+            branches,
+            distinct_words,
+            gate,
+        })
     }
 
-    fn score(&self, c: &Candidate) -> f64 {
-        self.paths
-            .iter()
-            .zip(&c.values)
-            .map(|(p, v)| p.weight * v)
-            .sum()
-    }
-
-    fn combine(&self, base: &[f64], candidates: &[Candidate]) -> Result<Vec<f64>, ReadError> {
-        if candidates.is_empty() {
+    fn combine(&self, base: &[f64], found: &Reading) -> Result<Vec<f64>, ReadError> {
+        let Some(gate) = &found.gate else {
             return Ok(base.to_vec());
-        }
-        let terms = candidates.iter().map(|c| (c.word as usize, self.score(c)));
-        Reduction::LogScore
-            .apply(base.to_vec(), terms, None)
+        };
+        let score = |c: &Candidate| (c.word as usize, total(&self.paths, &c.values));
+        let members: Vec<_> = found.candidates.iter().map(score).collect();
+        let odds = total(&self.gate, gate);
+        (found.branches)
+            .decide(base.to_vec(), &members, &self.kept(), odds)
             .ok_or(ReadError::Invalid("the reuse read leaves no mass"))
     }
 
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
-        self.combine(base, &self.candidates(g, base)?.0)
+        self.combine(base, &self.read(g, base)?)
     }
 
-    /// The row, and which uses gave each candidate which contribution.
+    /// The row, the gate's contributions, and which uses gave each candidate which contribution.
     pub(crate) fn evidence(&self, g: &Graph, base: &[f64]) -> Result<(Vec<f64>, Value), ReadError> {
-        let (candidates, unresolved) = self.candidates(g, base)?;
-        let row = self.combine(base, &candidates)?;
-        let paths: Vec<Value> = candidates
-            .iter()
-            .map(|c| {
-                let terms: BTreeMap<String, f64> = self
-                    .paths
-                    .iter()
-                    .zip(&c.values)
-                    .filter(|(_, v)| **v != 0.0)
-                    .map(|(p, v)| (p.path.name(), p.weight * v))
-                    .collect();
-                json!({"word": c.word, "form": c.form, "witnesses": c.witnesses, "score": self.score(c), "terms": terms})
-            })
-            .collect();
+        let found = self.read(g, base)?;
+        let row = self.combine(base, &found)?;
+        let gate = found.gate.as_ref().map(|values| {
+            json!({"log_odds": total(&self.gate, values), "terms": terms(&self.gate, values),
+                "base_log_odds": found.branches.odds(), "distinct_words": found.distinct_words,
+                "beyond_fit": found.distinct_words > self.fitted_words})
+        });
+        let candidate = |c: &Candidate| {
+            json!({"word": c.word, "form": c.form, "witnesses": c.witnesses,
+                "score": total(&self.paths, &c.values), "terms": terms(&self.paths, &c.values)})
+        };
+        let candidates: Vec<Value> = found.candidates.iter().map(candidate).collect();
         Ok((
             row,
-            json!({"form": FORM, "candidates": paths, "unresolved": unresolved}),
+            json!({"form": FORM, "gate": gate, "candidates": candidates, "unresolved": found.unresolved}),
         ))
     }
 }
@@ -440,7 +441,7 @@ impl Operator for Reuse {
         })
     }
     fn work(&self) -> u64 {
-        (self.max_tokens * (DEPTH + self.paths.len()) + self.width) as u64
+        (self.max_tokens * (1 + self.paths.len()) + 2 * self.width) as u64
     }
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;

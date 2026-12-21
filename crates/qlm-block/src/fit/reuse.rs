@@ -1,11 +1,15 @@
 //! The weights of the count-and-recency read ([`crate::occurrence::Reuse`]) over a frozen checkpoint.
 //!
-//! Each position's row and candidates come from a live composed session and from the read's own reader, so the fit
-//! and the model compute the same thing. The parent's distribution enters as a frozen offset: the loss is convex in
-//! the weights, which are the only parameters, and no gradient reaches the parent.
+//! Each position's row, gate inputs and candidates come from a live composed session and from the read's own reader,
+//! so the fit and the model compute the same thing.
+mod loss;
+
+pub use loss::{shuffle, weights, Choice, Kind, Position, Step, Weights};
+
 use super::base::Split;
 use super::corpus::{self, Documents};
-use super::native::{self, minimize, Estimate, Limits, Progress};
+use super::native::{self, Estimate, Limits, Progress};
+use crate::occurrence::gate::Input;
 use crate::occurrence::reuse::{Candidate, Path, Reuse, Weighted, VERSION};
 use crate::sections::{native::MODEL_PROVENANCE, write_native, CompositionStage, NativeModel};
 use crate::{ComposedSession, Composition, Model, Policy, Sections};
@@ -19,6 +23,14 @@ use std::path::{Path as File, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const WRITER: &str = concat!("qlm-block/fit/reuse ", env!("CARGO_PKG_VERSION"));
+
+/// A type of evidence the read may use, and what its value is divided by.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scaled<T> {
+    pub evidence: T,
+    pub scale: f64,
+}
 
 /// Everything the fit depends on, apart from the engine.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -34,7 +46,8 @@ pub struct Request {
     pub max_tokens: usize,
     /// The least probability a word counts as having in the statistics text.
     pub rarity_floor: f64,
-    pub paths: Vec<Path>,
+    pub gate: Vec<Scaled<Input>>,
+    pub paths: Vec<Scaled<Path>>,
     pub ridge: f64,
     /// `values` bounds the stored path values of every candidate of every position.
     pub limits: Limits,
@@ -85,30 +98,19 @@ impl From<qlm_format::Error> for Refusal {
 }
 type Result<T> = std::result::Result<T, Refusal>;
 
-/// What the next word was, from the document's own history.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    /// Used only in earlier sentences.
-    Earlier,
-    SameSentence,
-    First,
-    End,
+fn unfitted<T: Copy>(declared: &[Scaled<T>]) -> Vec<Weighted<T>> {
+    let zero = |d: &Scaled<T>| Weighted {
+        evidence: d.evidence,
+        scale: d.scale,
+        weight: 0.0,
+    };
+    declared.iter().map(zero).collect()
 }
 
-/// One candidate at one position: the parent's probability of it and its path values.
-pub struct Choice {
-    pub base: f64,
-    pub values: Vec<f64>,
-}
-
-pub struct Position {
-    pub document: usize,
-    pub kind: Kind,
-    /// The parent's log-probability of the word that came.
-    pub target: f64,
-    pub hit: Option<usize>,
-    pub candidates: Vec<Choice>,
+fn fitted<T>(evidence: &mut [Weighted<T>], weights: &[f64]) {
+    for (e, &w) in evidence.iter_mut().zip(weights) {
+        e.weight = w;
+    }
 }
 
 /// A parent checkpoint opened for the fit, and the unfitted read over it.
@@ -151,9 +153,9 @@ impl Parent {
             unknown,
             max_tokens: request.max_tokens,
             rarity_floor: request.rarity_floor,
-            paths: (request.paths.iter())
-                .map(|&path| Weighted { path, weight: 0.0 })
-                .collect(),
+            gate: unfitted(&request.gate),
+            paths: unfitted(&request.paths),
+            fitted_words: 0,
             rarity,
             rows: crate::lexical::Rows::of(checkpoint.vocab.len() + 1).into(),
         };
@@ -225,11 +227,12 @@ impl Parent {
         });
         for (here, t) in words {
             let row = session.next_log_probs().map_err(Refusal::Session)?;
-            let (found, _) = self
+            let reading = self
                 .read
-                .candidates(&session.document().graph(), &row)
+                .read(&session.document().graph(), &row)
                 .map_err(|e| Refusal::Session(e.to_string()))?;
-            let added = found.len() * self.read.paths.len();
+            let found = reading.candidates;
+            let added = found.len() * self.read.paths.len() + self.read.gate.len();
             if held.fetch_add(added, Ordering::Relaxed) + added > limit {
                 return Err(Refusal::Fit(native::Refusal::Limit));
             }
@@ -238,6 +241,7 @@ impl Parent {
                 document,
                 kind: match hit {
                     _ if t == end => Kind::End,
+                    _ if Some(t) == self.read.unknown => Kind::Unknown,
                     None => Kind::First,
                     Some(_) if here.contains(&t) => Kind::SameSentence,
                     Some(_) => Kind::Earlier,
@@ -245,6 +249,9 @@ impl Parent {
                 target: row[t as usize],
                 hit,
                 candidates: found.into_iter().map(|c| choice(c, &row)).collect(),
+                distinct_words: reading.distinct_words,
+                gate: reading.gate,
+                branches: reading.branches,
             });
             session
                 .push_unscored_from(t, qlm_wgraph::Mode::Observed)
@@ -261,140 +268,65 @@ fn choice(c: Candidate, row: &[f64]) -> Choice {
     }
 }
 
-/// The control: the same positions, with each one's path values moved to other candidates (a fixed rotation).
-pub fn shuffle(rows: &mut [Position]) {
-    for p in rows {
-        let n = p.candidates.len();
-        let mut values: Vec<_> = (p.candidates.iter_mut())
-            .map(|c| std::mem::take(&mut c.values))
-            .collect();
-        values.rotate_left(if n > 1 { n / 2 } else { 0 });
-        for (c, v) in p.candidates.iter_mut().zip(values) {
-            c.values = v;
-        }
-    }
-}
-
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
-impl Position {
-    /// The mass each candidate has after the read, before normalisation, and the total mass.
-    fn masses(&self, weights: &[f64]) -> (Vec<f64>, f64) {
-        let raised = |c: &Choice| c.base * dot(weights, &c.values).exp();
-        let raised: Vec<f64> = self.candidates.iter().map(raised).collect();
-        let used: f64 = self.candidates.iter().map(|c| c.base).sum();
-        let total = (1.0 - used).max(0.0) + raised.iter().sum::<f64>();
-        (raised, total)
-    }
-
-    /// The read's probability that the next word is one the document has used.
-    pub fn reuse(&self, weights: &[f64]) -> f64 {
-        let (raised, total) = self.masses(weights);
-        raised.iter().sum::<f64>() / total
-    }
-
-    pub fn log_prob(&self, weights: &[f64]) -> f64 {
-        let score = |h: usize| dot(weights, &self.candidates[h].values);
-        self.target + self.hit.map_or(0.0, score) - self.masses(weights).1.ln()
-    }
-
-    /// Adds this position's gradient of the negative log-probability to `g`, and returns that loss.
-    fn credit(&self, weights: &[f64], g: &mut [f64]) -> f64 {
-        let (raised, total) = self.masses(weights);
-        let mut add = |c: &Choice, by: f64| {
-            g.iter_mut().zip(&c.values).for_each(|(g, v)| *g += by * v);
-        };
-        for (c, e) in self.candidates.iter().zip(&raised) {
-            add(c, e / total);
-        }
-        if let Some(h) = self.hit {
-            add(&self.candidates[h], -1.0);
-        }
-        -self.log_prob(weights)
-    }
-}
-
-const CHUNK: usize = 2048;
-
-/// The weights that minimise the mean loss plus `ridge` times their squared length.
-pub fn weights(
-    rows: &[Position],
-    paths: usize,
-    ridge: f64,
-    limits: Limits,
-    cancel: &dyn Fn() -> bool,
-    report: &dyn Fn(Progress),
-) -> Result<Estimate> {
-    let n = rows.len() as f64;
-    let objective = |x: &[f64]| {
-        // fixed chunks reduced in order: the result does not depend on the threads
-        let parts: Vec<(f64, Vec<f64>)> = rows
-            .par_chunks(CHUNK)
-            .map(|chunk| {
-                let mut g = vec![0.0; paths];
-                let loss = chunk.iter().map(|p| p.credit(x, &mut g)).sum();
-                (loss, g)
-            })
-            .collect();
-        let (mut loss, mut g) = (0.0, vec![0.0; paths]);
-        for (l, part) in parts {
-            loss += l;
-            g.iter_mut().zip(part).for_each(|(a, b)| *a += b);
-        }
-        for (g, x) in g.iter_mut().zip(x) {
-            *g = *g / n + 2.0 * ridge * x;
-        }
-        Ok((loss / n + ridge * dot(x, x), g))
-    };
-    minimize(
-        vec![0.0; paths],
-        limits,
-        rows.len(),
-        cancel,
-        report,
-        objective,
-    )
-    .map_err(Refusal::Fit)
-}
-
 /// A fitted read and its parent, not yet saved.
 pub struct Fitted {
     parent: Parent,
     request: Request,
-    pub estimate: Estimate,
+    pub gate: Estimate,
+    pub words: Estimate,
 }
 
 pub fn fit(
     request: Request,
     cancel: &dyn Fn() -> bool,
-    report: &dyn Fn(Progress),
+    report: &dyn Fn(Step, Progress),
 ) -> Result<Fitted> {
     let mut parent = Parent::open(&request)?;
     let docs = parent.stories(&request.stories, 0, request.take, cancel)?;
     let rows = parent.observe(&docs, request.limits.values)?;
-    let estimate = weights(
-        &rows,
-        request.paths.len(),
-        request.ridge,
-        request.limits,
-        cancel,
-        report,
-    )?;
-    for (p, &w) in parent.read.paths.iter_mut().zip(&estimate.parameters) {
-        p.weight = w;
-    }
+    let solve = |step, types: usize| {
+        let (ridge, limits) = (request.ridge, request.limits);
+        let progress = |p| report(step, p);
+        weights(
+            &rows,
+            step,
+            &vec![true; types],
+            ridge,
+            limits,
+            cancel,
+            &progress,
+        )
+        .map_err(Refusal::Fit)
+    };
+    let gate = solve(Step::Gate, request.gate.len())?;
+    let words = solve(Step::Words, request.paths.len())?;
+    let acts = rows.iter().filter(|p| p.gate.is_some());
+    parent.read.fitted_words = acts.map(|p| p.distinct_words).max().unwrap_or(0);
+    fitted(&mut parent.read.gate, &gate.parameters);
+    fitted(&mut parent.read.paths, &words.parameters);
     Ok(Fitted {
         parent,
         request,
-        estimate,
+        gate,
+        words,
     })
 }
 
 impl Fitted {
     pub fn read(&self) -> &Reuse {
         &self.parent.read
+    }
+
+    /// How each step's fit ended.
+    pub fn outcomes(&self) -> Value {
+        json!({Step::Gate.name(): super::base::outcome(&self.gate), Step::Words.name(): super::base::outcome(&self.words)})
+    }
+
+    pub fn weights(&self) -> Weights {
+        Weights {
+            gate: self.gate.parameters.clone(),
+            words: self.words.parameters.clone(),
+        }
     }
 
     /// Write the parent's model and sections with the read added, and return the new checkpoint's id.
@@ -429,7 +361,7 @@ impl Fitted {
             json!({
                 "writer": WRITER, "sources": [r.stories.record()], "parent": checkpoint.id,
                 "identity": crate::lexical::FORM, "settings": super::base::decimals(settings),
-                "fit": super::base::decimals(super::base::outcome(&self.estimate)),
+                "fit": super::base::decimals(self.outcomes()),
             }),
         );
         let mut joint = sections.clone();

@@ -1,8 +1,9 @@
 //! The two policy forms one `occurrence_read` section can hold.
 //!
-//! TEMPORARY DUPLICATE (owner: the engine owner). [`Rules`] is the searched link policy, whose 64-Token limit no
-//! language model's documents fit. Exit test: [`Reuse`] with its link paths passes the frozen WRRU cases; then the
-//! rule form, its search and its Token mask are deleted.
+//! TEMPORARY EXCEPTION (owner: the engine owner). [`Rules`] is the searched link policy, whose 64-Token limit no
+//! language model's documents fit. [`Reuse`] has no evidence that follows a relation between words, so it does not
+//! replace it. Exit test: a read of this section that follows such relations passes the frozen WRRU cases at a
+//! language model's document length; then the rule form, its search and its Token mask are deleted.
 use super::reuse::{self, Reuse};
 use super::{invalid_policy, Change, Read as Rules, ReadError, Refusal};
 use crate::cycle::Operator;

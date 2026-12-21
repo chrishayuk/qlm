@@ -19,6 +19,7 @@ use std::collections::BTreeSet;
 
 mod edit;
 mod form;
+pub mod gate;
 mod lexicon;
 pub mod reuse;
 pub use edit::{Change, Refusal};
