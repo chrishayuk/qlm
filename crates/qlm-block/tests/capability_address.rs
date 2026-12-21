@@ -582,7 +582,10 @@ fn the_address_over_capability_nodes_ranks_them_and_reads_nothing_else() {
     let n = t.g.add_node(NodeKind::Capability, observed()).unwrap();
     t.g.set_model_ref(n, qlm_wgraph::ModelRef([9; 32])).unwrap();
     assert!(a.address(&mut t.g, goal).is_empty());
-    assert!(a.scores(&t.g, goal).is_err());
+    assert!(matches!(
+        a.scores(&t.g, goal),
+        Err(ScorerError::Candidates(_))
+    ));
 }
 
 #[test]
@@ -705,6 +708,20 @@ fn graph_scores_ignore_expired_evidence_and_refuse_dependency_cycles() {
     assert_eq!(
         scores(g),
         Err(selection::EligibilityError::Cycle { node: r })
+    );
+    let address = CapabilityNodes {
+        table: &table,
+        library: &lib,
+        types: t,
+        domain: Domain::NonNegativeIntegers,
+        work: 1 << 12,
+        store_bits: 1 << 12,
+    };
+    assert_eq!(
+        address.scores(g, task.goal),
+        Err(ScorerError::Eligibility(
+            selection::EligibilityError::Cycle { node: r }
+        ))
     );
     assert!(
         matches!(operands(g,t,&|_| vec![]), Err(selection::EligibilityError::Cycle { node }) if node == r)

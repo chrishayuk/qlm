@@ -135,6 +135,8 @@ pub enum ScorerError {
         node: qlm_wgraph::basics::NodeId,
     },
     Eligibility(super::selection::EligibilityError),
+    /// The supplied library could not resolve the capability candidates.
+    Candidates(String),
     /// It gave `got` scores where `want` were asked.
     Count {
         got: usize,
@@ -191,7 +193,9 @@ impl std::fmt::Display for ScorerError {
                 scores.name(),
                 called.name()
             ),
-            ScorerError::Caller { message } => write!(f, "{message}"),
+            ScorerError::Candidates(message) | ScorerError::Caller { message } => {
+                write!(f, "{message}")
+            }
             ScorerError::Policy(e) => write!(f, "{e}"),
         }
     }

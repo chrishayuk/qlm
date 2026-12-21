@@ -203,7 +203,7 @@ pub struct CapabilityNodes<'a> {
 
 impl CapabilityNodes<'_> {
     /// The scored candidates, or the refusal.
-    pub fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, String> {
+    pub fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, ScorerError> {
         let c = capability_candidates(
             g,
             self.library,
@@ -211,12 +211,13 @@ impl CapabilityNodes<'_> {
             self.domain,
             self.work,
             self.store_bits,
-        )?;
+        )
+        .map_err(ScorerError::Candidates)?;
         let goal = g.kind(from).map(|_| from);
         let s = self
             .table
             .score_graph(g, self.types, goal, &c.caps)
-            .map_err(|e| e.to_string())?;
+            .map_err(ScorerError::Eligibility)?;
         let mut out: Vec<(NodeId, f64)> = c.nodes.into_iter().zip(s).collect();
         out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         Ok(out)
