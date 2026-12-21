@@ -88,7 +88,7 @@ pub enum GraphWrite {
     /// Every `relation` edge out of `from` is removed (none: nothing to remove). Edges a later write of the
     /// same list adds out of `from` take the room these held.
     RemoveEdges { from: Place, relation: String },
-    /// Mark an authorised slot version retired and release its value together.
+    /// Mark an authorised slot version retired and release any value it holds, together.
     RetireSlot(SlotRetirement),
     /// Attribute `name` of the node at `at` is set to `value` (attributes take no budget).
     Attr {
@@ -332,7 +332,10 @@ pub fn join_scoped<'a>(
         };
         for w in list {
             let w = match w {
-                GraphWrite::Node { .. } | GraphWrite::RetireSlot(_) => w.clone(),
+                GraphWrite::Node { .. } => w.clone(),
+                GraphWrite::RetireSlot(r) => {
+                    GraphWrite::RetireSlot(r.at(local(r.parts().0, added)?))
+                }
                 GraphWrite::Edge {
                     from,
                     relation,
@@ -582,9 +585,10 @@ fn apply_writes(
                 change(src, relation, &|_| 0);
             }
             GraphWrite::RetireSlot(retirement) => {
-                let (version, _) = retirement.parts();
-                let src = writable(fresh, &Place::Node(version))?;
-                touched.insert(version);
+                let src = writable(fresh, retirement.parts().0)?;
+                if let Source::Old(n) = src {
+                    touched.insert(n);
+                }
                 change(src, VALUE_OF, &|_| 0);
             }
             GraphWrite::Attr { at, value, .. } => {
@@ -786,7 +790,8 @@ fn apply_writes(
                 }
             }
             GraphWrite::RetireSlot(retirement) => {
-                let (version, reason) = retirement.parts();
+                let (at, reason) = retirement.parts();
+                let version = node(g, &out, at);
                 let value = Value::Int(reason.code().into());
                 let attr = g.types.id(RETIRED);
                 g.set_attr(version, attr, value.clone()).map_err(state)?;

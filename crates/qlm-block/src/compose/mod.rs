@@ -89,7 +89,9 @@ pub use numeric_step::{
     MentionTypes, NumericStep, MENTIONS, NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER,
     NUMERIC_POSTERIOR, NUMERIC_READ, NUMERIC_STEP_SEMANTICS, SAID_AUTHOR, SEGMENT, WORD_AUTHOR,
 };
-pub use numeric_step::{NUMERIC_READ_BOOLEAN, NUMERIC_READ_KEY, ROOM_REFUSED, UNSUPPORTED_REFUSED};
+pub use numeric_step::{
+    HISTORY_REFUSED, NUMERIC_READ_BOOLEAN, NUMERIC_READ_KEY, ROOM_REFUSED, UNSUPPORTED_REFUSED,
+};
 pub use question::QuestionSpan;
 pub use rules::SlotRules;
 /// The family of the distributions on a position: every name of it starts with this.

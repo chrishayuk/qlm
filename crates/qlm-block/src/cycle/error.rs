@@ -7,6 +7,7 @@
 
 use super::contract_error::{GoalTestError, TransformError};
 use super::search::SearchError;
+use crate::slots::NotCurrentCause;
 use qlm_program::template::DanglingStep;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::StateError;
@@ -43,6 +44,11 @@ pub enum ConfigError {
     NotANode(NodeId),
     /// A node given twice as an input or constant.
     DuplicateInput,
+    /// An input or constant is a quantity that is no longer current, and why ([`crate::slots::not_current`]).
+    NotCurrent {
+        node: NodeId,
+        cause: NotCurrentCause,
+    },
 }
 
 /// A transform broke the proposal contract.
@@ -98,6 +104,9 @@ impl std::fmt::Display for ConfigError {
             ConfigError::DuplicateKind => write!(f, "two transforms of one kind"),
             ConfigError::NotANode(n) => write!(f, "input or constant {n} is not a node"),
             ConfigError::DuplicateInput => write!(f, "a node given twice as an input or constant"),
+            ConfigError::NotCurrent { node, cause } => {
+                write!(f, "input or constant {node} is no longer current: {cause}")
+            }
         }
     }
 }

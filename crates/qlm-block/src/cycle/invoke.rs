@@ -151,10 +151,11 @@ pub(crate) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::Scorer
         {
             Err(super::ScorerError::IneligibleResult { node })
         }
-        Some(NodeKind::Quantity)
-            if !crate::effects::is_state_node(g, node) && !crate::slots::is_current(g, node) =>
-        {
-            Err(super::ScorerError::NotCurrent { node })
+        Some(NodeKind::Quantity) if !crate::effects::is_state_node(g, node) => {
+            match crate::slots::not_current(g, node) {
+                Some(cause) => Err(super::ScorerError::NotCurrent { node, cause }),
+                None => Ok(()),
+            }
         }
         _ => Ok(()),
     }
@@ -314,8 +315,11 @@ impl Transform for InvokeTransform<'_> {
                     node,
                 }))
             }
-            super::ScorerError::NotCurrent { node } => {
-                StepRefusal::new(RefusalReason::Undecided(Undecided::NotCurrent { node }))
+            super::ScorerError::NotCurrent { node, cause } => {
+                StepRefusal::new(RefusalReason::Undecided(Undecided::NotCurrent {
+                    node,
+                    cause,
+                }))
             }
             other => invalid(&other.to_string()),
         })?;
