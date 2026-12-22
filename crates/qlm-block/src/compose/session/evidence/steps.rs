@@ -176,16 +176,21 @@ pub(super) fn observe(
             add(Family::Other, terms, Some(crate::clause_read::NAME));
         }
         StepOperator::Selected(read) => {
-            check(Family::Other, read.predict(g, input)?)?;
-            let found = read.found(g).map_err(|e| e.to_string())?;
-            let words: Vec<Value> = (found.iter())
-                .map(|(w, s)| serde_json::json!({"word": w, "weight": s}))
-                .collect();
-            add(
-                Family::Other,
-                serde_json::json!({"form": crate::selected_read::NAME, "words": words}),
-                Some(crate::selected_read::NAME),
-            );
+            let mut evidence = Value::Null;
+            let row = read
+                .predict_observed(g, input, |found, strength| {
+                    let words: Vec<Value> = found
+                        .iter()
+                        .map(|(w, s)| json!({"word":w,"weight":s}))
+                        .collect();
+                    evidence = json!({"form":crate::selected_read::NAME,"words":words});
+                    if let Some(v) = strength {
+                        evidence["strength"] = json!(v);
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+            check(Family::Other, row)?;
+            add(Family::Other, evidence, Some(crate::selected_read::NAME));
         }
         StepOperator::Other(_) => add(Family::Other, Value::Null, None),
     }

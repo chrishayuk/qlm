@@ -29,7 +29,7 @@ pub const ENTRY_POINT: &str = "entry_point";
 pub enum EntryPoint {
     FitReuse,
     FitClauses,
-    CompositionExperiment,
+    FitSelected,
     FitCommand,
     /// The fit command over a finished checkpoint.
     RecountCommand,
@@ -42,7 +42,7 @@ impl EntryPoint {
         match self {
             Self::FitReuse => "fit-reuse",
             Self::FitClauses => "fit-clauses",
-            Self::CompositionExperiment => "composition_run",
+            Self::FitSelected => "fit-selected",
             Self::FitCommand => "qlm fit",
             Self::RecountCommand => "qlm fit with a parent",
             Self::AcquireCommand => "qlm acquire",

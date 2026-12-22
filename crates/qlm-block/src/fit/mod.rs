@@ -25,6 +25,7 @@ pub mod plan;
 pub mod reads;
 pub mod relevance;
 pub mod reuse;
+pub mod selected;
 pub mod story_read;
 pub mod values;
 

@@ -36,7 +36,14 @@ pub fn write_selected(
     use qlm_format::native::{HASH_POPULATION, POLICIES};
     use serde_json::{json, Value};
     let sections = super::Sections::from_checkpoint(parent)?;
-    if sections.clauses.is_none() || sections.selected.is_some() {
+    if let Some(old) = &sections.selected {
+        let mut upstream = read.clone();
+        upstream.contribution = None;
+        if old != &upstream || read.contribution.is_none() {
+            return super::fields::bad("contribution requires the unchanged redistribution parent");
+        }
+    }
+    if sections.clauses.is_none() {
         return super::fields::bad("the selected read is written over a clause read, once");
     }
     let recorded = |keys: &[&str]| {
@@ -61,7 +68,9 @@ pub fn write_selected(
     );
     let mut joint = sections.clone();
     joint.selected = Some(read);
-    joint.composition.push(super::CompositionStage::Selected);
+    if sections.selected.is_none() {
+        joint.composition.push(super::CompositionStage::Selected);
+    }
     let model = super::NativeModel::of_checkpoint(parent, &sections)?;
     let hashes = qlm_format::NativeHashes {
         engine,
@@ -76,7 +85,7 @@ pub fn write_selected(
         &provenance,
         &[],
         &hashes,
-        crate::sections::EntryPoint::CompositionExperiment,
+        crate::sections::EntryPoint::FitSelected,
         out,
         created,
     )

@@ -316,6 +316,7 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
         let c = after.sections.clauses.as_ref().unwrap();
         use qlm_block::{clause_read, selected_read};
         let selected = selected_read::SelectedRead {
+            contribution: None,
             version: selected_read::VERSION,
             width: c.width,
             unknown: c.unknown,
@@ -339,6 +340,63 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
         shares_out(&before, &after, &r);
         edits(&after);
         open_vocabulary(&after);
+        use qlm_block::fit::selected::{fit as acquire, Request as FitRequest, Stage};
+        let mut req = FitRequest {
+            parent: out.clone(),
+            parent_id: new.clone(),
+            texts: r.texts.clone(),
+            threads: 1,
+            max_positions: 4096,
+            max_members: 100000,
+            stage: Stage::Redistribution {
+                selects: vec![clause_read::SELECTS.into()],
+                members: vec![clause_read::MEMBER.into()],
+                upper: 30.,
+                iterations: 10,
+            },
+        };
+        assert!(acquire(req.clone(), &|| true).is_err());
+        assert!(acquire(
+            FitRequest {
+                parent_id: "00".repeat(32),
+                ..req.clone()
+            },
+            &|| false
+        )
+        .is_err());
+        assert!(acquire(
+            FitRequest {
+                max_positions: 1,
+                ..req.clone()
+            },
+            &|| false
+        )
+        .is_err());
+        for step in ["mixed", "regulated"] {
+            let acquired = acquire(req.clone(), &|| false).unwrap();
+            let folder = out.with_extension(step);
+            req.parent_id = acquired.save(&folder, "ab".repeat(32), CREATED).unwrap();
+            let loaded = opened(&folder);
+            assert_eq!(loaded.sections.selected.as_ref(), Some(acquired.read()));
+            assert_eq!(
+                loaded
+                    .composition
+                    .to_sections(&loaded.vocab, qlm_block::spell::SENTENCES_1)
+                    .unwrap()
+                    .selected,
+                loaded.sections.selected
+            );
+            edits(&loaded);
+            req.parent = folder;
+            req.stage = Stage::Conditional {
+                protected: 1,
+                budget: 0.01,
+                minimum: 1,
+                charge: 0.,
+                penalties: vec![1.],
+            };
+        }
+        assert!(acquire(req, &|| false).is_err());
         refusals(&r, (out, new), &role);
         // a control moves the shared words and nothing else: other weights from the same positions
         let parent = Parent::open(&r, &|| false).unwrap();

@@ -8,6 +8,7 @@ pub use qlm_block::fit::clauses;
 pub use qlm_block::fit::occurrence as acquisition;
 /// Fitting the count-and-recency read over a saved checkpoint.
 pub use qlm_block::fit::reuse;
+pub use qlm_block::fit::selected;
 pub use rpc::{Engine, Refusal, VERSION};
 /// Greedy continuation of one literal prompt. The checkpoint owns text encoding.
 #[derive(serde::Deserialize, serde::Serialize)]
