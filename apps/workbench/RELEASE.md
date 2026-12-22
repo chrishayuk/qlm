@@ -5,10 +5,10 @@ QLM Workbench for macOS: a chat app for QLM models. Every reply comes from the b
 On a Mac with Apple silicon and macOS 14 or later:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/chrishayuk/qlm/main/apps/workbench/install.sh | bash
+curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-vVERSION/install.sh | bash
 ```
 
-The script downloads the zip below, checks it against the SHA-256 published with this release before unpacking it, verifies the app's signature, and installs it in `~/Applications`. To read the script before running it, download `install.sh` from this release, check it against `install.sh.sha256`, and run it with `bash install.sh`. To install by hand, download the zip, check it with `shasum -a 256 -c` against its `.sha256` file, and unzip it.
+The script is the `install.sh` attached to this release, and it installs this release. It downloads the zip below, checks it against the SHA-256 published with this release before unpacking it, verifies the app's signature, and installs it in `~/Applications`. To read the script before running it, download `install.sh` from this release, check it against `install.sh.sha256`, and run it with `bash install.sh`. To install by hand, download the zip, check it with `shasum -a 256 -c` against its `.sha256` file, and unzip it.
 
 ## Signing
 
@@ -26,5 +26,5 @@ No other model is published with this release.
 ## Assets
 
 - `QLM-Workbench-VERSION-macos-arm64.zip`, the app, with the engine binary inside it.
-- `install.sh`, the install script at this release.
+- `install.sh`, the install script, set to install this release.
 - A `.sha256` file for each.

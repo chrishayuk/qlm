@@ -7,12 +7,12 @@ This engineering preview lets you talk to QLM models and examine what each predi
 On a Mac with Apple silicon and macOS 14 or later:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/chrishayuk/qlm/main/apps/workbench/install.sh | bash
+curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.1.0/install.sh | bash
 ```
 
-It installs the newest `workbench-v*` [release](https://github.com/chrishayuk/qlm/releases) in `~/Applications`, after checking the download against the SHA-256 published with it and verifying the app's signature. Set `QLM_WORKBENCH_VERSION=0.1.0` for a particular release, `QLM_WORKBENCH_DIR` for another folder, or `QLM_WORKBENCH_OPEN=1` to open it afterwards. The app is ad-hoc signed, not notarised. It ships with the small [built-in test model](testmodel.md) only: choose your own checkpoints under **Models**, or connect to an engine you run with `qlm serve`.
+The script is the one published with that [release](https://github.com/chrishayuk/qlm/releases), and it installs that release in `~/Applications`, after checking the download against the SHA-256 published with it and verifying the app's signature. Set `QLM_WORKBENCH_VERSION=0.1.0` for a particular release, `QLM_WORKBENCH_DIR` for another folder, or `QLM_WORKBENCH_OPEN=1` to open it afterwards. The app is ad-hoc signed, not notarised. It ships with the small [built-in test model](testmodel.md) only: choose your own checkpoints under **Models**, or connect to an engine you run with `qlm serve`.
 
-To publish a release, set `CFBundleShortVersionString` in `Info.plist` to the new version and push the tag `workbench-vVERSION`. The [release workflow](../../.github/workflows/workbench-release.yml) builds the engine revision pinned in `preview.json`, builds and checks the app with `release.sh`, and publishes the zip, `install.sh` and their SHA-256 files with [these notes](RELEASE.md). It does not change the engine's `v*` releases.
+To publish a release, set `CFBundleShortVersionString` in `Info.plist` and the version in the install command above to the new version (`release.sh` refuses a mismatch), merge, and push the tag `workbench-vVERSION`. The [release workflow](../../.github/workflows/workbench-release.yml) builds the engine revision pinned in `preview.json`, builds and checks the app with `release.sh`, and publishes the zip, `install.sh` and their SHA-256 files with [these notes](RELEASE.md). It does not change the engine's `v*` releases.
 
 ## Chat and the engine
 
@@ -53,7 +53,7 @@ The page is temporary. Loading another checkpoint, unloading or going back disca
 
 ## Building a local preview
 
-Use macOS 14 or later with Xcode and Rust installed. Supply the qualified native checkpoint locally. The repository contains no weights. Build the worker at the revision in [preview.json](preview.json) so that the compiled revision matches the build record. From the repository root, with `QLM_NATIVE_MODEL` set to an absolute checkpoint directory, run
+Use macOS 14 or later with Xcode and Rust installed. Supply the qualified native checkpoint locally, or use the 32 KB [built-in test model](testmodel.md) in `testmodel/`, the only weights in the repository, which `release.sh` uses. Build the worker at the revision in [preview.json](preview.json) so that the compiled revision matches the build record. From the repository root, with `QLM_NATIVE_MODEL` set to an absolute checkpoint directory, run
 
 ```sh
 engine=$(plutil -extract engine raw -o - apps/workbench/preview.json)

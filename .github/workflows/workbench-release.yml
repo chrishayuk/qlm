@@ -46,7 +46,8 @@ jobs:
         run: apps/workbench/release.sh "${{ steps.version.outputs.version }}" "$RUNNER_TEMP/dist"
       - name: Check the install script against the packaged app
         run: |
-          bash -n apps/workbench/install.sh
+          bash -n "$RUNNER_TEMP/dist/install.sh"
+          grep -q "^release=\"${{ steps.version.outputs.version }}\"$" "$RUNNER_TEMP/dist/install.sh"
           cd "$RUNNER_TEMP/dist" && shasum -a 256 -c ./*.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -74,5 +75,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=${GITHUB_REF_NAME#workbench-v}
+          sed "s/VERSION/$v/g" apps/workbench/RELEASE.md > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --latest=false \
-            --title "QLM Workbench $v" --notes-file apps/workbench/RELEASE.md dist/*
+            --title "QLM Workbench $v" --notes-file "$RUNNER_TEMP/notes.md" dist/*

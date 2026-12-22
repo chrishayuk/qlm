@@ -1,11 +1,12 @@
 #!/bin/bash
 # Installs QLM Workbench from a GitHub release of chrishayuk/qlm.
 #
-#   curl -fsSL https://raw.githubusercontent.com/chrishayuk/qlm/main/apps/workbench/install.sh | bash
+#   curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-vVERSION/install.sh | bash
 #
-# The app is downloaded with its published SHA-256 and checked before anything is unpacked.
-# Settings, all optional:
-#   QLM_WORKBENCH_VERSION=0.1.0   install this release instead of the newest one
+# The copy attached to a release installs that release. A copy run from the source tree installs
+# the newest published release. The app is downloaded with its published SHA-256 and checked
+# before anything is unpacked. Settings, all optional:
+#   QLM_WORKBENCH_VERSION=0.1.0   install this release instead
 #   QLM_WORKBENCH_DIR=/Applications   install here instead of ~/Applications
 #   QLM_WORKBENCH_OPEN=1          open the app when installed
 set -euo pipefail
@@ -15,6 +16,8 @@ prefix=workbench-v
 app="QLM Workbench Stable Preview.app"
 bundle=uk.chrishay.qlm-workbench.stable-preview
 dir=${QLM_WORKBENCH_DIR:-$HOME/Applications}
+# release.sh writes the release's own version here in the copy it publishes.
+release=""
 
 fail() { echo "QLM Workbench install: $*" >&2; exit 1; }
 
@@ -25,6 +28,8 @@ major=$(sw_vers -productVersion | cut -d. -f1)
 
 if [ -n "${QLM_WORKBENCH_VERSION:-}" ]; then
     tag="$prefix$QLM_WORKBENCH_VERSION"
+elif [ -n "$release" ]; then
+    tag="$prefix$release"
 else
     # The newest published release whose tag starts with workbench-v. Engine releases (v*) are skipped.
     list=$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$repo/releases?per_page=100") \
