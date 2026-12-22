@@ -259,18 +259,21 @@ See the [current Rust acquisition workflow](docs/architecture/occurrence-acquisi
 ## CLI and Workbench
 
 Use the [CLI walkthrough](docs/CLI.md) to acquire a model, reload it and inspect a prediction.
-QLM Workbench is a macOS chat app for QLM models. Every reply comes from the bundled engine
-through its local HTTP API. On a Mac with Apple silicon and macOS 14 or later, install it with:
+QLM Workbench is a macOS app for chatting with QLM checkpoints. No language model is published
+for it: it ships with a small built-in test model only, so you need a checkpoint you fit yourself to
+chat with a model of your own. Every reply comes from the bundled engine, or from one you start
+yourself on this Mac with `qlm serve`, through its local HTTP API. On a Mac with Apple silicon and
+macOS 14 or later, install it with:
 
 ```sh
 curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.1.0/install.sh | bash
 ```
 
-The script checks the download against the SHA-256 published with the
-[release](https://github.com/chrishayuk/qlm/releases/tag/workbench-v0.1.0) and installs the app in
-`~/Applications`. The app is ad-hoc signed, not notarised. It ships with a small built-in test
-model only: choose your own checkpoints under **Models**, or connect to an engine you run with
-`qlm serve`. See the [Workbench guide](docs/WORKBENCH.md) and the [app's README](apps/workbench/README.md).
+The script checks that the download is intact and is this release's: it compares it with the SHA-256
+published in the same [release](https://github.com/chrishayuk/qlm/releases/tag/workbench-v0.1.0) and
+verifies the app's ad-hoc signature. These checks do not show who made it: the app is not notarised.
+It installs the app in `~/Applications`. Choose your own checkpoints under **Models**, or connect to an
+engine you run with `qlm serve`. See the [Workbench guide](docs/WORKBENCH.md) and the [app's README](apps/workbench/README.md).
 
 ### Historical WG-001 demonstration
 

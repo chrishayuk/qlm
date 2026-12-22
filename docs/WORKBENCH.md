@@ -2,8 +2,11 @@
 
 [README](../README.md) · [CLI walkthrough](CLI.md) · [Roadmap](../ROADMAP.md)
 
-Workbench is a macOS chat app for QLM models, released as `workbench-v*` on
-[GitHub](https://github.com/chrishayuk/qlm/releases). This guide covers version 0.1.0.
+Workbench is a macOS app for chatting with QLM checkpoints, released as
+`workbench-v*` on [GitHub](https://github.com/chrishayuk/qlm/releases). This guide
+covers version 0.1.0. No language model is published for it. It ships with a
+small built-in test model only, so you need a checkpoint you fit yourself to
+chat with a model of your own.
 
 ## Install
 
@@ -13,17 +16,19 @@ On a Mac with Apple silicon and macOS 14 or later:
 curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.1.0/install.sh | bash
 ```
 
-The script is the one published with the release. It checks the app against
-the release's SHA-256 and its signature before installing it in
-`~/Applications`. The app is ad-hoc signed, not notarised. A zip downloaded in a
-web browser needs Control-click → **Open** the first time. The
-[app's README](../apps/workbench/README.md#install) lists the install settings
-and how a release is published.
+The script is the one published with the release. Before installing the app in
+`~/Applications`, it checks that the download is intact and is this release's:
+it compares the zip with the SHA-256 published in the same release, and
+verifies the app's ad-hoc signature. These checks do not show who made it: the
+app is not notarised. A zip downloaded in a web browser needs Control-click →
+**Open** the first time. The [app's README](../apps/workbench/README.md#install)
+lists the install settings and how a release is published.
 
-Only a small built-in test model ships with the app. To chat with a real
-model, choose a checkpoint folder under **Models** and press **Serve**, or
-connect under **Settings → Engine** to a `qlm serve` you run on this Mac. An
-engine on another Mac needs an SSH tunnel.
+Every reply comes from the bundled engine, or from one you start yourself on
+this Mac, through its local HTTP API. To chat with a model of your own, choose
+its checkpoint folder under **Models** and press **Serve**, or connect under
+**Settings → Engine** to a `qlm serve` you run on this Mac. An engine on
+another Mac needs an SSH tunnel.
 
 ## Evidence limits
 
