@@ -724,6 +724,48 @@ fn late_bindings_check_only_incident_requests_and_execute_once_in_every_order() 
 }
 
 #[test]
+fn cancellation_at_every_wake_cut_preserves_both_pending_requests() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
+    use std::cell::Cell;
+    let (mut s, roles) = pending_pair();
+    let edit = |i: usize| {
+        let (mention, to) = roles[i];
+        R::MentionRepoint { mention, to }
+    };
+    s.apply_graph_edit(edit(0)).unwrap();
+    s.apply_graph_edit(edit(2)).unwrap();
+    let before = requests(&s);
+    assert!(before.iter().all(|r| r.effect.is_none()));
+    let costs = s.step_costs();
+    let log = s.transitions().count();
+    let rev = s.document().graph().mutation_revision();
+    let mut cut = 0;
+    loop {
+        let polls = Cell::new(0);
+        let outcome = s.apply_graph_edit_cancellable(edit(1), &|| {
+            let i = polls.get();
+            polls.set(i + 1);
+            i == cut
+        });
+        if outcome.is_ok() {
+            break;
+        }
+        assert_eq!(outcome, Err(GraphEditError::Cancelled));
+        assert_eq!(requests(&s), before);
+        assert_eq!(s.step_costs(), costs);
+        assert_eq!(s.transitions().count(), log);
+        assert_eq!(s.document().graph().mutation_revision(), rev);
+        assert!(s.replay_difference().unwrap().is_none());
+        cut += 1;
+        assert!(cut < 64);
+    }
+    assert!(cut >= 2 * before.len() + 2);
+    assert!(requests(&s).iter().all(|r| r.effects.len() == 1));
+    assert_eq!(s.transitions().count(), log + 1);
+    assert!(s.replay_difference().unwrap().is_none());
+}
+
+#[test]
 fn a_refused_wake_undoes_the_identity_edit_and_its_work() {
     use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
     use qlm_block::cycle::identity::history;

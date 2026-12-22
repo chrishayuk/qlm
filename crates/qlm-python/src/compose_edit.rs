@@ -158,6 +158,7 @@ fn token_edit_err(
     // a node of the session's graph now: stamped with its current epoch
     let now = |n: NodeId| Some((n, Some(epoch)));
     let (err, node, token) = match e {
+        E::Cancelled => return pyo3::exceptions::PyInterruptedError::new_err(text),
         E::NotAToken(n) => (NotATokenNode::new_err(text), now(n), None),
         E::OpenSentence { node } => (TokenInOpenSentence::new_err(text), now(node), None),
         E::End => (EndTokenEdit::new_err(text), None, None),

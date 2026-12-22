@@ -26,13 +26,45 @@ Use 42a37bc8 as the main baseline. The review branch descends through
 | 66aeba50 | Private best and ranking rules, four normalisers, accumulation of duplicate endpoint evidence | Shared rank and ordered reduction. Compare ties, nonfinite inputs, qualified edges, diamonds and rejected conflicting weights. |
 | 25d062d5 | Independent fixed and gated member partition and scatter, partial publication on failed traces | `Selection::redistribute` and all-or-nothing path traces. Keep the outside odds and protected outcomes. |
 | 436885f8 | Independent value-table line searches and iteration drivers | Native descent owns acceptance, history, limits and stopping. Compare all 35 records of `bench/compose/value_parity.rs`, including failures and work. The earlier isolated comparison matched 164,777 bytes. |
-| Conditional likelihood change in this branch | `fit/selected.rs::likelihood`, inline word likelihood and its duplicate report in `fit/clauses/loss.rs` | `fit::native::credit::Conditional` scores one set of frozen offers. Test both offset conventions against previous expressions, including local credit, before frozen verification. |
+| 70d659f8 from 8758345c | `fit/selected.rs::likelihood`, inline word likelihood and its duplicate report in `fit/clauses/loss.rs` | `fit::native::credit::Conditional` scores one set of frozen offers. Test both offset conventions against previous expressions, including local credit, before frozen verification. |
 
-Only the first row carries the engine deltas of #326, #327, #330 and #331.
-It excludes the other teams' documentation, release oracles and research.
-The earlier local combined tree is a comparison input only. The separate
-occurrence, Python and class redistribution proposals are sibling changes.
-This ledger gives no credit to an absent sibling on the current branch.
+The first four rows form #334. Its first commit carries the member work
+from #326 (2362ab05) and reductions from #327 (e4a1ddd5). It replaces
+#330 (be239ec4) with corrections from 4eccf927 and 856d5679, and #331
+(1be27eb7) with the revision-based implementation from 272bd004.
+Those PRs remain on hold. The comparison tree 89e65f85 has no place in
+the ancestry. The constitution, release oracles and research from other
+teams are separate review dependencies.
+
+### Common source above #334
+
+| Source | On this branch | Deletion and check |
+|---|---|---|
+| ce46b31e and 9ba959dc | Same commits | The mutex and private span index are gone. Read the active gap's graph links, including zero lengths. Check single gaps and every prefix with `occurrence_space.rs`. |
+| 33b2a63a | 0594667a | Story class and fixed or gated partition loops use the same ordered reduction. Check extreme logits and exact rows. |
+| 8758345c | 70d659f8 | Shared native likelihood as above. |
+| 756a26aa | 92f43bde | No Python decision callback or injected scorer. Require templates from the checkpoint. See the [migration tests](python-debt.md) and the two current file hashes updated in the drift ledger. |
+| c9545417 | Guarded wake change | Cumulative work is admitted before binding effects. Exercise cancellation after one effect, ended requests, exact limits and retry with unchanged graph, work and log after refusal. |
+
+To check the stack, extract 436885f8 into an empty directory. Apply each
+binary diff against 436885f8 in table order, using 9ba959dc for the first
+row. Compare paths, executable bits and contents with this branch. Only
+this ledger should differ. Keep the source IDs separate from
+observations on individual branches.
+
+### Proposed recount for independent review
+
+| Inventory | Guardian baseline | If accepted | Entries removed |
+|---|---:|---:|---|
+| Decisions | 14 | 13 | B1.7 |
+| Mixtures | 8 | 8 | None |
+| Copy or reuse | 5 | 5 | None |
+| Fitting | 6 | 4 | B4.3 and B4.4 |
+| Transitional | 10 | 10 | None |
+
+These are proposals. Count B4.4 until the reviewer accepts the common
+driver despite the distinct directions. No credit is claimed for sharing
+arithmetic, reducing loop counts, or recording extra witnesses.
 
 ## B1. Decision policies
 
@@ -44,7 +76,7 @@ This ledger gives no credit to an absent sibling on the current branch.
 | 4 | Copy threshold | Clipped evidence governs whether to copy. Keep threshold equality and unknown forms in the parity controls. |
 | 5 | Block route | Selects earlier nodes with residual mass for no read. Preserve positive-only top-k, ties and the plus-one denominator. |
 | 6 | TemplateScorer | Scores derivations from checkpoint data. Require native session parity and addressable provenance for each alternative. |
-| 7 | PyReadPolicy | Proposed removal in the Python branch. Delete registry, scorer callbacks and session injection. Require typed legacy refusal before mutation, native parity and independent stage checks. |
+| 7 | PyReadPolicy | Removed registry, scorer callbacks and session injection. Require typed legacy refusal before mutation, native parity and independent stage checks. |
 | 8 | Capability address | Scores capability IDs, including unseen IDs. Keep ordered offers separate from evidence that a program ran. |
 | 9 | AnswerTable | Conditions output probabilities on status. Distinct from 8's program choice. Test shared outcome selection with missing status and smoothing. |
 | 10 | E3 table | Acquired graph feature keys feed separate gates. Compare with 1 and B5.1, including absent keys and vocabulary changes. |
@@ -60,7 +92,7 @@ This ledger gives no credit to an absent sibling on the current branch.
 | 1 | Exact memory | Probability floors and scaling before evidence, including the linear probability variant. |
 | 2 | Mask terms | Ordered additive terms only for seen and eligible outcomes. Test a repeated word under edits. |
 | 3 | Spelling | Alternative log masses add as probabilities. Keep collisions and continuation masking. |
-| 4 | Story correction | A class retains its total. The sibling class reduction preserves the old shifted-log arithmetic. Check decay, singleton and empty classes. |
+| 4 | Story correction | A class retains its total. The shared class reduction preserves the old shifted-log arithmetic. Check decay, singleton and empty classes. |
 | 5 | Evidence read | Clears selected outcomes and uses a running log-add total. Test input floors and extended rows bitwise. |
 | 6 | Reuse | Gated mass for the set, then relative weights within it. Check untouched outcomes and empty complement. |
 | 7 | Clause | A distribution over clauses. Inference writes links. Its old word redistribution survives in test-only comparisons. Keep graph and consumption controls separate. |
@@ -112,8 +144,8 @@ generation nor a winning acquired computation. Reconstruct from the
 recorded Next and Push transitions in fresh processes. Keep the historical
 unlogged-bind failure and original eight missed late writes visible.
 
-DB-23 still requires bounded chained wakes, cancellation and metered
-dependency work. DB-67 and DB-73 require cost and exact replay on the
+DB-23 still requires bounded chained wakes and full dependency metering.
+Cancellation here covers the binding edit, including partial execution. DB-67 and DB-73 require cost and exact replay on the
 graph relation. Keep the strict counts open until the independent audit,
 including causal interventions and frozen checkpoints on the precise
 candidate. The component checks cannot establish compatibility of the
