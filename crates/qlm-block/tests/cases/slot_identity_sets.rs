@@ -779,6 +779,18 @@ fn a_holder_can_return_to_its_own_withdrawn_slot() {
                 to
             );
         }
+        // Exercise all request fields, including withdrawal. Unknown
+        // fields must stay visible to the reconstruction audit.
+        use qlm_block::compose::reconstruct::{category, Category};
+        let declared = s.derived_types();
+        for name in (0..g.types.len()).map(|t| g.types.name(t as _)) {
+            let kind = category(name, &declared);
+            assert!(kind.is_some(), "unclassified {name}");
+            if name.starts_with("slot.binding.") || name == "identity.use" {
+                assert_eq!(kind, Some(Category::Derived), "{name}");
+            }
+        }
+        assert_eq!(category("slot.binding.unknown", &declared), None);
         drop(g);
         assert!(s.replay_difference().unwrap().is_none());
     }

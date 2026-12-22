@@ -16,14 +16,14 @@ use qlm_alu::Value;
 use qlm_wgraph::{basics::NodeId, Graph, Mode, NodeKind, Provenance, StateError};
 
 const REQUEST: &str = "slot.binding.request";
-const HOLDER: &str = "slot.binding.holder";
-const TARGET: &str = "slot.binding.target";
-const OBSERVED: &str = "slot.binding.end";
-const CLASS: &str = "slot.binding.class";
-const TICK: &str = "slot.binding.tick";
-const CHECK: &str = "slot.binding.checked";
-const WITHDRAWN: &str = "slot.binding.withdrawn";
-const DONE: &str = "slot.binding.effect";
+pub(crate) const HOLDER: &str = "slot.binding.holder";
+pub(crate) const TARGET: &str = "slot.binding.target";
+pub(crate) const OBSERVED: &str = "slot.binding.end";
+pub(crate) const CLASS: &str = "slot.binding.class";
+pub(crate) const TICK: &str = "slot.binding.tick";
+pub(crate) const CHECK: &str = "slot.binding.checked";
+pub(crate) const WITHDRAWN: &str = "slot.binding.withdrawn";
+pub(crate) const DONE: &str = "slot.binding.effect";
 
 fn edge(from: Place, relation: &str, to: Place) -> GraphWrite {
     GraphWrite::Edge {
