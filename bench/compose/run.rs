@@ -366,6 +366,44 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
 }
 
 /// Compare two real sessions, not a projection of saved scores.
+/// Report-only: each story document's observed bits under the whole checkpoint, whatever its reads, so checkpoints
+/// with different sections (the language base, the reuse parent, a composed read) are compared on the same documents.
+fn bits(ck: &Checkpoint, args: &[String]) {
+    use rayon::prelude::*;
+    let [manifest, hash, role, skip, take, longest, threads] = args else {
+        panic!("bits CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
+    };
+    let size = |x: &str| x.parse::<usize>().unwrap();
+    let (skip, take) = (size(skip), size(take));
+    assert!(take > 0 && size(threads) > 0);
+    let sections = Sections::from_checkpoint(ck).unwrap();
+    let whole = Arm::new(ck, sections.clone(), allowance(&sections));
+    let source = (manifest.into(), hash.clone(), role.clone());
+    let all = qlm_block::fit::corpus::documents(&source, &ck.vocab, &|| false).unwrap();
+    let end = ck.vocab.len() as u32;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(size(threads))
+        .build()
+        .unwrap();
+    let measured: Vec<_> = pool.install(|| {
+        all[skip..skip + take]
+            .par_iter()
+            .map(|doc| {
+                let n = doc.iter().map(|s| s.len() + 1).sum::<usize>();
+                assert!(n <= size(longest));
+                let mut c = whole.session(n + 1);
+                let mut bits = 0.;
+                for t in doc.iter().flat_map(|s| s.iter().copied().chain([end])) {
+                    bits -= c.next_log_probs().unwrap()[t as usize] / std::f64::consts::LN_2;
+                    c.push_unscored_from(t, Mode::Observed).unwrap();
+                }
+                json!({"n": n, "bits": bits})
+            })
+            .collect()
+    });
+    println!("{}", json!(measured));
+}
+
 fn stories(ck: &Checkpoint, args: &[String]) {
     use rayon::prelude::*;
     let [manifest, hash, role, skip, take, longest, threads] = args else {
@@ -525,6 +563,7 @@ fn main() {
         ("stories",_)=>stories(&ck,rest),
         ("report",[text,key])=>report(&ck,text,key),
         ("force",_)=>force(&ck,rest),
-        _=>panic!("arms CK TEXT KEY LABELS | parity WRITER TEXT LINES DOCS | stories CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS | report CK TEXT KEY | force CK MANIFEST HASH ROLE SKIP TAKE ABOVE")
+        ("bits",_)=>bits(&ck,rest),
+        _=>panic!("arms CK TEXT KEY LABELS | parity WRITER TEXT LINES DOCS | stories CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS | report CK TEXT KEY | force CK MANIFEST HASH ROLE SKIP TAKE ABOVE | bits CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
     }
 }

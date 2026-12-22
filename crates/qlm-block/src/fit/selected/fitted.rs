@@ -91,7 +91,8 @@ impl Cells {
 const STEPS: usize = 100;
 
 /// The table: each cell with at least `minimum` positions gets the strength in `[0, limit]` that minimises its
-/// objective plus `ridge·s²`; every other cell gets none.
+/// objective plus `ridge·s²` (the ridge is on each cell's strength; the comparator's is on its coefficients, so the
+/// same number is not the same penalty); every other cell gets none.
 pub fn table(cells: &Cells, minimum: usize, ridge: f64, limit: f64) -> Vec<f64> {
     (0..cells.points.len())
         .map(|k| {
@@ -117,6 +118,15 @@ pub fn table(cells: &Cells, minimum: usize, ridge: f64, limit: f64) -> Vec<f64> 
             (lo + hi) / 2.
         })
         .collect()
+}
+
+/// The objective of strengths `s` over the cells with at least `minimum` positions, without any ridge: the table and the
+/// comparator are compared on it.
+pub fn objective(cells: &Cells, minimum: usize, s: &[f64]) -> f64 {
+    (0..cells.points.len())
+        .filter(|&k| cells.points[k].len() >= minimum)
+        .map(|k| cells.value(k, s[k]).0)
+        .sum()
 }
 
 /// The comparator's fit: `theta = [constant, coefficients…]`, the cell's strength `clamp(θ·x_k, 0, limit)`.
@@ -166,7 +176,9 @@ pub fn linear(
             let s = raw.clamp(0., limit);
             let (v, dv) = cells.value(k, s);
             f += v;
-            if raw > 0. && raw < limit {
+            // the one-sided derivative at the clip: a clipped cell counts when moving its raw value inward lowers the
+            // loss, so a start at the clip (theta = 0) is not a stationary point
+            if (raw > 0. && raw < limit) || (raw <= 0. && dv < 0.) || (raw >= limit && dv > 0.) {
                 g.iter_mut().zip(&xk).for_each(|(gi, xi)| *gi += dv * xi);
             }
         }
@@ -185,7 +197,8 @@ pub fn linear(
                 converged: true,
             });
         }
-        let d: Vec<f64> = memory.direction(&g).iter().map(|v| -v).collect();
+        // already the descent direction
+        let d = memory.direction(&g);
         let (next, value, grad, _) = match armijo(&theta, f, &g, &d, 60, objective) {
             Ok(step) => step,
             Err(SearchError::Evaluation(e)) => return Err(e),
@@ -252,6 +265,62 @@ mod tests {
         assert!(table(&cells, 5, 1., 8.)[1] < s[1]);
         // a bound that binds
         assert_eq!(table(&cells, 5, 0., 0.01)[1], 0.01);
+    }
+
+    fn strengths(l: &Linear, predicates: usize, limit: f64) -> Vec<f64> {
+        (0..1 << predicates)
+            .map(|k: usize| {
+                let raw = l.theta[0]
+                    + (0..predicates)
+                        .filter(|i| k >> i & 1 == 1)
+                        .map(|i| l.theta[i + 1])
+                        .sum::<f64>();
+                raw.clamp(0., limit)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn with_one_predicate_the_comparator_finds_the_table() {
+        // cell 1 gains from some strength (its observed words are the heavier and the lighter eligible word), cell 0
+        // loses: the comparator must leave its start at the clip
+        let mut cells = Cells::new(2);
+        cells.add(1., (0..50).map(|_| point(1, 1.)));
+        cells.add(1., (0..50).map(|_| point(1, 0.5)));
+        cells.add(1., (0..50).map(|_| point(0, 0.)));
+        let table = table(&cells, 1, 0., 8.);
+        assert_eq!(table[0], 0.);
+        assert!(table[1] > 0.5 && table[1] < 8.);
+        let l = linear(&cells, 1, 1, 0., 8., (200, 1e-10), &|| false).unwrap();
+        let s = strengths(&l, 1, 8.);
+        assert!(
+            l.iterations > 0,
+            "the comparator did not move from its start"
+        );
+        assert!((s[1] - table[1]).abs() < 1e-4, "{s:?} against {table:?}");
+        assert_eq!(s[0], 0.);
+        assert!((objective(&cells, 1, &s) - objective(&cells, 1, &table)).abs() < 1e-8);
+        // a bound that binds: both stop at it
+        let bound = super::table(&cells, 1, 0., 0.05);
+        let l = linear(&cells, 1, 1, 0., 0.05, (200, 1e-10), &|| false).unwrap();
+        assert_eq!(bound[1], 0.05);
+        assert_eq!(strengths(&l, 1, 0.05)[1], 0.05);
+    }
+
+    #[test]
+    fn the_fit_objective_is_the_loss_change_of_the_settled_row() {
+        use crate::selected_read::Contribution;
+        // a row of four outcomes, two eligible with their graph weights; the observed word is eligible, then not
+        let row = [0.4f64, 0.3, 0.2, 0.1].map(f64::ln);
+        let found = [(1u32, 1.), (2, 0.5)];
+        for observed in [1u32, 3] {
+            let p = Point::new(0, &row, &found, observed);
+            for s in [0., 0.7, 3.] {
+                let settled = Contribution::additive(s).settle(&row, &found).unwrap();
+                let change = (row[observed as usize] - settled[observed as usize]) / LN_2;
+                assert!((p.delta(s).0 - change).abs() < 1e-12, "{s} {observed}");
+            }
+        }
     }
 
     #[test]

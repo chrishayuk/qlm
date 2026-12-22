@@ -1,7 +1,9 @@
 //! The slot fit of an outcome: how well the outcome's own embedding agrees with what the base row expects next. It is a
 //! fixed function of frozen model data (the checkpoint's input embedding `ein`) and the incoming row, with nothing
 //! fitted in it: `fit(c) = ê_c · Σ_w p(w) ê_w` over the row's outcomes, `ê` the embedding row scaled to unit length
-//! (a zero row stays zero). It is a cache of the frozen model, rebuilt at load, never stored in a section.
+//! (a zero row stays zero). The row is the one the conditions see: after the selected read's redistribution, before its
+//! contribution. So the eligible words' shifted mass is inside the expectation, the same in the fit, at inference and in
+//! the report (COMPOSE-006 step 1 freezes its threshold on this row). It is a cache of the frozen model, rebuilt at load, never stored in a section.
 //!
 //! It is a vocabulary-row quantity: equal words share one value whatever their occurrences (the COMPOSE-identity row
 //! of the lost-identity register). Its cost is one pass over the row's outcomes and the embedding's width per
@@ -26,6 +28,12 @@ pub enum SlotRefusal {
     NoEmbedding,
     /// The embedding has fewer rows than the read has outcomes.
     TooFewRows { rows: usize, width: usize },
+    /// The data is not `rows` × `dim` values.
+    Shape {
+        values: usize,
+        rows: usize,
+        dim: usize,
+    },
     /// A value that is not finite.
     NotFinite,
 }
@@ -36,6 +44,9 @@ impl std::fmt::Display for SlotRefusal {
             Self::NoEmbedding => write!(f, "the checkpoint has no {EMBEDDING} matrix"),
             Self::TooFewRows { rows, width } => {
                 write!(f, "{EMBEDDING} has {rows} rows for {width} outcomes")
+            }
+            Self::Shape { values, rows, dim } => {
+                write!(f, "{EMBEDDING} has {values} values for {rows} × {dim}")
             }
             Self::NotFinite => write!(f, "{EMBEDDING} has a value that is not finite"),
         }
@@ -54,7 +65,14 @@ impl SlotTable {
 
     /// The table of a row-major `rows` × `dim` embedding.
     pub fn new(data: &[f64], rows: usize, dim: usize, width: usize) -> Result<Self, SlotRefusal> {
-        if rows < width || data.len() != rows * dim {
+        if data.len() != rows * dim {
+            return Err(SlotRefusal::Shape {
+                values: data.len(),
+                rows,
+                dim,
+            });
+        }
+        if rows < width {
             return Err(SlotRefusal::TooFewRows { rows, width });
         }
         if data.iter().any(|v| !v.is_finite()) {
@@ -124,6 +142,14 @@ mod tests {
         assert_eq!(
             SlotTable::new(&[f64::NAN, 1.], 1, 2, 1),
             Err(SlotRefusal::NotFinite)
+        );
+        assert_eq!(
+            SlotTable::new(&[1.; 5], 3, 2, 3),
+            Err(SlotRefusal::Shape {
+                values: 5,
+                rows: 3,
+                dim: 2
+            })
         );
         // a zero row has no direction and fits nothing
         let t = SlotTable::new(&[0., 0., 1., 0.], 2, 2, 2).unwrap();

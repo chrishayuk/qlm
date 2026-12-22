@@ -360,8 +360,10 @@ fn choose(
                 FitForm::Table => {
                     let s = fitted::table(&cells, *minimum, *ridge, limit.0);
                     let moved = s.iter().filter(|v| **v > 0.).count();
+                    let detail = json!({"cells_moved": moved,
+                        "objective": fitted::objective(&cells, *minimum, &s)});
                     let strengths = s.into_iter().map(Real).collect();
-                    (Form::Table { strengths }, json!({"cells_moved": moved}))
+                    (Form::Table { strengths }, detail)
                 }
                 FitForm::Linear => {
                     let l = fitted::linear(
@@ -379,8 +381,11 @@ fn choose(
                             Refusal::NotFinite("the comparator's line search")
                         }
                     })?;
+                    // beside the table's objective on the same cells, so a comparator that did not move is visible
+                    let table = fitted::table(&cells, *minimum, *ridge, limit.0);
                     let detail = json!({"iterations": l.iterations, "converged": l.converged,
-                        "objective": l.objective});
+                        "objective_with_ridge": l.objective,
+                        "table_objective": fitted::objective(&cells, *minimum, &table)});
                     let form = Form::Linear {
                         constant: Real(l.theta[0]),
                         coefficients: l.theta[1..].iter().copied().map(Real).collect(),
@@ -395,6 +400,13 @@ fn choose(
                 form,
             };
             let strengths: Vec<f64> = (0..fitted.cells()).map(|k| fitted.strength(k)).collect();
+            let mut detail = detail;
+            detail["objective_without_ridge"] =
+                json!(fitted::objective(&cells, *minimum, &strengths));
+            detail["ridge_on"] = json!(match fitted.form {
+                Form::Table { .. } => "each cell's strength",
+                Form::Linear { .. } => "the constant and coefficients",
+            });
             let moved = (0..strengths.len())
                 .filter(|&k| strengths[k] > 0.)
                 .map(|k| json!({"cell": k, "count": counts[k], "strength": strengths[k]}))
