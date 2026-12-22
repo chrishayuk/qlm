@@ -469,7 +469,7 @@ impl Operator for Reuse {
 mod tests;
 
 /// Reals travel as their shortest exact decimal string.
-mod decimal {
+pub(crate) mod decimal {
     use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(x: &f64, s: S) -> Result<S::Ok, S::Error> {
         format!("{x:?}").serialize(s)

@@ -16,7 +16,7 @@ use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::{form_of, Rows, Unresolved};
 use crate::occurrence::reuse::{declared, Weighted};
 use crate::occurrence::ReadError;
-pub use condition::STRENGTHS;
+pub use condition::{strengths_valid, Conditions, Predicate, Real, MAX_PREDICATES};
 pub use contribution::{Contribution, Evidence};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;

@@ -1,12 +1,84 @@
-//! COMPOSE-005 experimental conditions. Fit and inference use the same pre-token state.
+//! Conditional evidence: which cell of a table a position falls in, from predicates of the pre-token state. The
+//! predicates, their thresholds and the strengths a cell may name are model data ([`Conditions`], with their origin);
+//! this module only evaluates them. Fit and inference use the same state.
 use super::{Contribution, Evidence, Graph, ReadError, SelectedRead};
+use crate::clause_read::Origin;
+use crate::occurrence::reuse::decimal;
+use serde::{Deserialize, Serialize};
 
-pub const STRENGTHS: [f64; 4] = [0., 0.5, 1., 2.];
+/// The most predicates a table may be indexed by: it has one cell for each combination.
+pub const MAX_PREDICATES: usize = 16;
+
+/// A real that travels as its shortest exact decimal string.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Real(#[serde(with = "decimal")] pub f64);
+
+/// One observable of the state before a Token is observed. "The strongest" is the eligible word with the highest base
+/// score (the lower id on ties); weights are the graph weights of the eligible words.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Predicate {
+    /// The eligible words' base probability reaches `at_least`.
+    EligibleMass { at_least: Real },
+    /// The strongest is within a factor of `factor` of the best word overall.
+    NearBest { factor: Real },
+    /// The strongest has the peak weight.
+    StrongestHasPeakWeight,
+    /// The peak weight exceeds `weight`.
+    PeakAbove { weight: Real },
+    /// Not every eligible word has the peak weight.
+    WeightsVary,
+    /// At most `count` words are eligible.
+    AtMostWords { count: usize },
+    /// The strongest is the word of one of the last `tokens` Tokens, in the graph's directed order.
+    StrongestRecent { tokens: usize },
+}
+
+/// The predicates a table is indexed by and the strengths its cells name: supplied model data. The cells are fitted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Conditions {
+    /// Where the predicates, their thresholds and the strengths came from.
+    pub origin: Origin,
+    /// The strengths a cell's code names, in order. The first is no contribution (zero).
+    pub strengths: Vec<Real>,
+    /// In bit order: cell `k` is the state in which predicate `i` holds exactly when bit `i` of `k` is set.
+    pub predicates: Vec<Predicate>,
+}
+
+/// Strengths a code can name: the first is none (zero), each finite and not negative, at most as many as a code holds.
+pub fn strengths_valid(strengths: &[Real]) -> bool {
+    strengths.first() == Some(&Real(0.))
+        && strengths.len() <= usize::from(u8::MAX) + 1
+        && strengths.iter().all(|s| s.0.is_finite() && s.0 >= 0.)
+}
+
+impl Conditions {
+    /// How many cells a table over these predicates has.
+    pub fn cells(&self) -> usize {
+        1 << self.predicates.len()
+    }
+
+    pub fn valid(&self) -> bool {
+        let real = |x: f64| x.is_finite() && x >= 0.;
+        strengths_valid(&self.strengths)
+            && (1..=MAX_PREDICATES).contains(&self.predicates.len())
+            && self.predicates.iter().all(|p| match *p {
+                Predicate::EligibleMass { at_least: x } | Predicate::PeakAbove { weight: x } => real(x.0),
+                Predicate::NearBest { factor } => factor.0.is_finite() && factor.0 > 0.,
+                Predicate::AtMostWords { count } => count > 0,
+                Predicate::StrongestRecent { tokens } => tokens > 0,
+                Predicate::StrongestHasPeakWeight | Predicate::WeightsVary => true,
+            })
+    }
+}
 
 impl SelectedRead {
-    /// Seven observable predicates. The most probable eligible word breaks ties by lower ID.
+    /// The cell of the current state under `conditions`: bit `i` is predicate `i`. No eligible word is cell 0.
     pub fn condition(
         &self,
+        conditions: &Conditions,
         g: &Graph,
         base: &[f64],
         found: &[(u32, f64)],
@@ -32,30 +104,37 @@ impl SelectedRead {
         let best = base.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let mass = found.iter().map(|e| base[e.0 as usize].exp()).sum::<f64>();
         let peak = found.iter().map(|e| e.1).fold(0., f64::max);
+        let mut key = 0;
+        for (i, p) in conditions.predicates.iter().enumerate() {
+            let holds = match *p {
+                Predicate::EligibleMass { at_least } => mass >= at_least.0,
+                Predicate::NearBest { factor } => base[id as usize] >= best - factor.0.ln(),
+                Predicate::StrongestHasPeakWeight => w == peak,
+                Predicate::PeakAbove { weight } => peak > weight.0,
+                Predicate::WeightsVary => found.iter().any(|e| e.1 != peak),
+                Predicate::AtMostWords { count } => found.len() <= count,
+                Predicate::StrongestRecent { tokens } => self.recent(g, id, tokens)?,
+            };
+            key |= usize::from(holds) << i;
+        }
+        Ok(key)
+    }
+
+    /// Whether word `id` is the word of one of the last `tokens` Tokens.
+    fn recent(&self, g: &Graph, id: u32, tokens: usize) -> Result<bool, ReadError> {
         let mut recent = false;
         for &n in g
             .token_sequence()
             .map_err(ReadError::Graph)?
             .iter()
             .rev()
-            .take(3)
+            .take(tokens)
         {
             recent |= self.word_of(g, n)? == Some(id);
         }
-        let flags = [
-            mass >= 0.1,
-            base[id as usize] >= best - 5f64.ln(),
-            w == peak,
-            peak > 0.5,
-            found.iter().any(|e| e.1 != peak),
-            found.len() <= 8,
-            recent,
-        ];
-        Ok(flags
-            .iter()
-            .enumerate()
-            .fold(0, |x, (i, &yes)| x | (usize::from(yes) << i)))
+        Ok(recent)
     }
+
     /// Resolve suppression before the ordinary global reduction. Unconditional policies pass through.
     pub fn resolve(
         &self,
@@ -67,11 +146,11 @@ impl SelectedRead {
         if !c.valid() {
             return Err("invalid contribution".into());
         }
-        if let Evidence::Conditional(cells) = &c.evidence {
-            let key = self.condition(g, base, found)?;
+        if let Evidence::Conditional { conditions, cells } = &c.evidence {
+            let key = self.condition(conditions, g, base, found)?;
             Ok(Contribution {
                 evidence: Evidence::Additive,
-                weight: STRENGTHS[cells[key / 16][key % 16] as usize],
+                weight: conditions.strengths[usize::from(cells[key])].0,
                 scale: 1.,
             })
         } else {

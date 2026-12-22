@@ -483,6 +483,11 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
                 minimum: 1,
                 charge: 0.,
                 penalties: vec![1.],
+                // supplied model data, kept by the section beside the fitted cells
+                conditions: serde_json::from_value(json!({"origin": "supplied",
+                    "strengths": ["0.0", "0.5", "1.0", "2.0"],
+                    "predicates": [{"eligible_mass": {"at_least": "0.1"}}, "weights_vary"]}))
+                .unwrap(),
             };
         }
         assert!(acquire(req, &|| false).is_err());

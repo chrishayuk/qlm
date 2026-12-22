@@ -298,6 +298,20 @@ fn selected(beta: f64) -> crate::selected_read::SelectedRead {
     }
 }
 
+/// COMPOSE-005's conditions as supplied data: seven predicates in bit order and four strengths.
+fn compose_005() -> crate::selected_read::Conditions {
+    use crate::selected_read::{Predicate as P, Real};
+    serde_json::from_value(json!({"origin": "supplied", "strengths": ["0.0", "0.5", "1.0", "2.0"],
+        "predicates": [{"eligible_mass": {"at_least": "0.1"}}, {"near_best": {"factor": "5.0"}},
+            "strongest_has_peak_weight", {"peak_above": {"weight": "0.5"}}, "weights_vary",
+            {"at_most_words": {"count": 8}}, {"strongest_recent": {"tokens": 3}}]}))
+    .map(|c: crate::selected_read::Conditions| {
+        assert_eq!(c.predicates[0], P::EligibleMass { at_least: Real(0.1) });
+        c
+    })
+    .unwrap()
+}
+
 /// The words of each Clause node, by its member edges in order.
 fn clause_words(g: &Graph) -> Vec<Vec<u32>> {
     let member = g.types.get(MEMBER).unwrap();
@@ -496,7 +510,8 @@ fn the_selected_read_follows_the_edges_it_is_given() {
 
 #[test]
 fn regulatory_veto_and_strength_share_the_frozen_read() {
-    use crate::selected_read::{Contribution, Evidence as Policy, STRENGTHS};
+    use crate::selected_read::{Contribution, Evidence as Policy};
+    let c5 = compose_005();
     let r = read(&[(Evidence::SharedOnce, 2.)], 0.5);
     let d = document(&FACTS);
     r.write_selection(&mut d.graph_mut()).unwrap();
@@ -504,16 +519,19 @@ fn regulatory_veto_and_strength_share_the_frozen_read() {
     let mut s = selected(0.5);
     let found = s.found(&g).unwrap();
     let mixed = s.predict(&g, &base()).unwrap();
-    let k = s.condition(&g, &mixed, &found).unwrap();
-    assert!(k < 128);
-    assert!(s.condition(&g, &[], &found).is_err());
-    assert!(s.condition(&g, &mixed, &[(99, 1.)]).is_err());
-    assert_eq!(s.condition(&g, &mixed, &[]).unwrap(), 0);
-    let mut cells = [[0; 16]; 8];
-    for (i, weight) in STRENGTHS.into_iter().enumerate() {
-        cells[k / 16][k % 16] = i as u8;
+    let k = s.condition(&c5, &g, &mixed, &found).unwrap();
+    assert!(k < c5.cells());
+    assert!(s.condition(&c5, &g, &[], &found).is_err());
+    assert!(s.condition(&c5, &g, &mixed, &[(99, 1.)]).is_err());
+    assert_eq!(s.condition(&c5, &g, &mixed, &[]).unwrap(), 0);
+    let mut cells = vec![0; c5.cells()];
+    for (i, weight) in c5.strengths.iter().map(|s| s.0).enumerate() {
+        cells[k] = i as u8;
         let c = Contribution {
-            evidence: Policy::Conditional(cells),
+            evidence: Policy::Conditional {
+                conditions: c5.clone(),
+                cells: cells.clone(),
+            },
             weight: 1.,
             scale: 1.,
         };
@@ -535,13 +553,30 @@ fn regulatory_veto_and_strength_share_the_frozen_read() {
         .unwrap();
         assert_eq!(s.predict(&g, &base()).unwrap(), expected);
     }
-    cells[0][0] = 4;
-    s.contribution = Some(Contribution {
-        evidence: Policy::Conditional(cells),
-        weight: 1.,
-        scale: 1.,
-    });
-    assert!(s.check(WIDTH).is_err());
+    // a code that names no strength, a table of the wrong size and conditions that are not valid are refused
+    let refused = |conditions: crate::selected_read::Conditions, cells: Vec<u8>| {
+        let mut t = s.clone();
+        t.contribution = Some(Contribution {
+            evidence: Policy::Conditional { conditions, cells },
+            weight: 1.,
+            scale: 1.,
+        });
+        t.check(WIDTH).is_err()
+    };
+    cells[0] = 4;
+    assert!(refused(c5.clone(), cells));
+    assert!(refused(c5.clone(), vec![0; c5.cells() - 1]));
+    let mut no_zero = c5.clone();
+    no_zero.strengths[0] = crate::selected_read::Real(0.5);
+    assert!(refused(no_zero, vec![0; c5.cells()]));
+    let mut none = c5.clone();
+    none.predicates.clear();
+    assert!(refused(none, vec![0]));
+    let mut bad = c5.clone();
+    bad.predicates[0] = crate::selected_read::Predicate::NearBest {
+        factor: crate::selected_read::Real(0.),
+    };
+    assert!(refused(bad, vec![0; c5.cells()]));
 }
 
 #[test]
@@ -587,12 +622,13 @@ fn regulator_recency_uses_directed_order() {
     let d = document(&[2, 3, 4, 5]);
     let mut g = d.graph_mut();
     let s = selected(0.5);
-    let recent = |g: &Graph| s.condition(g, &base(), &[(2, 1.)]).unwrap() & 64;
+    let c5 = compose_005();
+    let recent = |g: &Graph| s.condition(&c5, g, &base(), &[(2, 1.)]).unwrap() & 64;
     assert_eq!(recent(&g), 0);
     let rel = g.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
     let ids = g.token_sequence().unwrap();
     g.remove_edges(ids[0], rel).unwrap();
-    assert!(s.condition(&g, &base(), &[(2, 1.)]).is_err());
+    assert!(s.condition(&c5, &g, &base(), &[(2, 1.)]).is_err());
     g.add_edge(ids[3], rel, ids[0], 1.).unwrap();
     assert_eq!(recent(&g), 64);
 }
