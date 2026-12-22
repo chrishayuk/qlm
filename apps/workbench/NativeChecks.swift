@@ -38,20 +38,44 @@ extension NativeChecks {
             let cold = try await worker.generate(input:text,prompt:text,limit:count)
             precondition(cold.digest == turn.digest)
         }
-        // Remove the supporting link through the same path the Models page uses.
-        let relation = "Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the"
-        let original = try await worker.generate(input:relation,prompt:relation,limit:1)
-        guard let read = original.reads.reads.first(where:{ $0.name == "Occurrence read" }),
-              let support = read.pointers.first(where:{ $0.word.lowercased() == "tom" && $0.next?.word == "apple" && $0.link != nil }) else {
-            throw RPCError(message:"Missing removable witness.")
+        // Remove each supporting link through the same path the Models page uses. Two names, each
+        // with its own witness, so a lean towards one word cannot pass for both.
+        let prefix = "Lily gave Tom the apple. Lily gave Sam the pear."
+        for (name,object) in [("tom","apple"),("sam","pear")] {
+            let prompt = prefix + " " + name.capitalized + " ate the"
+            let original = try await worker.generate(input:prompt,prompt:prompt,limit:1)
+            guard let read = original.reads.reads.first(where:{ $0.name == "Occurrence read" }),
+                  let support = read.pointers.first(where:{ $0.word.lowercased() == name && $0.next?.word == object && $0.link != nil }),
+                  let link = support.link else {
+                throw RPCError(message:"Missing removable witness for \(name) → \(object).")
+            }
+            let effect = try await worker.removing(support,from:original)
+            guard let answer = effect.changes.first(where:{ $0.label == object }), answer.after < answer.before else {
+                throw RPCError(message:"Removing \(name) → \(object) did not lower \(object).")
+            }
+            // The edited request answers exactly as the CLI does for the same request.
+            var params = Sampling.request(prompt,limit:1,ends:1,sampling:nil)
+            params["edits"] = [link.edit]
+            guard let served = try JSONSerialization.jsonObject(with:await worker.exchange("model.run",params)) as? [String:Any],
+                  var row = served["result"] as? [String:Any] else { throw RPCError(message:"No removal row.") }
+            // settings echoes the request over RPC only; it is a transport field.
+            row["settings"] = nil
+            let line = try cliRow(cli,local,params)
+            guard try LocalTurn.canonical(row) == LocalTurn.canonical(line) else {
+                let keys = Set(row.keys).union(line.keys).sorted().filter { k in
+                    (try? LocalTurn.canonical([row[k] ?? NSNull()])) != (try? LocalTurn.canonical([line[k] ?? NSNull()]))
+                }
+                throw RPCError(message:"The removal row for \(name) → \(object) differs from the CLI in \(keys).")
+            }
+            let intact = try await worker.generate(input:prompt,prompt:prompt,limit:1)
+            precondition(intact.digest == original.digest)
+            print("Removed \(support.word) #\(support.node) → \(object):",answer.before,"→",answer.after,"· CLI parity · restored")
         }
-        let effect = try await worker.removing(support,from:original)
-        guard let answer = effect.changes.first(where:{ $0.label == "apple" }), answer.after < answer.before else {
-            throw RPCError(message:"The removal did not lower the supported answer.")
-        }
-        print("Removed \(support.word) #\(support.node) → apple:",answer.before,"→",answer.after,"reply",effect.text.debugDescription)
-        let intact = try await worker.generate(input:relation,prompt:relation,limit:1)
-        precondition(intact.digest == original.digest)
+        // The bare prefix: the engine reports a rule withheld after traversal.
+        guard let bare = try JSONSerialization.jsonObject(with:await worker.exchange("model.run",Sampling.request(prefix,limit:1,ends:1,sampling:nil))) as? [String:Any],
+              vetoed(bare["result"] as Any) else { throw RPCError(message:"No withheld rule on the bare prefix.") }
+        print("Bare prefix reports a withheld rule.")
+        let relation = prefix + " Tom ate the"
         // Later tokens: the engine's evidence for each, and the same step rebuilt from its input.
         let story = try await worker.generate(input:relation,prompt:relation,limit:8)
         precondition(story.ids.count > 2)
@@ -98,6 +122,23 @@ extension NativeChecks {
     // The CLI runs independently. The session number, RPC envelope and settings
     // are transport fields. Keep graph evidence, ordered IDs, traces and text.
     static func direct(_ cli: URL, _ model: LocalCheckpoint, _ turn: LocalTurn) throws {
+        let request: [String:Any] = Sampling.request(turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling)
+        let row = try cliRow(cli,model,request)
+        let expected = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling,model:model,answer:row)
+        guard turn.digest == expected.digest else { throw RPCError(message:"CLI answer differs.") }
+    }
+
+    // Any witness in the row with a rule withheld after traversal.
+    static func vetoed(_ value: Any) -> Bool {
+        if let object = value as? [String:Any] {
+            if let v = object["veto"], !(v is NSNull) { return true }
+            return object.values.contains { vetoed($0) }
+        }
+        if let array = value as? [Any] { return array.contains { vetoed($0) } }
+        return false
+    }
+
+    static func cliRow(_ cli: URL, _ model: LocalCheckpoint, _ request: [String:Any]) throws -> [String:Any] {
         let task = Process(), input = Pipe(), output = Pipe()
         task.executableURL = cli
         task.arguments = ["run",model.directory.path,"--max-tokens",String(model.budget)]
@@ -105,7 +146,6 @@ extension NativeChecks {
         task.standardOutput = output
         try task.run()
         defer { if task.isRunning { task.terminate() } }
-        let request: [String:Any] = Sampling.request(turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling)
         try input.fileHandleForWriting.write(contentsOf:LocalTurn.canonical(request) + Data([10]))
         try input.fileHandleForWriting.close()
         let lines = output.fileHandleForReading.readDataToEndOfFile().split(separator:10)
@@ -117,8 +157,7 @@ extension NativeChecks {
               let row = try JSONSerialization.jsonObject(with:lines[1]) as? [String:Any] else {
             throw RPCError(message:"Local CLI failed.")
         }
-        let expected = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling,model:model,answer:row)
-        guard turn.digest == expected.digest else { throw RPCError(message:"CLI answer differs.") }
+        return row
     }
 
     static func localChecks(_ cli: URL, _ directory: URL, _ fixtures: URL) async throws {
