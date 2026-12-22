@@ -28,10 +28,13 @@ enum EngineSettings {
     static let api = "qlm/1"
     static let replyTokens = 40
     static let probeTimeout: TimeInterval = 2
+    // The only hosts Chat sends prompts to until the engine authenticates clients.
+    static let loopbackHosts: Set<String> = ["127.0.0.1", "localhost", "::1"]
 }
 
 struct ServedModel: Equatable {
-    let checkpoint, engine, name, address: String
+    // engine is the revision that answers; pinned is this app's build record.
+    let checkpoint, engine, pinned, name, address: String
     let contextLimit: Int
     let own: Bool
 }
@@ -150,8 +153,12 @@ struct EngineInfo: Decodable {
 
     private func connect(_ mine: Int) async throws -> ServedModel {
         guard let url = URL(string:address.trimmingCharacters(in:.whitespaces)), let scheme = url.scheme,
-              ["http","https"].contains(scheme), url.host != nil else {
-            throw RPCError(message:"Enter an address such as http://127.0.0.1:\(EngineSettings.defaultPort).")
+              ["http","https"].contains(scheme), let host = url.host else {
+            throw RPCError(message:"Enter an address such as \(EngineSettings.defaultAddress).")
+        }
+        // Prompts go only to this Mac until the engine authenticates clients (#299, item 3).
+        guard EngineSettings.loopbackHosts.contains(host.lowercased()) else {
+            throw RPCError(message:"Only an engine on this Mac can be used: 127.0.0.1, localhost or ::1. For an engine on another Mac, open an SSH tunnel on the same port, for example ssh -N -L \(EngineSettings.defaultPort):127.0.0.1:\(EngineSettings.defaultPort) HOST, and connect to \(EngineSettings.defaultAddress).")
         }
         state = .starting("Connecting to " + url.absoluteString + "…")
         let info = try await Self.capabilities(url,timeout:PreviewLimits.responseTimeout)
@@ -161,7 +168,7 @@ struct EngineInfo: Decodable {
         let note = info.engine_revision == pinned ? "" : " · engine \(info.engine_revision.prefix(8)), not this app's \(pinned.prefix(8))"
         base = url
         words = nil
-        return ServedModel(checkpoint:info.checkpoint_id,engine:info.engine_revision,
+        return ServedModel(checkpoint:info.checkpoint_id,engine:info.engine_revision,pinned:pinned,
                            name:"Model " + info.checkpoint_id.prefix(8) + note,address:url.absoluteString,
                            contextLimit:info.max_tokens,own:false)
     }
@@ -226,7 +233,7 @@ struct EngineInfo: Decodable {
         guard mine == attempt else { throw CancellationError() }
         base = url
         words = local.words
-        return ServedModel(checkpoint:expected,engine:pins.engine,name:name,address:url.absoluteString,
+        return ServedModel(checkpoint:expected,engine:pins.engine,pinned:pins.engine,name:name,address:url.absoluteString,
                            contextLimit:limit,own:true)
     }
 

@@ -86,6 +86,7 @@ struct Studio: View {
                         Button("Replay saved conversation",systemImage:"arrow.clockwise") { execute(nil) }
                             .buttonStyle(.bordered).padding(.bottom,8)
                     }
+                    ProvenanceNote(saved:doc.checkpoint,replies:!doc.replies.isEmpty,served:engine.model)
                     content
                     if !error.isEmpty {
                         Text(error).foregroundStyle(.red).textSelection(.enabled).padding(8)
@@ -240,6 +241,7 @@ struct Studio: View {
                 var copy = doc
                 copy.actions.append(action)
                 copy.replies = left.answers
+                copy.checkpoint = left.profile?.modelID
                 copy.updated = Date()
                 doc = copy
                 if draft == action.text { draft = "" }
@@ -294,6 +296,7 @@ struct Studio: View {
                     var updated = doc
                     updated.actions = played
                     updated.replies = left.answers
+                    updated.checkpoint = left.profile?.modelID
                     updated.updated = Date()
                     doc = updated
                     composing = true
@@ -304,6 +307,7 @@ struct Studio: View {
                         var updated = doc
                         updated.actions = history
                         updated.replies = left.answers
+                    updated.checkpoint = left.profile?.modelID
                         updated.updated = Date()
                         doc = updated
                     }

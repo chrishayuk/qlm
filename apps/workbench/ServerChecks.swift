@@ -2,7 +2,7 @@ import Foundation
 
 // Starts the bundled engine's HTTP server as Chat does, and checks that:
 // - it answers exactly as the stdio engine does for the same request, and Chat can show the reply;
-// - another client can connect to it as a running engine;
+// - another client can connect to it as a running engine, and an address off this Mac is refused;
 // - a second app engine on a port already taken is refused, not adopted;
 // - a chosen checkpoint that has gone is reported, never replaced by the built-in model;
 // - a stopped engine releases its port and is reported as unreachable.
@@ -74,6 +74,12 @@ import Foundation
         let remote = try await client.ready()
         guard !remote.own, remote.checkpoint == served.checkpoint else { throw RPCError(message:"Connecting to a running engine failed.") }
         print("PASS connect to a running engine")
+
+        for outside in ["http://192.168.1.20:\(port)", "https://example.com", "http://127.0.0.1.example.com:\(port)"] {
+            let away = settings("away",port:port,.remote)
+            away.set(outside,forKey:EngineSettings.address)
+            try await expectFailure(EngineServer(executable:cli,defaults:away),"SSH tunnel","an address off this Mac is refused before any request · " + outside)
+        }
 
         let second = EngineServer(executable:cli,defaults:settings("second",port:port,.own))
         try await expectFailure(second,"did not start","a taken port is refused, not adopted")

@@ -38,6 +38,8 @@ struct Experiment: Codable, Equatable {
     var draft = ""
     // Display and search only. These strings never enter an engine request.
     var replies: [Int:String] = [:]
+    // The checkpoint that produced the saved replies. Older chats did not record it.
+    var checkpoint: String?
 
     func section(now: Date, calendar: Calendar) -> String {
         guard let updated, let days = calendar.dateComponents([.day],
@@ -71,6 +73,7 @@ extension Experiment {
         archived = try data.decodeIfPresent(Bool.self,forKey:.archived) ?? false
         draft = try data.decodeIfPresent(String.self,forKey:.draft) ?? ""
         replies = try data.decodeIfPresent([Int:String].self,forKey:.replies) ?? [:]
+        checkpoint = try data.decodeIfPresent(String.self,forKey:.checkpoint)
     }
 }
 

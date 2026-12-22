@@ -22,7 +22,7 @@ struct EngineSettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 TextField("Address",text:$address).textFieldStyle(.roundedBorder)
-                Text("The engine accepts only local connections. For an engine on another Mac, open an SSH tunnel on the same port, for example ssh -N -L \(EngineSettings.defaultPort):127.0.0.1:\(EngineSettings.defaultPort) HOST, and use http://127.0.0.1:\(EngineSettings.defaultPort).")
+                Text("Only an engine on this Mac is accepted until the engine authenticates clients. For an engine on another Mac, open an SSH tunnel on the same port, for example ssh -N -L \(EngineSettings.defaultPort):127.0.0.1:\(EngineSettings.defaultPort) HOST, and use http://127.0.0.1:\(EngineSettings.defaultPort).")
                     .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             HStack {
