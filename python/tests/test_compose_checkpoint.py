@@ -55,7 +55,7 @@ print(f"  ok   frozen reference: {n_files} files at their recorded sha256 ({len(
 os.chdir(A)
 import arch_candidate as AC  # noqa: E402
 import lamdev as LD  # noqa: E402
-from qlm.block import UnsupportedCharacter  # noqa: E402
+from qlm.block import MissingDerivationPolicy, UnsupportedCharacter  # noqa: E402
 import numop_policy as NP  # noqa: E402
 import qlm  # noqa: E402
 
@@ -87,7 +87,7 @@ if sec.read_templates() is None:
     for start in (lambda: model.session(8), lambda: model.composition.session(model.engine, 8)):
         try:
             start()
-        except qlm._engine.MissingDerivationPolicy as exc:
+        except MissingDerivationPolicy as exc:
             check("derivation policy" in str(exc), f"legacy session refused: {exc}")
         else:
             raise AssertionError("a legacy scorer without templates was accepted")

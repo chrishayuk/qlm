@@ -59,7 +59,7 @@ def refused(f):
 
 
 def session(limit):
-    return Session(Model(), Composition(limit), limit, None)
+    return Session(Model(), Composition(limit), limit)
 
 
 s = session(3)
