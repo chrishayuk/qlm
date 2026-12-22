@@ -232,7 +232,22 @@ fn edits(after: &Opened) {
     }
     let dog = s.document().graph().token_sequence().unwrap()[8];
     let rug = after.ids("rug")[0] as usize;
-    let original = s.next_log_probs().unwrap();
+    let (original, _) = s.next_with_evidence().unwrap();
+    for base_first in [true, false] {
+        let mut other = after.session();
+        for t in
+            after.ids("the cat sat on the mat and the dog sat on the rug . END the dog saw the")
+        {
+            other.push_unscored_from(t, Mode::Observed).unwrap();
+        }
+        if base_first {
+            assert_eq!(bits(&other.base_log_probs().unwrap()), bits(&original));
+        } else {
+            other.position_row("base").unwrap();
+        }
+        assert_eq!(bits(&other.next_log_probs().unwrap()), bits(&original));
+        assert!(other.replay_difference().unwrap().is_none());
+    }
     let link = |attached| Edit::FormLink {
         token: dog,
         attached,
@@ -485,6 +500,25 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
         let mut mixed = None;
         for step in ["mixed", "regulated"] {
             let acquired = acquire(req.clone(), &|| false).unwrap();
+            let mut value = json!(&req);
+            value["task"] = json!("selected_read");
+            let task = base::Task::new(&serde_json::to_vec(&value).unwrap(), &|| false).unwrap();
+            let seen = std::cell::RefCell::new(vec![]);
+            let product = task
+                .fit(&|| false, &|stage, event| {
+                    assert_eq!(stage.name(), "selected_read");
+                    if let base::Event::Progress(qlm_block::fit::native::Progress::Observed {
+                        positions,
+                    }) = event
+                    {
+                        seen.borrow_mut().push(positions);
+                    }
+                })
+                .unwrap();
+            let counts = seen.into_inner();
+            assert_eq!(counts.len(), req.texts.len());
+            assert!(counts.windows(2).all(|pair| pair[0] < pair[1]));
+            assert_eq!(&product.report().unwrap()["fit"], acquired.record());
             let folder = out.with_extension(step);
             req.parent_id = acquired.save(&folder, "ab".repeat(32), CREATED).unwrap();
             mixed = mixed.or(Some((folder.clone(), req.parent_id.clone())));

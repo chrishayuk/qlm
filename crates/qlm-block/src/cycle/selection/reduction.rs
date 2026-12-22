@@ -4,6 +4,32 @@
 use crate::mix::{log_add_exp, Floor};
 use qlm_wgraph::linalg::{logsumexp, softmax, Total};
 
+/// A log-linear choice over the complete outcome row. Each addressed
+/// term is in log-score units before scaling. Keep contribution order
+/// and record exactly what was added, including dense zero terms.
+pub(crate) fn log_linear(
+    mut row: Vec<f64>,
+    base_weight: f64,
+    strength: f64,
+    terms: impl IntoIterator<Item = (usize, f64)>,
+    record: impl FnMut(f64, f64),
+) -> Option<Vec<f64>> {
+    if !base_weight.is_finite() || !strength.is_finite() {
+        return None;
+    }
+    if base_weight != 1. {
+        for x in &mut row {
+            *x *= base_weight;
+        }
+    }
+    Reduction::LogScore.recorded(
+        row,
+        terms.into_iter().map(|(i, v)| (i, strength * v)),
+        None,
+        record,
+    )
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Reduction {
     /// Add probability masses, floor once after all contributions, then log.
@@ -39,14 +65,14 @@ impl Reduction {
         mut record: impl FnMut(f64, f64),
     ) -> Option<Vec<f64>> {
         for (i, x) in terms {
-            record(row[i], x);
+            record(*row.get(i)?, x);
             match self {
                 Self::LogMass => row[i] = log_add_exp(row[i], x),
                 _ => row[i] += x,
             }
         }
         if let Some(i) = exclude {
-            row[i] = f64::NEG_INFINITY;
+            *row.get_mut(i)? = f64::NEG_INFINITY;
         }
         match self {
             Self::Mass(floor) => {
@@ -87,6 +113,18 @@ impl Reduction {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn log_linear_handles_sparse_terms_and_refuses_invalid_rows() {
+        let mut trace = vec![];
+        let row = log_linear(vec![1., 2.], 2., 0.5, [(0, 3.), (0, 1.)], |x, y| {
+            trace.push((x, y))
+        })
+        .unwrap();
+        assert_eq!(trace, [(2., 1.5), (3.5, 0.5)]);
+        assert_eq!(row[0].to_bits(), row[1].to_bits());
+        assert!(log_linear(vec![1.], 1., 1., [(1, 2.)], |_, _| {}).is_none());
+        assert!(log_linear(vec![1.], 1., f64::INFINITY, [], |_, _| {}).is_none());
+    }
     #[test]
     fn repeated_contributions_and_masking() {
         let lp = Reduction::Mass(Floor::None)

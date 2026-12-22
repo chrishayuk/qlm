@@ -1,6 +1,7 @@
 //! Local maximum likelihood for the last read of an immutable parent. No task labels.
 //! A position is measured before its observed id is added to the session graph.
 mod fitted;
+use super::native::{scalar, Progress};
 
 use super::{base::decimals, clauses::Text, corpus};
 use crate::clause_read::Origin;
@@ -313,20 +314,8 @@ fn choose(
                     .map(|p| likelihood(&p.labels, beta) * p.share)
                     .sum::<f64>()
             };
-            let (mut lo, mut hi) = (0., *upper);
-            let r = (5f64.sqrt() - 1.) / 2.;
-            for _ in 0..*iterations {
-                if cancel() {
-                    return Err(Refusal::Cancelled);
-                }
-                let (a, b) = (hi - r * (hi - lo), lo + r * (hi - lo));
-                if score(a) < score(b) {
-                    lo = a
-                } else {
-                    hi = b
-                }
-            }
-            let beta = (lo + hi) / 2.;
+            let beta =
+                scalar::maximize(*upper, *iterations, score, cancel).ok_or(Refusal::Cancelled)?;
             let value = score(beta);
             if !value.is_finite() {
                 return Err(Refusal::NotFinite("redistribution score"));
@@ -419,12 +408,8 @@ fn choose(
                 "provenance": "strengths fitted on the request's texts; no benchmark split read"}))
         }
         Stage::Additive { strengths } => {
-            let mut best = 0;
-            for i in 1..strengths.len() {
-                if mean(0, i) < mean(0, best) {
-                    best = i;
-                }
-            }
+            let best = scalar::minimum(strengths.len(), |i| mean(0, i))
+                .ok_or(Refusal::NotFinite("strength"))?;
             read.contribution = Some(Contribution::additive(strengths[best].0));
             Ok(json!({"strength":strengths[best].0,"delta":mean(0,best)}))
         }
@@ -452,18 +437,14 @@ fn choose(
                     if pops.iter().map(|p| p.counts[k]).sum::<usize>() < *minimum {
                         continue;
                     }
-                    let (mut cost, mut win) = (0., 0);
-                    for i in 1..strengths {
-                        let objective =
-                            mean(k, i) + penalty * pops[*protected].delta(k, i) + charge / n;
-                        if !objective.is_finite() {
-                            return Err(Refusal::NotFinite("penalty"));
+                    let win = scalar::minimum(strengths, |i| {
+                        if i == 0 {
+                            0.
+                        } else {
+                            mean(k, i) + penalty * pops[*protected].delta(k, i) + charge / n
                         }
-                        if objective < cost {
-                            cost = objective;
-                            win = i;
-                        }
-                    }
+                    })
+                    .ok_or(Refusal::NotFinite("penalty"))?;
                     cells[k] = win as u8;
                     for (d, p) in delta.iter_mut().zip(pops) {
                         *d += p.delta(k, win);
@@ -522,6 +503,13 @@ impl Fitted {
 
 /// Score only the existing reader's own observed-token loss. Corpus order is retained across threads.
 pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitted> {
+    fit_recorded(request, cancel, &|_| {})
+}
+pub(crate) fn fit_recorded(
+    request: Request,
+    cancel: &(dyn Fn() -> bool + Sync),
+    report: &dyn Fn(Progress),
+) -> Result<Fitted> {
     request.check()?;
     if cancel() {
         return Err(Refusal::Cancelled);
@@ -676,6 +664,9 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
         });
         let (cells, strengths) = (request.stage.cells(), request.stage.strengths().len());
         populations.push(Population::collect(text.share, samples?, cells, strengths));
+        report(Progress::Observed {
+            positions: request.max_positions - remaining,
+        });
     }
     if cancel() {
         return Err(Refusal::Cancelled);

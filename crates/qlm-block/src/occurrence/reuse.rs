@@ -101,7 +101,7 @@ pub struct Reuse {
     pub paths: Vec<Weighted<Path>>,
     /// The most Tokens a copy run is traced back over: the caller's budget, required when a path or the gate reads
     /// the runs, and absent otherwise (so a policy without them is spelled, and hashed, as before).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub run_limit: Option<usize>,
     /// Each outcome's surprise in nats in the statistics text (a checkpoint array).
     #[serde(skip)]
@@ -109,7 +109,7 @@ pub struct Reuse {
     /// The outcome each form names: a cache of the frozen model, built through the resolver when the sections are
     /// loaded ([`crate::sections::Sections::attach_rows`]). Not part of the policy, so not compared.
     #[serde(skip)]
-    pub rows: Arc<Rows>,
+    pub(crate) rows: Arc<Rows>,
 }
 
 /// A distinct word of the document, with the Tokens that witness it and one value per path type of the policy.
@@ -183,13 +183,15 @@ impl Run {
     fn of(symbols: &[Symbol], (nodes, at): (&[NodeId], &[usize]), limit: usize) -> Run {
         let n = symbols.len();
         let run = |(&node, &j): (&NodeId, &usize)| {
-            let length = (0..j.min(limit))
-                .take_while(|&k| symbols[j - 1 - k].same(symbols[n - 1 - k]))
-                .count();
-            let crosses_end = symbols[j - length..j].contains(&Symbol::End);
+            let (length, crosses_end) = crate::lexical::preceding_run(j, n, limit, |a, b| {
+                symbols[a]
+                    .same(symbols[b])
+                    .then_some(symbols[a] == Symbol::End)
+            });
             (length, j, crosses_end, node)
         };
-        let best = nodes.iter().zip(at).map(run).max_by_key(|r| (r.0, r.1));
+        let best =
+            crate::cycle::Selection::strongest(nodes.iter().zip(at).map(run), |r| (r.0, r.1));
         best.filter(|r| r.0 > 0).map_or(Run::default(), |r| Run {
             length: r.0,
             crosses_end: r.2,

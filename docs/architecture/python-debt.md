@@ -13,9 +13,11 @@ assessment explicitly. Do not trade one debt item for a different one.
 
 `qlm fit` constructs, validates, writes and reopens the base model from one declared request
 ([command](../CLI.md#fit-a-base-model)). The two drivers in python/research/del4_native_1, their tests and the corpus
-bindings only they called are deleted. **The responsibility stays open**, narrowed to one route:
+bindings only they called are deleted. **The responsibility stays open**, with two routes identified in #322.
 `qlm.block.write_sections` with `native=` still takes arrays, configuration, policies, provenance and both identity
-hashes from Python, and writes a format 3 checkpoint.
+hashes from Python, and writes a format 3 checkpoint. Without `native=`, a caller can still supply learned
+arrays, policies and compositions through `sections_write.rs`. Replacing sections on a native parent can write
+an older format. Both routes belong to PY-07. Test the saved format and parameter provenance for each call.
 
 Rust now records the entry point as `provenance.entry_point`: the command that fitted it, or
 `qlm.block.write_sections`. No argument of the binding reaches it. It names a route and is no signature: someone who
@@ -78,7 +80,7 @@ until the deletion and acceptance checks above pass.
 | PY-04 | fit_n0a.fit_readout. SciPy chooses steps and stopping, Rust computes penalised NLL and gradient | Rust bounded optimiser over the existing objective. Test gradients, deterministic replay, limits and non-convergence. |
 | PY-05 | fit_n0a_x.tables rebuilds history and calls dist beside the model | Observe the ordinary composed read on the same graph. Verify all positions, prefix, END, document reset, edits and replay with no private history. |
 | PY-06 | fit_n0a_x.objective, fit_mixture. NumPy softmax, mean loss, two gradients and SciPy search | Rust local objective over shared reduction and bounded optimisation. Compare values and finite differences against isolated references. No credit through the frozen base. |
-| PY-07 | `qlm.block.write_sections` with `native=`. Python supplies the arrays, configuration, policies, provenance and identity hashes of a format 3 checkpoint. Rust checks and serialises | Python can no longer write a format 3 checkpoint, or no caller can set the entry point. Keep the writer's contract tests in Rust. |
+| PY-07 | Python can supply learned parameters through both modes of `qlm.block.write_sections`, including replacement on a native parent. | Delete both parameter-writing routes and migrate callers to Rust fits. Reject format downgrade, preserve Rust writer tests and verify provenance across reload. |
 | PY-08 | qlm/session.py policy_for and register_read_policy, qlm.transitional and numop_policy.py allow named Python derivation scores on older models | Replace live callable selection with engine data through Address and the cycle. Remove registry, callback route and dependent adapters. Refuse incompatible legacy inputs explicitly. |
 
 ## Scope of the count

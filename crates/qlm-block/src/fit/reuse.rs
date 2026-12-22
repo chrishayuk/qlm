@@ -50,7 +50,7 @@ pub struct Request {
     pub paths: Vec<Scaled<Path>>,
     /// The most Tokens a copy run is traced back over: required when a path or the gate reads the runs, and refused
     /// otherwise (`Reuse::run_limit`). Absent from a request without them, which then fits as before.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub run_limit: Option<usize>,
     pub ridge: f64,
     /// `values` bounds the stored path values of every candidate of every position.

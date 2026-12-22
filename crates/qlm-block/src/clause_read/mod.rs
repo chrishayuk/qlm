@@ -20,12 +20,13 @@ mod evidence;
 mod write;
 pub(crate) use write::{invalidate, INTERVENTION};
 
+pub use crate::cycle::selection::share_out;
 pub use clauses::{own_clause, Clause, Member, Place, Reading, Shared};
 pub use evidence::Evidence;
-pub use write::{share_out, CUTS_SUPPLIED, MEMBER, READ_MADE, SELECTS};
+pub use write::{CUTS_SUPPLIED, MEMBER, READ_MADE, SELECTS};
 
 use crate::compose::StepAllowance;
-use crate::cycle::selection::Reduction;
+use crate::cycle::selection::log_linear;
 use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::detached_form;
 use crate::lexical::{form_of, Rows, Unresolved};
@@ -194,8 +195,7 @@ impl ClauseRead {
     /// The log probability of each clause (step 1).
     pub fn choose(&self, found: &Reading) -> Result<Vec<f64>, ReadError> {
         let scores = found.values.iter().map(|v| total(&self.clause, v));
-        Reduction::LogScore
-            .apply(scores.collect(), [], None)
+        log_linear(scores.collect(), 1., 1., [], |_, _| {})
             .ok_or(ReadError::Invalid("the clause scores leave no mass"))
     }
 
@@ -208,7 +208,7 @@ impl ClauseRead {
         let members: Vec<(usize, f64)> = (found.members.iter())
             .map(|m| (m.word as usize, score * logp[m.clause]))
             .collect();
-        share_out(base, &members)
+        share_out(base, &members).map_err(ReadError::Selection)
     }
 
     /// The row clause-read/1's step 2 makes of `base` from what it found (its fit and report; see [`Self::share`]).
@@ -304,7 +304,7 @@ impl Operator for ClauseRead {
         true
     }
     fn read(&self, g: &mut Graph, _: &mut crate::compose::StepReads<'_>) -> Result<bool, String> {
-        self.write_selection(g)
+        self.write_selection(g).map_err(Into::into)
     }
     fn derived_types(&self) -> Vec<String> {
         write::DERIVED.iter().map(|s| s.to_string()).collect()

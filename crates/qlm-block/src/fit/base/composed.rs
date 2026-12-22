@@ -31,9 +31,14 @@ impl Kind {
 }
 
 /// A composed fit, read and not yet run.
+#[derive(Deserialize)]
+#[serde(tag = "task")]
 pub enum Composed {
+    #[serde(rename = "reuse_read")]
     Reuse(reuse::Request),
+    #[serde(rename = "clause_read")]
     Clauses(clauses::Request),
+    #[serde(rename = "selected_read")]
     Selected(selected::Request),
 }
 
@@ -44,25 +49,17 @@ pub enum Fitted {
     Selected(selected::Fitted),
 }
 
-fn parse<T: serde::de::DeserializeOwned>(request: Value) -> Result<T, Refusal> {
-    serde_json::from_value(request).map_err(Refusal::Request)
-}
-
 impl Composed {
     /// The task the request names, or None when it names none. A named task whose request is not its form is refused.
     pub fn read(request: &[u8]) -> Result<Option<Self>, Refusal> {
-        let mut fields: Map<String, Value> =
+        let fields: Map<String, Value> =
             serde_json::from_slice(request).map_err(Refusal::Request)?;
-        let Some(task) = fields.remove(TASK) else {
+        if !fields.contains_key(TASK) {
             return Ok(None);
-        };
-        let kind: Kind = serde_json::from_value(task).map_err(Refusal::Request)?;
-        let rest = Value::Object(fields);
-        Ok(Some(match kind {
-            Kind::ReuseRead => Self::Reuse(parse(rest)?),
-            Kind::ClauseRead => Self::Clauses(parse(rest)?),
-            Kind::SelectedRead => Self::Selected(parse(rest)?),
-        }))
+        }
+        crate::fit::request_json::read(request)
+            .map(Some)
+            .map_err(Refusal::Request)
     }
 
     pub fn kind(&self) -> Kind {
@@ -98,7 +95,10 @@ impl Composed {
                 Fitted::Clauses(clauses::fit(r, cancel, &progress).map_err(Refusal::ClauseRead)?)
             }
             Self::Selected(r) => {
-                Fitted::Selected(selected::fit(r, cancel).map_err(Refusal::SelectedRead)?)
+                let progress = |p| report(Stage::SelectedRead, Event::Progress(p));
+                Fitted::Selected(
+                    selected::fit_recorded(r, cancel, &progress).map_err(Refusal::SelectedRead)?,
+                )
             }
         })
     }

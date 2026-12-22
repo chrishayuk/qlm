@@ -1,6 +1,8 @@
 //! Frozen graph observations for the native linear readout and exact mixture.
 //! One document owns one composed session. Rows are observations before a
 //! push, never an alternative execution path. Only local parameters vary.
+pub(super) mod credit;
+pub(super) mod scalar;
 use super::optim::{armijo, sub, Lbfgs, SearchError};
 use crate::compose::{ExactMixConfig, StageConfig};
 use crate::{ComposeConfig, ComposeData, ComposedSession, Composition, ExactMemory, Model, Policy};
@@ -75,12 +77,13 @@ const OBSERVED_STRIDE: usize = 10_000;
 pub enum Convergence {
     Gtol,
     Ftol,
+    Stalled,
     Iterations,
 }
 
 impl Convergence {
     pub fn converged(self) -> bool {
-        self != Self::Iterations
+        matches!(self, Self::Gtol | Self::Ftol)
     }
 }
 
@@ -188,7 +191,35 @@ fn walk(
     Ok(())
 }
 
+/// The ordinary relative-loss stop or a clipped objective that can finish
+/// on a plateau after at least one accepted step.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Stop {
+    Relative,
+    Clipped,
+}
+
 pub(super) fn minimize(
+    x: Vec<f64>,
+    limits: Limits,
+    positions: usize,
+    cancel: &dyn Fn() -> bool,
+    report: &dyn Fn(Progress),
+    loss_and_gradient: impl Fn(&[f64]) -> Result<(f64, Vec<f64>), Refusal>,
+) -> Result<Estimate, Refusal> {
+    solve(
+        Stop::Relative,
+        x,
+        limits,
+        positions,
+        cancel,
+        report,
+        loss_and_gradient,
+    )
+}
+
+pub(super) fn solve(
+    stop: Stop,
     mut x: Vec<f64>,
     limits: Limits,
     positions: usize,
@@ -242,19 +273,29 @@ pub(super) fn minimize(
             };
         }
         let direction = hist.direction(&g);
-        let (next, f, grad, _) = armijo(&x, loss, &g, &direction, limits.trials, |trial| {
+        let step = armijo(&x, loss, &g, &direction, limits.trials, |trial| {
             if cancel() {
                 return Err(Refusal::Cancelled);
             }
             loss_and_gradient(trial)
-        })
-        .map_err(|e| match e {
+        });
+        if stop == Stop::Clipped && iterations > 0 && matches!(step, Err(SearchError::Stalled(_))) {
+            return Ok(estimate(
+                Convergence::Stalled,
+                gradient_inf,
+                x,
+                loss,
+                iterations,
+            ));
+        }
+        let (next, f, grad, _) = step.map_err(|e| match e {
             SearchError::Dimension(_) => Refusal::Dimension,
             SearchError::Stalled(_) => Refusal::LineSearch,
             SearchError::Evaluation(e) => e,
         })?;
         hist.push(sub(&next, &x), sub(&grad, &g));
-        small_change = loss - f <= limits.ftol * loss.abs().max(f.abs()).max(1.);
+        small_change =
+            stop == Stop::Relative && loss - f <= limits.ftol * loss.abs().max(f.abs()).max(1.);
         (x, loss, g) = (next, f, grad);
     }
     Err(Refusal::Iterations)

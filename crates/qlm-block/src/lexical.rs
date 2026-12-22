@@ -564,16 +564,11 @@ pub(crate) fn occurrence_writes(
             from: Place::Node(token),
             relation: FORM.into(),
         });
-        let rel = g.types.get(FORM).expect("a form was read by it");
-        if g.incoming(old, rel).iter().all(|&n| n == token) {
-            writes.push(state(Place::Node(old), FormRetirement::NoOccurrence.code()));
-        }
+        writes.extend(usage_change(g, token, old, false));
     }
     let to = match found {
         Some(form) => {
-            if retirement(g, form).is_some() {
-                writes.push(state(Place::Node(form), IN_USE));
-            }
+            writes.extend(usage_change(g, token, form, true));
             Place::Node(form)
         }
         None => {
@@ -591,6 +586,20 @@ pub(crate) fn occurrence_writes(
     Ok(writes)
 }
 
+fn usage_change(g: &Graph, token: NodeId, form: NodeId, attached: bool) -> Option<GraphWrite> {
+    let code = if attached {
+        retirement(g, form)?;
+        IN_USE
+    } else {
+        let rel = g.types.get(FORM)?;
+        if g.incoming(form, rel).iter().any(|&n| n != token) {
+            return None;
+        }
+        FormRetirement::NoOccurrence.code()
+    };
+    Some(state(Place::Node(form), code))
+}
+
 /// Links occurrence `token` to the form of `identity` and returns the form. All or nothing.
 pub fn write_occurrence(
     g: &mut Graph,
@@ -601,6 +610,27 @@ pub fn write_occurrence(
     let writes = occurrence_writes(g, token, identity, limits)?;
     write_occurrence_lists(g, &[writes]).map_err(FormRefusal::Write)?;
     form_of(g, token).map_err(FormRefusal::Unresolved)
+}
+
+/// Compare the prefixes ending immediately before a witness and a pending
+/// occurrence. The resolver distinguishes unknown identity from a match.
+/// Each comparison contributes its boundary flag in the same traversal.
+pub(crate) fn preceding_run(
+    witness: usize,
+    pending: usize,
+    limit: usize,
+    compare: impl Fn(usize, usize) -> Option<bool>,
+) -> (usize, bool) {
+    let mut length = 0;
+    let mut crosses_end = false;
+    for k in 1..=witness.min(pending).min(limit) {
+        let Some(boundary) = compare(witness - k, pending - k) else {
+            break;
+        };
+        length += 1;
+        crosses_end |= boundary;
+    }
+    (length, crosses_end)
 }
 
 #[cfg(test)]
@@ -640,7 +670,7 @@ pub(crate) fn link_writes(
             DETACHED,
         )
     };
-    Ok(vec![
+    let mut writes = vec![
         GraphWrite::RemoveEdges {
             from: Place::Node(token),
             relation: from.into(),
@@ -651,5 +681,7 @@ pub(crate) fn link_writes(
             to: Place::Node(form),
             weight: 1.0,
         },
-    ])
+    ];
+    writes.extend(usage_change(g, token, form, attached));
+    Ok(writes)
 }

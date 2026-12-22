@@ -60,6 +60,10 @@ impl Lbfgs {
     }
 }
 
+pub(in crate::fit) fn add(g: &mut [f64], values: &[f64], by: f64) {
+    g.iter_mut().zip(values).for_each(|(g, v)| *g += by * v);
+}
+
 pub(in crate::fit) fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }

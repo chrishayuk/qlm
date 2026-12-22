@@ -7,7 +7,11 @@ use revision::{git, revision};
 use std::path::Path;
 
 fn main() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Cargo can reuse the compiled build script across worktrees sharing a
+    // target directory. Resolve the active manifest each time the script runs.
+    let manifest =
+        std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo supplies the manifest directory");
+    let root = Path::new(&manifest).join("../..");
     let git = |args: &[&str]| git(&root, args);
     println!("cargo:rustc-env=QLM_ENGINE_REVISION={}", revision(&root));
     // Rerun when the revision or the dirty state can change: HEAD, the ref it points to (a commit moves the ref,

@@ -198,6 +198,12 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     let sections = Sections::from_checkpoint(&ck).unwrap();
     assert_eq!(sections.occurrences, Some(fitted.read().clone().into()));
 
+    let mut swapped = ck.vocab.clone();
+    swapped.swap(0, 1);
+    assert!(
+        matches!(Composition::from_sections(sections.clone(), &swapped), Err(e) if e.contains("row index"))
+    );
+
     // the parent's own arrays are unchanged, bit for bit
     let old = Checkpoint::open(&parent).unwrap();
     for (name, a) in &old.arrays {
@@ -337,6 +343,19 @@ fn the_fit_task_saves_what_the_direct_fit_saves() {
     let r = request(parent, id, stories);
     let mut tasked = serde_json::to_value(&r).unwrap();
     tasked["task"] = json!("reuse_read");
+    use base::composed::Composed;
+    let mut precise = tasked.clone();
+    precise["ridge"] = json!(1e-30);
+    let raw = precise.to_string();
+    let Some(Composed::Reuse(parsed)) = Composed::read(raw.as_bytes()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(parsed.ridge.to_bits(), 1e-30f64.to_bits());
+    for key in ["ridge", "task", "gtol"] {
+        let key = format!(r#""{key}":"#);
+        let bad = raw.replacen(&key, &format!("{key}0,{key}"), 1);
+        assert!(Composed::read(bad.as_bytes()).is_err());
+    }
     let task = base::Task::new(&serde_json::to_vec(&tasked).unwrap(), &|| false).unwrap();
     assert_eq!(task.summary()["task"], json!("reuse_read"));
     let steps = std::sync::Mutex::new(std::collections::BTreeSet::new());
