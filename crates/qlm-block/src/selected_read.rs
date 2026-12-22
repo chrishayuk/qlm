@@ -9,11 +9,15 @@
 //! Count each word once per selected node. A word shared by several alternatives has no unique
 //! witness and stays outside the redistribution, as does the unknown row. Each eligible word
 //! receives the weight of its unique node. The graph retains the individual token occurrences.
+mod condition;
+mod contribution;
 use crate::clause_read::share_out;
 use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::{form_of, Rows, Unresolved};
 use crate::occurrence::reuse::{declared, Weighted};
 use crate::occurrence::ReadError;
+pub use condition::STRENGTHS;
+pub use contribution::{Contribution, Evidence};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::path::WeightedPath;
@@ -52,6 +56,9 @@ pub struct SelectedRead {
     pub members: Vec<String>,
     /// β: how sharply the selection weight shares out the words' total.
     pub word: Weighted<Source>,
+    /// Omit to preserve the original redistribution-only checkpoint exactly.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contribution: Option<Contribution>,
     /// The outcome each form names (from the width alone).
     #[serde(skip)]
     pub rows: Arc<Rows>,
@@ -66,7 +73,13 @@ impl SelectedRead {
 
     fn check_policy(&self) -> Result<(), ReadError> {
         let vocab = self.width.saturating_sub(1);
-        if self.version != VERSION
+        if self.contribution.as_ref().is_some_and(|c| !c.valid())
+            || self
+                .selects
+                .iter()
+                .chain(&self.members)
+                .any(|s| s.is_empty())
+            || self.version != VERSION
             || self.width < 3
             || self.width > u32::MAX as usize
             || self.max_tokens == 0
@@ -131,17 +144,33 @@ impl SelectedRead {
             .collect())
     }
 
-    /// The row the read makes of `base`: the found words' total shared out among them by `base(w) · weight^β`
-    /// ([`share_out`]); every other word keeps its value bit for bit.
+    /// Redistribute eligible mass, then apply the optional global contribution.
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
+        self.predict_observed(g, base, |_, _| {})
+    }
+    pub(crate) fn predict_observed(
+        &self,
+        g: &Graph,
+        base: &[f64],
+        observe: impl FnOnce(&[(u32, f64)], Option<f64>),
+    ) -> Result<Vec<f64>, ReadError> {
         if base.len() != self.width {
             return Err("selected read row width".into());
         }
+        let found = self.found(g)?;
         let beta = self.word.weight / self.word.scale;
-        let members: Vec<(usize, f64)> = (self.found(g)?.into_iter())
+        let members: Vec<(usize, f64)> = (found.iter().copied())
             .map(|(word, w)| (word as usize, beta * w.ln()))
             .collect();
-        share_out(base, &members)
+        let mixed = share_out(base, &members)?;
+        if let Some(policy) = &self.contribution {
+            let resolved = self.resolve(g, &mixed, &found, policy)?;
+            observe(&found, Some(resolved.weight));
+            resolved.settle(&mixed, &found)
+        } else {
+            observe(&found, None);
+            Ok(mixed)
+        }
     }
 }
 

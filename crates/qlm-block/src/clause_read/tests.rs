@@ -279,6 +279,7 @@ fn a_policy_has_one_spelling_and_no_silent_defaults() {
 
 fn selected(beta: f64) -> crate::selected_read::SelectedRead {
     crate::selected_read::SelectedRead {
+        contribution: None,
         version: crate::selected_read::VERSION,
         width: WIDTH,
         unknown: Some(UNKNOWN_ID),
@@ -488,6 +489,109 @@ fn the_selected_read_follows_the_edges_it_is_given() {
     assert_eq!(row[BEN as usize].to_bits(), base()[BEN as usize].to_bits());
     // one clause at one weight: its words share their total as the row does, so the row is unchanged
     assert!((row.iter().zip(base())).all(|(a, b)| (a - b).abs() < 1e-12));
+}
+
+#[test]
+fn regulatory_veto_and_strength_share_the_frozen_read() {
+    use crate::selected_read::{Contribution, Evidence as Policy, STRENGTHS};
+    let r = read(&[(Evidence::SharedOnce, 2.)], 0.5);
+    let d = document(&FACTS);
+    r.write_selection(&mut d.graph_mut()).unwrap();
+    let g = d.graph();
+    let mut s = selected(0.5);
+    let found = s.found(&g).unwrap();
+    let mixed = s.predict(&g, &base()).unwrap();
+    let k = s.condition(&g, &mixed, &found).unwrap();
+    assert!(k < 128);
+    assert!(s.condition(&g, &[], &found).is_err());
+    assert!(s.condition(&g, &mixed, &[(99, 1.)]).is_err());
+    assert_eq!(s.condition(&g, &mixed, &[]).unwrap(), 0);
+    let mut cells = [[0; 16]; 8];
+    for (i, weight) in STRENGTHS.into_iter().enumerate() {
+        cells[k / 16][k % 16] = i as u8;
+        let c = Contribution {
+            evidence: Policy::Conditional(cells),
+            weight: 1.,
+            scale: 1.,
+        };
+        assert!(c.settle(&mixed, &found).is_err());
+        s.contribution = Some(c);
+        let config = serde_json::to_value(&s).unwrap();
+        assert_eq!(
+            crate::selected_read::SelectedRead::header(&config)
+                .unwrap()
+                .contribution,
+            s.contribution
+        );
+        let expected = Contribution {
+            evidence: Policy::Additive,
+            weight,
+            scale: 1.,
+        }
+        .settle(&mixed, &found)
+        .unwrap();
+        assert_eq!(s.predict(&g, &base()).unwrap(), expected);
+    }
+    cells[0][0] = 4;
+    s.contribution = Some(Contribution {
+        evidence: Policy::Conditional(cells),
+        weight: 1.,
+        scale: 1.,
+    });
+    assert!(s.check(WIDTH).is_err());
+}
+
+#[test]
+fn result_edges_can_supply_the_same_consumer_without_a_clause() {
+    use crate::selected_read::{Contribution, SelectedRead};
+    use qlm_wgraph::{Mode, NodeKind, Provenance};
+    let d = document(&[2, 3, 5]);
+    let mut read = selected(0.5);
+    read.selects = vec!["source".into()];
+    read.members = vec!["witness".into()];
+    let mut old = serde_json::to_value(&read).unwrap();
+    assert!(old.get("contribution").is_none());
+    assert!(SelectedRead::header(&old).is_some());
+    old["contribution"] = serde_json::Value::Null;
+    assert!(SelectedRead::header(&old).is_none());
+    read.contribution = Some(Contribution::additive(2.));
+    let mut g = d.graph_mut();
+    let tokens = g.token_nodes().to_vec();
+    let result = g
+        .add_node(
+            NodeKind::Result,
+            Provenance {
+                mode: Mode::Statistical,
+                by: None,
+                op: "fixture".into(),
+            },
+        )
+        .unwrap();
+    let source = g.types.id("source");
+    let witness = g.types.id("witness");
+    g.add_edge(tokens[2], source, result, 1.).unwrap();
+    for (i, id) in [2, 3].into_iter().enumerate() {
+        g.add_edge(result, witness, tokens[i], 1.).unwrap();
+        assert_eq!(read.found(&g).unwrap(), vec![(id, 1.)]);
+        assert!(read.predict(&g, &base()).unwrap()[id as usize] > base()[id as usize]);
+        g.remove_edges(result, witness).unwrap();
+        assert_eq!(bits(&read.predict(&g, &base()).unwrap()), bits(&base()));
+    }
+}
+
+#[test]
+fn regulator_recency_uses_directed_order() {
+    let d = document(&[2, 3, 4, 5]);
+    let mut g = d.graph_mut();
+    let s = selected(0.5);
+    let recent = |g: &Graph| s.condition(g, &base(), &[(2, 1.)]).unwrap() & 64;
+    assert_eq!(recent(&g), 0);
+    let rel = g.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
+    let ids = g.token_sequence().unwrap();
+    g.remove_edges(ids[0], rel).unwrap();
+    assert!(s.condition(&g, &base(), &[(2, 1.)]).is_err());
+    g.add_edge(ids[3], rel, ids[0], 1.).unwrap();
+    assert_eq!(recent(&g), 64);
 }
 
 #[cfg(test)]

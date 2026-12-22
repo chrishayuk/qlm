@@ -20,6 +20,7 @@ mod block;
 mod fit;
 mod fit_clauses;
 mod fit_reuse;
+mod fit_selected;
 mod interrupt;
 mod pull;
 mod run;
@@ -202,6 +203,7 @@ fn main() {
         Some("story") => block::story::main(&args[1..]),
         Some("acquire") => acquire::main(&args[1..]),
         Some("fit") => fit::main(&args[1..]),
+        Some("fit-selected") => fit_selected::main(&args[1..]),
         Some("fit-clauses") => fit_clauses::main(&args[1..]),
         Some("fit-reuse") => fit_reuse::main(&args[1..]),
         Some("rpc" | "serve") => qlm_server::start(&args).unwrap_or_else(|e| fail(&e)),
