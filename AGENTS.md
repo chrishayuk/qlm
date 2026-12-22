@@ -14,10 +14,13 @@ a prediction made elsewhere cannot meet that goal.
    Rebuild caches from that state and the frozen model.
 2. **Relationships carry meaning.** Preserve occurrence identity, direction, scope, versions and
    provenance. Equal words or values can have different referents.
+   Every capability must be able to produce references consumable by other capabilities
+   through the shared graph. Materialise the payload only when a consumer needs it.
 3. **Possibilities coexist.** An observed token can support several interpretations. Keep
    incompatible branches separate until evidence justifies commitment.
 4. **Share work.** Evaluate equivalent computations once. Preserve each witness and its
    dependencies without counting duplicate paths as independent evidence.
+   Computational equivalence must never imply referential equivalence.
 5. **Unresolved computation can wait.** Record what is missing and what can resume the work.
    Never invent a binding or silently switch to a different semantic path.
 6. **One graph, five decisions.** Address, Extend, Select, Commit and Retain have different
@@ -29,6 +32,7 @@ a prediction made elsewhere cannot meet that goal.
    without specialist predictors, benchmark routing or hard-coded answers.
 8. **Statistics support graph computation.** Pool scores for prediction only when later reads
    can still distinguish the necessary identities, paths and alternatives.
+   No reduction may destroy distinctions required by a subsequent computation.
 9. **Consolidate and delete.** Name the mechanism being replaced and the condition for removal.
    Record every temporary exception, its owner and its exit test.
 10. **DEL4 learns from its own graph.** Freeze B2Y in its historical package and revision.
