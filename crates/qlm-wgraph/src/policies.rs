@@ -514,11 +514,19 @@ impl Walk<'_> {
         })?;
         Ok(paths)
     }
-}
-impl ReadAddress for Walk<'_> {
-    fn scores(&self, g: &Graph, _from: NodeId) -> Result<Scores, StateError> {
+
+    /// Rank and retain support from the same visit. The observer sees
+    /// every eligible path in order, before pooling. Keep bounded
+    /// scratch in `support`; neither output is returned on failure.
+    pub fn scores_with<'g, T>(
+        &self,
+        g: &'g Graph,
+        mut support: T,
+        mut observe: impl FnMut(&mut T, WalkPath<'g>) -> Result<(), StateError>,
+    ) -> Result<(Scores, T), StateError> {
         let mut weights = BTreeMap::<NodeId, f64>::new();
-        self.visit(g, |path| {
+        self.visit_paths(g, |path| {
+            observe(&mut support, path)?;
             let w = path.weight;
             weights
                 .entry(path.destination())
@@ -529,10 +537,13 @@ impl ReadAddress for Walk<'_> {
                 .or_insert(w);
             Ok(())
         })?;
-        for n in self.exclude {
-            weights.remove(n);
-        }
-        ranked(weights.into_iter().collect())
+        Ok((ranked(weights.into_iter().collect())?, support))
+    }
+}
+impl ReadAddress for Walk<'_> {
+    fn scores(&self, g: &Graph, _from: NodeId) -> Result<Scores, StateError> {
+        self.scores_with(g, (), |_, _| Ok(()))
+            .map(|(scores, _)| scores)
     }
 }
 /// The Tokens before the query, nearest first, at most `most` of them. A score is minus the number of Tokens between.

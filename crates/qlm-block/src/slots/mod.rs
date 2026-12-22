@@ -212,12 +212,19 @@ impl<'a> SlotView<'a> {
     }
     // Historical inspection still reads the original version. A current
     // walk excludes a stale head before ranking any path through it.
-    fn live_value(&self, v: NodeId) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
+    fn live_value(
+        &self,
+        v: NodeId,
+        stale: Option<&mut std::collections::BTreeSet<NodeId>>,
+    ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
         let held = self.held(v)?;
         if held.is_some()
             && !crate::cycle::selection::is_eligible(self.g, v)
                 .map_err(|_| SlotWriteError::Dependency)?
         {
+            if let Some(skipped) = stale {
+                skipped.insert(v);
+            }
             return Ok(None);
         }
         Ok(held)
@@ -229,7 +236,7 @@ impl<'a> SlotView<'a> {
     fn slots_of(&self, n: NodeId) -> Result<BTreeMap<u32, Fact>, SlotWriteError> {
         let mut out = BTreeMap::new();
         for (class, e) in qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX) {
-            if let Some((target, time)) = self.live_value(e.dst)? {
+            if let Some((target, time)) = self.live_value(e.dst, None)? {
                 let value = self.word(target).ok_or(SlotWriteError::NotEntity(target))?;
                 out.insert(class, Fact { value, time });
             }
@@ -273,7 +280,7 @@ impl<'a> SlotView<'a> {
         // the newest revision per value node, over the start's current slots
         let mut newest: BTreeMap<NodeId, u64> = BTreeMap::new();
         for (_, e) in qlm_wgraph::policies::numbered_edges(self.g, start, SLOT_PREFIX) {
-            if let Some((target, t)) = self.live_value(e.dst)? {
+            if let Some((target, t)) = self.live_value(e.dst, None)? {
                 let at = newest.entry(target).or_insert(t);
                 *at = (*at).max(t);
             }
@@ -296,10 +303,8 @@ impl<'a> SlotView<'a> {
         let mut heads = |n: NodeId| -> Result<Vec<NodeId>, SlotWriteError> {
             let mut held = Vec::new();
             for (_, e) in qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX) {
-                if let Some((target, _)) = self.live_value(e.dst)? {
+                if let Some((target, _)) = self.live_value(e.dst, Some(&mut stale))? {
                     held.push(target)
-                } else if self.held(e.dst)?.is_some() {
-                    stale.insert(e.dst);
                 }
             }
             Ok(held)
@@ -651,40 +656,61 @@ impl<'a> SlotView<'a> {
         max_assignments: usize,
     ) -> Result<Vec<Offer>, String> {
         let scope = self.read_scope(focus, exclude, max_assignments)?;
-        let per = self.assignment_offers(&scope, cfg)?;
+        let per = self.assignment_offers(&scope, cfg, None, |_, _, _| {})?;
         Ok(marginal(&scope, per))
     }
 
-    /// Each assignment's own offers, in assignment order.
+    /// One visit per assignment. Only settlement requests support.
+    /// Keep planned writes local until every assignment succeeds. As
+    /// before, malformed addresses take priority over support errors.
     pub(crate) fn assignment_offers(
         &self,
         scope: &support::ReadScope,
         cfg: &SlotConfig,
+        word: Option<u32>,
+        mut record: impl FnMut(&support::Assignment, &[Offer], Pins),
     ) -> Result<Vec<Vec<Offer>>, String> {
-        (scope.assignments.iter())
-            .map(|a| self.offers_from(&a.starts, &scope.excluded(a), cfg))
-            .collect()
+        let mut rows = Vec::with_capacity(scope.assignments.len());
+        let mut failure = None;
+        for a in &scope.assignments {
+            if a.starts.is_empty() {
+                rows.push(vec![]);
+                continue;
+            }
+            let stale = self.check_heads(&a.starts, cfg)?;
+            let Some(types) = self.version_types()? else {
+                rows.push(vec![]);
+                continue;
+            };
+            let excluded = scope.excluded(a);
+            let walk = self.walk(&a.starts, &excluded, cfg, &types, &stale);
+            let (ranked, pins) = walk
+                .scores_with(self.g, Pins::default(), |pins, path| {
+                    if let Some(word) = word {
+                        if failure.is_none() && self.word(path.destination()) == Some(word) {
+                            failure = pins.record(self.g, path, cfg.slot_of.len()).err();
+                        }
+                    }
+                    Ok(())
+                })
+                .map_err(|e| format!("slot address: {e:?}"))?;
+            let row = self.checked_offers(cfg, ranked)?;
+            if failure.is_none() && !pins.0.is_empty() {
+                record(a, &row, pins);
+            }
+            rows.push(row);
+        }
+        match failure {
+            Some(e) => Err(format!("slot dependency paths: {e:?}")),
+            None => Ok(rows),
+        }
     }
 
-    /// The offers of a walk from `starts` (each excluded from the destinations with `excluded`).
-    fn offers_from(
+    fn checked_offers(
         &self,
-        starts: &[NodeId],
-        excluded: &[NodeId],
         cfg: &SlotConfig,
+        ranked: Vec<(NodeId, f64)>,
     ) -> Result<Vec<Offer>, String> {
-        use qlm_wgraph::policies::ReadAddress;
-        let Some(&first) = starts.first() else {
-            return Ok(vec![]);
-        };
-        let stale = self.check_heads(starts, cfg)?;
-        let Some(types) = self.version_types()? else {
-            return Ok(vec![]);
-        };
-        let walk = self.walk(starts, excluded, cfg, &types, &stale);
-        let ranked = walk
-            .scores(self.g, first)
-            .map_err(|e| format!("slot address: {e:?}"))?;
         // The graph bounds traversal. The declared vocabulary width bounds
         // the retained offer row and hence the worst-case settlement fan-out.
         if ranked.len() > cfg.slot_of.len() {

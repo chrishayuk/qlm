@@ -194,51 +194,37 @@ impl Pins {
             weight: 1.0,
         })
     }
-}
 
-impl SlotView<'_> {
-    /// An observation that supports the emitted word depends on the version of every hop of each walk that
-    /// reaches it. Preserve tied and non-maximal explanations too.
-    /// The pins of a walk from `starts` (excluding `excluded`) to `word`: one read assignment's.
-    pub(crate) fn pins(
-        &self,
-        starts: &[NodeId],
-        excluded: &[NodeId],
-        cfg: &super::SlotConfig,
-        word: u32,
-    ) -> Result<Pins, String> {
-        let mut pins = Pins::default();
-        let mut pin = |v: Option<NodeId>| -> Result<(), StateError> {
-            let v = v.ok_or(StateError::Malformed("a slot hop without its version"))?;
-            if !super::versions::is_current(self.g, v) {
+    /// Record both hops of a supporting path, even for a tied or
+    /// non-maximal explanation. Bound distinct versions per assignment.
+    pub(super) fn record(
+        &mut self,
+        g: &qlm_wgraph::Graph,
+        path: qlm_wgraph::policies::WalkPath<'_>,
+        width: usize,
+    ) -> Result<(), StateError> {
+        for hop in std::iter::once(path.first).chain(path.second) {
+            let v = hop
+                .relation_node()
+                .ok_or(StateError::Malformed("a slot hop without its version"))?;
+            if self.0.contains(&v) {
+                continue;
+            }
+            if !super::versions::is_current(g, v) {
                 return Err(StateError::Malformed(
                     "slot dependency on a version that is not current",
                 ));
             }
-            pins.0.insert(v);
-            if pins.0.len() > cfg.slot_of.len().saturating_mul(2) {
+            if self.0.len() >= width.saturating_mul(2) {
                 return Err(StateError::Budget("slot dependencies"));
             }
-            Ok(())
-        };
-        let stale = self.check_heads(starts, cfg)?;
-        let Some(types) = self.version_types()? else {
-            return Ok(pins);
-        };
-        self.walk(starts, excluded, cfg, &types, &stale)
-            .visit_paths(self.g, |p| {
-                if self.word(p.destination()) == Some(word) {
-                    pin(p.first.relation_node())?;
-                    if let Some(second) = p.second {
-                        pin(second.relation_node())?;
-                    }
-                }
-                Ok(())
-            })
-            .map_err(|e| format!("slot dependency paths: {e:?}"))?;
-        Ok(pins)
+            self.0.insert(v);
+        }
+        Ok(())
     }
+}
 
+impl SlotView<'_> {
     /// Whether a consumer depends on version `v` (an incoming `derived_from`).
     fn pinned(&self, v: NodeId) -> bool {
         (self.g.types.get(DERIVED_FROM)).is_some_and(|t| !self.g.incoming(v, t).is_empty())

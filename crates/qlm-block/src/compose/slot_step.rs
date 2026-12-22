@@ -389,15 +389,24 @@ impl SlotStep {
         }
         let (focus, exclude) = self.read_scope(&view, &at);
         let scope = view.read_scope(&focus, exclude, identity.max_assignments)?;
+        let mut pins = Pins::default();
+        // Number support nodes after any identities already planned.
+        let start = read.len();
         let per = view
-            .assignment_offers(&scope, &self.cfg)
+            .assignment_offers(&scope, &self.cfg, Some(word), |a, offers, own| {
+                if scope.marginalises() {
+                    for o in offers.iter().filter(|o| o.word == word) {
+                        support_writes(&mut read, word, o.node, o.weight, a, &own);
+                    }
+                }
+                pins.0.extend(own.0);
+            })
             .map_err(SlotWriteError::from)?;
-        let mut read_any = false;
-        for offer in crate::slots::marginal(&scope, per.clone())
+        let support_len = read.len() - start;
+        for offer in crate::slots::marginal(&scope, per)
             .into_iter()
             .filter(|o| o.word == word)
         {
-            read_any = true;
             read.push(edge(
                 Place::Token,
                 SLOT_READ,
@@ -405,24 +414,12 @@ impl SlotStep {
                 offer.weight,
             ));
         }
-        let mut pins = Pins::default();
-        if !scope.marginalises() {
-            if let (true, Some(a)) = (read_any, scope.assignments.first()) {
-                pins = view.pins(&a.starts, &scope.excluded(a), &self.cfg, word)?;
-            }
-            read.extend(pins.writes(Place::Token));
+        if scope.marginalises() {
+            // The marginal links contain no new nodes. Keep their
+            // original position before the assignment witnesses.
+            read[start..].rotate_left(support_len);
         } else {
-            for (a, offers) in scope.assignments.iter().zip(&per) {
-                let supported: Vec<_> = offers.iter().filter(|o| o.word == word).collect();
-                if supported.is_empty() {
-                    continue;
-                }
-                let own = view.pins(&a.starts, &scope.excluded(a), &self.cfg, word)?;
-                for o in supported {
-                    support_writes(&mut read, word, o.node, o.weight, a, &own);
-                }
-                pins.0.extend(own.0);
-            }
+            read.extend(pins.writes(Place::Token));
         }
         let mut list = Vec::new();
         if word != self.end {

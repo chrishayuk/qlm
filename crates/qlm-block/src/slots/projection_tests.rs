@@ -82,3 +82,88 @@ fn ranked_and_distinct_offers_preserve_their_bits() {
     assert_eq!(project(offers[..2].to_vec()), vec![(1, 0.5), (2, 0.625)]);
     assert!(project(vec![]).is_empty());
 }
+
+#[test]
+fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
+    use super::{commit_binding, versions, Binding, SlotConfig, SlotView};
+    use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 16,
+        max_edges: 12,
+        max_dense_values: 0,
+    });
+    versions::declare_relations(&mut g, &[versions::Declared::SlotClasses(4)]);
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
+    for word in [0, 1, 2, 3, 3] {
+        let n = g
+            .add_node(
+                NodeKind::Entity,
+                Provenance {
+                    mode: Mode::Supplied,
+                    by: None,
+                    op: "fixture".into(),
+                },
+            )
+            .unwrap();
+        g.set_attr(n, label, qlm_alu::Value::int(word)).unwrap();
+    }
+    // Node 3 has a direct witness and two weaker paths via excluded
+    // intermediates. Node 4 has the same word, but is excluded.
+    let mut versions = Vec::new();
+    for (source, class, target) in [
+        (0, 0, 1),
+        (0, 1, 2),
+        (0, 2, 3),
+        (1, 0, 3),
+        (2, 0, 3),
+        (0, 3, 4),
+    ] {
+        commit_binding(
+            &mut g,
+            Binding {
+                source,
+                class,
+                target,
+                revision: 1,
+            },
+            2,
+        )
+        .unwrap();
+        versions.push(g.edges(source, g.types.get(&format!("slot/{class}")).unwrap())[0].dst);
+    }
+    let cfg = SlotConfig {
+        slot_of: vec![0, 1, 2, 3],
+        value: vec![true; 4],
+        addressable: vec![true; 4],
+        recency: 0.,
+        rho: 0.25,
+        carry: false,
+        consume: false,
+    };
+    let scope = ReadScope {
+        assignments: vec![Assignment {
+            p: 1.,
+            starts: vec![0],
+            via: vec![],
+        }],
+        exclude: vec![1, 2, 4],
+    };
+    let view = SlotView::of(&g);
+    let mut recorded = vec![];
+    let rows = view
+        .assignment_offers(&scope, &cfg, Some(3), |_, row, pins| {
+            assert_eq!(row.len(), 1);
+            recorded.extend(pins.0);
+        })
+        .unwrap();
+    assert_eq!(recorded, versions[..5]);
+    assert_eq!(rows[0].len(), 1);
+    assert_eq!((rows[0][0].node, rows[0][0].weight), (3, 1.));
+    for word in [None, Some(1)] {
+        let control = view
+            .assignment_offers(&scope, &cfg, word, |_, _, _| panic!("no eligible demand"))
+            .unwrap();
+        assert_eq!(control[0][0].weight.to_bits(), rows[0][0].weight.to_bits());
+    }
+}

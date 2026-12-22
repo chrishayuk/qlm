@@ -250,6 +250,30 @@ fn equal_destinations_retain_each_edge_and_excluded_intermediate() {
         paths[1].second.unwrap().edge,
         paths[2].second.unwrap().edge
     ));
+    for (combine, expected) in [(Combine::Max, 4.), (Combine::Sum, 9.5)] {
+        walk.combine = combine;
+        let (scores, witnesses) = walk
+            .scores_with(&g, vec![], |out, p| {
+                out.push((p.first.dst(), p.weight, p.second.unwrap().edge));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(scores, [(3, expected)]);
+        assert_eq!(witnesses.len(), 3);
+        for ((via, w, edge), p) in witnesses.iter().zip(&paths) {
+            assert_eq!((*via, *w), (p.first.dst(), p.weight));
+            assert!(std::ptr::eq(*edge, p.second.unwrap().edge));
+        }
+        let limited = walk.scores_with(&g, 0, |count, _| {
+            *count += 1;
+            if *count > 2 {
+                return Err(StateError::Budget("support"));
+            }
+            Ok(())
+        });
+        assert_eq!(limited, Err(StateError::Budget("support")));
+    }
+    walk.combine = Combine::Max;
     assert_eq!(walk.scores(&g, 0).unwrap(), [(3, 4.)]);
     walk.combine = Combine::Sum;
     assert_eq!(walk.scores(&g, 0).unwrap(), [(3, 9.5)]);

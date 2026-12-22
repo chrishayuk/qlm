@@ -135,6 +135,29 @@ return, extra arcs, cancellation and refused malformed holders. Ordinary
 slot metering, the remaining version-chain and protection scans and the
 causal wake gate stay open.
 
+### Slot evidence before reduction
+
+Previously settlement called `SlotView::assignment_offers` for ranking,
+cloned all offers, then called `SlotView::pins` to validate heads and
+walk again for every supporting assignment. The second walk, the full
+offer clone, the filtered support vector and the second value lookup
+on stale heads are gone. The same `Walk::scores_with` visit supplies
+both scores and the version pins for the emitted word. A direct or
+two-hop witness contributes its actual version IDs before the destination
+maximum. A repeated version is pinned once within an assignment. Separate
+assignments still write their own directed support and probabilities.
+
+The walk tests require the exact contributing edges for both Max and
+Sum, including distinct equal edges and excluded intermediate nodes.
+Observer refusal returns neither a partial ranking nor partial support.
+The slot projection test requires five distinct versions behind a single
+winning node and excludes an unrelated namesake. Prediction requests
+no pins. The slot write list still places marginal edges before support
+nodes and is discarded on refusal. The ordered score and evidence
+policies remain counted. This removes a repeated traversal within
+settlement only. Admission for ordinary nested dependency visits and
+the cost of the exclusion filter still require review.
+
 ### Proposed recount for independent review
 
 | Inventory | Guardian baseline | If accepted | Entries removed |
