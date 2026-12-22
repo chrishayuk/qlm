@@ -3,6 +3,16 @@ use super::ReadError;
 use crate::lexical::{attached, detached_form, Rows};
 use qlm_wgraph::{basics::NodeId, Graph};
 
+/// Selection uses log weight. Absence is an omitted edge. A zero score,
+/// including one from underflow, cannot represent a live alternative.
+pub(crate) fn selection_weight(weight: f64) -> Result<f64, ReadError> {
+    if weight.is_finite() && weight > 0. {
+        Ok(weight)
+    } else {
+        Err(ReadError::InvalidSelectionWeight)
+    }
+}
+
 pub(crate) fn sequence(
     g: &Graph,
     width: usize,
@@ -45,12 +55,22 @@ impl Rows {
         token: NodeId,
         width: usize,
     ) -> Result<Option<(NodeId, u32)>, ReadError> {
+        let (form, word) = self.outcome(g, token, width)?;
+        Ok(form.zip(word))
+    }
+
+    pub(crate) fn outcome(
+        &self,
+        g: &Graph,
+        token: NodeId,
+        width: usize,
+    ) -> Result<(Option<NodeId>, Option<u32>), ReadError> {
         let Some(form) = attached(g, token).map_err(ReadError::Identity)? else {
-            return Ok(None);
+            return Ok((None, None));
         };
         let rows = self
             .checked(width)
             .ok_or("missing row index for the composition")?;
-        Ok(rows.row(g, form).map(|id| (form, id)))
+        Ok((Some(form), rows.row(g, form)))
     }
 }

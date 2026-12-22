@@ -55,6 +55,9 @@
 //! and passes the zero-difference gate.
 
 mod lifetime;
+mod membership;
+pub use membership::Admission;
+pub(crate) use membership::Members;
 mod reduction;
 mod two_step;
 use super::{GraphWrite, Place};

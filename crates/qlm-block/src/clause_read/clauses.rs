@@ -130,29 +130,28 @@ impl ClauseRead {
     }
 
     fn members(&self, g: &Graph, clauses: &[Clause]) -> Result<Vec<Member>, ReadError> {
-        let mut found: BTreeMap<u32, (Member, bool)> = BTreeMap::new();
+        let mut found = crate::cycle::selection::Members::new(self.unknown);
         for (clause, c) in clauses.iter().enumerate() {
-            for &t in &c.tokens {
-                let Some((form, word)) = self.word(g, t)? else {
-                    continue;
-                };
-                let (m, only) = found.entry(word).or_insert_with(|| {
-                    let witnesses = vec![];
-                    let m = Member {
+            for &token in &c.tokens {
+                if let Some((form, word)) = self.word(g, token)? {
+                    found.offer(
                         word,
-                        form,
                         clause,
-                        witnesses,
-                    };
-                    (m, true)
-                });
-                *only &= m.clause == clause;
-                m.witnesses.push(t);
+                        || (form, vec![token]),
+                        |(_, tokens)| tokens.push(token),
+                    );
+                }
             }
         }
-        // the pooled row is no word, so it has no one source
-        let kept = |(m, only): (Member, bool)| (only && Some(m.word) != self.unknown).then_some(m);
-        Ok(found.into_values().filter_map(kept).collect())
+        Ok(found
+            .eligible()
+            .map(|(word, clause, (form, witnesses))| Member {
+                word,
+                clause,
+                form,
+                witnesses,
+            })
+            .collect())
     }
 
     pub fn read(&self, g: &Graph) -> Result<Reading, ReadError> {

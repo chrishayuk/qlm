@@ -582,6 +582,12 @@ fn regulatory_veto_and_strength_share_the_frozen_read() {
         .settle(&mixed, &found)
         .unwrap();
         assert_eq!(s.predict(&g, &base()).unwrap(), expected);
+        let support = s.support(&g, 16).unwrap();
+        assert_eq!(support.eligible(), found);
+        let decision = support.decision(&base()).unwrap();
+        assert_eq!(decision.strength, Some(weight));
+        assert_eq!(bits(&decision.redistributed), bits(&mixed));
+        assert_eq!(bits(&decision.output), bits(&expected));
     }
     // a code that names no strength, a table of the wrong size and conditions that are not valid are refused
     let refused = |conditions: crate::selected_read::Conditions, cells: Vec<u8>| {
@@ -859,3 +865,6 @@ fn membership_follows_each_token_before_equal_forms_are_pooled() {
         }
     }
 }
+
+#[path = "tests/support.rs"]
+mod support;

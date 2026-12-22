@@ -89,3 +89,52 @@ ambiguous names with a role swap and deletion, inverse lookup after replacement,
 a superseded operand returning to the same value. The test supplies the read sequence.
 Automatic enforcement across ordinary reads, tombstones, general snapshot queries
 and text-to-graph construction remain open. See [principles §2.7](principles.md).
+
+## ADDRESS-001 acceptance for an acquired reference
+
+Computational equivalence must never imply referential equivalence. The open
+requirement is for a capability to return a reference on the shared graph.
+A subsequent capability must be able to follow a directed relationship or
+request the payload when it needs it. Each use needs its own ordered
+dependencies, source occurrence, role, scope, revision and provenance.
+Prediction may combine equal outcomes while future operations can still
+distinguish their sources.
+
+This remains open ([LI-11](status.md#lost-identity-register)). The selected
+read currently produces a word row. Its borrowed support view expires with
+the graph borrow. Neither that view nor the presence of historical selection
+links demonstrates that an operation used the selected member.
+
+* Use ordinary graph execution. Confirm the producer resolves a member and
+  stop if it only selects a source. No injected choice or diagnostic lookup
+  can supply the next operation's operand.
+* With equal forms and distinguishable consequences, exchange membership
+  and payload independently. The double exchange should restore the answer
+  while changing which occurrence the consumer uses. Trace the actual
+  operand and the first demand for its payload.
+* Correct one of two equal observations. Only uses requiring current support
+  from the old version should lose eligibility. A pinned historical use should
+  still resolve that version. Check an independent use and restore exactly.
+* Reconstruct in a fresh process from model, logged input and edits. Compare
+  logical provenance, dependencies and prediction bits. Repeating the original
+  query cannot demonstrate reference continuity.
+* Count shared executions separately. Retained Result reuse requires the same
+  operation, level and eligible ordered operands. Equal payloads alone do not
+  meet that test.
+
+The separate D4 wake control changes when missing evidence becomes available.
+Compare resolving a pending binding before versus after the sentence boundary.
+Trace whether the existing graph lifecycle wakes the binding and creates the
+expected versions. ADDRESS-001 supplies all inputs before use.
+
+### What the current primitives establish
+
+| Operation | Existing contract | Remaining gap |
+|---|---|---|
+| Address | `WeightedPath::scores` on selection and membership relations identifies weighted source and Token endpoints. `Graph::node_ref` wraps an existing node ID. | The fitted member projection produces word weights. It does not return a newly addressed occurrence as the output of an acquired program. |
+| Bind | `cycle::identity` records identity revisions and checks uses through `read_under_identity`. The graph checks referenced nodes on attribute writes. | A graph-local `Value::Ref` alone does not pin the directed support, version or scope. The selected read writes no resolved member. |
+| Dereference | `Graph::resolve` checks that an index exists. The ALU can compare references. The store accepts node addresses for supplied memory. | Program invocation has no live working-graph memory argument. Resolving an index or comparing two references cannot request a graph payload under the consumer's dependencies. |
+| Compose | `invoke_step` and the cycle can re-address a valued Result. They bind operands from existing value attributes. | A supplied reference literal or forwarded argument would show transport only. The integer examples in `qlm_synth::task` do not specify a graph-derived reference. No ordinary path here establishes a new member choice followed by a demand from a second acquired capability. |
+
+These are requirements on the shared graph, selection and program executor.
+A separate lookup in the evaluation harness cannot satisfy them.

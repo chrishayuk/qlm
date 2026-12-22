@@ -13,6 +13,7 @@ mod condition;
 mod contribution;
 mod slot_fit;
 use crate::cycle::selection::share_out;
+use crate::cycle::selection::{Admission, Members};
 use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::Rows;
 use crate::occurrence::reuse::{declared, Weighted};
@@ -30,7 +31,6 @@ use qlm_wgraph::Graph;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 pub use slot_fit::{SlotRefusal, SlotTable, EMBEDDING};
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub const NAME: &str = "selected_read";
@@ -61,7 +61,7 @@ pub struct SelectedRead {
     pub members: Vec<String>,
     /// β: how sharply the selection weight shares out the words' total.
     pub word: Weighted<Source>,
-    /// Omit to preserve the original redistribution-only checkpoint exactly.
+    /// Absent when the read redistributes only its members’ existing mass.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub contribution: Option<Contribution>,
     /// The outcome each form names (from the width alone).
@@ -70,6 +70,72 @@ pub struct SelectedRead {
     /// The slot fit of each outcome, from the model's own embedding: attached at load when a predicate needs it.
     #[serde(skip)]
     pub slots: Option<Arc<SlotTable>>,
+}
+
+/// One reached pair before grouping. Identical forms can have different
+/// sources, different Tokens and different paths of support.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Witness {
+    pub query: NodeId,
+    pub source: NodeId,
+    pub weight: f64,
+    pub token: NodeId,
+    pub membership: f64,
+    pub form: Option<NodeId>,
+    pub word: Option<u32>,
+}
+
+/// Evidence of the same decision used by `found`. No working state is
+/// retained by the reader. The graph borrow pins the source revision.
+pub struct Support<'g> {
+    graph: &'g Graph,
+    witnesses: Vec<(Witness, Admission)>,
+    read: &'g SelectedRead,
+    eligible: Vec<(u32, f64)>,
+}
+impl Support<'_> {
+    pub fn graph(&self) -> &Graph {
+        self.graph
+    }
+    pub fn witnesses(&self) -> impl ExactSizeIterator<Item = (&Witness, Admission)> {
+        self.witnesses.iter().map(|(w, a)| (w, *a))
+    }
+    /// The same unique-source projection consumed by fitting and inference.
+    pub fn eligible(&self) -> &[(u32, f64)] {
+        &self.eligible
+    }
+
+    /// Inspect the local decision on the caller's input row. Does not run
+    /// generation, choose a token or repeat the membership traversal.
+    pub fn decision(&self, base: &[f64]) -> Result<Decision, ReadError> {
+        let mixed = self.read.redistribute(base, &self.eligible)?;
+        let mut strength = None;
+        let output = self
+            .read
+            .finish(self.graph, mixed.clone(), &self.eligible, |_, weight| {
+                strength = weight
+            })?;
+        Ok(Decision {
+            redistributed: mixed,
+            strength,
+            output,
+        })
+    }
+}
+
+/// Two log probability rows at this one operator. The output may be
+/// consumed by later steps before the session predicts a word.
+#[derive(Debug, PartialEq)]
+pub struct Decision {
+    pub redistributed: Vec<f64>,
+    pub strength: Option<f64>,
+    pub output: Vec<f64>,
+}
+
+fn project(held: Members<NodeId, f64>) -> Vec<(u32, f64)> {
+    held.eligible()
+        .map(|(word, _, weight)| (word, weight))
+        .collect()
 }
 
 impl SelectedRead {
@@ -118,37 +184,75 @@ impl SelectedRead {
             .map(|(_, word)| word))
     }
 
-    /// Each word that exactly one of the selected nodes holds (through the member relations), with the weight of the
-    /// selects edge to that node, in word order; empty when nothing is selected. A word several selected nodes hold is
-    /// no evidence of one, so it is left to the row; so is every word no selected node holds. The unknown row is no
-    /// word, so it is left out. The read names no kind of node: what the edges reach is what it reads.
-    pub fn found(&self, g: &Graph) -> Result<Vec<(u32, f64)>, ReadError> {
-        let Some(&last) = g.token_sequence().map_err(ReadError::Graph)?.last() else {
-            return Ok(vec![]);
-        };
+    /// Traverse the configured paths once, before projecting to outcomes.
+    /// WeightedPath combines duplicate routes to one endpoint. Membership
+    /// weight is recorded separately and never changes the selection weight.
+    fn gather(
+        &self,
+        g: &Graph,
+        mut record: impl FnMut(Witness) -> Result<(), ReadError>,
+    ) -> Result<Members<NodeId, f64>, ReadError> {
+        let mut held = Members::new(self.unknown);
         if g.token_nodes().len() > self.max_tokens {
             return Err(ReadError::TokenLimit);
         }
+        let Some(&last) = g.token_sequence().map_err(ReadError::Graph)?.last() else {
+            return Ok(held);
+        };
         let selects = WeightedPath {
             relations: self.selects.clone(),
         };
         let members = WeightedPath {
             relations: self.members.clone(),
         };
-        let mut held: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
-        for (node, w) in selects.scores(g, last).map_err(ReadError::Graph)? {
-            let mut words = BTreeSet::new();
-            for (t, _) in members.scores(g, node).map_err(ReadError::Graph)? {
-                words.extend(self.word_of(g, t)?);
-            }
-            for word in words {
-                held.entry(word).or_default().push(w);
+        for (source, weight) in selects.scores(g, last).map_err(ReadError::Graph)? {
+            let weight = crate::occurrence::witness::selection_weight(weight)?;
+            for (token, membership) in members.scores(g, source).map_err(ReadError::Graph)? {
+                let (form, word) = self.rows.outcome(g, token, self.width)?;
+                record(Witness {
+                    query: last,
+                    source,
+                    weight,
+                    token,
+                    membership,
+                    form,
+                    word,
+                })?;
+                if let Some(id) = word {
+                    held.offer(id, source, || weight, |_| {});
+                }
             }
         }
-        Ok((held.into_iter())
-            .filter(|(word, by)| by.len() == 1 && Some(*word) != self.unknown)
-            .map(|(word, by)| (word, by[0]))
-            .collect())
+        Ok(held)
+    }
+
+    /// All reached source–Token pairs, including witnesses that are ineligible
+    /// for expression. Read provenance on the same graph before releasing the
+    /// borrow. A limit refusal returns no partial report.
+    pub fn support<'g>(&'g self, g: &'g Graph, limit: usize) -> Result<Support<'g>, ReadError> {
+        let mut witnesses = Vec::new();
+        let held = self.gather(g, |w| {
+            if witnesses.len() >= limit {
+                return Err(ReadError::WitnessLimit { limit });
+            }
+            witnesses.push(w);
+            Ok(())
+        })?;
+        let witnesses = witnesses
+            .into_iter()
+            .map(|w| (w, held.admission(w.form, w.word)))
+            .collect();
+        Ok(Support {
+            graph: g,
+            read: self,
+            witnesses,
+            eligible: project(held),
+        })
+    }
+
+    /// One selection weight per outcome with a unique source, in row order.
+    pub fn found(&self, g: &Graph) -> Result<Vec<(u32, f64)>, ReadError> {
+        Ok(project(self.gather(g, |_| Ok(()))?))
     }
 
     /// The row after the redistribution, with the eligible words (id, weight) it used: what the contribution and its
@@ -162,14 +266,18 @@ impl SelectedRead {
             return Err("selected read row width".into());
         }
         let found = self.found(g)?;
+        Ok((self.redistribute(base, &found)?, found))
+    }
+
+    fn redistribute(&self, base: &[f64], found: &[(u32, f64)]) -> Result<Vec<f64>, ReadError> {
+        if base.len() != self.width {
+            return Err("selected read row width".into());
+        }
         let beta = self.word.weight / self.word.scale;
         let members: Vec<(usize, f64)> = (found.iter().copied())
             .map(|(word, w)| (word as usize, beta * w.ln()))
             .collect();
-        Ok((
-            share_out(base, &members).map_err(ReadError::Selection)?,
-            found,
-        ))
+        share_out(base, &members).map_err(ReadError::Selection)
     }
 
     /// Redistribute eligible mass, then apply the optional global contribution.
@@ -182,16 +290,23 @@ impl SelectedRead {
         base: &[f64],
         observe: impl FnOnce(&[(u32, f64)], Option<f64>),
     ) -> Result<Vec<f64>, ReadError> {
-        if base.len() != self.width {
-            return Err("selected read row width".into());
-        }
         let (mixed, found) = self.observe(g, base)?;
+        self.finish(g, mixed, &found, observe)
+    }
+
+    fn finish(
+        &self,
+        g: &Graph,
+        mixed: Vec<f64>,
+        found: &[(u32, f64)],
+        observe: impl FnOnce(&[(u32, f64)], Option<f64>),
+    ) -> Result<Vec<f64>, ReadError> {
         if let Some(policy) = &self.contribution {
-            let resolved = self.resolve(g, &mixed, &found, policy)?;
-            observe(&found, Some(resolved.weight));
-            resolved.settle(&mixed, &found)
+            let resolved = self.resolve(g, &mixed, found, policy)?;
+            observe(found, Some(resolved.weight));
+            resolved.settle(&mixed, found)
         } else {
-            observe(&found, None);
+            observe(found, None);
             Ok(mixed)
         }
     }
