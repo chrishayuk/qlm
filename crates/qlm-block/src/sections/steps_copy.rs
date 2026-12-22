@@ -4,7 +4,9 @@
 //! "read": {"words": V, "unknown": id, "sources": [mode name, ...], "state": S, "k": K, "a": A,
 //!          "logit_clip": dec, "threshold": dec, "rates": [dec, ...], "delta_clip": dec, "copy_floor": dec,
 //!          "entropy_floor": dec, "tiny": dec, "max_words": N,
-//!          "state_row": TYPE, "evidence_row": TYPE, "label": TEXT}
+//!          "state_row": TYPE, "evidence_row": TYPE, "label": TEXT, "fitted_under": MEANING}
+//! "fitted_under" (the meaning the gate was fitted under) is absent from sections written before it was recorded;
+//! those read as [`crate::copy_read::FITTED_BEFORE_RECORDED`].
 //! arrays of step i, named steps_{i}_...  (F = 4 + rates features):
 //!   mean <f8 [S]   projection <f8 [S, K]   address <f8 [2K, A]
 //!   feature_mean <f8 [F]   feature_scale <f8 [F]   gate <f8 [F + 1]
@@ -38,6 +40,7 @@ pub(super) fn write(p: &CopyParams, i: usize, out: &mut Out) -> Value {
         "entropy_floor": dec(p.entropy_floor), "tiny": dec(p.tiny),
         "max_words": p.max_words,
         "state_row": p.state_row, "evidence_row": p.evidence_row, "label": p.label,
+        "fitted_under": p.fitted_under,
     })
 }
 
@@ -68,6 +71,7 @@ pub(super) fn read(
             "state_row",
             "evidence_row",
             "label",
+            "fitted_under",
         ],
     )?;
     let n = |k: &str| r.uint(k).map(|x| x as usize);
@@ -107,8 +111,55 @@ pub(super) fn read(
         state_row: r.text("state_row")?.to_string(),
         evidence_row: r.text("evidence_row")?.to_string(),
         label: r.text("label")?.to_string(),
+        fitted_under: match r.opt("fitted_under") {
+            None => crate::copy_read::FITTED_BEFORE_RECORDED.to_string(),
+            Some(v) => (v.as_str().map(str::to_string))
+                .ok_or(Error::Format(format!("{name}.fitted_under must be text")))?,
+        },
     };
     p.check()
         .map_err(|e| Error::Format(format!("{name}: {e}")))?;
     Ok(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A copy section of one state column, one address column and no rates; `extra` adds or replaces fields.
+    fn section(extra: Value) -> Value {
+        let mut v = json!({"words": 3, "unknown": 2, "sources": ["observed"], "state": 1, "k": 1, "a": 1,
+            "logit_clip": "8", "threshold": "0.5", "rates": [], "delta_clip": "4", "copy_floor": "0.000001",
+            "entropy_floor": "-30", "tiny": "0.000000000001", "max_words": 16, "state_row": "block.x",
+            "evidence_row": "prediction/names", "label": "copy"});
+        for (k, x) in extra.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    }
+
+    fn arrays(_: &str, shape: &[usize]) -> Result<Vec<f64>> {
+        Ok(vec![1.0; shape.iter().product()])
+    }
+
+    #[test]
+    fn a_section_written_before_the_meaning_was_recorded_reads_as_copy_read_1() {
+        let p = read("copy", &section(json!({})), 0, &arrays).unwrap();
+        assert_eq!(p.fitted_under, crate::copy_read::FITTED_BEFORE_RECORDED);
+        assert_eq!(p.fitted_under, "qlm-block/copy-read/1");
+    }
+
+    #[test]
+    fn a_recorded_meaning_is_read_as_written_and_a_malformed_one_is_refused() {
+        let now = crate::copy_read::COPY_READ_SEMANTICS;
+        let p = read("copy", &section(json!({"fitted_under": now})), 0, &arrays).unwrap();
+        assert_eq!(p.fitted_under, now);
+        for bad in [
+            json!(2),
+            json!("copy-read/2"),
+            json!("qlm-block/copy-read/x"),
+        ] {
+            assert!(read("copy", &section(json!({"fitted_under": bad})), 0, &arrays).is_err());
+        }
+    }
 }

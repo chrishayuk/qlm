@@ -6,8 +6,11 @@ Each file is what the example `crates/qlm-api/examples/outputs.rs` wrote, built 
 ids of the nodes made after them, and nothing else. So a node id in a field of NODE_FIELDS is replaced, on both sides,
 by its rank among the nodes that are not forms, and then every byte must be equal: predictions, log-probabilities,
 text, refusals and every field not listed are compared as they are. Never add a field here to hide a difference: it
-must hold a working-graph node id and nothing else. The one other exception is the build's own stamp in a record
-(REVISION_FIELDS): each file must carry one revision throughout, and the two are printed. Exit 1: they differ.
+must hold a working-graph node id and nothing else. There are three other exceptions, each printed:
+- the build's own stamp in a record (REVISION_FIELDS): each file must carry one revision throughout;
+- the copy read's `policy_id`, which names the version of its meaning: each file must carry one throughout;
+- the copy read's `terms.unresolved`, where only one of the two revisions reports it.
+Exit 1: they differ.
 """
 import json
 import sys
@@ -82,7 +85,11 @@ _RECORDS = [
     "record",
 ]
 REVISION_FIELDS = [f"{r}.engine_revision" for r in _RECORDS]
-_REVISION = "engine revision"
+_REVISION = "revision"
+# The decision whose version may differ, and the report its version 2 adds.
+_COPY = "copy"
+_COPY_POLICY = "copy policy"
+_UNRESOLVED = "unresolved"
 
 
 class Different(Exception):
@@ -109,16 +116,16 @@ _FIELDS = _tree([(NODE_FIELDS, _NODE), (REVISION_FIELDS, _BUILD)])
 
 
 class Side:
-    """One file: the one revision its records name."""
+    """One file: the one revision its records name, and the one policy of its copy read."""
 
     def __init__(self):
-        self.revision = None
+        self.stamps = {}
 
-    def stamp(self, revision, path):
-        if self.revision not in (None, revision):
-            raise Different(f"{path}: revision {revision} in a file of {self.revision}")
-        self.revision = revision
-        return _REVISION
+    def stamp(self, value, path, what=_REVISION):
+        held = self.stamps.setdefault(what, value)
+        if held != value:
+            raise Different(f"{path}: {what} {value} in a file of {held}")
+        return what
 
 
 def _rank(node, forms, path):
@@ -171,17 +178,39 @@ def _line(text, side):
     return x
 
 
+def _excepted(a, b, one, two, path):
+    """Drops from two evidence decisions what the copy read's version changes."""
+    for i, (x, y) in enumerate(zip(a, b)):
+        if x.get("family") != _COPY or y.get("family") != _COPY:
+            continue
+        for d, side in ((x, one), (y, two)):
+            d["policy_id"] = side.stamp(d["policy_id"], f"{path}[{i}]", _COPY_POLICY)
+        if (_UNRESOLVED in x["terms"]) != (_UNRESOLVED in y["terms"]):
+            for d in (x, y):
+                d["terms"].pop(_UNRESOLVED, None)
+
+
+def _evidence_of(output):
+    """Every position's evidence in a line's output, in order."""
+    answer = output.get("answer") or {}
+    rows = [output, output.get("read"), answer.get("distribution"), *(answer.get("interventions") or [])]
+    return [r["evidence"] for r in rows if type(r) is dict and r.get("evidence")]
+
+
 def compare(base, head):
-    """Raises [Different] at the first difference between two runs' lines; returns the two revisions."""
+    """Raises [Different] at the first difference between two runs' lines; returns each run's stamps."""
     if len(base) != len(head):
         raise Different(f"{len(base)} and {len(head)} lines")
     one, two = Side(), Side()
     for a, b in zip(base, head):
         a, b = _line(a, one), _line(b, two)
-        d = _difference(a, b, f"request {a['request']} {a['stage']}")
+        at = f"request {a['request']} {a['stage']}"
+        for x, y in zip(_evidence_of(a["output"]), _evidence_of(b["output"])):
+            _excepted(x.get("decisions") or [], y.get("decisions") or [], one, two, f"{at} decisions")
+        d = _difference(a, b, at)
         if d:
             raise Different(d)
-    return one.revision, two.revision
+    return one.stamps, two.stamps
 
 
 def main(argv):
@@ -191,11 +220,12 @@ def main(argv):
     if not base:
         sys.exit("nothing to compare")
     try:
-        revisions = compare(base, head)
+        stamps = compare(base, head)
     except Different as e:
         sys.exit(f"DIFFERENT: {e}")
-    print(f"identical: {len(base)} outputs of {revisions[0]} and {revisions[1]}; node ids by rank in "
-          f"{len(NODE_FIELDS)} listed fields, all else as written")
+    print(f"identical: {len(base)} outputs; node ids by rank in {len(NODE_FIELDS)} listed fields, all else as written")
+    for what in stamps[0].keys() | stamps[1].keys():
+        print(f"{what}: {stamps[0].get(what)} and {stamps[1].get(what)}")
 
 
 if __name__ == "__main__":

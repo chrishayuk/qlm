@@ -7,14 +7,16 @@ use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
 use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::evidence_read::{history, History};
+use crate::lexical::{form_of, Unresolved};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 use std::sync::Arc;
 
-/// The version of what a copy read's content means. Part of its id.
-pub const COPY_READ_SEMANTICS: &str = "qlm-block/copy-read/1";
+/// The version of what a copy read's content means. Part of its id. Version 2 matches words by lexical form: an
+/// unknown word matches its own form, never another word that shares the unknown id.
+pub const COPY_READ_SEMANTICS: &str = "qlm-block/copy-read/2";
 
 /// A copy read with its content id (SHA-256 over [`COPY_READ_SEMANTICS`] and every item of its model data).
 #[derive(Clone, Debug)]
@@ -108,8 +110,15 @@ impl CopyRead {
         let running = (nodes.last())
             .and_then(|&n| self.dense(g, n, &p.row(RUNNING)))
             .map_or(vec![0.0; p.rates.len()], <[f64]>::to_vec);
+        let words = (nodes.iter())
+            .map(|&n| match form_of(g, n) {
+                Ok(form) => Ok(Some(form)),
+                Err(Unresolved::NoForm(_)) => Ok(None),
+                Err(e) => Err(format!("copy read: {e}")),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let reading =
-            super::compute::from_scores(p, &history, places, scores, &evidence, &running)?;
+            super::compute::from_scores(p, &history, &words, places, scores, &evidence, &running)?;
         Ok(Gathered {
             history,
             reading,
@@ -142,22 +151,23 @@ impl Operator for CopyRead {
             row: mix(p, x.reading.as_ref(), row)?,
             // charged at its declared bound: the read does not count its own multiply-adds
             work: self.work(),
-            // every Token node and the position; per word its use and address row, the evidence and the row
+            // every Token node, its form, and the position; per word its use, form and address row, the evidence
+            // and the row
             counted: Physical {
-                nodes_read: n + 1,
-                held: n * (p.a as u64 + 4) + p.words as u64 + row.len() as u64,
+                nodes_read: 2 * n + 1,
+                held: n * (p.a as u64 + 5) + p.words as u64 + row.len() as u64,
             },
         })
     }
 
-    /// Every Token node once. Held: per word its use, address row and weight; the evidence distribution, its
+    /// Every Token node and its form once. Held: per word its use, form, address row and weight; the evidence distribution, its
     /// entropy terms, and an input row of up to twice the words.
     fn physical(&self, g: &Graph) -> Physical {
         let p = &*self.params;
         let n = g.token_nodes().len() as u64;
         Physical {
-            nodes_read: n + 1,
-            held: n * (p.a as u64 + 6) + 4 * p.words as u64,
+            nodes_read: 2 * n + 1,
+            held: n * (p.a as u64 + 7) + 4 * p.words as u64,
         }
     }
 
