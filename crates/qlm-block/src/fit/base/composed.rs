@@ -1,7 +1,7 @@
 //! The composed reads' fits as tasks of `qlm fit`: the reuse read, the clause read and the selected read, each over a
 //! frozen parent. A request names its task in the field [`TASK`]; the rest of it is the task's own request, read with
 //! that request's rules (unknown fields refused). A request without the field is a base fit or a recount, as before.
-use super::{Event, Refusal, Stage};
+use super::{capability, Event, Observer, Refusal, Stage};
 use crate::fit::{clauses, reuse, selected};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -18,6 +18,7 @@ pub enum Kind {
     ReuseRead,
     ClauseRead,
     SelectedRead,
+    Capability,
 }
 
 impl Kind {
@@ -25,6 +26,7 @@ impl Kind {
         match self {
             Self::ReuseRead => "reuse_read",
             Self::ClauseRead => "clause_read",
+            Self::Capability => "capability",
             Self::SelectedRead => "selected_read",
         }
     }
@@ -35,6 +37,7 @@ pub enum Composed {
     Reuse(reuse::Request),
     Clauses(clauses::Request),
     Selected(selected::Request),
+    Capability(capability::Request),
 }
 
 /// A composed fit, run and not yet saved.
@@ -42,6 +45,7 @@ pub enum Fitted {
     Reuse(reuse::Fitted),
     Clauses(clauses::Fitted),
     Selected(selected::Fitted),
+    Capability(Box<capability::Fitted>),
 }
 
 fn parse<T: serde::de::DeserializeOwned>(request: Value) -> Result<T, Refusal> {
@@ -61,6 +65,7 @@ impl Composed {
         Ok(Some(match kind {
             Kind::ReuseRead => Self::Reuse(parse(rest)?),
             Kind::ClauseRead => Self::Clauses(parse(rest)?),
+            Kind::Capability => Self::Capability(parse(rest)?),
             Kind::SelectedRead => Self::Selected(parse(rest)?),
         }))
     }
@@ -69,6 +74,7 @@ impl Composed {
         match self {
             Self::Reuse(_) => Kind::ReuseRead,
             Self::Clauses(_) => Kind::ClauseRead,
+            Self::Capability(_) => Kind::Capability,
             Self::Selected(_) => Kind::SelectedRead,
         }
     }
@@ -78,6 +84,7 @@ impl Composed {
         let (parent, id) = match self {
             Self::Reuse(r) => (&r.parent, &r.parent_id),
             Self::Clauses(r) => (&r.parent, &r.parent_id),
+            Self::Capability(r) => (&r.parent, &r.parent_id),
             Self::Selected(r) => (&r.parent, &r.parent_id),
         };
         json!({"task": self.kind().name(), "parent": parent, "parent_id": id})
@@ -97,6 +104,13 @@ impl Composed {
                 let progress = |s, p| report(Stage::ClauseRead(s), Event::Progress(p));
                 Fitted::Clauses(clauses::fit(r, cancel, &progress).map_err(Refusal::ClauseRead)?)
             }
+            Self::Capability(r) => {
+                let observer = Observer { cancel, report };
+                observer.start(Stage::Capability)?;
+                let f = capability::fit(r, cancel)?;
+                observer.done(Stage::Capability, f.record.clone());
+                Fitted::Capability(Box::new(f))
+            }
             Self::Selected(r) => {
                 Fitted::Selected(selected::fit(r, cancel).map_err(Refusal::SelectedRead)?)
             }
@@ -110,6 +124,7 @@ impl Fitted {
         match self {
             Self::Reuse(f) => f.save(out, engine, created).map_err(Refusal::ReuseRead),
             Self::Clauses(f) => f.save(out, engine, created).map_err(Refusal::ClauseRead),
+            Self::Capability(f) => f.save(out, engine, created).map_err(Refusal::Format),
             Self::Selected(f) => f.save(out, engine, created).map_err(Refusal::SelectedRead),
         }
     }
@@ -119,6 +134,7 @@ impl Fitted {
         match self {
             Self::Reuse(f) => json!({"read": f.read(), "fits": f.outcomes()}),
             Self::Clauses(f) => json!({"read": f.read(), "fits": f.estimates.outcomes()}),
+            Self::Capability(f) => f.record.clone(),
             Self::Selected(f) => json!({"read": f.read(), "fit": f.record()}),
         }
     }

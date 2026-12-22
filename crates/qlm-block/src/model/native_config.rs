@@ -262,6 +262,7 @@ mod tests {
                 crate::occurrence::FEATURE,
                 "exact-memory/1",
                 "mixture/1",
+                "capabilities/1",
                 "composition/1",
                 crate::clause_read::FEATURE,
                 crate::selected_read::FEATURE,

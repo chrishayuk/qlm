@@ -31,6 +31,7 @@ pub enum EntryPoint {
     ReuseTask,
     ClauseTask,
     SelectedTask,
+    CapabilityTask,
     FitCommand,
     /// The fit command over a finished checkpoint.
     RecountCommand,
@@ -43,6 +44,7 @@ impl EntryPoint {
         match self {
             Self::ReuseTask => "qlm fit, task reuse_read",
             Self::ClauseTask => "qlm fit, task clause_read",
+            Self::CapabilityTask => "qlm fit, task capability",
             Self::SelectedTask => "qlm fit, task selected_read",
             Self::FitCommand => "qlm fit",
             Self::RecountCommand => "qlm fit with a parent",
@@ -179,7 +181,7 @@ pub fn replace_native(
             parent.format_version()
         ));
     }
-    let a = replacement(parent, sections, provenance, None)?;
+    let a = replacement(parent, sections, provenance, None, true)?;
     let (Value::Object(config), Value::Object(mut prov)) = (&a.config, a.provenance) else {
         return bad("the assembled config or provenance is not an object");
     };

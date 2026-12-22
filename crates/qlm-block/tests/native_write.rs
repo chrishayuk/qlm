@@ -379,7 +379,7 @@ fn read_provenance() -> BTreeMap<String, Value> {
     NATIVE_READS
         .iter()
         .filter(|&&name| {
-            let absent = [qlm_block::occurrence::NAME, qlm_block::clause_read::NAME, qlm_block::selected_read::NAME];
+            let absent = ["capabilities", qlm_block::occurrence::NAME, qlm_block::clause_read::NAME, qlm_block::selected_read::NAME];
             !absent.contains(&name)
         })
         .map(|n| {
@@ -791,4 +791,67 @@ fn a_checkpoint_names_the_entry_point_that_wrote_it() {
     let first = EntryPoint::FitCommand.name();
     assert_eq!(step["recorded"][ENTRY_POINT], first);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn cumulative_program_fit_preserves_language_and_calls_the_parent() {
+    use qlm_block::fit::base::Task;
+    let dir = tmp("cumulative");
+    let m = with_roles(false, &[], 15);
+    let model = parts(&m);
+    let mut path = dir.join("base");
+    let sections = exact_sections(&m);
+    let language = composed(&m, sections.clone(), &model.vocab);
+    let mut id = write_with(&model, &sections, &path).unwrap();
+    let mut first = None;
+    for stage in 1..=2 {
+        let examples: Vec<_> = [(2, 5), (6, 1), (3, 8), (4, 3)]
+            .into_iter()
+            .map(|(a, b)| {
+                json!({
+                    "inputs":[[1,a],[2,b]],"memory":[],"output":a*stage+b,"budget":20,"size":1
+                })
+            })
+            .collect();
+        let ops = if stage == 1 {
+            json!(["SUB", "ADD"])
+        } else {
+            json!([])
+        };
+        let mut request = json!({"task":"capability","parent":path,"parent_id":id,
+          "search":{"frame":{"data":3,"constants":[]},"ops":ops,"read":false,"output":0,
+            "initial":examples,"pool":[],"terms":{"max_applications":2,"keep":"distinct","max_terms":500,"max_bytes":100000},
+            "plan":{"max_nodes":3,"max_expansions_per_query":10000,"max_steps_per_query":100000,
+              "max_rounds":4,"result_bits":128,"work_bits":256,"order":"reuse_first"}}});
+        let run = |r: &Value| {
+            Task::new(r.to_string().as_bytes(), &|| false)
+                .unwrap()
+                .fit(&|| false, &|_, _| {})
+        };
+        let fit = run(&request).unwrap();
+        let report = fit.report().unwrap();
+        assert_eq!(report["after"], stage);
+        if stage == 1 {
+            first = Some(report["id"].clone());
+        } else {
+            assert_eq!(report["dependencies"], json!([first]));
+        }
+        assert_eq!(run(&request).unwrap().report(), Some(report));
+        request["search"]["plan"]["max_expansions_per_query"] = json!(1);
+        assert!(run(&request).is_err());
+        request["parent_id"] = json!("wrong");
+        assert!(run(&request).is_err());
+        path = dir.join(stage.to_string());
+        id = fit.save(&path, ENGINE.into(), CREATED).unwrap();
+        let ck = Checkpoint::open(&path).unwrap();
+        assert_eq!(ck.id, id);
+        let back = Sections::from_checkpoint(&ck).unwrap();
+        let lib = back.capabilities.as_ref().unwrap();
+        assert_eq!(lib.len(), stage as usize);
+        assert!(lib
+            .ids()
+            .any(|i| json!(i.to_string()) == first.clone().unwrap()));
+        let base = Model::from_checkpoint_base_only(&ck).unwrap();
+        assert_eq!(composed(&base, back, &ck.vocab), language);
+    }
 }

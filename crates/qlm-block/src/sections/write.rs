@@ -82,7 +82,7 @@ pub fn replace(
     by: EntryPoint,
     created: &str,
 ) -> Result<String> {
-    let parts = replacement(parent, sections, provenance, label)?;
+    let parts = replacement(parent, sections, provenance, label, false)?;
     save(parts, &parent.vocab, by, out, created)
 }
 
@@ -95,6 +95,7 @@ pub(super) fn replacement(
     sections: &Sections,
     provenance: &BTreeMap<String, Value>,
     label: Option<&str>,
+    native: bool,
 ) -> Result<Assembled> {
     if sections.occurrences.is_some() || sections.clauses.is_some() || sections.selected.is_some() {
         return bad(NATIVE_ONLY);
@@ -103,7 +104,11 @@ pub(super) fn replacement(
         return bad("no sections to replace");
     }
     let mut merged = Sections::from_checkpoint(parent)?;
-    if merged.occurrences.is_some() || merged.clauses.is_some() || merged.selected.is_some() {
+    // A native copy can retain existing native reads verbatim. Replacing
+    // those reads still needs their dedicated composition checks above.
+    if !native
+        && (merged.occurrences.is_some() || merged.clauses.is_some() || merged.selected.is_some())
+    {
         return bad(NATIVE_ONLY);
     }
     merged.model = super::ModelSections::from_checkpoint(parent)?;

@@ -28,6 +28,7 @@ pub enum Refusal {
     /// A composed read's fit refused ([`super::composed`]).
     ReuseRead(crate::fit::reuse::Refusal),
     ClauseRead(crate::fit::clauses::Refusal),
+    Capability(String),
     SelectedRead(crate::fit::selected::Refusal),
 }
 
@@ -48,6 +49,7 @@ impl std::fmt::Display for Refusal {
             Self::Format(e) => write!(f, "{e}"),
             Self::ReuseRead(e) => write!(f, "reuse_read: {e}"),
             Self::ClauseRead(e) => write!(f, "clause_read: {e}"),
+            Self::Capability(e) => write!(f, "capability: {e}"),
             Self::SelectedRead(e) => write!(f, "selected_read: {e}"),
         }
     }
