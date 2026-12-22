@@ -27,8 +27,17 @@ impl NumericStep {
             None => "start",
             Some(n) if g.token(n).is_some_and(|t| t as u32 == self.end) => "end",
             Some(n) if self.spell.token_word(g, n).is_some() => "spelled",
-            Some(_) if self.is_number(&words[words.len() - 1])? => "number",
-            Some(_) => "word",
+            Some(n) => {
+                let id = g
+                    .token(n)
+                    .and_then(|id| usize::try_from(id).ok())
+                    .ok_or("missing Token for lexical class")?;
+                if self.vocabulary.number(id)? {
+                    "number"
+                } else {
+                    "word"
+                }
+            }
         };
         let said = (QuantityTypes::lookup(g)).map_or(0, |t| {
             let nodes = g.token_nodes();

@@ -109,16 +109,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             RowPositions::All => Ok(true),
             RowPositions::Words(w) => Ok(w.contains(&numeric.words(&self.doc.graph()).len())),
             RowPositions::Numbers => {
-                let word = match (&self.spell, ids[t]) {
+                let spelling = match (&self.spell, ids[t]) {
                     (Some(s), y) if y == s.vocab().spell_id() => {
                         match s.vocab().pieces(&ids[t..]).first() {
-                            Some(crate::spell::Piece::Spelled(w)) => w.clone(),
+                            Some(crate::spell::Piece::Spelled(w)) => Some(w.clone()),
                             _ => return Ok(false),
                         }
                     }
-                    (_, y) => numeric.base_word(y).unwrap_or_default(),
+                    _ => None,
                 };
-                numeric.is_number(&word)
+                numeric.target_number(ids[t], spelling.as_deref())
             }
         }
     }

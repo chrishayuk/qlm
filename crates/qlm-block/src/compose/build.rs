@@ -65,18 +65,17 @@ impl Composition {
         let mut read_policy = read_policy;
         let mut numeric = None;
         for c in &self.top {
-            let base_words = self.word_index.clone().expect("checked");
+            let vocabulary = self.word_index.clone().expect("checked");
             let own = || Some(Box::new(TemplateScorer::new(self.data.scorer.clone()?)) as _);
             let p: Box<dyn ReadPolicy> = (read_policy.take().or_else(own))
                 .ok_or("the numeric read needs a derivation policy")?;
-            let step = NumericStep::new(
+            let step = NumericStep::from_vocabulary(
                 c.clone(),
                 self.data.numeric.clone().expect("checked"),
                 spell
                     .clone()
                     .expect("checked: the numeric read needs spell"),
-                base_words,
-                self.data.words.clone().expect("checked"),
+                vocabulary,
                 end,
                 self.slot_step.is_some(),
             )?;

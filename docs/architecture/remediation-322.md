@@ -389,7 +389,7 @@ a release timing change nor a bound on the entire operation.
 | Mixtures | 8 | 8 | None |
 | Copy or reuse | 5 | 5 | None |
 | Fitting | 6 | 4 | B4.3 and B4.4 |
-| Transitional | 10 | 10 | None |
+| Transitional | 10 | 9 | B5.4 |
 
 These are proposals. Count B4.4 until the reviewer accepts the common
 driver despite the distinct directions. No credit is claimed for sharing
@@ -543,13 +543,48 @@ extended input, distinct unresolved forms and detached edges.
 | 1 | E3 opt-in | Single graph source for the gate features, including a missing-feature refusal and intervention test. |
 | 2 | ReadPath::Array | Retain the array reference only in independent tests after all live callers use budgeted token graphs. |
 | 3 | Source::Text | Closed segments must have recorded mentions or explicit pending state. Open segments need bounded provisional evidence. Exercise budget, boundary and edit cases. |
-| 4 | Single-word number test | Separate observed features from diagnostics of an unobserved target. Drive the former by graph evidence. Keep the latter out of prediction. |
+| 4 | Single-word number test | Proposed retirement. The observed Token addresses a lexical class in the frozen word index. Only the reporting filter examines a future spelling. |
 | 5 | Story arrays | Recover sentence membership, origins and decayed evidence from edited graph state. Compare history rebuilds. |
 | 6 | Sentence arrays | Replace positional state as an authority. Check both exact unedited parity and intervention dependence. |
 | 7 | Discarded distribution region | Prove retained consumers can address needed state after the region closes, with no dangling endpoints or uncontrolled growth. |
 | 8 | Standalone slot, spelling and value sessions | Collapse duplicate state transitions into ordinary session operations. Test partial words, repeated mentions and budget failure. |
 | 9 | Copy-read/1 fallback | The missing provenance field denotes the historical fitting semantics. Do not rewrite old model data or silently assign the current meaning. Require explicit migration or refusal before removing the fallback. |
 | 10 | Two occurrence forms | Same dependency as B3.3. A single section name does not retire a second interpreter. |
+
+### B5.4 removal of the live single-word parse
+
+At `dfa63ca2`, E3 called `NumericStep::is_number` on the last string
+of the word stream. That created a second text frame, tokenised it,
+parsed mentions and built records during prediction. The target filter
+used the same entry. Both the entry and this extra frame are gone.
+
+The composition's immutable vocabulary now owns both directions of
+the word index and a lexical class for each base id. Construction uses
+the existing segment reader and question filter with this model's
+lexicon, tokenisation and arithmetic limits. The single lexical item
+is its own question segment. This is a lexical feature only. It makes
+no assertion about the word's role, referent or value in context.
+The newest Token addresses the index directly. END takes precedence
+over a completed spelling. The spelling takes precedence over the
+base id. No optional Form edit changes the Token's observed id.
+An absent or invalid Token cannot supply a class.
+
+Preparation scans the vocabulary once per composition, including for
+models requesting only diagnostics. It shares one number-word map
+across the scan. Storage adds one bool per base id plus any per-id
+errors, shared across sessions and replay. Preparation does not reject
+an unused class on a scaling error. Reading that id returns the error.
+The report-only `RowPositions::Numbers` can still parse a future spelling
+with no base id. Prediction never calls that filter.
+
+Run `cargo test -p qlm-block --test address_gate --test compose_numeric`.
+The live K test checks both skip policies, open segments, a multi-piece
+word, a word after a question outside the frame, spelling and END.
+An open-sentence edit and a transition-count change refuse. A legal
+Token edit outside the frame changes the key and weight and matches
+fresh execution and replay. Detaching a Form alone retains the lexical
+key. B5.1, B5.3 and LI-3 remain open. The implementation changes no
+checkpoint, addressing feature family or budget.
 
 ### DB-46 and the boundary of B5.2/5/6
 

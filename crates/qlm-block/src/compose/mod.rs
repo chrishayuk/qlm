@@ -127,7 +127,6 @@ use crate::route::Policy;
 use crate::slots::{ReadTables, SlotConfig};
 use crate::spell::{CharNgram, SpellVocab};
 use crate::token_graph;
-use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -169,7 +168,7 @@ pub struct Composition {
     v1: usize,
     /// Built once and shared by the sessions: the base words' index (the end token is no word a
     /// read can say), and the stages above the open vocabulary's settings.
-    word_index: Option<Arc<HashMap<String, u32>>>,
+    word_index: Option<Arc<numeric_step::Vocabulary>>,
     top: Vec<Arc<NumericReadConfig>>,
     /// The mask evidence term (configuration and mask), built once.
     evidence: Option<Arc<MaskEvidence>>,
@@ -400,14 +399,20 @@ impl Composition {
         };
         let vocab = spell_step.as_ref().map(|s| s.vocab().clone());
         let end = config.end;
-        let word_index = data.words.as_ref().map(|w| {
-            Arc::new(
-                w.iter()
-                    .enumerate()
-                    .filter(|&(i, _)| i as u32 != end)
-                    .map(|(i, w)| (w.clone(), i as u32))
-                    .collect(),
-            )
+        let word_index = config.top.first().map(|TopStageConfig::Numeric(cfg)| {
+            let words = data.words.as_ref().expect("checked");
+            let ids = words
+                .iter()
+                .enumerate()
+                .filter(|&(i, _)| i as u32 != end)
+                .map(|(i, w)| (w.clone(), i as u32))
+                .collect();
+            Arc::new(numeric_step::Vocabulary::new(
+                words.clone(),
+                Arc::new(ids),
+                cfg,
+                &data.numeric.as_ref().expect("checked").lexicon,
+            ))
         });
         let top = (config.top.iter())
             .map(|t| match t {

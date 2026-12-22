@@ -27,6 +27,12 @@ pub struct Mention {
     pub skip_in_question: bool,
 }
 
+impl Mention {
+    pub(crate) fn in_frame(&self, in_question: bool) -> bool {
+        !in_question || !self.skip_in_question
+    }
+}
+
 /// The mentions of one segment's tokens, in order. The segment is one sentence or a piece of one: no sentence is split
 /// here, and no question filter is applied (that is the frame's). A scaled value the ALU refuses is not a mention;
 /// any other failure of the scaling is an error, not a dropped number.
@@ -35,11 +41,25 @@ pub fn parse_segment<S: AsRef<str>>(
     lex: &QuantityLexicon,
     alu: &Alu,
 ) -> Result<Vec<Mention>, String> {
+    parse_with(
+        tokens,
+        lex,
+        alu,
+        &NumberWords::new(lex.number_words.clone()),
+    )
+}
+
+/// Share the frozen number-word map across all rows of a vocabulary.
+pub(crate) fn parse_with<S: AsRef<str>>(
+    tokens: &[S],
+    lex: &QuantityLexicon,
+    alu: &Alu,
+    words: &NumberWords,
+) -> Result<Vec<Mention>, String> {
     let s: Vec<&str> = tokens.iter().map(|t| t.as_ref()).collect();
-    let words = NumberWords::new(lex.number_words.clone());
     let stripped: Vec<&str> = s.iter().map(|t| strip(t, &lex.prefixes)).collect();
     let mut out = Vec::new();
-    for (j, value) in locate(&stripped, &words, lex.max_chars) {
+    for (j, value) in locate(&stripped, words, lex.max_chars) {
         let word = lex.number_words.contains_key(s[j]);
         let value = match s.get(j + 1).and_then(|n| lex.scale_after.get(*n)) {
             Some(f) => match try_apply(AluOp::Mul, &value, f, alu)? {
@@ -87,7 +107,7 @@ pub fn frame_records(segments: &[FrameSegment], lex: &QuantityLexicon) -> Vec<Fr
     let mut out = Vec::new();
     for (si, s) in segments.iter().enumerate() {
         for (mi, m) in s.mentions.iter().enumerate() {
-            if Some(si) == q && m.skip_in_question {
+            if !m.in_frame(Some(si) == q) {
                 continue;
             }
             out.push(FrameRecord {
