@@ -453,6 +453,32 @@ This removes independent application code. The strict inventory still
 counts eight policies pending independent review of their remaining
 semantic differences and frozen parity.
 
+### One support for observation, application and likelihood (B2.6/8)
+
+At `7dbc9f35`, Reuse built a candidate partition to decide whether to
+make gate inputs. Its private `combine` then prepared the same partition
+a second time from a separately supplied row. Evidence scored the same
+candidates again. Fitting computed its own allocation of member and
+outside mass.
+
+Engine removed `Branches::of` and `Reuse::combine`. Selection captures
+the ordered scores and protected outcomes against one borrowed row.
+The graph observation and prediction use that same partition. The
+selected read supplies weighted member terms directly. The fitted
+likelihood and calibration consume the same allocation as prediction.
+Only the observed conditional normaliser is evaluated on a fit hit.
+Check `fit_and_prediction_assign_the_same_mass_with_their_original_rounding`,
+`protection_and_empty_mass_precede_gate_validation`, `reuse_fit` and
+the closed-gate witness edit. Compare the parent's fixed-weight losses,
+gate credit, candidate evidence and both intermediate and final rows.
+
+This deletes a repeated decision and a separate fit calculation. It
+does not eliminate the learned odds or the fixed-mass constraint.
+B2.6 may transfer mass to a complement, including for one member.
+B2.8 preserves member mass, skips a singleton and can subsequently offer
+global evidence. Only the learned partition requires sorted in-range
+members. Keep both policies in the strict count.
+
 ## B3. Copy and reuse
 
 | ID | Source | What is still distinct |

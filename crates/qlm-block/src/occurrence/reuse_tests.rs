@@ -496,13 +496,14 @@ fn a_changed_source_can_leave_the_distribution_unchanged_when_the_gate_is_closed
     r.paths[0].weight = 1.;
     let before = r.read(&d.graph(), &base()).unwrap();
     assert!(before.gate.is_none());
+    let original = r.predict(&d.graph(), &base()).unwrap();
     let witness = before.candidates[2].run.witness.unwrap();
     link_form(&mut d.graph_mut(), witness, false).unwrap();
     let after = r.read(&d.graph(), &base()).unwrap();
     assert_ne!(before.candidates[2].run, after.candidates[2].run);
     assert_eq!(
-        bits(&r.combine(&base(), &before).unwrap()),
-        bits(&r.combine(&base(), &after).unwrap())
+        bits(&original),
+        bits(&r.predict(&d.graph(), &base()).unwrap())
     );
 }
 

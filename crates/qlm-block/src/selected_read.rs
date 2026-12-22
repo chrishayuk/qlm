@@ -108,7 +108,7 @@ impl Support<'_> {
     /// Inspect the local decision on the caller's input row. Does not run
     /// generation, choose a token or repeat the membership traversal.
     pub fn decision(&self, base: &[f64]) -> Result<Decision, ReadError> {
-        let mixed = self.read.redistribute(base, &self.eligible)?;
+        let mixed = self.read.member_row(base, &self.eligible)?;
         let mut strength = None;
         let output = self
             .read
@@ -266,18 +266,20 @@ impl SelectedRead {
             return Err("selected read row width".into());
         }
         let found = self.found(g)?;
-        Ok((self.redistribute(base, &found)?, found))
+        Ok((self.member_row(base, &found)?, found))
     }
 
-    fn redistribute(&self, base: &[f64], found: &[(u32, f64)]) -> Result<Vec<f64>, ReadError> {
+    fn member_row(&self, base: &[f64], found: &[(u32, f64)]) -> Result<Vec<f64>, ReadError> {
         if base.len() != self.width {
             return Err("selected read row width".into());
         }
         let beta = self.word.weight / self.word.scale;
-        let members: Vec<(usize, f64)> = (found.iter().copied())
-            .map(|(word, w)| (word as usize, beta * w.ln()))
-            .collect();
-        crate::cycle::Selection::redistribute(base, &members, None).map_err(ReadError::Selection)
+        let scores = found
+            .iter()
+            .map(|&(word, w)| (word as usize, beta * w.ln()));
+        crate::cycle::Selection::support(base, scores, None)
+            .and_then(|support| crate::cycle::Selection::partition(support, None))
+            .map_err(ReadError::Selection)
     }
 
     /// Redistribute eligible mass, then apply the optional global contribution.

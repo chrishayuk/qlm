@@ -11,7 +11,7 @@
 use super::gate::{Input, Position};
 use super::witness::sequence;
 use super::{ReadError, NAME};
-use crate::cycle::selection::Branches;
+use crate::cycle::selection::{Branches, Partition};
 use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::Rows;
 use qlm_program::capability::Id;
@@ -363,6 +363,14 @@ impl Reuse {
     /// The document's distinct words, and what the gate sees. A word outside the vocabulary is no outcome, so never
     /// a candidate.
     pub fn read(&self, g: &Graph, base: &[f64]) -> Result<Reading, ReadError> {
+        self.prepare(g, base).map(|(found, _)| found)
+    }
+
+    fn prepare<'a>(
+        &self,
+        g: &Graph,
+        base: &'a [f64],
+    ) -> Result<(Reading, Partition<'a>), ReadError> {
         if base.len() != self.width || self.rarity.len() != self.width {
             return Err("reuse row or rarity width".into());
         }
@@ -441,59 +449,66 @@ impl Reuse {
             });
         }
         candidates.sort_by_key(|c| c.word);
-        let members: Vec<usize> = candidates.iter().map(|c| c.word as usize).collect();
-        let branches = Branches::of(base, &members, &self.kept());
-        let gate = branches.open().then(|| {
+        let scores = candidates
+            .iter()
+            .map(|c| (c.word as usize, total(&self.paths, &c.values)));
+        let inputs = |native_odds| {
             let at = Position {
-                native_odds: branches.odds(),
+                native_odds,
                 distinct_words,
                 in_sentence: at.length - begins,
                 longest_run: longest,
             };
             let value = |w: &Weighted<Input>| w.evidence.value(&at) / w.scale;
-            self.gate.iter().map(value).collect()
-        });
-        Ok(Reading {
-            candidates,
-            unresolved,
-            branches,
-            distinct_words,
-            gate,
-        })
-    }
-
-    fn combine(&self, base: &[f64], found: &Reading) -> Result<Vec<f64>, ReadError> {
-        let Some(gate) = &found.gate else {
-            return Ok(base.to_vec());
+            self.gate.iter().map(value).collect::<Vec<_>>()
         };
-        let score = |c: &Candidate| (c.word as usize, total(&self.paths, &c.values));
-        let members: Vec<_> = found.candidates.iter().map(score).collect();
-        let odds = total(&self.gate, gate);
-        crate::cycle::Selection::redistribute(base, &members, Some((odds, &self.kept())))
-            .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))
+        let support = crate::cycle::Selection::support(base, scores, Some(&self.kept()))
+            .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))?;
+        let branches = support.branches();
+        let gate = branches.native_odds().map(inputs);
+        Ok((
+            Reading {
+                candidates,
+                unresolved,
+                branches,
+                distinct_words,
+                gate,
+            },
+            support,
+        ))
     }
 
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
-        self.combine(base, &self.read(g, base)?)
+        let (found, support) = self.prepare(g, base)?;
+        let odds = found.gate.as_ref().map(|v| total(&self.gate, v));
+        crate::cycle::Selection::partition(support, odds)
+            .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))
     }
 
     /// The row, the gate's contributions, and which uses gave each candidate which contribution.
     pub(crate) fn evidence(&self, g: &Graph, base: &[f64]) -> Result<(Vec<f64>, Value), ReadError> {
-        let found = self.read(g, base)?;
-        let row = self.combine(base, &found)?;
+        let (found, support) = self.prepare(g, base)?;
+        let odds = found.gate.as_ref().map(|v| total(&self.gate, v));
         let gate = found.gate.as_ref().map(|values| {
-            json!({"log_odds": total(&self.gate, values), "terms": terms(&self.gate, values),
-                "base_log_odds": found.branches.odds(), "distinct_words": found.distinct_words,
+            json!({"log_odds": odds, "terms": terms(&self.gate, values),
+                "base_log_odds": found.branches.native_odds(), "distinct_words": found.distinct_words,
                 "beyond_fit": found.distinct_words > self.fitted_words})
         });
-        let candidate = |c: &Candidate| {
+        let candidate = |(c, &(_, score)): (&Candidate, &(usize, f64))| {
             let run = (self.reads_runs()).then(|| {
                 json!({"length": c.run.length, "crosses_end": c.run.crosses_end, "witness": c.run.witness})
             });
             json!({"word": c.word, "form": c.form, "witnesses": c.witnesses, "run": run,
-                "score": total(&self.paths, &c.values), "terms": terms(&self.paths, &c.values)})
+                "score": score, "terms": terms(&self.paths, &c.values)})
         };
-        let candidates: Vec<Value> = found.candidates.iter().map(candidate).collect();
+        let candidates: Vec<Value> = found
+            .candidates
+            .iter()
+            .zip(support.scores())
+            .map(candidate)
+            .collect();
+        let row = crate::cycle::Selection::partition(support, odds)
+            .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))?;
         Ok((
             row,
             json!({"form": FORM, "gate": gate, "candidates": candidates, "unresolved": found.unresolved}),

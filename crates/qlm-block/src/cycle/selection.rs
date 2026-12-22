@@ -71,7 +71,7 @@ use qlm_wgraph::{Graph, NodeKind};
 pub(crate) use reduction::{
     add_dense, normalise_log, normalise_masked, normalise_with_prior, Reduction,
 };
-pub(crate) use two_step::{log_shares, Branches};
+pub(crate) use two_step::{log_shares, Branches, Partition};
 
 /// The names of the selection's graph types (the strings the quantity graph has always used).
 pub mod names {
