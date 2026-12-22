@@ -20,6 +20,7 @@ extend_test "$root/tests/address_gate.rs" kind
 extend_test "$root/tests/address_gate.rs" mass
 extend_test "$root/src/occurrence/reuse_tests.rs" runs
 extend_test "$root/src/occurrence/reuse_tests.rs" reuse
+extend_test "$root/src/occurrence/reuse_tests.rs" bridge
 extend_test "$root/src/clause_read/tests.rs" selected
 extend_test "$root/src/cycle/selection/two_step.rs" branches
 extend_test "$root/src/fit/reuse/loss.rs" loss
@@ -30,14 +31,14 @@ for pass in first repeat; do
     tail -30 "$out/$pass.log" >&2
     exit 1
   }
-  sed -E 's/^test [^ ]+ \.\.\. //' "$out/$pass.log" | grep -E '^B[0-9]+ ' > "$out/$pass.rows"
+  sed -E 's/^test [^ ]+ \.\.\. //' "$out/$pass.log" | grep -E '^(B[0-9]+|RULES) ' > "$out/$pass.rows"
 done
 cd "$out"
 cmp first.rows repeat.rows
-for pair in B2:192 B26:480 B28:84 B3:16 B4:75 B5:33; do
+for pair in B2:192 B26:480 B28:84 B3:16 B4:75 B5:33 RULES:24; do
   name=${pair%:*}
   grep "^$name " first.rows > "$name.rows"
   test "$(wc -l < "$name.rows")" -eq "${pair#*:}"
 done
-shasum -a 256 B*.rows
+shasum -a 256 B*.rows RULES.rows
 shasum -a 256 -c "$here/baseline.sha256"
