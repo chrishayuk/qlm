@@ -368,3 +368,28 @@ fn a_substituted_value_is_recorded_as_unverified_native() {
         .unwrap();
     assert_eq!(g.provenance(n).unwrap().mode, Mode::UnverifiedNative);
 }
+
+#[test]
+fn growing_attributes_preserves_order_replacement_and_index() {
+    let mut g = graph();
+    let a = g.add_node(NodeKind::Quantity, prov("a")).unwrap();
+    let b = g.add_node(NodeKind::Quantity, prov("b")).unwrap();
+    let keys: Vec<_> = (0..32).map(|i| g.types.id(&format!("test_{i}"))).collect();
+    let rev = g.mutation_revision();
+    for (i, &t) in keys.iter().enumerate() {
+        g.set_attr(b, t, int(i as i64)).unwrap();
+        g.set_attr(a, t, int(i as i64)).unwrap();
+        // Replace the first attribute after each growth boundary.
+        g.set_attr(a, keys[0], int(-1 - i as i64)).unwrap();
+        assert_eq!(g.with_attr(keys[0], &int(0)), [b]);
+        assert_eq!(g.with_attr(keys[0], &int(-1 - i as i64)), [a]);
+        if i > 0 {
+            assert!(g.with_attr(keys[0], &int(-(i as i64))).is_empty());
+        }
+        for (j, &k) in keys[..=i].iter().enumerate().skip(1) {
+            assert_eq!(g.attr(a, k), Some(&int(j as i64)));
+            assert!(g.matching_nodes(k, &int(j as i64)).eq([a, b]));
+        }
+    }
+    assert_eq!(g.mutation_revision() - rev, 3 * keys.len() as u64);
+}

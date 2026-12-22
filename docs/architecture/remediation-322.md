@@ -332,6 +332,53 @@ attribute on unresolved Tokens only, spelled identity and replay.
 Require independent verification before retiring DB-46. This deletion
 does not remove array-mode execution or the story and sentence histories.
 
+### Capacity of the shared attribute map
+
+A standalone Token with an unresolved cause has one attribute. Reserve
+one entry on the first insertion in the existing ordered map. More keys
+grow the same map normally. The attribute index, replacement semantics
+and mutation clock are unchanged. The test
+`growing_attributes_preserves_order_replacement_and_index` checks 32 keys
+and rewrites the first key after each insertion.
+
+The following are paired observations on macOS against 98d50b76. Each
+cell reports the median of six fresh processes, with three repetitions
+of parent, child, child, parent. Both release builds used identical
+features. For each pair every token, cause and mutation count matched.
+Document runs check edge counts. The attribute runs check all indexed
+answers against insertion positions. Measurements include concurrent
+build activity. Times describe this run only.
+
+| Fixture | Parent peak RSS, bytes | Child peak RSS, bytes | Parent µs | Child µs |
+|---|---:|---:|---:|---:|
+| 4096 document Tokens | 10264576 | 9568256 | 118240 | 117866.5 |
+| 8192 document Tokens | 18759680 | 17317888 | 480120 | 485739.5 |
+| 16384 Tokens, one field | 29319168 | 26394624 | 11802 | 11092.5 |
+| Two fields | 29655040 | 29663232 | 12947 | 13450.5 |
+| Three fields | 30023680 | 29990912 | 15607.5 | 15413.5 |
+| Five fields | 37830656 | 37871616 | 21904 | 21069.5 |
+| Twelve fields | 53379072 | 53379072 | 40121 | 40190.5 |
+
+The extra growth can cost time on multi-field nodes. The 8192-token
+peak fell by 7.7% from the parent. Delivery measured 15958016 bytes on
+12d2b5fb in a separate run before recording standalone causes. The cost
+of the evidence remains open. Document append also still validates the
+entire sequence each time, giving quadratic total work.
+
+For each checkout, use a separate target directory and the same benchmark
+source from this change. Run `document` with 4096 and 8192, then
+`attributes` with 16384 and field counts 1, 2, 3, 5 and 12.
+
+```sh
+perl -e 'alarm 1200; exec @ARGV' cargo build --release --locked -p qlm-block -p qlm-wgraph -p qlm-alu
+r=${CARGO_TARGET_DIR:-target}/release
+perl -e 'alarm 120; exec @ARGV' rustc --edition=2021 -O --cfg standalone --cfg materialise \
+  "$bench" -L dependency="$r/deps" --extern qlm_block="$r/libqlm_block.rlib" \
+  --extern qlm_wgraph="$r/libqlm_wgraph.rlib" --extern qlm_alu="$r/libqlm_alu.rlib" -o "$r/space"
+perl -e 'alarm 45; exec @ARGV' /usr/bin/time -l "$r/space" 8192 document
+perl -e 'alarm 45; exec @ARGV' /usr/bin/time -l "$r/space" 16384 attributes 2
+```
+
 ## Remaining deletions and compatibility boundaries
 
 Engine owns these implementation exits. Delivery verifies each source

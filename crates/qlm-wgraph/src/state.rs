@@ -310,7 +310,14 @@ impl Graph {
                 }
             }
         }
-        if let Some(old) = self.nodes[n].attrs.insert(t, v.clone()) {
+        // A Token with only its unresolved cause needs one attribute.
+        // Reserve that one entry without rounding the value array up
+        // to the hash table capacity. Additional entries grow normally.
+        let attrs = &mut self.nodes[n].attrs;
+        if attrs.is_empty() {
+            attrs.reserve_exact(1);
+        }
+        if let Some(old) = attrs.insert(t, v.clone()) {
             if let Some(set) = self
                 .state
                 .attr_index
