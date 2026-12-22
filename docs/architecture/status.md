@@ -189,7 +189,7 @@ The integrated base-4 qualification included 301 arithmetic and 41 story crossch
 
 | order | PR | what the code now does | what it does not do |
 |---|---|---|---|
-| 1 scoring evidence | #195 | `quantity::scorer::Evidence`: one arithmetic for a derivation's score and its terms, checked bit for bit (`Evidence::check`). `ReadPolicy::evidence`; `invoke_rows` with `EvidenceCaps` (req 40) and a typed `RowsRefusal` | A caller policy (including `PyReadPolicy`) gives no terms and is refused. Refusals become strings at the Python edge |
+| 1 scoring evidence | #195 | `quantity::scorer::Evidence`: one arithmetic for a derivation's score and its terms, checked bit for bit (`Evidence::check`). `ReadPolicy::evidence`; `invoke_rows` with `EvidenceCaps` (req 40) and a typed `RowsRefusal` | A caller policy in a Rust fixture gives no terms and is refused. Refusals become strings at the Python edge |
 | 2 admission | #196 | One admission routine (`qlm_synth::compose::admission::admit`): canonicalise, verify by `exec` on the caller's cases, commit only if valid. `from_program` and Python `promote_program` record acquisition provenance (`provenance_id`), checked on load. `write_sections(numeric_read=, replace=True)` names capability ids, resolved against the library; dangling ids are a typed `NumericConfigError` | The acquisition record is the caller's statement. Admission is a functional test, not formal verification |
 | 3 historical evidence | #197, #204 | `ComposedSession::evidence(position)` replays the prefix into a disposable graph and reports each step's terms; `next_with_evidence()` observes the ordinary live read with no replay (Python both). Block, story, numeric (engine policy), copy, exact and evidence-read terms are checked bit for bit | See "Traceability gaps" below |
 | 4 addressing | #198 | One policy module (`qlm_wgraph::policies`: `Bilinear`, `Typed`, bounded `Walk`, `Preceding` for the exact memory's context) for the composed reads. Effects bind a number to its graph node (`EffectNumber::Node`) and record `derived_from`. Proposal and application share one operand check | Mask evidence, the evidence read, the counted gate and address table, comparison and both question-frame finders are not `Address` implementations. Story addressing (A4) is open |
@@ -210,7 +210,7 @@ Also on main since 13 December, and stale in the sections below:
   `check_indexes`). On the graph path, first-pass states and role filters are node rows.
 - **Every composed step runs on the cycle.** This includes spelling and the numeric read (`StepOperator::Spell`,
   `StepOperator::Numeric`), and numeric derivations run on `run_cycle` (T1.2c).
-- **A native read policy.** `TemplateScorer` implements `ReadPolicy`. `PyReadPolicy` remains an option.
+- **A native read policy.** `TemplateScorer` implements `ReadPolicy`. composed Python sessions require the native scorer.
 - **Contracts on Capability-node and invoke candidates.** They are checked (`ModelLibrary::under_contracts`). A
   numeric read with no ALU operations derives through its capabilities or not at all (tested). There is no named
   acquired-only mode.
@@ -597,7 +597,7 @@ Retired from the addressing drift (2026-12-08, exact parity, every fixture uncha
     - value-gate counts (`numread.build_stats`, consumed by `CountedGate`)
     - Boolean answer-table counts (`boolread.stats`, consumed by `AnswerTable`)
     - EM mixture weight `lam_em` (`state_em.py`)
-    - operation-selector templates and weights (the native `TemplateScorer` implements `ReadPolicy` and consumes them; `PyReadPolicy` remains an option)
+    - operation-selector templates and weights (the native `TemplateScorer` implements `ReadPolicy` and consumes them; composed Python sessions require the native scorer)
 - **Intentional changes.** A new mechanism or a research decision, each needing its own evaluation.
   - **Statistical addressing of computed results.** `set_features` / `LiftTyped` exist, but no stage writes features
     on Goal, Result or Quantity nodes. The Boolean read's status is not written to the graph. Choosing the features

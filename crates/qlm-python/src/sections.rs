@@ -320,6 +320,16 @@ impl PyCheckpointSections {
         })
     }
 
+    /// Compare independently built open-vocabulary stages in the checkpoint vocabulary.
+    /// Composition::to_sections excludes the model and policy sections. The
+    /// caller must check those separately. No session or parameter export.
+    fn _same_stages(&self, py: Python<'_>, other: &PyComposition) -> PyResult<bool> {
+        let loaded = self.composed(py)?;
+        let text = &self.s.spell.as_ref().ok_or_else(|| absent("spell"))?.text;
+        let stages = |c: &PyComposition| c.inner.to_sections(&self.vocab, text).map_err(err);
+        Ok(stages(&loaded)? == stages(other)?)
+    }
+
     /// The read policy section: {"name", "description", "params": {name: array}}, or None.
     fn read_policy<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
         let Some(p) = &self.s.read_policy else {

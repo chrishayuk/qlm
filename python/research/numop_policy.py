@@ -8,17 +8,15 @@ Depth 0 and 1 features are numop's own (Doc.candidates); a depth-k item's featur
 numop's Doc.extend for the same structure (the item it extends, the operation, the record and the
 order), built with numop's helper functions as in its frozen revision (fec6c71).
 
-As a registered policy (``register()``; name NAME): a checkpoint's read_policy section holds its parameters (θ, W, and
-the word classes and embedding its features read) and DESCRIPTION; ``factory`` builds the scorer from them. What stays
-here, research-side: the feature extraction (numop.parse, numop.Doc: tokens, records, units, subjects, the feature
-templates and their hashing) and this adapter. Everything numeric it reads comes from the checkpoint.
+The historical parameters remain inspectable. The isolated derivation
+comparison uses numop_policy directly. No model session can register it.
 """
 import hashlib
 import itertools
 import os
 import sys
 
-# numop.py at its frozen revision fec6c71: the sha256 nr7-em.FROZEN.sha256 records for v6/numop.py (checked by register())
+# numop.py at its frozen revision fec6c71: the sha256 nr7-em.FROZEN.sha256 records for v6/numop.py
 NUMOP_SHA256 = "49ddedab9bd435b71a82d6ac919b39267ce70ad22a5013f84b0b3238d4617630"
 
 
@@ -45,6 +43,9 @@ def _numop():
 
 
 numop = _numop()
+with open(numop.__file__, "rb") as source:
+    if hashlib.sha256(source.read()).hexdigest() != NUMOP_SHA256:
+        raise RuntimeError("historical selector differs from its frozen source")
 
 SYM = {"ADD": "+", "SUB": "-", "MUL": "*", "DIV": "/"}
 
@@ -88,7 +89,7 @@ def numop_policy(doc, theta, W):
     return policy
 
 
-# --- the policy as checkpoint data (a read_policy section) and its registration by name
+# --- the policy as checkpoint data (a read_policy section) for historical verification
 
 NAME = "numop/fec6c71"  # numop.py at its frozen revision (nr7-em.FROZEN.sha256)
 
@@ -138,35 +139,3 @@ def params(model_path, vocab):
     if X.shape[0] != len(v):
         raise ValueError(f"embedding rows {X.shape[0]} for {len(v)} words")
     return {"theta": theta, "w": W, "word_classes": cls.astype(np.float64), "word_embedding": X.astype(np.float64)}
-
-
-def factory(params, description, vocab):
-    """The registered policy: numop's scorer with the checkpoint's parameters. numop's word tables are set from them, so
-    numop reads no file."""
-    import numpy as np
-    cls = params["word_classes"]
-    if not np.array_equal(cls, np.round(cls)):
-        raise ValueError("word classes must be integers")
-    numop._VOCAB = {w: i for i, w in enumerate(vocab[:len(cls)])}
-    numop._CLS = cls.astype(np.int64)
-    X = np.asarray(params["word_embedding"], np.float64)  # as numop.wemb: float32 rows, normalised in float64
-    numop._EMB = X / np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9)
-    theta, W = np.asarray(params["theta"], np.float64), np.asarray(params["w"], np.float64)
-    return lambda text: numop_policy(numop.Doc(text), theta, W)
-
-
-def numop_sha256():
-    """sha256 of the numop.py this module runs (the file it was loaded from)."""
-    with open(numop.__file__, "rb") as f:
-        return hashlib.sha256(f.read()).hexdigest()
-
-
-def register():
-    """Register this policy with qlm under NAME, after checking that the numop.py it runs is the frozen revision NAME
-    names (NUMOP_SHA256): a policy registered under a frozen name must run that code."""
-    got = numop_sha256()
-    if got != NUMOP_SHA256:
-        raise RuntimeError(f"{numop.__file__} has sha256 {got}, not {NUMOP_SHA256} ({NAME}, nr7-em.FROZEN.sha256); "
-                           f"the policy {NAME} is not registered over different code")
-    from qlm.transitional import register_read_policy
-    register_read_policy(NAME, factory)

@@ -8,7 +8,7 @@
 use crate::args::{err, parse_policy};
 use crate::block::PyBlockModel;
 use crate::compare::{PyAnswerTable, PyComparison, PyCountedGate};
-use crate::compose_numeric::{numeric_data, PyReadPolicy};
+use crate::compose_numeric::numeric_data;
 use crate::exact::PyExactMemory;
 use crate::quantity::PyQuantityLexicon;
 use crate::slots::PySlotTables;
@@ -18,7 +18,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use qlm_block as b;
-use qlm_block::compose::{ComposeConfig, ComposeData, Composition, ReadPolicy, SlotData};
+use qlm_block::compose::{ComposeConfig, ComposeData, Composition, SlotData};
 use std::sync::Arc;
 
 fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
@@ -173,25 +173,22 @@ impl PyComposition {
     }
 
     /// A document over `model`'s story session (policy as `BlockModel.story_session`), at most
-    /// `max_tokens` ids. A numeric read needs `read_policy`: a callable `factory(frame_text)`
-    /// returning `policy(level, items) -> scores` (as `qlm.derive`'s policy).
+    /// `max_tokens` ids. Numeric reads require the checkpoint's native templates.
     /// `admission` (as `BlockModel.story_session`) says which earlier sentences the base model's
     /// story read and story memory see; the composed stages read the whole document.
-    #[pyo3(signature = (model, max_tokens, policy=None, read_policy=None, admission=None, allowance=None))]
+    #[pyo3(signature = (model, max_tokens, policy=None, *, admission=None, allowance=None))]
     fn session(
         &self,
         model: &PyBlockModel,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
-        read_policy: Option<Py<PyAny>>,
         admission: Option<&Bound<'_, PyDict>>,
         allowance: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<PyComposedSession> {
         let pol = parse_policy(policy, model.inner.address.q1)?;
-        let rp = read_policy.map(|f| Box::new(PyReadPolicy::new(f)) as Box<dyn ReadPolicy>);
         let admission = crate::story::admission(admission)?;
         let s = (self.inner)
-            .session_with(model.inner.clone(), pol, max_tokens, rp)
+            .session(model.inner.clone(), pol, max_tokens)
             .map_err(err)?;
         let own = s.allowance();
         let s = s.with_allowance(step_allowance(own, allowance)?);
@@ -270,8 +267,7 @@ impl PyComposedSession {
     /// What produced this session's results, for a run's record: {"model_id", "derivation" (None: the
     /// checkpoint as it is), "engine_revision", "admission" (the policy, or "off"), "routes" ("model"),
     /// "composition" (the id of the checkpoint it was read from), "read_policy" ("composition": its own
-    /// scorer, "none": no numeric read)}. The last three are "untracked" where the caller gave them, as a
-    /// registered read policy: the record then does not identify what ran.
+    /// scorer, "none": no numeric read)}. Caller-supplied configuration can be untracked.
     fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let r = crate::to_py_json(py, &self.inner.record())?;
         crate::compose_graph::stamp_record(py, r.bind(py), self.inner.epoch())?;

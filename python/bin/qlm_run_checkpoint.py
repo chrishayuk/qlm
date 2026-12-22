@@ -1,8 +1,7 @@
-"""Run a composed checkpoint on its own: ``qlm.load(CKPT).session()`` with the derivation policy its read_policy
-section names, registered from one policy module. Made to run isolated (``python -I``, the research layer unreadable
-but for the policy module): an audit hook records every file Python opens.
+"""Run a checkpoint in a fresh process. All scoring comes from its native sections.
+An audit hook records every file Python opens.
 
-    python -I python/bin/qlm_run_checkpoint.py CKPT POLICY_MODULE DOCS.json OUT.json
+    python -I python/bin/qlm_run_checkpoint.py CKPT DOCS.json OUT.json
 
 DOCS.json: {"sets": {name: [[ids, prompt ids or null], ...]}, "greedy": n, "prompts": [text, ...]}. For every document,
 the sha256 of the full distributions at every position (float64 bytes, in order), the total log-probability of its ids
@@ -54,17 +53,10 @@ def run_docs(make_session, sets, greedy):
 
 
 def main():
-    ck, policy, docs_path, out_path = sys.argv[1:5]
+    ck, docs_path, out_path = sys.argv[1:]
     sys.dont_write_bytecode = True
     sys.addaudithook(_hook)
-    import importlib.util
-
     import qlm
-    from qlm.transitional import read_policies
-    spec = importlib.util.spec_from_file_location("numop_policy", policy)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    mod.register()
     docs = json.load(open(docs_path))
     model = qlm.load(ck)
     res = run_docs(lambda n: model.session(n)._s, docs["sets"], docs["greedy"])
@@ -73,7 +65,7 @@ def main():
         s = model.session()
         s.push_text(text)
         api.append({"prompt": text, "generated": s.generate(max_tokens=20), "trace": trace_summary(s.trace())})
-    json.dump({"checkpoint": model.id, "policies": read_policies(), "results": res, "api": api,
+    json.dump({"checkpoint": model.id, "results": res, "api": api,
                "opened": sorted(set(OPENED))}, open(out_path, "w"), indent=1)
 
 

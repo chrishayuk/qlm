@@ -2,10 +2,9 @@
 reads above the open vocabulary) against the research stack q-lm-arch v6/numread.py (with
 v6/boolread.py) over ov-st-mix4em, loaded by lamdev.load, unchanged.
 
-The native composition is built by python/research/arch_candidate.py; every prediction is the
-engine's, the derivation policy is the research selector (numop's scorer, python/research/
-numop_policy.py) called by the engine per read. Independent documents only (no public benchmark
-test items):
+The native composition comes from QLM_NR7_NATIVE. Check it against the
+research configuration and run its checkpoint scorer on the independently
+loaded base. No Python scorer can be passed to the engine. Independent documents only:
   (a) the first N items of runs/explore/arch045-numC-dev.jsonl ("question : ..." / "answer : N");
   (b) the first N items of qlm-bench's fresh arithmetic set (arithmetic-s20261207.jsonl, generated
       for the engine's checks; sealed by the benchmark track): the context, then the greedy answer.
@@ -76,7 +75,23 @@ words = [w for w, _ in sorted(ov.base_index.items(), key=lambda x: x[1])]
 check(words == [w for w, _ in sorted(((w, i) for w, i in cand.model.index.items() if i < cand.model.END), key=lambda x: x[1])]
       and cand.composition.n_vocab == ref.n_vocab,
       f"data: the base words ({len(words):,}) and the extended vocabulary ({ref.n_vocab:,}) equal the research backend's")
-print("    stages:", cand.session(4).stages, flush=True)
+if not os.environ.get("QLM_NR7_NATIVE"):
+    raise ValueError("set QLM_NR7_NATIVE to the template-bearing nr7-em parity fixture")
+native = qlm.load(os.environ["QLM_NR7_NATIVE"])
+print(f"native template checkpoint {native.id}", flush=True)
+comp = native.composition
+check(native.sections.read_templates() is not None, "native scorer templates present")
+check(comp.config == cand.composition.config and comp.n_vocab == ref.n_vocab, "matching composition and vocabulary")
+
+
+check(native.sections._same_stages(cand.composition),
+      "independent stage sections including tables, masks and order match")
+
+def native_session(limit):
+    return comp.session(cand.engine, limit)
+
+
+print("    stages:", native_session(4).stages, flush=True)
 cmp = qlm.Comparison(np.ascontiguousarray(BR._emb()), np.ascontiguousarray(cand.masks["content"], dtype=bool), tau=0.4,
                      normalize=False)
 bgate = G.load_gate(ref.bool, G.bool_key, 3, words, ref.lam_a, ref.lam_b, ref.min_lam)
@@ -140,7 +155,7 @@ def run(name, docs):
     worst, worst_spell, nspell, support_diff, pos, words_diff = 0.0, 0.0, 0, 0, 0, 0
     nat_lp, ref_lp, t_r, t_n = 0.0, 0.0, [], []
     for x, _ in docs:
-        r, n = ref.session(len(x) + 4), cand.session(len(x) + 4)
+        r, n = ref.session(len(x) + 4), native_session(len(x) + 4)
         for t in x:
             compare_state(r, n)
             t0 = time.perf_counter(); a = np.asarray(r.next_log_probs()); t_r.append(time.perf_counter() - t0)
@@ -161,7 +176,7 @@ def run(name, docs):
     prompt_worst = 0.0
     for x, p in prompts:
         outs, first = [], []
-        for s in (ref.session(len(p) + args.greedy + 4), cand.session(len(p) + args.greedy + 4)):
+        for s in (ref.session(len(p) + args.greedy + 4), native_session(len(p) + args.greedy + 4)):
             for t in p:  # the prompt unscored, as the harness pushes a context
                 s.push_unscored(t)
             first.append(np.asarray(s.next_log_probs()))

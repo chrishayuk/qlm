@@ -71,7 +71,7 @@ def test_no_name_in_two_submodules():
 def test_moved_names_warn_and_resolve():
     for name, new in [("BlockModel", "block"), ("AttentionStep", "learn"), ("Graph", "graph"),
                       ("SlotSession", "transitional"), ("call_operation", "capabilities"), ("Metrics", "observe"),
-                      ("register_read_policy", "transitional"), ("Session", "block")]:
+                      ("Session", "block")]:
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
             obj = getattr(qlm, name)
@@ -118,3 +118,23 @@ def test_engine_binary_is_the_loaded_extension():
     import os
     assert os.path.isabs(qlm.ENGINE_BINARY) and qlm.ENGINE_BINARY == os.path.abspath(_engine.__file__)
     assert len(qlm.observe.file_sha256(qlm.ENGINE_BINARY)) == 64
+
+
+def test_composed_sessions_reject_external_scorers_before_opening_a_document():
+    from qlm import transitional
+    from qlm.session import Session
+
+    for namespace in (qlm, transitional, importlib.import_module("qlm.session")):
+        for name in ("register_read_policy", "read_policies", "policy_for"):
+            assert not hasattr(namespace, name)
+
+    def forbidden(*args):
+        pytest.fail("a caller supplied score was requested")
+
+    # A callback must fail during argument binding, before accessing any model.
+    with pytest.raises(TypeError):
+        qlm.Model.session(None, read_policy=forbidden)
+    with pytest.raises(TypeError):
+        qlm.Model.session(None, 16, forbidden)
+    with pytest.raises(TypeError):
+        Session(None, None, 16, forbidden)
