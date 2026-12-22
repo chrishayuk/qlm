@@ -20,7 +20,7 @@ fn require(g: &Graph, n: NodeId, visit: &mut selection::Visit<'_>) -> Result<(),
     if g.kind(n).is_none() {
         return Err(Refusal::Absent(n));
     }
-    if !crate::slots::is_current(g, n)
+    if !current_node(g, n, visit)?
         || selection::ineligibility_charged(g, n, visit)
             .map_err(Refusal::Eligibility)?
             .is_some()
@@ -30,40 +30,104 @@ fn require(g: &Graph, n: NodeId, visit: &mut selection::Visit<'_>) -> Result<(),
     Ok(())
 }
 
+fn current_node(g: &Graph, n: NodeId, visit: &mut selection::Visit<'_>) -> Result<bool, Refusal> {
+    crate::slots::versions::not_current_charged(g, n, |scratch| visit(1, scratch))
+        .map(|v| v.is_none())
+        .map_err(Refusal::Eligibility)
+}
+
 /// Resolve this exact revision. Never substitute the current head of a
 /// superseded owner. Historical inspection uses `revision_candidates`.
 pub fn target(g: &Graph, revision: NodeId) -> Result<NodeId, Refusal> {
-    target_charged(g, revision, &mut |_, _| Ok(()))
-}
-
-pub(crate) fn target_charged(
-    g: &Graph,
-    revision: NodeId,
-    visit: &mut selection::Visit<'_>,
-) -> Result<NodeId, Refusal> {
     if g.kind(revision).is_none() {
         return Err(Refusal::Absent(revision));
     }
-    let owner = super::pin_owner(g, revision).map_err(Refusal::Identity)?;
-    if !crate::slots::is_current(g, owner)
-        || super::revision(g, owner).map_err(Refusal::Identity)? != Some(revision)
-    {
-        return Err(Refusal::Ineligible(revision));
-    }
-    let choices = super::revision_candidates(g, owner, revision).map_err(Refusal::Identity)?;
-    let [one] = choices.as_slice() else {
-        return Err(Refusal::Unresolved(
-            super::resolve(g, owner).map_err(Refusal::Identity)?,
-        ));
+    let owner = super::owner(g, revision).ok_or(Refusal::Identity(IdentityReadError::Head {
+        mention: revision,
+    }))?;
+    current(g, owner, Some(revision), &mut |_, _| Ok(()))?.target(&mut |_, _| Ok(()))
+}
+
+/// Borrow the same graph from checking the revision until resolving the
+/// singleton. A consumer cannot replace either the pin or the endpoint.
+pub(crate) struct Current<'g> {
+    g: &'g Graph,
+    owner: NodeId,
+    pin: Option<NodeId>,
+    choices: Vec<super::Candidate>,
+}
+pub(crate) fn current<'g>(
+    g: &'g Graph,
+    owner: NodeId,
+    expected: Option<NodeId>,
+    visit: &mut selection::Visit<'_>,
+) -> Result<Current<'g>, Refusal> {
+    let refused = |e| match e {
+        EligibilityError::Identity(i) => Refusal::Identity(i),
+        other => Refusal::Eligibility(other),
     };
-    if !one.weight.is_finite()
-        || one.weight <= 0.
-        || !super::CANDIDATE_KINDS.contains(&g.kind(one.node).ok_or(Refusal::Absent(one.node))?)
-    {
-        return Err(Refusal::InvalidReference(revision));
+    let chain = super::checked_history(g, owner, visit).map_err(refused)?;
+    let pin = chain.first().copied();
+    if let Some(revision) = expected {
+        if !chain.contains(&revision) {
+            return Err(Refusal::Identity(IdentityReadError::ForeignRevision {
+                mention: owner,
+                revision,
+            }));
+        }
+        if pin != expected {
+            return Err(Refusal::Ineligible(revision));
+        }
     }
-    require(g, one.node, visit)?;
-    Ok(one.node)
+    drop(chain);
+    let choices = if let Some(r) = pin {
+        super::checked_candidates(g, owner, r, visit).map_err(refused)?
+    } else {
+        vec![]
+    };
+    Ok(Current {
+        g,
+        owner,
+        pin,
+        choices,
+    })
+}
+
+impl Current<'_> {
+    pub(crate) fn candidates(&self) -> &[super::Candidate] {
+        &self.choices
+    }
+    pub(crate) fn target(self, visit: &mut selection::Visit<'_>) -> Result<NodeId, Refusal> {
+        let Self {
+            g,
+            owner,
+            pin,
+            choices,
+        } = self;
+        let Some(revision) = pin else {
+            return Err(Refusal::Identity(IdentityReadError::Head {
+                mention: owner,
+            }));
+        };
+        if !current_node(g, owner, visit)? {
+            return Err(Refusal::Ineligible(revision));
+        }
+        let [one] = choices.as_slice() else {
+            return Err(Refusal::Unresolved(
+                super::resolve(g, owner).map_err(Refusal::Identity)?,
+            ));
+        };
+        let one = *one;
+        drop(choices);
+        if !one.weight.is_finite()
+            || one.weight <= 0.
+            || !super::CANDIDATE_KINDS.contains(&g.kind(one.node).ok_or(Refusal::Absent(one.node))?)
+        {
+            return Err(Refusal::InvalidReference(revision));
+        }
+        require(g, one.node, visit)?;
+        Ok(one.node)
+    }
 }
 
 /// The ordered dependency join on one computation. Repeated roles

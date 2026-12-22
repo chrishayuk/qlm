@@ -81,6 +81,31 @@ reservation. The eligibility walk's internal filters, ordinary slot reads
 and chained wake semantics still require separate verification. There
 is no change to the document allowance or ranking.
 
+### Metering the eligibility walk
+
+The next correction removes the separate dependency-history estimate.
+Selection, membership and identity checks now charge where they visit
+the graph. A miss carries no witness or candidate. A consumer's source
+links test membership in its revision set without rescanning the whole
+history per link. The binding resolver examines the current set and
+resolves a singleton against the same immutable graph borrow. It no
+longer reconstructs the same history for each step in that check.
+
+In the 17-ended-request case, checking the two distinct effects once
+per immutable inspection bounds the work at 121 reads and 92 temporary
+values. The status map ends before the edit. Each request, directed use
+and check is preserved. Duplicate notification still inspects the trigger
+and request, and produces no additional application or effect.
+
+The two-revision dependency test now charges 146 resumed reads. It checks
+all shorter budgets including the original 64 against the unchanged
+mutation revision. The exact session test replays each of 255 cancellation
+cuts. These changes leave production limits unchanged. A tight budget
+can therefore refuse an edit that previously escaped accounting. DB-23
+still needs ordinary slot read admission, the remaining write planning
+and protection scans, and the causal chain test. No inventory reduction
+is claimed for these corrections.
+
 ### Proposed recount for independent review
 
 | Inventory | Guardian baseline | If accepted | Entries removed |

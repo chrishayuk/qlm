@@ -162,13 +162,13 @@ impl std::fmt::Display for NotCurrentCause {
 /// Why node `n` is not current, `None` when it is ([`is_current`]). A version both retired and superseded is
 /// [`NotCurrentCause::Retired`]: its value is gone.
 pub fn not_current(g: &Graph, n: NodeId) -> Option<NotCurrentCause> {
-    not_current_charged(g, n, || Ok::<_, std::convert::Infallible>(())).unwrap()
+    not_current_charged(g, n, |_| Ok::<_, std::convert::Infallible>(())).unwrap()
 }
 
-pub(super) fn not_current_charged<E>(
+pub(crate) fn not_current_charged<E>(
     g: &Graph,
     n: NodeId,
-    visit: impl FnMut() -> Result<(), E>,
+    visit: impl FnMut(u64) -> Result<(), E>,
 ) -> Result<Option<NotCurrentCause>, E> {
     Ok(if g.kind(n).is_none() {
         Some(NotCurrentCause::Absent)
@@ -185,21 +185,21 @@ pub(super) fn not_current_charged<E>(
 /// A `version_of` from any other node (a stray Goal, another holder's or another relation's version) supersedes
 /// nothing: it is not part of this relation's chain.
 fn superseded(g: &Graph, n: NodeId) -> bool {
-    superseded_charged(g, n, || Ok::<_, std::convert::Infallible>(())).unwrap()
+    superseded_charged(g, n, |_| Ok::<_, std::convert::Infallible>(())).unwrap()
 }
 
 fn superseded_charged<E>(
     g: &Graph,
     n: NodeId,
-    mut visit: impl FnMut() -> Result<(), E>,
+    mut visit: impl FnMut(u64) -> Result<(), E>,
 ) -> Result<bool, E> {
     if let Some(r) = g.types.get(VERSION_OF) {
         for s in g.incoming_visits(n, [Some(r)]) {
-            visit()?;
+            visit(0)?;
             let Some(s) = s else {
                 continue;
             };
-            if !crate::cycle::is_rejected(g, s) && same_relation(g, s, n) {
+            if !crate::cycle::is_rejected(g, s) && same_relation(g, s, n, &mut visit)? {
                 return Ok(true);
             }
         }
@@ -209,10 +209,36 @@ fn superseded_charged<E>(
 
 /// Whether `a` and `b` are versions of one relation: the same kind, the same holders (`state_of`; none for a
 /// mention) and the same relation attribute (none for an entity's state).
-fn same_relation(g: &Graph, a: NodeId, b: NodeId) -> bool {
-    let holders = |n: NodeId| -> BTreeSet<NodeId> { targets(g, n, STATE_OF).into_iter().collect() };
-    let relation = |n: NodeId| (g.types.get(RELATION)).and_then(|t| g.attr(n, t));
-    g.kind(a) == g.kind(b) && holders(a) == holders(b) && relation(a) == relation(b)
+fn same_relation<E>(
+    g: &Graph,
+    a: NodeId,
+    b: NodeId,
+    visit: &mut impl FnMut(u64) -> Result<(), E>,
+) -> Result<bool, E> {
+    let relation = |n: NodeId| g.types.get(RELATION).and_then(|t| g.attr(n, t));
+    if g.kind(a) != g.kind(b) || relation(a) != relation(b) {
+        return Ok(false);
+    }
+    let Some(of) = g.types.get(STATE_OF) else {
+        return Ok(true);
+    };
+    let mut sets = [BTreeSet::new(), BTreeSet::new()];
+    let mut held = 0;
+    for (n, set) in [a, b].into_iter().zip(&mut sets) {
+        for e in g.relation_visits(n, [Some(of)]) {
+            let Some(e) = e else {
+                visit(held)?;
+                continue;
+            };
+            let new = !set.contains(&e.dst);
+            held += u64::from(new);
+            visit(held)?;
+            if new {
+                set.insert(e.dst);
+            }
+        }
+    }
+    Ok(sets[0] == sets[1])
 }
 
 /// Whether `n` carries a `retired` attribute.
@@ -387,18 +413,31 @@ pub fn value(g: &Graph, v: NodeId) -> Result<Option<VersionValue>, VersionError>
 /// kept apart, never resolved here). A head edge, where a
 /// relation has one, is an address and must agree with this; it is never a second currency.
 pub fn current_of(g: &Graph, members: &[NodeId]) -> Result<Option<NodeId>, VersionError> {
-    let versions: Vec<NodeId> = (members.iter().copied())
-        .filter(|&v| !crate::cycle::is_rejected(g, v))
-        .collect();
-    let newest: Vec<NodeId> = (versions.iter().copied())
-        .filter(|&v| !superseded(g, v))
-        .collect();
-    match newest[..] {
-        [] if versions.is_empty() => Ok(None),
-        [] => Err(VersionError::NoCurrent),
-        [one] => Ok(Some(one).filter(|&v| is_current(g, v))),
-        _ => Err(VersionError::Branched),
+    current_of_checked(g, members, |_| Ok(()), |e| e)
+}
+
+pub(crate) fn current_of_checked<E>(
+    g: &Graph,
+    members: &[NodeId],
+    mut visit: impl FnMut(u64) -> Result<(), E>,
+    error: impl Fn(VersionError) -> E,
+) -> Result<Option<NodeId>, E> {
+    let mut any = false;
+    let mut head = None;
+    for &v in members {
+        if crate::cycle::is_rejected(g, v) {
+            continue;
+        }
+        any = true;
+        if !superseded_charged(g, v, &mut visit)? && head.replace(v).is_some() {
+            return Err(error(VersionError::Branched));
+        }
     }
+    if any && head.is_none() {
+        return Err(error(VersionError::NoCurrent));
+    }
+    // An unrejected version without a successor is current unless retired.
+    Ok(head.filter(|&v| g.kind(v).is_some() && !is_retired(g, v)))
 }
 
 /// The chain from `from` back through `version_of`, newest first (empty for `None`). Every predecessor must
@@ -409,20 +448,34 @@ pub fn history(
     from: Option<NodeId>,
     belongs: impl Fn(NodeId) -> bool,
 ) -> Result<Vec<NodeId>, VersionError> {
+    history_checked(g, from, belongs, |_, _| Ok(()), |e| e)
+}
+
+pub(crate) fn history_checked<E>(
+    g: &Graph,
+    from: Option<NodeId>,
+    belongs: impl Fn(NodeId) -> bool,
+    mut visit: impl FnMut(NodeId, u64) -> Result<(), E>,
+    error: impl Fn(VersionError) -> E,
+) -> Result<Vec<NodeId>, E> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     let mut at = from;
+    let predecessor = g.types.get(VERSION_OF);
     while let Some(v) = at {
+        visit(v, out.len() as u64 + 1)?;
         if !seen.insert(v) {
-            return Err(VersionError::Loop);
+            return Err(error(VersionError::Loop));
+        }
+        if !out.is_empty() && !belongs(v) {
+            return Err(error(VersionError::ForeignPredecessor));
         }
         out.push(v);
-        at = match targets(g, v, VERSION_OF)[..] {
-            [] => None,
-            [u] if belongs(u) => Some(u),
-            [_] => return Err(VersionError::ForeignPredecessor),
-            _ => return Err(VersionError::SeveralPredecessors),
-        };
+        let mut previous = predecessor.into_iter().flat_map(|t| g.relation_edges(v, t));
+        at = previous.next().map(|link| link.dst);
+        if previous.next().is_some() {
+            return Err(error(VersionError::SeveralPredecessors));
+        }
     }
     Ok(out)
 }

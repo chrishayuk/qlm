@@ -169,7 +169,7 @@ fn inspect(
 fn ended(
     g: &Graph,
     request: &BindingRequest,
-    visit: impl FnMut() -> Result<(), Error>,
+    visit: impl FnMut(u64) -> Result<(), Error>,
 ) -> Result<bool, Error> {
     match request.effect {
         None => Ok(false),
@@ -219,71 +219,55 @@ pub(crate) fn affected(
     let count = requests.len() as u64;
     requests.sort_unstable();
     requests.dedup();
+    // All queries here borrow one immutable graph. Share the status of
+    // a version, never its requests. Discard the memo before the edit.
+    let mut checked = std::collections::BTreeMap::new();
     let mut fields = 0;
     let mut live = 0;
     for i in 0..requests.len() {
         let n = requests[i];
-        let previous = fields;
+
         let b = inspect(g, n, |keep| {
             if cancel() {
                 return Err(Error::Cancelled);
             }
             fields += u64::from(keep);
-            reserve(&mut charged, 1, count + fields)
+            reserve(&mut charged, 1, count + fields + 2 * checked.len() as u64)
         })?
         .ok_or(Error::Incomplete)?;
-        if ended(g, &b, || {
-            if cancel() {
-                return Err(Error::Cancelled);
+        if let Some(v) = b.effect {
+            let saved = checked.len() as u64;
+            let obsolete = if let Some(&status) = checked.get(&v) {
+                status
+            } else {
+                let status = ended(g, &b, |scratch| {
+                    if cancel() {
+                        return Err(Error::Cancelled);
+                    }
+                    reserve(&mut charged, 1, count + fields + 2 * saved + scratch)
+                })?;
+                reserve(&mut charged, 0, count + fields + 2 * (saved + 1))?;
+                checked.insert(v, status);
+                status
+            };
+            if obsolete {
+                continue;
             }
-            reserve(&mut charged, 1, count + fields)
-        })? {
-            continue;
         }
         requests[live] = n;
         live += 1;
-        let retained = count + fields - previous;
-        for owner in [b.holder, b.target] {
-            use crate::cycle::selection::names::IDENTITY;
-            let revised = u64::from(owner == mention);
-            let mut history = revised;
-            if let Some(r) = g.types.get(crate::effects::state::names::STATE_OF) {
-                for source in g.incoming_visits(owner, [Some(r)]) {
-                    if cancel() {
-                        return Err(Error::Cancelled);
-                    }
-                    history += u64::from(source.is_some());
-                    reserve(&mut charged, 1, retained + 3 * history)?;
-                }
-            }
-            // The pending edit adds one revision and one candidate.
-            let mut candidates = revised;
-            reserve(&mut charged, 2 * revised, retained + 3 * history)?;
-            if let Some(id) = g.types.get(IDENTITY) {
-                for e in g.relation_visits(owner, [Some(id)]) {
-                    if cancel() {
-                        return Err(Error::Cancelled);
-                    }
-                    reserve(&mut charged, 1, retained)?;
-                    let Some(e) = e else {
-                        continue;
-                    };
-                    for candidate in g.relation_visits(e.dst, [Some(id)]) {
-                        if cancel() {
-                            return Err(Error::Cancelled);
-                        }
-                        candidates += u64::from(candidate.is_some());
-                        reserve(&mut charged, 1, retained + 2 * candidates)?;
-                    }
-                }
-            }
-        }
     }
     requests.truncate(live);
     // Release space for ended requests. The reservation above already
     // allows the original vector plus one id per request field.
     *costs = charged;
     Ok(requests.into_boxed_slice().into_vec())
+}
+
+impl From<identity::IdentityReadError> for Error {
+    fn from(e: identity::IdentityReadError) -> Self {
+        Self::IdentityRead(e)
+    }
 }
 
 pub(crate) fn resume(
@@ -302,16 +286,31 @@ pub(crate) fn resume(
         identity::retire_pending(g, mention, PendingRole::Binding).map_err(Error::Sequence)?;
         return Ok(());
     }
-    let rev = identity::revision(g, mention)
-        .map_err(Error::IdentityRead)?
-        .ok_or(Error::Incomplete)?;
     let held = requests.len() as u64;
+    let rev = identity::checked_history(g, mention, &mut |nodes_read, extra| {
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
+        costs
+            .reserve_within(
+                limits,
+                crate::cycle::Physical {
+                    nodes_read,
+                    held: held + extra,
+                },
+            )
+            .then_some(())
+            .ok_or(Error::Sequence(StateError::Budget("binding readiness")))
+    })?
+    .first()
+    .copied()
+    .ok_or(Error::Incomplete)?;
     for n in requests {
         if cancel() {
             return Err(Error::Cancelled);
         }
         let mut retained = held;
-        let mut visit = |keep: bool| {
+        let mut visit = |keep: bool, scratch: u64| {
             if cancel() {
                 return Err(Error::Cancelled);
             }
@@ -321,14 +320,14 @@ pub(crate) fn resume(
                     limits,
                     crate::cycle::Physical {
                         nodes_read: 1,
-                        held: retained,
+                        held: retained + scratch,
                     },
                 )
                 .then_some(())
                 .ok_or(Error::Sequence(StateError::Budget("binding readiness")))
         };
-        let b = inspect(g, n, &mut visit)?.ok_or(Error::Incomplete)?;
-        if b.checks.contains(&rev) || ended(g, &b, || visit(false))? {
+        let b = inspect(g, n, |keep| visit(keep, 0))?.ok_or(Error::Incomplete)?;
+        if b.checks.contains(&rev) || ended(g, &b, |scratch| visit(false, scratch))? {
             continue;
         }
         costs.applications += 1;
@@ -339,34 +338,18 @@ pub(crate) fn resume(
         use crate::cycle::selection::EligibilityError;
 
         let mut current = |owner| {
-            recorded(g, owner, &mut |node, memo| {
+            recorded(g, owner, &mut |nodes_read, held| {
                 if cancel() {
                     return Err(EligibilityError::Cancelled);
                 }
-                // The role list remains live alongside the walk's memo.
-                // Refuse even a leaf before examining its history.
-                let remaining = limits.max_nodes_read.saturating_sub(costs.nodes_read_bound);
-                if remaining == 0 || retained + memo > limits.max_held {
-                    return Err(EligibilityError::Budget);
-                }
-                let mut history = 0u64;
-                let mut visits = 0;
-                for matches in identity::dependency_history(g, node) {
-                    if cancel() {
-                        return Err(EligibilityError::Cancelled);
-                    }
-                    visits += 1;
-                    history += u64::from(matches);
-                    if retained + memo + 3 * history > limits.max_held || visits >= remaining {
-                        return Err(EligibilityError::Budget);
-                    }
-                }
-                let reads = crate::cycle::Physical {
-                    nodes_read: 1 + visits,
-                    held: retained + memo + 3 * history,
-                };
                 costs
-                    .reserve_within(limits, reads)
+                    .reserve_within(
+                        limits,
+                        crate::cycle::Physical {
+                            nodes_read,
+                            held: retained + held,
+                        },
+                    )
                     .then_some(())
                     .ok_or(EligibilityError::Budget)
             })?

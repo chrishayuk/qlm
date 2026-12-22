@@ -1,0 +1,270 @@
+//! The same validated revision chain for current reads, ordered uses and
+//! historical inspection. The visitor receives physical visits and peak
+//! temporary values, independent of the number of matching candidates.
+use super::{Candidate, IdentityReadError, IdentityReason, IDENTITY, IDENTITY_USE, REVISION_KIND};
+use crate::cycle::selection::names::DERIVED_FROM;
+use qlm_wgraph::{basics::NodeId, Graph};
+
+/// Whether `r` is an identity revision: of [`REVISION_KIND`], holding identity edges and the mention it belongs to.
+pub fn is_revision(g: &Graph, r: NodeId) -> bool {
+    revision_links(g, r).is_some()
+}
+
+// A malformed owner still marks a revision. It must fail validation,
+// never fall through to the ordinary unexamined mention case.
+struct RevisionLinks {
+    owner: Option<NodeId>,
+}
+fn revision_links(g: &Graph, r: NodeId) -> Option<RevisionLinks> {
+    let id = g.types.get(IDENTITY)?;
+    let of = g.types.get(crate::effects::state::names::STATE_OF)?;
+    if g.kind(r) != Some(REVISION_KIND)
+        || crate::slots::versions::relation(g, r) != Ok(crate::slots::versions::RelationKey(id))
+    {
+        return None;
+    }
+    let mut candidate = false;
+    let mut seen = false;
+    let mut owner = None;
+    for e in g.relations(r, [id, of]) {
+        candidate |= e.rel == id;
+        if e.rel == of {
+            owner = (!seen && e.qualifier.is_none()).then_some(e.dst);
+            seen = true;
+        }
+    }
+    (seen && candidate).then_some(RevisionLinks { owner })
+}
+
+/// The current identity revision of `mention` (C2, S3 §3): the node its one `identity` edge heads to (None: no
+/// identity written). Each identity write adds a revision holding the whole set and superseding the previous one,
+/// which keeps its set: what a consumer read through it stays readable ([`history`]), and a consumer pinned to it
+/// is no longer eligible once it is superseded ([`crate::cycle::selection::is_eligible`]).
+pub fn revision(g: &Graph, mention: NodeId) -> Result<Option<NodeId>, IdentityReadError> {
+    Ok(history(g, mention)?.first().copied())
+}
+
+/// A consumer that predates identification lacks the corresponding pin.
+/// A pin itself holds qualified candidates, not another mention head.
+pub fn read_under_identity(g: &Graph, c: NodeId, d: NodeId) -> Result<bool, IdentityReadError> {
+    check_use(g, c, d, false, &mut |_, _| Ok(()))
+}
+
+// Meter a full list before opening a filter. A revision and its owner
+// are checked together in one pass.
+fn revision_cost(g: &Graph, n: NodeId) -> u64 {
+    if g.kind(n) == Some(REVISION_KIND) {
+        g.relation_visits(n, [g.types.get(IDENTITY)]).len() as u64
+    } else {
+        0
+    }
+}
+
+pub(in crate::cycle) fn check_use<E: From<IdentityReadError>>(
+    g: &Graph,
+    c: NodeId,
+    d: NodeId,
+    require_head: bool,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+) -> Result<bool, E> {
+    if !require_head {
+        visit(revision_cost(g, d), 0)?;
+        if is_revision(g, d) {
+            let mention = checked_owner(g, d, visit)?;
+            for name in [DERIVED_FROM, IDENTITY_USE] {
+                if let Some(rel) = g.types.get(name) {
+                    for e in g.relation_visits(c, [Some(rel)]) {
+                        visit(1, 0)?;
+                        if e.is_some_and(|e| e.dst == mention) {
+                            return Ok(true);
+                        }
+                    }
+                }
+            }
+            return Ok(false);
+        }
+    }
+    let read = checked_history(g, d, visit)?;
+    if read.is_empty() {
+        return Ok(!require_head);
+    }
+    // Keep the read order out of the membership test. Scanning the
+    // entire history for every consumer link would multiply two fan-outs.
+    let held = 2 * read.len() as u64;
+    visit(0, held)?;
+    let pins: std::collections::BTreeSet<_> = read.into_iter().collect();
+    if let Some(from) = g.types.get(DERIVED_FROM) {
+        for e in g.relation_visits(c, [Some(from)]) {
+            visit(1, held)?;
+            if e.is_some_and(|e| pins.contains(&e.dst)) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+pub(super) fn owner(g: &Graph, r: NodeId) -> Option<NodeId> {
+    revision_links(g, r)?.owner
+}
+
+/// A pin is metadata for a dependency on its owner. Validate both ends.
+pub(crate) fn pin_owner(g: &Graph, r: NodeId) -> Result<NodeId, IdentityReadError> {
+    checked_owner(g, r, &mut |_, _| Ok(()))
+}
+
+fn checked_owner<E: From<IdentityReadError>>(
+    g: &Graph,
+    r: NodeId,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+) -> Result<NodeId, E> {
+    visit(revision_cost(g, r), 0)?;
+    let mention = owner(g, r).ok_or(IdentityReadError::Head { mention: r })?;
+    if !checked_history(g, mention, visit)?.contains(&r) {
+        return Err(IdentityReadError::ForeignRevision {
+            mention,
+            revision: r,
+        }
+        .into());
+    }
+    Ok(mention)
+}
+
+pub(in crate::cycle) fn validate_dependency<E: From<IdentityReadError>>(
+    g: &Graph,
+    n: NodeId,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+) -> Result<(), E> {
+    visit(revision_cost(g, n), 0)?;
+    if is_revision(g, n) {
+        checked_owner(g, n, visit).map(|_| ())
+    } else {
+        checked_history(g, n, visit).map(|_| ())
+    }
+}
+
+/// Every identity revision of the mention, newest first. Check membership
+/// even for superseded revisions before exposing any part of the chain.
+pub fn history(g: &Graph, mention: NodeId) -> Result<Vec<NodeId>, IdentityReadError> {
+    checked_history(g, mention, &mut |_, _| Ok(()))
+}
+
+pub(crate) fn checked_history<E: From<IdentityReadError>>(
+    g: &Graph,
+    mention: NodeId,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+) -> Result<Vec<NodeId>, E> {
+    use crate::slots::versions;
+    let Some(rel) = g.types.get(IDENTITY) else {
+        return Ok(vec![]);
+    };
+    let belongs = |r| owner(g, r) == Some(mention);
+    let mut head = None;
+    for e in g.relation_visits(mention, [Some(rel)]) {
+        visit(1, 0)?;
+        if e.is_some_and(|e| e.qualifier.is_some() || head.replace(e.dst).is_some()) {
+            return Err(IdentityReadError::Head { mention }.into());
+        }
+    }
+    let Some(head) = head else {
+        return Ok(vec![]);
+    };
+    visit(revision_cost(g, head), 0)?;
+    if !belongs(head) {
+        return Err(IdentityReadError::Head { mention }.into());
+    }
+    let malformed = |error| E::from(IdentityReadError::History { mention, error });
+    let chain = versions::history_checked(
+        g,
+        Some(head),
+        belongs,
+        |n, depth| {
+            let edges = g
+                .relation_visits(n, [g.types.get(crate::effects::state::names::VERSION_OF)])
+                .len() as u64;
+            let owner = if depth > 1 { revision_cost(g, n) } else { 0 };
+            visit(edges + owner, 2 * depth)
+        },
+        malformed,
+    )?;
+    let held = chain.len() as u64;
+    if versions::current_of_checked(g, &chain, |scratch| visit(1, held + scratch), malformed)?
+        != Some(head)
+    {
+        return Err(IdentityReadError::Head { mention }.into());
+    }
+    Ok(chain)
+}
+
+fn validate_revision(g: &Graph, mention: NodeId, r: NodeId) -> Result<(), IdentityReadError> {
+    if history(g, mention)?.contains(&r) {
+        Ok(())
+    } else {
+        Err(IdentityReadError::ForeignRevision {
+            mention,
+            revision: r,
+        })
+    }
+}
+
+/// The current revision's candidates, in written order.
+pub fn candidates(g: &Graph, mention: NodeId) -> Result<Vec<Candidate>, IdentityReadError> {
+    match revision(g, mention)? {
+        Some(r) => read_candidates(g, mention, r),
+        None => Ok(vec![]),
+    }
+}
+
+/// The identity set held by revision `r` of `mention` (current or superseded), in written order.
+pub fn revision_candidates(
+    g: &Graph,
+    mention: NodeId,
+    r: NodeId,
+) -> Result<Vec<Candidate>, IdentityReadError> {
+    validate_revision(g, mention, r)?;
+    read_candidates(g, mention, r)
+}
+
+fn read_candidates(
+    g: &Graph,
+    mention: NodeId,
+    r: NodeId,
+) -> Result<Vec<Candidate>, IdentityReadError> {
+    checked_candidates(g, mention, r, &mut |_, _| Ok(()))
+}
+
+pub(super) fn checked_candidates<E: From<IdentityReadError>>(
+    g: &Graph,
+    mention: NodeId,
+    r: NodeId,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+) -> Result<Vec<Candidate>, E> {
+    let rel = g
+        .types
+        .get(IDENTITY)
+        .ok_or(IdentityReadError::Head { mention })?;
+    let mut choices = vec![];
+    for link in g.relation_visits(r, [Some(rel)]) {
+        let held = (choices.len() + usize::from(link.is_some())) as u64;
+        visit(
+            1,
+            held * std::mem::size_of::<Candidate>().div_ceil(std::mem::size_of::<f64>()) as u64,
+        )?;
+        let Some(e) = link else {
+            continue;
+        };
+        let reason = e
+            .qualifier
+            .and_then(|q| IdentityReason::from_qualifier(g.types.name(q)))
+            .ok_or(IdentityReadError::Qualifier {
+                mention,
+                candidate: e.dst,
+            })?;
+        choices.push(Candidate {
+            node: e.dst,
+            weight: e.weight,
+            reason,
+        });
+    }
+    Ok(choices)
+}

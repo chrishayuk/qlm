@@ -118,16 +118,10 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     let derived = g.types.id(DERIVED_FROM);
     g.add_edge(holder, use_of, t, 1.).unwrap();
     g.add_edge(holder, derived, pin, 1.).unwrap();
-    assert_eq!(
-        identity::dependency_history(&g, t).filter(|v| *v).count(),
-        2
-    );
-    assert_eq!(
-        identity::dependency_history(&g, pin).filter(|v| *v).count(),
-        2
-    );
+    assert_eq!(identity::history(&g, t).unwrap().len(), 2);
+    assert_eq!(identity::pin_owner(&g, pin).unwrap(), t);
     let limits = StepLimits {
-        max_nodes_read: 64,
+        max_nodes_read: 160,
         max_held: 128,
     };
     let mut costs = StepCosts::default();
@@ -143,15 +137,28 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         &|| false,
     )
     .unwrap();
-    // Three role links, two extra incoming misses for each owner scan,
-    // and one missed reverse entry before planning. The rest are the
-    // holder, owner with two revisions, pin with two revisions,
-    // resolved candidate, target and the two effect endpoints.
-    assert_eq!(
-        exact.nodes_read_bound - costs.nodes_read_bound,
-        11 + 3 + 2 * 2 + 1
-    );
+    // Six reads validate the trigger. The 140 remaining visits include
+    // each use, version, owner check and the actual effect reservation.
+    // Every short budget, including the former 64, must refuse atomically.
+    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 146);
     let before = g.mutation_revision();
+    for i in 0..146 {
+        let mut scratch = costs;
+        let value = resume(
+            &mut g,
+            h,
+            ids.clone(),
+            4,
+            StepLimits {
+                max_nodes_read: costs.nodes_read_bound + i,
+                ..limits
+            },
+            &mut scratch,
+            &|| false,
+        );
+        assert!(matches!(value, Err(Error::Sequence(StateError::Budget(_)))));
+        assert_eq!(g.mutation_revision(), before);
+    }
     for held in [false, true] {
         let limit = if held {
             StepLimits {
@@ -160,7 +167,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
             }
         } else {
             StepLimits {
-                max_nodes_read: costs.nodes_read_bound + 6,
+                max_nodes_read: costs.nodes_read_bound + 9,
                 ..limits
             }
         };
@@ -176,7 +183,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     assert_eq!(
         resume(&mut g, h, ids, 4, limits, &mut scratch, &|| {
             stops.set(stops.get() + 1);
-            stops.get() == 8
+            stops.get() == 17
         }),
         Err(Error::Cancelled)
     );
@@ -218,11 +225,11 @@ fn a_shared_dependency_charges_each_use_before_writing() {
         &|| false,
     )
     .unwrap();
-    // Two endpoints, two leaf inspections, two for effect planning,
-    // three role links and one missed reverse entry.
-    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 6 + 3 + 1);
+    // Five trigger reads, three role links, both endpoint histories
+    // and leaf inspections, then three visits for the effect.
+    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 33);
     let before = g.mutation_revision();
-    for i in 3..7 {
+    for i in 8..30 {
         let short = StepLimits {
             max_nodes_read: costs.nodes_read_bound + i,
             ..limits
@@ -246,17 +253,17 @@ fn a_shared_dependency_charges_each_use_before_writing() {
 fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
     let (mut g, [h, t, end], holder) = waiting();
     let limits = StepLimits {
-        max_nodes_read: 64,
+        max_nodes_read: 256,
         max_held: 128,
     };
     let mut costs = StepCosts::default();
     let ids = affected(&g, h, limits, &mut costs, &|| false).unwrap();
     assert_eq!(ids.len(), 1);
     // Recheck the admission boundary with an already charged history.
-    // Two incoming, three request fields and two pending edit allowances.
-    // Each owner has two incoming, one head and two revision links.
+    // Two incoming and three request fields. Only a live demand
+    // inspects either identity after the edit.
     let exact = costs.nodes_read_bound;
-    assert_eq!(exact, 2 + 3 + 2 + 2 * (2 + 1 + 2));
+    assert_eq!(exact, 2 + 3);
     for remaining in [exact - 1, exact] {
         let mut audit = StepCosts {
             nodes_read_bound: 1000,
@@ -289,7 +296,7 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
     let initial = (g.mutation_revision(), costs);
     wake(&mut g, &mut costs);
     let (revision, mut inspected) = initial;
-    inspected.nodes_read_bound += 5;
+    inspected.nodes_read_bound += 5 + 5;
     assert_eq!((g.mutation_revision(), costs), (revision, inspected));
     assert_eq!(binding(&g, op).unwrap().unwrap(), first);
     assert_eq!(SlotView::of(&g).timed_values(0).unwrap(), vec![(1, 1)]);
@@ -326,8 +333,8 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
     assert_eq!(paths[0].destination(), holder + 1);
     assert!(view.held(first.effect.unwrap()).unwrap().is_some());
     let before = g.mutation_revision();
-    // Keep the zero-budget rejection. The dependencies now refuse
-    // before effect planning. Also reach the latter with exactly one
+    // Keep the zero-budget rejection. Readiness refuses before
+    // effect planning. Also reach the latter with exactly one
     // fewer read than a successful replacement needs.
     let mut exact = costs;
     wake(&mut g.clone(), &mut exact);
@@ -396,8 +403,8 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
         (128, 87),
         (70, 256),
         (87, 256),
-        (125, 256),
-        (126, 87),
+        (120, 256),
+        (121, 91),
     ] {
         let tight = StepLimits {
             max_nodes_read,
@@ -410,114 +417,18 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
         assert_eq!(audit, StepCosts::default());
     }
     let ample = StepLimits {
-        max_nodes_read: 126,
-        max_held: 128,
+        max_nodes_read: 121,
+        max_held: 92,
     };
     assert!(affected(&g, h, ample, &mut audit, &|| false)
         .unwrap()
         .is_empty());
     // 17 incident edges plus 7 original and 16*4 historical fields.
-    // The other incoming and successor visits cost 38 reads, no extra ids.
-    assert_eq!((audit.nodes_read_bound, audit.held_bound_peak), (126, 88));
+    // Another 33 visits include the successor and its holder links.
+    // Two distinct effects need four temporary values to memoise status.
+    assert_eq!((audit.nodes_read_bound, audit.held_bound_peak), (121, 92));
     assert_eq!((audit.work, audit.applications), (0, 0));
     assert_eq!(g.mutation_revision(), original);
 }
 
-// Intern both request roles, then place misses at the destination or
-// elsewhere. Only an incident request occupies scratch or enters the result.
-#[test]
-fn misses_cost_reads_at_the_visited_endpoint_only() {
-    let (mut g, [h, t, end], source) = waiting();
-    let unrelated = g.types.id("unrelated");
-    let query = source + 1;
-    let limits = StepLimits {
-        max_nodes_read: 256,
-        max_held: 128,
-    };
-    let scan = |g: &Graph, limit| {
-        let mut costs = StepCosts::default();
-        let found = affected(
-            g,
-            query,
-            StepLimits {
-                max_nodes_read: limit,
-                ..limits
-            },
-            &mut costs,
-            &|| false,
-        );
-        (found, costs)
-    };
-    let (empty, base) = scan(&g, 256);
-    assert!(empty.unwrap().is_empty());
-    assert_eq!((base.nodes_read_bound, base.held_bound_peak), (1, 0));
-    for _ in 0..32 {
-        g.add_edge(source, unrelated, source, 1.).unwrap();
-    }
-    assert_eq!(scan(&g, 256), (Ok(vec![]), base));
-    for _ in 0..32 {
-        g.add_edge(source, unrelated, query, 1.).unwrap();
-    }
-    let rev = g.mutation_revision();
-    let (none, physical) = scan(&g, 33);
-    assert!(none.unwrap().is_empty());
-    assert_eq!(
-        (physical.nodes_read_bound, physical.held_bound_peak),
-        (33, 0)
-    );
-    let refused = Err(Error::Sequence(StateError::Budget("binding readiness")));
-    assert_eq!(scan(&g, 32), (refused.clone(), StepCosts::default()));
-    let polls = std::cell::Cell::new(0);
-    let mut audit = StepCosts::default();
-    assert_eq!(
-        affected(&g, query, limits, &mut audit, &|| {
-            polls.set(polls.get() + 1);
-            polls.get() == 17
-        }),
-        Err(Error::Cancelled)
-    );
-    assert_eq!(audit, StepCosts::default());
-    assert_eq!(g.mutation_revision(), rev);
-    // The final entry alone matches. Use a Token to exercise both
-    // directed roles and a non-role edge on the request itself.
-    let mut list = vec![];
-    request(
-        &mut list,
-        Place::Node(end),
-        Place::Node(t),
-        Place::Node(h),
-        1,
-        2,
-    );
-    for _ in 0..32 {
-        g.add_edge(source, unrelated, end, 1.).unwrap();
-    }
-    let op = g.len();
-    apply_writes(&mut g, None, &list).unwrap();
-    assert_eq!(
-        g.incoming_visits(end, [g.types.get(HOLDER)]).last(),
-        Some(Some(op))
-    );
-    let mut full = StepCosts::default();
-    assert_eq!(
-        affected(&g, end, limits, &mut full, &|| false).unwrap(),
-        [op]
-    );
-    let event = binding(&g, op).unwrap();
-    g.add_edge(op, unrelated, source, 1.).unwrap();
-    assert_eq!(binding(&g, op).unwrap(), event);
-    let rev = g.mutation_revision();
-    let tight = StepLimits {
-        max_nodes_read: full.nodes_read_bound,
-        ..limits
-    };
-    assert_eq!(affected(&g, end, tight, &mut audit, &|| false), refused);
-    assert_eq!(audit, StepCosts::default());
-    assert_eq!(
-        affected(&g, end, limits, &mut audit, &|| false).unwrap(),
-        [op]
-    );
-    full.nodes_read_bound += 1;
-    assert_eq!(audit, full);
-    assert_eq!(g.mutation_revision(), rev);
-}
+mod admission;

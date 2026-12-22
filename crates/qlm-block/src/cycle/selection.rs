@@ -358,14 +358,14 @@ pub fn ineligibility(g: &Graph, n: NodeId) -> Result<Option<Ineligible>, Eligibi
 /// Physical admission for the same walk. The callback cannot change
 /// dependency order, evidence or eligibility. Charge before following
 /// each link, even if the destination is already in the memo.
-pub(crate) type Visit<'a> = dyn FnMut(NodeId, u64) -> Result<(), EligibilityError> + 'a;
+pub(crate) type Visit<'a> = dyn FnMut(u64, u64) -> Result<(), EligibilityError> + 'a;
 
 pub(crate) fn ineligibility_charged(
     g: &Graph,
     n: NodeId,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
-    visit(n, 1)?;
+    visit(1, 1)?;
     ineligible(g, n, &mut std::collections::HashMap::new(), visit)
 }
 
@@ -456,87 +456,79 @@ fn ineligible(
     } else if result && is_true(g, n, super::REJECTED) {
         Some(Ineligible::Rejected { node: n })
     } else {
-        // every dependency relation, by its declared rule (names::requires): the one walk for every node kind
-        let mut found = None;
-        for name in names::DEPENDENCY {
-            let Some(rel) = g.types.get(name) else {
-                continue;
-            };
-            let mut to = g.relation_edges(n, rel).map(|e| e.dst).peekable();
-            if to.peek().is_none() {
-                continue;
-            }
-            found = match names::requires(name).expect("every DEPENDENCY relation has a rule") {
-                Requires::Revision => {
-                    let mut invalid = None;
-                    for owner in to {
-                        visit(owner, memo.len() as u64 + 1)?;
-                        if super::identity::revision(g, owner)
-                            .map_err(EligibilityError::Identity)?
-                            .is_none()
-                            || !super::identity::read_under_identity(g, n, owner)
-                                .map_err(EligibilityError::Identity)?
-                        {
-                            invalid = Some(Ineligible::Identity { node: owner });
-                            break;
-                        }
-                    }
-                    invalid
-                }
-                Requires::Every => every(g, n, to, memo, visit)?,
-                Requires::Any => any(g, n, to, memo, visit)?,
-            };
-            if found.is_some() {
-                break;
-            }
-        }
-        found
+        dependencies(g, n, memo, visit)?
     };
     memo.insert(n, Walk::Decided(verdict));
     Ok(verdict)
 }
 
-/// [`Requires::Every`]: the first of `n`'s sources `to` that it may no longer stand on.
-fn every(
+impl From<super::identity::IdentityReadError> for EligibilityError {
+    fn from(err: super::identity::IdentityReadError) -> Self {
+        Self::Identity(err)
+    }
+}
+
+// Preserve relation priority, insertion order and short circuiting.
+// A failed match costs a visit, never a witness or a memo entry.
+fn dependencies(
     g: &Graph,
     n: NodeId,
-    to: impl Iterator<Item = NodeId>,
     memo: &mut std::collections::HashMap<NodeId, Walk>,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
-    for node in to {
-        visit(node, memo.len() as u64 + 1)?;
-        if let Some(cause) = crate::slots::not_current(g, node) {
-            return Ok(Some(Ineligible::Source { node, cause }));
+    for name in names::DEPENDENCY {
+        let Some(rel) = g.types.get(name) else {
+            continue;
+        };
+        let rule = names::requires(name).expect("every DEPENDENCY relation has a rule");
+        let mut tried = false;
+        for e in g.relation_visits(n, [Some(rel)]) {
+            let saved = memo.len() as u64;
+            visit(1, saved)?;
+            let Some(e) = e else {
+                continue;
+            };
+            let d = e.dst;
+            visit(1, saved + 1)?;
+            let mut charge = |reads, held| visit(reads, saved + 1 + held);
+            match rule {
+                Requires::Any => {
+                    if !tried {
+                        super::identity::validate_dependency(g, n, &mut charge)?;
+                    }
+                    tried = true;
+                    if ineligible(g, d, memo, visit)?.is_none() {
+                        tried = false;
+                        break;
+                    }
+                }
+                Requires::Revision | Requires::Every => {
+                    let full = matches!(rule, Requires::Every);
+                    if full {
+                        if let Some(cause) =
+                            crate::slots::versions::not_current_charged(g, d, |scratch| {
+                                charge(1, scratch)
+                            })?
+                        {
+                            return Ok(Some(Ineligible::Source { node: d, cause }));
+                        }
+                    }
+                    if !super::identity::check_use(g, n, d, !full, &mut charge)? {
+                        return Ok(Some(Ineligible::Identity { node: d }));
+                    }
+                    if full {
+                        if let Some(cause) = ineligible(g, d, memo, visit)? {
+                            return Ok(Some(cause));
+                        }
+                    }
+                }
+            }
         }
-        if !crate::cycle::identity::read_under_identity(g, n, node)
-            .map_err(EligibilityError::Identity)?
-        {
-            return Ok(Some(Ineligible::Identity { node }));
-        }
-        if let Some(cause) = ineligible(g, node, memo, visit)? {
-            return Ok(Some(cause));
+        if tried {
+            return Ok(Some(Ineligible::NoCandidate { node: n }));
         }
     }
     Ok(None)
-}
-
-/// [`Requires::Any`]: `n` has an identity candidate in `to` that is eligible, or none.
-fn any(
-    g: &Graph,
-    n: NodeId,
-    to: impl Iterator<Item = NodeId>,
-    memo: &mut std::collections::HashMap<NodeId, Walk>,
-    visit: &mut Visit<'_>,
-) -> Result<Option<Ineligible>, EligibilityError> {
-    super::identity::validate_dependency(g, n).map_err(EligibilityError::Identity)?;
-    for d in to {
-        visit(d, memo.len() as u64 + 1)?;
-        if ineligible(g, d, memo, visit)?.is_none() {
-            return Ok(None);
-        }
-    }
-    Ok(Some(Ineligible::NoCandidate { node: n }))
 }
 
 /// The selector's choice, as one list: `goal` asked for Result `chosen` (an [`names::ASKED`] edge), and `chosen`

@@ -31,7 +31,16 @@ pub(super) fn recorded(
     mention: NodeId,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Referred>, SlotWriteError> {
-    let set = identity::candidates(g, mention).map_err(SlotWriteError::IdentityRead)?;
+    let refused = |e| match e {
+        reference::Refusal::Eligibility(EligibilityError::Cancelled) => SlotWriteError::Cancelled,
+        reference::Refusal::Eligibility(EligibilityError::Budget) => {
+            SlotWriteError::Sequence(qlm_wgraph::StateError::Budget("binding dependencies"))
+        }
+        reference::Refusal::Identity(e) => SlotWriteError::IdentityRead(e),
+        _ => SlotWriteError::Dependency,
+    };
+    let current = reference::current(g, mention, None, visit).map_err(refused)?;
+    let set = current.candidates();
     if let Some(c) = set
         .iter()
         .find(|c| g.kind(c.node) != Some(NodeKind::Entity))
@@ -44,19 +53,7 @@ pub(super) fn recorded(
             _ => Err(SlotWriteError::Incomplete),
         },
         1 => {
-            drop(set);
-            let pin = identity::revision(g, mention)
-                .map_err(SlotWriteError::IdentityRead)?
-                .ok_or(SlotWriteError::Incomplete)?;
-            let entity = reference::target_charged(g, pin, visit).map_err(|e| match e {
-                reference::Refusal::Eligibility(EligibilityError::Cancelled) => {
-                    SlotWriteError::Cancelled
-                }
-                reference::Refusal::Eligibility(EligibilityError::Budget) => {
-                    SlotWriteError::Sequence(qlm_wgraph::StateError::Budget("binding dependencies"))
-                }
-                _ => SlotWriteError::Dependency,
-            })?;
+            let entity = current.target(visit).map_err(refused)?;
             Ok(Some(Referred::One(Place::Node(entity))))
         }
         _ => Ok(Some(Referred::Several)),
