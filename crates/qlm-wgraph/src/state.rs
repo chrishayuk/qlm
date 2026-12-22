@@ -341,12 +341,18 @@ impl Graph {
 
     /// The nodes whose attribute `t` equals `v`, in id order (exact addressing's index).
     pub fn with_attr(&self, t: TypeId, v: &Exact) -> Vec<NodeId> {
+        self.matching_nodes(t, v).collect()
+    }
+
+    /// Visit the exact attribute index lazily, in node order.
+    pub fn matching_nodes(&self, t: TypeId, v: &Exact) -> impl Iterator<Item = NodeId> + '_ {
         self.state
             .attr_index
             .get(&t)
             .and_then(|m| m.get(v))
-            .map(|s| s.iter().copied().collect())
-            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .copied()
     }
 
     /// Adds an edge `src --rel--> dst`.
@@ -477,10 +483,26 @@ impl Graph {
 
     /// Edges out of `n` with relation `rel`, in insertion order.
     pub fn edges(&self, n: NodeId, rel: TypeId) -> Vec<Edge> {
-        self.nodes
-            .get(n)
-            .map(|x| x.edges.iter().filter(|e| e.rel == rel).copied().collect())
-            .unwrap_or_default()
+        self.relation_edges(n, rel).copied().collect()
+    }
+
+    /// Borrow only edges of the requested relation, in insertion order.
+    /// Counting or inspecting the final entry requires no temporary row.
+    pub fn relation_edges(&self, n: NodeId, rel: TypeId) -> impl DoubleEndedIterator<Item = &Edge> {
+        self.relations(n, [rel])
+    }
+
+    /// Borrow the requested relation types in their joint insertion order.
+    /// This preserves interleaved roles and revision pins without visiting
+    /// unrelated edges in the consumer.
+    pub fn relations<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [TypeId; N],
+    ) -> impl DoubleEndedIterator<Item = &Edge> {
+        self.out_edges(n)
+            .iter()
+            .filter(move |e| types.contains(&e.rel))
     }
 
     /// Every edge out of `n`, in insertion order (empty for a node not in the graph).
@@ -490,16 +512,19 @@ impl Graph {
 
     /// Sources of `rel` edges into `n`, in insertion order.
     pub fn incoming(&self, n: NodeId, rel: TypeId) -> Vec<NodeId> {
+        self.incoming_sources(n, rel).collect()
+    }
+
+    /// Borrow the reverse index in insertion order without allocating the
+    /// fan-out. Callers can stop as soon as they reach their physical limit.
+    pub fn incoming_sources(&self, n: NodeId, rel: TypeId) -> impl Iterator<Item = NodeId> + '_ {
         self.state
             .incoming
             .get(&n)
-            .map(|v| {
-                v.iter()
-                    .filter(|&&(r, _)| r == rel)
-                    .map(|&(_, s)| s)
-                    .collect()
-            })
-            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .filter(move |&&(r, _)| r == rel)
+            .map(|&(_, s)| s)
     }
 
     /// The shared identity of node `n` as the computation crates see it (`Value::Ref`).

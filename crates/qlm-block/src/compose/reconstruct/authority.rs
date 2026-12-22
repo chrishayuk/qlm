@@ -57,7 +57,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 20] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 44] = [
+pub const DERIVED_TYPES: [&str; 53] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -80,6 +80,7 @@ pub const DERIVED_TYPES: [&str; 44] = [
     quantity::EXPRESSES,
     // identity (C3) and pending roles: a replay rewrites every set and wait from the Tokens
     crate::cycle::selection::names::IDENTITY,
+    crate::cycle::identity::IDENTITY_USE,
     crate::cycle::selection::names::AWAITS,
     quantity::SAID_VALUE,
     quantity::LENGTH,
@@ -109,6 +110,15 @@ pub const DERIVED_TYPES: [&str; 44] = [
     crate::slots::versions::names::RETIRED,
     crate::slots::versions::names::RETIRED_AT,
     crate::slots::versions::names::ENTITY_STATE,
+    // Directed bindings rebuilt by END and logged identity edits.
+    crate::slots::deferred::HOLDER,
+    crate::slots::deferred::TARGET,
+    crate::slots::deferred::OBSERVED,
+    crate::slots::deferred::CLASS,
+    crate::slots::deferred::TICK,
+    crate::slots::deferred::CHECK,
+    crate::slots::deferred::WITHDRAWN,
+    crate::slots::deferred::DONE,
     // the capability library's source (crate::model_library), written at construction from the model graph
     crate::model_library::NODE_SOURCE,
     // the numeric read's kept rows

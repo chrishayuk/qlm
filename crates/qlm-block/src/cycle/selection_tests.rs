@@ -624,8 +624,15 @@ fn a_held_result_derived_through_an_unresolved_mention_holds_every_witness() {
 /// candidates. The eligibility rule and the lifetime traversal read it; the commit closure and the write plan's cycle
 /// check are to read it.
 #[test]
-fn the_dependency_list_is_derived_from_then_identity() {
-    assert_eq!(names::DEPENDENCY, [names::DERIVED_FROM, names::IDENTITY]);
+fn each_declared_dependency_has_one_rule() {
+    assert_eq!(
+        names::DEPENDENCY,
+        [
+            crate::cycle::identity::IDENTITY_USE,
+            names::DERIVED_FROM,
+            names::IDENTITY
+        ]
+    );
     // every dependency relation states its rule, and nothing else has one
     for name in names::DEPENDENCY {
         assert!(
@@ -638,5 +645,9 @@ fn the_dependency_list_is_derived_from_then_identity() {
         Some(super::Requires::Every)
     );
     assert_eq!(names::requires(names::IDENTITY), Some(super::Requires::Any));
+    assert_eq!(
+        names::requires(crate::cycle::identity::IDENTITY_USE),
+        Some(super::Requires::Revision)
+    );
     assert_eq!(names::requires(names::EXPRESSES), None);
 }

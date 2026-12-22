@@ -297,11 +297,8 @@ impl StoryMemory {
         let mut lp = c.log_probs(z);
         if let Some(o) = &self.opening {
             if st.sentences() >= 1 && st.current().is_empty() && o.weight != 0.0 {
-                for (l, d) in lp.iter_mut().zip(&o.delta) {
-                    *l += o.weight * d;
-                }
-                let s = qlm_wgraph::linalg::logsumexp(&lp);
-                lp.iter_mut().for_each(|l| *l -= s);
+                crate::cycle::selection::add_dense(&mut lp, &o.delta, o.weight);
+                crate::cycle::selection::normalise_log(&mut lp);
             }
         }
         lp

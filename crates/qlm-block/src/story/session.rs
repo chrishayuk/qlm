@@ -350,12 +350,12 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         Ok(self.corrected(z))
     }
 
-    fn corrected(&self, z: Vec<f64>) -> Vec<f64> {
+    fn corrected(&self, mut z: Vec<f64>) -> Vec<f64> {
         match (&self.model.story, &self.terms) {
             (Some(mem), Some(t)) => mem.log_probs(z, t, self.memory_state()),
             _ => {
-                let s = logsumexp(&z);
-                z.into_iter().map(|x| x - s).collect()
+                crate::cycle::selection::normalise_log(&mut z);
+                z
             }
         }
     }

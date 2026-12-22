@@ -27,7 +27,7 @@ use super::control_edit::{add_control_edge, ControlEditError};
 use super::edit_route::EditRouteError;
 use super::form_edit::{link_form, FormEditError};
 use super::graph_edit::{
-    repoint, set_mention_value, token_held, GraphEdit, MentionEditError, OpenRead,
+    repoint_charged, set_value_charged, token_held, GraphEdit, MentionEditError, OpenRead,
 };
 use super::numeric_step::MentionTypes;
 use super::reconstruct::{
@@ -43,9 +43,9 @@ use qlm_wgraph::Graph;
 pub enum GraphEditRequest {
     /// Token node `node`, of a completed sentence, takes word `token` (a word of the base vocabulary).
     TokenSet { node: NodeId, token: u32 },
-    /// Mention `mention` takes value `value` (a number) ([`set_mention_value`]).
+    /// Mention `mention` takes value `value` (a number) ([`super::graph_edit::set_mention_value`]).
     MentionValue { mention: NodeId, value: Value },
-    /// Mention `mention` is identified with `to` alone ([`repoint`]): a quantity mention with an earlier held Result,
+    /// Mention `mention` is identified with `to` alone ([`super::graph_edit::repoint`]): a quantity mention with an earlier held Result,
     /// a slot mention (a Token identified with Entities) with an Entity.
     MentionRepoint { mention: NodeId, to: NodeId },
     /// Slot `class` of entity `key` is set to the word `value`, at the memory's clock ([`set_slot`]).
@@ -426,13 +426,77 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             self.document().graph().token_nodes().len(),
         );
         let at = super::slot_edit::clock(&self.document().graph()).map_err(GraphEditError::Slot)?;
+        let limits = self.position_limits(0, 0);
+        let mut costs = self.step_costs();
+        let initial = costs.nodes_read_bound;
+        let charge = |c: &mut super::StepCosts, held| {
+            if c.nodes_read_bound - initial >= limits.max_nodes_read
+                || !c.reserve(
+                    limits,
+                    crate::cycle::Physical {
+                        nodes_read: 1,
+                        held,
+                    },
+                )
+            {
+                return Err(MentionEditError::Budget);
+            }
+            Ok(())
+        };
         match edit {
             GraphEditRequest::TokenSet { node, token } => return self.apply_token_set(node, token),
             GraphEditRequest::MentionValue { mention, value } => {
-                self.edit_graph(|g| set_mention_value(g, mention, value).map_err(Mention))
+                self.edit_graph(|g| {
+                    set_value_charged(g, mention, value, &mut |held| charge(&mut costs, held))
+                        .map_err(Mention)
+                })?;
+                self.record_costs(costs);
+                Ok(())
             }
             GraphEditRequest::MentionRepoint { mention, to } => {
-                self.edit_graph(|g| repoint(g, mention, to).map_err(Mention))
+                let max = self.slot_step().map(|step| step.max_versions());
+                // No distribution row is held by an identity edit.
+
+                self.edit_graph(|g| {
+                    let Some(max) = max else {
+                        return repoint_charged(g, mention, to, &mut |held| {
+                            charge(&mut costs, held)
+                        })
+                        .map_err(Mention);
+                    };
+                    let refused = |e| {
+                        Slot(match e {
+                            crate::slots::SlotWriteError::Sequence(cause) => {
+                                SlotEditError::State(cause)
+                            }
+                            crate::slots::SlotWriteError::Write(cause) => {
+                                SlotEditError::Write(cause)
+                            }
+                            other => SlotEditError::Version(other),
+                        })
+                    };
+                    let requests = crate::slots::deferred::affected(g, mention, limits, &mut costs)
+                        .map_err(refused)?;
+                    let edit = repoint_charged(g, mention, to, &mut |held| {
+                        charge(&mut costs, held + requests.len() as u64)
+                    })
+                    .map_err(Mention)?;
+                    crate::slots::deferred::resume(
+                        g,
+                        mention,
+                        requests,
+                        max as usize,
+                        limits,
+                        &mut costs,
+                    )
+                    .map_err(refused)?;
+                    if costs.nodes_read_bound - initial > limits.max_nodes_read {
+                        return Err(Mention(MentionEditError::Budget));
+                    }
+                    Ok(edit)
+                })?;
+                self.record_costs(costs);
+                Ok(())
             }
             GraphEditRequest::SlotSet { key, class, value } => {
                 let (cfg, limits) = self.slots_to_edit()?;

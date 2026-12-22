@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 pub enum SlotWriteError {
     /// A focus or exclusion requires one directed occurrence sequence.
     Sequence(StateError),
+    IdentityRead(crate::cycle::identity::IdentityReadError),
     /// Every retained occurrence of `source`'s slot `class` is pinned by a live dependency: none can retire.
     AllVersionsRequired {
         source: NodeId,
@@ -33,9 +34,13 @@ pub enum SlotWriteError {
     /// A retired version that still holds a value, has an unknown reason, or a `retired_at` that is not one Token.
     Tombstone,
     /// An as-of read of an occurrence that was retired: what it was cannot be claimed.
-    Retired { revision: u64 },
+    Retired {
+        revision: u64,
+    },
     /// An explicit binding over its hard bound (only the span policy retires).
-    Bound { limit: usize },
+    Bound {
+        limit: usize,
+    },
     /// A new revision that does not follow the latest one.
     Revision,
     /// A dependency on a retired version of the slot (nothing may depend on a version it no longer holds).
@@ -49,16 +54,26 @@ pub enum SlotWriteError {
     Identity(crate::cycle::construct::ConstructError),
     /// A binding of `word` whose referent is unresolved and has no mention (or no Sentence) to wait in: a binding
     /// never takes a share, and without a scope it cannot wait ([`crate::cycle::identity::PendingRole::Binding`]).
-    Unscoped { word: u32 },
+    Unscoped {
+        word: u32,
+    },
     /// A word-keyed caller that names one Entity (a comparison, a display, an edit by word, a read without an
     /// identified mention) of a word several Entities carry: refused, never a choice among them.
-    Ambiguous { word: u32, candidates: usize },
+    Ambiguous {
+        word: u32,
+        candidates: usize,
+    },
     /// A read over more identity assignments than the policy's `max_assignments`: refused, never truncated
     /// ([`super::support`]).
-    Assignments { count: usize, max: usize },
+    Assignments {
+        count: usize,
+        max: usize,
+    },
     /// A slot class the stage did not declare ([`super::versions::declare_relations`]): a relation is model data,
     /// never minted by a write.
-    Undeclared { class: u32 },
+    Undeclared {
+        class: u32,
+    },
 }
 impl std::fmt::Display for SlotWriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -71,6 +86,7 @@ impl std::fmt::Display for SlotWriteError {
                 f,
                 "slot version budget {limit} exhausted: every occurrence of {source}/{class} is required"
             ),
+            Self::IdentityRead(e) => write!(f,"slot binding identity {e}"),
             Self::Sequence(e) => write!(f, "slot sequence: {e:?}"),
             Self::NotEntity(n) => write!(f, "node {n} is not a labelled Entity"),
             Self::Identity(e) => write!(f, "{e}"),
@@ -202,11 +218,11 @@ impl SlotView<'_> {
             }
             Ok(())
         };
-        self.check_heads(starts, cfg)?;
+        let stale = self.check_heads(starts, cfg)?;
         let Some(types) = self.version_types()? else {
             return Ok(pins);
         };
-        self.walk(starts, excluded, cfg, &types)
+        self.walk(starts, excluded, cfg, &types, &stale)
             .visit_paths(self.g, |p| {
                 if self.word(p.destination()) == Some(word) {
                     pin(p.first.relation_node())?;

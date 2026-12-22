@@ -340,6 +340,19 @@ pub struct StepCosts {
     pub held_bound_peak: u64,
 }
 
+impl StepCosts {
+    /// Reserve physical capacity before an application. A refused reservation
+    /// charges nothing. Logical work is accounted when it actually runs.
+    pub(crate) fn reserve(&mut self, limits: StepLimits, p: crate::cycle::Physical) -> bool {
+        if p.nodes_read > limits.max_nodes_read || p.held > limits.max_held {
+            return false;
+        }
+        self.nodes_read_bound += p.nodes_read;
+        self.held_bound_peak = self.held_bound_peak.max(p.held);
+        true
+    }
+}
+
 /// The coefficients from which a composed session sets each application's physical limits
 /// ([`StepLimits`]): nodes read per document token, and values held per token, per value of the position's
 /// rows and per value of the distribution's width. A caller's budget, never a hidden constant: a session
@@ -550,14 +563,12 @@ fn run_chain(
     // physical bounds first: nothing is written for a step that would traverse or hold more than allowed
     for s in &chain {
         let p = s.op.physical(g);
-        if p.nodes_read > limits.max_nodes_read || p.held > limits.max_held {
+        if !costs.reserve(limits, p) {
             return Err(format!(
                 "step '{}' would read {} nodes and hold {} values; the session allows {} and {}",
                 s.name, p.nodes_read, p.held, limits.max_nodes_read, limits.max_held
             ));
         }
-        costs.nodes_read_bound += p.nodes_read;
-        costs.held_bound_peak = costs.held_bound_peak.max(p.held);
     }
     prepare(g, &chain, rows)?;
     // each step's input type has the width of what reaches it, its output type the width its operator gives

@@ -74,23 +74,73 @@ fn dependencies(g: &Graph, roots: impl Iterator<Item = NodeId>, deps: &[TypeId])
     ordered
 }
 
-/// The Results that depend on `n` directly: those derived from it, and those derived from a mention that may be
-/// it (an `identity` candidate of a mention one of them was derived from).
-fn dependants(g: &Graph, n: NodeId, from: Option<TypeId>, identity: Option<TypeId>) -> Vec<NodeId> {
-    let results = |m: NodeId| -> Vec<NodeId> {
-        from.map_or_else(Vec::new, |rel| {
-            (g.incoming(m, rel).into_iter())
-                .filter(|&child| g.kind(child) == Some(NodeKind::Result))
-                .collect()
-        })
+/// One reverse traversal for edit protection and lifetime. Each incoming
+/// edge is visited in graph order. An identity-only use depends on its
+/// revision pin, never on the owner's unrelated prediction inputs.
+fn inverse<E>(
+    g: &Graph,
+    roots: &[NodeId],
+    mut charge: impl FnMut(u64) -> Result<(), E>,
+    mut stop: impl FnMut(NodeId) -> bool,
+) -> Result<(), E> {
+    let deps = dependency_types(g);
+    let use_of = g.types.get(super::super::identity::IDENTITY_USE);
+    let mut seen = HashSet::new();
+    let mut todo = Vec::new();
+    let mut add = |n, todo: &mut Vec<NodeId>| {
+        charge((seen.len() as u64 + 1) * 2)?;
+        if seen.insert(n) {
+            todo.push(n);
+        }
+        Ok::<(), E>(())
     };
-    let mut out = results(n);
-    if let Some(is) = identity {
-        for mention in g.incoming(n, is) {
-            out.extend(results(mention));
+    for &root in roots {
+        add(root, &mut todo)?;
+    }
+    while let Some(n) = todo.pop() {
+        if stop(n) {
+            continue;
+        }
+        for &rel in &deps {
+            if Some(rel) == use_of {
+                continue;
+            }
+            for child in g.incoming_sources(n, rel) {
+                add(child, &mut todo)?;
+            }
         }
     }
-    out
+    Ok(())
+}
+
+pub(crate) fn committed_dependant<E>(
+    g: &Graph,
+    root: NodeId,
+    charge: impl FnMut(u64) -> Result<(), E>,
+) -> Result<Option<NodeId>, E> {
+    let Some(committed) = g.types.get(names::COMMITTED) else {
+        return Ok(None);
+    };
+    // An empty exact index proves there can be no protected
+    // descendant. Do not enumerate the uncommitted prediction DAG.
+    if g.matching_nodes(committed, &qlm_alu::Value::Bool(true))
+        .next()
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let mut found = None;
+    inverse(g, &[root], charge, |n| {
+        if found.is_none()
+            && n != root
+            && g.kind(n) == Some(NodeKind::Result)
+            && g.attr(n, committed) == Some(&qlm_alu::Value::Bool(true))
+        {
+            found = Some(n);
+        }
+        found.is_some()
+    })?;
+    Ok(found)
 }
 
 /// Follow inverse dependencies to discover any other Goal that still
@@ -104,28 +154,27 @@ pub(super) fn retiring(
     items: &[Edge],
     kept: &[NodeId],
 ) -> Vec<NodeId> {
-    let from = g.types.get(names::DERIVED_FROM);
-    let identity = g.types.get(names::IDENTITY);
     let deps = dependency_types(g);
-    let observed = |n: NodeId| kept.contains(&n) || super::is_held(g, n);
     let mut retiring = dependencies(g, items.iter().map(|e| e.dst), &deps);
-    let mut seen = HashSet::new();
-    let mut pending = retiring.clone();
     let mut retained = Vec::new();
-    while let Some(n) = pending.pop() {
-        if !seen.insert(n) {
-            continue;
-        }
-        if observed(n)
-            || g.incoming(n, candidate)
-                .into_iter()
-                .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal))
-        {
-            retained.push(n);
-        } else {
-            pending.extend(dependants(g, n, from, identity));
-        }
-    }
+    let Ok(()) = inverse(
+        g,
+        &retiring,
+        |_| Ok::<_, std::convert::Infallible>(()),
+        |n| {
+            if g.kind(n) != Some(NodeKind::Result) {
+                return false;
+            }
+            let held = kept.contains(&n)
+                || super::is_held(g, n)
+                || g.incoming_sources(n, candidate)
+                    .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal));
+            if held {
+                retained.push(n);
+            }
+            held
+        },
+    );
     if !retained.is_empty() {
         let live: HashSet<_> = dependencies(g, retained.into_iter(), &deps)
             .into_iter()

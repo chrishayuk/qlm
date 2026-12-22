@@ -50,7 +50,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const ENTITY_WORD: &str = "token";
 
 /// A node a write names.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Place {
     /// The Token node of the word being accepted (refused where no word is being accepted).
     Token,
@@ -75,7 +75,7 @@ pub enum GraphWrite {
     /// An edge `from --relation--> to` with `weight`, added beside any other `relation` edges out of `from`.
     ///
     /// **The pin (C1 contract, S3 §3).** Depending on an identified mention depends on what it is now. A `derived_from`
-    /// edge (the one [`DEPENDENCY`] relation written by edge) to a node with a current identity revision
+    /// or `identity.use` edge to a node with a current identity revision
     /// ([`identity::revision`]) also writes `from --derived_from--> revision`, the revision current when the list
     /// applies it: the one the consumer read. A later re-point supersedes that revision, so the consumer is no longer
     /// eligible ([`super::selection::is_eligible`]) while the pin still names what it read. Each pin is reported
@@ -628,7 +628,7 @@ fn apply_writes(
                 };
                 change(src, relation, &|now| now + 1);
                 // depending on an identified mention depends on what it is now: the edge pins its current revision
-                if relation == DERIVED_FROM {
+                if relation == DERIVED_FROM || relation == identity::IDENTITY_USE {
                     let identified_now = match dst {
                         Source::Old(n) if !identity::is_revision(g, n) => {
                             identity::revision(g, n).map_err(malformed)?.is_some()
@@ -637,7 +637,7 @@ fn apply_writes(
                     };
                     let identified_now = *identified.entry(dst).or_insert(identified_now);
                     if identified_now {
-                        change(src, relation, &|now| now + 1);
+                        change(src, DERIVED_FROM, &|now| now + 1);
                     }
                 }
                 if let Some(&rel) = DEPENDENCY.iter().find(|r| **r == relation.as_str()) {
@@ -874,12 +874,13 @@ fn apply_writes(
                 let r = g.types.id(relation);
                 g.add_edge(src, r, dst, *weight).map_err(state)?;
                 out.edges.push((src, relation.clone(), dst, *weight));
-                if relation == DERIVED_FROM {
+                if relation == DERIVED_FROM || relation == identity::IDENTITY_USE {
                     if identity::is_revision(g, dst) {
                         continue;
                     }
                     if let Some(rev) = identity::revision(g, dst).map_err(malformed)? {
-                        g.add_edge(src, r, rev, 1.0).map_err(state)?;
+                        let pin = g.types.id(DERIVED_FROM);
+                        g.add_edge(src, pin, rev, 1.0).map_err(state)?;
                         out.pins.push((src, rev));
                     }
                 }

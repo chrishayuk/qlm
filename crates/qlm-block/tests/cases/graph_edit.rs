@@ -253,6 +253,28 @@ fn refused_edits_change_nothing() {
         }),
         "would make a cycle",
     );
+    // The synthetic cycle witness above is itself committed. Even a
+    // different target must refuse until that fixture edge is removed.
+    let snapshot = s.document().graph().clone();
+    assert_eq!(
+        s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: rs[0]
+        }),
+        Err(GraphEditError::Mention(MentionEditError::Committed {
+            mention: m,
+            result: rs[1]
+        }))
+    );
+    assert_eq!(
+        s.document().graph().first_difference(&snapshot, &|_| false),
+        None
+    );
+    {
+        let mut g = s.document().graph_mut();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        assert_eq!(g.remove_edges(rs[1], t.derived_from).unwrap(), 1);
+    }
     // a value edit of a mention that is a Result; then a refused re-point keeps the identity it had (atomic)
     s.apply_graph_edit(R::MentionRepoint {
         mention: m,
@@ -947,6 +969,14 @@ fn offered_identity_is_pinned_until_expiry_and_remains_readable_after_an_edit() 
         rs[0]
     );
     assert_eq!(identity::candidates(&g, mention).unwrap()[0].node, rs[1]);
+    let old = identity::reference::uses(&g, goal).unwrap();
+    assert_eq!(old[0].revision, pin);
+    assert_eq!(old[0].candidates[0].node, rs[0]);
+    assert!(
+        matches!(identity::reference::target(&g,pin), Err(identity::reference::Refusal::Ineligible(n)) if n==pin)
+    );
+    let current = identity::revision(&g, mention).unwrap().unwrap();
+    assert_eq!(identity::reference::target(&g, current), Ok(rs[1]));
 }
 
 #[test]
@@ -1081,4 +1111,217 @@ fn a_token_that_names_a_superseded_mention_refuses_the_frame_read() {
     assert_eq!(e, format!("{HISTORY_REFUSED}: mention {old} is {cause}"));
     // the control: the same node without the `version_of` edge is no part of the mention's chain
     assert_eq!(damaged(false).1, Ok(()));
+}
+
+// The identity and downstream commitment are supplied in this fixture.
+// Only the mutation under test is an ordinary session transition.
+#[test]
+fn committed_reference_uses_protect_the_numeric_mention() {
+    use qlm_block::cycle::{apply_writes, identity::reference, selection};
+    for which in 0..3 {
+        for committed in [false, true] {
+            let (mut s, rs) = with_earlier_results(&["3", "3", "4"]);
+            let mention = s.mentions()[0].node;
+            let edit = |to| R::MentionRepoint { mention, to };
+            s.apply_graph_edit(edit(rs[0])).unwrap();
+            let pin = qlm_block::cycle::identity::revision(&s.document().graph(), mention)
+                .unwrap()
+                .unwrap();
+            let operand = result(&s, "3", false, &[mention, rs[0]]);
+            assert_eq!(
+                reference::uses(&s.document().graph(), operand).unwrap()[0].revision,
+                pin
+            );
+            let product = result(&s, "6", false, &[operand]);
+            if committed {
+                let mut g = s.document().graph_mut();
+                let goal = g
+                    .add_node(
+                        NodeKind::Goal,
+                        Provenance {
+                            mode: Mode::Supplied,
+                            op: "test".into(),
+                            by: None,
+                        },
+                    )
+                    .unwrap();
+                let writes = selection::commit(&g, goal, product);
+                apply_writes(&mut g, None, &writes).unwrap();
+            }
+            let before = s.document().graph().clone();
+            let log = s.record().to_string();
+            let emitted = s.transitions().count();
+            let changed = s.apply_graph_edit(edit(rs[which]));
+            let g = s.document().graph();
+            if committed {
+                assert!(
+                    matches!(changed,Err(GraphEditError::Mention(MentionEditError::Committed{mention:n,..})) if n==mention),
+                    "{changed:?}"
+                );
+                assert_eq!(g.first_difference(&before, &|_| false), None);
+                assert_eq!(s.record().to_string(), log);
+                assert_eq!(s.transitions().count(), emitted);
+                assert_eq!(reference::target(&g, pin), Ok(rs[0]));
+            } else {
+                changed.unwrap();
+                assert!(reference::target(&g, pin).is_err());
+            }
+            for node in [operand, product] {
+                assert_eq!(selection::is_eligible(&g, node), Ok(committed));
+            }
+            let types = QuantityTypes::lookup(&g).unwrap();
+            let visible = qlm_block::invoke::operands(&g, &types, &|_| vec![]).unwrap();
+            for node in [operand, product] {
+                assert_eq!(visible.iter().any(|v| v.node == node), committed);
+            }
+            drop(g);
+            if committed {
+                let peer = s.mentions()[1].node;
+                for to in [rs[0], rs[which]] {
+                    s.apply_graph_edit(R::MentionRepoint { mention: peer, to })
+                        .unwrap();
+                    assert_eq!(reference::target(&s.document().graph(), pin), Ok(rs[0]));
+                }
+            }
+        }
+    }
+}
+
+/// Supply the continuation in two modes. The greedy decoder does not
+/// choose this word. Neither arm injects a graph operand or a binding.
+#[test]
+fn ordinary_result_use_reconstructs_from_the_session_log() {
+    use qlm_block::compose::reconstruct::{ReadKind, Transition};
+    use qlm_block::cycle::identity::reference;
+    // Transport just this fixture's public inputs across process boundaries.
+    // No node IDs, reference fields, graph, candidate sets or scores.
+    const INPUT: &str = "QLM_TEST_ORDINARY_USE_INPUT";
+    let inputs = |s: &Session| {
+        s.transitions()
+            .map(|t| match t {
+                Transition::Read(ReadKind::Next) => None,
+                Transition::Push { id, origin, .. } => Some((
+                    *id,
+                    match origin {
+                        None => 0,
+                        Some(Mode::Observed) => 1,
+                        Some(Mode::Statistical) => 2,
+                        _ => panic!("{t:?}"),
+                    },
+                )),
+                _ => panic!("{t:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let inspect = |s: &mut Session, produced: bool| {
+        let row = s.next_log_probs().unwrap();
+        let mut reads = s.reads();
+        let read = reads.pop().unwrap();
+        let earlier = reads
+            .into_iter()
+            .rev()
+            .find(|r| !r.said.is_empty())
+            .unwrap();
+        let uses = {
+            let g = s.document().graph();
+            let pins = reference::uses(&g, read.goal).unwrap();
+            if produced {
+                assert_eq!(pins.len(), 1);
+                let u = &pins[0];
+                let endpoint = reference::target(&g, u.revision).unwrap();
+                assert_eq!(u.owner, s.mentions()[2].node);
+                assert_eq!(g.kind(endpoint), Some(NodeKind::Result));
+                assert_eq!(read.operands[2], endpoint);
+                let t = QuantityTypes::lookup(&g).unwrap();
+                assert_eq!(g.attr(endpoint, t.value), Some(&Value::int(4)));
+                assert_ne!(earlier.goal, read.goal);
+                assert!(earlier.results.iter().any(|&(n, _)| n == endpoint));
+                // The second goal offers a new computation whose first
+                // operand is exactly the first goal's retained result.
+                assert!(read.results.iter().any(|&(n, _)| !earlier
+                    .results
+                    .iter()
+                    .any(|&(old, _)| old == n)
+                    && g.edges(n, t.derived_from)
+                        .first()
+                        .is_some_and(|e| e.dst == endpoint)));
+            } else {
+                assert!(pins.is_empty());
+                assert_eq!(read.operands[2], s.mentions()[2].node);
+            }
+            pins
+        };
+        assert_eq!(s.replay_difference().unwrap(), None);
+        assert!(
+            s.unclassified_types().is_empty(),
+            "{:?}",
+            s.unclassified_types()
+        );
+        let bits = row.iter().map(|v| v.to_bits()).collect::<Vec<_>>();
+        format!("observed {uses:?} {read:?} {bits:?}")
+    };
+    if let Ok(encoded) = std::env::var(INPUT) {
+        let mut s = session();
+        let mut produced = false;
+        let saved: Vec<Option<(u32, u8)>> = serde_json::from_str(&encoded).unwrap();
+        for step in &saved {
+            match *step {
+                None => {
+                    s.next_log_probs().unwrap();
+                }
+                Some((id, 0)) => {
+                    s.push_unscored(id).unwrap();
+                }
+                Some((id, 1)) => {
+                    s.push_unscored_from(id, Mode::Observed).unwrap();
+                }
+                Some((id, 2)) => {
+                    produced = true;
+                    s.push_unscored_from(id, Mode::Statistical).unwrap();
+                }
+                _ => panic!(),
+            }
+        }
+        assert_eq!(inputs(&s), saved);
+        println!("{}", inspect(&mut s, produced));
+        return;
+    }
+    for produced in [false, true] {
+        let mut s = session();
+        push_words(
+            &mut s,
+            &["question", ":", "7", "and", "3", "?", "END", "answer", ":"],
+        );
+        s.next_log_probs().unwrap();
+        s.push_unscored_from(
+            id("4"),
+            if produced {
+                Mode::Statistical
+            } else {
+                Mode::Observed
+            },
+        )
+        .unwrap();
+        push_words(&mut s, &["END", "and", "3", "?", "END", "answer", ":"]);
+        let saved = serde_json::to_string(&inputs(&s)).unwrap();
+        let expected = inspect(&mut s, produced);
+        for _ in 0..2 {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "graph_edit::ordinary_result_use_reconstructs_from_the_session_log",
+                    "--nocapture",
+                ])
+                .env(INPUT, &saved)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            let output = String::from_utf8(result.stdout).unwrap();
+            assert!(output.lines().any(|x| x.ends_with(&expected)), "{output}");
+        }
+    }
 }

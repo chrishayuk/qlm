@@ -67,7 +67,14 @@ impl<'a> Referents<'a> {
                     return Err(SlotWriteError::NotEntity(c.node));
                 }
                 return Ok(match set.as_slice() {
-                    [c] => Referred::One(Place::Node(c.node)),
+                    [_] => {
+                        let pin = crate::cycle::identity::revision(self.g, *n)
+                            .map_err(|_| SlotWriteError::Dependency)?
+                            .ok_or(SlotWriteError::Incomplete)?;
+                        let entity = crate::cycle::identity::reference::target(self.g, pin)
+                            .map_err(|_| SlotWriteError::Dependency)?;
+                        Referred::One(Place::Node(entity))
+                    }
                     _ => Referred::Several,
                 });
             }

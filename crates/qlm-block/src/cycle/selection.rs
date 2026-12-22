@@ -55,6 +55,10 @@
 //! and passes the zero-difference gate.
 
 mod lifetime;
+pub(crate) use lifetime::committed_dependant;
+mod membership;
+pub use membership::Admission;
+pub(crate) use membership::Members;
 mod reduction;
 mod two_step;
 use super::{GraphWrite, Place};
@@ -63,7 +67,7 @@ use crate::slots::NotCurrentCause;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
-pub(crate) use reduction::{log_linear, Reduction};
+pub(crate) use reduction::{add_dense, log_linear, normalise_log, Reduction};
 pub use two_step::share_out;
 pub(crate) use two_step::{log_shares, Branches};
 
@@ -91,7 +95,8 @@ pub mod names {
     /// The relations a node depends on its sources through: what it was derived from, and through a mention, every
     /// node the mention may be. The one list the eligibility rule ([`super::is_eligible`]) and the lifetime traversal read (and,
     /// as they migrate, the commit closure and the write plan's cycle check: plan #218, Q3 and C6).
-    pub const DEPENDENCY: [&str; 2] = [DERIVED_FROM, IDENTITY];
+    pub const DEPENDENCY: [&str; 3] =
+        [super::super::identity::IDENTITY_USE, DERIVED_FROM, IDENTITY];
 
     /// What a node's eligibility requires of its edges over one [`DEPENDENCY`] relation (None: not a dependency
     /// relation). Defined for every entry of [`DEPENDENCY`], and the only place each relation's rule is stated.
@@ -102,6 +107,7 @@ pub mod names {
             DERIVED_FROM => Some(super::Requires::Every),
             // an explanation needs one eligible witness; a mention with no identity is an observation
             IDENTITY => Some(super::Requires::Any),
+            super::super::identity::IDENTITY_USE => Some(super::Requires::Revision),
             _ => None,
         }
     }
@@ -111,6 +117,9 @@ pub mod names {
 /// with no edges of the relation is unconstrained by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Requires {
+    /// Only the identity was used. The revision pin, not an unrelated
+    /// prediction made before observing this Token, is a value dependency.
+    Revision,
     /// Every target is current ([`crate::slots::is_current`]) and eligible.
     Every,
     /// At least one target is eligible.
@@ -438,6 +447,21 @@ fn ineligible(
                 continue;
             }
             found = match names::requires(name).expect("every DEPENDENCY relation has a rule") {
+                Requires::Revision => {
+                    let mut invalid = None;
+                    for owner in to {
+                        if super::identity::revision(g, owner)
+                            .map_err(EligibilityError::Identity)?
+                            .is_none()
+                            || !super::identity::read_under_identity(g, n, owner)
+                                .map_err(EligibilityError::Identity)?
+                        {
+                            invalid = Some(Ineligible::Identity { node: owner });
+                            break;
+                        }
+                    }
+                    invalid
+                }
                 Requires::Every => every(g, n, &to, memo)?,
                 Requires::Any => any(g, n, &to, memo)?,
             };

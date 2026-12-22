@@ -326,7 +326,7 @@ fn every_reason_round_trips_through_its_qualifier_and_no_other_name_reads() {
 
 #[test]
 fn the_dependency_list_names_derivation_and_identity() {
-    assert_eq!(DEPENDENCY, [DERIVED_FROM, IDENTITY]);
+    assert_eq!(DEPENDENCY, [IDENTITY_USE, DERIVED_FROM, IDENTITY]);
 }
 
 fn wait(at: NodeId, scope: NodeId) -> GraphWrite {

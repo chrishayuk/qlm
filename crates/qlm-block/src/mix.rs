@@ -101,11 +101,17 @@ pub fn linear(base_lp: &[f64], other_p: &[f64], lam: f64, floor: f64) -> Result<
     }
     let a0 = (-lam).ln_1p();
     let b0 = lam.ln();
-    Ok(base_lp
+    // Flooring only the second distribution can increase total mass.
+    // Preserve it here, just as the checkpoint's linear rule specifies.
+    let mut row: Vec<_> = base_lp.iter().map(|&l| a0 + l).collect();
+    let terms = other_p
         .iter()
-        .zip(other_p)
-        .map(|(&l, &p)| log_add_exp(a0 + l, b0 + p.max(floor).ln()))
-        .collect())
+        .enumerate()
+        .map(|(i, &p)| (i, b0 + p.max(floor).ln()));
+    Reduction::LogMass
+        .accumulate(&mut row, terms, |_, _| {})
+        .expect("checked row lengths");
+    Ok(row)
 }
 
 /// log(e^a + e^b), as numpy's logaddexp.

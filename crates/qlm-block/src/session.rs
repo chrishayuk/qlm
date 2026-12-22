@@ -305,8 +305,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// The next-token log-probabilities (over words and END).
     pub fn next_log_probs(&self) -> Vec<f64> {
         let (mut z, _) = self.next_logits();
-        let s = logsumexp(&z);
-        z.iter_mut().for_each(|x| *x -= s);
+        crate::cycle::selection::normalise_log(&mut z);
         z
     }
 

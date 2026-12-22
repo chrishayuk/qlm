@@ -9,8 +9,9 @@
 //! used in current computation is a separate question (eligibility), never encoded here.
 //!
 //! Identity is a dependency: a mention depends on what it may be, as a Result depends on what it was derived from.
-//! [`DEPENDENCY`] lists both relations, and a write that would close a cycle over them is refused.
+//! [`DEPENDENCY`] lists the dependency relations, and a write that would close a cycle over them is refused.
 
+pub mod reference;
 pub use super::selection::names::DEPENDENCY;
 use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use qlm_wgraph::basics::NodeId;
@@ -18,6 +19,10 @@ use qlm_wgraph::{Graph, NodeKind};
 
 /// The prefix of every identity edge qualifier ([`IdentityReason::qualifier`]).
 pub const IDENTITY_REASON_PREFIX: &str = "identity.reason/";
+/// A consumer of the identity alone names its owner separately. Its
+/// derived_from dependency is the immutable revision, so the owner's
+/// unrelated derivations are outside this use.
+pub(crate) const IDENTITY_USE: &str = "identity.use";
 /// The prefix of every pending edge qualifier ([`PendingRole::qualifier`]).
 pub const PENDING_ROLE_PREFIX: &str = "pending.role/";
 
@@ -266,10 +271,11 @@ pub fn revision(g: &Graph, mention: NodeId) -> Result<Option<NodeId>, IdentityRe
 pub fn read_under_identity(g: &Graph, c: NodeId, d: NodeId) -> Result<bool, IdentityReadError> {
     if is_revision(g, d) {
         let mention = pin_owner(g, d)?;
-        return Ok(g
-            .types
-            .get(DERIVED_FROM)
-            .is_some_and(|rel| g.edges(c, rel).iter().any(|e| e.dst == mention)));
+        return Ok([DERIVED_FROM, IDENTITY_USE].iter().any(|name| {
+            g.types
+                .get(name)
+                .is_some_and(|rel| g.edges(c, rel).iter().any(|e| e.dst == mention))
+        }));
     }
     let read = history(g, d)?;
     Ok(read.is_empty()

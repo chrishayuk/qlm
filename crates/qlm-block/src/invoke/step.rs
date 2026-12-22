@@ -327,25 +327,59 @@ pub fn operands(
     t: &QuantityTypes,
     extra: &dyn Fn(NodeId) -> Vec<String>,
 ) -> Result<Vec<Operand>, EligibilityError> {
-    let mut out = Vec::new();
     let nodes = operand_nodes(g, t)?;
-    for (i, n) in nodes.inputs.into_iter().enumerate() {
-        let mut feats = vec!["kind:quantity".to_string(), format!("rank:{i}")];
-        feats.extend(extra(n));
-        out.push(Operand { node: n, feats });
+    let refs = |n| ((), n);
+    Ok(feature_operands(
+        g,
+        t,
+        nodes.inputs.into_iter().map(refs),
+        nodes.constants.into_iter().map(refs),
+        nodes.results.into_iter().map(refs),
+        |_, mut operand, _| {
+            operand.feats.extend(extra(operand.node));
+            Some(operand)
+        },
+    ))
+}
+
+/// The caller supplies the visible population and its references. Keep
+/// duplicate occurrences and operand order, even for equal values. Only
+/// valued, nonconstant inputs take a rank. A caller filtering a rejected
+/// operand must keep later ranks and must never request its extra features.
+pub(crate) fn feature_operands<R, T>(
+    g: &Graph,
+    t: &QuantityTypes,
+    inputs: impl IntoIterator<Item = (R, NodeId)>,
+    constants: impl IntoIterator<Item = (R, NodeId)>,
+    results: impl IntoIterator<Item = (R, NodeId)>,
+    mut emit: impl FnMut(R, Operand, &Value) -> Option<T>,
+) -> Vec<T> {
+    let mut out = Vec::new();
+    let mut rank = 0;
+    let values = |(r, n)| g.attr(n, t.value).map(|v| (r, n, v));
+    let constant = |v: &Value| vec!["kind:constant".into(), format!("constant:{v}")];
+    let mut push = |r, node, v: &Value, feats: Vec<String>| {
+        if let Some(item) = emit(r, Operand { node, feats }, v) {
+            out.push(item);
+        }
+    };
+    for (r, n, v) in inputs.into_iter().filter_map(values) {
+        let features = if is_constant(g, n) {
+            constant(v)
+        } else {
+            let f = vec!["kind:quantity".into(), format!("rank:{rank}")];
+            rank += 1;
+            f
+        };
+        push(r, n, v, features);
     }
-    for n in nodes.constants {
-        let v = g.attr(n, t.value).expect("filtered on a value");
-        let mut feats = vec!["kind:constant".to_string(), format!("constant:{v}")];
-        feats.extend(extra(n));
-        out.push(Operand { node: n, feats });
+    for (r, n, v) in constants.into_iter().filter_map(values) {
+        push(r, n, v, constant(v));
     }
-    for n in nodes.results {
-        let mut feats = vec!["kind:result".to_string(), "rank:result".to_string()];
-        feats.extend(extra(n));
-        out.push(Operand { node: n, feats });
+    for (r, n, v) in results.into_iter().filter_map(values) {
+        push(r, n, v, vec!["kind:result".into(), "rank:result".into()]);
     }
-    Ok(out)
+    out
 }
 
 /// Counts and value kinds follow the live operand set used by invocation.

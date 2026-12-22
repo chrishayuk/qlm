@@ -287,6 +287,8 @@ pub enum Combine {
 pub enum Relations<'a> {
     Only(&'a [TypeId]),
     Numbered(&'a str),
+    /// Filter reified edges before computing recency or expanding a hop.
+    NumberedExcept(&'a str, &'a std::collections::BTreeSet<NodeId>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -373,7 +375,8 @@ fn select<'g>(g: &'g Graph, n: NodeId, relations: Relations<'_>) -> Vec<&'g crat
             .iter()
             .filter(|e| ids.contains(&e.rel))
             .collect(),
-        Relations::Numbered(prefix) => numbered_edges(g, n, prefix).into_values().collect(),
+        Relations::Numbered(prefix) | Relations::NumberedExcept(prefix,_) => numbered_edges(g,n,prefix)
+            .into_values().filter(|e| !matches!(relations,Relations::NumberedExcept(_,rejected) if rejected.contains(&e.dst))).collect(),
     }
 }
 

@@ -67,6 +67,29 @@ two mathematical objectives disappeared.
   The new code introduces no task or stage. A plain Native 1 checkpoint
   still has no reason to depend on a form edit.
 
+## Membership projection on top of #324
+
+Clause fitting and the selected read now use one unique-source rule in
+`cycle::selection`. Repeated Tokens in a source supply one word. A second
+source excludes the word even at a weight of 1e-12. This deletes a duplicate
+implementation. The counts above for decisions, mixtures, copy, optimisation
+and transitional state do not change.
+
+`SelectedRead::support(graph, limit)` borrows the live graph. Its witnesses
+identify the query, source, member Token, form, resolved row, both path
+weights and admission reason. `WeightedPath` already sums routes with the
+same endpoint. The view cannot distinguish those routes individually.
+A report over its caller's limit fails without a partial result.
+`Support::decision(base)` applies the same redistribution, strength and
+contribution as prediction to a supplied input row. It does not trace the
+sampler or construct a durable reference for a later computation (LI-11).
+
+A selection weight must be finite and positive before entering log space.
+Underflow refuses the entire write before graph mutation. A zero source
+score on an edited graph refuses the read. Removing the edge instead
+removes its support. Positive weights and omitted edges keep their
+previous semantics.
+
 ## Reproduction and limits
 
 Use separate Cargo target directories for different worktrees and check
