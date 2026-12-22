@@ -343,8 +343,8 @@ pub struct StepCosts {
 /// The coefficients from which a composed session sets each application's physical limits
 /// ([`StepLimits`]): nodes read per document token, and values held per token, per value of the position's
 /// rows and per value of the distribution's width. A caller's budget, never a hidden constant: a session
-/// starts at [`StepAllowance::STANDARD`], reports it ([`super::ComposedSession::allowance`]) and takes another
-/// ([`super::ComposedSession::with_allowance`]). A larger allowance admits longer documents; it changes no
+/// starts at the allowance its placed reads need ([`needed`]), reports it ([`super::ComposedSession::allowance`])
+/// and takes another ([`super::ComposedSession::with_allowance`]). A larger allowance admits longer documents; it changes no
 /// value computed for a document the smaller one admits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepAllowance {
@@ -370,6 +370,35 @@ impl StepAllowance {
         held_per_row_value: 4,
         held_per_width: 8,
     };
+}
+
+impl StepAllowance {
+    /// Each coefficient the larger of the two.
+    pub fn max(self, other: StepAllowance) -> StepAllowance {
+        StepAllowance {
+            nodes_per_token: self.nodes_per_token.max(other.nodes_per_token),
+            nodes_per_token_in_word: self
+                .nodes_per_token_in_word
+                .max(other.nodes_per_token_in_word),
+            held_per_token: self.held_per_token.max(other.held_per_token),
+            held_per_row_value: self.held_per_row_value.max(other.held_per_row_value),
+            held_per_width: self.held_per_width.max(other.held_per_width),
+        }
+    }
+}
+
+/// The allowance the placed graph reads need: the standard one, raised by the occurrence read's own and then by the
+/// clause read's over it, so a session admits every document of its token budget. A session starts with it; a caller
+/// may still give a smaller one, which then refuses longer documents.
+pub fn needed(order: &[PlacedStep]) -> StepAllowance {
+    let below = (order.iter()).fold(StepAllowance::STANDARD, |a, s| match &s.op {
+        StepOperator::Occurrences(f) => a.max(f.allowance()),
+        _ => a,
+    });
+    (order.iter()).fold(below, |a, s| match &s.op {
+        StepOperator::Clauses(c) => c.allowance(a),
+        _ => a,
+    })
 }
 
 /// The physical limits of one application: set by the session from its document's token budget and width.

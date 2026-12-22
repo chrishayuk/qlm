@@ -18,7 +18,7 @@ pub struct Generate {
     pub max_tokens: usize,
 }
 pub type Session = qlm_block::compose::ComposedSession<std::sync::Arc<qlm_block::Model>>;
-use qlm_block::compose::{Composition, StepAllowance, Stop, ValueTrace};
+use qlm_block::compose::{Composition, Stop, ValueTrace};
 use qlm_block::sample::Sampler;
 use qlm_block::spell::TextLayer;
 use qlm_block::{Model, Operand, Policy, Sections, StoryAdmission};
@@ -122,13 +122,6 @@ fn sampler(v: &Value) -> Option<(Sampler, Vec<f64>)> {
 }
 
 impl Loaded {
-    /// What the model's reads of the graph need of a session.
-    fn allowance(&self) -> StepAllowance {
-        let form = self.occurrences.as_ref();
-        let base = form.map_or(StepAllowance::STANDARD, |read| read.allowance());
-        (self.clauses.as_ref()).map_or(base, |read| read.allowance(base))
-    }
-
     pub fn answer(&self, line: &str, timings: bool) -> Result<Value, Refusal> {
         let r: Value = serde_json::from_str(line)
             .map_err(|e| Refusal::Invalid(format!("not a request: {e}")))?;
@@ -155,8 +148,8 @@ impl Loaded {
             .transpose()
             .map_err(Refusal::Invalid)?;
 
-        // the command's step allowance is the standard one, named here: a document longer than it admits is
-        // refused before anything is written (see StepAllowance)
+        // the session's step allowance is the one its graph reads need (compose::steps::needed): a document longer
+        // than its token budget is refused before anything is written
         let t0 = Instant::now();
         let bound = self
             .occurrences
@@ -174,9 +167,11 @@ impl Loaded {
                 max_tokens: self.max_tokens,
             });
         let runtime = bound.as_ref().unwrap_or(self);
-        let mut s = (runtime.composition)
-            .session(runtime.model.clone(), Policy::Threshold, runtime.max_tokens)?
-            .with_allowance(runtime.allowance());
+        let mut s = (runtime.composition).session(
+            runtime.model.clone(),
+            Policy::Threshold,
+            runtime.max_tokens,
+        )?;
         if let Some(a) = admission {
             s = s.with_admission(a).map_err(|e| e.to_string())?;
         }

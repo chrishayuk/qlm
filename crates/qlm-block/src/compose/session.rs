@@ -232,6 +232,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 op: super::steps::StepOperator::Spell(s.clone()),
             });
         }
+        let allowance = super::steps::needed(&order);
         Ok(ComposedSession {
             base,
             below,
@@ -247,7 +248,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             traces: Vec::new(),
             reads: 0,
             max_tokens,
-            allowance: super::steps::StepAllowance::STANDARD,
+            allowance,
             pushed: 0,
             cache: None,
             kept: Vec::new(),
