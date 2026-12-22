@@ -479,3 +479,31 @@ fn node_ids_follow_creation_order_through_region_reuse() {
     assert!(made > 500);
     assert!(reused > 0, "the walk reused a released id");
 }
+
+#[test]
+fn revisions_are_local_to_a_field_and_survive_region_compaction() {
+    let (mut g, e, q) = document();
+    let field = g.types.id("value");
+    let other = g.types.id("other");
+    let r = g.open_region(budgets(4, 2)).unwrap();
+    g.add_node(NodeKind::Goal, prov(Mode::Supplied, "discard"))
+        .unwrap();
+    let node = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "keep"))
+        .unwrap();
+    assert_eq!(g.attr_revision(node, field), None);
+    for i in 1..=2 {
+        g.set_attr(node, field, int(3)).unwrap();
+        assert_eq!(g.attr_revision(node, field), Some(i));
+    }
+    g.set_attr(node, other, int(1)).unwrap();
+    assert!(g.set_attr(q, field, int(4)).is_err());
+    let map = g.commit_region(&r, &[node]).unwrap();
+    let moved = map.get(node).unwrap();
+    assert_ne!(node, moved);
+    assert_eq!(g.attr_revision(moved, field), Some(2));
+    assert_eq!(g.attr_revision(moved, other), Some(1));
+    assert_eq!(g.attr_revision(q, field), Some(1));
+    assert_eq!(g.attr_revision(e, field), None);
+    assert_eq!(g.with_attr(field, &int(3)), vec![q, moved]);
+}

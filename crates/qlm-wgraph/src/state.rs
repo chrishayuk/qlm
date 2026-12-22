@@ -314,7 +314,12 @@ impl Graph {
                 }
             }
         }
-        if let Some(old) = self.nodes[n].attrs.insert(t, v.clone()) {
+        let revision = self
+            .attr_revision(n, t)
+            .unwrap_or(0)
+            .checked_add(1)
+            .ok_or(StateError::Budget("attribute revisions"))?;
+        if let Some((old, _)) = self.nodes[n].attrs.insert(t, (v.clone(), revision)) {
             if let Some(set) = self
                 .state
                 .attr_index
@@ -336,7 +341,13 @@ impl Graph {
     }
 
     pub fn attr(&self, n: NodeId, t: TypeId) -> Option<&Exact> {
-        self.nodes.get(n).and_then(|x| x.attrs.get(&t))
+        self.nodes.get(n)?.attrs.get(&t).map(|(v, _)| v)
+    }
+
+    /// Every successful assignment advances this field only, even a
+    /// restatement. Removing another region cannot change the revision.
+    pub fn attr_revision(&self, n: NodeId, t: TypeId) -> Option<u64> {
+        self.nodes.get(n)?.attrs.get(&t).map(|(_, r)| *r)
     }
 
     /// The nodes whose attribute `t` equals `v`, in id order (exact addressing's index).

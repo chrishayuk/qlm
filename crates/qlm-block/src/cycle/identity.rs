@@ -11,6 +11,7 @@
 //! Identity is a dependency: a mention depends on what it may be, as a Result depends on what it was derived from.
 //! [`DEPENDENCY`] lists both relations, and a write that would close a cycle over them is refused.
 
+pub mod reference;
 pub use super::selection::names::DEPENDENCY;
 use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use qlm_wgraph::basics::NodeId;

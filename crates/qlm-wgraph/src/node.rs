@@ -13,7 +13,8 @@ pub(crate) struct Node {
     pub(crate) succ: Option<Token>,
     // Typed state (crate::state): kind, exact attributes, edges, provenance, model-graph object.
     pub(crate) kind: crate::state::NodeKind,
-    pub(crate) attrs: IndexMap<TypeId, qlm_alu::Value>,
+    /// Field-local revisions travel with the attribute, including across region remaps.
+    pub(crate) attrs: IndexMap<TypeId, (qlm_alu::Value, u64)>,
     pub(crate) edges: Vec<crate::state::Edge>,
     pub(crate) prov: Option<crate::state::Provenance>,
     pub(crate) model: Option<crate::state::ModelRef>,

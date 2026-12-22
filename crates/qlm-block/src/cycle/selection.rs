@@ -72,6 +72,8 @@ pub(crate) use two_step::{log_shares, Branches};
 
 /// The names of the selection's graph types (the strings the quantity graph has always used).
 pub mod names {
+    pub const VALUE_SOURCE: &str = "use.value_source";
+    pub const VALUE_REVISION: &str = "use.value_revision";
     /// Goal → each item the read offered, by its probability.
     pub const CANDIDATE: &str = "candidate";
     /// Goal → the item the selector chose.
@@ -357,6 +359,8 @@ pub enum Ineligible {
         node: NodeId,
         cause: NotCurrentCause,
     },
+    /// An exact field read at a revision other than its current one.
+    Payload { node: NodeId },
     /// A source read under an identity it no longer has.
     Identity { node: NodeId },
     /// A mention none of whose identity candidates is eligible.
@@ -369,6 +373,7 @@ impl std::fmt::Display for Ineligible {
             Ineligible::Expired { node } => write!(f, "Result {node} expired"),
             Ineligible::Rejected { node } => write!(f, "Result {node} was rejected"),
             Ineligible::Source { node, cause } => write!(f, "source {node} is {cause}"),
+            Ineligible::Payload { node } => write!(f, "source {node} has another payload revision"),
             Ineligible::Identity { node } => write!(f, "source {node} has another identity"),
             Ineligible::NoCandidate { node } => {
                 write!(f, "mention {node} has no eligible candidate")
@@ -408,6 +413,29 @@ enum Walk {
     Decided(Option<Ineligible>),
 }
 
+/// A materialised value records its source separately from the reference
+/// which led there. A different write of an equal value is a new revision.
+fn stale_payload(g: &Graph, n: NodeId) -> Option<Ineligible> {
+    let attr = |name| g.types.get(name).and_then(|t| g.attr(n, t));
+    match (attr(names::VALUE_SOURCE), attr(names::VALUE_REVISION)) {
+        (None, None) => None,
+        (Some(Value::Ref(r)), Some(Value::Int(rev))) => {
+            let source = g.resolve(*r);
+            let current = source.and_then(|m| {
+                g.attr_revision(m, g.types.get(crate::quantity::graph::names::VALUE)?)
+            });
+            if current.is_some() && current == u64::try_from(rev).ok() {
+                None
+            } else {
+                Some(Ineligible::Payload {
+                    node: source.unwrap_or(n),
+                })
+            }
+        }
+        _ => Some(Ineligible::Payload { node: n }),
+    }
+}
+
 fn ineligible(
     g: &Graph,
     n: NodeId,
@@ -420,7 +448,9 @@ fn ineligible(
     }
     memo.insert(n, Walk::InProgress);
     let result = g.kind(n) == Some(NodeKind::Result);
-    let verdict = if result && is_true(g, n, names::COMMITTED) {
+    let verdict = if let Some(reason) = stale_payload(g, n) {
+        Some(reason)
+    } else if result && is_true(g, n, names::COMMITTED) {
         None
     } else if result && is_true(g, n, names::EXPIRED) {
         Some(Ineligible::Expired { node: n })

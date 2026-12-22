@@ -191,7 +191,7 @@ impl Graph {
                     .get(e.dst)
                     .expect("the closure keeps every edge target");
             }
-            for v in node.attrs.values_mut() {
+            for (v, _) in node.attrs.values_mut() {
                 if let Value::Ref(x) = v {
                     if let Some(new) = x.index().and_then(|j| remap.get(j)) {
                         *x = qlm_alu::NodeId::from_index(new);
@@ -212,7 +212,7 @@ impl Graph {
     /// The nodes `n` points at: edge targets and `Ref` attributes.
     fn reaches(&self, n: NodeId) -> Vec<NodeId> {
         let node = &self.nodes[n];
-        let refs = node.attrs.values().filter_map(|v| match v {
+        let refs = node.attrs.values().filter_map(|(v, _)| match v {
             Value::Ref(x) => x.index(),
             _ => None,
         });
@@ -220,7 +220,7 @@ impl Graph {
     }
 
     fn unindex(&mut self, n: NodeId, node: &crate::node::Node) {
-        for (t, v) in &node.attrs {
+        for (t, (v, _)) in &node.attrs {
             if let Some(m) = self.state.attr_index.get_mut(t) {
                 if let Some(set) = m.get_mut(v) {
                     set.remove(&n);
@@ -244,7 +244,7 @@ impl Graph {
 
     fn reindex(&mut self, n: NodeId) {
         let node = &self.nodes[n];
-        for (t, v) in &node.attrs {
+        for (t, (v, _)) in &node.attrs {
             (self.state.attr_index.entry(*t).or_default())
                 .entry(v.clone())
                 .or_default()

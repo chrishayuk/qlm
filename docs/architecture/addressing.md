@@ -138,3 +138,44 @@ expected versions. ADDRESS-001 supplies all inputs before use.
 
 These are requirements on the shared graph, selection and program executor.
 A separate lookup in the evaluation harness cannot satisfy them.
+
+## ADDRESS-001 review increment • passing a resolved identity
+
+The Rust entry points are in `cycle::identity::reference`. The prerequisite
+is an identity decision already present on the working graph. Supplying
+a word, a predicted row or the highest scoring clause cannot meet it.
+
+1. `bind` takes the owner of an existing identity set. A singleton permits
+   a Result carrying a `Value::Ref` in the `REFERENCE` field. The shared
+   writer records the owner and pins its current identity revision. This
+   step never asks for the payload. Multiple candidates return their
+   unresolved distribution. Unexamined and pending identities remain distinct.
+2. `target` checks the original use, its pin and the addressed node. It
+   makes no fresh lexical query. The handle stays outside ordinary valued
+   operands. A copied literal lacks the required support.
+3. `materialise` explicitly requests the addressed payload. The resulting
+   ordinary operand depends on both the use and the target. It records the
+   field revision read. An overwrite, even to the same value, makes the
+   prior materialisation stale. A new demand can still use the same valid
+   reference. Repointing the owner invalidates the reference itself.
+
+Field revisions are stored with each exact attribute. They start at one
+and advance for that attribute alone. Region remapping preserves them.
+Existing graph budgets bound Result nodes and dependencies. The reference
+and payload are supplied operations, and the consumer carries the actual
+invoked capability's provenance.
+
+```sh
+cargo test -p qlm-block --test invoke reference_
+cargo test -p qlm-wgraph --test region revisions_are_local
+```
+
+The open fixture supplies the identity sets, explicitly demands the
+operand and requires that operand in an existing acquired program. It
+checks equal observations, independent corrections, history, alternate
+weights remaining unresolved and atomic refusal. These tests exercise
+uncommitted dependencies. They do not demonstrate learned member selection,
+automatic consumer demand, protection of committed descendants under raw
+mutation or session reconstruction of these calls. LI-11 stays open.
+Engine owns the gap until ordinary graph acquisition produces the selected
+member and a later operation consumes its pinned use after cold replay.

@@ -731,3 +731,178 @@ fn stale_results_leave_the_operand_set_and_cannot_be_resubmitted() {
         assert_eq!(g.len(), before);
     }
 }
+
+fn identify(g: &mut Graph, owner: usize, targets: &[usize]) {
+    use qlm_block::cycle::{apply_writes, GraphWrite, IdentityReason, Place};
+    apply_writes(
+        g,
+        None,
+        &[GraphWrite::Identity {
+            mention: Place::Node(owner),
+            candidates: targets
+                .iter()
+                .map(|&n| (Place::Node(n), 1., IdentityReason::Asserted))
+                .collect(),
+        }],
+    )
+    .unwrap();
+}
+
+#[test]
+fn reference_handoff_keeps_equal_occurrences_separate_through_an_acquired_consumer() {
+    use qlm_block::cycle::{
+        identity::reference::{bind, materialise, target, Refusal},
+        selection::is_eligible,
+    };
+    let consumer = caps(&["arithmetic.double"]);
+    let (mut g, t, goal) = setup(&[]);
+    let observed = || Provenance {
+        mode: Mode::Observed,
+        by: None,
+        op: "test observation".into(),
+    };
+    // Supply the two identity decisions as graph state, never as arguments
+    // to the reference producer or the acquired program.
+    for _ in 0..3 {
+        g.add(1);
+    }
+    let tokens = g.token_nodes().to_vec();
+    let owners = [0, 1].map(|i| {
+        let n = g.add_node(NodeKind::Support, observed()).unwrap();
+        identify(&mut g, n, &[tokens[i]]);
+        n
+    });
+    let uses = owners.map(|n| bind(&mut g, n).unwrap());
+    let handle = g
+        .types
+        .get(qlm_block::cycle::identity::reference::REFERENCE)
+        .unwrap();
+    assert_ne!(g.attr(uses[0], handle), g.attr(uses[1], handle));
+    assert!(operands(&g, &t, &|_| vec![]).unwrap().is_empty());
+    for i in 0..2 {
+        assert_eq!(target(&g, uses[i]), Ok(tokens[i]));
+        let prior = g.len();
+        assert_eq!(
+            materialise(&mut g, uses[i]),
+            Err(Refusal::NoPayload(tokens[i]))
+        );
+        assert_eq!(g.len(), prior);
+    }
+    for (n, x) in tokens.iter().zip([3, 3, 5]) {
+        g.set_attr(*n, t.value, Value::int(x)).unwrap();
+    }
+    let run = |g: &mut Graph, r| {
+        let payload = materialise(g, r).unwrap();
+        let ops = operands(g, &t, &|_| vec![]).unwrap();
+        let out = invoke_step(
+            g,
+            &t,
+            goal,
+            &consumer,
+            &[0.],
+            &binds(),
+            &ops,
+            &cfg(true, Some(payload)),
+            &alu(),
+        )
+        .unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].operands, vec![payload]);
+        let result = out[0].node.unwrap();
+        assert_eq!(g.provenance(result).unwrap().mode, Mode::Acquired);
+        assert_eq!(g.edges(result, t.derived_from)[0].dst, payload);
+        assert_eq!(
+            g.edges(payload, t.derived_from)
+                .iter()
+                .map(|e| e.dst)
+                .collect::<Vec<_>>(),
+            vec![r, target(g, r).unwrap()]
+        );
+        result
+    };
+    let first = uses.map(|r| run(&mut g, r));
+    assert_ne!(first[0], first[1]);
+    for n in first {
+        assert_eq!(g.attr(n, t.value), Some(&Value::int(6)));
+    }
+    for i in 0..2 {
+        for x in [3, 5] {
+            let mut branch = g.clone();
+            branch.set_attr(tokens[i], t.value, Value::int(x)).unwrap();
+            assert_eq!(target(&branch, uses[i]), Ok(tokens[i]));
+            assert!(!is_eligible(&branch, first[i]).unwrap());
+            assert!(is_eligible(&branch, first[1 - i]).unwrap());
+            let fresh = run(&mut branch, uses[i]);
+            assert_eq!(branch.attr(fresh, t.value), Some(&Value::int(2 * x)));
+        }
+    }
+    for i in 0..2 {
+        let mut branch = g.clone();
+        identify(&mut branch, owners[i], &[tokens[2]]);
+        assert!(!is_eligible(&branch, first[i]).unwrap());
+        assert!(is_eligible(&branch, first[1 - i]).unwrap());
+        assert_eq!(
+            materialise(&mut branch, uses[i]),
+            Err(Refusal::Ineligible(uses[i]))
+        );
+        let fresh = bind(&mut branch, owners[i]).unwrap();
+        let new = run(&mut branch, fresh);
+        assert_eq!(branch.attr(new, t.value), Some(&Value::int(10)));
+        assert_eq!(branch.attr(first[i], t.value), Some(&Value::int(6)));
+        assert_eq!(target(&branch, uses[1 - i]), Ok(tokens[1 - i]));
+    }
+}
+
+#[test]
+fn reference_ambiguity_and_unpinned_literals_do_not_create_uses() {
+    use qlm_block::cycle::identity::{
+        reference::{bind, target, Refusal},
+        Resolution,
+    };
+    let (mut g, t, goal) = setup(&[]);
+    for _ in 0..2 {
+        g.add(1);
+    }
+    let tokens = g.token_nodes().to_vec();
+    assert_eq!(
+        bind(&mut g, goal),
+        Err(Refusal::Unresolved(Resolution::Unexamined))
+    );
+    identify(&mut g, goal, &tokens);
+    let prior = g.len();
+    assert!(
+        matches!(bind(&mut g,goal),Err(Refusal::Unresolved(Resolution::Identified(c))) if c.len()==2)
+    );
+    assert_eq!(g.len(), prior);
+    let r = g.node_ref(tokens[0]).unwrap();
+    g.set_attr(goal, t.value, Value::Ref(r)).unwrap();
+    assert_eq!(target(&g, goal), Err(Refusal::InvalidReference(goal)));
+}
+
+#[test]
+fn reference_pin_and_dependency_exhaustion_are_atomic() {
+    use qlm_block::cycle::identity::reference::{bind, materialise, Refusal};
+    let (mut g, t, goal) = setup(&[]);
+    g.add(1);
+    let n = g.token_nodes()[0];
+    g.set_attr(n, t.value, Value::int(7)).unwrap();
+    identify(&mut g, goal, &[n]);
+    let generous = g.scope_budgets().unwrap();
+    let tight = StateBudgets {
+        max_edges: 1,
+        ..generous
+    };
+    g.set_state_budgets(tight);
+    let before = (g.len(), g.mutation_revision());
+    assert!(matches!(bind(&mut g, goal), Err(Refusal::Write(_))));
+    assert_eq!(before, (g.len(), g.mutation_revision()));
+    g.set_state_budgets(generous);
+    let handle = bind(&mut g, goal).unwrap();
+    g.set_state_budgets(tight);
+    let before = (g.len(), g.mutation_revision());
+    assert!(matches!(
+        materialise(&mut g, handle),
+        Err(Refusal::Write(_))
+    ));
+    assert_eq!(before, (g.len(), g.mutation_revision()));
+}

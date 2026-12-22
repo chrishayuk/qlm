@@ -248,6 +248,21 @@ pub fn result_writes(
     from: &[NodeId],
     prov: Provenance,
 ) -> Vec<GraphWrite> {
+    named_result_writes(
+        (g.types.name(types.0), g.types.name(types.1)),
+        value,
+        from,
+        prov,
+    )
+}
+
+/// Plan by name when a new field must not be interned before admission.
+pub(crate) fn named_result_writes(
+    types: (&str, &str),
+    value: Value,
+    from: &[NodeId],
+    prov: Provenance,
+) -> Vec<GraphWrite> {
     let at = Place::New(0);
     let mut w = vec![
         GraphWrite::Node {
@@ -256,11 +271,11 @@ pub fn result_writes(
         },
         GraphWrite::Attr {
             at: at.clone(),
-            name: g.types.name(types.0).to_string(),
+            name: types.0.to_string(),
             value,
         },
     ];
-    let rel = g.types.name(types.1).to_string();
+    let rel = types.1.to_string();
     w.extend(from.iter().map(|&src| GraphWrite::Edge {
         from: at.clone(),
         relation: rel.clone(),

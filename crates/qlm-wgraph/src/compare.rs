@@ -125,7 +125,7 @@ impl Graph {
             }
             // exact attributes, by name
             let attrs = |g: &Graph, x: &crate::node::Node| {
-                let mut v: Vec<(String, qlm_alu::Value)> = (x.attrs.iter())
+                let mut v: Vec<(String, (qlm_alu::Value, u64))> = (x.attrs.iter())
                     .map(|(t, val)| (g.types.name(*t).to_string(), val.clone()))
                     .filter(|p| !derived(&p.0))
                     .collect();
