@@ -18,6 +18,9 @@ pub struct Reading {
     /// Before standardising.
     pub features: Vec<f64>,
     pub gate: f64,
+    /// The words, by position and ascending, whose identity the match with the last two words needed and which have
+    /// none. They match nothing: there is no other comparison to fall back to.
+    pub unresolved: Vec<usize>,
 }
 
 impl Reading {
@@ -62,9 +65,12 @@ pub fn address(p: &CopyParams, z: &[f64], z_before: &[f64]) -> Result<Vec<f64>, 
 
 /// The read at the position after `h`'s last use. `q[j]` is the address row of place j (unused for j = 0);
 /// `evidence` is the evidence distribution's log-probabilities; `running` the running evidences, one per rate.
-pub fn read<R: AsRef<[f64]>>(
+/// `words[i]` identifies use i's word, as the caller tells words apart (a session: by lexical form); `None`: it is
+/// unresolved.
+pub fn read<R: AsRef<[f64]>, W: PartialEq>(
     p: &CopyParams,
     h: &History,
+    words: &[Option<W>],
     q: &[R],
     evidence: &[f64],
     running: &[f64],
@@ -102,14 +108,15 @@ pub fn read<R: AsRef<[f64]>>(
                 .map_err(|e| format!("{e:?}"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    from_scores(p, h, places, score, evidence, running)
+    from_scores(p, h, words, places, score, evidence, running)
 }
 
 /// The two entry points (graph operator and row parity fixture) share every
 /// operation after addressing, in the original position order.
-pub(super) fn from_scores(
+pub(super) fn from_scores<W: PartialEq>(
     p: &CopyParams,
     h: &History,
+    words: &[Option<W>],
     places: Vec<usize>,
     score: Vec<f64>,
     evidence: &[f64],
@@ -122,6 +129,9 @@ pub(super) fn from_scores(
         return Ok(None);
     }
     let y = &h.uses;
+    if words.len() != y.len() {
+        return Err("copy read: one identity per word".into());
+    }
     let t = y.len() - 1;
     let best = score.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut weights: Vec<f64> = score.iter().map(|c| (c - best).exp()).collect();
@@ -145,12 +155,16 @@ pub(super) fn from_scores(
     let terms: Vec<f64> = (evidence.iter())
         .map(|&l| l.exp() * l.max(p.entropy_floor))
         .collect();
+    let same = |a: usize, b: usize| words[a].is_some() && words[a] == words[b];
     let mut matched = 0.0;
     for (&j, &w) in places.iter().zip(&weights) {
-        if y[j].word == y[t].word && y[j - 1].word == y[t - 1].word {
+        if same(j, t) && same(j - 1, t - 1) {
             matched += w;
         }
     }
+    let compared: std::collections::BTreeSet<usize> = (places.iter().chain([&t]))
+        .flat_map(|&j| [j - 1, j])
+        .collect();
     let mut features = vec![best, largest.ln(), -pairwise_sum(&terms), matched];
     features.extend_from_slice(running);
     let mut logit = 0.0;
@@ -164,6 +178,9 @@ pub(super) fn from_scores(
         copy,
         features,
         gate: 1.0 / (1.0 + (-logit).exp()),
+        unresolved: (compared.into_iter())
+            .filter(|&i| words[i].is_none())
+            .collect(),
     }))
 }
 

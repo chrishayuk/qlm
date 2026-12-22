@@ -52,6 +52,7 @@ fn params(m: &Model, bias: f64) -> CopyParams {
         state_row: "block.x".into(),
         evidence_row: "prediction/below".into(),
         label: "copy".into(),
+        fitted_under: qlm_block::copy_read::COPY_READ_SEMANTICS.into(),
     }
 }
 
@@ -108,6 +109,14 @@ fn held(
     (h, q, running)
 }
 
+/// Each Token's lexical form, as the session's read tells words apart.
+fn forms(s: &ComposedSession<Arc<Model>>) -> Vec<Option<qlm_wgraph::basics::NodeId>> {
+    let g = s.document().graph();
+    (g.token_nodes().iter())
+        .map(|&n| qlm_block::lexical::form_of(&g, n).ok())
+        .collect()
+}
+
 /// The words pushed (a repeating pattern, the unknown word among them) and their origins.
 fn pushes(m: &Model) -> Vec<(u32, Mode)> {
     let end = m.end() as u32;
@@ -160,7 +169,7 @@ fn the_copy_read_at_the_end_reads_and_settles_on_the_graph() {
                 plain.base_log_probs().unwrap(),
             );
             let (h, q, running) = held(&s);
-            let reading = copy_read::read(&p, &h, &q, &base, &running).unwrap();
+            let reading = copy_read::read(&p, &h, &forms(&s), &q, &base, &running).unwrap();
             assert_eq!(
                 lp,
                 copy_read::mix(&p, reading.as_ref(), &incoming).unwrap(),
@@ -289,7 +298,7 @@ fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
     assert_eq!(s.position_row("no such row").unwrap(), None);
     s.next_log_probs().unwrap();
     let (h, q, running) = held(&s);
-    let reading = copy_read::read(&p, &h, &q, &below, &running).unwrap();
+    let reading = copy_read::read(&p, &h, &forms(&s), &q, &below, &running).unwrap();
     assert!(reading.as_ref().is_some_and(|r| r.gate > p.threshold));
     let want = copy_read::settle(&p, reading.as_ref(), UNK, &below, &running).unwrap();
     let counts = |s: &ComposedSession<Arc<Model>>| {
@@ -335,7 +344,7 @@ fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
     let lp = s.next_log_probs().unwrap();
     let (h, q, running) = held(&s);
     let below = s.position_row("prediction/below").unwrap().unwrap();
-    let reading = copy_read::read(&p, &h, &q, &below, &running).unwrap();
+    let reading = copy_read::read(&p, &h, &forms(&s), &q, &below, &running).unwrap();
     let incoming = plain.next_log_probs().unwrap();
     assert_eq!(lp, copy_read::mix(&p, reading.as_ref(), &incoming).unwrap());
     let last = h.uses.len() - 1;
