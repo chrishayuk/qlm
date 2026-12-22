@@ -407,7 +407,8 @@ fn stories(ck: &Checkpoint, args: &[String]) {
     println!("{}", json!(measured));
 }
 
-/// Report-only, per question: rank, probabilities, the top competitor's id, and the slot fit (from the model's own
+/// Report-only, per question: rank, probabilities, the first choice and the top competitor's ids (and whether the first
+/// choice is an eligible word), and the slot fit (from the model's own
 /// embedding) of the answer and of the strongest eligible word, on the row the selected read's conditions see. With
 /// the read's own predicates, the cell and its strength. Nothing here feeds a fit or a prediction.
 fn report(ck: &Checkpoint, text: &str, key: &str) {
@@ -430,12 +431,15 @@ fn report(ck: &Checkpoint, text: &str, key: &str) {
         let one = c.next_log_probs().unwrap();
         let a = q.answer as usize;
         let top = qlm_block::address::top_k(&one, 1, |i, _| i != a)[0];
+        // the composed row's first choice, whatever the answer
+        let first = qlm_block::address::top_k(&one, 1, |_, _| true)[0];
         let mut expected = None;
         let fit = |id: u32, e: &mut Option<Vec<f64>>| read.slot_fit(&mixed, id, e).unwrap();
         let strongest = qlm_block::selected_read::strongest(&mixed, &found).map(|i| found[i].0);
         let mut row = json!({"id": q.id, "kind": q.kind, "rank": 1 + one.iter().filter(|&&v| v > one[a]).count(),
             "p": one[a].exp(), "rival": one[q.other as usize].exp(), "top": top, "top_p": one[top].exp(),
             "eligible": found.len(), "answer_eligible": found.iter().any(|f| f.0 == q.answer),
+            "first": first, "first_eligible": found.iter().any(|f| f.0 as usize == first),
             "answer_slot_fit": fit(q.answer, &mut expected)});
         if let Some(s) = strongest {
             row["strongest"] = json!(s);
