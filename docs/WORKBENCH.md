@@ -2,23 +2,37 @@
 
 [README](../README.md) · [CLI walkthrough](CLI.md) · [Roadmap](../ROADMAP.md)
 
-Workbench is a local macOS engineering preview. This guide covers version 0.7,
-build 14. Its app bundle, models and workers are distributed separately from
-this repository. Building `qlm-cli` does not install or update Workbench.
-Without the preview, use the [Rust example](CLI.md#acquire-a-small-model-and-reopen-it).
+Workbench is a macOS chat app for QLM models, released as `workbench-v*` on
+[GitHub](https://github.com/chrishayuk/qlm/releases). This guide covers version 0.1.0.
+
+## Install
+
+On a Mac with Apple silicon and macOS 14 or later:
+
+```sh
+curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.1.0/install.sh | bash
+```
+
+The script is the one published with the release. It checks the app against
+the release's SHA-256 and its signature before installing it in
+`~/Applications`. The app is ad-hoc signed, not notarised. A zip downloaded in a
+web browser needs Control-click → **Open** the first time. The
+[app's README](../apps/workbench/README.md#install) lists the install settings
+and how a release is published.
+
+Only a small built-in test model ships with the app. To chat with a real
+model, choose a checkpoint folder under **Models** and press **Serve**, or
+connect under **Settings → Engine** to a `qlm serve` you run on this Mac. An
+engine on another Mac needs an SSH tunnel.
 
 ## Evidence limits
 
-Use this preview for exploration. **Workbench scores are excluded from
-qualification pending engine parity.** The [audit](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7892466272)
-found two untracked source copies with different link-edit conventions.
-The native chat chooses a displayed answer from a distribution in Swift.
-The benchmark adapter can combine case variants and omit boundary symbols.
-The historical B2Y adapter has its own tokenizer and decoder.
-
-The selector dispatches by model name. In this preview, `DEL4-base-3` uses
-DEL3-B2Y weights on engine `ef9570a`. Record the actual identities. Treat
-zero milliseconds and zero MB on native frames as unavailable measurements.
+Use the app for exploration. **Workbench scores are excluded from
+qualification pending engine parity.** Chat shows the engine's row as given:
+Rust chooses every word. Each message is sent with the earlier turns joined
+as one text (DB-40). Over HTTP the engine reports no per-token sessions yet,
+so the reads of later tokens and link removal are on the token-by-token
+**Models** page. Record the checkpoint and engine identities shown in the app.
 Use the [CLI](CLI.md) to record raw distributions and generated IDs separately.
 
 ## Inspect a prediction
