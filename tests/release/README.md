@@ -75,14 +75,16 @@ Use the following commands in Bash with the exact source objects present. The ar
 ```sh
 set -eu
 perl -e 'alarm 1200; exec @ARGV' bash tests/release/lifecycle.sh 4eccf927ca74d508d5b2b971899699b64af75e7f target/d4-replay
-# Reconstruct this tree with the reviewed preview recipe in preflight.md.
-tree=1db62eb18df1b6a46a00e67d1ada9282c04009d6
+# Use only a reviewed correction containing ordinary reference transport.
+tree=$(git rev-parse 'HEAD^{tree}')
 scratch=$(mktemp -d)
-CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 perl -e 'alarm 1800; exec @ARGV' python3 -B tests/release/committed.py "$scratch/source" "$tree" --expect-raw-gap
+CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 perl -e 'alarm 1800; exec @ARGV' python3 -B tests/release/committed.py "$scratch/source" "$tree"
 wb="$Q/workbench-consolidation-42a37bc8"
 perl -e 'alarm 1100; exec @ARGV' bash tests/release/workbench.sh "$PWD/target/release/qlm" "$(git rev-parse HEAD)" "$wb/engines/shipped" ae6a160a2acee1ef22ac6867410f877271c517ac target/wb-evidence
 ```
 
-The [historical preview](../../docs/release/preflight.md) must refuse three protected edits atomically and allow six independent controls. The earlier cc12c54d tree must fail the protected assertion. The explicit historical flag additionally requires exactly four stale committed products visible and four uncommitted products excluded after raw writes. This reproduces a defect.
+The unmodified tree must pass logged transport, numeric commitment, slot commitment and quantity edit checks. The transport case supplies a statistical token and a matched observation. The child processes must reconstruct the earlier Result from transitions alone. This does not establish autonomous production, learned selection or a suspended consumer.
 
-For strict verification use a fresh directory, pass the candidate's full Git tree ID and **omit** `--expect-raw-gap`. Any stale product offered as a current operand fails. Fixture commitments and raw field writes do not demonstrate ordinary logged production. Require the ordinary session and reconstruction controls separately.
+The separate instrumented check supplies earlier Results and commitments. It requires the ordinary dependency writer to pin each use. All three protected revisions must refuse atomically. All six independent controls must stay editable and suppress stale operands.
+
+For the historical [raw overwrite failure](../../docs/release/preflight.md), use the verifier and instructions at [4572dc83](https://github.com/chrishayuk/qlm/tree/4572dc83/tests/release) on 1db62eb1. The old cc12c54d tree must fail the protected assertion. Neither raw writes nor unlogged fixture binding qualify a release.

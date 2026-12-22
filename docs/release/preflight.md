@@ -125,3 +125,9 @@ The original Delivery probe assumed every binding event belonged to the second s
 All 13 prediction hashes matched dd07aabd by arm. Two fresh runs of the corrected lifecycle panel reproduced trace SHA-256 `35b0b0fb6c7925b4c596633e69c8f77c36947d5665ac72ed79e63f4503b12750`. This evidence covers supplied edits on a single isolated revision. Live eligibility traversal accounting and cancellation under DB-23 still need verification.
 
 The sole delta in 856d5679 over 4eccf927 was compose_parity.rs. Delivery reran that target with the revised test file. All six tests passed, including explicit checks of 18 atomic refusals under the original 64-node budget. Success with more capacity is separate from refusal safety at the original limit.
+
+### Reference correction on 272bd004
+
+Run the current committed.py against the tree of 272bd004bf88e6bd8a85854fd44d116e1e38638b. Seven exact test names ran on the untouched source archive, then the separate instrumented fixture verified three protected refusals and six editable controls. Both owners pointed at the same endpoint. The common writer recorded the pins. No unlogged bind or materialise call was made.
+
+The ordinary numeric fixture replays Next and Push transitions in two child processes per origin. With the supplied statistical token 4, a candidate for the later goal consumes the earlier Result as its first argument. With observed 4 the operand remains the mention. This is an input-controlled test of transport. Neither a winning candidate, autonomous reference production nor suspension across that use is established. The earlier explicit-bind failures remain reproducible at 4572dc83.

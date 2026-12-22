@@ -67,3 +67,13 @@ None of these changes establishes a reduction in the five independently counted 
 Delivery built this commit in a separate clean checkout. Binary SHA-256 `ec6db7b28fe2670d94b53e63a412efa927ac0abe350f9e894d892c6867a588ee`. The [release checks](../../tests/release/README.md) at 4572dc83 matched the 200 Native 1 and 800 COMPOSE-005 responses with exact cold repetition. All 320 story rows matched (file SHA-256 `46dc34d6d97e6373fa8707e5fad791dd2019986c980ba879de0911187b076bf2`). All five open-vocabulary probes matched the pinned digest. No fit, sealed evaluation or merged-main result is included. These probes do not exercise the changed multi-hop path semantics.
 
 The follow-up 2ec4f067748867f168fcd33c83d784f8ee440b12 removed share_out, Branches::decide and distribute. Selection::redistribute now derives the partition from the input row. Its fixed and learned mass cases still make different choices. The bounded path trace is a separate semantic change. Require an independent count and graph review. Release binary `723b62ac62a73f9250ea60c6383b0fadc775783395176f6c07a87c297ff73931` repeated the same 320 story, 1,000 prediction and five open-vocabulary comparisons exactly, including the cold prediction and copy repetitions.
+
+### Value optimisation (DB-69)
+
+Delivery independently compared 2ec4f067 with 1480a576274692d11f8b5c1e1bfba14b0bb256a4. The latter deletes the row and joint value iteration loops. Use the same bench/compose/value_parity.rs from the latter commit with each isolated release build. Compile with `rustc --edition 2021 -O`, supplying each build's `-L dependency=target/release/deps --extern qlm_block=target/release/libqlm_block.rlib`. Run each with RAYON_NUM_THREADS=2. Compare complete output bytes, including counters and stops.
+
+Both produced 35 rows and 164,777 bytes with SHA-256 `788a34f88d9f87b0d1c5c99fa8b0034bc741af2cec39592b0bb63197cfcb76c7`. This supports retiring a separate driver. Objective-specific termination remains. The proposed fitting count of five requires independent audit and exact frozen refit coverage. These synthetic solver controls cannot provide either.
+
+### Reference state (LI-11)
+
+272bd004 removes the unlogged helper writes and per-field counters. The [reference check](preflight.md) covers ordinary numeric replay and supplied commitment protection. Verify revision authority for each new consumer, payload correction under stable identity, bounds and deferred consumption separately before closing LI-11.
