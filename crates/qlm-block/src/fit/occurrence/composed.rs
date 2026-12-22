@@ -98,7 +98,7 @@ pub(super) fn fit_documents(
         })
         .collect();
     upstream.composition.push(CompositionStage::Occurrences);
-    upstream.occurrences = Some(read.clone());
+    upstream.occurrences = Some(read.clone().into());
     let layer = crate::TextLayer::for_sections(model.vocab.clone(), &upstream)?;
     let composition = Composition::from_sections(upstream, &model.vocab)?;
     let mut obs = Vec::new();

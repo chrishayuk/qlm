@@ -25,6 +25,7 @@
 //! re-applies them in order.
 use super::control_edit::{add_control_edge, ControlEditError};
 use super::edit_route::EditRouteError;
+use super::form_edit::{link_form, FormEditError};
 use super::graph_edit::{
     repoint, set_mention_value, token_held, GraphEdit, MentionEditError, OpenRead,
 };
@@ -38,7 +39,7 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 
 /// A graph edit, as a caller asks for it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum GraphEditRequest {
     /// Token node `node`, of a completed sentence, takes word `token` (a word of the base vocabulary).
     TokenSet { node: NodeId, token: u32 },
@@ -57,6 +58,13 @@ pub enum GraphEditRequest {
     /// The control edge `from --control.unused--> to` between two Token nodes, a relation no read addresses
     /// ([`add_control_edge`]): the control arm of a graph-dependence comparison.
     ControlEdge { from: NodeId, to: NodeId },
+    /// The selects edges of Token `token` replaced by `to` (Clause, weight) ([`set_selects`]).
+    Selects {
+        token: NodeId,
+        to: Vec<(NodeId, f64)>,
+    },
+    /// Token `token` loses its word identity (`attached` false) or gets back the one it lost ([`link_form`]).
+    FormLink { token: NodeId, attached: bool },
     OccurrenceLinks {
         distance: usize,
         changes: Vec<crate::occurrence::Change<NodeId>>,
@@ -126,9 +134,13 @@ pub enum GraphEditError {
     /// A slot edit's refusal ([`GraphEditRequest::SlotSet`], [`GraphEditRequest::SlotMove`],
     /// [`GraphEditRequest::SlotClear`]).
     Slot(SlotEditError),
-    /// A control edit's refusal ([`GraphEditRequest::ControlEdge`]).
     Occurrence(crate::occurrence::Refusal),
+    /// A control edit's refusal ([`GraphEditRequest::ControlEdge`]).
     Control(ControlEditError),
+    /// A selects edit's refusal ([`GraphEditRequest::Selects`]).
+    Selects(super::selects_edit::SelectsEditError),
+    /// An identity edit's refusal ([`GraphEditRequest::FormLink`]).
+    Form(FormEditError),
     /// The edit route's own refusal, whatever the edit (after a failed push, during a push or a read, a graph without
     /// budgets; or an applied edit that could not be marked).
     Route(EditRouteError),
@@ -188,6 +200,8 @@ impl std::fmt::Display for GraphEditError {
             GraphEditError::Slot(e) => e.fmt(f),
             GraphEditError::Occurrence(e) => write!(f, "occurrence edit {e:?}"),
             GraphEditError::Control(e) => e.fmt(f),
+            GraphEditError::Selects(e) => e.fmt(f),
+            GraphEditError::Form(e) => e.fmt(f),
             GraphEditError::Route(e) => e.fmt(f),
         }
     }
@@ -264,6 +278,14 @@ fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), Graph
         GraphEditRequest::MentionValue { mention, .. } => &[*mention],
         GraphEditRequest::MentionRepoint { mention, to } => &[*mention, *to],
         GraphEditRequest::ControlEdge { from, to } => &[*from, *to],
+        GraphEditRequest::FormLink { token, .. } => &[*token],
+        GraphEditRequest::Selects { token, to } => {
+            let all = std::iter::once(*token).chain(to.iter().map(|t| t.0));
+            if let Some(node) = all.into_iter().find(|&n| n < len && keys.key(n).is_none()) {
+                return Err(GraphEditError::Unkeyed { node });
+            }
+            &[]
+        }
         _ => &[],
     };
     match nodes.iter().find(|&&n| n < len && keys.key(n).is_none()) {
@@ -322,6 +344,16 @@ fn logged(record: &GraphEdit, keys: &KeyMap, at: u64) -> Result<LoggedEdit, Grap
         &GraphEdit::ControlEdge { from, to } => LoggedEdit::ControlEdge {
             from: key(from)?,
             to: key(to)?,
+        },
+        GraphEdit::Selects { token, to } => LoggedEdit::Selects {
+            token: key(*token)?,
+            to: (to.iter())
+                .map(|&(c, w)| Ok::<_, GraphEditError>((key(c)?, w)))
+                .collect::<Result<_, _>>()?,
+        },
+        &GraphEdit::FormLink { token, attached } => LoggedEdit::FormLink {
+            token: key(token)?,
+            attached,
         },
         &GraphEdit::TokenSet { node, old, new } => LoggedEdit::TokenSet {
             token: match key(node)? {
@@ -384,7 +416,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// rolled back). A Token edit is a reconstruction ([`Self::apply_token_set`]); a mention or slot edit goes through
     /// the edit route and is committed to the log.
     fn apply_request(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
-        use GraphEditError::{Control, Mention, Slot};
+        use GraphEditError::{Control, Form, Mention, Slot};
         // the logical keys of the nodes it names, taken before anything is written: a node without one is refused
         // here, with nothing changed (the edit could not be committed to the log by key)
         let keys = KeyMap::of(&self.document().graph(), &self.log);
@@ -433,6 +465,12 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             }
             GraphEditRequest::ControlEdge { from, to } => {
                 self.edit_graph(|g| add_control_edge(g, from, to).map_err(Control))
+            }
+            GraphEditRequest::Selects { token, to } => self.edit_graph(|g| {
+                super::selects_edit::set_selects(g, token, &to).map_err(GraphEditError::Selects)
+            }),
+            GraphEditRequest::FormLink { token, attached } => {
+                self.edit_graph(|g| link_form(g, token, attached).map_err(Form))
             }
         }?;
         // committed to the log by the logical keys taken before it was applied (checked then)
@@ -492,6 +530,16 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             GraphEditRequest::ControlEdge { from, to } => GraphEditRequest::ControlEdge {
                 from: resolve(from, s.node)?,
                 to: resolve(to, s.to)?,
+            },
+            GraphEditRequest::Selects { token, to } => GraphEditRequest::Selects {
+                token: resolve(token, s.node)?,
+                to: (to.into_iter())
+                    .map(|(c, w)| Ok((resolve(c, s.to)?, w)))
+                    .collect::<Result<_, GraphEditError>>()?,
+            },
+            GraphEditRequest::FormLink { token, attached } => GraphEditRequest::FormLink {
+                token: resolve(token, s.node)?,
+                attached,
             },
             slot => slot,
         })

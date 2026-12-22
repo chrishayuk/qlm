@@ -47,6 +47,9 @@ pub enum NodeKind {
     /// One word as written, shared by every occurrence of it: the content name of the word and its surface
     /// ([`Graph::surface`]). Never a referent.
     Form,
+    /// One clause of a completed sentence: its Tokens, in order, by its member edges. Its provenance's `op` says
+    /// where its boundaries came from. Derived from the Tokens.
+    Clause,
 }
 
 /// The content identity of an immutable model-graph object (for a capability, its

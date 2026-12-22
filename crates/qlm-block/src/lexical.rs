@@ -54,13 +54,13 @@ pub struct LexicalIdentity {
 }
 
 impl LexicalIdentity {
-    fn word(surface: &str) -> Self {
+    pub(crate) fn word(surface: &str) -> Self {
         Self {
             name: word_name(surface),
             surface: Some(surface.into()),
         }
     }
-    fn end() -> Self {
+    pub(crate) fn end() -> Self {
         Self {
             name: end_name(),
             surface: None,
@@ -100,6 +100,38 @@ pub fn row_name(id: u32) -> ModelRef {
     let mut h = ContentHasher::new(ROW_DOMAIN);
     h.n(id.into());
     ModelRef(h.finish().bytes())
+}
+
+/// Which row of the vocabulary each entry's form names: the frozen index a reader turns a form into an outcome with.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rows(std::collections::BTreeMap<ModelRef, u32>);
+
+impl Rows {
+    /// The index of a vocabulary of `width` rows.
+    pub fn of(vocab: &[String]) -> Self {
+        Self(
+            (0..=vocab.len() as u32)
+                .map(|id| {
+                    (
+                        vocab
+                            .get(id as usize)
+                            .map_or_else(end_name, |word| word_name(word)),
+                        id,
+                    )
+                })
+                .collect(),
+        )
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// The row of `form`; none for a word outside the vocabulary.
+    pub fn row(&self, g: &Graph, form: NodeId) -> Option<u32> {
+        self.0.get(&g.model_ref(form)?).copied()
+    }
 }
 
 /// How a session resolves the words it writes: the checkpoint's text layer, or the row ids alone where a

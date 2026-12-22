@@ -14,7 +14,7 @@ Each value can be an object or explicit null at the file layer. The [engine](../
 
 ## Accepted today, refused in format 3
 
-The native config requires explicit `attention`, `memory_semantics` and `use_memory`. It rejects legacy `role` and `use_ffn`, the enabled memory stage, unknown required features and unsupported read content. The [read allow-list](../../crates/qlm-block/src/sections/mod.rs) contains `exact_memory`, `mixture`, `composition` and `occurrence_read`. Listing a read does not admit arbitrary combinations. The [occurrence specification](occurrence-acquisition.md) describes the bounded research composition.
+The native config requires explicit `attention`, `memory_semantics` and `use_memory`. It rejects legacy `role` and `use_ffn`, the enabled memory stage, unknown required features and unsupported read content. The [read allow-list](../../crates/qlm-block/src/sections/mod.rs) contains `exact_memory`, `mixture`, `composition`, `occurrence_read`, `clause_read` and `selected_read`. Listing a read does not admit arbitrary combinations. The [occurrence specification](occurrence-acquisition.md) describes the bounded research composition.
 
 The shared checkpoint checker applies these rules only to version 3. Older loading paths still exist. Retiring those paths and demonstrating typed rejection at each native entry point remain engine work. Keep historical comparisons on frozen binaries. Identity and versioned slot admission require their own controls before native-0b.
 

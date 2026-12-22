@@ -239,8 +239,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if let Some(step) = &self.numeric {
             step.read_target(&self.doc.graph())?;
         }
-        let lp = self.below_top_recorded(observe)?;
         let range = self.read_range();
+        if !range.is_empty() && range.end <= self.below {
+            // stages below the open vocabulary with a read phase: their reads first, then the stages as always
+            self.make_reads()?;
+            let lp = self.below_top_recorded(observe)?;
+            return self.at_end(lp, observe);
+        }
+        let lp = self.below_top_recorded(observe)?;
         if range.is_empty() {
             return self.at_end(lp, observe);
         }

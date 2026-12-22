@@ -146,7 +146,7 @@ pub struct Request {
 }
 
 impl Split {
-    pub(super) fn source(&self) -> Source {
+    pub(in crate::fit) fn source(&self) -> Source {
         (
             self.manifest.clone(),
             self.sha256.clone(),
@@ -155,7 +155,7 @@ impl Split {
     }
 
     /// The manifest as provenance names it: its folder and file, not where this machine keeps them.
-    pub(super) fn record(&self) -> Value {
+    pub(in crate::fit) fn record(&self) -> Value {
         let name =
             |p: Option<&std::ffi::OsStr>| p.unwrap_or_default().to_string_lossy().into_owned();
         let folder = name(self.manifest.parent().and_then(Path::file_name));

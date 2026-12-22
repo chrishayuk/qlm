@@ -36,6 +36,7 @@ pub mod lift;
 pub mod linalg;
 pub mod node;
 pub mod ops;
+pub mod path;
 pub mod policies;
 pub mod region;
 pub mod sequence;

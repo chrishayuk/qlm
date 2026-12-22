@@ -10,6 +10,9 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// The refusal of a section only a native checkpoint can hold.
+const NATIVE_ONLY: &str = "occurrence and clause reads require the native writer";
+
 pub(super) type Object = Map<String, Value>;
 
 /// Write a new checkpoint: `base` (its vocabulary, arrays, config, data and provenance) with
@@ -30,8 +33,8 @@ pub fn write(
     by: EntryPoint,
     created: &str,
 ) -> Result<String> {
-    if sections.occurrences.is_some() {
-        return bad("occurrence reads require the native writer");
+    if sections.occurrences.is_some() || sections.clauses.is_some() || sections.selected.is_some() {
+        return bad(NATIVE_ONLY);
     }
     if sections.is_empty() {
         return bad("no sections to write");
@@ -93,15 +96,15 @@ pub(super) fn replacement(
     provenance: &BTreeMap<String, Value>,
     label: Option<&str>,
 ) -> Result<Assembled> {
-    if sections.occurrences.is_some() {
-        return bad("occurrence reads require the native writer");
+    if sections.occurrences.is_some() || sections.clauses.is_some() || sections.selected.is_some() {
+        return bad(NATIVE_ONLY);
     }
     if sections.is_empty() {
         return bad("no sections to replace");
     }
     let mut merged = Sections::from_checkpoint(parent)?;
-    if merged.occurrences.is_some() {
-        return bad("occurrence reads require the native writer");
+    if merged.occurrences.is_some() || merged.clauses.is_some() || merged.selected.is_some() {
+        return bad(NATIVE_ONLY);
     }
     merged.model = super::ModelSections::from_checkpoint(parent)?;
     let old = merged.take_replaced(sections);

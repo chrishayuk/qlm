@@ -56,6 +56,7 @@
 
 mod lifetime;
 mod reduction;
+mod two_step;
 use super::{GraphWrite, Place};
 use crate::mix::{self, Floor};
 use crate::slots::NotCurrentCause;
@@ -63,6 +64,7 @@ use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
 pub(crate) use reduction::Reduction;
+pub(crate) use two_step::{log_shares, Branches};
 
 /// The names of the selection's graph types (the strings the quantity graph has always used).
 pub mod names {

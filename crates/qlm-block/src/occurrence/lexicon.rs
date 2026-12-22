@@ -135,7 +135,7 @@ impl Read {
             ..self.clone()
         };
         let sections = Sections {
-            occurrences: Some(read.clone()),
+            occurrences: Some(read.clone().into()),
             composition: vec![CompositionStage::Occurrences],
             ..Default::default()
         };

@@ -33,6 +33,7 @@ mod exact;
 pub mod parent;
 pub mod prepared;
 mod record;
+pub(super) use record::{decimals, outcome};
 pub mod recount;
 mod refusal;
 pub mod request;
@@ -44,10 +45,8 @@ pub use request::Request;
 pub use task::{Product, Task};
 
 use exact::Heldout;
-use record::{
-    config, decimals, outcome, policies, recorded, table, MEMORY_DOCUMENTS, READOUT_ROWS, WRITER,
-};
-use request::Split;
+use record::{config, policies, recorded, table, MEMORY_DOCUMENTS, READOUT_ROWS, WRITER};
+pub use request::Split;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {

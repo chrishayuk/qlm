@@ -10,6 +10,7 @@
 //! implementation is deterministic. Normalising is a separate, shared step.
 
 use crate::basics::{NodeId, TypeId};
+use crate::policies::ReadAddress;
 use crate::{Graph, LiftTable};
 use qlm_alu::Value as Exact;
 
@@ -110,6 +111,12 @@ impl Address for Back {
         g: &mut Graph,
         from: NodeId,
     ) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
+        self.scores(g, from)
+    }
+}
+
+impl ReadAddress for Back {
+    fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
         checked_scores(sorted(
             g.incoming(from, self.rel)
                 .into_iter()

@@ -15,6 +15,7 @@
 
 use qlm_block::bench_data::lcg;
 use qlm_block::exact::{ExactConfig, ExactMemory};
+
 use qlm_block::mix::ExactMix;
 use qlm_block::model::native_config::EXCLUDED;
 use qlm_block::model::native_config::UNADMITTED_GATED_MIXTURE;
@@ -377,7 +378,10 @@ fn exact_sections(m: &Model) -> Sections {
 fn read_provenance() -> BTreeMap<String, Value> {
     NATIVE_READS
         .iter()
-        .filter(|&&name| name != qlm_block::occurrence::NAME)
+        .filter(|&&name| {
+            let absent = [qlm_block::occurrence::NAME, qlm_block::clause_read::NAME, qlm_block::selected_read::NAME];
+            !absent.contains(&name)
+        })
         .map(|n| {
             let p = json!({"writer": "test", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]});
             ((*n).to_string(), p)
@@ -608,7 +612,7 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
     let fit = fit_on(&model, &upstream, doc, limits, &|| false, &mut |_| true).unwrap();
     assert!(!fit.read.policy.rules.is_empty());
     let mut joint = upstream.clone();
-    joint.occurrences = Some(fit.read.clone());
+    joint.occurrences = Some(fit.read.clone().into());
     joint.composition.push(CompositionStage::Occurrences);
     let mut reversed = joint.clone();
     reversed.composition.reverse();
