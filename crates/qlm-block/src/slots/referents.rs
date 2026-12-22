@@ -9,9 +9,9 @@
 
 use super::{versions, SlotWriteError};
 use crate::cycle::construct::{construct, sole, IdentityPolicy, Referent};
-use crate::cycle::identity::candidates;
+use crate::cycle::identity::{self, reference};
 use crate::cycle::{GraphWrite, Place, ENTITY_WORD};
-use qlm_wgraph::{Graph, NodeKind, Provenance};
+use qlm_wgraph::{basics::NodeId, Graph, NodeKind, Provenance};
 
 /// A mention's referent for a binding.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +20,34 @@ pub(crate) enum Referred {
     One(Place),
     /// Several candidates: unresolved.
     Several,
+}
+
+/// Only a previously unexamined mention permits fresh construction.
+/// Both the first write and a resumed one require the exact eligible
+/// endpoint. Candidate count alone cannot establish that it is usable.
+pub(super) fn recorded(g: &Graph, mention: NodeId) -> Result<Option<Referred>, SlotWriteError> {
+    let set = identity::candidates(g, mention).map_err(SlotWriteError::IdentityRead)?;
+    if let Some(c) = set
+        .iter()
+        .find(|c| g.kind(c.node) != Some(NodeKind::Entity))
+    {
+        return Err(SlotWriteError::NotEntity(c.node));
+    }
+    match set.len() {
+        0 => match identity::resolve(g, mention).map_err(SlotWriteError::IdentityRead)? {
+            identity::Resolution::Unexamined => Ok(None),
+            _ => Err(SlotWriteError::Incomplete),
+        },
+        1 => {
+            drop(set);
+            let pin = identity::revision(g, mention)
+                .map_err(SlotWriteError::IdentityRead)?
+                .ok_or(SlotWriteError::Incomplete)?;
+            let entity = reference::target(g, pin).map_err(|_| SlotWriteError::Dependency)?;
+            Ok(Some(Referred::One(Place::Node(entity))))
+        }
+        _ => Ok(Some(Referred::Several)),
+    }
 }
 
 /// The referents of one write list being planned.
@@ -58,25 +86,8 @@ impl<'a> Referents<'a> {
             return Ok(r.clone());
         }
         if let Some(Place::Node(n)) = &mention {
-            let set = candidates(self.g, *n).map_err(|e| SlotWriteError::from(e.to_string()))?;
-            if !set.is_empty() {
-                if let Some(c) = set
-                    .iter()
-                    .find(|c| self.g.kind(c.node) != Some(NodeKind::Entity))
-                {
-                    return Err(SlotWriteError::NotEntity(c.node));
-                }
-                return Ok(match set.as_slice() {
-                    [_] => {
-                        let pin = crate::cycle::identity::revision(self.g, *n)
-                            .map_err(|_| SlotWriteError::Dependency)?
-                            .ok_or(SlotWriteError::Incomplete)?;
-                        let entity = crate::cycle::identity::reference::target(self.g, pin)
-                            .map_err(|_| SlotWriteError::Dependency)?;
-                        Referred::One(Place::Node(entity))
-                    }
-                    _ => Referred::Several,
-                });
+            if let Some(found) = recorded(self.g, *n)? {
+                return Ok(found);
             }
         }
         let set =

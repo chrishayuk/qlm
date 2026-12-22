@@ -148,15 +148,6 @@ fn request_fields(g: &Graph, n: NodeId) -> u64 {
         .sum()
 }
 
-fn sole(g: &Graph, n: NodeId) -> Result<Option<NodeId>, Error> {
-    let candidates = identity::candidates(g, n).map_err(Error::IdentityRead)?;
-    match candidates.as_slice() {
-        [c] if g.kind(c.node) == Some(NodeKind::Entity) => Ok(Some(c.node)),
-        [_, _, ..] => Ok(None),
-        _ => Err(Error::Incomplete),
-    }
-}
-
 /// The document edge allowance bounds one edit's fan-out. The ordinary
 /// version, node and edge limits apply to the resulting writes as well.
 pub(crate) fn affected(
@@ -309,9 +300,15 @@ pub(crate) fn resume(
         costs.work += 1;
         let from = Place::Node(n);
         let check = edge(from.clone(), CHECK, Place::Node(rev));
-        let (Some(holder), Some(target)) = (sole(g, b.holder)?, sole(g, b.target)?) else {
-            apply_writes(g, None, &[check])?;
-            continue;
+        use super::referents::{recorded, Referred};
+        let current = |owner| recorded(g, owner)?.ok_or(Error::Incomplete);
+        let (holder, target) = match (current(b.holder)?, current(b.target)?) {
+            (Referred::One(Place::Node(h)), Referred::One(Place::Node(t))) => (h, t),
+            (Referred::Several, _) | (_, Referred::Several) => {
+                apply_writes(g, None, &[check])?;
+                continue;
+            }
+            _ => return Err(Error::Incomplete),
         };
         let previous = b
             .effect
@@ -417,8 +414,14 @@ mod tests {
     use crate::compose::{StepCosts, StepLimits};
     use qlm_wgraph::{Predict, StateBudgets};
 
-    #[test]
-    fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
+    fn identify(mention: NodeId, to: NodeId) -> GraphWrite {
+        GraphWrite::Identity {
+            mention: Place::Node(mention),
+            candidates: vec![(Place::Node(to), 1., identity::IdentityReason::Lexical)],
+        }
+    }
+
+    fn waiting() -> (Graph, [NodeId; 3], NodeId) {
         let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
         g.set_state_budgets(StateBudgets {
             max_nodes: 64,
@@ -433,10 +436,6 @@ mod tests {
             panic!()
         };
         let (h, t, end) = (*h, *t, *end);
-        let identify = |mention, to| GraphWrite::Identity {
-            mention: Place::Node(mention),
-            candidates: vec![(Place::Node(to), 1., identity::IdentityReason::Lexical)],
-        };
         let mut entities = Vec::new();
         for i in 0..2 {
             entities.push(GraphWrite::Node {
@@ -465,6 +464,63 @@ mod tests {
             1,
         );
         apply_writes(&mut g, None, &list).unwrap();
+        (g, [h, t, end], holder)
+    }
+
+    #[test]
+    fn stale_endpoint_is_refused_before_either_binding_write() {
+        use super::super::referents::Referents;
+        use crate::cycle::construct::IdentityPolicy;
+        let policy = IdentityPolicy {
+            lexical: 1.,
+            introduced: 1.,
+            introduced_beside: 0.,
+            max_candidates: 2,
+            max_assignments: 2,
+        };
+        let (base, [h, t, _], holder) = waiting();
+        let limits = StepLimits {
+            max_nodes_read: 128,
+            max_held: 128,
+        };
+        for (owner, entity) in [(h, holder), (t, holder + 1)] {
+            // Both identities still name one Entity, but that Entity
+            // depends on a revision superseded by an equal restatement.
+            let mut g = base.clone();
+            let old = identity::revision(&g, h).unwrap().unwrap();
+            apply_writes(&mut g, None, &[identify(h, holder)]).unwrap();
+            let rel = g.types.id(DERIVED_FROM);
+            g.add_edge(entity, rel, old, 1.).unwrap();
+            assert!(!crate::cycle::selection::is_eligible(&g, entity).unwrap());
+            let before = g.mutation_revision();
+            let mut writes = vec![];
+            let immediate = Referents::new(&g, &policy).of(
+                &mut writes,
+                u32::from(owner == t),
+                Some(Place::Node(owner)),
+                &Provenance {
+                    mode: Mode::Observed,
+                    by: None,
+                    op: TRANSITION.into(),
+                },
+            );
+            assert_eq!(immediate, Err(Error::Dependency));
+            assert!(writes.is_empty());
+            let mut costs = StepCosts::default();
+            let ids = affected(&g, h, limits, &mut costs, &|| false).unwrap();
+            assert_eq!(ids.len(), 1);
+            let op = ids[0];
+            let delayed = resume(&mut g, h, ids, 4, limits, &mut costs, &|| false);
+            assert_eq!(delayed, Err(Error::Dependency));
+            assert_eq!(before, g.mutation_revision());
+            let request = binding(&g, op).unwrap().unwrap();
+            assert!(request.checks.is_empty() && request.effects.is_empty());
+        }
+    }
+
+    #[test]
+    fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
+        let (mut g, [h, t, end], holder) = waiting();
         let limits = StepLimits {
             max_nodes_read: 64,
             max_held: 128,

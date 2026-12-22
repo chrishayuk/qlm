@@ -318,8 +318,12 @@ unresolved mention still names the Sentence. Only the final write per
 holder and class in that transition can take effect.
 
 A logged MentionRepoint visits incident operations through the reverse
-index. Each checks both of its own inputs. A single identity for each
-permits the existing binding writer to run. The effect pins the specific
+index. Each checks both of its own inputs. Immediate and resumed writes
+read previously examined mentions through `slots::referents::recorded`.
+An ambiguous set waits. Each singleton must resolve through
+`identity::reference::target` to a current, eligible Entity. An ineligible
+endpoint refuses the operation even if its label and the number of
+candidates are unchanged. The effect pins the specific
 identity revisions through derived_from. The identity.use links identify
 the owners of those pins without importing predictions that happened to
 use the same Token. A missing pin or superseded revision excludes the use.
@@ -347,8 +351,15 @@ Run the open checks with
 
 ```sh
 cargo test -p qlm-block --test compose_sections slot_identity_sets
-cargo test -p qlm-block --lib duplicate_notification
+cargo test -p qlm-block --lib slots::deferred::tests
 ```
+
+On 38134d9b, giving one Entity a dependency on an earlier, superseded
+revision caused the immediate write to refuse while the deferred operation
+succeeded. The graph-level test `stale_endpoint_is_refused_before_either_binding_write`
+now requires both to refuse for each role, with no new readiness record,
+effect or graph revision. It constructs the stale dependency explicitly.
+It measures neither the frequency of those inputs nor a learned handoff.
 
 Report distributions, directed versions and checks separately. This scope
 covers deferred slot requests and logged identity edits. It excludes
@@ -365,3 +376,47 @@ reach one operation. They occupy two entries before deduplication and cause
 at most one execution. An ended request contributes physical inspection
 cost and zero logical checks or applications. The follow-up test exercises
 17 ended records and a refusal one value below the 88-value bound.
+
+### DB-23 exit test for independent design review
+
+This is an open requirement. At 38134d9b the logged mention edit takes
+one incidence snapshot and is the only production caller of
+`slots::deferred::resume`. Binding writes create slot versions. The
+waiting roles expect identity revisions. No existing effect of that
+writer can supply the missing identity of another operation. Two writes
+unblocked by the same edit test fan-out only.
+
+Use ordinary recorded operations and a frozen graph. Before the edit,
+requests A and B must both be live. A lacks one input. B lacks a
+specific directed dependency that only A's effect can supply. Record
+their role order, scope, producer, revision, endpoints and witnesses.
+Give an independent peer C its own dependency. Neither the initiating
+edit nor a shared lookup may furnish B's missing input.
+
+1. Resolve A's input once. Without another token, query, prediction or
+   edit, observe A's eligible effect, then B's check against that exact
+   effect and B's eligible output. Each executes once. A duplicate
+   notification on unchanged revisions produces no additional effect.
+2. Fork from the same pre-edit state. Withhold only A's effect from B.
+   B must remain pending even with an equal-valued rival. C's eligibility,
+   directed history and output remain identical. Restore the edge on a
+   fresh replay and recover the positive trace. Verify the intervention
+   actually took effect. A refusal cannot be scored as a pending B.
+3. Repeat with a superseded A, a same-value new revision, a changed
+   endpoint and a request whose demand ended. Historical pins remain
+   inspectable. A live replacement cannot read a stale effect. A committed
+   dependency change refuses atomically. No ended request executes.
+4. Compare exact admission with one unit short on each controlling
+   physical limit. Cancel before and between checks and writes. Refusal
+   preserves graph and mutation revision, pending set, history, work and
+   log. Retry from that state must match uninterrupted execution. A cycle
+   with no available first effect cannot invent one or poll indefinitely.
+5. Reconstruct from ordinary transitions alone in two fresh processes,
+   including a cut while both requests wait. Compare the ordered checks,
+   execution counts, logical pins, effects, costs and remaining demand.
+   Compare prediction bits separately. Equal distributions alone cannot
+   satisfy the test.
+
+Engine requests independent review of the missing dependency semantics
+before implementing them. This contract authorises no new scheduler,
+state store, evidence policy, training or release. DB-23 stays open.
