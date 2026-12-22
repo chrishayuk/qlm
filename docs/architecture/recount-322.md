@@ -3,34 +3,34 @@
 This is an implementer inventory. It includes the operator budget change from
 #320 at c882c78f and excludes the capability and direction pilots. It uses
 the categories in [the guardian review](https://github.com/chrishayuk/qlm/issues/322).
-The independent combined review remains due. No owner decision is implied.
+The [independent combined assessment](https://github.com/chrishayuk/qlm/pull/323#issuecomment-7951978029)
+reviewed 3964c6f4 on c882c78f. The counts below use its policy and loop definitions.
 
-| Measure | DEL4 Stable e324a565 | 138059bf | Combined |
+| Measure | DEL4 Stable e324a565 | 138059bf | 3964c6f4 |
 |---|---:|---:|---:|
 | Decisions outside Selection::apply, counting distinct policies | 10 | 14 | 14 |
-| Optimisation paths outside the shared fitter | 5 | 8 | 4 |
+| Optimisation paths outside the shared fitter | 5 | 8 | 6 |
 | Copy and reuse mechanisms | 3 | 5 | 5 |
-| Operators with their own mixture or reduction | 5 | 8 | 6 |
+| Read-specific mixture policies | 5 | 8 | 8 |
 | Transitional state paths | 8 | 10 | 10 |
 | Fit, example and benchmark allowance overrides | — | 5 | 0 |
 | Added structural allowances since Stable | 0 | 3 | 0 |
 
 ## What the counts mean
 
-* The selected golden-section search, table bisection and clipped comparator
-  now use native fitting. The copied clause objective loop was deleted in
-  favour of a common chunk reduction with reuse. The four outstanding
-  categories from the review are value-table fits, decoder Newton, rule
-  search and the inline likelihood. Scalar search retains the original
-  evaluations because a bounded monotone slope and a bracketed objective
-  have different stopping rules. Only the comparator needs L-BFGS history.
-* Exact log-linear combination and the selected reader's global and
-  within-group updates now use shared selection arithmetic. Reuse and fixed
-  redistribution use one member normalisation. Count reuse as private until
-  the odds policy is represented by the common proposal. Count clause choice
-  until it also uses that contract. Mask evidence, spelling, story correction
-  and evidence read are the other four. Under a stricter count of **policies**
-  all eight still exist. Changing where code lives does not retire a decision.
+* The clipped comparator uses the common solver. Clause and reuse fits share
+  their estimate loop. Golden-section search and table bisection still have
+  separate loops in `fit/native/scalar.rs`. Count those two alongside value
+  fitting, decoder Newton, rule search and inline likelihood normalisation.
+* Eight mixture policies remain. Exact memory and the selected read share
+  arithmetic but still determine their own evidence. The other six are
+  reuse, clause choice, mask evidence, spelling, story correction and the
+  evidence read.
+* The site ledger matches Stable. The longest-run choice remains an argmax
+  through `Selection::strongest` outside `Selection::apply`. Both optional
+  `run_limit` fields still permit omission when run evidence is disabled.
+  Validation requires a positive limit for active runs and refuses an unused
+  limit. The frozen COMPOSE-005 request omits this field.
 * The matched stretch ending at a witness and a pending position uses one
   bounded traversal. Copy still applies a two-form test to bilinear
   candidates and reuse ranks a variable stretch per form. DB-67 stays open
@@ -46,6 +46,10 @@ The independent combined review remains due. No owner decision is implied.
   still has no reason to depend on a form edit.
 
 ## Reproduction and limits
+
+Use separate Cargo target directories for different worktrees and check
+the revision in each CLI header. A shared build cache can preserve another
+worktree’s revision.
 
 The two compared Rust CLIs run the same frozen COMPOSE-005 inputs through
 `qlm fit REQUEST OUT PROGRESS 2026-12-22T00:00:00Z`. Requests preserve

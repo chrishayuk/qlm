@@ -341,8 +341,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// Row `name` of the pending position, as the distribution steps read it: one of the block's rows
     /// (`block.x`, `block.base`, `block.read.<source>`) or a distribution a step reads by name
-    /// ([`PlacedStep::reads`]). `None`: the position has no such row. Read-only: it computes what
-    /// [`ComposedSession::next_log_probs`] would and writes nothing.
+    /// ([`PlacedStep::reads`]). Returns `None` when the position has no such row.
+    /// Computing the stack can write selection edges just as [`ComposedSession::next_log_probs`]
+    /// does. A successful call records a row read without consuming the next token.
     pub fn position_row(&mut self, name: &str) -> Result<Option<Vec<f64>>, String> {
         self.usable()?;
         if let Some(tg) = self.base.token_graph_ref() {
