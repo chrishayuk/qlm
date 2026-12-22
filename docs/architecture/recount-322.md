@@ -188,3 +188,23 @@ Changing only an opening ID leaves the entire address and match unchanged.
 C5 tests literal boundary positions and a crossing with a detached END.
 C9 checks the partition after redirecting CUP to BEN, a non-cut word.
 The shifted control tests detach and restoration in both form allocation orders.
+
+### Engine follow-up on 43a1ec80
+
+DB-65/68. Removed `Branches::decide`, `share_out` and `distribute`.
+`Selection::redistribute` admits one proposal, checks its outcomes and
+derives the partition from the actual row. No caller can pass masses
+calculated from a different row. The fixed constraint preserves member
+mass. A gate may move mass between members and the unprotected
+complement. Their statistical assumptions still differ. Retain both
+policies in the strict inventory pending independent review.
+
+LI-11. The path trace now returns the completed support and scores
+together, bounded by a caller-supplied link count. Distinct qualifiers
+to one destination retain both roles at equal weight, with one score.
+A repeated identical role or conflicting route weights refuse the
+entire walk. Per layer, each reached node expands once over at most
+the graph edge limit. The test reverses insertion order and checks
+shared suffixes and a one-short trace budget. Invalid floating-point
+ranks sort last, avoiding non-transitive comparisons on NaN. Ties
+between valid candidates keep their original order.

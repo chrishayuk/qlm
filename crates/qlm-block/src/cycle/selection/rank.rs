@@ -10,7 +10,11 @@ impl Selection {
         rank: impl Fn(&T) -> K,
     ) -> Vec<T> {
         Self::ordered(candidates, limit, rank, |a, b| {
-            a.partial_cmp(b).unwrap_or(Ordering::Equal)
+            // All current keys are numeric or tuples thereof. Put NaNs
+            // last. Treating NaN as a tie with every finite key would
+            // break transitivity even after the proposal tie-break.
+            a.partial_cmp(b)
+                .unwrap_or_else(|| a.partial_cmp(a).is_some().cmp(&b.partial_cmp(b).is_some()))
         })
     }
     fn ordered<T, K>(

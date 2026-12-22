@@ -12,6 +12,14 @@ pub struct WeightedPath {
     pub relations: Vec<String>,
 }
 
+/// Complete support for one successful walk. No prefix escapes on failure.
+#[derive(Debug, PartialEq)]
+pub struct PathTrace {
+    pub scores: Vec<(NodeId, f64)>,
+    pub links: Vec<Support>,
+}
+
+type Support = (usize, NodeId, crate::Edge);
 impl WeightedPath {
     pub fn new(relations: &[&str]) -> Self {
         WeightedPath {
@@ -19,15 +27,29 @@ impl WeightedPath {
         }
     }
 
-    /// Stream the support DAG in relation order, including both incoming
-    /// edges of a join. The layer distinguishes repeated visits. Expand a
-    /// shared suffix once. A caller must discard a trace on refusal.
+    /// Retain at most max_links directed edges across all layers. Each
+    /// frontier has at most one entry per node. At a layer each source
+    /// is expanded once, bounded by the graph's outgoing edge budget.
     pub fn trace(
         &self,
         g: &Graph,
         from: NodeId,
-        mut visit: impl FnMut(usize, NodeId, crate::Edge),
+        max_links: usize,
+    ) -> Result<PathTrace, StateError> {
+        let mut links = vec![];
+        let scores = self.walk(g, from, Some((&mut links, max_links)))?;
+        Ok(PathTrace { scores, links })
+    }
+
+    fn walk(
+        &self,
+        g: &Graph,
+        from: NodeId,
+        mut record: Option<(&mut Vec<Support>, usize)>,
     ) -> Result<Vec<(NodeId, f64)>, StateError> {
+        if g.kind(from).is_none() {
+            return Err(StateError::NoNode(from));
+        }
         let mut at = vec![(from, 1.0)];
         for (depth, name) in self.relations.iter().enumerate() {
             let Some(rel) = g.types.get(name) else {
@@ -37,14 +59,19 @@ impl WeightedPath {
             for (n, w) in at {
                 let mut seen = std::collections::BTreeSet::new();
                 for e in g.edges(n, rel) {
-                    if !seen.insert(e.dst) {
+                    if !seen.insert((e.dst, e.qualifier)) {
                         return Err(StateError::Malformed("duplicate weighted edge"));
                     }
                     let score: f64 = w * e.weight;
                     if e.weight < 0. || !score.is_finite() {
                         return Err(StateError::Weight);
                     }
-                    visit(depth, n, e);
+                    if let Some((links, limit)) = record.as_mut() {
+                        if links.len() >= *limit {
+                            return Err(StateError::Budget("weighted path links"));
+                        }
+                        links.push((depth, n, e));
+                    }
                     // No policy here can assign different odds to the same
                     // evidence. Never choose one route by insertion order.
                     if next.insert(e.dst, score).is_some_and(|old| old != score) {
@@ -62,7 +89,7 @@ impl WeightedPath {
 }
 impl ReadAddress for WeightedPath {
     fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
-        self.trace(g, from, |_, _, _| {})
+        self.walk(g, from, None)
     }
 }
 
@@ -118,10 +145,13 @@ mod tests {
         let mem = g.types.id("mem");
         g.remove_edges(n[4], mem).unwrap();
         g.add_edge(n[4], mem, n[1], 3.).unwrap();
-        let mut links = vec![];
-        let got = path
-            .trace(&g, n[2], |depth, src, e| links.push((depth, src, e.dst)))
-            .unwrap();
+        let trace = path.trace(&g, n[2], 5).unwrap();
+        let got = trace.scores;
+        let links: Vec<_> = trace
+            .links
+            .iter()
+            .map(|(d, src, e)| (*d, *src, e.dst))
+            .collect();
         assert_eq!(got, [(n[0], 0.75), (n[1], 0.75)]);
         assert_eq!(links.len(), 5);
         assert!(links.contains(&(1, n[3], n[1])) && links.contains(&(1, n[4], n[1])));
@@ -186,5 +216,70 @@ mod tests {
             path.scores(&g, n[0]),
             Err(StateError::Malformed(_))
         ));
+    }
+
+    #[test]
+    fn qualified_roles_are_distinct_but_retries_are_refused() {
+        let (mut g, n) = graph();
+        let rel = g.types.id("role");
+        let left = Some(g.types.id("left"));
+        let right = Some(g.types.id("right"));
+        let path = WeightedPath::new(&["role"]);
+        for role in [left, right] {
+            g.add_qualified_edge(n[0], rel, n[1], 0.5, role).unwrap();
+        }
+        let trace = path.trace(&g, n[0], 2).unwrap();
+        assert_eq!(trace.scores, [(n[1], 0.5)]);
+        assert_eq!(
+            trace
+                .links
+                .iter()
+                .map(|x| x.2.qualifier)
+                .collect::<Vec<_>>(),
+            [left, right]
+        );
+        g.add_qualified_edge(n[0], rel, n[1], 0.5, left).unwrap();
+        assert_eq!(
+            path.trace(&g, n[0], 3),
+            Err(StateError::Malformed("duplicate weighted edge"))
+        );
+        assert_eq!(
+            path.trace(&g, usize::MAX, 3),
+            Err(StateError::NoNode(usize::MAX))
+        );
+    }
+
+    #[test]
+    fn a_diamond_shares_its_suffix_or_refuses_the_entire_walk() {
+        for reverse in [false, true] {
+            let (mut g, n) = graph();
+            let (sel, mem, end) = (g.types.id("sel"), g.types.id("mem"), g.types.id("end"));
+            g.remove_edges(n[2], sel).unwrap();
+            let mut arms = [n[3], n[4]];
+            if reverse {
+                arms.reverse();
+            }
+            for a in arms {
+                g.add_edge(n[2], sel, a, 0.5).unwrap();
+            }
+            g.add_edge(n[1], end, n[0], 0.25).unwrap();
+            let p = WeightedPath::new(&["sel", "mem", "end"]);
+            let t = p.trace(&g, n[2], 6).unwrap();
+            assert_eq!(t.scores, [(n[0], 0.125)]);
+            assert_eq!(t.links.len(), 6);
+            assert_eq!(t.links.iter().filter(|x| x.0 == 2).count(), 1);
+            assert_eq!(
+                p.trace(&g, n[2], 5),
+                Err(StateError::Budget("weighted path links"))
+            );
+            g.remove_edges(arms[0], mem).unwrap();
+            g.add_edge(arms[0], mem, n[1], 2.).unwrap();
+            assert_eq!(
+                p.trace(&g, n[2], 6),
+                Err(StateError::Malformed(
+                    "conflicting weights for one endpoint"
+                ))
+            );
+        }
     }
 }

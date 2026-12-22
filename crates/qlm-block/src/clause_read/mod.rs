@@ -20,7 +20,6 @@ mod evidence;
 mod write;
 pub(crate) use write::{invalidate, INTERVENTION};
 
-pub use crate::cycle::selection::share_out;
 pub use clauses::{own_clause, Clause, Member, Place, Reading, Shared};
 pub use evidence::Evidence;
 pub use write::{CUTS_SUPPLIED, MEMBER, READ_MADE, SELECTS};
@@ -186,14 +185,14 @@ impl ClauseRead {
 
     /// The row clause-read/1 made of `base` (its step 2), given the clauses' log probabilities: kept for that
     /// version's parity tests only. Inference no longer applies it: the selected read ([`crate::selected_read`])
-    /// shares the words out from the edges this read writes. Both share through [`share_out`].
+    /// shares the words out from the edges this read writes. Both share through [`crate::cycle::Selection::redistribute`].
     #[cfg(test)]
     fn share(&self, base: &[f64], found: &Reading, logp: &[f64]) -> Result<Vec<f64>, ReadError> {
         let score = self.word.weight / self.word.scale;
         let members: Vec<(usize, f64)> = (found.members.iter())
             .map(|m| (m.word as usize, score * logp[m.clause]))
             .collect();
-        share_out(base, &members).map_err(ReadError::Selection)
+        crate::cycle::Selection::redistribute(base, &members, None).map_err(ReadError::Selection)
     }
 
     /// The row clause-read/1's step 2 makes of `base` from what it found (its fit and report; see [`Self::share`]).

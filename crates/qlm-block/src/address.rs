@@ -194,9 +194,6 @@ pub struct Query {
 /// selection followed by sorting only the selected ones gives exactly the full sort's first k.
 /// That is used when k is small against the candidates (memory lookups: 4 of ~1,000 keys).
 pub fn top_k(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bool) -> Vec<usize> {
-    if k == 1 && scores.iter().any(|s| s.is_nan()) {
-        return top_k_full_sort(scores, k, keep);
-    }
     let candidates = (0..scores.len()).filter(|&j| keep(j, scores[j]));
     crate::cycle::Selection::ranked(candidates, k, |&j| scores[j])
 }
@@ -207,7 +204,7 @@ pub fn top_k_full_sort(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bo
     c.sort_by(|&a, &b| {
         scores[b]
             .partial_cmp(&scores[a])
-            .unwrap_or(std::cmp::Ordering::Equal)
+            .unwrap_or_else(|| scores[a].is_nan().cmp(&scores[b].is_nan()))
             .then(a.cmp(&b))
     });
     c.truncate(k);
@@ -217,6 +214,28 @@ pub fn top_k_full_sort(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bo
 #[cfg(test)]
 mod ranking_tests {
     use super::*;
+
+    #[test]
+    fn nan_is_last_for_both_partial_and_full_selection() {
+        let scores = [
+            f64::NAN,
+            1.,
+            -1.,
+            f64::NAN,
+            0.,
+            f64::INFINITY,
+            3.,
+            1.,
+            5.,
+            -0.,
+        ];
+        for k in 0..=10 {
+            assert_eq!(
+                top_k(&scores, k, |_, _| true),
+                [5, 8, 6, 1, 7, 4, 9, 2, 0, 3][..k]
+            );
+        }
+    }
 
     #[test]
     fn a_single_choice_has_the_same_order_as_the_reference() {

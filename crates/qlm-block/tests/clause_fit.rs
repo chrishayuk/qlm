@@ -206,7 +206,7 @@ fn shares_out(before: &Opened, after: &Opened, r: &Request) {
                     .iter()
                     .map(|m| (m.word as usize, beta * logp[m.clause].exp().ln()))
                     .collect::<Vec<_>>();
-                qlm_block::clause_read::share_out(&a, &members).unwrap()
+                qlm_block::cycle::Selection::redistribute(&a, &members, None).unwrap()
             };
             assert_eq!(bits(&b), bits(&expected));
             let members: Vec<u32> = found.members.iter().map(|m| m.word).collect();

@@ -466,9 +466,8 @@ impl Reuse {
         let score = |c: &Candidate| (c.word as usize, total(&self.paths, &c.values));
         let members: Vec<_> = found.candidates.iter().map(score).collect();
         let odds = total(&self.gate, gate);
-        (found.branches)
-            .decide(base.to_vec(), &members, &self.kept(), odds)
-            .ok_or(ReadError::Invalid("the reuse read leaves no mass"))
+        crate::cycle::Selection::redistribute(base, &members, Some((odds, &self.kept())))
+            .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))
     }
 
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
