@@ -301,9 +301,26 @@ impl Graph {
             .collect()
     }
 
+    // Derived occurrence fields have one writer. Arbitrary uninterned ids
+    // could otherwise become a reserved name at a later interning.
+    fn editable_field(&self, ty: TypeId) -> Result<(), StateError> {
+        if (ty as usize) >= self.types.len() {
+            return Err(StateError::Malformed("unregistered field"));
+        }
+        if crate::occurrence::FIELDS.contains(&self.types.name(ty)) {
+            return Err(StateError::Malformed("derived occurrence field"));
+        }
+        Ok(())
+    }
+
     /// Sets attribute `t` of node `n` to `v` (replacing a previous value) and indexes it. A [`Exact::Ref`] must
     /// name a node in the graph (as an edge's target must), so a region commit can keep and remap it.
     pub fn set_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
+        self.editable_field(t)?;
+        self.put_attr(n, t, v)
+    }
+
+    pub(crate) fn put_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
         self.scope()?;
         self.writable(n)?;
         if let Exact::Ref(r) = &v {
@@ -377,6 +394,18 @@ impl Graph {
         weight: f64,
         qualifier: Option<TypeId>,
     ) -> Result<(), StateError> {
+        self.editable_field(rel)?;
+        self.append_edge(src, rel, dst, weight, qualifier)
+    }
+
+    pub(crate) fn append_edge(
+        &mut self,
+        src: NodeId,
+        rel: TypeId,
+        dst: NodeId,
+        weight: f64,
+        qualifier: Option<TypeId>,
+    ) -> Result<(), StateError> {
         let s = self.scope()?;
         self.writable(src)?;
         self.check(dst)?;
@@ -406,6 +435,8 @@ impl Graph {
         old: TypeId,
         new: TypeId,
     ) -> Result<(), StateError> {
+        self.editable_field(old)?;
+        self.editable_field(new)?;
         if self.relation_edges(src, new).next().is_some() {
             return Err(StateError::Malformed(
                 "expected one edge and a free relation",
@@ -495,6 +526,11 @@ impl Graph {
     /// Removes every `rel` edge out of `src`; returns how many were removed (0 for a node not in the
     /// graph). Refused for a node outside the open region.
     pub fn remove_edges(&mut self, src: NodeId, rel: TypeId) -> Result<usize, StateError> {
+        self.editable_field(rel)?;
+        self.erase_edges(src, rel)
+    }
+
+    pub(crate) fn erase_edges(&mut self, src: NodeId, rel: TypeId) -> Result<usize, StateError> {
         if src >= self.nodes.len() {
             return Ok(0);
         }

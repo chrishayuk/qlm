@@ -496,14 +496,17 @@ impl<'a> SlotView<'a> {
             resolved.push((holder, class, target, mention(key_at), mention(value_at)));
         }
         for (i, (holder, class, target, h, v)) in resolved.into_iter().enumerate() {
+            // The last observation wins the slot, but every directed
+            // occurrence must remain independently addressable. A later
+            // repoint can separate two holders that share an Entity now.
+            let request = match (h, v, observed_at.clone()) {
+                (Some(h), Some(v), Some(at)) => Some((
+                    deferred::request(&mut list, h.clone(), v.clone(), at, class, t),
+                    [h, v],
+                )),
+                _ => None,
+            };
             if last[&(holder.clone(), class)] == i {
-                let request = match (h, v, observed_at.clone()) {
-                    (Some(h), Some(v), Some(at)) => Some((
-                        deferred::request(&mut list, h.clone(), v.clone(), at, class, t),
-                        [h, v],
-                    )),
-                    _ => None,
-                };
                 let new = versions::nodes_added(&list);
                 let existing = match holder {
                     Place::Node(n) => Some(n),

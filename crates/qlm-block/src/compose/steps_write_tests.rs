@@ -276,3 +276,144 @@ fn settlement_admits_each_writer_before_preparation_and_debits_only_success() {
     );
     assert_eq!(g.open_regions(), 0);
 }
+
+#[test]
+fn derived_occurrence_fields_refuse_before_any_settlement_writes() {
+    for name in qlm_wgraph::occurrence::FIELDS {
+        for forged in [
+            GraphWrite::Edge {
+                from: Place::Token,
+                relation: name.into(),
+                to: Place::Token,
+                weight: 1.,
+            },
+            GraphWrite::RemoveEdges {
+                from: Place::Token,
+                relation: name.into(),
+            },
+            GraphWrite::Attr {
+                at: Place::Token,
+                name: name.into(),
+                value: Value::int(0),
+            },
+        ] {
+            let (mut g, t) = graph();
+            let before = g.clone();
+            let bad = Settlement {
+                rows: vec![],
+                writes: vec![forged],
+            };
+            assert!(write(&mut g, t, &[first(), bad]).is_err());
+            assert_eq!(before.first_difference(&g, &|_| false), None);
+            assert_eq!(before.mutation_revision(), g.mutation_revision());
+        }
+    }
+}
+
+#[test]
+fn preparation_includes_read_only_demand_without_running_its_settlement() {
+    use super::{settle, Operator, PlacedStep, StepCosts, StepLimits, StepOperator};
+    use crate::cycle::{Output, Physical};
+    use std::sync::Arc;
+    struct Consumer {
+        depth: usize,
+        limit: usize,
+        writer: bool,
+    }
+    impl Operator for Consumer {
+        fn content(&self) -> qlm_program::capability::Id {
+            qlm_program::template::ContentHasher::new("test/demand").finish()
+        }
+        fn work(&self) -> u64 {
+            0
+        }
+        fn apply(&self, _: &Graph, _: usize, _: usize, _: &[f64]) -> Result<Output, String> {
+            unreachable!()
+        }
+        fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
+            Some(qlm_wgraph::occurrence::Demand {
+                width: 9,
+                input_width: 9,
+                depth: self.depth,
+                limit: self.limit,
+            })
+        }
+        fn token_room(&self) -> (usize, usize) {
+            (0, usize::from(self.writer))
+        }
+        fn physical(&self, _: &Graph) -> Physical {
+            Physical {
+                nodes_read: self.depth as u64,
+                held: 100,
+            }
+        }
+        fn settle(&self, _: &Graph, _: usize, _: u32) -> Result<Option<Settlement>, String> {
+            assert!(self.writer);
+            Ok(Some(first()))
+        }
+    }
+    let step = |depth, limit, writer| PlacedStep {
+        name: format!("read{depth}"),
+        from: "x".into(),
+        to: "y".into(),
+        rows: true,
+        reads: vec![],
+        op: StepOperator::Other(Arc::new(Consumer {
+            depth,
+            limit,
+            writer,
+        })),
+    };
+    let mut doc = crate::compose::Document::new(StateBudgets {
+        max_nodes: 2,
+        max_edges: 12,
+        max_dense_values: 10,
+    });
+    for _ in 0..5 {
+        doc.push(7).unwrap();
+    }
+    for reverse in [false, true] {
+        for (limit, reads) in [(4, 5), (5, 4), (5, 5)] {
+            let mut g = doc.graph().clone();
+            let before = g.clone();
+            let mut order = [step(2, 10, true), step(5, limit, false)];
+            if reverse {
+                order.reverse();
+            }
+            let mut costs = StepCosts::default();
+            let result = settle(
+                &mut g,
+                &order,
+                &[&order[0], &order[1]],
+                &[],
+                1,
+                (
+                    StepLimits {
+                        max_nodes_read: reads,
+                        max_held: 100,
+                    },
+                    &mut costs,
+                ),
+            );
+            if limit == 5 && reads == 5 {
+                assert_eq!(result.unwrap().len(), 1);
+                assert_eq!(costs.nodes_read_bound, 7);
+                assert!(g
+                    .occurrences(crate::lexical::FORM, 9, 5)
+                    .unwrap()
+                    .runs(5)
+                    .unwrap()
+                    .stored());
+            } else {
+                let reason = result.unwrap_err();
+                assert!(
+                    reason.contains(if limit == 4 { "Limit" } else { "read5" }),
+                    "{reason}"
+                );
+                assert_eq!(costs, StepCosts::default());
+                assert_eq!(g.first_difference(&before, &|_| false), None);
+                assert_eq!(g.mutation_revision(), before.mutation_revision());
+            }
+        }
+    }
+}

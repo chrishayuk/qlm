@@ -606,7 +606,12 @@ fn run_chain(
     for s in &chain {
         costs.admit(g, s.name, s.op, limits)?;
     }
-    prepare(g, &chain, rows)?;
+    prepare(
+        g,
+        &chain,
+        rows,
+        chain.iter().filter_map(|s| s.op.occurrences()),
+    )?;
     // each step's input type has the width of what reaches it, its output type the width its operator gives
     let (mut width, mut widest, mut total) = (lp.len(), lp.len(), lp.len());
     for s in &chain {
@@ -695,9 +700,9 @@ fn prepare(
     g: &mut Graph,
     chain: &[DistributionStep<'_>],
     rows: &[(String, Vec<f64>)],
+    mut needs: impl Iterator<Item = qlm_wgraph::occurrence::Demand>,
 ) -> Result<(), String> {
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
-    let mut needs = chain.iter().filter_map(|s| s.op.occurrences());
     if let Some(mut demand) = needs.next() {
         for d in needs {
             if d.width != demand.width {
@@ -747,11 +752,18 @@ pub fn settle(
     (limits, costs): (StepLimits, &mut StepCosts),
 ) -> Result<Vec<crate::cycle::Settlement>, String> {
     // Admit the entire group before preparing the first position.
-    // Operators without a Token effect have no settlement to charge.
+    // A read-only operator can demand a deeper relation or a tighter
+    // document limit. Admit its preparation even without a Token write.
     let mut staged = *costs;
     let participating = steps.iter().copied().filter(|s| settles(s));
-    for step in participating.clone() {
-        staged.admit(g, &step.name, step.op.operator(), limits)?;
+    if participating.clone().next().is_none() {
+        return Ok(vec![]);
+    }
+    for &step in steps {
+        let op = step.op.operator();
+        if settles(step) || op.occurrences().is_some() {
+            staged.admit(g, &step.name, op, limits)?;
+        }
     }
     let all: Vec<DistributionStep<'_>> = participating
         .map(|s| DistributionStep {
@@ -761,10 +773,12 @@ pub fn settle(
             op: s.op.operator(),
         })
         .collect();
-    if all.is_empty() {
-        return Ok(vec![]);
-    }
-    prepare(g, &all, rows)?;
+    prepare(
+        g,
+        &all,
+        rows,
+        steps.iter().filter_map(|s| s.op.operator().occurrences()),
+    )?;
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     for (name, row) in rows {
         declare(g, order, name, row.len())?;

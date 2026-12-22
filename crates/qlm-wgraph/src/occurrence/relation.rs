@@ -152,14 +152,14 @@ impl Graph {
             if !row.order.iter().any(|o| o.token == last) {
                 return Err(StateError::Malformed("occurrence anchor outside sequence"));
             }
-            self.remove_edges(
+            self.erase_edges(
                 last,
                 prior.ok_or(StateError::Malformed("missing occurrence relation"))?,
             )?;
         }
         let [rel, active, depth, form, end] = FIELDS.map(|name| self.types.id(name));
-        self.set_attr(root, active, Value::Ref(Ref::from_index(anchor)))?;
-        self.set_attr(root, depth, Value::int(row.depth))?;
+        self.put_attr(root, active, Value::Ref(Ref::from_index(anchor)))?;
+        self.put_attr(root, depth, Value::int(row.depth))?;
         // Install all source pins first, including the anchor's. Otherwise
         // a rebuilt relation would move its own pin among the match edges.
         for (&o, s) in row.order.iter().zip(&row.spans) {
@@ -167,7 +167,7 @@ impl Graph {
             let previous = self.relation_edges(o.token, form).next().copied();
             let weight = s.forms as f64;
             match previous {
-                None => self.add_edge(o.token, form, dst, weight)?,
+                None => self.append_edge(o.token, form, dst, weight, None)?,
                 Some(p) if p.dst != dst || p.weight != weight => {
                     self.revise_edge(o.token, form, |e| {
                         e.dst = dst;
@@ -178,7 +178,7 @@ impl Graph {
             }
         }
         for (o, s) in row.order.into_iter().zip(row.spans) {
-            self.add_qualified_edge(
+            self.append_edge(
                 anchor,
                 rel,
                 o.token,
@@ -312,14 +312,42 @@ mod tests {
         }
         let last = g.token_nodes()[1023];
         let rel = g.types.get(FORM).unwrap();
+        let denied = StateError::Malformed("derived occurrence field");
+        let matched = g.types.get(MATCH).unwrap();
+        let active = g.types.get(ACTIVE).unwrap();
+        let depth = g.types.get(DEPTH).unwrap();
+        let before = g.clone();
+        let rev = g.mutation_revision();
+        for t in [rel, matched] {
+            assert_eq!(g.set_edge(last, t, last, 0.), Err(denied.clone()));
+            assert_eq!(g.remove_edges(last, t), Err(denied.clone()));
+            assert_eq!(
+                g.add_qualified_edge(last, t, last, 1., Some(link)),
+                Err(denied.clone())
+            );
+            assert_eq!(g.relabel_edge(last, link, t), Err(denied.clone()));
+            assert_eq!(g.relabel_edge(last, t, link), Err(denied.clone()));
+        }
+        for t in [depth, active] {
+            assert_eq!(
+                g.set_attr(g.token_nodes()[0], t, Value::int(0)),
+                Err(denied.clone())
+            );
+        }
+        assert!(!g.prepare_runs("form", demand).unwrap());
+        assert_eq!(g.first_difference(&before, &|_| false), None);
+        assert_eq!(g.mutation_revision(), rev);
+        // Inject corruption inside this crate to check the read guard too.
         let mut incomplete = g.clone();
-        incomplete.remove_edges(last, rel).unwrap();
+        incomplete.erase_edges(last, rel).unwrap();
         assert!(matches!(
             incomplete.prepare_runs("form", demand),
             Err(Error::Graph(StateError::Malformed(_)))
         ));
         let mut malformed = g.clone();
-        malformed.set_edge(last, rel, form, 0.25).unwrap();
+        malformed
+            .revise_edge(last, rel, |e| e.weight = 0.25)
+            .unwrap();
         assert!(matches!(
             malformed.prepare_runs("form", demand),
             Err(Error::Graph(StateError::Malformed(_)))

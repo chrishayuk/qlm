@@ -311,13 +311,14 @@ fn the_slot_step_matches_the_reference() {
         }
         assert!(worst < 1e-12, "{name}: max |diff| {worst:e}");
     }
-    assert_eq!(exhausted, 6);
+    // Retaining resolved duplicate requests also exhausts a seventh document.
+    assert_eq!(exhausted, 7);
 }
 
 /// A causal intervention on the working graph (review A2/D1; the owner's graph-state test): the slot read takes
 /// its memory from the graph alone, so re-pointing one slot relation in the graph, with the text (the Token nodes)
 /// unchanged, changes the next-word distribution: mass moves from the old value to the new one. Control:
-/// re-writing the same relation leaves the distribution bit-for-bit unchanged. The new value is outside the focus
+/// re-writing the same relation never weakens it. The new value is outside the focus
 /// (the read excludes focused words by design). The edit is an ordinary graph write
 /// (labelled Supplied, op "intervention"); no mechanism is added.
 #[test]
@@ -375,6 +376,18 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                             .collect()
                     };
                     let tokens = ids(&d.graph());
+                    // Score every arm with the same fixed ceiling. The old 64-node
+                    // limit is a separate atomicity check, never a scoring arm.
+                    let mut control = d.graph().clone();
+                    let mut limits = control.state_budgets().unwrap();
+                    limits.max_nodes = 128;
+                    control.set_state_budgets(limits);
+                    let reference = s.read(&control, &lp).unwrap();
+                    assert!(before
+                        .iter()
+                        .zip(&reference)
+                        .all(|(a, b)| a.to_bits() == b.to_bits()));
+                    let before = reference;
                     // an intervention through the edit API: a new version of the slot at the memory's clock
                     let mut edit = |value: u32| {
                         let mut g2 = d.graph().clone();
@@ -382,22 +395,24 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                         let write = |g: &mut qlm_wgraph::Graph| {
                             set_slot(g, &cfg, (4, &IDENTITY), k, class, value)
                         };
-                        if let Err(reason) = write(&mut g2) {
-                            assert!(matches!(
-                                reason,
-                                SlotEditError::Write(qlm_block::cycle::WriteRefusal::Budget(
-                                    "max_nodes"
-                                ))
-                            ));
-                            assert_eq!(g2.first_difference(&d.graph(), &|_| false), None);
-                            assert_eq!(g2.mutation_revision(), d.graph().mutation_revision());
-                            edits_refused += 1;
-                            let mut limits = g2.state_budgets().unwrap();
-                            assert_eq!(limits.max_nodes, 64);
-                            limits.max_nodes += 64;
-                            g2.set_state_budgets(limits);
-                            write(&mut g2).unwrap();
-                        }
+                        // The extra incidences can exhaust settlement before
+                        // the original edit at 64. Also test each edit exactly
+                        // at a full graph, independently of the scoring arm.
+                        let mut full = limits;
+                        full.max_nodes = g2.len() - g2.token_nodes().len();
+                        g2.set_state_budgets(full);
+                        let snapshot = g2.clone();
+                        assert!(matches!(
+                            write(&mut g2),
+                            Err(SlotEditError::Write(
+                                qlm_block::cycle::WriteRefusal::Budget("max_nodes")
+                            ))
+                        ));
+                        assert_eq!(g2.first_difference(&snapshot, &|_| false), None);
+                        assert_eq!(g2.mutation_revision(), snapshot.mutation_revision());
+                        edits_refused += 1;
+                        let mut g2 = control.clone();
+                        write(&mut g2).unwrap();
                         assert_eq!(ids(&g2), tokens, "the text is unchanged");
                         s.read(&g2, &lp).unwrap()
                     };
@@ -430,8 +445,9 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
             }
         }
     }
-    assert_eq!(exhausted, 6);
-    assert_eq!(edits_refused, 6);
+    // Retaining resolved duplicate requests also exhausts a seventh document.
+    assert_eq!(exhausted, 7);
+    assert_eq!(edits_refused, 2 * tested);
     assert!(tested > 0, "the fixture reaches addressed slot values");
     assert!(
         10 * fell >= 9 * tested,

@@ -214,4 +214,53 @@ fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
         })
         .unwrap();
     assert_eq!(restored, witnesses);
+
+    // One expired dependency invalidates only the version on the path
+    // through 1. Start at 0 first (indirect) or 1 first (direct). The
+    // surviving paths through 2 and directly to 3 must still be offered.
+    use crate::cycle::selection::names::{DERIVED_FROM, EXPIRED};
+    let dead = g
+        .add_node(
+            NodeKind::Result,
+            Provenance {
+                mode: Mode::Supplied,
+                by: None,
+                op: "fixture".into(),
+            },
+        )
+        .unwrap();
+    let expired = g.types.id(EXPIRED);
+    let from = g.types.id(DERIVED_FROM);
+    g.set_attr(dead, expired, qlm_alu::Value::Bool(true))
+        .unwrap();
+    g.add_edge(versions[3], from, dead, 1.).unwrap();
+    for starts in [[0, 1, 2], [2, 1, 0], [1, 0, 2]] {
+        let scope = ReadScope {
+            assignments: starts
+                .map(|n| Assignment {
+                    p: 1. / 3.,
+                    starts: vec![n],
+                    via: vec![],
+                })
+                .into(),
+            exclude: vec![1, 2, 4],
+        };
+        let mut pins = std::collections::BTreeMap::new();
+        let rows = SlotView::of(&g)
+            .assignment_offers(&scope, &cfg, Some(3), |a, _, p| {
+                pins.insert(a.starts[0], p.0.into_iter().collect::<Vec<_>>());
+            })
+            .unwrap();
+        for (n, row) in starts.into_iter().zip(rows) {
+            if n == 1 {
+                assert!(row.is_empty());
+                assert!(!pins.contains_key(&n));
+            } else {
+                assert_eq!(row.len(), 1);
+                assert_eq!((row[0].node, row[0].weight.to_bits()), (3, 1f64.to_bits()));
+            }
+        }
+        assert_eq!(pins[&0], [versions[1], versions[2], versions[4]]);
+        assert_eq!(pins[&2], [versions[4]]);
+    }
 }

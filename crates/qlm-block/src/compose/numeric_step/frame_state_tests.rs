@@ -116,3 +116,33 @@ fn two_mentions_on_one_anchor_count_two_edges_there() {
         Ok(2)
     );
 }
+
+#[test]
+fn losing_an_alternative_never_resolves_the_mention_or_erases_its_source() {
+    for n in 1..=3 {
+        for mask in 0..(1 << n) {
+            let (mut g, tokens, results) = graph(16);
+            let qt = QuantityTypes::intern(&mut g);
+            let stale = g.types.id(crate::cycle::selection::names::EXPIRED);
+            let held: Vec<_> = results[..n].iter().map(|&r| (r, 1.)).collect();
+            for (i, &r) in results[..n].iter().enumerate() {
+                g.set_attr(r, qt.value, Value::int(7)).unwrap();
+                if mask & (1 << i) != 0 {
+                    g.set_attr(r, stale, Value::Bool(true)).unwrap();
+                }
+            }
+            let m = write(&mut g, &[mention(tokens[0], &held)], tokens[1]).unwrap()[0];
+            let revision = g.mutation_revision();
+            let result = binding(&g, m).map(|b| b.operand);
+            if mask == 0 {
+                assert_eq!(result, Ok(if n == 1 { results[0] } else { m }));
+            } else {
+                assert!(
+                    result.is_err(),
+                    "{n} candidates and stale mask {mask} gave {result:?}"
+                );
+            }
+            assert_eq!(g.mutation_revision(), revision);
+        }
+    }
+}

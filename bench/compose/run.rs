@@ -150,7 +150,8 @@ fn without_selected(s: &Sections) -> Sections {
     p
 }
 
-fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
+fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str, verify: bool) {
+    let mut directional = [0usize; 3];
     use qlm_block::compose::edit_request::GraphEditRequest;
     let sections = Sections::from_checkpoint(ck).unwrap();
     let parent = Arm::new(ck, without_clauses(&sections));
@@ -301,6 +302,14 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
             .iter()
             .zip(&rows[1].1)
             .all(|(a, b)| a.to_bits() == b.to_bits()));
+        let other = q.other as usize;
+        let gain = one[a] - removed[a];
+        directional[0] += usize::from(gain > 0.);
+        directional[1] += usize::from(gain > one[other] - removed[other]);
+        directional[2] += usize::from(
+            rows.iter()
+                .any(|(arm, row)| arm == "7_other_clause" && row[other] > one[other]),
+        );
         changed += usize::from(!exact(removed, &one));
         selection_bits += (one[a] - removed[a]) / std::f64::consts::LN_2;
         c.apply_graph_edit(
@@ -338,6 +347,17 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
         }
     }
     assert_eq!(asked, labels.len());
+    // The frozen panel has a known direction. Keep exploratory reports
+    // and their archived byte streams independent of this acceptance gate.
+    if verify {
+        assert!(asked > 0);
+        assert_eq!(refused, 0);
+        assert_eq!(replays, asked);
+        assert_eq!(
+            directional, [asked; 3],
+            "answer gain, gain over rival, rival gain on redirect"
+        );
+    }
     eprintln!(
         "{}",
         json!({"irrelevant_exact":asked,"restored_exact":asked,"changed_on_removal":changed,"bits_lost_on_removal":selection_bits})
@@ -553,11 +573,11 @@ fn main() {
     let ck = Checkpoint::open(path).unwrap();
     match (cmd.as_str(),rest){
         ("parity",[text,lines,docs])=>parity(&ck,text,lines.parse().unwrap(),docs.parse().unwrap()),
-        ("arms",[text,key,labels])=>arms(&ck,text,key,labels),
+        ("arms"|"verify-arms",[text,key,labels])=>arms(&ck,text,key,labels,cmd=="verify-arms"),
         ("stories",_)=>stories(&ck,rest),
         ("report",[text,key])=>report(&ck,text,key),
         ("force",_)=>force(&ck,rest),
         ("bits",_)=>bits(&ck,rest),
-        _=>panic!("arms CK TEXT KEY LABELS | parity WRITER TEXT LINES DOCS | stories CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS | report CK TEXT KEY | force CK MANIFEST HASH ROLE SKIP TAKE ABOVE | bits CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
+        _=>panic!("arms|verify-arms CK TEXT KEY LABELS | parity WRITER TEXT LINES DOCS | stories CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS | report CK TEXT KEY | force CK MANIFEST HASH ROLE SKIP TAKE ABOVE | bits CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
     }
 }

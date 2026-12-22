@@ -678,6 +678,53 @@ counting the number of summation functions. A change to the set of
 eligible candidates, order of accumulation or interpretation of a
 checkpoint requires its own review.
 
+## Binding and occurrence integrity after 7164981f
+
+The graph inputs for a run are the ordered Tokens, their boundaries and
+their live Form links. The five `occurrence.*` fields are a derived cache.
+Only the graph's run writer can populate them. Public graph writes, removal
+and relabelling of those fields refuse before mutation. Batched cycle writes
+reject reserved names during preflight. Unregistered field IDs also refuse
+because a future intern could otherwise give an earlier write a reserved
+name. Change the source links to intervene. Their checked pins invalidate
+the cached projection on demand. This does not retire DB-67.
+
+During unscored settlement a read-only consumer can still require more
+history or a smaller token limit than a writer (S1). Restore the combined
+preparation contract for a group with writers. Admit that work explicitly,
+run only the writers, and leave groups without writers idle. Compare the
+stored depth and refusal position against 98d50b76 separately from the
+newer settlement debits. A custom group is needed for this case.
+
+For repeated resolved holders, each directed observation keeps its own
+request even when only the last one writes the current binding (N1).
+Splitting the earlier holder can now activate its own request. That can
+increase graph use and expose an existing limit. For a numeric identity
+set, an ineligible alternative now refuses the demand. Eligibility alone
+can neither choose the remaining candidate nor turn an unsupported result
+into an observed value. These are intentional corrections under rule 5.
+Compare equal edit counts in both orders with the same holder, varying
+only the requested endpoint. Require the two supported words to reverse
+their relative likelihood, independently of the top word.
+
+The matched H1 test cycles the order of direct and indirect starts
+through a shared stale head. Only that support disappears. Keeping N1
+requests raises the number of fixture documents that exhaust 64 nodes
+from six to seven. Check atomic refusal there and at a full graph for
+every edit. Use 128 nodes in every scored intervention arm including the
+unchanged control. These ceilings belong only to the fixture.
+
+The supplied-reference control in `tests/invoke.rs` requires the existing
+acquired double to return 6, 10, 6 for selected values 3, 5, 3. Each old
+input and product must leave the ordinary operand set. It does not show
+autonomous demand. Run `compose_measure verify-arms` with the frozen
+COMPOSE-005 inputs to require answer gain, greater gain than the rival,
+and rival gain on redirect per question. All three held on all 512
+questions here. Both output streams matched the archived baseline.
+
+No strict retirement is claimed for this work. Guardian reassessment and
+the separate chained execution and ordinary admission checks remain open.
+
 ## Verification gates
 
 Report predictions, graph state and operation traces independently. The

@@ -924,6 +924,60 @@ fn a_holder_can_return_to_its_own_withdrawn_slot() {
 }
 
 #[test]
+fn resolved_equal_holders_keep_both_requests_when_only_one_slot_is_written() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::{identity::reference, selection::is_eligible};
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    let mut s = pushed(&c, &m, &[20, 7, 17, 9, end, 20, 7, 17, 17, end]);
+    let (first, last, to, original) = {
+        let g = s.document().graph();
+        let span = last_span(&g, end);
+        let entity = |n| candidates(&g, n).unwrap()[0].node;
+        let old = entity(span[3]);
+        assert_eq!(entity(span[2]), old);
+        let to = entity(g.token_nodes()[3]);
+        assert_ne!(to, old);
+        assert_eq!(label(&g, to), Some(9));
+        (span[2], span[3], to, old)
+    };
+    let binding = |s: &Session, owner| {
+        let mut ops = requests(s).into_iter().filter(|r| r.holder == owner);
+        let op = ops.next().unwrap();
+        assert!(ops.next().is_none());
+        op
+    };
+    let before = binding(&s, first);
+    let peer = binding(&s, last);
+    assert_eq!(before.effect, None);
+    assert_eq!(peer.target, before.target);
+    let active = peer.effect.unwrap();
+    let n = s.transitions().count();
+    s.apply_graph_edit(MentionRepoint { mention: first, to })
+        .unwrap();
+    assert_eq!(s.transitions().count(), n + 1);
+    let after = binding(&s, first);
+    assert_eq!(before.node, after.node);
+    assert_eq!((after.checks.len(), after.effects.len()), (1, 1));
+    assert_eq!(binding(&s, last), peer);
+    {
+        let g = s.document().graph();
+        for (effect, owner, endpoint) in
+            [(after.effect.unwrap(), first, to), (active, last, original)]
+        {
+            assert!(is_eligible(&g, effect).unwrap());
+            let uses = reference::uses(&g, effect).unwrap();
+            assert_eq!(uses.len(), 2);
+            assert_eq!(uses[0].owner, owner);
+            assert_eq!(reference::target(&g, uses[0].revision).unwrap(), endpoint);
+            assert_eq!(uses[1].owner, peer.target);
+        }
+    }
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+#[test]
 fn ambiguous_equal_holders_can_bind_to_distinct_entities() {
     use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
     use qlm_block::cycle::identity::{pending, PendingRole};
@@ -990,7 +1044,7 @@ fn ambiguous_equal_holders_can_bind_to_distinct_entities() {
 }
 
 #[test]
-fn immediate_and_resumed_bindings_pin_the_same_roles_and_change_the_read() {
+fn immediate_and_resumed_bindings_pin_the_same_roles() {
     use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
     use qlm_block::cycle::{
         identity::revision,
@@ -1024,10 +1078,6 @@ fn immediate_and_resumed_bindings_pin_the_same_roles_and_change_the_read() {
     }
     assert_eq!(effects, [2, 1]);
     assert!(requests(&blank).iter().all(|r| r.effect.is_none()));
-    assert_ne!(
-        live.next_log_probs().unwrap(),
-        blank.next_log_probs().unwrap()
-    );
     for s in [live, blank] {
         assert_eq!(s.replay_difference().unwrap(), None);
     }
@@ -1094,4 +1144,50 @@ fn direct_settlement_checks_the_same_allowance_even_without_prediction() {
         assert_eq!(s.next_log_probs().unwrap(), expected);
         assert!(s.replay_difference().unwrap().is_none());
     }
+}
+
+#[test]
+fn changing_only_the_target_reverses_the_read_with_either_edit_order() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::{identity::reference, selection::is_eligible};
+    // Both arms write two revisions and wake the same request. Only the
+    // supplied target endpoint differs. This checks preference, not top-1.
+    let run = |order: [usize; 2], choice: usize| {
+        let (mut s, roles) = pending_pair();
+        let start = s.transitions().count();
+        let holder = candidates(&s.document().graph(), roles[1].0).unwrap()[1].node;
+        let target = roles[choice].1;
+        for k in order {
+            s.apply_graph_edit(MentionRepoint {
+                mention: roles[k].0,
+                to: [target, holder][k],
+            })
+            .unwrap();
+        }
+        assert_eq!(s.transitions().count(), start + 2);
+        let effects: Vec<_> = requests(&s).into_iter().filter_map(|r| r.effect).collect();
+        assert_eq!(effects.len(), 1);
+        {
+            let g = s.document().graph();
+            assert!(is_eligible(&g, effects[0]).unwrap());
+            let uses = reference::uses(&g, effects[0]).unwrap();
+            assert_eq!(uses.len(), 2);
+            for (u, (owner, endpoint)) in uses
+                .iter()
+                .zip([(roles[1].0, holder), (roles[0].0, target)])
+            {
+                assert_eq!(u.owner, owner);
+                assert_eq!(reference::target(&g, u.revision).unwrap(), endpoint);
+            }
+        }
+        let row = s.next_log_probs().unwrap();
+        assert_eq!(s.replay_difference().unwrap(), None);
+        row
+    };
+    let a = run([0, 1], 0);
+    let b = run([0, 1], 2);
+    assert!(a[5] > a[9] && b[9] > b[5]);
+    assert!(a[5] > b[5] && b[9] > a[9]);
+    assert_eq!(a, run([1, 0], 0));
+    assert_eq!(b, run([1, 0], 2));
 }

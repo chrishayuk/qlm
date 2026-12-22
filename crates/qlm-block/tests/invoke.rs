@@ -870,3 +870,60 @@ fn reference_pin_and_dependency_exhaustion_are_atomic() {
     assert!(apply_writes(&mut g, None, &[create, edge]).is_err());
     assert_eq!(g.first_difference(&before, &|_| false), None);
 }
+
+/// Supplied demand over a pinned result. The program and operand reader are
+/// the ordinary ones. No producer or choice is inferred from this fixture.
+#[test]
+fn changing_a_pin_changes_the_acquired_double_and_excludes_the_old_use() {
+    use qlm_block::cycle::{
+        identity::{reference, revision},
+        selection::is_eligible,
+    };
+    use qlm_block::quantity::graph::write_result;
+    let (mut g, t, goal) = setup(&[]);
+    let by = || Provenance {
+        mode: Mode::Supplied,
+        by: None,
+        op: "fixture".into(),
+    };
+    let owner = g.add_node(NodeKind::Support, by()).unwrap();
+    let c = caps(&["arithmetic.double"]);
+    let targets = [3, 5].map(|x| {
+        write_result(&mut g, (t.value, t.derived_from), Value::int(x), &[], by()).unwrap()
+    });
+    let mut past = vec![];
+    for (i, want) in [(0, 6), (1, 10), (0, 6)] {
+        identify(&mut g, owner, &[targets[i]]);
+        let pin = revision(&g, owner).unwrap().unwrap();
+        let selected = reference::target(&g, pin).unwrap();
+        assert_eq!(selected, targets[i]);
+        let value = g.attr(selected, t.value).unwrap().clone();
+        let input = write_result(
+            &mut g,
+            (t.value, t.derived_from),
+            value,
+            &[owner, selected],
+            by(),
+        )
+        .unwrap();
+        let uses = reference::uses(&g, input).unwrap();
+        assert_eq!(uses.len(), 1);
+        assert_eq!((uses[0].owner, uses[0].revision), (owner, pin));
+        let available = operands(&g, &t, &|_| vec![]).unwrap();
+        for &(old, product) in &past {
+            for node in [old, product] {
+                assert!(!is_eligible(&g, node).unwrap());
+                assert!(available.iter().all(|o| o.node != node));
+                assert!(g.attr(node, t.value).is_some());
+            }
+        }
+        let out = step(&mut g, &t, goal, &c, &available, &cfg(true, Some(input))).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].operands, vec![input]);
+        assert_eq!(out[0].value, Value::int(want));
+        let product = out[0].node.unwrap();
+        assert_eq!(g.attr(product, t.value), Some(&Value::int(want)));
+        assert!(is_eligible(&g, product).unwrap());
+        past.push((input, product));
+    }
+}

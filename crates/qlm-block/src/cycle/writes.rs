@@ -597,6 +597,14 @@ fn apply_writes(
             t.1 = t.1.max(t.0);
         };
         match w {
+            GraphWrite::Edge { relation: name, .. }
+            | GraphWrite::RemoveEdges { relation: name, .. }
+            | GraphWrite::Attr { name, .. }
+            | GraphWrite::Row { name, .. }
+                if qlm_wgraph::occurrence::FIELDS.contains(&name.as_str()) =>
+            {
+                return Err(WriteRefusal::ProtectedRelation(name.clone()));
+            }
             GraphWrite::Node { kind, .. } => {
                 if matches!(kind, NodeKind::Token | NodeKind::Form) {
                     return Err(WriteRefusal::Kind(*kind));

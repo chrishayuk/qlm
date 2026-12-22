@@ -653,19 +653,19 @@ fn binding(g: &Graph, mention: NodeId) -> Result<Binding, String> {
                 .map_err(|e| format!("identity demand {e:?}"))?;
         } else {
             let qt = QuantityTypes::lookup(g).ok_or("mentions without quantity types")?;
-            let mut eligible = Vec::new();
+            // Eligibility cannot resolve an identity set. In particular,
+            // losing the last alternative must not turn a derived value
+            // into an independent observation.
             for c in set {
-                if crate::cycle::selection::is_eligible(g, c.node).map_err(|e| e.to_string())? {
-                    eligible.push(c.node);
+                if !crate::cycle::selection::is_eligible(g, c.node).map_err(|e| e.to_string())? {
+                    return Err(format!(
+                        "ineligible identity {} for mention {mention}",
+                        c.node
+                    ));
                 }
-            }
-            if let [only] = eligible.as_slice() {
-                operand = *only;
-            } else if eligible
-                .iter()
-                .any(|&n| g.attr(n, qt.value) != g.attr(mention, qt.value))
-            {
-                return Err("a mention whose identities differ in value from it".into());
+                if g.attr(c.node, qt.value) != g.attr(mention, qt.value) {
+                    return Err("a mention whose identities differ in value from it".into());
+                }
             }
         }
     }
