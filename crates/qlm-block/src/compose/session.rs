@@ -313,7 +313,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// Reserve work for a candidate evaluated beside the frozen parent.
     /// Placing it in the order would also change the parent predictions.
-    pub(crate) fn with_candidate(mut self, candidate: &crate::clause_read::ClauseRead) -> Self {
+    pub(crate) fn with_candidate(mut self, candidate: &dyn crate::cycle::Operator) -> Self {
         self.allowance = super::steps::needed(&self.order, Some(candidate));
         self
     }

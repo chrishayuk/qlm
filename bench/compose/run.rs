@@ -64,20 +64,22 @@ fn parity(ck: &Checkpoint, text: &str, lines: usize, docs: usize) {
         let (mut a, mut b) = (with.session(ids.len() + 1), parent.session(ids.len() + 1));
         for &t in &ids {
             let (x, y) = (a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+            assert_eq!(x.len(), y.len());
             positions += 1;
             differ += usize::from(x.iter().zip(&y).any(|(p, q)| p.to_bits() != q.to_bits()));
             a.push_unscored_from(t, Mode::Observed).unwrap();
             b.push_unscored_from(t, Mode::Observed).unwrap();
         }
         let g = a.document().graph();
-        clauses += g.nodes_of(NodeKind::Clause).len();
+        let count = g.nodes_of(NodeKind::Clause).len();
+        clauses += count;
         let sel = g.types.get(SELECTS);
         let made = g.types.get(READ_MADE);
         for &n in g.token_nodes() {
             edges += sel.map_or(0, |r| g.edges(n, r).len());
             over += usize::from(made.and_then(|m| g.attr(n, m)) == Some(&qlm_alu::Value::int(-1)));
         }
-        assert!(g.types.get(MEMBER).is_some() || clauses == 0);
+        assert!(g.types.get(MEMBER).is_some() || count == 0);
         drop(g);
         replays += usize::from(a.replay_difference().unwrap().is_none());
     }
@@ -86,6 +88,9 @@ fn parity(ck: &Checkpoint, text: &str, lines: usize, docs: usize) {
         json!({"arm": 3, "documents": docs, "positions": positions, "differing_positions": differ,
         "clause_nodes": clauses, "selects_edges": edges, "over_budget_tokens": over, "replays_equal": replays})
     );
+    assert_eq!(differ, 0);
+    assert_eq!(replays, docs);
+    assert_eq!(over, 0);
 }
 
 struct Question {

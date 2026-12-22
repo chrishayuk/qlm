@@ -387,25 +387,17 @@ impl StepAllowance {
     }
 }
 
-/// The allowance the placed graph reads need: the standard one, raised by the occurrence read's own and then by the
-/// clause read's over it, so a session admits every document of its token budget. A session starts with it; a caller
-/// may still give a smaller one, which then refuses longer documents.
-pub(super) fn needed(
-    order: &[PlacedStep],
-    candidate: Option<&crate::clause_read::ClauseRead>,
-) -> StepAllowance {
-    let below = (order.iter()).fold(StepAllowance::STANDARD, |a, s| match &s.op {
-        StepOperator::Occurrences(f) => a.max(f.allowance()),
-        _ => a,
-    });
-    order
-        .iter()
-        .filter_map(|s| match &s.op {
-            StepOperator::Clauses(c) => Some(c.as_ref()),
-            _ => None,
-        })
-        .chain(candidate)
-        .fold(below, |a, c| c.allowance(a))
+/// Combine the placed operators with a candidate whose output is excluded from the parent row.
+pub(super) fn needed(order: &[PlacedStep], candidate: Option<&dyn Operator>) -> StepAllowance {
+    let mut total = StepAllowance::STANDARD;
+    let mut growth = 0;
+    for op in order.iter().map(|s| s.op.operator()).chain(candidate) {
+        let (read, added) = op.requirements();
+        total = total.max(read);
+        growth += added;
+    }
+    total.nodes_per_token += growth;
+    total
 }
 
 /// The physical limits of one application: set by the session from its document's token budget and width.

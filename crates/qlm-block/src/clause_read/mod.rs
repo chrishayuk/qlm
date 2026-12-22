@@ -172,16 +172,6 @@ impl ClauseRead {
         PER_TOKEN + self.clause.len() as u64
     }
 
-    /// What a session needs beside `base`, the allowance of its other reads.
-    pub fn allowance(&self, base: StepAllowance) -> StepAllowance {
-        StepAllowance {
-            // at most one Clause node per Token, which reads that count the graph's nodes see
-            nodes_per_token: base.nodes_per_token.max(NODES_PER_TOKEN) + 1,
-            held_per_token: base.held_per_token.max(self.held_per_token()),
-            ..base
-        }
-    }
-
     /// Every occurrence of a word that has, or had, an identity edge: the Token, its form, and whether it is attached.
     pub fn identities(&self, g: &Graph) -> Result<Vec<(NodeId, NodeId, bool)>, ReadError> {
         let end = self.width - 1;
@@ -283,6 +273,17 @@ impl Address for ClauseRead {
 }
 
 impl Operator for ClauseRead {
+    fn requirements(&self) -> (StepAllowance, u64) {
+        // Each token can belong to one extra Clause node visible to other reads.
+        (
+            StepAllowance {
+                nodes_per_token: NODES_PER_TOKEN,
+                held_per_token: self.held_per_token(),
+                ..StepAllowance::STANDARD
+            },
+            1,
+        )
+    }
     fn content(&self) -> Id {
         let mut h = Sha256::new();
         h.update(serde_json::to_vec(&(SEMANTICS, self)).expect("a plain policy serialises"));

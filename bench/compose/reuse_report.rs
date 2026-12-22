@@ -28,8 +28,14 @@ fn mean(rows: &[Position], of: Positions, gain: impl Fn(usize) -> f64) -> (f64, 
             n += 1;
         }
     }
+    if n == 0 {
+        return (0., 0., 0);
+    }
     let (count, m) = (n as f64, by.len() as f64);
     let mean = by.values().sum::<f64>() / m;
+    if m < 2. {
+        return (mean / count, f64::INFINITY, n);
+    }
     let var = by.values().map(|x| (x - mean).powi(2)).sum::<f64>() / (m - 1.0);
     (mean * m / count, Z95 * (var / m).sqrt() * m / count, n)
 }
@@ -56,7 +62,9 @@ const REPORTED: [Positions; 7] = [
 fn table(rows: &[Position], from: &[f64], to: &[f64]) {
     for of in REPORTED {
         let (gain, half, n) = mean(rows, of, |i| to[i] - from[i]);
-        if n > 0 {
+        if n > 0 && !half.is_finite() {
+            println!("  {of:?} n={n} gain={gain:+.4} ci95 unavailable");
+        } else if n > 0 {
             let name = format!("{of:?}");
             println!(
                 "  {name:16} n={n:7} gain={gain:+.4} ci95=[{:+.4},{:+.4}]",
@@ -76,6 +84,9 @@ fn calibration(rows: &[Position], w: &Weights) {
         "  positions with no used word to choose: {}",
         rows.len() - at.len()
     );
+    if at.is_empty() {
+        return;
+    }
     at.sort_by(|a, b| a.0.total_cmp(&b.0));
     let mean = |x: &[(f64, f64)]| {
         let n = x.len() as f64;
@@ -133,7 +144,10 @@ fn main() {
         "the scored stories must not be fitted on"
     );
     assert!(
-        skip + take <= CLOSED_FROM || mode == Some("final"),
+        take > 0
+            && skip
+                .checked_add(take)
+                .is_some_and(|end| end <= CLOSED_FROM || mode == Some("final")),
         "stories from {CLOSED_FROM} on are closed"
     );
     let never = || false;
