@@ -179,3 +179,20 @@ automatic consumer demand, protection of committed descendants under raw
 mutation or session reconstruction of these calls. LI-11 stays open.
 Engine owns the gap until ordinary graph acquisition produces the selected
 member and a later operation consumes its pinned use after cold replay.
+
+### Repointing a committed use
+
+Before a session changes a mention, follow reverse dependency edges from
+the current identity revision, or from the mention if still unidentified.
+A committed dependent Result protects that use. The edit returns
+`MentionEditError::Committed` before either the revision or the log changes.
+The same rule applies to slot and quantity identities, including an edit
+which would assign the same endpoint a fresh revision. A peer mention
+of the very same Result remains independently editable. Uncommitted uses
+remain in history and leave the current operand list when invalidated.
+
+The guard traverses each reachable node once. The graph limits bound the
+visited set and work list. Direct mutation through the raw graph interface
+bypasses session guards. A committed descendant can remain eligible after
+such an overwrite. Engine owns this limitation until protected writes are
+enforced at the underlying mutation boundary or callers lose raw access.

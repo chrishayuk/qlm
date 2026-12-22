@@ -253,6 +253,28 @@ fn refused_edits_change_nothing() {
         }),
         "would make a cycle",
     );
+    // The synthetic cycle witness above is itself committed. Even a
+    // different target must refuse until that fixture edge is removed.
+    let snapshot = s.document().graph().clone();
+    assert_eq!(
+        s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: rs[0]
+        }),
+        Err(GraphEditError::Mention(MentionEditError::Committed {
+            mention: m,
+            result: rs[1]
+        }))
+    );
+    assert_eq!(
+        s.document().graph().first_difference(&snapshot, &|_| false),
+        None
+    );
+    {
+        let mut g = s.document().graph_mut();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        assert_eq!(g.remove_edges(rs[1], t.derived_from).unwrap(), 1);
+    }
     // a value edit of a mention that is a Result; then a refused re-point keeps the identity it had (atomic)
     s.apply_graph_edit(R::MentionRepoint {
         mention: m,
@@ -1081,4 +1103,72 @@ fn a_token_that_names_a_superseded_mention_refuses_the_frame_read() {
     assert_eq!(e, format!("{HISTORY_REFUSED}: mention {old} is {cause}"));
     // the control: the same node without the `version_of` edge is no part of the mention's chain
     assert_eq!(damaged(false).1, Ok(()));
+}
+
+// The identity and downstream commitment are supplied in this fixture.
+// Only the mutation under test is an ordinary session transition.
+#[test]
+fn committed_reference_uses_protect_the_numeric_mention() {
+    use qlm_block::cycle::{apply_writes, identity::reference, selection};
+    for which in 0..3 {
+        for committed in [false, true] {
+            let (mut s, rs) = with_earlier_results(&["3", "3", "4"]);
+            let mention = s.mentions()[0].node;
+            let edit = |to| R::MentionRepoint { mention, to };
+            s.apply_graph_edit(edit(rs[0])).unwrap();
+            let pin = reference::bind(&mut s.document().graph_mut(), mention).unwrap();
+            let operand = reference::materialise(&mut s.document().graph_mut(), pin).unwrap();
+            let product = result(&s, "6", false, &[operand]);
+            if committed {
+                let mut g = s.document().graph_mut();
+                let goal = g
+                    .add_node(
+                        NodeKind::Goal,
+                        Provenance {
+                            mode: Mode::Supplied,
+                            op: "test".into(),
+                            by: None,
+                        },
+                    )
+                    .unwrap();
+                let writes = selection::commit(&g, goal, product);
+                apply_writes(&mut g, None, &writes).unwrap();
+            }
+            let before = s.document().graph().clone();
+            let log = s.record().to_string();
+            let emitted = s.transitions().count();
+            let changed = s.apply_graph_edit(edit(rs[which]));
+            let g = s.document().graph();
+            if committed {
+                assert!(
+                    matches!(changed,Err(GraphEditError::Mention(MentionEditError::Committed{mention:n,..})) if n==mention),
+                    "{changed:?}"
+                );
+                assert_eq!(g.first_difference(&before, &|_| false), None);
+                assert_eq!(s.record().to_string(), log);
+                assert_eq!(s.transitions().count(), emitted);
+                assert_eq!(reference::target(&g, pin), Ok(rs[0]));
+            } else {
+                changed.unwrap();
+                assert!(reference::target(&g, pin).is_err());
+            }
+            for node in [pin, operand, product] {
+                assert_eq!(selection::is_eligible(&g, node), Ok(committed));
+            }
+            let types = QuantityTypes::lookup(&g).unwrap();
+            let visible = qlm_block::invoke::operands(&g, &types, &|_| vec![]).unwrap();
+            for node in [operand, product] {
+                assert_eq!(visible.iter().any(|v| v.node == node), committed);
+            }
+            drop(g);
+            if committed {
+                let peer = s.mentions()[1].node;
+                for to in [rs[0], rs[which]] {
+                    s.apply_graph_edit(R::MentionRepoint { mention: peer, to })
+                        .unwrap();
+                    assert_eq!(reference::target(&s.document().graph(), pin), Ok(rs[0]));
+                }
+            }
+        }
+    }
 }

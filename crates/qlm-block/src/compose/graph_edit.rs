@@ -388,11 +388,21 @@ pub fn set_mention_value(
     // a mention that is a Result is refused by the write itself (re-point it instead); for any other, a committed
     // Result computed from it refuses the edit before anything is written
     if crate::cycle::identity::targets(g, n).is_empty() {
-        if let Some(result) = committed_dependant(g, n) {
-            return Err(MentionEditError::Committed { mention: n, result });
-        }
+        protect_commitment(g, n)?;
     }
     Ok(write_mention_value(g, n, v)?)
+}
+
+/// Reasserting the same endpoint also changes the identity revision.
+/// Protect this use, never every other mention of its target.
+fn protect_commitment(g: &Graph, n: NodeId) -> Result<(), MentionEditError> {
+    let at = crate::cycle::identity::revision(g, n)
+        .map_err(|e| MentionEditError::Refused(e.to_string()))?
+        .unwrap_or(n);
+    match committed_dependant(g, at) {
+        Some(result) => Err(MentionEditError::Committed { mention: n, result }),
+        None => Ok(()),
+    }
 }
 
 /// The first committed Result (in discovery order) that depends on node `n` over
@@ -400,24 +410,17 @@ pub fn set_mention_value(
 /// from it. Each node is visited once.
 fn committed_dependant(g: &Graph, n: NodeId) -> Option<NodeId> {
     use crate::cycle::selection::names;
-    let from = g.types.get(names::DERIVED_FROM)?;
-    let identity = g.types.get(names::IDENTITY);
-    let committed = g.types.get(names::COMMITTED);
+    let committed = g.types.get(names::COMMITTED)?;
+    let relations = names::DEPENDENCY.map(|name| g.types.get(name));
     let yes = Some(&Value::Bool(true));
-    let (mut seen, mut todo) = (std::collections::HashSet::new(), vec![n]);
+    // Enqueue each node once. Both sets are bounded by the graph size.
+    let (mut seen, mut todo) = (std::collections::HashSet::from([n]), vec![n]);
     while let Some(x) = todo.pop() {
-        if !seen.insert(x) {
-            continue;
-        }
-        if x != n
-            && g.kind(x) == Some(NodeKind::Result)
-            && committed.is_some_and(|c| g.attr(x, c) == yes)
-        {
+        if x != n && g.kind(x) == Some(NodeKind::Result) && g.attr(x, committed) == yes {
             return Some(x);
         }
-        todo.extend(g.incoming(x, from));
-        if let Some(is) = identity {
-            todo.extend(g.incoming(x, is));
+        for &rel in relations.iter().flatten() {
+            todo.extend(g.incoming(x, rel).into_iter().filter(|id| seen.insert(*id)));
         }
     }
     None
@@ -550,7 +553,8 @@ pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Mentio
             "Result {to} is history: it was computed from a version an edit has since superseded"
         )));
     }
-    Ok(write_repoint(g, n, to)?)
+    validate_result_target(g, n, to)?;
+    replace_identity(g, n, to)
 }
 
 /// Identifies the slot mention `n` (a Token whose identity set holds Entities) with the Entity `to` alone, an
@@ -565,8 +569,6 @@ fn repoint_slot_mention(
     if let Some(h) = held_by_open_read(g, n) {
         return Err(MentionEditError::Held(h));
     }
-    let set = crate::cycle::identity::candidates(g, n)
-        .map_err(|e| MentionEditError::Refused(e.to_string()))?;
     match g.kind(to) {
         Some(NodeKind::Entity) => {}
         other => {
@@ -575,6 +577,15 @@ fn repoint_slot_mention(
         )))
         }
     }
+    replace_identity(g, n, to)
+}
+
+// Slot and quantity edits validate their own target type first. Both
+// protect the same dependency closure before making an identity write.
+fn replace_identity(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
+    protect_commitment(g, n)?;
+    let set = crate::cycle::identity::candidates(g, n)
+        .map_err(|e| MentionEditError::Refused(e.to_string()))?;
     let from = match set.as_slice() {
         [one] => Some(one.node),
         _ => None,
@@ -605,7 +616,7 @@ fn is_slot_mention(g: &Graph, n: NodeId) -> bool {
         })
 }
 
-fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, String> {
+fn validate_result_target(g: &Graph, n: NodeId, to: NodeId) -> Result<(), String> {
     let (_, q) = mention(g, n)?;
     let kind = g.kind(to).ok_or_else(|| format!("no node {to}"))?;
     if kind != NodeKind::Result {
@@ -627,28 +638,7 @@ fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Stri
             "Result {to} is derived from mention {n}: the re-point would make a cycle"
         ));
     }
-    // the identity replaced: the Result the mention was when resolved; an unresolved set (D2) is replaced whole by
-    // the one Result named, and recorded as none (no single Result was the mention)
-    let from = match crate::cycle::identity::targets(g, n).as_slice() {
-        [one] => Some(*one),
-        _ => None,
-    };
-    // one identity write replaces the whole set by the one Result named, an intervention (checked, budget included,
-    // before anything is written)
-    let set = crate::cycle::GraphWrite::Identity {
-        mention: crate::cycle::Place::Node(n),
-        candidates: vec![(
-            crate::cycle::Place::Node(to),
-            1.0,
-            crate::cycle::IdentityReason::Intervention,
-        )],
-    };
-    crate::cycle::apply_writes(g, None, &[set]).map_err(|e| e.to_string())?;
-    Ok(GraphEdit::Repoint {
-        mention: n,
-        from,
-        to,
-    })
+    Ok(())
 }
 
 /// A mention for a caller: its node, the Token that says it, its value (absent only for a malformed mention, which

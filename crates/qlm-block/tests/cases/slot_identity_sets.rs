@@ -501,6 +501,61 @@ fn the_assignment_limit_is_declared_and_refused_past() {
     assert!(Composition::new(cfg, data(&m), m.v1()).is_err());
 }
 
+#[test]
+fn committed_reference_uses_protect_the_slot_mention() {
+    use qlm_block::compose::{
+        edit_request::{GraphEditError, GraphEditRequest as R},
+        graph_edit::MentionEditError,
+    };
+    use qlm_block::cycle::{apply_writes, identity::reference, selection};
+    use qlm_wgraph::{Mode, Provenance};
+    let m = model();
+    let c = composition(&m, IDENTITY);
+    for rival in [false, true] {
+        let mut s = pushed(&c, &m, &span(&m));
+        let (mention, pin, target, to) = {
+            let mut g = s.document().graph_mut();
+            let n = g.token_nodes()[1];
+            let pin = reference::bind(&mut g, n).unwrap();
+            let target = reference::target(&g, pin).unwrap();
+            let to = if rival {
+                g.nodes_of(NodeKind::Entity)
+                    .into_iter()
+                    .find(|x| *x != target)
+                    .unwrap()
+            } else {
+                target
+            };
+            let goal = g
+                .add_node(
+                    NodeKind::Goal,
+                    Provenance {
+                        mode: Mode::Supplied,
+                        op: "test".into(),
+                        by: None,
+                    },
+                )
+                .unwrap();
+            let writes = selection::commit(&g, goal, pin);
+            apply_writes(&mut g, None, &writes).unwrap();
+            (n, pin, target, to)
+        };
+        let before = s.document().graph().clone();
+        let steps = s.transitions().count();
+        let log = s.record().to_string();
+        let changed = s.apply_graph_edit(R::MentionRepoint { mention, to });
+        assert!(
+            matches!(changed,Err(GraphEditError::Mention(MentionEditError::Committed{mention:n,result})) if n==mention && result==pin),
+            "{changed:?}"
+        );
+        assert_eq!(s.record().to_string(), log);
+        assert_eq!(s.transitions().count(), steps);
+        let g = s.document().graph();
+        assert_eq!(g.first_difference(&before, &|_| false), None);
+        assert_eq!(reference::target(&g, pin), Ok(target));
+    }
+}
+
 /// S3 §3 (LI-9), the stale-dependency gate on a slot read: a read that marginalised over a mention's candidates
 /// pins the revision it read (through its support nodes); a re-point supersedes it, so the read's support is not
 /// eligible, while its trace still names the identity edges it went through. Replay is equal.
