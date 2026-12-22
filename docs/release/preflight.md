@@ -60,6 +60,7 @@ Delivery verified #330 dd07aabd9a8fe6e2027b5974d08e31631af68fe3 and #331 1be27eb
 
 ```sh
 set -eu
+# Historical fixture from Delivery revision 4572dc83
 perl -e 'alarm 1200; exec @ARGV' bash tests/release/lifecycle.sh dd07aabd target/d4-admission
 # In a checkout of #329 at 85ed6f7b with the same Git objects
 perl -e 'alarm 1200; exec @ARGV' bash tests/release/maths/verify.sh committed 1be27eb7
@@ -116,3 +117,11 @@ Five spelling and copy responses on both 42a37bc8 and the 1db62eb1 preview match
 ### Reproduction limits
 
 The release scripts are manual checks outside CI. Frozen model, corpus, story and Workbench panels depend on custodian artifacts under the original ignored $Q paths. Missing inputs block release. The Git archive probes require source objects and Cargo dependencies but no private checkpoint. They instrument copies using existing fixture helpers. Archive results must remain separate from untouched workspace tests. The raw overwrite control bypasses session authority. Reproducing the expected failure cannot qualify a candidate.
+
+### Deferred binding correction on 4eccf927
+
+The original Delivery probe assumed every binding event belonged to the second span. It stopped when the immediate writer started retaining events too. The revised probe checks both first-span requests and their directed revision dependencies, then checks the two later requests independently. For older heads use the verifier at 4572dc83.
+
+All 13 prediction hashes matched dd07aabd by arm. Two fresh runs of the corrected lifecycle panel reproduced trace SHA-256 `35b0b0fb6c7925b4c596633e69c8f77c36947d5665ac72ed79e63f4503b12750`. This evidence covers supplied edits on a single isolated revision. Live eligibility traversal accounting and cancellation under DB-23 still need verification.
+
+The sole delta in 856d5679 over 4eccf927 was compose_parity.rs. Delivery reran that target with the revised test file. All six tests passed, including explicit checks of 18 atomic refusals under the original 64-node budget. Success with more capacity is separate from refusal safety at the original limit.

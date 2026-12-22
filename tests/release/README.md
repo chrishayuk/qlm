@@ -74,7 +74,7 @@ Use the following commands in Bash with the exact source objects present. The ar
 
 ```sh
 set -eu
-perl -e 'alarm 1200; exec @ARGV' bash tests/release/lifecycle.sh b81b73a9 target/d4-replay
+perl -e 'alarm 1200; exec @ARGV' bash tests/release/lifecycle.sh 4eccf927ca74d508d5b2b971899699b64af75e7f target/d4-replay
 # Reconstruct this tree with the reviewed preview recipe in preflight.md.
 tree=1db62eb18df1b6a46a00e67d1ada9282c04009d6
 scratch=$(mktemp -d)
