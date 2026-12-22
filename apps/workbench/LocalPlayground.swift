@@ -251,7 +251,8 @@ struct LocalPlayground: View {
                 if let previous { await previous.stop() }
                 info = verified; worker = candidate; loaded = entry
                 turns = []; selected = nil
-                status = "Loaded \(entry.name)."
+                status = "Loaded \(entry.name). Chat now uses it too."
+                EngineServer.shared.serve(entry.url)
                 DispatchQueue.main.async { composing = true }
             } catch is CancellationError { status = "Loading stopped."
             } catch { status = "\(entry.name) was not loaded. \(error.localizedDescription)" }

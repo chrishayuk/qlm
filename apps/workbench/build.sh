@@ -27,14 +27,16 @@ test "$(hash_file "$res/model/manifest.json")" = "$(expected manifest)"
 plutil -insert binary -string "$(hash_file "$bin/qlm")" -o "$res/worker.json" preview.json
 plutil -convert json "$res/worker.json"
 swift_options=(-module-cache-path "$out/WorkbenchModules" -swift-version 5 -parse-as-library)
-sources=(Worker.swift Session.swift NativeRead.swift Checkpoints.swift TurnReads.swift)
-perl -e 'alarm 180;exec @ARGV' swiftc "${swift_options[@]}" "${sources[@]}" DEL4.swift Playground.swift LocalPlayground.swift TurnReadsView.swift History.swift Graph.swift Evidence.swift MessageSelection.swift StudioControls.swift Workbench.swift -o "$bin/Workbench"
+sources=(Worker.swift Session.swift NativeRead.swift Checkpoints.swift TurnReads.swift Server.swift ServedChat.swift)
+perl -e 'alarm 180;exec @ARGV' swiftc "${swift_options[@]}" "${sources[@]}" EngineSettingsView.swift DEL4.swift Playground.swift LocalPlayground.swift TurnReadsView.swift History.swift Graph.swift Evidence.swift MessageSelection.swift StudioControls.swift Workbench.swift -o "$bin/Workbench"
 perl -e 'alarm 60;exec @ARGV' swift -module-cache-path "$out/WorkbenchModules" Icon.swift "$stage/QLM.iconset"
 iconutil -c icns -o "$res/QLM.icns" "$stage/QLM.iconset"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 perl -e 'alarm 90;exec @ARGV' swiftc "${swift_options[@]}" "${sources[@]}" NativeChecks.swift -o "$stage/NativeChecks"
 perl -e 'alarm 90;exec @ARGV' "$stage/NativeChecks" "$bin/qlm"
+perl -e 'alarm 90;exec @ARGV' swiftc "${swift_options[@]}" "${sources[@]}" ServerChecks.swift -o "$stage/ServerChecks"
+perl -e 'alarm 120;exec @ARGV' "$stage/ServerChecks" "$bin/qlm"
 perl -e 'alarm 90;exec @ARGV' swiftc "${swift_options[@]}" "${sources[@]}" FaultChecks.swift -o "$stage/FaultChecks"
 perl -e 'alarm 60;exec @ARGV' "$stage/FaultChecks"
 echo "$app"

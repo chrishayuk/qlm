@@ -46,6 +46,7 @@ struct Home: View {
                                    })
             }
         }.frame(minWidth:780,minHeight:590)
+        .task { await EngineServer.shared.start() }
         .fileExporter(isPresented:$exporting,document:library.book?.portable,
                       contentType:Notebook.readableContentTypes[0],defaultFilename:"QLM Conversations") { result in
             if case .failure(let e) = result { library.failure = e.localizedDescription }

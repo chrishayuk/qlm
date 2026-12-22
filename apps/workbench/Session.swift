@@ -1,7 +1,9 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-let chatModels = ["Native occurrence model"]
+let chatModels = ["QLM engine"]
+// Chats saved before Chat used the engine's API. They replay on the served model.
+let legacyModels = ["Native occurrence model"]
 let modes = ["Continue"]
 
 struct Action: Codable, Equatable {
@@ -49,9 +51,9 @@ struct Experiment: Codable, Equatable {
     }
 
     var valid: Bool {
-        chatModels.contains(model) && other == "Off" &&
+        (chatModels + legacyModels).contains(model) && other == "Off" &&
         actions.count <= 128 && actions.allSatisfy {
-            $0.mode == "Continue" && $0.limit == 1 && $0.text.utf8.count <= PreviewLimits.promptBytes
+            $0.mode == "Continue" && (1...64).contains($0.limit) && $0.text.utf8.count <= PreviewLimits.promptBytes
         }
     }
 }
@@ -218,8 +220,15 @@ struct ModelProfile: Decodable {
     private var revision = 0
     let worker: Worker
     private let readerURL: URL
-    var predictsOneToken: Bool { profile != nil }
-    init(readerURL: URL = DEL4Read.executable) { worker = Worker(readerURL); self.readerURL = readerURL }
+    // When set, every turn goes to the model the engine serves over HTTP.
+    let server: EngineServer?
+    // The text the engine returned for each turn, sent back as context for the next one.
+    private var raw: [Int:String] = [:]
+    private var prompts: [Int:String] = [:]
+    var predictsOneToken: Bool { profile != nil && server == nil }
+    init(readerURL: URL = DEL4Read.executable, server: EngineServer? = nil) {
+        worker = Worker(readerURL); self.readerURL = readerURL; self.server = server
+    }
     func park() { stop() }
     func stop() {
         worker.interrupt()
@@ -232,9 +241,19 @@ struct ModelProfile: Decodable {
         cursor = 0
         identity = ""
         profile = nil
+        raw = [:]
+        prompts = [:]
     }
     func start(_ model: String) async throws {
         let nonce = revision
+        if let server {
+            let served = try await server.ready()
+            guard nonce == revision else { throw CancellationError() }
+            identity = "Rust · " + served.checkpoint.prefix(12) + " / " + served.engine.prefix(9) + " · " + served.address
+            profile = ModelProfile(name:model,weights:served.name,modelID:served.checkpoint,engine:served.engine,
+                manifest:"",sections:[],context:served.contextLimit,experimental:true,evidence:true)
+            return
+        }
         let info = try await worker.start()
         guard nonce == revision else { throw CancellationError() }
         identity = "Rust · " + info.checkpoint_id.prefix(12) + " / " + info.engine_revision.prefix(9)
@@ -243,6 +262,7 @@ struct ModelProfile: Decodable {
             context:info.max_tokens,experimental:true,evidence:info.capabilities.position_evidence)
     }
     func play(_ a: Action, history: [Action]) async throws {
+        if let server { try await served(a,turn:history.count,server:server); return }
         guard predictsOneToken, a.mode == "Continue", a.limit == 1 else {
             throw RPCError(message:"Only single-token continuation is supported in this preview.")
         }
@@ -253,6 +273,27 @@ struct ModelProfile: Decodable {
         cursor = frames.count-1
         selected = nil
         answers[history.count] = frame.answer
+    }
+
+    private func served(_ a: Action, turn: Int, server: EngineServer) async throws {
+        guard a.mode == "Continue" else { throw RPCError(message:"Only messages can be sent to the engine.") }
+        let nonce = revision
+        let earlier = turn > 0 ? [prompts[turn-1], raw[turn-1]].compactMap { $0 } : []
+        let prompt = (earlier + [a.text]).filter { !$0.isEmpty }.joined(separator:"\n")
+        guard prompt.utf8.count <= PreviewLimits.promptBytes else {
+            throw RPCError(message:"This conversation is over \(PreviewLimits.promptBytes) bytes. Start a new chat.")
+        }
+        let start = ProcessInfo.processInfo.systemUptime
+        let row = try await server.run(prompt:prompt,limit:a.limit,ends:1)
+        guard nonce == revision else { throw CancellationError() }
+        let frame = try ServedReply.frame(row,turn:turn,words:server.words,
+                                          ms:(ProcessInfo.processInfo.systemUptime-start)*1000)
+        raw[turn] = row["text"] as? String ?? ""
+        prompts[turn] = prompt
+        frames.append(frame)
+        cursor = frames.count-1
+        selected = nil
+        answers[turn] = frame.answer
     }
 }
 

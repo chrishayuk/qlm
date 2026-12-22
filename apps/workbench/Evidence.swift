@@ -141,8 +141,8 @@ struct Transcript: View {
             if turns.isEmpty {
                 VStack(spacing:16) {
                     Image(systemName:"circle.hexagongrid.fill").font(.system(size:36)).foregroundStyle(ice)
-                    Text("Predict the next token").font(.system(size:26,weight:.medium))
-                    Text("This graph experiment reads each prefix independently.")
+                    Text("Talk to a QLM model").font(.system(size:26,weight:.medium))
+                    Text("Replies come from the engine's API. Choose the model under Models.")
                         .foregroundStyle(.secondary)
                 }.padding(20)
             } else {

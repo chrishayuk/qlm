@@ -1,8 +1,17 @@
 # QLM Workbench for macOS
 
-This engineering preview lets you examine a prediction from the native occurrence checkpoint. Each message starts a fresh document. Chat history is for inspection and replay. The model predicts one token per message.
+This engineering preview lets you talk to QLM models and examine what each prediction read.
 
-Choose **Try example** to fill an empty draft, then send the prefix.
+## Chat and the engine
+
+Chat talks to a model only through the engine's HTTP API, `qlm serve` ([LOCAL-API](../../docs/LOCAL-API.md)). Under **Settings → Engine** choose one of:
+
+* **Start its own engine** (the default). At launch the app starts its bundled engine on port `11435` with the checkpoint last loaded under **Models**. If none has been loaded, it serves the newest checkpoint in the remembered Models folder, and otherwise the built-in test model. Loading a checkpoint under **Models** restarts the engine with it. The app stops its engine when it quits. An engine already running on that port is used only if it serves the same checkpoint and revision.
+* **Connect to a running engine** at an address. The engine accepts only local connections, so for an engine on another Mac open an SSH tunnel on the same port, for example `ssh -N -L 11435:127.0.0.1:11435 HOST`, and use `http://127.0.0.1:11435`.
+
+Each message is sent with the earlier turns as one text, and the reply runs to the first END, up to 40 tokens. The composer names the served model and the engine's address. The first word's probability and its reads come from the engine's row. Over HTTP the engine reports no per-token sessions yet, so reads of later tokens, replay checks and link removal remain on the **Models** page, which talks to its own engine over standard I/O. A remote engine sends no word labels yet, so its words are shown as IDs. These are requested from the engine owner.
+
+The built-in test model is the small occurrence checkpoint. Its one-token graph view is still in **Playground**. Choose **Try example** there with:
 
 > Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the
 

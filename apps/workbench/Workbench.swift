@@ -19,8 +19,9 @@ import SwiftUI
 let ice = Color(red:0.37,green:0.82,blue:0.80)
 struct Studio: View {
     @Binding var doc: Experiment
-    @StateObject var left = Lane()
-    @StateObject var right = Lane()
+    @StateObject var left = Lane(server:EngineServer.shared)
+    @StateObject var right = Lane(server:EngineServer.shared)
+    @ObservedObject var engine = EngineServer.shared
     @State var pending: Action?
     @State var busy = false
     @State var error = ""
@@ -140,6 +141,8 @@ struct Studio: View {
         .onChange(of:doc.actions) { _,actions in
             if actions != played && !busy { cancel() }
         }
+        // A different served model starts from the saved turns again.
+        .onChange(of:engine.model) { _,_ in if !busy { cancel() } }
     }
 
     func perform(_ command: Shortcut) {
