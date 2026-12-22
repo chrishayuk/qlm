@@ -46,7 +46,50 @@ pub(crate) enum Reduction {
     Probability,
 }
 
+/// Normalise in the original summation order. Use the caller's existing
+/// non-finite contract: checked reductions refuse a missing normaliser,
+/// while full-logit callers subtract it even on malformed input.
+pub(crate) fn normalise_log(row: &mut [f64]) {
+    subtract(row, logsumexp(row));
+}
+
+fn subtract(row: &mut [f64], z: f64) {
+    row.iter_mut().for_each(|x| *x -= z);
+}
+
+/// An ordered dense contribution to an unfinished row.
+pub(crate) fn add_dense(row: &mut [f64], values: &[f64], strength: f64) {
+    let terms = values
+        .iter()
+        .take(row.len())
+        .enumerate()
+        .map(|(i, &x)| (i, strength * x));
+    Reduction::LogScore
+        .accumulate(row, terms, |_, _| {})
+        .expect("bounded enumeration");
+}
+
 impl Reduction {
+    /// Accumulate in proposal order, leaving the normalisation boundary
+    /// to the caller. A repeated id sees the subtotal of its predecessors.
+    /// On a bad id the caller must discard the partially updated buffer.
+    pub(crate) fn accumulate(
+        self,
+        row: &mut [f64],
+        terms: impl IntoIterator<Item = (usize, f64)>,
+        mut record: impl FnMut(f64, f64),
+    ) -> Option<()> {
+        for (i, x) in terms {
+            let slot = row.get_mut(i)?;
+            record(*slot, x);
+            match self {
+                Self::LogMass => *slot = log_add_exp(*slot, x),
+                _ => *slot += x,
+            }
+        }
+        Some(())
+    }
+
     /// The caller has checked the row dimensions and outcome ids. A
     /// mask can rule out an outcome after contributions, before normalisation.
     pub(crate) fn apply(
@@ -62,15 +105,9 @@ impl Reduction {
         mut row: Vec<f64>,
         terms: impl IntoIterator<Item = (usize, f64)>,
         exclude: Option<usize>,
-        mut record: impl FnMut(f64, f64),
+        record: impl FnMut(f64, f64),
     ) -> Option<Vec<f64>> {
-        for (i, x) in terms {
-            record(*row.get(i)?, x);
-            match self {
-                Self::LogMass => row[i] = log_add_exp(row[i], x),
-                _ => row[i] += x,
-            }
-        }
+        self.accumulate(&mut row, terms, record)?;
         if let Some(i) = exclude {
             *row.get_mut(i)? = f64::NEG_INFINITY;
         }
@@ -98,11 +135,9 @@ impl Reduction {
                 if !z.is_finite() && !row.is_empty() {
                     return None;
                 }
-                for x in &mut row {
-                    *x -= z;
-                    if matches!(self, Self::Probability) {
-                        *x = x.exp();
-                    }
+                subtract(&mut row, z);
+                if matches!(self, Self::Probability) {
+                    row.iter_mut().for_each(|x| *x = x.exp());
                 }
             }
         }

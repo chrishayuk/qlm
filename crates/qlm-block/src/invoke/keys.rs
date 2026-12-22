@@ -66,7 +66,7 @@ impl CountedKeys {
                 s[c] += ((row[c] + self.alpha) / (self.total[c] + self.alpha * v)).ln();
             }
         }
-        let z = qlm_wgraph::linalg::logsumexp(&s);
-        s.iter().map(|x| x - z).collect()
+        crate::cycle::selection::normalise_log(&mut s);
+        s
     }
 }

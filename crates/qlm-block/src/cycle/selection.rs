@@ -63,7 +63,7 @@ use crate::slots::NotCurrentCause;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
-pub(crate) use reduction::{log_linear, Reduction};
+pub(crate) use reduction::{add_dense, log_linear, normalise_log, Reduction};
 pub use two_step::share_out;
 pub(crate) use two_step::{log_shares, Branches};
 

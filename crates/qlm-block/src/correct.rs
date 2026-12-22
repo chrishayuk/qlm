@@ -17,7 +17,7 @@
 //! Computed in the log domain: log q_w = log p_w + b g_w + log P(C_w) - log Q(C_w), with
 //! log P and log Q per-class log-sum-exps, so no class underflows to 0 / 0.
 
-use qlm_wgraph::linalg::logsumexp;
+use crate::cycle::selection::{normalise_log, Reduction};
 
 /// A partition of the outcomes into classes: `of[w]` in 0..count.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,15 +64,14 @@ impl Evidence {
         match self {
             Evidence::Dense(phi) => {
                 assert_eq!(phi.len(), z.len(), "evidence over another outcome set");
-                for (zi, &f) in z.iter_mut().zip(phi) {
-                    *zi += beta * f;
-                }
+                crate::cycle::selection::add_dense(z, phi, beta);
             }
             Evidence::Sparse { idx, val } => {
                 assert_eq!(idx.len(), val.len());
-                for (&i, &f) in idx.iter().zip(val) {
-                    z[i] += beta * f;
-                }
+                let terms = idx.iter().zip(val).map(|(&i, &f)| (i, beta * f));
+                Reduction::LogScore
+                    .accumulate(z, terms, |_, _| {})
+                    .expect("sparse outcome outside row");
             }
         }
     }
@@ -142,8 +141,7 @@ impl<'a> Correction<'a> {
         for (beta, phi) in &self.evidence {
             phi.add_to(&mut z, *beta);
         }
-        let s = logsumexp(&z);
-        z.iter_mut().for_each(|x| *x -= s);
+        normalise_log(&mut z);
         for r in &self.redistribute {
             redistribute_log(&mut z, r);
         }
@@ -195,10 +193,6 @@ pub fn redistribute_log(lp: &mut [f64], r: &Redistribution<'_>) {
 mod tests {
     use super::*;
 
-    fn lse(v: &[f64]) -> f64 {
-        logsumexp(v)
-    }
-
     #[test]
     fn evidence_is_added_to_the_logits() {
         let z = vec![0.5, -1.0, 2.0, 0.0];
@@ -213,7 +207,7 @@ mod tests {
         };
         c.check(4).unwrap();
         let want = [0.5 + 0.5, -1.0 - 2.0, 2.0 - 1.0, 0.0 + 1.5 - 1.5];
-        let l = lse(&want);
+        let l = qlm_wgraph::linalg::logsumexp(&want);
         let got = c.log_probs(z);
         for (g, w) in got.iter().zip(want) {
             assert!((g - (w - l)).abs() < 1e-15);
