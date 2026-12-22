@@ -27,9 +27,10 @@ pub const ENTRY_POINT: &str = "entry_point";
 /// fitted can be told from one that Python assembled. It records a route. It is no signature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryPoint {
-    FitReuse,
-    FitClauses,
-    FitSelected,
+    /// `qlm fit` with `"task": "reuse_read"`, and so on for the other two composed reads.
+    ReuseTask,
+    ClauseTask,
+    SelectedTask,
     FitCommand,
     /// The fit command over a finished checkpoint.
     RecountCommand,
@@ -40,9 +41,9 @@ pub enum EntryPoint {
 impl EntryPoint {
     pub fn name(self) -> &'static str {
         match self {
-            Self::FitReuse => "fit-reuse",
-            Self::FitClauses => "fit-clauses",
-            Self::FitSelected => "fit-selected",
+            Self::ReuseTask => "qlm fit, task reuse_read",
+            Self::ClauseTask => "qlm fit, task clause_read",
+            Self::SelectedTask => "qlm fit, task selected_read",
             Self::FitCommand => "qlm fit",
             Self::RecountCommand => "qlm fit with a parent",
             Self::AcquireCommand => "qlm acquire",

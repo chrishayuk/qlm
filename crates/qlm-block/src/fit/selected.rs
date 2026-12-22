@@ -66,9 +66,62 @@ impl Stage {
         }
     }
 }
-type Result<T> = std::result::Result<T, String>;
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+/// Why the selected read's fit refused, typed. Nothing is written after a refusal.
+#[derive(Debug)]
+pub enum Refusal {
+    /// The request is not a fit of this read: its populations, shares, limits or stage.
+    Request(&'static str),
+    /// The parent on disk is not the one the request names.
+    Parent {
+        expected: String,
+        found: String,
+    },
+    /// The parent cannot be the input of this stage (no clause writer, or the stage order).
+    Composition(&'static str),
+    Format(qlm_format::Error),
+    Corpus(corpus::Refusal),
+    /// A caller-supplied budget is exhausted: documents, positions or members.
+    Budget(&'static str),
+    /// A population in which the read finds no eligible observation of the observed word.
+    NoObservations,
+    /// A score or loss that is not a finite number.
+    NotFinite(&'static str),
+    /// A step of the live session, the read or the thread pool refused.
+    Session(String),
+    /// The caller asked to stop.
+    Cancelled,
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Request(e) => write!(f, "request: {e}"),
+            Self::Parent { expected, found } => {
+                write!(f, "parent: expected {expected}, found {found}")
+            }
+            Self::Composition(e) => write!(f, "parent: {e}"),
+            Self::Format(e) => write!(f, "{e}"),
+            Self::Corpus(e) => write!(f, "corpus: {e:?}"),
+            Self::Budget(e) => write!(f, "budget: {e}"),
+            Self::NoObservations => write!(f, "a population has no eligible observations"),
+            Self::NotFinite(e) => write!(f, "not finite: {e}"),
+            Self::Session(e) => write!(f, "session: {e}"),
+            Self::Cancelled => write!(f, "cancelled"),
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+impl From<qlm_format::Error> for Refusal {
+    fn from(e: qlm_format::Error) -> Self {
+        Self::Format(e)
+    }
+}
+
+type Result<T> = std::result::Result<T, Refusal>;
+fn session(e: impl std::fmt::Display) -> Refusal {
+    Refusal::Session(e.to_string())
 }
 
 impl Request {
@@ -83,7 +136,9 @@ impl Request {
                 .any(|t| t.take == 0 || !t.share.is_finite() || t.share <= 0.)
             || (self.texts.iter().map(|t| t.share).sum::<f64>() - 1.).abs() > 1e-12
         {
-            return Err("invalid populations, shares or fit limits".into());
+            return Err(Refusal::Request(
+                "invalid populations, shares or fit limits",
+            ));
         }
         let ok = match &self.stage {
             Stage::Redistribution {
@@ -119,7 +174,7 @@ impl Request {
             }
         };
         if !ok {
-            return Err("invalid selected fit stage".into());
+            return Err(Refusal::Request("invalid selected fit stage"));
         }
         Ok(())
     }
@@ -193,7 +248,7 @@ fn choose(
             upper, iterations, ..
         } => {
             if pops.iter().any(|p| p.labels.is_empty()) {
-                return Err("no eligible observations".into());
+                return Err(Refusal::NoObservations);
             }
             let score = |beta| {
                 pops.iter()
@@ -204,7 +259,7 @@ fn choose(
             let r = (5f64.sqrt() - 1.) / 2.;
             for _ in 0..*iterations {
                 if cancel() {
-                    return Err("cancelled".into());
+                    return Err(Refusal::Cancelled);
                 }
                 let (a, b) = (hi - r * (hi - lo), lo + r * (hi - lo));
                 if score(a) < score(b) {
@@ -216,7 +271,7 @@ fn choose(
             let beta = (lo + hi) / 2.;
             let value = score(beta);
             if !value.is_finite() {
-                return Err("nonfinite redistribution score".into());
+                return Err(Refusal::NotFinite("redistribution score"));
             }
             read.word.weight = beta;
             Ok(json!({"beta":beta,"score":value}))
@@ -247,7 +302,7 @@ fn choose(
             let mut curve = vec![];
             for &penalty in penalties {
                 if cancel() {
-                    return Err("cancelled".into());
+                    return Err(Refusal::Cancelled);
                 }
                 let mut cells = vec![0; cells_of];
                 let mut delta = vec![0.; pops.len()];
@@ -260,7 +315,7 @@ fn choose(
                         let objective =
                             mean(k, i) + penalty * pops[*protected].delta(k, i) + charge / n;
                         if !objective.is_finite() {
-                            return Err("nonfinite penalty".into());
+                            return Err(Refusal::NotFinite("penalty"));
                         }
                         if objective < cost {
                             cost = objective;
@@ -319,7 +374,7 @@ impl Fitted {
             out,
             created,
         )
-        .map_err(err)
+        .map_err(session)
     }
 }
 
@@ -327,14 +382,17 @@ impl Fitted {
 pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitted> {
     request.check()?;
     if cancel() {
-        return Err("cancelled".into());
+        return Err(Refusal::Cancelled);
     }
-    let parent = Checkpoint::open(&request.parent).map_err(err)?;
+    let parent = Checkpoint::open(&request.parent)?;
     if parent.id != request.parent_id {
-        return Err("selected fit parent ID mismatch".into());
+        return Err(Refusal::Parent {
+            expected: request.parent_id.clone(),
+            found: parent.id.clone(),
+        });
     }
-    let sections = Sections::from_checkpoint(&parent).map_err(err)?;
-    let writer = sections.clauses.as_ref().ok_or("missing graph writer")?;
+    let sections = Sections::from_checkpoint(&parent)?;
+    let writer = (sections.clauses.as_ref()).ok_or(Refusal::Composition("no clause writer"))?;
     let mut read = match (&request.stage, &sections.selected) {
         (
             Stage::Redistribution {
@@ -361,45 +419,52 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
         {
             r.clone()
         }
-        _ => return Err("fit redistribution once, then contribution once".into()),
+        _ => {
+            return Err(Refusal::Composition(
+                "fit redistribution once, then contribution once",
+            ))
+        }
     };
-    read.check(parent.vocab.len() + 1).map_err(err)?;
+    read.check(parent.vocab.len() + 1).map_err(session)?;
     let allowance = writer.allowance(
         sections
             .occurrences
             .as_ref()
             .map_or(StepAllowance::STANDARD, |r| r.allowance()),
     );
-    let model = Model::from_checkpoint_base_only(&parent).map_err(err)?;
-    let composition = Composition::from_sections(sections, &parent.vocab)?;
+    let model = Model::from_checkpoint_base_only(&parent).map_err(session)?;
+    let composition = Composition::from_sections(sections, &parent.vocab).map_err(session)?;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(request.threads)
         .build()
-        .map_err(err)?;
+        .map_err(session)?;
     let end = parent.vocab.len() as u32;
     let mut populations = vec![];
     let mut remaining = request.max_positions;
     let members = std::sync::atomic::AtomicUsize::new(request.max_members);
     for text in &request.texts {
         let all = corpus::documents(&text.split.source(), &parent.vocab, cancel)
-            .map_err(|e| format!("{e:?}"))?;
-        let docs = all.get(..text.take).ok_or("too few documents")?;
+            .map_err(Refusal::Corpus)?;
+        let docs = all
+            .get(..text.take)
+            .ok_or(Refusal::Budget("too few documents"))?;
         let sizes: Vec<_> = docs
             .iter()
             .map(|doc| doc.iter().map(|s| s.len() + 1).sum::<usize>())
             .collect();
         for &size in &sizes {
             if size > read.max_tokens || size == 0 {
-                return Err("document outside reader budget".into());
+                return Err(Refusal::Budget("a document outside the reader's budget"));
             }
-            remaining = remaining.checked_sub(size).ok_or("position budget")?;
+            remaining = (remaining.checked_sub(size)).ok_or(Refusal::Budget("positions"))?;
         }
         let samples: Result<Vec<Sample>> = pool.install(|| {
             docs.par_iter()
                 .zip(&sizes)
                 .map(|(doc, &n)| {
                     let mut session = composition
-                        .session(&model, Policy::Threshold, n + 2)?
+                        .session(&model, Policy::Threshold, n + 2)
+                        .map_err(session)?
                         .with_allowance(allowance);
                     let mut sample = Sample {
                         positions: n,
@@ -407,15 +472,16 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
                     };
                     for target in doc.iter().flat_map(|s| s.iter().copied().chain([end])) {
                         if cancel() {
-                            return Err("cancelled".into());
+                            return Err(Refusal::Cancelled);
                         }
-                        let row = session.next_log_probs()?;
-                        let found = read.found(&session.document().graph()).map_err(err)?;
+                        let row = session.next_log_probs().map_err(self::session)?;
+                        let found =
+                            (read.found(&session.document().graph())).map_err(self::session)?;
                         if !found.is_empty() {
                             use std::sync::atomic::Ordering::Relaxed;
                             members
                                 .try_update(Relaxed, Relaxed, |m| m.checked_sub(found.len()))
-                                .map_err(|_| "member budget")?;
+                                .map_err(|_| Refusal::Budget("members"))?;
                             if matches!(request.stage, Stage::Redistribution { .. }) {
                                 if let Some(i) = found.iter().position(|f| f.0 == target) {
                                     sample.labels.push((
@@ -433,7 +499,7 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
                                             &row,
                                             &found,
                                         )
-                                        .map_err(err)?,
+                                        .map_err(self::session)?,
                                     _ => 0,
                                 };
                                 let strengths = request.stage.strengths();
@@ -441,18 +507,19 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
                                 for (i, strength) in strengths.iter().enumerate().skip(1) {
                                     let scored = Contribution::additive(strength.0)
                                         .settle(&row, &found)
-                                        .map_err(err)?;
+                                        .map_err(self::session)?;
                                     let delta = (row[target as usize] - scored[target as usize])
                                         / std::f64::consts::LN_2;
                                     if !delta.is_finite() {
-                                        return Err("nonfinite loss".into());
+                                        return Err(Refusal::NotFinite("loss"));
                                     }
                                     deltas[i] = delta;
                                 }
                                 sample.losses.push((k, deltas));
                             }
                         }
-                        session.push_unscored_from(target, Mode::Observed)?;
+                        (session.push_unscored_from(target, Mode::Observed))
+                            .map_err(self::session)?;
                     }
                     Ok(sample)
                 })
@@ -462,7 +529,7 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
         populations.push(Population::collect(text.share, samples?, cells, strengths));
     }
     if cancel() {
-        return Err("cancelled".into());
+        return Err(Refusal::Cancelled);
     }
     let outcome = choose(&mut read, &request.stage, &populations, cancel)?;
     let sources: Vec<_> = request.texts.iter().map(|t| t.split.record()).collect();

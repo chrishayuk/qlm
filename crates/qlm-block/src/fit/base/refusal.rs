@@ -25,6 +25,10 @@ pub enum Refusal {
     Memory(DocumentError),
     Fit(Stage, native::Refusal),
     Format(qlm_format::Error),
+    /// A composed read's fit refused ([`super::composed`]).
+    ReuseRead(crate::fit::reuse::Refusal),
+    ClauseRead(crate::fit::clauses::Refusal),
+    SelectedRead(crate::fit::selected::Refusal),
 }
 
 impl std::fmt::Display for Refusal {
@@ -42,6 +46,9 @@ impl std::fmt::Display for Refusal {
             Self::Memory(e) => write!(f, "exact memory: {e}"),
             Self::Fit(stage, e) => write!(f, "{}: {e:?}", stage.name()),
             Self::Format(e) => write!(f, "{e}"),
+            Self::ReuseRead(e) => write!(f, "reuse_read: {e}"),
+            Self::ClauseRead(e) => write!(f, "clause_read: {e}"),
+            Self::SelectedRead(e) => write!(f, "selected_read: {e}"),
         }
     }
 }

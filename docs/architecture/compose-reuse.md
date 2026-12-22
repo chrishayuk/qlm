@@ -6,7 +6,7 @@
 |---|---|
 | Token identity and lexical form | The existing lexical writer and logged FormLink edit retain occurrence witnesses. |
 | Reuse | Version 3 of occurrence_read fits a gate for the mass assigned to used words and a conditional distribution within that branch. Version 2 used a single global reduction. The two policies are not equivalent. |
-| Fitting and reload | fit-reuse, fit/reuse/loss.rs, sections/occurrences.rs and tests/reuse_fit.rs cover native Rust acquisition, persistence and replay. |
+| Fitting and reload | `qlm fit` with `"task": "reuse_read"`, fit/reuse/loss.rs, sections/occurrences.rs and tests/reuse_fit.rs cover native Rust acquisition, persistence and replay. |
 | Earlier models | Existing rule policies remain admitted. The unmerged v2 research format is not reinterpreted as v3. No fallback predictor is installed. |
 | Future producers | The consumer takes relation names as data. Native fitting still takes the clause writer's vocabulary, allowance and length bound. Engine owns removal of this restriction when a second producer supplies those contracts through the same acquisition route and passes edit, reload, refusal and unaffected-row checks. |
 

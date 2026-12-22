@@ -251,3 +251,65 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     ));
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// `qlm fit` runs the reuse read's fit as a task: the request is the read's own with `"task": "reuse_read"`, and the
+/// checkpoint it saves is the one the fit saves directly, file for file.
+#[test]
+fn the_fit_task_saves_what_the_direct_fit_saves() {
+    let dir = std::env::temp_dir().join(format!("qlm-reuse-task-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (parent, id, stories) = parent(&dir);
+    let r = request(parent, id, stories);
+    let mut tasked = serde_json::to_value(&r).unwrap();
+    tasked["task"] = json!("reuse_read");
+    let task = base::Task::new(&serde_json::to_vec(&tasked).unwrap(), &|| false).unwrap();
+    assert_eq!(task.summary()["task"], json!("reuse_read"));
+    let steps = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let report = |stage: base::Stage, _| {
+        steps.lock().unwrap().insert(stage.name());
+    };
+    let product = task.fit(&|| false, &report).unwrap();
+    assert_eq!(
+        steps.into_inner().unwrap().into_iter().collect::<Vec<_>>(),
+        ["reuse_read.gate", "reuse_read.words"]
+    );
+    let by = qlm_block::sections::EntryPoint::FitCommand;
+    let (a, b) = (dir.join("task"), dir.join("direct"));
+    let via_task = product.save(&a, by, "ab".repeat(32), CREATED).unwrap();
+    let direct = fit(r, &|| false, &|_, _| ()).unwrap();
+    assert_eq!(direct.save(&b, "ab".repeat(32), CREATED).unwrap(), via_task);
+    let files = |d: &Path| {
+        let mut v: Vec<_> = walk(d)
+            .into_iter()
+            .map(|p| {
+                (
+                    p.strip_prefix(d).unwrap().to_owned(),
+                    std::fs::read(&p).unwrap(),
+                )
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(files(&a), files(&b));
+    let manifest = Checkpoint::open(&a).unwrap().manifest;
+    assert_eq!(
+        manifest["provenance"]["entry_point"],
+        json!("qlm fit, task reuse_read")
+    );
+    assert!(product.report().is_some());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn walk(d: &Path) -> Vec<PathBuf> {
+    let mut out = vec![];
+    for e in std::fs::read_dir(d).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}

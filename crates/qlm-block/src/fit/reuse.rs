@@ -384,7 +384,7 @@ impl Fitted {
             &provenance,
             &[],
             &hashes,
-            crate::sections::EntryPoint::FitReuse,
+            crate::sections::EntryPoint::ReuseTask,
             out,
             created,
         )?)

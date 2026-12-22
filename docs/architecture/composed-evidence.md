@@ -12,13 +12,13 @@ The selections edit replaces the edges for one token. Its expected epoch, target
 
 ## Reproduction
 
-Use a native checkpoint and prepared text manifests. The Rust request structures in qlm_block::fit::reuse and qlm_block::fit::clauses declare the parent ID, splits, settings and limits. The synthetic fixture in crates/qlm-block/tests/clause_fit.rs acquires both reads, persists the writer, follows its edges, and checks spelling and replay.
+Use a native checkpoint and prepared text manifests. The Rust request structures in qlm_block::fit::reuse, qlm_block::fit::clauses and qlm_block::fit::selected declare the parent ID, splits, settings and limits. Each is given to `qlm fit` with one more field naming its task: `"task": "reuse_read"`, `"clause_read"` or `"selected_read"` (qlm_block::fit::base::composed). Progress goes to the PROGRESS file, one JSON object a line, with the stage named `reuse_read.gate`, `clause_read.word` and so on. The synthetic fixture in crates/qlm-block/tests/clause_fit.rs acquires both reads, persists the writer, follows its edges, and checks spelling and replay.
 
 ```sh
 cargo test -p qlm-block --test reuse_fit --test clause_fit
 cargo test -p qlm-block clause_read
-cargo run -p qlm-cli -- fit-reuse reuse.json reuse-output "$CREATED"
-cargo run -p qlm-cli -- fit-clauses writer.json writer-output "$CREATED"
+cargo run -p qlm-cli -- fit reuse.json reuse-output reuse-progress.jsonl "$CREATED"
+cargo run -p qlm-cli -- fit writer.json writer-output writer-progress.jsonl "$CREATED"
 cargo run -p qlm-cli -- run writer-output
 ```
 
@@ -45,9 +45,9 @@ Build the CLI and the diagnostic example. Set CREATED to an RFC 3339 timestamp. 
 ```sh
 cargo build --release -p qlm-cli --bin qlm
 cargo build --release -p qlm-block --example compose_measure
-target/release/qlm fit-selected mixed.json mixed "$CREATED"
-target/release/qlm fit-selected additive.json additive "$CREATED"
-target/release/qlm fit-selected regulated.json regulated "$CREATED"
+target/release/qlm fit mixed.json mixed mixed-progress.jsonl "$CREATED"
+target/release/qlm fit additive.json additive additive-progress.jsonl "$CREATED"
+target/release/qlm fit regulated.json regulated regulated-progress.jsonl "$CREATED"
 target/release/qlm run regulated < prompts.jsonl
 measure=target/release/examples/compose_measure
 "$measure" parity "$WRITER" prefixes.txt 1 400

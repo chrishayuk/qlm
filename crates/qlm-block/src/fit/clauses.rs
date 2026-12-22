@@ -286,7 +286,7 @@ impl Fitted {
             &provenance,
             deps,
             &hashes,
-            crate::sections::EntryPoint::FitClauses,
+            crate::sections::EntryPoint::ClauseTask,
             out,
             created,
         )?;

@@ -83,7 +83,7 @@ pub fn write_selected(
         &provenance,
         &[],
         &hashes,
-        crate::sections::EntryPoint::FitSelected,
+        crate::sections::EntryPoint::SelectedTask,
         out,
         created,
     )
