@@ -16,6 +16,7 @@ use crate::cycle::selection::Reduction;
 use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
 use crate::occurrence::ReadError;
 use qlm_alu::Value;
+use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError};
 
@@ -29,6 +30,64 @@ pub const READ_MADE: &str = "clause.read";
 pub const CUTS_SUPPLIED: &str = "clause.cuts.supplied";
 /// [`READ_MADE`] when the edges did not fit the graph's budget: none were written, and the reader finds none.
 pub const OVER_BUDGET: i64 = -1;
+
+// An explicit replacement, including an empty selection, outranks learned writes.
+pub(crate) const INTERVENTION: i64 = -3;
+const STALE: i64 = -2;
+fn marker(g: &Graph, at: NodeId) -> Option<&Value> {
+    g.attr(at, g.types.get(READ_MADE)?)
+}
+
+/// Invalidate only the pending learned read, atomically with the form edit.
+/// Earlier choices remain historical and explicit interventions remain authoritative.
+pub(crate) fn invalidate(g: &Graph, writes: &mut Vec<GraphWrite>) -> Result<(), StateError> {
+    if g.types.get(READ_MADE).is_none() {
+        return Ok(());
+    }
+    if let Some(&last) = g.token_sequence()?.last() {
+        if marker(g, last).is_some_and(|v| *v != Value::int(INTERVENTION)) {
+            writes.push(GraphWrite::RemoveEdges {
+                from: Place::Node(last),
+                relation: SELECTS.into(),
+            });
+            writes.push(GraphWrite::Attr {
+                at: Place::Node(last),
+                name: READ_MADE.into(),
+                value: Value::int(STALE),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The actual edge set, including explicit removal and the witnesses each edge reached.
+pub(super) fn live(g: &Graph) -> Result<serde_json::Value, ReadError> {
+    use serde_json::json;
+    let Some(&last) = g.token_sequence().map_err(ReadError::Graph)?.last() else {
+        return Ok(json!({"status":"no_token","edges":[]}));
+    };
+    let status = match marker(g, last) {
+        None => "unread",
+        Some(v) if *v == Value::int(STALE) => "invalidated",
+        Some(v) if *v == Value::int(INTERVENTION) => "intervention",
+        Some(v) if *v == Value::int(OVER_BUDGET) => "over_budget",
+        Some(_) => "learned",
+    };
+    let mut edges = vec![];
+    if let Some(t) = g.types.get(SELECTS) {
+        for edge in g.edges(last, t) {
+            let tokens: Vec<_> = g
+                .types
+                .get(MEMBER)
+                .into_iter()
+                .flat_map(|m| g.edges(edge.dst, m))
+                .map(|e| e.dst)
+                .collect();
+            edges.push(json!({"node":edge.dst,"weight":edge.weight,"tokens":tokens}));
+        }
+    }
+    Ok(json!({"token":last,"status":status,"edges":edges}))
+}
 
 /// The types the read writes, all derived.
 pub(super) const DERIVED: [&str; 3] = [MEMBER, SELECTS, READ_MADE];
@@ -59,10 +118,10 @@ impl ClauseRead {
     /// The read at the current word start (see the module docs). False when there is no Token, or the read was
     /// already made at this one.
     pub(super) fn write_selection(&self, g: &mut Graph) -> Result<bool, String> {
-        let Some(&last) = g.token_nodes().last() else {
+        let Some(&last) = g.token_sequence().map_err(ReadError::Graph)?.last() else {
             return Ok(false);
         };
-        if (g.types.get(READ_MADE)).is_some_and(|t| g.attr(last, t).is_some()) {
+        if marker(g, last).is_some_and(|v| *v != Value::int(STALE)) {
             return Ok(false);
         }
         let found = self.read(g)?;
@@ -76,8 +135,13 @@ impl ClauseRead {
         let mut places = vec![];
         for c in &found.clauses {
             let held = member.and_then(|m| {
-                (g.incoming(c.start(), m).into_iter())
-                    .find(|&n| g.kind(n) == Some(NodeKind::Clause))
+                (g.incoming(c.start(), m).into_iter()).find(|&n| {
+                    g.kind(n) == Some(NodeKind::Clause)
+                        && g.edges(n, m)
+                            .iter()
+                            .map(|e| e.dst)
+                            .eq(c.tokens.iter().copied())
+                })
             });
             if let Some(n) = held {
                 places.push(Place::Node(n));
@@ -118,7 +182,7 @@ impl ClauseRead {
         writes.push(made(logp.len() as i64));
         match apply_writes(g, None, &writes) {
             Ok(_) => Ok(true),
-            Err(WriteRefusal::State(StateError::Budget(_))) => {
+            Err(WriteRefusal::Budget(_)) => {
                 apply_writes(g, None, &[made(OVER_BUDGET)]).map_err(|e| e.to_string())?;
                 Ok(true)
             }

@@ -26,6 +26,7 @@ pub enum FormEditError {
     NotDetached(NodeId),
     /// A region is open on the graph.
     RegionOpen,
+    Sequence(qlm_wgraph::StateError),
     Write(WriteRefusal),
 }
 
@@ -34,6 +35,7 @@ impl std::fmt::Display for FormEditError {
         match self {
             Self::Unresolved(e) => write!(f, "no identity to detach: {e}"),
             Self::NotDetached(n) => write!(f, "Token {n} is not detached from its form"),
+            Self::Sequence(e) => write!(f, "identity edit sequence: {e:?}"),
             Self::RegionOpen => f.write_str("an identity edit while a region is open"),
             Self::Write(e) => write!(f, "the identity edit was refused: {e}"),
         }
@@ -64,7 +66,7 @@ pub(crate) fn link_form(
     if g.open_regions() > 0 {
         return Err(FormEditError::RegionOpen);
     }
-    let writes = vec![
+    let mut writes = vec![
         GraphWrite::RemoveEdges {
             from: Place::Node(token),
             relation: from.into(),
@@ -76,6 +78,7 @@ pub(crate) fn link_form(
             weight: 1.0,
         },
     ];
+    crate::clause_read::invalidate(g, &mut writes).map_err(FormEditError::Sequence)?;
     write_occurrence_lists(g, &[writes]).map_err(FormEditError::Write)?;
     Ok(GraphEdit::FormLink { token, attached })
 }

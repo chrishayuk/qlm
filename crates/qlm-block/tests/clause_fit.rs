@@ -233,6 +233,71 @@ fn edits(after: &Opened) {
     let (restored, _) = s.next_with_evidence().unwrap();
     assert_eq!(bits(&original), bits(&restored));
     assert!(s.replay_difference().unwrap().is_none());
+    let tokens = s.document().graph().token_sequence().unwrap();
+    let cut = |attached| Edit::FormLink {
+        token: tokens[6],
+        attached,
+    };
+    s.apply_graph_edit(cut(false)).unwrap();
+    s.next_log_probs().unwrap();
+    let selected_tokens = |session: &ComposedSession<&Model>| {
+        let g = session.document().graph();
+        let last = *g.token_sequence().unwrap().last().unwrap();
+        let member = g.types.get(qlm_block::clause_read::MEMBER).unwrap();
+        g.edges(last, g.types.get(qlm_block::clause_read::SELECTS).unwrap())
+            .into_iter()
+            .map(|e| {
+                g.edges(e.dst, member)
+                    .iter()
+                    .map(|m| m.dst)
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(selected_tokens(&s), [tokens[..14].to_vec()]);
+    assert!(s.replay_difference().unwrap().is_none());
+    s.push_unscored_from(after.ids("dog")[0], Mode::Observed)
+        .unwrap();
+    s.next_log_probs().unwrap();
+    assert_eq!(selected_tokens(&s), [tokens[..14].to_vec()]);
+    s.apply_graph_edit(cut(true)).unwrap();
+    let before = s.next_log_probs().unwrap();
+    assert_eq!(
+        selected_tokens(&s),
+        [tokens[..6].to_vec(), tokens[6..14].to_vec()]
+    );
+    // Replacing only a historical selection cannot change the pending distribution.
+    s.apply_graph_edit(Edit::Selects {
+        token: *tokens.last().unwrap(),
+        to: vec![],
+    })
+    .unwrap();
+    assert_eq!(bits(&before), bits(&s.next_log_probs().unwrap()));
+    assert!(s.replay_difference().unwrap().is_none());
+    let current = *s
+        .document()
+        .graph()
+        .token_sequence()
+        .unwrap()
+        .last()
+        .unwrap();
+    s.apply_graph_edit(Edit::Selects {
+        token: current,
+        to: vec![],
+    })
+    .unwrap();
+    s.apply_graph_edit(link(false)).unwrap();
+    let (_, report) = s.next_with_evidence().unwrap();
+    assert!(selected_tokens(&s).is_empty());
+    let selection = &report
+        .decisions
+        .iter()
+        .find(|d| d.terms["form"] == qlm_block::clause_read::NAME)
+        .unwrap()
+        .terms["selection"];
+    assert_eq!(selection["status"], "intervention");
+    assert_eq!(selection["edges"], json!([]));
+    assert!(s.replay_difference().unwrap().is_none());
 }
 
 fn refusals(r: &Request, fitted: (PathBuf, String), role: &impl Fn(&str) -> Split) {

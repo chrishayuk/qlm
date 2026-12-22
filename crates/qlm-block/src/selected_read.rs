@@ -103,7 +103,7 @@ impl SelectedRead {
     /// no evidence of one, so it is left to the row; so is every word no selected node holds. The unknown row is no
     /// word, so it is left out. The read names no kind of node: what the edges reach is what it reads.
     pub fn found(&self, g: &Graph) -> Result<Vec<(u32, f64)>, ReadError> {
-        let Some(&last) = g.token_nodes().last() else {
+        let Some(&last) = g.token_sequence().map_err(ReadError::Graph)?.last() else {
             return Ok(vec![]);
         };
         if g.token_nodes().len() > self.max_tokens {

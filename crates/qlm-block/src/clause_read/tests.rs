@@ -196,7 +196,7 @@ fn the_clauses_are_addressed_by_score() {
     assert_eq!(bits(&row), bits(&base())); // writing alone preserves every outcome
     assert_ne!(bits(&row), bits(&r.predict(&d.graph(), &base()).unwrap()));
     assert_eq!(report["shared"][0]["witnesses"], json!([[order[4], 1]]));
-    let p = report["clauses"][1]["log_prob"].as_f64().unwrap();
+    let p = report["clauses"][1]["proposed_log_prob"].as_f64().unwrap();
     assert!((p + (-2.0_f64).exp().ln_1p()).abs() < 1e-15);
 }
 
@@ -489,3 +489,7 @@ fn the_selected_read_follows_the_edges_it_is_given() {
     // one clause at one weight: its words share their total as the row does, so the row is unchanged
     assert!((row.iter().zip(base())).all(|(a, b)| (a - b).abs() < 1e-12));
 }
+
+#[cfg(test)]
+#[path = "edit_tests.rs"]
+mod edit_tests;
