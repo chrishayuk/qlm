@@ -64,7 +64,7 @@ QLM_NATIVE_CLI="$source_dir/target/release/qlm" \
   QLM_NATIVE_MODEL="$QLM_NATIVE_MODEL" apps/workbench/build.sh
 ```
 
-The preview pins main at `41217b03`. On that revision `del4-native-1` gives the same tokens and probabilities as on `e324a565`, the engine of the final app of 21 December. Only graph node numbers differ. The last line of a successful build gives the path to an ad hoc signed application in a fresh directory under `target`. The build leaves installed applications alone. The preview has a separate bundle ID, experiment type and history under `~/Library/Application Support/QLM Workbench Stable Preview/`.
+The preview pins main at `ae6a160a`. On that revision `del4-native-1` and the built-in test model give the same tokens, text and probabilities as on the previous pin `41217b03`, for five prompts each. On `41217b03` `del4-native-1` gave the same tokens and probabilities as on `e324a565`, the engine of the final app of 21 December, with only graph node numbers different. The last line of a successful build gives the path to an ad hoc signed application in a fresh directory under `target`. The build leaves installed applications alone. The preview has a separate bundle ID, experiment type and history under `~/Library/Application Support/QLM Workbench Stable Preview/`.
 
 Use a trusted local compiler and worker. The build checks the engine revision, checkpoint ID and manifest digest, then records the packaged worker digest in the signed bundle. This detects subsequent changes. The build does not independently authenticate the supplied executable.
 
