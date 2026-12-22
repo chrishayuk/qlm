@@ -36,7 +36,7 @@ enum ServedReply {
                          "The engine chose every word. Most likely word unless sampling was asked for.",
                          first, "Each message is sent with the earlier turns as one text."]
         return Frame(used:nodes.count,step:"Reply",answer:answer,why:reads,changes:"",
-                     decisions:decisions,predictions:predictions,generatedID:ids.first,
+                     decisions:decisions,predictions:predictions,generatedID:ids.first,endID:end,
                      highlights:highlights.sorted(),nodes:nodes,edges:[],ms:ms,turn:turn)
     }
 }

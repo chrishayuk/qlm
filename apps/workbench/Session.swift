@@ -138,18 +138,20 @@ struct Frame: Codable {
     let decisions: [String]
     let predictions: [Score]
     let generatedID: Int?
-    // The pinned occurrence protocol appends END after every vocabulary entry.
-    var selectedEnd: Bool {
-        guard let id = generatedID else { return false }
-        return predictions.indices.contains(id) && id == predictions.count - 1
-    }
+    // The engine's END id (one past the vocabulary), when the vocabulary is known. Identity is
+    // the id: a word spelled like the END label is still a word.
+    let endID: Int?
+    // The first word the engine chose was END: the model ended its reply before any word.
+    var selectedEnd: Bool { generatedID != nil && generatedID == endID }
+    // Without a vocabulary, END cannot be told from a word.
+    var endUnknown: Bool { generatedID != nil && endID == nil }
     let highlights: [Int]
     let nodes: [Vertex]
     let edges: [Link]
     let ms: Double
     var turn = 0
     enum CodingKeys: String, CodingKey {
-        case used, generatedID, step, answer, why, changes, predictions, decisions, highlights, nodes, edges, ms
+        case used, generatedID, endID, step, answer, why, changes, predictions, decisions, highlights, nodes, edges, ms
     }
 }
 struct RPCError: Error, Decodable, LocalizedError {

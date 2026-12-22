@@ -18,7 +18,7 @@ The app is **ad-hoc signed, not notarised by Apple**. Installed with the command
 
 Only a **small built-in test model** ships with the app. It is a 32 KB fixture used by the app's checks, not a language model. To chat with a model of your own, do either of the following:
 
-- Choose a checkpoint folder of your own under **Models** and press **Serve**.
+- Choose a checkpoint folder of your own under **Models** and press **Serve in Chat**.
 - Under **Settings → Engine**, connect to a QLM engine you are already running on this Mac with `qlm serve`. An engine on another machine can be reached through an SSH tunnel.
 
 No other model is published with this release.

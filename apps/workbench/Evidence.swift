@@ -173,8 +173,10 @@ struct Transcript: View {
                     .background(DragMargin(group:messageSelection,order:2*i+1))
             }
             if let j = step, lane.frames[j].selectedEnd {
-                Text("The model chose END. No word followed this prefix.")
-                    .foregroundStyle(.secondary)
+                ModelEnded(p:lane.frames[j].generatedID.map { lane.frames[j].predictions[$0].p })
+            } else if let j = step, lane.frames[j].endUnknown {
+                Text("The engine sent no vocabulary, so END cannot be told from a word.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing:14) {
                 if showEvidence, let j = step {
