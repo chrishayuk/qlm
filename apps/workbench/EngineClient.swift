@@ -71,3 +71,36 @@ final class EngineHTTP: NSObject, URLSessionTaskDelegate, Sendable {
                     newRequest request: URLRequest) async -> URLRequest? { nil }
 }
 
+
+// Inspection stays on the endpoint that produced the reply. Check its identity
+// before sending a transcript again, even if the port has been reused.
+protocol TokenInspector: EngineClient {
+    func step(_ index: Int, of turn: LocalTurn) async throws -> TurnStep
+}
+
+extension Worker: TokenInspector {}
+
+struct ChatInspector: TokenInspector {
+    let client: HTTPEngine
+    let model: ServedModel
+    let local: [String]?
+
+    func run(_ request: [String:Any]) async throws -> RunRow {
+        let info = try await client.info(timeout:EngineSettings.probeTimeout)
+        guard client.base.absoluteString == model.address, info.api == EngineSettings.api,
+              info.checkpoint_id == model.checkpoint, info.engine_revision == model.engine else {
+            throw RPCError(message:"This engine or checkpoint changed. Replay the conversation to inspect it.")
+        }
+        return try await client.run(request)
+    }
+
+    func step(_ index: Int, of turn: LocalTurn) async throws -> TurnStep {
+        if index == 0, let chosen = turn.chosen {
+            return TurnStep(id:0,label:chosen.label,reads:turn.reads,basis:turn)
+        }
+        guard let replay = try await replayPrefix(index,of:turn,local:local), let chosen = replay.chosen else {
+            throw RPCError(message:"The engine could not reproduce this prefix and continuation. No probabilities or reads are shown.")
+        }
+        return TurnStep(id:index,label:chosen.label,reads:replay.reads,basis:replay)
+    }
+}

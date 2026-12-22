@@ -14,6 +14,13 @@ enum Removal: Equatable {
         case .use(let token): return ["token":token,"attached":false]
         }
     }
+    func present(in row: RunRow) -> Bool {
+        switch self {
+        case .path(let link): return row.links?.contains(link) == true
+        case .use(let token):
+            return row.identityLinks?.contains { $0["token"] as? Int == token && $0["attached"] as? Bool == true } == true
+        }
+    }
     func confirmed(_ row: [String:Any]) -> Bool {
         switch self {
         case .path(let link): return (row["links"] as? [[Int]])?.contains(link) == false
@@ -158,14 +165,16 @@ struct LinkEffect {
 
     init(turn: LocalTurn, pointer: ReadPointer, row: RunRow) throws {
         let before = row.logProbs
-        guard let link = pointer.link, let rows = row.interventions, rows.count == 1,
+        guard let link = pointer.link, link.present(in:row), let rows = row.interventions, rows.count == 1,
               let after = rows[0]["log_probs"] as? [Double], after.count == before.count,
               rows[0]["replay_equal"] as? Bool == true,
               link.confirmed(rows[0]) else {
             throw RPCError(message:"The engine did not confirm the removal.")
         }
         let ids = row.ids, text = row.text
-        guard Data(SHA256.hash(data:try LocalTurn.canonical(before))) == turn.distributionDigest else {
+        guard row.promptIDs == turn.promptIDs, row.vocabulary(local:turn.words) == turn.vocabulary,
+              let graph = row.evidence, try LocalTurn.canonical(graph) == turn.evidence,
+              Data(SHA256.hash(data:try LocalTurn.canonical(before))) == turn.distributionDigest else {
             throw RPCError(message:"The original prediction was not reproduced, so the comparison is not shown.")
         }
         func top(_ logs: [Double]) -> [Int] { Array(logs.indices.sorted { (logs[$0],$1) > (logs[$1],$0) }.prefix(5)) }
@@ -213,20 +222,31 @@ extension Worker {
         let evidence = try object("graph.explain",["session":session,"position":turn.promptIDs.count + index])
         let reads = try TurnReads(evidence:evidence,links:nil,vocabulary:turn.vocabulary)
 
-        let earlier = Array(turn.ids[..<index])
-        let prefix = ([turn.prompt] + earlier.map { $0 == turn.end ? "\n" : label($0) }).joined(separator:" ")
-        let left = turn.ends - earlier.filter { $0 == turn.end }.count
-        guard prefix.utf8.count <= PreviewLimits.promptBytes else { return TurnStep(id:index,label:name,reads:reads,basis:nil) }
-        // Each token uses one random number, so the rest of the reply starts at its own.
-        let rest = turn.sampling.map { Sampling(temperature:$0.temperature,seed:$0.seed,skip:$0.skip + index) }
-        let rerun = try await run(Sampling.request(prefix,limit:turn.limit - index,ends:left,sampling:rest)).raw
-        let basis = try LocalTurn(input:turn.input,prompt:prefix,limit:turn.limit - index,ends:left,sampling:rest,model:local,answer:rerun)
-        let same = basis.promptIDs == turn.promptIDs + earlier && basis.ids == Array(turn.ids[index...])
-            && basis.end == turn.end && basis.words == turn.words
-        guard same, try LocalTurn.canonical(evidence) == basis.evidence else {
+        let basis = try await replayPrefix(index,of:turn,local:local.words)
+        guard let basis, try LocalTurn.canonical(evidence) == basis.evidence else {
             return TurnStep(id:index,label:name,reads:reads,basis:nil)
         }
         return TurnStep(id:index,label:name,reads:basis.reads,basis:basis)
+    }
+}
+
+extension EngineClient {
+    // Matching IDs establish a replay of the text. Only a session can also
+    // compare the original generated-position evidence with this replay.
+    func replayPrefix(_ index: Int, of turn: LocalTurn, local: [String]?) async throws -> LocalTurn? {
+        guard index > 0, turn.ids.indices.contains(index) else { return nil }
+        let label = turn.vocabulary.label
+        let earlier = Array(turn.ids[..<index])
+        let prefix = ([turn.prompt] + earlier.map { $0 == turn.end ? "\n" : label($0) }).joined(separator:" ")
+        let left = turn.ends - earlier.filter { $0 == turn.end }.count
+        guard prefix.utf8.count <= PreviewLimits.promptBytes else { return nil }
+        // Each token uses one random number, so the rest of the reply starts at its own.
+        let rest = turn.sampling.map { Sampling(temperature:$0.temperature,seed:$0.seed,skip:$0.skip + index) }
+        let rerun = try await run(Sampling.request(prefix,limit:turn.limit - index,ends:left,sampling:rest))
+        let basis = try LocalTurn(input:turn.input,prompt:prefix,limit:turn.limit - index,ends:left,sampling:rest,local:local,row:rerun)
+        let same = basis.promptIDs == turn.promptIDs + earlier && basis.ids == Array(turn.ids[index...])
+            && basis.end == turn.end && basis.words == turn.words
+        return same ? basis : nil
     }
 
     func removing(_ pointer: ReadPointer, from turn: LocalTurn) async throws -> LinkEffect {

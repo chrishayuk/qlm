@@ -187,6 +187,8 @@ struct ModelProfile: Decodable {
     // Every turn goes to the model the engine serves over HTTP.
     let server: EngineServer
     // The text the engine returned for each turn, sent back as context for the next one.
+    private(set) var inspectionIssues: [Int:String] = [:]
+    private(set) var inspections: [Int:(LocalTurn,ChatInspector)] = [:]
     private var raw: [Int:String] = [:]
     private var prompts: [Int:String] = [:]
     // The HTTP request in flight. Stop cancels it.
@@ -205,6 +207,8 @@ struct ModelProfile: Decodable {
         cursor = 0
         identity = ""
         profile = nil
+        inspections = [:]
+        inspectionIssues = [:]
         raw = [:]
         prompts = [:]
     }
@@ -229,6 +233,7 @@ struct ModelProfile: Decodable {
             throw RPCError(message:"This conversation is over \(PreviewLimits.promptBytes) bytes. Start a new chat.")
         }
         let start = ProcessInfo.processInfo.systemUptime
+        let model = server.model
         let call = Task { try await server.run(prompt:prompt,limit:a.limit,ends:1) }
         request = call
         let row = try await withTaskCancellationHandler { try await call.value } onCancel: { call.cancel() }
@@ -236,6 +241,26 @@ struct ModelProfile: Decodable {
         request = nil
         let frame = try ServedReply.frame(row,turn:turn,words:server.words,
                                           ms:(ProcessInfo.processInfo.systemUptime-start)*1000)
+        inspections[turn] = nil
+        inspectionIssues[turn] = nil
+        do {
+            guard let model, model == server.model, let base = server.base else {
+                throw RPCError(message:"The served model changed.")
+            }
+            let words = server.words
+            let detail = try await Task.detached(priority:.userInitiated) {
+                try LocalTurn(input:a.text,prompt:prompt,limit:a.limit,ends:1,local:words,row:row)
+            }.value
+            let retained = inspections.values.reduce(0) { $0 + $1.0.evidence.count + $1.0.distribution.count }
+            guard retained + detail.evidence.count + detail.distribution.count <= PreviewLimits.evidenceBytes else {
+                throw RPCError(message:"64 MiB evidence limit reached. Start a new chat for further inspection.")
+            }
+            guard nonce == revision else { throw CancellationError() }
+            inspections[turn] = (detail,ChatInspector(client:HTTPEngine(base:base),model:model,local:words))
+        } catch {
+            guard nonce == revision else { throw CancellationError() }
+            inspectionIssues[turn] = error.localizedDescription
+        }
         raw[turn] = row.text
         prompts[turn] = prompt
         frames.append(frame)

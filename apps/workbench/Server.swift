@@ -127,11 +127,12 @@ struct EngineInfo: Decodable {
 
     nonisolated static func wait(_ task: Process?) async {
         guard let task else { return }
+        let birth = EngineRecord.birth(task.processIdentifier)
         let began = Date()
         while task.isRunning && Date().timeIntervalSince(began) < EngineSettings.exitWait {
             try? await Task.sleep(nanoseconds:100_000_000)
         }
-        if task.isRunning { kill(task.processIdentifier,SIGKILL) }
+        if task.isRunning, let birth, EngineRecord.birth(task.processIdentifier) == birth { kill(task.processIdentifier,SIGKILL) }
     }
 
     // Waits for a served model, starting the engine if nothing is running.
@@ -277,12 +278,22 @@ struct EngineInfo: Decodable {
 
 }
 
-// The process ID of the engine this app started, kept in its settings so that an engine left
-// behind by a crash is ended at the next launch. Only a process running this app's own
-// engine executable is ended.
+// A PID can be reused even by another copy of this executable. Store one
+// atomic record and discard legacy PID-only settings without signalling.
 enum EngineRecord {
     static let key = "qlm.engine.pid"
-    static func save(_ d: UserDefaults, pid: Int32) { d.set(Int(pid),forKey:key) }
+    static func birth(_ pid: Int32) -> String? {
+        guard pid > 1 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid,PROC_PIDTBSDINFO,0,&info,size) == size,
+              info.pbi_start_tvsec > 0 else { return nil }
+        return "\(info.pbi_start_tvsec).\(info.pbi_start_tvusec)"
+    }
+    static func save(_ d: UserDefaults, pid: Int32) {
+        guard let start = birth(pid) else { clear(d); return }
+        d.set(["pid":String(pid),"start":start],forKey:key)
+    }
     static func clear(_ d: UserDefaults) { d.removeObject(forKey:key) }
     // The kernel's real path. resolvingSymlinksInPath drops /private, so /private/tmp/x would
     // not match the /tmp/x it gives, and the app's own engine would not be recognised.
@@ -292,17 +303,20 @@ enum EngineRecord {
         return String(cString:real)
     }
     @MainActor static func end(_ d: UserDefaults, executable: URL) async {
-        let pid = Int32(d.integer(forKey:key))
+        let record = d.dictionary(forKey:key) as? [String:String]
         clear(d)
-        guard pid > 0, kill(pid,0) == 0 else { return }
-        var path = [CChar](repeating:0,count:4096)
-        guard proc_pidpath(pid,&path,UInt32(path.count)) > 0,
-              let running = canonical(String(cString:path)), running == canonical(executable.path) else { return }
-        kill(pid,SIGTERM)
+        guard let record, let pid = Int32(record["pid"] ?? ""),
+              let start = record["start"], let expected = canonical(executable.path) else { return }
+        func matches() -> Bool {
+            var path = [CChar](repeating:0,count:4096)
+            return proc_pidpath(pid,&path,UInt32(path.count)) > 0 &&
+                canonical(String(cString:path)) == expected && birth(pid) == start
+        }
+        guard matches(), kill(pid,SIGTERM) == 0 else { return }
         let began = Date()
-        while kill(pid,0) == 0 && Date().timeIntervalSince(began) < EngineSettings.exitWait {
+        while matches() && Date().timeIntervalSince(began) < EngineSettings.exitWait {
             try? await Task.sleep(nanoseconds:100_000_000)
         }
-        if kill(pid,0) == 0 { kill(pid,SIGKILL) }
+        if matches() { kill(pid,SIGKILL) }
     }
 }

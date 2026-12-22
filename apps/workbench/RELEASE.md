@@ -1,5 +1,11 @@
 QLM Workbench for macOS: an app for chatting with QLM checkpoints. **No language model is published with it**: it ships with a small built-in test model only, so you need a checkpoint you fit yourself to chat with a model of your own. Every reply comes from the bundled QLM engine, or from one you start yourself on this Mac, through its local HTTP API.
 
+## What changed
+
+- Open **Explore tokens** beneath a live Chat reply to inspect probabilities, graph reads and link removals. The first prediction comes from the reply. Later predictions are labelled prefix replays and may have different graph state.
+- Choose a checkpoint on the unified **Models** page. Chat distinguishes a model choosing END from an application error.
+- Recovery after a crash checks the executable and process start time before signalling an engine. Old PID-only records are ignored.
+
 ## Install
 
 On a Mac with Apple silicon and macOS 14 or later:

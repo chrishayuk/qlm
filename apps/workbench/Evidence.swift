@@ -182,13 +182,12 @@ struct Transcript: View {
                 if showEvidence, let j = step {
                     if let id = lane.frames[j].generatedID, lane.frames[j].predictions.indices.contains(id) {
                         let first = lane.frames[j].predictions[id]
-                        Text(first.p,format:.percent.precision(.fractionLength(2))).monospacedDigit()
+                        Text("First token · \(first.p,format:.percent.precision(.fractionLength(2)))").monospacedDigit()
                     }
-                    let f = lane.frames[j]
                     Button { open(j) } label: {
                         HStack(spacing:6) {
                             Image(systemName:"command")
-                            Text("Inspect response").lineLimit(2)
+                            Text("Inspect first token").lineLimit(2)
                             Image(systemName:"chevron.right").font(.caption2)
                         }
                     }.help("Inspect this step")
@@ -206,6 +205,18 @@ struct Transcript: View {
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 }
             }.buttonStyle(.plain).font(.system(size:13)).foregroundStyle(.secondary)
+            if showEvidence, let (turn,client) = lane.inspections[i] {
+                DisclosureGroup {
+                    TurnReadsView(turn:turn,worker:client,busy:!enabled)
+                        .padding(.top,8)
+                } label: {
+                    Label("Explore tokens (\(turn.ids.count))",systemImage:"point.3.connected.trianglepath.dotted")
+                        .font(.callout.weight(.medium))
+                }.id(turn.id).padding(12).background(.secondary.opacity(0.07),in:RoundedRectangle(cornerRadius:12))
+            } else if showEvidence, step != nil {
+                Text("Token details unavailable. " + (lane.inspectionIssues[i] ?? "Replay this turn to inspect it."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
