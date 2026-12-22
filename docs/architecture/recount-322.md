@@ -208,3 +208,27 @@ the graph edge limit. The test reverses insertion order and checks
 shared suffixes and a one-short trace budget. Invalid floating-point
 ranks sort last, avoiding non-transitive comparisons on NaN. Ties
 between valid candidates keep their original order.
+
+### Value-table fits (DB-69)
+
+Against 2ec4f067, the joint and row value-table fits no longer drive
+their own iterations. The same native driver now advances the existing
+native fits, row Newton, row L-BFGS and joint L-BFGS. It owns line-search
+refusal, history updates, accepted-step installation, iteration limits and
+evaluation accounting. The objectives retain their gradient norms and
+stopping predicates. Only Newton requests curvature, and refreshes it at
+an accepted point. No inventory allowances changed. The callback named
+`objective` returns loss, gradient and optional curvature, as distinct
+from the architecture visitor's decision call `evaluate`.
+
+Run `bench/compose/value_parity.rs` with rustc against each release
+qlm_block library using two Rayon threads. On the local check, 35 traces
+of steps 0, 1, 2, 3, 7, 16 and 40 matched across five cache and direction
+choices. The 164777 output bytes include all table bits and work counts.
+SHA-256 was `788a34f88d9f87b0d1c5c99fa8b0034bc741af2cec39592b0bb63197cfcb76c7`.
+These synthetic trajectories leave frozen refit verification to Delivery.
+
+This removes the separate driver for B4 item 4. Count five remaining
+outside the shared driver if accepted under that definition. The six
+mathematical tasks are still distinct. The decoder's damped projected
+Newton step, active set and fallback step need a separate parity check.

@@ -3,8 +3,10 @@
 //! decrease.
 
 use super::{ReadGraph, Work};
-use crate::fit::optim::{armijo, norm, sub, Lbfgs, SearchError};
-use qlm_wgraph::factorise::Cholesky;
+use crate::fit::{
+    native::descent::{self, Direction, End},
+    optim::norm,
+};
 use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
@@ -211,132 +213,64 @@ impl ReadGraph {
         if self.consumers(j).0.is_empty() && vals[j * d..(j + 1) * d] == v0[j * d..(j + 1) * d] {
             return (vec![0.0; d], RowResult::untouched());
         }
-        let newton = matches!(o.method, Method::Newton);
         let mut cache = Vec::new();
-        let mut delta = vec![0.0; d];
-        let (f0, mut gr, mut h) = self.row_eval(
-            j,
-            vals,
-            v0,
-            lambda,
-            &delta,
-            newton,
-            o.max_cached,
-            &mut cache,
-            work,
+        let mut delta = vec![0.; d];
+        let result = solve(
+            &mut delta,
+            o.method,
+            o.tol,
+            o.max_steps,
+            |point, hessian| {
+                self.row_eval(
+                    j,
+                    vals,
+                    v0,
+                    lambda,
+                    point,
+                    hessian,
+                    o.max_cached,
+                    &mut cache,
+                    work,
+                )
+            },
         );
-        let mut hist = Lbfgs::new(match o.method {
-            Method::Lbfgs { memory } => memory,
-            Method::Newton => 1,
-        });
-        let (mut f, mut steps, mut evals) = (f0, 0, 1);
-        let mut status = Status::MaxSteps;
-        while steps < o.max_steps {
-            if norm(&gr) < o.tol {
-                status = Status::Converged;
-                break;
-            }
-            let dir: Vec<f64> = match &h {
-                // a Hessian that is not positive definite gives no Newton step: the row stops where it is
-                Some(h) => match Cholesky::factor(h, d).and_then(|c| c.solve(&gr)) {
-                    Ok(x) => x.iter().map(|x| -x).collect(),
-                    Err(_) => {
-                        status = Status::Indefinite;
-                        break;
-                    }
-                },
-                None => hist.direction(&gr),
-            };
-            match self.backtrack(
-                j,
-                vals,
-                v0,
-                lambda,
-                &delta,
-                f,
-                &gr,
-                &dir,
-                o.max_cached,
-                &mut cache,
-                work,
-            ) {
-                Ok((trial, ft, gt, ne)) => {
-                    evals += ne;
-                    if !newton {
-                        hist.push(sub(&trial, &delta), sub(&gt, &gr));
-                    }
-                    delta = trial;
-                    f = ft;
-                    gr = gt;
-                    if newton {
-                        h = self
-                            .row_eval(
-                                j,
-                                vals,
-                                v0,
-                                lambda,
-                                &delta,
-                                true,
-                                o.max_cached,
-                                &mut cache,
-                                work,
-                            )
-                            .2;
-                        evals += 1;
-                    }
-                    steps += 1;
-                }
-                Err(SearchError::Dimension(ne)) => {
-                    evals += ne;
-                    status = Status::Dimension;
-                    break;
-                }
-                Err(SearchError::Stalled(ne)) => {
-                    evals += ne;
-                    status = Status::Stalled;
-                    break;
-                }
-            }
-        }
-        if status == Status::MaxSteps && norm(&gr) < o.tol {
-            status = Status::Converged;
-        }
-        let r = RowResult {
-            decrease: f0 - f,
-            steps,
-            evals,
-            grad_norm: norm(&gr),
-            status,
-        };
-        (delta, r)
+        (delta, result)
     }
+}
 
-    /// Armijo backtracking from delta along a descent direction: the accepted (delta, f, grad,
-    /// evaluations), or a typed failure with its trial count if no step of length >= 2^-LS_MAX gives sufficient (and strict:
-    /// a step that leaves F unchanged in floating point is not a decrease) decrease, or the
-    /// direction is not a descent direction. A rejected search changes nothing. Near the optimum
-    /// this is how the floating-point floor shows: decreases below F's precision cannot be
-    /// verified, and the result is `Stalled` with a small gradient norm.
-    #[allow(clippy::too_many_arguments)]
-    fn backtrack(
-        &self,
-        j: usize,
-        vals: &[f64],
-        v0: &[f64],
-        lambda: f64,
-        delta: &[f64],
-        f: f64,
-        gr: &[f64],
-        dir: &[f64],
-        max_cached: usize,
-        cache: &mut Vec<Vec<f64>>,
-        work: &mut Work,
-    ) -> Result<crate::fit::optim::Step, SearchError<std::convert::Infallible>> {
-        armijo(delta, f, gr, dir, LS_MAX, |trial| {
-            let (ft, gt, _) =
-                self.row_eval(j, vals, v0, lambda, trial, false, max_cached, cache, work);
-            Ok::<_, std::convert::Infallible>((ft, gt))
-        })
+/// Both the joint reference and a single row stop on the Euclidean
+/// gradient norm. A failed search retains the last accepted point.
+pub(super) fn solve(
+    x: &mut [f64],
+    method: Method,
+    tol: f64,
+    steps: usize,
+    mut eval: impl FnMut(&[f64], bool) -> descent::Evaluation,
+) -> RowResult {
+    let direction = match method {
+        Method::Newton => Direction::Newton,
+        Method::Lbfgs { memory } => Direction::History(memory),
+    };
+    let Ok(r) = descent::run(
+        x,
+        direction,
+        steps,
+        LS_MAX,
+        |x, h| Ok::<_, std::convert::Infallible>(eval(x, h)),
+        |_, _, _, g| (norm(g) < tol).then_some(()),
+    );
+    RowResult {
+        decrease: r.initial - r.loss,
+        steps: r.steps,
+        evals: r.evals,
+        grad_norm: norm(&r.gradient),
+        status: match r.reason {
+            End::Converged(()) => Status::Converged,
+            End::Limit => Status::MaxSteps,
+            End::Indefinite => Status::Indefinite,
+            End::Stalled => Status::Stalled,
+            End::Dimension => Status::Dimension,
+        },
     }
 }
 

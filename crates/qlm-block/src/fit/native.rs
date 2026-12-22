@@ -2,8 +2,8 @@
 //! One document owns one composed session. Rows are observations before a
 //! push, never an alternative execution path. Only local parameters vary.
 pub(super) mod credit;
+pub(super) mod descent;
 pub(super) mod scalar;
-use super::optim::{armijo, sub, Lbfgs, SearchError};
 use crate::compose::{ExactMixConfig, StageConfig};
 use crate::{ComposeConfig, ComposeData, ComposedSession, Composition, ExactMemory, Model, Policy};
 use std::sync::Arc;
@@ -228,77 +228,69 @@ pub(super) fn solve(
     loss_and_gradient: impl Fn(&[f64]) -> Result<(f64, Vec<f64>), Refusal>,
 ) -> Result<Estimate, Refusal> {
     limits.validate()?;
-    if cancel() {
-        return Err(Refusal::Cancelled);
-    }
-    let (mut loss, mut g) = loss_and_gradient(&x)?;
-    if g.len() != x.len() {
-        return Err(Refusal::Dimension);
-    }
-    if !loss.is_finite() || g.iter().any(|v| !v.is_finite()) {
-        return Err(Refusal::NonFinite);
-    }
-    let estimate = |criterion, gradient_inf, parameters, loss, iterations| Estimate {
-        criterion,
-        gradient_inf,
-        parameters,
-        loss,
-        iterations,
-        positions,
-        ends: 0,
-    };
-    let mut hist = Lbfgs::new(limits.memory);
-    let mut small_change = false;
-    for iterations in 0..=limits.iterations {
-        let gradient_inf = g.iter().map(|a| a.abs()).fold(0., f64::max);
-        report(Progress::Iteration {
-            iteration: iterations,
-            objective: loss,
-            gradient_inf,
-            positions,
-        });
-        if small_change || gradient_inf <= limits.gtol {
-            let criterion = if gradient_inf <= limits.gtol {
-                Convergence::Gtol
-            } else {
-                Convergence::Ftol
-            };
-            return Ok(estimate(criterion, gradient_inf, x, loss, iterations));
-        }
-        if iterations == limits.iterations {
-            let stop = Convergence::Iterations;
-            return match limits.at_limit {
-                AtLimit::Keep => Ok(estimate(stop, gradient_inf, x, loss, iterations)),
-                AtLimit::Fail => Err(Refusal::Iterations),
-            };
-        }
-        let direction = hist.direction(&g);
-        let step = armijo(&x, loss, &g, &direction, limits.trials, |trial| {
+    use descent::{Direction, End};
+    let mut first = true;
+    let mut gradient_inf = 0.;
+    let result = descent::run(
+        &mut x,
+        Direction::History(limits.memory),
+        limits.iterations,
+        limits.trials,
+        |trial, _| {
             if cancel() {
                 return Err(Refusal::Cancelled);
             }
-            loss_and_gradient(trial)
-        });
-        if stop == Stop::Clipped && iterations > 0 && matches!(step, Err(SearchError::Stalled(_))) {
-            return Ok(estimate(
-                Convergence::Stalled,
+            let (loss, g) = loss_and_gradient(trial)?;
+            if first {
+                first = false;
+                if g.len() != trial.len() {
+                    return Err(Refusal::Dimension);
+                }
+                if !loss.is_finite() || g.iter().any(|v| !v.is_finite()) {
+                    return Err(Refusal::NonFinite);
+                }
+            }
+            Ok((loss, g, None))
+        },
+        |iteration, previous, loss, g| {
+            gradient_inf = g.iter().map(|a| a.abs()).fold(0., f64::max);
+            report(Progress::Iteration {
+                iteration,
+                objective: loss,
                 gradient_inf,
-                x,
-                loss,
-                iterations,
-            ));
-        }
-        let (next, f, grad, _) = step.map_err(|e| match e {
-            SearchError::Dimension(_) => Refusal::Dimension,
-            SearchError::Stalled(_) => Refusal::LineSearch,
-            SearchError::Evaluation(e) => e,
-        })?;
-        hist.push(sub(&next, &x), sub(&grad, &g));
-        small_change =
-            stop == Stop::Relative && loss - f <= limits.ftol * loss.abs().max(f.abs()).max(1.);
-        (x, loss, g) = (next, f, grad);
-    }
-    Err(Refusal::Iterations)
+                positions,
+            });
+            if gradient_inf <= limits.gtol {
+                Some(Convergence::Gtol)
+            } else if stop == Stop::Relative
+                && previous
+                    .is_some_and(|p| p - loss <= limits.ftol * p.abs().max(loss.abs()).max(1.))
+            {
+                Some(Convergence::Ftol)
+            } else {
+                None
+            }
+        },
+    )?;
+    let criterion = match result.reason {
+        End::Converged(c) => c,
+        End::Limit => match limits.at_limit {
+            AtLimit::Keep => Convergence::Iterations,
+            AtLimit::Fail => return Err(Refusal::Iterations),
+        },
+        End::Stalled if stop == Stop::Clipped && result.steps > 0 => Convergence::Stalled,
+        End::Stalled | End::Indefinite => return Err(Refusal::LineSearch),
+        End::Dimension => return Err(Refusal::Dimension),
+    };
+    Ok(Estimate {
+        criterion,
+        gradient_inf,
+        parameters: x,
+        loss: result.loss,
+        iterations: result.steps,
+        positions,
+        ends: 0,
+    })
 }
 
 /// Estimate the penalised linear head over a frozen native base.
