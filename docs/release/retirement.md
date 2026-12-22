@@ -50,3 +50,18 @@ Engine owns each implementation below. Delivery verifies it. The independent Gua
 | DB-65, LI-11 | Reject duplicate edges without suppressing distinct equal-valued uses. Check repeated-ID subtotals, absolute eligible mass, odds, committed descendants and unaffected peers. |
 
 Shared invocation operand features at invoke/step.rs:349 remove a duplicate calculation. The five strict counts show no net retirement on the reviewed preview. A lower count requires a site-by-site independent recount. Recheck all new paths for hidden state, including contribution compatibility and the three unclassified reference fields.
+
+## Implementation changes under review
+
+This comparison starts at the 1db62eb1 preview. Engine's isolated correction 43a1ec80b146ceb125193ef14338bb3aa960b467 includes that preview as a snapshot. Its ancestry cannot establish integration of the original PRs.
+
+| Change | Evidence and outstanding work |
+|---|---|
+| U2 | The preview already shared invocation operand features in invoke/step.rs:349. The correction adds direct controls for constants, rejected inputs, repeated constants and rank. Count the original deletion once. |
+| DB-4 | The four inline sites above now use the common reduction in cycle/selection/reduction.rs. Verify the all-masked sentinel and exact conditional-prior rounding. The callers still choose their evidence and mixture policies. |
+| DB-68 | address::best and cycle::by_score now use cycle/selection/rank.rs. Check ordered ties, signed zero, partial selection and invalid inputs. Independent thresholds, gates and branch allocation still require removal. |
+| LI-11 | WeightedPath stops summing equal-score routes to a shared endpoint. Unequal routes refuse. Require independent review of distinct qualified roles, partial traces on refusal, work limits and corrections to a shared suffix before accepting this semantic change. |
+
+None of these changes establishes a reduction in the five independently counted families. Keep the preview counts until independent re-audit.
+
+Delivery built this commit in a separate clean checkout. Binary SHA-256 `ec6db7b28fe2670d94b53e63a412efa927ac0abe350f9e894d892c6867a588ee`. The [release checks](../../tests/release/README.md) at 4572dc83 matched the 200 Native 1 and 800 COMPOSE-005 responses with exact cold repetition. All 320 story rows matched (file SHA-256 `46dc34d6d97e6373fa8707e5fad791dd2019986c980ba879de0911187b076bf2`). All five open-vocabulary probes matched the pinned digest. No fit, sealed evaluation or merged-main result is included. These probes do not exercise the changed multi-hop path semantics.
