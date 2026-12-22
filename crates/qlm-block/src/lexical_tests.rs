@@ -419,15 +419,3 @@ fn detach_and_restore_track_the_last_live_occurrence() {
         assert_eq!(retirement(&g, form), expected);
     }
 }
-
-#[test]
-fn a_match_stops_at_the_first_unresolved_link_or_bound() {
-    let symbols = [Some(0), Some(1), None, Some(0), Some(1)];
-    let compare = |a: usize, b: usize| {
-        (symbols[a].is_some() && symbols[a] == symbols[b]).then_some(symbols[a] == Some(0))
-    };
-    assert_eq!(preceding_run(2, 5, 2, compare), (2, true));
-    assert_eq!(preceding_run(2, 5, 1, compare), (1, false));
-    assert_eq!(preceding_run(3, 3, 3, compare), (0, false));
-    assert_eq!(preceding_run(2, 5, 0, compare), (0, false));
-}

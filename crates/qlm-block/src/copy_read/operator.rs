@@ -7,10 +7,11 @@ use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
 use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::evidence_read::{history, History};
-use crate::lexical::attached;
+use crate::occurrence::witness::sequence;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::occurrence::RUN_VALUES;
 use qlm_wgraph::Graph;
 use std::sync::Arc;
 
@@ -61,17 +62,9 @@ impl CopyRead {
 
     fn gather(&self, g: &Graph, position: NodeId) -> Result<Gathered, String> {
         let p = &*self.params;
+        let path = sequence(g, p.words, p.max_words)?;
         let history = history(g, u32::MAX)?;
-        let nodes = g
-            .token_sequence()
-            .map_err(|e| format!("copy sequence: {e:?}"))?;
-        if nodes.len() > p.max_words {
-            return Err(format!(
-                "copy read: the document has {} words, the read is bounded at {}",
-                nodes.len(),
-                p.max_words
-            ));
-        }
+        let nodes = path.sources();
         let evidence = (self.dense(g, position, &p.evidence_row))
             .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
             .to_vec();
@@ -96,25 +89,33 @@ impl CopyRead {
                 kernel: Kernel::NegSquaredDistance,
             };
             pairs = policy
-                .scores(g, nodes[nodes.len() - 1])
+                .scores(g, nodes[nodes.len() - 1].token)
                 .map_err(|e| format!("copy address: {e:?}"))?;
         }
         // Score order is independent of occurrence order. Restore the latter
         // for the reduction and for its settlement witness.
         let mut by_node: std::collections::HashMap<_, _> = pairs.into_iter().collect();
-        let (places, scores) = nodes
+        let (places, scores): (Vec<_>, Vec<_>) = nodes
             .iter()
             .enumerate()
-            .filter_map(|(i, n)| by_node.remove(n).map(|score| (i, score)))
+            .filter_map(|(i, n)| by_node.remove(&n.token).map(|score| (i, score)))
             .unzip();
         let running = (nodes.last())
-            .and_then(|&n| self.dense(g, n, &p.row(RUNNING)))
+            .and_then(|n| self.dense(g, n.token, &p.row(RUNNING)))
             .map_or(vec![0.0; p.rates.len()], <[f64]>::to_vec);
-        let words = (nodes.iter())
-            .map(|&n| attached(g, n).map_err(|e| format!("copy read: {e}")))
-            .collect::<Result<Vec<_>, _>>()?;
-        let reading =
-            super::compute::from_scores(p, &history, &words, places, scores, &evidence, &running)?;
+        let reading = if places.is_empty() {
+            None
+        } else {
+            let t = nodes.len() - 1;
+            let runs = path.runs(2).map_err(|e| format!("copy relation: {e:?}"))?;
+            let matches = super::compute::Matches::for_places(
+                &places,
+                t,
+                |j| runs.at(j + 1).expect("follower on the same path").1.forms == 2,
+                |i| runs.sources()[i].form.is_none(),
+            );
+            super::compute::from_scores(p, &history, matches, places, scores, &evidence, &running)?
+        };
         Ok(Gathered {
             history,
             reading,
@@ -125,6 +126,17 @@ impl CopyRead {
 }
 
 impl Operator for CopyRead {
+    fn requirements(&self) -> (crate::compose::StepAllowance, u64) {
+        use crate::compose::StepAllowance;
+        (
+            StepAllowance {
+                held_per_token: self.params.a as u64 + 7 + RUN_VALUES as u64,
+                ..StepAllowance::STANDARD
+            },
+            0,
+        )
+    }
+
     fn content(&self) -> Id {
         self.id
     }
@@ -151,7 +163,7 @@ impl Operator for CopyRead {
             // and the row
             counted: Physical {
                 nodes_read: 2 * n + 1,
-                held: n * (p.a as u64 + 5) + p.words as u64 + row.len() as u64,
+                held: n * (p.a as u64 + 5 + RUN_VALUES as u64) + p.words as u64 + row.len() as u64,
             },
         })
     }
@@ -163,15 +175,15 @@ impl Operator for CopyRead {
         let n = g.token_nodes().len() as u64;
         Physical {
             nodes_read: 2 * n + 1,
-            held: n * (p.a as u64 + 7) + 4 * p.words as u64,
+            held: n * (p.a as u64 + 7 + RUN_VALUES as u64) + 4 * p.words as u64,
         }
     }
 
-    /// Multiply-adds of one application, at most: one squared distance per word, the entropy terms, the gate and
+    /// Multiply-adds of one application, at most: two span comparisons and one squared distance per word, the entropy terms, the gate and
     /// the mixture over a row of up to twice the words.
     fn work(&self) -> u64 {
         let p = &*self.params;
-        p.max_words as u64 * (p.a as u64 + 2) + 3 * p.words as u64 + p.features() as u64
+        p.max_words as u64 * (p.a as u64 + 4) + 3 * p.words as u64 + p.features() as u64
     }
 
     /// The read admits places by origin: a word without one is refused before it is pushed.

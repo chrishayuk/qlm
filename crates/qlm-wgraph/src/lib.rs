@@ -35,6 +35,7 @@ pub mod graph;
 pub mod lift;
 pub mod linalg;
 pub mod node;
+pub mod occurrence;
 pub mod ops;
 pub mod path;
 pub mod policies;

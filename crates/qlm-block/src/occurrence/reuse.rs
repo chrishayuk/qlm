@@ -9,7 +9,7 @@
 //! A path type counts once for a word however many occurrences witness it. The witnesses are kept in the evidence.
 //! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / scale)`.
 use super::gate::{Input, Position};
-use super::witness::{sequence, Symbol};
+use super::witness::sequence;
 use super::{ReadError, NAME};
 use crate::cycle::selection::Branches;
 use crate::cycle::{Operator, Output, Physical};
@@ -32,7 +32,7 @@ const PER_TOKEN: usize = 8;
 const NODES_PER_TOKEN: u64 = 4;
 /// Values held per Token only when the runs are read: its symbol in the sequence, its place among its form's
 /// witnesses, and (at most one form per Token) a run's length, end flag and witness.
-const RUN_PER_TOKEN: usize = 5;
+const RUN_PER_TOKEN: usize = 5 + qlm_wgraph::occurrence::RUN_VALUES;
 
 /// What a candidate's uses in the document say about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -159,19 +159,13 @@ pub struct Run {
 }
 
 impl Run {
-    /// The longest run, traced back over at most `limit` Tokens, over the witnesses `nodes` at `at`, before the
-    /// pending position `symbols.len()`; the later witness on a tie.
-    fn of(symbols: &[Symbol], (nodes, at): (&[NodeId], &[usize]), limit: usize) -> Run {
-        let n = symbols.len();
-        let run = |(&node, &j): (&NodeId, &usize)| {
-            let (length, crosses_end) = crate::lexical::preceding_run(j, n, limit, |a, b| {
-                symbols[a]
-                    .same(symbols[b])
-                    .then_some(symbols[a] == Symbol::End)
-            });
-            (length, j, crosses_end, node)
-        };
-        let best = crate::address::best(nodes.iter().zip(at).map(run), |r| (r.0, r.1));
+    /// Read each witness before pooling by form. A tie goes to the later occurrence.
+    fn of(row: &qlm_wgraph::occurrence::Runs, at: &[usize]) -> Run {
+        let spans = at.iter().map(|&j| {
+            let (node, span) = row.at(j).expect("position from the same occurrence path");
+            (span.length, j, span.crosses_end(), node)
+        });
+        let best = crate::address::best(spans, |r| (r.0, r.1));
         best.filter(|r| r.0 > 0).map_or(Run::default(), |r| Run {
             length: r.0,
             crosses_end: r.2,
@@ -370,28 +364,23 @@ impl Reuse {
             return Err("reuse row or rarity width".into());
         }
         let tokens = sequence(g, self.width, self.max_tokens)?;
-        // the sequence and the witnesses' places are kept only for a policy that reads the runs
         let reads_runs = self.reads_runs();
-        let symbols: Vec<Symbol> = if reads_runs {
-            tokens.iter().map(|t| t.1).collect()
-        } else {
-            vec![]
-        };
         let mut uses: BTreeMap<NodeId, Uses> = BTreeMap::new();
         let mut unresolved = vec![];
         let mut at = Pending {
-            length: tokens.len(),
+            length: tokens.sources().len(),
             sentence: 0,
         };
         let mut begins = 0;
-        for (i, (node, symbol)) in tokens.into_iter().enumerate() {
-            match symbol {
-                Symbol::End => {
+        for (i, occurrence) in tokens.sources().iter().enumerate() {
+            let node = occurrence.token;
+            match occurrence.form {
+                _ if occurrence.boundary => {
                     at.sentence += 1;
                     begins = i + 1;
                 }
-                Symbol::Unresolved => unresolved.push(node),
-                Symbol::Word(word) => {
+                None => unresolved.push(node),
+                Some(word) => {
                     let u = uses.entry(word).or_default();
                     u.nodes.push(node);
                     if reads_runs {
@@ -407,8 +396,8 @@ impl Reuse {
         // the copy runs, only when the policy reads them: in the form order, so the control's "next" is fixed by the
         // graph
         let runs: Vec<Run> = if let (true, Some(limit)) = (reads_runs, self.run_limit) {
-            let of = |u: &Uses| Run::of(&symbols, (&u.nodes, &u.at), limit);
-            uses.values().map(of).collect()
+            let row = tokens.runs(limit).map_err(ReadError::Graph)?;
+            uses.values().map(|u| Run::of(&row, &u.at)).collect()
         } else {
             vec![Run::default(); uses.len()]
         };

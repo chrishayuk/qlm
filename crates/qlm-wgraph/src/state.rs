@@ -195,6 +195,8 @@ pub(crate) struct State {
     pub(crate) next_region: u64,
     /// Dense node features (`crate::dense`).
     pub(crate) dense: crate::dense::DenseState,
+    /// Derived pending-to-witness spans, indexed by the ordered source links.
+    pub(crate) runs: crate::occurrence::Index,
 }
 
 impl Graph {

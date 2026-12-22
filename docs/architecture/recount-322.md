@@ -16,27 +16,48 @@ reviewed 3964c6f4 on c882c78f. The counts below use its policy and loop definiti
 | Fit, example and benchmark allowance overrides | — | 5 | 0 |
 | Added structural allowances since Stable | 0 | 3 | 0 |
 
-## What the counts mean
+## Changes after integration at 42a37bc8
 
-* The clipped comparator uses the common solver. Clause and reuse fits share
-  their estimate loop. Golden-section search and table bisection still have
-  separate loops in `fit/native/scalar.rs`. Count those two alongside value
-  fitting, decoder Newton, rule search and inline likelihood normalisation.
-* Eight mixture policies remain. Exact memory and the selected read share
-  arithmetic but still determine their own evidence. The other six are
-  reuse, clause choice, mask evidence, spelling, story correction and the
-  evidence read.
-* The site ledger matches Stable. The longest-run choice remains an argmax
-  through `Selection::strongest` outside `Selection::apply`. Both optional
-  `run_limit` fields still permit omission when run evidence is disabled.
-  Validation requires a positive limit for active runs and refuses an unused
-  limit. The frozen COMPOSE-005 request omits this field.
-* The matched stretch ending at a witness and a pending position uses one
-  bounded traversal. Copy still applies a two-form test to bilinear
-  candidates and reuse ranks a variable stretch per form. DB-67 stays open
-  until a single graph write serves both reads and can be invalidated and
-  replayed. Unknown identities do not match. Equal forms do not establish
-  equal referents.
+The historical counts above are unchanged. Under the same policy definitions
+the Engine branch still has **14 decisions, five copy and reuse policies,
+eight mixture policies and ten transitional paths**. The six optimisation
+sites at 3964c6f4 now have four independent loops or reductions. Value fitting,
+decoder Newton and rule search remain, plus one interval loop. Golden-section
+and bisection still have distinct objectives and stopping conditions. Both
+use the same bounded interval update and cancellation check. Selected likelihood
+now uses the shared log-sum-exp. This counts code sites, with no claim that
+two mathematical objectives disappeared.
+
+* Fixed and gated branches use the same normalisation and scatter. The
+  evidence determining branch mass still differs. Other policy families
+  include exact memory, selected contributions, mask evidence, spelling,
+  story correction and the evidence read.
+* The structural ledger matches Stable. Copy, reuse and selected reads
+  share the ordered extremum in `address::best`, still outside
+  `Selection::apply`. Removing a visitor match did not retire an argmax.
+  Both optional `run_limit` fields still permit omission for disabled runs.
+  Active run evidence requires a positive limit.
+* DB-67 replaces the two live prefix comparisons with one derived working
+  graph relation in `qlm_wgraph::occurrence`. Each entry names the
+  follower Token. Its preceding stretch and the stretch at the pending
+  gap are slices of the same directed path. Every Token remains present,
+  including unmatched and detached occurrences. Form equality identifies
+  a surface, never a referent. Use `Graph::incoming` with the membership
+  relation and the Token ID to recover clause membership before pooling.
+* The row records both resolved-form and structural lengths in one walk.
+  An END with a detached form still marks a boundary for reuse. The copy
+  gate requires two attached matching forms. A consumer restricted to one
+  sentence can use `Span::within_sentence`. A shorter request cannot see
+  a boundary beyond its limit. The flat copy parity fixture calls the same
+  traversal. No task, query annotation, learned feature or reader was added.
+* The graph validates each path against ordered Token IDs, form targets and
+  boundaries. An edit that changes them replaces the row on the next read.
+  The graph holds one prefix, with at most one additional comparison per
+  witness per additional depth. The physical allowance covers replacement
+  of both old and new rows. Replays rebuild the index. It is derived from
+  editable source links and cannot be edited independently. The graph keeps
+  all witnesses. Reuse still selects just one per form and the downstream
+  selected read still pools members. LI-10 remains open.
 * The session combines maximum working requirements and additive persistent
   node growth. A candidate implements Operator and is excluded from the
   frozen parent's prediction. Other registration sites for a new stage remain.
@@ -48,8 +69,8 @@ reviewed 3964c6f4 on c882c78f. The counts below use its policy and loop definiti
 ## Reproduction and limits
 
 Use separate Cargo target directories for different worktrees and check
-the revision in each CLI header. A shared build cache can preserve another
-worktree’s revision.
+the revision in each CLI header. The shared-target regression alternates two worktrees and checks
+the clean and dirty revision strings.
 
 The two compared Rust CLIs run the same frozen COMPOSE-005 inputs through
 `qlm fit REQUEST OUT PROGRESS 2026-12-22T00:00:00Z`. Requests preserve

@@ -801,3 +801,61 @@ fn inspection_keeps_equal_form_occurrences_separate_and_respects_the_document_li
     r.max_tokens = FACTS.len() - 1;
     assert_eq!(r.identities(&d.graph()), Err(ReadError::TokenLimit));
 }
+
+#[test]
+fn membership_follows_each_token_before_equal_forms_are_pooled() {
+    let writer = read(&[(Evidence::SharedOnce, 2.)], 0.5);
+    let reader = selected(1.);
+    for (a, b) in [(ANN, BEN), (BEN, ANN)] {
+        let ids = [a, HAS, CUP, CUP, AND, b, HAS, CUP, STOP, END, BEN, HAS];
+        let d = document(&ids);
+        let inspect = || {
+            writer.write_selection(&mut d.graph_mut()).unwrap();
+            let g = d.graph();
+            let row = g
+                .occurrences(crate::lexical::FORM, WIDTH, ids.len())
+                .unwrap()
+                .runs(0)
+                .unwrap();
+            let membership = g.types.get(MEMBER).unwrap();
+            let holders = [2, 3, 7].map(|i| {
+                let (token, span) = row.at(i).unwrap();
+                assert_eq!(span.length, 0);
+                let nodes = g.incoming(token, membership);
+                assert_eq!(nodes.len(), 1);
+                let clause = nodes[0];
+                assert_eq!(g.provenance(clause).unwrap().op, CUTS_SUPPLIED);
+                assert!(g
+                    .edges(clause, membership)
+                    .iter()
+                    .any(|edge| g.token(edge.dst) == Some(if i == 7 { b } else { a }.into())));
+                (row.sources()[i], clause)
+            });
+            let eligible = reader
+                .found(&g)
+                .unwrap()
+                .iter()
+                .any(|(word, _)| *word == CUP);
+            (holders, eligible)
+        };
+        let before = inspect();
+        let ([(first, x), (second, y), (third, z)], eligible) = before;
+        assert!(!eligible);
+        assert_ne!(first.token, second.token);
+        assert_ne!(second.token, third.token);
+        assert_eq!(first.form, second.form);
+        assert_eq!(first.form, third.form);
+        assert_eq!(x, y);
+        assert_ne!(x, z);
+        for (i, source) in [first, second, third].into_iter().enumerate() {
+            link_form(&mut d.graph_mut(), source.token, false).unwrap();
+            let (after, eligible) = inspect();
+            assert_eq!(after[i].0.token, source.token);
+            assert_eq!(after[i].0.form, None);
+            assert_eq!(after[i].1, before.0[i].1);
+            assert_eq!(eligible, i == 2);
+            link_form(&mut d.graph_mut(), source.token, true).unwrap();
+            assert_eq!(inspect(), before);
+        }
+    }
+}

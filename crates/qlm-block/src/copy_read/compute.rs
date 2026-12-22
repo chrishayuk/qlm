@@ -104,15 +104,48 @@ pub fn read<R: AsRef<[f64]>, W: PartialEq>(
                 .map_err(|e| format!("{e:?}"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    from_scores(p, h, words, places, score, evidence, running)
+    if words.len() != n {
+        return Err("copy read: one identity per word".into());
+    }
+    let matches = Matches::for_places(
+        &places,
+        t,
+        |j| qlm_wgraph::occurrence::Span::resolved(words, j + 1, 2).is_some_and(|s| s.forms == 2),
+        |i| words[i].is_none(),
+    );
+    from_scores(p, h, matches, places, score, evidence, running)
+}
+
+pub(super) struct Matches {
+    pairs: Vec<bool>,
+    unresolved: Vec<usize>,
+}
+
+impl Matches {
+    pub(super) fn for_places(
+        places: &[usize],
+        t: usize,
+        pair: impl Fn(usize) -> bool,
+        missing: impl Fn(usize) -> bool,
+    ) -> Self {
+        let compared: std::collections::BTreeSet<usize> = places
+            .iter()
+            .chain([&t])
+            .flat_map(|&j| [j - 1, j])
+            .collect();
+        Self {
+            pairs: places.iter().copied().map(pair).collect(),
+            unresolved: compared.into_iter().filter(|&i| missing(i)).collect(),
+        }
+    }
 }
 
 /// The two entry points (graph operator and row parity fixture) share every
 /// operation after addressing, in the original position order.
-pub(super) fn from_scores<W: PartialEq>(
+pub(super) fn from_scores(
     p: &CopyParams,
     h: &History,
-    words: &[Option<W>],
+    matches: Matches,
     places: Vec<usize>,
     score: Vec<f64>,
     evidence: &[f64],
@@ -125,10 +158,6 @@ pub(super) fn from_scores<W: PartialEq>(
         return Ok(None);
     }
     let y = &h.uses;
-    if words.len() != y.len() {
-        return Err("copy read: one identity per word".into());
-    }
-    let t = y.len() - 1;
     let best = score.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let weights = crate::cycle::selection::Reduction::PairwiseProbability
         .apply(score, [], None)
@@ -151,18 +180,12 @@ pub(super) fn from_scores<W: PartialEq>(
     let terms: Vec<f64> = (evidence.iter())
         .map(|&l| l.exp() * l.max(p.entropy_floor))
         .collect();
-    let compare = |a: usize, b: usize| {
-        (words[a].is_some() && words[a] == words[b]).then_some(y[a].word as usize + 1 == p.words)
-    };
     let mut matched = 0.0;
-    for (&j, &w) in places.iter().zip(&weights) {
-        if crate::lexical::preceding_run(j + 1, t + 1, 2, compare).0 == 2 {
+    for (same, &w) in matches.pairs.into_iter().zip(&weights) {
+        if same {
             matched += w;
         }
     }
-    let compared: std::collections::BTreeSet<usize> = (places.iter().chain([&t]))
-        .flat_map(|&j| [j - 1, j])
-        .collect();
     let mut features = vec![best, largest.ln(), -pairwise_sum(&terms), matched];
     features.extend_from_slice(running);
     let mut logit = 0.0;
@@ -176,9 +199,7 @@ pub(super) fn from_scores<W: PartialEq>(
         copy,
         features,
         gate: 1.0 / (1.0 + (-logit).exp()),
-        unresolved: (compared.into_iter())
-            .filter(|&i| words[i].is_none())
-            .collect(),
+        unresolved: matches.unresolved,
     }))
 }
 
