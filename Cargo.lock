@@ -722,6 +722,7 @@ dependencies = [
  "qlm-block",
  "qlm-format",
  "qlm-program",
+ "qlm-store",
  "qlm-synth",
  "qlm-wgraph",
  "quote",

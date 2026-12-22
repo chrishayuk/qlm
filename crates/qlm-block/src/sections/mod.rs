@@ -123,17 +123,18 @@ pub const FEATURES: &[(&str, &str)] = &[
 
 pub(crate) const COMPOSITION: &str = "composition";
 
-/// Format 3 admits an exact memory with log-linear mixture, an occurrence read, and
+/// Format 3 admits the content-addressed program library, an exact memory with log-linear mixture, an occurrence read, and
 /// a clause read, and (experiment) a selected read over its edges.
 /// Checked by
 /// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.
-pub const NATIVE_READS: [&str; 6] = [
+pub const NATIVE_READS: [&str; 7] = [
     exact::NAME,
     mixture::NAME,
     COMPOSITION,
     crate::occurrence::NAME,
     crate::clause_read::NAME,
     crate::selected_read::NAME,
+    capabilities::NAME,
 ];
 
 /// A stage of the composition.

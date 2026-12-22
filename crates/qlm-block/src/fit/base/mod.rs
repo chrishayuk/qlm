@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub mod capability;
 pub mod composed;
 mod exact;
 pub mod parent;
@@ -61,6 +62,7 @@ pub enum Stage {
     ReuseRead(crate::fit::reuse::Step),
     ClauseRead(crate::fit::clauses::Step),
     SelectedRead,
+    Capability,
 }
 
 impl Stage {
@@ -77,6 +79,7 @@ impl Stage {
             Self::ReuseRead(crate::fit::reuse::Step::Words) => "reuse_read.words",
             Self::ClauseRead(crate::fit::clauses::Step::Clause) => "clause_read.clause",
             Self::ClauseRead(crate::fit::clauses::Step::Word) => "clause_read.word",
+            Self::Capability => "capability",
             Self::SelectedRead => "selected_read",
         }
     }
