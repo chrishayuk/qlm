@@ -2,6 +2,18 @@
 
 This engineering preview lets you talk to QLM models and examine what each prediction read.
 
+## Install
+
+On a Mac with Apple silicon and macOS 14 or later:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/chrishayuk/qlm/main/apps/workbench/install.sh | bash
+```
+
+It installs the newest `workbench-v*` [release](https://github.com/chrishayuk/qlm/releases) in `~/Applications`, after checking the download against the SHA-256 published with it and verifying the app's signature. Set `QLM_WORKBENCH_VERSION=0.1.0` for a particular release, `QLM_WORKBENCH_DIR` for another folder, or `QLM_WORKBENCH_OPEN=1` to open it afterwards. The app is ad-hoc signed, not notarised. It ships with the small [built-in test model](testmodel.md) only: choose your own checkpoints under **Models**, or connect to an engine you run with `qlm serve`.
+
+To publish a release, set `CFBundleShortVersionString` in `Info.plist` to the new version and push the tag `workbench-vVERSION`. The [release workflow](../../.github/workflows/workbench-release.yml) builds the engine revision pinned in `preview.json`, builds and checks the app with `release.sh`, and publishes the zip, `install.sh` and their SHA-256 files with [these notes](RELEASE.md). It does not change the engine's `v*` releases.
+
 ## Chat and the engine
 
 Chat talks to a model only through the engine's HTTP API, `qlm serve` ([LOCAL-API](../../docs/LOCAL-API.md)). Under **Settings → Engine** choose one of:
