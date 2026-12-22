@@ -146,7 +146,7 @@ impl Parent {
         if let Some(u) = unknown {
             rarity[u as usize] = 0.0; // never a candidate: its row pools many words
         }
-        let read = Reuse {
+        let mut read = Reuse {
             version: VERSION,
             text: crate::spell::SENTENCES_1.into(),
             width: checkpoint.vocab.len() + 1,
@@ -157,8 +157,12 @@ impl Parent {
             paths: unfitted(&request.paths),
             fitted_words: 0,
             rarity,
-            rows: crate::lexical::Rows::of(&checkpoint.vocab).into(),
+            rows: Default::default(),
         };
+        // the rows of the composition the read joins, through the one resolver
+        let mut joint = sections.clone();
+        joint.occurrences = Some(read.clone().into());
+        read.rows = joint.rows_for(&checkpoint.vocab)?;
         read.check(checkpoint.vocab.len() + 1)
             .map_err(|e| Refusal::Session(e.to_string()))?;
         let composition = Composition::from_sections(sections.clone(), &checkpoint.vocab)

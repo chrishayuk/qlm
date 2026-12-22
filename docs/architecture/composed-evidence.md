@@ -30,7 +30,13 @@ The same consumer follows two lists of relation names in model data. Its interme
 
 The redistributor preserves the eligible pool's mass. The optional contribution adds strength times graph weight to each eligible log score and uses the shared global LogScore reduction. Equal evidence preserves relative odds. Missing evidence or zero strength leaves the incoming row unchanged. Absence of the optional field preserves the old selected policy encoding. The session records resolved strength with the read. The existing execution contract is unchanged.
 
-The four strengths are 0, 0.5, 1 and 2. The 128 conditional cells use seven supplied predicates on the pre-observation graph and redistributed row. In bit order they test whether eligible mass reaches 0.1, the strongest eligible word is within a factor of five of the global best, that word has peak graph weight, peak weight exceeds 0.5, weights vary, at most eight forms qualify, and the strongest eligible form occurs among the last three tokens. The fitted table chooses a strength for each cell. The learner sees population shares and ordinary next-token loss. Inference sees neither populations nor question labels.
+The predicates, their thresholds and the strengths are model data, not code: the request supplies them and the section keeps them with `"origin": "supplied"` beside the fitted cell codes (`selected_read::Conditions`). COMPOSE-005 supplied
+
+```json
+{"origin":"supplied","strengths":["0.0","0.5","1.0","2.0"],"predicates":[{"eligible_mass":{"at_least":"0.1"}},{"near_best":{"factor":"5.0"}},"strongest_has_peak_weight",{"peak_above":{"weight":"0.5"}},"weights_vary",{"at_most_words":{"count":8}},{"strongest_recent":{"tokens":3}}]}
+```
+
+The four strengths are 0, 0.5, 1 and 2. The 128 conditional cells use these seven supplied predicates on the pre-observation graph and redistributed row. In bit order they test whether eligible mass reaches 0.1, the strongest eligible word is within a factor of five of the global best, that word has peak graph weight, peak weight exceeds 0.5, weights vary, at most eight forms qualify, and the strongest eligible form occurs among the last three tokens. The fitted table chooses a strength for each cell. The learner sees population shares and ordinary next-token loss. Inference sees neither populations nor question labels.
 
 ### Rust commands
 
@@ -50,7 +56,7 @@ measure=target/release/examples/compose_measure
 "$measure" stories regulated "$STORY_MANIFEST" "$STORY_HASH" story-fit 400 800 4096 5
 ```
 
-The mixed request used the following inputs. Substitute local paths to the matching manifests. Both contribution requests start from mixed. Keep the same texts and limits. Set stage to `"additive"` or `{"conditional":{"protected":1,"budget":0.005,"minimum":32,"charge":2.0,"penalties":[0,1,2,4,8,16,32,64,128,256]}}`. The protected index is zero-based. The training budget applies to the increase over mixed on the protected fitting population.
+The mixed request used the following inputs. Substitute local paths to the matching manifests. Both contribution requests start from mixed. Keep the same texts and limits. Set stage to `{"additive":{"strengths":["0.0","0.5","1.0","2.0"]}}` or `{"conditional":{"protected":1,"budget":0.005,"minimum":32,"charge":2.0,"penalties":[0,1,2,4,8,16,32,64,128,256],"conditions":CONDITIONS}}`, where CONDITIONS is the supplied data below. The protected index is zero-based. The training budget applies to the increase over mixed on the protected fitting population.
 
 ```json
 {

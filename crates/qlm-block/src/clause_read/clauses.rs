@@ -63,7 +63,11 @@ impl ClauseRead {
     /// The word of `token`: its form and vocabulary row. None: unresolved, or a word that is no outcome.
     fn word(&self, g: &Graph, token: NodeId) -> Result<Option<(NodeId, u32)>, ReadError> {
         match form_of(g, token) {
-            Ok(form) => Ok(self.rows.row(g, form).map(|row| (form, row))),
+            Ok(form) => {
+                let rows = (self.rows.checked(self.width))
+                    .ok_or("the clause read has no row index of its composition")?;
+                Ok(rows.row(g, form).map(|row| (form, row)))
+            }
             Err(Unresolved::NoForm(_)) => Ok(None),
             Err(e) => Err(ReadError::Identity(e)),
         }

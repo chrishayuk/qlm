@@ -3,7 +3,9 @@
 use super::{base::decimals, clauses::Text, corpus};
 use crate::compose::StepAllowance;
 use crate::occurrence::reuse::Weighted;
-use crate::selected_read::{Contribution, Evidence, SelectedRead, Source, STRENGTHS, VERSION};
+use crate::selected_read::{
+    Conditions, Contribution, Evidence, Real, SelectedRead, Source, VERSION,
+};
 use crate::{Composition, Model, Policy, Sections};
 use qlm_format::Checkpoint;
 use qlm_wgraph::Mode;
@@ -33,16 +35,36 @@ pub enum Stage {
         upper: f64,
         iterations: usize,
     },
-    /// Choose one contribution from the four registered strengths.
-    Additive,
-    /// Learn one strength per cell. The protected population index is used only in fitting.
+    /// Choose one contribution from the supplied strengths (the first is none).
+    Additive { strengths: Vec<Real> },
+    /// Learn one strength code per cell of the supplied conditions, which the section keeps. The protected population
+    /// index is used only in fitting.
     Conditional {
         protected: usize,
         budget: f64,
         minimum: usize,
         charge: f64,
         penalties: Vec<f64>,
+        conditions: Conditions,
     },
+}
+
+impl Stage {
+    /// The strengths a contribution stage chooses among; none for the redistribution.
+    fn strengths(&self) -> &[Real] {
+        match self {
+            Stage::Redistribution { .. } => &[],
+            Stage::Additive { strengths } => strengths,
+            Stage::Conditional { conditions, .. } => &conditions.strengths,
+        }
+    }
+    /// The cells a contribution stage's losses are kept in.
+    fn cells(&self) -> usize {
+        match self {
+            Stage::Conditional { conditions, .. } => conditions.cells(),
+            _ => 1,
+        }
+    }
 }
 type Result<T> = std::result::Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String {
@@ -77,15 +99,17 @@ impl Request {
                     && !members.is_empty()
                     && selects.iter().chain(members).all(|s| !s.is_empty())
             }
-            Stage::Additive => true,
+            Stage::Additive { strengths } => crate::selected_read::strengths_valid(strengths),
             Stage::Conditional {
                 protected,
                 budget,
                 minimum,
                 charge,
                 penalties,
+                conditions,
             } => {
-                *protected < self.texts.len()
+                conditions.valid()
+                    && *protected < self.texts.len()
                     && *minimum > 0
                     && [*budget, *charge]
                         .iter()
@@ -107,24 +131,25 @@ struct Sample {
     positions: usize,
     labels: Vec<Label>,
     // Sufficient statistics of local observed loss. Keep the reduction order within each population.
-    losses: Vec<(usize, [f64; 4])>,
+    losses: Vec<(usize, Vec<f64>)>,
 }
 struct Population {
     share: f64,
     positions: usize,
     labels: Vec<Label>,
-    counts: [usize; 128],
-    loss: [[f64; 4]; 128],
+    counts: Vec<usize>,
+    loss: Vec<Vec<f64>>,
 }
 
 impl Population {
-    fn collect(share: f64, docs: Vec<Sample>) -> Self {
+    /// `cells` and `strengths`: the sizes of the stage's table.
+    fn collect(share: f64, docs: Vec<Sample>, cells: usize, strengths: usize) -> Self {
         let mut p = Self {
             share,
             positions: 0,
             labels: vec![],
-            counts: [0; 128],
-            loss: [[0.; 4]; 128],
+            counts: vec![0; cells],
+            loss: vec![vec![0.; strengths]; cells],
         };
         for d in docs {
             p.positions += d.positions;
@@ -196,15 +221,15 @@ fn choose(
             read.word.weight = beta;
             Ok(json!({"beta":beta,"score":value}))
         }
-        Stage::Additive => {
+        Stage::Additive { strengths } => {
             let mut best = 0;
-            for i in 1..4 {
+            for i in 1..strengths.len() {
                 if mean(0, i) < mean(0, best) {
                     best = i;
                 }
             }
-            read.contribution = Some(Contribution::additive(STRENGTHS[best]));
-            Ok(json!({"strength":STRENGTHS[best],"delta":mean(0,best)}))
+            read.contribution = Some(Contribution::additive(strengths[best].0));
+            Ok(json!({"strength":strengths[best].0,"delta":mean(0,best)}))
         }
         Stage::Conditional {
             protected,
@@ -212,9 +237,11 @@ fn choose(
             minimum,
             charge,
             penalties,
+            conditions,
         } => {
             let n = pops.iter().map(|p| p.positions).sum::<usize>() as f64;
-            let mut chosen = [[0; 16]; 8];
+            let (cells_of, strengths) = (conditions.cells(), conditions.strengths.len());
+            let mut chosen = vec![0; cells_of];
             let mut best = 0.;
             let mut chosen_penalty = None;
             let mut curve = vec![];
@@ -222,14 +249,14 @@ fn choose(
                 if cancel() {
                     return Err("cancelled".into());
                 }
-                let mut cells = [[0; 16]; 8];
+                let mut cells = vec![0; cells_of];
                 let mut delta = vec![0.; pops.len()];
-                for k in 0..128 {
+                for k in 0..cells_of {
                     if pops.iter().map(|p| p.counts[k]).sum::<usize>() < *minimum {
                         continue;
                     }
                     let (mut cost, mut win) = (0., 0);
-                    for i in 1..4 {
+                    for i in 1..strengths {
                         let objective =
                             mean(k, i) + penalty * pops[*protected].delta(k, i) + charge / n;
                         if !objective.is_finite() {
@@ -240,7 +267,7 @@ fn choose(
                             win = i;
                         }
                     }
-                    cells[k / 16][k % 16] = win as u8;
+                    cells[k] = win as u8;
                     for (d, p) in delta.iter_mut().zip(pops) {
                         *d += p.delta(k, win);
                     }
@@ -258,7 +285,10 @@ fn choose(
                 }
             }
             read.contribution = Some(Contribution {
-                evidence: Evidence::Conditional(chosen),
+                evidence: Evidence::Conditional {
+                    conditions: conditions.clone(),
+                    cells: chosen,
+                },
                 weight: 1.,
                 scale: 1.,
             });
@@ -326,7 +356,9 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
             contribution: None,
             rows: writer.rows.clone(),
         },
-        (Stage::Conditional { .. } | Stage::Additive, Some(r)) if r.contribution.is_none() => {
+        (Stage::Conditional { .. } | Stage::Additive { .. }, Some(r))
+            if r.contribution.is_none() =>
+        {
             r.clone()
         }
         _ => return Err("fit redistribution once, then contribution once".into()),
@@ -393,15 +425,21 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
                                     ));
                                 }
                             } else {
-                                let k = if matches!(request.stage, Stage::Additive) {
-                                    0
-                                } else {
-                                    read.condition(&session.document().graph(), &row, &found)
-                                        .map_err(err)?
+                                let k = match &request.stage {
+                                    Stage::Conditional { conditions, .. } => read
+                                        .condition(
+                                            conditions,
+                                            &session.document().graph(),
+                                            &row,
+                                            &found,
+                                        )
+                                        .map_err(err)?,
+                                    _ => 0,
                                 };
-                                let mut deltas = [0.; 4];
-                                for (i, &strength) in STRENGTHS.iter().enumerate().skip(1) {
-                                    let scored = Contribution::additive(strength)
+                                let strengths = request.stage.strengths();
+                                let mut deltas = vec![0.; strengths.len()];
+                                for (i, strength) in strengths.iter().enumerate().skip(1) {
+                                    let scored = Contribution::additive(strength.0)
                                         .settle(&row, &found)
                                         .map_err(err)?;
                                     let delta = (row[target as usize] - scored[target as usize])
@@ -420,7 +458,8 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
                 })
                 .collect()
         });
-        populations.push(Population::collect(text.share, samples?));
+        let (cells, strengths) = (request.stage.cells(), request.stage.strengths().len());
+        populations.push(Population::collect(text.share, samples?, cells, strengths));
     }
     if cancel() {
         return Err("cancelled".into());

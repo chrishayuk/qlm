@@ -50,8 +50,9 @@ impl Parent {
             let at = vocab.iter().position(|v| v == w);
             at.map(|i| i as u32).ok_or_else(|| Refusal::Cut(w.clone()))
         };
-        let read = ClauseRead {
+        let mut read = ClauseRead {
             version: VERSION,
+            semantics: crate::clause_read::SEMANTICS.into(),
             text: crate::spell::SENTENCES_1.into(),
             width: vocab.len() + 1,
             unknown: crate::spell::unknown_row(vocab),
@@ -64,8 +65,12 @@ impl Parent {
             clause: request.clause.iter().map(unfitted).collect(),
             word: unfitted(&request.word),
             data: Self::words(vocab, request, cancel)?.into(),
-            rows: crate::lexical::Rows::of(vocab).into(),
+            rows: Default::default(),
         };
+        // the rows of the composition the read joins, through the one resolver
+        let mut joint = sections.clone();
+        joint.clauses = Some(read.clone());
+        read.rows = joint.rows_for(vocab)?;
         read.check(vocab.len() + 1).map_err(session)?;
         let composition =
             Composition::from_sections(sections.clone(), vocab).map_err(Refusal::Session)?;

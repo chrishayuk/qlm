@@ -10,9 +10,9 @@
 //! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / scale)`.
 use super::gate::{Input, Position};
 use super::{ReadError, NAME};
-use crate::compose::form_edit::detached_form;
 use crate::cycle::selection::Branches;
 use crate::cycle::{Operator, Output, Physical};
+use crate::lexical::detached_form;
 use crate::lexical::{form_of, Rows, Unresolved};
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};
@@ -88,7 +88,8 @@ pub struct Reuse {
     /// Each outcome's surprise in nats in the statistics text (a checkpoint array).
     #[serde(skip)]
     pub rarity: Vec<f64>,
-    /// The outcome each form names (from the width alone).
+    /// The outcome each form names: a cache of the frozen model, built through the resolver when the sections are
+    /// loaded ([`crate::sections::Sections::attach_rows`]). Not part of the policy, so not compared.
     #[serde(skip)]
     pub rows: Arc<Rows>,
 }
@@ -247,7 +248,6 @@ impl Reuse {
         self.check_policy()?;
         if width != self.width
             || self.rarity.len() != width
-            || self.rows.len() != width
             || self
                 .rarity
                 .iter()
@@ -352,10 +352,12 @@ impl Reuse {
         }
         let distinct_words = uses.len();
         let mut candidates = Vec::with_capacity(uses.len());
+        let rows = (self.rows.checked(self.width))
+            .ok_or("the reuse read has no row index of its composition")?;
         for (form, u) in uses {
             // a spelled word has a form but no vocabulary row: the base gives it no probability to raise, so its
             // uses are reported with those whose word is not known
-            let Some(word) = self.rows.row(g, form) else {
+            let Some(word) = rows.row(g, form) else {
                 if g.surface(form)
                     .is_none_or(|text| g.model_ref(form) != Some(crate::lexical::word_name(text)))
                 {
@@ -467,7 +469,7 @@ impl Operator for Reuse {
 mod tests;
 
 /// Reals travel as their shortest exact decimal string.
-mod decimal {
+pub(crate) mod decimal {
     use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
     pub fn serialize<S: Serializer>(x: &f64, s: S) -> Result<S::Ok, S::Error> {
         format!("{x:?}").serialize(s)

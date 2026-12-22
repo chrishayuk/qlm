@@ -16,7 +16,7 @@ use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::{form_of, Rows, Unresolved};
 use crate::occurrence::reuse::{declared, Weighted};
 use crate::occurrence::ReadError;
-pub use condition::STRENGTHS;
+pub use condition::{strengths_valid, Conditions, Predicate, Real, MAX_PREDICATES};
 pub use contribution::{Contribution, Evidence};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
@@ -97,7 +97,7 @@ impl SelectedRead {
 
     pub fn check(&self, width: usize) -> Result<(), ReadError> {
         self.check_policy()?;
-        if width != self.width || self.rows.len() != width {
+        if width != self.width {
             return Err("invalid selected read width".into());
         }
         Ok(())
@@ -105,7 +105,11 @@ impl SelectedRead {
 
     fn word_of(&self, g: &Graph, token: NodeId) -> Result<Option<u32>, ReadError> {
         match form_of(g, token) {
-            Ok(form) => Ok(self.rows.row(g, form)),
+            Ok(form) => {
+                let rows = (self.rows.checked(self.width))
+                    .ok_or("the selected read has no row index of its composition")?;
+                Ok(rows.row(g, form))
+            }
             Err(Unresolved::NoForm(_)) => Ok(None),
             Err(e) => Err(ReadError::Identity(e)),
         }

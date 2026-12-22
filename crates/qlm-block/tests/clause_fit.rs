@@ -319,6 +319,36 @@ fn refusals(r: &Request, fitted: (PathBuf, String), role: &impl Fn(&str) -> Spli
     assert!(matches!(small, Refusal::Fit(_)));
     let short = refused(&|r| r.longest = 1);
     assert!(matches!(short, Refusal::Fit(_)));
+    // a section fitted under clause-read/1 (it records no semantics) is refused, typed, never run as a writer; so is
+    // one that names another semantics
+    let manifest = || sha256_hex(&std::fs::read(fitted.0.join("manifest.json")).unwrap());
+    let before = manifest();
+    let saved = Checkpoint::open(&fitted.0).unwrap();
+    for recorded in [None, Some("clause-read/1")] {
+        let mut old = saved.clone();
+        let section = old.manifest["config"]["clause_read"]
+            .as_object_mut()
+            .unwrap();
+        match recorded {
+            None => drop(section.remove("semantics")),
+            Some(s) => drop(section.insert("semantics".into(), json!(s))),
+        }
+        match Sections::from_checkpoint(&old) {
+            Err(qlm_format::Error::Native(qlm_format::NativeRefusal::FittedUnder {
+                section,
+                recorded: r,
+                runs,
+            })) => {
+                assert_eq!(section, qlm_block::clause_read::NAME);
+                assert_eq!(r.as_deref(), recorded);
+                assert_eq!(runs, qlm_block::clause_read::SEMANTICS);
+            }
+            other => panic!("not refused as fitted under other semantics: {other:?}"),
+        }
+    }
+    assert!(Sections::from_checkpoint(&saved).is_ok());
+    // the refusal reads the section and writes nothing
+    assert_eq!(manifest(), before);
     let again = request(fitted.0, fitted.1, role);
     let twice = fit(again, &|| false, &|_, _| ()).err().unwrap();
     assert!(matches!(twice, Refusal::Composition(_)));
@@ -459,6 +489,11 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
                 minimum: 1,
                 charge: 0.,
                 penalties: vec![1.],
+                // supplied model data, kept by the section beside the fitted cells
+                conditions: serde_json::from_value(json!({"origin": "supplied",
+                    "strengths": ["0.0", "0.5", "1.0", "2.0"],
+                    "predicates": [{"eligible_mass": {"at_least": "0.1"}}, "weights_vary"]}))
+                .unwrap(),
             };
         }
         assert!(acquire(req, &|| false).is_err());

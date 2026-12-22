@@ -92,6 +92,13 @@ pub enum NativeRefusal {
     UnreadPolicy(&'static str),
     /// A value format 3 does not admit for an admitted key (named by the engine).
     Unadmitted(&'static str),
+    /// A section that does not record the semantics it was fitted under, or records one this engine does not run: it
+    /// is refused, never run under another meaning (`section`, and the semantics this engine runs, `runs`).
+    FittedUnder {
+        section: &'static str,
+        recorded: Option<String>,
+        runs: &'static str,
+    },
 }
 
 impl std::fmt::Display for NativeRefusal {
@@ -151,6 +158,15 @@ impl std::fmt::Display for NativeRefusal {
                 "config.{POLICIES}.{k} is declared, and no read consumes it: null until its read is wired"
             ),
             Self::Unadmitted(what) => write!(f, "{what} is not admitted to a v{v} checkpoint"),
+            Self::FittedUnder {
+                section,
+                recorded: Some(r),
+                runs,
+            } => write!(f, "config.{section} was fitted under {r}; this engine runs {runs} only"),
+            Self::FittedUnder { section, runs, .. } => write!(
+                f,
+                "config.{section} does not record the semantics it was fitted under (it predates {runs}); this engine runs {runs} only"
+            ),
             Self::UndeclaredKey(k) => write!(
                 f,
                 "config.{k} is required in a v{v} checkpoint (an older format let it default)"

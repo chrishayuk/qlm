@@ -1,15 +1,19 @@
 //! Optional log evidence over an existing vocabulary. The caller supplies sorted,
 //! unique outcome IDs with finite positive weights, after resolving witnesses.
-use super::{ReadError, Weighted};
+use super::{Conditions, ReadError, Weighted};
 use crate::cycle::selection::Reduction;
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Evidence {
     Additive,
-    /// Seven pre-observation flags index the acquired strength codes.
-    Conditional([[u8; 16]; 8]),
+    /// A fitted strength code for each cell of supplied conditions ([`Conditions`]): `cells[k]` names the strength
+    /// applied in cell `k`.
+    Conditional {
+        conditions: Conditions,
+        cells: Vec<u8>,
+    },
 }
 pub type Contribution = Weighted<Evidence>;
 impl Contribution {
@@ -26,12 +30,13 @@ impl Contribution {
             && self.scale == 1.
             && match &self.evidence {
                 Evidence::Additive => true,
-                Evidence::Conditional(table) => {
+                Evidence::Conditional { conditions, cells } => {
                     self.weight == 1.
-                        && table
+                        && conditions.valid()
+                        && cells.len() == conditions.cells()
+                        && cells
                             .iter()
-                            .flatten()
-                            .all(|&x| usize::from(x) < super::STRENGTHS.len())
+                            .all(|&x| usize::from(x) < conditions.strengths.len())
                 }
             }
     }

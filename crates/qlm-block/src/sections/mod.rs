@@ -509,7 +509,39 @@ impl Sections {
             composition::read(v, v1, &mut s)?;
         }
         s.check()?;
+        s.attach_rows(&ck.vocab)?;
         Ok(s)
+    }
+
+    /// Give each read that turns a form into an outcome the row index of `vocab` (its words and END), made once through
+    /// the one resolver (`Lexicon::of_id`). It is a cache of the frozen model, rebuilt at every load and never saved.
+    /// Two rows that resolve to one form are refused.
+    /// The row index of `vocab` under these sections' lexicon (the one [`Self::attach_rows`] gives).
+    pub fn rows_for(&self, vocab: &[String]) -> Result<std::sync::Arc<crate::lexical::Rows>> {
+        let refused = |e: String| Error::Format(format!("the row index: {e}"));
+        let lexicon = crate::lexical::Lexicon::for_sections(vocab, self)
+            .map_err(|e| refused(e.to_string()))?;
+        let rows = crate::lexical::Rows::of(&lexicon, vocab.len() + 1)
+            .map_err(|e| refused(e.to_string()))?;
+        Ok(std::sync::Arc::new(rows))
+    }
+
+    pub fn attach_rows(&mut self, vocab: &[String]) -> Result<()> {
+        let reuse = matches!(self.occurrences, Some(crate::occurrence::Form::Reuse(_)));
+        if !reuse && self.clauses.is_none() && self.selected.is_none() {
+            return Ok(());
+        }
+        let rows = self.rows_for(vocab)?;
+        if let Some(crate::occurrence::Form::Reuse(r)) = &mut self.occurrences {
+            r.rows = rows.clone();
+        }
+        if let Some(r) = &mut self.clauses {
+            r.rows = rows.clone();
+        }
+        if let Some(r) = &mut self.selected {
+            r.rows = rows;
+        }
+        Ok(())
     }
 
     /// The provenance of section `name` (`provenance.sections.<name>`), if recorded.

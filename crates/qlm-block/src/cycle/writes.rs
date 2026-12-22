@@ -34,7 +34,6 @@ use super::identity::{
     PENDING_SCOPE_KINDS,
 };
 use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
-use crate::compose::form_edit::DETACHED;
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
 use crate::lexical::{LexicalIdentity, RESERVED};
 use crate::slots::versions::{
@@ -413,9 +412,7 @@ pub fn apply_operator_writes(
             GraphWrite::Form(_) => true,
             GraphWrite::Edge { relation: name, .. }
             | GraphWrite::RemoveEdges { relation: name, .. }
-            | GraphWrite::Attr { name, .. } => {
-                RESERVED.contains(&name.as_str()) || name == DETACHED
-            }
+            | GraphWrite::Attr { name, .. } => RESERVED.contains(&name.as_str()),
             _ => false,
         };
         if lexical {

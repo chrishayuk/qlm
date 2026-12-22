@@ -68,7 +68,7 @@ pub const DERIVED_TYPES: [&str; 44] = [
     crate::lexical::CAUSE,
     // the form an identity edit took from an occurrence. Its writer puts the FORM edge back on every replayed push, so
     // that relation alone among the derived ones carries a logged intervention, which replay re-applies
-    crate::compose::form_edit::DETACHED,
+    crate::lexical::DETACHED,
     // the cycle's read state (crate::quantity::graph::QuantityTypes, crate::cycle::REJECTED)
     quantity::SENTENCE,
     quantity::POSITION,
