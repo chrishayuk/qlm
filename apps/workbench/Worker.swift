@@ -1,6 +1,11 @@
 import Foundation
 import CryptoKit
 
+// The engine executable bundled with the app. Only this executable ever runs.
+enum BundledEngine {
+    static var executable: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/qlm") }
+}
+
 enum PreviewLimits {
     static let responseTimeout: TimeInterval = 15
     // Reading a checkpoint can take much longer than answering from it.
@@ -220,26 +225,6 @@ actor Worker {
         }
     }
 
-    func predict(_ text:String, removing:[Int]?) throws -> DEL4Read {
-        guard text.utf8.count <= PreviewLimits.promptBytes else { throw RPCError(message:"Use at most \(PreviewLimits.promptBytes) bytes.") }
-        _ = try start()
-        var params:[String:Any] = ["prompt":text,"distribution":true,"max_tokens":1]
-        let intact: DEL4Read.Row = try request("model.run",params)
-        guard let pair = removing else { return try DEL4Read.display(intact, intact.distribution) }
-        let rows = intact.distribution.evidence.tokens
-        guard pair.count == 2, pair.allSatisfy({ rows.indices.contains($0) && rows[$0].count == 2 }) else {
-            throw RPCError(message:"Invalid occurrence handle.")
-        }
-        let a = rows[pair[0]][0], b = rows[pair[1]][0]
-        let matches = intact.distribution.links.filter { $0.count == 3 && $0[1] == a && $0[2] == b }
-        guard matches.count == 1 else { throw RPCError(message:"Ambiguous or absent link.") }
-        let change:[String:Any] = ["source":a,"old":b,"new":NSNull()]
-        params["edits"] = [["distance":matches[0][0],"changes":[change]]]
-        let edited: DEL4Read.Row = try request("model.run",params)
-        guard edited.interventions?.count == 1, let d = edited.interventions?.first,
-              !d.links.contains(matches[0]) else { throw RPCError(message:"Edit not applied.") }
-        return try DEL4Read.display(edited,d)
-    }
 }
 
 // Only the bundled executable runs. A local directory supplies data, never code.

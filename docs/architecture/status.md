@@ -86,7 +86,7 @@ identity, history or acquisition gap.
 | U7 | Engine | Replace magic stage names, type strings, fixed capacities, sentinels and manual link enumeration with shared definitions. Add an address and verify replay still covers it. |
 | U8 | Crate owners | Split oversized modules and long write, cycle and admission functions by responsibility. Compare behaviour, inventory and file sizes after each change. |
 | W1 | Workbench | Keep one tracked app. Build from clean sources, obtain owner confirmation before retiring private copies and remove patch-script dependencies. |
-| W2 | Workbench | Verify capability routing across profiles and reject unsupported views independently of the display name. |
+| W2 | Workbench | Route Chat's views by the capabilities the served engine reports (`/qlm/v1/capabilities` and the run row), never by a checkpoint's display name. Refuse a view the engine does not report, and test it with a served checkpoint lacking that capability. |
 | W3 | Workbench | Use Rust tokenisation, decoding and choices. Check case variants, ties, missing candidates, END and other spellings against CLI. |
 | W4 | Delivery | Verify model, worker, configuration, population and scorer hashes. Refuse substitutions and incomparable runs, including misleading weight aliases. |
 | W5 | Workbench | Verify request IDs, timeout, cancellation and atomic archives. Simulate stale responses and incomplete runs. Show unavailable metrics as unavailable. |
