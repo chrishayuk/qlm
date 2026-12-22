@@ -30,6 +30,9 @@ pub const FORM: &str = "count_and_recency";
 const PER_TOKEN: usize = 8;
 /// Nodes the read traverses per Token: the Token, its form, its sentence and its predecessor.
 const NODES_PER_TOKEN: u64 = 4;
+/// Values held per Token only when the runs are read: its symbol in the sequence, its place among its form's
+/// witnesses, and (at most one form per Token) a run's length, end flag and witness.
+const RUN_PER_TOKEN: usize = 5;
 
 /// What a candidate's uses in the document say about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -59,7 +62,8 @@ pub enum Path {
     CopyRun,
     RunCrossesEnd,
     /// The same two values taken from the next candidate in the document's form order: a control that keeps each
-    /// position's runs but breaks their tie to the witness.
+    /// position's runs but breaks their tie to the witness. Forms are in node order, so this is a fixed, structured
+    /// reassignment (a long run goes to a neighbouring form), not a random one; with one form it is the form's own run.
     CopyRunShifted,
     RunCrossesEndShifted,
 }
@@ -361,8 +365,7 @@ impl Reuse {
     }
 
     fn held_per_token(&self) -> u64 {
-        // a run's length and its end flag for each form, at most one form per Token
-        let runs = if self.reads_runs() { 2 } else { 0 };
+        let runs = if self.reads_runs() { RUN_PER_TOKEN } else { 0 };
         (PER_TOKEN + self.paths.len() + runs) as u64
     }
 
@@ -422,7 +425,13 @@ impl Reuse {
             return Err("reuse row or rarity width".into());
         }
         let tokens = self.sequence(g)?;
-        let symbols: Vec<Symbol> = tokens.iter().map(|t| t.1).collect();
+        // the sequence and the witnesses' places are kept only for a policy that reads the runs
+        let reads_runs = self.reads_runs();
+        let symbols: Vec<Symbol> = if reads_runs {
+            tokens.iter().map(|t| t.1).collect()
+        } else {
+            vec![]
+        };
         let mut uses: BTreeMap<NodeId, Uses> = BTreeMap::new();
         let mut unresolved = vec![];
         let mut at = Pending {
@@ -440,7 +449,9 @@ impl Reuse {
                 Symbol::Word(word) => {
                     let u = uses.entry(word).or_default();
                     u.nodes.push(node);
-                    u.at.push(i);
+                    if reads_runs {
+                        u.at.push(i);
+                    }
                     u.last = i;
                     u.sentence = at.sentence;
                 }
@@ -450,7 +461,7 @@ impl Reuse {
         let mut candidates = Vec::with_capacity(uses.len());
         // the copy runs, only when the policy reads them: in the form order, so the control's "next" is fixed by the
         // graph
-        let runs: Vec<Run> = if let (true, Some(limit)) = (self.reads_runs(), self.run_limit) {
+        let runs: Vec<Run> = if let (true, Some(limit)) = (reads_runs, self.run_limit) {
             let of = |u: &Uses| Run::of(&symbols, (&u.nodes, &u.at), limit);
             uses.values().map(of).collect()
         } else {
@@ -565,7 +576,12 @@ impl Operator for Reuse {
         })
     }
     fn work(&self) -> u64 {
-        (self.max_tokens * (1 + self.paths.len()) + 2 * self.width) as u64
+        // tracing a run back compares at most run_limit Tokens for each witness, at most one witness per Token
+        let trace = match (self.reads_runs(), self.run_limit) {
+            (true, Some(limit)) => self.max_tokens * limit.min(self.max_tokens),
+            _ => 0,
+        };
+        (self.max_tokens * (1 + self.paths.len()) + 2 * self.width + trace) as u64
     }
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;

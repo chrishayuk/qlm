@@ -393,7 +393,16 @@ fn the_runs_need_a_caller_budget_and_only_where_they_are_read() {
     // a policy without runs is spelled as before, and holds no more per Token
     let v = serde_json::to_value(read(&[(Path::SameSentence, 1.0)])).unwrap();
     assert!(v.get("run_limit").is_none());
-    // a run's length and end flag per form are held beside the path values
-    assert_eq!(runs(16).held_per_token(), (PER_TOKEN + 4 + 2) as u64);
+    // the sequence, the witnesses' places and a run per form are held beside the path values, only when read
+    assert_eq!(
+        runs(16).held_per_token(),
+        (PER_TOKEN + 4 + RUN_PER_TOKEN) as u64
+    );
     assert_eq!(plain.held_per_token(), (PER_TOKEN + 1) as u64);
+    // the trace-back is declared work: at most run_limit comparisons per witness, one witness per Token
+    let (a, b) = (runs(4), runs(8));
+    assert_eq!(b.work() - a.work(), (16 * (8 - 4)) as u64);
+    let mut capped = runs(64);
+    capped.run_limit = Some(64);
+    assert_eq!(capped.work() - runs(16).work(), 0);
 }
