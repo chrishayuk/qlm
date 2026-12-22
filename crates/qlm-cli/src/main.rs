@@ -18,9 +18,6 @@
 mod acquire;
 mod block;
 mod fit;
-mod fit_clauses;
-mod fit_reuse;
-mod fit_selected;
 mod interrupt;
 mod pull;
 mod run;
@@ -163,7 +160,9 @@ qlm: local Rust model execution and acquisition
   qlm rpc CKPT --max-tokens N                 JSON-RPC 2.0 over stdio
   qlm serve --model CKPT --port PORT --max-tokens N   loopback HTTP
   qlm acquire CORPUS OUT LEDGER CREATED MAX_DOCS MAX_TOKENS MAX_PATHS MAX_TRIALS MAX_RULES MAX_POSITIONS MAX_SYMBOLS MAX_BYTES
-  qlm fit REQUEST OUT PROGRESS CREATED        fit a base model (REQUEST --plan: check the sources only)
+  qlm fit REQUEST OUT PROGRESS CREATED        fit a base model, recount one (\"parent\"), or fit a composed read
+                                              over one (\"task\": reuse_read, clause_read or selected_read);
+                                              REQUEST --plan: check the sources only
   qlm source-check MAX_BYTES                  UTF-8 round trip
 
 Historical demonstrations (the closed WG-001 experiment; not the delivered QLM model or its inference):
@@ -203,9 +202,6 @@ fn main() {
         Some("story") => block::story::main(&args[1..]),
         Some("acquire") => acquire::main(&args[1..]),
         Some("fit") => fit::main(&args[1..]),
-        Some("fit-selected") => fit_selected::main(&args[1..]),
-        Some("fit-clauses") => fit_clauses::main(&args[1..]),
-        Some("fit-reuse") => fit_reuse::main(&args[1..]),
         Some("rpc" | "serve") => qlm_server::start(&args).unwrap_or_else(|e| fail(&e)),
         Some("run") => run::main(&args[1..]),
         Some("source-check") => source::main(&args[1..]),

@@ -272,10 +272,16 @@ fn a_stop_names_the_stage_it_reached() {
     let stopped = Task::new(request.as_bytes(), &|| true).err();
     assert!(matches!(stopped, Some(Refusal::Cancelled(Stage::Corpus))));
     for stop in [Stage::ExactMemory, Stage::Mixture] {
-        let reached = std::cell::Cell::new(false);
+        // the cancel check is shared with a fit's worker threads, so it is atomic
+        let reached = std::sync::atomic::AtomicBool::new(false);
         let task = Task::new(request.as_bytes(), &|| false).unwrap();
-        let note = |stage, _| reached.set(reached.get() || stage == stop);
-        let result = task.fit(&|| reached.get(), &note);
+        let relaxed = std::sync::atomic::Ordering::Relaxed;
+        let note = |stage, _| {
+            if stage == stop {
+                reached.store(true, relaxed)
+            }
+        };
+        let result = task.fit(&|| reached.load(relaxed), &note);
         assert!(matches!(result.err(), Some(Refusal::Cancelled(s)) if s == stop));
     }
 }

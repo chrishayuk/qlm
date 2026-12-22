@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+pub mod composed;
 mod exact;
 pub mod parent;
 pub mod prepared;
@@ -56,6 +57,10 @@ pub enum Stage {
     ExactMemory,
     Readout,
     Mixture,
+    /// A step of a composed read's fit ([`composed`]).
+    ReuseRead(crate::fit::reuse::Step),
+    ClauseRead(crate::fit::clauses::Step),
+    SelectedRead,
 }
 
 impl Stage {
@@ -68,6 +73,11 @@ impl Stage {
             Self::ExactMemory => "exact_memory",
             Self::Readout => "readout",
             Self::Mixture => "mixture",
+            Self::ReuseRead(crate::fit::reuse::Step::Gate) => "reuse_read.gate",
+            Self::ReuseRead(crate::fit::reuse::Step::Words) => "reuse_read.words",
+            Self::ClauseRead(crate::fit::clauses::Step::Clause) => "clause_read.clause",
+            Self::ClauseRead(crate::fit::clauses::Step::Word) => "clause_read.word",
+            Self::SelectedRead => "selected_read",
         }
     }
 }

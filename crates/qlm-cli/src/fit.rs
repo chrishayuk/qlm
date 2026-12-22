@@ -1,5 +1,6 @@
-//! Fit a base model from prepared text, or count a finished one's exact memory again from another text. The request file
-//! declares which, with every source, setting and budget.
+//! Fit a base model from prepared text, count a finished one's exact memory again from another text, or fit a composed
+//! read (the reuse, clause or selected read) over a finished one. The request file declares which, with every source,
+//! setting and budget.
 use crate::interrupt;
 use qlm_api::base::{Event, Product, Refusal, Stage, Task};
 use qlm_block::sections::EntryPoint;
@@ -101,7 +102,7 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
         stages: vec![],
         error: None,
     });
-    let model = || -> Result<(Value, String), Stopped> {
+    let model = || -> Result<(Value, String, Option<Value>), Stopped> {
         let task = Task::new(request, &interrupt::requested)?;
         let corpus = task.summary();
         let row = json!({"event": "done", "result": corpus.clone()});
@@ -111,7 +112,10 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
         let by = match fitted {
             Product::Base(_) => EntryPoint::FitCommand,
             Product::Recount(_) => EntryPoint::RecountCommand,
+            // recorded by the task itself
+            Product::Composed(_) => EntryPoint::FitCommand,
         };
+        let report = fitted.report();
         let id = fitted.save(out, by, engine.clone(), created)?;
         drop(fitted);
         // the model that was written, as a later process will read it
@@ -119,10 +123,10 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
             event: "refused",
             reason: format!("{e:?}"),
         })?;
-        Ok((corpus, id))
+        Ok((corpus, id, report))
     }();
     let mut log = log.into_inner();
-    let (corpus, id) = match model {
+    let (corpus, id, report) = match model {
         Ok(done) => done,
         Err(e) => {
             log.line("fit", json!({"event": e.event, "reason": e.reason}));
@@ -134,7 +138,7 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
     println!(
         "{}",
         json!({"checkpoint_id": id, "engine": engine, "corpus": corpus, "stages": log.stages,
-            "progress_error": lost})
+            "result": report, "progress_error": lost})
     );
     Ok(())
 }
