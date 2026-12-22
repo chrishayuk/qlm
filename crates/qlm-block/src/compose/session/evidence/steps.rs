@@ -166,13 +166,9 @@ pub(super) fn observe(
         StepOperator::MaskEvidence(_) => add(Family::MaskEvidence, Value::Null, None),
         StepOperator::Spell(_) => add(Family::Spell, Value::Null, None),
         StepOperator::Occurrences(read) => {
-            let mut paths = Vec::new();
-            check(Family::Other, read.predict(g, input, |w| paths.push(w))?)?;
-            add(
-                Family::Other,
-                json!({"paths":paths}),
-                Some(crate::occurrence::NAME),
-            );
+            let (row, terms) = read.evidence(g, input)?;
+            check(Family::Other, row)?;
+            add(Family::Other, terms, Some(crate::occurrence::NAME));
         }
         StepOperator::Other(_) => add(Family::Other, Value::Null, None),
     }

@@ -74,8 +74,11 @@ impl TextLayer {
                     return Err("invalid occurrence text layer".into());
                 }
                 read.check_vocab(&vocab)?;
-                let mut layer = Self::closed_named(vocab, &read.text)?;
-                layer.unk = None;
+                let mut layer = Self::closed_named(vocab, read.text())?;
+                // the rule form binds each new surface; the reuse form leaves one unresolved, on the unknown row
+                if read.rules().is_some() {
+                    layer.unk = None;
+                }
                 if layer.name == Self::DOCUMENT_1 {
                     layer.shared = layer.id(crate::occurrence::RESIDUAL);
                 }

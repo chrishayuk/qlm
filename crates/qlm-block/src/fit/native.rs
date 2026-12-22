@@ -188,7 +188,7 @@ fn walk(
     Ok(())
 }
 
-fn minimize(
+pub(super) fn minimize(
     mut x: Vec<f64>,
     limits: Limits,
     positions: usize,

@@ -38,8 +38,10 @@ pub const FORM_STATE: &str = "lexical.state";
 const IN_USE: u64 = 0;
 /// The attribute of a Token written without a form: why its word had no identity ([`cause`]).
 pub const CAUSE: &str = "lexical.unresolved";
+/// The relation from an occurrence to the form an identity edit took from it ([`link_writes`]). No read addresses it.
+pub const DETACHED: &str = "lexical.detached";
 /// The graph names only this module writes: no other writer, in Rust or Python, may use one.
-pub const RESERVED: [&str; 3] = [FORM, FORM_STATE, CAUSE];
+pub const RESERVED: [&str; 4] = [FORM, FORM_STATE, CAUSE, DETACHED];
 /// The domains of the content names.
 const WORD_DOMAIN: &str = "qlm-lexical-word/1";
 const END_DOMAIN: &str = "qlm-lexical-end/1";
@@ -78,6 +80,11 @@ impl LexicalIdentity {
     pub(crate) fn surface(&self) -> Option<&str> {
         self.surface.as_deref()
     }
+    /// A surface no text layer has checked.
+    #[cfg(test)]
+    pub(crate) fn unchecked_surface(word: &str) -> Self {
+        Self::word(word)
+    }
     fn is_of(&self, g: &Graph, form: NodeId) -> bool {
         g.model_ref(form) == Some(self.name) && g.surface(form) == self.surface()
     }
@@ -100,6 +107,55 @@ pub fn row_name(id: u32) -> ModelRef {
     let mut h = ContentHasher::new(ROW_DOMAIN);
     h.n(id.into());
     ModelRef(h.finish().bytes())
+}
+
+/// Which row of the frozen model each form names: the resolver's answer ([`Lexicon::of_id`]) for every row, indexed
+/// once by the form's name. A reader turns a form into an outcome with it and resolves nothing a second way. A word
+/// outside the vocabulary (a spelled one) names no row.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rows {
+    width: usize,
+    by_name: std::collections::BTreeMap<ModelRef, u32>,
+}
+
+/// Two rows of one model resolve to one form: a reader could not say which outcome the form is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedForm {
+    pub rows: [u32; 2],
+}
+
+impl std::fmt::Display for SharedForm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let [a, b] = self.rows;
+        write!(f, "rows {a} and {b} resolve to one form")
+    }
+}
+
+impl std::error::Error for SharedForm {}
+
+impl Rows {
+    /// The index of the `width` rows of a model (its words and END) under `lexicon`. A row without an identity (the
+    /// shared unknown row) names no form.
+    pub fn of(lexicon: &Lexicon, width: usize) -> Result<Self, SharedForm> {
+        let mut by_name = std::collections::BTreeMap::new();
+        for id in 0..width as u32 {
+            let Ok(word) = lexicon.of_id(id) else {
+                continue;
+            };
+            if let Some(first) = by_name.insert(word.name(), id) {
+                return Err(SharedForm { rows: [first, id] });
+            }
+        }
+        Ok(Self { width, by_name })
+    }
+    /// How many rows the index was made for.
+    pub fn width(&self) -> usize {
+        self.width
+    }
+    /// The row `form` names; none for a word outside the vocabulary.
+    pub fn row(&self, g: &Graph, form: NodeId) -> Option<u32> {
+        self.by_name.get(&g.model_ref(form)?).copied()
+    }
 }
 
 /// How a session resolves the words it writes: the checkpoint's text layer, or the row ids alone where a
@@ -543,3 +599,50 @@ pub fn write_occurrence(
 #[cfg(test)]
 #[path = "lexical_tests.rs"]
 mod tests;
+
+/// The form an identity edit took from Token `token` ([`link_writes`]).
+pub fn detached_form(g: &Graph, token: NodeId) -> Option<NodeId> {
+    let edges = g.edges(token, g.types.get(DETACHED)?);
+    edges.first().map(|e| e.dst)
+}
+
+/// Why an identity edit has nothing to move. Nothing was written.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LinkRefusal {
+    /// The occurrence has no identity to take away.
+    Unresolved(Unresolved),
+    /// The occurrence was not detached, so there is nothing to give back.
+    NotDetached(NodeId),
+}
+
+/// The writes of an identity edit: `token`'s edge to its form moves from [`FORM`] to [`DETACHED`] (`attached`
+/// false) or back. The graph itself holds which form the occurrence had, so only that form can be given back; naming
+/// another word is a Token edit. This module is the only writer of either relation.
+pub(crate) fn link_writes(
+    g: &Graph,
+    token: NodeId,
+    attached: bool,
+) -> Result<Vec<GraphWrite>, LinkRefusal> {
+    let (form, from, to) = if attached {
+        let form = detached_form(g, token).ok_or(LinkRefusal::NotDetached(token))?;
+        (form, DETACHED, FORM)
+    } else {
+        (
+            form_of(g, token).map_err(LinkRefusal::Unresolved)?,
+            FORM,
+            DETACHED,
+        )
+    };
+    Ok(vec![
+        GraphWrite::RemoveEdges {
+            from: Place::Node(token),
+            relation: from.into(),
+        },
+        GraphWrite::Edge {
+            from: Place::Node(token),
+            relation: to.into(),
+            to: Place::Node(form),
+            weight: 1.0,
+        },
+    ])
+}

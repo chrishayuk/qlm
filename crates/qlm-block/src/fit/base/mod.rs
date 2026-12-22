@@ -44,10 +44,9 @@ pub use request::Request;
 pub use task::{Product, Task};
 
 use exact::Heldout;
-use record::{
-    config, decimals, outcome, policies, recorded, table, MEMORY_DOCUMENTS, READOUT_ROWS, WRITER,
-};
-use request::Split;
+use record::{config, policies, recorded, table, MEMORY_DOCUMENTS, READOUT_ROWS, WRITER};
+pub(in crate::fit) use record::{decimals, outcome};
+pub use request::Split;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -57,9 +56,19 @@ pub enum Stage {
     ExactMemory,
     Readout,
     Mixture,
+    /// A reuse read's gate and its choice of word ([`crate::fit::reuse::Step`]).
+    ReuseGate,
+    ReuseWords,
 }
 
 impl Stage {
+    /// The stage of a reuse read's step.
+    pub fn of(step: crate::fit::reuse::Step) -> Self {
+        match step {
+            crate::fit::reuse::Step::Gate => Self::ReuseGate,
+            crate::fit::reuse::Step::Words => Self::ReuseWords,
+        }
+    }
     /// The stage as refusals and the progress log name it.
     pub fn name(self) -> &'static str {
         match self {
@@ -69,6 +78,8 @@ impl Stage {
             Self::ExactMemory => "exact_memory",
             Self::Readout => "readout",
             Self::Mixture => "mixture",
+            Self::ReuseGate => "reuse_gate",
+            Self::ReuseWords => "reuse_words",
         }
     }
 }

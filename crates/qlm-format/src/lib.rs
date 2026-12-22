@@ -61,6 +61,12 @@ pub enum Error {
     Format(String),
     /// A version 3 (native) checkpoint's own rules refused it ([`native::NativeRefusal`]).
     Native(native::NativeRefusal),
+    /// The checkpoint at `path` requires features this engine does not implement
+    /// ([`Checkpoint::check_requires`]).
+    Unsupported {
+        path: PathBuf,
+        missing: Vec<String>,
+    },
 }
 
 impl fmt::Display for Error {
@@ -69,6 +75,11 @@ impl fmt::Display for Error {
             Error::Io(p, e) => write!(f, "{}: {e}", p.display()),
             Error::Format(s) => write!(f, "{s}"),
             Error::Native(r) => write!(f, "{r}"),
+            Error::Unsupported { path, missing } => write!(
+                f,
+                "{}: requires {missing:?}, which this engine ({ENGINE_REVISION}) does not implement",
+                path.display()
+            ),
         }
     }
 }

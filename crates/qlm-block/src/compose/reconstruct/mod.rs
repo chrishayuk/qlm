@@ -106,6 +106,8 @@ pub enum LoggedEdit {
     SlotClear { key: u32, class: u32 },
     /// The control edge from Token `from` to Token `to` ([`super::control_edit`]).
     ControlEdge { from: LogicalKey, to: LogicalKey },
+    /// Token `token` lost its word identity, or got it back ([`super::form_edit`]).
+    FormLink { token: LogicalKey, attached: bool },
     OccurrenceLinks {
         distance: usize,
         changes: Vec<crate::occurrence::Change<LogicalKey>>,
@@ -125,6 +127,7 @@ impl LoggedEdit {
             LoggedEdit::SlotClear { .. } => k::SLOT_CLEAR,
             LoggedEdit::OccurrenceLinks { .. } => k::OCCURRENCE_LINKS,
             LoggedEdit::ControlEdge { .. } => k::CONTROL_EDGE,
+            LoggedEdit::FormLink { .. } => k::FORM_LINK,
         }
     }
 }
@@ -266,6 +269,10 @@ pub(super) fn request_of(
         LoggedEdit::ControlEdge { from, to } => GraphEditRequest::ControlEdge {
             from: node(from)?,
             to: node(to)?,
+        },
+        LoggedEdit::FormLink { token, attached } => GraphEditRequest::FormLink {
+            token: node(token)?,
+            attached: *attached,
         },
     }))
 }

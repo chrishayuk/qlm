@@ -25,6 +25,8 @@ pub enum Refusal {
     Memory(DocumentError),
     Fit(Stage, native::Refusal),
     Format(qlm_format::Error),
+    /// A reuse-read fit's own refusal.
+    Reuse(super::super::reuse::Refusal),
 }
 
 impl std::fmt::Display for Refusal {
@@ -42,6 +44,7 @@ impl std::fmt::Display for Refusal {
             Self::Memory(e) => write!(f, "exact memory: {e}"),
             Self::Fit(stage, e) => write!(f, "{}: {e:?}", stage.name()),
             Self::Format(e) => write!(f, "{e}"),
+            Self::Reuse(e) => write!(f, "reuse read: {e}"),
         }
     }
 }

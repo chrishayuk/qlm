@@ -81,7 +81,7 @@ impl Engine {
         info["api"] = json!(VERSION);
         info["max_edits"] = json!(MAX_EDITS);
         info["max_tokens"] = json!(self.model.max_tokens);
-        info["capabilities"] = json!({"generation":true,"position_evidence":true,"occurrence_links":self.model.occurrences.is_some()});
+        info["capabilities"] = json!({"generation":true,"position_evidence":true,"occurrence_links":self.model.occurrences.as_ref().is_some_and(|f| f.rules().is_some()),"identity_links":self.model.occurrences.as_ref().is_some_and(|f| f.rules().is_none())});
         info
     }
     pub fn generate(&self, request: Generate) -> Result<Value, Refusal> {

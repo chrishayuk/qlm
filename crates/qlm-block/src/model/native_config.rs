@@ -98,7 +98,7 @@ fn check_read_content(name: &str, v: &Value) -> Result<()> {
     let at = |k: &str| v.get(k);
     match name {
         crate::occurrence::NAME => {
-            crate::occurrence::Read::admitted(v, qlm_format::VERSION_NATIVE, None)?;
+            crate::occurrence::Form::admitted(v, qlm_format::VERSION_NATIVE, None)?;
         }
         n if n == crate::sections::NATIVE_READS[1] => {
             match at("exact") {

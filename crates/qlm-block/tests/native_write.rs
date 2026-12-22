@@ -337,6 +337,20 @@ fn the_loaders_refuse_a_read_section_in_format_3() {
         &|c| c["a_future_read"] = json!({}),
         NativeRefusal::UnknownKey("a_future_read".into()),
     );
+    // a feature this engine does not implement at all (the clause read, before it is ported): refused by each
+    // loader, typed, by name; nothing is read past the refusal
+    let mut clause = ck.clone();
+    clause.manifest["config"]["requires"] = json!(["clause-read/1"]);
+    match Model::from_checkpoint(&clause) {
+        Err(Error::Unsupported { missing, .. }) => assert_eq!(missing, ["clause-read/1"]),
+        other => panic!("clause-read/1: {:?}", other.map(|_| ())),
+    }
+    match Sections::from_checkpoint(&clause) {
+        Err(Error::Native(r)) => {
+            assert_eq!(r, NativeRefusal::UnadmittedFeature("clause-read/1".into()))
+        }
+        other => panic!("clause-read/1: {:?}", other.map(|_| ())),
+    }
     loads(
         &|c| c[POLICIES]["retention"] = json!({"max_nodes": 7}),
         NativeRefusal::UnreadPolicy("retention"),
@@ -608,7 +622,7 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
     let fit = fit_on(&model, &upstream, doc, limits, &|| false, &mut |_| true).unwrap();
     assert!(!fit.read.policy.rules.is_empty());
     let mut joint = upstream.clone();
-    joint.occurrences = Some(fit.read.clone());
+    joint.occurrences = Some(fit.read.clone().into());
     joint.composition.push(CompositionStage::Occurrences);
     let mut reversed = joint.clone();
     reversed.composition.reverse();

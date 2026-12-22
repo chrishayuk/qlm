@@ -260,10 +260,10 @@ impl Checkpoint {
         if missing.is_empty() {
             Ok(())
         } else {
-            bad(format!(
-                "{}: requires {missing:?}, which this engine ({ENGINE_REVISION}) does not implement",
-                self.path.display()
-            ))
+            Err(Error::Unsupported {
+                path: self.path.clone(),
+                missing,
+            })
         }
     }
 }

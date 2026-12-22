@@ -47,6 +47,7 @@ mod document;
 pub mod edit_request;
 pub mod edit_route;
 mod evidence;
+pub mod form_edit;
 mod generate;
 pub mod graph_edit;
 mod numeric;

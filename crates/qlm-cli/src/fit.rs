@@ -110,7 +110,7 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
         let fitted = task.fit(&interrupt::requested, &observe)?;
         let by = match fitted {
             Product::Base(_) => EntryPoint::FitCommand,
-            Product::Recount(_) => EntryPoint::RecountCommand,
+            Product::Recount(_) | Product::Reuse(_) => EntryPoint::RecountCommand,
         };
         let id = fitted.save(out, by, engine.clone(), created)?;
         drop(fitted);

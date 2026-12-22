@@ -219,7 +219,7 @@ pub fn refuse_reads(steps: &[PlacedStep], offset: usize) -> Result<(), Placement
 /// The operator of a placed step: model data, shared by the sessions.
 #[derive(Clone)]
 pub enum StepOperator {
-    Occurrences(Arc<crate::occurrence::Read>),
+    Occurrences(Arc<crate::occurrence::Form>),
     EvidenceRead(Arc<crate::evidence_read::EvidenceRead>),
     CopyRead(Arc<crate::copy_read::CopyRead>),
     ExactMix(Arc<crate::exact::ExactMixStep>),
@@ -267,7 +267,7 @@ impl StepOperator {
             StepOperator::Slots(r) => &**r,
             StepOperator::Spell(r) => &**r,
             StepOperator::Numeric(r) => &**r,
-            StepOperator::Occurrences(r) => &**r,
+            StepOperator::Occurrences(r) => r.operator(),
             StepOperator::Other(r) => &**r,
         }
     }

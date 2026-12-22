@@ -67,6 +67,7 @@ impl Composition {
                 CompositionStage::Occurrences => {
                     let read = occurrences.as_ref().ok_or("missing occurrence policy")?;
                     read.check_vocab(vocab)?;
+                    let read = read.with_rows(&lexicon)?;
                     data.order = super::order_of(
                         stages.len(),
                         [(
@@ -88,7 +89,7 @@ impl Composition {
                                     }
                                 },
                                 to: "prediction/occurrence".into(),
-                                op: StepOperator::Occurrences(Arc::new(read.clone())),
+                                op: StepOperator::Occurrences(Arc::new(read)),
                             },
                         )],
                     )?;

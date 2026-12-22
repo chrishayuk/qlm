@@ -4,6 +4,8 @@ pub mod rpc;
 pub use qlm_block::fit::base;
 /// Typed acquisition retains the engine's caller budgets, cancellation and ledger callback.
 pub use qlm_block::fit::occurrence as acquisition;
+/// Fitting the count-and-recency read over a saved checkpoint.
+pub use qlm_block::fit::reuse;
 pub use rpc::{Engine, Refusal, VERSION};
 /// Greedy continuation of one literal prompt. The checkpoint owns text encoding.
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -25,7 +27,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub struct Loaded {
-    occurrences: Option<qlm_block::occurrence::Read>,
+    occurrences: Option<qlm_block::occurrence::Form>,
     model: Arc<Model>,
     composition: Composition,
     text: TextLayer,
@@ -146,11 +148,12 @@ impl Loaded {
         let bound = self
             .occurrences
             .as_ref()
+            .and_then(|form| form.rules())
             .map(|read| read.bind_prefix(&self.model, &self.text, &prompt))
             .transpose()?
             .flatten()
             .map(|b| Loaded {
-                occurrences: Some(b.read),
+                occurrences: Some(b.read.into()),
                 model: Arc::new(b.model),
                 composition: b.composition,
                 text: b.text,
@@ -197,6 +200,10 @@ impl Loaded {
                     }
                     row["vocab"] = json!(runtime.text.vocab());
                     row["links"] = json!(read.links(&s.document().graph())?);
+                    let identities = read.identities(&s.document().graph())?;
+                    row["identity_links"] = (identities.into_iter())
+                        .map(|(token, form, attached)| json!({"token": token, "form": form, "attached": attached}))
+                        .collect();
                     row["replay_equal"] = json!(true);
                 }
                 Ok(row)
@@ -218,6 +225,12 @@ impl Loaded {
                         E::ControlEdge {
                             from: get("from")?,
                             to: get("to")?,
+                        }
+                    } else if obj.contains_key("attached") {
+                        E::FormLink {
+                            token: get("token")?,
+                            attached: field(obj, "attached", Value::as_bool)?
+                                .ok_or("invalid edit")?,
                         }
                     } else {
                         E::OccurrenceLinks {

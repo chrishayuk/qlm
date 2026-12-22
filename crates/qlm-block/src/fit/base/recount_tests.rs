@@ -40,15 +40,18 @@ fn a_memory_that_cannot_be_replaced_says_why() {
     );
     let mut above = sections();
     above.composition.push(CompositionStage::Occurrences);
-    above.occurrences = Some(Read {
-        version: 1,
-        text: SENTENCES_1.into(),
-        weights: WEIGHTS,
-        policy: Policy::default(),
-        max_tokens: 8,
-        max_paths: 8,
-        width: 4,
-    });
+    above.occurrences = Some(
+        Read {
+            version: 1,
+            text: SENTENCES_1.into(),
+            weights: WEIGHTS,
+            policy: Policy::default(),
+            max_tokens: 8,
+            max_paths: 8,
+            width: 4,
+        }
+        .into(),
+    );
     let stages = vec!["exact_memory", crate::occurrence::NAME];
     assert_eq!(refusal(&above), Some(Fixed::Composition(stages)));
     let mut gated = sections();

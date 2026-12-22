@@ -26,7 +26,7 @@ pub(super) fn policies() -> Value {
 }
 
 /// Reals as exact decimal strings: a hashed manifest holds no floats.
-pub(super) fn decimals(v: Value) -> Value {
+pub(in crate::fit) fn decimals(v: Value) -> Value {
     match v {
         Value::Number(n) if n.is_f64() => Value::String(n.to_string()),
         Value::Array(a) => a.into_iter().map(decimals).collect(),
@@ -43,7 +43,7 @@ pub(super) fn table(m: &Matrix) -> Array {
     Array::new(vec![m.rows(), m.cols()], m.data().to_vec())
 }
 
-pub(super) fn outcome(e: &Estimate) -> Value {
+pub(in crate::fit) fn outcome(e: &Estimate) -> Value {
     json!({
         "converged": e.criterion.converged(), "criterion": e.criterion, "iterations": e.iterations,
         "objective": e.loss, "gradient_inf": e.gradient_inf, "positions": e.positions, "end_targets": e.ends,
