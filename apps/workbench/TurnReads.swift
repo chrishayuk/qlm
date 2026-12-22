@@ -156,8 +156,7 @@ struct LinkEffect {
     let ids: [Int]
     let text: String
 
-    init(turn: LocalTurn, pointer: ReadPointer, answer: [String:Any]) throws {
-        let row = try RunRow(answer)
+    init(turn: LocalTurn, pointer: ReadPointer, row: RunRow) throws {
         let before = row.logProbs
         guard let link = pointer.link, let rows = row.interventions, rows.count == 1,
               let after = rows[0]["log_probs"] as? [Double], after.count == before.count,
@@ -192,7 +191,7 @@ struct TurnStep: Identifiable {
 }
 
 extension Worker {
-    func step(_ index: Int, of turn: LocalTurn) throws -> TurnStep {
+    func step(_ index: Int, of turn: LocalTurn) async throws -> TurnStep {
         guard let local, turn.ids.indices.contains(index) else { throw RPCError(message:"No such token in this reply.") }
         let label = turn.vocabulary.label
         func object(_ method: String, _ params: [String:Any]) throws -> [String:Any] {
@@ -220,7 +219,7 @@ extension Worker {
         guard prefix.utf8.count <= PreviewLimits.promptBytes else { return TurnStep(id:index,label:name,reads:reads,basis:nil) }
         // Each token uses one random number, so the rest of the reply starts at its own.
         let rest = turn.sampling.map { Sampling(temperature:$0.temperature,seed:$0.seed,skip:$0.skip + index) }
-        let rerun = try object("model.run",Sampling.request(prefix,limit:turn.limit - index,ends:left,sampling:rest))
+        let rerun = try await run(Sampling.request(prefix,limit:turn.limit - index,ends:left,sampling:rest)).raw
         let basis = try LocalTurn(input:turn.input,prompt:prefix,limit:turn.limit - index,ends:left,sampling:rest,model:local,answer:rerun)
         let same = basis.promptIDs == turn.promptIDs + earlier && basis.ids == Array(turn.ids[index...])
             && basis.end == turn.end && basis.words == turn.words
@@ -230,14 +229,10 @@ extension Worker {
         return TurnStep(id:index,label:name,reads:basis.reads,basis:basis)
     }
 
-    func removing(_ pointer: ReadPointer, from turn: LocalTurn) throws -> LinkEffect {
+    func removing(_ pointer: ReadPointer, from turn: LocalTurn) async throws -> LinkEffect {
         guard let link = pointer.link else { throw RPCError(message:"This read has no removable link.") }
-        _ = try start()
         var params = Sampling.request(turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling)
         params["edits"] = [link.edit]
-        let data = try exchange("model.run",params)
-        guard let envelope = try JSONSerialization.jsonObject(with:data) as? [String:Any],
-              let answer = envelope["result"] as? [String:Any] else { throw RPCError(message:"Missing engine result.") }
-        return try LinkEffect(turn:turn,pointer:pointer,answer:answer)
+        return try LinkEffect(turn:turn,pointer:pointer,row:await run(params))
     }
 }
