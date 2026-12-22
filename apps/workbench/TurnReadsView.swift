@@ -104,7 +104,7 @@ struct TurnReadsView: View {
                         .foregroundStyle(c.before == c.after ? .primary : ice)
                 }
             }.monospacedDigit()
-            Text(verbatim:"Rest of the reply without the link: " + (e.ids.first == end ? "〈end〉" : e.text.debugDescription))
+            Text(verbatim:"Rest of the reply without the link: " + (e.ids.first == end ? Vocabulary.endLabel : e.text.debugDescription))
             Text("A temporary run on a fresh graph. The turn is unchanged.").font(.caption).foregroundStyle(.secondary)
         }.padding(10).background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:8))
     }

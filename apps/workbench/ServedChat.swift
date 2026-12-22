@@ -3,32 +3,22 @@ import Foundation
 // Turns one /qlm/v1/run row into what Chat shows. Every word, probability and read comes from
 // the row. A label the engine did not send and the app cannot read locally is shown as #ID.
 enum ServedReply {
-    static func frame(_ row: [String:Any], turn: Int, words local: [String]?, ms: Double) throws -> Frame {
-        guard let ids = row["ids"] as? [Int], let text = row["text"] as? String,
-              let dist = row["distribution"] as? [String:Any], let logs = dist["log_probs"] as? [Double],
-              ids.allSatisfy({ logs.indices.contains($0) }) else {
-            throw RPCError(message:"The engine's reply has no generation or distribution.")
-        }
-        let words = dist["vocab"] as? [String] ?? local
-        let end = words?.count
-        func label(_ id: Int) -> String {
-            if id == end { return "〈end〉" }
-            if let words, words.indices.contains(id) { return words[id] }
-            return "#\(id)"
-        }
+    static func frame(_ row: RunRow, turn: Int, words local: [String]?, ms: Double) throws -> Frame {
+        let ids = row.ids, logs = row.logProbs
+        let vocabulary = row.vocabulary(local:local)
+        let words = vocabulary.words, end = vocabulary.end
+        let label = vocabulary.label
         let keep = end.map { e in ids.allSatisfy { $0 <= e } && logs.indices.contains(e) ? e + 1 : logs.count } ?? logs.count
         let predictions = logs.prefix(keep).enumerated().map { Score(label:label($0.offset),p:exp($0.element)) }
         // The engine writes each END as a line break.
-        let shown = text.components(separatedBy:"\n").joined(separator:end == nil ? "\n" : "〈end〉\n")
-            .trimmingCharacters(in:.newlines)
+        let shown = end == nil ? row.text.trimmingCharacters(in:.newlines) : vocabulary.marked(row.text)
         let answer = shown.isEmpty ? (ids.first.map(label) ?? "") : shown
         var nodes = [Vertex](), highlights = Set<Int>(), lines = [String]()
-        if let graph = dist["evidence"] as? [String:Any] {
+        if let graph = row.evidence {
             for (i,t) in ((graph["tokens"] as? [[Int]]) ?? []).enumerated() where t.count == 2 {
                 nodes.append(Vertex(id:i,label:label(t[1]),kind:"token",origin:"Graph node #\(t[0])",status:"Observed",editable:false))
             }
-            if let words, let reads = try? TurnReads(evidence:graph,links:dist["links"] as? [[Int]],
-                                                       identities:dist["identity_links"] as? [[String:Any]],words:words,end:words.count) {
+            if words != nil, let reads = try? TurnReads(evidence:graph,links:row.links,identities:row.identityLinks,vocabulary:vocabulary) {
                 let index = Dictionary(((graph["tokens"] as? [[Int]]) ?? []).enumerated().map { ($0.element[0],$0.offset) },uniquingKeysWith:{ a,_ in a })
                 for read in reads.reads {
                     lines.append(read.name + " · " + read.measure + (read.note.isEmpty ? "" : " · " + read.note))

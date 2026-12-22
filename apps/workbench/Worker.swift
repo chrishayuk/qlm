@@ -329,8 +329,7 @@ struct LocalTurn: Identifiable {
     let end: Int
 
     static func prompt(history: [LocalTurn], input: String) -> String {
-        guard let last = history.last else { return input }
-        return [last.prompt,last.text,input].filter { !$0.isEmpty }.joined(separator:"\n")
+        TranscriptPrompt.next(previousPrompt:history.last?.prompt,previousReply:history.last?.text,input:input)
     }
 
     static func canonical(_ object: Any) throws -> Data {
@@ -339,23 +338,19 @@ struct LocalTurn: Identifiable {
 
     // Rust writes each END as a line break. Name them, so an early or empty ending stays visible.
     var marked: String {
-        let pieces = text.components(separatedBy:"\n")
-        guard pieces.count - 1 == ids.filter({ $0 == end }).count else { return text }
-        return pieces.joined(separator:"〈end〉\n").trimmingCharacters(in:.newlines)
+        guard text.components(separatedBy:"\n").count - 1 == ids.filter({ $0 == end }).count else { return text }
+        return vocabulary.marked(text)
     }
+    var vocabulary: Vocabulary { Vocabulary(sent:nil,local:words,localEnd:end) }
     // The first token closed the sentence that was typed, and one END was allowed.
     var closedInput: Bool { firstEnd && ids.count == 1 && ends == 1 }
 
     init(input: String, prompt: String, limit: Int, ends: Int, sampling: Sampling? = nil, model: LocalCheckpoint,
          answer: [String:Any]) throws {
-        if let error = answer["error"] as? String { throw RPCError(message:error) }
-        guard let ids = answer["ids"] as? [Int], ids.count <= limit,
-              (limit == 0 || !ids.isEmpty),
-              let text = answer["text"] as? String, let encoded = answer["prompt_ids"] as? [Int],
-              let dist = answer["distribution"] as? [String:Any],
-              let logs = dist["log_probs"] as? [Double], logs.indices.contains(model.end),
-              ids.allSatisfy({ logs.indices.contains($0) }),
-              let graph = dist["evidence"] as? [String:Any] else {
+        let row = try RunRow(answer)
+        let ids = row.ids, text = row.text, logs = row.logProbs
+        guard ids.count <= limit, limit == 0 || !ids.isEmpty, let encoded = row.promptIDs,
+              logs.indices.contains(model.end), let graph = row.evidence else {
             throw RPCError(message:"Missing generation or graph evidence.")
         }
         self.input = input
@@ -368,8 +363,9 @@ struct LocalTurn: Identifiable {
         promptIDs = encoded
         // Occurrence readers can extend the vocabulary for this document.
         // Spelling IDs can follow END, so distribution length alone is insufficient.
-        let vocabulary = dist["vocab"] as? [String]
-        let end = vocabulary?.count ?? model.end
+        let vocabulary = row.vocab
+        let labels = row.vocabulary(local:model.words,localEnd:model.end)
+        let end = labels.end ?? model.end
         guard logs.indices.contains(end) else { throw RPCError(message:"Missing END position.") }
         firstEnd = ids.first == end
         stopped = ids.last == end && ids.filter { $0 == end }.count == ends
@@ -379,13 +375,10 @@ struct LocalTurn: Identifiable {
         distribution = try Self.canonical(logs)
         distributionDigest = Data(SHA256.hash(data:distribution))
         // Display only. The engine has already chosen its output.
-        let names = vocabulary ?? model.words
-        words = names
+        words = labels.words ?? model.words
         self.end = end
-        reads = try TurnReads(evidence:graph,links:dist["links"] as? [[Int]],identities:dist["identity_links"] as? [[String:Any]],words:names,end:end)
-        func outcome(_ id: Int) -> Outcome {
-            Outcome(id:id,label:id == end ? "〈end〉" : names.indices.contains(id) ? names[id] : "#\(id)",p:exp(logs[id]))
-        }
+        reads = try TurnReads(evidence:graph,links:row.links,identities:row.identityLinks,vocabulary:labels)
+        func outcome(_ id: Int) -> Outcome { Outcome(id:id,label:labels.label(id),p:exp(logs[id])) }
         chosen = ids.first.map(outcome)
         top = logs.indices.sorted { (logs[$0],$1) > (logs[$1],$0) }.prefix(5).map(outcome)
         var payload = answer

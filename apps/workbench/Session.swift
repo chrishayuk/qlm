@@ -188,7 +188,7 @@ struct ModelProfile: Decodable {
     private var raw: [Int:String] = [:]
     private var prompts: [Int:String] = [:]
     // The HTTP request in flight. Stop cancels it.
-    private var request: Task<[String:Any],Error>?
+    private var request: Task<RunRow,Error>?
     init(server: EngineServer) { self.server = server }
     func park() { stop() }
     func stop() {
@@ -221,8 +221,8 @@ struct ModelProfile: Decodable {
     private func served(_ a: Action, turn: Int, server: EngineServer) async throws {
         guard a.mode == "Continue" else { throw RPCError(message:"Only messages can be sent to the engine.") }
         let nonce = revision
-        let earlier = turn > 0 ? [prompts[turn-1], raw[turn-1]].compactMap { $0 } : []
-        let prompt = (earlier + [a.text]).filter { !$0.isEmpty }.joined(separator:"\n")
+        let prompt = TranscriptPrompt.next(previousPrompt:turn > 0 ? prompts[turn-1] : nil,
+                                           previousReply:turn > 0 ? raw[turn-1] : nil,input:a.text)
         guard prompt.utf8.count <= PreviewLimits.promptBytes else {
             throw RPCError(message:"This conversation is over \(PreviewLimits.promptBytes) bytes. Start a new chat.")
         }
@@ -234,7 +234,7 @@ struct ModelProfile: Decodable {
         request = nil
         let frame = try ServedReply.frame(row,turn:turn,words:server.words,
                                           ms:(ProcessInfo.processInfo.systemUptime-start)*1000)
-        raw[turn] = row["text"] as? String ?? ""
+        raw[turn] = row.text
         prompts[turn] = prompt
         frames.append(frame)
         cursor = frames.count-1

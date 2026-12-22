@@ -49,8 +49,8 @@ struct TurnReads {
     let unavailable: [String]
     let removable: Bool
 
-    init(evidence: [String:Any], links: [[Int]]?, identities: [[String:Any]]? = nil, words: [String], end: Int) throws {
-        func label(_ id: Int) -> String { id == end ? "〈end〉" : words.indices.contains(id) ? words[id] : "#\(id)" }
+    init(evidence: [String:Any], links: [[Int]]?, identities: [[String:Any]]? = nil, vocabulary: Vocabulary) throws {
+        let label = vocabulary.label
         let bad = RPCError(message:"Unreadable engine evidence.")
         guard let tokens = evidence["tokens"] as? [[Int]], tokens.allSatisfy({ $0.count == 2 }),
               let decisions = evidence["decisions"] as? [[String:Any]],
@@ -156,17 +156,16 @@ struct LinkEffect {
     let ids: [Int]
     let text: String
 
-    init(turn: LocalTurn, pointer: ReadPointer, words: [String], end: Int, answer: [String:Any]) throws {
-        if let error = answer["error"] as? String { throw RPCError(message:error) }
-        guard let link = pointer.link, let intact = answer["distribution"] as? [String:Any],
-              let before = intact["log_probs"] as? [Double],
-              let rows = answer["interventions"] as? [[String:Any]], rows.count == 1,
+    init(turn: LocalTurn, pointer: ReadPointer, answer: [String:Any]) throws {
+        let row = try RunRow(answer)
+        let before = row.logProbs
+        guard let link = pointer.link, let rows = row.interventions, rows.count == 1,
               let after = rows[0]["log_probs"] as? [Double], after.count == before.count,
               rows[0]["replay_equal"] as? Bool == true,
-              link.confirmed(rows[0]),
-              let ids = answer["ids"] as? [Int], let text = answer["text"] as? String else {
+              link.confirmed(rows[0]) else {
             throw RPCError(message:"The engine did not confirm the removal.")
         }
+        let ids = row.ids, text = row.text
         guard Data(SHA256.hash(data:try LocalTurn.canonical(before))) == turn.distributionDigest else {
             throw RPCError(message:"The original prediction was not reproduced, so the comparison is not shown.")
         }
@@ -178,7 +177,7 @@ struct LinkEffect {
         self.ids = ids
         self.text = text
         changes = shown.map { id in
-            Change(id:id,label:id == end ? "〈end〉" : words.indices.contains(id) ? words[id] : "#\(id)",before:exp(before[id]),after:exp(after[id]))
+            Change(id:id,label:turn.vocabulary.label(id),before:exp(before[id]),after:exp(after[id]))
         }
     }
 }
@@ -195,7 +194,7 @@ struct TurnStep: Identifiable {
 extension Worker {
     func step(_ index: Int, of turn: LocalTurn) throws -> TurnStep {
         guard let local, turn.ids.indices.contains(index) else { throw RPCError(message:"No such token in this reply.") }
-        func label(_ id: Int) -> String { id == turn.end ? "〈end〉" : turn.words.indices.contains(id) ? turn.words[id] : "#\(id)" }
+        let label = turn.vocabulary.label
         func object(_ method: String, _ params: [String:Any]) throws -> [String:Any] {
             guard let reply = try JSONSerialization.jsonObject(with:try exchange(method,params)) as? [String:Any],
                   let result = reply["result"] as? [String:Any] else { throw RPCError(message:"Missing engine result.") }
@@ -213,7 +212,7 @@ extension Worker {
         let again = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling,model:local,answer:answer)
         guard again.digest == turn.digest else { throw RPCError(message:"The turn was not reproduced, so its later tokens are not shown.") }
         let evidence = try object("graph.explain",["session":session,"position":turn.promptIDs.count + index])
-        let reads = try TurnReads(evidence:evidence,links:nil,words:turn.words,end:turn.end)
+        let reads = try TurnReads(evidence:evidence,links:nil,vocabulary:turn.vocabulary)
 
         let earlier = Array(turn.ids[..<index])
         let prefix = ([turn.prompt] + earlier.map { $0 == turn.end ? "\n" : label($0) }).joined(separator:" ")
@@ -239,6 +238,6 @@ extension Worker {
         let data = try exchange("model.run",params)
         guard let envelope = try JSONSerialization.jsonObject(with:data) as? [String:Any],
               let answer = envelope["result"] as? [String:Any] else { throw RPCError(message:"Missing engine result.") }
-        return try LinkEffect(turn:turn,pointer:pointer,words:turn.words,end:turn.end,answer:answer)
+        return try LinkEffect(turn:turn,pointer:pointer,answer:answer)
     }
 }

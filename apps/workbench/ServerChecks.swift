@@ -92,11 +92,11 @@ import Foundation
             let data = try await worker.exchange("model.run",Sampling.request(prompt,limit:limit,ends:1,sampling:nil))
             guard let envelope = try JSONSerialization.jsonObject(with:data) as? [String:Any],
                   let stdio = envelope["result"] as? [String:Any] else { throw RPCError(message:"No stdio row.") }
-            guard try LocalTurn.canonical(http) == LocalTurn.canonical(stdio) else {
+            guard try LocalTurn.canonical(http.raw) == LocalTurn.canonical(stdio) else {
                 throw RPCError(message:"HTTP and stdio rows differ for: " + prompt)
             }
             let frame = try ServedReply.frame(http,turn:0,words:server.words,ms:0)
-            guard frame.generatedID == (http["ids"] as? [Int])?.first, !frame.answer.isEmpty else {
+            guard frame.generatedID == http.ids.first, !frame.answer.isEmpty else {
                 throw RPCError(message:"Chat cannot show the reply to: " + prompt)
             }
             print("PASS same row over HTTP and stdio · " + prompt.prefix(24) + " → " + frame.answer.prefix(40))
