@@ -189,7 +189,7 @@ fn token_edit_err(
         E::UnstampedId { node, .. } => (UnstampedId::new_err(text), Some((node, None)), None),
         E::UnknownEpoch { .. } => (UnknownEpoch::new_err(text), None, None),
         E::Unkeyed { node } => (GraphEditRefused::new_err(text), now(node), None),
-        E::Occurrence(_) => (GraphEditRefused::new_err(text), None, None),
+        E::Occurrence(_) | E::Selects(_) => (GraphEditRefused::new_err(text), None, None),
         E::Control(c) => {
             use b::compose::control_edit::ControlEditError as C;
             match c {
@@ -198,6 +198,14 @@ fn token_edit_err(
                 C::Duplicate { from, .. } => (GraphEditRefused::new_err(text), now(from), None),
                 C::RegionOpen => (RegionOpenEdit::new_err(text), None, None),
                 C::Write(_) => (GraphEditRefused::new_err(text), None, None),
+            }
+        }
+        E::Form(f) => {
+            use b::compose::form_edit::FormEditError as F;
+            match f {
+                F::NotDetached(n) => (GraphEditRefused::new_err(text), now(n), None),
+                F::RegionOpen => (RegionOpenEdit::new_err(text), None, None),
+                F::Unresolved(_) | F::Write(_) => (GraphEditRefused::new_err(text), None, None),
             }
         }
         E::NoTokenGraph | E::Route(_) | E::Mention(_) | E::Slot(_) => {

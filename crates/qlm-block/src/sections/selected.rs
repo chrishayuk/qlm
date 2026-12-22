@@ -1,0 +1,83 @@
+//! `config.selected_read`: the policy of [`crate::selected_read::SelectedRead`]. It has no arrays.
+use crate::lexical::Rows;
+use crate::selected_read::SelectedRead;
+use qlm_format::{Checkpoint, Error, NativeRefusal, Result};
+use serde_json::Value;
+
+pub(crate) fn invalid() -> Error {
+    Error::Native(NativeRefusal::Unadmitted(
+        "config.selected_read: invalid policy",
+    ))
+}
+
+pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<SelectedRead> {
+    let mut read = SelectedRead::header(v).ok_or_else(invalid)?;
+    read.rows = Rows::of(&ck.vocab).into();
+    read.check(ck.vocab.len() + 1).map_err(|_| invalid())?;
+    Ok(read)
+}
+
+pub(super) fn to_section(read: &SelectedRead, vocab: &[String]) -> Result<Value> {
+    read.check(vocab.len() + 1).map_err(|_| invalid())?;
+    serde_json::to_value(read).map_err(|e| Error::Format(e.to_string()))
+}
+
+/// Writes `parent` (a native checkpoint with the clause read) with `read` added as its last stage, and returns the
+/// new checkpoint's id. `fit` is recorded as the read's provenance (its sources, settings and result). EXPERIMENT
+/// (the composition run of 21 Dec 2026).
+pub fn write_selected(
+    parent: &qlm_format::Checkpoint,
+    read: crate::selected_read::SelectedRead,
+    fit: serde_json::Value,
+    engine: String,
+    out: &std::path::Path,
+    created: &str,
+) -> qlm_format::Result<String> {
+    use qlm_format::native::{HASH_POPULATION, POLICIES};
+    use serde_json::{json, Value};
+    let sections = super::Sections::from_checkpoint(parent)?;
+    if sections.clauses.is_none() || sections.selected.is_some() {
+        return super::fields::bad("the selected read is written over a clause read, once");
+    }
+    let recorded = |keys: &[&str]| {
+        let mut v = parent.manifest.get("provenance");
+        for k in keys {
+            v = v.and_then(|v| v.get(k));
+        }
+        v.cloned()
+    };
+    let (Some(Value::Object(old)), Some(population), Some(policies)) = (
+        recorded(&["sections"]),
+        recorded(&["hashes", HASH_POPULATION]),
+        parent.config(POLICIES).cloned(),
+    ) else {
+        return super::fields::bad("it is not a native checkpoint");
+    };
+    let mut provenance: std::collections::BTreeMap<String, Value> = old.into_iter().collect();
+    provenance.insert(
+        crate::selected_read::NAME.into(),
+        json!({"writer": concat!("qlm-block/sections/selected ", env!("CARGO_PKG_VERSION")),
+            "sources": fit["sources"], "parent": parent.id, "experiment": true, "fit": fit}),
+    );
+    let mut joint = sections.clone();
+    joint.selected = Some(read);
+    joint.composition.push(super::CompositionStage::Selected);
+    let model = super::NativeModel::of_checkpoint(parent, &sections)?;
+    let hashes = qlm_format::NativeHashes {
+        engine,
+        population: qlm_format::sha256_hex(
+            json!([population, fit["sources"]]).to_string().as_bytes(),
+        ),
+    };
+    super::write_native(
+        &model,
+        &joint,
+        policies,
+        &provenance,
+        &[],
+        &hashes,
+        crate::sections::EntryPoint::CompositionExperiment,
+        out,
+        created,
+    )
+}

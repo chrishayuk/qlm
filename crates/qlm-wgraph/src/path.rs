@@ -1,0 +1,123 @@
+//! **A weighted path**: from a node, follow named relations in order and multiply the weights of the edges taken.
+//! A node reached by several paths gets their sum. The relation names are data, so any writer of weighted edges is
+//! read the same way. A relation not declared on the graph has no edges: nothing is reached.
+use crate::address::{checked_scores, sorted};
+use crate::basics::NodeId;
+use crate::policies::ReadAddress;
+use crate::{Address, Graph, StateError};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WeightedPath {
+    /// The relations followed, in order (none: the start itself, with weight 1).
+    pub relations: Vec<String>,
+}
+
+impl WeightedPath {
+    pub fn new(relations: &[&str]) -> Self {
+        WeightedPath {
+            relations: relations.iter().map(|r| r.to_string()).collect(),
+        }
+    }
+}
+
+impl ReadAddress for WeightedPath {
+    /// The nodes the path reaches from `from`, each with the sum over its paths of the product of their weights,
+    /// highest first. A negative edge weight is refused (`StateError::Weight`); the graph refuses a non-finite one.
+    fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
+        let mut at = vec![(from, 1.0)];
+        for name in &self.relations {
+            let Some(rel) = g.types.get(name) else {
+                return Ok(vec![]);
+            };
+            let mut next = vec![];
+            for (n, w) in at {
+                for e in g.edges(n, rel) {
+                    if !e.weight.is_finite() || e.weight < 0.0 {
+                        return Err(StateError::Weight);
+                    }
+                    next.push((e.dst, w * e.weight));
+                }
+            }
+            at = sorted(next);
+        }
+        checked_scores(at)
+    }
+}
+
+impl Address for WeightedPath {
+    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
+        self.scores(g, from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+
+    fn graph() -> (Graph, Vec<NodeId>) {
+        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 16,
+            max_edges: 8,
+            max_dense_values: 0,
+        });
+        (0..3).for_each(|w| g.add(w));
+        let t = g.token_nodes().to_vec();
+        let prov = Provenance {
+            mode: Mode::Statistical,
+            by: None,
+            op: String::new(),
+        };
+        let a = g.add_node(NodeKind::Clause, prov.clone()).unwrap();
+        let b = g.add_node(NodeKind::Clause, prov).unwrap();
+        let (sel, mem) = (g.types.id("sel"), g.types.id("mem"));
+        g.add_edge(t[2], sel, a, 0.75).unwrap();
+        g.add_edge(t[2], sel, b, 0.25).unwrap();
+        g.add_edge(a, mem, t[0], 1.0).unwrap();
+        g.add_edge(a, mem, t[1], 1.0).unwrap();
+        g.add_edge(b, mem, t[1], 1.0).unwrap();
+        (g, vec![t[0], t[1], t[2], a, b])
+    }
+
+    #[test]
+    fn a_path_multiplies_its_weights_and_sums_its_paths() {
+        let (g, n) = graph();
+        let one = WeightedPath::new(&["sel"]).scores(&g, n[2]).unwrap();
+        assert_eq!(one, vec![(n[3], 0.75), (n[4], 0.25)]);
+        let two = WeightedPath::new(&["sel", "mem"]).scores(&g, n[2]).unwrap();
+        assert_eq!(
+            two,
+            vec![(n[1], 1.0), (n[0], 0.75)],
+            "Token 1 by both clauses"
+        );
+        assert_eq!(
+            WeightedPath::new(&[]).scores(&g, n[2]).unwrap(),
+            vec![(n[2], 1.0)]
+        );
+    }
+
+    #[test]
+    fn an_undeclared_relation_or_a_node_without_edges_reaches_nothing() {
+        let (g, n) = graph();
+        assert!(WeightedPath::new(&["absent"])
+            .scores(&g, n[2])
+            .unwrap()
+            .is_empty());
+        assert!(WeightedPath::new(&["sel"])
+            .scores(&g, n[0])
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn a_negative_weight_is_refused() {
+        let (mut g, n) = graph();
+        let sel = g.types.id("sel");
+        g.add_edge(n[1], sel, n[3], -1.0).unwrap();
+        assert_eq!(
+            WeightedPath::new(&["sel"]).scores(&g, n[1]),
+            Err(StateError::Weight)
+        );
+    }
+}

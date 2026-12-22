@@ -166,12 +166,25 @@ pub(super) fn observe(
         StepOperator::MaskEvidence(_) => add(Family::MaskEvidence, Value::Null, None),
         StepOperator::Spell(_) => add(Family::Spell, Value::Null, None),
         StepOperator::Occurrences(read) => {
-            let mut paths = Vec::new();
-            check(Family::Other, read.predict(g, input, |w| paths.push(w))?)?;
+            let (row, terms) = read.evidence(g, input)?;
+            check(Family::Other, row)?;
+            add(Family::Other, terms, Some(crate::occurrence::NAME));
+        }
+        StepOperator::Clauses(read) => {
+            let (row, terms) = read.evidence(g, input)?;
+            check(Family::Other, row)?;
+            add(Family::Other, terms, Some(crate::clause_read::NAME));
+        }
+        StepOperator::Selected(read) => {
+            check(Family::Other, read.predict(g, input)?)?;
+            let found = read.found(g).map_err(|e| e.to_string())?;
+            let words: Vec<Value> = (found.iter())
+                .map(|(w, s)| serde_json::json!({"word": w, "weight": s}))
+                .collect();
             add(
                 Family::Other,
-                json!({"paths":paths}),
-                Some(crate::occurrence::NAME),
+                serde_json::json!({"form": crate::selected_read::NAME, "words": words}),
+                Some(crate::selected_read::NAME),
             );
         }
         StepOperator::Other(_) => add(Family::Other, Value::Null, None),

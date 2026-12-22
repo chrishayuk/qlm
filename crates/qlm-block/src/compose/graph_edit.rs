@@ -54,8 +54,11 @@ pub mod keys {
     pub const TOKEN_SET: &str = "token_set";
     pub const OCCURRENCE_LINKS: &str = "occurrence_links";
     pub const CONTROL_EDGE: &str = "control_edge";
+    pub const FORM_LINK: &str = "form_link";
+    pub const ATTACHED: &str = "attached";
+    pub const SELECTS: &str = "selects";
     /// Every key and kind, by its Rust name lower-cased (as exported to Python).
-    pub const ALL: [(&str, &str); 21] = [
+    pub const ALL: [(&str, &str); 24] = [
         ("kind", KIND),
         ("provenance", PROVENANCE),
         ("mention", MENTION),
@@ -77,6 +80,9 @@ pub mod keys {
         ("token_set", TOKEN_SET),
         ("occurrence_links", OCCURRENCE_LINKS),
         ("control_edge", CONTROL_EDGE),
+        ("form_link", FORM_LINK),
+        ("attached", ATTACHED),
+        ("selects", SELECTS),
     ];
 }
 
@@ -127,6 +133,13 @@ pub enum GraphEdit {
     TokenSet { node: NodeId, old: u32, new: u32 },
     /// The control edge `from --control.unused--> to` between two Token nodes ([`super::control_edit`]).
     ControlEdge { from: NodeId, to: NodeId },
+    /// The selects edges of Token `token` replaced by `to` ([`super::selects_edit`]).
+    Selects {
+        token: NodeId,
+        to: Vec<(NodeId, f64)>,
+    },
+    /// Token `token` lost its word identity, or has it again ([`super::form_edit`]).
+    FormLink { token: NodeId, attached: bool },
     OccurrenceLinks {
         distance: usize,
         changes: Vec<crate::occurrence::Change<NodeId>>,
@@ -175,6 +188,10 @@ impl GraphEdit {
             }
             GraphEdit::ControlEdge { from, to } => json!({
                 k::KIND: k::CONTROL_EDGE, k::PROVENANCE: PROVENANCE, k::FROM: from, k::TO: to}),
+            GraphEdit::FormLink { token, attached } => json!({
+                k::KIND: k::FORM_LINK, k::PROVENANCE: PROVENANCE, k::NODE: token, k::ATTACHED: attached}),
+            GraphEdit::Selects { token, to } => json!({
+                k::KIND: k::SELECTS, k::PROVENANCE: PROVENANCE, k::NODE: token, k::TO: to}),
         }
     }
 
@@ -196,6 +213,15 @@ impl GraphEdit {
                 .into_iter()
                 .collect(),
             GraphEdit::ControlEdge { from, to } => vec![from, to],
+            GraphEdit::FormLink { token, .. } => vec![token],
+            GraphEdit::Selects { token, ref to } => {
+                let mut n: Vec<NodeId> = std::iter::once(token)
+                    .chain(to.iter().map(|t| t.0))
+                    .collect();
+                n.sort_unstable();
+                n.dedup();
+                n
+            }
         }
     }
 }

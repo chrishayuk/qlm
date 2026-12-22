@@ -224,7 +224,7 @@ fn policies() -> Value {
 }
 fn sections(read: Read) -> Sections {
     Sections {
-        occurrences: Some(read),
+        occurrences: Some(read.into()),
         composition: vec![CompositionStage::Occurrences],
         ..Default::default()
     }

@@ -16,6 +16,7 @@
 //! The readout's objective lives with its forward pass, in [`crate::readout::linear`].
 
 pub mod attention;
+pub mod clauses;
 pub mod embed;
 pub mod hmm;
 pub mod interact;
@@ -23,6 +24,7 @@ mod optim;
 pub mod plan;
 pub mod reads;
 pub mod relevance;
+pub mod reuse;
 pub mod story_read;
 pub mod values;
 

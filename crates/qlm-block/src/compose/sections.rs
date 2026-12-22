@@ -28,7 +28,7 @@ impl Composition {
     /// boost, more than one mask term), the slot stage without its decision rules, or the spell stage
     /// without its section. A composition without the open vocabulary has no unknown token.
     pub fn from_sections(s: Sections, vocab: &[String]) -> Result<Composition, String> {
-        if s.occurrences.is_some() {
+        if s.occurrences.is_some() || s.clauses.is_some() || s.selected.is_some() {
             s.check().map_err(|e| e.to_string())?;
         }
         let v1 = vocab.len() + 1;
@@ -36,6 +36,8 @@ impl Composition {
         let lexicon = Lexicon::for_sections(vocab, &s).map_err(|e| e.to_string())?;
         let Sections {
             occurrences,
+            clauses,
+            selected,
             exact,
             mixture,
             slots,
@@ -58,6 +60,18 @@ impl Composition {
         // per listed stage: how many composed stages there are once it is in place
         let mut placed: Vec<(CompositionStage, usize)> = Vec::new();
         let mut data = ComposeData::default();
+        // the reads of the graph above the stages, each over the row the one before it made
+        let mut reads: Vec<(Option<usize>, PlacedStep)> = Vec::new();
+        let below = |stages: &[StageConfig], reads: &[(Option<usize>, PlacedStep)]| {
+            if let Some((_, read)) = reads.last() {
+                return Ok(read.to.clone());
+            }
+            match stages {
+                [] => Ok(super::STEPS_BASE.into()),
+                [stage @ StageConfig::Exact(_)] => Ok(Self::stage_output(stage.kind())),
+                _ => Err("a read of the graph requires the base or exact stage".to_string()),
+            }
+        };
         let mut cfg_spell = None;
         let mut top = Vec::new();
         let mut exact = exact;
@@ -67,31 +81,44 @@ impl Composition {
                 CompositionStage::Occurrences => {
                     let read = occurrences.as_ref().ok_or("missing occurrence policy")?;
                     read.check_vocab(vocab)?;
-                    data.order = super::order_of(
-                        stages.len(),
-                        [(
-                            Some(stages.len()),
-                            PlacedStep {
-                                rows: false,
-                                reads: vec![],
-                                name: crate::occurrence::NAME.into(),
-                                from: match stages.as_slice() {
-                                    [] => super::STEPS_BASE.into(),
-                                    [stage @ StageConfig::Exact(_)] => {
-                                        Self::stage_output(stage.kind())
-                                    }
-                                    _ => {
-                                        return Err(
-                                            "occurrence read requires the base or exact stage"
-                                                .into(),
-                                        )
-                                    }
-                                },
-                                to: "prediction/occurrence".into(),
-                                op: StepOperator::Occurrences(Arc::new(read.clone())),
-                            },
-                        )],
-                    )?;
+                    let step = PlacedStep {
+                        rows: false,
+                        reads: vec![],
+                        name: crate::occurrence::NAME.into(),
+                        from: below(&stages, &reads)?,
+                        to: "prediction/occurrence".into(),
+                        op: StepOperator::Occurrences(Arc::new(read.clone())),
+                    };
+                    reads.push((Some(stages.len()), step));
+                    data.order = super::order_of(stages.len(), reads.clone())?;
+                }
+                CompositionStage::Clauses => {
+                    let read = clauses.as_ref().ok_or("missing clause policy")?;
+                    read.check_vocab(vocab)?;
+                    let step = PlacedStep {
+                        rows: false,
+                        reads: vec![],
+                        name: crate::clause_read::NAME.into(),
+                        from: below(&stages, &reads)?,
+                        to: "prediction/clause".into(),
+                        op: StepOperator::Clauses(Arc::new(read.clone())),
+                    };
+                    reads.push((Some(stages.len()), step));
+                    data.order = super::order_of(stages.len(), reads.clone())?;
+                }
+                CompositionStage::Selected => {
+                    let read = selected.as_ref().ok_or("missing selected read policy")?;
+                    read.check(v1).map_err(|e| e.to_string())?;
+                    let step = PlacedStep {
+                        rows: false,
+                        reads: vec![],
+                        name: crate::selected_read::NAME.into(),
+                        from: below(&stages, &reads)?,
+                        to: "prediction/selected".into(),
+                        op: StepOperator::Selected(Arc::new(read.clone())),
+                    };
+                    reads.push((Some(stages.len()), step));
+                    data.order = super::order_of(stages.len(), reads.clone())?;
                 }
                 CompositionStage::ExactMemory => {
                     let Some(ExactMix::LogLinear { k_base, w, floor }) =
@@ -366,6 +393,18 @@ impl Composition {
                 s.composition.push(CompositionStage::Occurrences);
                 continue;
             }
+            if let StepOperator::Clauses(r) = &st.op {
+                r.check(self.v1)?;
+                s.clauses = Some((**r).clone());
+                s.composition.push(CompositionStage::Clauses);
+                continue;
+            }
+            if let StepOperator::Selected(r) = &st.op {
+                r.check(self.v1).map_err(|e| e.to_string())?;
+                s.selected = Some((**r).clone());
+                s.composition.push(CompositionStage::Selected);
+                continue;
+            }
             let made = |name: &str| {
                 if name == super::STEPS_BASE {
                     return Ok(StepPlace::Base);
@@ -396,11 +435,23 @@ impl Composition {
                     | StepOperator::Spell(_)
                     | StepOperator::Numeric(_)
                     | StepOperator::Occurrences(_)
+                    | StepOperator::Clauses(_)
+                    | StepOperator::Selected(_)
                     | StepOperator::Other(_) => {
                         return Err("a stage of the composition's order is not a placed step".into())
                     }
                 },
             });
+        }
+        // Distribution reads in data.order run before the vocabulary extension.
+        if s.spell.is_some() && (s.occurrences.is_some() || s.clauses.is_some()) {
+            if let Some(at) = s
+                .composition
+                .iter()
+                .position(|x| *x == CompositionStage::Spell)
+            {
+                s.composition[at..].rotate_left(1);
+            }
         }
         s.capabilities = self.capabilities.as_ref().map(|l| (**l).clone());
         s.execution_contracts = self.execution_contracts().map(|c| (**c).clone());

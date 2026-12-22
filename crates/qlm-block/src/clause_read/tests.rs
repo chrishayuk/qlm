@@ -1,0 +1,491 @@
+use super::*;
+use crate::compose::form_edit::link_form;
+use crate::compose::Document;
+use crate::lexical::{write_occurrence, FormLimits, LexicalIdentity};
+use qlm_wgraph::StateBudgets;
+
+// a small vocabulary: two holders, two things, a linking word, a cut and a full stop
+const ANN: u32 = 0;
+const BEN: u32 = 1;
+const CUP: u32 = 2;
+const HAT: u32 = 3;
+const HAS: u32 = 4;
+const AND: u32 = 5;
+const STOP: u32 = 6;
+const UNKNOWN_ID: u32 = 7;
+const END: u32 = 8;
+const WIDTH: usize = 9;
+
+/// "ann has cup and ben has hat . END ben has": the cut makes two clauses.
+const FACTS: [u32; 11] = [ANN, HAS, CUP, AND, BEN, HAS, HAT, STOP, END, BEN, HAS];
+
+fn read(clause: &[(Evidence, f64)], word: f64) -> ClauseRead {
+    let one = |&(evidence, weight): &(Evidence, f64)| Weighted {
+        evidence,
+        scale: 1.0,
+        weight,
+    };
+    let is = |f: &dyn Fn(u32) -> bool| (0..WIDTH as u32 - 1).map(f).collect();
+    ClauseRead {
+        version: VERSION,
+        text: crate::spell::SENTENCES_1.into(),
+        width: WIDTH,
+        unknown: Some(UNKNOWN_ID),
+        max_tokens: 16,
+        cuts: Cuts {
+            words: vec!["and".into()],
+            rows: vec![AND],
+            origin: Origin::Supplied,
+        },
+        clause: clause.iter().map(one).collect(),
+        word: Weighted {
+            evidence: Source::ClauseLogp,
+            scale: 1.0,
+            weight: word,
+        },
+        data: Data {
+            links: is(&|w| w < STOP),
+            common: is(&|w| w == HAS),
+        }
+        .into(),
+        rows: Rows::of(&(0..END).map(|t| t.to_string()).collect::<Vec<_>>()).into(),
+    }
+}
+fn document(ids: &[u32]) -> Document {
+    let mut d = Document::new(StateBudgets {
+        max_nodes: 64,
+        max_edges: 8,
+        max_dense_values: 0,
+    });
+    for &t in ids {
+        d.push(t).unwrap();
+        if t != UNKNOWN_ID {
+            let mut g = d.graph_mut();
+            let token = g.current().unwrap();
+            let limits = FormLimits::for_document(ids.len(), 16);
+            write_occurrence(
+                &mut g,
+                token,
+                &if t == END {
+                    LexicalIdentity::end()
+                } else {
+                    LexicalIdentity::word(&t.to_string())
+                },
+                limits,
+            )
+            .unwrap();
+        }
+    }
+    d
+}
+fn base() -> Vec<f64> {
+    [0.05, 0.1, 0.1, 0.2, 0.15, 0.05, 0.15, 0.1, 0.1_f64]
+        .map(f64::ln)
+        .to_vec()
+}
+fn bits(row: &[f64]) -> Vec<u64> {
+    row.iter().map(|x| x.to_bits()).collect()
+}
+fn words(d: &Document, r: &ClauseRead) -> Vec<Vec<u32>> {
+    let g = d.graph();
+    let found = r.read(&g).unwrap();
+    let word = |&t: &NodeId| g.token(t).unwrap() as u32;
+    (found.clauses.iter())
+        .map(|c| c.tokens.iter().map(word).collect())
+        .collect()
+}
+
+#[test]
+fn a_supplied_word_and_the_sentence_end_cut_clauses_and_the_current_sentence_is_none() {
+    let r = read(&[(Evidence::SharedOnce, 1.0)], 1.0);
+    let cut = [vec![ANN, HAS, CUP], vec![AND, BEN, HAS, HAT, STOP]];
+    assert_eq!(words(&document(&FACTS), &r), cut);
+    // a cut at the start of a sentence opens no empty clause, and with no cuts a clause is a sentence
+    let d = document(&[AND, ANN, END, END, BEN]);
+    assert_eq!(words(&d, &r), [vec![AND, ANN]]);
+    let mut whole = r.clone();
+    (whole.cuts.words, whole.cuts.rows) = (vec![], vec![]);
+    assert_eq!(words(&document(&FACTS), &whole).len(), 1);
+}
+
+/// The predicted numbers, by hand. "ben" stands in the second clause alone and "has" in both, so with a weight of 2
+/// on the sole words the second clause scores 2 against 0.
+#[test]
+fn the_members_share_their_own_total_by_their_clauses() {
+    let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    let d = document(&FACTS);
+    let found = r.read(&d.graph()).unwrap();
+    assert_eq!(found.values, [vec![0.0], vec![1.0]]);
+    let members: Vec<_> = found.members.iter().map(|m| (m.word, m.clause)).collect();
+    let expected = [(ANN, 0), (BEN, 1), (CUP, 0), (HAT, 1), (AND, 1), (STOP, 1)];
+    assert_eq!(members, expected);
+
+    let row = r.predict(&d.graph(), &base()).unwrap();
+    // "has" is in both clauses; the unknown row and END are never members
+    for kept in [HAS, UNKNOWN_ID, END] {
+        assert_eq!(
+            row[kept as usize].to_bits(),
+            base()[kept as usize].to_bits()
+        );
+    }
+    // relative to the first clause the second has e^(0.5 * 2) = e times the weight
+    let e = 1.0_f64.exp();
+    let (first, second) = (0.05 + 0.1, 0.1 + 0.2 + 0.05 + 0.15);
+    let each = 0.65 / (first + e * second);
+    for (w, p) in [(ANN, 0.05), (CUP, 0.1), (BEN, e * 0.1), (HAT, e * 0.2)] {
+        assert!((row[w as usize].exp() - p * each).abs() < 1e-14, "{w}");
+    }
+    let total: f64 = members.iter().map(|m| row[m.0 as usize].exp()).sum();
+    assert!((total - 0.65).abs() < 1e-14);
+}
+
+/// Taking the identity of the one "ben" of the facts away leaves the sentence nothing but "has", which both clauses
+/// hold: the evidence is gone. Giving it back gives the prediction back bit for bit.
+#[test]
+fn an_identity_edit_removes_the_evidence_and_its_undo_restores_the_prediction() {
+    let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    let d = document(&FACTS);
+    let original = r.predict(&d.graph(), &base()).unwrap();
+    let ben = d.graph().token_sequence().unwrap()[4];
+    link_form(&mut d.graph_mut(), ben, false).unwrap();
+    let found = r.read(&d.graph()).unwrap();
+    assert_eq!(found.values, [vec![0.0], vec![0.0]]);
+    assert!(found.members.iter().all(|m| m.word != BEN));
+    let edited = r.predict(&d.graph(), &base()).unwrap();
+    // even clauses give the row back: hat 0.2 instead of e * 0.2 * 0.65 / (0.15 + e * 0.5)
+    assert!((edited[HAT as usize].exp() - 0.2).abs() < 1e-14);
+    let e = 1.0_f64.exp();
+    let before = e * 0.2 * 0.65 / (0.15 + e * 0.5);
+    assert!((original[HAT as usize].exp() - before).abs() < 1e-14);
+    assert_eq!(
+        edited[BEN as usize].to_bits(),
+        base()[BEN as usize].to_bits()
+    );
+    link_form(&mut d.graph_mut(), ben, true).unwrap();
+    assert_eq!(
+        bits(&original),
+        bits(&r.predict(&d.graph(), &base()).unwrap())
+    );
+}
+
+#[test]
+fn every_type_of_evidence_has_its_stated_value() {
+    let every: Vec<_> = Evidence::ALL.iter().map(|&e| (e, 1.0)).collect();
+    let r = read(&every, 1.0);
+    let found = r.read(&document(&FACTS).graph()).unwrap();
+    // ben: held by one clause. has: held by both, common, latest in the second
+    let first = [0.0, 1.0, 2.0_f64.ln(), 1.0, 0.5, 0.0, 0.0, 0.0, 0.5];
+    let second = [1.0, 0.0, 0.0, 0.0, 1.5, 1.0, 1.0, 1.5, 1.0];
+    assert_eq!(found.values, [first.to_vec(), second.to_vec()]);
+    // a word used twice in the sentence links once
+    let twice: Vec<u32> = FACTS.iter().copied().chain([BEN]).collect();
+    let again = r.read(&document(&twice).graph()).unwrap();
+    assert_eq!(again.values, found.values);
+}
+
+/// The clause a later sentence is about is an address: its first Token, by score.
+#[test]
+fn the_clauses_are_addressed_by_score() {
+    let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    let d = document(&FACTS);
+    let order = d.graph().token_sequence().unwrap();
+    let scored = r.scores(&d.graph(), order[10]).unwrap();
+    assert_eq!(scored, [(order[3], 2.0), (order[0], 0.0)]);
+    assert_eq!(r.address(&mut d.graph_mut(), order[10]).unwrap(), scored);
+    let (row, report) = r.evidence(&d.graph(), &base()).unwrap();
+    assert_eq!(bits(&row), bits(&base())); // writing alone preserves every outcome
+    assert_ne!(bits(&row), bits(&r.predict(&d.graph(), &base()).unwrap()));
+    assert_eq!(report["shared"][0]["witnesses"], json!([[order[4], 1]]));
+    let p = report["clauses"][1]["log_prob"].as_f64().unwrap();
+    assert!((p + (-2.0_f64).exp().ln_1p()).abs() < 1e-15);
+}
+
+/// Another pair of names and things with the same relations gives the same evidence.
+#[test]
+fn the_evidence_names_no_word() {
+    let every: Vec<_> = Evidence::ALL.iter().map(|&e| (e, 1.0)).collect();
+    let r = read(&every, 1.0);
+    let other = FACTS.map(|w| match w {
+        ANN => BEN,
+        BEN => ANN,
+        CUP => HAT,
+        HAT => CUP,
+        w => w,
+    });
+    let values = |ids: &[u32]| r.read(&document(ids).graph()).unwrap().values;
+    assert_eq!(values(&FACTS), values(&other));
+}
+
+#[test]
+fn without_an_earlier_clause_or_a_second_member_the_row_is_untouched() {
+    let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    for ids in [
+        &[][..],
+        &[ANN, HAS],
+        &[ANN, END, ANN],
+        &[UNKNOWN_ID, END, ANN],
+    ] {
+        let row = r.predict(&document(ids).graph(), &base()).unwrap();
+        assert_eq!(bits(&row), bits(&base()), "{ids:?}");
+    }
+}
+
+#[test]
+fn a_document_over_the_limit_and_a_row_of_another_width_are_refused() {
+    let mut r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    let d = document(&FACTS);
+    assert!(r.predict(&d.graph(), &base()[1..]).is_err());
+    r.max_tokens = FACTS.len() - 1;
+    let refused = r.predict(&d.graph(), &base());
+    assert_eq!(refused, Err(ReadError::TokenLimit));
+}
+
+#[test]
+fn a_policy_has_one_spelling_and_no_silent_defaults() {
+    let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    let good = serde_json::to_value(&r).unwrap();
+    assert!(ClauseRead::header(&good).is_some());
+    assert_eq!(good["cuts"]["origin"], "supplied");
+    let with = |change: &dyn Fn(&mut Value)| {
+        let mut v = good.clone();
+        change(&mut v);
+        ClauseRead::header(&v).is_none()
+    };
+    assert!(with(&|v| v["version"] = json!(2)));
+    assert!(with(&|v| v["max_tokens"] = json!(0)));
+    assert!(with(&|v| v["text"] = json!("document/1")));
+    assert!(with(&|v| v["cuts"]["rows"] = json!([AND, AND])));
+    assert!(with(&|v| v["cuts"]["rows"] = json!([UNKNOWN_ID])));
+    assert!(with(&|v| v["cuts"]["origin"] = json!("learned")));
+    assert!(with(&|v| v["clause"] = json!([])));
+    assert!(with(&|v| v["clause"][0]["scale"] = json!("0.0")));
+    assert!(with(&|v| v["word"]["weight"] = json!("NaN")));
+    assert!(with(&|v| v["word"]["weight"] = json!("0.50")));
+    assert!(with(&|v| drop(v.as_object_mut().unwrap().remove("cuts"))));
+
+    let vocab: Vec<String> = ["ann", "ben", "cup", "hat", "has", "and", ".", "<unk>"]
+        .map(String::from)
+        .to_vec();
+    assert!(r.check_vocab(&vocab).is_ok());
+    let mut renamed = vocab.clone();
+    renamed[AND as usize] = "but".into();
+    assert!(r.check_vocab(&renamed).is_err());
+    let mut short = r.clone();
+    short.data = Data::default().into();
+    assert!(short.check(WIDTH).is_err());
+}
+
+// The composition (21 Dec 2026): the clause read writes its clauses and its choice, the selected read reads them.
+
+fn selected(beta: f64) -> crate::selected_read::SelectedRead {
+    crate::selected_read::SelectedRead {
+        version: crate::selected_read::VERSION,
+        width: WIDTH,
+        unknown: Some(UNKNOWN_ID),
+        max_tokens: 16,
+        selects: vec![SELECTS.into()],
+        members: vec![MEMBER.into()],
+        word: Weighted {
+            evidence: crate::selected_read::Source::SelectionLogWeight,
+            scale: 1.0,
+            weight: beta,
+        },
+        rows: Rows::of(&(0..END).map(|t| t.to_string()).collect::<Vec<_>>()).into(),
+    }
+}
+
+/// The words of each Clause node, by its member edges in order.
+fn clause_words(g: &Graph) -> Vec<Vec<u32>> {
+    let member = g.types.get(MEMBER).unwrap();
+    (g.nodes_of(qlm_wgraph::NodeKind::Clause).iter())
+        .map(|&c| {
+            (g.edges(c, member).iter())
+                .map(|e| g.token(e.dst).unwrap() as u32)
+                .collect()
+        })
+        .collect()
+}
+
+fn p_of(r: &ClauseRead, g: &Graph) -> Vec<f64> {
+    (r.choose(&r.read(g).unwrap()).unwrap().iter())
+        .map(|l| l.exp())
+        .collect()
+}
+
+#[test]
+fn the_read_writes_each_clause_once_and_its_choice_on_the_last_token() {
+    let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    let d = document(&FACTS);
+    assert!(r.write_selection(&mut d.graph_mut()).unwrap());
+    assert!(
+        !r.write_selection(&mut d.graph_mut()).unwrap(),
+        "once per word start"
+    );
+    let g = d.graph();
+    assert_eq!(
+        clause_words(&g),
+        [vec![ANN, HAS, CUP], vec![AND, BEN, HAS, HAT, STOP]]
+    );
+    let clauses = g.nodes_of(qlm_wgraph::NodeKind::Clause);
+    for &c in &clauses {
+        assert_eq!(
+            g.provenance(c).unwrap().op,
+            CUTS_SUPPLIED,
+            "the cuts' origin"
+        );
+    }
+    let last = *g.token_nodes().last().unwrap();
+    let edges: Vec<(NodeId, u64)> = (g.edges(last, g.types.get(SELECTS).unwrap()).iter())
+        .map(|e| (e.dst, e.weight.to_bits()))
+        .collect();
+    let p = p_of(&r, &g);
+    let expected: Vec<(NodeId, u64)> = clauses
+        .iter()
+        .zip(&p)
+        .map(|(&c, p)| (c, p.to_bits()))
+        .collect();
+    assert_eq!(
+        edges, expected,
+        "one edge per clause, weighted by p(clause)"
+    );
+    let made = g.attr(last, g.types.get(READ_MADE).unwrap());
+    assert_eq!(made, Some(&qlm_alu::Value::int(2)));
+    // the distribution is not changed
+    let out = Operator::apply(&r, &g, last, last, &base()).unwrap();
+    assert_eq!(bits(&out.row), bits(&base()));
+}
+
+#[test]
+fn a_later_word_start_keeps_the_clauses_and_adds_those_of_the_next_sentence() {
+    let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    let mut ids = FACTS.to_vec();
+    let d = document(&ids);
+    r.write_selection(&mut d.graph_mut()).unwrap();
+    let before = d.graph().nodes_of(qlm_wgraph::NodeKind::Clause);
+    ids.extend([HAT, END, ANN]);
+    let d2 = document(&ids);
+    // the same document, read at every word start from the one where the first was read
+    let mut e = document(&FACTS);
+    r.write_selection(&mut e.graph_mut()).unwrap();
+    for &t in &ids[FACTS.len()..] {
+        e.push(t).unwrap();
+        let mut g = e.graph_mut();
+        let token = g.current().unwrap();
+        let limits = FormLimits::for_document(ids.len(), 16);
+        write_occurrence(
+            &mut g,
+            token,
+            &if t == END {
+                LexicalIdentity::end()
+            } else {
+                LexicalIdentity::word(&t.to_string())
+            },
+            limits,
+        )
+        .unwrap();
+        drop(g);
+        r.write_selection(&mut e.graph_mut()).unwrap();
+    }
+    let g = e.graph();
+    assert_eq!(
+        g.nodes_of(qlm_wgraph::NodeKind::Clause)[..2],
+        before[..],
+        "kept, not written again"
+    );
+    assert_eq!(
+        clause_words(&g),
+        [
+            vec![ANN, HAS, CUP],
+            vec![AND, BEN, HAS, HAT, STOP],
+            vec![BEN, HAS, HAT]
+        ]
+    );
+    // the choice for the last word start is that of a document read there once
+    r.write_selection(&mut d2.graph_mut()).unwrap();
+    let last = |g: &Graph| *g.token_nodes().last().unwrap();
+    let weights = |g: &Graph| -> Vec<u64> {
+        (g.edges(last(g), g.types.get(SELECTS).unwrap()).iter())
+            .map(|e| e.weight.to_bits())
+            .collect()
+    };
+    assert_eq!(weights(&g), weights(&d2.graph()));
+}
+
+#[test]
+fn the_selected_read_shares_each_word_one_clause_holds_by_that_clauses_weight() {
+    let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    let d = document(&FACTS);
+    r.write_selection(&mut d.graph_mut()).unwrap();
+    let s = selected(0.5);
+    let g = d.graph();
+    let p = p_of(&r, &g);
+    let found = s.found(&g).unwrap();
+    let words: Vec<u32> = found.iter().map(|f| f.0).collect();
+    // "has" stands in both clauses: no evidence of one, so it is left to the row
+    assert_eq!(words, [ANN, BEN, CUP, HAT, AND, STOP]);
+    for &(w, weight) in &found {
+        let expected = match w {
+            ANN | CUP => p[0],
+            _ => p[1],
+        };
+        assert!(
+            (weight - expected).abs() < 1e-15,
+            "{w}: {weight} {expected}"
+        );
+    }
+    let row = s.predict(&g, &base()).unwrap();
+    for kept in [UNKNOWN_ID, END] {
+        assert_eq!(
+            row[kept as usize].to_bits(),
+            base()[kept as usize].to_bits()
+        );
+    }
+    let total = |row: &[f64]| -> f64 { words.iter().map(|&w| row[w as usize].exp()).sum() };
+    assert!(
+        (total(&row) - total(&base())).abs() < 1e-14,
+        "the words' own total"
+    );
+    // clause-read/1's step 2 over the same clauses, from the read's own state, gives the same row
+    let v1 = r.combine(&base(), &r.read(&g).unwrap()).unwrap();
+    assert!((row.iter().zip(&v1)).all(|(a, b)| a == b || (a - b).abs() < 1e-12));
+    // relative to "ann", "ben" gets (p1 / p0)^0.5 times its share of the row
+    let ratio =
+        (row[BEN as usize] - row[ANN as usize]) - (base()[BEN as usize] - base()[ANN as usize]);
+    assert!((ratio - 0.5 * (p[1] / p[0]).ln()).abs() < 1e-12);
+}
+
+#[test]
+fn without_edges_the_selected_read_keeps_the_row() {
+    let d = document(&FACTS);
+    let row = selected(0.5).predict(&d.graph(), &base()).unwrap();
+    assert_eq!(bits(&row), bits(&base()));
+    assert!(
+        selected(0.5).predict(&d.graph(), &base()[1..]).is_err(),
+        "width"
+    );
+}
+
+/// The reader follows the graph: the same text with the edge pointed at the first clause alone finds that clause's
+/// words, at weight one.
+#[test]
+fn the_selected_read_follows_the_edges_it_is_given() {
+    let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
+    let d = document(&FACTS);
+    r.write_selection(&mut d.graph_mut()).unwrap();
+    {
+        let mut g = d.graph_mut();
+        let last = *g.token_nodes().last().unwrap();
+        let sel = g.types.get(SELECTS).unwrap();
+        let first = g.nodes_of(qlm_wgraph::NodeKind::Clause)[0];
+        g.remove_edges(last, sel).unwrap();
+        g.add_edge(last, sel, first, 1.0).unwrap();
+    }
+    let found = selected(0.5).found(&d.graph()).unwrap();
+    // the first clause's words, "has" included: it is the only selected clause that holds it
+    assert_eq!(found, vec![(ANN, 1.0), (CUP, 1.0), (HAS, 1.0)]);
+    // the other clause's words keep the row's value: nothing is ruled out
+    let row = selected(0.5).predict(&d.graph(), &base()).unwrap();
+    assert_eq!(row[BEN as usize].to_bits(), base()[BEN as usize].to_bits());
+    // one clause at one weight: its words share their total as the row does, so the row is unchanged
+    assert!((row.iter().zip(base())).all(|(a, b)| (a - b).abs() < 1e-12));
+}

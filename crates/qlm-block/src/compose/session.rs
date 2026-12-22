@@ -211,7 +211,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             crate::cycle::CycleTypes::intern(&mut doc.graph_mut(), SESSION_EFFECT_ROLES);
         let below = order.len();
         super::steps::check(&order, &[below])?;
-        super::steps::refuse_reads(&order, 0).map_err(|e| e.to_string())?;
+        // a stage below the open vocabulary may read at a word start (the clause read writes its choice there); its
+        // reads are made before the stages run (`read_recorded`)
+        // Only the graph writer has a base-word read contract. Preserve refusal
+        // for arbitrary placed operators, including under a spelling region.
+        for (at, step) in order.iter().enumerate() {
+            if !matches!(step.op, super::steps::StepOperator::Clauses(_)) {
+                super::steps::refuse_reads(std::slice::from_ref(step), at)
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        let reads_at = super::steps::read_place(&order).map_err(|e| e.to_string())?;
         if let Some(s) = &spell {
             order.push(PlacedStep {
                 rows: false,
@@ -226,7 +236,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             base,
             below,
             spell_at: spell.as_ref().map(|_| below),
-            reads_at: 0..0,
+            reads_at,
             complete: order.len(),
             order,
             spell,
@@ -485,7 +495,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.slot_config().is_some()
     }
     /// The acquired occurrence policy, when present.
-    pub(super) fn occurrence_read(&self) -> Option<&crate::occurrence::Read> {
+    pub(super) fn occurrence_read(&self) -> Option<&crate::occurrence::Form> {
         self.order.iter().find_map(|s| match &s.op {
             super::steps::StepOperator::Occurrences(x) => Some(x.as_ref()),
             _ => None,

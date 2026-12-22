@@ -23,6 +23,8 @@
 //! | `capability_address` | `capability-address/1` | a fitted [`crate::capability_address::CapabilityAddress`] (its JSON form, content id verified; `sections/capability_address.rs`) |
 //! | `execution_contracts` | `execution-contracts/1` | the execution contracts of the library's acquired programs, by content id, and their evidence ([`crate::execution_contracts`]; `sections/execution_contracts.rs`) |
 //! | `steps` | `steps/1` | distribution steps and their places in the composition's order, with their operators' model data ([`steps`]) |
+//! | `clause_read` | `clause-read/1` | experiment: a read that writes each earlier clause and its choice of clause on the graph ([`crate::clause_read`]; `sections/clauses.rs`) |
+//! | `selected_read` | `selected-read/1` | experiment: a read that shares out the words of the clauses the graph's selects edges name ([`crate::selected_read`]; `sections/selected.rs`) |
 //! | `composition` | `composition/1` | the stages in order, innermost first; the exact memory's history prefix and the slot decision rules |
 //!
 //! `config.composition` is `{"version": 1, "stages": [...]}`, optionally with `"exact_prefix"`
@@ -52,6 +54,7 @@
 
 mod capabilities;
 mod capability_address;
+pub(crate) mod clauses;
 mod composition;
 mod dependency;
 pub mod exact;
@@ -62,10 +65,12 @@ pub mod mixture;
 pub mod model;
 pub mod native;
 pub mod numeric;
+mod occurrences;
 pub mod policy;
 pub mod read_templates;
 pub mod readout_refit;
 pub mod readout_rows;
+pub(crate) mod selected;
 pub mod slots;
 pub mod spell;
 pub mod steps;
@@ -81,6 +86,7 @@ pub use native::{replace_native, write_native, EntryPoint, NativeModel, ENTRY_PO
 pub use numeric::NumericSection;
 pub use policy::ReadPolicySection;
 pub use read_templates::{ReadTemplates, ScorerParamNames};
+pub use selected::write_selected;
 pub use slots::{SlotRead, SlotSection};
 pub use spell::SpellSection;
 pub use steps::{StepPlace, StepRead, StepSection};
@@ -111,23 +117,33 @@ pub const FEATURES: &[(&str, &str)] = &[
     (execution_contracts::NAME, "execution-contracts/1"),
     (steps::NAME, "steps/1"),
     (COMPOSITION, "composition/1"),
+    (crate::clause_read::NAME, crate::clause_read::FEATURE),
+    (crate::selected_read::NAME, crate::selected_read::FEATURE),
 ];
 
 pub(crate) const COMPOSITION: &str = "composition";
 
-/// Format 3 admits an exact memory with log-linear mixture or a standalone occurrence read. Checked by
+/// Format 3 admits an exact memory with log-linear mixture, an occurrence read, and
+/// a clause read, and (experiment) a selected read over its edges.
+/// Checked by
 /// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.
-pub const NATIVE_READS: [&str; 4] = [
+pub const NATIVE_READS: [&str; 6] = [
     exact::NAME,
     mixture::NAME,
     COMPOSITION,
     crate::occurrence::NAME,
+    crate::clause_read::NAME,
+    crate::selected_read::NAME,
 ];
 
 /// A stage of the composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompositionStage {
     Occurrences,
+    /// The clause read, over the row of every stage below it.
+    Clauses,
+    /// The selected read, directly above the clause read, whose edges it reads.
+    Selected,
     /// The exact memory, composed by the mixture section's `exact`.
     ExactMemory,
     /// The mixture section's mask terms, in order.
@@ -138,8 +154,10 @@ pub enum CompositionStage {
     NumericRead,
 }
 
-const STAGES: [CompositionStage; 6] = [
+const STAGES: [CompositionStage; 8] = [
     CompositionStage::Occurrences,
+    CompositionStage::Clauses,
+    CompositionStage::Selected,
     CompositionStage::ExactMemory,
     CompositionStage::MaskTerms,
     CompositionStage::Slots,
@@ -151,6 +169,8 @@ impl CompositionStage {
     pub fn name(&self) -> &'static str {
         match self {
             CompositionStage::Occurrences => crate::occurrence::NAME,
+            CompositionStage::Clauses => crate::clause_read::NAME,
+            CompositionStage::Selected => crate::selected_read::NAME,
             CompositionStage::ExactMemory => "exact_memory",
             CompositionStage::MaskTerms => "mask_terms",
             CompositionStage::Slots => "slots",
@@ -172,7 +192,9 @@ impl CompositionStage {
 /// The sections of a checkpoint (all optional).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sections {
-    pub occurrences: Option<crate::occurrence::Read>,
+    pub occurrences: Option<crate::occurrence::Form>,
+    pub clauses: Option<crate::clause_read::ClauseRead>,
+    pub selected: Option<crate::selected_read::SelectedRead>,
     /// Shared ([`Arc`]): a composition built from these sections holds the same tables, not a copy.
     pub exact: Option<std::sync::Arc<ExactMemory>>,
     pub mixture: Option<Mixture>,
@@ -211,22 +233,60 @@ impl Sections {
 
     /// Each section's consistency with the others and with the composition.
     pub fn check(&self) -> Result<()> {
+        // Spelling extends the result of the complete base-word chain.
+        let stages = match self.composition.as_slice() {
+            [words @ .., CompositionStage::Spell] => words,
+            words => words,
+        };
+        let below = match stages {
+            [below @ .., CompositionStage::Clauses, CompositionStage::Selected] => below,
+            [below @ .., CompositionStage::Clauses] => below,
+            all => all,
+        };
+        if let Some(s) = &self.selected {
+            let over = self.clauses.as_ref().is_some_and(|c| {
+                c.width == s.width && c.unknown == s.unknown && c.max_tokens <= s.max_tokens
+            });
+            if s.check(s.width).is_err() || !over {
+                return Err(selected::invalid());
+            }
+        }
+        if let Some(r) = &self.clauses {
+            r.check(r.width).map_err(|_| clauses::invalid())?;
+            let admitted = matches!(
+                below,
+                [] | [CompositionStage::ExactMemory]
+                    | [CompositionStage::Occurrences]
+                    | [CompositionStage::ExactMemory, CompositionStage::Occurrences]
+            );
+            // the rule form rebinds its vocabulary for each prompt, which this read's tables do not follow
+            let rebound = self
+                .occurrences
+                .as_ref()
+                .is_some_and(|f| f.rules().is_some());
+            if !admitted || rebound || !self.steps.is_empty() {
+                return Err(clauses::invalid());
+            }
+        }
         if let Some(r) = &self.occurrences {
-            r.check(r.width)
+            r.check_self()
                 .map_err(|_| crate::occurrence::invalid_policy())?;
-            let admitted = match self.composition.as_slice() {
+            let admitted = match below {
                 [CompositionStage::Occurrences] => true,
                 [CompositionStage::ExactMemory, CompositionStage::Occurrences] => {
-                    r.text == crate::spell::SENTENCES_1
+                    r.text() == crate::spell::SENTENCES_1
                 }
                 _ => false,
             };
-            if !admitted || !self.steps.is_empty() {
+            if !admitted || !self.steps.is_empty() || (self.spell.is_some() && r.rules().is_some())
+            {
                 return Err(crate::occurrence::invalid_policy());
             }
         }
         let has = |s: CompositionStage| match s {
             CompositionStage::Occurrences => self.occurrences.is_some(),
+            CompositionStage::Clauses => self.clauses.is_some(),
+            CompositionStage::Selected => self.selected.is_some(),
             CompositionStage::ExactMemory => self.exact.is_some(),
             CompositionStage::MaskTerms => self
                 .mixture
@@ -397,11 +457,17 @@ impl Sections {
         let s = Sections {
             occurrences: get(crate::occurrence::NAME)
                 .map(|v| {
-                    let r = crate::occurrence::Read::admitted(v, ck.format_version(), Some(v1))?;
+                    let r = occurrences::from_section(ck, v, v1)?;
                     r.check_vocab(&ck.vocab)
                         .map_err(|_| crate::occurrence::invalid_policy())?;
                     Ok::<_, Error>(r)
                 })
+                .transpose()?,
+            clauses: get(crate::clause_read::NAME)
+                .map(|v| clauses::from_section(ck, v))
+                .transpose()?,
+            selected: get(crate::selected_read::NAME)
+                .map(|v| selected::from_section(ck, v))
                 .transpose()?,
             exact: get(exact::NAME)
                 .map(|v| exact::from_section(ck, v, v1).map(std::sync::Arc::new))
@@ -505,8 +571,15 @@ impl Sections {
                 .map_err(|_| crate::occurrence::invalid_policy())?;
             secs.push((
                 crate::occurrence::NAME,
-                serde_json::to_value(r).map_err(|e| Error::Format(e.to_string()))?,
+                occurrences::to_section(r, &mut out)?,
             ));
+        }
+        if let Some(r) = &self.clauses {
+            let section = clauses::to_section(r, vocab, &mut out)?;
+            secs.push((crate::clause_read::NAME, section));
+        }
+        if let Some(r) = &self.selected {
+            secs.push((crate::selected_read::NAME, selected::to_section(r, vocab)?));
         }
         let ms = &self.model;
         if let Some(r) = &ms.readout {
