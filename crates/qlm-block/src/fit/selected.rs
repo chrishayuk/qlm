@@ -1,7 +1,7 @@
 //! Local maximum likelihood for the last read of an immutable parent. No task labels.
 //! A position is measured before its observed id is added to the session graph.
 mod fitted;
-use super::native::{scalar, Progress};
+use super::native::{credit::Conditional, scalar, Progress};
 
 use super::{base::decimals, clauses::Text, corpus};
 use crate::clause_read::Origin;
@@ -234,11 +234,10 @@ impl Request {
     }
 }
 
-type Label = (Vec<f64>, Vec<f64>, usize);
 #[derive(Default)]
 struct Sample {
     positions: usize,
-    labels: Vec<Label>,
+    labels: Vec<Conditional>,
     /// The positions a fitted stage needs, in corpus order.
     points: Vec<fitted::Point>,
     // Sufficient statistics of local observed loss. Keep the reduction order within each population.
@@ -247,7 +246,7 @@ struct Sample {
 struct Population {
     share: f64,
     positions: usize,
-    labels: Vec<Label>,
+    labels: Vec<Conditional>,
     counts: Vec<usize>,
     loss: Vec<Vec<f64>>,
     points: Vec<fitted::Point>,
@@ -282,16 +281,6 @@ impl Population {
     }
 }
 
-fn likelihood(labels: &[Label], beta: f64) -> f64 {
-    use qlm_wgraph::linalg::logsumexp;
-    let mut total = 0.;
-    for (b, lw, t) in labels {
-        let scored: Vec<_> = b.iter().zip(lw).map(|(p, w)| p + beta * w).collect();
-        total += logsumexp(b) + b[*t] + beta * lw[*t] - logsumexp(&scored);
-    }
-    total / labels.len() as f64
-}
-
 fn choose(
     read: &mut SelectedRead,
     stage: &Stage,
@@ -308,7 +297,7 @@ fn choose(
             }
             let score = |beta| {
                 pops.iter()
-                    .map(|p| likelihood(&p.labels, beta) * p.share)
+                    .map(|p| Conditional::mean(&p.labels, beta) * p.share)
                     .sum::<f64>()
             };
             let beta =
@@ -613,9 +602,8 @@ pub(crate) fn fit_recorded(
                                 .map_err(|_| Refusal::Budget("members"))?;
                             if matches!(request.stage, Stage::Redistribution { .. }) {
                                 if let Some(i) = found.iter().position(|f| f.0 == target) {
-                                    sample.labels.push((
-                                        found.iter().map(|e| row[e.0 as usize]).collect(),
-                                        found.iter().map(|e| e.1.ln()).collect(),
+                                    sample.labels.push(Conditional::new(
+                                        found.iter().map(|e| (row[e.0 as usize], e.1.ln())),
                                         i,
                                     ));
                                 }
