@@ -424,6 +424,7 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
                 scale: c.word.scale,
             },
             rows: c.rows.clone(),
+            slots: None,
         };
         after.sections.selected = Some(selected);
         after
@@ -467,10 +468,12 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
             &|| false
         )
         .is_err());
+        let mut mixed = None;
         for step in ["mixed", "regulated"] {
             let acquired = acquire(req.clone(), &|| false).unwrap();
             let folder = out.with_extension(step);
             req.parent_id = acquired.save(&folder, "ab".repeat(32), CREATED).unwrap();
+            mixed = mixed.or(Some((folder.clone(), req.parent_id.clone())));
             let loaded = opened(&folder);
             assert_eq!(loaded.sections.selected.as_ref(), Some(acquired.read()));
             assert_eq!(
@@ -496,7 +499,8 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
                 .unwrap(),
             };
         }
-        assert!(acquire(req, &|| false).is_err());
+        assert!(acquire(req.clone(), &|| false).is_err());
+        fitted_strengths(req, mixed.unwrap(), &out);
         refusals(&r, (out, new), &role);
         // a control moves the shared words and nothing else: other weights from the same positions
         let parent = Parent::open(&r, &|| false).unwrap();
@@ -509,6 +513,58 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
         );
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+// COMPOSE-006's fitted strengths over the mixed read: a table and the comparator, with the slot fit among the supplied
+// predicates, each saved, reloaded with its slot table and equal to what was fitted.
+fn fitted_strengths(
+    mut req: qlm_block::fit::selected::Request,
+    (parent, parent_id): (std::path::PathBuf, String),
+    out: &std::path::Path,
+) {
+    use qlm_block::fit::selected::{fit as acquire, FitForm, Stage};
+    use qlm_block::selected_read::{Evidence, Form};
+    req.parent = parent;
+    req.parent_id = parent_id;
+    let stage = |form: &str, minimum: usize, limit: &str| -> Stage {
+        serde_json::from_value(json!({"fitted": {"protected": 1, "penalty": 1.0, "minimum": minimum, "ridge": 0.001,
+            "limit": limit, "form": form, "origin": "supplied", "iterations": 50, "gtol": 1e-9,
+            "predicates": [{"slot_fit": {"below": "0.5"}}, {"eligible_mass": {"at_least": "0.1"}}]}}))
+        .unwrap()
+    };
+    for (form, kind) in [("table", FitForm::Table), ("linear", FitForm::Linear)] {
+        req.stage = stage(form, 1, "6.0");
+        let acquired = acquire(req.clone(), &|| false).unwrap();
+        let read = acquired.read();
+        let Some(Evidence::Fitted(f)) = read.contribution.as_ref().map(|c| &c.evidence) else {
+            panic!("a fitted contribution")
+        };
+        assert!(f.valid() && read.slots.is_some());
+        assert!((0..f.cells()).all(|k| (0. ..=6.).contains(&f.strength(k))));
+        assert_eq!(matches!(f.form, Form::Table { .. }), kind == FitForm::Table);
+        let folder = out.with_extension(form);
+        acquired.save(&folder, "ab".repeat(32), CREATED).unwrap();
+        let loaded = opened(&folder);
+        let back = loaded.sections.selected.as_ref().unwrap();
+        assert_eq!(back.contribution, read.contribution);
+        assert!(back.slots.is_some());
+    }
+    // a minimum no cell reaches leaves every strength at none
+    req.stage = stage("table", usize::MAX, "6.0");
+    let none = acquire(req.clone(), &|| false).unwrap();
+    let Some(Evidence::Fitted(f)) = none.read().contribution.as_ref().map(|c| &c.evidence) else {
+        panic!("a fitted contribution")
+    };
+    assert!((0..f.cells()).all(|k| f.strength(k) == 0.));
+    // limits the request must state
+    for bad in [
+        stage("table", 0, "6.0"),
+        stage("table", 1, "0.0"),
+        stage("table", 1, "-1.0"),
+    ] {
+        req.stage = bad;
+        assert!(acquire(req.clone(), &|| false).is_err());
+    }
 }
 
 fn open_vocabulary(after: &Opened) {

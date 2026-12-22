@@ -510,6 +510,7 @@ impl Sections {
         }
         s.check()?;
         s.attach_rows(&ck.vocab)?;
+        s.attach_slots(ck)?;
         Ok(s)
     }
 
@@ -524,6 +525,26 @@ impl Sections {
         let rows = crate::lexical::Rows::of(&lexicon, vocab.len() + 1)
             .map_err(|e| refused(e.to_string()))?;
         Ok(std::sync::Arc::new(rows))
+    }
+
+    /// The selected read's slot table, from the checkpoint's own embedding, when one of its predicates needs it: a
+    /// cache of the frozen model, never part of the section.
+    pub fn attach_slots(&mut self, ck: &Checkpoint) -> Result<()> {
+        use crate::selected_read::{needs_slots, Evidence, SlotTable};
+        let Some(read) = &mut self.selected else {
+            return Ok(());
+        };
+        let predicates = match read.contribution.as_ref().map(|c| &c.evidence) {
+            Some(Evidence::Fitted(f)) => &f.predicates,
+            Some(Evidence::Conditional { conditions, .. }) => &conditions.predicates,
+            _ => return Ok(()),
+        };
+        if needs_slots(predicates) {
+            let table = SlotTable::of(ck, read.width)
+                .map_err(|e| Error::Format(format!("the slot table: {e}")))?;
+            read.slots = Some(std::sync::Arc::new(table));
+        }
+        Ok(())
     }
 
     pub fn attach_rows(&mut self, vocab: &[String]) -> Result<()> {

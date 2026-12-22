@@ -37,6 +37,8 @@ pub fn write_selected(
     if let Some(old) = &sections.selected {
         let mut upstream = read.clone();
         upstream.contribution = None;
+        // a cache of the model, attached only where a predicate needs it
+        upstream.slots.clone_from(&old.slots);
         if old != &upstream || read.contribution.is_none() {
             return super::fields::bad("contribution requires the unchanged redistribution parent");
         }

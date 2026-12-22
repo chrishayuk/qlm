@@ -297,6 +297,7 @@ fn selected(beta: f64) -> crate::selected_read::SelectedRead {
             weight: beta,
         },
         rows: crate::lexical::closed_rows((0..END).map(|t| t.to_string()).collect()),
+        slots: None,
     }
 }
 
@@ -527,11 +528,32 @@ fn regulatory_veto_and_strength_share_the_frozen_read() {
     let mut s = selected(0.5);
     let found = s.found(&g).unwrap();
     let mixed = s.predict(&g, &base()).unwrap();
-    let k = s.condition(&c5, &g, &mixed, &found).unwrap();
+    let k = s.condition(&c5.predicates, &g, &mixed, &found).unwrap();
     assert!(k < c5.cells());
-    assert!(s.condition(&c5, &g, &[], &found).is_err());
-    assert!(s.condition(&c5, &g, &mixed, &[(99, 1.)]).is_err());
-    assert_eq!(s.condition(&c5, &g, &mixed, &[]).unwrap(), 0);
+    assert!(s.condition(&c5.predicates, &g, &[], &found).is_err());
+    assert!(s
+        .condition(&c5.predicates, &g, &mixed, &[(99, 1.)])
+        .is_err());
+    assert_eq!(s.condition(&c5.predicates, &g, &mixed, &[]).unwrap(), 0);
+    // the slot fit needs the model's table, and reads the strongest word's row against the row's expectation
+    use crate::selected_read::{Predicate, Real, SlotTable};
+    let slot = [Predicate::SlotFit { below: Real(0.5) }];
+    assert!(s.condition(&slot, &g, &mixed, &found).is_err());
+    let embedding: Vec<f64> = (0..WIDTH).flat_map(|i| [1., i as f64]).collect();
+    s.slots = Some(std::sync::Arc::new(
+        SlotTable::new(&embedding, WIDTH, 2, WIDTH).unwrap(),
+    ));
+    let strongest = found[crate::selected_read::strongest(&mixed, &found).unwrap()].0;
+    let fit = s.slot_fit(&mixed, strongest, &mut None).unwrap();
+    assert_eq!(
+        s.condition(&slot, &g, &mixed, &found).unwrap(),
+        usize::from(fit < 0.5)
+    );
+    let above = [Predicate::SlotFit {
+        below: Real(fit + 1e-9),
+    }];
+    assert_eq!(s.condition(&above, &g, &mixed, &found).unwrap(), 1);
+    s.slots = None;
     let mut cells = vec![0; c5.cells()];
     for (i, weight) in c5.strengths.iter().map(|s| s.0).enumerate() {
         cells[k] = i as u8;
@@ -678,7 +700,7 @@ fn the_supplied_conditions_reproduce_the_hard_coded_flags() {
                 &[(3, 0.6), (5, 0.6)],
             ];
             for found in candidates {
-                let k = s.condition(&c5, &g, &base, found).unwrap();
+                let k = s.condition(&c5.predicates, &g, &base, found).unwrap();
                 assert_eq!(
                     k,
                     hard_coded(&s, &g, &base, found),
@@ -731,12 +753,14 @@ fn regulator_recency_uses_directed_order() {
     let mut g = d.graph_mut();
     let s = selected(0.5);
     let c5 = compose_005();
-    let recent = |g: &Graph| s.condition(&c5, g, &base(), &[(2, 1.)]).unwrap() & 64;
+    let recent = |g: &Graph| s.condition(&c5.predicates, g, &base(), &[(2, 1.)]).unwrap() & 64;
     assert_eq!(recent(&g), 0);
     let rel = g.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
     let ids = g.token_sequence().unwrap();
     g.remove_edges(ids[0], rel).unwrap();
-    assert!(s.condition(&c5, &g, &base(), &[(2, 1.)]).is_err());
+    assert!(s
+        .condition(&c5.predicates, &g, &base(), &[(2, 1.)])
+        .is_err());
     g.add_edge(ids[3], rel, ids[0], 1.).unwrap();
     assert_eq!(recent(&g), 64);
 }

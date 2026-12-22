@@ -1,8 +1,12 @@
 //! Local maximum likelihood for the last read of an immutable parent. No task labels.
 //! A position is measured before its observed id is added to the session graph.
+mod fitted;
+
 use super::{base::decimals, clauses::Text, corpus};
+use crate::clause_read::Origin;
 use crate::compose::StepAllowance;
 use crate::occurrence::reuse::Weighted;
+use crate::selected_read::{needs_slots, predicates_valid, Form, Predicate, SlotTable};
 use crate::selected_read::{
     Conditions, Contribution, Evidence, Real, SelectedRead, Source, VERSION,
 };
@@ -13,6 +17,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -47,13 +52,38 @@ pub enum Stage {
         penalties: Vec<f64>,
         conditions: Conditions,
     },
+    /// Fit a strength in `[0, limit]` for each cell of supplied predicates (`form` table), or the comparator, one
+    /// coefficient per predicate and a constant, clipped to `[0, limit]` (`form` linear). Cells with fewer than
+    /// `minimum` positions get none, `ridge` pulls every strength (or coefficient) toward none, and the loss of the
+    /// population at index `protected` counts `1 + penalty` times. Only the fit reads `protected` and `penalty`.
+    Fitted {
+        protected: usize,
+        penalty: f64,
+        minimum: usize,
+        ridge: f64,
+        limit: Real,
+        form: FitForm,
+        origin: Origin,
+        predicates: Vec<Predicate>,
+        /// The comparator's iteration budget and gradient tolerance; the table is solved exactly.
+        iterations: usize,
+        gtol: f64,
+    },
+}
+
+/// Which form [`Stage::Fitted`] fits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FitForm {
+    Table,
+    Linear,
 }
 
 impl Stage {
     /// The strengths a contribution stage chooses among; none for the redistribution.
     fn strengths(&self) -> &[Real] {
         match self {
-            Stage::Redistribution { .. } => &[],
+            Stage::Redistribution { .. } | Stage::Fitted { .. } => &[],
             Stage::Additive { strengths } => strengths,
             Stage::Conditional { conditions, .. } => &conditions.strengths,
         }
@@ -86,6 +116,8 @@ pub enum Refusal {
     NoObservations,
     /// A score or loss that is not a finite number.
     NotFinite(&'static str),
+    /// The model's embedding cannot give the slot fit a predicate needs.
+    Slots(crate::selected_read::SlotRefusal),
     /// A step of the live session, the read or the thread pool refused.
     Session(String),
     /// The caller asked to stop.
@@ -105,6 +137,7 @@ impl std::fmt::Display for Refusal {
             Self::Budget(e) => write!(f, "budget: {e}"),
             Self::NoObservations => write!(f, "a population has no eligible observations"),
             Self::NotFinite(e) => write!(f, "not finite: {e}"),
+            Self::Slots(e) => write!(f, "slot fit: {e}"),
             Self::Session(e) => write!(f, "session: {e}"),
             Self::Cancelled => write!(f, "cancelled"),
         }
@@ -172,6 +205,27 @@ impl Request {
                         .all(|v| v.is_finite() && *v >= 0.)
                     && !penalties.is_empty()
             }
+            Stage::Fitted {
+                protected,
+                penalty,
+                minimum,
+                ridge,
+                limit,
+                predicates,
+                iterations,
+                gtol,
+                ..
+            } => {
+                predicates_valid(predicates)
+                    && *protected < self.texts.len()
+                    && *minimum > 0
+                    && *iterations > 0
+                    && [*penalty, *ridge, *gtol]
+                        .iter()
+                        .all(|v| v.is_finite() && *v >= 0.)
+                    && limit.0.is_finite()
+                    && limit.0 > 0.
+            }
         };
         if !ok {
             return Err(Refusal::Request("invalid selected fit stage"));
@@ -185,6 +239,8 @@ type Label = (Vec<f64>, Vec<f64>, usize);
 struct Sample {
     positions: usize,
     labels: Vec<Label>,
+    /// The positions a fitted stage needs, in corpus order.
+    points: Vec<fitted::Point>,
     // Sufficient statistics of local observed loss. Keep the reduction order within each population.
     losses: Vec<(usize, Vec<f64>)>,
 }
@@ -194,6 +250,7 @@ struct Population {
     labels: Vec<Label>,
     counts: Vec<usize>,
     loss: Vec<Vec<f64>>,
+    points: Vec<fitted::Point>,
 }
 
 impl Population {
@@ -205,10 +262,12 @@ impl Population {
             labels: vec![],
             counts: vec![0; cells],
             loss: vec![vec![0.; strengths]; cells],
+            points: vec![],
         };
         for d in docs {
             p.positions += d.positions;
             p.labels.extend(d.labels);
+            p.points.extend(d.points);
             for (k, deltas) in d.losses {
                 p.counts[k] += 1;
                 for (sum, v) in p.loss[k].iter_mut().zip(deltas) {
@@ -275,6 +334,78 @@ fn choose(
             }
             read.word.weight = beta;
             Ok(json!({"beta":beta,"score":value}))
+        }
+        Stage::Fitted {
+            protected,
+            penalty,
+            minimum,
+            ridge,
+            limit,
+            form,
+            origin,
+            predicates,
+            iterations,
+            gtol,
+        } => {
+            let mut cells = fitted::Cells::new(1 << predicates.len());
+            for (i, p) in pops.iter().enumerate() {
+                let weight = if i == *protected { 1. + penalty } else { 1. };
+                cells.add(
+                    p.share * weight / p.positions.max(1) as f64,
+                    p.points.iter().cloned(),
+                );
+            }
+            let counts = cells.counts();
+            let (form, detail) = match form {
+                FitForm::Table => {
+                    let s = fitted::table(&cells, *minimum, *ridge, limit.0);
+                    let moved = s.iter().filter(|v| **v > 0.).count();
+                    let strengths = s.into_iter().map(Real).collect();
+                    (Form::Table { strengths }, json!({"cells_moved": moved}))
+                }
+                FitForm::Linear => {
+                    let l = fitted::linear(
+                        &cells,
+                        predicates.len(),
+                        *minimum,
+                        *ridge,
+                        limit.0,
+                        (*iterations, *gtol),
+                        cancel,
+                    )
+                    .map_err(|e| match e {
+                        fitted::LinearRefusal::Cancelled => Refusal::Cancelled,
+                        fitted::LinearRefusal::Stalled => {
+                            Refusal::NotFinite("the comparator's line search")
+                        }
+                    })?;
+                    let detail = json!({"iterations": l.iterations, "converged": l.converged,
+                        "objective": l.objective});
+                    let form = Form::Linear {
+                        constant: Real(l.theta[0]),
+                        coefficients: l.theta[1..].iter().copied().map(Real).collect(),
+                    };
+                    (form, detail)
+                }
+            };
+            let fitted = crate::selected_read::Fitted {
+                origin: *origin,
+                predicates: predicates.clone(),
+                limit: *limit,
+                form,
+            };
+            let strengths: Vec<f64> = (0..fitted.cells()).map(|k| fitted.strength(k)).collect();
+            let moved = (0..strengths.len())
+                .filter(|&k| strengths[k] > 0.)
+                .map(|k| json!({"cell": k, "count": counts[k], "strength": strengths[k]}))
+                .collect::<Vec<_>>();
+            read.contribution = Some(Contribution {
+                evidence: Evidence::Fitted(fitted),
+                weight: 1.,
+                scale: 1.,
+            });
+            Ok(json!({"counts": counts, "moved": moved, "detail": detail,
+                "provenance": "strengths fitted on the request's texts; no benchmark split read"}))
         }
         Stage::Additive { strengths } => {
             let mut best = 0;
@@ -374,7 +505,7 @@ impl Fitted {
             out,
             created,
         )
-        .map_err(session)
+        .map_err(Refusal::Format)
     }
 }
 
@@ -413,8 +544,9 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
             },
             contribution: None,
             rows: writer.rows.clone(),
+            slots: None,
         },
-        (Stage::Conditional { .. } | Stage::Additive { .. }, Some(r))
+        (Stage::Conditional { .. } | Stage::Additive { .. } | Stage::Fitted { .. }, Some(r))
             if r.contribution.is_none() =>
         {
             r.clone()
@@ -426,13 +558,19 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
         }
     };
     read.check(parent.vocab.len() + 1).map_err(session)?;
+    if let Stage::Fitted { predicates, .. } = &request.stage {
+        if needs_slots(predicates) {
+            let table = SlotTable::of(&parent, read.width).map_err(Refusal::Slots)?;
+            read.slots = Some(Arc::new(table));
+        }
+    }
     let allowance = writer.allowance(
         sections
             .occurrences
             .as_ref()
             .map_or(StepAllowance::STANDARD, |r| r.allowance()),
     );
-    let model = Model::from_checkpoint_base_only(&parent).map_err(session)?;
+    let model = Model::from_checkpoint_base_only(&parent)?;
     let composition = Composition::from_sections(sections, &parent.vocab).map_err(session)?;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(request.threads)
@@ -490,11 +628,18 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
                                         i,
                                     ));
                                 }
+                            } else if let Stage::Fitted { predicates, .. } = &request.stage {
+                                let g = session.document().graph();
+                                let k = (read.condition(predicates, &g, &row, &found))
+                                    .map_err(self::session)?;
+                                sample
+                                    .points
+                                    .push(fitted::Point::new(k, &row, &found, target));
                             } else {
                                 let k = match &request.stage {
                                     Stage::Conditional { conditions, .. } => read
                                         .condition(
-                                            conditions,
+                                            &conditions.predicates,
                                             &session.document().graph(),
                                             &row,
                                             &found,
