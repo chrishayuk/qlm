@@ -162,6 +162,24 @@ This removes a repeated traversal within
 settlement only. Admission for ordinary nested dependency visits and
 the cost of the exclusion filter still require review.
 
+### Slot version inspection after the 98d50b76 review pin
+
+Engine removed the collecting relation lookups for functional slot fields.
+The ordinary held-value check reads holder and value in one pass, with
+fixed scratch per field. It still refuses repeated destinations, even equal
+ones. Deferred admission requests just the holder through the same scan.
+The regression `reading_a_slot_version_checks_both_roles_in_one_scan`
+checks every interruption point, unrelated links here and elsewhere,
+missing values and duplicates.
+
+In the eight-token ambiguous-holder test, 94 checks of two versions
+visit 658 outgoing links per phase for these two fields together. The old
+two scans account for 1,316 inspections. Eligibility still costs 18,612
+visitor debits per phase in the instrumented one-pass build. These counts
+cover neither the entire operator nor its peak storage. The declaration
+of 13 counts tokens and entities, a different unit. Ordinary admission,
+direct settlement and cancellation remain open. No policy count changes.
+
 ### Proposed recount for independent review
 
 | Inventory | Guardian baseline | If accepted | Entries removed |

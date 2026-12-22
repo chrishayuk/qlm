@@ -112,10 +112,51 @@ fn int(g: &Graph, n: NodeId, name: &str) -> Option<u64> {
     }
 }
 
-fn targets(g: &Graph, n: NodeId, name: &str) -> Vec<NodeId> {
-    (g.types.get(name))
-        .map(|t| g.edges(n, t).into_iter().map(|e| e.dst).collect())
-        .unwrap_or_default()
+/// A functional relation needs only the first destination and a
+/// duplicate flag, including when both edges name the same node.
+#[derive(Clone, Copy)]
+enum Target {
+    Absent,
+    One(NodeId),
+    Several,
+}
+
+fn inspect<const N: usize, E>(
+    g: &Graph,
+    n: NodeId,
+    names: [&str; N],
+    mut visit: impl FnMut() -> Result<(), E>,
+) -> Result<[Target; N], E> {
+    let types = names.map(|name| g.types.get(name));
+    let mut result = [Target::Absent; N];
+    if types.iter().all(Option::is_none) {
+        return Ok(result);
+    }
+    for link in g.relation_visits(n, types) {
+        visit()?;
+        let Some(link) = link else { continue };
+        for (id, field) in types.iter().zip(&mut result) {
+            if *id == Some(link.rel) {
+                *field = match *field {
+                    Target::Absent => Target::One(link.dst),
+                    _ => Target::Several,
+                };
+            }
+        }
+        if result.iter().all(|t| matches!(t, Target::Several)) {
+            break;
+        }
+    }
+    Ok(result)
+}
+
+fn target(g: &Graph, n: NodeId, name: &str) -> Target {
+    inspect(g, n, [name], || Ok::<_, std::convert::Infallible>(())).unwrap()[0]
+}
+
+fn slot_type(g: &Graph, v: NodeId) -> bool {
+    g.kind(v) == Some(VERSION_KIND)
+        && relation(g, v).is_ok_and(|k| g.types.name(k.0).starts_with(super::SLOT_PREFIX))
 }
 
 /// Whether `v` is a version node: of [`VERSION_KIND`], with a relation attribute and a holder.
@@ -130,26 +171,15 @@ pub fn is_version(g: &Graph, v: NodeId) -> bool {
 pub(super) fn slot_holder<E>(
     g: &Graph,
     v: NodeId,
-    mut visit: impl FnMut() -> Result<(), E>,
+    visit: impl FnMut() -> Result<(), E>,
 ) -> Result<Option<NodeId>, E> {
-    if g.kind(v) != Some(VERSION_KIND)
-        || !relation(g, v).is_ok_and(|k| g.types.name(k.0).starts_with(super::SLOT_PREFIX))
-    {
+    if !slot_type(g, v) {
         return Ok(None);
     }
-    let Some(rel) = g.types.get(STATE_OF) else {
-        return Ok(None);
-    };
-    let mut holder = None;
-    for link in g.relation_visits(v, [Some(rel)]) {
-        visit()?;
-        if let Some(link) = link {
-            if holder.replace(link.dst).is_some() {
-                return Ok(None);
-            }
-        }
-    }
-    Ok(holder)
+    Ok(match inspect(g, v, [STATE_OF], visit)? {
+        [Target::One(h)] => Some(h),
+        _ => None,
+    })
 }
 
 /// Whether node `n` is current (C6), for any kind: nothing supersedes it (no incoming `version_of` from a node the
@@ -408,10 +438,13 @@ impl std::error::Error for VersionError {}
 /// What version `v` holds: `None` once retired (it keeps its node and revision, not its value). The one reader of
 /// a version's value (slots and entity state). Typed refusal for a malformed form.
 pub fn value(g: &Graph, v: NodeId) -> Result<Option<VersionValue>, VersionError> {
-    let nodes = targets(g, v, VALUE_OF);
+    value_from(g, v, target(g, v, VALUE_OF))
+}
+
+fn value_from(g: &Graph, v: NodeId, nodes: Target) -> Result<Option<VersionValue>, VersionError> {
     let exact = (g.types.get(crate::quantity::graph::names::VALUE)).and_then(|t| g.attr(v, t));
     let unknown = (g.types.get(crate::effects::state::names::UNKNOWN)).and_then(|t| g.attr(v, t));
-    let held = usize::from(!nodes.is_empty())
+    let held = usize::from(!matches!(nodes, Target::Absent))
         + usize::from(exact.is_some())
         + usize::from(unknown.is_some());
     let retired = (g.types.get(RETIRED)).is_some_and(|t| g.attr(v, t).is_some());
@@ -422,12 +455,12 @@ pub fn value(g: &Graph, v: NodeId) -> Result<Option<VersionValue>, VersionError>
             Err(VersionError::HeldAfterRetirement)
         };
     }
-    match (held, &nodes[..], exact, unknown) {
+    match (held, nodes, exact, unknown) {
         (0, ..) => Err(VersionError::NoValue),
-        (1, [n], None, None) => Ok(Some(VersionValue::Node(*n))),
-        (1, [], Some(x), None) => Ok(Some(VersionValue::Exact(x.clone()))),
-        (1, [], None, Some(Value::Bool(true))) => Ok(Some(VersionValue::Unknown)),
-        (1, [], None, Some(_)) => Err(VersionError::BadUnknown),
+        (1, Target::One(n), None, None) => Ok(Some(VersionValue::Node(n))),
+        (1, Target::Absent, Some(x), None) => Ok(Some(VersionValue::Exact(x.clone()))),
+        (1, Target::Absent, None, Some(Value::Bool(true))) => Ok(Some(VersionValue::Unknown)),
+        (1, Target::Absent, None, Some(_)) => Err(VersionError::BadUnknown),
         _ => Err(VersionError::SeveralValues),
     }
 }
@@ -530,11 +563,21 @@ impl SlotView<'_> {
     /// The value and revision a slot edge's version holds now: None for a retired version. Refused for a slot
     /// edge that does not lead to a version node with one value (a malformed memory).
     pub(crate) fn held(&self, v: NodeId) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
-        if !is_version(self.g, v) {
+        self.held_charged(v, || Ok(()))
+    }
+    pub(super) fn held_charged(
+        &self,
+        v: NodeId,
+        visit: impl FnMut() -> Result<(), SlotWriteError>,
+    ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
+        if !slot_type(self.g, v) {
             return Err(SlotWriteError::Incomplete);
         }
+        let [Target::One(_), nodes] = inspect(self.g, v, [STATE_OF, VALUE_OF], visit)? else {
+            return Err(SlotWriteError::Incomplete);
+        };
         let revision = int(self.g, v, REVISION).ok_or(SlotWriteError::Clock)?;
-        match value(self.g, v) {
+        match value_from(self.g, v, nodes) {
             Ok(None) => Ok(None),
             Ok(Some(VersionValue::Node(t))) => Ok(Some((t, revision))),
             // a slot holds an entity: an exact value or an unknown mark is not a slot's form
@@ -573,10 +616,9 @@ impl SlotView<'_> {
             .into_iter()
             .filter(|&v| self.g.kind(v) == Some(VERSION_KIND) && of_slot(v))
             .collect();
-        let head = targets(self.g, source, &canonical);
-        let head = match head[..] {
-            [] if members.is_empty() => return Ok(vec![]),
-            [v] if members.contains(&v) => v,
+        let head = match target(self.g, source, &canonical) {
+            Target::Absent if members.is_empty() => return Ok(vec![]),
+            Target::One(v) if members.contains(&v) => v,
             _ => return Err(SlotWriteError::Incomplete),
         };
         let walked = history(self.g, Some(head), |u| members.contains(&u))
@@ -609,9 +651,9 @@ impl SlotView<'_> {
                 Some(code) => {
                     let reason =
                         RetirementReason::from_code(code).ok_or(SlotWriteError::Tombstone)?;
-                    let at_token = match targets(self.g, v, RETIRED_AT)[..] {
-                        [] => None,
-                        [t] if self.g.kind(t) == Some(NodeKind::Token) => Some(t),
+                    let at_token = match target(self.g, v, RETIRED_AT) {
+                        Target::Absent => None,
+                        Target::One(t) if self.g.kind(t) == Some(NodeKind::Token) => Some(t),
                         _ => return Err(SlotWriteError::Tombstone),
                     };
                     if value(self.g, v) != Ok(None) {
