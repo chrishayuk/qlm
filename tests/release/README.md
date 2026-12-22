@@ -74,9 +74,10 @@ Use the following commands in Bash with the exact source objects present. The ar
 
 ```sh
 set -eu
-perl -e 'alarm 1200; exec @ARGV' bash tests/release/lifecycle.sh 4eccf927ca74d508d5b2b971899699b64af75e7f target/d4-replay
+perl -e 'alarm 1200; exec @ARGV' bash tests/release/lifecycle.sh 7dbc9f358deeadba44d9fbe9b0eff4d249be55f4 target/d4-replay
 # Use only a reviewed correction containing ordinary reference transport.
-tree=$(git rev-parse 'HEAD^{tree}')
+tree=$(git rev-parse '7dbc9f358deeadba44d9fbe9b0eff4d249be55f4^{tree}')
+test "$tree" = 90d14c0da7898f90366012372f9541e0fd8e9c43
 scratch=$(mktemp -d)
 CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 perl -e 'alarm 1800; exec @ARGV' python3 -B tests/release/committed.py "$scratch/source" "$tree"
 wb="$Q/workbench-consolidation-42a37bc8"
@@ -85,6 +86,10 @@ perl -e 'alarm 1100; exec @ARGV' bash tests/release/workbench.sh "$PWD/target/re
 
 The unmodified tree must pass logged transport, numeric commitment, slot commitment and quantity edit checks. The transport case supplies a statistical token and a matched observation. The child processes must reconstruct the earlier Result from transitions alone. This does not establish autonomous production, learned selection or a suspended consumer.
 
-The separate instrumented check supplies earlier Results and commitments. It requires the ordinary dependency writer to pin each use. All three protected revisions must refuse atomically. All six independent controls must stay editable and suppress stale operands.
+The [reviewed Engine revision](https://github.com/chrishayuk/qlm/commit/7dbc9f358deeadba44d9fbe9b0eff4d249be55f4) must be present locally. The lifecycle prefix has equal next rows even when the fully bound arm has two effects and the partial arm has none. Check those facts independently, including equality with the no-edit arm. The additional matched endpoint test uses the same two edits in both arms, varies only the target endpoint, checks ordered pins and requires the preference between the two endpoint words to reverse. Both edit orders must give identical row bits and exact replay. This measures relative preference only. The separate immediate and resumed binding test requires a changed prediction on another prefix. Its live arm at this revision contains an extra edit, so the test alone cannot attribute the difference to binding.
+
+Both instrumented probes use unlogged supplied writes through the graph API. They cannot be reconstructed from session history. Keep them outside the ordinary replay claim. In `direction.rs` a supplied owner switches between two quantities and back. The fixture obtains each payload from the pinned endpoint. The acquired double invocation must produce 6, 10 and 6 in order, with old products ineligible even after returning to the first endpoint. This checks a changed reference, independent of payload mutation at a fixed endpoint.
+
+The `repoint.rs` check supplies earlier Results and commitments. It requires the ordinary dependency writer to pin each use. All three protected revisions must refuse atomically. All six independent controls must stay editable and suppress stale operands.
 
 For the historical [raw overwrite failure](../../docs/release/preflight.md), use the verifier and instructions at [4572dc83](https://github.com/chrishayuk/qlm/tree/4572dc83/tests/release) on 1db62eb1. The old cc12c54d tree must fail the protected assertion. Neither raw writes nor unlogged fixture binding qualify a release.
