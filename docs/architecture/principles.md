@@ -8,6 +8,40 @@ summarises these rules. The [guardian review](guardian.md) applies them to produ
 The test of graph authority is whether execution depends on editable relationships and preserves
 the possibilities a later decision needs.
 
+## Reference continuity between capabilities
+
+**Owner decision, 22 December 2026.** These invariants refine constitutional rules 2, 4
+and 8. They govern acquisition, execution and replay. They are requirements for the
+architecture. Existing models need evidence of compliance before claiming composition.
+
+* **Computational equivalence must never imply referential equivalence.** Share execution
+  only when the work is demonstrably equivalent under the applicable contract. Preserve
+  each use, its originating occurrence, direction, role, scope, revision, provenance and
+  ordered dependencies. Superseded support loses current eligibility while remaining
+  addressable as history. Validate each use independently and leave unrelated uses intact.
+* **No reduction may destroy distinctions required by a subsequent computation.** A
+  prediction may pool evidence while the shared graph retains the witnesses, alternatives
+  and weights a later read needs. Keep distinct observations separate even when their
+  values agree. Multiple paths to the same witness do not establish independent support.
+* **Every capability must be able to produce references consumable by other capabilities
+  through the shared graph.** A payload may already be stored. Producing and passing a
+  reference must never require reading the payload or substituting it for the reference.
+  A consumer can follow a relationship and request the payload only when needed. If the
+  required identity remains unresolved, preserve the alternatives and the missing
+  dependency. Work common to every alternative may proceed when equivalence is established.
+
+To demonstrate composition, trace the operand an ordinary acquired consumer actually uses
+from an independently acquired producer. Verify the handoff precedes any payload read
+by that consumer. Change one relationship while keeping equal values fixed. Check the
+affected dependency and an unrelated use, then restore and
+reconstruct from the frozen model and graph record in a fresh process. The same logical
+references and ordered dependencies must survive. A matching answer or a diagnostic
+lookup alone cannot establish reuse.
+
+Assess predictions, graph structure and execution independently. Check the answer,
+the directed relationships and versions, and which operations ran when their own
+dependencies became ready. Report missing effects even when prediction is bit-identical.
+
 ## DEL4 architectural reset
 
 **Owner decision, 19 December 2026.** This supersedes conflicting compatibility and delivery
