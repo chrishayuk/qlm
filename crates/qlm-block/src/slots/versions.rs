@@ -132,9 +132,12 @@ fn inspect<const N: usize, E>(
     if types.iter().all(Option::is_none) {
         return Ok(result);
     }
-    for link in g.relation_visits(n, types) {
+    let mut links = g.relation_visits(n, types);
+    for _ in 0..links.len() {
         visit()?;
-        let Some(link) = link else { continue };
+        let Some(link) = links.next().expect("exact outbound length") else {
+            continue;
+        };
         for (id, field) in types.iter().zip(&mut result) {
             if *id == Some(link.rel) {
                 *field = match *field {
@@ -251,9 +254,10 @@ fn superseded_charged<E>(
     mut visit: impl FnMut(u64) -> Result<(), E>,
 ) -> Result<bool, E> {
     if let Some(r) = g.types.get(VERSION_OF) {
-        for s in g.incoming_visits(n, [Some(r)]) {
+        let mut sources = g.incoming_visits(n, [Some(r)]);
+        for _ in 0..sources.len() {
             visit(0)?;
-            let Some(s) = s else {
+            let Some(s) = sources.next().expect("exact incoming length") else {
                 continue;
             };
             if !crate::cycle::is_rejected(g, s) && same_relation(g, s, n, &mut visit)? {

@@ -698,8 +698,25 @@ newer settlement debits. A custom group is needed for this case.
 
 For repeated resolved holders, each directed observation keeps its own
 request even when only the last one writes the current binding (N1).
-Splitting the earlier holder can now activate its own request. That can
-increase graph use and expose an existing limit. For a numeric identity
+At 475f174c the earlier holder could move independently, but moving
+the last holder cleared the old slot despite surviving support. An
+unchanged earlier holder also collided with the later write at the same
+tick. Both outcomes reconstructed exactly, so replay alone missed the loss.
+
+A move now checks the original directed target links in observation order.
+Only an earlier request for the same target occurrence, end, class and tick
+that still resolves to the old holder can replace the departing head.
+The last such survivor uses the ordinary binding writer with its own
+ordered pins. A covered restatement records a check and leaves the later
+head intact. A different tick cannot authorise a same-tick replacement.
+The tests move each of two and three duplicates, restate each remaining
+peer before and after, inspect both live values and revisions, interrupt
+the split at each cancellation point and protect a later independent write.
+Only the existing edit transaction and log participate. Conflicting writes
+outside this case remain subject to the normal version refusal.
+
+Recording each request can increase graph use and expose an existing
+limit. For a numeric identity
 set, an ineligible alternative now refuses the demand. Eligibility alone
 can neither choose the remaining candidate nor turn an unsupported result
 into an observed value. These are intentional corrections under rule 5.

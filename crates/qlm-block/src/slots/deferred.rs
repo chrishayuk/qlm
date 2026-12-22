@@ -15,6 +15,8 @@ use crate::cycle::{
 use qlm_alu::Value;
 use qlm_wgraph::{basics::NodeId, Graph, Mode, NodeKind, Provenance, StateError};
 
+mod peers;
+
 const REQUEST: &str = "slot.binding.request";
 pub(crate) const HOLDER: &str = "slot.binding.holder";
 pub(crate) const TARGET: &str = "slot.binding.target";
@@ -119,11 +121,14 @@ fn inspect(
     let mut previous = None;
     let [mut checks, mut effects, mut withdrawals] = [vec![], vec![], vec![]];
     let names = [HOLDER, TARGET, OBSERVED, CHECK, DONE, WITHDRAWN].map(|r| g.types.get(r));
-    for link in g.relation_visits(n, names) {
-        visit(link.is_some())?;
-        let Some(link) = link else {
+    let mut links = g.relation_visits(n, names);
+    for _ in 0..links.len() {
+        // Debit before the predicate, retain only its matches.
+        visit(false)?;
+        let Some(link) = links.next().expect("exact outbound length") else {
             continue;
         };
+        visit(true)?;
         let field = names.iter().position(|r| *r == Some(link.rel));
         let dst = link.dst;
         match field {
@@ -204,16 +209,19 @@ pub(crate) fn affected(
     let mut requests = Vec::new();
     // A single scan for both roles. Charge even a miss. Only the
     // matching incidence list enters scratch or the logical fan-out.
-    for source in g.incoming_visits(mention, roles) {
+    let mut links = g.incoming_visits(mention, roles);
+    for _ in 0..links.len() {
         if cancel() {
             return Err(Error::Cancelled);
         }
+        reserve(&mut charged, 1, requests.len() as u64)?;
+        let source = links.next().expect("exact incoming length");
         let keep = source.is_some();
         let held = requests.len() + usize::from(keep);
         if held > limit {
             return Err(Error::Sequence(StateError::Budget("binding wake")));
         }
-        reserve(&mut charged, 1, held as u64)?;
+        reserve(&mut charged, 0, held as u64)?;
         if let Some(source) = source {
             requests.push(source);
         }
@@ -234,11 +242,15 @@ pub(crate) fn affected(
             n,
             |v| checked.get(&v).map(|x| x.0),
             |keep| {
-                if cancel() {
+                if !keep && cancel() {
                     return Err(Error::Cancelled);
                 }
                 fields += u64::from(keep);
-                reserve(&mut charged, 1, count + fields + 3 * checked.len() as u64)
+                reserve(
+                    &mut charged,
+                    u64::from(!keep),
+                    count + fields + 3 * checked.len() as u64,
+                )
             },
         )?
         .ok_or(Error::Incomplete)?;
@@ -316,54 +328,24 @@ pub(crate) fn resume(
         if cancel() {
             return Err(Error::Cancelled);
         }
-        let mut retained = held;
-        let mut visit = |keep: bool, scratch: u64| {
-            if cancel() {
-                return Err(Error::Cancelled);
-            }
-            retained += u64::from(keep);
-            costs
-                .reserve_within(
-                    limits,
-                    crate::cycle::Physical {
-                        nodes_read: 1,
-                        held: retained + scratch,
-                    },
-                )
-                .then_some(())
-                .ok_or(Error::Sequence(StateError::Budget("binding readiness")))
+        let mut scan = peers::Scan {
+            g,
+            limits,
+            costs,
+            cancel,
+            retained: held,
         };
         let (b, previous) =
-            inspect(g, n, |_| None, |keep| visit(keep, 0))?.ok_or(Error::Incomplete)?;
-        if b.checks.contains(&rev) || ended(g, &b, |scratch| visit(false, scratch))? {
+            inspect(g, n, |_| None, |keep| scan.pay(keep, 0))?.ok_or(Error::Incomplete)?;
+        if b.checks.contains(&rev) || ended(g, &b, |scratch| scan.pay(false, scratch))? {
             continue;
         }
-        costs.applications += 1;
-        costs.work += 1;
+        scan.costs.applications += 1;
+        scan.costs.work += 1;
         let from = Place::Node(n);
         let check = edge(from.clone(), CHECK, Place::Node(rev));
-        use super::referents::{recorded, Referred};
-        use crate::cycle::selection::EligibilityError;
-
-        let mut current = |owner| {
-            recorded(g, owner, &mut |nodes_read, held| {
-                if cancel() {
-                    return Err(EligibilityError::Cancelled);
-                }
-                costs
-                    .reserve_within(
-                        limits,
-                        crate::cycle::Physical {
-                            nodes_read,
-                            held: retained + held,
-                        },
-                    )
-                    .then_some(())
-                    .ok_or(EligibilityError::Budget)
-            })?
-            .ok_or(Error::Incomplete)
-        };
-        let (holder, target) = match (current(b.holder)?, current(b.target)?) {
+        use super::referents::Referred;
+        let (holder, target) = match (scan.current(b.holder)?, scan.current(b.target)?) {
             (Referred::One(Place::Node(h)), Referred::One(Place::Node(t))) => (h, t),
             (Referred::Several, _) | (_, Referred::Several) => {
                 apply_writes(g, None, &[check])?;
@@ -384,46 +366,69 @@ pub(crate) fn resume(
         };
         let view = SlotView::of(g);
         let mut writes = Vec::new();
-        // Changing a holder also requires withdrawing the old assertion.
-        // Plan both versions before applying either.
+        // Plan the whole change before applying it. A peer can take
+        // over only the departing head, at this very observation.
+        let bind = |writes: &mut Vec<GraphWrite>, op: &BindingRequest, h, restate: &[NodeId]| {
+            let new = versions::nodes_added(writes);
+            writes.extend(view.plan_binding(
+                Place::Node(h),
+                Some(h),
+                op.class,
+                Place::Node(target),
+                Retain::Span {
+                    max,
+                    pins: &Pins::default(),
+                    restate,
+                },
+                at(new),
+            )?);
+            writes.push(edge(Place::Node(op.node), CHECK, Place::Node(rev)));
+            effect(
+                writes,
+                Place::Node(op.node),
+                new,
+                [Place::Node(op.holder), Place::Node(op.target)],
+            );
+            Ok::<_, Error>(())
+        };
+        let mut effects = 0;
         if let Some(old) = moved {
-            retained += reserve(g, old, retained, limits, costs, cancel)?;
-            writes = view.plan_clear(old, b.class, at(0))?;
-            writes.push(edge(from.clone(), WITHDRAWN, Place::New(0)));
+            scan.reserve(old)?;
+            if let Some(peer) = scan.same_observation(&b, old, peers::Role::Survivor)? {
+                bind(&mut writes, &peer, old, b.effect.as_slice())?;
+                scan.costs.applications += 1;
+                scan.costs.work += 1;
+            } else {
+                writes = view.plan_clear(old, b.class, at(0))?;
+                writes.push(edge(from.clone(), WITHDRAWN, Place::New(0)));
+            }
+            effects += 1;
         }
-        reserve(g, holder, retained, limits, costs, cancel)?;
-        // A return to a previous holder can restate its own withdrawal at
-        // the observation tick. A different operation's head never qualifies.
+        scan.reserve(holder)?;
         let restate = match previous {
             Some(old) if old == holder => b.effect.as_slice(),
             Some(_) => b.withdrawals.as_slice(),
             None => &[],
         };
-        let new = versions::nodes_added(&writes);
-        writes.extend(view.plan_binding(
-            Place::Node(holder),
-            Some(holder),
-            b.class,
-            Place::Node(target),
-            Retain::Span {
-                max,
-                pins: &Pins::default(),
-                restate,
-            },
-            at(new),
-        )?);
-        writes.push(check);
-        effect(
-            &mut writes,
-            from,
-            new,
-            [Place::Node(b.holder), Place::Node(b.target)],
-        );
+        match bind(&mut writes, &b, holder, restate) {
+            Ok(()) => effects += 1,
+            Err(Error::Revision) if previous.is_none() => {
+                // A restated, shadowed mention remains a distinct
+                // request. Never overwrite a later observation.
+                if scan
+                    .same_observation(&b, holder, peers::Role::Covering)?
+                    .is_none()
+                {
+                    return Err(Error::Revision);
+                }
+                writes.push(check);
+            }
+            Err(e) => return Err(e),
+        }
         if cancel() {
             return Err(Error::Cancelled);
         }
         apply_writes(g, None, &writes)?;
-        let effects = 1 + u64::from(moved.is_some());
         costs.applications += effects;
         costs.work += effects;
     }
@@ -444,7 +449,8 @@ fn reserve(
 ) -> Result<u64, Error> {
     let mut state = 0;
     if let Some(r) = g.types.get(crate::effects::state::names::STATE_OF) {
-        for source in g.incoming_visits(holder, [Some(r)]) {
+        let mut sources = g.incoming_visits(holder, [Some(r)]);
+        for _ in 0..sources.len() {
             if cancel() {
                 return Err(Error::Cancelled);
             }
@@ -457,7 +463,7 @@ fn reserve(
             ) {
                 return Err(Error::Sequence(StateError::Budget("binding effect")));
             }
-            state += u64::from(source.is_some());
+            state += u64::from(sources.next().expect("exact incoming length").is_some());
         }
     }
     // Each state version may lead to a value. Count both endpoints.
