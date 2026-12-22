@@ -343,8 +343,8 @@ pub struct StepCosts {
 /// The coefficients from which a composed session sets each application's physical limits
 /// ([`StepLimits`]): nodes read per document token, and values held per token, per value of the position's
 /// rows and per value of the distribution's width. A caller's budget, never a hidden constant: a session
-/// starts at [`StepAllowance::STANDARD`], reports it ([`super::ComposedSession::allowance`]) and takes another
-/// ([`super::ComposedSession::with_allowance`]). A larger allowance admits longer documents; it changes no
+/// starts at the allowance its placed reads need ([`needed`]), reports it ([`super::ComposedSession::allowance`])
+/// and takes another ([`super::ComposedSession::with_allowance`]). A larger allowance admits longer documents; it changes no
 /// value computed for a document the smaller one admits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StepAllowance {
