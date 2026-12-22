@@ -1,6 +1,10 @@
 //! Conditional evidence: which cell of a table a position falls in, from predicates of the pre-token state. The
 //! predicates, their thresholds and the strengths a cell may name are model data ([`Conditions`], with their origin);
 //! this module only evaluates them. Fit and inference use the same state.
+//!
+//! The kinds of predicate are a closed set in Rust: mechanism, not acquired knowledge. Their thresholds and the
+//! strengths are data, but a new observable is an engine change, so these conditions are not a capability acquired
+//! without changing Rust (DB-62).
 use super::{Contribution, Evidence, Graph, ReadError, SelectedRead};
 use crate::clause_read::Origin;
 use crate::occurrence::reuse::decimal;

@@ -680,6 +680,38 @@ fn the_supplied_conditions_reproduce_the_hard_coded_flags() {
     assert!(seen.len() > 4, "{seen:?}");
 }
 
+/// The row index is a cache attached at load (`Sections::attach_rows`), not part of a policy, so `check` does not see
+/// it; a read made without it refuses, typed, at the first form it would turn into an outcome.
+#[test]
+fn a_read_without_its_row_index_refuses_at_its_first_word() {
+    let d = document(&FACTS);
+    let r = read(&[(Evidence::SharedOnce, 2.)], 0.5);
+    let mut bare = r.clone();
+    bare.rows = Default::default();
+    assert!(bare.check(WIDTH).is_ok());
+    assert!(bare.write_selection(&mut d.graph_mut()).is_err());
+    r.write_selection(&mut d.graph_mut()).unwrap();
+    let g = d.graph();
+    let mut s = selected(0.5);
+    assert!(!s.found(&g).unwrap().is_empty());
+    s.rows = Default::default();
+    assert!(s.check(WIDTH).is_ok());
+    assert!(s.found(&g).is_err());
+}
+
+/// The encoding of #304 before its conditions were model data (a bare 8 x 16 table) is not a policy: the loader refuses
+/// it as an invalid selected policy, typed (`NativeRefusal::Unadmitted`), never by reading it some other way.
+#[test]
+fn the_old_conditional_encoding_is_not_a_policy() {
+    let mut s = selected(0.5);
+    s.contribution = Some(crate::selected_read::Contribution::additive(1.));
+    let mut old = serde_json::to_value(&s).unwrap();
+    assert!(crate::selected_read::SelectedRead::header(&old).is_some());
+    old["contribution"]["evidence"] = json!({"conditional": [[0; 16]; 8]});
+    old["contribution"]["weight"] = json!("1.0");
+    assert!(crate::selected_read::SelectedRead::header(&old).is_none());
+}
+
 #[test]
 fn regulator_recency_uses_directed_order() {
     let d = document(&[2, 3, 4, 5]);

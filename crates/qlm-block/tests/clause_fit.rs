@@ -321,6 +321,8 @@ fn refusals(r: &Request, fitted: (PathBuf, String), role: &impl Fn(&str) -> Spli
     assert!(matches!(short, Refusal::Fit(_)));
     // a section fitted under clause-read/1 (it records no semantics) is refused, typed, never run as a writer; so is
     // one that names another semantics
+    let manifest = || sha256_hex(&std::fs::read(fitted.0.join("manifest.json")).unwrap());
+    let before = manifest();
     let saved = Checkpoint::open(&fitted.0).unwrap();
     for recorded in [None, Some("clause-read/1")] {
         let mut old = saved.clone();
@@ -343,6 +345,8 @@ fn refusals(r: &Request, fitted: (PathBuf, String), role: &impl Fn(&str) -> Spli
         }
     }
     assert!(Sections::from_checkpoint(&saved).is_ok());
+    // the refusal reads the section and writes nothing
+    assert_eq!(manifest(), before);
     let again = request(fitted.0, fitted.1, role);
     let twice = fit(again, &|| false, &|_, _| ()).err().unwrap();
     assert!(matches!(twice, Refusal::Composition(_)));
