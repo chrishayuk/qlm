@@ -388,11 +388,15 @@ a release timing change nor a bound on the entire operation.
 | Decisions | 14 | 13 | B1.7 |
 | Mixtures | 8 | 8 | None |
 | Copy or reuse | 5 | 5 | None |
-| Fitting | 6 | 4 | B4.3 and B4.4 |
+| Fitting | 6 | 5 | B4.3 |
 | Transitional | 10 | 9 | B5.4 |
 
-These are proposals. Count B4.4 until the reviewer accepts the common
-driver despite the distinct directions. No credit is claimed for sharing
+[Guardian's recount of 7dbc9f35](https://github.com/chrishayuk/qlm/issues/322#issuecomment-7971230004)
+accepted B1.7 and B4.3. The reviewed transitional count is still ten.
+B5.4 is a separate proposal on 92174c0d. B4.4 stays open because
+`row_newton` still reaches a distinct Newton step inside `descent::run`.
+The public Rust scorer hook and Python `PyScorer` in `cycle.rs` remain
+separate audit items. B4.5 tracks the decoder's damped Newton solve. No credit is claimed for sharing
 arithmetic, reducing loop counts, or recording extra witnesses.
 
 ## B1. Decision policies
@@ -489,6 +493,48 @@ members. Keep both policies in the strict count.
 | 4 | Reuse v3 | Picks a winning span per form with different boundary rules from 1. DB-67 requires the same stored witnesses and both outputs. Keep LI-10 open for lost alternatives. |
 | 5 | Clause and selected | Membership and source competition precede pooling. Preserve distinct Token witnesses and the shared-form exclusion baseline. Changing that exclusion requires semantic review. |
 
+### Directed rule destinations (B3.3, B5.10 and DB-41)
+
+The parent `92174c0d` represented the same links as ordered witnesses
+and one 64-bit mask per address. It counted bits, then walked each bit
+to update a private array of winning weights. The mask, bit traversal
+and maximum array have been removed. The bounded graph walk still
+supplies the ordered source and destination pairs. Gathering counts
+distinct destinations per address with one temporary mark per Token.
+A mark stores the address that last visited the position. Both callers
+supply each address once. The count is independent of vocabulary size.
+
+The walk and the rule read now use `Combine::destinations`. The latter
+retains the maximum by **directed position** before summing in position
+order, irrespective of allocation order. All contributing paths are
+reported before pooling, including vetoed paths at zero mass. Redirected
+sources reaching one endpoint count once. Equal forms at separate
+endpoints remain separate until the copy proposal. The temporary map
+has at most one entry per addressed Token. Its byte cost can exceed the
+old fixed array. No latency or memory improvement is claimed.
+
+The occurrence search also drops its private winner and best-veto
+reductions. The native ordered minimum consumes the incumbent, current
+trial and vetoes in that order. The same minimum selects additions.
+The trial sink still sees drops in order, outside the choice. A refusal
+discards the round. The search still defines its own growth, trial
+description length and stopping rule, so B4.6 remains distinct.
+
+Run `cargo test -p qlm-block --lib occurrence::` and
+`cargo test -p qlm-wgraph --test policies`. The internal 4096-Token
+fixture addresses positions 64 and 4094 with three paths. It checks
+endpoint identity, duplicate rules, final mass, unchanged revision and
+one-short Token and path limits. The trial fixture checks all 1800
+ordinals, ties and both budget and sink refusals at stage boundaries.
+The v1 public admission limit remains 64 Tokens. This is no evidence
+that the frozen WRRU tasks run at document length.
+
+A redirected forward link can change a Rules prediction while leaving
+the Reuse suffix evidence unchanged. Conversion to suffixes alone would
+therefore lose a real intervention. Retain both policies and both
+checkpoint forms until the DB-41 relation and search exit passes.
+No B3 or B5.10 count reduction is proposed.
+
 ### R28 and the graph entry (B3.1, DB-67)
 
 The public Rust functions `qlm_block::copy_read::read` and
@@ -532,9 +578,9 @@ extended input, distinct unresolved forms and detached edges.
 | 1 | Golden section | Value-only evaluations. Shares the interval driver with 2. Test exact evaluation order and cancellation. |
 | 2 | Bisection | Uses a signed derivative. Replacing it with 1 changes trials and fitted weights. Keep the two rules counted. |
 | 3 | Selected likelihood | Proposed retirement in this branch. The native conditional objective serves both fitters and clause reporting. Check class mass added before the evidence, gradients and frozen records. |
-| 4 | Value Newton and L-BFGS | Proposed retirement of independent iteration paths at 436885f8. Curvature and direction still differ. A strict recount must distinguish them from the solver driver. |
+| 4 | Value Newton and L-BFGS | Retain the count. The native driver still has a distinct Newton direction reached by the Python newton option. |
 | 5 | Decoder Newton | A local solve remains in qlm-wgraph. Use a lower-level common contract without a dependency back into qlm-block. Test singularity, stopping and bounded refusal. |
-| 6 | Occurrence search | Discrete rule exploration. Bounded trial enumeration and loss accounting need a shared contract. A continuous gradient cannot replace this search. |
+| 6 | Occurrence search | Ordered trial selection now uses the native minimum. Discrete growth, trial accounting and stopping remain distinct. A continuous gradient cannot replace this search. |
 
 ## B5. Transitional state
 
@@ -623,7 +669,7 @@ independent assessment.
 | DB-65 and DB-68, B2.1/2/5/8 | Source-specific proposal construction and two summation orders after shared log-score admission | Verify matching intermediate terms, attributed evidence and final rows under edits and replay. Preserve both summation orders wherever switching order changes bits. |
 | DB-65, B2.3/4/6/7 | Private decisions about collision mass, class retention, set odds and links | Spell collisions sum probabilities. Story classes preserve their totals. Reuse moves mass between sets. Clause links must remain available before the word read. Keep each constraint explicit until one contract replaces the separate applications with exact observations. |
 | DB-67 and DB-73, B3.1/4 | Independent traversal for copy and reuse | The stored relation supplies both projections. Retain causal tests for detached forms, END and distinct followers, and measure peak space, preparation and every prefix. The projections still differ in admission and scoring. |
-| DB-62 and the exit in `occurrence/form.rs`, B3.3 and B5.10 | Short-document rule interpreter, search and mask | A single relation-following read must pass the original WRRU cases at document length. Workbench checkpoint `072b4119` exercises Rules version 1 with 64 tokens. The nine frozen Reuse version 3 configurations cover 4096 tokens. Delivery reports two with explicit run limits. Neither panel substitutes for the other. |
+| DB-41 and the exit in `occurrence/form.rs`, B3.3 and B5.10 | Short-document rule interpreter and search | A single relation-following read must pass the original WRRU cases at document length. Workbench checkpoint `072b4119` exercises Rules version 1 with 64 tokens. The nine frozen Reuse version 3 configurations cover 4096 tokens. Delivery reports two with explicit run limits. Neither panel substitutes for the other. |
 | DB-59, B5.9 | Inference of the old fitting provenance from an absent field | Verify the format-2 DEL4 re-declaration `df079e6c`, which omits `fitted_under`. Keep historical fitting provenance distinct from execution semantics. No rewrite of B2Y. |
 | DB-46 and B5.2/5/6 | Independent array authority after the shared Token append | Require one form or an explicit cause per occurrence, including standalone sessions. Check story membership, replay and admission before retiring array reads. Public block sessions, model execution, fits and Python callers must migrate with their explicit limits. A second writer deletion alone would not retire the array path. |
 

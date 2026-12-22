@@ -60,19 +60,31 @@ pub(crate) fn convex(
     })
 }
 
-/// Choose a declared value in order. A tie keeps the first.
-pub(crate) fn minimum(n: usize, cost: impl Fn(usize) -> f64) -> Option<usize> {
-    let mut best = None;
-    for i in 0..n {
-        let x = cost(i);
+/// Evaluate one stream of bounded trials. Keep the first minimum and
+/// discard the whole choice on refusal, even after a winning trial.
+pub(crate) fn minimum_by<T, E>(
+    visit: impl FnOnce(&mut dyn FnMut(T) -> Result<(), E>) -> Result<(), E>,
+    cost: impl Fn(&T) -> f64,
+    invalid: impl Fn() -> E,
+) -> Result<Option<T>, E> {
+    let mut best: Option<(T, f64)> = None;
+    visit(&mut |trial| {
+        let x = cost(&trial);
         if !x.is_finite() {
-            return None;
+            return Err(invalid());
         }
-        if best.is_none_or(|(_, v)| x < v) {
-            best = Some((i, x))
+        if best.as_ref().is_none_or(|(_, v)| x < *v) {
+            best = Some((trial, x));
         }
-    }
-    best.map(|(i, _)| i)
+        Ok(())
+    })?;
+    Ok(best.map(|(trial, _)| trial))
+}
+
+pub(crate) fn minimum(n: usize, cost: impl Fn(usize) -> f64) -> Option<usize> {
+    minimum_by(|offer| (0..n).try_for_each(offer), |&i| cost(i), || ())
+        .ok()
+        .flatten()
 }
 #[cfg(test)]
 mod tests {

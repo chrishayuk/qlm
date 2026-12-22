@@ -281,6 +281,43 @@ pub enum Combine {
     Max,
     Sum,
 }
+
+impl Combine {
+    /// Reduce a bounded stream of path weights in visit order. Keys are
+    /// graph nodes or their positions in the caller's directed sequence.
+    /// Retain one weight per addressed destination. Equal labels on two
+    /// destinations do not merge them. The caller owns witness recording.
+    pub fn destinations(
+        self,
+        width: usize,
+        visit: impl FnOnce(
+            &mut dyn FnMut(usize, f64) -> Result<(), StateError>,
+        ) -> Result<(), StateError>,
+    ) -> Result<BTreeMap<usize, f64>, StateError> {
+        let mut weights = BTreeMap::<usize, f64>::new();
+        visit(&mut |destination, w| {
+            if destination >= width {
+                return Err(StateError::Malformed("unknown walk target"));
+            }
+            if !w.is_finite() {
+                return Err(StateError::Weight);
+            }
+            weights
+                .entry(destination)
+                .and_modify(|v| match self {
+                    Self::Max => *v = v.max(w),
+                    Self::Sum => *v += w,
+                })
+                .or_insert(w);
+            Ok(())
+        })?;
+        if weights.values().any(|x| !x.is_finite()) {
+            return Err(StateError::Weight);
+        }
+        Ok(weights)
+    }
+}
+
 /// Select existing outgoing edges. Numbered relations are functional:
 /// a later edge of the same class replaces the earlier edge.
 #[derive(Clone, Copy, Debug)]
@@ -524,18 +561,11 @@ impl Walk<'_> {
         mut support: T,
         mut observe: impl FnMut(&mut T, WalkPath<'g>) -> Result<(), StateError>,
     ) -> Result<(Scores, T), StateError> {
-        let mut weights = BTreeMap::<NodeId, f64>::new();
-        self.visit_paths(g, |path| {
-            observe(&mut support, path)?;
-            let w = path.weight;
-            weights
-                .entry(path.destination())
-                .and_modify(|v| match self.combine {
-                    Combine::Max => *v = v.max(w),
-                    Combine::Sum => *v += w,
-                })
-                .or_insert(w);
-            Ok(())
+        let weights = self.combine.destinations(g.len(), |emit| {
+            self.visit_paths(g, |path| {
+                observe(&mut support, path)?;
+                emit(path.destination(), path.weight)
+            })
         })?;
         Ok((ranked(weights.into_iter().collect())?, support))
     }

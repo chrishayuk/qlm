@@ -115,8 +115,8 @@ The WRRU-004-D growth protocol supplies the search biases for codec 1. Three bit
 per axis select one of eight distances and eight recencies. A two-bit index selects
 a probability in the checkpoint's four-entry decimal grid. The acquisition grid
 starts at 0.25, 0.5, 0.75 and 0.875. Five bits bound the rule count to 31.
-A trigger indexes one of three positions. A 64-bit position mask limits each
-document to 64 tokens. Walks share a caller budget capped at 65,536 per prefix.
+A trigger indexes one of three positions. The version 1 codec admits documents of up to
+64 tokens. Graph paths keep ordered positions, with no word-size mask. Walks share a caller budget capped at 65,536 per prefix.
 The reserved residual is named `<other>`. The byte spelling mass underflows at
 120 bytes. The cap prevents integer overflow and a zero-mass novel form refuses.
 

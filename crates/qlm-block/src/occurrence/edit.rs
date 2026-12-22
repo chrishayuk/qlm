@@ -53,7 +53,7 @@ impl Read {
             if !seen.insert(source)
                 || old == new
                 || new == Some(source)
-                || !change.nodes().all(|n| nodes.contains(n))
+                || !old.iter().chain(&new).all(|n| nodes.contains(n))
             {
                 return Err(Refusal::InvalidBatch);
             }
@@ -62,9 +62,10 @@ impl Read {
                 .position(|&n| n == source)
                 .ok_or(Refusal::InvalidBatch)?;
             let original = nodes.get(pos + d).copied().ok_or(Refusal::InvalidBatch)?;
-            let valid = match g.edges(source, rel).as_slice() {
-                [] => old.is_none() && new == Some(original),
-                [e] => old == Some(e.dst) && e.weight == 1. && e.qualifier.is_none(),
+            let mut edges = g.relation_edges(source, rel);
+            let valid = match (edges.next(), edges.next()) {
+                (None, None) => old.is_none() && new == Some(original),
+                (Some(e), None) => old == Some(e.dst) && e.weight == 1. && e.qualifier.is_none(),
                 _ => false,
             };
             if !valid {

@@ -1,6 +1,7 @@
 //! Bounded forward minimum-description-length selection. The same observed
 //! prefix graph and occurrence selection serve every candidate. No model,
 //! ledger or policy decisions are input to the search.
+use super::native::scalar::minimum_by;
 use crate::occurrence::{
     Condition, Observation, Policy, Read, ReadError, Rule, ADDRESSES, ARM, CONTEXT, EMPIRICAL,
     END_MASS, NAME, PATH_LIMIT, RESIDUAL, RULE_LIMIT, SIDE, SPELLING, TOKEN_LIMIT, WEIGHTS,
@@ -102,11 +103,6 @@ struct Search<'a> {
     cancel: &'a dyn Fn() -> bool,
     record: &'a mut dyn FnMut(&Trial) -> bool,
 }
-fn keep(best: &mut Option<Trial>, t: Trial) {
-    if best.as_ref().is_none_or(|old| t.cost() < old.cost()) {
-        *best = Some(t)
-    }
-}
 impl Search<'_> {
     fn score(&mut self, p: Policy, stage: &'static str) -> Result<Trial> {
         if self.trials >= self.limits.trials {
@@ -151,58 +147,67 @@ impl Search<'_> {
         Ok(t)
     }
     fn additions(&mut self, p: &Policy, first: bool) -> Result<Trial> {
-        let mut best = None;
-        for address in 0..ADDRESSES {
-            for weight in 0..WEIGHTS.len() {
-                let n = if first { 1 } else { CONTEXT * self.symbols };
-                for i in 0..n {
-                    let when = (!first).then_some(Condition {
-                        back: i / self.symbols,
-                        symbol: (i % self.symbols) as u32,
-                    });
-                    let mut candidate = p.clone();
-                    candidate.rules.push(Rule {
-                        address,
-                        weight,
-                        when,
-                    });
-                    keep(
-                        &mut best,
-                        self.score(candidate, if first { "plain" } else { "add" })?,
-                    );
+        minimum_by(
+            |offer| {
+                for address in 0..ADDRESSES {
+                    for weight in 0..WEIGHTS.len() {
+                        let n = if first { 1 } else { CONTEXT * self.symbols };
+                        for i in 0..n {
+                            let when = (!first).then_some(Condition {
+                                back: i / self.symbols,
+                                symbol: (i % self.symbols) as u32,
+                            });
+                            let mut candidate = p.clone();
+                            candidate.rules.push(Rule {
+                                address,
+                                weight,
+                                when,
+                            });
+                            offer(self.score(candidate, if first { "plain" } else { "add" })?)?;
+                        }
+                    }
                 }
-            }
-        }
-        best.ok_or(Refusal::Empty)
+                Ok(())
+            },
+            Trial::cost,
+            || Refusal::InvalidPrior,
+        )?
+        .ok_or(Refusal::Empty)
     }
     fn run(&mut self) -> Result<(Trial, &'static str)> {
         let mut winner = self.score(Policy::default(), "empty")?;
         let mut cur = self.additions(&Policy::default(), true)?;
         loop {
-            let mut veto = None;
-            for target in 0..cur.policy.rules.len() {
-                for back in 0..CONTEXT {
-                    for symbol in 0..self.symbols {
+            // The incumbent comes first on ties. Drops are recorded controls
+            // and never enter the choice, even when cheaper than every veto.
+            winner = minimum_by(
+                |offer| {
+                    offer(winner)?;
+                    offer(cur.clone())?;
+                    for target in 0..cur.policy.rules.len() {
+                        for back in 0..CONTEXT {
+                            for symbol in 0..self.symbols {
+                                let mut p = cur.policy.clone();
+                                p.veto = Some((
+                                    target,
+                                    Condition {
+                                        back,
+                                        symbol: symbol as u32,
+                                    },
+                                ));
+                                offer(self.score(p, "veto")?)?;
+                            }
+                        }
                         let mut p = cur.policy.clone();
-                        p.veto = Some((
-                            target,
-                            Condition {
-                                back,
-                                symbol: symbol as u32,
-                            },
-                        ));
-                        keep(&mut veto, self.score(p, "veto")?);
+                        p.rules.remove(target);
+                        self.score(p, "drop")?;
                     }
-                }
-                let mut p = cur.policy.clone();
-                p.rules.remove(target);
-                self.score(p, "drop")?;
-            }
-            for t in [cur.clone(), veto.ok_or(Refusal::Empty)?] {
-                if t.cost() < winner.cost() {
-                    winner = t;
-                }
-            }
+                    Ok(())
+                },
+                Trial::cost,
+                || Refusal::InvalidPrior,
+            )?
+            .ok_or(Refusal::Empty)?;
             if cur.policy.rules.len() == self.limits.rules {
                 return Err(Refusal::Limit("rules"));
             }
