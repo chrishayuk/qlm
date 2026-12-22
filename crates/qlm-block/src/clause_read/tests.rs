@@ -617,6 +617,69 @@ fn result_edges_can_supply_the_same_consumer_without_a_clause() {
     }
 }
 
+/// The seven flags as they were written in Rust before the conditions became model data (#304 at 9b4cff30), kept here
+/// only as the reference the supplied data must reproduce.
+fn hard_coded(
+    s: &crate::selected_read::SelectedRead,
+    g: &Graph,
+    base: &[f64],
+    found: &[(u32, f64)],
+) -> usize {
+    let scores: Vec<_> = found.iter().map(|e| base[e.0 as usize]).collect();
+    let Some(&index) = crate::address::top_k(&scores, 1, |_, _| true).first() else {
+        return 0;
+    };
+    let (id, w) = found[index];
+    let best = base.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let mass = found.iter().map(|e| base[e.0 as usize].exp()).sum::<f64>();
+    let peak = found.iter().map(|e| e.1).fold(0., f64::max);
+    let ids = g.token_sequence().unwrap();
+    let recent = (ids.iter().rev().take(3)).any(|&n| {
+        let form = crate::lexical::form_of(g, n).ok();
+        form.and_then(|f| s.rows.row(g, f)) == Some(id)
+    });
+    let flags = [
+        mass >= 0.1,
+        base[id as usize] >= best - 5f64.ln(),
+        w == peak,
+        peak > 0.5,
+        found.iter().any(|e| e.1 != peak),
+        found.len() <= 8,
+        recent,
+    ];
+    (flags.iter().enumerate()).fold(0, |x, (i, &yes)| x | (usize::from(yes) << i))
+}
+
+/// COMPOSE-005's supplied conditions give the cell the hard-coded flags gave, over states that set each flag both ways.
+#[test]
+fn the_supplied_conditions_reproduce_the_hard_coded_flags() {
+    let c5 = compose_005();
+    let s = selected(0.5);
+    let mut seen = std::collections::BTreeSet::new();
+    for ids in [&[2u32, 3, 4, 5][..], &[2, 3, 5, 2], &[4, 4, 4, 2, 3], &[5]] {
+        let d = document(ids);
+        let g = d.graph();
+        for scale in [0.05, 0.3, 1.0, 4.0] {
+            let base: Vec<f64> = base().iter().map(|b| b * scale).collect();
+            let candidates: [&[(u32, f64)]; 6] = [
+                &[],
+                &[(2, 1.)],
+                &[(2, 0.4), (3, 0.4)],
+                &[(1, 0.2), (2, 0.9), (4, 0.6)],
+                &[(0, 0.7), (1, 0.7), (2, 0.1), (3, 0.3), (4, 2.0), (5, 0.5)],
+                &[(3, 0.6), (5, 0.6)],
+            ];
+            for found in candidates {
+                let k = s.condition(&c5, &g, &base, found).unwrap();
+                assert_eq!(k, hard_coded(&s, &g, &base, found), "{ids:?} {scale} {found:?}");
+                seen.insert(k);
+            }
+        }
+    }
+    // the states are not all one cell: several flags change between them
+    assert!(seen.len() > 4, "{seen:?}");
+}
+
 #[test]
 fn regulator_recency_uses_directed_order() {
     let d = document(&[2, 3, 4, 5]);
