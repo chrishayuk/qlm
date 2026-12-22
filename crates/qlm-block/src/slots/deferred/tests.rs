@@ -137,11 +137,13 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         &|| false,
     )
     .unwrap();
-    // Six reads validate the trigger. The 140 remaining visits include
+    // Six reads validate the trigger. The 112 remaining visits include
     // each use, version, owner check and the actual effect reservation.
+    // Relative to 59e594ba remove the second validation of the pin
+    // (25 visits) and its repeated three-link owner scan.
     // Every short budget, including the former 64, must refuse atomically.
-    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 146);
-    assert_eq!((exact.nodes_read_bound, exact.held_bound_peak), (151, 11));
+    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 118);
+    assert_eq!((exact.nodes_read_bound, exact.held_bound_peak), (123, 10));
     let mut at_limit = costs;
     resume(
         &mut g.clone(),
@@ -149,8 +151,8 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         ids.clone(),
         4,
         StepLimits {
-            max_nodes_read: 151,
-            max_held: 11,
+            max_nodes_read: 123,
+            max_held: 10,
         },
         &mut at_limit,
         &|| false,
@@ -158,7 +160,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     .unwrap();
     assert_eq!(at_limit, exact);
     let before = g.mutation_revision();
-    for i in 0..146 {
+    for i in 0..118 {
         let mut scratch = costs;
         let value = resume(
             &mut g,

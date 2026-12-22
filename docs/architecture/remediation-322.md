@@ -248,6 +248,44 @@ scratch, preparation allocations, cancellation within an ordinary walk
 and tighter limits for a previously admitted row-backed prefix remain
 open. No allowance coefficient or policy count changed.
 
+### Reusing an identity check within one dependency walk
+
+On the child of 59e594ba a full dependency must pass `check_use`
+before recursion. Its destination has already had its history checked
+on that immutable graph. Remove the repeated history validation when
+entering that node's candidate set and use the owner from the same
+revision scan. A root or a candidate reached through an alternative
+still requires its own validation. Nothing survives into the next walk.
+See `validating_the_incoming_use_never_licenses_a_sibling_or_an_any_candidate`
+for independent owners, broken pins and revisions on a shared endpoint.
+
+The deferred two-revision test now requires 123 reads and 10 held
+values, down from 151 and 11. Readiness accounts for five reads.
+The test checks exact admission, all 118 smaller resume allowances and
+a one-short held limit. Two applications and two work units remain.
+A local comparison against 59e594ba matched all 14,336 eligibility
+outcomes, including typed errors, for two owner encodings with shared
+or distinct targets and damaged histories.
+
+For a separate estimate of ordinary costs, instrument the 19 common
+`slot_identity_sets` tests, including replay, and group successful calls
+with at least one version inspection. Compare the ordered version IDs
+and field visits against the 9d59c523 slot projection. Both matched.
+Count each field arc and each charged eligibility visit once.
+
+| Phase | Calls | Eligibility visits before and after | Largest combined subtotal before and after |
+|---|---:|---:|---:|
+| Prediction | 3,696 | 1,422,920 → 1,168,244 | 850 → 650 |
+| Settlement | 3,672 | 1,406,684 → 1,155,796 | 718 → 554 |
+
+These calls include repeated prefixes. If every visit also counted as
+one declared node read, eight prediction calls in
+`live_requests_replace_only_uses_of_the_revised_mention` would still
+exceed 602 including 18 declared reads. No settlement in this sample
+would exceed it. This comparison does not establish a total work bound
+or an equivalence between those units. Ordinary nested admission remains
+open. No limits or strict counts changed.
+
 ### Proposed recount for independent review
 
 | Inventory | Guardian baseline | If accepted | Entries removed |

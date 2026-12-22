@@ -69,8 +69,8 @@ pub(in crate::cycle) fn check_use<E: From<IdentityReadError>>(
 ) -> Result<bool, E> {
     if !require_head {
         visit(revision_cost(g, d), 0)?;
-        if is_revision(g, d) {
-            let mention = checked_owner(g, d, visit)?;
+        if let Some(links) = revision_links(g, d) {
+            let mention = checked_owner(g, d, links, visit)?;
             for name in [DERIVED_FROM, IDENTITY_USE] {
                 if let Some(rel) = g.types.get(name) {
                     for e in g.relation_visits(c, [Some(rel)]) {
@@ -110,16 +110,17 @@ pub(super) fn owner(g: &Graph, r: NodeId) -> Option<NodeId> {
 
 /// A pin is metadata for a dependency on its owner. Validate both ends.
 pub(crate) fn pin_owner(g: &Graph, r: NodeId) -> Result<NodeId, IdentityReadError> {
-    checked_owner(g, r, &mut |_, _| Ok(()))
+    let links = revision_links(g, r).ok_or(IdentityReadError::Head { mention: r })?;
+    checked_owner(g, r, links, &mut |_, _| Ok(()))
 }
 
 fn checked_owner<E: From<IdentityReadError>>(
     g: &Graph,
     r: NodeId,
+    links: RevisionLinks,
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<NodeId, E> {
-    visit(revision_cost(g, r), 0)?;
-    let mention = owner(g, r).ok_or(IdentityReadError::Head { mention: r })?;
+    let mention = links.owner.ok_or(IdentityReadError::Head { mention: r })?;
     if !checked_history(g, mention, visit)?.contains(&r) {
         return Err(IdentityReadError::ForeignRevision {
             mention,
@@ -136,8 +137,8 @@ pub(in crate::cycle) fn validate_dependency<E: From<IdentityReadError>>(
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<(), E> {
     visit(revision_cost(g, n), 0)?;
-    if is_revision(g, n) {
-        checked_owner(g, n, visit).map(|_| ())
+    if let Some(links) = revision_links(g, n) {
+        checked_owner(g, n, links, visit).map(|_| ())
     } else {
         checked_history(g, n, visit).map(|_| ())
     }

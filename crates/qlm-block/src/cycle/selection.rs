@@ -383,7 +383,7 @@ pub(crate) fn ineligibility_charged(
     visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
     visit(1, 1)?;
-    ineligible(g, n, &mut std::collections::HashMap::new(), visit)
+    ineligible(g, n, None, &mut std::collections::HashMap::new(), visit)
 }
 
 /// A cause of ineligibility and the node that has it ([`ineligibility`]).
@@ -456,6 +456,7 @@ enum Walk {
 fn ineligible(
     g: &Graph,
     n: NodeId,
+    via: Option<Requires>,
     memo: &mut std::collections::HashMap<NodeId, Walk>,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
@@ -473,7 +474,7 @@ fn ineligible(
     } else if result && is_true(g, n, super::REJECTED) {
         Some(Ineligible::Rejected { node: n })
     } else {
-        dependencies(g, n, memo, visit)?
+        dependencies(g, n, via, memo, visit)?
     };
     memo.insert(n, Walk::Decided(verdict));
     Ok(verdict)
@@ -490,6 +491,7 @@ impl From<super::identity::IdentityReadError> for EligibilityError {
 fn dependencies(
     g: &Graph,
     n: NodeId,
+    via: Option<Requires>,
     memo: &mut std::collections::HashMap<NodeId, Walk>,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
@@ -510,11 +512,14 @@ fn dependencies(
             let mut charge = |reads, held| visit(reads, saved + 1 + held);
             match rule {
                 Requires::Any => {
-                    if !tried {
+                    // An Every edge can recurse only after check_use
+                    // validated this very node's history on this graph.
+                    // An entry point or an Any candidate has no such check.
+                    if !tried && via != Some(Requires::Every) {
                         super::identity::validate_dependency(g, n, &mut charge)?;
                     }
                     tried = true;
-                    if ineligible(g, d, memo, visit)?.is_none() {
+                    if ineligible(g, d, Some(rule), memo, visit)?.is_none() {
                         tried = false;
                         break;
                     }
@@ -534,7 +539,7 @@ fn dependencies(
                         return Ok(Some(Ineligible::Identity { node: d }));
                     }
                     if full {
-                        if let Some(cause) = ineligible(g, d, memo, visit)? {
+                        if let Some(cause) = ineligible(g, d, Some(rule), memo, visit)? {
                             return Ok(Some(cause));
                         }
                     }

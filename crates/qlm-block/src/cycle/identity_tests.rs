@@ -860,3 +860,74 @@ fn generic_removal_cannot_retire_a_pending_role() {
         assert_eq!(out.bound, [(m, PendingRole::Identity)]);
     }
 }
+
+#[test]
+fn validating_the_incoming_use_never_licenses_a_sibling_or_an_any_candidate() {
+    use crate::cycle::selection::{ineligibility, EligibilityError};
+    use crate::effects::state::names::STATE_OF;
+    let (mut g, [a, end, other, _, _]) = graph(32);
+    let mut make = || g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let b = make();
+    let outer = make();
+    let identify = |m, d| set(m, &[(Place::Node(d), 1., IdentityReason::Said)]);
+    apply_writes(
+        &mut g,
+        None,
+        &[identify(a, end), identify(b, end), identify(outer, other)],
+    )
+    .unwrap();
+    let first = revision(&g, a).unwrap().unwrap();
+    let second = revision(&g, b).unwrap().unwrap();
+    let through_any = revision(&g, outer).unwrap().unwrap();
+    let of = g.types.get(STATE_OF).unwrap();
+    let derived = g.types.id(DERIVED_FROM);
+    let use_of = g.types.id(IDENTITY_USE);
+    for owner in [derived, use_of] {
+        let mut valid = g.clone();
+        let mut consumer = |m, pin| {
+            let c = valid.add_node(NodeKind::Result, prov()).unwrap();
+            valid.add_edge(c, owner, m, 1.).unwrap();
+            valid.add_edge(c, derived, pin, 1.).unwrap();
+            c
+        };
+        let left = consumer(a, first);
+        let right = consumer(b, second);
+        let crossed = consumer(a, second);
+        for n in [left, right, first, second, through_any, outer] {
+            assert_eq!(ineligibility(&valid, n), Ok(None));
+        }
+        assert!(ineligibility(&valid, crossed).unwrap().is_some());
+        // An Any candidate with another mention's head still requires validation.
+        let mut foreign = valid.clone();
+        let identity = foreign.types.id(IDENTITY);
+        foreign.add_edge(other, identity, first, 1.).unwrap();
+        for n in [other, through_any, outer] {
+            assert!(matches!(
+                ineligibility(&foreign, n),
+                Err(EligibilityError::Identity(_))
+            ));
+        }
+        assert_eq!(ineligibility(&foreign, left), Ok(None));
+        for duplicate in [a, b] {
+            let mut broken = valid.clone();
+            broken.add_edge(first, of, duplicate, 1.).unwrap();
+            // Both forms of the consumer edge still require a valid revision.
+            for n in [a, first, left] {
+                assert!(
+                    matches!(
+                        ineligibility(&broken, n),
+                        Err(EligibilityError::Identity(_))
+                    ),
+                    "node {n}"
+                );
+            }
+            assert_eq!(ineligibility(&broken, right), Ok(None));
+        }
+        for replacement in [end, other] {
+            let mut changed = valid.clone();
+            apply_writes(&mut changed, None, &[identify(a, replacement)]).unwrap();
+            assert!(ineligibility(&changed, left).unwrap().is_some());
+            assert_eq!(ineligibility(&changed, right), Ok(None));
+        }
+    }
+}
