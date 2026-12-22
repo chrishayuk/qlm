@@ -10,6 +10,7 @@
 use super::{versions, SlotWriteError};
 use crate::cycle::construct::{construct, sole, IdentityPolicy, Referent};
 use crate::cycle::identity::{self, reference};
+use crate::cycle::selection::{EligibilityError, Visit};
 use crate::cycle::{GraphWrite, Place, ENTITY_WORD};
 use qlm_wgraph::{basics::NodeId, Graph, NodeKind, Provenance};
 
@@ -25,7 +26,11 @@ pub(crate) enum Referred {
 /// Only a previously unexamined mention permits fresh construction.
 /// Both the first write and a resumed one require the exact eligible
 /// endpoint. Candidate count alone cannot establish that it is usable.
-pub(super) fn recorded(g: &Graph, mention: NodeId) -> Result<Option<Referred>, SlotWriteError> {
+pub(super) fn recorded(
+    g: &Graph,
+    mention: NodeId,
+    visit: &mut Visit<'_>,
+) -> Result<Option<Referred>, SlotWriteError> {
     let set = identity::candidates(g, mention).map_err(SlotWriteError::IdentityRead)?;
     if let Some(c) = set
         .iter()
@@ -43,7 +48,15 @@ pub(super) fn recorded(g: &Graph, mention: NodeId) -> Result<Option<Referred>, S
             let pin = identity::revision(g, mention)
                 .map_err(SlotWriteError::IdentityRead)?
                 .ok_or(SlotWriteError::Incomplete)?;
-            let entity = reference::target(g, pin).map_err(|_| SlotWriteError::Dependency)?;
+            let entity = reference::target_charged(g, pin, visit).map_err(|e| match e {
+                reference::Refusal::Eligibility(EligibilityError::Cancelled) => {
+                    SlotWriteError::Cancelled
+                }
+                reference::Refusal::Eligibility(EligibilityError::Budget) => {
+                    SlotWriteError::Sequence(qlm_wgraph::StateError::Budget("binding dependencies"))
+                }
+                _ => SlotWriteError::Dependency,
+            })?;
             Ok(Some(Referred::One(Place::Node(entity))))
         }
         _ => Ok(Some(Referred::Several)),
@@ -86,7 +99,7 @@ impl<'a> Referents<'a> {
             return Ok(r.clone());
         }
         if let Some(Place::Node(n)) = &mention {
-            if let Some(found) = recorded(self.g, *n)? {
+            if let Some(found) = recorded(self.g, *n, &mut |_, _| Ok(()))? {
                 return Ok(found);
             }
         }

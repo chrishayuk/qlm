@@ -16,12 +16,14 @@ pub enum Refusal {
     InvalidReference(NodeId),
 }
 
-fn require(g: &Graph, n: NodeId) -> Result<(), Refusal> {
+fn require(g: &Graph, n: NodeId, visit: &mut selection::Visit<'_>) -> Result<(), Refusal> {
     if g.kind(n).is_none() {
         return Err(Refusal::Absent(n));
     }
     if !crate::slots::is_current(g, n)
-        || !selection::is_eligible(g, n).map_err(Refusal::Eligibility)?
+        || selection::ineligibility_charged(g, n, visit)
+            .map_err(Refusal::Eligibility)?
+            .is_some()
     {
         return Err(Refusal::Ineligible(n));
     }
@@ -31,6 +33,14 @@ fn require(g: &Graph, n: NodeId) -> Result<(), Refusal> {
 /// Resolve this exact revision. Never substitute the current head of a
 /// superseded owner. Historical inspection uses `revision_candidates`.
 pub fn target(g: &Graph, revision: NodeId) -> Result<NodeId, Refusal> {
+    target_charged(g, revision, &mut |_, _| Ok(()))
+}
+
+pub(crate) fn target_charged(
+    g: &Graph,
+    revision: NodeId,
+    visit: &mut selection::Visit<'_>,
+) -> Result<NodeId, Refusal> {
     if g.kind(revision).is_none() {
         return Err(Refusal::Absent(revision));
     }
@@ -52,7 +62,7 @@ pub fn target(g: &Graph, revision: NodeId) -> Result<NodeId, Refusal> {
     {
         return Err(Refusal::InvalidReference(revision));
     }
-    require(g, one.node)?;
+    require(g, one.node, visit)?;
     Ok(one.node)
 }
 

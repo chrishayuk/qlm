@@ -274,22 +274,40 @@ pub fn read_under_identity(g: &Graph, c: NodeId, d: NodeId) -> Result<bool, Iden
         return Ok([DERIVED_FROM, IDENTITY_USE].iter().any(|name| {
             g.types
                 .get(name)
-                .is_some_and(|rel| g.edges(c, rel).iter().any(|e| e.dst == mention))
+                .is_some_and(|rel| g.relation_edges(c, rel).any(|e| e.dst == mention))
         }));
     }
     let read = history(g, d)?;
     Ok(read.is_empty()
         || g.types
             .get(DERIVED_FROM)
-            .is_some_and(|from| g.edges(c, from).iter().any(|e| read.contains(&e.dst))))
+            .is_some_and(|from| g.relation_edges(c, from).any(|e| read.contains(&e.dst))))
 }
 
 fn owner(g: &Graph, r: NodeId) -> Option<NodeId> {
     let rel = g.types.get(crate::effects::state::names::STATE_OF)?;
-    match g.edges(r, rel).as_slice() {
-        [one] if one.qualifier.is_none() && is_revision(g, r) => Some(one.dst),
-        _ => None,
-    }
+    let mut edges = g.relation_edges(r, rel);
+    let one = edges.next()?;
+    (one.qualifier.is_none() && is_revision(g, r) && edges.next().is_none()).then_some(one.dst)
+}
+
+/// Storage touched by the identity validation of this dependency.
+/// A revision validates the history of its owner. An unrelated Entity
+/// with no identity head does not cause a scan of its slot versions.
+/// This is an upper bound for admission only. It never resolves a pin.
+pub(crate) fn dependency_history(g: &Graph, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+    let at = if is_revision(g, n) {
+        owner(g, n)
+    } else {
+        g.types
+            .get(IDENTITY)
+            .and_then(|id| g.relation_edges(n, id).next())
+            .map(|_| n)
+    };
+    let rel = g.types.get(crate::effects::state::names::STATE_OF);
+    at.zip(rel)
+        .into_iter()
+        .flat_map(move |(at, rel)| g.incoming_sources(at, rel))
 }
 
 /// A pin is metadata for a dependency on its owner. Validate both ends
@@ -316,9 +334,10 @@ pub fn history(g: &Graph, mention: NodeId) -> Result<Vec<NodeId>, IdentityReadEr
         return Ok(vec![]);
     };
     let belongs = |r| owner(g, r) == Some(mention);
-    let head = match g.edges(mention, rel).as_slice() {
-        [] => return Ok(vec![]),
-        [one] if one.qualifier.is_none() && belongs(one.dst) => one.dst,
+    let mut links = g.relation_edges(mention, rel);
+    let head = match (links.next(), links.next()) {
+        (None, None) => return Ok(vec![]),
+        (Some(one), None) if one.qualifier.is_none() && belongs(one.dst) => one.dst,
         _ => return Err(IdentityReadError::Head { mention }),
     };
     let malformed = |error| IdentityReadError::History { mention, error };
@@ -367,7 +386,7 @@ fn read_candidates(
         .types
         .get(IDENTITY)
         .ok_or(IdentityReadError::Head { mention })?;
-    (g.edges(r, rel).into_iter())
+    g.relation_edges(r, rel)
         .map(|e| {
             let reason = (e.qualifier)
                 .and_then(|q| IdentityReason::from_qualifier(g.types.name(q)))

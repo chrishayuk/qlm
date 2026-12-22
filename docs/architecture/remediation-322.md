@@ -115,7 +115,7 @@ arithmetic, reducing loop counts, or recording extra witnesses.
 |---|---|---|
 | 1 | R28 | Consumes attached suffixes. Check repeated spans, equal forms with different followers and unknown surfaces. |
 | 2 | Story | Depends on sentence history, repetition and admission. Test deletion and replay with origins before replacing memory. |
-| 3 | Rules v2 | Follows relations under the short document limit. Retire only when a shared read passes the frozen relation cases at document length. |
+| 3 | Rules (section version 1) | Follows relations under the short document limit. Retire only when a shared read passes the frozen relation cases at document length. |
 | 4 | Reuse v3 | Picks a winning span per form with different boundary rules from 1. DB-67 requires the same stored witnesses and both outputs. Keep LI-10 open for lost alternatives. |
 | 5 | Clause and selected | Membership and source competition precede pooling. Preserve distinct Token witnesses and the shared-form exclusion baseline. Changing that exclusion requires semantic review. |
 
@@ -144,6 +144,26 @@ arithmetic, reducing loop counts, or recording extra witnesses.
 | 8 | Standalone slot, spelling and value sessions | Collapse duplicate state transitions into ordinary session operations. Test partial words, repeated mentions and budget failure. |
 | 9 | Copy-read/1 fallback | The missing provenance field denotes the historical fitting semantics. Do not rewrite old model data or silently assign the current meaning. Require explicit migration or refusal before removing the fallback. |
 | 10 | Two occurrence forms | Same dependency as B3.3. A single section name does not retire a second interpreter. |
+
+## Remaining deletions and compatibility boundaries
+
+Engine owns these implementation exits. Delivery verifies each source
+against the named application boundaries. Keep all current counts pending
+independent assessment.
+
+| Register | Implementation to retire | What must survive |
+|---|---|---|
+| DB-65 and DB-68, B2.1/2/5/8 | Independent application of exact-memory terms, mask offsets, evidence clearing and selected contributions | One ordered offer and admission path. Preserve input floors, activation, untouched outcomes, extension rows and attribution. Evidence currently uses a running log-add normaliser. Replacing that order with a max shift needs exact proof. B2.1/2/8 already share log-linear reduction, which alone earns no retirement. |
+| DB-65, B2.3/4/6/7 | Private decisions about collision mass, class retention, set odds and links | Spell collisions sum probabilities. Story classes preserve their totals. Reuse moves mass between sets. Clause links must remain available before the word read. Keep each constraint explicit until one contract replaces the separate applications with exact observations. |
+| DB-67 and DB-73, B3.1/4 | Independent traversal for copy and reuse | The stored relation supplies both projections. Retain causal tests for detached forms, END and distinct followers, and measure peak space, preparation and every prefix. The projections still differ in admission and scoring. |
+| DB-62 and the exit in `occurrence/form.rs`, B3.3 and B5.10 | Short-document rule interpreter, search and mask | A single relation-following read must pass the original WRRU cases at document length. Workbench checkpoint `072b4119` exercises Rules version 1 with 64 tokens. The nine frozen Reuse version 3 configurations cover 4096 tokens. Delivery reports two with explicit run limits. Neither panel substitutes for the other. |
+| DB-59, B5.9 | Inference of the old fitting provenance from an absent field | Verify the format-2 DEL4 re-declaration `df079e6c`, which omits `fitted_under`. Keep historical fitting provenance distinct from execution semantics. No rewrite of B2Y. |
+| DB-46 and B5.2/5/6 | Duplicate document and block Token append sites, then independent array authority | Require one form or an explicit cause per occurrence, including standalone sessions. Check story membership, replay and admission before retiring array reads. Public block sessions, model execution, fits and Python callers must migrate with their explicit limits. A second writer deletion alone would not retire the array path. |
+
+The count of eight mixture policies therefore cannot fall just by
+counting the number of summation functions. A change to the set of
+eligible candidates, order of accumulation or interpretation of a
+checkpoint requires its own review.
 
 ## Verification gates
 

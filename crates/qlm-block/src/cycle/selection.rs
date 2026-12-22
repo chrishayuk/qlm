@@ -352,8 +352,21 @@ pub fn is_eligible(g: &Graph, n: NodeId) -> Result<bool, EligibilityError> {
 /// Why node `n` is not eligible, `None` when it is ([`is_eligible`]): the first cause its walk meets, at the node that
 /// has it, which may be a source of a source.
 pub fn ineligibility(g: &Graph, n: NodeId) -> Result<Option<Ineligible>, EligibilityError> {
-    let mut memo = std::collections::HashMap::new();
-    ineligible(g, n, &mut memo)
+    ineligibility_charged(g, n, &mut |_, _| Ok(()))
+}
+
+/// Physical admission for the same walk. The callback cannot change
+/// dependency order, evidence or eligibility. Charge before following
+/// each link, even if the destination is already in the memo.
+pub(crate) type Visit<'a> = dyn FnMut(NodeId, u64) -> Result<(), EligibilityError> + 'a;
+
+pub(crate) fn ineligibility_charged(
+    g: &Graph,
+    n: NodeId,
+    visit: &mut Visit<'_>,
+) -> Result<Option<Ineligible>, EligibilityError> {
+    visit(n, 1)?;
+    ineligible(g, n, &mut std::collections::HashMap::new(), visit)
 }
 
 /// A cause of ineligibility and the node that has it ([`ineligibility`]).
@@ -391,6 +404,8 @@ impl std::fmt::Display for Ineligible {
 /// Why eligibility could not be decided (typed: a reader refuses its read with it, never assumes either answer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EligibilityError {
+    Budget,
+    Cancelled,
     Identity(super::identity::IdentityReadError),
     /// The dependency walk from a node reached `node` again while deciding it: a cycle over [`names::DEPENDENCY`].
     Cycle {
@@ -401,6 +416,8 @@ pub enum EligibilityError {
 impl std::fmt::Display for EligibilityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Budget => f.write_str("eligibility dependency budget"),
+            Self::Cancelled => f.write_str("eligibility walk cancelled"),
             Self::Identity(e) => e.fmt(f),
             EligibilityError::Cycle { node } => {
                 write!(f, "eligibility: a dependency cycle through node {node}")
@@ -423,6 +440,7 @@ fn ineligible(
     g: &Graph,
     n: NodeId,
     memo: &mut std::collections::HashMap<NodeId, Walk>,
+    visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
     match memo.get(&n) {
         Some(Walk::Decided(known)) => return Ok(*known),
@@ -444,14 +462,15 @@ fn ineligible(
             let Some(rel) = g.types.get(name) else {
                 continue;
             };
-            let to: Vec<NodeId> = g.edges(n, rel).into_iter().map(|e| e.dst).collect();
-            if to.is_empty() {
+            let mut to = g.relation_edges(n, rel).map(|e| e.dst).peekable();
+            if to.peek().is_none() {
                 continue;
             }
             found = match names::requires(name).expect("every DEPENDENCY relation has a rule") {
                 Requires::Revision => {
                     let mut invalid = None;
                     for owner in to {
+                        visit(owner, memo.len() as u64 + 1)?;
                         if super::identity::revision(g, owner)
                             .map_err(EligibilityError::Identity)?
                             .is_none()
@@ -464,8 +483,8 @@ fn ineligible(
                     }
                     invalid
                 }
-                Requires::Every => every(g, n, &to, memo)?,
-                Requires::Any => any(g, n, &to, memo)?,
+                Requires::Every => every(g, n, to, memo, visit)?,
+                Requires::Any => any(g, n, to, memo, visit)?,
             };
             if found.is_some() {
                 break;
@@ -481,10 +500,12 @@ fn ineligible(
 fn every(
     g: &Graph,
     n: NodeId,
-    to: &[NodeId],
+    to: impl Iterator<Item = NodeId>,
     memo: &mut std::collections::HashMap<NodeId, Walk>,
+    visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
-    for &node in to {
+    for node in to {
+        visit(node, memo.len() as u64 + 1)?;
         if let Some(cause) = crate::slots::not_current(g, node) {
             return Ok(Some(Ineligible::Source { node, cause }));
         }
@@ -493,7 +514,7 @@ fn every(
         {
             return Ok(Some(Ineligible::Identity { node }));
         }
-        if let Some(cause) = ineligible(g, node, memo)? {
+        if let Some(cause) = ineligible(g, node, memo, visit)? {
             return Ok(Some(cause));
         }
     }
@@ -504,12 +525,14 @@ fn every(
 fn any(
     g: &Graph,
     n: NodeId,
-    to: &[NodeId],
+    to: impl Iterator<Item = NodeId>,
     memo: &mut std::collections::HashMap<NodeId, Walk>,
+    visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
     super::identity::validate_dependency(g, n).map_err(EligibilityError::Identity)?;
-    for &d in to {
-        if ineligible(g, d, memo)?.is_none() {
+    for d in to {
+        visit(d, memo.len() as u64 + 1)?;
+        if ineligible(g, d, memo, visit)?.is_none() {
             return Ok(None);
         }
     }

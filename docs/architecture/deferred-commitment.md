@@ -377,6 +377,27 @@ at most one execution. An ended request contributes physical inspection
 cost and zero logical checks or applications. The follow-up test exercises
 17 ended records and a refusal one value below the 88-value bound.
 
+### Admission during a deferred binding
+
+The same eligibility walk handles an ordinary reference and a binding
+that resumes during a logged edit. During resume, reserve the endpoint
+and every traversed dependency link against the edit's remaining read
+allowance. A second use still requires inspecting the link. Only the
+first visit expands a node in that walk. Revision checks include the
+history of the owner. The peak bound includes the live request list,
+the current operation's fields, the walk's visited nodes and space for
+the identity history, seen set and current subset. The walk borrows
+edges in their original order. It can cancel before an endpoint,
+dependency or history entry. Ordinary committed and historical semantics
+remain unchanged.
+
+At zero remaining reads an attempted resume now refuses during dependency
+admission, before effect planning. Keep a one-short effect control in
+addition to this earlier refusal. The tests also check exact charging
+for a repeated source, two uses of the same history, scratch exhaustion
+and cancellation. This scope does not establish admission for unbounded
+chains, arbitrary raw graph edits or every ordinary read.
+
 ### DB-23 exit test for independent design review
 
 This is an open requirement. At 38134d9b the logged mention edit takes
@@ -397,8 +418,14 @@ edit nor a shared lookup may furnish B's missing input.
    edit, observe A's eligible effect, then B's check against that exact
    effect and B's eligible output. Each executes once. A duplicate
    notification on unchanged revisions produces no additional effect.
-2. Fork from the same pre-edit state. Withhold only A's effect from B.
-   B must remain pending even with an equal-valued rival. C's eligibility,
+2. Fork the ordinary log before the trigger. In the control prefix use
+   one legal earlier relationship intervention to withhold only A's
+   support for B. Verify the altered edge and B's missing dependency
+   before applying the identical initiating edit once to each fork.
+   No mutation within the wake, extra triggering edit, polling, manual
+   binding or special replay is allowed. Without a legal pre-trigger
+   intervention the gate stays unmeasured. B must remain pending even
+   with an equal-valued rival. C's eligibility,
    directed history and output remain identical. Restore the edge on a
    fresh replay and recover the positive trace. Verify the intervention
    actually took effect. A refusal cannot be scored as a pending B.
