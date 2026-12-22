@@ -3,7 +3,7 @@ import SwiftUI
 // Local sessions never enter the bundled model's notebook or replay queue.
 struct LocalPlayground: View {
     let close: () -> Void
-    @AppStorage("qlm.checkpointFolder") private var folder = ""
+    @AppStorage(EngineSettings.checkpointFolder) private var folder = ""
     @State private var entries: [CheckpointEntry] = []
     @State private var loaded: CheckpointEntry?
     @FocusState private var composing: Bool
@@ -52,6 +52,8 @@ struct LocalPlayground: View {
                 Button("Load newest") { if let entry = entries.first { load(entry) } }
                     .disabled(entries.isEmpty || entries.first == loaded)
                 if let worker {
+                    if let loaded { Button("Use in Chat") { EngineServer.shared.serve(loaded.url) }
+                        .help("Restart Chat's engine with this checkpoint. Chat and this page then run one engine each.") }
                     Button("Cold reload") { reload(worker) }
                     Button("Unload") { unload(worker) }
                 }

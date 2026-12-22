@@ -60,7 +60,7 @@ struct Playground: View {
                                 ForEach(stages.indices,id:\.self) { Text(stages[$0]).tag($0) }
                             }.labelsHidden().pickerStyle(.segmented)
                             ScrollView {
-                                Text(f.decisions[stage]).font(.title2.monospaced()).lineSpacing(9)
+                                Text(f.decisions.indices.contains(stage) ? f.decisions[stage] : "Not reported").font(.title2.monospaced()).lineSpacing(9)
                                     .frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled).padding()
                             }
                         }

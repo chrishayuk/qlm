@@ -1,8 +1,19 @@
 # QLM Workbench for macOS
 
-This engineering preview lets you examine a prediction from the native occurrence checkpoint. Each message starts a fresh document. Chat history is for inspection and replay. The model predicts one token per message.
+This engineering preview lets you talk to QLM models and examine what each prediction read.
 
-Choose **Try example** to fill an empty draft, then send the prefix.
+## Chat and the engine
+
+Chat talks to a model only through the engine's HTTP API, `qlm serve` ([LOCAL-API](../../docs/LOCAL-API.md)). Under **Settings → Engine** choose one of:
+
+* **Start its own engine** (the default). At launch the app starts its bundled engine on port `11435` with the checkpoint chosen for Chat. If none has been chosen, it serves the newest checkpoint in the remembered Models folder, and otherwise the built-in test model. A chosen checkpoint that has gone is reported, never replaced. Choose with **Serve** in the sidebar's **Models** sheet, or **Use in Chat** on the token-by-token page. Either restarts only Chat's engine. The app stops its engine when it quits and records its process, so an engine left by a crash is ended at the next launch. An engine on the port that the app did not start is reported, not used: connect to it as a running engine instead.
+* **Connect to a running engine** at an address on this Mac: `127.0.0.1`, `localhost` or `::1`. Any other address is refused before a prompt is sent, because the engine does not yet authenticate clients (#299, item 3). For an engine on another Mac, open an SSH tunnel on the same port, for example `ssh -N -L 11435:127.0.0.1:11435 HOST`, and use `http://127.0.0.1:11435`. An engine of another revision is accepted, and a note under the conversation says so while it is served.
+
+A chat remembers which checkpoint produced its saved replies. When Chat serves a different one, a note names both: replaying or sending then makes a new run on the served checkpoint. Chats saved before this record say that their model is not recorded.
+
+Each message is sent with the earlier turns as one text, and the reply runs to the first END, up to 40 tokens. The composer names the served model and the engine's address. The first word's probability and its reads come from the engine's row. Over HTTP the engine reports no per-token sessions yet, so reads of later tokens, replay checks and link removal remain on the token-by-token **Models** page, which loads the checkpoint into a second engine over standard I/O. **Stop** cancels Chat's request. A remote engine sends no word labels yet, so its words are shown as IDs. These are requested from the engine owner.
+
+The built-in test model is the small occurrence checkpoint. Its one-token graph view is still in **Playground**. Choose **Try example** there with:
 
 > Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the
 

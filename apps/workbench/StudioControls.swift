@@ -203,20 +203,10 @@ extension Studio {
             } else if sheet == "Settings" {
                 Slider(value:$fontSize,in:14...22,step:1) { Text("Text size   \(Int(fontSize))") }
                 Toggle("Show execution details below answers",isOn:$showEvidence)
+                Divider()
+                EngineSettingsView()
             } else if sheet == "Models" {
-                ForEach(chatModels,id:\.self) { name in
-                    HStack {
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(name).font(.headline)
-                            Text("Graph experiment · one token per prefix").foregroundStyle(.secondary)
-                            Text("Engineering preview · DEL4 qualification pending").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        ModelInfo(name:name, live:name == doc.model ? left.profile : right.profile)
-                        if name == doc.model { Image(systemName:"checkmark").foregroundStyle(ice) }
-                        else { Button(doc.actions.isEmpty ? "Select" : "New Chat") { choose(name) }.disabled(locked) }
-                    }
-                }
+                ServedModelPicker(engine:engine) { sheet = nil; talking = true }.disabled(locked)
             } else {
                 Button("Open saved experiment…") { sheet = nil; NSDocumentController.shared.openDocument(nil) }
                 Button("Replay this conversation") { sheet = nil; execute(nil) }.disabled(locked || doc.actions.isEmpty)
@@ -288,14 +278,14 @@ extension Studio {
 
     private func sendDraft() {
         guard !ComposerReturn.blocked(draft, locked:locked) else { return }
-        submit(Action(mode:"Continue",text:draft,limit:1))
+        submit(Action(mode:"Continue",text:draft,limit:EngineSettings.replyTokens))
     }
 
     var composer: some View {
         let blocked = ComposerReturn.blocked(draft, locked:locked)
         return VStack(alignment:.leading,spacing:16) {
             if draft.utf8.count > PreviewLimits.promptBytes { Text("Use at most \(PreviewLimits.promptBytes) UTF-8 bytes.").foregroundStyle(.orange) }
-            TextField("Enter a prefix to predict the next token…",
+            TextField("Message the model…",
                       text:$draft,axis:.vertical).focused($composing).lineLimit(1...6)
                 .font(.system(size:fontSize)).textFieldStyle(.plain)
                 .background(ComposerReturn(focused:composing, send:sendDraft, recall:{
@@ -305,18 +295,20 @@ extension Studio {
                 }))
                 .padding(.horizontal,6).padding(.top,4)
             HStack(spacing:8) {
-                Text("Independent prefixes").font(.caption).foregroundStyle(.secondary)
+                Text(engine.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .help(engine.summary)
                 if draft.isEmpty {
                     Button("Try example") {
-                        draft = "Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the"
+                        draft = "Once upon a time there was a little rabbit who"
                         composing = true
                     }.disabled(locked)
                 }
                 Spacer()
                 Menu {
-                    if !doc.actions.isEmpty { Text("Switching models starts a new chat") }
-                    ForEach(chatModels,id:\.self) { name in Button(name) { choose(name) } }
-                } label: { chip(doc.model,"cpu") }
+                    Button("Choose a checkpoint…") { talking = true }
+                    Button("Engine settings…") { sheet = "Settings" }
+                    Button("Restart engine") { engine.restart() }
+                } label: { chip(engine.model?.name ?? "No model","cpu") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(locked)
                 ModelInfo(name:doc.model, live:left.profile)
                 if busy {
