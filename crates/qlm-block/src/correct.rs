@@ -156,37 +156,7 @@ pub fn redistribute_log(lp: &mut [f64], r: &Redistribution<'_>) {
     if r.b == 0.0 {
         return;
     }
-    let k = r.classes.count();
-    // per-class log-sum-exp of lp (P) and of lp + b g (Q), each with its own maximum
-    let (mut mp, mut mq) = (vec![f64::NEG_INFINITY; k], vec![f64::NEG_INFINITY; k]);
-    for (w, &l) in lp.iter().enumerate() {
-        let c = r.classes.of(w);
-        mp[c] = mp[c].max(l);
-        mq[c] = mq[c].max(l + r.b * r.g[w]);
-    }
-    let (mut sp, mut sq) = (vec![0.0; k], vec![0.0; k]);
-    for (w, &l) in lp.iter().enumerate() {
-        let c = r.classes.of(w);
-        if mp[c] > f64::NEG_INFINITY {
-            sp[c] += (l - mp[c]).exp();
-            sq[c] += (l + r.b * r.g[w] - mq[c]).exp();
-        }
-    }
-    let shift: Vec<f64> = (0..k)
-        .map(|c| {
-            if mp[c] == f64::NEG_INFINITY {
-                0.0 // an empty or massless class: nothing to move
-            } else {
-                (mp[c] + sp[c].ln()) - (mq[c] + sq[c].ln())
-            }
-        })
-        .collect();
-    for (w, l) in lp.iter_mut().enumerate() {
-        let c = r.classes.of(w);
-        if mp[c] > f64::NEG_INFINITY {
-            *l += r.b * r.g[w] + shift[c];
-        }
-    }
+    crate::cycle::Selection::within_classes(lp, r.classes, r.g, r.b);
 }
 
 #[cfg(test)]

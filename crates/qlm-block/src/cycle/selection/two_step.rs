@@ -9,10 +9,10 @@
 //!
 //! A fixed branch retains its original mass. A learned choice redistributes
 //! mass between branches. Both normalise members with the same weighted read.
-use super::log_linear;
 use super::SelectionError;
 
 use super::Selection;
+use qlm_wgraph::linalg::LogTotal;
 
 impl Selection {
     /// Score one set of outcomes with log evidence. By default the
@@ -27,7 +27,6 @@ impl Selection {
     ) -> Result<Vec<f64>, SelectionError> {
         let mut seen = std::collections::BTreeSet::new();
         let mut members = Vec::with_capacity(scores.len());
-        let mut held = Vec::with_capacity(scores.len());
         let mut terms = Vec::with_capacity(scores.len());
         for &(i, score) in scores {
             if !seen.insert(i) {
@@ -44,9 +43,8 @@ impl Selection {
                     return Err(SelectionError::NoMass);
                 }
             }
-            if let Some(&x) = base.get(i).filter(|x| x.is_finite()) {
+            if base.get(i).is_some_and(|x| x.is_finite()) {
                 members.push(i);
-                held.push(x);
                 terms.push(score);
             }
         }
@@ -68,20 +66,75 @@ impl Selection {
                     *x += shift;
                 }
             }
-            total + inside
+            Some(total + inside)
         } else {
             if members.len() < 2 {
                 return Ok(row);
             }
-            qlm_wgraph::linalg::logsumexp(&held)
+            None
         };
-        let shares = log_linear(held, 1., 1., terms.into_iter().enumerate(), |_, _| {})
-            .ok_or(SelectionError::NoMass)?;
-        for (i, share) in members.into_iter().zip(shares) {
-            row[i] = mass + share;
-        }
+        let offers = members.iter().zip(&terms).map(|(&i, &x)| (i, 0, x));
+        settle(
+            &mut row,
+            &mut [LogTotal::default(); 2],
+            offers,
+            Order::Share(mass),
+        )?;
         Ok(row)
     }
+
+    /// All classes retain their mass. Each outcome occurs exactly once.
+    pub(crate) fn within_classes(
+        row: &mut [f64],
+        classes: &crate::correct::Classes,
+        g: &[f64],
+        b: f64,
+    ) {
+        let offers = g
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| (i, classes.of(i), b * x));
+        let mut groups = vec![LogTotal::default(); 2 * classes.count()];
+        settle(row, &mut groups, offers, Order::Shift)
+            .expect("a shift leaves classes without mass untouched");
+    }
+}
+
+// The two equivalent expressions round differently. Checkpoints fix
+// their operation order, including for singletons and masked outcomes.
+#[derive(Clone, Copy)]
+enum Order {
+    Share(Option<f64>), // total + ((base + evidence) - log Z)
+    Shift,              // base + (evidence + (total - log Z))
+}
+
+/// Both mass policies use the same partition of the same addressed
+/// outcomes. Even and odd indices hold its original and raised totals.
+/// No per-word table or sorting is needed for a dense partition.
+fn settle(
+    row: &mut [f64],
+    groups: &mut [LogTotal],
+    offers: impl Iterator<Item = (usize, usize, f64)> + Clone,
+    order: Order,
+) -> Result<(), SelectionError> {
+    let pairs = offers
+        .clone()
+        .flat_map(|(i, c, x)| [(2 * c, row[i]), (2 * c + 1, row[i] + x)]);
+    LogTotal::reduce(groups, pairs).ok_or(SelectionError::NoMass)?;
+    if matches!(order, Order::Share(_)) && !groups[1].value().is_finite() {
+        return Err(SelectionError::NoMass);
+    }
+    for (i, c, x) in offers {
+        let original = groups[2 * c].value();
+        if original > f64::NEG_INFINITY {
+            let z = groups[2 * c + 1].value();
+            row[i] = match order {
+                Order::Share(mass) => mass.unwrap_or(original) + ((row[i] + x) - z),
+                Order::Shift => row[i] + (x + (original - z)),
+            };
+        }
+    }
+    Ok(())
 }
 
 /// The probability mass each branch holds in a row.
@@ -134,6 +187,39 @@ mod tests {
         [0.1, 0.2, 0.05, 0.25, 0.3, 0.1_f64].map(f64::ln).to_vec()
     }
     const KEPT: [usize; 2] = [4, 5];
+
+    #[test]
+    fn ordered_partitions_reproduce_both_old_formulas_exactly() {
+        fn old_z(row: &[f64]) -> f64 {
+            let m = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            m + row.iter().map(|s| (s - m).exp()).sum::<f64>().ln()
+        }
+        let mut different = false;
+        for n in [2, 3, 7, 47, 127] {
+            let base: Vec<_> = (0..n).map(|i| -0.13 - (i * i) as f64 * 0.7).collect();
+            let scores: Vec<_> = (0..n).map(|i| (i, (i as f64).cos())).collect();
+            let new: Vec<_> = scores.iter().map(|&(i, x)| base[i] + x).collect();
+            let share = Selection::redistribute(&base, &scores, None).unwrap();
+            let (p, q) = (old_z(&base), old_z(&new));
+            for i in 0..n {
+                assert_eq!(share[i].to_bits(), (p + (new[i] - q)).to_bits());
+                different |= share[i].to_bits() != (base[i] + (scores[i].1 + (p - q))).to_bits();
+            }
+            let mut row = base.clone();
+            let ids: Vec<_> = (0..n).map(|i| (i % 5) as u32).collect();
+            let classes = crate::correct::Classes::new(ids, 6).unwrap();
+            let terms: Vec<_> = scores.iter().map(|s| s.1).collect();
+            Selection::within_classes(&mut row, &classes, &terms, 1.);
+            for i in 0..n {
+                let z = |v: &[f64]| old_z(&(i % 5..n).step_by(5).map(|j| v[j]).collect::<Vec<_>>());
+                assert_eq!(
+                    row[i].to_bits(),
+                    (base[i] + (terms[i] + (z(&base) - z(&new)))).to_bits()
+                );
+            }
+        }
+        assert!(different);
+    }
 
     #[test]
     fn fixed_and_learned_mass_keep_member_odds_and_protected_outcomes() {

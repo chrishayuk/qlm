@@ -115,16 +115,66 @@ pub fn pairwise_sum(a: &[f64]) -> f64 {
 /// log Σ exp(x): the one log-normaliser (E4). Empty or all −∞ gives −∞ (no mass); any +∞ gives +∞; a NaN gives
 /// NaN. Finite inputs are summed in order after subtracting the maximum, so results are those every caller had.
 pub fn logsumexp(xs: &[f64]) -> f64 {
-    let m = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    if !m.is_finite() {
-        // −∞ (empty or no mass) or +∞; a NaN beside them still propagates
-        return if xs.iter().any(|x| x.is_nan()) {
-            f64::NAN
-        } else {
-            m
-        };
+    let mut group = [LogTotal::default()];
+    LogTotal::reduce(&mut group, xs.iter().map(|&x| (0, x))).expect("one group");
+    group[0].value()
+}
+
+/// Two scalars of scratch per group, including for a single logsumexp.
+/// Read the result only after a successful reduction.
+#[derive(Clone, Copy, Debug)]
+pub struct LogTotal {
+    peak: f64,
+    sum: f64,
+}
+
+impl Default for LogTotal {
+    fn default() -> Self {
+        Self {
+            peak: f64::NEG_INFINITY,
+            sum: 0.,
+        }
     }
-    m + xs.iter().map(|x| (x - m).exp()).sum::<f64>().ln()
+}
+
+impl LogTotal {
+    /// Ordered log totals of interleaved groups. The caller supplies all
+    /// storage and a repeatable row. Refuse out-of-range group ids and
+    /// clear partial totals, including those from previous calls.
+    pub fn reduce(
+        groups: &mut [Self],
+        terms: impl Iterator<Item = (usize, f64)> + Clone,
+    ) -> Option<()> {
+        groups.fill(Self::default());
+        for (i, x) in terms.clone() {
+            let Some(g) = groups.get_mut(i) else {
+                groups.fill(Self::default());
+                return None;
+            };
+            g.peak = g.peak.max(x);
+        }
+        for (i, x) in terms {
+            let Some(g) = groups.get_mut(i) else {
+                groups.fill(Self::default());
+                return None;
+            };
+            if g.peak.is_finite() {
+                g.sum += (x - g.peak).exp();
+            } else if x.is_nan() {
+                g.peak = f64::NAN;
+            }
+        }
+        for g in groups {
+            if g.peak.is_finite() {
+                g.peak += g.sum.ln();
+            }
+        }
+        Some(())
+    }
+
+    pub fn value(self) -> f64 {
+        self.peak
+    }
 }
 
 /// How a softmax totals its weights: in order, or in numpy's pairwise order ([`pairwise_sum`]) where a numpy
@@ -162,6 +212,28 @@ pub fn softmax(xs: &[f64], temp: f64, total: Total) -> Option<Vec<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grouped_totals_respect_order_empty_groups_and_atomic_refusal() {
+        let mut out = [LogTotal::default(); 5];
+        let x = [
+            (1, -5.),
+            (0, 4.),
+            (1, -8.),
+            (1, -2.),
+            (3, f64::INFINITY),
+            (4, f64::NAN),
+        ];
+        LogTotal::reduce(&mut out, x.into_iter()).unwrap();
+        let expected = -2. + ((-3_f64).exp() + (-6_f64).exp() + 1.).ln();
+        assert_eq!(out[0].value(), 4.);
+        assert_eq!(out[1].value().to_bits(), expected.to_bits());
+        assert_eq!(out[2].value(), f64::NEG_INFINITY);
+        assert_eq!(out[3].value(), f64::INFINITY);
+        assert!(out[4].value().is_nan());
+        assert!(LogTotal::reduce(&mut out, [(0, 2.), (5, 3.)].into_iter()).is_none());
+        assert!(out.iter().all(|g| g.value() == f64::NEG_INFINITY));
+    }
 
     #[test]
     fn logsumexp_has_one_meaning_at_every_extreme() {
