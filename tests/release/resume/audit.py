@@ -47,6 +47,7 @@ def audit(data):
         for run in (live, cold):
             require(run["restored"] == capture, "changed before trigger")
             require(run["pre_trigger_executions"] == [], "premature execution")
+            require(run["pre_trigger_writes"] == [], "premature effect")
             require(run["trigger"] == missing, "wrong wake dependency")
             require(
                 run["fresh_fork"]["occurrence"] == rival
@@ -62,12 +63,20 @@ def audit(data):
             )
             require(event["other_operand"] == missing, "wrong second operand")
             used = pin(event["consumed"])
+            require(used == pin(run["current_pin"]), "use is no longer current")
+            payload = run["current_payload"]
+            require(
+                payload["occurrence"] == used[1]
+                and identity(payload["field"])
+                and identity(payload["revision"])
+                and event["consumed_payload"] == payload,
+                "wrong payload occurrence, field or revision",
+            )
             if branch == "cue_only":
                 require(used == initial, "lost original use")
             else:
                 require(
-                    used == pin(run["current_pin"])
-                    and used[1] == rival
+                    used[1] == rival
                     and used[0] != initial[0]
                     and used[2] != initial[2],
                     "stale execution",

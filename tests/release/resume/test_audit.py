@@ -22,21 +22,25 @@ def fixture():
     )
     d = dict(expected_occurrences=["a", "b"], suspended=cap, save_process="one")
     for key, choice in [("cue_only", p), ("superseded", q)]:
+        payload = dict(occurrence=choice["occurrence"], field="value", revision="p3")
         e = dict(
             request="req",
             scope="scope",
             other_operand="other",
             consumed=choice,
+            consumed_payload=payload.copy(),
             effect="out",
         )
         r = dict(
             restored=cap,
             pre_trigger_executions=[],
+            pre_trigger_writes=[],
             trigger="other",
             fresh_fork=dict(occurrence="b", request="probe"),
             post_capture_queries=[],
             old_pin_eligible=choice == p,
             current_pin=choice,
+            current_payload=payload,
             executions=[e],
             writes=["out"],
             downstream_effect="out",
@@ -66,6 +70,22 @@ class Audit(unittest.TestCase):
             ("cue_only", lambda r: r.update(post_capture_queries=["lookup"])),
             ("cue_only", lambda r: r.update(duplicate_writes=["out"])),
             ("cue_only", lambda r: r.update(pre_trigger_executions=["early"])),
+            ("cue_only", lambda r: r.update(pre_trigger_writes=["early"])),
+            (
+                "cue_only",
+                lambda r: r.update(current_pin=dict(r["current_pin"], revision="r2")),
+            ),
+            (
+                "cue_only",
+                lambda r: r["executions"][0]["consumed_payload"].update(revision="p1"),
+            ),
+            ("superseded", lambda r: r["current_payload"].update(occurrence="a")),
+            (
+                "superseded",
+                lambda r: r["executions"][0]["consumed_payload"].update(
+                    field="unrelated"
+                ),
+            ),
             ("cue_only", lambda r: r.update(downstream_effect="unrelated")),
             ("superseded", lambda r: r.update(old_pin_eligible=True)),
             (

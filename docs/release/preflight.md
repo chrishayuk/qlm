@@ -53,3 +53,65 @@ A separate test used the public MentionRepoint edit after fixture-supplied earli
 The [commitment contract](../architecture/deferred-commitment.md) preserves an authoritative dependency closure. Require typed atomic refusal of protected changes, including fresh revisions of the same identity. Keep unrelated and uncommitted controls admissible. Do not change global eligibility to hide stale dependencies. The diagnostic reports observations even when the regression is present. Require the strict independent committed control on the fixed revision.
 
 A successful scratch build cannot substitute for ordinary session demand, reference-bearing reconstruction, the [combined experiment](combined.md), the nine frozen refits or Guardian's final review.
+
+## Repeat with protected edits and charged traversal
+
+Delivery verified #330 dd07aabd9a8fe6e2027b5974d08e31631af68fe3 and #331 1be27eb7411823c88589809886338ab5e02911c5. These are follow-ups to b81b73a9 and 2ebe10ae. Reproduce from the repository with the objects present and a fresh target path.
+
+```sh
+set -eu
+perl -e 'alarm 1200; exec @ARGV' bash tests/release/lifecycle.sh dd07aabd target/d4-admission
+# In a checkout of #329 at 85ed6f7b with the same Git objects
+perl -e 'alarm 1200; exec @ARGV' bash tests/release/maths/verify.sh committed 1be27eb7
+```
+
+The 13 lifecycle cases reproduced the earlier 4aca4b0f digest in both processes. Both runs of the independent Maths test yielded 3e900b8adcab85ced1231e55ea8de821a078cb872564512cf9f90761eb78e809. Each of the three protected changes refused before mutation. All six uncommitted or independently committed controls accepted the edit and excluded stale operands.
+
+Delivery also generated a disposable source tree including both fixes, the revised occurrence code, membership, shared reductions, constitutional changes and relationship contracts. The loss register contains both the corrected LI-10 and LI-11. The tree excludes later review changes. The clean workspace and the instrumented tests use separate archives.
+
+```sh
+set -eu
+tree=$(perl -e 'alarm 90; exec @ARGV' python3 -B tests/release/stack.py 1be27eb7 dd07aabd)
+test "$tree" = bd02f14f9b6f89f33a0405c24f8932666502efae
+scratch=$(mktemp -d)
+export CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
+perl -e 'alarm 1800; exec @ARGV' python3 -B tests/release/committed.py "$scratch/source" "$tree"
+cd "$scratch/source"
+perl -e 'alarm 900; exec @ARGV' cargo test --offline --locked -p qlm-block --test compose_numeric graph_edit -- --test-threads=1
+perl -e 'alarm 900; exec @ARGV' cargo test --offline --locked -p qlm-block --lib slots::deferred
+```
+
+The instrumented archive passed three invocation cases, 16 slot identity cases, one region case, 21 numeric graph edit cases including Delivery's regression, and one deferred unit test. The 17 ended requests reached a bound of 88 for reads and peak held items. All four insufficient allowance cases refused without accumulating cost. Duplicate notification caused no new work. Protected repoints returned MentionEditError::Committed, including reassertion of the same endpoint. Direct graph mutation can still bypass session protections. These tests supply the earlier commitment.
+
+The [restart auditor](../../tests/release/resume/audit.py) checks the occurrence, field and payload revision when the consumer reads, independently of the captured identity revision. It rejects early effects and a stale read on both paths even if the output is unchanged. Only synthetic verifier records have been exercised. Ordinary logged reference production, automatic consumer demand and cold resumption remain outstanding.
+
+### Uninstrumented combined source
+
+Delivery built the untouched Git archive of bd02f14f in a separate target. The development workspace suite passed 1,567 tests with zero failures and seven ignored. Workspace formatting, the shipping build and Clippy in both development and release profiles passed. The release CLI SHA-256 was 4cfc63b64d7ad68674e891415a74537edb4d3b0066c8fe5df3ea45ae384d184d before and after the checks. Its revision header correctly reported unknown because a Git archive lacks checkout metadata. This preflight cannot qualify a release binary.
+
+| Comparison with the baselines above | Result |
+|---|---|
+| Native 1 | 200/200 responses matched, second process exact |
+| COMPOSE-005 | 800/800 responses matched, second process exact |
+| Story likelihood | 320/320 score records matched byte for byte |
+| Open vocabulary copy | 5/5 full responses matched, second process exact |
+
+### Conflict-free preview
+
+On #326 at 2362ab05, the row placement change removes the need for manual resolution. This pinned preview includes the original #332 evidence commit sequence through 5edf03d4. The only differences from bd02f14f are the register row order, research tests and Delivery documentation. It has the same Rust workspace source. Preserve this preview for comparison and repeat with the actual head before each merge.
+
+```sh
+set -eu
+tree=29cf333c
+for head in 2362ab05 e4a1ddd5 dd07aabd 1be27eb7 2b7704b9 b0e0c447 85ed6f7b 5edf03d4
+do
+  case "$head" in
+    1be27eb7) base=addb91ff ;;
+    2b7704b9|b0e0c447|85ed6f7b|5edf03d4) base=42a37bc8 ;;
+    *) base=e35cecbd ;;
+  esac
+  tree=$(perl -e 'alarm 60; exec @ARGV' git merge-tree --write-tree --merge-base="$base" "$tree" "$head")
+done
+test "$tree" = 95faee0b8085004728e9d31e0af2ca7e5a676814
+git diff --exit-code bd02f14f "$tree" -- crates Cargo.toml Cargo.lock apps scripts
+```

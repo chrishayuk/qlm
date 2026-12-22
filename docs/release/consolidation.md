@@ -22,6 +22,8 @@ Recheck base, head and CI at every retarget. Reconcile siblings on one disposabl
 
 ## Strict inventory
 
+See the [retirement register](retirement.md) for the named paths, owners, reasons for retaining each group and required exit evidence.
+
 | Independent mechanisms | Stable e324a565 | 138059bf | Main 42a37bc8 | Guardian interim e35cecbd |
 |---|---:|---:|---:|---:|
 | Decisions outside Selection::apply | 10 | 14 | 14 | 14 |
