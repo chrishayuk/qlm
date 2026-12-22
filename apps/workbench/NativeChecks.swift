@@ -94,8 +94,7 @@ extension NativeChecks {
             // The edited request answers exactly as the CLI does for the same request.
             var params = Sampling.request(prompt,limit:1,ends:1,sampling:nil)
             params["edits"] = [link.edit]
-            guard let served = try JSONSerialization.jsonObject(with:await worker.exchange("model.run",params)) as? [String:Any],
-                  var row = served["result"] as? [String:Any] else { throw RPCError(message:"No removal row.") }
+            var row = try await worker.run(params).raw
             // settings echoes the request over RPC only; it is a transport field.
             row["settings"] = nil
             let line = try cliRow(cli,local,params)
@@ -110,8 +109,9 @@ extension NativeChecks {
             print("Removed \(support.word) #\(support.node) → \(object):",answer.before,"→",answer.after,"· CLI parity · restored")
         }
         // The bare prefix: the engine reports a rule withheld after traversal.
-        guard let bare = try JSONSerialization.jsonObject(with:await worker.exchange("model.run",Sampling.request(prefix,limit:1,ends:1,sampling:nil))) as? [String:Any],
-              vetoed(bare["result"] as Any) else { throw RPCError(message:"No withheld rule on the bare prefix.") }
+        guard vetoed(try await worker.run(Sampling.request(prefix,limit:1,ends:1,sampling:nil)).raw) else {
+            throw RPCError(message:"No withheld rule on the bare prefix.")
+        }
         print("Bare prefix reports a withheld rule.")
         let relation = prefix + " Tom ate the"
         // Later tokens: the engine's evidence for each, and the same step rebuilt from its input.

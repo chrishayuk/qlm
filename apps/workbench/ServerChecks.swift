@@ -1,7 +1,7 @@
 import Foundation
 
 // Starts the bundled engine's HTTP server as Chat does, and checks that:
-// - it answers exactly as the stdio engine does for the same request, and Chat can show the reply;
+// - it answers exactly as the stdio engine does for the same request, link removals included, and Chat can show the reply;
 // - another client can connect to it as a running engine, and an address off this Mac is refused;
 // - a second app engine on a port already taken is refused, not adopted;
 // - a chosen checkpoint that has gone is reported, never replaced by the built-in model;
@@ -58,7 +58,7 @@ import Foundation
     // A port nothing answers on, starting from one derived from the process ID.
     static func freePort() async -> Int {
         var port = 20000 + Int(getpid()) % 20000
-        while (try? await EngineServer.capabilities(URL(string:"http://127.0.0.1:\(port)")!,timeout:1)) != nil { port += 1 }
+        while (try? await HTTPEngine(base:URL(string:"http://127.0.0.1:\(port)")!).info(timeout:1)) != nil { port += 1 }
         return port
     }
 
@@ -100,6 +100,19 @@ import Foundation
                 throw RPCError(message:"Chat cannot show the reply to: " + prompt)
             }
             print("PASS same row over HTTP and stdio · " + prompt.prefix(24) + " → " + frame.answer.prefix(40))
+            // A link removal is the same request through either client, and gives the same row.
+            guard let base = server.base else { throw RPCError(message:"No engine address.") }
+            for link in (http.links ?? []).prefix(3) {
+                var edited = Sampling.request(prompt,limit:limit,ends:1,sampling:nil)
+                edited["edits"] = [Removal.path(link).edit]
+                let overHTTP = try await HTTPEngine(base:base).run(edited)
+                let overStdio = try await worker.run(edited)
+                guard overHTTP.interventions?.count == 1,
+                      try LocalTurn.canonical(overHTTP.raw) == LocalTurn.canonical(overStdio.raw) else {
+                    throw RPCError(message:"A link removal differs between HTTP and stdio: \(link)")
+                }
+                print("PASS same removal row over HTTP and stdio · link \(link)")
+            }
         }
         await worker.stop()
 

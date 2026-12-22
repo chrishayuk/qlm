@@ -161,7 +161,7 @@ struct EngineInfo: Decodable {
             throw RPCError(message:"Only an engine on this Mac can be used: 127.0.0.1, localhost or ::1. For an engine on another Mac, open an SSH tunnel on the same port, for example ssh -N -L \(EngineSettings.defaultPort):127.0.0.1:\(EngineSettings.defaultPort) HOST, and connect to \(EngineSettings.defaultAddress).")
         }
         state = .starting("Connecting to " + url.absoluteString + "…")
-        let info = try await Self.capabilities(url,timeout:PreviewLimits.responseTimeout)
+        let info = try await HTTPEngine(base:url).info(timeout:PreviewLimits.responseTimeout)
         guard mine == attempt else { throw CancellationError() }
         guard info.api == EngineSettings.api else { throw RPCError(message:"The server does not speak \(EngineSettings.api).") }
         let pinned = (try? Pins.read(executable).engine) ?? ""
@@ -186,7 +186,7 @@ struct EngineInfo: Decodable {
         let name = isBundled ? "Built-in test model" : folder.lastPathComponent
         let url = URL(string:"http://127.0.0.1:\(port)")!
         state = .starting("Starting the engine with " + name + "…")
-        if let info = try? await Self.capabilities(url,timeout:EngineSettings.probeTimeout) {
+        if let info = try? await HTTPEngine(base:url).info(timeout:EngineSettings.probeTimeout) {
             guard mine == attempt else { throw CancellationError() }
             throw RPCError(message:"Port \(port) is used by an engine this app did not start (model \(info.checkpoint_id.prefix(8))). Stop it or change the port in Settings.")
         }
@@ -212,7 +212,7 @@ struct EngineInfo: Decodable {
                     let said = (try? String(contentsOf:notes,encoding:.utf8))?.trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
                     throw RPCError(message:"The engine stopped. " + String(said.suffix(400)))
                 }
-                if let info = try? await Self.capabilities(url,timeout:EngineSettings.probeTimeout) {
+                if let info = try? await HTTPEngine(base:url).info(timeout:EngineSettings.probeTimeout) {
                     guard info.checkpoint_id == expected, info.engine_revision == pins.engine, info.api == pins.api else {
                         throw RPCError(message:"The engine serves a different checkpoint or revision.")
                     }
@@ -254,53 +254,9 @@ struct EngineInfo: Decodable {
     // One generation through /qlm/v1/run. The row is what the engine returned.
     func run(prompt: String, limit: Int, ends: Int, sampling: Sampling? = nil) async throws -> RunRow {
         guard let base else { throw RPCError(message:"No engine is connected.") }
-        let params = Sampling.request(prompt,limit:limit,ends:ends,sampling:sampling)
-        return try RunRow(await Self.call(base.appendingPathComponent("qlm/v1/run"),body:params,timeout:PreviewLimits.responseTimeout))
+        return try await HTTPEngine(base:base).run(Sampling.request(prompt,limit:limit,ends:ends,sampling:sampling))
     }
 
-    nonisolated static func capabilities(_ base: URL, timeout: TimeInterval) async throws -> EngineInfo {
-        let data = try await fetch(base.appendingPathComponent("qlm/v1/capabilities"),body:nil,timeout:timeout)
-        return try JSONDecoder().decode(EngineInfo.self,from:data)
-    }
-
-    nonisolated static func call(_ url: URL, body: [String:Any], timeout: TimeInterval) async throws -> [String:Any] {
-        let data = try await fetch(url,body:body,timeout:timeout)
-        guard let row = try JSONSerialization.jsonObject(with:data) as? [String:Any] else {
-            throw RPCError(message:"The engine's reply is not a JSON object.")
-        }
-        return row
-    }
-
-    nonisolated static func fetch(_ url: URL, body: [String:Any]?, timeout: TimeInterval) async throws -> Data {
-        var request = URLRequest(url:url,timeoutInterval:timeout)
-        if let body {
-            request.httpMethod = "POST"
-            request.setValue("application/json",forHTTPHeaderField:"Content-Type")
-            request.httpBody = try JSONSerialization.data(withJSONObject:body)
-        }
-        let (data,response) = try await EngineHTTP.session.data(for:request)
-        guard data.count <= PreviewLimits.responseBytes else { throw RPCError(message:"The engine's reply exceeds \(PreviewLimits.responseMiB) MiB.") }
-        guard let http = response as? HTTPURLResponse else { throw RPCError(message:"No HTTP response.") }
-        guard http.statusCode == 200 else {
-            struct Failure: Decodable { struct Body: Decodable { let code, message: String }; let error: Body }
-            if let failure = try? JSONDecoder().decode(Failure.self,from:data) {
-                throw RPCError(message:"The engine refused (\(failure.error.code)): " + failure.error.message)
-            }
-            if (300..<400).contains(http.statusCode) {
-                throw RPCError(message:"The engine answered with a redirect (HTTP \(http.statusCode)). Prompts are not passed on to another address.")
-            }
-            throw RPCError(message:"The engine answered HTTP \(http.statusCode).")
-        }
-        return data
-    }
-}
-
-// Requests go only to the address the user chose: a redirect is never followed, so an
-// answer at this address cannot pass prompts on to another host.
-final class EngineHTTP: NSObject, URLSessionTaskDelegate, Sendable {
-    static let session = URLSession(configuration:.ephemeral,delegate:EngineHTTP(),delegateQueue:nil)
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest) async -> URLRequest? { nil }
 }
 
 // The process ID of the engine this app started, kept in its settings so that an engine left
