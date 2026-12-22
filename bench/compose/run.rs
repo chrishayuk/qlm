@@ -2,7 +2,7 @@
 //! Invoke with a bounded population. The key identifies the observed scoring position.
 //! The support file is used only for the subsequent controlled graph edits.
 use qlm_block::clause_read::{MEMBER, READ_MADE, SELECTS};
-use qlm_block::compose::{ComposedSession, Composition, StepAllowance};
+use qlm_block::compose::{ComposedSession, Composition};
 use qlm_block::sections::CompositionStage;
 use qlm_block::{Model, Policy, Sections};
 use qlm_format::Checkpoint;
@@ -12,35 +12,24 @@ use serde_json::json;
 struct Arm {
     model: Model,
     composition: Composition,
-    allowance: StepAllowance,
 }
 
 impl Arm {
-    /// `allowance`: the same for every arm (an allowance bounds work and changes no prediction).
-    fn new(ck: &Checkpoint, sections: Sections, allowance: StepAllowance) -> Arm {
+    fn new(ck: &Checkpoint, sections: Sections) -> Arm {
         Arm {
             model: Model::from_checkpoint_base_only(ck).unwrap(),
             composition: Composition::from_sections(sections, &ck.vocab).unwrap(),
-            allowance,
         }
     }
     fn session(&self, tokens: usize) -> ComposedSession<&Model> {
         // room for the exact memory's prefix as well
-        let s = self
-            .composition
+        self.composition
             .session(&self.model, Policy::Threshold, tokens + 1)
-            .unwrap();
-        s.with_allowance(self.allowance)
+            .unwrap()
     }
 }
 
-/// The sections without the clause read: the parent.
-/// The clause read's allowance over the occurrence read's: what the frozen read was fitted in.
-fn allowance(s: &Sections) -> StepAllowance {
-    let base = (s.occurrences.as_ref()).map_or(StepAllowance::STANDARD, |f| f.allowance());
-    s.clauses.as_ref().map_or(base, |c| c.allowance(base))
-}
-
+/// The sections without the clause read.
 fn without_clauses(s: &Sections) -> Sections {
     let mut p = s.clone();
     p.clauses = None;
@@ -66,8 +55,8 @@ fn parity(ck: &Checkpoint, text: &str, lines: usize, docs: usize) {
         "a checkpoint with the clause read"
     );
     let (with, parent) = (
-        Arm::new(ck, sections.clone(), allowance(&sections)),
-        Arm::new(ck, without_clauses(&sections), allowance(&sections)),
+        Arm::new(ck, sections.clone()),
+        Arm::new(ck, without_clauses(&sections)),
     );
     let (mut positions, mut differ, mut clauses, mut edges, mut over, mut replays) =
         (0, 0, 0, 0, 0, 0);
@@ -75,20 +64,22 @@ fn parity(ck: &Checkpoint, text: &str, lines: usize, docs: usize) {
         let (mut a, mut b) = (with.session(ids.len() + 1), parent.session(ids.len() + 1));
         for &t in &ids {
             let (x, y) = (a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+            assert_eq!(x.len(), y.len());
             positions += 1;
             differ += usize::from(x.iter().zip(&y).any(|(p, q)| p.to_bits() != q.to_bits()));
             a.push_unscored_from(t, Mode::Observed).unwrap();
             b.push_unscored_from(t, Mode::Observed).unwrap();
         }
         let g = a.document().graph();
-        clauses += g.nodes_of(NodeKind::Clause).len();
+        let count = g.nodes_of(NodeKind::Clause).len();
+        clauses += count;
         let sel = g.types.get(SELECTS);
         let made = g.types.get(READ_MADE);
         for &n in g.token_nodes() {
             edges += sel.map_or(0, |r| g.edges(n, r).len());
             over += usize::from(made.and_then(|m| g.attr(n, m)) == Some(&qlm_alu::Value::int(-1)));
         }
-        assert!(g.types.get(MEMBER).is_some() || clauses == 0);
+        assert!(g.types.get(MEMBER).is_some() || count == 0);
         drop(g);
         replays += usize::from(a.replay_difference().unwrap().is_none());
     }
@@ -97,6 +88,9 @@ fn parity(ck: &Checkpoint, text: &str, lines: usize, docs: usize) {
         json!({"arm": 3, "documents": docs, "positions": positions, "differing_positions": differ,
         "clause_nodes": clauses, "selects_edges": edges, "over_budget_tokens": over, "replays_equal": replays})
     );
+    assert_eq!(differ, 0);
+    assert_eq!(replays, docs);
+    assert_eq!(over, 0);
 }
 
 struct Question {
@@ -159,10 +153,10 @@ fn without_selected(s: &Sections) -> Sections {
 fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
     use qlm_block::compose::edit_request::GraphEditRequest;
     let sections = Sections::from_checkpoint(ck).unwrap();
-    let parent = Arm::new(ck, without_clauses(&sections), allowance(&sections));
-    let writing = Arm::new(ck, without_selected(&sections), allowance(&sections));
+    let parent = Arm::new(ck, without_clauses(&sections));
+    let writing = Arm::new(ck, without_selected(&sections));
     let beta = sections.selected.as_ref().unwrap().word.weight;
-    let composed = Arm::new(ck, sections.clone(), allowance(&sections));
+    let composed = Arm::new(ck, sections.clone());
     let labels: std::collections::BTreeMap<String, usize> = rows(labels)
         .into_iter()
         .map(|k| {
@@ -377,7 +371,7 @@ fn bits(ck: &Checkpoint, args: &[String]) {
     let (skip, take) = (size(skip), size(take));
     assert!(take > 0 && size(threads) > 0);
     let sections = Sections::from_checkpoint(ck).unwrap();
-    let whole = Arm::new(ck, sections.clone(), allowance(&sections));
+    let whole = Arm::new(ck, sections.clone());
     let source = (manifest.into(), hash.clone(), role.clone());
     let all = qlm_block::fit::corpus::documents(&source, &ck.vocab, &|| false).unwrap();
     let end = ck.vocab.len() as u32;
@@ -413,8 +407,8 @@ fn stories(ck: &Checkpoint, args: &[String]) {
     let (skip, take) = (size(skip), size(take));
     assert!(take > 0 && size(threads) > 0);
     let sections = Sections::from_checkpoint(ck).unwrap();
-    let parent = Arm::new(ck, without_clauses(&sections), allowance(&sections));
-    let composed = Arm::new(ck, sections.clone(), allowance(&sections));
+    let parent = Arm::new(ck, without_clauses(&sections));
+    let composed = Arm::new(ck, sections.clone());
     let source = (manifest.into(), hash.clone(), role.clone());
     let all = qlm_block::fit::corpus::documents(&source, &ck.vocab, &|| false).unwrap();
     let end = ck.vocab.len() as u32;
@@ -454,8 +448,8 @@ fn report(ck: &Checkpoint, text: &str, key: &str) {
     let sections = Sections::from_checkpoint(ck).unwrap();
     let mut read = sections.selected.clone().unwrap();
     read.slots = Some(std::sync::Arc::new(SlotTable::of(ck, read.width).unwrap()));
-    let writing = Arm::new(ck, without_selected(&sections), allowance(&sections));
-    let composed = Arm::new(ck, sections.clone(), allowance(&sections));
+    let writing = Arm::new(ck, without_selected(&sections));
+    let composed = Arm::new(ck, sections.clone());
     for q in &questions(ck, text, key) {
         let mut w = writing.session(q.before.len() + 1);
         let mut c = composed.session(q.before.len() + 1);
@@ -506,7 +500,7 @@ fn force(ck: &Checkpoint, args: &[String]) {
         .contribution
         .clone()
         .expect("a read with a contribution");
-    let writing = Arm::new(ck, without_selected(&sections), allowance(&sections));
+    let writing = Arm::new(ck, without_selected(&sections));
     let source = (manifest.into(), hash.clone(), role.clone());
     let all = qlm_block::fit::corpus::documents(&source, &ck.vocab, &|| false).unwrap();
     let end = ck.vocab.len();

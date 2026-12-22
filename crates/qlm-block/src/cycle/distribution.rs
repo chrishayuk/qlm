@@ -50,6 +50,12 @@ pub struct Output {
 
 /// What a distribution step computes: model data mapping the input row to the output row.
 pub trait Operator {
+    /// Minimum traversal and storage coefficients and extra persistent nodes per Token.
+    /// Session budgets take the maximum across reads plus all persistent growth.
+    fn requirements(&self) -> (crate::compose::StepAllowance, u64) {
+        (crate::compose::StepAllowance::STANDARD, 0)
+    }
+
     /// The content id of the operator's model data.
     fn content(&self) -> Id;
     /// The output row for input row `row`, read on the derivation's `newest` node; `position` is the cycle's

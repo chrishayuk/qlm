@@ -385,6 +385,10 @@ impl Read {
     }
 }
 impl Operator for Read {
+    fn requirements(&self) -> (crate::compose::StepAllowance, u64) {
+        (self.allowance(), 0)
+    }
+
     fn content(&self) -> Id {
         Id::from_bytes(
             Sha256::digest(serde_json::to_vec(&(FEATURE, self)).expect("integer policy")).into(),

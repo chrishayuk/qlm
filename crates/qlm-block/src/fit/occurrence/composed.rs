@@ -103,13 +103,8 @@ pub(super) fn fit_documents(
     let composition = Composition::from_sections(upstream, &model.vocab)?;
     let mut obs = Vec::new();
 
-    // Same address-dependent bound as a reloaded session, applied to
-    // the union of candidate distances during observation.
-    let allowance = read.allowance();
     for doc in docs {
-        let mut s = composition
-            .session(m.clone(), crate::Policy::Threshold, limits.tokens)?
-            .with_allowance(allowance);
+        let mut s = composition.session(m.clone(), crate::Policy::Threshold, limits.tokens)?;
         if cancel() {
             return Err(Refusal::Cancelled);
         }

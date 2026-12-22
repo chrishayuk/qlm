@@ -3,7 +3,6 @@
 use super::super::{corpus, corpus::Documents, native};
 use super::{Control, Position, Refusal, Request, Result, Split};
 use crate::clause_read::{ClauseRead, Cuts, Data, Origin, Reading, VERSION};
-use crate::compose::StepAllowance;
 use crate::occurrence::reuse::Weighted;
 use crate::occurrence::ReadError;
 use crate::{ComposedSession, Composition, Model, Policy, Sections};
@@ -141,14 +140,10 @@ impl Parent {
     }
 
     fn session(&self, tokens: usize) -> Result<ComposedSession<&Model>> {
-        let below = self.sections.occurrences.as_ref();
-        let base = below.map_or(StepAllowance::STANDARD, |f| f.allowance());
-        // the session the fitted read will run in
-        let allowance = self.read.allowance(base);
         let s = self
             .composition
             .session(&self.model, Policy::Threshold, tokens);
-        Ok(s.map_err(Refusal::Session)?.with_allowance(allowance))
+        Ok(s.map_err(Refusal::Session)?.with_candidate(&self.read))
     }
 
     /// Every position of `docs` whose next word stands in exactly one earlier clause, in document order, as the

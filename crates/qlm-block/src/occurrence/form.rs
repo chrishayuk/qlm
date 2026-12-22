@@ -78,10 +78,7 @@ impl Form {
         }
     }
     pub fn allowance(&self) -> crate::compose::StepAllowance {
-        match self {
-            Form::Rules(r) => r.allowance(),
-            Form::Reuse(r) => r.allowance(),
-        }
+        self.operator().requirements().0
     }
     /// All editable links. The reuse form writes none.
     pub fn links(&self, g: &Graph) -> Result<Vec<(usize, NodeId, NodeId)>, ReadError> {

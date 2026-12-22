@@ -562,6 +562,10 @@ impl Reuse {
 }
 
 impl Operator for Reuse {
+    fn requirements(&self) -> (crate::compose::StepAllowance, u64) {
+        (self.allowance(), 0)
+    }
+
     fn content(&self) -> Id {
         let mut h = Sha256::new();
         h.update(serde_json::to_vec(&(NAME, self)).expect("a plain policy serialises"));

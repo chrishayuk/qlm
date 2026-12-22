@@ -124,6 +124,15 @@ fn request(parent: PathBuf, parent_id: String, role: &impl Fn(&str) -> Split) ->
     }
 }
 
+fn expected_budget(r: &qlm_block::clause_read::ClauseRead, base: StepAllowance) -> StepAllowance {
+    use qlm_block::cycle::Operator;
+    let (minimum, growth) = r.requirements();
+    assert_eq!(growth, 1);
+    let mut total = base.max(minimum);
+    total.nodes_per_token += growth;
+    total
+}
+
 fn bits(row: &[f64]) -> Vec<u64> {
     row.iter().map(|x| x.to_bits()).collect()
 }
@@ -155,8 +164,12 @@ impl Opened {
         let s = self
             .composition
             .session(&self.model, Policy::Threshold, TOKENS);
-        s.unwrap()
-            .with_allowance(read.map_or(base, |r| r.allowance(base)))
+        let s = s.unwrap();
+        assert_eq!(
+            s.allowance(),
+            read.map_or(base, |r| expected_budget(r, base))
+        );
+        s
     }
     fn ids(&self, words: &str) -> Vec<u32> {
         let id = |w: &str| match w {
@@ -606,8 +619,8 @@ fn open_vocabulary(after: &Opened) {
         .map_or(StepAllowance::STANDARD, |f| f.allowance());
     let mut s = comp
         .session(&after.model, Policy::Threshold, TOKENS)
-        .unwrap()
-        .with_allowance(c.allowance(below));
+        .unwrap();
+    assert_eq!(s.allowance(), expected_budget(c, below));
     for id in ids {
         let row = s.next_log_probs().unwrap();
         assert_eq!(row.len(), width);
