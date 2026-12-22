@@ -28,6 +28,7 @@ fn read(clause: &[(Evidence, f64)], word: f64) -> ClauseRead {
     let is = |f: &dyn Fn(u32) -> bool| (0..WIDTH as u32 - 1).map(f).collect();
     ClauseRead {
         version: VERSION,
+        semantics: SEMANTICS.into(),
         text: crate::spell::SENTENCES_1.into(),
         width: WIDTH,
         unknown: Some(UNKNOWN_ID),
@@ -48,7 +49,7 @@ fn read(clause: &[(Evidence, f64)], word: f64) -> ClauseRead {
             common: is(&|w| w == HAS),
         }
         .into(),
-        rows: Rows::of(&(0..END).map(|t| t.to_string()).collect::<Vec<_>>()).into(),
+        rows: crate::lexical::closed_rows((0..END).map(|t| t.to_string()).collect()),
     }
 }
 fn document(ids: &[u32]) -> Document {
@@ -252,6 +253,8 @@ fn a_policy_has_one_spelling_and_no_silent_defaults() {
         ClauseRead::header(&v).is_none()
     };
     assert!(with(&|v| v["version"] = json!(2)));
+    assert!(with(&|v| v["semantics"] = json!("clause-read/1")));
+    assert!(with(&|v| drop(v.as_object_mut().unwrap().remove("semantics"))));
     assert!(with(&|v| v["max_tokens"] = json!(0)));
     assert!(with(&|v| v["text"] = json!("document/1")));
     assert!(with(&|v| v["cuts"]["rows"] = json!([AND, AND])));
@@ -291,7 +294,7 @@ fn selected(beta: f64) -> crate::selected_read::SelectedRead {
             scale: 1.0,
             weight: beta,
         },
-        rows: Rows::of(&(0..END).map(|t| t.to_string()).collect::<Vec<_>>()).into(),
+        rows: crate::lexical::closed_rows((0..END).map(|t| t.to_string()).collect()),
     }
 }
 

@@ -97,7 +97,7 @@ impl SelectedRead {
 
     pub fn check(&self, width: usize) -> Result<(), ReadError> {
         self.check_policy()?;
-        if width != self.width || self.rows.len() != width {
+        if width != self.width {
             return Err("invalid selected read width".into());
         }
         Ok(())
@@ -105,7 +105,11 @@ impl SelectedRead {
 
     fn word_of(&self, g: &Graph, token: NodeId) -> Result<Option<u32>, ReadError> {
         match form_of(g, token) {
-            Ok(form) => Ok(self.rows.row(g, form)),
+            Ok(form) => {
+                let rows = (self.rows.checked(self.width))
+                    .ok_or("the selected read has no row index of its composition")?;
+                Ok(rows.row(g, form))
+            }
             Err(Unresolved::NoForm(_)) => Ok(None),
             Err(e) => Err(ReadError::Identity(e)),
         }

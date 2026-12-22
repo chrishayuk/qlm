@@ -24,7 +24,7 @@ pub use clauses::{own_clause, Clause, Member, Place, Reading, Shared};
 pub use evidence::Evidence;
 pub use write::{share_out, CUTS_SUPPLIED, MEMBER, READ_MADE, SELECTS};
 
-use crate::compose::form_edit::detached_form;
+use crate::lexical::detached_form;
 use crate::compose::StepAllowance;
 use crate::cycle::selection::Reduction;
 use crate::cycle::{Operator, Output, Physical};
@@ -43,8 +43,8 @@ pub const NAME: &str = "clause_read";
 /// The section's format (`config.requires`), unchanged since the read was first fitted.
 pub const FEATURE: &str = "clause-read/1";
 /// Version 2 of the read's semantics (21 Dec 2026): it writes its clauses and its choice on the graph and leaves the
-/// distribution as it is. It is in the read's content id. A checkpoint does not record the semantics it was fitted
-/// under, so a read fitted under version 1 (which shared the words out itself) now runs under version 2 (register).
+/// distribution as it is. A section records it (`semantics`); one that does not was fitted under version 1, which
+/// shared the words out itself, and is refused.
 pub const SEMANTICS: &str = "clause-read/2";
 pub const VERSION: u32 = 1;
 
@@ -91,6 +91,9 @@ pub struct Data {
 #[serde(deny_unknown_fields)]
 pub struct ClauseRead {
     pub version: u32,
+    /// The semantics the read was fitted under: [`SEMANTICS`]. A section without it was fitted under clause-read/1,
+    /// which shared the words out itself, and is refused at load (`NativeRefusal::FittedUnder`), never run as a writer.
+    pub semantics: String,
     pub text: String,
     pub width: usize,
     pub unknown: Option<u32>,
@@ -102,7 +105,8 @@ pub struct ClauseRead {
     pub word: Weighted<Source>,
     #[serde(skip)]
     pub data: Arc<Data>,
-    /// The outcome each form names (from the width alone).
+    /// The outcome each form names: a cache of the frozen model, built through the resolver when the sections are
+    /// loaded ([`crate::sections::Sections::attach_rows`]).
     #[serde(skip)]
     pub rows: Arc<Rows>,
 }
@@ -120,6 +124,7 @@ impl ClauseRead {
         let rows = &self.cuts.rows;
         let distinct: std::collections::BTreeSet<_> = rows.iter().collect();
         if self.version != VERSION
+            || self.semantics != SEMANTICS
             || self.text != crate::spell::SENTENCES_1
             || self.width < 3
             || self.width > u32::MAX as usize
@@ -142,7 +147,7 @@ impl ClauseRead {
     pub fn check(&self, width: usize) -> Result<(), ReadError> {
         self.check_policy()?;
         let v = width.saturating_sub(1);
-        if width != self.width || self.rows.len() != width {
+        if width != self.width {
             return Err("invalid clause read width".into());
         }
         if self.data.links.len() != v || self.data.common.len() != v {

@@ -32,7 +32,7 @@ fn gated(gate: &[(Input, f64)], paths: &[(Path, f64)]) -> Reuse {
         fitted_words: 2,
         paths: weighted(paths),
         rarity: vec![1.0, 2.0, 3.0, 4.0, 0.0, 0.5],
-        rows: Rows::of(&(0..END).map(|t| t.to_string()).collect::<Vec<_>>()).into(),
+        rows: crate::lexical::closed_rows((0..END).map(|t| t.to_string()).collect()),
     }
 }
 /// A document of these Tokens, each written and given its form by the engine's own writers.

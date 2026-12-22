@@ -1,5 +1,4 @@
 //! `config.selected_read`: the policy of [`crate::selected_read::SelectedRead`]. It has no arrays.
-use crate::lexical::Rows;
 use crate::selected_read::SelectedRead;
 use qlm_format::{Checkpoint, Error, NativeRefusal, Result};
 use serde_json::Value;
@@ -11,8 +10,7 @@ pub(crate) fn invalid() -> Error {
 }
 
 pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<SelectedRead> {
-    let mut read = SelectedRead::header(v).ok_or_else(invalid)?;
-    read.rows = Rows::of(&ck.vocab).into();
+    let read = SelectedRead::header(v).ok_or_else(invalid)?;
     read.check(ck.vocab.len() + 1).map_err(|_| invalid())?;
     Ok(read)
 }
