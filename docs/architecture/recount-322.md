@@ -284,3 +284,40 @@ This measures one gap under concurrent builds. Complete prefix traversal
 still costs quadratic total work when every gap demands a read. Neither
 DB-67 nor DB-73 is cleared pending independent edit, frozen row and cost
 verification. The distinct prediction policies and LI-10 pooling remain.
+
+### Every prefix of the same input
+
+Use the same source and release libraries as for the single gap. Add
+`prefix` after the token count to start the timer before the first append
+and demand a row at each prefix. With no mode argument or `one`, only the
+last row is demanded. The following builds in separate checkouts use fresh
+target directories to keep the linked graph libraries unambiguous.
+
+```sh
+cargo build --locked --release -p qlm-wgraph
+rustc --edition 2021 -O -Dwarnings -L dependency=target/release/deps \
+  --extern qlm_wgraph=target/release/libqlm_wgraph.rlib \
+  --cfg materialise bench/compose/occurrence_space.rs -o target/occurrence_space
+target/occurrence_space 2048 prefix
+```
+
+For 436885f8 use the same benchmark source and omit `--cfg materialise`.
+The graph source for the edge case is ce46b31e. The two release workspace
+libraries in this run had identical graph sources to those revisions.
+Each trial uses a fresh process. The table gives independent medians of
+three runs during builds, in microseconds.
+
+| Tokens | Index total | Index prepare and read | Index scan | Graph total | Graph prepare and read | Graph scan |
+|---:|---:|---:|---:|---:|---:|---:|
+| 256 | 2901 | 2470 | 134 | 6980 | 6502 | 124 |
+| 512 | 11313 | 10169 | 503 | 26606 | 25393 | 474 |
+| 1024 | 44205 | 40706 | 2058 | 103345 | 99982 | 1808 |
+| 2048 | 180573 | 169319 | 8235 | 425631 | 414731 | 7407 |
+
+Total includes appending, clock reads and dropping the rows. The scan
+checks every endpoint and length. That scan alone is quadratic. Through
+2,048 tokens it visits 2,098,176 endpoints and gives checksum 16,711,764.
+All 60 checksums matched the sum of each follower's expected length times
+its number of appearances, including the single-token control and both
+modes. The prepare and read times also approximately quadruple with
+doubling length. The graph cost remains open.
