@@ -20,7 +20,7 @@ use crate::read_parts::ReadSource;
 use crate::readout::rows::DecayState;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
-use crate::token_graph::{ReadPath, TokenGraph};
+use crate::token_graph::{Appended, ReadPath, TokenGraph};
 use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::{Mode, Provenance};
 use std::cell::RefCell;
@@ -534,7 +534,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         Ok(())
     }
 
-    fn append(&mut self, tok: usize, origin: Option<Mode>) -> Result<(), StoryError> {
+    fn append(&mut self, tok: usize, origin: Option<Mode>) -> Result<Option<Appended>, StoryError> {
         crate::readout::rows::token_origin(origin).map_err(StoryError::Unsupported)?;
         if self.admitted.is_some() && origin.is_none() {
             return Err(StoryError::Unsupported(
@@ -551,7 +551,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             None => self.mode.filter(|&m| m != Mode::Observed),
         };
         if !closed {
-            self.sentence.push_unscored(tok);
+            let node = self
+                .sentence
+                .append_unscored(tok)
+                .expect("checked story token");
             self.record_origin(self.sentence.token_graph(), origin);
             if let Some(a) = &mut self.admitted {
                 a.word(tok);
@@ -561,12 +564,13 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 Ok(()),
                 "a push left the story's indexes"
             );
-            return Ok(());
+            return Ok(node);
         }
         let mut tg = self.sentence.take_token_graph();
-        if let Some(g) = &mut tg {
-            g.push(&self.model, tok).expect("within the story's limit");
-        }
+        let node = tg.as_mut().map(|g| {
+            g.append(&self.model, tok)
+                .expect("within the story's limit")
+        });
         self.record_origin(tg.as_ref(), origin);
         let mode = self.mode.replace(Mode::Observed);
         let refold = match (&mut self.admitted, mode) {
@@ -586,7 +590,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             Ok(()),
             "a push left the story's indexes"
         );
-        Ok(())
+        Ok(node)
     }
 
     /// Records the last token's origin, if given, on its node, and the sentence's mode so far on
@@ -630,23 +634,37 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             });
         }
         let lp = self.next_log_probs()[tok];
-        self.append(tok, origin)?;
+        if let Some(node) = self.append(tok, origin)? {
+            node.without_text();
+        }
         self.history.push(Some(lp));
         Ok(lp)
     }
 
     /// Append a token without scoring it (a prompt).
     pub fn push_unscored(&mut self, tok: usize) -> Result<(), StoryError> {
-        self.append(tok, None)?;
-        self.history.push(None);
+        if let Some(node) = self.append_unscored(tok, None)? {
+            node.without_text();
+        }
         Ok(())
     }
 
     /// [`StorySession::push_unscored`] of a token `origin` produced.
     pub fn push_unscored_from(&mut self, tok: usize, origin: Mode) -> Result<(), StoryError> {
-        self.append(tok, Some(origin))?;
-        self.history.push(None);
+        if let Some(node) = self.append_unscored(tok, Some(origin))? {
+            node.without_text();
+        }
         Ok(())
+    }
+
+    pub(crate) fn append_unscored(
+        &mut self,
+        tok: usize,
+        origin: Option<Mode>,
+    ) -> Result<Option<Appended>, StoryError> {
+        let node = self.append(tok, origin)?;
+        self.history.push(None);
+        Ok(node)
     }
 
     /// The next token by inverse-CDF sampling with a uniform draw u in [0, 1): the first token

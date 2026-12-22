@@ -108,7 +108,7 @@ impl Document {
     /// Refused otherwise, with nothing changed.
     pub fn push(&mut self, tok: u32) -> Result<(), String> {
         if self.writes_tokens {
-            let mut g = self.graph.borrow_mut();
+            let g = self.graph.borrow();
             if g.open_regions() != 0 {
                 return Err("cannot append a document token inside a region".into());
             }
@@ -120,10 +120,8 @@ impl Document {
             if let Some(p) = previous {
                 g.room_for(0, &[(p, 1)]).map_err(|e| format!("{e:?}"))?;
             }
-            g.add(tok as i64);
-            let n = g.current().expect("just added");
-            crate::cycle::write_sequence(&mut g, n, previous, None)
-                .expect("preflighted Token link");
+            drop(g);
+            crate::token_graph::push(&self.graph, tok as usize, None, |_, _| {}).without_text();
         }
         {
             let g = self.graph.borrow();
@@ -156,7 +154,13 @@ fn standalone_document_refuses_an_exhausted_link_before_appending() {
     });
     doc.push(3).unwrap();
     let before = doc.graph().token_sequence().unwrap();
+    let revision = doc.graph().mutation_revision();
+    assert_eq!(
+        crate::lexical::cause(&doc.graph(), before[0]),
+        Some(crate::lexical::FormlessCause::NoTextPolicy)
+    );
     assert!(doc.push(4).unwrap_err().contains("max_edges"));
     assert_eq!(doc.graph().token_sequence().unwrap(), before);
     assert_eq!(doc.tokens(), [3]);
+    assert_eq!(revision, doc.graph().mutation_revision());
 }

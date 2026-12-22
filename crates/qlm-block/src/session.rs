@@ -27,7 +27,7 @@ use crate::model::Model;
 use crate::read_parts::ReadParts;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
-use crate::token_graph::{ReadPath, Reads, Table, TokenGraph};
+use crate::token_graph::{Appended, ReadPath, Reads, Table, TokenGraph};
 use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::StateError;
 use std::ops::Deref;
@@ -327,7 +327,9 @@ impl<M: Deref<Target = Model>> Session<M> {
         let lp = z[tok] - logsumexp(&z);
         self.pending.borrow_mut().take();
         self.keep_first_pass(&route);
-        self.take(tok);
+        if let Some(node) = self.take(tok) {
+            node.without_text();
+        }
         self.history.push(Some((route, lp)));
         Ok(lp)
     }
@@ -341,6 +343,13 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     /// As [`Session::try_push`], without computing the token's probability.
     pub fn try_push_unscored(&mut self, tok: usize) -> Result<(), StateError> {
+        if let Some(node) = self.append_unscored(tok)? {
+            node.without_text();
+        }
+        Ok(())
+    }
+
+    pub(crate) fn append_unscored(&mut self, tok: usize) -> Result<Option<Appended>, StateError> {
         if tok > self.model.v {
             return Err(StateError::Malformed("a token out of range"));
         }
@@ -350,9 +359,9 @@ impl<M: Deref<Target = Model>> Session<M> {
             let route = self.route();
             self.keep_first_pass(&route);
         }
-        self.take(tok);
+        let node = self.take(tok);
         self.history.push(None);
-        Ok(())
+        Ok(node)
     }
 
     fn check_room(&self) -> Result<(), StateError> {
@@ -377,20 +386,22 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     /// Records a taken token: the role filters, the token array and, on the graph path, its
     /// Token node.
-    fn take(&mut self, tok: usize) {
+    fn take(&mut self, tok: usize) -> Option<Appended> {
         match &mut self.graph {
             None => {
                 self.model.advance_roles(&mut self.roles, tok);
                 self.tokens.push(tok);
+                None
             }
             // the filters advance from the last node's rows and are written on the new one
             Some(g) => {
                 let mut fs = g.role_filters(&self.model);
                 self.model.advance_roles(&mut fs, tok);
-                let n = g.push(&self.model, tok).expect("room checked");
-                g.set_role_filters(n, &fs).expect("room checked");
+                let n = g.append(&self.model, tok).expect("room checked");
+                g.set_role_filters(n.node(), &fs).expect("room checked");
                 // the derived index of the Token nodes' ids ([`Session::tokens`])
                 self.tokens.push(tok);
+                Some(n)
             }
         }
     }

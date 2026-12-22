@@ -214,6 +214,32 @@ semantic differences and frozen parity.
 | 9 | Copy-read/1 fallback | The missing provenance field denotes the historical fitting semantics. Do not rewrite old model data or silently assign the current meaning. Require explicit migration or refusal before removing the fallback. |
 | 10 | Two occurrence forms | Same dependency as B3.3. A single section name does not retire a second interpreter. |
 
+### DB-46 and the boundary of B5.2/5/6
+
+The production Token append sites fall from two to one. The standalone
+document previously called `Graph::add` and planned its own successor.
+It retains cursor and budget validation and delegates appending to
+`token_graph::push`, which also serves block and story sessions. A
+document observing a story validates the new node and never appends it
+again. The structural inventory removes the document allowance.
+
+An append carries the graph handle and exact Token ID up the current
+call stack until the caller supplies its text policy. It has no entry
+in session state or the transition log. Lexical completion consumes it.
+Standalone appends now record `lexical.unresolved = NoTextPolicy` on
+each occurrence. This is an intentional graph change. It adds one
+attribute and its index entry per Token, so standalone mutation revisions
+and interned type numbers can change. It creates no form, edge or dense
+row. A composed push still completes after origin and sentence writes.
+There is no provisional cause to erase or to leak when a form is detached.
+
+Check `token_graph` for equal tokens across END, story and document
+agreement, graph and array prediction parity, repeated reconstruction
+and exact refusals. Check `compose_forms` for the underlying cause
+attribute on unresolved Tokens only, spelled identity and replay.
+Require independent verification before retiring DB-46. This deletion
+does not remove array-mode execution or the story and sentence histories.
+
 ## Remaining deletions and compatibility boundaries
 
 Engine owns these implementation exits. Delivery verifies each source
@@ -227,7 +253,7 @@ independent assessment.
 | DB-67 and DB-73, B3.1/4 | Independent traversal for copy and reuse | The stored relation supplies both projections. Retain causal tests for detached forms, END and distinct followers, and measure peak space, preparation and every prefix. The projections still differ in admission and scoring. |
 | DB-62 and the exit in `occurrence/form.rs`, B3.3 and B5.10 | Short-document rule interpreter, search and mask | A single relation-following read must pass the original WRRU cases at document length. Workbench checkpoint `072b4119` exercises Rules version 1 with 64 tokens. The nine frozen Reuse version 3 configurations cover 4096 tokens. Delivery reports two with explicit run limits. Neither panel substitutes for the other. |
 | DB-59, B5.9 | Inference of the old fitting provenance from an absent field | Verify the format-2 DEL4 re-declaration `df079e6c`, which omits `fitted_under`. Keep historical fitting provenance distinct from execution semantics. No rewrite of B2Y. |
-| DB-46 and B5.2/5/6 | Duplicate document and block Token append sites, then independent array authority | Require one form or an explicit cause per occurrence, including standalone sessions. Check story membership, replay and admission before retiring array reads. Public block sessions, model execution, fits and Python callers must migrate with their explicit limits. A second writer deletion alone would not retire the array path. |
+| DB-46 and B5.2/5/6 | Independent array authority after the shared Token append | Require one form or an explicit cause per occurrence, including standalone sessions. Check story membership, replay and admission before retiring array reads. Public block sessions, model execution, fits and Python callers must migrate with their explicit limits. A second writer deletion alone would not retire the array path. |
 
 The count of eight mixture policies therefore cannot fall just by
 counting the number of summation functions. A change to the set of

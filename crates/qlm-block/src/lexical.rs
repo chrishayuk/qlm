@@ -419,7 +419,7 @@ pub(crate) fn attached(g: &Graph, token: NodeId) -> Result<Option<NodeId>, Unres
 pub enum FormlessCause {
     /// Only the shared unknown row is known.
     SharedUnknown,
-    /// The composition was made without a vocabulary to resolve a spelled word with.
+    /// No text layer was supplied, or it cannot resolve a spelled word.
     NoTextPolicy,
 }
 

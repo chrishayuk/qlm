@@ -430,8 +430,8 @@ pub(crate) fn write_sequence(
     membership: Option<(NodeId, usize)>,
 ) -> Result<AppliedWrites, WriteRefusal> {
     use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
-    // Standalone stage documents have no sentence model. Both writers
-    // always link successive occurrences through the same transaction.
+    // Standalone stage documents have no sentence model. All pushes
+    // link successive occurrences through the same transaction.
     let mut writes = vec![];
     if let Some((sentence, position)) = membership {
         writes.push(GraphWrite::Attr {
