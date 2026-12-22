@@ -8,55 +8,19 @@ composition section and the stages above the open vocabulary), with text in and 
     s.generate(max_tokens=20)               # greedy, up to the end of the line
     s.trace()                               # the account of each value the numeric read emitted
 
-Every prediction is the engine's (``qlm.transitional.ComposedSession``). The one part that is not: a checkpoint whose numeric read
-needs a derivation policy names it (its ``read_policy`` section: a name, a description of what its parameters mean,
-the parameters). The policy is registered by name, ``qlm.transitional.register_read_policy(name, factory)``, by whoever provides
-it (e.g. a research layer); ``factory(params, description, vocab)`` returns ``begin(frame_text) -> policy(level, items)``
-(``items`` as ``qlm.transitional.derive``'s policy receives them). Or pass ``read_policy=`` (a ``begin`` callable) to
-``Model.session`` directly.
+The Rust session runs the checkpoint's scorer. A numeric read requires both
+read_policy data and read_templates. Python factories cannot participate in prediction or replay.
 """
 import numpy as np
-
-# TRANSITIONAL: the named read-policy registry, for a checkpoint whose read_policy section has no read_templates
-# section: its derivation policy is Python code registered under its name. With read_templates the engine scores the
-# derivations itself (qlm-block quantity::scorer) and nothing is registered.
-_POLICIES = {}
-
-
-def register_read_policy(name, factory):
-    """Register the derivation policy a checkpoint's ``read_policy`` section names: ``factory(params, description,
-    vocab)`` (``params`` {name: array} from the checkpoint, ``vocab`` its vocabulary in id order) returns
-    ``begin(frame_text) -> policy(level, items) -> scores``."""
-    if not callable(factory):
-        raise TypeError("factory must be callable")
-    _POLICIES[name] = factory
-
-
-def read_policies():
-    """Names of the registered derivation policies."""
-    return sorted(_POLICIES)
-
-
-def policy_for(sections, vocab):
-    """The registered policy for a checkpoint's read_policy section, built from its parameters (None without one,
-    and where the checkpoint has read templates: the engine then scores the derivations itself)."""
-    rp = sections.read_policy()
-    if rp is None or sections.read_templates() is not None:
-        return None
-    f = _POLICIES.get(rp["name"])
-    if f is None:
-        raise LookupError(f"the checkpoint's numeric read needs the derivation policy {rp['name']!r}; register it "
-                          f"with qlm.transitional.register_read_policy (registered: {read_policies() or 'none'})")
-    return f(rp["params"], rp["description"], vocab)
 
 
 class Session:
     """One document: ``push_text`` (a prompt, pushed unscored), ``generate`` (greedy), ``score_text`` (log-probability
     of a continuation), ``next_log_probs``, ``trace``. Ids are those of ``model.encode``."""
 
-    def __init__(self, model, composition, max_tokens, read_policy, admission=None, allowance=None):
+    def __init__(self, model, composition, max_tokens, *, admission=None, allowance=None):
         self.model = model
-        self._s = composition.session(model.engine, max_tokens, read_policy=read_policy, admission=admission,
+        self._s = composition.session(model.engine, max_tokens, admission=admission,
                                       allowance=allowance)
         self.ids = []
 

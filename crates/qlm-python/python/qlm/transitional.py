@@ -15,8 +15,7 @@ contract (``qlm.graph.Same``, ``Follow``, ...), and is transformed by ``qlm.capa
   is learning: ``qlm.learn.ExactMemory``, since 19 Dec 2026, when format 3 admitted it);
 - the native composition: ``Composition``, ``ComposedSession``;
 - quantities and derivations: ``QuantityLexicon``, ``quantity_frame``, ``derive``,
-  ``Derivations``, ``ValueReadSession``; the named read-policy registry ``register_read_policy`` /
-  ``read_policies`` (derivation policies registered from Python);
+  ``Derivations``, ``ValueReadSession``;
 - computation reads: ``CountedGate``, ``Comparison``, ``AnswerTable``, ``compare_equal``, ``compare_member``.
 
 **Deprecated** (14 Dec 2026; using one warns, see ``DEPRECATED``): ``derive``, ``Derivations``, ``ValueReadSession``
@@ -38,7 +37,6 @@ from ._engine import (AnswerTable, CharNgram, Comparison, ComposedSession, Compo
                       Gate, QuantityLexicon, SlotSession, SlotTables,
                       SpellSession, SpellVocab, compare_equal, compare_member,
                       mix_linear, mix_log_linear, quantity_frame)
-from .session import read_policies, register_read_policy  # noqa: F401
 
 # Deprecated (owner, 14 Dec 2026): the Python-only derivation routes. Each still works unchanged; using it warns.
 # They are retired once their consumers are audited. What replaces each:
@@ -81,5 +79,4 @@ __all__ = ["SlotTables", "SlotSession",
            "Gate", "mix_log_linear", "mix_linear",
            "Composition", "ComposedSession",
            "QuantityLexicon", "quantity_frame", "derive", "Derivations", "ValueReadSession",
-           "register_read_policy", "read_policies",
            "CountedGate", "Comparison", "AnswerTable", "compare_equal", "compare_member"]

@@ -26,7 +26,8 @@ states, every skipped check with its reason, and the groups excluded. A suite th
 (no ok/FAIL count, no "PASS n failures", no pytest summary) fails: exit 0 alone is not evidence that its checks ran.
 
 Environment: QLM_RESEARCH (default ../esoteric/q-lm), QLM_ARCH (../esoteric/q-lm-arch), QLM_BENCH (../qlm-bench),
-QUALIFY_REF_CKPT and QUALIFY_NR7_CKPT (the frozen reference checkpoints), QUALIFY_BASE_REF (default origin/main),
+QUALIFY_REF_CKPT and QUALIFY_NR7_CKPT (the frozen reference checkpoints), QLM_NR7_NATIVE
+(the corresponding native template checkpoint), QUALIFY_BASE_REF (default origin/main),
 QUALIFY_BASE_DIR (the base worktree; default a fresh directory TMPDIR/qlm-qualify-base-PID, created by the harness
 and removed afterwards unless QUALIFY_KEEP_BASE=1; an existing QUALIFY_BASE_DIR is refused unless QUALIFY_REUSE_BASE=1,
 and a reused one must already be a clean checkout of the base ref: it is never checked out, changed or removed),
@@ -51,6 +52,7 @@ B = env_path("QLM_BENCH", os.path.join(PARENT, "qlm-bench"))
 SAFE = os.path.join(A, "safekeep", "2026-12-08")
 REF_CKPT = env_path("QUALIFY_REF_CKPT", os.path.join(SAFE, "q-lm-ckpt", "ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xLR"))
 NR7_CKPT = env_path("QUALIFY_NR7_CKPT", os.path.join(SAFE, "native-nr7", "nr7-em"))
+NR7_NATIVE = env_path("QLM_NR7_NATIVE", NR7_CKPT)
 BASE_REF = os.environ.get("QUALIFY_BASE_REF", "origin/main")
 # the base worktree: by default a fresh directory of this run's own (never an existing worktree; see base_worktree)
 BASE_DIR = env_path("QUALIFY_BASE_DIR", os.path.join(tempfile.gettempdir(), f"qlm-qualify-base-{os.getpid()}"))
@@ -274,6 +276,7 @@ def g_rust():
 
 def suite_env():
     return {"QLM_RESEARCH": R, "QLM_ARCH": A, "QLM_BENCH": B, "QEXP_LOG": "-", "HF_DATASETS_OFFLINE": "1",
+            "QLM_NR7_NATIVE": NR7_NATIVE,
             "QLM_OFFLINE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
 
 
@@ -341,6 +344,8 @@ def g_parity_and_suites(built):
     unbuilt = None if built else "the Python extension did not build"
     sections_out = os.path.join(OUT, "ckpt", "ov-st-mix4em")
     nr7 = copy_reference(NR7_CKPT, os.path.join(OUT, "ckpt", "nr7-em-reference"))
+    native = (nr7 if os.path.realpath(NR7_NATIVE) == os.path.realpath(NR7_CKPT)
+              else copy_reference(NR7_NATIVE, os.path.join(OUT, "ckpt", "nr7-em-native")))
     extra = [f"QLM_HOME_TEST={CACHE}", f"NR7_OUT={nr7 or NR7_CKPT}", f"SECTIONS_OUT={sections_out}", f"RESEARCH={R}", f"ARCH={A}"]
     covered = set()
     for target in PARITY_TARGETS:
@@ -363,7 +368,14 @@ def g_parity_and_suites(built):
             name = ("parity-checkpoint: native nr7-em vs frozen reference" if target == "parity-checkpoint"
                     else f"{target}: {' + '.join(suites)}")
             needs = [n for x in suites for n in NEEDS.get(x, [])] + needs_extra
-            r = check(name, "python" if target.startswith("test-py") else "parity", c, env=suite_env(), needs=needs,
+            env = suite_env()
+            if {"test_compose_nr7.py", "test_compose_checkpoint.py"}.intersection(suites):
+                needs.append((NR7_NATIVE, "manifest.json"))
+                if native:
+                    env["QLM_NR7_NATIVE"] = native
+                else:
+                    reason = reason or "no verified copy of the native template checkpoint"
+            r = check(name, "python" if target.startswith("test-py") else "parity", c, env=env, needs=needs,
                       after_fail=reason, parse=parse_suite)
             if target == "parity-checkpoint" and r["status"] == "pass" and r["numbers"].get("failures") != 0:
                 r["status"], r["reason"] = "fail", "no 'PASS 0 failures' verdict"
@@ -633,7 +645,7 @@ def report(started, rev, dirty, excluded_groups=()):
                "finished": datetime.datetime.now().isoformat(timespec="seconds"), "base_ref": BASE_REF,
                "counts": counts, "qualified": qualified, "coverage": cov,
                "waivers": {k: {"reason": v, "used": k in used} for k, v in WAIVERS.items()}, "checks": RECORDS,
-               "paths": {"research": R, "arch": A, "bench": B, "ref_ckpt": REF_CKPT, "nr7_ckpt": NR7_CKPT}}
+               "paths": {"research": R, "arch": A, "bench": B, "ref_ckpt": REF_CKPT, "nr7_ckpt": NR7_CKPT, "nr7_native": NR7_NATIVE}}
     with open(os.path.join(OUT, "summary.json"), "w") as f:
         json.dump(summary, f, indent=1)
     print(f"\n## Qualification of {rev[:12]}{' (dirty)' if dirty else ''}: "

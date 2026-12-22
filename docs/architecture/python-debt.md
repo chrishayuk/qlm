@@ -39,7 +39,7 @@ The deletion leaves these open, with acquisition convergence as owner:
 
 ## Integrated replacements awaiting retirement review at b18bc928
 
-PY-01 to PY-06 have replacements on main and remain open. PY-08 still has an active Python path.
+PY-01 to PY-06 have replacements on main and remain open. PY-08 awaits independent review of the registry removal.
 The drivers these six rows name no longer exist. scripts/architecture/python_boundary.py accepts a later ledger-only
 retirement only while the drivers are present and unchanged on both sides, so it will refuse these rows until it can
 read the evidence from history (P2 in the [status register](status.md)).
@@ -55,7 +55,7 @@ It builds on population integrity (#243), document counting (#244) and caller mi
 (#245). Verify adoption and caller deletion together on the integrated revision.
 The corpus dry run counted 14,692 documents, 398,216 readout targets, 24,895 mixture fit
 targets and 24,999 validation targets. Quality and peak resource use remain unmeasured.
-Callable policy (PY-08) and causal qualification of native-0b remain outstanding.
+Independent review of PY-08 and causal qualification of native-0b remain outstanding.
 
 ### Duplicate drivers pending adoption (PY-01 through PY-06)
 
@@ -81,7 +81,7 @@ until the deletion and acceptance checks above pass.
 | PY-05 | fit_n0a_x.tables rebuilds history and calls dist beside the model | Observe the ordinary composed read on the same graph. Verify all positions, prefix, END, document reset, edits and replay with no private history. |
 | PY-06 | fit_n0a_x.objective, fit_mixture. NumPy softmax, mean loss, two gradients and SciPy search | Rust local objective over shared reduction and bounded optimisation. Compare values and finite differences against isolated references. No credit through the frozen base. |
 | PY-07 | Python can supply learned parameters through both modes of `qlm.block.write_sections`, including replacement on a native parent. | Delete both parameter-writing routes and migrate callers to Rust fits. Reject format downgrade, preserve Rust writer tests and verify provenance across reload. |
-| PY-08 | qlm/session.py policy_for and register_read_policy, qlm.transitional and numop_policy.py allow named Python derivation scores on older models | Replace live callable selection with engine data through Address and the cycle. Remove registry, callback route and dependent adapters. Refuse incompatible legacy inputs explicitly. |
+| PY-08 | The composed-session callback, registry and research session adapters were removed. See [native session checks](../SECTIONS.md). The isolated derive comparator still takes Python scores outside the composed model. | Replace live callable selection with engine data through Address and the cycle. Remove registry, callback route and dependent adapters. Refuse incompatible legacy inputs explicitly. |
 
 ## Scope of the count
 
@@ -101,7 +101,7 @@ until the deletion and acceptance checks above pass.
   vectors and top ranks displayed values. Neither may construct fit rows or live decisions.
 * Legacy arch_candidate, arch_gates, arch_backend and python/bin/qlm_write_sections.py
   import masks, counts, embeddings and policies for historical comparisons. Keep frozen
-  records apart from new model assembly. The Python runtime registry is counted once above.
+  records apart from new model assembly. The historical Python runtime registry is tracked under PY-08 until reassessment.
 * No mid-training branch was published in the inspected remote. In the local experiments
   archive, mid-math/unify-2026-12-15/acq-compose-001/acq_compose.py and
   cond6-bind/acquire_mean2_v2.py generate examples and call Rust synthesis. The latter
@@ -121,3 +121,24 @@ selection. Verify matching evidence and independent witnesses before and after r
 The Rust-only CI job exercises existing components. It does not certify that continuous
 workflow. The syntax check catches specific regressions. Guardian review must inspect
 callers, data lineage, new algorithms and any code outside the scanned directories.
+
+### PY-08 proposed retirement
+
+The former Python registry and PyReadPolicy used to let one caller select
+a derivation scorer per frame. Both Python entry points now call
+`Composition::session`, which requires the model's own TemplateScorer for
+numeric reads. The isolated historical derivation tests and the Rust caller
+interface remain separate review items. This change leaves the public
+parameter writer (PY-07) and generic cycle callbacks (DB-71) open.
+
+The model-level, low-level, positional and keyword callback refusals precede
+any session transition. On the format-compatible DEL4 migration fixture
+`df079e6c`, the two CLI runs matched byte for byte. Five public prompts matched
+the extension on mask, all finite probabilities, greedy token and replay.
+Omitting only the templates and their declarations in a scratch control
+`cc66de3e` preserves the same vocabulary and arrays and refuses session
+construction at both layers. Original `040e2a43` fails the earlier slot
+max_versions check. No native parity claim is made for that package.
+The historical research adapter hash changes are pinned individually in
+the frozen-drift ledger. The external research source and model array hashes
+are unchanged. The separate research comparisons have not been qualified.

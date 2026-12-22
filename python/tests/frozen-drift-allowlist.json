@@ -13,8 +13,8 @@
   },
   "qlm:python/research/arch_candidate.py": {
    "recorded": "f60c27bb89ce96a1cac8d620bfe05f2d7f32dbdf072ed1b9ea3f51d8b0eebe4b",
-   "current": "026d2df0dd8771b664965e9f77ba38c823c6089d1522c6c2cf4cd8ee9d8375ea",
-   "reason": "Engine side (recorded at 37da998). 8f47f7a: the transitional classes moved to qlm.transitional (Composition, QuantityLexicon, Comparison, AnswerTable, ExactMemory, SlotTables, SpellVocab, CharNgram); 11 lines, names only. test_compose_checkpoint compares the composition it builds with the checkpoint's, config for config."
+   "current": "2b3a8cd437565fcbc7cae22b4e635b3d01c2fce78fda247cbec23820fa6e18a0",
+   "reason": "Engine PY-08 replacement of 026d2df0dd8771b664965e9f77ba38c823c6089d1522c6c2cf4cd8ee9d8375ea. Removed the per-session scoring adapter. The historical configuration comparator still loads the same gates and masks. Numeric execution requires native templates."
   },
   "qlm:python/research/arch_gates.py": {
    "recorded": "846aaf873afc25f18ffb7f911eea928f1a515f56aa5edb4e227df8403833a560",
@@ -23,8 +23,8 @@
   },
   "qlm:python/research/numop_policy.py": {
    "recorded": "29d1ef592ca8d200f330db5f916b9818ad1a465cacf7ddf0c2a5b25d151a5f1f",
-   "current": "8df1155f3ad5657cf8acff240c5ef07818931e54a5063aab5842f0e35d7dfb7b",
-   "reason": "Engine side. The recorded content is not in git: the checkpoint was written from an uncommitted tree (engine_revision 78680ea-dirty) and the file was committed in 37da998 with further edits. Since then 8f47f7a moved qlm.derive / register_read_policy to qlm.transitional (docstrings and register()), and engine/review-infra made QLM_ARCH required and added the sha256 check of numop.py in register(). The scorer (numop_policy, NAME, DESCRIPTION, params, factory) is the one the checkpoint's parity is tested against."
+   "current": "831a195dca62c078ce6be1a1fd73c54c49cd27895b0df798e2630cb830bf083d",
+   "reason": "Engine PY-08 replacement of 8df1155f3ad5657cf8acff240c5ef07818931e54a5063aab5842f0e35d7dfb7b. Removed the model registration and scoring factory. The isolated historical derivation reference retains the numop source hash check."
   },
   "docs/tables/explore/candidates/dv3-ro100k-engine.json": {
    "recorded": "ddca9149788a5936f4a468abba99119371339a4fcf09475224d48f98c55f2dde",

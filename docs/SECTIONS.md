@@ -158,9 +158,24 @@ slot boost, a slot stage without rules, no open vocabulary).
 The numeric read's derivations are scored by the checkpoint's policy. The `read_policy` section
 stores its parameters and a description. With a `read_templates` section the engine computes the
 policy itself (`quantity::scorer`): the templates say which facts of a derivation make a feature,
-and the checkpoint needs no code. Without one the policy is registered by name from Python
-(`qlm.transitional.register_read_policy(name, factory)`), and `Model.session()` refuses to start
-without it.
+and the checkpoint needs no code. Without templates, an otherwise readable
+legacy numeric section remains available for inspection. Both Python session
+constructors refuse to start that read. Supply a checkpoint with native templates.
+The `read_policy=` callback argument and registration API have been removed.
+Pass `admission` and `allowance` by keyword. No callback can change the meaning
+of a checkpoint during reconstruction.
+
+For a local parity check use an existing template-bearing format 1 or 2
+migration fixture and a fresh scratch directory. Compile
+`bench/compose/without_templates.rs` against the matching release
+`qlm_format` library. Run it with the source checkpoint and a new output path.
+It verifies that the negative fixture retains the array and vocabulary manifest.
+Run `python python/tests/native_session_policy.py QLM NEGATIVE SOURCE` with
+the extension and CLI from the same source. This checks rejection, all finite
+log-probability bits, exactly the same masked positions, greedy IDs and replay.
+The original NR7 comparisons require a compatible template-bearing
+`QLM_NR7_NATIVE` alongside their pinned research reference. A checkpoint with
+other missing required fields still fails its earlier format checks.
 
 ## Using them
 
