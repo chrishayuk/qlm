@@ -56,7 +56,7 @@ struct EngineInfo: Decodable {
     private let executable: URL
     private let defaults: UserDefaults
 
-    init(executable: URL = DEL4Read.executable, defaults: UserDefaults = .standard) {
+    init(executable: URL = BundledEngine.executable, defaults: UserDefaults = .standard) {
         self.executable = executable
         self.defaults = defaults
         NotificationCenter.default.addObserver(forName:NSApplication.willTerminateNotification,object:nil,queue:.main) { [weak self] _ in
@@ -280,7 +280,7 @@ struct EngineInfo: Decodable {
             request.setValue("application/json",forHTTPHeaderField:"Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject:body)
         }
-        let (data,response) = try await URLSession.shared.data(for:request)
+        let (data,response) = try await EngineHTTP.session.data(for:request)
         guard data.count <= PreviewLimits.responseBytes else { throw RPCError(message:"The engine's reply exceeds \(PreviewLimits.responseMiB) MiB.") }
         guard let http = response as? HTTPURLResponse else { throw RPCError(message:"No HTTP response.") }
         guard http.statusCode == 200 else {
@@ -288,10 +288,21 @@ struct EngineInfo: Decodable {
             if let failure = try? JSONDecoder().decode(Failure.self,from:data) {
                 throw RPCError(message:"The engine refused (\(failure.error.code)): " + failure.error.message)
             }
+            if (300..<400).contains(http.statusCode) {
+                throw RPCError(message:"The engine answered with a redirect (HTTP \(http.statusCode)). Prompts are not passed on to another address.")
+            }
             throw RPCError(message:"The engine answered HTTP \(http.statusCode).")
         }
         return data
     }
+}
+
+// Requests go only to the address the user chose: a redirect is never followed, so an
+// answer at this address cannot pass prompts on to another host.
+final class EngineHTTP: NSObject, URLSessionTaskDelegate, Sendable {
+    static let session = URLSession(configuration:.ephemeral,delegate:EngineHTTP(),delegateQueue:nil)
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? { nil }
 }
 
 // The process ID of the engine this app started, kept in its settings so that an engine left

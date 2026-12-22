@@ -247,7 +247,7 @@ struct LocalPlayground: View {
             do {
                 let model = try await Task.detached { try LocalCheckpoint(entry.url,budget:bound) }.value
                 guard model.id == entry.checkpoint else { throw RPCError(message:"The checkpoint changed while loading. Try again.") }
-                let candidate = Worker(DEL4Read.executable,local:model)
+                let candidate = Worker(BundledEngine.executable,local:model)
                 let verified = try await candidate.cancellable { try await candidate.start() }
                 try Task.checkCancellation()
                 if let previous { await previous.stop() }

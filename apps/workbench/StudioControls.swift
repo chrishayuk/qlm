@@ -2,9 +2,7 @@ import SwiftUI
 
 extension Studio {
     private func conversationText() -> String {
-        let both = page == "Compare" && compare
-        return ConversationText.render(turns,model:doc.model,saved:doc.replies,live:left.answers,
-                                       other:both ? doc.other : nil,secondary:both ? right.answers : [:])
+        ConversationText.render(turns,model:doc.model,saved:doc.replies,live:left.answers,other:nil,secondary:[:])
     }
     private func copyChat() {
         copyNotice = ConversationText.copy(conversationText())
@@ -24,11 +22,6 @@ extension Studio {
                 Spacer()
                 if temporary { Text("Temporary").foregroundStyle(ice) }
                 if syncing || busy { ProgressView().controlSize(.small) }
-                if compare && page != "Compare" {
-                    Button { page = "Compare"; inspectorOpen = false } label: {
-                        Image(systemName:"rectangle.split.2x1.fill").foregroundStyle(ice)
-                    }.help("Also running " + doc.other)
-                }
                 if page != "Chat" {
                     Button { inspectorOpen.toggle() } label: { Image(systemName:"sidebar.right") }
                         .help("Toggle inspector")
@@ -45,8 +38,6 @@ extension Studio {
                         showingTranscript = true
                     }.disabled(turns.isEmpty)
                     Divider()
-                    Button("Playground") { present() }.disabled(locked)
-                    Button("Benchmarks") { benchmarks() }.disabled(locked)
                     if let toggleTemporary {
                         Button(temporary ? "End temporary session" : "Temporary chat",action:toggleTemporary).disabled(locked)
                     }
@@ -79,17 +70,6 @@ extension Studio {
         }
     }
 
-    func present() {
-        if let turn = left.frame?.turn, left.frame?.step != "Observed", left.frame?.numeric == nil {
-            jump(left,turn)
-        }
-        presenting = true
-    }
-
-    func benchmarks() {
-        benchmarking = true
-    }
-
     private func fromHistory(_ action: @escaping () -> Void) {
         if sheet == nil { action() }
         else { afterDismiss = action; sheet = nil }
@@ -114,7 +94,7 @@ extension Studio {
                 select:{ fromHistory { openHistory(item,inspect:false) } },
                 change:{ command in
                     switch command {
-                    case .rename, .duplicate, .replay: fromHistory { change(item,command) }
+                    case .rename, .duplicate: fromHistory { change(item,command) }
                     default: change(item,command)
                     }
                 },
@@ -137,8 +117,6 @@ extension Studio {
             if let toggleTemporary {
                 SideRow(temporary ? "End Temporary" : "Temporary Chat","clock.badge.xmark") { toggleTemporary() }.disabled(locked)
             }
-            SideRow("Playground","play.rectangle") { present() }.disabled(locked)
-            SideRow("Benchmarks","chart.bar.xaxis") { benchmarks() }.disabled(locked)
             SideRow("Experiments","folder") { sheet = "Experiments" }
             SideRow("Models","cpu") { sheet = "Models" }
             SideRow("Settings","gearshape") { sheet = "Settings" }
@@ -173,17 +151,14 @@ extension Studio {
                 let hits = history.filter { $0.chat.matches(query) }
                 ScrollView {
                     LazyVStack(spacing:5) {
-                        ForEach(["New Chat","Playground","Benchmarks","Inspect","Settings"].filter {
+                        ForEach(["New Chat","Inspect","Settings"].filter {
                             query.isEmpty || $0.localizedCaseInsensitiveContains(query)
                         },id:\.self) { name in
                             Button(name) {
                                 sheet = nil
                                 switch name {
                                 case "New Chat": perform(.newChat)
-                                case "Playground": present()
-                                case "Benchmarks": benchmarks()
                                 case "Inspect": perform(.inspect)
-                                case "Compare": perform(.compare)
                                 default: DispatchQueue.main.async { perform(.settings) }
                                 }
                             }.buttonStyle(.link).frame(maxWidth:.infinity,alignment:.leading).disabled(locked)
@@ -218,7 +193,7 @@ extension Studio {
                     VStack(alignment:.leading,spacing:10) {
                         ForEach(turns.indices,id:\.self) { i in
                             Button("\(i+1)   " + turns[i].description) {
-                                jump(left,i); jump(right,i); page = "Inspect"; inspectorOpen = true; sheet = nil
+                                jump(left,i); page = "Inspect"; inspectorOpen = true; sheet = nil
                             }.lineLimit(2).buttonStyle(.link)
                         }
                     }.frame(maxWidth:.infinity,alignment:.leading)
@@ -227,46 +202,6 @@ extension Studio {
         }.padding(24).frame(width:430)
     }
 
-    func choose(_ model: String) {
-        sheet = nil
-        guard doc.model != model else { return }
-        if !doc.actions.isEmpty { newModel(model); return }
-        cancel()
-        doc.other = "Off"
-        doc.model = model
-    }
-
-    func setComparison(_ name: String) {
-        guard name != doc.other else { return }
-        right.stop()
-        error = ""
-        doc.other = name
-        guard compare else { return }
-        if !ready {
-            if !doc.actions.isEmpty { execute(nil) }
-            return
-        }
-        let id = generation
-        let actions = doc.actions
-        syncing = true
-        Task { @MainActor in
-            defer { if generation == id { syncing = false } }
-            do {
-                try await right.start(name)
-                for (i,a) in actions.enumerated() {
-                    guard generation == id else { return }
-                    try await right.play(a,history:Array(actions.prefix(i)))
-                }
-            } catch {
-                guard generation == id else { return }
-                right.stop()
-                doc.other = "Off"
-                self.error = error.localizedDescription
-            }
-        }
-    }
-
-    var canEdit: Bool { false }
     func chip(_ name: String,_ symbol: String) -> some View {
         HStack(spacing:6) {
             Image(systemName:symbol)
@@ -289,9 +224,7 @@ extension Studio {
                       text:$draft,axis:.vertical).focused($composing).lineLimit(1...6)
                 .font(.system(size:fontSize)).textFieldStyle(.plain)
                 .background(ComposerReturn(focused:composing, send:sendDraft, recall:{
-                    if draft.isEmpty && !locked, let last = doc.actions.last(where:{ $0.mode != "Edit" }) {
-                        mode = last.mode; draft = last.text
-                    }
+                    if draft.isEmpty && !locked, let last = doc.actions.last { draft = last.text }
                 }))
                 .padding(.horizontal,6).padding(.top,4)
             HStack(spacing:8) {
@@ -368,7 +301,7 @@ struct ModelInfo: View {
                 if !loaded {
                     Text("Load a prompt to verify the worker and checkpoint.")
                     Text("Try “Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the”").textSelection(.enabled)
-                } else if let profile = loaded ? live : ModelProfile.catalogue[name] {
+                } else if let profile = live {
                     Label(loaded ? "Loaded in this session" : "Configured at build time",
                           systemImage:loaded ? "checkmark.circle.fill" : "gearshape")
                         .foregroundStyle(loaded ? ice : Color.secondary)
