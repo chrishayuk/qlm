@@ -768,3 +768,36 @@ fn regulator_recency_uses_directed_order() {
 #[cfg(test)]
 #[path = "edit_tests.rs"]
 mod edit_tests;
+
+#[test]
+fn inspection_keeps_equal_form_occurrences_separate_and_respects_the_document_limit() {
+    let d = document(&FACTS);
+    let mut r = read(&[(Evidence::SharedOnce, 1.)], 1.);
+    let seq = d.graph().token_sequence().unwrap();
+    let (first, last) = (seq[4], seq[9]);
+    let links = r.identities(&d.graph()).unwrap();
+    assert_eq!(links.len(), FACTS.len() - 1);
+    assert!(links
+        .iter()
+        .all(|&(n, _, attached)| n != seq[8] && attached));
+    let form = links.iter().find(|e| e.0 == first).unwrap().1;
+    assert!(links.contains(&(last, form, true)));
+    link_form(&mut d.graph_mut(), first, false).unwrap();
+    let changed = r.identities(&d.graph()).unwrap();
+    assert!(changed.contains(&(first, form, false)));
+    assert!(changed.contains(&(last, form, true)));
+    let s = selected(1.);
+    assert_eq!(s.rows.member(&d.graph(), first, WIDTH), Ok(None));
+    assert_eq!(
+        s.rows.member(&d.graph(), last, WIDTH),
+        Ok(Some((form, BEN)))
+    );
+    assert!(matches!(
+        s.rows.member(&d.graph(), form, WIDTH),
+        Err(ReadError::Identity(_))
+    ));
+    link_form(&mut d.graph_mut(), first, true).unwrap();
+    assert_eq!(links, r.identities(&d.graph()).unwrap());
+    r.max_tokens = FACTS.len() - 1;
+    assert_eq!(r.identities(&d.graph()), Err(ReadError::TokenLimit));
+}

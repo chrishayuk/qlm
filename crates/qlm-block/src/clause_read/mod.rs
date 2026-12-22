@@ -28,8 +28,7 @@ pub use write::{CUTS_SUPPLIED, MEMBER, READ_MADE, SELECTS};
 use crate::compose::StepAllowance;
 use crate::cycle::selection::log_linear;
 use crate::cycle::{Operator, Output, Physical};
-use crate::lexical::detached_form;
-use crate::lexical::{form_of, Rows, Unresolved};
+use crate::lexical::Rows;
 use crate::occurrence::reuse::{declared, terms, total, Weighted};
 use crate::occurrence::ReadError;
 use qlm_program::capability::Id;
@@ -109,7 +108,7 @@ pub struct ClauseRead {
     /// The outcome each form names: a cache of the frozen model, built through the resolver when the sections are
     /// loaded ([`crate::sections::Sections::attach_rows`]).
     #[serde(skip)]
-    pub rows: Arc<Rows>,
+    pub(crate) rows: Arc<Rows>,
 }
 
 impl ClauseRead {
@@ -175,21 +174,7 @@ impl ClauseRead {
 
     /// Every occurrence of a word that has, or had, an identity edge: the Token, its form, and whether it is attached.
     pub fn identities(&self, g: &Graph) -> Result<Vec<(NodeId, NodeId, bool)>, ReadError> {
-        let end = self.width - 1;
-        let mut out = vec![];
-        for n in g.token_sequence().map_err(ReadError::Graph)? {
-            if g.token(n).and_then(|t| usize::try_from(t).ok()) == Some(end) {
-                continue;
-            }
-            match form_of(g, n) {
-                Ok(form) => out.push((n, form, true)),
-                Err(Unresolved::NoForm(_)) => {
-                    out.extend(detached_form(g, n).map(|form| (n, form, false)))
-                }
-                Err(e) => return Err(ReadError::Identity(e)),
-            }
-        }
-        Ok(out)
+        crate::occurrence::witness::identities(g, self.width, self.max_tokens)
     }
 
     /// The log probability of each clause (step 1).

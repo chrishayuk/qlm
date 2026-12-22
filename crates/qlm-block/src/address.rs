@@ -188,13 +188,29 @@ pub struct Query {
     bo: [f64; 4],
 }
 
+/// One pass over an ordered address set. Keep the first equal rank.
+/// Include the occurrence position in the rank when the latest witness wins.
+pub(crate) fn best<T, K: PartialOrd>(
+    candidates: impl Iterator<Item = T>,
+    rank: impl Fn(&T) -> K,
+) -> Option<T> {
+    candidates
+        .map(|x| (rank(&x), x))
+        .reduce(|a, b| if b.0 > a.0 { b } else { a })
+        .map(|(_, x)| x)
+}
+
 /// The top `k` of `scores` (descending, ties by index) among the indices passing `keep`.
 ///
 /// The order (descending score, ties by index) is a total order on the candidates, so a partial
 /// selection followed by sorting only the selected ones gives exactly the full sort's first k.
 /// That is used when k is small against the candidates (memory lookups: 4 of ~1,000 keys).
 pub fn top_k(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bool) -> Vec<usize> {
-    let mut c: Vec<usize> = (0..scores.len()).filter(|&j| keep(j, scores[j])).collect();
+    let candidates = (0..scores.len()).filter(|&j| keep(j, scores[j]));
+    if k == 1 && !scores.iter().any(|s| s.is_nan()) {
+        return best(candidates, |&j| scores[j]).into_iter().collect();
+    }
+    let mut c: Vec<usize> = candidates.collect();
     let order = |a: &usize, b: &usize| {
         scores[*b]
             .partial_cmp(&scores[*a])
@@ -224,4 +240,20 @@ pub fn top_k_full_sort(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bo
     });
     c.truncate(k);
     c
+}
+
+#[cfg(test)]
+mod ranking_tests {
+    use super::*;
+
+    #[test]
+    fn a_single_choice_has_the_same_order_as_the_reference() {
+        let scores = [0., 1., 1., -0., f64::NEG_INFINITY];
+        for mask in 0..(1 << scores.len()) {
+            let keep = |j: usize, _: f64| mask & (1 << j) != 0;
+            assert_eq!(top_k(&scores, 1, keep), top_k_full_sort(&scores, 1, keep));
+        }
+        assert_eq!(best(0..scores.len(), |&i| scores[i]), Some(1));
+        assert_eq!(best(0..scores.len(), |&i| (scores[i], i)), Some(2));
+    }
 }

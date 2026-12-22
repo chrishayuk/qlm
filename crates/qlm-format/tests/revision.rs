@@ -24,7 +24,9 @@ fn write(root: &Path, file: &str, text: &str) {
 
 /// One commit holding a source file, a note and an ignore rule.
 fn checkout() -> (Checkout, String) {
-    let root = std::env::temp_dir().join(format!("qlm-revision-{}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("qlm-revision-{}-{id}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     run(&root, &["init", "-q"]);
     write(&root, "crates/a/src/lib.rs", "");
@@ -81,4 +83,80 @@ fn an_untracked_source_or_a_tracked_edit_marks_the_revision_dirty() {
 fn a_folder_that_is_no_checkout_has_no_revision() {
     let missing = std::env::temp_dir().join("qlm-no-such-checkout");
     assert_eq!(revision(&missing), "unknown");
+}
+
+/// Compile the real build script with a dependency-free binary. Both checkouts
+/// and all their source files predate the first build. Even the invoking
+/// directory stays fixed, as with cargo --manifest-path from a runner.
+#[test]
+fn shared_target_reports_the_active_checkout_in_both_directions() {
+    let (dir, _) = checkout();
+    let root = &dir.0;
+    write(
+        root,
+        "crates/a/Cargo.toml",
+        "[package]\nname='probe'\nversion='0.0.1'\nedition='2021'\n",
+    );
+    write(
+        root,
+        "crates/a/src/main.rs",
+        r#"fn main() {println!("{}",env!("QLM_ENGINE_REVISION"));}"#,
+    );
+    write(root, "crates/a/build.rs", include_str!("../build.rs"));
+    write(
+        root,
+        "crates/a/build/revision.rs",
+        include_str!("../build/revision.rs"),
+    );
+    write(root, ".gitignore", "Cargo.lock\n");
+    run(root, &["add", "."]);
+    let commit = |dir: &Path| {
+        run(
+            dir,
+            &[
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "probe",
+            ],
+        );
+        run(dir, &["rev-parse", "HEAD"])
+    };
+    let a = commit(root);
+    run(root, &["worktree", "add", "-q", "--detach", "other"]);
+    let other = root.join("other");
+    let b = commit(&other);
+    assert_ne!(a, b);
+    let build = |dir: &Path| {
+        let out = std::process::Command::new(env!("CARGO"))
+            .current_dir(root)
+            .args([
+                "run",
+                "--offline",
+                "--quiet",
+                "--target-dir",
+                "output",
+                "--manifest-path",
+            ])
+            .arg(dir.join("crates/a/Cargo.toml"))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    assert_eq!(build(root), a);
+    assert_eq!(build(&other), b);
+    assert_eq!(build(root), a);
+    write(&other, "crates/a/src/lib.rs", "// local");
+    assert_eq!(build(&other), format!("{b}-dirty"));
 }

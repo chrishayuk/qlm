@@ -437,34 +437,7 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
             json!({"words": ["and"], "origin": "supplied"})
         );
         let mut after = after;
-        let c = after.sections.clauses.as_ref().unwrap();
-        use qlm_block::{clause_read, selected_read};
-        let selected = selected_read::SelectedRead {
-            contribution: None,
-            version: selected_read::VERSION,
-            width: c.width,
-            unknown: c.unknown,
-            max_tokens: c.max_tokens,
-            selects: vec![clause_read::SELECTS.into()],
-            members: vec![clause_read::MEMBER.into()],
-            word: qlm_block::occurrence::reuse::Weighted {
-                evidence: selected_read::Source::SelectionLogWeight,
-                weight: c.word.weight,
-                scale: c.word.scale,
-            },
-            rows: c.rows.clone(),
-            slots: None,
-        };
-        after.sections.selected = Some(selected);
-        after
-            .sections
-            .composition
-            .push(qlm_block::sections::CompositionStage::Selected);
-        after.composition =
-            Composition::from_sections(after.sections.clone(), &after.vocab).unwrap();
-        shares_out(&before, &after, &r);
-        edits(&after);
-        open_vocabulary(&after);
+        use qlm_block::clause_read;
         use qlm_block::fit::selected::{fit as acquire, Request as FitRequest, Stage};
         let mut req = FitRequest {
             parent: out.clone(),
@@ -480,6 +453,22 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
                 iterations: 10,
             },
         };
+        // Start with a read bound by the actual parent loader. This parity fixture
+        // uses the writer's original coefficient to check the two-stage rewrite.
+        let mut selected = acquire(req.clone(), &|| false).unwrap().read().clone();
+        let c = after.sections.clauses.as_ref().unwrap();
+        selected.word.weight = c.word.weight;
+        selected.word.scale = c.word.scale;
+        after.sections.selected = Some(selected);
+        after
+            .sections
+            .composition
+            .push(qlm_block::sections::CompositionStage::Selected);
+        after.composition =
+            Composition::from_sections(after.sections.clone(), &after.vocab).unwrap();
+        shares_out(&before, &after, &r);
+        edits(&after);
+        open_vocabulary(&after);
         assert!(acquire(req.clone(), &|| true).is_err());
         assert!(acquire(
             FitRequest {

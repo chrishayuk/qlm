@@ -89,7 +89,7 @@ impl Form {
     pub fn identities(&self, g: &Graph) -> Result<Vec<(NodeId, NodeId, bool)>, ReadError> {
         match self {
             Form::Rules(_) => Ok(vec![]),
-            Form::Reuse(r) => r.identities(g),
+            Form::Reuse(r) => super::witness::identities(g, r.width, r.max_tokens),
         }
     }
     pub(crate) fn edit(

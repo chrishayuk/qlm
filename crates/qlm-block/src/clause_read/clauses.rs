@@ -2,7 +2,7 @@
 //! and the lexical identity edges at every prediction. Nothing here is kept.
 use super::evidence::{values, Link};
 use super::ClauseRead;
-use crate::lexical::{form_of, Unresolved, FORM};
+use crate::lexical::FORM;
 use crate::occurrence::ReadError;
 use qlm_wgraph::address::Back;
 use qlm_wgraph::basics::NodeId;
@@ -62,15 +62,7 @@ pub fn own_clause(_: NodeId, clause: usize, _: usize) -> Option<usize> {
 impl ClauseRead {
     /// The word of `token`: its form and vocabulary row. None: unresolved, or a word that is no outcome.
     fn word(&self, g: &Graph, token: NodeId) -> Result<Option<(NodeId, u32)>, ReadError> {
-        match form_of(g, token) {
-            Ok(form) => {
-                let rows = (self.rows.checked(self.width))
-                    .ok_or("the clause read has no row index of its composition")?;
-                Ok(rows.row(g, form).map(|row| (form, row)))
-            }
-            Err(Unresolved::NoForm(_)) => Ok(None),
-            Err(e) => Err(ReadError::Identity(e)),
-        }
+        self.rows.member(g, token, self.width)
     }
 
     /// The clauses of the completed sentences, and the Tokens of the current one.

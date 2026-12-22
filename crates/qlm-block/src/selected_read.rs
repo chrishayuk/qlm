@@ -14,7 +14,7 @@ mod contribution;
 mod slot_fit;
 use crate::cycle::selection::share_out;
 use crate::cycle::{Operator, Output, Physical};
-use crate::lexical::{form_of, Rows, Unresolved};
+use crate::lexical::Rows;
 use crate::occurrence::reuse::{declared, Weighted};
 use crate::occurrence::ReadError;
 pub use condition::{
@@ -66,7 +66,7 @@ pub struct SelectedRead {
     pub contribution: Option<Contribution>,
     /// The outcome each form names (from the width alone).
     #[serde(skip)]
-    pub rows: Arc<Rows>,
+    pub(crate) rows: Arc<Rows>,
     /// The slot fit of each outcome, from the model's own embedding: attached at load when a predicate needs it.
     #[serde(skip)]
     pub slots: Option<Arc<SlotTable>>,
@@ -112,15 +112,10 @@ impl SelectedRead {
     }
 
     fn word_of(&self, g: &Graph, token: NodeId) -> Result<Option<u32>, ReadError> {
-        match form_of(g, token) {
-            Ok(form) => {
-                let rows = (self.rows.checked(self.width))
-                    .ok_or("the selected read has no row index of its composition")?;
-                Ok(rows.row(g, form))
-            }
-            Err(Unresolved::NoForm(_)) => Ok(None),
-            Err(e) => Err(ReadError::Identity(e)),
-        }
+        Ok(self
+            .rows
+            .member(g, token, self.width)?
+            .map(|(_, word)| word))
     }
 
     /// Each word that exactly one of the selected nodes holds (through the member relations), with the weight of the

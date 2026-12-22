@@ -31,12 +31,8 @@ impl Reading {
 
     /// The place with the largest weight (the first of equals).
     pub fn best(&self) -> (usize, f64) {
-        let mut b = 0;
-        for i in 1..self.weights.len() {
-            if self.weights[i] > self.weights[b] {
-                b = i;
-            }
-        }
+        let b = crate::address::best(0..self.weights.len(), |&i| self.weights[i])
+            .expect("a copy reading has at least one place");
         (self.places[b], self.weights[b])
     }
 }

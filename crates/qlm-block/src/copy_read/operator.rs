@@ -7,7 +7,7 @@ use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
 use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::evidence_read::{history, History};
-use crate::lexical::{form_of, Unresolved};
+use crate::lexical::attached;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
@@ -111,11 +111,7 @@ impl CopyRead {
             .and_then(|&n| self.dense(g, n, &p.row(RUNNING)))
             .map_or(vec![0.0; p.rates.len()], <[f64]>::to_vec);
         let words = (nodes.iter())
-            .map(|&n| match form_of(g, n) {
-                Ok(form) => Ok(Some(form)),
-                Err(Unresolved::NoForm(_)) => Ok(None),
-                Err(e) => Err(format!("copy read: {e}")),
-            })
+            .map(|&n| attached(g, n).map_err(|e| format!("copy read: {e}")))
             .collect::<Result<Vec<_>, _>>()?;
         let reading =
             super::compute::from_scores(p, &history, &words, places, scores, &evidence, &running)?;

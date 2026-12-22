@@ -9,11 +9,11 @@
 //! A path type counts once for a word however many occurrences witness it. The witnesses are kept in the evidence.
 //! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / scale)`.
 use super::gate::{Input, Position};
+use super::witness::{sequence, Symbol};
 use super::{ReadError, NAME};
 use crate::cycle::selection::Branches;
 use crate::cycle::{Operator, Output, Physical};
-use crate::lexical::detached_form;
-use crate::lexical::{form_of, Rows, Unresolved};
+use crate::lexical::Rows;
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};
 use serde::{Deserialize, Serialize};
@@ -57,8 +57,8 @@ pub enum Path {
     LogDistance,
     LastWord,
     PreviousWord,
-    /// ln(1 + the candidate's copy run): the most Tokens just before the pending position that equal, by occurrence
-    /// identity, the Tokens just before one of its witnesses ([`Run`]), and whether that stretch crosses a sentence end.
+    /// ln(1 + the candidate's copy run): the most Tokens just before the pending position whose resolved forms match
+    /// those just before one of its witnesses ([`Run`]), and whether that stretch crosses a sentence end.
     CopyRun,
     RunCrossesEnd,
     /// The same two values taken from the next candidate in the document's form order: a control that keeps each
@@ -138,15 +138,6 @@ pub struct Reading {
     pub gate: Option<Vec<f64>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Symbol {
-    /// The word, by its form on the graph.
-    Word(NodeId),
-    End,
-    /// No identity: not known to be the same word as any other occurrence.
-    Unresolved,
-}
-
 #[derive(Default)]
 struct Uses {
     nodes: Vec<NodeId>,
@@ -167,16 +158,6 @@ pub struct Run {
     pub witness: Option<NodeId>,
 }
 
-impl Symbol {
-    fn same(self, other: Symbol) -> bool {
-        match (self, other) {
-            (Symbol::Word(a), Symbol::Word(b)) => a == b,
-            (Symbol::End, Symbol::End) => true,
-            _ => false,
-        }
-    }
-}
-
 impl Run {
     /// The longest run, traced back over at most `limit` Tokens, over the witnesses `nodes` at `at`, before the
     /// pending position `symbols.len()`; the later witness on a tie.
@@ -190,8 +171,7 @@ impl Run {
             });
             (length, j, crosses_end, node)
         };
-        let best =
-            crate::cycle::Selection::strongest(nodes.iter().zip(at).map(run), |r| (r.0, r.1));
+        let best = crate::address::best(nodes.iter().zip(at).map(run), |r| (r.0, r.1));
         best.filter(|r| r.0 > 0).map_or(Run::default(), |r| Run {
             length: r.0,
             crosses_end: r.2,
@@ -383,50 +363,13 @@ impl Reuse {
         unknown.into_iter().chain([self.width - 1]).collect()
     }
 
-    fn sequence(&self, g: &Graph) -> Result<Vec<(NodeId, Symbol)>, ReadError> {
-        let nodes = g.token_sequence().map_err(ReadError::Graph)?;
-        if nodes.len() > self.max_tokens {
-            return Err(ReadError::TokenLimit);
-        }
-        let end = self.width - 1;
-        nodes
-            .into_iter()
-            .map(|n| {
-                // END is the text's structure, not a word: nothing repeats it, and no edit takes it away
-                let row = g
-                    .token(n)
-                    .and_then(|t| usize::try_from(t).ok())
-                    .filter(|&i| i <= end)
-                    .ok_or(ReadError::Invalid("token outside the vocabulary"))?;
-                if row == end {
-                    return Ok((n, Symbol::End));
-                }
-                match form_of(g, n) {
-                    Ok(form) => Ok((n, Symbol::Word(form))),
-                    Err(Unresolved::NoForm(_)) => Ok((n, Symbol::Unresolved)),
-                    Err(e) => Err(ReadError::Identity(e)),
-                }
-            })
-            .collect()
-    }
-
-    /// Every occurrence of a word that has, or had, an identity edge ([`super::Form::identities`]).
-    pub(super) fn identities(&self, g: &Graph) -> Result<Vec<(NodeId, NodeId, bool)>, ReadError> {
-        let known = |(n, symbol)| match symbol {
-            Symbol::Word(form) => Some((n, form, true)),
-            Symbol::Unresolved => detached_form(g, n).map(|form| (n, form, false)),
-            Symbol::End => None,
-        };
-        Ok(self.sequence(g)?.into_iter().filter_map(known).collect())
-    }
-
     /// The document's distinct words, and what the gate sees. A word outside the vocabulary is no outcome, so never
     /// a candidate.
     pub fn read(&self, g: &Graph, base: &[f64]) -> Result<Reading, ReadError> {
         if base.len() != self.width || self.rarity.len() != self.width {
             return Err("reuse row or rarity width".into());
         }
-        let tokens = self.sequence(g)?;
+        let tokens = sequence(g, self.width, self.max_tokens)?;
         // the sequence and the witnesses' places are kept only for a policy that reads the runs
         let reads_runs = self.reads_runs();
         let symbols: Vec<Symbol> = if reads_runs {

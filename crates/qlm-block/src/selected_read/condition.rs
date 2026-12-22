@@ -90,10 +90,7 @@ pub fn predicates_valid(predicates: &[Predicate]) -> bool {
 /// The index in `found` of the eligible word with the highest score in `base`. `found` is ordered by vocabulary id,
 /// so the shared lower-index tie rule picks the lower id. None when nothing is eligible.
 pub fn strongest(base: &[f64], found: &[(u32, f64)]) -> Option<usize> {
-    let scores: Vec<_> = found.iter().map(|e| base[e.0 as usize]).collect();
-    crate::address::top_k(&scores, 1, |_, _| true)
-        .first()
-        .copied()
+    crate::address::best(0..found.len(), |&i| base[found[i].0 as usize])
 }
 
 /// Whether any predicate needs the slot table.

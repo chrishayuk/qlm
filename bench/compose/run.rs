@@ -1,7 +1,7 @@
 //! Evaluation only. No fitting, model changes, or answer injection into ordinary predictions.
 //! Invoke with a bounded population. The key identifies the observed scoring position.
 //! The support file is used only for the subsequent controlled graph edits.
-use qlm_block::clause_read::{MEMBER, READ_MADE, SELECTS};
+use qlm_block::clause_read::{MEMBER, SELECTS};
 use qlm_block::compose::{ComposedSession, Composition};
 use qlm_block::sections::CompositionStage;
 use qlm_block::{Model, Policy, Sections};
@@ -58,12 +58,15 @@ fn parity(ck: &Checkpoint, text: &str, lines: usize, docs: usize) {
         Arm::new(ck, sections.clone()),
         Arm::new(ck, without_clauses(&sections)),
     );
-    let (mut positions, mut differ, mut clauses, mut edges, mut over, mut replays) =
-        (0, 0, 0, 0, 0, 0);
+    let (mut positions, mut differ, mut clauses, mut edges, mut replays) = (0, 0, 0, 0, 0);
     for ids in documents(ck, text, lines, docs) {
         let (mut a, mut b) = (with.session(ids.len() + 1), parent.session(ids.len() + 1));
         for &t in &ids {
-            let (x, y) = (a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+            // A refused write fails the read. Never count that position as a successful comparison.
+            let (x, y) = (
+                a.next_log_probs().expect("composed parity read"),
+                b.next_log_probs().expect("parent parity read"),
+            );
             assert_eq!(x.len(), y.len());
             positions += 1;
             differ += usize::from(x.iter().zip(&y).any(|(p, q)| p.to_bits() != q.to_bits()));
@@ -74,10 +77,8 @@ fn parity(ck: &Checkpoint, text: &str, lines: usize, docs: usize) {
         let count = g.nodes_of(NodeKind::Clause).len();
         clauses += count;
         let sel = g.types.get(SELECTS);
-        let made = g.types.get(READ_MADE);
         for &n in g.token_nodes() {
             edges += sel.map_or(0, |r| g.edges(n, r).len());
-            over += usize::from(made.and_then(|m| g.attr(n, m)) == Some(&qlm_alu::Value::int(-1)));
         }
         assert!(g.types.get(MEMBER).is_some() || count == 0);
         drop(g);
@@ -86,11 +87,10 @@ fn parity(ck: &Checkpoint, text: &str, lines: usize, docs: usize) {
     println!(
         "{}",
         json!({"arm": 3, "documents": docs, "positions": positions, "differing_positions": differ,
-        "clause_nodes": clauses, "selects_edges": edges, "over_budget_tokens": over, "replays_equal": replays})
+        "clause_nodes": clauses, "selects_edges": edges, "replays_equal": replays})
     );
     assert_eq!(differ, 0);
     assert_eq!(replays, docs);
-    assert_eq!(over, 0);
 }
 
 struct Question {

@@ -9,6 +9,9 @@ use std::path::Path;
 fn main() {
     // Cargo can reuse the compiled build script across worktrees sharing a
     // target directory. Resolve the active manifest each time the script runs.
+    // A shared target can have newer timestamps than either checkout.
+    // Also invalidate the cached output when the invoking shell changes directory.
+    println!("cargo:rerun-if-env-changed=PWD");
     let manifest =
         std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo supplies the manifest directory");
     let root = Path::new(&manifest).join("../..");
@@ -28,8 +31,11 @@ fn main() {
     if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
         watch.extend(git(&["rev-parse", "--git-path", &r]).map(absolute));
     }
-    watch.extend(["Cargo.toml", "Cargo.lock"].map(|p| root.join(p).display().to_string()));
-    if let Ok(crates) = std::fs::read_dir(root.join("crates")) {
+    // Resolve source watches relative to the active package. Git metadata
+    // above may be outside this checkout, so its paths stay absolute.
+    let local = Path::new("../..");
+    watch.extend(["Cargo.toml", "Cargo.lock"].map(|p| local.join(p).display().to_string()));
+    if let Ok(crates) = std::fs::read_dir(local.join("crates")) {
         for c in crates.flatten() {
             for p in ["src", "Cargo.toml", "build.rs", "build"] {
                 watch.push(c.path().join(p).display().to_string());

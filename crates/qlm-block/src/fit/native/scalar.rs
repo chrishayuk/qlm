@@ -1,46 +1,63 @@
-//! Bounded one-dimensional local objectives. Unlike the joint readout
-//! problem, a scalar needs no history or line search. Preserve evaluation
-//! order, strict ties and endpoint tests for exact replay.
+//! Bounded one-dimensional local objectives. Both continuous searches
+//! shrink the same interval, with a different test for discarding a side.
+//! Preserve objective evaluation order, strict ties and endpoint tests.
+fn bracket(
+    upper: f64,
+    iterations: usize,
+    cancel: &dyn Fn() -> bool,
+    narrow: impl Fn(f64, f64) -> (f64, f64),
+) -> Option<f64> {
+    let (mut lo, mut hi) = (0., upper);
+    for _ in 0..iterations {
+        if cancel() {
+            return None;
+        }
+        (lo, hi) = narrow(lo, hi);
+    }
+    Some((lo + hi) / 2.)
+}
+
 pub(crate) fn maximize(
     upper: f64,
     iterations: usize,
     score: impl Fn(f64) -> f64,
     cancel: &dyn Fn() -> bool,
 ) -> Option<f64> {
-    let (mut lo, mut hi) = (0., upper);
     let r = (5f64.sqrt() - 1.) / 2.;
-    for _ in 0..iterations {
-        if cancel() {
-            return None;
-        }
+    bracket(upper, iterations, cancel, |lo, hi| {
         let (a, b) = (hi - r * (hi - lo), lo + r * (hi - lo));
         if score(a) < score(b) {
-            lo = a
+            (a, hi)
         } else {
-            hi = b
+            (lo, b)
         }
-    }
-    Some((lo + hi) / 2.)
+    })
 }
 
-/// Minimise a convex loss. The slope is monotone and the endpoints are feasible.
-pub(crate) fn convex(upper: f64, iterations: usize, slope: impl Fn(f64) -> f64) -> f64 {
+/// The slope is monotone and the endpoints are feasible.
+pub(crate) fn convex(
+    upper: f64,
+    iterations: usize,
+    slope: impl Fn(f64) -> f64,
+    cancel: &dyn Fn() -> bool,
+) -> Option<f64> {
+    if cancel() {
+        return None;
+    }
     if slope(0.) >= 0. {
-        return 0.;
+        return Some(0.);
     }
     if slope(upper) <= 0. {
-        return upper;
+        return Some(upper);
     }
-    let (mut lo, mut hi) = (0., upper);
-    for _ in 0..iterations {
+    bracket(upper, iterations, cancel, |lo, hi| {
         let mid = (lo + hi) / 2.;
         if slope(mid) < 0. {
-            lo = mid
+            (mid, hi)
         } else {
-            hi = mid
+            (lo, mid)
         }
-    }
-    (lo + hi) / 2.
+    })
 }
 
 /// Choose a declared value in order. A tie keeps the first.
@@ -61,10 +78,30 @@ pub(crate) fn minimum(n: usize, cost: impl Fn(usize) -> f64) -> Option<usize> {
 mod tests {
     use super::*;
     #[test]
+    fn both_objectives_stop_inside_the_same_budget() {
+        use std::cell::Cell;
+        for slope in [true, false] {
+            let evaluations = Cell::new(0);
+            let f = |x: f64| {
+                evaluations.set(evaluations.get() + 1);
+                x - 1.
+            };
+            let cancel = || evaluations.get() >= 4;
+            let result = if slope {
+                convex(4., 10, f, &cancel)
+            } else {
+                maximize(4., 10, f, &cancel)
+            };
+            assert_eq!(result, None);
+            assert_eq!(evaluations.get(), 4);
+        }
+    }
+
+    #[test]
     fn extrema_limits_and_ties() {
-        assert_eq!(convex(4., 100, |x| x - 2.), 2.);
-        assert_eq!(convex(4., 100, |_| -1.), 4.);
-        assert_eq!(convex(4., 100, |_| 0.), 0.);
+        assert_eq!(convex(4., 100, |x| x - 2., &|| false).unwrap(), 2.);
+        assert_eq!(convex(4., 100, |_| -1., &|| false).unwrap(), 4.);
+        assert_eq!(convex(4., 100, |_| 0., &|| false).unwrap(), 0.);
         assert_eq!(maximize(5., 80, |x| -x, &|| true), None);
         assert!((maximize(5., 80, |x| -(x - 3.).powi(2), &|| false).unwrap() - 3.).abs() < 1e-12);
         assert_eq!(minimum(3, |_| 1.), Some(0));

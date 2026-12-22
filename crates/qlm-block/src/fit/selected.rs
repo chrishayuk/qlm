@@ -283,14 +283,11 @@ impl Population {
 }
 
 fn likelihood(labels: &[Label], beta: f64) -> f64 {
-    let lse = |x: &[f64]| {
-        let m = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        m + x.iter().map(|v| (v - m).exp()).sum::<f64>().ln()
-    };
+    use qlm_wgraph::linalg::logsumexp;
     let mut total = 0.;
     for (b, lw, t) in labels {
         let scored: Vec<_> = b.iter().zip(lw).map(|(p, w)| p + beta * w).collect();
-        total += lse(b) + b[*t] + beta * lw[*t] - lse(&scored);
+        total += logsumexp(b) + b[*t] + beta * lw[*t] - logsumexp(&scored);
     }
     total / labels.len() as f64
 }
@@ -346,7 +343,8 @@ fn choose(
             let counts = cells.counts();
             let (form, detail) = match form {
                 FitForm::Table => {
-                    let s = fitted::table(&cells, *minimum, *ridge, limit.0);
+                    let s = fitted::table(&cells, *minimum, *ridge, limit.0, cancel)
+                        .ok_or(Refusal::Cancelled)?;
                     let moved = s.iter().filter(|v| **v > 0.).count();
                     let detail = json!({"cells_moved": moved,
                         "objective": fitted::objective(&cells, *minimum, &s)});
@@ -370,7 +368,8 @@ fn choose(
                         }
                     })?;
                     // beside the table's objective on the same cells, so a comparator that did not move is visible
-                    let table = fitted::table(&cells, *minimum, *ridge, limit.0);
+                    let table = fitted::table(&cells, *minimum, *ridge, limit.0, cancel)
+                        .ok_or(Refusal::Cancelled)?;
                     let detail = json!({"iterations": l.iterations, "converged": l.converged,
                         "objective_with_ridge": l.objective,
                         "table_objective": fitted::objective(&cells, *minimum, &table)});

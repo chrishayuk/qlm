@@ -22,6 +22,7 @@ mod form;
 pub mod gate;
 mod lexicon;
 pub mod reuse;
+pub(crate) mod witness;
 pub use edit::{Change, Refusal};
 pub use form::Form;
 pub use lexicon::Binding;

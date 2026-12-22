@@ -12,14 +12,44 @@
 use super::log_linear;
 use super::SelectionError;
 
-fn within(row: &[f64], members: &[(usize, f64)], mass: Option<f64>) -> Option<(f64, Vec<f64>)> {
+/// A fixed group has no correction for outsiders. A gate specifies
+/// both the group's log mass and the shift for unprotected outsiders.
+/// Gather in proposal order, normalise once, then write each outcome once.
+fn distribute(
+    mut row: Vec<f64>,
+    members: &[(usize, f64)],
+    gate: Option<(f64, f64, &[usize])>,
+) -> Option<Vec<f64>> {
     let held: Vec<_> = members
         .iter()
         .map(|m| row.get(m.0).copied())
         .collect::<Option<_>>()?;
-    let mass = mass.unwrap_or_else(|| qlm_wgraph::linalg::logsumexp(&held));
+    let mass = match gate {
+        None => qlm_wgraph::linalg::logsumexp(&held),
+        Some((assigned, shift, kept)) => {
+            // A gate moves the complement too. Its partition must be disjoint.
+            let mut next = members.iter().peekable();
+            for (i, x) in row.iter_mut().enumerate() {
+                if next.next_if(|m| m.0 == i).is_some() {
+                    if kept.contains(&i) {
+                        return None;
+                    }
+                } else if !kept.contains(&i) {
+                    *x += shift;
+                }
+            }
+            if next.next().is_some() {
+                return None;
+            }
+            assigned
+        }
+    };
     let terms = members.iter().map(|m| m.1).enumerate();
-    Some((mass, log_linear(held, 1., 1., terms, |_, _| {})?))
+    let shares = log_linear(held, 1., 1., terms, |_, _| {})?;
+    for (m, share) in members.iter().zip(shares) {
+        row[m.0] = mass + share;
+    }
+    Some(row)
 }
 
 /// `base` with the total of `members` (outcome, log score) shared out among them in proportion to
@@ -27,17 +57,15 @@ fn within(row: &[f64], members: &[(usize, f64)], mass: Option<f64>) -> Option<(f
 /// members the row is `base`. Every other outcome keeps its value bit for bit; the members' total is kept to the
 /// rounding of one sum.
 pub fn share_out(base: &[f64], members: &[(usize, f64)]) -> Result<Vec<f64>, SelectionError> {
-    let mut row = base.to_vec();
-    let members: Vec<(usize, f64)> = (members.iter().copied())
+    let members: Vec<_> = members
+        .iter()
+        .copied()
         .filter(|m| base.get(m.0).is_some_and(|b| b.is_finite()))
         .collect();
-    if members.len() > 1 {
-        let (mass, shares) = within(base, &members, None).ok_or(SelectionError::NoMass)?;
-        for (m, share) in members.iter().zip(shares) {
-            row[m.0] = mass + share;
-        }
+    if members.len() < 2 {
+        return Ok(base.to_vec());
     }
-    Ok(row)
+    distribute(base.to_vec(), &members, None).ok_or(SelectionError::NoMass)
 }
 
 /// The probability mass each branch holds in a row.
@@ -85,7 +113,7 @@ impl Branches {
     /// branch. A closed decision returns the row untouched.
     pub(crate) fn decide(
         &self,
-        mut row: Vec<f64>,
+        row: Vec<f64>,
         members: &[(usize, f64)],
         kept: &[usize],
         odds: f64,
@@ -98,22 +126,11 @@ impl Branches {
         }
         let mass = (self.members + self.others).ln();
         let (member, other) = log_shares(odds);
-        if members.windows(2).any(|p| p[0].0 >= p[1].0)
-            || members.iter().any(|m| kept.contains(&m.0))
-        {
-            return None;
-        }
-        let (assigned, within) = within(&row, members, Some(mass + member))?;
-        let mut next = members.iter().zip(within).peekable();
-        let shift = mass + other - self.others.ln();
-        for (i, x) in row.iter_mut().enumerate() {
-            if let Some((_, share)) = next.next_if(|(m, _)| m.0 == i) {
-                *x = assigned + share;
-            } else if !kept.contains(&i) {
-                *x += shift;
-            }
-        }
-        Some(row)
+        distribute(
+            row,
+            members,
+            Some((mass + member, mass + other - self.others.ln(), kept)),
+        )
     }
 }
 
@@ -125,6 +142,27 @@ mod tests {
         [0.1, 0.2, 0.05, 0.25, 0.3, 0.1_f64].map(f64::ln).to_vec()
     }
     const KEPT: [usize; 2] = [4, 5];
+
+    #[test]
+    fn fixed_and_learned_mass_keep_member_odds_and_protected_outcomes() {
+        let base = row();
+        let scores = [(1, -0.25), (2, 0.125)];
+        let fixed = share_out(&base, &scores).unwrap();
+        let gated = Branches::of(&base, &[1, 2], &KEPT)
+            .decide(base.clone(), &scores, &KEPT, 0.)
+            .unwrap();
+        let odds = base[1] - base[2] + scores[0].1 - scores[1].1;
+        for (r, mass) in [(&fixed, 0.25), (&gated, 0.3)] {
+            assert!((r[1] - r[2] - odds).abs() < 1e-14);
+            assert!((r[1].exp() + r[2].exp() - mass).abs() < 1e-14);
+            for i in KEPT {
+                assert_eq!(r[i].to_bits(), base[i].to_bits())
+            }
+        }
+        assert_eq!(fixed[0].to_bits(), base[0].to_bits());
+        assert_eq!(share_out(&base, &[(1, 9.)]).unwrap(), base);
+        assert!(share_out(&base, &[(1, f64::NAN), (2, 1.)]).is_err());
+    }
 
     #[test]
     fn malformed_branch_members_are_refused() {

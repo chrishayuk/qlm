@@ -407,6 +407,16 @@ pub fn form_of(g: &Graph, token: NodeId) -> Result<NodeId, Unresolved> {
     }
 }
 
+/// A detached or unresolved occurrence carries no usable form. Malformed
+/// edges and non-token handles are graph errors for every reader.
+pub(crate) fn attached(g: &Graph, token: NodeId) -> Result<Option<NodeId>, Unresolved> {
+    match form_of(g, token) {
+        Ok(form) => Ok(Some(form)),
+        Err(Unresolved::NoForm(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Why a Token could be written without a form. Every other cause is a fault, and the word is refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FormlessCause {
