@@ -14,6 +14,8 @@ pub enum Input {
     /// ln(1 + the Tokens this sentence has so far), and whether it has none.
     Position,
     SentenceStart,
+    /// ln(1 + the longest copy run any candidate offers) (`super::reuse::Run`).
+    LongestRun,
 }
 
 /// The pending position, as every input sees it.
@@ -21,16 +23,18 @@ pub(super) struct Position {
     pub native_odds: f64,
     pub distinct_words: usize,
     pub in_sentence: usize,
+    pub longest_run: usize,
 }
 
 impl Input {
-    pub const ALL: [Input; 6] = [
+    pub const ALL: [Input; 7] = [
         Input::Constant,
         Input::NativeOdds,
         Input::NativeOddsSquared,
         Input::DistinctWords,
         Input::Position,
         Input::SentenceStart,
+        Input::LongestRun,
     ];
 
     /// Before its scale.
@@ -43,6 +47,7 @@ impl Input {
             Input::DistinctWords => (at.distinct_words as f64).ln_1p(),
             Input::Position => (at.in_sentence as f64).ln_1p(),
             Input::SentenceStart => f64::from(u8::from(at.in_sentence == 0)),
+            Input::LongestRun => (at.longest_run as f64).ln_1p(),
         }
     }
 }

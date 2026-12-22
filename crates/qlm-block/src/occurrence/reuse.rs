@@ -30,6 +30,9 @@ pub const FORM: &str = "count_and_recency";
 const PER_TOKEN: usize = 8;
 /// Nodes the read traverses per Token: the Token, its form, its sentence and its predecessor.
 const NODES_PER_TOKEN: u64 = 4;
+/// Values held per Token only when the runs are read: its symbol in the sequence, its place among its form's
+/// witnesses, and (at most one form per Token) a run's length, end flag and witness.
+const RUN_PER_TOKEN: usize = 5;
 
 /// What a candidate's uses in the document say about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -54,6 +57,15 @@ pub enum Path {
     LogDistance,
     LastWord,
     PreviousWord,
+    /// ln(1 + the candidate's copy run): the most Tokens just before the pending position that equal, by occurrence
+    /// identity, the Tokens just before one of its witnesses ([`Run`]), and whether that stretch crosses a sentence end.
+    CopyRun,
+    RunCrossesEnd,
+    /// The same two values taken from the next candidate in the document's form order: a control that keeps each
+    /// position's runs but breaks their tie to the witness. Forms are in node order, so this is a fixed, structured
+    /// reassignment (a long run goes to a neighbouring form), not a random one; with one form it is the form's own run.
+    CopyRunShifted,
+    RunCrossesEndShifted,
 }
 
 /// One type of evidence with its supplied scale and its fitted weight: it adds `weight · value / scale`. A scale that
@@ -87,6 +99,10 @@ pub struct Reuse {
     pub fitted_words: usize,
     /// Which used word it is.
     pub paths: Vec<Weighted<Path>>,
+    /// The most Tokens a copy run is traced back over: the caller's budget, required when a path or the gate reads
+    /// the runs, and absent otherwise (so a policy without them is spelled, and hashed, as before).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_limit: Option<usize>,
     /// Each outcome's surprise in nats in the statistics text (a checkpoint array).
     #[serde(skip)]
     pub rarity: Vec<f64>,
@@ -104,6 +120,8 @@ pub struct Candidate {
     pub form: NodeId,
     pub witnesses: Vec<NodeId>,
     pub values: Vec<f64>,
+    /// Its copy run, when the policy reads the runs (else empty).
+    pub run: Run,
 }
 
 /// What the read finds at the pending position.
@@ -132,8 +150,56 @@ enum Symbol {
 #[derive(Default)]
 struct Uses {
     nodes: Vec<NodeId>,
+    /// Where each witness is in the document.
+    at: Vec<usize>,
     last: usize,
     sentence: usize,
+}
+
+/// A candidate's copy run: how many Tokens just before the pending position equal the Tokens just before its best
+/// witness, and whether those Tokens include a sentence end. Equal means the same form, or both END; a Token whose word
+/// is not known equals nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Run {
+    pub length: usize,
+    pub crosses_end: bool,
+    /// The witness whose stretch it is, when the run is not empty.
+    pub witness: Option<NodeId>,
+}
+
+impl Symbol {
+    fn same(self, other: Symbol) -> bool {
+        match (self, other) {
+            (Symbol::Word(a), Symbol::Word(b)) => a == b,
+            (Symbol::End, Symbol::End) => true,
+            _ => false,
+        }
+    }
+}
+
+impl Run {
+    /// The longest run, traced back over at most `limit` Tokens, over the witnesses `nodes` at `at`, before the
+    /// pending position `symbols.len()`; the later witness on a tie.
+    fn of(symbols: &[Symbol], (nodes, at): (&[NodeId], &[usize]), limit: usize) -> Run {
+        let n = symbols.len();
+        let run = |(&node, &j): (&NodeId, &usize)| {
+            let length = (0..j.min(limit))
+                .take_while(|&k| symbols[j - 1 - k].same(symbols[n - 1 - k]))
+                .count();
+            let crosses_end = symbols[j - length..j].contains(&Symbol::End);
+            (length, j, crosses_end, node)
+        };
+        let best = nodes.iter().zip(at).map(run).max_by_key(|r| (r.0, r.1));
+        best.filter(|r| r.0 > 0).map_or(Run::default(), |r| Run {
+            length: r.0,
+            crosses_end: r.2,
+            witness: Some(r.3),
+        })
+    }
+
+    fn log_length(self) -> f64 {
+        (self.length as f64).ln_1p()
+    }
 }
 
 /// The pending position, as every candidate sees it.
@@ -178,7 +244,7 @@ fn flag(b: bool) -> f64 {
 
 impl Path {
     /// Every path type of this version.
-    pub const ALL: [Path; 16] = [
+    pub const ALL: [Path; 20] = [
         Path::SameSentence,
         Path::Gap1,
         Path::Gap2,
@@ -195,10 +261,23 @@ impl Path {
         Path::LogDistance,
         Path::LastWord,
         Path::PreviousWord,
+        Path::CopyRun,
+        Path::RunCrossesEnd,
+        Path::CopyRunShifted,
+        Path::RunCrossesEndShifted,
     ];
 
-    /// Before its scale. `rarity` is a surprise in nats, `base` a log-probability.
-    fn value(self, u: &Uses, at: &Pending, rarity: f64, base: f64) -> f64 {
+    /// Whether a value needs the copy runs.
+    fn needs_runs(self) -> bool {
+        matches!(
+            self,
+            Path::CopyRun | Path::RunCrossesEnd | Path::CopyRunShifted | Path::RunCrossesEndShifted
+        )
+    }
+
+    /// Before its scale. `rarity` is a surprise in nats, `base` a log-probability; `runs` are this candidate's
+    /// run and the next candidate's.
+    fn value(self, u: &Uses, at: &Pending, (rarity, base): (f64, f64), runs: (Run, Run)) -> f64 {
         let gap = at.sentence - u.sentence;
         let count = u.nodes.len();
         let (r, b) = (rarity, base);
@@ -219,6 +298,10 @@ impl Path {
             Path::LogDistance => ((at.length - u.last) as f64).ln(),
             Path::LastWord => flag(u.last + 1 == at.length),
             Path::PreviousWord => flag(u.last + 2 == at.length),
+            Path::CopyRun => runs.0.log_length(),
+            Path::RunCrossesEnd => flag(runs.0.crosses_end),
+            Path::CopyRunShifted => runs.1.log_length(),
+            Path::RunCrossesEndShifted => flag(runs.1.crosses_end),
         }
     }
 }
@@ -240,6 +323,9 @@ impl Reuse {
             || !declared(&self.gate)
             || !declared(&self.paths)
             || self.unknown.is_some_and(|u| u as usize >= self.width - 1)
+            // the trace-back bound is the caller's, and only where something reads the runs
+            || self.reads_runs() != self.run_limit.is_some_and(|l| l > 0)
+            || self.run_limit.is_some_and(|l| l == 0)
         {
             return Err("invalid reuse policy or limits".into());
         }
@@ -279,7 +365,14 @@ impl Reuse {
     }
 
     fn held_per_token(&self) -> u64 {
-        (PER_TOKEN + self.paths.len()) as u64
+        let runs = if self.reads_runs() { RUN_PER_TOKEN } else { 0 };
+        (PER_TOKEN + self.paths.len() + runs) as u64
+    }
+
+    /// Whether a path or the gate reads the copy runs.
+    pub(crate) fn reads_runs(&self) -> bool {
+        self.paths.iter().any(|p| p.evidence.needs_runs())
+            || self.gate.iter().any(|w| w.evidence == Input::LongestRun)
     }
 
     /// The outcomes in neither branch.
@@ -332,6 +425,13 @@ impl Reuse {
             return Err("reuse row or rarity width".into());
         }
         let tokens = self.sequence(g)?;
+        // the sequence and the witnesses' places are kept only for a policy that reads the runs
+        let reads_runs = self.reads_runs();
+        let symbols: Vec<Symbol> = if reads_runs {
+            tokens.iter().map(|t| t.1).collect()
+        } else {
+            vec![]
+        };
         let mut uses: BTreeMap<NodeId, Uses> = BTreeMap::new();
         let mut unresolved = vec![];
         let mut at = Pending {
@@ -349,6 +449,9 @@ impl Reuse {
                 Symbol::Word(word) => {
                     let u = uses.entry(word).or_default();
                     u.nodes.push(node);
+                    if reads_runs {
+                        u.at.push(i);
+                    }
                     u.last = i;
                     u.sentence = at.sentence;
                 }
@@ -356,9 +459,19 @@ impl Reuse {
         }
         let distinct_words = uses.len();
         let mut candidates = Vec::with_capacity(uses.len());
+        // the copy runs, only when the policy reads them: in the form order, so the control's "next" is fixed by the
+        // graph
+        let runs: Vec<Run> = if let (true, Some(limit)) = (reads_runs, self.run_limit) {
+            let of = |u: &Uses| Run::of(&symbols, (&u.nodes, &u.at), limit);
+            uses.values().map(of).collect()
+        } else {
+            vec![Run::default(); uses.len()]
+        };
+        let longest = runs.iter().map(|r| r.length).max().unwrap_or(0);
         let rows = (self.rows.checked(self.width))
             .ok_or("the reuse read has no row index of its composition")?;
-        for (form, u) in uses {
+        for (i, (form, u)) in uses.into_iter().enumerate() {
+            let own = (runs[i], runs[(i + 1) % runs.len()]);
             // a spelled word has a form but no vocabulary row: the base gives it no probability to raise, so its
             // uses are reported with those whose word is not known
             let Some(word) = rows.row(g, form) else {
@@ -375,13 +488,15 @@ impl Reuse {
             if !base.is_finite() || self.unknown == Some(word) {
                 continue;
             }
-            let value = |p: &Weighted<Path>| p.evidence.value(&u, &at, rarity, base) / p.scale;
+            let value =
+                |p: &Weighted<Path>| p.evidence.value(&u, &at, (rarity, base), own) / p.scale;
             let values = self.paths.iter().map(value).collect();
             candidates.push(Candidate {
                 word,
                 form,
                 witnesses: u.nodes,
                 values,
+                run: own.0,
             });
         }
         candidates.sort_by_key(|c| c.word);
@@ -392,6 +507,7 @@ impl Reuse {
                 native_odds: branches.odds(),
                 distinct_words,
                 in_sentence: at.length - begins,
+                longest_run: longest,
             };
             let value = |w: &Weighted<Input>| w.evidence.value(&at) / w.scale;
             self.gate.iter().map(value).collect()
@@ -431,7 +547,10 @@ impl Reuse {
                 "beyond_fit": found.distinct_words > self.fitted_words})
         });
         let candidate = |c: &Candidate| {
-            json!({"word": c.word, "form": c.form, "witnesses": c.witnesses,
+            let run = (self.reads_runs()).then(|| {
+                json!({"length": c.run.length, "crosses_end": c.run.crosses_end, "witness": c.run.witness})
+            });
+            json!({"word": c.word, "form": c.form, "witnesses": c.witnesses, "run": run,
                 "score": total(&self.paths, &c.values), "terms": terms(&self.paths, &c.values)})
         };
         let candidates: Vec<Value> = found.candidates.iter().map(candidate).collect();
@@ -457,7 +576,12 @@ impl Operator for Reuse {
         })
     }
     fn work(&self) -> u64 {
-        (self.max_tokens * (1 + self.paths.len()) + 2 * self.width) as u64
+        // tracing a run back compares at most run_limit Tokens for each witness, at most one witness per Token
+        let trace = match (self.reads_runs(), self.run_limit) {
+            (true, Some(limit)) => self.max_tokens * limit.min(self.max_tokens),
+            _ => 0,
+        };
+        (self.max_tokens * (1 + self.paths.len()) + 2 * self.width + trace) as u64
     }
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;
