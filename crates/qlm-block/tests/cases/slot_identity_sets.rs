@@ -746,7 +746,10 @@ fn a_replaced_binding_cannot_overwrite_its_successor() {
         to,
     })
     .unwrap();
-    assert_eq!(before, s.step_costs());
+    // The old request still costs an inspection, with no new execution.
+    assert!(before.nodes_read_bound < s.step_costs().nodes_read_bound);
+    assert_eq!(before.work, s.step_costs().work);
+    assert_eq!(before.applications, s.step_costs().applications);
     assert_eq!(original, requests(&s));
     assert!(s.replay_difference().unwrap().is_none());
 }

@@ -355,3 +355,13 @@ covers deferred slot requests and logged identity edits. It excludes
 cascading wakes (DB-23), arbitrary graph mutations and general learned
 dependency discovery. Engine owns this restriction until a chained binding
 can resume under a declared shared budget without another input Token.
+
+Admission includes ended requests. The reverse index first yields incident
+role edges without allocating a list. A fan-out above the edge allowance,
+node-read limit or scratch limit refuses before collecting any IDs.
+Reserve the bounded ID buffer, then count directed fields by borrowed
+iteration and reserve the history before testing liveness. Both roles can
+reach one operation. They occupy two entries before deduplication and cause
+at most one execution. An ended request contributes physical inspection
+cost and zero logical checks or applications. The follow-up test exercises
+17 ended records and a refusal one value below the 88-value bound.

@@ -179,7 +179,7 @@ pub fn not_current(g: &Graph, n: NodeId) -> Option<NotCurrentCause> {
 /// nothing: it is not part of this relation's chain.
 fn superseded(g: &Graph, n: NodeId) -> bool {
     (g.types.get(VERSION_OF)).is_some_and(|r| {
-        (g.incoming(n, r).into_iter())
+        g.incoming_sources(n, r)
             .any(|s| !crate::cycle::is_rejected(g, s) && same_relation(g, s, n))
     })
 }
