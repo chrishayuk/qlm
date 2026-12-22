@@ -102,13 +102,7 @@ struct ConversationWindow: View {
                    if case .rename = command { title = item.title; rename = item }
                    else { change(item.id,command) }
                },
-               history:history, active:index, requestDelete:{ deletion = $0 }, replayOnSwitch:replayOnSwitch, newModel:{ model in
-                   replayOnSwitch = false
-                   var copy = book
-                   copy.chats.append(Experiment(model:model))
-                   copy.active = copy.chats.count - 1
-                   book = copy
-               }) { destination in
+               history:history, active:index, requestDelete:{ deletion = $0 }, replayOnSwitch:replayOnSwitch) { destination in
             if let destination {
                 guard destination != book.active else { return }
                 replayOnSwitch = true
@@ -149,7 +143,7 @@ struct ConversationWindow: View {
 }
 
 enum Shortcut: Equatable {
-    case newChat, search, settings, sidebar, inspector, chat, inspect, compare, larger, smaller
+    case newChat, search, settings, sidebar, inspector, chat, inspect, larger, smaller
 }
 
 final class MenuHub: ObservableObject {

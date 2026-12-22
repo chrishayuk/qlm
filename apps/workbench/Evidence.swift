@@ -38,7 +38,7 @@ struct Answer: View {
     var content: AttributedString {
         var text = AttributedString()
         var previous = ""
-        for (i,f) in lane.frames.enumerated() where f.turn == index && f.emitted != nil {
+        for (i,f) in lane.frames.enumerated() where f.turn == index {
             guard f.answer.hasPrefix(previous), answer.hasPrefix(f.answer) else { continue }
             let part = String(f.answer.dropFirst(previous.count))
             var run = AttributedString(part == "\n" ? (answer == "\n" ? "↵" : "") : part)
@@ -50,49 +50,6 @@ struct Answer: View {
         }
         text += AttributedString(String(answer.dropFirst(previous.count)).replacingOccurrences(of:"\n",with:" ↵"))
         return text
-    }
-}
-
-struct Difference: View {
-    @ObservedObject var left: Lane
-    @ObservedObject var right: Lane
-    var first: Int? {
-        left.answers.keys.sorted().first { i in
-            guard let other = right.answers[i] else { return false }
-            return other != left.answers[i]
-        }
-    }
-    var body: some View {
-        HStack {
-            if let i = first {
-                let a = left.answers[i] ?? "", b = right.answers[i] ?? ""
-                let offset = zip(a,b).prefix { $0.0 == $0.1 }.count
-                Button("First output difference · turn \(i+1) · character \(offset+1)") {
-                    for lane in [left,right] {
-                        if let j = lane.frames.firstIndex(where: {
-                            $0.turn == i && $0.emitted != nil && $0.answer.count > offset
-                        }) ?? lane.frames.lastIndex(where: { $0.turn == i }) { lane.inspect(j) }
-                    }
-                }.buttonStyle(.link)
-                Text("\(a.dropFirst(offset).prefix(14).debugDescription)  /  \(b.dropFirst(offset).prefix(14).debugDescription)")
-            } else { Text("No decoded output difference so far").foregroundStyle(.secondary) }
-        }.font(.callout).padding(6)
-    }
-}
-
-struct NumericDetail: View {
-    let read: Computation
-    let frame: String
-    var body: some View {
-        VStack(alignment:.leading,spacing:6) {
-            Text(read.expression).font(.title3.monospacedDigit().bold())
-            Text(frame).foregroundStyle(.secondary)
-            Text("Operands   " + read.inputs).font(.callout)
-            Text("Numeric values · gate \(read.gate.formatted(.percent.precision(.fractionLength(2))))").font(.headline)
-            Bars(scores:read.values)
-            Text("Derivation weights · \(read.paths.count) of \(read.count)").font(.headline)
-            Bars(scores:read.paths)
-        }
     }
 }
 
@@ -160,10 +117,6 @@ struct Transcript: View {
                                     if turns[i].stopped == true { Text("Stopped · partial reply").foregroundStyle(.secondary) }
                                     if let reply = lane.answers[i] ?? saved[i], !reply.isEmpty {
                                         response(reply,i)
-                                    } else if turns[i].mode == "Observe" && lane.answers[i] != nil {
-                                        Label("Context added",systemImage:"checkmark").foregroundStyle(.secondary)
-                                    } else if turns[i].mode == "Edit", let j = lane.frames.lastIndex(where:{ $0.turn == i }) {
-                                        Button("Inspect changes") { open(j) }.buttonStyle(.link)
                                     }
                                 }
                             }
@@ -203,21 +156,15 @@ struct Transcript: View {
     @ViewBuilder func actions(_ i: Int) -> some View {
         Button("Copy Prompt",systemImage:"doc.on.doc") { ConversationText.copy(turns[i].description) }
         if canFork {
-            if turns[i].mode != "Edit" {
-                Button("Edit in new branch…") { replacement = turns[i].text; editing = i }
-                if turns[i].mode != "Observe" {
-                    Button("Regenerate in new branch") { fork(.fork(i,nil,true)) }
-                    Text("Greedy retries can repeat the same answer.")
-                }
-            }
+            Button("Edit in new branch…") { replacement = turns[i].text; editing = i }
+            Button("Regenerate in new branch") { fork(.fork(i,nil,true)) }
+            Text("Greedy retries can repeat the same answer.")
             Button("Branch through this turn") { fork(.fork(i,nil,false)) }
         }
     }
 
     func response(_ reply: String,_ i: Int) -> some View {
-        let step = lane.frames.lastIndex { $0.turn == i && $0.numeric != nil }
-            ?? lane.frames.lastIndex { $0.turn == i && $0.emitted != nil && !$0.answer.hasSuffix("\n") }
-            ?? lane.frames.lastIndex { $0.turn == i }
+        let step = lane.frames.lastIndex { $0.turn == i }
         return VStack(alignment:.leading,spacing:12) {
             if inspecting { Answer(lane:lane,index:i,answer:reply,fontSize:fontSize,open:open) }
             else {
@@ -239,7 +186,7 @@ struct Transcript: View {
                     Button { open(j) } label: {
                         HStack(spacing:6) {
                             Image(systemName:"command")
-                            Text(f.numeric?.caption ?? "Inspect response").lineLimit(2)
+                            Text("Inspect response").lineLimit(2)
                             Image(systemName:"chevron.right").font(.caption2)
                         }
                     }.help("Inspect this step")
@@ -282,16 +229,6 @@ struct ChatRow: View {
         }.disabled(item.chat.actions.isEmpty)
         Button("Open in Inspect",systemImage:"point.3.connected.trianglepath.dotted",action:inspect)
             .disabled(item.chat.actions.isEmpty)
-        if item.chat.canReplayElsewhere {
-            Menu("Replay on Another Model",systemImage:"arrow.triangle.2.circlepath") {
-                Text("Creates a new chat")
-                ForEach(chatModels.filter { $0 != item.chat.model },id:\.self) { model in
-                    Button(model) { change(.replay(model)) }
-                }
-            }
-        } else if !item.chat.actions.isEmpty {
-            Text("Graph edits require the original model")
-        }
         if let exportChat {
             Button("Export Chat…",systemImage:"square.and.arrow.up",action:exportChat)
                 .disabled(item.chat.actions.isEmpty)

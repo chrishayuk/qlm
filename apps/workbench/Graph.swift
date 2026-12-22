@@ -102,9 +102,6 @@ struct Network: View {
             if old == ancestors { break }
         }
         ids.formUnion(ancestors)
-        for e in frame.edges where e.kind == "numeric.mentions" && ancestors.contains(e.target) {
-            ids.insert(e.source)
-        }
         var downstream: Set<Int> = [selected]
         while true {
             let old = downstream
@@ -118,13 +115,8 @@ struct Network: View {
 
 struct Inspector: View {
     @ObservedObject var lane: Lane
-    let editable: Bool
-    let submit: (Action) -> Void
     @State var zoom: CGFloat = 1
-    @State var selectedSlot: Link?
-    @State var replacement = ""
     @State var stage = 0
-    @State var value = ""
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             HStack {
@@ -146,42 +138,13 @@ struct Inspector: View {
                 }.labelsHidden().pickerStyle(.segmented)
                 ScrollView {
                     VStack(alignment:.leading,spacing:9) {
-                        if let read = f.numeric, lane.selected == f.emitted {
-                            NumericDetail(read:read,frame:f.why)
-                            Divider()
-                        }
                         if let n = f.nodes.first(where: { $0.id == lane.selected }) {
                             Text("#\(n.id)   \(n.kind)   \(n.label)   \(n.status)").font(.headline)
                             Text(n.origin.isEmpty ? "Provenance unavailable" : n.origin)
-                            if n.editable && editable {
-                                HStack {
-                                    TextField("New integer",text:$value).frame(width:95)
-                                    Button(lane.cursor == lane.frames.count-1 ? "Apply edit" : "Edit and replay later turns") { submit(Action(mode:"Edit",text:value,node:n.id)) }
-                                        .disabled(Int(value) == nil)
-                                }
-                            }
                             ForEach(Array(f.edges.filter { $0.touches(n.id) }.enumerated()),id:\.offset) { _,e in
                                 Button("#\(e.source) → #\(e.target)   \(e.kind)   \(e.weight.formatted(.number.precision(.significantDigits(1...5))))") {
                                     lane.selected = e.source == n.id ? e.target : e.source
                                 }.buttonStyle(.link)
-                            }
-                            if editable && n.kind == "entity" {
-                                ForEach(f.edges.filter { $0.source == n.id && $0.kind.hasPrefix("slot/") },id:\.self) { e in
-                                    Button("Edit \(e.kind) → #\(e.target)") {
-                                        replacement = ""
-                                        selectedSlot = e
-                                    }
-                                }
-                                if let e = selectedSlot, f.edges.contains(e), e.source == n.id,
-                                   let cls = Int(e.kind.dropFirst(5)) {
-                                    Text("Change \(e.kind) · replay all later turns").font(.caption)
-                                    HStack {
-                                        TextField("Replacement word",text:$replacement)
-                                        Button("Redirect") { submit(Action(mode:"Edit",text:replacement,node:n.id,slot:cls,target:e.target)) }
-                                            .disabled(replacement.isEmpty)
-                                        Button("Clear") { submit(Action(mode:"Edit",text:"",node:n.id,slot:cls,target:e.target)) }
-                                    }
-                                }
                             }
                             Text("Occurrence in this prompt only").foregroundStyle(.secondary)
                             Divider()
@@ -193,10 +156,6 @@ struct Inspector: View {
                         }
                         Text(stages[stage]).font(.headline)
                         Text(f.decisions.indices.contains(stage) ? f.decisions[stage] : "Not reported").monospacedDigit()
-                        if let read = f.numeric, lane.selected != f.emitted {
-                            Divider()
-                            NumericDetail(read:read,frame:f.why)
-                        }
                     }.frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
                 }.id("\(lane.cursor)-\(lane.selected ?? -1)-\(stage)")
                 .frame(minHeight:85,idealHeight:160,maxHeight:185)
@@ -206,15 +165,12 @@ struct Inspector: View {
                 Spacer()
             }
         }.padding(12).frame(maxWidth:.infinity,maxHeight:.infinity)
-        .onChange(of:lane.selected) { _,_ in selectedSlot = nil; value = "" }
     }
 }
 
 struct ResearchPanel: View {
     @ObservedObject var lane: Lane
     @Binding var tool: String
-    let editable: Bool
-    let submit: (Action) -> Void
     let names = ["Graph","Tokens","Execution","Memory","Performance"]
     var body: some View {
         VStack(spacing:0) {
@@ -222,7 +178,7 @@ struct ResearchPanel: View {
                 ForEach(names,id:\.self) { Text($0) }
             }.labelsHidden().pickerStyle(.segmented).padding(12)
             if tool == "Graph" {
-                Inspector(lane:lane,editable:editable,submit:submit)
+                Inspector(lane:lane)
             } else if let f = lane.frame {
                 ScrollView {
                     VStack(alignment:.leading,spacing:15) {
@@ -231,7 +187,6 @@ struct ResearchPanel: View {
                             Text(f.generatedID.map { "Generated ID  \($0)" } ?? f.step).font(.headline)
                             if f.predictions.isEmpty { Text("No prediction at this step") }
                             Bars(scores:f.predictions)
-                            if let read = f.numeric { NumericDetail(read:read,frame:f.why) }
                         case "Execution":
                             ForEach(stages.indices,id:\.self) { i in
                                 Text(stages[i]).font(.headline)

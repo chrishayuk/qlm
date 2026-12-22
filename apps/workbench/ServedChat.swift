@@ -45,8 +45,8 @@ enum ServedReply {
         let decisions = [reads, "The engine read \(nodes.count) tokens of this conversation.",
                          "The engine chose every word. Most likely word unless sampling was asked for.",
                          first, "Each message is sent with the earlier turns as one text."]
-        return Frame(attention:nil,used:nodes.count,step:"Reply",answer:answer,why:reads,changes:"",
-                     decisions:decisions,predictions:predictions,numeric:nil,emitted:nil,generatedID:ids.first,
+        return Frame(used:nodes.count,step:"Reply",answer:answer,why:reads,changes:"",
+                     decisions:decisions,predictions:predictions,generatedID:ids.first,
                      highlights:highlights.sorted(),nodes:nodes,edges:[],ms:ms,turn:turn)
     }
 }

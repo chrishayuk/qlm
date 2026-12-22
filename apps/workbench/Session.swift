@@ -4,25 +4,14 @@ import UniformTypeIdentifiers
 let chatModels = ["QLM engine"]
 // Chats saved before Chat used the engine's API. They replay on the served model.
 let legacyModels = ["Native occurrence model"]
-let modes = ["Continue"]
 
 struct Action: Codable, Equatable {
     let mode: String
     var text: String
     var stopped: Bool? = nil
-    var limit: Int = 24
-    var node: Int? = nil
-    var slot: Int? = nil
-    var target: Int? = nil
+    var limit: Int = EngineSettings.replyTokens
 
-    var description: String {
-        guard mode == "Edit" else { return text }
-        let from = "#\(node ?? -1)"
-        if let slot {
-            return "\(from) slot/\(slot) → " + (text.isEmpty ? "removed" : text)
-        }
-        return "\(from) → \(text)"
-    }
+    var description: String { text }
 }
 
 struct Experiment: Codable, Equatable {
@@ -143,35 +132,12 @@ struct Score: Codable {
     let label: String
     let p: Double
 }
-struct Computation: Codable {
-    let expression, inputs: String
-    let paths, values: [Score]
-    let count: Int
-    let gate: Double
-    let probability: Double?
-    var caption: String {
-        let score = probability.map { String(format:" · %.2f%%", $0*100) } ?? ""
-        return "Computed · " + expression + score
-    }
-}
-struct ReadTerm: Codable {
-    let node: Int
-    let label: String
-    let weight, score: Double
-}
-struct ReadEvidence: Codable {
-    let source: String
-    let terms: [ReadTerm]
-    let total: Int
-}
 struct Frame: Codable {
-    let attention: [ReadEvidence]?
     let used: Int?
     let step, answer, why, changes: String
     let decisions: [String]
     let predictions: [Score]
-    let numeric: Computation?
-    let emitted, generatedID: Int?
+    let generatedID: Int?
     // The pinned occurrence protocol appends END after every vocabulary entry.
     var selectedEnd: Bool {
         guard let id = generatedID else { return false }
@@ -183,7 +149,7 @@ struct Frame: Codable {
     let ms: Double
     var turn = 0
     enum CodingKeys: String, CodingKey {
-        case attention, used, numeric, emitted, generatedID, step, answer, why, changes, predictions, decisions, highlights, nodes, edges, ms
+        case used, generatedID, step, answer, why, changes, predictions, decisions, highlights, nodes, edges, ms
     }
 }
 struct RPCError: Error, Decodable, LocalizedError {
@@ -197,11 +163,6 @@ struct ModelProfile: Decodable {
     let experimental: Bool
     let evidence: Bool?
 
-    static let catalogue: [String:ModelProfile] = {
-        guard let url = Bundle.main.url(forResource:"Models", withExtension:"json"),
-              let data = try? Data(contentsOf:url) else { return [:] }
-        return (try? JSONDecoder().decode([String:ModelProfile].self,from:data)) ?? [:]
-    }()
 }
 
 @MainActor final class Lane: ObservableObject {
@@ -217,26 +178,20 @@ struct ModelProfile: Decodable {
     func inspect(_ index: Int) {
         guard frames.indices.contains(index) else { return }
         cursor = index
-        selected = frames[index].emitted
+        selected = nil
     }
 
     private var revision = 0
-    let worker: Worker
-    private let readerURL: URL
-    // When set, every turn goes to the model the engine serves over HTTP.
-    let server: EngineServer?
+    // Every turn goes to the model the engine serves over HTTP.
+    let server: EngineServer
     // The text the engine returned for each turn, sent back as context for the next one.
     private var raw: [Int:String] = [:]
     private var prompts: [Int:String] = [:]
     // The HTTP request in flight. Stop cancels it.
     private var request: Task<[String:Any],Error>?
-    var predictsOneToken: Bool { profile != nil && server == nil }
-    init(readerURL: URL = DEL4Read.executable, server: EngineServer? = nil) {
-        worker = Worker(readerURL); self.readerURL = readerURL; self.server = server
-    }
+    init(server: EngineServer) { self.server = server }
     func park() { stop() }
     func stop() {
-        worker.interrupt()
         request?.cancel()
         request = nil
         revision += 1
@@ -253,33 +208,14 @@ struct ModelProfile: Decodable {
     }
     func start(_ model: String) async throws {
         let nonce = revision
-        if let server {
-            let served = try await server.ready()
-            guard nonce == revision else { throw CancellationError() }
-            identity = "Rust · " + served.checkpoint.prefix(12) + " / " + served.engine.prefix(9) + " · " + served.address
-            profile = ModelProfile(name:model,weights:served.name,modelID:served.checkpoint,engine:served.engine,
-                manifest:"",sections:[],context:served.contextLimit,experimental:true,evidence:true)
-            return
-        }
-        let info = try await worker.start()
+        let served = try await server.ready()
         guard nonce == revision else { throw CancellationError() }
-        identity = "Rust · " + info.checkpoint_id.prefix(12) + " / " + info.engine_revision.prefix(9)
-        profile = ModelProfile(name:model,weights:"Native checkpoint",modelID:info.checkpoint_id,
-            engine:info.engine_revision,manifest:try Pins.read(readerURL).manifest,sections:[PreviewLimits.occurrenceStep],
-            context:info.max_tokens,experimental:true,evidence:info.capabilities.position_evidence)
+        identity = "Rust · " + served.checkpoint.prefix(12) + " / " + served.engine.prefix(9) + " · " + served.address
+        profile = ModelProfile(name:model,weights:served.name,modelID:served.checkpoint,engine:served.engine,
+            manifest:"",sections:[],context:served.contextLimit,experimental:true,evidence:true)
     }
     func play(_ a: Action, history: [Action]) async throws {
-        if let server { try await served(a,turn:history.count,server:server); return }
-        guard predictsOneToken, a.mode == "Continue", a.limit == 1 else {
-            throw RPCError(message:"Only single-token continuation is supported in this preview.")
-        }
-        let nonce = revision
-        let frame = try await DEL4Read.next(a.text,turn:history.count,worker:worker)
-        guard nonce == revision else { throw CancellationError() }
-        frames.append(frame)
-        cursor = frames.count-1
-        selected = nil
-        answers[history.count] = frame.answer
+        try await served(a,turn:history.count,server:server)
     }
 
     private func served(_ a: Action, turn: Int, server: EngineServer) async throws {
@@ -359,10 +295,6 @@ struct ComposerReturn: NSViewRepresentable {
 }
 
 extension Experiment {
-    var canReplayElsewhere: Bool {
-        !actions.isEmpty && !actions.contains { $0.mode == "Edit" }
-    }
-
     var exportedChat: Notebook {
         var copy = self
         copy.archived = false
@@ -385,7 +317,7 @@ extension Experiment {
 
 enum ChatCommand {
     case fork(Int, String?, Bool)
-    case rename(String), pin, archive, duplicate, replay(String)
+    case rename(String), pin, archive, duplicate
 }
 
 extension Notebook {
@@ -404,7 +336,7 @@ extension Notebook {
             var copy = chats[i]
             copy.actions = Array(copy.actions.prefix(index+1))
             if let replacement {
-                guard copy.actions[index].mode != "Edit", !ComposerReturn.blocked(replacement,locked:false) else { return }
+                guard !ComposerReturn.blocked(replacement,locked:false) else { return }
                 copy.actions[index].text = replacement
             }
             if replacement != nil || retry { copy.actions[index].stopped = nil }
@@ -417,19 +349,6 @@ extension Notebook {
             copy.archived = false
             copy.draft = ""
             chats.append(copy)
-            active = chats.count - 1
-        case .replay(let target):
-            let original = chats[i]
-            guard original.canReplayElsewhere, target != original.model,
-                  chatModels.contains(target) else { return }
-            var branch = Experiment(model:target)
-            branch.name = target + " · " + String(original.title.prefix(90))
-            branch.actions = original.actions.map { turn in
-                var input = turn
-                input.stopped = nil
-                return input
-            }
-            chats.append(branch)
             active = chats.count - 1
         case .duplicate:
             var copy = chats[i]
