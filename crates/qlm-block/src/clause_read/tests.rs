@@ -254,7 +254,9 @@ fn a_policy_has_one_spelling_and_no_silent_defaults() {
     };
     assert!(with(&|v| v["version"] = json!(2)));
     assert!(with(&|v| v["semantics"] = json!("clause-read/1")));
-    assert!(with(&|v| drop(v.as_object_mut().unwrap().remove("semantics"))));
+    assert!(with(&|v| drop(
+        v.as_object_mut().unwrap().remove("semantics")
+    )));
     assert!(with(&|v| v["max_tokens"] = json!(0)));
     assert!(with(&|v| v["text"] = json!("document/1")));
     assert!(with(&|v| v["cuts"]["rows"] = json!([AND, AND])));
@@ -301,13 +303,19 @@ fn selected(beta: f64) -> crate::selected_read::SelectedRead {
 /// COMPOSE-005's conditions as supplied data: seven predicates in bit order and four strengths.
 fn compose_005() -> crate::selected_read::Conditions {
     use crate::selected_read::{Predicate as P, Real};
-    serde_json::from_value(json!({"origin": "supplied", "strengths": ["0.0", "0.5", "1.0", "2.0"],
+    serde_json::from_value(
+        json!({"origin": "supplied", "strengths": ["0.0", "0.5", "1.0", "2.0"],
         "predicates": [{"eligible_mass": {"at_least": "0.1"}}, {"near_best": {"factor": "5.0"}},
             "strongest_has_peak_weight", {"peak_above": {"weight": "0.5"}}, "weights_vary",
-            {"at_most_words": {"count": 8}}, {"strongest_recent": {"tokens": 3}}]}))
-    .map(|c: crate::selected_read::Conditions| {
-        assert_eq!(c.predicates[0], P::EligibleMass { at_least: Real(0.1) });
-        c
+            {"at_most_words": {"count": 8}}, {"strongest_recent": {"tokens": 3}}]}),
+    )
+    .inspect(|c: &crate::selected_read::Conditions| {
+        assert_eq!(
+            c.predicates[0],
+            P::EligibleMass {
+                at_least: Real(0.1)
+            }
+        );
     })
     .unwrap()
 }
@@ -671,7 +679,11 @@ fn the_supplied_conditions_reproduce_the_hard_coded_flags() {
             ];
             for found in candidates {
                 let k = s.condition(&c5, &g, &base, found).unwrap();
-                assert_eq!(k, hard_coded(&s, &g, &base, found), "{ids:?} {scale} {found:?}");
+                assert_eq!(
+                    k,
+                    hard_coded(&s, &g, &base, found),
+                    "{ids:?} {scale} {found:?}"
+                );
                 seen.insert(k);
             }
         }
@@ -707,7 +719,8 @@ fn the_old_conditional_encoding_is_not_a_policy() {
     s.contribution = Some(crate::selected_read::Contribution::additive(1.));
     let mut old = serde_json::to_value(&s).unwrap();
     assert!(crate::selected_read::SelectedRead::header(&old).is_some());
-    old["contribution"]["evidence"] = json!({"conditional": [[0; 16]; 8]});
+    let table = vec![vec![0u8; 16]; 8];
+    old["contribution"]["evidence"] = json!({ "conditional": table });
     old["contribution"]["weight"] = json!("1.0");
     assert!(crate::selected_read::SelectedRead::header(&old).is_none());
 }

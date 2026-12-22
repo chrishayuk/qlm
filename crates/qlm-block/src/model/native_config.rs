@@ -101,6 +101,7 @@ fn check_read_content(name: &str, v: &Value) -> Result<()> {
             crate::occurrence::Form::admitted(v, qlm_format::VERSION_NATIVE, None)?;
         }
         crate::clause_read::NAME => {
+            crate::sections::clauses::check_semantics(v)?;
             let policy = crate::clause_read::ClauseRead::header(v);
             policy.ok_or_else(crate::sections::clauses::invalid)?;
         }

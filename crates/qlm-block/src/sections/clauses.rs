@@ -17,15 +17,25 @@ pub(crate) fn invalid() -> Error {
 /// The key a clause read records its semantics under.
 const SEMANTICS_KEY: &str = "semantics";
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<ClauseRead> {
+/// A section that does not record the semantics this engine runs is refused, typed, before its policy is read: it was
+/// fitted under another meaning (clause-read/1 when nothing is recorded). Every reader of the section calls this first.
+pub(crate) fn check_semantics(v: &Value) -> Result<()> {
     let recorded = v.get(SEMANTICS_KEY).map(|s| s.as_str().map(String::from));
-    if recorded.as_ref().is_none_or(|r| r.as_deref() != Some(SEMANTICS)) {
+    if recorded
+        .as_ref()
+        .is_none_or(|r| r.as_deref() != Some(SEMANTICS))
+    {
         return Err(Error::Native(NativeRefusal::FittedUnder {
             section: crate::clause_read::NAME,
             recorded: recorded.flatten(),
             runs: SEMANTICS,
         }));
     }
+    Ok(())
+}
+
+pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<ClauseRead> {
+    check_semantics(v)?;
     let mut read = ClauseRead::header(v).ok_or_else(invalid)?;
     let words = ck.vocab.len();
     read.data = Data {

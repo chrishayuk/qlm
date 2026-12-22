@@ -519,8 +519,10 @@ impl Sections {
     /// The row index of `vocab` under these sections' lexicon (the one [`Self::attach_rows`] gives).
     pub fn rows_for(&self, vocab: &[String]) -> Result<std::sync::Arc<crate::lexical::Rows>> {
         let refused = |e: String| Error::Format(format!("the row index: {e}"));
-        let lexicon = crate::lexical::Lexicon::for_sections(vocab, self).map_err(|e| refused(e.to_string()))?;
-        let rows = crate::lexical::Rows::of(&lexicon, vocab.len() + 1).map_err(|e| refused(e.to_string()))?;
+        let lexicon = crate::lexical::Lexicon::for_sections(vocab, self)
+            .map_err(|e| refused(e.to_string()))?;
+        let rows = crate::lexical::Rows::of(&lexicon, vocab.len() + 1)
+            .map_err(|e| refused(e.to_string()))?;
         Ok(std::sync::Arc::new(rows))
     }
 

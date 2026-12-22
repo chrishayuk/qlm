@@ -80,11 +80,6 @@ impl LexicalIdentity {
     pub(crate) fn surface(&self) -> Option<&str> {
         self.surface.as_deref()
     }
-    /// A surface no text layer has checked.
-    #[cfg(test)]
-    pub(crate) fn unchecked_surface(word: &str) -> Self {
-        Self::word(word)
-    }
     fn is_of(&self, g: &Graph, form: NodeId) -> bool {
         g.model_ref(form) == Some(self.name) && g.surface(form) == self.surface()
     }

@@ -326,7 +326,9 @@ fn refusals(r: &Request, fitted: (PathBuf, String), role: &impl Fn(&str) -> Spli
     let saved = Checkpoint::open(&fitted.0).unwrap();
     for recorded in [None, Some("clause-read/1")] {
         let mut old = saved.clone();
-        let section = old.manifest["config"]["clause_read"].as_object_mut().unwrap();
+        let section = old.manifest["config"]["clause_read"]
+            .as_object_mut()
+            .unwrap();
         match recorded {
             None => drop(section.remove("semantics")),
             Some(s) => drop(section.insert("semantics".into(), json!(s))),

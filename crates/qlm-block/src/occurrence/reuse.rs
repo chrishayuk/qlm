@@ -10,9 +10,9 @@
 //! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / scale)`.
 use super::gate::{Input, Position};
 use super::{ReadError, NAME};
-use crate::lexical::detached_form;
 use crate::cycle::selection::Branches;
 use crate::cycle::{Operator, Output, Physical};
+use crate::lexical::detached_form;
 use crate::lexical::{form_of, Rows, Unresolved};
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};

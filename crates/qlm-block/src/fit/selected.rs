@@ -3,7 +3,9 @@
 use super::{base::decimals, clauses::Text, corpus};
 use crate::compose::StepAllowance;
 use crate::occurrence::reuse::Weighted;
-use crate::selected_read::{Conditions, Contribution, Evidence, Real, SelectedRead, Source, VERSION};
+use crate::selected_read::{
+    Conditions, Contribution, Evidence, Real, SelectedRead, Source, VERSION,
+};
 use crate::{Composition, Model, Policy, Sections};
 use qlm_format::Checkpoint;
 use qlm_wgraph::Mode;
@@ -354,7 +356,9 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
             contribution: None,
             rows: writer.rows.clone(),
         },
-        (Stage::Conditional { .. } | Stage::Additive { .. }, Some(r)) if r.contribution.is_none() => {
+        (Stage::Conditional { .. } | Stage::Additive { .. }, Some(r))
+            if r.contribution.is_none() =>
+        {
             r.clone()
         }
         _ => return Err("fit redistribution once, then contribution once".into()),
@@ -423,7 +427,12 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
                             } else {
                                 let k = match &request.stage {
                                     Stage::Conditional { conditions, .. } => read
-                                        .condition(conditions, &session.document().graph(), &row, &found)
+                                        .condition(
+                                            conditions,
+                                            &session.document().graph(),
+                                            &row,
+                                            &found,
+                                        )
                                         .map_err(err)?,
                                     _ => 0,
                                 };

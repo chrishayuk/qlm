@@ -24,10 +24,10 @@ pub use clauses::{own_clause, Clause, Member, Place, Reading, Shared};
 pub use evidence::Evidence;
 pub use write::{share_out, CUTS_SUPPLIED, MEMBER, READ_MADE, SELECTS};
 
-use crate::lexical::detached_form;
 use crate::compose::StepAllowance;
 use crate::cycle::selection::Reduction;
 use crate::cycle::{Operator, Output, Physical};
+use crate::lexical::detached_form;
 use crate::lexical::{form_of, Rows, Unresolved};
 use crate::occurrence::reuse::{declared, terms, total, Weighted};
 use crate::occurrence::ReadError;

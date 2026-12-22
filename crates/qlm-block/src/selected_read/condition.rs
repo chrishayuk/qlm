@@ -69,7 +69,9 @@ impl Conditions {
         strengths_valid(&self.strengths)
             && (1..=MAX_PREDICATES).contains(&self.predicates.len())
             && self.predicates.iter().all(|p| match *p {
-                Predicate::EligibleMass { at_least: x } | Predicate::PeakAbove { weight: x } => real(x.0),
+                Predicate::EligibleMass { at_least: x } | Predicate::PeakAbove { weight: x } => {
+                    real(x.0)
+                }
                 Predicate::NearBest { factor } => factor.0.is_finite() && factor.0 > 0.,
                 Predicate::AtMostWords { count } => count > 0,
                 Predicate::StrongestRecent { tokens } => tokens > 0,

@@ -10,7 +10,10 @@ pub enum Evidence {
     Additive,
     /// A fitted strength code for each cell of supplied conditions ([`Conditions`]): `cells[k]` names the strength
     /// applied in cell `k`.
-    Conditional { conditions: Conditions, cells: Vec<u8> },
+    Conditional {
+        conditions: Conditions,
+        cells: Vec<u8>,
+    },
 }
 pub type Contribution = Weighted<Evidence>;
 impl Contribution {
@@ -31,7 +34,9 @@ impl Contribution {
                     self.weight == 1.
                         && conditions.valid()
                         && cells.len() == conditions.cells()
-                        && cells.iter().all(|&x| usize::from(x) < conditions.strengths.len())
+                        && cells
+                            .iter()
+                            .all(|&x| usize::from(x) < conditions.strengths.len())
                 }
             }
     }

@@ -412,9 +412,7 @@ pub fn apply_operator_writes(
             GraphWrite::Form(_) => true,
             GraphWrite::Edge { relation: name, .. }
             | GraphWrite::RemoveEdges { relation: name, .. }
-            | GraphWrite::Attr { name, .. } => {
-                RESERVED.contains(&name.as_str())
-            }
+            | GraphWrite::Attr { name, .. } => RESERVED.contains(&name.as_str()),
             _ => false,
         };
         if lexical {
