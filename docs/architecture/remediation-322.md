@@ -46,11 +46,22 @@ teams are separate review dependencies.
 | 756a26aa | 92f43bde | No Python decision callback or injected scorer. Require templates from the checkpoint. See the [migration tests](python-debt.md) and the two current file hashes updated in the drift ledger. |
 | c9545417 | Guarded wake change | Cumulative work is admitted before binding effects. Exercise cancellation after one effect, ended requests, exact limits and retry with unchanged graph, work and log after refusal. |
 
-To check the stack, extract 436885f8 into an empty directory. Apply each
+To check the common parent 38134d9b, extract 436885f8 into an empty directory. Apply each
 binary diff against 436885f8 in table order, using 9ba959dc for the first
-row. Compare paths, executable bits and contents with this branch. Only
+row. Compare paths, executable bits and contents with 38134d9b. Only
 this ledger should differ. Keep the source IDs separate from
 observations on individual branches.
+
+### Further corrections on the same lineage
+
+At 4f0656e3 one resolver checks both immediate and resumed binding
+endpoints. The graph-level stale dependency test failed on 38134d9b for
+the delayed writer. See the [DB-23 test](deferred-commitment.md#db-23-exit-test-for-independent-design-review)
+for the remaining causal requirement. The next change deletes the
+separate reverse-edge hash map and keeps ordered source lists on the
+destination nodes. Its [measurement](recount-322.md#reverse-links-and-region-compaction)
+includes region compaction, memory and single-gap and all-prefix costs.
+These changes do not retire any additional strict policy.
 
 ### Proposed recount for independent review
 

@@ -184,8 +184,6 @@ pub(crate) struct State {
     pub(crate) typed_nodes: usize,
     /// (attribute type, exact value) → nodes holding it.
     pub(crate) attr_index: HashMap<TypeId, HashMap<Exact, BTreeSet<NodeId>>>,
-    /// Reverse edges: target → (relation, source).
-    pub(crate) incoming: HashMap<NodeId, Vec<(TypeId, NodeId)>>,
     /// Statistical features written on typed nodes (`crate::typed_features`): type → value → nodes. Kept apart
     /// from the token index, so token prediction never reads them.
     pub(crate) typed_index:
@@ -388,7 +386,7 @@ impl Graph {
             weight,
             qualifier,
         });
-        self.state.incoming.entry(dst).or_default().push((rel, src));
+        self.nodes[dst].incoming.push((rel, src));
         self.mark_write();
         Ok(())
     }
@@ -444,11 +442,7 @@ impl Graph {
             return Err(StateError::Weight);
         }
         if before.dst != after.dst || before.rel != after.rel {
-            let reverse = self
-                .state
-                .incoming
-                .get_mut(&before.dst)
-                .ok_or_else(|| missing.clone())?;
+            let reverse = &mut self.nodes[before.dst].incoming;
             let at = reverse
                 .iter()
                 .position(|x| *x == (old, src))
@@ -457,11 +451,7 @@ impl Graph {
                 reverse[at].0 = after.rel;
             } else {
                 reverse.remove(at);
-                self.state
-                    .incoming
-                    .entry(after.dst)
-                    .or_default()
-                    .push((after.rel, src));
+                self.nodes[after.dst].incoming.push((after.rel, src));
             }
         }
         self.nodes[src].edges[index] = after;
@@ -507,11 +497,7 @@ impl Graph {
         let (gone, kept): (Vec<Edge>, Vec<Edge>) = node.edges.drain(..).partition(|e| e.rel == rel);
         node.edges = kept;
         for e in &gone {
-            if let Some(v) = self.state.incoming.get_mut(&e.dst) {
-                if let Some(i) = v.iter().position(|&(r, s)| r == rel && s == src) {
-                    v.remove(i);
-                }
-            }
+            self.nodes[e.dst].unindex_edge(rel, src);
         }
         if !gone.is_empty() {
             self.mark_write();
@@ -556,11 +542,10 @@ impl Graph {
     /// Borrow the reverse index in insertion order without allocating the
     /// fan-out. Callers can stop as soon as they reach their physical limit.
     pub fn incoming_sources(&self, n: NodeId, rel: TypeId) -> impl Iterator<Item = NodeId> + '_ {
-        self.state
-            .incoming
-            .get(&n)
+        self.nodes
+            .get(n)
             .into_iter()
-            .flatten()
+            .flat_map(|node| &node.incoming)
             .filter(move |&&(r, _)| r == rel)
             .map(|&(_, s)| s)
     }

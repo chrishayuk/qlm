@@ -198,8 +198,14 @@ impl Graph {
                     }
                 }
             }
-            let n = self.nodes.len();
+            // All old sources of an inner node were in the drained region.
+            // Release their storage, including fan-in from discarded sources.
+            node.incoming = Vec::new();
             self.nodes.push(node);
+        }
+        // Install every destination before rebuilding even the first
+        // reverse edge. A retained source may reference a later node.
+        for n in start..self.nodes.len() {
             self.reindex(n);
             self.index_typed_features(n);
         }
@@ -231,12 +237,10 @@ impl Graph {
             }
         }
         for e in &node.edges {
-            if let Some(v) = self.state.incoming.get_mut(&e.dst) {
-                if let Some(i) = v.iter().position(|&(r, s)| r == e.rel && s == n) {
-                    v.remove(i);
-                }
-                if v.is_empty() {
-                    self.state.incoming.remove(&e.dst);
+            if let Some(target) = self.nodes.get_mut(e.dst) {
+                target.unindex_edge(e.rel, n);
+                if target.incoming.is_empty() {
+                    target.incoming = Vec::new();
                 }
             }
         }
@@ -250,12 +254,9 @@ impl Graph {
                 .or_default()
                 .insert(n);
         }
-        for e in &node.edges {
-            self.state
-                .incoming
-                .entry(e.dst)
-                .or_default()
-                .push((e.rel, n));
+        for i in 0..node.edges.len() {
+            let e = self.nodes[n].edges[i];
+            self.nodes[e.dst].incoming.push((e.rel, n));
         }
     }
 

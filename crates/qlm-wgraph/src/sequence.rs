@@ -67,12 +67,9 @@ impl Graph {
             if !inside(n)? {
                 return Err(bad.clone());
             }
-            let mut incoming = self
-                .state
+            let mut incoming = self.nodes[n]
                 .incoming
-                .get(&n)
-                .into_iter()
-                .flatten()
+                .iter()
                 .filter(|(r, _)| Some(*r) == rel);
             let starts = match incoming.next() {
                 None => true,

@@ -321,3 +321,45 @@ All 60 checksums matched the sum of each follower's expected length times
 its number of appearances, including the single-token control and both
 modes. The prepare and read times also approximately quadruple with
 doubling length. The graph cost remains open.
+
+### Reverse links and region compaction
+
+The working graph now stores each reverse list on its destination node.
+This removes the second lookup by node ID and the separate reverse map.
+A write still indexes every link, including repeated roles. Region close
+first removes incoming links to outer nodes, drops the inner lists and
+installs every retained destination. It then rebuilds incoming links in
+the former reindex order. The region test
+`reverse_links_survive_nested_forward_links_and_reused_ids` covers a
+forward reference, two roles, a self-loop, a discarded source, independent
+clone, deletion and reuse of the same IDs. The form relation ID is looked
+up once per occurrence walk. No prediction or admission policy changed.
+
+The numbers below are a source comparison during other builds. The former
+index is 436885f8, the graph is 38134d9b and the last column uses the
+working graph sources of this change. Use the same
+`bench/compose/occurrence_space.rs` from 38134d9b for all three, with
+`rustc -O` and each release library. Supply `--cfg materialise` for
+both graph versions. For each case run all six permutations of the three
+binaries as fresh processes under `/usr/bin/time -l`, once per
+permutation. Cells give median preparation and read time in microseconds
+and median peak process bytes. The full verification scan is timed
+separately and excluded from these times.
+
+| Mode | Tokens | Former index | Graph | Graph with node reverse lists |
+|---|---:|---:|---:|---:|
+| prefix | 256 | 1736 / 3203072 | 4382 / 3497984 | 2618.5 / 3563520 |
+| prefix | 512 | 6881.5 / 4096000 | 17965.5 / 4374528 | 10235 / 4456448 |
+| prefix | 1024 | 28926.5 / 5349376 | 73103.5 / 5971968 | 42881 / 5644288 |
+| prefix | 2048 | 113630.5 / 7733248 | 282645 / 8617984 | 171400 / 8454144 |
+| one | 1024 | 67.5 / 4046848 | 153 / 4145152 | 100 / 3981312 |
+| one | 4096 | 294.5 / 10149888 | 658.5 / 10256384 | 373 / 9576448 |
+| one | 16384 | 1704.5 / 27598848 | 3691.5 / 28704768 | 2207 / 28901376 |
+
+All 126 checksums and endpoint counts matched. Through 2048 the median
+verification scan alone took 5807, 5087 and 5095 microseconds respectively.
+The graph still took 1.51 times the index's preparation and read time.
+Doubling prefix length still approximately quadrupled work. Each node now
+carries an empty vector header even when nothing points to it. Peak memory
+increased in some cases, including the longest single gap. DB-67 and DB-73
+remain open pending cost acceptance, parity and independent review.

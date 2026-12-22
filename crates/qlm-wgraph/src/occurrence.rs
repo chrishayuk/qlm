@@ -30,10 +30,18 @@ pub struct Path<'g> {
 impl Graph {
     /// A missing edge is unresolved. Multiple or mistyped targets are invalid.
     pub fn token_form(&self, token: NodeId, relation: &str) -> Result<Option<NodeId>, Error> {
+        self.form_for(token, self.types.get(relation))
+    }
+
+    fn form_for(
+        &self,
+        token: NodeId,
+        relation: Option<crate::basics::TypeId>,
+    ) -> Result<Option<NodeId>, Error> {
         if self.kind(token) != Some(NodeKind::Token) {
             return Err(Error::Malformed(token));
         }
-        let Some(rel) = self.types.get(relation) else {
+        let Some(rel) = relation else {
             return Ok(None);
         };
         let mut edges = self.nodes[token].edges.iter().filter(|e| e.rel == rel);
@@ -71,6 +79,7 @@ impl Graph {
         }
         let nodes = self.token_sequence().map_err(Error::Graph)?;
         let mut order = Vec::with_capacity(nodes.len());
+        let rel = self.types.get(relation);
         for token in nodes {
             let id = self
                 .token(token)
@@ -79,7 +88,7 @@ impl Graph {
                 .ok_or(Error::OutsideVocabulary)?;
             order.push(Occurrence {
                 token,
-                form: self.token_form(token, relation)?,
+                form: self.form_for(token, rel)?,
                 boundary: Some(id) == width.checked_sub(1),
             });
         }

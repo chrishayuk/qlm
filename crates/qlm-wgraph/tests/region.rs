@@ -479,3 +479,58 @@ fn node_ids_follow_creation_order_through_region_reuse() {
     assert!(made > 500);
     assert!(reused > 0, "the walk reused a released id");
 }
+
+// Compaction may move both ends of a link. Preserve each reverse
+// occurrence, even for two roles with the same source and destination.
+#[test]
+fn reverse_links_survive_nested_forward_links_and_reused_ids() {
+    let (mut g, e, q) = document();
+    let of = g.types.id("of");
+    let alt = g.types.id("alt");
+    let add = |g: &mut Graph| {
+        g.add_node(NodeKind::Entity, prov(Mode::Observed, "test"))
+            .unwrap()
+    };
+    for keep in [true, false] {
+        let outer = g.open_region(budgets(4, 4)).unwrap();
+        let discarded = add(&mut g);
+        let source = add(&mut g);
+        assert!(g.incoming(discarded, of).is_empty());
+        assert!(g.incoming(source, of).is_empty());
+        g.add_edge(discarded, of, e, 1.).unwrap();
+        let inner = g.open_region(budgets(3, 4)).unwrap();
+        let ignored = add(&mut g);
+        let dest = add(&mut g);
+        g.add_edge(ignored, of, dest, 1.).unwrap();
+        g.add_edge(dest, of, dest, 1.).unwrap();
+        g.add_edge(dest, of, e, 1.).unwrap();
+        let moved = g.commit_region(&inner, &[dest]).unwrap().get(dest).unwrap();
+        assert_eq!(moved, ignored);
+        assert_eq!(g.incoming(moved, of), [moved]);
+        g.add_edge(source, of, moved, 1.).unwrap();
+        g.add_edge(source, of, moved, 2.).unwrap();
+        g.add_edge(source, alt, moved, 3.).unwrap();
+        g.add_edge(source, of, e, 1.).unwrap();
+        assert_eq!(g.incoming(moved, of), [moved, source, source]);
+        assert_eq!(g.incoming(e, of), [q, discarded, moved, source]);
+        if keep {
+            // A separate clone retains the closure. Closing the original
+            // independently must also drop all references into the region.
+            let mut other = g.clone();
+            let map = other.commit_region(&outer, &[source]).unwrap();
+            let a = map.get(source).unwrap();
+            let b = map.get(moved).unwrap();
+            assert_eq!((a, b), (discarded, source));
+            assert_eq!(other.incoming(b, of), [a, a, b]);
+            assert_eq!(other.incoming(b, alt), [a]);
+            assert_eq!(other.incoming(e, of), [q, a, b]);
+            assert_eq!(other.remove_edges(a, of).unwrap(), 3);
+            assert_eq!(other.incoming(b, of), [b]);
+            assert_eq!(other.incoming(b, alt), [a]);
+            assert_eq!(other.incoming(e, of), [q, b]);
+        }
+        g.discard_region(&outer).unwrap();
+        assert_eq!(g.incoming(e, of), [q]);
+        assert!(g.incoming(moved, of).is_empty());
+    }
+}
