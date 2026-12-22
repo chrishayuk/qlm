@@ -33,7 +33,13 @@ impl SelectedRead {
         let mass = found.iter().map(|e| base[e.0 as usize].exp()).sum::<f64>();
         let peak = found.iter().map(|e| e.1).fold(0., f64::max);
         let mut recent = false;
-        for &n in g.token_nodes().iter().rev().take(3) {
+        for &n in g
+            .token_sequence()
+            .map_err(ReadError::Graph)?
+            .iter()
+            .rev()
+            .take(3)
+        {
             recent |= self.word_of(g, n)? == Some(id);
         }
         let flags = [

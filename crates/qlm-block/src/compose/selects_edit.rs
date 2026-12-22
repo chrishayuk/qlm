@@ -58,7 +58,7 @@ pub(super) fn set_selects(
     token: NodeId,
     to: &[(NodeId, f64)],
 ) -> Result<GraphEdit, SelectsEditError> {
-    if g.token_nodes().binary_search(&token).is_err() {
+    if g.kind(token) != Some(NodeKind::Token) {
         return Err(SelectsEditError::NotAToken(token));
     }
     let mut seen = std::collections::BTreeSet::new();
@@ -89,7 +89,7 @@ pub(super) fn set_selects(
     writes.push(GraphWrite::Attr {
         at: Place::Node(token),
         name: READ_MADE.into(),
-        value: Value::int(to.len() as i64),
+        value: Value::int(crate::clause_read::INTERVENTION),
     });
     apply_writes(g, None, &writes).map_err(SelectsEditError::Write)?;
     Ok(GraphEdit::Selects {

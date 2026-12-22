@@ -196,7 +196,7 @@ fn the_clauses_are_addressed_by_score() {
     assert_eq!(bits(&row), bits(&base())); // writing alone preserves every outcome
     assert_ne!(bits(&row), bits(&r.predict(&d.graph(), &base()).unwrap()));
     assert_eq!(report["shared"][0]["witnesses"], json!([[order[4], 1]]));
-    let p = report["clauses"][1]["log_prob"].as_f64().unwrap();
+    let p = report["clauses"][1]["proposed_log_prob"].as_f64().unwrap();
     assert!((p + (-2.0_f64).exp().ln_1p()).abs() < 1e-15);
 }
 
@@ -578,3 +578,22 @@ fn result_edges_can_supply_the_same_consumer_without_a_clause() {
         assert_eq!(bits(&read.predict(&g, &base()).unwrap()), bits(&base()));
     }
 }
+
+#[test]
+fn regulator_recency_uses_directed_order() {
+    let d = document(&[2, 3, 4, 5]);
+    let mut g = d.graph_mut();
+    let s = selected(0.5);
+    let recent = |g: &Graph| s.condition(g, &base(), &[(2, 1.)]).unwrap() & 64;
+    assert_eq!(recent(&g), 0);
+    let rel = g.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
+    let ids = g.token_sequence().unwrap();
+    g.remove_edges(ids[0], rel).unwrap();
+    assert!(s.condition(&g, &base(), &[(2, 1.)]).is_err());
+    g.add_edge(ids[3], rel, ids[0], 1.).unwrap();
+    assert_eq!(recent(&g), 64);
+}
+
+#[cfg(test)]
+#[path = "edit_tests.rs"]
+mod edit_tests;

@@ -18,6 +18,7 @@
 mod clauses;
 mod evidence;
 mod write;
+pub(crate) use write::{invalidate, INTERVENTION};
 
 pub use clauses::{own_clause, Clause, Member, Place, Reading, Shared};
 pub use evidence::Evidence;
@@ -238,11 +239,14 @@ impl ClauseRead {
         let found = self.read(g)?;
         let row = base.to_vec(); // The clause stage writes edges only.
         if found.clauses.is_empty() {
-            return Ok((row, json!({"form": NAME, "clauses": []})));
+            return Ok((
+                row,
+                json!({"form": NAME, "clauses": [],"selection":write::live(g)?}),
+            ));
         }
         let logp = self.choose(&found)?;
         let clause = |(i, c): (usize, &Clause)| {
-            json!({"tokens": c.tokens, "log_prob": logp[i], "score": total(&self.clause, &found.values[i]),
+            json!({"tokens": c.tokens, "proposed_log_prob": logp[i], "score": total(&self.clause, &found.values[i]),
                 "terms": terms(&self.clause, &found.values[i])})
         };
         let clauses: Vec<Value> = found.clauses.iter().enumerate().map(clause).collect();
@@ -252,8 +256,7 @@ impl ClauseRead {
         let members: Vec<Value> = (found.members.iter())
             .map(|m| json!({"word": m.word, "form": m.form, "clause": m.clause, "witnesses": m.witnesses}))
             .collect();
-        let report =
-            json!({"form": NAME, "clauses": clauses, "shared": shared, "members": members});
+        let report = json!({"form": NAME, "clauses": clauses,"selection":write::live(g)?, "shared": shared, "members": members});
         Ok((row, report))
     }
 }

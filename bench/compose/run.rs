@@ -174,6 +174,11 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
         .collect();
     let mut count: std::collections::BTreeMap<(String, String), [usize; 3]> = Default::default();
     let (mut replays, mut asked, mut refused) = (0, 0, 0);
+    let mut selection_bits = 0.;
+    let mut changed = 0;
+    let exact = |a: &[f64], b: &[f64]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
+    };
     for q in &questions(ck, text, key) {
         let Some(&stating) = labels.get(&q.id) else {
             continue;
@@ -202,7 +207,7 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
         );
         let (last, written, clauses) = {
             let g = c.document().graph();
-            let last = *g.token_nodes().last().unwrap();
+            let last = *g.token_sequence().unwrap().last().unwrap();
             let sel = g.types.get(SELECTS).unwrap();
             let written: Vec<(qlm_wgraph::basics::NodeId, f64)> = g
                 .edges(last, sel)
@@ -254,6 +259,17 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
                     .collect()
             })
         };
+        // An unused directed edge must leave every outcome unchanged, even under global normalization.
+        let first = c.document().graph().token_sequence().unwrap()[0];
+        c.apply_graph_edit(
+            GraphEditRequest::ControlEdge {
+                from: first,
+                to: last,
+            }
+            .at(c.epoch()),
+        )
+        .unwrap();
+        assert!(exact(&one, &c.next_log_probs().unwrap()));
         let edits: [(&str, Option<Vec<_>>); 6] = [
             ("2_equal", Some(equal)),
             ("4_fact_clause", one_of(fact)),
@@ -291,6 +307,17 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
             .iter()
             .zip(&rows[1].1)
             .all(|(a, b)| a.to_bits() == b.to_bits()));
+        changed += usize::from(!exact(removed, &one));
+        selection_bits += (one[a] - removed[a]) / std::f64::consts::LN_2;
+        c.apply_graph_edit(
+            GraphEditRequest::Selects {
+                token: last,
+                to: written,
+            }
+            .at(c.epoch()),
+        )
+        .unwrap();
+        assert!(exact(&one, &c.next_log_probs().unwrap()));
         asked += 1;
         replays += usize::from(c.replay_difference().unwrap().is_none());
         for (arm, row) in &rows {
@@ -317,6 +344,10 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
         }
     }
     assert_eq!(asked, labels.len());
+    eprintln!(
+        "{}",
+        json!({"irrelevant_exact":asked,"restored_exact":asked,"changed_on_removal":changed,"bits_lost_on_removal":selection_bits})
+    );
     for ((kind, arm), [n, first, third]) in count {
         let name = if arm.starts_with('7') || arm.starts_with('8') {
             "as_marked"

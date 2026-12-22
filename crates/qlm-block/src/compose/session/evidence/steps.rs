@@ -183,7 +183,14 @@ pub(super) fn observe(
                         .iter()
                         .map(|(w, s)| json!({"word":w,"weight":s}))
                         .collect();
-                    evidence = json!({"form":crate::selected_read::NAME,"words":words});
+                    let status = match (found.is_empty(), strength) {
+                        (true, _) => "no_eligible_word",
+                        (false, None) => "redistributed",
+                        (false, Some(0.)) => "contribution_suppressed",
+                        (false, Some(_)) => "contributed",
+                    };
+                    evidence =
+                        json!({"form":crate::selected_read::NAME,"words":words,"status":status});
                     if let Some(v) = strength {
                         evidence["strength"] = json!(v);
                     }

@@ -107,8 +107,21 @@ The archived writer was reused unchanged. All three newly fitted selected polici
 
 The new families preserved 94/200 value answers and lost all 35 holder successes. Every measured answer probability, rank, strongest competing probability and rival probability matched the archived conditional run across both populations. These are development checks. No sealed acceptance population was opened.
 
-With fixed inputs and parameters, equal weights or removal left six development answers first. Concentrating on the supporting clause yielded 282. Rival edits moved the rival as expected on 400/400 and 396/400 respectively. Unrelated edits passed on 354/354 eligible development questions. The new families had no eligible unrelated clause. Both runs replayed 400/400 with zero refused edits. Generation matched all 200 archived conditional sequences, with six loops, 56 prompts with repeated sentences and five missing three end markers. Mixed had eight loops.
+With fixed inputs and parameters, equal weights or removal left six development answers first. Concentrating on the supporting clause yielded 282. Rival edits moved the rival as expected on 400/400 and 396/400 respectively. Concentrating on a clause containing neither candidate raised neither candidate on 354/354 eligible development questions. The new families had no eligible third clause. Both runs replayed 400/400 with zero refused edits. Generation matched all 200 archived conditional sequences, with six loops, 56 prompts with repeated sentences and five missing three end markers. Mixed had eight loops.
 
 Against document reuse, story-fit documents 400–799 cost +0.00918085 bits/token over 73,119 positions. Documents 800–1199 cost +0.00252927 over 144,214 positions. These are sums of observed log losses divided by positions including ends. The largest absolute difference from the archived per-document sum was 1.78 × 10⁻¹⁴ bits. The 200 Native 1 greedy prompts matched the base build on all 5,887 generated IDs.
 
 This run qualifies engine reproduction only. It leaves the holder failure, independent review, sealed quality, and release cost unresolved. Native 1 and B2Y stay frozen. Work on occurrence selection and Maths Gym should use this shared consumer after review. Transfer and mixture comparisons remain research artifacts outside the executable model.
+
+### Review rerun after the graph edit corrections
+
+The diagnostic now adds an unused directed edge, compares every log probability by its bits, then performs the selection interventions and restores the original edges and weights. The unused-edge check is separate from concentrating evidence on a third clause. The same question files, checkpoint and budgets were used.
+
+| Population | Unused edge exact | Selection removal changed row | Original weights restored exactly | Replay exact | Bits lost per answer on removal |
+|---|---:|---:|---:|---:|---:|
+| Development | 400/400 | 400/400 | 400/400 | 400/400 | +2.17838 |
+| New families | 400/400 | 400/400 | 400/400 | 400/400 | +2.43167 |
+
+The loss is the mean log base two of the intact answer probability divided by its probability after removing selection. Each removed row equalled the document reuse parent. All intervention summaries and per-question outputs matched the pre-review run byte for byte. These results measure the selected read as a whole. They cannot isolate the marginal contributions of redistribution and regulation. A sequence-only reconstruction of all active reads remains untested.
+
+See [the reuse decision and remaining producer limit](compose-reuse.md). The conditional recency test changes the directed order at fixed allocation and refuses a disconnected chain.
