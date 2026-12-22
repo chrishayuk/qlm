@@ -137,13 +137,14 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         &|| false,
     )
     .unwrap();
-    // Six reads validate the trigger. The 112 remaining visits include
+    // Six reads validate the trigger. The 107 remaining visits include
     // each use, version, owner check and the actual effect reservation.
     // Relative to 59e594ba remove the second validation of the pin
     // (25 visits) and its repeated three-link owner scan.
+    // Five more visits disappear when there is no remaining lower-priority edge.
     // Every short budget, including the former 64, must refuse atomically.
-    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 118);
-    assert_eq!((exact.nodes_read_bound, exact.held_bound_peak), (123, 10));
+    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 113);
+    assert_eq!((exact.nodes_read_bound, exact.held_bound_peak), (118, 10));
     let mut at_limit = costs;
     resume(
         &mut g.clone(),
@@ -151,7 +152,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         ids.clone(),
         4,
         StepLimits {
-            max_nodes_read: 123,
+            max_nodes_read: 118,
             max_held: 10,
         },
         &mut at_limit,
@@ -160,7 +161,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     .unwrap();
     assert_eq!(at_limit, exact);
     let before = g.mutation_revision();
-    for i in 0..118 {
+    for i in 0..113 {
         let mut scratch = costs;
         let value = resume(
             &mut g,
@@ -245,18 +246,23 @@ fn a_shared_dependency_charges_each_use_before_writing() {
     .unwrap();
     // Five trigger reads, three role links, both endpoint histories
     // and leaf inspections, then three visits for the effect.
-    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 33);
+    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 31);
     let before = g.mutation_revision();
-    for i in 8..30 {
+    for i in 0..31 {
         let short = StepLimits {
             max_nodes_read: costs.nodes_read_bound + i,
             ..limits
         };
         let mut scratch = costs;
-        assert_eq!(
-            resume(&mut g, h, ids.clone(), 4, short, &mut scratch, &|| false),
-            Err(Error::Sequence(StateError::Budget("binding dependencies")))
-        );
+        let error = resume(&mut g, h, ids.clone(), 4, short, &mut scratch, &|| false);
+        if (8..28).contains(&i) {
+            assert_eq!(
+                error,
+                Err(Error::Sequence(StateError::Budget("binding dependencies")))
+            );
+        } else {
+            assert!(matches!(error, Err(Error::Sequence(StateError::Budget(_)))));
+        }
         assert_eq!(g.mutation_revision(), before);
     }
     let tight = StepLimits {

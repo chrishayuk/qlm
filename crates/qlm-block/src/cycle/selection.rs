@@ -495,18 +495,25 @@ fn dependencies(
     memo: &mut std::collections::HashMap<NodeId, Walk>,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
-    for name in names::DEPENDENCY {
-        let Some(rel) = g.types.get(name) else {
-            continue;
-        };
+    // After a complete pass, the next priority can only start where a
+    // lower priority first matched. Keep the suffix, never an edge list.
+    let types = names::DEPENDENCY.map(|name| g.types.get(name));
+    let mut start = 0;
+    for (index, name) in names::DEPENDENCY.into_iter().enumerate() {
+        let Some(rel) = types[index] else { continue };
         let rule = names::requires(name).expect("every DEPENDENCY relation has a rule");
         let mut tried = false;
-        for e in g.relation_visits(n, [Some(rel)]) {
+        let mut later = None;
+        for (at, edge) in g.relation_visits(n, types).enumerate().skip(start) {
             let saved = memo.len() as u64;
             visit(1, saved)?;
-            let Some(e) = e else {
+            let Some(e) = edge else { continue };
+            if e.rel != rel {
+                if later.is_none() && types[index + 1..].contains(&Some(e.rel)) {
+                    later = Some(at);
+                }
                 continue;
-            };
+            }
             let d = e.dst;
             visit(1, saved + 1)?;
             let mut charge = |reads, held| visit(reads, saved + 1 + held);
@@ -520,6 +527,9 @@ fn dependencies(
                     }
                     tried = true;
                     if ineligible(g, d, Some(rule), memo, visit)?.is_none() {
+                        // Short circuit only this relation. Any uninspected
+                        // suffix could contain a lower-priority dependency.
+                        later.get_or_insert(at + 1);
                         tried = false;
                         break;
                     }
@@ -549,6 +559,8 @@ fn dependencies(
         if tried {
             return Ok(Some(Ineligible::NoCandidate { node: n }));
         }
+        let Some(next) = later else { break };
+        start = next;
     }
     Ok(None)
 }

@@ -574,6 +574,52 @@ fn eligibility_refuses_a_cycle() {
     assert_eq!(is_eligible(&g, a), Err(EligibilityError::Cycle { node: a }));
 }
 
+#[test]
+fn irrelevant_prefix_is_charged_once_and_priority_still_beats_insertion_order() {
+    use crate::cycle::identity::IDENTITY_USE;
+    let (mut g, [_, root, missing, leaf, rival]) = result_graph();
+    let noise = g.types.id(names::AWAITS);
+    let revision = g.types.id(IDENTITY_USE);
+    let full = g.types.id(names::DERIVED_FROM);
+    let any = g.types.id(names::IDENTITY);
+    let read = |g: &Graph, limit| {
+        let mut reads = 0;
+        let result = ineligibility_charged(g, root, &mut |n, _| {
+            reads += n;
+            if reads > limit {
+                Err(EligibilityError::Budget)
+            } else {
+                Ok(())
+            }
+        });
+        (result, reads)
+    };
+    for _ in 0..17 {
+        g.add_edge(root, noise, leaf, 1.).unwrap();
+    }
+    // All three dependency names exist. Charge the root and 17 misses.
+    assert_eq!(read(&g, 18), (Ok(None), 18));
+    for limit in 0..18 {
+        assert_eq!(read(&g, limit).0, Err(EligibilityError::Budget));
+    }
+
+    // A cycle on the full dependency must be reached before a malformed
+    // identity, even when the candidate edge precedes the derivation.
+    g.add_edge(root, any, rival, 1.).unwrap();
+    g.add_edge(root, full, leaf, 1.).unwrap();
+    g.add_edge(leaf, full, leaf, 1.).unwrap();
+    assert_eq!(
+        ineligibility(&g, root),
+        Err(EligibilityError::Cycle { node: leaf })
+    );
+    // A missing revision on the last edge must in turn preempt that cycle.
+    g.add_edge(root, revision, missing, 1.).unwrap();
+    assert_eq!(
+        ineligibility(&g, root),
+        Ok(Some(Ineligible::Identity { node: missing }))
+    );
+}
+
 /// D2 (plan #218, Q3): downstream holders protect their witnesses. Goal `first` offered Results `a` and `b` (held by
 /// nothing else). A mention may be either (two `identity` edges: unresolved), and a later Result `c` is derived from
 /// the mention and held by another Goal. Closing `first` retires neither witness; a witness the mention cannot be

@@ -286,6 +286,55 @@ would exceed it. This comparison does not establish a total work bound
 or an equivalence between those units. Ordinary nested admission remains
 open. No limits or strict counts changed.
 
+### Dependency priority and remaining walk costs
+
+The child of af66537d drops full rescans for later dependency types
+when an earlier pass has already ruled them out. Only the suffix
+starting at the first possible later dependency can matter. After a
+short circuit keep the uninspected suffix too. Charge every inspected
+arc, including misses and revisits. Relation priority and insertion
+order still determine the first error. Run
+`irrelevant_prefix_is_charged_once_and_priority_still_beats_insertion_order`
+with all three types present. A root with 17 unrelated edges consumes
+18 visits. The same 14,336 eligibility outcomes matched the parent.
+
+The two-revision control now needs 118 reads including readiness and
+10 held values. All 113 shorter resume limits refuse. Both uses of a
+shared leaf still count. The 31-read resume checks every smaller limit.
+The wake test interrupts all 247 remaining polls, eight fewer than on
+the parent, with unchanged revision, evidence, log and costs on refusal.
+
+For a paired comparison run `compose_sections slot_identity_sets` on
+both revisions, excluding `direct_settlement` and `cancellation_at_every`.
+The latter replays once per poll, so it no longer has equal multiplicity.
+Measure only successful calls. On 18 tests the ordered version IDs and
+field counts match, including repeats. Eligibility visits drop from
+241,316 to 203,730 over 744 prediction calls with checks, and from
+228,868 to 192,724 over 720 settlements with checks.
+
+Also count outbound slice lengths on entry to the numbered-edge filter
+in `check_heads` and each `select` in `Walk::follow`. Include calls
+without version checks. These extra observations reproduce the earlier
+ordered visits. The following sums test a proposed accounting convention
+where each arc visit consumes one traversal unit in addition to declared
+reads. They are partial diagnostics, **not** a new allowance or charged
+session totals.
+
+| Successful calls | Count | Peak including declaration and version checks | Also including head discovery | Also including walk filters | Above 602 after both |
+|---|---:|---:|---:|---:|---:|
+| Apply | 1,330 | 598 | 600 | 1,147 | 12 |
+| Settle | 1,304 | 518 | 528 | 1,147 | 8 |
+
+In the eight-token case 36 assignments still scan the same two version
+nodes 47 times each in the walk. Both phases have 13 declared reads,
+14 field inspections, 274 eligibility visits, 94 head discovery visits,
+94 source and 658 through-edge inspections. The 658 come from two
+seven-edge versions. Sharing head validation did not eliminate these
+walks. Any replacement must preserve every directed hop and assignment,
+even for equal values. Check per-use exclusions, malformed versions,
+ties, ordered support and LI-12 independently. Full nested admission
+and accounting of simultaneous scratch remain open.
+
 ### Proposed recount for independent review
 
 | Inventory | Guardian baseline | If accepted | Entries removed |
