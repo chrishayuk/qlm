@@ -2,6 +2,18 @@
 
 This engineering preview lets you talk to QLM models and examine what each prediction read.
 
+## Install
+
+On a Mac with Apple silicon and macOS 14 or later:
+
+```sh
+curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.1.0/install.sh | bash
+```
+
+The script is the one published with that [release](https://github.com/chrishayuk/qlm/releases), and it installs that release in `~/Applications`, after checking the download against the SHA-256 published with it and verifying the app's signature. Set `QLM_WORKBENCH_VERSION=0.1.0` for a particular release, `QLM_WORKBENCH_DIR` for another folder, or `QLM_WORKBENCH_OPEN=1` to open it afterwards. The app is ad-hoc signed, not notarised. It ships with the small [built-in test model](testmodel.md) only: choose your own checkpoints under **Models**, or connect to an engine you run with `qlm serve`.
+
+To publish a release, set `CFBundleShortVersionString` in `Info.plist` and the version in the install command above to the new version (`release.sh` refuses a mismatch), merge, and the owner pushes the tag `workbench-vVERSION` on that `main` commit. Only the owner pushes release tags. The workflow refuses a tag whose commit is not on `main`. The [release workflow](../../.github/workflows/workbench-release.yml) builds the engine revision pinned in `preview.json`, builds and checks the app with `release.sh`, and publishes the zip, `install.sh` and their SHA-256 files with [these notes](RELEASE.md). It does not change the engine's `v*` releases.
+
 ## Chat and the engine
 
 Chat talks to a model only through the engine's HTTP API, `qlm serve` ([LOCAL-API](../../docs/LOCAL-API.md)). Under **Settings → Engine** choose one of:
@@ -13,21 +25,11 @@ A chat remembers which checkpoint produced its saved replies. When Chat serves a
 
 Each message is sent with the earlier turns as one text, and the reply runs to the first END, up to 40 tokens. The composer names the served model and the engine's address. The first word's probability and its reads come from the engine's row. Over HTTP the engine reports no per-token sessions yet, so reads of later tokens, replay checks and link removal remain on the token-by-token **Models** page, which loads the checkpoint into a second engine over standard I/O. **Stop** cancels Chat's request. A remote engine sends no word labels yet, so its words are shown as IDs. These are requested from the engine owner.
 
-The built-in test model is the small occurrence checkpoint. Its one-token graph view is still in **Playground**. Choose **Try example** there with:
+The built-in test model is the small occurrence checkpoint. It is served when no other checkpoint has been chosen, and the build checks use it.
 
-> Lily gave Tom the apple. Lily gave Sam the pear. Tom ate the
+## Reading END
 
-Open **Playground**, select a supporting link under **Remove link**, and inspect the changed distribution. **Restore links** returns to the original frame. This is a temporary intervention. The saved reply stays intact. The graph shows matching paths only. Diagram indices belong to this prompt. The evidence text includes engine node handles.
-
-## Reading END and comparing prefixes
-
-The pinned model is a graph experiment. A prompt like `hi` can produce `〈end〉` as the first token. The app explains this result when the live engine frame is available. Replay a saved conversation to recover its evidence. The app keeps the selected ID and probability and never retries with a different model.
-
-Open **Benchmarks** and paste one independent prefix per line. For example, try `hi` and the example above on separate lines. **Run prefixes** shows the checkpoint, revision, token IDs, probabilities and number of first-token ENDs. On the pinned build these two prefixes give one END and one `apple`. The denominator counts completed predictions. A stop or error leaves partial results visible. Editing the input or leaving the view discards the diagnostic.
-
-The input accepts 1–128 nonblank lines of up to 4096 UTF-8 bytes each, with a total limit of 524544 bytes. Duplicate lines and surrounding spaces are preserved. An embedded newline starts another trial. Blank lines are skipped.
-
-This diagnostic measures stopping frequency. Accuracy requires expected answers and a defined scoring rule. A candidate-choice test can succeed even when unrestricted generation ends immediately. Matching a historical run only demonstrates repeatability. The separate 0.7 text profiles and legacy LT scorer remain outside the native preview.
+A prompt like `hi` can produce `〈end〉` as the first token. That is the model's choice, shown under the reply: "The model chose END". An application error, such as an engine that cannot be reached, is shown separately, in red above the composer. The app keeps the selected ID and probability and never retries with a different model.
 
 ## Talk to a local checkpoint
 
@@ -37,7 +39,7 @@ A checkpoint is a directory containing `manifest.json`, `vocab.txt` and the arra
 
 A checkpoint in a format the bundled engine does not know is refused. That needs a new preview built on a newer engine. Only the bundled Rust worker executes. It must accept the checkpoint and report the expected engine, API, checkpoint ID, limit, generation and position evidence. The packaged model still needs to pass its build checks. No checkpoint is downloaded or substituted. Verify the displayed identity against the model supplier's record.
 
-The page is temporary. Loading another checkpoint, unloading or going back discards its turns. The pinned notebook, graph editor, and saved conversations stay separate.
+The page is temporary. Loading another checkpoint, unloading or going back discards its turns. Saved conversations stay separate.
 
 * Use **Add context** for a zero-token request. Use **Generate** for 1–64 tokens. The page holds up to 128 turns and 64 MiB of displayed evidence and distributions. Each request is subject to the worker and input limits below.
 * With history enabled, the next input follows the preceding prompt and decoded response, separated by newlines. Empty responses add no text. The complete transcript grows with each turn. Workbench refuses a prompt over 4096 UTF-8 bytes, including separators. The Rust context limit can refuse a shorter prompt. Clear turns to start again. The **Input** tab shows that exact text and the IDs Rust encoded. The **Output** tab shows the generated IDs and the five most probable first predictions, END included. Rust opens, verifies and closes a document on each turn. This is transcript replay. It cannot preserve a live edited graph or the generated-versus-observed distinction across turns. Workbench tracks this exception under [DB-40](../../docs/architecture/status.md#lost-identity-register).
@@ -51,7 +53,7 @@ The page is temporary. Loading another checkpoint, unloading or going back disca
 
 ## Building a local preview
 
-Use macOS 14 or later with Xcode and Rust installed. Supply the qualified native checkpoint locally. The repository contains no weights. Build the worker at the revision in [preview.json](preview.json) so that the compiled revision matches the build record. From the repository root, with `QLM_NATIVE_MODEL` set to an absolute checkpoint directory, run
+Use macOS 14 or later with Xcode and Rust installed. Supply the qualified native checkpoint locally, or use the 32 KB [built-in test model](testmodel.md) in `testmodel/`, the only weights in the repository, which `release.sh` uses. Build the worker at the revision in [preview.json](preview.json) so that the compiled revision matches the build record. From the repository root, with `QLM_NATIVE_MODEL` set to an absolute checkpoint directory, run
 
 ```sh
 engine=$(plutil -extract engine raw -o - apps/workbench/preview.json)

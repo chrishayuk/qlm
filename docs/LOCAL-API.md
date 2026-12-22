@@ -20,7 +20,9 @@ execution, full native Python bindings and a stable schema for every evidence
 family remain open. No app score qualifies until its transport and display
 have independently matched the engine.
 
-## Workbench transport
+## Standard I/O transport
+
+Workbench's token-by-token **Models** page uses this transport. Chat uses `qlm serve` over HTTP.
 
 ```sh
 ./target/release/qlm rpc "$CKPT" --max-tokens 64
@@ -123,4 +125,4 @@ and independent qualification separate from these protocol checks.
 
 ## macOS client
 
-The [Workbench preview](../apps/workbench/README.md) uses the local RPC transport. Its build checks the packaged worker against CLI predictions and interventions.
+The [Workbench preview](../apps/workbench/README.md) uses both transports. Chat sends every message to `qlm serve` (`/qlm/v1/run`). The token-by-token **Models** page uses `qlm rpc` over standard I/O. Its build requires the HTTP row to equal the stdio `model.run` row, and the stdio rows to equal `qlm run` for predictions, sampled runs and link removals on two names.

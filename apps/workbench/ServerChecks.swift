@@ -5,7 +5,8 @@ import Foundation
 // - another client can connect to it as a running engine, and an address off this Mac is refused;
 // - a second app engine on a port already taken is refused, not adopted;
 // - a chosen checkpoint that has gone is reported, never replaced by the built-in model;
-// - a stopped engine releases its port and is reported as unreachable.
+// - a stopped engine releases its port and is reported as unreachable;
+// - a redirect from the chosen address is refused, not followed to another host.
 @main struct ServerChecks {
     @MainActor static func main() async {
         do { try await run(); print("Server checks passed.") }
@@ -20,6 +21,38 @@ import Foundation
         d.set(source.rawValue,forKey:EngineSettings.source)
         d.set("http://127.0.0.1:\(port)",forKey:EngineSettings.address)
         return d
+    }
+
+    // A one-reply HTTP server on this Mac that redirects every request to the real engine.
+    // Following it would reach a working engine, so success here means the client followed it.
+    @MainActor static func redirectRefused(_ cli: URL, port: Int) async throws {
+        let listener = socket(AF_INET,SOCK_STREAM,0)
+        var on: Int32 = 1
+        setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&on,socklen_t(MemoryLayout<Int32>.size))
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = 0
+        let bound = withUnsafePointer(to:&address) { $0.withMemoryRebound(to:sockaddr.self,capacity:1) { bind(listener,$0,socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        guard bound == 0, listen(listener,4) == 0 else { throw RPCError(message:"No redirect listener.") }
+        defer { close(listener) }
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to:&address) { $0.withMemoryRebound(to:sockaddr.self,capacity:1) { getsockname(listener,$0,&length) } }
+        let redirect = Int(UInt16(bigEndian:address.sin_port))
+        let reply = "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://127.0.0.1:\(port)/qlm/v1/capabilities\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        Thread.detachNewThread {
+            while true {
+                let client = accept(listener,nil,nil)
+                if client < 0 { return }
+                var buffer = [UInt8](repeating:0,count:4096)
+                _ = read(client,&buffer,buffer.count)
+                _ = reply.withCString { write(client,$0,strlen($0)) }
+                close(client)
+            }
+        }
+        let away = settings("redirect",port:redirect,.remote)
+        away.set("http://127.0.0.1:\(redirect)",forKey:EngineSettings.address)
+        try await expectFailure(EngineServer(executable:cli,defaults:away),"redirect","a redirect to another address is refused, not followed")
     }
 
     // A port nothing answers on, starting from one derived from the process ID.
@@ -80,6 +113,8 @@ import Foundation
             away.set(outside,forKey:EngineSettings.address)
             try await expectFailure(EngineServer(executable:cli,defaults:away),"SSH tunnel","an address off this Mac is refused before any request · " + outside)
         }
+
+        try await redirectRefused(cli,port:port)
 
         let second = EngineServer(executable:cli,defaults:settings("second",port:port,.own))
         try await expectFailure(second,"did not start","a taken port is refused, not adopted")
