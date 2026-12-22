@@ -13,7 +13,7 @@
 use super::read::{Key, ReadTables};
 use super::{SlotConfig, SlotMemory};
 use crate::cycle::construct::IdentityPolicy;
-use qlm_wgraph::linalg::logsumexp;
+use crate::cycle::selection::{normalise_log, Reduction};
 use qlm_wgraph::StateBudgets;
 use std::sync::Arc;
 
@@ -225,13 +225,15 @@ impl SlotSession {
             return Ok(lp.to_vec());
         }
         let mut out = lp.to_vec();
-        for (v, w) in wt {
-            if (v as usize) < out.len() {
-                out[v as usize] += gamma * w;
-            }
-        }
-        let lz = logsumexp(&out);
-        Ok(out.iter().map(|x| x - lz).collect())
+        let terms = wt
+            .into_iter()
+            .map(|(v, w)| (v as usize, gamma * w))
+            .filter(|(i, _)| *i < lp.len());
+        Reduction::LogScore
+            .accumulate(&mut out, terms, |_, _| {})
+            .expect("only in-vocabulary weights");
+        normalise_log(&mut out);
+        Ok(out)
     }
 
     /// Push a token, with the focus in effect before it. With tables, a token that was one of

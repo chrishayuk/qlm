@@ -63,6 +63,13 @@ fn said(op: &str) -> Provenance {
 
 /// The document on a graph, `padding` further nodes before each form; its Tokens and position node.
 fn document(words: &[&str], padding: usize) -> (Graph, Vec<NodeId>, NodeId) {
+    document_with_extension(words, padding, None)
+}
+fn document_with_extension(
+    words: &[&str],
+    padding: usize,
+    extended: Option<usize>,
+) -> (Graph, Vec<NodeId>, NodeId) {
     let mut g = Graph::new(&[], vec![], vec![], 4, true, Predict::Final);
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
@@ -72,7 +79,11 @@ fn document(words: &[&str], padding: usize) -> (Graph, Vec<NodeId>, NodeId) {
     let (t, address) = (layer(), g.declare_dense("copy.address", 1).unwrap());
     let mut tokens: Vec<NodeId> = vec![];
     for (i, w) in words.iter().enumerate() {
-        g.add(t.id(w).unwrap_or(UNK).into());
+        g.add(if extended == Some(i) {
+            WORDS as _
+        } else {
+            t.id(w).unwrap_or(UNK).into()
+        });
         let n = g.current().unwrap();
         g.set_provenance(n, said("word")).unwrap();
         g.set_dense(n, address, &[i as f64 / 8.0]).unwrap();
@@ -88,6 +99,26 @@ fn document(words: &[&str], padding: usize) -> (Graph, Vec<NodeId>, NodeId) {
     g.set_dense(position, row, &[-(WORDS as f64).ln(); WORDS])
         .unwrap();
     (g, tokens, position)
+}
+
+#[test]
+fn copy_accepts_an_extended_input_id_without_moving_end() {
+    let (g, t, at) = document_with_extension(&REPEATED, 0, Some(4));
+    assert_eq!(g.token(t[4]), Some(WORDS as _));
+    let (ordinary, _, position) = document(&REPEATED, 0);
+    let expected = reading(&ordinary, position);
+    let actual = reading(&g, at);
+    // The normal unknown successor is excluded. Its extended id is
+    // addressable, so it must receive its own share of the denominator.
+    assert_eq!(expected.places, [1, 2]);
+    assert_eq!(actual.places, [1, 2, 3]);
+    assert_eq!(actual.copy[2], (WORDS as u32, actual.weights[2]));
+    assert_eq!(actual.features[MATCHED], actual.weights[0]);
+    assert!(actual.features[MATCHED] > 0. && actual.weights[0] < expected.weights[0]);
+    let (g, _, at) = document_with_extension(&REPEATED, 0, Some(0));
+    let first = reading(&g, at);
+    assert_eq!(addressed(&first), addressed(&expected));
+    assert_eq!(first.features[MATCHED], expected.features[MATCHED]);
 }
 
 fn reading(g: &Graph, position: NodeId) -> Reading {

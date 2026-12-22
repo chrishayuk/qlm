@@ -808,11 +808,10 @@ fn inspection_keeps_equal_form_occurrences_separate_and_respects_the_document_li
     assert_eq!(r.identities(&d.graph()), Err(ReadError::TokenLimit));
 }
 
-// C3 and C9. AND starts the second clause. A second AND there remains
-// unique to it. Redirecting to the first holder crosses the clause cut.
+// C3 and C9. BEN is a non-cut word unique to the second clause. Redirecting to the first holder crosses the clause cut.
 #[test]
 fn redirect_keeps_same_clause_members_and_excludes_cross_clause_members() {
-    for to in [4, 0] {
+    for to in [5, 0] {
         let writer = read(&[(Evidence::SharedOnce, 2.)], 0.5);
         let reader = selected(1.);
         let ids = [ANN, HAS, CUP, CUP, AND, BEN, HAS, CUP, STOP, END, BEN, HAS];
@@ -823,6 +822,14 @@ fn redirect_keeps_same_clause_members_and_excludes_cross_clause_members() {
         let form = |i: usize| crate::lexical::form_of(&g, t[i]).unwrap();
         let (cup, other) = (form(7), form(to));
         let score = |g: &Graph| {
+            let partition = writer
+                .read(g)
+                .unwrap()
+                .clauses
+                .into_iter()
+                .map(|c| c.tokens)
+                .collect::<Vec<_>>();
+            assert_eq!(partition, [t[..4].to_vec(), t[4..9].to_vec()]);
             let found = reader
                 .found(g)
                 .unwrap()
@@ -852,7 +859,7 @@ fn redirect_keeps_same_clause_members_and_excludes_cross_clause_members() {
         move_to(&mut g, other);
         let after = score(&g);
         assert!(after.0.contains(&CUP));
-        assert_eq!(after.0.contains(&ids[to]), to == 4);
+        assert_eq!(after.0.contains(&ids[to]), to == 5);
         for w in 0..WIDTH as u32 {
             if !before.0.contains(&w) && !after.0.contains(&w) {
                 assert_eq!(before.1[w as usize], after.1[w as usize]);

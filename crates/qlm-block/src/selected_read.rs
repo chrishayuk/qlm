@@ -185,7 +185,7 @@ impl SelectedRead {
     }
 
     /// Traverse the configured paths once, before projecting to outcomes.
-    /// WeightedPath combines duplicate routes to one endpoint. Membership
+    /// WeightedPath retains convergent support through its trace and counts the endpoint once. Membership
     /// weight is recorded separately and never changes the selection weight.
     fn gather(
         &self,

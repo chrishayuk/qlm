@@ -530,3 +530,54 @@ pub fn invoke_step(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[test]
+fn visible_operands_rank_before_filtering_and_keep_occurrences() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+    g.set_state_budgets(qlm_wgraph::StateBudgets {
+        max_nodes: 12,
+        max_edges: 8,
+        max_dense_values: 0,
+    });
+    let t = QuantityTypes::intern(&mut g);
+    let mut add = |kind| {
+        g.add_node(
+            kind,
+            Provenance {
+                mode: Mode::Supplied,
+                by: None,
+                op: "test".into(),
+            },
+        )
+        .unwrap()
+    };
+    let a = add(NodeKind::Quantity);
+    let b = add(NodeKind::Quantity);
+    let missing = add(NodeKind::Quantity);
+    let result = add(NodeKind::Result);
+    let v = Value::Bool(true);
+    for n in [a, b, result] {
+        g.set_attr(n, t.value, v.clone()).unwrap();
+    }
+    let constant = super::constant::write_constant(&mut g, &t, v.clone()).unwrap();
+    let got = feature_operands(
+        &g,
+        &t,
+        [(0, missing), (1, a), (2, constant), (3, b)],
+        [(4, constant)],
+        [(5, result)],
+        |i, o, value| {
+            assert_eq!(value, &v);
+            (i != 1).then_some((i, o.node, o.feats))
+        },
+    );
+    assert_eq!(got.len(), 4);
+    assert_eq!(got[0].2, ["kind:constant", &format!("constant:{v}")]);
+    assert_eq!(
+        got[1],
+        (3, b, vec!["kind:quantity".into(), "rank:1".into()])
+    );
+    assert_eq!(got[2].2, got[0].2);
+    assert_eq!(got[3].2, ["kind:result", "rank:result"]);
+}

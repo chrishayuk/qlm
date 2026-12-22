@@ -1,12 +1,12 @@
 //! The two steps' losses. Both are the negative log probability of what the text shows, among a position's own
 //! alternatives: its clause among the earlier clauses, then its word among the words with one source clause.
+use crate::cycle::selection::normalise_log;
 use crate::fit::native::{
     self,
     credit::{estimate, Weighting},
     Estimate, Limits, Progress,
 };
 use crate::fit::optim::{add, dot};
-use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
 /// A position whose next word stands in exactly one earlier clause.
@@ -29,17 +29,17 @@ impl Position {
     pub fn clauses(&self, weights: &[f64]) -> Vec<f64> {
         let rows = self.values.chunks_exact(weights.len());
         let mut s: Vec<f64> = rows.map(|v| dot(weights, v)).collect();
-        let z = logsumexp(&s);
-        s.iter_mut().for_each(|x| *x -= z);
+        normalise_log(&mut s);
         s
     }
 
     /// The word's log share of the members' total, given the clauses' log probabilities and step 2's weight.
     pub fn log_share(&self, logp: &[f64], weight: f64) -> f64 {
-        let s: Vec<f64> = (self.members.iter())
+        let mut s: Vec<f64> = (self.members.iter())
             .map(|&(base, c)| base + weight * logp[c])
             .collect();
-        s[self.hit] - logsumexp(&s)
+        normalise_log(&mut s);
+        s[self.hit]
     }
 
     fn clause_credit(&self, x: &[f64], g: &mut [f64]) -> f64 {
@@ -92,13 +92,13 @@ pub fn word_weight(
     let logp: Vec<Vec<f64>> = rows.par_iter().map(logp).collect();
     let credit = |i: usize, x: &[f64], g: &mut [f64]| {
         let (p, l) = (&rows[i], &logp[i]);
-        let s: Vec<f64> = (p.members.iter().zip(l))
+        let mut s: Vec<f64> = (p.members.iter().zip(l))
             .map(|(m, l)| m.0 + x[0] * l)
             .collect();
-        let z = logsumexp(&s);
-        let mean: f64 = s.iter().zip(l).map(|(s, l)| (s - z).exp() * l).sum();
+        normalise_log(&mut s);
+        let mean: f64 = s.iter().zip(l).map(|(s, l)| s.exp() * l).sum();
         g[0] += p.weight * (mean - l[p.hit]);
-        -p.weight * (s[p.hit] - z)
+        -p.weight * s[p.hit]
     };
     estimate(
         rows.len(),

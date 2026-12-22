@@ -4,7 +4,7 @@
 
 use super::template::Hasher;
 use super::types::*;
-use super::{by_score, is_rejected, normalise, score_checked, Scored, Scorer};
+use super::{is_rejected, normalise, score_checked, Scored, Scorer, Selection};
 use super::{Defined, DefinitionError, LimitError, TransformError};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
@@ -118,7 +118,7 @@ impl Transform for DenseTransform<'_> {
         refs.extend(at.results());
         let mut out = Vec::new();
         let mut taken = 0;
-        for i in by_score(&scores) {
+        for i in Selection::operations(&scores) {
             if taken >= b.dense.top_maps {
                 break;
             }

@@ -50,11 +50,27 @@ pub(crate) enum Reduction {
 /// non-finite contract: checked reductions refuse a missing normaliser,
 /// while full-logit callers subtract it even on malformed input.
 pub(crate) fn normalise_log(row: &mut [f64]) {
-    subtract(row, logsumexp(row));
+    normalise_with_prior(row, None, false);
 }
 
-fn subtract(row: &mut [f64], z: f64) {
-    row.iter_mut().for_each(|x| *x -= z);
+/// A conditional row has its own partition function. Add the parent log
+/// probability *before* subtracting that partition to preserve rounding.
+/// Masked rows with no finite partition may be left untouched by the caller.
+pub(crate) fn normalise_with_prior(row: &mut [f64], prior: Option<f64>, keep_masked: bool) {
+    let z = logsumexp(row);
+    if z.is_finite() || !keep_masked {
+        subtract(row, z, prior);
+    }
+}
+
+pub(crate) fn normalise_masked(row: &mut [f64]) {
+    normalise_with_prior(row, None, true);
+}
+
+fn subtract(row: &mut [f64], z: f64, prior: Option<f64>) {
+    for x in row {
+        *x = prior.map_or(*x, |p| p + *x) - z;
+    }
 }
 
 /// An ordered dense contribution to an unfinished row.
@@ -135,7 +151,7 @@ impl Reduction {
                 if !z.is_finite() && !row.is_empty() {
                     return None;
                 }
-                subtract(&mut row, z);
+                subtract(&mut row, z, None);
                 if matches!(self, Self::Probability) {
                     row.iter_mut().for_each(|x| *x = x.exp());
                 }
@@ -148,6 +164,24 @@ impl Reduction {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn conditional_scores_preserve_rounding_masks_and_subtotals() {
+        let mut raw = [-0.3, -2.7, -1.5];
+        let z = logsumexp(&raw);
+        let expected = raw.map(|s| (-0.7 + s - z).to_bits());
+        normalise_with_prior(&mut raw, Some(-0.7), false);
+        assert_eq!(raw.map(f64::to_bits), expected);
+        let mut masked = [f64::NEG_INFINITY; 3];
+        normalise_masked(&mut masked);
+        assert_eq!(masked, [f64::NEG_INFINITY; 3]);
+        let mut trace = vec![];
+        Reduction::LogScore
+            .accumulate(&mut [0., 4.], [(1, 2.), (0, 3.), (1, 1.)], |x, y| {
+                trace.push((x, y))
+            })
+            .unwrap();
+        assert_eq!(trace, [(4., 2.), (0., 3.), (6., 1.)]);
+    }
     #[test]
     fn log_linear_handles_sparse_terms_and_refuses_invalid_rows() {
         let mut trace = vec![];

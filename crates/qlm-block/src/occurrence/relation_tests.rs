@@ -146,6 +146,17 @@ fn depth_order_and_detach_match_flat_and_cold_reads() {
     let t = d.graph().token_sequence().unwrap();
     let copy = |g: &Graph| {
         let row = sequence(g, WIDTH, 16).unwrap().runs(2).unwrap();
+        assert_eq!(
+            row.sources().iter().map(|s| s.boundary).collect::<Vec<_>>(),
+            [false, false, true, false, false, false, true, false]
+        );
+        let match_at_four = row.at(4).unwrap().1;
+        assert_eq!(
+            (match_at_four.length, match_at_four.within_sentence()),
+            (2, 1)
+        );
+        assert!(match_at_four.crosses_end());
+        assert!(!row.at(3).unwrap().1.crosses_end());
         let words: Vec<_> = row.sources().iter().map(|x| x.form).collect();
         (0..words.len())
             .map(|i| {
@@ -211,4 +222,19 @@ fn shifted_control_uses_occurrence_order_even_when_form_ids_are_reversed() {
     };
     assert_ne!(forms(&a.graph()), forms(&b.graph()));
     assert_eq!(observe(&a.graph(), &r), observe(&b.graph(), &r));
+    for doc in [&a, &b] {
+        let mut g = doc.graph_mut();
+        let t = g.token_sequence().unwrap();
+        let original = observe(&g, &r);
+        link_form(&mut g, t[0], false).unwrap();
+        // First active forms are now 1,2,3,0. The shifted evidence of
+        // each must refer to the next active form, wrapping 0 back to 1.
+        let changed = observe(&g, &r);
+        for (w, next) in [(1, 2), (2, 3), (3, 0), (0, 1)] {
+            assert_eq!(changed.0[&w].1[2], changed.0[&next].1[0]);
+        }
+        assert_ne!(original, changed);
+        link_form(&mut g, t[0], true).unwrap();
+        assert_eq!(observe(&g, &r), original);
+    }
 }

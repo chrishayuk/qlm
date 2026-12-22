@@ -1,10 +1,10 @@
 //! **A weighted path**: from a node, follow named relations in order and multiply the weights of the edges taken.
-//! A node reached by several paths gets their sum. The relation names are data, so any writer of weighted edges is
+//! A reached node contributes once. Convergent routes must agree on its weight. The relation names are data, so any writer of weighted edges is
 //! read the same way. A relation not declared on the graph has no edges: nothing is reached.
-use crate::address::{checked_scores, sorted};
 use crate::basics::NodeId;
 use crate::policies::ReadAddress;
 use crate::{Address, Graph, StateError};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WeightedPath {
@@ -18,35 +18,51 @@ impl WeightedPath {
             relations: relations.iter().map(|r| r.to_string()).collect(),
         }
     }
-}
 
-impl ReadAddress for WeightedPath {
-    /// The nodes the path reaches from `from`, each with the sum over its paths of the product of their weights,
-    /// highest first. A negative edge weight is refused (`StateError::Weight`); the graph refuses a non-finite one.
-    fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
+    /// Stream the support DAG in relation order, including both incoming
+    /// edges of a join. The layer distinguishes repeated visits. Expand a
+    /// shared suffix once. A caller must discard a trace on refusal.
+    pub fn trace(
+        &self,
+        g: &Graph,
+        from: NodeId,
+        mut visit: impl FnMut(usize, NodeId, crate::Edge),
+    ) -> Result<Vec<(NodeId, f64)>, StateError> {
         let mut at = vec![(from, 1.0)];
-        for name in &self.relations {
+        for (depth, name) in self.relations.iter().enumerate() {
             let Some(rel) = g.types.get(name) else {
                 return Ok(vec![]);
             };
-            let mut next = vec![];
+            let mut next = BTreeMap::new();
             for (n, w) in at {
                 let mut seen = std::collections::BTreeSet::new();
                 for e in g.edges(n, rel) {
-                    // A retried edge is not a second path. Different
-                    // sources and qualified roles still contribute.
-                    if !seen.insert((e.dst, e.qualifier)) {
+                    if !seen.insert(e.dst) {
                         return Err(StateError::Malformed("duplicate weighted edge"));
                     }
-                    if !e.weight.is_finite() || e.weight < 0.0 {
+                    let score: f64 = w * e.weight;
+                    if e.weight < 0. || !score.is_finite() {
                         return Err(StateError::Weight);
                     }
-                    next.push((e.dst, w * e.weight));
+                    visit(depth, n, e);
+                    // No policy here can assign different odds to the same
+                    // evidence. Never choose one route by insertion order.
+                    if next.insert(e.dst, score).is_some_and(|old| old != score) {
+                        return Err(StateError::Malformed(
+                            "conflicting weights for one endpoint",
+                        ));
+                    }
                 }
             }
-            at = sorted(next);
+            at = next.into_iter().collect();
+            at.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         }
-        checked_scores(at)
+        Ok(at)
+    }
+}
+impl ReadAddress for WeightedPath {
+    fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
+        self.trace(g, from, |_, _, _| {})
     }
 }
 
@@ -87,19 +103,33 @@ mod tests {
     }
 
     #[test]
-    fn a_path_multiplies_its_weights_and_sums_its_paths() {
-        let (g, n) = graph();
-        let one = WeightedPath::new(&["sel"]).scores(&g, n[2]).unwrap();
-        assert_eq!(one, vec![(n[3], 0.75), (n[4], 0.25)]);
-        let two = WeightedPath::new(&["sel", "mem"]).scores(&g, n[2]).unwrap();
+    fn a_shared_endpoint_keeps_its_witnesses_and_contributes_once() {
+        let (mut g, n) = graph();
         assert_eq!(
-            two,
-            vec![(n[1], 1.0), (n[0], 0.75)],
-            "Token 1 by both clauses"
+            WeightedPath::new(&["sel"]).scores(&g, n[2]).unwrap(),
+            [(n[3], 0.75), (n[4], 0.25)]
         );
+        let path = WeightedPath::new(&["sel", "mem"]);
+        // Previously 0.75+0.25 silently turned this into a score of 1.
+        assert!(matches!(
+            path.scores(&g, n[2]),
+            Err(StateError::Malformed(_))
+        ));
+        let mem = g.types.id("mem");
+        g.remove_edges(n[4], mem).unwrap();
+        g.add_edge(n[4], mem, n[1], 3.).unwrap();
+        let mut links = vec![];
+        let got = path
+            .trace(&g, n[2], |depth, src, e| links.push((depth, src, e.dst)))
+            .unwrap();
+        assert_eq!(got, [(n[0], 0.75), (n[1], 0.75)]);
+        assert_eq!(links.len(), 5);
+        assert!(links.contains(&(1, n[3], n[1])) && links.contains(&(1, n[4], n[1])));
+        g.remove_edges(n[4], mem).unwrap();
+        assert_eq!(path.scores(&g, n[2]).unwrap(), got);
         assert_eq!(
             WeightedPath::new(&[]).scores(&g, n[2]).unwrap(),
-            vec![(n[2], 1.0)]
+            [(n[2], 1.0)]
         );
     }
 

@@ -165,7 +165,7 @@ impl Run {
             let (node, span) = row.at(j).expect("position from the same occurrence path");
             (span.length, j, span.crosses_end(), node)
         });
-        let best = crate::address::best(spans, |r| (r.0, r.1));
+        let best = crate::cycle::Selection::ranked(spans, 1, |r| (r.0, r.1)).pop();
         best.filter(|r| r.0 > 0).map_or(Run::default(), |r| Run {
             length: r.0,
             crosses_end: r.2,

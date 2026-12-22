@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 /// Why an addressed occurrence can or cannot contribute at this projection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Admission {
+    /// The caller inspected a known row outside the offered population.
+    Unoffered,
     Unique,
     Shared,
     UnknownRow,
@@ -67,8 +69,11 @@ impl<S: Copy + Eq, T> Members<S, T> {
             None if form.is_none() => Admission::NoForm,
             None => Admission::OutsideVocabulary,
             Some(w) if Some(w) == self.unknown => Admission::UnknownRow,
-            Some(w) if self.words[&w].is_none() => Admission::Shared,
-            Some(_) => Admission::Unique,
+            Some(w) => match self.words.get(&w) {
+                None => Admission::Unoffered,
+                Some(None) => Admission::Shared,
+                Some(Some(_)) => Admission::Unique,
+            },
         }
     }
 }
@@ -86,6 +91,7 @@ mod tests {
             m.offer(3, 0, || 1, |_| unreachable!());
             m.offer(2, 1, || 1, |_| unreachable!());
             m.offer(2, 1, || unreachable!(), |n| *n += 1);
+            assert_eq!(m.admission(Some(9), Some(7)), Admission::Unoffered);
             assert_eq!(m.admission(None, None), Admission::NoForm);
             assert_eq!(m.admission(Some(9), None), Admission::OutsideVocabulary);
             assert_eq!(m.admission(Some(9), Some(3)), Admission::UnknownRow);

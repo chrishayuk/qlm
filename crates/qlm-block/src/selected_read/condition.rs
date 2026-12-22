@@ -96,7 +96,7 @@ pub fn strongest(base: &[f64], found: &[(u32, f64)]) -> Option<usize> {
     {
         return None;
     }
-    crate::address::best(0..found.len(), |&i| base[found[i].0 as usize])
+    crate::cycle::Selection::ranked(0..found.len(), 1, |&i| base[found[i].0 as usize]).pop()
 }
 
 /// Whether any predicate needs the slot table.

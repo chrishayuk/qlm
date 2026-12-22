@@ -33,8 +33,8 @@ two mathematical objectives disappeared.
   include exact memory, selected contributions, mask evidence, spelling,
   story correction and the evidence read.
 * The structural ledger matches Stable. Copy, reuse and selected reads
-  share the ordered extremum in `address::best`, still outside
-  `Selection::apply`. Removing a visitor match did not retire an argmax.
+  used the ordered extremum in `address::best` at 1db62eb1. The remediation
+  below deletes that implementation.
   Both optional `run_limit` fields still permit omission for disabled runs.
   Active run evidence requires a positive limit.
 * DB-67 replaces the two live prefix comparisons with one derived working
@@ -77,8 +77,9 @@ and transitional state do not change.
 
 `SelectedRead::support(graph, limit)` borrows the live graph. Its witnesses
 identify the query, source, member Token, form, resolved row, both path
-weights and admission reason. `WeightedPath` already sums routes with the
-same endpoint. The view cannot distinguish those routes individually.
+weights and admission reason. The original view summed weights at
+a join. The graph now exposes the incoming edges via `WeightedPath::trace`.
+Equal scores propagate once. Conflicting scores refuse the projection.
 A report over its caller's limit fails without a partial result.
 `Support::decision(base)` applies the same redistribution, strength and
 contribution as prediction to a supplied input row. It does not trace the
@@ -166,3 +167,24 @@ qualifier and endpoint refuse a weighted traversal. Paths through different
 sources may still meet at a Token. A relabel of a single form edge preserves
 its position in both adjacency lists, including after detach and reattach.
 No allowance was added to the structural register.
+
+## Engine remediation relative to 1db62eb1
+
+The following changes remove implementations. The strict policy inventory
+remains 14 decisions, 8 mixtures, 5 copy mechanisms, 6 fit policies and 10
+transitional paths pending review. Counts of loops are separate.
+
+| Item | Deleted implementation | Replacement and evidence |
+|---|---|---|
+| U2 in #327 | Independent operand ranking in the kept derivation and whole graph | Both use `feature_operands`. The unit test covers an absent value, filtered earlier input, two constants and a Result. |
+| DB-4 in #327 | Inline normalization in story opening, session and story base rows and evidence corrections | Shared ordered reduction. `conditional_scores_preserve_rounding_masks_and_subtotals` checks repeated indices against their actual running values. |
+| DB-4 follow-up | Slot boost, clause likelihood, conditional invocation and cycle normalization loops | Selection owns the arithmetic. The conditional prior is added before subtracting log Z. A masked cycle row retains its all-negative-infinity sentinel. |
+| DB-68 | `address::best` and `cycle::by_score` | Selection ranks by proposal order on ties, retaining the cycle's IEEE total order. Compare every prefix with stable sorting. The thresholds and gates remain separate policies. |
+| LI-11 | Endpoint summation in `WeightedPath` | An equal-score diamond expands the joined endpoint once. The trace preserves both incoming edges. An identical edge is malformed, as on #324. Conflicting weights now refuse instead of summing or imposing a new preference. This is a deliberate semantic change outside the frozen one-hop cases and requires review. |
+
+The extended-input copy test distinguishes a legal extended successor
+from the excluded unknown row. The extra candidate changes the denominator.
+Changing only an opening ID leaves the entire address and match unchanged.
+C5 tests literal boundary positions and a crossing with a detached END.
+C9 checks the partition after redirecting CUP to BEN, a non-cut word.
+The shifted control tests detach and restoration in both form allocation orders.

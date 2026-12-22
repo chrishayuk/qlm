@@ -188,45 +188,17 @@ pub struct Query {
     bo: [f64; 4],
 }
 
-/// One pass over an ordered address set. Keep the first equal rank.
-/// Include the occurrence position in the rank when the latest witness wins.
-pub(crate) fn best<T, K: PartialOrd>(
-    candidates: impl Iterator<Item = T>,
-    rank: impl Fn(&T) -> K,
-) -> Option<T> {
-    candidates
-        .map(|x| (rank(&x), x))
-        .reduce(|a, b| if b.0 > a.0 { b } else { a })
-        .map(|(_, x)| x)
-}
-
 /// The top `k` of `scores` (descending, ties by index) among the indices passing `keep`.
 ///
 /// The order (descending score, ties by index) is a total order on the candidates, so a partial
 /// selection followed by sorting only the selected ones gives exactly the full sort's first k.
 /// That is used when k is small against the candidates (memory lookups: 4 of ~1,000 keys).
 pub fn top_k(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bool) -> Vec<usize> {
+    if k == 1 && scores.iter().any(|s| s.is_nan()) {
+        return top_k_full_sort(scores, k, keep);
+    }
     let candidates = (0..scores.len()).filter(|&j| keep(j, scores[j]));
-    if k == 1 && !scores.iter().any(|s| s.is_nan()) {
-        return best(candidates, |&j| scores[j]).into_iter().collect();
-    }
-    let mut c: Vec<usize> = candidates.collect();
-    let order = |a: &usize, b: &usize| {
-        scores[*b]
-            .partial_cmp(&scores[*a])
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.cmp(b))
-    };
-    if k == 0 {
-        return Vec::new();
-    }
-    if k < c.len() && c.len() > 4 * k {
-        c.select_nth_unstable_by(k - 1, order);
-        c.truncate(k);
-    }
-    c.sort_by(order);
-    c.truncate(k);
-    c
+    crate::cycle::Selection::ranked(candidates, k, |&j| scores[j])
 }
 
 /// The reference selection (a full stable sort), kept for the contract tests.
@@ -253,7 +225,13 @@ mod ranking_tests {
             let keep = |j: usize, _: f64| mask & (1 << j) != 0;
             assert_eq!(top_k(&scores, 1, keep), top_k_full_sort(&scores, 1, keep));
         }
-        assert_eq!(best(0..scores.len(), |&i| scores[i]), Some(1));
-        assert_eq!(best(0..scores.len(), |&i| (scores[i], i)), Some(2));
+        assert_eq!(
+            crate::cycle::Selection::ranked(0..scores.len(), 1, |&i| scores[i]),
+            [1]
+        );
+        assert_eq!(
+            crate::cycle::Selection::ranked(0..scores.len(), 1, |&i| (scores[i], i)),
+            [2]
+        );
     }
 }

@@ -59,6 +59,7 @@ pub(crate) use lifetime::committed_dependant;
 mod membership;
 pub use membership::Admission;
 pub(crate) use membership::Members;
+mod rank;
 mod reduction;
 mod two_step;
 use super::{GraphWrite, Place};
@@ -67,7 +68,9 @@ use crate::slots::NotCurrentCause;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
-pub(crate) use reduction::{add_dense, log_linear, normalise_log, Reduction};
+pub(crate) use reduction::{
+    add_dense, log_linear, normalise_log, normalise_masked, normalise_with_prior, Reduction,
+};
 pub use two_step::share_out;
 pub(crate) use two_step::{log_shares, Branches};
 
