@@ -12,7 +12,7 @@
 mod condition;
 mod contribution;
 mod slot_fit;
-use crate::clause_read::share_out;
+use crate::cycle::selection::share_out;
 use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::{form_of, Rows, Unresolved};
 use crate::occurrence::reuse::{declared, Weighted};
@@ -171,7 +171,10 @@ impl SelectedRead {
         let members: Vec<(usize, f64)> = (found.iter().copied())
             .map(|(word, w)| (word as usize, beta * w.ln()))
             .collect();
-        Ok((share_out(base, &members)?, found))
+        Ok((
+            share_out(base, &members).map_err(ReadError::Selection)?,
+            found,
+        ))
     }
 
     /// Redistribute eligible mass, then apply the optional global contribution.

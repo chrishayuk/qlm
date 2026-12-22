@@ -402,3 +402,32 @@ fn the_layer_alone_says_which_row_is_unknown() {
     assert_eq!(ids.of_id(UNK), Err(Unresolved::SharedUnknown));
     assert_eq!(ids.of_id(0), Ok(LexicalIdentity::row(0)));
 }
+
+#[test]
+fn detach_and_restore_track_the_last_live_occurrence() {
+    let (mut g, t) = (graph(8, 1), closed());
+    let (a, form) = write(&mut g, &t, "marla");
+    let (b, _) = write(&mut g, &t, "marla");
+    for (token, attached, expected) in [
+        (a, false, None),
+        (b, false, Some(FormRetirement::NoOccurrence)),
+        (a, true, None),
+        (b, true, None),
+    ] {
+        let writes = link_writes(&g, token, attached).unwrap();
+        write_occurrence_lists(&mut g, &[writes]).unwrap();
+        assert_eq!(retirement(&g, form), expected);
+    }
+}
+
+#[test]
+fn a_match_stops_at_the_first_unresolved_link_or_bound() {
+    let symbols = [Some(0), Some(1), None, Some(0), Some(1)];
+    let compare = |a: usize, b: usize| {
+        (symbols[a].is_some() && symbols[a] == symbols[b]).then_some(symbols[a] == Some(0))
+    };
+    assert_eq!(preceding_run(2, 5, 2, compare), (2, true));
+    assert_eq!(preceding_run(2, 5, 1, compare), (1, false));
+    assert_eq!(preceding_run(3, 3, 3, compare), (0, false));
+    assert_eq!(preceding_run(2, 5, 0, compare), (0, false));
+}

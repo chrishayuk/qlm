@@ -63,7 +63,8 @@ use crate::slots::NotCurrentCause;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
-pub(crate) use reduction::Reduction;
+pub(crate) use reduction::{log_linear, Reduction};
+pub use two_step::share_out;
 pub(crate) use two_step::{log_shares, Branches};
 
 /// The names of the selection's graph types (the strings the quantity graph has always used).
@@ -199,15 +200,22 @@ impl ReadProposal {
 /// A refused selection.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SelectionError {
+    NoMass,
     /// An outcome outside the row.
-    OutOfRow { outcome: usize, width: usize },
+    OutOfRow {
+        outcome: usize,
+        width: usize,
+    },
     /// A gate that is not a finite number.
-    Gate { gate: f64 },
+    Gate {
+        gate: f64,
+    },
 }
 
 impl std::fmt::Display for SelectionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            SelectionError::NoMass => f.write_str("selection: no finite mass"),
             SelectionError::OutOfRow { outcome, width } => {
                 write!(f, "selection: outcome {outcome} outside a row of {width}")
             }
@@ -238,6 +246,17 @@ pub struct Selection {
 }
 
 impl Selection {
+    /// Keep the last witness at the best declared rank, with no choice for an empty set.
+    pub(crate) fn strongest<T, K: Ord>(
+        items: impl Iterator<Item = T>,
+        rank: impl Fn(&T) -> K,
+    ) -> Option<T> {
+        items
+            .map(|item| (rank(&item), item))
+            .reduce(|left, right| if left.0 > right.0 { left } else { right })
+            .map(|(_, item)| item)
+    }
+
     /// Whether a read with gate `gate` is considered at all, before its weights exist (the numeric read decides
     /// whether to run its derivations here): the gate test of [`Self::applies`] alone. A gate that is not finite is
     /// refused.

@@ -7,14 +7,38 @@
 //!
 //! The row's own odds with no scores give the row back, so a read that knows nothing can say so.
 //!
-//! **Why this is not [`super::Selection`].** That contract asks whether a proposal applies at all, and then adds the
-//! proposal's mass to a scaled row, so one outcome can hold mass from both. Here every outcome is in one branch
-//! only, and the odds always decide.
-//!
-//! **A second use to come.** The unknown row followed by its spellings has this same shape, a class and then a
-//! member, with the row's own odds. It keeps its own arithmetic (`Reduction::LogMass`) for now.
-//! **Deletion condition:** that arithmetic goes when spelling through [`Branches`] passes the zero-difference gate.
-use super::Reduction;
+//! A fixed branch retains its original mass. A learned choice redistributes
+//! mass between branches. Both normalise members with the same weighted read.
+use super::log_linear;
+use super::SelectionError;
+
+fn within(row: &[f64], members: &[(usize, f64)], mass: Option<f64>) -> Option<(f64, Vec<f64>)> {
+    let held: Vec<_> = members
+        .iter()
+        .map(|m| row.get(m.0).copied())
+        .collect::<Option<_>>()?;
+    let mass = mass.unwrap_or_else(|| qlm_wgraph::linalg::logsumexp(&held));
+    let terms = members.iter().map(|m| m.1).enumerate();
+    Some((mass, log_linear(held, 1., 1., terms, |_, _| {})?))
+}
+
+/// `base` with the total of `members` (outcome, log score) shared out among them in proportion to
+/// `base(w) · exp(score)`. A member `base` rules out has no mass to share and is left out. With fewer than two
+/// members the row is `base`. Every other outcome keeps its value bit for bit; the members' total is kept to the
+/// rounding of one sum.
+pub fn share_out(base: &[f64], members: &[(usize, f64)]) -> Result<Vec<f64>, SelectionError> {
+    let mut row = base.to_vec();
+    let members: Vec<(usize, f64)> = (members.iter().copied())
+        .filter(|m| base.get(m.0).is_some_and(|b| b.is_finite()))
+        .collect();
+    if members.len() > 1 {
+        let (mass, shares) = within(base, &members, None).ok_or(SelectionError::NoMass)?;
+        for (m, share) in members.iter().zip(shares) {
+            row[m.0] = mass + share;
+        }
+    }
+    Ok(row)
+}
 
 /// The probability mass each branch holds in a row.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,16 +98,17 @@ impl Branches {
         }
         let mass = (self.members + self.others).ln();
         let (member, other) = log_shares(odds);
-        let within = Reduction::LogScore.apply(
-            members.iter().map(|m| row[m.0]).collect(),
-            members.iter().map(|m| m.1).enumerate(),
-            None,
-        )?;
+        if members.windows(2).any(|p| p[0].0 >= p[1].0)
+            || members.iter().any(|m| kept.contains(&m.0))
+        {
+            return None;
+        }
+        let (assigned, within) = within(&row, members, Some(mass + member))?;
         let mut next = members.iter().zip(within).peekable();
         let shift = mass + other - self.others.ln();
         for (i, x) in row.iter_mut().enumerate() {
             if let Some((_, share)) = next.next_if(|(m, _)| m.0 == i) {
-                *x = mass + member + share;
+                *x = assigned + share;
             } else if !kept.contains(&i) {
                 *x += shift;
             }
@@ -101,6 +126,13 @@ mod tests {
     }
     const KEPT: [usize; 2] = [4, 5];
 
+    #[test]
+    fn malformed_branch_members_are_refused() {
+        let b = Branches::of(&row(), &[0, 1], &[]);
+        for ids in [[1, 0], [0, 0], [0, usize::MAX], [0, 2]] {
+            assert!(b.decide(row(), &ids.map(|i| (i, 0.)), &[2], 0.).is_none());
+        }
+    }
     #[test]
     fn each_outcome_is_in_one_branch_or_in_none() {
         let b = Branches::of(&row(), &[1, 2], &KEPT);

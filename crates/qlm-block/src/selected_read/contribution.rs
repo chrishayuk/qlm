@@ -3,7 +3,7 @@
 use super::condition::predicates_valid;
 use super::{Conditions, Predicate, ReadError, Real, Weighted};
 use crate::clause_read::Origin;
-use crate::cycle::selection::Reduction;
+use crate::cycle::selection::log_linear;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -133,9 +133,8 @@ impl Contribution {
         if self.weight == 0. || found.is_empty() {
             return Ok(base.to_vec());
         }
-        let terms = found.iter().map(|&(id, w)| (id as usize, self.weight * w));
-        Reduction::LogScore
-            .apply(base.to_vec(), terms, None)
+        let terms = found.iter().map(|&(id, w)| (id as usize, w));
+        log_linear(base.to_vec(), 1., self.weight, terms, |_, _| {})
             .ok_or(ReadError::Invalid("global normalization"))
     }
 }

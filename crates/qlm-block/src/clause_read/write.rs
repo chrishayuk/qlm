@@ -1,35 +1,31 @@
-//! What the clause read writes at a word start, and the one arithmetic that shares used words out.
+//! What the clause read writes at a word start.
 //!
 //! - Each clause of a completed sentence becomes one [`NodeKind::Clause`] node, once, with one [`MEMBER`] edge to
 //!   each of its Tokens, in their order. Its provenance's `op` ([`CUTS_SUPPLIED`]) says that its boundaries came
 //!   from the supplied cut words.
 //! - The last Token gets one [`SELECTS`] edge to each earlier clause, weighted by p(clause): the read's choice for
 //!   the word after that Token, uncommitted. The edges stay on that Token as history.
-//! - [`READ_MADE`] on the Token records that the read was made there (the number of edges, or [`OVER_BUDGET`]), so
+//! - [`READ_MADE`] on the Token records that the read was made there (the number of edges), so
 //!   a word start is read once, and an edit of the edges is not written over.
 //!
 //! The edges start at the last Token and not at the position being predicted: a position's prediction runs in a
 //! region that is discarded when it returns (`compose::steps::run_chain`), so nothing written there would stay.
 //! Everything here is derived: a replay writes it again from the Tokens and the policy.
 use super::ClauseRead;
-use crate::cycle::selection::Reduction;
-use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
+use crate::cycle::{apply_writes, GraphWrite, Place};
 use crate::occurrence::ReadError;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError};
 
 /// A clause's edge to each of its Tokens, in their order.
 pub const MEMBER: &str = "clause.member";
 /// The edge from a Token to each clause the read considers for the next word, weighted by p(clause).
 pub const SELECTS: &str = "clause.selects";
-/// On a Token: the number of selects edges the read wrote there, or [`OVER_BUDGET`].
+/// On a Token: the number of selects edges the read wrote there.
 pub const READ_MADE: &str = "clause.read";
 /// The provenance `op` of a clause whose boundaries came from the supplied cut words.
 pub const CUTS_SUPPLIED: &str = "clause.cuts.supplied";
-/// [`READ_MADE`] when the edges did not fit the graph's budget: none were written, and the reader finds none.
-pub const OVER_BUDGET: i64 = -1;
 
 // An explicit replacement, including an empty selection, outranks learned writes.
 pub(crate) const INTERVENTION: i64 = -3;
@@ -70,7 +66,6 @@ pub(super) fn live(g: &Graph) -> Result<serde_json::Value, ReadError> {
         None => "unread",
         Some(v) if *v == Value::int(STALE) => "invalidated",
         Some(v) if *v == Value::int(INTERVENTION) => "intervention",
-        Some(v) if *v == Value::int(OVER_BUDGET) => "over_budget",
         Some(_) => "learned",
     };
     let mut edges = vec![];
@@ -92,32 +87,10 @@ pub(super) fn live(g: &Graph) -> Result<serde_json::Value, ReadError> {
 /// The types the read writes, all derived.
 pub(super) const DERIVED: [&str; 3] = [MEMBER, SELECTS, READ_MADE];
 
-/// `base` with the total of `members` (outcome, log score) shared out among them in proportion to
-/// `base(w) · exp(score)`. A member `base` rules out has no mass to share and is left out. With fewer than two
-/// members the row is `base`. Every other outcome keeps its value bit for bit; the members' total is kept to the
-/// rounding of one sum.
-pub fn share_out(base: &[f64], members: &[(usize, f64)]) -> Result<Vec<f64>, ReadError> {
-    let mut row = base.to_vec();
-    let members: Vec<(usize, f64)> = (members.iter().copied())
-        .filter(|m| base.get(m.0).is_some_and(|b| b.is_finite()))
-        .collect();
-    if members.len() > 1 {
-        let held: Vec<f64> = members.iter().map(|m| base[m.0]).collect();
-        let mass = logsumexp(&held);
-        let shares = Reduction::LogScore
-            .apply(held, members.iter().map(|m| m.1).enumerate(), None)
-            .ok_or(ReadError::Invalid("the shared words leave no mass"))?;
-        for (m, share) in members.iter().zip(shares) {
-            row[m.0] = mass + share;
-        }
-    }
-    Ok(row)
-}
-
 impl ClauseRead {
     /// The read at the current word start (see the module docs). False when there is no Token, or the read was
     /// already made at this one.
-    pub(super) fn write_selection(&self, g: &mut Graph) -> Result<bool, String> {
+    pub(super) fn write_selection(&self, g: &mut Graph) -> Result<bool, ReadError> {
         let Some(&last) = g.token_sequence().map_err(ReadError::Graph)?.last() else {
             return Ok(false);
         };
@@ -174,19 +147,12 @@ impl ClauseRead {
                 weight: lp.exp(),
             });
         }
-        let made = |n: i64| GraphWrite::Attr {
+        writes.push(GraphWrite::Attr {
             at: Place::Node(last),
             name: READ_MADE.into(),
-            value: Value::int(n),
-        };
-        writes.push(made(logp.len() as i64));
-        match apply_writes(g, None, &writes) {
-            Ok(_) => Ok(true),
-            Err(WriteRefusal::Budget(_)) => {
-                apply_writes(g, None, &[made(OVER_BUDGET)]).map_err(|e| e.to_string())?;
-                Ok(true)
-            }
-            Err(e) => Err(e.to_string()),
-        }
+            value: Value::int(logp.len() as i64),
+        });
+        apply_writes(g, None, &writes).map_err(ReadError::Write)?;
+        Ok(true)
     }
 }

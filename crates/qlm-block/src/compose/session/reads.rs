@@ -14,6 +14,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &mut self,
         observe: Option<&crate::compose::steps::Observer<'_>>,
     ) -> Result<Vec<f64>, String> {
+        // Every entry point that can populate the stack cache must see the same writes.
+        let range = self.read_range();
+        if !range.is_empty() && range.end <= self.below {
+            self.make_reads()?;
+        }
         if let Some(c) = &self.cache {
             return Ok(c.clone());
         }
@@ -241,8 +246,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
         let range = self.read_range();
         if !range.is_empty() && range.end <= self.below {
-            // stages below the open vocabulary with a read phase: their reads first, then the stages as always
-            self.make_reads()?;
             let lp = self.below_top_recorded(observe)?;
             return self.at_end(lp, observe);
         }

@@ -30,6 +30,20 @@ impl Composition {
     pub fn from_sections(s: Sections, vocab: &[String]) -> Result<Composition, String> {
         if s.occurrences.is_some() || s.clauses.is_some() || s.selected.is_some() {
             s.check().map_err(|e| e.to_string())?;
+            let expected = s.rows_for(vocab).map_err(|e| e.to_string())?;
+            let mut indexes = Vec::new();
+            if let Some(crate::occurrence::Form::Reuse(r)) = &s.occurrences {
+                indexes.push(&r.rows);
+            }
+            if let Some(r) = &s.clauses {
+                indexes.push(&r.rows);
+            }
+            if let Some(r) = &s.selected {
+                indexes.push(&r.rows);
+            }
+            if indexes.into_iter().any(|rows| rows != &expected) {
+                return Err("row index does not match the composition vocabulary".into());
+            }
         }
         let v1 = vocab.len() + 1;
         let end = vocab.len() as u32;

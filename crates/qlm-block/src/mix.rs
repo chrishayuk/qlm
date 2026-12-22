@@ -84,13 +84,11 @@ pub(crate) fn log_linear_recorded(
     if !(k_base.is_finite() && w.is_finite()) {
         return Err(format!("weights ({k_base}, {w}) must be finite"));
     }
-    let base: Vec<_> = base_lp.iter().map(|l| k_base * l).collect();
-    let additions = other_p
+    let terms = other_p
         .iter()
         .enumerate()
-        .map(|(i, p)| (i, w * log_term(*p, floor)));
-    Reduction::LogScore
-        .recorded(base, additions, None, record)
+        .map(|(i, p)| (i, log_term(*p, floor)));
+    crate::cycle::selection::log_linear(base_lp.to_vec(), k_base, w, terms, record)
         .ok_or_else(|| "the log-linear mixture has no mass".into())
 }
 
@@ -319,8 +317,7 @@ impl MaskTerm {
             .filter_map(|(i, (&active, &known))| {
                 active.then_some((i, if known { self.g_seen } else { self.g_unseen }))
             });
-        Reduction::LogScore
-            .apply(lp.to_vec(), terms, None)
+        crate::cycle::selection::log_linear(lp.to_vec(), 1., 1., terms, |_, _| {})
             .ok_or_else(|| "the mask term left no mass".into())
     }
 }

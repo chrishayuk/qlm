@@ -6,7 +6,7 @@
 //! The table form solves each cell's bounded one-dimensional problem exactly, by bisection on its derivative. The
 //! linear comparator (one coefficient per predicate and a constant, clipped to `[0, limit]`) uses the shared L-BFGS
 //! direction and Armijo search ([`crate::fit::optim`]). Both are deterministic.
-use crate::fit::optim::{armijo, dot, sub, Lbfgs, SearchError};
+use crate::fit::{native, optim::dot};
 use std::f64::consts::LN_2;
 
 /// One observed position with at least one eligible word.
@@ -100,22 +100,7 @@ pub fn table(cells: &Cells, minimum: usize, ridge: f64, limit: f64) -> Vec<f64> 
                 return 0.;
             }
             let slope = |s: f64| cells.value(k, s).1 + 2. * ridge * s;
-            if slope(0.) >= 0. {
-                return 0.;
-            }
-            if slope(limit) <= 0. {
-                return limit;
-            }
-            let (mut lo, mut hi) = (0., limit);
-            for _ in 0..STEPS {
-                let mid = (lo + hi) / 2.;
-                if slope(mid) < 0. {
-                    lo = mid
-                } else {
-                    hi = mid
-                }
-            }
-            (lo + hi) / 2.
+            crate::fit::native::scalar::convex(limit, STEPS, slope)
         })
         .collect()
 }
@@ -164,10 +149,7 @@ pub fn linear(
             .chain((0..predicates).map(|i| f64::from(u8::from(k >> i & 1 == 1))))
             .collect()
     };
-    let objective = |theta: &[f64]| -> Result<(f64, Vec<f64>), LinearRefusal> {
-        if cancel() {
-            return Err(LinearRefusal::Cancelled);
-        }
+    let objective = |theta: &[f64]| -> Result<(f64, Vec<f64>), native::Refusal> {
         let mut f = ridge * dot(theta, theta);
         let mut g: Vec<f64> = theta.iter().map(|t| 2. * ridge * t).collect();
         for &k in &used {
@@ -184,44 +166,36 @@ pub fn linear(
         }
         Ok((f, g))
     };
-    let mut theta = vec![0.; predicates + 1];
-    let (mut f, mut g) = objective(&theta)?;
-    let mut memory = Lbfgs::new(8);
-    let inf = |g: &[f64]| g.iter().fold(0f64, |m, v| m.max(v.abs()));
-    for it in 0..iterations {
-        if inf(&g) <= gtol {
-            return Ok(Linear {
-                theta,
-                objective: f,
-                iterations: it,
-                converged: true,
-            });
-        }
-        // already the descent direction
-        let d = memory.direction(&g);
-        let (next, value, grad, _) = match armijo(&theta, f, &g, &d, 60, objective) {
-            Ok(step) => step,
-            Err(SearchError::Evaluation(e)) => return Err(e),
-            // a flat region of the clip: report where it stopped
-            Err(_) if it > 0 => {
-                return Ok(Linear {
-                    theta,
-                    objective: f,
-                    iterations: it,
-                    converged: false,
-                })
-            }
-            Err(_) => return Err(LinearRefusal::Stalled),
-        };
-        memory.push(sub(&next, &theta), sub(&grad, &g));
-        (theta, f, g) = (next, value, grad);
-    }
-    let converged = inf(&g) <= gtol;
-    Ok(Linear {
-        theta,
-        objective: f,
+    let positions = used.iter().map(|&k| cells.points[k].len()).sum();
+    // Preserve the comparator's qualified history and trial bounds.
+    let limits = native::Limits {
+        positions,
+        values: 0,
         iterations,
-        converged,
+        trials: 60,
+        memory: 8,
+        gtol,
+        ftol: 0.,
+        at_limit: native::AtLimit::Keep,
+    };
+    let e = native::solve(
+        native::Stop::Clipped,
+        vec![0.; predicates + 1],
+        limits,
+        positions,
+        cancel,
+        &|_| {},
+        objective,
+    )
+    .map_err(|e| match e {
+        native::Refusal::Cancelled => LinearRefusal::Cancelled,
+        _ => LinearRefusal::Stalled,
+    })?;
+    Ok(Linear {
+        theta: e.parameters,
+        objective: e.loss,
+        iterations: e.iterations,
+        converged: e.criterion.converged(),
     })
 }
 

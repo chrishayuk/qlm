@@ -2,9 +2,14 @@
 //!
 //! The steps are fitted apart, each on its own loss: the gate on whether the next word was a used one, the words on
 //! which used word it was. Both losses are convex, the base is a frozen offset, and no gradient reaches it.
-use super::super::native::{self, minimize, Estimate, Limits, Progress};
 use crate::cycle::selection::{log_shares, Branches};
-use rayon::prelude::*;
+use crate::fit::native::{
+    self,
+    credit::{estimate, Weighting},
+    Estimate, Limits, Progress,
+};
+use crate::fit::optim::{add, dot};
+
 use serde::Serialize;
 
 /// What the next word was, from the document's own history.
@@ -75,14 +80,6 @@ pub fn shuffle(rows: &mut [Position]) {
             c.values = v;
         }
     }
-}
-
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
-fn add(g: &mut [f64], values: &[f64], by: f64) {
-    g.iter_mut().zip(values).for_each(|(g, v)| *g += by * v);
 }
 
 impl Position {
@@ -168,30 +165,13 @@ pub fn weights(
     report: &dyn Fn(Progress),
 ) -> Result<Estimate, native::Refusal> {
     let rows: Vec<&Position> = rows.iter().filter(|p| p.counts(step)).collect();
-    if rows.is_empty() {
-        return Err(native::Refusal::Empty);
-    }
-    let n = rows.len() as f64;
-    let zeros = || vec![0.0; used.len()];
-    let objective = |x: &[f64]| {
-        // fixed chunks reduced in order: the result does not depend on the threads
-        let parts: Vec<(f64, Vec<f64>)> = rows
-            .par_chunks(CHUNK)
-            .map(|chunk| {
-                let mut g = zeros();
-                let loss = chunk.iter().map(|p| p.credit(step, x, &mut g)).sum();
-                (loss, g)
-            })
-            .collect();
-        let (mut loss, mut g) = (0.0, zeros());
-        for (l, part) in parts {
-            loss += l;
-            add(&mut g, &part, 1.0);
-        }
-        for ((g, x), used) in g.iter_mut().zip(x).zip(used) {
-            *g = if *used { *g / n + 2.0 * ridge * x } else { 0.0 };
-        }
-        Ok((loss / n + ridge * dot(x, x), g))
-    };
-    minimize(zeros(), limits, rows.len(), cancel, report, objective)
+    estimate(
+        rows.len(),
+        CHUNK,
+        Weighting::Mean(used),
+        ridge,
+        limits,
+        (cancel, report),
+        |i, x, g| rows[i].credit(step, x, g),
+    )
 }

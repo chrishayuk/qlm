@@ -134,9 +134,9 @@ pub(super) fn from_scores<W: PartialEq>(
     }
     let t = y.len() - 1;
     let best = score.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let mut weights: Vec<f64> = score.iter().map(|c| (c - best).exp()).collect();
-    let total = pairwise_sum(&weights);
-    weights.iter_mut().for_each(|w| *w /= total);
+    let weights = crate::cycle::selection::Reduction::PairwiseProbability
+        .apply(score, [], None)
+        .ok_or("copy read: invalid address scores")?;
     // the copy mass per word, words in order of their first place; `at` indexes it (the sums are taken in place
     // order, as before)
     let mut copy: Vec<(u32, f64)> = Vec::new();
@@ -155,10 +155,12 @@ pub(super) fn from_scores<W: PartialEq>(
     let terms: Vec<f64> = (evidence.iter())
         .map(|&l| l.exp() * l.max(p.entropy_floor))
         .collect();
-    let same = |a: usize, b: usize| words[a].is_some() && words[a] == words[b];
+    let compare = |a: usize, b: usize| {
+        (words[a].is_some() && words[a] == words[b]).then_some(y[a].word as usize + 1 == p.words)
+    };
     let mut matched = 0.0;
     for (&j, &w) in places.iter().zip(&weights) {
-        if same(j, t) && same(j - 1, t - 1) {
+        if crate::lexical::preceding_run(j + 1, t + 1, 2, compare).0 == 2 {
             matched += w;
         }
     }

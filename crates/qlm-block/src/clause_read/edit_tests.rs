@@ -43,16 +43,20 @@ fn exhausted_selection_is_distinct_from_a_proposal() {
     let r = read(&[(Evidence::SharedOnce, 2.)], 0.5);
     let d = document(&FACTS);
     let mut g = d.graph_mut();
-    let mut budget = g.state_budgets().unwrap();
+    let original = g.state_budgets().unwrap();
+    let mut budget = original;
     budget.max_edges = 4;
     g.set_state_budgets(budget);
-    r.write_selection(&mut g).unwrap();
+    assert!(matches!(
+        r.write_selection(&mut g),
+        Err(crate::occurrence::ReadError::Write(
+            crate::cycle::WriteRefusal::Budget(_)
+        ))
+    ));
     let (_, report) = r.evidence(&g, &base()).unwrap();
-    assert_eq!(report["selection"]["status"], "over_budget");
+    assert_eq!(report["selection"]["status"], "unread");
     assert_eq!(report["selection"]["edges"], json!([]));
-    assert!(report["clauses"][0]["proposed_log_prob"].is_number());
-    assert_eq!(
-        bits(&selected(0.5).predict(&g, &base()).unwrap()),
-        bits(&base())
-    );
+    g.set_state_budgets(original);
+    assert!(r.write_selection(&mut g).unwrap());
+    assert!(!r.write_selection(&mut g).unwrap());
 }

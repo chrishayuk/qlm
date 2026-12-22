@@ -1,6 +1,11 @@
 //! The two steps' losses. Both are the negative log probability of what the text shows, among a position's own
 //! alternatives: its clause among the earlier clauses, then its word among the words with one source clause.
-use super::super::native::{self, minimize, Estimate, Limits, Progress};
+use crate::fit::native::{
+    self,
+    credit::{estimate, Weighting},
+    Estimate, Limits, Progress,
+};
+use crate::fit::optim::{add, dot};
 use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
@@ -17,14 +22,6 @@ pub struct Position {
     pub members: Vec<(f64, usize)>,
     /// The next word among them.
     pub hit: usize,
-}
-
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
-}
-
-fn add(g: &mut [f64], values: &[f64], by: f64) {
-    g.iter_mut().zip(values).for_each(|(g, v)| *g += by * v);
 }
 
 impl Position {
@@ -57,52 +54,6 @@ impl Position {
 
 const CHUNK: usize = 1024;
 
-/// The weights that minimise the sum of `credit` over `0..positions` plus `ridge` times their squared length.
-/// `credit` returns a position's loss and adds its gradient.
-///
-/// TEMPORARY (owner: the clause experiment): the loop of [`crate::fit::reuse::weights`] with a weight per position.
-/// Exit: the engine's shared form of that loop is on this branch; then this one is deleted.
-fn solve(
-    positions: usize,
-    types: usize,
-    ridge: f64,
-    limits: Limits,
-    cancel: &dyn Fn() -> bool,
-    report: &dyn Fn(Progress),
-    credit: impl Fn(usize, &[f64], &mut [f64]) -> f64 + Sync,
-) -> Result<Estimate, native::Refusal> {
-    if positions == 0 {
-        return Err(native::Refusal::Empty);
-    }
-    let starts: Vec<usize> = (0..positions).step_by(CHUNK).collect();
-    let objective = |x: &[f64]| {
-        // fixed chunks reduced in order: the result does not depend on the threads
-        let parts: Vec<(f64, Vec<f64>)> = (starts.par_iter())
-            .map(|&from| {
-                let mut g = vec![0.0; types];
-                let to = (from + CHUNK).min(positions);
-                let loss = (from..to).map(|i| credit(i, x, &mut g)).sum();
-                (loss, g)
-            })
-            .collect();
-        let (mut loss, mut g) = (ridge * dot(x, x), vec![0.0; types]);
-        for (l, part) in parts {
-            loss += l;
-            add(&mut g, &part, 1.0);
-        }
-        add(&mut g, x, 2.0 * ridge);
-        Ok((loss, g))
-    };
-    minimize(
-        vec![0.0; types],
-        limits,
-        positions,
-        cancel,
-        report,
-        objective,
-    )
-}
-
 /// Step 1: one weight per type of evidence.
 pub fn clause_weights(
     rows: &[Position],
@@ -113,7 +64,15 @@ pub fn clause_weights(
     report: &dyn Fn(Progress),
 ) -> Result<Estimate, native::Refusal> {
     let credit = |i: usize, x: &[f64], g: &mut [f64]| rows[i].clause_credit(x, g);
-    solve(rows.len(), types, ridge, limits, cancel, report, credit)
+    estimate(
+        rows.len(),
+        CHUNK,
+        Weighting::Sum(types),
+        ridge,
+        limits,
+        (cancel, report),
+        credit,
+    )
 }
 
 /// Step 2: the weight of the clause's log probability (divided by `scale`), with step 1 frozen at `clause`.
@@ -141,5 +100,13 @@ pub fn word_weight(
         g[0] += p.weight * (mean - l[p.hit]);
         -p.weight * (s[p.hit] - z)
     };
-    solve(rows.len(), 1, ridge, limits, cancel, report, credit)
+    estimate(
+        rows.len(),
+        CHUNK,
+        Weighting::Sum(1),
+        ridge,
+        limits,
+        (cancel, report),
+        credit,
+    )
 }
