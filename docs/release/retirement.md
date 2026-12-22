@@ -77,3 +77,46 @@ Both produced 35 rows and 164,777 bytes with SHA-256 `788a34f88d9f87b0d1c5c99fa8
 ### Reference state (LI-11)
 
 272bd004 removes the unlogged helper writes and per-field counters. The [reference check](preflight.md) covers ordinary numeric replay and supplied commitment protection. Verify revision authority for each new consumer, payload correction under stable identity, bounds and deferred consumption separately before closing LI-11.
+
+## Retirement queue after the physical filter correction
+
+This section uses the [Engine inventory at 7dbc9f35](https://github.com/chrishayuk/qlm/blob/7dbc9f358deeadba44d9fbe9b0eff4d249be55f4/docs/architecture/remediation-322.md).
+Keep the independent count of eight mixtures, five copy mechanisms and ten
+transitional paths until Guardian checks the deletion diff. The other proposed
+reductions are B1.7 and B4.3/4. Faster scans, fewer allocations and successful
+budget checks have no effect on these counts.
+
+Engine owns each production change. Delivery checks the parent and candidate
+with the [fixed retirement fixtures](../../tests/release/retirement/README.md),
+frozen panels and caller audit. Maths independently checks computational
+effects. Relationship Research checks whether references and provenance
+survive the proposed replacement. Guardian reviews each proposed count against
+the same head. Keep the source diff and outcome comparison together.
+
+| Priority | Entries | Production decision to remove | Evidence needed beyond a deletion diff |
+|---|---|---|---|
+| First | B2.6 and B2.8 | Reuse partitions in `occurrence/reuse.rs`, then `Reuse::combine` supplies odds to a second partition. `SelectedRead::redistribute` constructs its own fixed-mass proposal. `fit/reuse/loss.rs` splits gate probability again. | One decision on the input row serves both consumers and fixed-weight scoring. Compare protected outcomes, empty sets, damped and extreme odds, shared-form witnesses, redistribution and optional global influence separately. Inspect the caller after inlining or renaming. Count any independent choice still made there. |
+| Next | B5.4 | The observed K feature invokes the single-word parser at `compose/numeric_step/features.rs:30` before `address_lams_of` obtains the gate weight. | Use one graph observation for the recorded key and the actual read. Change only a relevant relationship, inspect the key and weight, restore and replay. Cover an open segment, a number in a phrase, spelled input and END. Keep unobserved target diagnostics in `compose/session/invoke_rows.rs` isolated from prediction. |
+| Copy | B3.3 and B5.10 | `occurrence/form.rs::operator` still chooses separate Rules and Reuse interpreters. The old Rules path follows editable links and the Reuse path follows lexical occurrences. | One ordinary graph executor passes the frozen WRRU relationship cases at document length. Verify the 64-token Workbench Rules v1 package and the 4,096-token Reuse v3 panel independently. Remove the separate search and mask. Refusing every Rules package or merely unifying the codec fails this exit. |
+| Copy | B3.1 and B3.4 | R28 and Reuse still decide candidate admission, boundary handling and scoring separately after the graph match. | With equal-length repeated spans, inspect both follower IDs before projection and the chosen witness afterwards. Repeat with detached forms, END, missing origin and open vocabulary. Removing the array API alone earns no count change. |
+| Mixture | B2.1, B2.2 and B2.5 | Exact, mask and evidence retain distinct rules about floors, eligible outcomes and total mass. | Show a single admission decision, compare cleared and protected outcomes, and preserve running versus shifted arithmetic where results differ. |
+| Mixture | B2.3, B2.4 and B2.7 | Spelling collisions, story classes and clause links have different output domains. | Demonstrate whether the same operation can handle each declared constraint. Inspect colliding spellings, retained class mass and consumed clause links. Never discard path identity to reduce a count. |
+| Copy | B3.2 and B3.5 | Sentence repetition and clause membership still compute support independently. | Keep sentence origin, directed member evidence and equal-valued occurrences editable through subsequent use. Check LI-10 to LI-12 separately. |
+| Transition | B5.1 and B5.3 | Optional E3 admission and text-derived open or truncated segments remain distinct from the K feature. | Check missing keys, pending segments, closure, truncation and repoints. A K change alone cannot retire either entry. |
+| Transition | B5.2, B5.5 and B5.6 | Block and story sessions and the Python argument parser still expose array state. | Migrate public callers, training inputs and sentence history to bounded graph reads with edit and reconstruction controls. |
+| Transition | B5.7 and B5.8 | Temporary distribution state and standalone sessions can own separate transitions. | Verify downstream references survive region discard. Compare ordinary and standalone partial spelling, slots and numeric continuation at every refusal boundary. |
+| Transition | B5.9 | The section reader infers historical fitting provenance for missing metadata. | Keep the historical package immutable. Demonstrate explicit migration or typed refusal and verify `df079e6c` with its frozen engine. Never relabel old fitting semantics as current execution. |
+
+### Baseline limits
+
+The mixture tests fix weights and evaluate probabilities and local derivatives.
+They do not optimise or qualify a model. The K test exercises the actual session
+gate, whereas `every_family_keys_from_the_graph` constructs a Features value
+directly. Both can pass while text still supplies the observed kind. The run
+fixture finds two distinct followers even when the projected word and both
+lengths agree. The current read selects the later witness in those cases.
+Changing that observable needs a declared semantic review.
+
+Keep DB-23 admission and chaining and LI-12 destination provenance open on
+their own evidence. Independently audit the integrated tree before reporting
+any release reduction.
