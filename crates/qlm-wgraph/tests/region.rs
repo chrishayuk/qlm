@@ -512,6 +512,22 @@ fn reverse_links_survive_nested_forward_links_and_reused_ids() {
         g.add_edge(source, alt, moved, 3.).unwrap();
         g.add_edge(source, of, e, 1.).unwrap();
         assert_eq!(g.incoming(moved, of), [moved, source, source]);
+        assert_eq!(
+            g.incoming_visits(moved, [Some(of)]).collect::<Vec<_>>(),
+            [Some(moved), Some(source), Some(source), None]
+        );
+        assert_eq!(
+            g.incoming_visits(moved, [Some(of), Some(alt)])
+                .flatten()
+                .collect::<Vec<_>>(),
+            [moved, source, source, source]
+        );
+        let visits = g.relation_visits(source, [Some(alt), None]);
+        assert_eq!(visits.len(), 4);
+        assert_eq!(
+            visits.map(|e| e.map(|link| link.dst)).collect::<Vec<_>>(),
+            [None, None, Some(moved), None]
+        );
         assert_eq!(g.incoming(e, of), [q, discarded, moved, source]);
         if keep {
             // A separate clone retains the closure. Closing the original
@@ -532,5 +548,6 @@ fn reverse_links_survive_nested_forward_links_and_reused_ids() {
         g.discard_region(&outer).unwrap();
         assert_eq!(g.incoming(e, of), [q]);
         assert!(g.incoming(moved, of).is_empty());
+        assert_eq!(g.incoming_visits(moved, [Some(of)]).len(), 0);
     }
 }

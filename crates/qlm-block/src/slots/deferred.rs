@@ -109,43 +109,72 @@ fn links(g: &Graph, n: NodeId, rel: &str) -> Vec<NodeId> {
 
 /// Inspect an event. Other nodes have no binding request.
 pub fn binding(g: &Graph, n: NodeId) -> Result<Option<BindingRequest>, Error> {
+    inspect(g, n, |_| Ok(()))
+}
+
+// Preflight, public inspection and execution decode one event identically.
+// Debit each outgoing edge before deciding whether the request retains it.
+fn inspect(
+    g: &Graph,
+    n: NodeId,
+    mut visit: impl FnMut(bool) -> Result<(), Error>,
+) -> Result<Option<BindingRequest>, Error> {
     if g.kind(n) != Some(NodeKind::Event) || !g.provenance(n).is_some_and(|p| p.op == REQUEST) {
         return Ok(None);
     }
-    let one = |name| match links(g, n, name).as_slice() {
-        [t] if g.kind(*t) == Some(NodeKind::Token) => Ok(*t),
-        _ => Err(Error::Incomplete),
-    };
     let number = |name| match g.types.get(name).and_then(|ty| g.attr(n, ty)) {
         Some(Value::Int(v)) => u64::try_from(v).map_err(|_| Error::Incomplete),
         _ => Err(Error::Incomplete),
     };
-    let effects = links(g, n, DONE);
-    if effects.iter().any(|v| !versions::is_version(g, *v)) {
-        return Err(Error::Incomplete);
+    let mut roles = [None; 3];
+    let [mut checks, mut effects, mut withdrawals] = [vec![], vec![], vec![]];
+    let names = [HOLDER, TARGET, OBSERVED, CHECK, DONE, WITHDRAWN].map(|r| g.types.get(r));
+    for link in g.relation_visits(n, names) {
+        visit(link.is_some())?;
+        let Some(link) = link else {
+            continue;
+        };
+        let field = names.iter().position(|r| *r == Some(link.rel));
+        let dst = link.dst;
+        match field {
+            Some(i @ 0..=2) => {
+                if g.kind(dst) != Some(NodeKind::Token) || roles[i].replace(dst).is_some() {
+                    return Err(Error::Incomplete);
+                }
+            }
+            Some(3) => checks.push(dst),
+            Some(4) if versions::is_version(g, dst) => effects.push(dst),
+            Some(5) => withdrawals.push(dst),
+            Some(_) => return Err(Error::Incomplete),
+            None => {}
+        }
     }
-    let effect = effects.last().copied();
+    let [Some(holder), Some(target), Some(end)] = roles else {
+        return Err(Error::Incomplete);
+    };
     Ok(Some(BindingRequest {
         node: n,
-        holder: one(HOLDER)?,
-        target: one(TARGET)?,
-        end: one(OBSERVED)?,
+        holder,
+        target,
+        end,
         class: number(CLASS)?.try_into().map_err(|_| Error::Incomplete)?,
         tick: number(TICK)?,
-        checks: links(g, n, CHECK),
-        effect,
+        checks,
+        effect: effects.last().copied(),
         effects,
-        withdrawals: links(g, n, WITHDRAWN),
+        withdrawals,
     }))
 }
 
-// Only directed request fields participate in the working set. An
-// unrelated edge has no bearing on either admission or logical work.
-fn request_fields(g: &Graph, n: NodeId) -> u64 {
-    [HOLDER, TARGET, OBSERVED, CHECK, DONE, WITHDRAWN]
-        .iter()
-        .map(|rel| targets(g, n, rel).count() as u64)
-        .sum()
+fn ended(
+    g: &Graph,
+    request: &BindingRequest,
+    visit: impl FnMut() -> Result<(), Error>,
+) -> Result<bool, Error> {
+    match request.effect {
+        None => Ok(false),
+        Some(n) => Ok(versions::not_current_charged(g, n, visit)?.is_some()),
+    }
 }
 
 /// The document edge allowance bounds one edit's fan-out. The ordinary
@@ -158,33 +187,11 @@ pub(crate) fn affected(
     cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<NodeId>, Error> {
     let limit = g.scope_budgets().map_err(Error::Sequence)?.max_edges;
-    // Read only the reverse index to size the buffer. Both roles count
-    // against peak storage even when they name the same operation.
-    let incoming = || {
-        [HOLDER, TARGET]
-            .into_iter()
-            .filter_map(|name| g.types.get(name))
-            .flat_map(|r| g.incoming_sources(mention, r))
-    };
-    let budget = || Error::Sequence(StateError::Budget("binding readiness"));
-    let mut count = 0u64;
-    for _ in incoming() {
-        if cancel() {
-            return Err(Error::Cancelled);
-        }
-        count += 1;
-        if count > limit as u64 {
-            return Err(Error::Sequence(StateError::Budget("binding wake")));
-        }
-        if count > limits.max_nodes_read.saturating_sub(costs.nodes_read_bound)
-            || count > limits.max_held
-        {
-            return Err(budget());
-        }
-    }
-    if count == 0 {
+    let roles = [HOLDER, TARGET].map(|name| g.types.get(name));
+    if roles == [None, None] {
         return Ok(vec![]);
     }
+    let budget = || Error::Sequence(StateError::Budget("binding readiness"));
     let mut charged = *costs;
     let reserve = |costs: &mut crate::compose::StepCosts, nodes_read, held| {
         costs
@@ -192,76 +199,87 @@ pub(crate) fn affected(
             .then_some(())
             .ok_or_else(budget)
     };
-    // Admission precedes allocation and follows every incident request,
-    // including those whose execution has ended. A live request also
-    // needs room for its entire recorded history during resume.
-    reserve(&mut charged, count, count)?;
-    let mut requests = Vec::with_capacity(count as usize);
-    requests.extend(incoming());
-    requests.sort_unstable();
-    requests.dedup();
-    let mut fields = 0;
-    for &n in &requests {
+    let mut requests = Vec::new();
+    // A single scan for both roles. Charge even a miss. Only the
+    // matching incidence list enters scratch or the logical fan-out.
+    for source in g.incoming_visits(mention, roles) {
         if cancel() {
             return Err(Error::Cancelled);
         }
-        fields += request_fields(g, n);
-        if fields > limits.max_held - count
-            || fields
-                > limits
-                    .max_nodes_read
-                    .saturating_sub(charged.nodes_read_bound)
-        {
-            return Err(budget());
+        let keep = source.is_some();
+        let held = requests.len() + usize::from(keep);
+        if held > limit {
+            return Err(Error::Sequence(StateError::Budget("binding wake")));
+        }
+        reserve(&mut charged, 1, held as u64)?;
+        if let Some(source) = source {
+            requests.push(source);
         }
     }
-    reserve(&mut charged, fields, count + fields)?;
-    requests.retain(|&n| {
-        targets(g, n, DONE)
-            .next_back()
-            .is_none_or(|v| versions::is_current(g, v))
-    });
-    // Include the live roles' history and candidate fan-out before
-    // repointing. A changed mention adds a revision and one candidate.
-    // A chain walk holds members, visited ids and the current subset.
-    // Candidate decoding can hold both links and decoded candidates.
-    for &n in &requests {
-        let retained = count + request_fields(g, n);
-        for owner in targets(g, n, HOLDER).chain(targets(g, n, TARGET)) {
+    let count = requests.len() as u64;
+    requests.sort_unstable();
+    requests.dedup();
+    let mut fields = 0;
+    let mut live = 0;
+    for i in 0..requests.len() {
+        let n = requests[i];
+        let previous = fields;
+        let b = inspect(g, n, |keep| {
             if cancel() {
                 return Err(Error::Cancelled);
             }
+            fields += u64::from(keep);
+            reserve(&mut charged, 1, count + fields)
+        })?
+        .ok_or(Error::Incomplete)?;
+        if ended(g, &b, || {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            reserve(&mut charged, 1, count + fields)
+        })? {
+            continue;
+        }
+        requests[live] = n;
+        live += 1;
+        let retained = count + fields - previous;
+        for owner in [b.holder, b.target] {
             use crate::cycle::selection::names::IDENTITY;
             let revised = u64::from(owner == mention);
             let mut history = revised;
             if let Some(r) = g.types.get(crate::effects::state::names::STATE_OF) {
-                for _ in g.incoming_sources(owner, r) {
+                for source in g.incoming_visits(owner, [Some(r)]) {
                     if cancel() {
                         return Err(Error::Cancelled);
                     }
-                    history += 1;
-                    if history > limits.max_held {
-                        return Err(budget());
+                    history += u64::from(source.is_some());
+                    reserve(&mut charged, 1, retained + 3 * history)?;
+                }
+            }
+            // The pending edit adds one revision and one candidate.
+            let mut candidates = revised;
+            reserve(&mut charged, 2 * revised, retained + 3 * history)?;
+            if let Some(id) = g.types.get(IDENTITY) {
+                for e in g.relation_visits(owner, [Some(id)]) {
+                    if cancel() {
+                        return Err(Error::Cancelled);
+                    }
+                    reserve(&mut charged, 1, retained)?;
+                    let Some(e) = e else {
+                        continue;
+                    };
+                    for candidate in g.relation_visits(e.dst, [Some(id)]) {
+                        if cancel() {
+                            return Err(Error::Cancelled);
+                        }
+                        candidates += u64::from(candidate.is_some());
+                        reserve(&mut charged, 1, retained + 2 * candidates)?;
                     }
                 }
             }
-            let mut candidates = revised;
-            for _ in targets(g, owner, IDENTITY).flat_map(|r| targets(g, r, IDENTITY)) {
-                if cancel() {
-                    return Err(Error::Cancelled);
-                }
-                candidates += 1;
-                if candidates > limits.max_held {
-                    return Err(budget());
-                }
-            }
-            reserve(
-                &mut charged,
-                history + candidates,
-                retained + (3 * history).max(2 * candidates),
-            )?;
         }
     }
+    requests.truncate(live);
     // Release space for ended requests. The reservation above already
     // allows the original vector plus one id per request field.
     *costs = charged;
@@ -292,8 +310,25 @@ pub(crate) fn resume(
         if cancel() {
             return Err(Error::Cancelled);
         }
-        let b = binding(g, n)?.ok_or(Error::Incomplete)?;
-        if b.checks.contains(&rev) || b.effect.is_some_and(|v| !versions::is_current(g, v)) {
+        let mut retained = held;
+        let mut visit = |keep: bool| {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            retained += u64::from(keep);
+            costs
+                .reserve_within(
+                    limits,
+                    crate::cycle::Physical {
+                        nodes_read: 1,
+                        held: retained,
+                    },
+                )
+                .then_some(())
+                .ok_or(Error::Sequence(StateError::Budget("binding readiness")))
+        };
+        let b = inspect(g, n, &mut visit)?.ok_or(Error::Incomplete)?;
+        if b.checks.contains(&rev) || ended(g, &b, || visit(false))? {
             continue;
         }
         costs.applications += 1;
@@ -302,7 +337,7 @@ pub(crate) fn resume(
         let check = edge(from.clone(), CHECK, Place::Node(rev));
         use super::referents::{recorded, Referred};
         use crate::cycle::selection::EligibilityError;
-        let mut retained = held + request_fields(g, n);
+
         let mut current = |owner| {
             recorded(g, owner, &mut |node, memo| {
                 if cancel() {
@@ -315,17 +350,19 @@ pub(crate) fn resume(
                     return Err(EligibilityError::Budget);
                 }
                 let mut history = 0u64;
-                for _ in identity::dependency_history(g, node) {
+                let mut visits = 0;
+                for matches in identity::dependency_history(g, node) {
                     if cancel() {
                         return Err(EligibilityError::Cancelled);
                     }
-                    history += 1;
-                    if retained + memo + 3 * history > limits.max_held || history >= remaining {
+                    visits += 1;
+                    history += u64::from(matches);
+                    if retained + memo + 3 * history > limits.max_held || visits >= remaining {
                         return Err(EligibilityError::Budget);
                     }
                 }
                 let reads = crate::cycle::Physical {
-                    nodes_read: 1 + history,
+                    nodes_read: 1 + visits,
                     held: retained + memo + 3 * history,
                 };
                 costs
@@ -368,11 +405,11 @@ pub(crate) fn resume(
         // Changing a holder also requires withdrawing the old assertion.
         // Plan both versions before applying either.
         if let Some(old) = moved {
-            retained += reserve(g, old, retained, limits, costs)?;
+            retained += reserve(g, old, retained, limits, costs, cancel)?;
             writes = view.plan_clear(old, b.class, at(0))?;
             writes.push(edge(from.clone(), WITHDRAWN, Place::New(0)));
         }
-        reserve(g, holder, retained, limits, costs)?;
+        reserve(g, holder, retained, limits, costs, cancel)?;
         // A return to a previous holder can restate its own withdrawal at
         // the observation tick. A different operation's head never qualifies.
         let returning = moved.is_some()
@@ -421,11 +458,26 @@ fn reserve(
     held: u64,
     limits: crate::compose::StepLimits,
     costs: &mut crate::compose::StepCosts,
+    cancel: &dyn Fn() -> bool,
 ) -> Result<u64, Error> {
-    let state = g
-        .types
-        .get(crate::effects::state::names::STATE_OF)
-        .map_or(0, |r| g.incoming_sources(holder, r).count()) as u64;
+    let mut state = 0;
+    if let Some(r) = g.types.get(crate::effects::state::names::STATE_OF) {
+        for source in g.incoming_visits(holder, [Some(r)]) {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            if !costs.reserve_within(
+                limits,
+                crate::cycle::Physical {
+                    nodes_read: 1,
+                    held,
+                },
+            ) {
+                return Err(Error::Sequence(StateError::Budget("binding effect")));
+            }
+            state += u64::from(source.is_some());
+        }
+    }
     // Each state version may lead to a value. Count both endpoints.
     let footprint = 2 + 2 * state;
     if !costs.reserve_within(

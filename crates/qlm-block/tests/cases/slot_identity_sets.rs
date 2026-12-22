@@ -757,9 +757,9 @@ fn cancellation_at_every_wake_cut_preserves_both_pending_requests() {
         assert_eq!(s.document().graph().mutation_revision(), rev);
         assert!(s.replay_difference().unwrap().is_none());
         cut += 1;
-        assert!(cut < 64);
+        assert!(cut <= 125);
     }
-    assert!(cut >= 2 * before.len() + 2);
+    assert_eq!(cut, 125);
     assert!(requests(&s).iter().all(|r| r.effects.len() == 1));
     assert_eq!(s.transitions().count(), log + 1);
     assert!(s.replay_difference().unwrap().is_none());

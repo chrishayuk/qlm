@@ -162,26 +162,49 @@ impl std::fmt::Display for NotCurrentCause {
 /// Why node `n` is not current, `None` when it is ([`is_current`]). A version both retired and superseded is
 /// [`NotCurrentCause::Retired`]: its value is gone.
 pub fn not_current(g: &Graph, n: NodeId) -> Option<NotCurrentCause> {
-    // any `retired` attribute retires (its code is read elsewhere)
-    if g.kind(n).is_none() {
+    not_current_charged(g, n, || Ok::<_, std::convert::Infallible>(())).unwrap()
+}
+
+pub(super) fn not_current_charged<E>(
+    g: &Graph,
+    n: NodeId,
+    visit: impl FnMut() -> Result<(), E>,
+) -> Result<Option<NotCurrentCause>, E> {
+    Ok(if g.kind(n).is_none() {
         Some(NotCurrentCause::Absent)
     } else if crate::cycle::is_rejected(g, n) {
         Some(NotCurrentCause::Rejected)
     } else if is_retired(g, n) {
         Some(NotCurrentCause::Retired)
     } else {
-        superseded(g, n).then_some(NotCurrentCause::Superseded)
-    }
+        superseded_charged(g, n, visit)?.then_some(NotCurrentCause::Superseded)
+    })
 }
 
 /// Whether a version of `n`'s own relation, not rejected by the cycle, supersedes `n` (an incoming `version_of`).
 /// A `version_of` from any other node (a stray Goal, another holder's or another relation's version) supersedes
 /// nothing: it is not part of this relation's chain.
 fn superseded(g: &Graph, n: NodeId) -> bool {
-    (g.types.get(VERSION_OF)).is_some_and(|r| {
-        g.incoming_sources(n, r)
-            .any(|s| !crate::cycle::is_rejected(g, s) && same_relation(g, s, n))
-    })
+    superseded_charged(g, n, || Ok::<_, std::convert::Infallible>(())).unwrap()
+}
+
+fn superseded_charged<E>(
+    g: &Graph,
+    n: NodeId,
+    mut visit: impl FnMut() -> Result<(), E>,
+) -> Result<bool, E> {
+    if let Some(r) = g.types.get(VERSION_OF) {
+        for s in g.incoming_visits(n, [Some(r)]) {
+            visit()?;
+            let Some(s) = s else {
+                continue;
+            };
+            if !crate::cycle::is_rejected(g, s) && same_relation(g, s, n) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `a` and `b` are versions of one relation: the same kind, the same holders (`state_of`; none for a

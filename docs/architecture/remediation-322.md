@@ -63,6 +63,24 @@ destination nodes. Its [measurement](recount-322.md#reverse-links-and-region-com
 includes region compaction, memory and single-gap and all-prefix costs.
 These changes do not retire any additional strict policy.
 
+### DB-23 scan accounting
+
+At 0d242d5a the resumed endpoint check uses the shared eligibility walk.
+The follow-up replaces two filtered incidence passes with one ordered
+scan and decodes each request in one pass per inspection. The edit must
+revalidate it after changing the mention. A missed edge consumes a read.
+Only a retained role or field adds to the request storage bound. Check
+`misses_cost_reads_at_the_visited_endpoint_only` for the zero-match,
+last-match and off-destination cases. In the 17-ended-request control
+the bound rises from 88 to 126 reads, still 88 held values. No operation
+executes. Interrupting the two-request edit at each of 125 polls checks
+the prior costs, revision, requests, log length and reconstruction.
+
+These are local bounds on request discovery, version checks and effect
+reservation. The eligibility walk's internal filters, ordinary slot reads
+and chained wake semantics still require separate verification. There
+is no change to the document allowance or ranking.
+
 ### Proposed recount for independent review
 
 | Inventory | Guardian baseline | If accepted | Entries removed |

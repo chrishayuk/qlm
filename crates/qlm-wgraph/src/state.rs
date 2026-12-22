@@ -524,9 +524,20 @@ impl Graph {
         n: NodeId,
         types: [TypeId; N],
     ) -> impl DoubleEndedIterator<Item = &Edge> {
+        self.relation_visits(n, types.map(Some)).flatten()
+    }
+
+    /// One visit per physical edge in insertion order. Only requested
+    /// relations expose an edge. A miss carries no evidence or endpoint.
+    /// An absent relation id never matches.
+    pub fn relation_visits<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [Option<TypeId>; N],
+    ) -> impl DoubleEndedIterator<Item = Option<&Edge>> + ExactSizeIterator {
         self.out_edges(n)
             .iter()
-            .filter(move |e| types.contains(&e.rel))
+            .map(move |e| types.contains(&Some(e.rel)).then_some(e))
     }
 
     /// Every edge out of `n`, in insertion order (empty for a node not in the graph).
@@ -539,15 +550,25 @@ impl Graph {
         self.incoming_sources(n, rel).collect()
     }
 
-    /// Borrow the reverse index in insertion order without allocating the
-    /// fan-out. Callers can stop as soon as they reach their physical limit.
-    pub fn incoming_sources(&self, n: NodeId, rel: TypeId) -> impl Iterator<Item = NodeId> + '_ {
-        self.nodes
+    /// Reverse counterpart of [`Graph::relation_visits`]. Each matching
+    /// edge yields its source, including repetitions in different roles.
+    pub fn incoming_visits<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [Option<TypeId>; N],
+    ) -> impl ExactSizeIterator<Item = Option<NodeId>> + '_ {
+        let entries = self
+            .nodes
             .get(n)
-            .into_iter()
-            .flat_map(|node| &node.incoming)
-            .filter(move |&&(r, _)| r == rel)
-            .map(|&(_, s)| s)
+            .map_or(&[][..], |node| node.incoming.as_slice());
+        entries
+            .iter()
+            .map(move |&(r, s)| types.contains(&Some(r)).then_some(s))
+    }
+
+    /// Sources for one relation. This filter examines unrelated entries too.
+    pub fn incoming_sources(&self, n: NodeId, rel: TypeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.incoming_visits(n, [Some(rel)]).flatten()
     }
 
     /// The shared identity of node `n` as the computation crates see it (`Value::Ref`).

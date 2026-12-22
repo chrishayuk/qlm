@@ -291,11 +291,11 @@ fn owner(g: &Graph, r: NodeId) -> Option<NodeId> {
     (one.qualifier.is_none() && is_revision(g, r) && edges.next().is_none()).then_some(one.dst)
 }
 
-/// Storage touched by the identity validation of this dependency.
+/// Every reverse entry scanned for this dependency. Only true entries need history storage.
 /// A revision validates the history of its owner. An unrelated Entity
 /// with no identity head does not cause a scan of its slot versions.
 /// This is an upper bound for admission only. It never resolves a pin.
-pub(crate) fn dependency_history(g: &Graph, n: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+pub(crate) fn dependency_history(g: &Graph, n: NodeId) -> impl Iterator<Item = bool> + '_ {
     let at = if is_revision(g, n) {
         owner(g, n)
     } else {
@@ -307,7 +307,7 @@ pub(crate) fn dependency_history(g: &Graph, n: NodeId) -> impl Iterator<Item = N
     let rel = g.types.get(crate::effects::state::names::STATE_OF);
     at.zip(rel)
         .into_iter()
-        .flat_map(move |(at, rel)| g.incoming_sources(at, rel))
+        .flat_map(move |(at, rel)| g.incoming_visits(at, [Some(rel)]).map(|s| s.is_some()))
 }
 
 /// A pin is metadata for a dependency on its owner. Validate both ends
