@@ -48,6 +48,7 @@ fn read() -> CopyRead {
         state_row: "block.x".into(),
         evidence_row: "prediction/below".into(),
         label: "copy".into(),
+        fitted_under: super::COPY_READ_SEMANTICS.into(),
     }))
     .unwrap()
 }

@@ -52,6 +52,7 @@ fn params(m: &Model, bias: f64) -> CopyParams {
         state_row: "block.x".into(),
         evidence_row: "prediction/below".into(),
         label: "copy".into(),
+        fitted_under: qlm_block::copy_read::COPY_READ_SEMANTICS.into(),
     }
 }
 

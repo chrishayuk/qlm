@@ -53,7 +53,17 @@ pub struct CopyParams {
     /// Prefix of what the read keeps on Token nodes: rows `<label>.projection`, `<label>.address`,
     /// `<label>.running`, `<label>.gate`, and the relation `<label>.read`.
     pub label: String,
+    /// The meaning of a copy read ([`super::COPY_READ_SEMANTICS`]) that the gate was fitted under. Provenance, not
+    /// part of the content id: the read runs under the engine's meaning, and a reader compares the two. A section
+    /// that does not record it was fitted before it was recorded, under [`FITTED_BEFORE_RECORDED`].
+    pub fitted_under: String,
 }
+
+/// The meaning every copy read was fitted under before `fitted_under` was recorded (B2Y's gate, among others).
+pub const FITTED_BEFORE_RECORDED: &str = "qlm-block/copy-read/1";
+
+/// What every recorded meaning of a copy read starts with.
+const SEMANTICS_PREFIX: &str = "qlm-block/copy-read/";
 
 impl CopyParams {
     pub fn features(&self) -> usize {
@@ -62,6 +72,13 @@ impl CopyParams {
 
     /// Checks shapes and that every number is finite.
     pub fn check(&self) -> Result<(), String> {
+        let version = self.fitted_under.strip_prefix(SEMANTICS_PREFIX);
+        if !version.is_some_and(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit())) {
+            return Err(format!(
+                "copy read: fitted_under {:?} is not a copy read's meaning",
+                self.fitted_under
+            ));
+        }
         let f = self.features();
         let shapes = [
             ("mean", self.mean.len(), self.state),

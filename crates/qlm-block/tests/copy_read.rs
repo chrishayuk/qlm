@@ -60,6 +60,7 @@ fn params(x: &Value) -> CopyParams {
         state_row: "block.x".into(),
         evidence_row: "prediction/names".into(),
         label: "copy".into(),
+        fitted_under: qlm_block::copy_read::COPY_READ_SEMANTICS.into(),
     }
 }
 
@@ -261,6 +262,14 @@ fn malformed_inputs_and_model_data_are_refused() {
         },
         CopyParams {
             threshold: f64::NAN,
+            ..p.clone()
+        },
+        CopyParams {
+            fitted_under: "copy-read/2".into(),
+            ..p.clone()
+        },
+        CopyParams {
+            fitted_under: "qlm-block/copy-read/".into(),
             ..p.clone()
         },
     ] {

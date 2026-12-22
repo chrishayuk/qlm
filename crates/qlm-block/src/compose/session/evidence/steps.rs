@@ -93,7 +93,8 @@ pub(super) fn observe(
                 let unresolved: Vec<_> = r.unresolved.iter().map(|&i| nodes[i]).collect();
                 add(
                     Family::Copy,
-                    json!({"places":places,"selection":selection,"features":r.features,"unresolved":unresolved}),
+                    json!({"places":places,"selection":selection,"features":r.features,"unresolved":unresolved,
+                        "fitted_under":c.params().fitted_under,"runs_under":crate::copy_read::COPY_READ_SEMANTICS}),
                     None,
                 );
             }

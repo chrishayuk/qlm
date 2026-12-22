@@ -29,7 +29,7 @@ mod params;
 
 pub use compute::{address, mix, project, read, settle, Reading};
 pub use operator::{CopyRead, COPY_READ_SEMANTICS};
-pub use params::{CopyParams, FIXED_FEATURES};
+pub use params::{CopyParams, FITTED_BEFORE_RECORDED, FIXED_FEATURES};
 
 #[cfg(test)]
 mod identity_tests;
