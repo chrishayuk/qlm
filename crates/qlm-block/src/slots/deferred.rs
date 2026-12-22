@@ -164,6 +164,7 @@ pub(crate) fn affected(
     mention: NodeId,
     limits: crate::compose::StepLimits,
     costs: &mut crate::compose::StepCosts,
+    cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<NodeId>, Error> {
     let limit = g.scope_budgets().map_err(Error::Sequence)?.max_edges;
     // Read only the reverse index to size the buffer. Both roles count
@@ -177,11 +178,16 @@ pub(crate) fn affected(
     let budget = || Error::Sequence(StateError::Budget("binding readiness"));
     let mut count = 0u64;
     for _ in incoming() {
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
         count += 1;
         if count > limit as u64 {
             return Err(Error::Sequence(StateError::Budget("binding wake")));
         }
-        if count > limits.max_nodes_read || count > limits.max_held {
+        if count > limits.max_nodes_read.saturating_sub(costs.nodes_read_bound)
+            || count > limits.max_held
+        {
             return Err(budget());
         }
     }
@@ -191,7 +197,7 @@ pub(crate) fn affected(
     let mut charged = *costs;
     let reserve = |costs: &mut crate::compose::StepCosts, nodes_read, held| {
         costs
-            .reserve(limits, crate::cycle::Physical { nodes_read, held })
+            .reserve_within(limits, crate::cycle::Physical { nodes_read, held })
             .then_some(())
             .ok_or_else(budget)
     };
@@ -205,8 +211,16 @@ pub(crate) fn affected(
     requests.dedup();
     let mut fields = 0;
     for &n in &requests {
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
         fields += request_fields(g, n);
-        if fields > limits.max_held - count {
+        if fields > limits.max_held - count
+            || fields
+                > limits
+                    .max_nodes_read
+                    .saturating_sub(charged.nodes_read_bound)
+        {
             return Err(budget());
         }
     }
@@ -216,9 +230,51 @@ pub(crate) fn affected(
             .next_back()
             .is_none_or(|v| versions::is_current(g, v))
     });
-    // The vector keeps its original allocation until resume returns.
+    // Include the live roles' history and candidate fan-out before
+    // repointing. A changed mention adds a revision and one candidate.
+    // A chain walk holds members, visited ids and the current subset.
+    // Candidate decoding can hold both links and decoded candidates.
+    for &n in &requests {
+        let retained = count + request_fields(g, n);
+        for owner in targets(g, n, HOLDER).chain(targets(g, n, TARGET)) {
+            if cancel() {
+                return Err(Error::Cancelled);
+            }
+            use crate::cycle::selection::names::IDENTITY;
+            let revised = u64::from(owner == mention);
+            let mut history = revised;
+            if let Some(r) = g.types.get(crate::effects::state::names::STATE_OF) {
+                for _ in g.incoming_sources(owner, r) {
+                    if cancel() {
+                        return Err(Error::Cancelled);
+                    }
+                    history += 1;
+                    if history > limits.max_held {
+                        return Err(budget());
+                    }
+                }
+            }
+            let mut candidates = revised;
+            for _ in targets(g, owner, IDENTITY).flat_map(|r| targets(g, r, IDENTITY)) {
+                if cancel() {
+                    return Err(Error::Cancelled);
+                }
+                candidates += 1;
+                if candidates > limits.max_held {
+                    return Err(budget());
+                }
+            }
+            reserve(
+                &mut charged,
+                history + candidates,
+                retained + (3 * history).max(2 * candidates),
+            )?;
+        }
+    }
+    // Release space for ended requests. The reservation above already
+    // allows the original vector plus one id per request field.
     *costs = charged;
-    Ok(requests)
+    Ok(requests.into_boxed_slice().into_vec())
 }
 
 pub(crate) fn resume(
@@ -228,7 +284,11 @@ pub(crate) fn resume(
     max: usize,
     limits: crate::compose::StepLimits,
     costs: &mut crate::compose::StepCosts,
+    cancel: &dyn Fn() -> bool,
 ) -> Result<(), Error> {
+    if cancel() {
+        return Err(Error::Cancelled);
+    }
     if requests.is_empty() {
         identity::retire_pending(g, mention, PendingRole::Binding).map_err(Error::Sequence)?;
         return Ok(());
@@ -238,6 +298,9 @@ pub(crate) fn resume(
         .ok_or(Error::Incomplete)?;
     let held = requests.len() as u64;
     for n in requests {
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
         let b = binding(g, n)?.ok_or(Error::Incomplete)?;
         if b.checks.contains(&rev) || b.effect.is_some_and(|v| !versions::is_current(g, v)) {
             continue;
@@ -308,10 +371,16 @@ pub(crate) fn resume(
             new,
             [Place::Node(b.holder), Place::Node(b.target)],
         );
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
         apply_writes(g, None, &writes)?;
         let effects = 1 + u64::from(moved.is_some());
         costs.applications += effects;
         costs.work += effects;
+    }
+    if cancel() {
+        return Err(Error::Cancelled);
     }
     identity::retire_pending(g, mention, PendingRole::Binding).map_err(Error::Sequence)?;
     Ok(())
@@ -330,7 +399,7 @@ fn reserve(
         .map_or(0, |r| g.incoming_sources(holder, r).count()) as u64;
     // Each state version may lead to a value. Count both endpoints.
     let footprint = 2 + 2 * state;
-    if !costs.reserve(
+    if !costs.reserve_within(
         limits,
         crate::cycle::Physical {
             nodes_read: footprint,
@@ -401,11 +470,37 @@ mod tests {
             max_held: 128,
         };
         let mut costs = StepCosts::default();
-        let ids = affected(&g, h, limits, &mut costs).unwrap();
+        let ids = affected(&g, h, limits, &mut costs, &|| false).unwrap();
         assert_eq!(ids.len(), 1);
+        // Recheck the admission boundary with an already charged history.
+        // A single request needs its two roles, revisions and candidates.
+        let exact = costs.nodes_read_bound;
+        assert_eq!(exact, 1 + 3 + (2 + 2) + (1 + 1));
+        for remaining in [exact - 1, exact] {
+            let mut audit = StepCosts {
+                nodes_read_bound: 1000,
+                ..StepCosts::default()
+            };
+            let ceiling = StepLimits {
+                max_nodes_read: 1000 + remaining,
+                ..limits
+            };
+            let ready = affected(&g, h, ceiling, &mut audit, &|| false);
+            if remaining < exact {
+                assert!(matches!(
+                    ready,
+                    Err(Error::Sequence(StateError::Budget("binding readiness")))
+                ));
+                assert_eq!(audit.nodes_read_bound, 1000);
+                assert_eq!(audit.held_bound_peak, 0);
+            } else {
+                assert_eq!(ready.unwrap(), ids);
+                assert_eq!(audit.nodes_read_bound, 1000 + exact);
+            }
+        }
         let op = ids[0];
         let wake = |g: &mut Graph, costs: &mut StepCosts| {
-            resume(g, h, ids.clone(), 4, limits, costs).unwrap()
+            resume(g, h, ids.clone(), 4, limits, costs, &|| false).unwrap()
         };
         wake(&mut g, &mut costs);
         let first = binding(&g, op).unwrap().unwrap();
@@ -454,7 +549,9 @@ mod tests {
         let before = g.mutation_revision();
         let mut scratch = costs;
         assert!(matches!(
-            resume(&mut g, h, ids.clone(), 4, exhausted, &mut scratch),
+            resume(&mut g, h, ids.clone(), 4, exhausted, &mut scratch, &|| {
+                false
+            }),
             Err(Error::Sequence(StateError::Budget("binding effect")))
         ));
         assert_eq!(g.mutation_revision(), before);
@@ -500,13 +597,13 @@ mod tests {
         }
         let original = g.mutation_revision();
         let mut audit = StepCosts::default();
-        for (max_nodes_read, max_held) in [(16, 256), (128, 16), (128, 87), (70, 256)] {
+        for (max_nodes_read, max_held) in [(16, 256), (128, 16), (128, 87), (70, 256), (87, 256)] {
             let tight = StepLimits {
                 max_nodes_read,
                 max_held,
             };
             assert!(matches!(
-                affected(&g, h, tight, &mut audit),
+                affected(&g, h, tight, &mut audit, &|| false),
                 Err(Error::Sequence(StateError::Budget("binding readiness")))
             ));
             assert_eq!(audit, StepCosts::default());
@@ -515,7 +612,9 @@ mod tests {
             max_nodes_read: 128,
             max_held: 128,
         };
-        assert!(affected(&g, h, ample, &mut audit).unwrap().is_empty());
+        assert!(affected(&g, h, ample, &mut audit, &|| false)
+            .unwrap()
+            .is_empty());
         // 17 incident edges plus 7 original and 16*4 historical fields.
         assert_eq!((audit.nodes_read_bound, audit.held_bound_peak), (88, 88));
         assert_eq!((audit.work, audit.applications), (0, 0));

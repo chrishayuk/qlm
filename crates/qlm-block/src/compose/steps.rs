@@ -341,6 +341,20 @@ pub struct StepCosts {
 }
 
 impl StepCosts {
+    /// An edit can span multiple effects. The session gives us its
+    /// absolute read ceiling. Held scratch is a peak across effects.
+    pub(crate) fn reserve_within(
+        &mut self,
+        mut ceiling: StepLimits,
+        p: crate::cycle::Physical,
+    ) -> bool {
+        let Some(left) = ceiling.max_nodes_read.checked_sub(self.nodes_read_bound) else {
+            return false;
+        };
+        ceiling.max_nodes_read = left;
+        self.reserve(ceiling, p)
+    }
+
     /// Reserve physical capacity before an application. A refused reservation
     /// charges nothing. Logical work is accounted when it actually runs.
     pub(crate) fn reserve(&mut self, limits: StepLimits, p: crate::cycle::Physical) -> bool {

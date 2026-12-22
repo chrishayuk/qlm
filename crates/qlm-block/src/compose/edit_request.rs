@@ -74,6 +74,8 @@ pub enum GraphEditRequest {
 /// Why a graph edit was refused. Nothing was changed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphEditError {
+    /// Cancelled before committing a transition.
+    Cancelled,
     /// The node is not a Token node.
     NotAToken(NodeId),
     /// The Token is in the open sentence (a Token edit is of a completed sentence only).
@@ -155,6 +157,7 @@ impl From<EditRouteError> for GraphEditError {
 impl std::fmt::Display for GraphEditError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            GraphEditError::Cancelled => f.write_str("graph edit cancelled"),
             GraphEditError::NotAToken(n) => write!(f, "node {n} is not a Token node"),
             GraphEditError::OpenSentence { node } => write!(
                 f,
@@ -408,14 +411,32 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Applies graph edit `edit` through the logged edit route; refused, typed, with nothing changed. Its node ids are
     /// read in the epoch it names ([`EditAt`]; a bare request: the current epoch).
     pub fn apply_graph_edit(&mut self, edit: impl Into<EditAt>) -> Result<(), GraphEditError> {
+        self.apply_graph_edit_cancellable(edit, &|| false)
+    }
+
+    /// Check cancellation before the request and during binding wake-up.
+    /// A cancelled edit leaves no transition. Replay of a successful edit
+    /// reads the original request alone and has no cancellation dependency.
+    pub fn apply_graph_edit_cancellable(
+        &mut self,
+        edit: impl Into<EditAt>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), GraphEditError> {
+        if cancel() {
+            return Err(GraphEditError::Cancelled);
+        }
         let edit = self.resolve_epoch(edit.into())?;
-        self.transition(|s| s.apply_request(edit))
+        self.transition(|s| s.apply_request(edit, cancel))
     }
 
     /// Applies `edit`, one request ([`super::ComposedSession::transition`]: a refusal after the graph was changed is
     /// rolled back). A Token edit is a reconstruction ([`Self::apply_token_set`]); a mention or slot edit goes through
     /// the edit route and is committed to the log.
-    fn apply_request(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
+    fn apply_request(
+        &mut self,
+        edit: GraphEditRequest,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), GraphEditError> {
         use GraphEditError::{Control, Form, Mention, Slot};
         // the logical keys of the nodes it names, taken before anything is written: a node without one is refused
         // here, with nothing changed (the edit could not be committed to the log by key)
@@ -426,19 +447,17 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             self.document().graph().token_nodes().len(),
         );
         let at = super::slot_edit::clock(&self.document().graph()).map_err(GraphEditError::Slot)?;
-        let limits = self.position_limits(0, 0);
+        let mut limits = self.position_limits(0, 0);
         let mut costs = self.step_costs();
-        let initial = costs.nodes_read_bound;
+        limits.max_nodes_read = limits.max_nodes_read.saturating_add(costs.nodes_read_bound);
         let charge = |c: &mut super::StepCosts, held| {
-            if c.nodes_read_bound - initial >= limits.max_nodes_read
-                || !c.reserve(
-                    limits,
-                    crate::cycle::Physical {
-                        nodes_read: 1,
-                        held,
-                    },
-                )
-            {
+            if !c.reserve_within(
+                limits,
+                crate::cycle::Physical {
+                    nodes_read: 1,
+                    held,
+                },
+            ) {
                 return Err(MentionEditError::Budget);
             }
             Ok(())
@@ -465,6 +484,9 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                         .map_err(Mention);
                     };
                     let refused = |e| {
+                        if matches!(e, crate::slots::SlotWriteError::Cancelled) {
+                            return GraphEditError::Cancelled;
+                        }
                         Slot(match e {
                             crate::slots::SlotWriteError::Sequence(cause) => {
                                 SlotEditError::State(cause)
@@ -475,8 +497,9 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                             other => SlotEditError::Version(other),
                         })
                     };
-                    let requests = crate::slots::deferred::affected(g, mention, limits, &mut costs)
-                        .map_err(refused)?;
+                    let requests =
+                        crate::slots::deferred::affected(g, mention, limits, &mut costs, cancel)
+                            .map_err(refused)?;
                     let edit = repoint_charged(g, mention, to, &mut |held| {
                         charge(&mut costs, held + requests.len() as u64)
                     })
@@ -488,11 +511,9 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                         max as usize,
                         limits,
                         &mut costs,
+                        cancel,
                     )
                     .map_err(refused)?;
-                    if costs.nodes_read_bound - initial > limits.max_nodes_read {
-                        return Err(Mention(MentionEditError::Budget));
-                    }
                     Ok(edit)
                 })?;
                 self.record_costs(costs);
