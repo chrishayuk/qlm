@@ -78,9 +78,7 @@ struct Studio: View {
                     }
                     ProvenanceNote(saved:doc.checkpoint,replies:!doc.replies.isEmpty,served:engine.model)
                     content
-                    if !error.isEmpty {
-                        Text(error).foregroundStyle(.red).textSelection(.enabled).padding(8)
-                    }
+                    if !error.isEmpty { AppError(message:error) }
                     composer
                 }.frame(maxWidth:.infinity,maxHeight:.infinity).background(Color(white:0.092))
             }

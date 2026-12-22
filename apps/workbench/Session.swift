@@ -138,10 +138,10 @@ struct Frame: Codable {
     let decisions: [String]
     let predictions: [Score]
     let generatedID: Int?
-    // The pinned occurrence protocol appends END after every vocabulary entry.
+    // The first word the engine chose was END: the model ended its reply before any word.
     var selectedEnd: Bool {
-        guard let id = generatedID else { return false }
-        return predictions.indices.contains(id) && id == predictions.count - 1
+        guard let id = generatedID, predictions.indices.contains(id) else { return false }
+        return predictions[id].label == Vocabulary.endLabel
     }
     let highlights: [Int]
     let nodes: [Vertex]

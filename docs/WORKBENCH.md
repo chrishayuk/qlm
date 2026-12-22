@@ -26,7 +26,7 @@ lists the install settings and how a release is published.
 
 Every reply comes from the bundled engine, or from one you start yourself on
 this Mac, through its local HTTP API. To chat with a model of your own, choose
-its checkpoint folder under **Models** and press **Serve**, or connect under
+its checkpoint under **Models** and press **Serve in Chat**, or connect under
 **Settings → Engine** to a `qlm serve` you run on this Mac. An engine on
 another Mac needs an SSH tunnel.
 
@@ -52,7 +52,7 @@ Use the [CLI](CLI.md) to record raw distributions and generated IDs separately.
    prediction just before generation. The graph snapshot shows the state
    after the reply was written.
 4. For the reads of every token, replay checks and link removal, open
-   **Models** and load the checkpoint token by token. **Remove link**
+   **Models** and press **Inspect token by token** on the checkpoint. **Remove link**
    records the original prediction, removes one link and shows the new
    one. For a reproducible intervention with an explicit undo and replay
    check, use the [engine protocol](architecture/occurrence-acquisition.md#evaluation-boundary).

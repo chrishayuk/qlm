@@ -118,7 +118,7 @@ extension Studio {
                 SideRow(temporary ? "End Temporary" : "Temporary Chat","clock.badge.xmark") { toggleTemporary() }.disabled(locked)
             }
             SideRow("Experiments","folder") { sheet = "Experiments" }
-            SideRow("Models","cpu") { sheet = "Models" }
+            SideRow("Models","cpu") { talking = true }.disabled(locked)
             SideRow("Settings","gearshape") { sheet = "Settings" }
             ScrollView {
                 LazyVStack(alignment:.leading,spacing:3) {
@@ -180,8 +180,6 @@ extension Studio {
                 Toggle("Show execution details below answers",isOn:$showEvidence)
                 Divider()
                 EngineSettingsView()
-            } else if sheet == "Models" {
-                ServedModelPicker(engine:engine) { sheet = nil; talking = true }.disabled(locked)
             } else {
                 Button("Open saved experiment…") { sheet = nil; NSDocumentController.shared.openDocument(nil) }
                 Button("Replay this conversation") { sheet = nil; execute(nil) }.disabled(locked || doc.actions.isEmpty)

@@ -1,8 +1,11 @@
 import SwiftUI
 
-// Local sessions never enter the bundled model's notebook or replay queue.
+// The one Models page. It lists the checkpoints in the remembered folder. Each can be served to
+// Chat (restarting only Chat's engine) or inspected here token by token. Local sessions never
+// enter the notebook or its replay queue.
 struct LocalPlayground: View {
     let close: () -> Void
+    @ObservedObject private var engine = EngineServer.shared
     @AppStorage(EngineSettings.checkpointFolder) private var folder = ""
     @State private var entries: [CheckpointEntry] = []
     @State private var loaded: CheckpointEntry?
@@ -33,27 +36,25 @@ struct LocalPlayground: View {
         VStack(alignment:.leading,spacing:12) {
             HStack {
                 Button("Back",systemImage:"chevron.left",action:close).disabled(busy)
-                Text("Talk to a checkpoint").font(.title2.bold())
+                Text("Models").font(.title2.bold())
                 Spacer()
                 Text(folder.isEmpty ? "No folder chosen" : folder).font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.head).help(folder)
                 Button("Choose folder…") { picking = true }.disabled(busy)
             }
+            Text("Chat · " + engine.summary).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+            if engine.source == .remote {
+                Text("Chat uses a running engine, which serves its own model. Change it where that engine runs.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            CheckpointList(entries:entries,served:engine.model?.checkpoint,inspected:loaded,
+                           canServe:engine.source == .own,serve:{ engine.serve($0.url) },inspect:load)
+                .disabled(busy)
             HStack {
                 Picker("Context limit",selection:$budget) {
                     ForEach([64,256,1024,4096],id:\.self) { Text("\($0)").tag($0) }
-                }.fixedSize().help("Applies the next time a checkpoint loads.")
-                Menu {
-                    ForEach(entries) { entry in
-                        Button(menuTitle(entry)) { load(entry) }
-                    }
-                } label: { Text(loaded?.name ?? (entries.isEmpty ? "No checkpoints found" : "Choose checkpoint")) }
-                    .fixedSize().disabled(entries.isEmpty)
-                Button("Load newest") { if let entry = entries.first { load(entry) } }
-                    .disabled(entries.isEmpty || entries.first == loaded)
+                }.fixedSize().help("Applies the next time a checkpoint loads for inspection.")
                 if let worker {
-                    if let loaded { Button("Use in Chat") { EngineServer.shared.serve(loaded.url) }
-                        .help("Restart Chat's engine with this checkpoint. Chat and this page then run one engine each.") }
                     Button("Cold reload") { reload(worker) }
                     Button("Unload") { unload(worker) }
                 }
@@ -230,11 +231,6 @@ struct LocalPlayground: View {
                 }.frame(maxWidth:.infinity,alignment:.leading).textSelection(.enabled)
             }
         }
-    }
-
-    private func menuTitle(_ entry: CheckpointEntry) -> String {
-        let date = entry.modified.formatted(date:.abbreviated,time:.shortened)
-        return "\(entry.name) · \(entry.checkpoint.prefix(8)) · \(date) · \(entry.fitLabel)"
     }
 
     // The current checkpoint and its turns stay until the next one has loaded and been verified.
