@@ -10,7 +10,8 @@ use std::path::Path;
 /// The request field that names a composed read's fit.
 pub const TASK: &str = "task";
 
-/// Which read a composed fit acquires. Its name is the request's `task` value and the read's section name.
+/// Which read a composed fit acquires. Its name is the request's `task` value. For the clause and selected reads it is
+/// also the section's name; the reuse read's section is `occurrence_read`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {

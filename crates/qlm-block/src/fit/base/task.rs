@@ -26,7 +26,8 @@ pub enum Product {
 const PARENT: &str = "parent";
 
 impl Task {
-    /// Read the request, then read and check everything it names, before any fit.
+    /// Read the request, then, for a base fit or a recount, read and check everything it names before any fit. A
+    /// composed read's request is checked for its form only; its parent and texts are opened when its fit starts.
     pub fn new(request: &[u8], cancel: &dyn Fn() -> bool) -> Result<Self, Refusal> {
         if let Some(c) = Composed::read(request)? {
             return Ok(Self::Composed(Box::new(c)));
@@ -63,18 +64,13 @@ impl Task {
 }
 
 impl Product {
-    /// Write the checkpoint and return its id. `engine` is the digest of the running program, and `by` its entry point.
-    pub fn save(
-        &self,
-        out: &Path,
-        by: EntryPoint,
-        engine: String,
-        created: &str,
-    ) -> Result<String, Refusal> {
+    /// Write the checkpoint and return its id. `engine` is the digest of the running program. The entry point recorded
+    /// is the product's own: `qlm fit` for a base model, `qlm fit` with a parent for a recount, and the task for a
+    /// composed read; no caller can supply another.
+    pub fn save(&self, out: &Path, engine: String, created: &str) -> Result<String, Refusal> {
         match self {
-            Self::Base(f) => f.save(out, by, engine, created),
-            Self::Recount(r) => r.save(out, by, engine, created),
-            // a composed read's fit records its own entry point, the task it ran
+            Self::Base(f) => f.save(out, EntryPoint::FitCommand, engine, created),
+            Self::Recount(r) => r.save(out, EntryPoint::RecountCommand, engine, created),
             Self::Composed(c) => c.save(out, engine, created),
         }
     }

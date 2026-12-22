@@ -273,9 +273,8 @@ fn the_fit_task_saves_what_the_direct_fit_saves() {
         steps.into_inner().unwrap().into_iter().collect::<Vec<_>>(),
         ["reuse_read.gate", "reuse_read.words"]
     );
-    let by = qlm_block::sections::EntryPoint::FitCommand;
     let (a, b) = (dir.join("task"), dir.join("direct"));
-    let via_task = product.save(&a, by, "ab".repeat(32), CREATED).unwrap();
+    let via_task = product.save(&a, "ab".repeat(32), CREATED).unwrap();
     let direct = fit(r, &|| false, &|_, _| ()).unwrap();
     assert_eq!(direct.save(&b, "ab".repeat(32), CREATED).unwrap(), via_task);
     let files = |d: &Path| {

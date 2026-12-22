@@ -2,8 +2,7 @@
 //! read (the reuse, clause or selected read) over a finished one. The request file declares which, with every source,
 //! setting and budget.
 use crate::interrupt;
-use qlm_api::base::{Event, Product, Refusal, Stage, Task};
-use qlm_block::sections::EntryPoint;
+use qlm_api::base::{Event, Refusal, Stage, Task};
 use serde_json::{json, Value};
 use std::{cell::RefCell, fs, io::Write, path::Path, time::Instant};
 
@@ -109,14 +108,8 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
         log.borrow_mut().line(Stage::Corpus.name(), row);
         let observe = |stage, event| log.borrow_mut().event(stage, event);
         let fitted = task.fit(&interrupt::requested, &observe)?;
-        let by = match fitted {
-            Product::Base(_) => EntryPoint::FitCommand,
-            Product::Recount(_) => EntryPoint::RecountCommand,
-            // recorded by the task itself
-            Product::Composed(_) => EntryPoint::FitCommand,
-        };
         let report = fitted.report();
-        let id = fitted.save(out, by, engine.clone(), created)?;
+        let id = fitted.save(out, engine.clone(), created)?;
         drop(fitted);
         // the model that was written, as a later process will read it
         qlm_api::load(&out.to_string_lossy(), 1).map_err(|e| Stopped {

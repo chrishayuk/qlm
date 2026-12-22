@@ -11,13 +11,17 @@
 //! receives the weight of its unique node. The graph retains the individual token occurrences.
 mod condition;
 mod contribution;
+mod slot_fit;
 use crate::clause_read::share_out;
 use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::{form_of, Rows, Unresolved};
 use crate::occurrence::reuse::{declared, Weighted};
 use crate::occurrence::ReadError;
-pub use condition::{strengths_valid, Conditions, Predicate, Real, MAX_PREDICATES};
-pub use contribution::{Contribution, Evidence};
+pub use condition::{
+    needs_slots, predicates_valid, strengths_valid, strongest, Conditions, Predicate, Real,
+    MAX_PREDICATES,
+};
+pub use contribution::{Contribution, Evidence, Fitted, Form};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::path::WeightedPath;
@@ -25,6 +29,7 @@ use qlm_wgraph::policies::ReadAddress;
 use qlm_wgraph::Graph;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+pub use slot_fit::{SlotRefusal, SlotTable, EMBEDDING};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -62,6 +67,9 @@ pub struct SelectedRead {
     /// The outcome each form names (from the width alone).
     #[serde(skip)]
     pub rows: Arc<Rows>,
+    /// The slot fit of each outcome, from the model's own embedding: attached at load when a predicate needs it.
+    #[serde(skip)]
+    pub slots: Option<Arc<SlotTable>>,
 }
 
 impl SelectedRead {
@@ -148,6 +156,24 @@ impl SelectedRead {
             .collect())
     }
 
+    /// The row after the redistribution, with the eligible words (id, weight) it used: what the contribution and its
+    /// conditions read. Report-only callers see exactly what inference computes.
+    pub fn observe(
+        &self,
+        g: &Graph,
+        base: &[f64],
+    ) -> Result<(Vec<f64>, Vec<(u32, f64)>), ReadError> {
+        if base.len() != self.width {
+            return Err("selected read row width".into());
+        }
+        let found = self.found(g)?;
+        let beta = self.word.weight / self.word.scale;
+        let members: Vec<(usize, f64)> = (found.iter().copied())
+            .map(|(word, w)| (word as usize, beta * w.ln()))
+            .collect();
+        Ok((share_out(base, &members)?, found))
+    }
+
     /// Redistribute eligible mass, then apply the optional global contribution.
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
         self.predict_observed(g, base, |_, _| {})
@@ -161,12 +187,7 @@ impl SelectedRead {
         if base.len() != self.width {
             return Err("selected read row width".into());
         }
-        let found = self.found(g)?;
-        let beta = self.word.weight / self.word.scale;
-        let members: Vec<(usize, f64)> = (found.iter().copied())
-            .map(|(word, w)| (word as usize, beta * w.ln()))
-            .collect();
-        let mixed = share_out(base, &members)?;
+        let (mixed, found) = self.observe(g, base)?;
         if let Some(policy) = &self.contribution {
             let resolved = self.resolve(g, &mixed, &found, policy)?;
             observe(&found, Some(resolved.weight));

@@ -366,6 +366,44 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str) {
 }
 
 /// Compare two real sessions, not a projection of saved scores.
+/// Report-only: each story document's observed bits under the whole checkpoint, whatever its reads, so checkpoints
+/// with different sections (the language base, the reuse parent, a composed read) are compared on the same documents.
+fn bits(ck: &Checkpoint, args: &[String]) {
+    use rayon::prelude::*;
+    let [manifest, hash, role, skip, take, longest, threads] = args else {
+        panic!("bits CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
+    };
+    let size = |x: &str| x.parse::<usize>().unwrap();
+    let (skip, take) = (size(skip), size(take));
+    assert!(take > 0 && size(threads) > 0);
+    let sections = Sections::from_checkpoint(ck).unwrap();
+    let whole = Arm::new(ck, sections.clone(), allowance(&sections));
+    let source = (manifest.into(), hash.clone(), role.clone());
+    let all = qlm_block::fit::corpus::documents(&source, &ck.vocab, &|| false).unwrap();
+    let end = ck.vocab.len() as u32;
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(size(threads))
+        .build()
+        .unwrap();
+    let measured: Vec<_> = pool.install(|| {
+        all[skip..skip + take]
+            .par_iter()
+            .map(|doc| {
+                let n = doc.iter().map(|s| s.len() + 1).sum::<usize>();
+                assert!(n <= size(longest));
+                let mut c = whole.session(n + 1);
+                let mut bits = 0.;
+                for t in doc.iter().flat_map(|s| s.iter().copied().chain([end])) {
+                    bits -= c.next_log_probs().unwrap()[t as usize] / std::f64::consts::LN_2;
+                    c.push_unscored_from(t, Mode::Observed).unwrap();
+                }
+                json!({"n": n, "bits": bits})
+            })
+            .collect()
+    });
+    println!("{}", json!(measured));
+}
+
 fn stories(ck: &Checkpoint, args: &[String]) {
     use rayon::prelude::*;
     let [manifest, hash, role, skip, take, longest, threads] = args else {
@@ -407,6 +445,112 @@ fn stories(ck: &Checkpoint, args: &[String]) {
     println!("{}", json!(measured));
 }
 
+/// Report-only, per question: rank, probabilities, the first choice and the top competitor's ids (and whether the first
+/// choice is an eligible word), and the slot fit (from the model's own
+/// embedding) of the answer and of the strongest eligible word, on the row the selected read's conditions see. With
+/// the read's own predicates, the cell and its strength. Nothing here feeds a fit or a prediction.
+fn report(ck: &Checkpoint, text: &str, key: &str) {
+    use qlm_block::selected_read::SlotTable;
+    let sections = Sections::from_checkpoint(ck).unwrap();
+    let mut read = sections.selected.clone().unwrap();
+    read.slots = Some(std::sync::Arc::new(SlotTable::of(ck, read.width).unwrap()));
+    let writing = Arm::new(ck, without_selected(&sections), allowance(&sections));
+    let composed = Arm::new(ck, sections.clone(), allowance(&sections));
+    for q in &questions(ck, text, key) {
+        let mut w = writing.session(q.before.len() + 1);
+        let mut c = composed.session(q.before.len() + 1);
+        for &t in &q.before {
+            w.push_unscored_from(t, Mode::Observed).unwrap();
+            c.push_unscored_from(t, Mode::Observed).unwrap();
+        }
+        let input = w.next_log_probs().unwrap();
+        let g = w.document().graph();
+        let (mixed, found) = read.observe(&g, &input).unwrap();
+        let one = c.next_log_probs().unwrap();
+        let a = q.answer as usize;
+        let top = qlm_block::address::top_k(&one, 1, |i, _| i != a)[0];
+        // the composed row's first choice, whatever the answer
+        let first = qlm_block::address::top_k(&one, 1, |_, _| true)[0];
+        let mut expected = None;
+        let fit = |id: u32, e: &mut Option<Vec<f64>>| read.slot_fit(&mixed, id, e).unwrap();
+        let strongest = qlm_block::selected_read::strongest(&mixed, &found).map(|i| found[i].0);
+        let mut row = json!({"id": q.id, "kind": q.kind, "rank": 1 + one.iter().filter(|&&v| v > one[a]).count(),
+            "p": one[a].exp(), "rival": one[q.other as usize].exp(), "top": top, "top_p": one[top].exp(),
+            "eligible": found.len(), "answer_eligible": found.iter().any(|f| f.0 == q.answer),
+            "first": first, "first_eligible": found.iter().any(|f| f.0 as usize == first),
+            "answer_slot_fit": fit(q.answer, &mut expected)});
+        if let Some(s) = strongest {
+            row["strongest"] = json!(s);
+            row["strongest_slot_fit"] = json!(fit(s, &mut expected));
+        }
+        if let Some(contribution) = &read.contribution {
+            let resolved = read.resolve(&g, &mixed, &found, contribution).unwrap();
+            row["strength"] = json!(resolved.weight);
+        }
+        println!("{row}");
+    }
+}
+
+/// Report-only, over story documents: at every position where the read's resolved strength exceeds `above`, the
+/// probability left on words that are not eligible and on END, before and after the contribution, and whether the
+/// observed word was eligible. Summaries only.
+fn force(ck: &Checkpoint, args: &[String]) {
+    let [manifest, hash, role, skip, take, above] = args else {
+        panic!("force CK MANIFEST HASH ROLE SKIP TAKE ABOVE")
+    };
+    let size = |x: &str| x.parse::<usize>().unwrap();
+    let above: f64 = above.parse().unwrap();
+    let sections = Sections::from_checkpoint(ck).unwrap();
+    let read = sections.selected.clone().unwrap();
+    let contribution = read
+        .contribution
+        .clone()
+        .expect("a read with a contribution");
+    let writing = Arm::new(ck, without_selected(&sections), allowance(&sections));
+    let source = (manifest.into(), hash.clone(), role.clone());
+    let all = qlm_block::fit::corpus::documents(&source, &ck.vocab, &|| false).unwrap();
+    let end = ck.vocab.len();
+    let (mut n, mut positions, mut not_eligible) = (0usize, 0usize, 0usize);
+    let (mut rest_before, mut rest_after, mut end_before, mut end_after) = (0., 0., 0., 0.);
+    for doc in &all[size(skip)..size(skip) + size(take)] {
+        let len = doc.iter().map(|s| s.len() + 1).sum::<usize>();
+        let mut w = writing.session(len + 1);
+        for t in doc
+            .iter()
+            .flat_map(|s| s.iter().copied().chain([end as u32]))
+        {
+            let input = w.next_log_probs().unwrap();
+            positions += 1;
+            let g = w.document().graph();
+            let (mixed, found) = read.observe(&g, &input).unwrap();
+            if !found.is_empty() {
+                let resolved = read.resolve(&g, &mixed, &found, &contribution).unwrap();
+                if resolved.weight > above {
+                    let after = resolved.settle(&mixed, &found).unwrap();
+                    let outside = |row: &[f64]| {
+                        1. - found.iter().map(|f| row[f.0 as usize].exp()).sum::<f64>()
+                    };
+                    n += 1;
+                    rest_before += outside(&mixed);
+                    rest_after += outside(&after);
+                    end_before += mixed[end].exp();
+                    end_after += after[end].exp();
+                    not_eligible += usize::from(!found.iter().any(|f| f.0 == t));
+                }
+            }
+            drop(g);
+            w.push_unscored_from(t, Mode::Observed).unwrap();
+        }
+    }
+    let mean = |x: f64| if n > 0 { x / n as f64 } else { 0. };
+    println!(
+        "{}",
+        json!({"above": above, "positions": positions, "forced": n, "observed_not_eligible": not_eligible,
+            "outside_before": mean(rest_before), "outside_after": mean(rest_after),
+            "end_before": mean(end_before), "end_after": mean(end_after)})
+    );
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let [cmd, path, rest @ ..] = args.as_slice() else {
@@ -417,6 +561,9 @@ fn main() {
         ("parity",[text,lines,docs])=>parity(&ck,text,lines.parse().unwrap(),docs.parse().unwrap()),
         ("arms",[text,key,labels])=>arms(&ck,text,key,labels),
         ("stories",_)=>stories(&ck,rest),
-        _=>panic!("arms CK TEXT KEY LABELS | parity WRITER TEXT LINES DOCS | stories CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
+        ("report",[text,key])=>report(&ck,text,key),
+        ("force",_)=>force(&ck,rest),
+        ("bits",_)=>bits(&ck,rest),
+        _=>panic!("arms CK TEXT KEY LABELS | parity WRITER TEXT LINES DOCS | stories CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS | report CK TEXT KEY | force CK MANIFEST HASH ROLE SKIP TAKE ABOVE | bits CK MANIFEST HASH ROLE SKIP TAKE LONGEST THREADS")
     }
 }

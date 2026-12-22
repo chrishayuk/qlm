@@ -37,6 +37,8 @@ pub enum Predicate {
     AtMostWords { count: usize },
     /// The strongest is the word of one of the last `tokens` Tokens, in the graph's directed order.
     StrongestRecent { tokens: usize },
+    /// The strongest's slot fit ([`super::SlotTable`]) is below `below`: the base row expects another kind of word.
+    SlotFit { below: Real },
 }
 
 /// The predicates a table is indexed by and the strengths its cells name: supplied model data. The cells are fitted.
@@ -65,26 +67,47 @@ impl Conditions {
     }
 
     pub fn valid(&self) -> bool {
-        let real = |x: f64| x.is_finite() && x >= 0.;
-        strengths_valid(&self.strengths)
-            && (1..=MAX_PREDICATES).contains(&self.predicates.len())
-            && self.predicates.iter().all(|p| match *p {
-                Predicate::EligibleMass { at_least: x } | Predicate::PeakAbove { weight: x } => {
-                    real(x.0)
-                }
-                Predicate::NearBest { factor } => factor.0.is_finite() && factor.0 > 0.,
-                Predicate::AtMostWords { count } => count > 0,
-                Predicate::StrongestRecent { tokens } => tokens > 0,
-                Predicate::StrongestHasPeakWeight | Predicate::WeightsVary => true,
-            })
+        strengths_valid(&self.strengths) && predicates_valid(&self.predicates)
     }
 }
 
+/// Between one and [`MAX_PREDICATES`] predicates, each with a threshold it can be tested against.
+pub fn predicates_valid(predicates: &[Predicate]) -> bool {
+    let real = |x: f64| x.is_finite() && x >= 0.;
+    (1..=MAX_PREDICATES).contains(&predicates.len())
+        && predicates.iter().all(|p| match *p {
+            Predicate::EligibleMass { at_least: x } | Predicate::PeakAbove { weight: x } => {
+                real(x.0)
+            }
+            Predicate::NearBest { factor } => factor.0.is_finite() && factor.0 > 0.,
+            Predicate::AtMostWords { count } => count > 0,
+            Predicate::StrongestRecent { tokens } => tokens > 0,
+            Predicate::SlotFit { below } => below.0.is_finite(),
+            Predicate::StrongestHasPeakWeight | Predicate::WeightsVary => true,
+        })
+}
+
+/// The index in `found` of the eligible word with the highest score in `base`. `found` is ordered by vocabulary id,
+/// so the shared lower-index tie rule picks the lower id. None when nothing is eligible.
+pub fn strongest(base: &[f64], found: &[(u32, f64)]) -> Option<usize> {
+    let scores: Vec<_> = found.iter().map(|e| base[e.0 as usize]).collect();
+    crate::address::top_k(&scores, 1, |_, _| true)
+        .first()
+        .copied()
+}
+
+/// Whether any predicate needs the slot table.
+pub fn needs_slots(predicates: &[Predicate]) -> bool {
+    predicates
+        .iter()
+        .any(|p| matches!(p, Predicate::SlotFit { .. }))
+}
+
 impl SelectedRead {
-    /// The cell of the current state under `conditions`: bit `i` is predicate `i`. No eligible word is cell 0.
+    /// The cell of the current state under `predicates`: bit `i` is predicate `i`. No eligible word is cell 0.
     pub fn condition(
         &self,
-        conditions: &Conditions,
+        predicates: &[Predicate],
         g: &Graph,
         base: &[f64],
         found: &[(u32, f64)],
@@ -100,18 +123,16 @@ impl SelectedRead {
         if found.windows(2).any(|v| v[0].0 >= v[1].0) || base.iter().any(|v| v.is_nan()) {
             return Err("invalid conditional candidates".into());
         }
-        // Found is ordered by vocabulary ID, preserving the shared lower-index tie rule.
-        let scores: Vec<_> = found.iter().map(|e| base[e.0 as usize]).collect();
-        let order = crate::address::top_k(&scores, 1, |_, _| true);
-        let Some(&index) = order.first() else {
+        let Some(index) = strongest(base, found) else {
             return Ok(0);
         };
         let (id, w) = found[index];
         let best = base.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let mass = found.iter().map(|e| base[e.0 as usize].exp()).sum::<f64>();
         let peak = found.iter().map(|e| e.1).fold(0., f64::max);
+        let mut expected = None;
         let mut key = 0;
-        for (i, p) in conditions.predicates.iter().enumerate() {
+        for (i, p) in predicates.iter().enumerate() {
             let holds = match *p {
                 Predicate::EligibleMass { at_least } => mass >= at_least.0,
                 Predicate::NearBest { factor } => base[id as usize] >= best - factor.0.ln(),
@@ -120,10 +141,27 @@ impl SelectedRead {
                 Predicate::WeightsVary => found.iter().any(|e| e.1 != peak),
                 Predicate::AtMostWords { count } => found.len() <= count,
                 Predicate::StrongestRecent { tokens } => self.recent(g, id, tokens)?,
+                Predicate::SlotFit { below } => self.slot_fit(base, id, &mut expected)? < below.0,
             };
             key |= usize::from(holds) << i;
         }
         Ok(key)
+    }
+
+    /// Outcome `id`'s slot fit against `base`, the row's expectation computed once a position (`expected`).
+    pub fn slot_fit(
+        &self,
+        base: &[f64],
+        id: u32,
+        expected: &mut Option<Vec<f64>>,
+    ) -> Result<f64, ReadError> {
+        let table =
+            (self.slots.as_deref()).ok_or("the selected read has no slot table of its model")?;
+        if expected.is_none() {
+            *expected = Some(table.expected(base).ok_or("slot table width")?);
+        }
+        let e = expected.as_deref().unwrap_or_default();
+        Ok(table.fit(e, id as usize).ok_or("slot table row")?)
     }
 
     /// Whether word `id` is the word of one of the last `tokens` Tokens.
@@ -152,15 +190,21 @@ impl SelectedRead {
         if !c.valid() {
             return Err("invalid contribution".into());
         }
-        if let Evidence::Conditional { conditions, cells } = &c.evidence {
-            let key = self.condition(conditions, g, base, found)?;
-            Ok(Contribution {
-                evidence: Evidence::Additive,
-                weight: conditions.strengths[usize::from(cells[key])].0,
-                scale: 1.,
-            })
-        } else {
-            Ok(c.clone())
+        let additive = |weight| Contribution {
+            evidence: Evidence::Additive,
+            weight,
+            scale: 1.,
+        };
+        match &c.evidence {
+            Evidence::Conditional { conditions, cells } => {
+                let key = self.condition(&conditions.predicates, g, base, found)?;
+                Ok(additive(conditions.strengths[usize::from(cells[key])].0))
+            }
+            Evidence::Fitted(f) => {
+                let key = self.condition(&f.predicates, g, base, found)?;
+                Ok(additive(f.strength(key)))
+            }
+            Evidence::Additive => Ok(c.clone()),
         }
     }
 }
