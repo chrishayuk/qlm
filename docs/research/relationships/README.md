@@ -8,6 +8,13 @@ consequences for each. Exchange the consequences without changing the observatio
 The later read must follow the chosen occurrence. Inspect the actual operand even when
 the answers coincide. Correct spelling alone cannot distinguish a reference from a fresh lookup.
 
+## Evidence restored after review
+
+The initial documentation draft omitted the [D4 timing results](d1-d2.md#historical-d4-timing-controls),
+[reference inventory](primitive-inventory.md) and [selection controls](address-001-open.md#historical-negative-controls)
+when separating the contracts from local research files. These findings still
+apply to their original revisions. Later verification is identified separately.
+
 ## Reading order
 
 1. [Reference continuity](reference-contract.md) defines the dependency and correction tests.

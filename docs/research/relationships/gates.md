@@ -4,7 +4,7 @@ Open evidence plan, 22 December 2026. Read with the [reference contract](referen
 and [crossed cases](address-001-open.md). This clarifies claims without changing
 the [preregistration](protocol.md), [amendment](amendment-01.md) or sealed access.
 
-**Current stop is A.** Engine branch addb91ff exposes borrowed member support
+**The reviewed path stops at A.** [Member inspection](https://github.com/chrishayuk/qlm/pull/326) exposes borrowed support
 before projection. Its lifetime ends with the borrow. This improves inspection.
 No ordinary chosen-member write was established there. B–F remain unscored.
 
@@ -40,6 +40,15 @@ alone demonstrates infrastructure. Transfer requires reuse of learned behaviour.
 The freeze starts before acquisition, after general infrastructure work. A
 new engine build during the comparison requires a new baseline.
 
+
+## Independent D4 evidence
+
+On `42a37bc8`, six of 15 paired cases had ready work after late resolution.
+**All eight expected late writes were missing.** In the fully lexical case
+the complete prediction row matched despite two missing versions. See the
+[timing tables and later results](d1-d2.md#historical-d4-timing-controls).
+Replay can reproduce an omission exactly. Score graph effects independently
+of prediction and keep D4 separate from the reference handoff.
 
 ## Revision controls before joint evaluation
 

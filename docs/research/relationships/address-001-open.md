@@ -7,7 +7,7 @@ and sealed sets. No LARQL dependency. This is the first consumer check within
 
 ## Readiness finding on 22 December
 
-The reviewed main revision was `42a37bc8`. On both that revision and draft `e35cecbd`,
+On main `42a37bc8` and the reviewed [DB-67 draft](https://github.com/chrishayuk/qlm/pull/324),
 [SelectedRead::found](../../../crates/qlm-block/src/selected_read.rs#L130)
 deduplicates words per source, discards words shared across sources, and returns
 word IDs and weights. Even for a unique word, apply returns the prediction row
@@ -61,3 +61,29 @@ can distinguish a fresh lookup, report unidentifiable. No claim from accuracy al
 Advance only after all eight crossed uses match in live and cold execution and
 the causal controls pass. This establishes use on the open fixture only. It
 does not qualify learned selection, permit unsealing or change the 24-bundle rule.
+
+## Historical negative controls
+
+These open observations used the DB-67 development path with frozen MATH-005.
+Keep the exposed families outside acquisition, tuning and qualification.
+
+**Earlier selection.** On 32 duplicate-count prompts, exchanging active
+Selects weights changed all 32 distributions and 16 top tokens. In independent
+sessions, after generating one unedited greedy token, exchanging those same
+weights on the previous Token changed **0/32** next distributions. The probe
+checked the applied edges, exact restoration and replay. Two processes produced
+identical summaries. The generated tokens missed the requested counts. This
+bounds the immediate effect of a late edit. It cannot exclude earlier capture,
+a later consumer or fresh addressing.
+
+**Same-clause twins.** On four repeated-word prompts, detaching either twin
+alone preserved the projection and row. Detaching both changed all four rows.
+After one fixed observed token, removing historical Selects changed **0/4**
+rows and removing current Selects changed **4/4**. Two runs repeated the same
+four cases. Neither twin was established as the chosen operand.
+
+**Separate clauses.** All 16 endpoints survived across eight prompts. The
+queried source ranked higher in all eight. Both distinct forms entered in
+four mixed cases. No shared target form entered in the four equal cases.
+The [primitive inventory](primitive-inventory.md) identifies the missing
+producer write. These controls cannot earn downstream or cold handoff credit.
