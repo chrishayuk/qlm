@@ -39,7 +39,25 @@ fn missing_word_start_cannot_shift_the_next_push() {
 fn failed_row_only_transition_restores_the_type_table() {
     let mut s = session();
     let before = s.log.clone();
+    let prior = crate::compose::StepCosts {
+        applications: 5,
+        work: 12,
+        nodes_read_bound: 13,
+        held_bound_peak: 6,
+    };
+    s.record_costs(prior);
     let result: Result<(), &str> = s.transition(|s| {
+        let mut paid = s.step_costs();
+        assert!(paid.reserve(
+            s.position_limits(0, 1),
+            crate::cycle::Physical {
+                nodes_read: 7,
+                held: 9
+            }
+        ));
+        paid.applications += 1;
+        paid.work += 3;
+        s.record_costs(paid);
         let mut g = s.doc.graph_mut();
         let token = g.token_nodes()[0];
         let ty = g.declare_dense("test.observer", 1).unwrap();
@@ -47,6 +65,7 @@ fn failed_row_only_transition_restores_the_type_table() {
         Err("observer failed")
     });
     assert_eq!(result, Err("observer failed"));
+    assert_eq!(s.step_costs(), prior);
     assert!(s.doc.graph().types.get("test.observer").is_none());
     assert_eq!(s.log, before);
     assert_eq!(s.replay_difference().unwrap(), None);

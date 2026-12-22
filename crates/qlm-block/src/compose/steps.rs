@@ -346,6 +346,26 @@ pub struct StepCosts {
 }
 
 impl StepCosts {
+    /// Admission for a distribution operator, whether reading a row or
+    /// settling a word. Limits are per operator. Only committed costs
+    /// accumulate across requests.
+    pub(super) fn admit(
+        &mut self,
+        g: &Graph,
+        name: &str,
+        op: &dyn Operator,
+        limits: StepLimits,
+    ) -> Result<(), String> {
+        let p = op.physical(g);
+        if self.reserve(limits, p) {
+            return Ok(());
+        }
+        Err(format!(
+            "step '{name}' would read {} nodes and hold {} values; the session allows {} and {}",
+            p.nodes_read, p.held, limits.max_nodes_read, limits.max_held
+        ))
+    }
+
     /// An edit can span multiple effects. The session gives us its
     /// absolute read ceiling. Held scratch is a peak across effects.
     pub(crate) fn reserve_within(
@@ -366,7 +386,10 @@ impl StepCosts {
         if p.nodes_read > limits.max_nodes_read || p.held > limits.max_held {
             return false;
         }
-        self.nodes_read_bound += p.nodes_read;
+        let Some(total) = self.nodes_read_bound.checked_add(p.nodes_read) else {
+            return false;
+        };
+        self.nodes_read_bound = total;
         self.held_bound_peak = self.held_bound_peak.max(p.held);
         true
     }
@@ -581,13 +604,7 @@ fn run_chain(
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     // physical bounds first: nothing is written for a step that would traverse or hold more than allowed
     for s in &chain {
-        let p = s.op.physical(g);
-        if !costs.reserve(limits, p) {
-            return Err(format!(
-                "step '{}' would read {} nodes and hold {} values; the session allows {} and {}",
-                s.name, p.nodes_read, p.held, limits.max_nodes_read, limits.max_held
-            ));
-        }
+        costs.admit(g, s.name, s.op, limits)?;
     }
     prepare(g, &chain, rows)?;
     // each step's input type has the width of what reaches it, its output type the width its operator gives
@@ -727,8 +744,16 @@ pub fn settle(
     steps: &[&PlacedStep],
     rows: &[(String, Vec<f64>)],
     word: u32,
+    (limits, costs): (StepLimits, &mut StepCosts),
 ) -> Result<Vec<crate::cycle::Settlement>, String> {
-    let all: Vec<DistributionStep<'_>> = (steps.iter())
+    // Admit the entire group before preparing the first position.
+    // Operators without a Token effect have no settlement to charge.
+    let mut staged = *costs;
+    let participating = steps.iter().copied().filter(|s| settles(s));
+    for step in participating.clone() {
+        staged.admit(g, &step.name, step.op.operator(), limits)?;
+    }
+    let all: Vec<DistributionStep<'_>> = participating
         .map(|s| DistributionStep {
             name: &s.name,
             from: &s.from,
@@ -736,6 +761,9 @@ pub fn settle(
             op: s.op.operator(),
         })
         .collect();
+    if all.is_empty() {
+        return Ok(vec![]);
+    }
     prepare(g, &all, rows)?;
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     for (name, row) in rows {
@@ -766,6 +794,9 @@ pub fn settle(
         Ok(out)
     })();
     g.discard_region(&region).map_err(e)?;
+    if result.is_ok() {
+        *costs = staged;
+    }
     result
 }
 

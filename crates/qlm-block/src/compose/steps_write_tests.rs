@@ -187,3 +187,92 @@ fn a_late_budget_refusal_leaves_nothing() {
         g.types.get(MARK).is_none() && g.types.get(LINK).is_none() && g.types.get(ROW).is_none()
     );
 }
+
+#[test]
+fn settlement_admits_each_writer_before_preparation_and_debits_only_success() {
+    use super::{settle, Operator, PlacedStep, StepCosts, StepLimits, StepOperator};
+    use crate::cycle::{Output, Physical};
+    use std::sync::Arc;
+
+    struct Writer(u64);
+    impl Operator for Writer {
+        fn content(&self) -> qlm_program::capability::Id {
+            qlm_program::template::ContentHasher::new("test/settle").finish()
+        }
+        fn apply(&self, _: &Graph, _: usize, _: usize, _: &[f64]) -> Result<Output, String> {
+            panic!("settlement does not require prediction")
+        }
+        fn work(&self) -> u64 {
+            0
+        }
+        fn token_room(&self) -> (usize, usize) {
+            (0, usize::from(self.0 != 0))
+        }
+        fn physical(&self, _: &Graph) -> Physical {
+            assert_ne!(self.0, 0, "no charge for a nonwriter");
+            Physical {
+                nodes_read: self.0,
+                held: self.0 + 2,
+            }
+        }
+        fn settle(&self, _: &Graph, _: usize, _: u32) -> Result<Option<Settlement>, String> {
+            assert_ne!(self.0, 0);
+            Ok(Some(first()))
+        }
+    }
+    let step = |n| PlacedStep {
+        name: format!("writer{n}"),
+        from: "x".into(),
+        to: "y".into(),
+        op: StepOperator::Other(Arc::new(Writer(n))),
+        rows: true,
+        reads: vec![],
+    };
+    let order = [step(3), step(0), step(5)];
+    let (mut g, _) = graph();
+    let rev = g.mutation_revision();
+    let before = StepCosts {
+        nodes_read_bound: 1000,
+        held_bound_peak: 6,
+        ..Default::default()
+    };
+    let mut costs = before;
+    let run =
+        |g: &mut Graph, costs: &mut StepCosts, steps: &[&PlacedStep], max_nodes_read, max_held| {
+            settle(
+                g,
+                &order,
+                steps,
+                &[("extra".into(), vec![1.])],
+                2,
+                (
+                    StepLimits {
+                        max_nodes_read,
+                        max_held,
+                    },
+                    costs,
+                ),
+            )
+        };
+    assert!(run(&mut g, &mut costs, &[&order[1]], 0, 0)
+        .unwrap()
+        .is_empty());
+    let writers = order.iter().collect::<Vec<_>>();
+    for (reads, held) in [(4, 7), (5, 6)] {
+        let err = run(&mut g, &mut costs, &writers, reads, held).unwrap_err();
+        assert!(err.contains("writer5"), "{err}");
+        assert_eq!(costs, before);
+        assert_eq!(g.mutation_revision(), rev);
+        assert!(g.types.get("extra").is_none());
+    }
+    assert_eq!(run(&mut g, &mut costs, &writers, 5, 7).unwrap().len(), 2);
+    assert_eq!(
+        costs,
+        StepCosts {
+            nodes_read_bound: 1008,
+            held_bound_peak: 7,
+            ..before
+        }
+    );
+    assert_eq!(g.open_regions(), 0);
+}

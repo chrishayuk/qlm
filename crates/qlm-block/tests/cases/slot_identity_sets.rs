@@ -1031,3 +1031,66 @@ fn immediate_and_resumed_bindings_pin_the_same_roles_and_change_the_read() {
         assert_eq!(s.replay_difference().unwrap(), None);
     }
 }
+
+#[test]
+fn direct_settlement_checks_the_same_allowance_even_without_prediction() {
+    let m = model();
+    let mut cfg = slot_config(&m, BESIDE);
+    cfg.top.clear();
+    let mut inputs = data(&m);
+    inputs.numeric = None;
+    inputs.words = None;
+    let c = Composition::new(cfg, inputs, m.v1()).unwrap();
+    let words = text(&m);
+    let start = |calls: usize| {
+        let mut s = c.session(m.clone(), Policy::Threshold, 200).unwrap();
+        for &w in &words[..8] {
+            s.push_unscored(w).unwrap();
+        }
+        for _ in 0..calls {
+            s.next_log_probs().unwrap();
+        }
+        s
+    };
+    let mut control = start(0);
+    control.push_unscored(words[8]).unwrap();
+    let expected = control.next_log_probs().unwrap();
+    for calls in 0..=2 {
+        let mut s = start(calls);
+        let original = s.allowance();
+        let mut low = original;
+        low.nodes_per_token = 0;
+        let graph = s.document().graph().clone();
+        let before = s.step_costs();
+        let log = s.transitions().count();
+        s = s.with_allowance(low);
+        let err = s.push_unscored(words[8]).unwrap_err();
+        assert!(err.contains("would read"), "{err}");
+        assert!(!s.broken());
+        assert_eq!(s.pushed(), 8);
+        assert_eq!(s.transitions().count(), log);
+        assert_eq!(s.step_costs(), before);
+        assert_eq!(
+            s.document().graph().mutation_revision(),
+            graph.mutation_revision()
+        );
+        assert!(s
+            .document()
+            .graph()
+            .first_difference(&graph, &|_| false)
+            .is_none());
+        s = s.with_allowance(original);
+        assert!(s.replay_difference().unwrap().is_none());
+        s.push_unscored(words[8]).unwrap();
+        let after = s.step_costs();
+        let expected_reads = graph.token_nodes().len() + graph.entity_count();
+        assert_eq!(
+            after.nodes_read_bound - before.nodes_read_bound,
+            expected_reads as u64
+        );
+        assert_eq!(after.work, before.work);
+        assert_eq!(after.applications, before.applications);
+        assert_eq!(s.next_log_probs().unwrap(), expected);
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}

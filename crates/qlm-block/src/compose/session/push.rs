@@ -73,7 +73,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     if tok == v.eow_id() && !empty {
                         // the base story session cannot be asked while the word's region is open: it was
                         // asked at SPELL, and nothing outside the region has changed since
-                        return open.room.clone();
+                        open.room.clone()?;
+                        return self.check_graph_settlement();
                     } else if v.char_symbol(tok).is_some() {
                         None
                     } else {
@@ -97,9 +98,30 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             }
         };
         match base_tok {
-            Some(b) => (self.base.check_push(b as usize)).map_err(|e| e.to_string()),
+            Some(b) => {
+                self.base
+                    .check_push(b as usize)
+                    .map_err(|e| e.to_string())?;
+                self.check_graph_settlement()
+            }
             None => Ok(()),
         }
+    }
+
+    /// A caller can lower the allowance below that of an already
+    /// committed prefix. Refuse a graph-only settlement before the push
+    /// would need to replay that prefix under the smaller allowance.
+    /// This probe charges nothing. Settlement admits the live graph.
+    fn check_graph_settlement(&self) -> Result<(), String> {
+        let g = self.doc.graph();
+        let limits = self.position_limits(0, self.base.model().v1() as u64);
+        let mut probe = self.step_costs();
+        for step in &self.order[..self.below] {
+            if !step.rows && crate::compose::steps::settles(step) {
+                probe.admit(&g, &step.name, step.op.operator(), limits)?;
+            }
+        }
+        Ok(())
     }
 
     /// Push an id without scoring it (a prompt). A refused id (outside the vocabulary, past the
@@ -185,27 +207,41 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             self.written = Default::default();
             // (the steps that read the position's rows first, in order; then those that read the graph alone)
             let with_rows = |s: &&PlacedStep| s.rows;
-            let settled =
-                match (self.order.iter().filter(with_rows)).any(crate::compose::steps::settles) {
-                    true => {
-                        self.stack_log_probs()?;
-                        let rows = self.pending_rows();
-                        let steps: Vec<&PlacedStep> = self.order.iter().filter(with_rows).collect();
-                        let g = &mut self.doc.graph_mut();
-                        crate::compose::steps::settle(g, &self.order, &steps, &rows, b)?
-                    }
-                    false => Vec::new(),
-                };
-            let mut settled = settled;
+            let needs_rows = self
+                .order
+                .iter()
+                .filter(with_rows)
+                .any(crate::compose::steps::settles);
+            if needs_rows {
+                self.stack_log_probs()?;
+            }
+            let mut costs = self.step_costs();
+            let width = self.base.model().v1() as u64;
+            let mut settled = Vec::new();
+            if needs_rows {
+                let rows = self.pending_rows();
+                let limits =
+                    self.position_limits(rows.iter().map(|r| r.1.len() as u64).sum(), width);
+                let steps: Vec<&PlacedStep> = self.order.iter().filter(with_rows).collect();
+                settled = crate::compose::steps::settle(
+                    &mut self.doc.graph_mut(),
+                    &self.order,
+                    &steps,
+                    &rows,
+                    b,
+                    (limits, &mut costs),
+                )?;
+            }
+            let limits = self.position_limits(0, width);
             for step in self.order[..self.below].iter().filter(|s| !s.rows) {
                 if crate::compose::steps::settles(step) {
-                    let g = &mut self.doc.graph_mut();
                     settled.extend(crate::compose::steps::settle(
-                        g,
+                        &mut self.doc.graph_mut(),
                         &self.order,
                         &[step],
                         &[],
                         b,
+                        (limits, &mut costs),
                     )?);
                 }
             }
@@ -221,6 +257,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     .ok_or("a pushed word has no Token node")?;
                 self.written = crate::compose::steps::write(&mut g, token, &settled)?;
             }
+            self.record_costs(costs);
             self.forget_position();
         }
         self.incomplete = false;

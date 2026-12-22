@@ -217,6 +217,37 @@ including the map. Check settlement directly without a preceding
 prediction and exercise atomic refusal, cancellation and retry before
 closing it. LI-12 and the policy counts are unchanged.
 
+### Distribution settlement admission
+
+The previous graph-only path could complete a push under an allowance
+which refused reading the same position. The regression
+`direct_settlement_checks_the_same_allowance_even_without_prediction`
+accepted that push before the correction. It now requires refusal before
+mutation with zero, one and two predictions, then checks retry, row and
+replay equality. Keeping the prefix and lowering the allowance matters.
+Replaying that prefix under a reduced limit cannot substitute for the
+preflight.
+
+The distribution chain and the settling operators both reserve their
+physical declarations with `StepCosts::admit`. The limits apply to each
+operator. A group must fit before graph preparation. A nonwriter does
+no settlement work. Only a successful push posts settlement charges.
+The test with two writers and a nonwriter checks one-short traversal
+and scratch limits at the last writer, unchanged prior costs and exact
+admission with 1,000 earlier reads. A separate row-only refusal test
+caught rollback retaining a failed request's charges. Rollback now
+restores all four counters from before the request.
+
+Physical accounting changes intentionally. Each committed distribution
+settlement adds its operator's declared reads and updates the held peak.
+It contributes no extra prediction applications or prediction work.
+Compare both counters explicitly when replaying old traces. This covers
+the distribution steps in `steps::settle`. It does not measure the
+separate open-word spelling transition. Nested eligibility debits, path
+scratch, preparation allocations, cancellation within an ordinary walk
+and tighter limits for a previously admitted row-backed prefix remain
+open. No allowance coefficient or policy count changed.
+
 ### Proposed recount for independent review
 
 | Inventory | Guardian baseline | If accepted | Entries removed |
