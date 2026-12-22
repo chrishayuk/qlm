@@ -69,7 +69,7 @@ use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
 pub(crate) use reduction::{
-    add_dense, log_linear, normalise_log, normalise_masked, normalise_with_prior, Reduction,
+    add_dense, normalise_log, normalise_masked, normalise_with_prior, Reduction,
 };
 pub(crate) use two_step::{log_shares, Branches};
 
@@ -171,13 +171,13 @@ impl Scale {
     }
 }
 
-/// What a read family proposes at a position: made only by [`ReadProposal::new`], which refuses a gate that is not
+/// What a read family proposes at a position: checked on construction, which refuses a gate that is not
 /// finite. A family with no reading at all (no answers, no values, no continuation counts) proposes nothing (None); a
 /// proposal whose weights are empty is decided by the selection's [`Empty`] policy.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ReadProposal {
+pub struct ReadProposal<W = Vec<(usize, f64)>> {
     gate: f64,
-    weights: Vec<(usize, f64)>,
+    weights: W,
     scale: Scale,
 }
 
@@ -189,14 +189,7 @@ impl ReadProposal {
         weights: Vec<(usize, f64)>,
         scale: Scale,
     ) -> Result<Self, SelectionError> {
-        if !gate.is_finite() {
-            return Err(SelectionError::Gate { gate });
-        }
-        Ok(ReadProposal {
-            gate,
-            weights,
-            scale,
-        })
+        Self::ordered(gate, weights, scale)
     }
     /// The read's weight in the mixture.
     pub fn gate(&self) -> f64 {
@@ -205,6 +198,21 @@ impl ReadProposal {
     /// (outcome, weight), in the order the additions are made.
     pub fn weights(&self) -> &[(usize, f64)] {
         &self.weights
+    }
+}
+
+impl<W> ReadProposal<W> {
+    // An owned proposal and a borrowed stream have the same admission
+    // contract. Dense terms need no parallel list of vocabulary ids.
+    pub(crate) fn ordered(gate: f64, weights: W, scale: Scale) -> Result<Self, SelectionError> {
+        if !gate.is_finite() {
+            return Err(SelectionError::Gate { gate });
+        }
+        Ok(ReadProposal {
+            gate,
+            weights,
+            scale,
+        })
     }
 }
 
@@ -239,23 +247,26 @@ impl std::fmt::Display for SelectionError {
 /// What an open proposal with no weights does (model data, as its checkpoints were qualified).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Empty {
-    /// It does not apply: the row is left as it is.
+    /// Leave the row as it is.
     Skip,
-    /// It applies: the row is scaled by 1 − g and nothing is added.
+    /// Apply the base transformation with no additions. Probability
+    /// mixtures scale by 1 − g. Log scores still normalise the row.
     Scale,
 }
 
 impl std::error::Error for SelectionError {}
 
-/// The model data of one read's decision.
+/// Model data for admitting an ordered proposal. The floor is in the
+/// row's units. Probability additions use [`Floor`] after addition.
+/// Log scores use an optional lower bound before scaling the input row.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Selection {
+pub struct Selection<F = Floor> {
     pub opens: Opens,
-    pub floor: Floor,
+    pub floor: F,
     pub empty: Empty,
 }
 
-impl Selection {
+impl<F> Selection<F> {
     /// Whether a read with gate `gate` is considered at all, before its weights exist (the numeric read decides
     /// whether to run its derivations here): the gate test of [`Self::applies`] alone. A gate that is not finite is
     /// refused.
@@ -269,9 +280,15 @@ impl Selection {
     /// Whether `p` applies: its gate opens, and it has weights or the selection scales on none ([`Empty`]). The one
     /// test of whether a read applies.
     pub fn applies(&self, p: &ReadProposal) -> bool {
-        self.opens.at(p.gate) && (!p.weights.is_empty() || self.empty == Empty::Scale)
+        self.admits(p.gate, || p.weights.is_empty())
     }
 
+    fn admits(&self, gate: f64, is_empty: impl FnOnce() -> bool) -> bool {
+        self.opens.at(gate) && (self.empty == Empty::Scale || !is_empty())
+    }
+}
+
+impl Selection {
     /// The read's weight after an id whose probability below the read was `p_tok` and under the read `mass`: the
     /// Bayes update of this selection's mixture, `g·mass / ((1 − g)·p_tok + g·mass)`. None where the gate does not
     /// open, the read gave the id no mass, or the mixture gave it none: the read leaves the mixture.

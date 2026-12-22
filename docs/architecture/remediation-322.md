@@ -152,6 +152,32 @@ arithmetic, reducing loop counts, or recording extra witnesses.
 | 7 | Clause | A distribution over clauses. Inference writes links. Its old word redistribution survives in test-only comparisons. Keep graph and consumption controls separate. |
 | 8 | Selected | Member redistribution then optional global evidence. Compare each intermediate row and the final probability. |
 
+### B2.1/2/5/8 application and admission (DB-65)
+
+The parent `adab8b4d` had a log-linear function for exact, mask and
+selected terms and a separate floor, scaling and reduction sequence for
+evidence. The mask and selected readers each decided whether to bypass
+application. Those two bypasses and both application sequences are gone.
+All four now submit ordered terms to `Selection::scores`. Probability
+mixtures and log scores use the same proposal construction, admission
+and strength scaling. They retain their respective units and floor stages.
+
+| Offer | Gate and empty case | Terms and reduction |
+|---|---|---|
+| Exact log-linear | Always, including zero or negative strength | Floor the memory probabilities before taking logs. Record every term. |
+| Mask | Closed before the configured END. An open empty mask normalises. | Only marked IDs contribute. Reporting and prediction use the same activation test. |
+| Evidence | Always | Clear the requested terms. Floor input logs before scaling. Keep running log-add order. |
+| Selected additive | Positive strength and nonempty members | Keep ordered unique IDs. Closed and empty offers preserve the parent bits. |
+
+The integration tests in `crates/qlm-block/tests/evidence_read.rs`
+compare direct formulas for the prior applications, including 32 seen
+patterns, empty sets, cleared and extended rows and a case where the
+two orders differ in bits. The reduction tests require no iteration or
+attribution for a closed gate and ordered attribution for repeated IDs.
+This removes independent application code. The strict inventory still
+counts eight policies pending independent review of their remaining
+semantic differences and frozen parity.
+
 ## B3. Copy and reuse
 
 | ID | Source | What is still distinct |
@@ -196,7 +222,7 @@ independent assessment.
 
 | Register | Implementation to retire | What must survive |
 |---|---|---|
-| DB-65 and DB-68, B2.1/2/5/8 | Independent application of exact-memory terms, mask offsets, evidence clearing and selected contributions | One ordered offer and admission path. Preserve input floors, activation, untouched outcomes, extension rows and attribution. Evidence currently uses a running log-add normaliser. Replacing that order with a max shift needs exact proof. B2.1/2/8 already share log-linear reduction, which alone earns no retirement. |
+| DB-65 and DB-68, B2.1/2/5/8 | Source-specific proposal construction and two summation orders after shared log-score admission | Verify matching intermediate terms, attributed evidence and final rows under edits and replay. Preserve both summation orders wherever switching order changes bits. |
 | DB-65, B2.3/4/6/7 | Private decisions about collision mass, class retention, set odds and links | Spell collisions sum probabilities. Story classes preserve their totals. Reuse moves mass between sets. Clause links must remain available before the word read. Keep each constraint explicit until one contract replaces the separate applications with exact observations. |
 | DB-67 and DB-73, B3.1/4 | Independent traversal for copy and reuse | The stored relation supplies both projections. Retain causal tests for detached forms, END and distinct followers, and measure peak space, preparation and every prefix. The projections still differ in admission and scoring. |
 | DB-62 and the exit in `occurrence/form.rs`, B3.3 and B5.10 | Short-document rule interpreter, search and mask | A single relation-following read must pass the original WRRU cases at document length. Workbench checkpoint `072b4119` exercises Rules version 1 with 64 tokens. The nine frozen Reuse version 3 configurations cover 4096 tokens. Delivery reports two with explicit run limits. Neither panel substitutes for the other. |

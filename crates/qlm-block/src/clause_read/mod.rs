@@ -25,7 +25,7 @@ pub use evidence::Evidence;
 pub use write::{CUTS_SUPPLIED, MEMBER, READ_MADE, SELECTS};
 
 use crate::compose::StepAllowance;
-use crate::cycle::selection::log_linear;
+use crate::cycle::selection::Reduction;
 use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::Rows;
 use crate::occurrence::reuse::{declared, terms, total, Weighted};
@@ -179,7 +179,8 @@ impl ClauseRead {
     /// The log probability of each clause (step 1).
     pub fn choose(&self, found: &Reading) -> Result<Vec<f64>, ReadError> {
         let scores = found.values.iter().map(|v| total(&self.clause, v));
-        log_linear(scores.collect(), 1., 1., [], |_, _| {})
+        Reduction::LogScore
+            .apply(scores.collect(), [], None)
             .ok_or(ReadError::Invalid("the clause scores leave no mass"))
     }
 

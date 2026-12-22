@@ -464,3 +464,104 @@ fn a_state_read_stands_alone_and_its_precision_is_model_data() {
     bad.scale.pop();
     assert!(bad.check().is_err());
 }
+
+// Compare each application to its original arithmetic in outcome order.
+// Use an unnormalised parent to distinguish a closed gate from an open
+// proposal with no contributions.
+#[test]
+fn admitted_score_terms_preserve_floor_order_and_unaddressed_outcomes() {
+    use qlm_block::{
+        mix::{log_add_exp, log_linear},
+        selected_read::Contribution,
+        MaskTerm,
+    };
+    use qlm_wgraph::linalg::logsumexp;
+    let bits = |row: &[f64]| row.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let normal = |row: &[f64]| {
+        let z = logsumexp(row);
+        row.iter().map(|&x| x - z).collect::<Vec<_>>()
+    };
+    let base = [-0., -4.2, -0.9, -19., -2.8];
+    let mut mask = MaskTerm {
+        mask: vec![false, true, false, true, false],
+        g_unseen: 0.25,
+        g_seen: 1.5,
+        after_end: Some(4),
+    };
+    for pattern in 0..32 {
+        let seen = (0..5).map(|i| pattern & (1 << i) != 0).collect::<Vec<_>>();
+        let mut expected = base;
+        let mut support = vec![];
+        for i in [1usize, 3] {
+            let term = if seen[i] { 1.5 } else { 0.25 };
+            expected[i] += term;
+            support.push((i as u32, term));
+        }
+        let actual = mask.apply(&base, &seen).unwrap();
+        let gated = Contribution::additive(f64::from(u8::from(seen[4])))
+            .settle(&base, &support)
+            .unwrap();
+        let row = if seen[4] {
+            normal(&expected)
+        } else {
+            base.to_vec()
+        };
+        assert_eq!(bits(&actual), bits(&row));
+        assert_eq!(bits(&gated), bits(&row));
+    }
+    mask.mask.fill(false);
+    assert_eq!(
+        bits(&mask.apply(&base, &[true; 5]).unwrap()),
+        bits(&normal(&base))
+    );
+    assert_eq!(
+        bits(&Contribution::additive(2.).settle(&base, &[]).unwrap()),
+        bits(&base)
+    );
+    let p = [0., 0.2, 0.5, 0.1, 0.2];
+    for strength in [-1.25, 0., 0.87] {
+        let row = base
+            .iter()
+            .zip(p)
+            .map(|(x, y)| x * 1.2 + strength * f64::max(y, 1e-18).ln())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            bits(&log_linear(&base, &p, 1.2, strength, 1e-18).unwrap()),
+            bits(&normal(&row))
+        );
+    }
+    let mut params = params(&fixture());
+    params.cleared = vec![0, 1, 0];
+    let evidence = (0..params.words)
+        .map(|i| i as f64 * 0.087 - 0.45)
+        .collect::<Vec<_>>();
+    let lp = base
+        .into_iter()
+        .cycle()
+        .take(params.words + 3)
+        .collect::<Vec<_>>();
+    let mut distinguishes_order = false;
+    for scale in [-0.3, 0., 0.6, 1.25] {
+        for floor in [None, Some(-3.), Some(-0.25)] {
+            params.scale = scale;
+            params.floor = floor;
+            let mut expected = lp
+                .iter()
+                .map(|&x| floor.map_or(x, |f| x.max(f)) * (1. + scale))
+                .collect::<Vec<_>>();
+            for (i, &v) in evidence.iter().enumerate() {
+                expected[i] += if i < 2 { 0. } else { v };
+            }
+            let z = expected.iter().copied().reduce(log_add_exp).unwrap();
+            distinguishes_order |= z.to_bits() != logsumexp(&expected).to_bits();
+            for x in &mut expected {
+                *x -= z;
+            }
+            assert_eq!(
+                bits(&mix(&params, &lp, evidence.clone()).unwrap()),
+                bits(&expected)
+            );
+        }
+    }
+    assert!(distinguishes_order);
+}

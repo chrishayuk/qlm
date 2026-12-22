@@ -4,30 +4,57 @@
 use crate::mix::{log_add_exp, Floor};
 use qlm_wgraph::linalg::{logsumexp, softmax, Total};
 
-/// A log-linear choice over the complete outcome row. Each addressed
-/// term is in log-score units before scaling. Keep contribution order
-/// and record exactly what was added, including dense zero terms.
-pub(crate) fn log_linear(
-    mut row: Vec<f64>,
-    base_weight: f64,
-    strength: f64,
-    terms: impl IntoIterator<Item = (usize, f64)>,
-    record: impl FnMut(f64, f64),
-) -> Option<Vec<f64>> {
-    if !base_weight.is_finite() || !strength.is_finite() {
-        return None;
-    }
-    if base_weight != 1. {
-        for x in &mut row {
-            *x *= base_weight;
+use super::{Empty, Opens, ReadProposal, Selection};
+
+impl Selection<Option<f64>> {
+    /// Full-row log-linear evidence. Always normalise even if only the
+    /// base weight acts. The input floor, if any, precedes scaling.
+    pub(crate) const FULL: Self = Self {
+        opens: Opens::Always,
+        empty: Empty::Scale,
+        floor: None,
+    };
+    /// A positive gate admits an ordered subset. Zero leaves every bit
+    /// of the parent unchanged, including a row that is not normalised.
+    pub(crate) const POSITIVE: Self = Self {
+        opens: Opens::Above(0.),
+        empty: Empty::Skip,
+        floor: None,
+    };
+    pub(crate) fn scores<W: IntoIterator<Item = (usize, f64)>>(
+        &self,
+        mut row: Vec<f64>,
+        base_weight: f64,
+        proposal: ReadProposal<W>,
+        order: Reduction,
+        record: impl FnMut(f64, f64),
+    ) -> Option<Vec<f64>> {
+        if !base_weight.is_finite()
+            || !matches!(order, Reduction::LogScore | Reduction::RunningLogScore)
+        {
+            return None;
         }
+        let ReadProposal {
+            gate,
+            weights,
+            scale,
+        } = proposal;
+        let mut terms = weights.into_iter().peekable();
+        if !self.admits(gate, || terms.peek().is_none()) {
+            return Some(row);
+        }
+        if self.floor.is_some() || base_weight != 1. {
+            for x in &mut row {
+                *x = self.floor.map_or(*x, |f| x.max(f)) * base_weight;
+            }
+        }
+        order.recorded(
+            row,
+            terms.map(|(i, x)| (i, scale.of(gate, x))),
+            None,
+            record,
+        )
     }
-    Reduction::LogScore.recorded(
-        row,
-        terms.into_iter().map(|(i, v)| (i, strength * v)),
-        None,
-        record,
-    )
 }
 
 #[derive(Clone, Copy)]
@@ -185,15 +212,64 @@ mod tests {
     #[test]
     fn log_linear_handles_sparse_terms_and_refuses_invalid_rows() {
         let mut trace = vec![];
-        let row = log_linear(vec![1., 2.], 2., 0.5, [(0, 3.), (0, 1.)], |x, y| {
-            trace.push((x, y))
-        })
-        .unwrap();
+        let propose =
+            |gate, weights| ReadProposal::ordered(gate, weights, super::super::Scale::Gate);
+        let p = propose(0.5, [(0, 3.), (0, 1.)]).unwrap();
+        let row = Selection::FULL
+            .scores(vec![1., 2.], 2., p, Reduction::LogScore, |x, y| {
+                trace.push((x, y))
+            })
+            .unwrap();
         assert_eq!(trace, [(2., 1.5), (3.5, 0.5)]);
         assert_eq!(row[0].to_bits(), row[1].to_bits());
-        assert!(log_linear(vec![1.], 1., 1., [(1, 2.)], |_, _| {}).is_none());
-        assert!(log_linear(vec![1.], 1., f64::INFINITY, [], |_, _| {}).is_none());
+        assert!(Selection::FULL
+            .scores(
+                vec![1.],
+                1.,
+                propose(1., [(1, 2.), (0, 1.)]).unwrap(),
+                Reduction::LogScore,
+                |_, _| {}
+            )
+            .is_none());
+        assert!(propose(f64::INFINITY, [(0, 1.); 2]).is_err());
     }
+    #[test]
+    fn a_closed_offer_consumes_no_terms_and_the_floor_cannot_change_the_parent() {
+        let base = vec![-10., -0.];
+        let policy = Selection {
+            floor: Some(-2.),
+            ..Selection::POSITIVE
+        };
+        let never = std::iter::from_fn(|| panic!("closed offer was read"));
+        let proposal = ReadProposal::ordered(0., never, super::super::Scale::Gate).unwrap();
+        let out = policy
+            .scores(base.clone(), 1.5, proposal, Reduction::LogScore, |_, _| {
+                panic!("closed offer was recorded")
+            })
+            .unwrap();
+        assert_eq!(
+            out.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+            base.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+        );
+        let empty = ReadProposal::ordered(1., [], super::super::Scale::Gate).unwrap();
+        assert_eq!(
+            policy
+                .scores(base.clone(), 1.5, empty, Reduction::LogScore, |_, _| {})
+                .unwrap(),
+            base
+        );
+        for wrong in [
+            Reduction::LogMass,
+            Reduction::Probability,
+            Reduction::Mass(Floor::None),
+        ] {
+            let offer = ReadProposal::ordered(1., [(0, 1.)], super::super::Scale::Gate).unwrap();
+            assert!(policy
+                .scores(base.clone(), 1., offer, wrong, |_, _| {})
+                .is_none());
+        }
+    }
+
     #[test]
     fn repeated_contributions_and_masking() {
         let lp = Reduction::Mass(Floor::None)
