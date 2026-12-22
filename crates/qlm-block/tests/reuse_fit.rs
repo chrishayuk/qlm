@@ -91,6 +91,7 @@ fn request(parent: PathBuf, parent_id: String, stories: Split) -> Request {
         rarity_floor: 1e-3,
         gate: scaled(&[Input::Constant, Input::NativeOdds, Input::Position]),
         paths: scaled(&[Use::SameSentence, Use::LogDistance, Use::BaseLogp]),
+        run_limit: None,
         ridge: 1e-3,
         limits: Limits {
             positions: 1000,
@@ -273,6 +274,56 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
         fit(again, &|| false, &|_, _| ()),
         Err(Refusal::Composition(_))
     ));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The copy-run terms (22 Dec 2026): fitted by the same fit, applied by the same session, held within the allowance
+/// the read declares, and refused without the caller's trace-back budget.
+#[test]
+fn the_copy_run_terms_are_fitted_applied_and_admitted_at_the_token_limit() {
+    let dir = std::env::temp_dir().join(format!("qlm-reuse-runs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (parent, id, stories) = parent(&dir);
+    let mut r = request(parent, id, stories.clone());
+    r.paths = scaled(&[Use::SameSentence, Use::CopyRun, Use::RunCrossesEnd]);
+    r.gate = scaled(&[Input::Constant, Input::NativeOdds, Input::LongestRun]);
+    // refused before anything is read: no budget where the runs are read, or a budget where nothing reads them
+    let refused = |q: Request| fit(q, &|| false, &|_, _| ()).err().map(|e| e.to_string());
+    let invalid = |m: Option<String>| m.is_some_and(|m| m.contains("invalid reuse policy"));
+    assert!(invalid(refused(r.clone())));
+    let mut unread = r.clone();
+    unread.paths = scaled(&[Use::SameSentence]);
+    unread.gate = scaled(&[Input::Constant]);
+    unread.run_limit = Some(8);
+    assert!(invalid(refused(unread)));
+    r.run_limit = Some(8);
+    let fitted = fit(r.clone(), &|| false, &|_, _| ()).unwrap();
+    let out = dir.join("read");
+    fitted.save(&out, "ab".repeat(32), CREATED).unwrap();
+    let ck = Checkpoint::open(&out).unwrap();
+    let sections = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(sections.occurrences, Some(fitted.read().clone().into()));
+    let opened = Parent::open(&r).unwrap();
+    let docs = opened.stories(&stories, 0, 3, &|| false).unwrap();
+    let rows = opened.observe(&docs, r.limits.values).unwrap();
+    assert!(rows.iter().any(|p| p.kind == Kind::Earlier));
+    let weights = fitted.weights();
+    let model = Model::from_checkpoint_base_only(&ck).unwrap();
+    let allowance = sections.occurrences.as_ref().unwrap().allowance();
+    let composition = Composition::from_sections(sections, &ck.vocab).unwrap();
+    let end = model.end() as u32;
+    let mut at = rows.iter();
+    for doc in &docs {
+        let mut s =
+            (composition.session(&model, Policy::Threshold, 64).unwrap()).with_allowance(allowance);
+        for t in doc.iter().flat_map(|x| x.iter().copied().chain([end])) {
+            let row = s.next_log_probs().unwrap();
+            assert!((row[t as usize] - at.next().unwrap().log_prob(&weights)).abs() < 1e-9);
+            s.push_unscored_from(t, Mode::Observed).unwrap();
+        }
+    }
+    assert!(at.next().is_none());
+    at_the_token_limit(&composition, &model, allowance, &ck.vocab);
     std::fs::remove_dir_all(dir).unwrap();
 }
 

@@ -368,6 +368,7 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
         rarity_floor: 1e-3,
         gate: scaled(&[Input::Constant, Input::NativeOdds]),
         paths: scaled(&[Use::SameSentence, Use::LogDistance]),
+        run_limit: None,
         ridge: 1e-3,
         limits: limits(),
     };

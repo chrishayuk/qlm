@@ -7,6 +7,7 @@ decision qlm-block/src/explain.rs probs_without_read softmax 90abbdca9ce7a43b #1
 decision qlm-block/src/invoke/step.rs apply apply_counted 347f97c51d36d31b #1
 decision qlm-block/src/invoke/step.rs apply_outcome call_checked_under f927c3e7439698b0 #1
 decision qlm-block/src/invoke/step.rs apply_outcome call_one b2506101f513b9b3 #1
+decision qlm-block/src/occurrence/reuse.rs of max_by_key 2d3b99bb0eb04590 #1
 decision qlm-block/src/quantity/derive_cycle.rs derive_on_graph softmax 34653764550fa597 #1
 decision qlm-cli/src/block/mod.rs main evaluate 3ef15c912666e8ad #1
 decision qlm-cli/src/block/mod.rs main execute 6c0e56600113f7fb #1
@@ -41,8 +42,10 @@ legacy qlm-block/src/model/load.rs base_only legacy 93a07e7338ca8351 #1
 loader qlm-block/src/compose/sections.rs from_sections default 898c94270fa2855d #1
 loader qlm-block/src/compose/sections.rs from_sections unwrap_or e99d52503e96190f #1
 loader qlm-block/src/compose/sections.rs to_sections default 1b944e7e240fd0ea #1
+loader qlm-block/src/fit/reuse.rs Request.run_limit serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/model/load.rs base_only unwrap_or_default 4f8d6e83a1f10060 #1
 loader qlm-block/src/model/load.rs prefixes_of unwrap_or_default b8459fd02e3a3243 #1
+loader qlm-block/src/occurrence/reuse.rs Reuse.run_limit serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/quantity/scorer/templates.rs Template.role serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/quantity/scorer/templates.rs Template.words serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/sections/composition.rs read unwrap_or_default 284ba56c956b495b #1

@@ -31,6 +31,7 @@ fn gated(gate: &[(Input, f64)], paths: &[(Path, f64)]) -> Reuse {
         gate: weighted(gate),
         fitted_words: 2,
         paths: weighted(paths),
+        run_limit: None,
         rarity: vec![1.0, 2.0, 3.0, 4.0, 0.0, 0.5],
         rows: crate::lexical::closed_rows((0..END).map(|t| t.to_string()).collect()),
     }
@@ -115,7 +116,8 @@ fn an_unknown_word_is_no_candidate_and_is_reported() {
 #[test]
 fn the_gate_sees_the_position_and_no_word() {
     let every: Vec<_> = Input::ALL.iter().map(|&i| (i, 1.0)).collect();
-    let r = gated(&every, &[(Path::Rarity, 1.0)]);
+    let mut r = gated(&every, &[(Path::Rarity, 1.0)]);
+    r.run_limit = Some(16);
     let flat = [1.0_f64 / 6.0; 6].map(f64::ln);
     let gate = |ids: &[u32]| {
         let found = r.read(&document(ids).graph(), &flat).unwrap();
@@ -123,7 +125,7 @@ fn the_gate_sees_the_position_and_no_word() {
     };
     assert_eq!(gate(&[0, 1, END, 1]), gate(&[3, 2, END, 2]));
     let words = 2.0_f64.ln_1p();
-    assert_eq!(gate(&[0, 1, END]), [1.0, 0.0, 0.0, words, 0.0, 1.0]);
+    assert_eq!(gate(&[0, 1, END]), [1.0, 0.0, 0.0, words, 0.0, 1.0, 0.0]);
     assert_eq!(gate(&[0, 1, END, 1])[5], 0.0);
 }
 
@@ -313,4 +315,85 @@ fn a_scale_divides_its_value_and_more_words_than_were_fitted_are_reported() {
     assert_eq!(e["candidates"][0]["terms"]["rarity"], json!(0.5));
     assert_eq!(e["gate"]["beyond_fit"], json!(false));
     assert_eq!(of(&[0, 1, 2])["gate"]["beyond_fit"], json!(true));
+}
+
+/// A read of the four copy-run values and the longest run, traced back over at most `limit` Tokens.
+fn runs(limit: usize) -> Reuse {
+    let mut r = gated(
+        &[(Input::NativeOdds, 1.0), (Input::LongestRun, 0.0)],
+        &[
+            (Path::CopyRun, 0.0),
+            (Path::RunCrossesEnd, 0.0),
+            (Path::CopyRunShifted, 0.0),
+            (Path::RunCrossesEndShifted, 0.0),
+        ],
+    );
+    r.run_limit = Some(limit);
+    r
+}
+fn by_word(r: &Reuse, ids: &[u32]) -> BTreeMap<u32, (Vec<f64>, Run)> {
+    let d = document(ids);
+    let found = r.read(&d.graph(), &base()).unwrap();
+    (found.candidates.into_iter())
+        .map(|c| (c.word, (c.values, c.run)))
+        .collect()
+}
+
+#[test]
+fn a_copy_run_is_the_stretch_before_a_witness_that_equals_the_stretch_before_the_pending_position()
+{
+    let r = runs(16);
+    // "0 1 . 0 _": the Token before 1 equals the last Token, so 1 continues a copy of one Token; 0 continues none
+    let c = by_word(&r, &[0, 1, END, 0]);
+    assert_eq!((c[&1].1.length, c[&1].1.crosses_end), (1, false));
+    assert_eq!(c[&1].0[0], 2f64.ln());
+    assert_eq!((c[&0].1, c[&0].0[0]), (Run::default(), 0.0));
+    let d = document(&[0, 1, END, 0]);
+    let order = d.graph().token_sequence().unwrap();
+    assert_eq!(c[&1].1.witness, Some(order[1]));
+    // "0 . 1 0 . _": the stretch before 1 is "0 ." and so is the stretch before the pending position, across an end
+    let c = by_word(&r, &[0, END, 1, 0, END]);
+    assert_eq!((c[&1].1.length, c[&1].1.crosses_end), (2, true));
+    assert_eq!(c[&1].0[1], 1.0);
+    // the caller's budget bounds the trace-back
+    let c = by_word(&runs(1), &[0, END, 1, 0, END]);
+    assert_eq!((c[&1].1.length, c[&1].1.crosses_end), (1, true));
+}
+
+#[test]
+fn a_token_whose_word_is_not_known_continues_no_copy() {
+    let c = by_word(&runs(16), &[UNKNOWN_ID, 1, UNKNOWN_ID]);
+    assert_eq!(c[&1].1, Run::default());
+}
+
+#[test]
+fn the_gate_sees_the_longest_run_and_the_control_takes_the_next_forms_run() {
+    let r = runs(16);
+    let d = document(&[0, 1, END, 0]);
+    let found = r.read(&d.graph(), &base()).unwrap();
+    assert_eq!(found.gate.as_ref().unwrap()[1], 2f64.ln());
+    // two forms: each takes the other's run
+    let c = by_word(&r, &[0, 1, END, 0]);
+    assert_eq!((c[&0].0[2], c[&1].0[2]), (c[&1].0[0], c[&0].0[0]));
+    assert_eq!((c[&0].0[3], c[&1].0[3]), (c[&1].0[1], c[&0].0[1]));
+}
+
+#[test]
+fn the_runs_need_a_caller_budget_and_only_where_they_are_read() {
+    let mut r = runs(16);
+    assert!(r.check(WIDTH).is_ok());
+    r.run_limit = None;
+    assert!(r.check(WIDTH).is_err());
+    r.run_limit = Some(0);
+    assert!(r.check(WIDTH).is_err());
+    let mut plain = read(&[(Path::SameSentence, 1.0)]);
+    assert!(plain.check(WIDTH).is_ok());
+    plain.run_limit = Some(16);
+    assert!(plain.check(WIDTH).is_err());
+    // a policy without runs is spelled as before, and holds no more per Token
+    let v = serde_json::to_value(read(&[(Path::SameSentence, 1.0)])).unwrap();
+    assert!(v.get("run_limit").is_none());
+    // a run's length and end flag per form are held beside the path values
+    assert_eq!(runs(16).held_per_token(), (PER_TOKEN + 4 + 2) as u64);
+    assert_eq!(plain.held_per_token(), (PER_TOKEN + 1) as u64);
 }
