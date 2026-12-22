@@ -155,8 +155,9 @@ impl Opened {
         let s = self
             .composition
             .session(&self.model, Policy::Threshold, TOKENS);
-        s.unwrap()
-            .with_allowance(read.map_or(base, |r| r.allowance(base)))
+        let s = s.unwrap();
+        assert_eq!(s.allowance(), read.map_or(base, |r| r.allowance(base)));
+        s
     }
     fn ids(&self, words: &str) -> Vec<u32> {
         let id = |w: &str| match w {
@@ -606,8 +607,8 @@ fn open_vocabulary(after: &Opened) {
         .map_or(StepAllowance::STANDARD, |f| f.allowance());
     let mut s = comp
         .session(&after.model, Policy::Threshold, TOKENS)
-        .unwrap()
-        .with_allowance(c.allowance(below));
+        .unwrap();
+    assert_eq!(s.allowance(), c.allowance(below));
     for id in ids {
         let row = s.next_log_probs().unwrap();
         assert_eq!(row.len(), width);

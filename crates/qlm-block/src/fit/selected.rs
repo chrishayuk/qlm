@@ -4,7 +4,6 @@ mod fitted;
 
 use super::{base::decimals, clauses::Text, corpus};
 use crate::clause_read::Origin;
-use crate::compose::StepAllowance;
 use crate::occurrence::reuse::Weighted;
 use crate::selected_read::{needs_slots, predicates_valid, Form, Predicate, SlotTable};
 use crate::selected_read::{
@@ -576,12 +575,6 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
             read.slots = Some(Arc::new(table));
         }
     }
-    let allowance = writer.allowance(
-        sections
-            .occurrences
-            .as_ref()
-            .map_or(StepAllowance::STANDARD, |r| r.allowance()),
-    );
     let model = Model::from_checkpoint_base_only(&parent)?;
     let composition = Composition::from_sections(sections, &parent.vocab).map_err(session)?;
     let pool = rayon::ThreadPoolBuilder::new()
@@ -614,8 +607,7 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
                 .map(|(doc, &n)| {
                     let mut session = composition
                         .session(&model, Policy::Threshold, n + 2)
-                        .map_err(session)?
-                        .with_allowance(allowance);
+                        .map_err(session)?;
                     let mut sample = Sample {
                         positions: n,
                         ..Sample::default()

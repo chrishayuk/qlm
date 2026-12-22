@@ -1,7 +1,7 @@
 //! What the copy read finds at every position of a checkpoint's texts, for comparing two engines (PR #297: the
 //! copy read matches words by lexical form). Evidence only: it writes no checkpoint.
 //! copy_identity_report CK TEXTS MAX_TOKENS     TEXTS: {"id", "text"} a line; one JSON line a position
-use qlm_block::compose::{Composition, StepAllowance};
+use qlm_block::compose::Composition;
 use qlm_block::{Model, Policy, Sections, TextLayer};
 use qlm_format::Checkpoint;
 use qlm_wgraph::Mode;
@@ -41,10 +41,9 @@ fn main() {
                 continue;
             }
         };
-        let mut s = (composition
+        let mut s = composition
             .session(model.clone(), Policy::Threshold, max_tokens)
-            .unwrap())
-        .with_allowance(StepAllowance::STANDARD);
+            .unwrap();
         for (at, &t) in ids.iter().take(max_tokens).enumerate() {
             let (lp, evidence) = s.next_with_evidence().unwrap();
             let mut found = vec![];
