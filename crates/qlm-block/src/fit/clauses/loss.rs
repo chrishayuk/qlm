@@ -3,7 +3,7 @@
 use crate::cycle::selection::normalise_log;
 use crate::fit::native::{
     self,
-    credit::{estimate, Weighting},
+    credit::{estimate, Conditional, Weighting},
     Estimate, Limits, Progress,
 };
 use crate::fit::optim::{add, dot};
@@ -35,11 +35,13 @@ impl Position {
 
     /// The word's log share of the members' total, given the clauses' log probabilities and step 2's weight.
     pub fn log_share(&self, logp: &[f64], weight: f64) -> f64 {
-        let mut s: Vec<f64> = (self.members.iter())
-            .map(|&(base, c)| base + weight * logp[c])
-            .collect();
-        normalise_log(&mut s);
-        s[self.hit]
+        Conditional::score(
+            self.members.iter().map(|&(base, c)| (base, logp[c])),
+            self.hit,
+            weight,
+            false,
+            None,
+        )
     }
 
     fn clause_credit(&self, x: &[f64], g: &mut [f64]) -> f64 {
@@ -85,20 +87,18 @@ pub fn word_weight(
     cancel: &dyn Fn() -> bool,
     report: &dyn Fn(Progress),
 ) -> Result<Estimate, native::Refusal> {
-    let logp = |p: &Position| -> Vec<f64> {
-        let l = p.clauses(clause);
-        p.members.iter().map(|m| l[m.1] / scale).collect()
-    };
-    let logp: Vec<Vec<f64>> = rows.par_iter().map(logp).collect();
+    // Cache only the frozen feature. The offsets already belong to rows.
+    let features: Vec<Vec<_>> = rows
+        .par_iter()
+        .map(|p| {
+            let l = p.clauses(clause);
+            p.members.iter().map(|m| l[m.1] / scale).collect()
+        })
+        .collect();
     let credit = |i: usize, x: &[f64], g: &mut [f64]| {
-        let (p, l) = (&rows[i], &logp[i]);
-        let mut s: Vec<f64> = (p.members.iter().zip(l))
-            .map(|(m, l)| m.0 + x[0] * l)
-            .collect();
-        normalise_log(&mut s);
-        let mean: f64 = s.iter().zip(l).map(|(s, l)| s.exp() * l).sum();
-        g[0] += p.weight * (mean - l[p.hit]);
-        -p.weight * s[p.hit]
+        let p = &rows[i];
+        let offers = p.members.iter().zip(&features[i]).map(|(m, &v)| (m.0, v));
+        -p.weight * Conditional::score(offers, p.hit, x[0], false, Some((p.weight, &mut g[0])))
     };
     estimate(
         rows.len(),
