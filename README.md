@@ -266,11 +266,11 @@ yourself on this Mac with `qlm serve`, through its local HTTP API. On a Mac with
 macOS 14 or later, install it with:
 
 ```sh
-curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.1.0/install.sh | bash
+curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.2.0/install.sh | bash
 ```
 
 The script checks that the download is intact and is this release's: it compares it with the SHA-256
-published in the same [release](https://github.com/chrishayuk/qlm/releases/tag/workbench-v0.1.0) and
+published in the same [release](https://github.com/chrishayuk/qlm/releases/tag/workbench-v0.2.0) and
 verifies the app's ad-hoc signature. These checks do not show who made it: the app is not notarised.
 It installs the app in `~/Applications`. Choose your own checkpoints under **Models**, or connect to an
 engine you run with `qlm serve`. See the [Workbench guide](docs/WORKBENCH.md) and the [app's README](apps/workbench/README.md).

@@ -6,7 +6,7 @@
 # The copy attached to a release installs that release. A copy run from the source tree installs
 # the newest published release. The app is downloaded with its published SHA-256 and checked
 # before anything is unpacked. Settings, all optional:
-#   QLM_WORKBENCH_VERSION=0.1.0   install this release instead
+#   QLM_WORKBENCH_VERSION=0.2.0   install this release instead
 #   QLM_WORKBENCH_DIR=/Applications   install here instead of ~/Applications
 #   QLM_WORKBENCH_OPEN=1          open the app when installed
 set -euo pipefail

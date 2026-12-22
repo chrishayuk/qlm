@@ -220,7 +220,7 @@ struct LocalPlayground: View {
                         }
                         Text(turn.limit == 0 ? "Context only" : turn.stopped ? "Stopped at END \(turn.ends) of \(turn.ends)" : "Generation budget reached")
                     case "Reads":
-                        if let worker { TurnReadsView(turn:turn,worker:worker,busy:busy) }
+                        if let worker { TurnReadsView(turn:turn,worker:worker,busy:busy).id(turn.id) }
                     case "Scores":
                         Text("First prediction · log probabilities in token ID order")
                         Text(String(decoding:turn.distribution,as:UTF8.self)).font(.caption.monospaced())
@@ -281,7 +281,7 @@ struct LocalPlayground: View {
                 }
                 try Task.checkCancellation()
                 let retained = turns.reduce(0) { $0 + $1.evidence.count + $1.distribution.count }
-                guard retained + turn.evidence.count + turn.distribution.count <= 64 * 1024 * 1024 else {
+                guard retained + turn.evidence.count + turn.distribution.count <= PreviewLimits.evidenceBytes else {
                     throw RPCError(message:"64 MiB evidence limit reached. Clear turns to start a new conversation.")
                 }
                 turns.append(turn)

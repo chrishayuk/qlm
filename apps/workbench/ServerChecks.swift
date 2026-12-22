@@ -62,8 +62,20 @@ import Foundation
         let d = settings("left",port:port,.own)
         let killed = EngineServer(executable:cli,defaults:d)
         _ = try await killed.ready()
-        let pid = Int32(d.integer(forKey:EngineRecord.key))
-        guard pid > 0, kill(pid,0) == 0 else { throw RPCError(message:"The started engine was not recorded.") }
+        defer { killed.stop() }
+        guard let record = d.dictionary(forKey:EngineRecord.key) as? [String:String],
+              let pid = Int32(record["pid"] ?? ""), let start = record["start"],
+              EngineRecord.birth(pid) == start else { throw RPCError(message:"The started engine was not recorded.") }
+        for stale: Any in [Int(pid), ["pid":String(pid),"start":start + "0"]] as [Any] {
+            d.set(stale,forKey:EngineRecord.key)
+            await EngineRecord.end(d,executable:cli)
+            guard d.object(forKey:EngineRecord.key) == nil, EngineRecord.birth(pid) == start else {
+                throw RPCError(message:"An unverified PID was used for cleanup.")
+            }
+            _ = try await killed.run(prompt:"a",limit:1,ends:1)
+        }
+        print("PASS legacy and reused PIDs leave the same executable serving")
+        d.set(record,forKey:EngineRecord.key)
         // The killed app never calls stop(). The next launch connects to an address nothing answers on.
         d.set(EngineSource.remote.rawValue,forKey:EngineSettings.source)
         d.set("http://127.0.0.1:\(await freePort())",forKey:EngineSettings.address)
@@ -73,7 +85,6 @@ import Foundation
             try? await Task.sleep(nanoseconds:100_000_000)
         }
         guard kill(pid,0) != 0, d.object(forKey:EngineRecord.key) == nil else {
-            kill(pid,SIGKILL)
             throw RPCError(message:"An engine left by a killed app was still running after the next launch.")
         }
         print("PASS an engine left by a killed app is ended at the next launch, also when it connects to a running engine")
@@ -97,8 +108,33 @@ import Foundation
         throw RPCError(message:label + ": reported ready")
     }
 
+    // Optional local qualification through the same checkpoint path and Lane as Chat.
+    @MainActor static func smoke(_ cli: URL, folder: URL, prompt: String) async throws {
+        let local = try LocalCheckpoint(folder,budget:EngineSettings.contextLimit)
+        let d = settings("smoke",port:await freePort(),.own)
+        d.set(folder.path,forKey:EngineSettings.checkpoint)
+        let server = EngineServer(executable:cli,defaults:d)
+        defer { server.stop() }
+        let lane = Lane(server:server)
+        try await lane.start(folder.lastPathComponent)
+        guard let model = server.model, model.checkpoint == local.id, model.own else {
+            throw RPCError(message:"Wrong checkpoint served.")
+        }
+        print("Loaded",model.checkpoint,"engine",model.engine)
+        try await lane.play(Action(mode:"Continue",text:prompt,limit:8),history:[])
+        guard let frame = lane.frame, let id = frame.generatedID, let (turn,_) = lane.inspections[0],
+              turn.chosen?.id == id else { throw RPCError(message:"Missing Chat token evidence.") }
+        print("PASS Chat",prompt.debugDescription,"→",frame.answer.debugDescription,"IDs",turn.ids,
+              "first p",frame.predictions[id].p,"reads",turn.reads.reads.map { $0.name })
+        await server.shutdown()
+    }
+
     @MainActor static func run() async throws {
         let cli = URL(fileURLWithPath:CommandLine.arguments[1])
+        if CommandLine.arguments.count == 5, CommandLine.arguments[2] == "--checkpoint" {
+            try await smoke(cli,folder:URL(fileURLWithPath:CommandLine.arguments[3]),prompt:CommandLine.arguments[4])
+            return
+        }
         let pins = try Pins.read(cli)
         let port = await freePort()
         let server = EngineServer(executable:cli,defaults:settings("own",port:port,.own))
@@ -126,6 +162,41 @@ import Foundation
             print("PASS same row over HTTP and stdio · " + prompt.prefix(24) + " → " + frame.answer.prefix(40))
             // A link removal is the same request through either client, and gives the same row.
             guard let base = server.base else { throw RPCError(message:"No engine address.") }
+            let inspector = ChatInspector(client:HTTPEngine(base:base),model:served,local:server.words)
+            let turn = try LocalTurn(input:prompt,prompt:prompt,limit:limit,ends:1,local:server.words,row:http)
+            if turn.ids.count > 1 {
+                var altered = http.raw
+                altered["prompt_ids"] = turn.promptIDs + [0]
+                let wrong = try LocalTurn(input:prompt,prompt:prompt,limit:limit,ends:1,local:server.words,row:RunRow(altered))
+                guard (try? await inspector.step(1,of:wrong)) == nil else {
+                    throw RPCError(message:"Accepted a different prefix.")
+                }
+                print("PASS Chat refuses changed prefix IDs")
+            }
+            for index in turn.ids.indices {
+                let step = try await inspector.step(index,of:turn)
+                guard step.basis?.chosen?.id == turn.ids[index],
+                      step.basis?.promptIDs == turn.promptIDs + turn.ids.prefix(index) else {
+                    throw RPCError(message:"Chat inspector lost the selected position.")
+                }
+                print("PASS Chat token",index + 1,step.label)
+            }
+            if let pointer = turn.reads.reads.flatMap({ $0.pointers }).first(where:{ $0.link != nil }) {
+                let effect = try await inspector.removing(pointer,from:turn)
+                guard effect.turn == turn.id else { throw RPCError(message:"Wrong intervention basis.") }
+                var params = Sampling.request(prompt,limit:limit,ends:1,sampling:nil)
+                params["edits"] = [pointer.link!.edit]
+                var altered = try await inspector.run(params).raw
+                var distribution = altered["distribution"] as! [String:Any]
+                distribution["links"] = []
+                distribution["identity_links"] = []
+                altered["distribution"] = distribution
+                let missing = try RunRow(altered)
+                guard (try? LinkEffect(turn:turn,pointer:pointer,row:missing)) == nil else {
+                    throw RPCError(message:"Claimed a removal with no original link.")
+                }
+                print("PASS Chat removal and missing-link refusal",pointer.name)
+            }
             for link in (http.links ?? []).prefix(3) {
                 var edited = Sampling.request(prompt,limit:limit,ends:1,sampling:nil)
                 edited["edits"] = [Removal.path(link).edit]

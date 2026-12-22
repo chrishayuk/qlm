@@ -7,10 +7,10 @@ This engineering preview lets you chat with QLM checkpoints and examine what eac
 On a Mac with Apple silicon and macOS 14 or later:
 
 ```sh
-curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.1.0/install.sh | bash
+curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.2.0/install.sh | bash
 ```
 
-The script is the one published with that [release](https://github.com/chrishayuk/qlm/releases), and it installs that release in `~/Applications`. First it checks that the download is intact and is this release's: it compares it with the SHA-256 published in the same release and verifies the app's ad-hoc signature. These checks do not show who made it. Set `QLM_WORKBENCH_VERSION=0.1.0` for a particular release, `QLM_WORKBENCH_DIR` for another folder, or `QLM_WORKBENCH_OPEN=1` to open it afterwards. The app is ad-hoc signed, not notarised. It ships with the small [built-in test model](testmodel.md) only: choose your own checkpoints under **Models**, or connect to an engine you run with `qlm serve`.
+The script is the one published with that [release](https://github.com/chrishayuk/qlm/releases), and it installs that release in `~/Applications`. First it checks that the download is intact and is this release's: it compares it with the SHA-256 published in the same release and verifies the app's ad-hoc signature. These checks do not show who made it. Set `QLM_WORKBENCH_VERSION=0.2.0` for a particular release, `QLM_WORKBENCH_DIR` for another folder, or `QLM_WORKBENCH_OPEN=1` to open it afterwards. The app is ad-hoc signed, not notarised. It ships with the small [built-in test model](testmodel.md) only: choose your own checkpoints under **Models**, or connect to an engine you run with `qlm serve`.
 
 To publish a release, set `CFBundleShortVersionString` in `Info.plist` and the version in the install command above to the new version (`release.sh` refuses a mismatch), merge, and the owner pushes the tag `workbench-vVERSION` on that `main` commit. Only the owner pushes release tags. The workflow refuses a tag whose commit is not on `main`. The [release workflow](../../.github/workflows/workbench-release.yml) builds the engine revision pinned in `preview.json`, builds and checks the app with `release.sh`, and publishes the zip, `install.sh` and their SHA-256 files with [these notes](RELEASE.md). It does not change the engine's `v*` releases.
 
@@ -18,12 +18,14 @@ To publish a release, set `CFBundleShortVersionString` in `Info.plist` and the v
 
 Every reply comes from the bundled engine, or from one you start yourself on this Mac. Chat talks to it only through the engine's HTTP API, `qlm serve` ([LOCAL-API](../../docs/LOCAL-API.md)). Under **Settings → Engine** choose one of:
 
-* **Start its own engine** (the default). At launch the app starts its bundled engine on port `11435` with the checkpoint chosen for Chat. If none has been chosen, it serves the newest checkpoint in the remembered Models folder, and otherwise the built-in test model. A chosen checkpoint that has gone is reported, never replaced. Choose it on the **Models** page (sidebar or top bar) with **Serve in Chat**, which restarts only Chat's engine. The app stops its engine when it quits, also when it is sent a quit signal (`kill`, logout). It records the engine's process, so an engine left by a crash or `kill -9` is ended at the next launch, whether that launch starts its own engine or connects to a running one. An engine on the port that the app did not start is reported, not used: connect to it as a running engine instead.
+* **Start its own engine** (the default). At launch the app starts its bundled engine on port `11435` with the checkpoint chosen for Chat. If none has been chosen, it serves the newest checkpoint in the remembered Models folder, and otherwise the built-in test model. A chosen checkpoint that has gone is reported, never replaced. Choose it on the **Models** page (sidebar or top bar) with **Serve in Chat**, which restarts only Chat's engine. The app stops its engine when it quits, also when it is sent a quit signal (`kill`, logout). After a crash, the next launch checks the process ID, executable path and kernel start time before each cleanup signal. It discards old PID-only records. If an older engine still owns the port, quit that engine or choose a different port. An engine on the port that the app did not start is reported, not used: connect to it as a running engine instead.
 * **Connect to a running engine** at an address on this Mac: `127.0.0.1`, `localhost` or `::1`. Any other address is refused before a prompt is sent, because the engine does not yet authenticate clients (#299, item 3). For an engine on another Mac, open an SSH tunnel on the same port, for example `ssh -N -L 11435:127.0.0.1:11435 HOST`, and use `http://127.0.0.1:11435`. An engine of another revision is accepted, and a note under the conversation says so while it is served.
 
 A chat remembers which checkpoint produced its saved replies. When Chat serves a different one, a note names both: replaying or sending then makes a new run on the served checkpoint. Chats saved before this record say that their model is not recorded.
 
-Each message is sent with the earlier turns as one text, and the reply runs to the first END, up to 40 tokens. The composer names the served model and the engine's address. The first word's probability and its reads come from the engine's row. A reply whose first word is END shows a grey 〈end〉 capsule with its probability: the model ended the reply, which is a model output. An application error (an engine that cannot be reached, refuses or fails) is a red banner headed "Workbench error · not a model output". Over HTTP the engine reports no per-token sessions yet, so reads of later tokens, replay checks and link removal remain on the token-by-token **Models** page, which loads the checkpoint into a second engine over standard I/O. **Stop** cancels Chat's request. A remote engine sends no word labels yet, so its words are shown as IDs. These are requested from the engine owner.
+Each message is sent with the earlier turns as one text, and the reply runs to the first END, up to 40 tokens. The composer names the served model and the engine's address. The first word's probability and its reads come from the engine's row. A reply whose first word is END shows a grey 〈end〉 capsule with its probability: the model ended the reply, which is a model output. An application error (an engine that cannot be reached, refuses or fails) is a red banner headed "Workbench error · not a model output". **Stop** cancels the current request.
+
+Open **Explore tokens** below a live reply and choose a token. Workbench shows the top five predictions, input IDs, graph reads and any links you can remove on a fresh graph. The first token uses the original response. For later tokens, **↻ Prefix replay** means Rust read the earlier output as input. The prompt IDs, continuation IDs and vocabulary must match. Even then, the original generated graph can differ. Use **Models** for session evidence. A saved reply needs replay before inspection. A server that omits vocabulary and has no local labels can show IDs only.
 
 The built-in test model is the small occurrence checkpoint. It is served when no other checkpoint has been chosen, and the build checks use it.
 
@@ -67,6 +69,16 @@ QLM_NATIVE_CLI="$source_dir/target/release/qlm" \
 The preview pins main at `ae6a160a`. On that revision `del4-native-1` and the built-in test model give the same tokens, text and probabilities as on the previous pin `41217b03`, for five prompts each. On `41217b03` `del4-native-1` gave the same tokens and probabilities as on `e324a565`, the engine of the final app of 21 December, with only graph node numbers different. The last line of a successful build gives the path to an ad hoc signed application in a fresh directory under `target`. The build leaves installed applications alone. The preview has a separate bundle ID, experiment type and history under `~/Library/Application Support/QLM Workbench Stable Preview/`.
 
 Use a trusted local compiler and worker. The build checks the engine revision, checkpoint ID and manifest digest, then records the packaged worker digest in the signed bundle. This detects subsequent changes. The build does not independently authenticate the supplied executable.
+
+## Smoke check a private checkpoint
+
+Use the build directory containing `ServerChecks` as `stage`. This starts the bundled engine on a temporary loopback port with isolated settings, checks the served checkpoint ID, sends one eight-token Chat request and verifies that the first token has inspection data. It leaves the installed app and model selection alone.
+
+```sh
+perl -e 'alarm 240; exec @ARGV' "$stage/ServerChecks" \
+  "$stage/QLM Workbench Stable Preview.app/Contents/MacOS/qlm" \
+  --checkpoint "$folder" "Once upon a time"
+```
 
 ## What the checks cover
 
