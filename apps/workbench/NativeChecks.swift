@@ -8,6 +8,7 @@ import Foundation
                                   URL(fileURLWithPath:CommandLine.arguments[4]))
             return
         }
+        try decoderChecks()
         try await localSmoke(executable)
         let lines = try PrefixBatch.prompts(" hi \r\n \nhi\nhi")
         precondition(lines == [" hi ", "hi", "hi"])
@@ -20,6 +21,30 @@ import Foundation
 }
 
 extension NativeChecks {
+    // The one row decoder: what it accepts, refuses and labels.
+    static func decoderChecks() throws {
+        let row: [String:Any] = ["ids":[1,2],"text":"b\n","prompt_ids":[0],
+                                 "distribution":["log_probs":[-1.0,-2.0,-0.5],"vocab":["a","b"]]]
+        let decoded = try RunRow(row)
+        let words = decoded.vocabulary(local:["x","y","z"])
+        precondition(words.end == 2 && words.label(1) == "b" && words.label(2) == Vocabulary.endLabel)
+        precondition(words.label(7) == "#7" && words.marked("b\n") == "b" + Vocabulary.endLabel)
+        let local = Vocabulary(sent:nil,local:["x","y"],localEnd:2)
+        precondition(local.label(0) == "x" && local.label(2) == Vocabulary.endLabel)
+        let none = Vocabulary(sent:nil,local:nil)
+        precondition(none.label(3) == "#3" && none.end == nil && none.marked("a\nb") == "a\nb")
+        for bad: [String:Any] in [["error":"refused"], ["ids":[5],"text":"","distribution":["log_probs":[0.0]]],
+                                   ["ids":[0],"text":""], ["text":"","distribution":["log_probs":[0.0]]]] {
+            precondition((try? RunRow(bad)) == nil)
+        }
+        do { _ = try RunRow(["error":"The engine refused this."]); fatalError("accepted an error row") }
+        catch let e as RPCError { precondition(e.message == "The engine refused this.") }
+        precondition(TranscriptPrompt.next(previousPrompt:nil,previousReply:nil,input:"hi") == "hi")
+        precondition(TranscriptPrompt.next(previousPrompt:"a",previousReply:"",input:"c") == "a\nc")
+        precondition(TranscriptPrompt.next(previousPrompt:"a",previousReply:"b\n",input:"c") == "a\nb\n\nc")
+        print("Row decoder, labels and transcript prompt passed.")
+    }
+
     static func localSmoke(_ cli:URL) async throws {
         let folder = Pins.resources(cli).appendingPathComponent("model")
         let local = try LocalCheckpoint(folder,budget:64)
@@ -89,7 +114,7 @@ extension NativeChecks {
         // Two ENDs: a longer reply that starts with the same tokens, with both ENDs marked.
         let longer = try await worker.generate(input:relation,prompt:relation,limit:20,ends:2)
         guard longer.stopped, Array(longer.ids.prefix(story.ids.count)) == story.ids, longer.ids.count > story.ids.count,
-              longer.marked.components(separatedBy:"〈end〉").count == 3 else { throw RPCError(message:"The second sentence differs.") }
+              longer.marked.components(separatedBy:Vocabulary.endLabel).count == 3 else { throw RPCError(message:"The second sentence differs.") }
         try direct(cli,local,longer)
         print("Two sentences:",longer.marked.debugDescription)
         // Sampled: the engine draws with the seeded numbers. The CLI, a repeat and every later token must agree.

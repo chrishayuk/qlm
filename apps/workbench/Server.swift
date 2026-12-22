@@ -252,12 +252,10 @@ struct EngineInfo: Decodable {
     }
 
     // One generation through /qlm/v1/run. The row is what the engine returned.
-    func run(prompt: String, limit: Int, ends: Int, sampling: Sampling? = nil) async throws -> [String:Any] {
+    func run(prompt: String, limit: Int, ends: Int, sampling: Sampling? = nil) async throws -> RunRow {
         guard let base else { throw RPCError(message:"No engine is connected.") }
         let params = Sampling.request(prompt,limit:limit,ends:ends,sampling:sampling)
-        let row = try await Self.call(base.appendingPathComponent("qlm/v1/run"),body:params,timeout:PreviewLimits.responseTimeout)
-        if let message = row["error"] as? String { throw RPCError(message:message) }
-        return row
+        return try RunRow(await Self.call(base.appendingPathComponent("qlm/v1/run"),body:params,timeout:PreviewLimits.responseTimeout))
     }
 
     nonisolated static func capabilities(_ base: URL, timeout: TimeInterval) async throws -> EngineInfo {

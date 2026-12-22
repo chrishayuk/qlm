@@ -187,7 +187,7 @@ import Foundation
             "decisions":[["family":"copy","step":"copy","terms":["places":[["node":1,"successor":2,"weight":0.2],["node":3,"successor":4,"weight":0.8]]]]]]
         let encoded = try JSONSerialization.data(withJSONObject:fixture)
         let copied = try JSONSerialization.jsonObject(with:encoded) as! [String:Any]
-        let copy = try TurnReads(evidence:copied,links:nil,words:words,end:3)
+        let copy = try TurnReads(evidence:copied,links:nil,vocabulary:Vocabulary(sent:nil,local:words,localEnd:3))
         let rows = copy.reads.first?.pointers ?? []
         check("copy read keeps namesakes apart",rows.map(\.node) == [3,1] && rows.map { $0.next?.word } == ["pear","apple"] && !copy.removable,"")
         check("absent and unitemised reads are named",copy.unavailable.contains("Story read: not available for this prediction.")
@@ -195,12 +195,12 @@ import Foundation
               && copy.unavailable.contains("Occurrence read: not available for this prediction."),"\(copy.unavailable)")
         var dangling = copied
         dangling["tokens"] = [[1,0]]
-        check("a read of an unknown node is refused",(try? TurnReads(evidence:dangling,links:nil,words:words,end:3)) == nil,"")
+        check("a read of an unknown node is refused",(try? TurnReads(evidence:dangling,links:nil,vocabulary:Vocabulary(sent:nil,local:words,localEnd:3))) == nil,"")
         let reusing = try JSONSerialization.data(withJSONObject:["tokens":[[1,0],[2,1],[3,0]],"reads":[],"uncovered_steps":[],"refused":[],
             "decisions":[["family":"operator","step":"occurrence_read","terms":["unresolved":[2],"candidates":[
                 ["word":1,"witnesses":[2],"score":-3.0,"terms":[:]],["word":0,"witnesses":[1,3],"score":0.5,"terms":[:]]]]]]] as [String:Any])
         let reuse = try TurnReads(evidence:try JSONSerialization.jsonObject(with:reusing) as! [String:Any],links:[],
-            identities:[["token":1,"attached":true],["token":3,"attached":true],["token":2,"attached":false]],words:words,end:3)
+            identities:[["token":1,"attached":true],["token":3,"attached":true],["token":2,"attached":false]],vocabulary:Vocabulary(sent:nil,local:words,localEnd:3))
         let uses = reuse.reads.first?.pointers ?? []
         check("reuse read lists words by score with every use",uses.map(\.word) == ["tom","apple"] && uses.first?.note == "also used at #3"
               && uses.map(\.link) == [.use(3),nil] && !reuse.unavailable.contains { $0.hasPrefix("Occurrence") },"\(uses)")
