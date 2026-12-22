@@ -55,6 +55,30 @@ import Foundation
         try await expectFailure(EngineServer(executable:cli,defaults:away),"redirect","a redirect to another address is refused, not followed")
     }
 
+    // An app killed without quitting leaves its engine running. The next launch ends it, also when
+    // that launch connects to a running engine instead of starting its own.
+    @MainActor static func leftEngineEnded(_ cli: URL) async throws {
+        let port = await freePort()
+        let d = settings("left",port:port,.own)
+        let killed = EngineServer(executable:cli,defaults:d)
+        _ = try await killed.ready()
+        let pid = Int32(d.integer(forKey:EngineRecord.key))
+        guard pid > 0, kill(pid,0) == 0 else { throw RPCError(message:"The started engine was not recorded.") }
+        // The killed app never calls stop(). The next launch connects to an address nothing answers on.
+        d.set(EngineSource.remote.rawValue,forKey:EngineSettings.source)
+        d.set("http://127.0.0.1:\(await freePort())",forKey:EngineSettings.address)
+        _ = try? await EngineServer(executable:cli,defaults:d).ready()
+        let began = Date()
+        while kill(pid,0) == 0 && Date().timeIntervalSince(began) < EngineSettings.exitWait {
+            try? await Task.sleep(nanoseconds:100_000_000)
+        }
+        guard kill(pid,0) != 0, d.object(forKey:EngineRecord.key) == nil else {
+            kill(pid,SIGKILL)
+            throw RPCError(message:"An engine left by a killed app was still running after the next launch.")
+        }
+        print("PASS an engine left by a killed app is ended at the next launch, also when it connects to a running engine")
+    }
+
     // A port nothing answers on, starting from one derived from the process ID.
     static func freePort() async -> Int {
         var port = 20000 + Int(getpid()) % 20000
@@ -115,6 +139,8 @@ import Foundation
             }
         }
         await worker.stop()
+
+        try await leftEngineEnded(cli)
 
         let client = EngineServer(executable:cli,defaults:settings("client",port:port,.remote))
         let remote = try await client.ready()

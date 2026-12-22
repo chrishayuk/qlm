@@ -90,6 +90,23 @@ struct EngineInfo: Decodable {
     }
     func restart() { Task { await shutdown(); await start() } }
 
+    // A quit request by signal (kill, logout) ends the engine first. willTerminate is not
+    // sent for a signal. SIGKILL cannot be caught: EngineRecord ends that engine at the next launch.
+    private static var signalSources: [DispatchSourceSignal] = []
+    static func endOnSignals() {
+        guard signalSources.isEmpty else { return }
+        for number in [SIGTERM, SIGINT, SIGHUP] {
+            signal(number,SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal:number,queue:.main)
+            source.setEventHandler {
+                MainActor.assumeIsolated { shared.stop() }
+                exit(128 + number)
+            }
+            source.resume()
+            signalSources.append(source)
+        }
+    }
+
     // Ends this app's engine without waiting, as when the app quits.
     func stop() {
         attempt += 1
@@ -138,7 +155,11 @@ struct EngineInfo: Decodable {
         if case .ready = state { return }
         attempt += 1
         let mine = attempt
+        // An engine this app started and did not stop, for example after a crash or a kill.
+        // It is ended whichever engine this launch uses.
+        await EngineRecord.end(defaults,executable:executable)
         do {
+            guard mine == attempt else { return }
             let served = source == .own ? try await startOwn(mine) : try await connect(mine)
             guard mine == attempt else { return }
             state = .ready(served)
@@ -175,9 +196,6 @@ struct EngineInfo: Decodable {
 
     private func startOwn(_ mine: Int) async throws -> ServedModel {
         let pins = try Pins.read(executable)
-        // An engine this app started and did not stop, for example after a crash.
-        await EngineRecord.end(defaults,executable:executable)
-        guard mine == attempt else { throw CancellationError() }
         let folder = try servedFolder()
         let isBundled = folder == bundled
         let limit = isBundled ? pins.limit : EngineSettings.contextLimit
@@ -266,13 +284,20 @@ enum EngineRecord {
     static let key = "qlm.engine.pid"
     static func save(_ d: UserDefaults, pid: Int32) { d.set(Int(pid),forKey:key) }
     static func clear(_ d: UserDefaults) { d.removeObject(forKey:key) }
+    // The kernel's real path. resolvingSymlinksInPath drops /private, so /private/tmp/x would
+    // not match the /tmp/x it gives, and the app's own engine would not be recognised.
+    static func canonical(_ path: String) -> String? {
+        guard let real = realpath(path,nil) else { return nil }
+        defer { free(real) }
+        return String(cString:real)
+    }
     @MainActor static func end(_ d: UserDefaults, executable: URL) async {
         let pid = Int32(d.integer(forKey:key))
         clear(d)
         guard pid > 0, kill(pid,0) == 0 else { return }
         var path = [CChar](repeating:0,count:4096)
         guard proc_pidpath(pid,&path,UInt32(path.count)) > 0,
-              String(cString:path) == executable.resolvingSymlinksInPath().path else { return }
+              let running = canonical(String(cString:path)), running == canonical(executable.path) else { return }
         kill(pid,SIGTERM)
         let began = Date()
         while kill(pid,0) == 0 && Date().timeIntervalSince(began) < EngineSettings.exitWait {

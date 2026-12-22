@@ -2,6 +2,7 @@ import SwiftUI
 
 @main struct Workbench: App {
     @StateObject var hub = MenuHub()
+    init() { EngineServer.endOnSignals() }
     var body: some Scene {
         Window("QLM Workbench Stable Preview",id:"home") {
             Home().environmentObject(hub)
