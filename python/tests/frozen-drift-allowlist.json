@@ -8,13 +8,13 @@
   },
   "qlm:python/bin/qlm_write_sections.py": {
    "recorded": "b2fcecb215140be55c4c8e0c5c4b8568df0b37a89f4b00ffd33b4617eab266a7",
-   "current": "e1435a51bf7877c02723d814b557c8edfb42e150e41ab9734c8a88e32fe3e505",
-   "reason": "The writer (engine side; recorded at 37da998). 8f47f7a: the engine's namespace moves (qlm.observe.file_sha256 for its own sha helper, qlm.learn.StoryRead / Interaction, qlm.block.write_sections / CheckpointSections). engine/review-infra: QLM_ARCH required (no default to a research worktree). The tables it writes and verifies are unchanged; it is not run by the parity suites."
+   "current": "8eb62a5a768e34a836ef3eaa0c19999618800c3c90e4e4b978214393c4756368",
+   "reason": "S1 and S2a only updated the provenance description and the post-write checks for max_versions and identity. This historical writer never runs in NR7 parity."
   },
   "qlm:python/research/arch_candidate.py": {
    "recorded": "f60c27bb89ce96a1cac8d620bfe05f2d7f32dbdf072ed1b9ea3f51d8b0eebe4b",
-   "current": "2b3a8cd437565fcbc7cae22b4e635b3d01c2fce78fda247cbec23820fa6e18a0",
-   "reason": "Engine PY-08 replacement of 026d2df0dd8771b664965e9f77ba38c823c6089d1522c6c2cf4cd8ee9d8375ea. Removed the per-session scoring adapter. The historical configuration comparator still loads the same gates and masks. Numeric execution requires native templates."
+   "current": "b21150c0ee833b4c6ab2d7b7c6582444030d4cc754cb265ec14ba99b1ac4ed7c",
+   "reason": "The independent legacy comparison uses qlm.learn.ExactMemory, keeps its original comparison for status checks and declares 64 versions and one lexical entity per word. These are explicit bounds for the NR7 reference. Its masks, counts, gates and base weights are unchanged."
   },
   "qlm:python/research/arch_gates.py": {
    "recorded": "846aaf873afc25f18ffb7f911eea928f1a515f56aa5edb4e227df8403833a560",

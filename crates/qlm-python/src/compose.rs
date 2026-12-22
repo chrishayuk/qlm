@@ -21,6 +21,8 @@ use qlm_block as b;
 use qlm_block::compose::{ComposeConfig, ComposeData, Composition, SlotData};
 use std::sync::Arc;
 
+pyo3::create_exception!(_engine, MissingDerivationPolicy, PyValueError);
+
 fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
     v.iter()
         .map(|&t| {
@@ -188,8 +190,13 @@ impl PyComposition {
         let pol = parse_policy(policy, model.inner.address.q1)?;
         let admission = crate::story::admission(admission)?;
         let s = (self.inner)
-            .session(model.inner.clone(), pol, max_tokens)
-            .map_err(err)?;
+            .try_session(model.inner.clone(), pol, max_tokens)
+            .map_err(|e| match e {
+                b::compose::NumericConfigError::MissingDerivationPolicy => {
+                    MissingDerivationPolicy::new_err(e.to_string())
+                }
+                e => err(e.to_string()),
+            })?;
         let own = s.allowance();
         let s = s.with_allowance(step_allowance(own, allowance)?);
         Ok(PyComposedSession {
@@ -579,6 +586,10 @@ impl PyComposedSession {
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add(
+        "MissingDerivationPolicy",
+        m.py().get_type::<MissingDerivationPolicy>(),
+    )?;
     m.add_class::<PyComposition>()?;
     m.add_class::<PyComposedSession>()?;
     // the names story_diagnostics reports: the stores of check_indexes, the kinds of readout terms

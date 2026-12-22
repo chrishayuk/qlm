@@ -21,22 +21,29 @@ const NUMERIC_VALUES_PER_TOKEN: usize = 5;
 
 impl Composition {
     /// A document over `model` (its story session under `policy`), at most `max_tokens` ids.
-    /// A composition with a numeric read needs [`Composition::session_with`] (its policy).
+    /// A numeric read requires a scorer declared by the composition.
     pub fn session<M: Deref<Target = Model> + Clone>(
         &self,
         model: M,
         policy: Policy,
         max_tokens: usize,
     ) -> Result<ComposedSession<M>, String> {
-        self.session_with(model, policy, max_tokens, None)
+        self.try_session(model, policy, max_tokens)
+            .map_err(|e| e.to_string())
     }
 
-    /// As [`Composition::session`], with the derivation policy of the numeric read; `None` uses the
-    /// composition's own scorer ([`ComposeData::scorer`]).
-    ///
-    /// One graph per document: the base story session writes its Token and Sentence nodes (with
-    /// their addressing and value rows) into the document's working graph, whose budgets cover
-    /// them ([`crate::token_graph::budgets`]) beside the stages' state.
+    /// As [`Composition::session`] with a typed refusal for missing derivation data.
+    pub fn try_session<M: Deref<Target = Model> + Clone>(
+        &self,
+        model: M,
+        policy: Policy,
+        max_tokens: usize,
+    ) -> Result<ComposedSession<M>, NumericConfigError> {
+        self.build_session(model, policy, max_tokens, None)
+    }
+
+    /// Comparison hook only for the crate's own integration fixtures.
+    #[cfg(feature = "reconstruct-fault")]
     pub fn session_with<M: Deref<Target = Model> + Clone>(
         &self,
         model: M,
@@ -44,19 +51,35 @@ impl Composition {
         max_tokens: usize,
         read_policy: Option<Box<dyn ReadPolicy>>,
     ) -> Result<ComposedSession<M>, String> {
+        self.build_session(model, policy, max_tokens, read_policy)
+            .map_err(|e| e.to_string())
+    }
+
+    /// One graph per document: the base story session writes its Token and Sentence nodes (with
+    /// their addressing and value rows) into the document's working graph, whose budgets cover
+    /// them ([`crate::token_graph::budgets`]) beside the stages' state.
+    fn build_session<M: Deref<Target = Model> + Clone>(
+        &self,
+        model: M,
+        policy: Policy,
+        max_tokens: usize,
+        read_policy: Option<Box<dyn ReadPolicy>>,
+    ) -> Result<ComposedSession<M>, NumericConfigError> {
         if model.v1() != self.v1 {
             return Err(format!(
                 "the composition covers {} ids, the model {}",
                 self.v1,
                 model.v1()
-            ));
+            )
+            .into());
         }
         if model.end() != self.config.end as usize {
             return Err(format!(
                 "the composition's end token is {}, the model's {}",
                 self.config.end,
                 model.end()
-            ));
+            )
+            .into());
         }
         let end = self.config.end;
         let (stages, complete) = self.order();
@@ -68,7 +91,7 @@ impl Composition {
             let vocabulary = self.word_index.clone().expect("checked");
             let own = || Some(Box::new(TemplateScorer::new(self.data.scorer.clone()?)) as _);
             let p: Box<dyn ReadPolicy> = (read_policy.take().or_else(own))
-                .ok_or("the numeric read needs a derivation policy")?;
+                .ok_or(NumericConfigError::MissingDerivationPolicy)?;
             let step = NumericStep::from_vocabulary(
                 c.clone(),
                 self.data.numeric.clone().expect("checked"),
@@ -113,7 +136,9 @@ impl Composition {
             sources,
             admission: Default::default(),
         };
-        std::rc::Rc::new(recipe).assemble(numeric)
+        std::rc::Rc::new(recipe)
+            .assemble(numeric)
+            .map_err(Into::into)
     }
 
     fn form_limits(&self, max_tokens: usize) -> FormLimits {

@@ -78,6 +78,8 @@ check(words == [w for w, _ in sorted(((w, i) for w, i in cand.model.index.items(
 if not os.environ.get("QLM_NR7_NATIVE"):
     raise ValueError("set QLM_NR7_NATIVE to the template-bearing nr7-em parity fixture")
 native = qlm.load(os.environ["QLM_NR7_NATIVE"])
+if native.id != "d6a69d3d9467c992fb83962a77631a0d11ec16382ee350483e1370964455cd47":
+    raise ValueError("expected the Rust nr7 native parity fixture")
 print(f"native template checkpoint {native.id}", flush=True)
 comp = native.composition
 check(native.sections.read_templates() is not None, "native scorer templates present")
@@ -88,12 +90,11 @@ check(native.sections._same_stages(cand.composition),
       "independent stage sections including tables, masks and order match")
 
 def native_session(limit):
-    return comp.session(cand.engine, limit)
+    return comp.session(native.engine, limit)
 
 
 print("    stages:", native_session(4).stages, flush=True)
-cmp = qlm.Comparison(np.ascontiguousarray(BR._emb()), np.ascontiguousarray(cand.masks["content"], dtype=bool), tau=0.4,
-                     normalize=False)
+cmp = cand.comparison
 bgate = G.load_gate(ref.bool, G.bool_key, 3, words, ref.lam_a, ref.lam_b, ref.min_lam)
 
 

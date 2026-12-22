@@ -1,6 +1,6 @@
 """Check the frozen nr7-em dependency manifest, reject a legacy policy-only
 session, and compare a native template checkpoint with a separately loaded
-research base. Supply QLM_NR7_NATIVE when the original lacks templates.
+research base. Use the three outputs of the Rust nr7_fixture example.
 The full research implementation comparison runs in test_compose_nr7.py.
 
 1. the checkpoint: composition section (stage order, exact prefix, slot rules), numeric_read and read_policy sections,
@@ -54,6 +54,8 @@ if problems:
 print(f"  ok   frozen reference: {n_files} files at their recorded sha256 ({len(drift)} allowlisted drifts)", flush=True)
 os.chdir(A)
 import arch_candidate as AC  # noqa: E402
+import lamdev as LD  # noqa: E402
+from qlm.block import UnsupportedCharacter  # noqa: E402
 import numop_policy as NP  # noqa: E402
 import qlm  # noqa: E402
 
@@ -79,11 +81,13 @@ check(sec.composition == ["exact_memory", "mask_terms", "slots", "spell", "numer
       and set(frozen) <= deps and listed <= deps and sec.read_policy()["name"] == NP.NAME,
       f"checkpoint {model.id[:12]}…: composition {sec.composition}; dependencies {len(deps)} files, with "
       f"{len(frozen)} FROZEN manifests and their {len(listed)} files; read policy {NP.NAME}")
+if model.id != "ab75cba859705b104f7ca68f6e27cd4a37e3adb233bc580b5439e669bba47f90":
+    raise ValueError("expected the Rust policy-only fixture")
 if sec.read_templates() is None:
     for start in (lambda: model.session(8), lambda: model.composition.session(model.engine, 8)):
         try:
             start()
-        except ValueError as exc:
+        except qlm._engine.MissingDerivationPolicy as exc:
             check("derivation policy" in str(exc), f"legacy session refused: {exc}")
         else:
             raise AssertionError("a legacy scorer without templates was accepted")
@@ -95,6 +99,8 @@ if sec.read_templates() is None:
     if problems:
         raise ValueError(f"native dependency mismatch: {problems}")
     model = qlm.load(CK)
+    if model.id != "d6a69d3d9467c992fb83962a77631a0d11ec16382ee350483e1370964455cd47":
+        raise ValueError("expected the Rust template fixture over the original nr7-em arrays")
     print(f"native template checkpoint {model.id}", flush=True)
     check(model.sections.read_templates() is not None, "native scorer templates present")
     check(model.sections.read_policy()["name"] == NP.NAME, "same selector family")
@@ -117,10 +123,27 @@ report["checkpoint"] = {"id": model.id, "dependencies": len(deps), "load_seconds
 
 
 # 2. distributions: the same documents as test_compose_nr7.py (ids from the checkpoint's text layer)
+original = LD.load(SPEC)
+raw_refusals = 0
+
+
+def historical_ids(text):
+    global raw_refusals
+    ids = list(map(int, original.encode(text)))
+    try:
+        encoded = model.encode(text)
+    except UnsupportedCharacter:
+        raw_refusals += 1
+    else:
+        if list(encoded) != ids:
+            raise ValueError("representable reference and engine IDs differ")
+    return ids
+
+
 def lines_ids(lines):
     out = []
     for line in lines:
-        out += model.encode(line) + [model.END]
+        out += historical_ids(line) + [model.END]
     return out
 
 
@@ -131,7 +154,19 @@ def held_out(n):
         st.setdefault(s, []).append((i, line))
     pool = [" ".join(line for _, line in v) + " ." for v in st.values() if v[0][0] >= 3000][:3000]
     sp = model.sections.spell_vocab().spell_id
-    return [t for t in pool if sp in model.encode(t)][:n]
+    # Freeze exactly the research IDs used by test_compose_nr7. The
+    # historical corpus includes literal <unk> and other unsupported text.
+    # Compare the encoder on representable documents and record explicit
+    # text refusals separately. Never drop a document or change its IDs.
+    docs = []
+    for text in pool:
+        if len(docs) == n:
+            break
+        if sp in original.encode(text):
+            docs.append((historical_ids(text), None))
+    if len(docs) != n:
+        raise ValueError("incomplete historical ts-dev panel")
+    return docs
 
 
 num = [json.loads(x) for x in open("runs/explore/arch045-numC-dev.jsonl")][: args.num]
@@ -141,15 +176,24 @@ if arith_absent:
     print(f"  skip arithmetic: {arith_absent}", flush=True)
 arith = [json.loads(x) for x in open(arith_path)][: args.arith] if arith_path else []
 yn = [json.loads(x) for x in open("runs/explore/arch044-yn.txt")][: args.yn]
-qa = lambda d: (lines_ids(d), lines_ids(d[:-1]) + model.encode(d[-1].split(":", 1)[0].strip() + " :"))  # noqa: E731
+qa = lambda d: (lines_ids(d), lines_ids(d[:-1]) + historical_ids(d[-1].split(":", 1)[0].strip() + " :"))  # noqa: E731
 sets = {
     "numC-dev": [qa(d) for d in num],
-    **({"arithmetic": [(model.encode(d["context"]), model.encode(d["context"])) for d in arith]} if arith else {}),
+    **({"arithmetic": [(historical_ids(d["context"]), historical_ids(d["context"])) for d in arith]} if arith else {}),
     "yes-no": [qa(d) for d in yn],
-    "ts-dev": [(model.encode(t), None) for t in held_out(args.stories)],
+    "ts-dev": held_out(args.stories),
 }
 t0 = time.time()
-want = R.run_docs(lambda n: comp.session(cand.engine, n), sets, args.greedy)
+report["raw_text_refusals"] = raw_refusals
+print(f"historical ID inputs, unsupported raw strings on {raw_refusals} encoding calls", flush=True)
+# Only the stages come from this independent archive. Its story arrays
+# differ, so use the original research-built base for every reference row.
+reference = qlm.load(os.environ["QLM_NR7_REFERENCE"])
+if reference.id != "97cd2d6fe5d2875a3fea694fba893750c955faa432d49b9270dc5aabb9bec2c3":
+    raise ValueError("expected the independently archived nr7 stage reference")
+if not reference.sections._same_stages(cand.composition):
+    raise ValueError("the reference stages differ from the research-built composition")
+want = R.run_docs(lambda n: reference.composition.session(cand.engine, n), sets, args.greedy)
 t_ref = time.time() - t0
 t0 = time.time()
 got = R.run_docs(lambda n: model.session(n)._s, sets, args.greedy)
@@ -175,7 +219,7 @@ with tempfile.TemporaryDirectory() as tmp:
 (deny file-read* (subpath "{RESEARCH}"))
 """)
     denied = subprocess.run(["sandbox-exec", "-f", prof, "cat", os.path.join(A, SPEC)], capture_output=True, text=True)
-    check(denied.returncode != 0 and "not permitted" in denied.stderr, f"isolation: reading {SPEC} is denied ({denied.stderr.strip()[-40:]})")
+    check(denied.returncode != 0 and "not permitted" in denied.stderr and SPEC in denied.stderr, f"isolation: reading {SPEC} is denied ({denied.stderr.strip()[-40:]})")
     env = {k: v for k, v in os.environ.items() if k in ("HOME", "PATH", "TMPDIR", "QLM_ARCH")}
     t0 = time.time()
     p = subprocess.run(["sandbox-exec", "-f", prof, sys.executable, "-I", RUNNER, CK, docs, out], cwd=tmp, env=env,

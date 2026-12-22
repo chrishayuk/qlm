@@ -38,7 +38,7 @@ import sys
 import types
 
 import numpy as np
-from qlm import transitional as T
+from qlm import learn, transitional as T
 
 KEYS = {  # every key each level may carry (anything else is refused)
     "num": {"numread", "base_spec", "model", "stats", "lam_a", "lam_b", "min_lam", "beam", "depth", "bool_stats",
@@ -135,7 +135,11 @@ def config(specs, model, mk):
              "prefix": [int(model.END)]},
             {"kind": "mask_evidence", "g_new": repr(float(en["g_new"])), "g_old": repr(float(en["g_old"])),
              "after_segments": 1},
-            {"kind": "slots", "recency": repr(float(st.get("recency", 0.0))), "rho": repr(float(st["rho"])),
+            # Test fixture for the historical one-entity-per-word reference.
+            {"kind": "slots", "max_versions": 64,
+             "identity": {"lexical": "1.0", "introduced": "1.0", "introduced_beside": "0.0",
+                          "max_candidates": 1, "max_assignments": 1},
+             "recency": repr(float(st.get("recency", 0.0))), "rho": repr(float(st["rho"])),
              "carry": bool(st.get("carry", False)), "consume": bool(st.get("consume", False)),
              "topic": bool(st.get("topic", False)), "pronouns": [int(x) for x in mk["pronouns"]],
              "label": None if mk["label"] is None else int(mk["label"]),
@@ -232,7 +236,7 @@ def load(root, spec_path, check=True, built=None):
     z = np.load(p(specs["ngram"]["ngram"]))
     if int(z["V"]) != V1:
         raise ValueError(f"KN5 tables over {int(z['V'])} ids, the model has {V1}")
-    exact = T.ExactMemory.from_tables(
+    exact = learn.ExactMemory.from_tables(
         V1, [(z[f"c{k}"].astype(np.uint64), z[f"w{k}"].astype(np.int64), z[f"n{k}"].astype(np.int64)) for k in range(1, 6)],
         discount=0.75, floor=0.01)  # v6/ngram5.py's D and unigram floor
     st = specs["state"]
@@ -258,4 +262,6 @@ def load(root, spec_path, check=True, built=None):
     comp = T.Composition(config(specs, model, mk), V1, exact=exact, evidence_mask=mk["names"],
                            slot_of=mk["slot_of"], slot_value=mk["content"], slot_addressable=mk["entity"],
                            slot_tables=tables, char_ngram=ngram, **extra)
-    return Candidate(comp, engine, model, specs, mk, extra.get("words"))
+    candidate = Candidate(comp, engine, model, specs, mk, extra.get("words"))
+    candidate.comparison = extra.get("comparison")
+    return candidate

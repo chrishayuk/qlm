@@ -18,7 +18,7 @@ serde_json = { version = "1.0", features = ["raw_value"] }
 sha2 = "0.10"
 
 [features]
-# A test hook that makes a reconstruction fail at a chosen transition (ComposedSession::inject_reconstruction_fault):
+# Test-only scorer substitution and a hook that makes a reconstruction fail at a chosen transition (ComposedSession::inject_reconstruction_fault):
 # built for this crate's own tests only (the dev-dependency on itself below), never into a release.
 reconstruct-fault = []
 
@@ -43,3 +43,7 @@ path = "../../bench/compose/run.rs"
 [[example]]
 name = "reuse_report"
 path = "../../bench/compose/reuse_report.rs"
+
+[[example]]
+name = "nr7_fixture"
+path = "../../bench/compose/nr7_fixture.rs"

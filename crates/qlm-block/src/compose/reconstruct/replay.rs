@@ -21,7 +21,7 @@ use qlm_wgraph::{Graph, StateBudgets};
 use std::ops::Deref;
 use std::sync::Arc;
 
-/// How a composition builds a session over a model ([`crate::compose::Composition::session_with`]): the first
+/// How a composition builds a session over a model ([`crate::compose::Composition::session`]): the first
 /// session and every reconstruction of it are made by [`Recipe::assemble`] from the same recipe. It keeps the read
 /// policy as it was at construction (a fork), so a reconstruction starts from the policy's initial state.
 pub struct Recipe<M: Deref<Target = Model> + Clone> {
