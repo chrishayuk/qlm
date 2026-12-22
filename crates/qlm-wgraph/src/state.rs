@@ -389,6 +389,42 @@ impl Graph {
         Ok(())
     }
 
+    /// Change the relation of a single edge in place, preserving both
+    /// iteration orders. Refuse an absent, ambiguous or occupied relation.
+    /// No node or edge allocation is needed, even at the edge limit.
+    pub fn relabel_edge(
+        &mut self,
+        src: NodeId,
+        old: TypeId,
+        new: TypeId,
+    ) -> Result<(), StateError> {
+        self.check(src)?;
+        self.writable(src)?;
+        let missing = StateError::Malformed("expected one edge and a free relation");
+        if usize::from(new) >= self.types.len() {
+            return Err(missing);
+        }
+        let edges = &mut self.nodes[src].edges;
+        if edges.iter().any(|e| e.rel == new) {
+            return Err(missing);
+        }
+        let mut matches = edges.iter_mut().filter(|e| e.rel == old);
+        let edge = matches.next().ok_or_else(|| missing.clone())?;
+        if matches.next().is_some() {
+            return Err(missing);
+        }
+        let back = self
+            .state
+            .incoming
+            .get_mut(&edge.dst)
+            .and_then(|v| v.iter_mut().find(|x| **x == (old, src)))
+            .ok_or(missing)?;
+        edge.rel = new;
+        back.0 = new;
+        self.mark_write();
+        Ok(())
+    }
+
     /// Replaces every `rel` edge out of `src` by one edge to `dst` (an overwrite, as a slot).
     pub fn set_edge(
         &mut self,

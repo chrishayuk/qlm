@@ -473,6 +473,7 @@ fn each_follower_survives_pooling_and_the_longer_witness_can_be_removed_and_repl
             assert_ne!(result.1, before.1);
         } else {
             assert_eq!(result.0, before.0);
+            assert_eq!(result.1, before.1);
         }
         link_form(&mut d.graph_mut(), order[i], true).unwrap();
         assert_eq!(score(&d.graph()), before);
@@ -481,6 +482,11 @@ fn each_follower_survives_pooling_and_the_longer_witness_can_be_removed_and_repl
     assert_eq!(score(&document(&ids).graph()), before);
     link_form(&mut d.graph_mut(), order[1], false).unwrap();
     assert_eq!(snapshot(&d.graph())[2].1.length, 0);
+    let after = score(&d.graph());
+    assert!(f64::from_bits(after.1[2]) < f64::from_bits(before.1[2]));
+    assert_eq!(&after.1[3..], &before.1[3..]);
+    let odds = |row: &[u64]| f64::from_bits(row[1]) - f64::from_bits(row[0]);
+    assert!((odds(&after.1) - odds(&before.1)).abs() < 1e-14);
 }
 
 #[test]
@@ -517,3 +523,7 @@ fn equal_stretches_have_distinct_followers_even_after_reordering() {
         assert_eq!(row.at(0).unwrap().1.length, 0);
     }
 }
+
+#[cfg(test)]
+#[path = "relation_tests.rs"]
+mod relation;

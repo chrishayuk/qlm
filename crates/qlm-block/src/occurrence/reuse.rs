@@ -393,11 +393,15 @@ impl Reuse {
         }
         let distinct_words = uses.len();
         let mut candidates = Vec::with_capacity(uses.len());
-        // the copy runs, only when the policy reads them: in the form order, so the control's "next" is fixed by the
-        // graph
+        // A shifted control takes the next form in order of first active
+        // occurrence. Form allocation order carries no linguistic evidence.
+        let mut uses: Vec<_> = uses.into_iter().collect();
+        if reads_runs {
+            uses.sort_unstable_by_key(|(_, u)| u.at[0]);
+        }
         let runs: Vec<Run> = if let (true, Some(limit)) = (reads_runs, self.run_limit) {
             let row = tokens.runs(limit).map_err(ReadError::Graph)?;
-            uses.values().map(|u| Run::of(&row, &u.at)).collect()
+            uses.iter().map(|(_, u)| Run::of(&row, &u.at)).collect()
         } else {
             vec![Run::default(); uses.len()]
         };
@@ -514,9 +518,9 @@ impl Operator for Reuse {
         })
     }
     fn work(&self) -> u64 {
-        // tracing a run back compares at most run_limit Tokens for each witness, at most one witness per Token
+        // A run checks the source order once, then up to run_limit pairs per witness.
         let trace = match (self.reads_runs(), self.run_limit) {
-            (true, Some(limit)) => self.max_tokens * limit.min(self.max_tokens),
+            (true, Some(limit)) => self.max_tokens * (1 + limit.min(self.max_tokens)),
             _ => 0,
         };
         (self.max_tokens * (1 + self.paths.len()) + 2 * self.width + trace) as u64

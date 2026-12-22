@@ -6,15 +6,15 @@ the categories in [the guardian review](https://github.com/chrishayuk/qlm/issues
 The [independent combined assessment](https://github.com/chrishayuk/qlm/pull/323#issuecomment-7951978029)
 reviewed 3964c6f4 on c882c78f. The counts below use its policy and loop definitions.
 
-| Measure | DEL4 Stable e324a565 | 138059bf | 3964c6f4 |
-|---|---:|---:|---:|
-| Decisions outside Selection::apply, counting distinct policies | 10 | 14 | 14 |
-| Optimisation paths outside the shared fitter | 5 | 8 | 6 |
-| Copy and reuse mechanisms | 3 | 5 | 5 |
-| Read-specific mixture policies | 5 | 8 | 8 |
-| Transitional state paths | 8 | 10 | 10 |
-| Fit, example and benchmark allowance overrides | — | 5 | 0 |
-| Added structural allowances since Stable | 0 | 3 | 0 |
+| Measure | DEL4 Stable e324a565 | 138059bf | 3964c6f4 | e35cecbd |
+|---|---:|---:|---:|---:|
+| Decisions outside Selection::apply, counting distinct policies | 10 | 14 | 14 | 14 |
+| Optimisation paths outside the shared fitter | 5 | 8 | 6 | 6 |
+| Copy and reuse mechanisms | 3 | 5 | 5 | 5 |
+| Read-specific mixture policies | 5 | 8 | 8 | 8 |
+| Transitional state paths | 8 | 10 | 10 | 10 |
+| Fit, example and benchmark allowance overrides | — | 5 | 0 | 0 |
+| Added structural allowances since Stable | 0 | 3 | 0 | 0 |
 
 ## Changes after integration at 42a37bc8
 
@@ -38,7 +38,7 @@ two mathematical objectives disappeared.
   Both optional `run_limit` fields still permit omission for disabled runs.
   Active run evidence requires a positive limit.
 * DB-67 replaces the two live prefix comparisons with one derived working
-  graph relation in `qlm_wgraph::occurrence`. Each entry names the
+  graph index in `qlm_wgraph::occurrence`. Each entry names the
   follower Token. Its preceding stretch and the stretch at the pending
   gap are slices of the same directed path. Every Token remains present,
   including unmatched and detached occurrences. Form equality identifies
@@ -55,7 +55,8 @@ two mathematical objectives disappeared.
   The graph holds one prefix, with at most one additional comparison per
   witness per additional depth. The physical allowance covers replacement
   of both old and new rows. Replays rebuild the index. It is derived from
-  editable source links and cannot be edited independently. The graph keeps
+  editable source links and cannot be edited independently. DB-67 remains open because the match itself has no graph edge or provenance.
+  DB-73 tracks the retained allocation outside StateBudgets. The index keeps
   all witnesses. Reuse still selects just one per form and the downstream
   selected read still pools members. LI-10 remains open.
 * The session combines maximum working requirements and additive persistent
@@ -87,3 +88,58 @@ the site ledger against Stable must show no added lines. Production tests
 cover fit requests, equal-width vocabulary permutations, alternate cache
 entry points, edge edits and retry after a refused write. Neither typed
 fit success nor exact equivalence is evidence of better language quality.
+
+## Occurrence review of e35cecbd
+
+The counts in the table also apply to this follow-up. DB-67 keeps its
+original exit. The second comparison was deleted, but a match still lacks
+an addressable relationship and provenance of its own. Token provenance
+identifies the follower alone. DB-73 owns the remaining cache allocation.
+
+### What the intervention checks measure
+
+Use the Rust tests below with the same words, parameters and limits in
+each pair. A score, membership of a normalisation group, and final log
+probability are separate observations. Only invariants of the actual
+reduction are tested for bit equality. The rerun uses no fitted params
+from the probes.
+
+| Check | Intervention | Required observation |
+|---|---|---|
+| C1 | Change the last occurrence of form 3 to form 1 | The shorter match grows from zero to one. The winning Token and feature bits for form 2 remain fixed. Removing 3 changes the group mass. Undo and an independent edited rebuild agree bit for bit. |
+| C2 | Exchange two links at fixed Token IDs | The winning follower moves from place 5 to 2. Its run falls from four to two and its probability falls. Word 1 keeps its active feature. The zero-weight shifted control can change. |
+| C3 | Add unrelated edges and an attribute | Reuse and clause evidence, protected rows and the cached allocation survive. A logged control edge leaves copy unchanged. A second form edge, even at END, refuses. |
+| C4 | Detach the first member of the only matched copy pair | Matched mass loses exactly that place's weight. The positive coefficient lowers the gate. Other features stay fixed. The unrelated detach leaves the reading and row unchanged. Undo retains the logged intervention marker alone. Full replay includes that marker. |
+| C5 | Compare every follower with the flat resolved-form traversal | At depth two the form counts agree before and after detached END and interior links. The structural boundary remains visible. |
+| C6 | Allocate forms in reverse order and permute the flat copy IDs | Shifted evidence follows first active occurrence order. Match lengths, witnesses and row bits stay fixed. This intentionally changes shifted controls where allocation order diverged from occurrence order. |
+| C7 | Remove an inactive witness or shorten the winning match | Inactive removal leaves all row bits equal. Shortening lowers the probability of 2. Unaffected outsiders keep their bits. |
+| C8 | Read depths 2, 8 and 2, reverse the order on a cold clone and repeat after edits | Shorter views clip the same deep row. The stored depth stays eight. The test checks copy spans and reuse predictions separately. |
+| C9 | Redirect the third CUP at fixed clause membership | AND starts the second clause. Another AND within that clause stays unique to it. Redirecting to the first holder instead excludes that holder as shared. Either change admits CUP. All outcomes outside both member sets keep their bits. |
+
+In C1, the gate keeps the native mass of used words. The sole active run
+term multiplies the weight of word 2 by three. Its probability is therefore
+`0.15 M / (M + 0.10)` where the original mass M falls from 0.60 to 0.35.
+The winning score stays fixed while the probability falls from about 0.129
+to 0.117. In C2 and C7 the unchanged terms share a normaliser. The tests
+compare their log odds within 1e-14 because subtracting two rounded log
+probabilities need not cancel the common term exactly. The tests compare
+protected entries and restored rows by bits.
+
+```sh
+cargo test -p qlm-wgraph --lib occurrence::
+cargo test -p qlm-wgraph --lib path::
+cargo test -p qlm-block --lib occurrence::reuse
+cargo test -p qlm-block --lib redirect_keeps_same_clause
+cargo test -p qlm-block --test compose_sections copy_match_depends
+```
+
+### Admission and malformed inputs
+
+Copy can read extended inputs while retaining the original END row.
+Clause and reuse retain their token and vocabulary constraints. A malformed
+candidate index or NaN cannot win the selected read. Duplicate outcomes
+refuse fixed redistribution. Duplicate edges with identical source, label,
+qualifier and endpoint refuse a weighted traversal. Paths through different
+sources may still meet at a Token. A relabel of a single form edge preserves
+its position in both adjacency lists, including after detach and reattach.
+No allowance was added to the structural register.

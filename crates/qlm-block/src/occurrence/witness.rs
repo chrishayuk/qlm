@@ -8,8 +8,18 @@ pub(crate) fn sequence(
     width: usize,
     limit: usize,
 ) -> Result<qlm_wgraph::occurrence::Path<'_>, ReadError> {
+    sequence_in(g, width, limit, width)
+}
+
+/// A copy operator may follow extended tokens above its evidence vocabulary.
+pub(crate) fn sequence_in(
+    g: &Graph,
+    width: usize,
+    limit: usize,
+    input_width: usize,
+) -> Result<qlm_wgraph::occurrence::Path<'_>, ReadError> {
     use qlm_wgraph::occurrence::Error;
-    g.occurrences(crate::lexical::FORM, width, limit)
+    g.occurrences_in(crate::lexical::FORM, width, limit, input_width)
         .map_err(|e| match e {
             Error::Limit => ReadError::TokenLimit,
             Error::Graph(e) => ReadError::Graph(e),

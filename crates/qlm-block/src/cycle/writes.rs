@@ -468,6 +468,46 @@ pub(crate) fn write_occurrence_lists(
     apply_writes(g, None, &joined)
 }
 
+// A detach or reattachment changes only the label of one witness.
+// Removing and appending it would reorder the graph on undo. Keep the
+// same two entries in the write record and the same preflight checks.
+fn move_form_link(
+    g: &mut Graph,
+    src: NodeId,
+    old: &str,
+    next: &GraphWrite,
+    out: &mut AppliedWrites,
+) -> Result<bool, WriteRefusal> {
+    use crate::lexical::{DETACHED, FORM};
+    let GraphWrite::Edge {
+        from: Place::Node(at),
+        relation: new,
+        to: Place::Node(dst),
+        weight,
+    } = next
+    else {
+        return Ok(false);
+    };
+    if src != *at || !matches!((old, new.as_str()), (FORM, DETACHED) | (DETACHED, FORM)) {
+        return Ok(false);
+    }
+    let Some(rel) = g.types.get(old) else {
+        return Ok(false);
+    };
+    if !matches!(g.edges(src,rel).as_slice(),[e] if e.dst==*dst && e.weight==*weight && e.qualifier.is_none())
+        || g.types
+            .get(new)
+            .is_some_and(|r| !g.edges(src, r).is_empty())
+    {
+        return Ok(false);
+    }
+    let label = g.types.id(new);
+    g.relabel_edge(src, rel, label).map_err(state)?;
+    out.removed.push((src, old.into()));
+    out.edges.push((src, new.clone(), *dst, *weight));
+    Ok(true)
+}
+
 fn apply_writes(
     g: &mut Graph,
     token: Option<NodeId>,
@@ -795,7 +835,20 @@ fn apply_writes(
         }
         Place::Node(n) => n,
     };
-    for w in writes {
+    let mut pending = writes.iter().peekable();
+    while let Some(w) = pending.next() {
+        if let GraphWrite::RemoveEdges {
+            from: Place::Node(src),
+            relation: old,
+        } = w
+        {
+            if let Some(next) = pending.peek() {
+                if move_form_link(g, *src, old, next, &mut out)? {
+                    pending.next();
+                    continue;
+                }
+            }
+        }
         match w {
             GraphWrite::Node { kind, provenance } => {
                 let n = g.add_node(*kind, provenance.clone()).map_err(state)?;

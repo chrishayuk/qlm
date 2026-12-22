@@ -57,6 +57,12 @@ fn distribute(
 /// members the row is `base`. Every other outcome keeps its value bit for bit; the members' total is kept to the
 /// rounding of one sum.
 pub fn share_out(base: &[f64], members: &[(usize, f64)]) -> Result<Vec<f64>, SelectionError> {
+    let mut seen = std::collections::BTreeSet::new();
+    for &(outcome, _) in members {
+        if !seen.insert(outcome) {
+            return Err(SelectionError::Duplicate { outcome });
+        }
+    }
     let members: Vec<_> = members
         .iter()
         .copied()
@@ -161,6 +167,10 @@ mod tests {
         }
         assert_eq!(fixed[0].to_bits(), base[0].to_bits());
         assert_eq!(share_out(&base, &[(1, 9.)]).unwrap(), base);
+        assert!(matches!(
+            share_out(&base, &[(1, 0.), (2, 0.), (1, 1.)]),
+            Err(SelectionError::Duplicate { outcome: 1 })
+        ));
         assert!(share_out(&base, &[(1, f64::NAN), (2, 1.)]).is_err());
     }
 

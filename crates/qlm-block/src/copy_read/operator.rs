@@ -7,7 +7,7 @@ use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
 use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::evidence_read::{history, History};
-use crate::occurrence::witness::sequence;
+use crate::occurrence::witness::sequence_in;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
@@ -62,7 +62,7 @@ impl CopyRead {
 
     fn gather(&self, g: &Graph, position: NodeId) -> Result<Gathered, String> {
         let p = &*self.params;
-        let path = sequence(g, p.words, p.max_words)?;
+        let path = sequence_in(g, p.words, p.max_words, usize::MAX)?;
         let history = history(g, u32::MAX)?;
         let nodes = path.sources();
         let evidence = (self.dense(g, position, &p.evidence_row))
@@ -179,11 +179,11 @@ impl Operator for CopyRead {
         }
     }
 
-    /// Multiply-adds of one application, at most: two span comparisons and one squared distance per word, the entropy terms, the gate and
+    /// Multiply-adds of one application, at most: one dependency comparison, two span comparisons and one squared distance per word, the entropy terms, the gate and
     /// the mixture over a row of up to twice the words.
     fn work(&self) -> u64 {
         let p = &*self.params;
-        p.max_words as u64 * (p.a as u64 + 4) + 3 * p.words as u64 + p.features() as u64
+        p.max_words as u64 * (p.a as u64 + 5) + 3 * p.words as u64 + p.features() as u64
     }
 
     /// The read admits places by origin: a word without one is refused before it is pushed.

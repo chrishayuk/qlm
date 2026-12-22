@@ -802,6 +802,61 @@ fn inspection_keeps_equal_form_occurrences_separate_and_respects_the_document_li
     assert_eq!(r.identities(&d.graph()), Err(ReadError::TokenLimit));
 }
 
+// C3 and C9. AND starts the second clause. A second AND there remains
+// unique to it. Redirecting to the first holder crosses the clause cut.
+#[test]
+fn redirect_keeps_same_clause_members_and_excludes_cross_clause_members() {
+    for to in [4, 0] {
+        let writer = read(&[(Evidence::SharedOnce, 2.)], 0.5);
+        let reader = selected(1.);
+        let ids = [ANN, HAS, CUP, CUP, AND, BEN, HAS, CUP, STOP, END, BEN, HAS];
+        let d = document(&ids);
+        let mut g = d.graph_mut();
+        writer.write_selection(&mut g).unwrap();
+        let t = g.token_sequence().unwrap();
+        let form = |i: usize| crate::lexical::form_of(&g, t[i]).unwrap();
+        let (cup, other) = (form(7), form(to));
+        let score = |g: &Graph| {
+            let found = reader
+                .found(g)
+                .unwrap()
+                .into_iter()
+                .map(|(w, _)| w)
+                .collect::<Vec<_>>();
+            (
+                found,
+                bits(&reader.predict(g, &base()).unwrap()),
+                bits(&writer.predict(g, &base()).unwrap()),
+            )
+        };
+        let before = score(&g);
+        let rel = g.types.id("test.irrelevant");
+        g.add_edge(t[7], rel, cup, 1.).unwrap();
+        g.add_edge(cup, rel, other, 1.).unwrap();
+        g.set_attr(t[7], rel, qlm_alu::Value::Int(1.into()))
+            .unwrap();
+        assert_eq!(score(&g), before);
+        let rel = g.types.get(crate::lexical::FORM).unwrap();
+        let move_to = |g: &mut Graph, dst| {
+            assert_eq!(g.remove_edges(t[7], rel).unwrap(), 1);
+            g.add_edge(t[7], rel, dst, 1.).unwrap();
+        };
+        assert!(!before.0.contains(&CUP));
+        assert!(before.0.contains(&ids[to]));
+        move_to(&mut g, other);
+        let after = score(&g);
+        assert!(after.0.contains(&CUP));
+        assert_eq!(after.0.contains(&ids[to]), to == 4);
+        for w in 0..WIDTH as u32 {
+            if !before.0.contains(&w) && !after.0.contains(&w) {
+                assert_eq!(before.1[w as usize], after.1[w as usize]);
+            }
+        }
+        move_to(&mut g, cup);
+        assert_eq!(score(&g), before);
+    }
+}
+
 #[test]
 fn membership_follows_each_token_before_equal_forms_are_pooled() {
     let writer = read(&[(Evidence::SharedOnce, 2.)], 0.5);

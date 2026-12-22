@@ -50,8 +50,23 @@ impl Graph {
         width: usize,
         limit: usize,
     ) -> Result<Path<'_>, Error> {
+        self.occurrences_in(relation, width, limit, width)
+    }
+
+    /// An extended input alphabet need not change the boundary of the
+    /// original vocabulary. See DB-70 for the document END convention.
+    pub fn occurrences_in(
+        &self,
+        relation: &str,
+        width: usize,
+        limit: usize,
+        input_width: usize,
+    ) -> Result<Path<'_>, Error> {
         if self.token_nodes().len() > limit {
             return Err(Error::Limit);
+        }
+        if width == 0 || input_width < width {
+            return Err(Error::OutsideVocabulary);
         }
         let nodes = self.token_sequence().map_err(Error::Graph)?;
         let mut order = Vec::with_capacity(nodes.len());
@@ -59,12 +74,12 @@ impl Graph {
             let id = self
                 .token(token)
                 .and_then(|t| usize::try_from(t).ok())
-                .filter(|&i| i < width)
+                .filter(|&i| i < input_width)
                 .ok_or(Error::OutsideVocabulary)?;
             order.push(Occurrence {
                 token,
                 form: self.token_form(token, relation)?,
-                boundary: id + 1 == width,
+                boundary: Some(id) == width.checked_sub(1),
             });
         }
         Ok(Path { graph: self, order })
@@ -252,6 +267,76 @@ mod tests {
         assert_eq!(Span::resolved(&forms, 2, 2).unwrap().forms, 2);
         assert_eq!(Span::resolved(&forms, 2, 0).unwrap().forms, 0);
         assert_eq!(Span::resolved(&forms, 5, 2), None);
+    }
+
+    #[test]
+    fn cache_ignores_non_dependencies_and_extends_only_to_requested_depth() {
+        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        g.set_state_budgets(crate::StateBudgets {
+            max_nodes: 32,
+            max_edges: 8,
+            max_dense_values: 0,
+        });
+        for w in [0, 1, 2, 3, 0, 1, 2, 3] {
+            g.add(w);
+        }
+        let t = g.token_nodes().to_vec();
+        let follows = g.types.id(crate::sequence::PRECEDES);
+        for ab in t.windows(2) {
+            g.add_edge(ab[0], follows, ab[1], 1.).unwrap();
+        }
+        let mut form = || {
+            g.add_node(
+                NodeKind::Form,
+                crate::Provenance {
+                    mode: crate::Mode::Observed,
+                    by: None,
+                    op: String::new(),
+                },
+            )
+            .unwrap()
+        };
+        let (a, b) = (form(), form());
+        let r = g.types.id("form");
+        g.add_edge(t[1], r, a, 1.).unwrap();
+        let get = |g: &Graph, d| g.occurrences("form", 4, 8).unwrap().runs(d).unwrap().row;
+        let row = get(&g, 2);
+        let other = g.types.id("test.irrelevant");
+        g.add_edge(t[1], other, a, 1.).unwrap();
+        g.add_edge(a, other, b, 1.).unwrap();
+        g.set_attr(t[1], other, qlm_alu::Value::Int(7.into()))
+            .unwrap();
+        assert!(Arc::ptr_eq(&row, &get(&g, 2)));
+        assert_eq!(get(&g, 8).depth, 8);
+        assert_eq!(get(&g, 2).depth, 8);
+        g.add_edge(t[1], r, b, 1.).unwrap();
+        assert!(matches!(g.occurrences("form",4,8),Err(Error::Malformed(n)) if n==t[1]));
+    }
+
+    #[test]
+    fn extended_tokens_do_not_change_the_original_boundary() {
+        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        g.set_state_budgets(crate::StateBudgets {
+            max_nodes: 8,
+            max_edges: 8,
+            max_dense_values: 0,
+        });
+        g.add(2);
+        g.add(3);
+        let t = g.token_nodes().to_vec();
+        let follows = g.types.id(crate::sequence::PRECEDES);
+        g.add_edge(t[0], follows, t[1], 1.).unwrap();
+        assert!(matches!(
+            g.occurrences("form", 3, 2),
+            Err(Error::OutsideVocabulary)
+        ));
+        assert!(matches!(
+            g.occurrences_in("form", 3, 2, 2),
+            Err(Error::OutsideVocabulary)
+        ));
+        let path = g.occurrences_in("form", 3, 2, 4).unwrap();
+        assert!(path.sources()[0].boundary);
+        assert!(!path.sources()[1].boundary);
     }
 
     #[test]

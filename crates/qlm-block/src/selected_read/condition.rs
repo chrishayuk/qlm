@@ -88,8 +88,14 @@ pub fn predicates_valid(predicates: &[Predicate]) -> bool {
 }
 
 /// The index in `found` of the eligible word with the highest score in `base`. `found` is ordered by vocabulary id,
-/// so the shared lower-index tie rule picks the lower id. None when nothing is eligible.
+/// so the shared lower-index tie rule picks the lower id. None for an empty or malformed candidate set.
 pub fn strongest(base: &[f64], found: &[(u32, f64)]) -> Option<usize> {
+    if found
+        .iter()
+        .any(|&(id, _)| base.get(id as usize).is_none_or(|x| x.is_nan()))
+    {
+        return None;
+    }
     crate::address::best(0..found.len(), |&i| base[found[i].0 as usize])
 }
 
@@ -203,5 +209,17 @@ impl SelectedRead {
             }
             Evidence::Additive => Ok(c.clone()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strongest;
+    #[test]
+    fn unordered_or_missing_candidate_scores_never_select_a_witness() {
+        let words = [(0, 1.), (1, 1.), (2, 1.)];
+        assert_eq!(strongest(&[1., f64::NAN, 2.], &words), None);
+        assert_eq!(strongest(&[1., 2.], &words), None);
+        assert_eq!(strongest(&[2., 2., 1.], &words), Some(0));
     }
 }

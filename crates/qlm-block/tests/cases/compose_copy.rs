@@ -750,3 +750,148 @@ fn distinct_unfamiliar_forms_keep_all_occurrences_on_the_live_graph() {
     }
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+// C3-C6, C8. Only place 1 has an observed successor. The final pair
+// repeats its two forms. Changing position 3 cannot affect a match.
+#[test]
+fn copy_match_depends_on_the_addressed_pair_and_replays() {
+    use qlm_block::compose::edit_request::GraphEditRequest as Edit;
+    use qlm_wgraph::occurrence::Span;
+    let m = model();
+    let mut p = params(&m, 1.);
+    p.gate[4] = 1.;
+    let c = composition(&m, p.clone());
+    let build = |c: &Composition, reverse: Option<&qlm_wgraph::Graph>| {
+        let mut s = session(c, &m);
+        if let Some(source) = reverse {
+            // Allocate the very same Forms in reverse before any Token.
+            // The ordinary lexical writer then links each use.
+            let mut g = s.document().graph_mut();
+            for n in source
+                .nodes_of(qlm_wgraph::NodeKind::Form)
+                .into_iter()
+                .rev()
+            {
+                let node = g
+                    .add_node(
+                        qlm_wgraph::NodeKind::Form,
+                        source.provenance(n).unwrap().clone(),
+                    )
+                    .unwrap();
+                g.set_model_ref(node, source.model_ref(n).unwrap()).unwrap();
+                if let Some(text) = source.surface(n) {
+                    g.set_surface(node, text).unwrap();
+                }
+            }
+        }
+        for (i, t) in [20, 5, 7, 9, 20, 5].into_iter().enumerate() {
+            s.next_log_probs().unwrap();
+            s.push_unscored_from(
+                t,
+                if i < 3 {
+                    Mode::Observed
+                } else {
+                    Mode::Statistical
+                },
+            )
+            .unwrap();
+        }
+        s
+    };
+    let mut plain = build(
+        &Composition::new(config(&m), data(&m), m.v1()).unwrap(),
+        None,
+    );
+    let input = plain.next_log_probs().unwrap();
+    let base = plain.base_log_probs().unwrap();
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let inspect = |s: &mut ComposedSession<Arc<Model>>| {
+        let row = bits(&s.next_log_probs().unwrap());
+        let (h, q, running) = held(s);
+        let read = |f: &[Option<usize>]| {
+            copy_read::read(&p, &h, f, &q, &base, &running)
+                .unwrap()
+                .unwrap()
+        };
+        let f = forms(s);
+        let r = read(&f);
+        let permuted: Vec<_> = f.iter().map(|x| x.map(|n| usize::MAX - n)).collect();
+        assert_eq!(read(&permuted), r);
+
+        assert_eq!(row, bits(&copy_read::mix(&p, Some(&r), &input).unwrap()));
+        let g = s.document().graph();
+        let path = || {
+            g.occurrences(qlm_block::lexical::FORM, p.words, p.max_words)
+                .unwrap()
+        };
+        for depth in [2, 8, 2] {
+            let run = path().runs(depth).unwrap();
+            for &j in &r.places {
+                assert_eq!(
+                    run.at(j + 1).unwrap().1.forms,
+                    Span::resolved(&f, j + 1, depth).unwrap().forms
+                );
+            }
+        }
+        (r, row)
+    };
+    let mut s = build(&c, None);
+    let t = s.document().graph().token_sequence().unwrap();
+    let link = |i: usize, attached| Edit::FormLink {
+        token: t[i],
+        attached,
+    };
+    let before = inspect(&mut s);
+    let mut reversed = build(&c, Some(&s.document().graph()));
+    assert_ne!(forms(&reversed), forms(&s));
+    assert_eq!(inspect(&mut reversed), before);
+    // Start the same copy prediction with depth eight already present
+    // and unrelated facts in place. Do not reuse a cached prediction.
+    let mut cold = build(&c, None);
+    {
+        let mut g = cold.document().graph_mut();
+        let unrelated = g.types.id("test.irrelevant");
+        let a = qlm_block::lexical::form_of(&g, t[2]).unwrap();
+        let b = qlm_block::lexical::form_of(&g, t[3]).unwrap();
+        g.add_edge(t[2], unrelated, a, 1.).unwrap();
+        g.add_edge(a, unrelated, b, 1.).unwrap();
+        g.set_attr(t[2], unrelated, qlm_alu::Value::int(7)).unwrap();
+        g.occurrences(qlm_block::lexical::FORM, p.words, p.max_words)
+            .unwrap()
+            .runs(8)
+            .unwrap();
+    }
+    assert_eq!(inspect(&mut cold), before);
+    assert_eq!(before.0.places, [1]);
+    assert_eq!(before.0.features[3], before.0.weights[0]);
+    assert!(before.0.features[3] > 0.);
+    s.apply_graph_edit(link(0, false)).unwrap();
+    let after = inspect(&mut s);
+    assert_eq!(after.0.features[3], 0.);
+    assert_eq!(bits(&after.0.features[..3]), bits(&before.0.features[..3]));
+    assert!(after.0.gate < before.0.gate);
+    assert_ne!(before.1, after.1);
+    assert_eq!(s.replay_difference().unwrap(), None);
+    s.apply_graph_edit(link(0, true)).unwrap();
+    assert_eq!(inspect(&mut s), before);
+    let mut twin = build(&c, None);
+    assert_eq!(inspect(&mut twin), before);
+    assert_eq!(
+        s.document()
+            .graph()
+            // The intervention marker is log provenance even after undo.
+            .first_difference(&twin.document().graph(), &|name| name
+                == qlm_block::compose::graph_edit::NODE_MARK),
+        None
+    );
+    assert_eq!(s.replay_difference().unwrap(), None);
+    s.apply_graph_edit(link(3, false)).unwrap();
+    assert_eq!(inspect(&mut s), before);
+    s.apply_graph_edit(Edit::ControlEdge {
+        from: t[3],
+        to: t[0],
+    })
+    .unwrap();
+    assert_eq!(inspect(&mut s), before);
+    assert_eq!(s.replay_difference().unwrap(), None);
+}

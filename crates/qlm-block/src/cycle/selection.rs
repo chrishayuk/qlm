@@ -202,6 +202,8 @@ impl ReadProposal {
 pub enum SelectionError {
     /// No finite mass remains for the proposed selection.
     NoMass,
+    /// Two proposals attempted to share the same outcome twice.
+    Duplicate { outcome: usize },
     /// An outcome outside the row.
     OutOfRow { outcome: usize, width: usize },
     /// A gate that is not a finite number.
@@ -212,6 +214,7 @@ impl std::fmt::Display for SelectionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             SelectionError::NoMass => f.write_str("selection: no finite mass"),
+            SelectionError::Duplicate { outcome } => write!(f, "repeated outcome {outcome}"),
             SelectionError::OutOfRow { outcome, width } => {
                 write!(f, "selection: outcome {outcome} outside a row of {width}")
             }

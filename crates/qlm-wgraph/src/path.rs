@@ -31,7 +31,13 @@ impl ReadAddress for WeightedPath {
             };
             let mut next = vec![];
             for (n, w) in at {
+                let mut seen = std::collections::BTreeSet::new();
                 for e in g.edges(n, rel) {
+                    // A retried edge is not a second path. Different
+                    // sources and qualified roles still contribute.
+                    if !seen.insert((e.dst, e.qualifier)) {
+                        return Err(StateError::Malformed("duplicate weighted edge"));
+                    }
                     if !e.weight.is_finite() || e.weight < 0.0 {
                         return Err(StateError::Weight);
                     }
@@ -119,5 +125,36 @@ mod tests {
             WeightedPath::new(&["sel"]).scores(&g, n[1]),
             Err(StateError::Weight)
         );
+    }
+    #[test]
+    fn relabel_preserves_both_orders_and_refuses_ambiguous_edges() {
+        let (mut g, n) = graph();
+        let (mem, other) = (g.types.id("mem"), g.types.id("other"));
+        assert!(g.relabel_edge(n[3], mem, other).is_err());
+        assert!(g.relabel_edge(n[4], other, mem).is_err());
+        g.add_edge(n[4], other, n[0], 1.).unwrap();
+        assert!(g.relabel_edge(n[4], mem, other).is_err());
+        let moved = g.types.id("moved");
+        let copy = g.clone();
+        g.relabel_edge(n[4], mem, moved).unwrap();
+        assert_eq!(g.incoming(n[1], moved), [n[4]]);
+        assert_eq!(g.incoming(n[1], mem), [n[3]]);
+        g.relabel_edge(n[4], moved, mem).unwrap();
+        assert_eq!(g.first_difference(&copy, &|_| false), None);
+        assert_eq!(g.incoming(n[1], mem), copy.incoming(n[1], mem));
+    }
+
+    #[test]
+    fn repeated_edge_refuses_instead_of_multiplying_support() {
+        let (mut g, n) = graph();
+        let rel = g.types.id("selects");
+        let path = WeightedPath::new(&["selects"]);
+        g.add_edge(n[0], rel, n[1], 0.5).unwrap();
+        assert_eq!(path.scores(&g, n[0]).unwrap(), vec![(n[1], 0.5)]);
+        g.add_edge(n[0], rel, n[1], 0.5).unwrap();
+        assert!(matches!(
+            path.scores(&g, n[0]),
+            Err(StateError::Malformed(_))
+        ));
     }
 }
