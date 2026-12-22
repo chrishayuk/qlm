@@ -382,7 +382,7 @@ pub fn fit(request: Request, cancel: &(dyn Fn() -> bool + Sync)) -> Result<Fitte
                         if !found.is_empty() {
                             use std::sync::atomic::Ordering::Relaxed;
                             members
-                                .fetch_update(Relaxed, Relaxed, |m| m.checked_sub(found.len()))
+                                .try_update(Relaxed, Relaxed, |m| m.checked_sub(found.len()))
                                 .map_err(|_| "member budget")?;
                             if matches!(request.stage, Stage::Redistribution { .. }) {
                                 if let Some(i) = found.iter().position(|f| f.0 == target) {
