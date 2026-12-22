@@ -372,6 +372,35 @@ impl StepAllowance {
     };
 }
 
+impl StepAllowance {
+    /// Each coefficient the larger of the two.
+    pub fn max(self, other: StepAllowance) -> StepAllowance {
+        StepAllowance {
+            nodes_per_token: self.nodes_per_token.max(other.nodes_per_token),
+            nodes_per_token_in_word: self
+                .nodes_per_token_in_word
+                .max(other.nodes_per_token_in_word),
+            held_per_token: self.held_per_token.max(other.held_per_token),
+            held_per_row_value: self.held_per_row_value.max(other.held_per_row_value),
+            held_per_width: self.held_per_width.max(other.held_per_width),
+        }
+    }
+}
+
+/// The allowance the placed graph reads need: the standard one, raised by the occurrence read's own and then by the
+/// clause read's over it, so a session admits every document of its token budget. A session starts with it; a caller
+/// may still give a smaller one, which then refuses longer documents.
+pub fn needed(order: &[PlacedStep]) -> StepAllowance {
+    let below = (order.iter()).fold(StepAllowance::STANDARD, |a, s| match &s.op {
+        StepOperator::Occurrences(f) => a.max(f.allowance()),
+        _ => a,
+    });
+    (order.iter()).fold(below, |a, s| match &s.op {
+        StepOperator::Clauses(c) => c.allowance(a),
+        _ => a,
+    })
+}
+
 /// The physical limits of one application: set by the session from its document's token budget and width.
 #[derive(Clone, Copy, Debug)]
 pub struct StepLimits {

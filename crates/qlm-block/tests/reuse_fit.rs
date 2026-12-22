@@ -109,6 +109,29 @@ fn bits(row: &[f64]) -> Vec<u64> {
     row.iter().map(|x| x.to_bits()).collect()
 }
 
+/// A session takes the allowance its reads need without being told, and then admits a document of its whole token
+/// budget; the standard allowance, given explicitly, refuses the same document before its end (22 Dec 2026: every
+/// TinyStories item of a composed model was refused 1 to 4 nodes over, through sessions that took the standard one).
+fn at_the_token_limit(c: &Composition, model: &Model, needed: StepAllowance, vocab: &[String]) {
+    const BUDGET: usize = 64;
+    let id = |w: &str| vocab.iter().position(|v| v == w).unwrap() as u32;
+    let words: Vec<u32> = "the cat sat on the mat .".split(' ').map(id).collect();
+    let run = |s: &mut qlm_block::compose::ComposedSession<&Model>| -> Result<(), String> {
+        for &t in words.iter().cycle().take(BUDGET) {
+            s.next_log_probs()?;
+            s.push_unscored_from(t, Mode::Observed)?;
+        }
+        Ok(())
+    };
+    let mut own = c.session(model, Policy::Threshold, BUDGET).unwrap();
+    assert_eq!(own.allowance(), needed);
+    run(&mut own).unwrap();
+    let mut standard = (c.session(model, Policy::Threshold, BUDGET).unwrap())
+        .with_allowance(StepAllowance::STANDARD);
+    let refused = run(&mut standard).unwrap_err();
+    assert!(refused.contains("would read"), "{refused}");
+}
+
 /// One occurrence loses its identity and gets it back: the read alone notices, replay re-applies both, and nothing
 /// falls back to the Token's word.
 fn identity_edits(c: &Composition, model: &Model, allowance: StepAllowance, vocab: &[String]) {
@@ -221,6 +244,7 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     }
     assert!(at.next().is_none());
     identity_edits(&composition, &model, allowance, &ck.vocab);
+    at_the_token_limit(&composition, &model, allowance, &ck.vocab);
     assert!([Kind::Earlier, Kind::First, Kind::End]
         .iter()
         .all(|k| kinds.contains(k)));

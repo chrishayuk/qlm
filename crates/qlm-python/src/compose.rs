@@ -187,14 +187,14 @@ impl PyComposition {
         admission: Option<&Bound<'_, PyDict>>,
         allowance: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<PyComposedSession> {
-        let allowance = step_allowance(allowance)?;
         let pol = parse_policy(policy, model.inner.address.q1)?;
         let rp = read_policy.map(|f| Box::new(PyReadPolicy::new(f)) as Box<dyn ReadPolicy>);
         let admission = crate::story::admission(admission)?;
         let s = (self.inner)
             .session_with(model.inner.clone(), pol, max_tokens, rp)
             .map_err(err)?;
-        let s = s.with_allowance(allowance);
+        let own = s.allowance();
+        let s = s.with_allowance(step_allowance(own, allowance)?);
         Ok(PyComposedSession {
             inner: match admission {
                 None => s,
@@ -206,9 +206,12 @@ impl PyComposition {
 
 /// The step allowance a caller gives as a dict of [`b::compose::StepAllowance`]'s fields (`nodes_per_token`,
 /// `nodes_per_token_in_word`, `held_per_token`, `held_per_row_value`, `held_per_width`): each field given
-/// replaces the standard one; none given is the standard allowance. An unknown key is refused.
-fn step_allowance(d: Option<&Bound<'_, PyDict>>) -> PyResult<b::compose::StepAllowance> {
-    let mut a = b::compose::StepAllowance::STANDARD;
+/// replaces the session's own (`own`, what its graph reads need); none given keeps it. An unknown key is refused.
+fn step_allowance(
+    own: b::compose::StepAllowance,
+    d: Option<&Bound<'_, PyDict>>,
+) -> PyResult<b::compose::StepAllowance> {
+    let mut a = own;
     let Some(d) = d else {
         return Ok(a);
     };

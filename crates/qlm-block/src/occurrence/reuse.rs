@@ -28,6 +28,8 @@ pub const FORM: &str = "count_and_recency";
 
 /// Values held for one Token besides its path values: its place in the order and its use.
 const PER_TOKEN: usize = 8;
+/// Nodes the read traverses per Token: the Token, its form, its sentence and its predecessor.
+const NODES_PER_TOKEN: u64 = 4;
 
 /// What a candidate's uses in the document say about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -269,6 +271,8 @@ impl Reuse {
     pub(crate) fn allowance(&self) -> crate::compose::StepAllowance {
         let base = crate::compose::StepAllowance::STANDARD;
         crate::compose::StepAllowance {
+            // what physical() reads, so a document of the session's token budget is admitted
+            nodes_per_token: base.nodes_per_token.max(NODES_PER_TOKEN),
             held_per_token: base.held_per_token.max(self.held_per_token()),
             ..base
         }
@@ -458,7 +462,7 @@ impl Operator for Reuse {
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;
         Physical {
-            nodes_read: 4 * n,
+            nodes_read: NODES_PER_TOKEN * n,
             held: n * self.held_per_token() + 2 * self.width as u64,
         }
     }
