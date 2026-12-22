@@ -826,6 +826,12 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
         };
         for depth in [2, 8, 2] {
             let run = path().runs(depth).unwrap();
+            if depth == 2 {
+                assert!(run.stored());
+                let anchor = run.anchor().unwrap();
+                let rel = g.types.get(qlm_wgraph::occurrence::MATCH).unwrap();
+                assert_eq!(g.edges(anchor, rel).len(), f.len());
+            }
             for &j in &r.places {
                 assert_eq!(
                     run.at(j + 1).unwrap().1.forms,
@@ -856,10 +862,16 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
         g.add_edge(t[2], unrelated, a, 1.).unwrap();
         g.add_edge(a, unrelated, b, 1.).unwrap();
         g.set_attr(t[2], unrelated, qlm_alu::Value::int(7)).unwrap();
-        g.occurrences(qlm_block::lexical::FORM, p.words, p.max_words)
-            .unwrap()
-            .runs(8)
-            .unwrap();
+        g.prepare_runs(
+            qlm_block::lexical::FORM,
+            qlm_wgraph::occurrence::Demand {
+                width: p.words,
+                input_width: p.words,
+                limit: p.max_words,
+                depth: 8,
+            },
+        )
+        .unwrap();
     }
     assert_eq!(inspect(&mut cold), before);
     assert_eq!(before.0.places, [1]);

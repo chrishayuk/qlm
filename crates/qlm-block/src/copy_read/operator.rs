@@ -126,10 +126,19 @@ impl CopyRead {
 }
 
 impl Operator for CopyRead {
+    fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
+        Some(qlm_wgraph::occurrence::Demand {
+            width: self.params.words,
+            input_width: usize::MAX,
+            limit: self.params.max_words,
+            depth: 2,
+        })
+    }
     fn requirements(&self) -> (crate::compose::StepAllowance, u64) {
         use crate::compose::StepAllowance;
         (
             StepAllowance {
+                nodes_per_token: 5,
                 held_per_token: self.params.a as u64 + 7 + RUN_VALUES as u64,
                 ..StepAllowance::STANDARD
             },
@@ -162,19 +171,19 @@ impl Operator for CopyRead {
             // every Token node, its form, and the position; per word its use, form and address row, the evidence
             // and the row
             counted: Physical {
-                nodes_read: 2 * n + 1,
+                nodes_read: 5 * n + 1,
                 held: n * (p.a as u64 + 5 + RUN_VALUES as u64) + p.words as u64 + row.len() as u64,
             },
         })
     }
 
-    /// Every Token node and its form once. Held: per word its use, form, address row and weight; the evidence distribution, its
+    /// Preparing and validating reads Tokens and forms twice and scans the previous links. Held: per word its use, form, address row and weight; the evidence distribution, its
     /// entropy terms, and an input row of up to twice the words.
     fn physical(&self, g: &Graph) -> Physical {
         let p = &*self.params;
         let n = g.token_nodes().len() as u64;
         Physical {
-            nodes_read: 2 * n + 1,
+            nodes_read: 5 * n + 1,
             held: n * (p.a as u64 + 7 + RUN_VALUES as u64) + 4 * p.words as u64,
         }
     }

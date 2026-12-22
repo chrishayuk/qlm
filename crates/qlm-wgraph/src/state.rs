@@ -195,8 +195,6 @@ pub(crate) struct State {
     pub(crate) next_region: u64,
     /// Dense node features (`crate::dense`).
     pub(crate) dense: crate::dense::DenseState,
-    /// Derived pending-to-witness spans, indexed by the ordered source links.
-    pub(crate) runs: crate::occurrence::Index,
 }
 
 impl Graph {
@@ -404,29 +402,69 @@ impl Graph {
         old: TypeId,
         new: TypeId,
     ) -> Result<(), StateError> {
+        if self.relation_edges(src, new).next().is_some() {
+            return Err(StateError::Malformed(
+                "expected one edge and a free relation",
+            ));
+        }
+        self.revise_edge(src, old, |e| e.rel = new)
+    }
+
+    /// Revise one uniquely identified edge in its original position. A
+    /// weight change leaves the reverse index untouched. Only a change of
+    /// endpoint transfers the reverse entry to another list.
+    pub(crate) fn revise_edge(
+        &mut self,
+        src: NodeId,
+        old: TypeId,
+        change: impl FnOnce(&mut Edge),
+    ) -> Result<(), StateError> {
         self.check(src)?;
         self.writable(src)?;
         let missing = StateError::Malformed("expected one edge and a free relation");
-        if usize::from(new) >= self.types.len() {
+        let (index, before) = {
+            let mut found = self.nodes[src]
+                .edges
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.rel == old);
+            let (i, e) = found.next().ok_or_else(|| missing.clone())?;
+            if found.next().is_some() {
+                return Err(missing);
+            }
+            (i, *e)
+        };
+        let mut after = before;
+        change(&mut after);
+        self.check(after.dst)?;
+        if usize::from(after.rel) >= self.types.len() || after.qualifier != before.qualifier {
             return Err(missing);
         }
-        let edges = &mut self.nodes[src].edges;
-        if edges.iter().any(|e| e.rel == new) {
-            return Err(missing);
+        if !after.weight.is_finite() {
+            return Err(StateError::Weight);
         }
-        let mut matches = edges.iter_mut().filter(|e| e.rel == old);
-        let edge = matches.next().ok_or_else(|| missing.clone())?;
-        if matches.next().is_some() {
-            return Err(missing);
+        if before.dst != after.dst || before.rel != after.rel {
+            let reverse = self
+                .state
+                .incoming
+                .get_mut(&before.dst)
+                .ok_or_else(|| missing.clone())?;
+            let at = reverse
+                .iter()
+                .position(|x| *x == (old, src))
+                .ok_or(missing)?;
+            if before.dst == after.dst {
+                reverse[at].0 = after.rel;
+            } else {
+                reverse.remove(at);
+                self.state
+                    .incoming
+                    .entry(after.dst)
+                    .or_default()
+                    .push((after.rel, src));
+            }
         }
-        let back = self
-            .state
-            .incoming
-            .get_mut(&edge.dst)
-            .and_then(|v| v.iter_mut().find(|x| **x == (old, src)))
-            .ok_or(missing)?;
-        edge.rel = new;
-        back.0 = new;
+        self.nodes[src].edges[index] = after;
         self.mark_write();
         Ok(())
     }

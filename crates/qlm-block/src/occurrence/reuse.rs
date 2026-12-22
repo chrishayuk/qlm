@@ -330,11 +330,14 @@ impl Reuse {
         Ok(())
     }
 
+    fn nodes_per_token(&self) -> u64 {
+        NODES_PER_TOKEN + if self.reads_runs() { 3 } else { 0 }
+    }
     pub(crate) fn allowance(&self) -> crate::compose::StepAllowance {
         let base = crate::compose::StepAllowance::STANDARD;
         crate::compose::StepAllowance {
             // what physical() reads, so a document of the session's token budget is admitted
-            nodes_per_token: base.nodes_per_token.max(NODES_PER_TOKEN),
+            nodes_per_token: base.nodes_per_token.max(self.nodes_per_token()),
             held_per_token: base.held_per_token.max(self.held_per_token()),
             ..base
         }
@@ -499,6 +502,14 @@ impl Reuse {
 }
 
 impl Operator for Reuse {
+    fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
+        self.run_limit.map(|depth| qlm_wgraph::occurrence::Demand {
+            width: self.width,
+            input_width: self.width,
+            limit: self.max_tokens,
+            depth,
+        })
+    }
     fn requirements(&self) -> (crate::compose::StepAllowance, u64) {
         (self.allowance(), 0)
     }
@@ -527,7 +538,7 @@ impl Operator for Reuse {
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;
         Physical {
-            nodes_read: NODES_PER_TOKEN * n,
+            nodes_read: self.nodes_per_token() * n,
             held: n * self.held_per_token() + 2 * self.width as u64,
         }
     }

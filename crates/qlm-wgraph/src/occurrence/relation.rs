@@ -1,0 +1,343 @@
+//! Materialise only the demanded gap. One directed edge per follower,
+//! including zero length. Length is a distance, never an evidence weight.
+//! The link order, form and boundary fields pin the exact input to the
+//! comparison. A changed dependency invalidates the entire projection.
+use super::{Error, Graph, Occurrence, Row, Span, StateError};
+use qlm_alu::{NodeId as Ref, Value};
+
+pub const MATCH: &str = "occurrence.match";
+const ACTIVE: &str = "occurrence.anchor";
+const DEPTH: &str = "occurrence.depth";
+const FORM: &str = "occurrence.source";
+const END: &str = "occurrence.end";
+pub const FIELDS: [&str; 5] = [MATCH, ACTIVE, DEPTH, FORM, END];
+
+#[derive(Clone, Copy, Debug)]
+pub struct Demand {
+    pub width: usize,
+    pub input_width: usize,
+    pub limit: usize,
+    pub depth: usize,
+}
+
+// The source edge pins a Form. An unresolved position pins its own
+// Token instead, which cannot be a Form. Its distance remains observable.
+fn source(o: Occurrence) -> usize {
+    o.form.unwrap_or(o.token)
+}
+
+fn number(field: Option<&Value>) -> Result<usize, StateError> {
+    if let Some(Value::Int(n)) = field {
+        if let Ok(i) = usize::try_from(n) {
+            return Ok(i);
+        }
+    }
+    Err(StateError::Malformed("occurrence distance"))
+}
+
+impl Graph {
+    pub(super) fn read_relation(&self, order: Vec<Occurrence>) -> Result<Row, StateError> {
+        let mut row = Row {
+            order,
+            ..Row::default()
+        };
+        let Some(anchor) = row.order.last().map(|o| o.token) else {
+            return Ok(row);
+        };
+        let [Some(rel), Some(active), Some(depth), Some(form), Some(end)] =
+            FIELDS.map(|name| self.types.get(name))
+        else {
+            return Ok(row);
+        };
+        let root = self.token_nodes()[0];
+        if self.attr(root, active) != Some(&Value::Ref(Ref::from_index(anchor))) {
+            return Ok(row);
+        }
+        let mut links = self.relation_edges(anchor, rel);
+        row.depth = number(self.attr(root, depth))?;
+        let boundary = row
+            .order
+            .iter()
+            .rev()
+            .position(|o| o.boundary)
+            .map(|i| i + 1);
+        row.spans.reserve_exact(row.order.len());
+        for (i, o) in row.order.iter().enumerate() {
+            let invalid = StateError::Malformed("incomplete occurrence relation");
+            let e = links.next().ok_or_else(|| invalid.clone())?;
+            let mut pins = self.relation_edges(o.token, form);
+            let pin = pins.next().ok_or_else(|| invalid.clone())?;
+            if pins.next().is_some() || pin.qualifier.is_some() {
+                return Err(invalid);
+            }
+            if e.dst != o.token || e.qualifier != o.boundary.then_some(end) || pin.dst != source(*o)
+            {
+                row.depth = 0;
+                row.spans.clear();
+                return Ok(row);
+            }
+            let length = e.weight as usize;
+            let forms = pin.weight as usize;
+            if pin.weight != forms as f64
+                || e.weight != length as f64
+                || length.max(forms) > i.min(row.depth)
+            {
+                return Err(StateError::Malformed("occurrence length"));
+            }
+            row.spans.push(Span {
+                length,
+                forms,
+                first_end: boundary.filter(|&k| k <= length),
+            });
+        }
+        if links.next().is_some() {
+            return Err(StateError::Malformed("duplicate occurrence support"));
+        }
+        Ok(row)
+    }
+
+    /// Returns whether a new projection was written. Refuse a short graph
+    /// budget before interning any name or retiring the previous projection.
+    /// This happens before the temporary distribution region is opened.
+    pub fn prepare_runs(&mut self, relation: &str, d: Demand) -> Result<bool, Error> {
+        let path = self.occurrences_in(relation, d.width, d.limit, d.input_width)?;
+        let runs = path.runs(d.depth).map_err(Error::Graph)?;
+        let Some(anchor) = runs.anchor() else {
+            return Ok(false);
+        };
+        if runs.stored() {
+            return Ok(false);
+        }
+        self.store_runs(anchor, runs.row).map_err(Error::Graph)?;
+        Ok(true)
+    }
+
+    fn store_runs(&mut self, anchor: usize, row: Row) -> Result<(), StateError> {
+        let n = row.order.len();
+        let root = self.token_nodes()[0];
+        let old = match self.types.get(ACTIVE).and_then(|t| self.attr(root, t)) {
+            None => None,
+            Some(Value::Ref(r)) if r.index().is_some() => r.index(),
+            _ => return Err(StateError::Malformed("occurrence anchor")),
+        };
+        let prior = self.types.get(MATCH);
+        let pin = self.types.get(FORM);
+        let limit = self.scope_budgets()?.max_edges;
+        for o in &row.order {
+            self.writable(o.token)?;
+            let mut used = 1usize;
+            let mut pinned = false;
+            for edge in self.out_edges(o.token) {
+                if Some(edge.rel) == prior {
+                    if Some(o.token) != old {
+                        return Err(StateError::Malformed("orphan occurrence support"));
+                    }
+                } else if Some(edge.rel) == pin {
+                    if pinned || edge.qualifier.is_some() {
+                        return Err(StateError::Malformed("ambiguous occurrence source"));
+                    }
+                    pinned = true;
+                } else {
+                    used += 1;
+                }
+            }
+            if o.token == anchor {
+                used = used.saturating_add(n);
+            }
+            if used > limit {
+                return Err(StateError::Budget("max_edges"));
+            }
+        }
+        if let Some(last) = old {
+            if !row.order.iter().any(|o| o.token == last) {
+                return Err(StateError::Malformed("occurrence anchor outside sequence"));
+            }
+            self.remove_edges(
+                last,
+                prior.ok_or(StateError::Malformed("missing occurrence relation"))?,
+            )?;
+        }
+        let [rel, active, depth, form, end] = FIELDS.map(|name| self.types.id(name));
+        self.set_attr(root, active, Value::Ref(Ref::from_index(anchor)))?;
+        self.set_attr(root, depth, Value::int(row.depth))?;
+        // Install all source pins first, including the anchor's. Otherwise
+        // a rebuilt relation would move its own pin among the match edges.
+        for (&o, s) in row.order.iter().zip(&row.spans) {
+            let dst = source(o);
+            let previous = self.relation_edges(o.token, form).next().copied();
+            let weight = s.forms as f64;
+            match previous {
+                None => self.add_edge(o.token, form, dst, weight)?,
+                Some(p) if p.dst != dst || p.weight != weight => {
+                    self.revise_edge(o.token, form, |e| {
+                        e.dst = dst;
+                        e.weight = weight;
+                    })?
+                }
+                _ => {}
+            }
+        }
+        for (o, s) in row.order.into_iter().zip(row.spans) {
+            self.add_qualified_edge(
+                anchor,
+                rel,
+                o.token,
+                s.length as f64,
+                o.boundary.then_some(end),
+            )?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+    #[test]
+    fn detached_boundaries_preserve_structural_but_not_lexical_continuity() {
+        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 2,
+            max_edges: 10,
+            max_dense_values: 0,
+        });
+        let form = g
+            .add_node(
+                NodeKind::Form,
+                Provenance {
+                    mode: Mode::Observed,
+                    by: None,
+                    op: String::new(),
+                },
+            )
+            .unwrap();
+        let link = g.types.id("form");
+        let next = g.types.id(crate::sequence::PRECEDES);
+        for w in [1, 3, 1, 1, 3, 1] {
+            let prev = g.token_nodes().last().copied();
+            g.add(w);
+            let token = *g.token_nodes().last().unwrap();
+            if let Some(p) = prev {
+                g.add_edge(p, next, token, 1.).unwrap();
+            }
+            if w != 3 {
+                g.add_edge(token, link, form, 1.).unwrap();
+            }
+        }
+        let d = Demand {
+            width: 4,
+            input_width: 4,
+            limit: 6,
+            depth: 3,
+        };
+        assert!(g.prepare_runs("form", d).unwrap());
+        let read = g.occurrences("form", 4, 6).unwrap().runs(3).unwrap();
+        assert!(read.stored());
+        let span = read.at(3).unwrap().1;
+        assert_eq!((span.length, span.forms, span.within_sentence()), (3, 1, 1));
+        let short = g.occurrences("form", 4, 6).unwrap().runs(1).unwrap();
+        assert!(!short.at(3).unwrap().1.crosses_end());
+        assert!(short.stored());
+        assert!(!g.prepare_runs("form", d).unwrap());
+    }
+
+    #[test]
+    fn a_long_prefix_has_one_gap_and_each_follower_once_even_after_an_edit() {
+        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        let mut limits = StateBudgets {
+            max_nodes: 2,
+            max_edges: 1026,
+            max_dense_values: 0,
+        };
+        g.set_state_budgets(limits);
+        let form = g
+            .add_node(
+                NodeKind::Form,
+                Provenance {
+                    mode: Mode::Observed,
+                    by: None,
+                    op: "fixture".into(),
+                },
+            )
+            .unwrap();
+        let link = g.types.id("form");
+        let follows = g.types.id(crate::sequence::PRECEDES);
+        let demand = Demand {
+            width: 4,
+            input_width: 4,
+            limit: 1024,
+            depth: 8,
+        };
+        for i in 0..1024 {
+            let previous = g.token_nodes().last().copied();
+            g.add(1);
+            let newest = *g.token_nodes().last().unwrap();
+            if let Some(before) = previous {
+                g.add_edge(before, follows, newest, 1.).unwrap();
+            }
+            g.add_edge(newest, link, form, 1.).unwrap();
+            if !(i + 1usize).is_power_of_two() {
+                continue;
+            }
+            if i == 1023 {
+                let mut tight = g.clone();
+                limits.max_edges = 1025;
+                tight.set_state_budgets(limits);
+                let before = tight.clone();
+                assert_eq!(
+                    tight.prepare_runs("form", demand),
+                    Err(Error::Graph(StateError::Budget("max_edges")))
+                );
+                assert_eq!(tight.first_difference(&before, &|_| false), None);
+                assert_eq!(tight.mutation_revision(), before.mutation_revision());
+            }
+            assert!(g.prepare_runs("form", demand).unwrap());
+            let rel = g.types.get(MATCH).unwrap();
+            let edges: usize = g
+                .token_nodes()
+                .iter()
+                .map(|&n| g.relation_edges(n, rel).count())
+                .sum();
+            assert_eq!(edges, i + 1);
+            let runs = g.occurrences("form", 4, 1024).unwrap().runs(8).unwrap();
+            assert!(runs.stored());
+            assert_eq!(runs.anchor(), Some(newest));
+            assert_eq!(runs.at(0).unwrap().1.length, 0);
+            assert_eq!(runs.at(i).unwrap().1.length, i.min(8));
+            for (place, e) in g.relation_edges(newest, rel).enumerate() {
+                assert_eq!(runs.at(place).unwrap().0, e.dst);
+                assert_eq!(e.weight, place.min(8) as f64);
+            }
+        }
+        let last = g.token_nodes()[1023];
+        let rel = g.types.get(FORM).unwrap();
+        let mut incomplete = g.clone();
+        incomplete.remove_edges(last, rel).unwrap();
+        assert!(matches!(
+            incomplete.prepare_runs("form", demand),
+            Err(Error::Graph(StateError::Malformed(_)))
+        ));
+        let mut malformed = g.clone();
+        malformed.set_edge(last, rel, form, 0.25).unwrap();
+        assert!(matches!(
+            malformed.prepare_runs("form", demand),
+            Err(Error::Graph(StateError::Malformed(_)))
+        ));
+        g.remove_edges(last, link).unwrap();
+        assert!(!g
+            .occurrences("form", 4, 1024)
+            .unwrap()
+            .runs(8)
+            .unwrap()
+            .stored());
+        assert!(g.prepare_runs("form", demand).unwrap());
+        let edited = g.occurrences("form", 4, 1024).unwrap().runs(8).unwrap();
+        assert_eq!(edited.witness(last).unwrap().length, 0);
+        assert_eq!(edited.sources()[1023].form, None);
+        g.add_edge(last, link, form, 1.).unwrap();
+        assert!(g.prepare_runs("form", demand).unwrap());
+        let restored = g.occurrences("form", 4, 1024).unwrap().runs(8).unwrap();
+        assert_eq!(restored.witness(last).unwrap().length, 8);
+    }
+}

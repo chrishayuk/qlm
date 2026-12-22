@@ -3,7 +3,8 @@
 //! Order and form edges are the dependencies. The graph retains only the
 //! current prefix, with all overlapping matches sharing its ordered nodes.
 use crate::{basics::NodeId, Graph, NodeKind, StateError};
-use std::sync::{Arc, Mutex};
+mod relation;
+pub use relation::{Demand, FIELDS, MATCH};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Occurrence {
@@ -153,8 +154,8 @@ impl Span {
     }
 }
 
-/// Peak storage in f64-sized values per Token during replacement. Includes
-/// both the previous source path and spans and their replacements.
+/// Scratch bound for order, spans and relation replacement. Retained edges
+/// are accounted separately under the working graph edge limit.
 pub const RUN_VALUES: usize = 2
     * (std::mem::size_of::<Occurrence>() + std::mem::size_of::<Span>())
         .div_ceil(std::mem::size_of::<f64>());
@@ -166,24 +167,33 @@ struct Row {
     depth: usize,
 }
 
-/// Clones and replay rebuild from the authoritative graph. A derived
-/// index is excluded from semantic equality and the graph write counter.
-#[derive(Debug, Default)]
-pub(crate) struct Index(Mutex<Arc<Row>>);
-impl Clone for Index {
-    fn clone(&self) -> Self {
-        Self::default()
-    }
-}
-
 /// A bounded snapshot. The returned source path retains each distinct
 /// occurrence, including those sharing a lexical form or a vocabulary row.
 pub struct Runs<'g> {
     graph: &'g Graph,
-    row: Arc<Row>,
+    row: Row,
+    stored: bool,
     depth: usize,
 }
 impl Runs<'_> {
+    /// True when every requested span was read from the materialised relation.
+    pub fn stored(&self) -> bool {
+        self.stored
+    }
+    /// The last occurrence before the pending gap.
+    pub fn anchor(&self) -> Option<NodeId> {
+        self.row.order.last().map(|o| o.token)
+    }
+    /// Resolve a particular follower without reducing by form.
+    pub fn witness(&self, token: NodeId) -> Option<Span> {
+        self.row
+            .order
+            .iter()
+            .position(|w| w.token == token)
+            .and_then(|i| self.at(i))
+            .map(|(_, s)| s)
+    }
+
     /// The snapshot borrows its graph so an edit cannot invalidate a live handle.
     pub fn provenance(&self, place: usize) -> Option<&crate::Provenance> {
         self.graph.provenance(self.row.order.get(place)?.token)
@@ -208,24 +218,14 @@ impl<'g> Path<'g> {
     /// At most one comparison per witness per additional depth. Exact
     /// dependency comparison handles rewrites, rollback and reused node IDs.
     pub fn runs(self, depth: usize) -> Result<Runs<'g>, StateError> {
-        let mut stored = self
-            .graph
-            .state
-            .runs
-            .0
-            .lock()
-            .map_err(|_| StateError::Malformed("invalid occurrence index"))?;
         let n = self.order.len();
         let depth = depth.min(n);
-        if self.order != stored.order {
-            *stored = Arc::new(Row {
-                order: self.order,
-                spans: vec![Span::default(); n],
-                depth: 0,
-            });
+        let mut row = self.graph.read_relation(self.order)?;
+        let stored = row.depth >= depth && n > 0 && row.spans.len() == n;
+        if row.spans.is_empty() {
+            row.spans.resize(n, Span::default());
         }
-        if depth > stored.depth {
-            let row = Arc::make_mut(&mut stored);
+        if depth > row.depth {
             let order = &row.order;
             for (i, span) in row.spans.iter_mut().enumerate() {
                 span.extend(row.depth, depth.min(i), |k| {
@@ -237,8 +237,9 @@ impl<'g> Path<'g> {
         }
         Ok(Runs {
             graph: self.graph,
-            row: Arc::clone(&stored),
+            row,
             depth,
+            stored,
         })
     }
 }
@@ -270,11 +271,11 @@ mod tests {
     }
 
     #[test]
-    fn cache_ignores_non_dependencies_and_extends_only_to_requested_depth() {
+    fn graph_relation_ignores_non_dependencies_and_extends_only_to_requested_depth() {
         let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
         g.set_state_budgets(crate::StateBudgets {
             max_nodes: 32,
-            max_edges: 8,
+            max_edges: 9, // eight witnesses plus the source pin
             max_dense_values: 0,
         });
         for w in [0, 1, 2, 3, 0, 1, 2, 3] {
@@ -300,13 +301,26 @@ mod tests {
         let r = g.types.id("form");
         g.add_edge(t[1], r, a, 1.).unwrap();
         let get = |g: &Graph, d| g.occurrences("form", 4, 8).unwrap().runs(d).unwrap().row;
+        let demand = |depth| Demand {
+            width: 4,
+            input_width: 4,
+            limit: 8,
+            depth,
+        };
+        assert!(g.prepare_runs("form", demand(2)).unwrap());
         let row = get(&g, 2);
+        assert_eq!(row.depth, 2);
+        let anchor = t[7];
+        assert_eq!(g.edges(anchor, g.types.get(MATCH).unwrap()).len(), 8);
         let other = g.types.id("test.irrelevant");
         g.add_edge(t[1], other, a, 1.).unwrap();
         g.add_edge(a, other, b, 1.).unwrap();
         g.set_attr(t[1], other, qlm_alu::Value::Int(7.into()))
             .unwrap();
-        assert!(Arc::ptr_eq(&row, &get(&g, 2)));
+        let rev = g.mutation_revision();
+        assert!(!g.prepare_runs("form", demand(2)).unwrap());
+        assert_eq!(rev, g.mutation_revision());
+        assert!(g.prepare_runs("form", demand(8)).unwrap());
         assert_eq!(get(&g, 8).depth, 8);
         assert_eq!(get(&g, 2).depth, 8);
         g.add_edge(t[1], r, b, 1.).unwrap();
@@ -340,20 +354,38 @@ mod tests {
     }
 
     #[test]
-    fn same_dependencies_reuse_the_graph_row_and_clones_rebuild() {
+    fn stored_relationship_is_bounded_and_clones_retain_its_support() {
         let mut g = Graph::new(&[], vec![], vec![], 2, true, Predict::Final);
         g.add(0);
-        let get = |graph: &Graph| {
-            graph
-                .occurrences("form", 3, 1)
-                .unwrap()
-                .runs(2)
-                .unwrap()
-                .row
+        let d = Demand {
+            width: 3,
+            input_width: 3,
+            limit: 1,
+            depth: 2,
         };
-        let first = get(&g);
-        assert!(Arc::ptr_eq(&first, &get(&g)));
-        assert!(!Arc::ptr_eq(&first, &get(&g.clone())));
+        let budgets = crate::StateBudgets {
+            max_nodes: 1,
+            max_edges: 1,
+            max_dense_values: 0,
+        };
+        g.set_state_budgets(budgets);
+        let before = g.clone();
+        assert_eq!(
+            g.prepare_runs("form", d),
+            Err(Error::Graph(StateError::Budget("max_edges")))
+        );
+        assert_eq!(g.first_difference(&before, &|_| false), None);
+        assert_eq!(g.mutation_revision(), before.mutation_revision());
+        g.set_state_budgets(crate::StateBudgets {
+            max_edges: 2, // the witness and its source pin
+            ..budgets
+        });
+        assert!(g.prepare_runs("form", d).unwrap());
+        let copy = g.clone();
+        let runs = copy.occurrences("form", 3, 1).unwrap().runs(2).unwrap();
+        assert!(runs.stored());
+        assert_eq!(runs.witness(0), Some(Span::default()));
+        assert_eq!(runs.anchor(), Some(0));
         assert!(matches!(g.occurrences("form", 3, 0), Err(Error::Limit)));
         assert!(matches!(
             g.occurrences("form", 0, 1),

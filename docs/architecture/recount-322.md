@@ -37,7 +37,7 @@ two mathematical objectives disappeared.
   below deletes that implementation.
   Both optional `run_limit` fields still permit omission for disabled runs.
   Active run evidence requires a positive limit.
-* DB-67 replaces the two live prefix comparisons with one derived working
+* At e35cecbd DB-67 replaced the two live prefix comparisons with a derived working
   graph index in `qlm_wgraph::occurrence`. Each entry names the
   follower Token. Its preceding stretch and the stretch at the pending
   gap are slices of the same directed path. Every Token remains present,
@@ -55,8 +55,8 @@ two mathematical objectives disappeared.
   The graph holds one prefix, with at most one additional comparison per
   witness per additional depth. The physical allowance covers replacement
   of both old and new rows. Replays rebuild the index. It is derived from
-  editable source links and cannot be edited independently. DB-67 remains open because the match itself has no graph edge or provenance.
-  DB-73 tracks the retained allocation outside StateBudgets. The index keeps
+  editable source links and cannot be edited independently. That version had no match edge or provenance of its own.
+  DB-73 tracked the retained allocation outside StateBudgets. The index keeps
   all witnesses. Reuse still selects just one per form and the downstream
   selected read still pools members. LI-10 remains open.
 * The session combines maximum working requirements and additive persistent
@@ -232,3 +232,55 @@ This removes the separate driver for B4 item 4. Count five remaining
 outside the shared driver if accepted under that definition. The six
 mathematical tasks are still distinct. The decoder's damped projected
 Newton step, active set and fallback step need a separate parity check.
+
+### Graph occurrence relation under review (DB-67 and DB-73)
+
+The graph no longer owns a second index or a mutex for matches. The
+pending gap is the last Token in sequence order. Its ordered
+`occurrence.match` edges point to all follower Tokens. The weight is
+the structural distance and the qualifier records an END. Each follower
+has a single `occurrence.source` edge pinning the compared Form or the
+Token itself when unresolved. That weight is the resolved-form distance.
+These lengths are measurements. A zero length supplies no evidence.
+The ordered path identifies the preceding spans. Form equality does
+not collapse endpoints. Use the Token to recover provenance and membership.
+
+Before the distribution region, the chain combines demands, checking the
+strictest width and token bound, and prepares the longest depth once.
+Copy and reuse clip the same spans on read. Two attributes on the first
+allocated Token name the current anchor and depth. A new gap retires
+all old match edges. At n Tokens, the relation has 2n edges, including
+n matches on the anchor, one pin per Token and no history of previous
+gap projections. Read handles borrow the graph. The graph checks ordered
+endpoints, boundary flags and source pins again before serving a row.
+The ordinary edit log reconstructs previous gaps. A standalone graph
+with no materialised relation can still obtain a transient projection
+from the same traversal. That path is not evidence of stored use.
+
+Graph tests cover a single edge short at 1,024 Tokens, unchanged graph
+and mutation revision, increasing depth, malformed pins, detached END,
+edits and restoration. The copy test also checks whole-graph equality
+after undo. An initial replacement appended a pin after a sequence
+edge, and a rebuild moved the anchor pin past its matches. Both failures
+were visible only in ordered graph comparisons. The common edge update
+now preserves source position and reverse membership. Every source pin
+is installed before the current match edges.
+
+`bench/compose/occurrence_space.rs` compares one eight-deep gap at
+a repeated input against the index on 2ec4f067. Compile the same source
+with rustc -O against each release graph library, using
+`--cfg materialise` only for the edge version. Run three fresh processes
+per length under macOS time -l. Local medians include the first preparation
+and one read. RSS includes process startup and the underlying graph.
+
+| Tokens | Index µs | Edges µs | Index peak bytes | Edges peak bytes |
+|---:|---:|---:|---:|---:|
+| 256 | 27 | 53 | 2654208 | 2736128 |
+| 1024 | 85 | 198 | 4063232 | 4145152 |
+| 4096 | 441 | 987 | 10190848 | 10223616 |
+| 16384 | 2773 | 5893 | 27607040 | 29818880 |
+
+This measures one gap under concurrent builds. Complete prefix traversal
+still costs quadratic total work when every gap demands a read. Neither
+DB-67 nor DB-73 is cleared pending independent edit, frozen row and cost
+verification. The distinct prediction policies and LI-10 pooling remain.

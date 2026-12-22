@@ -325,8 +325,29 @@ fn the_copy_run_terms_are_fitted_applied_and_admitted_at_the_token_limit() {
         for t in doc.iter().flat_map(|x| x.iter().copied().chain([end])) {
             let row = s.next_log_probs().unwrap();
             assert!((row[t as usize] - at.next().unwrap().log_prob(&weights)).abs() < 1e-9);
+            {
+                let g = s.document().graph();
+                if !g.token_nodes().is_empty() {
+                    let run = g
+                        .occurrences(lexical::FORM, end as usize + 1, 64)
+                        .unwrap()
+                        .runs(8)
+                        .unwrap();
+                    assert!(run.stored());
+                    assert_eq!(
+                        g.edges(
+                            run.anchor().unwrap(),
+                            g.types.get(qlm_wgraph::occurrence::MATCH).unwrap()
+                        )
+                        .len(),
+                        g.token_nodes().len()
+                    );
+                }
+            }
             s.push_unscored_from(t, Mode::Observed).unwrap();
         }
+        assert!(s.unclassified_types().is_empty());
+        assert_eq!(s.replay_difference().unwrap(), None);
     }
     assert!(at.next().is_none());
     at_the_token_limit(&composition, &model, allowance, &ck.vocab);

@@ -258,7 +258,12 @@ impl StepOperator {
     }
     /// What the operator writes on the graph, by type name: all derived state ([`Operator::derived_types`]).
     pub fn derived_types(&self) -> Vec<String> {
-        self.operator().derived_types()
+        let op = self.operator();
+        let mut names = op.derived_types();
+        if op.occurrences().is_some() {
+            names.extend(qlm_wgraph::occurrence::FIELDS.map(String::from));
+        }
+        names
     }
 
     /// The step's operator: what the cycle runs, through one lifecycle for every kind.
@@ -661,6 +666,19 @@ fn prepare(
     rows: &[(String, Vec<f64>)],
 ) -> Result<(), String> {
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    let mut needs = chain.iter().filter_map(|s| s.op.occurrences());
+    if let Some(mut demand) = needs.next() {
+        for d in needs {
+            if d.width != demand.width {
+                return Err("inconsistent occurrence boundary".into());
+            }
+            demand.input_width = demand.input_width.min(d.input_width);
+            demand.limit = demand.limit.min(d.limit);
+            demand.depth = demand.depth.max(d.depth);
+        }
+        g.prepare_runs(crate::lexical::FORM, demand)
+            .map_err(|err| format!("occurrence preparation: {err:?}"))?;
+    }
     for s in chain {
         let new = s.op.prepare(g, rows)?;
         let Some(&token) = g.token_nodes().last() else {
