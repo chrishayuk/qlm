@@ -188,3 +188,28 @@ fn the_reading_does_not_depend_on_node_ids() {
         assert_eq!(reading(&a, at), reading(&b, bt));
     }
 }
+
+#[test]
+fn inspection_refuses_missing_and_malformed_preparation_without_a_write() {
+    let (mut g, _, at) = document(&REPEATED, 0);
+    let check = |g: &Graph, message: &str| {
+        let before = g.clone();
+        let e = read().reading(g, at).unwrap_err();
+        assert!(e.contains(message), "{e}");
+        assert_eq!(g.mutation_revision(), before.mutation_revision());
+        assert_eq!(g.first_difference(&before, &|_| false), None);
+    };
+    // A newly appended Token is the query. It is never a candidate.
+    let previous = g.current();
+    g.add(0);
+    let n = g.current().unwrap();
+    crate::cycle::write_sequence(&mut g, n, previous, None).unwrap();
+    check(&g, "no origin");
+    g.set_provenance(n, said("word")).unwrap();
+    check(&g, "missing address row");
+    let address = g.types.get("copy.address").unwrap();
+    g.set_dense(n, address, &[1.0]).unwrap();
+    let running = g.declare_dense("copy.running", 2).unwrap();
+    g.set_dense(n, running, &[0., 0.]).unwrap();
+    check(&g, "incorrect evidence or running row width");
+}

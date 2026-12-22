@@ -25,6 +25,7 @@
 
 pub(crate) mod compute;
 mod history;
+pub(crate) use history::observation;
 mod operator;
 mod params;
 

@@ -1,6 +1,5 @@
 use super::*;
 use crate::lexical::{form_of, FORM};
-use qlm_wgraph::occurrence::Span;
 
 fn redirect(g: &mut Graph, token: usize, to: usize) {
     let rel = g.types.get(FORM).unwrap();
@@ -161,7 +160,16 @@ fn depth_order_and_detach_match_flat_and_cold_reads() {
         (0..words.len())
             .map(|i| {
                 let span = row.at(i).unwrap().1;
-                assert_eq!(span.forms, Span::resolved(&words, i, 2).unwrap().forms);
+                assert_eq!(
+                    span.forms,
+                    words[..i]
+                        .iter()
+                        .rev()
+                        .zip(words.iter().rev())
+                        .take(2)
+                        .take_while(|(x, y)| x.is_some() && x == y)
+                        .count()
+                );
                 span
             })
             .collect::<Vec<_>>()

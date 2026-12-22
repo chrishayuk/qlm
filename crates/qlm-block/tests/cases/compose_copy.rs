@@ -9,6 +9,8 @@
 //!   unknown word, with the read made at its start;
 //! - the step round-trips through a checkpoint with its content id.
 
+#[path = "flat_copy.rs"]
+mod flat_copy;
 use super::*;
 use qlm_block::copy_read::{self, CopyParams, CopyRead};
 use qlm_block::cycle::Operator;
@@ -169,7 +171,7 @@ fn the_copy_read_at_the_end_reads_and_settles_on_the_graph() {
                 plain.base_log_probs().unwrap(),
             );
             let (h, q, running) = held(&s);
-            let reading = copy_read::read(&p, &h, &forms(&s), &q, &base, &running).unwrap();
+            let reading = flat_copy::read(&p, &h, &forms(&s), &q, &base, &running).unwrap();
             assert_eq!(
                 lp,
                 copy_read::mix(&p, reading.as_ref(), &incoming).unwrap(),
@@ -298,7 +300,7 @@ fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
     assert_eq!(s.position_row("no such row").unwrap(), None);
     s.next_log_probs().unwrap();
     let (h, q, running) = held(&s);
-    let reading = copy_read::read(&p, &h, &forms(&s), &q, &below, &running).unwrap();
+    let reading = flat_copy::read(&p, &h, &forms(&s), &q, &below, &running).unwrap();
     assert!(reading.as_ref().is_some_and(|r| r.gate > p.threshold));
     let want = copy_read::settle(&p, reading.as_ref(), UNK, &below, &running).unwrap();
     let counts = |s: &ComposedSession<Arc<Model>>| {
@@ -344,7 +346,7 @@ fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
     let lp = s.next_log_probs().unwrap();
     let (h, q, running) = held(&s);
     let below = s.position_row("prediction/below").unwrap().unwrap();
-    let reading = copy_read::read(&p, &h, &forms(&s), &q, &below, &running).unwrap();
+    let reading = flat_copy::read(&p, &h, &forms(&s), &q, &below, &running).unwrap();
     let incoming = plain.next_log_probs().unwrap();
     assert_eq!(lp, copy_read::mix(&p, reading.as_ref(), &incoming).unwrap());
     let last = h.uses.len() - 1;
@@ -756,7 +758,7 @@ fn distinct_unfamiliar_forms_keep_all_occurrences_on_the_live_graph() {
 #[test]
 fn copy_match_depends_on_the_addressed_pair_and_replays() {
     use qlm_block::compose::edit_request::GraphEditRequest as Edit;
-    use qlm_wgraph::occurrence::Span;
+
     let m = model();
     let mut p = params(&m, 1.);
     p.gate[4] = 1.;
@@ -809,7 +811,7 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
         let row = bits(&s.next_log_probs().unwrap());
         let (h, q, running) = held(s);
         let read = |f: &[Option<usize>]| {
-            copy_read::read(&p, &h, f, &q, &base, &running)
+            flat_copy::read(&p, &h, f, &q, &base, &running)
                 .unwrap()
                 .unwrap()
         };
@@ -835,7 +837,7 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
             for &j in &r.places {
                 assert_eq!(
                     run.at(j + 1).unwrap().1.forms,
-                    Span::resolved(&f, j + 1, depth).unwrap().forms
+                    flat_copy::matched_forms(&f, j + 1, depth).unwrap()
                 );
             }
         }

@@ -154,7 +154,11 @@ The slot projection test requires five distinct versions behind a single
 winning node and excludes an unrelated namesake. Prediction requests
 no pins. The slot write list still places marginal edges before support
 nodes and is discarded on refusal. The ordered score and evidence
-policies remain counted. This removes a repeated traversal within
+policies remain counted. In particular, two eligible destinations with
+the same word in one assignment share that assignment’s union of pins.
+Their value edges are distinct. See LI-12 for the selective revision
+and sibling checks required before claiming independent use.
+This removes a repeated traversal within
 settlement only. Admission for ordinary nested dependency visits and
 the cost of the exclusion filter still require review.
 
@@ -239,6 +243,42 @@ semantic differences and frozen parity.
 | 3 | Rules (section version 1) | Follows relations under the short document limit. Retire only when a shared read passes the frozen relation cases at document length. |
 | 4 | Reuse v3 | Picks a winning span per form with different boundary rules from 1. DB-67 requires the same stored witnesses and both outputs. Keep LI-10 open for lost alternatives. |
 | 5 | Clause and selected | Membership and source competition precede pooling. Preserve distinct Token witnesses and the shared-form exclusion baseline. Changing that exclusion requires semantic review. |
+
+### R28 and the graph entry (B3.1, DB-67)
+
+The public Rust functions `qlm_block::copy_read::read` and
+`qlm_wgraph::occurrence::Span::resolved` have been removed. This breaks
+source compatibility for callers supplying arrays. The former entry
+selected positions, compared identities and scored a caller's history
+without reading a graph. No production caller in this workspace required
+it. Packages outside this repository may need migration. Checkpoint
+data, CLI, content IDs and the declared physical bounds stay unchanged.
+
+For inspection use `CopyRead::new(params)?.reading(&graph, position)`
+at a prepared position. Use the session's Token order, provenance,
+form links, dense address rows, the latest running evidence and the
+configured position evidence row. A missing form matches nothing.
+The first running row starts at zero. Inspection neither appends missing
+rows nor creates lexical links. To inspect spans use
+`graph.occurrences_in(relation, width, limit, input_width)?.runs(depth)?`
+and `at(follower)`. Supply the actual document and vocabulary limits.
+The read distinguishes an extended input from END. The graph's stored
+relation and its validated read on demand share the span calculation.
+
+R28 no longer reconstructs an evidence history with sentence and word
+counts. It validates each observation on the occurrence path, accumulates
+mass from that path's followers, and settles on the same Token handle.
+The second sequence reconstruction at settlement is gone. The bilinear
+candidate filter still validates order independently. Reuse and R28
+retain different score and boundary policies, so all five copy policies
+are still counted.
+
+The array oracle lives only in `tests/cases/flat_copy.rs` in qlm-block.
+The `copy_read` test runs the graph entry against the oracle and the
+original independent numerical fixture. `compose_sections copy_cases`
+checks settlement and replay against the oracle. Graph controls cover
+a missing origin on the query, missing preparation, malformed width,
+extended input, distinct unresolved forms and detached edges.
 
 ## B4. Fitting
 

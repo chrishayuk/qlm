@@ -3,7 +3,9 @@
 //! generated words, gates that open and gates that stay closed. The reference takes every matrix product as an
 //! ordered sum, as the engine does, so the comparison is **bit for bit**.
 
-use qlm_block::copy_read::{self, address, mix, project, settle, CopyParams, Reading};
+#[path = "cases/flat_copy.rs"]
+mod flat_copy;
+use qlm_block::copy_read::{address, mix, project, settle, CopyParams, CopyRead, Reading};
 use qlm_block::evidence_read::{History, Use};
 use qlm_wgraph::Mode;
 use serde_json::Value;
@@ -26,7 +28,60 @@ fn read(
     running: &[f64],
 ) -> Result<Option<Reading>, String> {
     let words: Vec<_> = h.uses.iter().map(|u| Some(u.word)).collect();
-    copy_read::read(p, h, &words, q, evidence, running)
+    let expected = flat_copy::read(p, h, &words, q, evidence, running)?;
+    // Exercise the public graph read, including every field of the numpy
+    // fixture. Only this test uses a distinct form per vocabulary id.
+    use qlm_wgraph::{Graph, NodeKind, Predict, Provenance, StateBudgets};
+    let n = h.uses.len();
+    let mut g = Graph::new(&[], vec![], vec![], 4, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: n + 1,
+        max_edges: 2,
+        max_dense_values: p.a * n + running.len() + evidence.len(),
+    });
+    let at = g.declare_dense(&p.row("address"), p.a).unwrap();
+    let next = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    let form = g.types.id(qlm_block::lexical::FORM);
+    let mut forms = std::collections::BTreeMap::new();
+    let mut previous = None;
+    let origin = |mode| Provenance {
+        mode,
+        op: "fixture".into(),
+        by: None,
+    };
+    for (u, row) in h.uses.iter().zip(q) {
+        g.add(u.word.into());
+        let token = g.current().unwrap();
+        g.set_provenance(token, origin(u.origin)).unwrap();
+        if let Some(node) = previous {
+            g.add_edge(node, next, token, 1.).unwrap();
+            g.set_dense(token, at, row).unwrap();
+        }
+        let f = *forms
+            .entry(u.word)
+            .or_insert_with(|| g.add_node(NodeKind::Form, origin(u.origin)).unwrap());
+        g.add_edge(token, form, f, 1.).unwrap();
+        previous = Some(token);
+    }
+    if let Some(last) = previous {
+        let rt = g.declare_dense(&p.row("running"), running.len()).unwrap();
+        g.set_dense(last, rt, running).unwrap();
+    }
+    let position = g.add_node(NodeKind::Goal, origin(Mode::Observed)).unwrap();
+    let engine = CopyRead::new(std::sync::Arc::new(p.clone()))?;
+    let revision = g.mutation_revision();
+    assert!(engine
+        .reading(&g, position)
+        .unwrap_err()
+        .contains("position has no row"));
+    assert_eq!(g.mutation_revision(), revision);
+    let et = g.declare_dense_log(&p.evidence_row, p.words).unwrap();
+    g.set_dense(position, et, evidence).unwrap();
+    let revision = g.mutation_revision();
+    let actual = engine.reading(&g, position)?;
+    assert_eq!(g.mutation_revision(), revision);
+    assert_eq!(actual, expected);
+    Ok(actual)
 }
 
 fn num(v: &Value) -> f64 {
@@ -227,7 +282,7 @@ fn malformed_inputs_and_model_data_are_refused() {
         .unwrap_err()
         .contains("address rows"));
     let ids = [Some(3); 3];
-    assert!(copy_read::read(&p, &h, &ids, &q, &ev, &run)
+    assert!(flat_copy::read(&p, &h, &ids, &q, &ev, &run)
         .unwrap_err()
         .contains("one identity per word"));
     assert!(read(&p, &h, &q, &ev[1..], &run).is_err());

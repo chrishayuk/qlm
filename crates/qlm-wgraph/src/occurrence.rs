@@ -144,23 +144,6 @@ impl Span {
             }
         }
     }
-
-    /// Flat parity fixtures use the same traversal as the graph.
-    pub fn resolved<T: PartialEq>(
-        words: &[Option<T>],
-        witness: usize,
-        depth: usize,
-    ) -> Option<Self> {
-        if witness >= words.len() {
-            return None;
-        }
-        let mut span = Self::default();
-        span.extend(0, depth.min(witness), |k| {
-            let a = &words[witness - k];
-            (a.is_some() && a == &words[words.len() - k], false, false)
-        });
-        Some(span)
-    }
 }
 
 /// Scratch bound for order, spans and relation replacement. Retained edges
@@ -273,10 +256,46 @@ mod tests {
         assert_eq!(span.within_sentence(), 1);
         assert!(!span.clipped(1).crosses_end());
         assert!(span.clipped(2).crosses_end());
-        let forms = [Some(1), Some(2), None, Some(1), Some(2)];
-        assert_eq!(Span::resolved(&forms, 2, 2).unwrap().forms, 2);
-        assert_eq!(Span::resolved(&forms, 2, 0).unwrap().forms, 0);
-        assert_eq!(Span::resolved(&forms, 5, 2), None);
+    }
+
+    #[test]
+    fn match_uses_the_actual_follower_and_clips_at_zero() {
+        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        g.set_state_budgets(crate::StateBudgets {
+            max_nodes: 4,
+            max_edges: 2,
+            max_dense_values: 0,
+        });
+        let r = g.types.id("form");
+        let next = g.types.id(crate::sequence::PRECEDES);
+        let mut form = || {
+            g.add_node(
+                NodeKind::Form,
+                crate::Provenance {
+                    mode: crate::Mode::Observed,
+                    by: None,
+                    op: String::new(),
+                },
+            )
+            .unwrap()
+        };
+        let (a, b) = (form(), form());
+        let mut previous = None;
+        for f in [Some(a), Some(b), None, Some(a), Some(b)] {
+            g.add(1);
+            let t = g.current().unwrap();
+            if let Some(n) = previous {
+                g.add_edge(n, next, t, 1.).unwrap();
+            }
+            if let Some(n) = f {
+                g.add_edge(t, r, n, 1.).unwrap();
+            }
+            previous = Some(t);
+        }
+        let spans = |d| g.occurrences("form", 4, 5).unwrap().runs(d).unwrap();
+        assert_eq!(spans(2).at(2).unwrap().1.forms, 2);
+        assert_eq!(spans(0).at(2).unwrap().1.forms, 0);
+        assert_eq!(spans(2).at(5), None);
     }
 
     #[test]

@@ -2,11 +2,11 @@
 
 use super::CopyParams;
 use crate::cycle::selection::{Empty, Opens, ReadProposal, Scale, Selection};
-use crate::evidence_read::History;
 use crate::state_read::vec_mat;
 use qlm_wgraph::linalg::pairwise_sum;
+use qlm_wgraph::{occurrence::Runs, Graph};
 
-/// What one read found (None from [`read`] when no place may be copied from).
+/// What one read found (None from [`super::CopyRead::reading`] when no place may be copied from).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reading {
     /// The candidate places j, ascending.
@@ -60,105 +60,31 @@ pub fn address(p: &CopyParams, z: &[f64], z_before: &[f64]) -> Result<Vec<f64>, 
     Ok(vec_mat(&both, &p.address, p.a))
 }
 
-/// The read at the position after `h`'s last use. `q[j]` is the address row of place j (unused for j = 0);
-/// `evidence` is the evidence distribution's log-probabilities; `running` the running evidences, one per rate.
-/// `words[i]` identifies use i's word, as the caller tells words apart (a session: by lexical form); `None`: it is
-/// unresolved.
-pub fn read<R: AsRef<[f64]>, W: PartialEq>(
-    p: &CopyParams,
-    h: &History,
-    words: &[Option<W>],
-    q: &[R],
-    evidence: &[f64],
-    running: &[f64],
-) -> Result<Option<Reading>, String> {
-    let (y, n) = (&h.uses, h.uses.len());
-    if q.len() != n || evidence.len() != p.words || running.len() != p.rates.len() {
-        return Err(format!(
-            "copy read: {} address rows for {n} words, an evidence row of {} for {}, {} running evidences for {}",
-            q.len(),
-            evidence.len(),
-            p.words,
-            running.len(),
-            p.rates.len()
-        ));
-    }
-    if n < 3 {
-        return Ok(None);
-    }
-    let t = n - 1;
-    let places: Vec<usize> = (1..t)
-        .filter(|&j| y[j + 1].word != p.unknown && p.sources.contains(&y[j + 1].origin))
-        .collect();
-    if places.is_empty() {
-        return Ok(None);
-    }
-    if (places.iter().chain([&t])).any(|&j| q[j].as_ref().len() != p.a) {
-        return Err("copy read: a place has no address row".into());
-    }
-    let mut work = Vec::new();
-    let score = places
-        .iter()
-        .map(|&j| {
-            qlm_wgraph::policies::Kernel::NegSquaredDistance
-                .score(q[t].as_ref(), q[j].as_ref(), &mut work)
-                .map_err(|e| format!("{e:?}"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    if words.len() != n {
-        return Err("copy read: one identity per word".into());
-    }
-    let matches = Matches::for_places(
-        &places,
-        t,
-        |j| qlm_wgraph::occurrence::Span::resolved(words, j + 1, 2).is_some_and(|s| s.forms == 2),
-        |i| words[i].is_none(),
-    );
-    from_scores(p, h, matches, places, score, evidence, running)
-}
-
-pub(super) struct Matches {
-    pairs: Vec<bool>,
-    unresolved: Vec<usize>,
-}
-
-impl Matches {
-    pub(super) fn for_places(
-        places: &[usize],
-        t: usize,
-        pair: impl Fn(usize) -> bool,
-        missing: impl Fn(usize) -> bool,
-    ) -> Self {
-        let compared: std::collections::BTreeSet<usize> = places
-            .iter()
-            .chain([&t])
-            .flat_map(|&j| [j - 1, j])
-            .collect();
-        Self {
-            pairs: places.iter().copied().map(pair).collect(),
-            unresolved: compared.into_iter().filter(|&i| missing(i)).collect(),
-        }
-    }
-}
-
-/// The two entry points (graph operator and row parity fixture) share every
-/// operation after addressing, in the original position order.
+/// Each place addresses its actual follower on the same occurrence path.
+/// The caller validates the token ids and provenance before scoring.
 pub(super) fn from_scores(
     p: &CopyParams,
-    h: &History,
-    matches: Matches,
+    g: &Graph,
+    runs: &Runs<'_>,
     places: Vec<usize>,
     score: Vec<f64>,
     evidence: &[f64],
     running: &[f64],
-) -> Result<Option<Reading>, String> {
+) -> Result<Reading, String> {
     if evidence.len() != p.words || running.len() != p.rates.len() {
         return Err("copy read: incorrect evidence or running row width".into());
     }
-    if places.is_empty() {
-        return Ok(None);
-    }
-    let y = &h.uses;
+    let nodes = runs.sources();
+    let t = nodes.len() - 1;
+    let compared: std::collections::BTreeSet<_> = places
+        .iter()
+        .chain([&t])
+        .flat_map(|&j| [j - 1, j])
+        .collect();
+    let unresolved = compared
+        .into_iter()
+        .filter(|&i| nodes[i].form.is_none())
+        .collect();
     let best = score.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let weights = crate::cycle::selection::Reduction::PairwiseProbability
         .apply(score, [], None)
@@ -168,7 +94,10 @@ pub(super) fn from_scores(
     let mut copy: Vec<(u32, f64)> = Vec::new();
     let mut at: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
     for (&j, &w) in places.iter().zip(&weights) {
-        let word = y[j + 1].word;
+        let word = g
+            .token(nodes[j + 1].token)
+            .and_then(|x| u32::try_from(x).ok())
+            .ok_or("a Token node without a word id")?;
         match at.get(&word) {
             Some(&i) => copy[i].1 += w,
             None => {
@@ -182,8 +111,8 @@ pub(super) fn from_scores(
         .map(|&l| l.exp() * l.max(p.entropy_floor))
         .collect();
     let mut matched = 0.0;
-    for (same, &w) in matches.pairs.into_iter().zip(&weights) {
-        if same {
+    for (&j, &w) in places.iter().zip(&weights) {
+        if runs.at(j + 1).expect("follower on the same path").1.forms == 2 {
             matched += w;
         }
     }
@@ -194,14 +123,14 @@ pub(super) fn from_scores(
         logit += (f - p.feature_mean[i]) / p.feature_scale[i] * p.gate[i + 1];
     }
     let logit = (p.gate[0] + logit).clamp(-p.logit_clip, p.logit_clip);
-    Ok(Some(Reading {
+    Ok(Reading {
         places,
         weights,
         copy,
         features,
         gate: 1.0 / (1.0 + (-logit).exp()),
-        unresolved: matches.unresolved,
-    }))
+        unresolved,
+    })
 }
 
 /// The output row: (1 − g) p + g d in probabilities when the gate is above the threshold, else `row` as it is.

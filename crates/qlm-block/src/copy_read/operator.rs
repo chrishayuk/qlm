@@ -6,11 +6,11 @@
 use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
 use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
-use crate::evidence_read::{history, History};
 use crate::occurrence::witness::sequence_in;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::occurrence::Runs;
 use qlm_wgraph::occurrence::RUN_VALUES;
 use qlm_wgraph::Graph;
 use std::sync::Arc;
@@ -27,9 +27,9 @@ pub struct CopyRead {
 }
 
 /// What a read gathered from the graph.
-struct Gathered {
-    history: History,
-    reading: Option<Reading>,
+struct Gathered<'g> {
+    len: usize,
+    reading: Option<(Reading, Runs<'g>)>,
     evidence: Vec<f64>,
     running: Vec<f64>,
 }
@@ -54,17 +54,24 @@ impl CopyRead {
         g.types.get(name).and_then(|t| g.dense(n, t))
     }
 
-    /// The read at the pending position: the words and origins, the address rows and the running evidences from
-    /// the Token nodes, the evidence distribution from the position node.
-    pub(crate) fn reading(&self, g: &Graph, position: NodeId) -> Result<Option<Reading>, String> {
-        Ok(self.gather(g, position)?.reading)
+    /// Inspect the pending position through its configured evidence row,
+    /// the ordered Tokens with provenance and their prepared address rows.
+    /// The newest Token supplies the running row (initially zero).
+    /// Missing form edges are unresolved. This inspection never writes to
+    /// the graph or fills in missing preparation.
+    pub fn reading(&self, g: &Graph, position: NodeId) -> Result<Option<Reading>, String> {
+        Ok(self.gather(g, position)?.reading.map(|(r, _)| r))
     }
 
-    fn gather(&self, g: &Graph, position: NodeId) -> Result<Gathered, String> {
+    fn gather<'g>(&self, g: &'g Graph, position: NodeId) -> Result<Gathered<'g>, String> {
         let p = &*self.params;
         let path = sequence_in(g, p.words, p.max_words, usize::MAX)?;
-        let history = history(g, u32::MAX)?;
         let nodes = path.sources();
+        let len = nodes.len();
+        // A filtered-out origin must not hide a damaged Token.
+        for node in nodes {
+            crate::evidence_read::observation(g, node.token)?;
+        }
         let evidence = (self.dense(g, position, &p.evidence_row))
             .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
             .to_vec();
@@ -106,18 +113,13 @@ impl CopyRead {
         let reading = if places.is_empty() {
             None
         } else {
-            let t = nodes.len() - 1;
             let runs = path.runs(2).map_err(|e| format!("copy relation: {e:?}"))?;
-            let matches = super::compute::Matches::for_places(
-                &places,
-                t,
-                |j| runs.at(j + 1).expect("follower on the same path").1.forms == 2,
-                |i| runs.sources()[i].form.is_none(),
-            );
-            super::compute::from_scores(p, &history, matches, places, scores, &evidence, &running)?
+            let result =
+                super::compute::from_scores(p, g, &runs, places, scores, &evidence, &running)?;
+            Some((result, runs))
         };
         Ok(Gathered {
-            history,
+            len,
             reading,
             evidence,
             running,
@@ -163,9 +165,9 @@ impl Operator for CopyRead {
     ) -> Result<Output, String> {
         let p = &*self.params;
         let x = self.gather(g, position)?;
-        let n = x.history.uses.len() as u64;
+        let n = x.len as u64;
         Ok(Output {
-            row: mix(p, x.reading.as_ref(), row)?,
+            row: mix(p, x.reading.as_ref().map(|(r, _)| r), row)?,
             // charged at its declared bound: the read does not count its own multiply-adds
             work: self.work(),
             // every Token node, its form, and the position; per word its use, form and address row, the evidence
@@ -236,29 +238,32 @@ impl Operator for CopyRead {
     fn settle(&self, g: &Graph, position: NodeId, word: u32) -> Result<Option<Settlement>, String> {
         let p = &*self.params;
         let x = self.gather(g, position)?;
-        let running = settle(p, x.reading.as_ref(), word, &x.evidence, &x.running)?;
+        let running = settle(
+            p,
+            x.reading.as_ref().map(|(r, _)| r),
+            word,
+            &x.evidence,
+            &x.running,
+        )?;
         let mut out = Settlement {
             rows: vec![(p.row(RUNNING), running)],
             writes: Vec::new(),
         };
         let sel = super::compute::selection(p);
         let opened = match x.reading {
-            Some(r) => {
+            Some((r, runs)) => {
                 let proposed = super::compute::proposal(&r).map_err(|e| e.to_string())?;
-                sel.applies(&proposed).then_some(r)
+                sel.applies(&proposed).then_some((r, runs))
             }
             None => None,
         };
-        if let Some(r) = opened {
+        if let Some((r, runs)) = opened {
             let (place, weight) = r.best();
             out.rows.push((p.row(GATE), vec![r.gate]));
             out.writes.push(GraphWrite::Edge {
                 from: Place::Token,
                 relation: p.row(READ),
-                to: Place::Node(
-                    g.token_sequence()
-                        .map_err(|e| format!("copy sequence: {e:?}"))?[place + 1],
-                ),
+                to: Place::Node(runs.sources()[place + 1].token),
                 weight,
             });
         }
