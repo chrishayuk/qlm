@@ -1,6 +1,6 @@
 # QLM Workbench for macOS
 
-This engineering preview lets you talk to QLM models and examine what each prediction read.
+This engineering preview lets you chat with QLM checkpoints and examine what each prediction read. No language model is published for it. It ships with a small built-in test model only, so you need a checkpoint you fit yourself to chat with a model of your own.
 
 ## Install
 
@@ -10,13 +10,13 @@ On a Mac with Apple silicon and macOS 14 or later:
 curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.1.0/install.sh | bash
 ```
 
-The script is the one published with that [release](https://github.com/chrishayuk/qlm/releases), and it installs that release in `~/Applications`, after checking the download against the SHA-256 published with it and verifying the app's signature. Set `QLM_WORKBENCH_VERSION=0.1.0` for a particular release, `QLM_WORKBENCH_DIR` for another folder, or `QLM_WORKBENCH_OPEN=1` to open it afterwards. The app is ad-hoc signed, not notarised. It ships with the small [built-in test model](testmodel.md) only: choose your own checkpoints under **Models**, or connect to an engine you run with `qlm serve`.
+The script is the one published with that [release](https://github.com/chrishayuk/qlm/releases), and it installs that release in `~/Applications`. First it checks that the download is intact and is this release's: it compares it with the SHA-256 published in the same release and verifies the app's ad-hoc signature. These checks do not show who made it. Set `QLM_WORKBENCH_VERSION=0.1.0` for a particular release, `QLM_WORKBENCH_DIR` for another folder, or `QLM_WORKBENCH_OPEN=1` to open it afterwards. The app is ad-hoc signed, not notarised. It ships with the small [built-in test model](testmodel.md) only: choose your own checkpoints under **Models**, or connect to an engine you run with `qlm serve`.
 
 To publish a release, set `CFBundleShortVersionString` in `Info.plist` and the version in the install command above to the new version (`release.sh` refuses a mismatch), merge, and the owner pushes the tag `workbench-vVERSION` on that `main` commit. Only the owner pushes release tags. The workflow refuses a tag whose commit is not on `main`. The [release workflow](../../.github/workflows/workbench-release.yml) builds the engine revision pinned in `preview.json`, builds and checks the app with `release.sh`, and publishes the zip, `install.sh` and their SHA-256 files with [these notes](RELEASE.md). It does not change the engine's `v*` releases.
 
 ## Chat and the engine
 
-Chat talks to a model only through the engine's HTTP API, `qlm serve` ([LOCAL-API](../../docs/LOCAL-API.md)). Under **Settings → Engine** choose one of:
+Every reply comes from the bundled engine, or from one you start yourself on this Mac. Chat talks to it only through the engine's HTTP API, `qlm serve` ([LOCAL-API](../../docs/LOCAL-API.md)). Under **Settings → Engine** choose one of:
 
 * **Start its own engine** (the default). At launch the app starts its bundled engine on port `11435` with the checkpoint chosen for Chat. If none has been chosen, it serves the newest checkpoint in the remembered Models folder, and otherwise the built-in test model. A chosen checkpoint that has gone is reported, never replaced. Choose with **Serve** in the sidebar's **Models** sheet, or **Use in Chat** on the token-by-token page. Either restarts only Chat's engine. The app stops its engine when it quits and records its process, so an engine left by a crash is ended at the next launch. An engine on the port that the app did not start is reported, not used: connect to it as a running engine instead.
 * **Connect to a running engine** at an address on this Mac: `127.0.0.1`, `localhost` or `::1`. Any other address is refused before a prompt is sent, because the engine does not yet authenticate clients (#299, item 3). For an engine on another Mac, open an SSH tunnel on the same port, for example `ssh -N -L 11435:127.0.0.1:11435 HOST`, and use `http://127.0.0.1:11435`. An engine of another revision is accepted, and a note under the conversation says so while it is served.
