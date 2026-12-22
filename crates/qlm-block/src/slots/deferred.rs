@@ -95,21 +95,9 @@ pub struct BindingRequest {
     /// Last execution, if any. Check eligibility before consuming it.
     pub effect: Option<NodeId>,
 }
-fn targets<'g>(g: &'g Graph, n: NodeId, rel: &str) -> impl DoubleEndedIterator<Item = NodeId> + 'g {
-    g.types
-        .get(rel)
-        .into_iter()
-        .flat_map(move |ty| g.relation_edges(n, ty))
-        .map(|e| e.dst)
-}
-
-fn links(g: &Graph, n: NodeId, rel: &str) -> Vec<NodeId> {
-    targets(g, n, rel).collect()
-}
-
 /// Inspect an event. Other nodes have no binding request.
 pub fn binding(g: &Graph, n: NodeId) -> Result<Option<BindingRequest>, Error> {
-    inspect(g, n, |_| Ok(()))
+    Ok(inspect(g, n, |_| None, |_| Ok(()))?.map(|(b, _)| b))
 }
 
 // Preflight, public inspection and execution decode one event identically.
@@ -117,8 +105,9 @@ pub fn binding(g: &Graph, n: NodeId) -> Result<Option<BindingRequest>, Error> {
 fn inspect(
     g: &Graph,
     n: NodeId,
+    checked: impl Fn(NodeId) -> Option<NodeId>,
     mut visit: impl FnMut(bool) -> Result<(), Error>,
-) -> Result<Option<BindingRequest>, Error> {
+) -> Result<Option<(BindingRequest, Option<NodeId>)>, Error> {
     if g.kind(n) != Some(NodeKind::Event) || !g.provenance(n).is_some_and(|p| p.op == REQUEST) {
         return Ok(None);
     }
@@ -127,6 +116,7 @@ fn inspect(
         _ => Err(Error::Incomplete),
     };
     let mut roles = [None; 3];
+    let mut previous = None;
     let [mut checks, mut effects, mut withdrawals] = [vec![], vec![], vec![]];
     let names = [HOLDER, TARGET, OBSERVED, CHECK, DONE, WITHDRAWN].map(|r| g.types.get(r));
     for link in g.relation_visits(n, names) {
@@ -143,7 +133,16 @@ fn inspect(
                 }
             }
             Some(3) => checks.push(dst),
-            Some(4) if versions::is_version(g, dst) => effects.push(dst),
+            Some(4) => {
+                let holder = match checked(dst) {
+                    Some(h) => h,
+                    None => {
+                        versions::slot_holder(g, dst, || visit(false))?.ok_or(Error::Incomplete)?
+                    }
+                };
+                previous = Some(holder);
+                effects.push(dst)
+            }
             Some(5) => withdrawals.push(dst),
             Some(_) => return Err(Error::Incomplete),
             None => {}
@@ -152,18 +151,21 @@ fn inspect(
     let [Some(holder), Some(target), Some(end)] = roles else {
         return Err(Error::Incomplete);
     };
-    Ok(Some(BindingRequest {
-        node: n,
-        holder,
-        target,
-        end,
-        class: number(CLASS)?.try_into().map_err(|_| Error::Incomplete)?,
-        tick: number(TICK)?,
-        checks,
-        effect: effects.last().copied(),
-        effects,
-        withdrawals,
-    }))
+    Ok(Some((
+        BindingRequest {
+            node: n,
+            holder,
+            target,
+            end,
+            class: number(CLASS)?.try_into().map_err(|_| Error::Incomplete)?,
+            tick: number(TICK)?,
+            checks,
+            effect: effects.last().copied(),
+            effects,
+            withdrawals,
+        },
+        previous,
+    )))
 }
 
 fn ended(
@@ -221,33 +223,38 @@ pub(crate) fn affected(
     requests.dedup();
     // All queries here borrow one immutable graph. Share the status of
     // a version, never its requests. Discard the memo before the edit.
-    let mut checked = std::collections::BTreeMap::new();
+    let mut checked = std::collections::BTreeMap::<NodeId, (NodeId, bool)>::new();
     let mut fields = 0;
     let mut live = 0;
     for i in 0..requests.len() {
         let n = requests[i];
 
-        let b = inspect(g, n, |keep| {
-            if cancel() {
-                return Err(Error::Cancelled);
-            }
-            fields += u64::from(keep);
-            reserve(&mut charged, 1, count + fields + 2 * checked.len() as u64)
-        })?
+        let (b, previous) = inspect(
+            g,
+            n,
+            |v| checked.get(&v).map(|x| x.0),
+            |keep| {
+                if cancel() {
+                    return Err(Error::Cancelled);
+                }
+                fields += u64::from(keep);
+                reserve(&mut charged, 1, count + fields + 3 * checked.len() as u64)
+            },
+        )?
         .ok_or(Error::Incomplete)?;
         if let Some(v) = b.effect {
             let saved = checked.len() as u64;
-            let obsolete = if let Some(&status) = checked.get(&v) {
+            let obsolete = if let Some(&(_, status)) = checked.get(&v) {
                 status
             } else {
                 let status = ended(g, &b, |scratch| {
                     if cancel() {
                         return Err(Error::Cancelled);
                     }
-                    reserve(&mut charged, 1, count + fields + 2 * saved + scratch)
+                    reserve(&mut charged, 1, count + fields + 3 * saved + scratch)
                 })?;
-                reserve(&mut charged, 0, count + fields + 2 * (saved + 1))?;
-                checked.insert(v, status);
+                reserve(&mut charged, 0, count + fields + 3 * (saved + 1))?;
+                checked.insert(v, (previous.ok_or(Error::Incomplete)?, status));
                 status
             };
             if obsolete {
@@ -326,7 +333,8 @@ pub(crate) fn resume(
                 .then_some(())
                 .ok_or(Error::Sequence(StateError::Budget("binding readiness")))
         };
-        let b = inspect(g, n, |keep| visit(keep, 0))?.ok_or(Error::Incomplete)?;
+        let (b, previous) =
+            inspect(g, n, |_| None, |keep| visit(keep, 0))?.ok_or(Error::Incomplete)?;
         if b.checks.contains(&rev) || ended(g, &b, |scratch| visit(false, scratch))? {
             continue;
         }
@@ -363,15 +371,6 @@ pub(crate) fn resume(
             }
             _ => return Err(Error::Incomplete),
         };
-        let previous = b
-            .effect
-            .map(
-                |v| match links(g, v, crate::effects::state::names::STATE_OF).as_slice() {
-                    [h] => Ok(*h),
-                    _ => Err(Error::Incomplete),
-                },
-            )
-            .transpose()?;
         let moved = previous.filter(|old| *old != holder);
         let at = |new| BindingWrite {
             revision: b.tick,
@@ -395,11 +394,11 @@ pub(crate) fn resume(
         reserve(g, holder, retained, limits, costs, cancel)?;
         // A return to a previous holder can restate its own withdrawal at
         // the observation tick. A different operation's head never qualifies.
-        let returning = moved.is_some()
-            && matches!(
-                links(g,holder,&super::relation(b.class)).as_slice(),
-                [v] if b.withdrawals.contains(v)
-            );
+        let restate = match previous {
+            Some(old) if old == holder => b.effect.as_slice(),
+            Some(_) => b.withdrawals.as_slice(),
+            None => &[],
+        };
         let new = versions::nodes_added(&writes);
         writes.extend(view.plan_binding(
             Place::Node(holder),
@@ -409,7 +408,7 @@ pub(crate) fn resume(
             Retain::Span {
                 max,
                 pins: &Pins::default(),
-                restate: previous == Some(holder) || returning,
+                restate,
             },
             at(new),
         )?);

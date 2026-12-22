@@ -496,7 +496,7 @@ impl<'a> SlotView<'a> {
                     versions::Retain::Span {
                         max: max as usize,
                         pins,
-                        restate: false,
+                        restate: &[],
                     },
                     versions::BindingWrite {
                         revision: t,

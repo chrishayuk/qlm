@@ -141,6 +141,22 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     // each use, version, owner check and the actual effect reservation.
     // Every short budget, including the former 64, must refuse atomically.
     assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 146);
+    assert_eq!((exact.nodes_read_bound, exact.held_bound_peak), (151, 11));
+    let mut at_limit = costs;
+    resume(
+        &mut g.clone(),
+        h,
+        ids.clone(),
+        4,
+        StepLimits {
+            max_nodes_read: 151,
+            max_held: 11,
+        },
+        &mut at_limit,
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!(at_limit, exact);
     let before = g.mutation_revision();
     for i in 0..146 {
         let mut scratch = costs;
@@ -296,7 +312,9 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
     let initial = (g.mutation_revision(), costs);
     wake(&mut g, &mut costs);
     let (revision, mut inspected) = initial;
-    inspected.nodes_read_bound += 5 + 5;
+    // Even a duplicate notification inspects the seven effect arcs to
+    // validate the holder before returning without executing.
+    inspected.nodes_read_bound += 5 + 5 + 7;
     assert_eq!((g.mutation_revision(), costs), (revision, inspected));
     assert_eq!(binding(&g, op).unwrap().unwrap(), first);
     assert_eq!(SlotView::of(&g).timed_values(0).unwrap(), vec![(1, 1)]);
@@ -405,6 +423,9 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
         (87, 256),
         (120, 256),
         (121, 91),
+        (121, 92),
+        (142, 256),
+        (143, 93),
     ] {
         let tight = StepLimits {
             max_nodes_read,
@@ -417,16 +438,18 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
         assert_eq!(audit, StepCosts::default());
     }
     let ample = StepLimits {
-        max_nodes_read: 121,
-        max_held: 92,
+        max_nodes_read: 143,
+        max_held: 94,
     };
     assert!(affected(&g, h, ample, &mut audit, &|| false)
         .unwrap()
         .is_empty());
     // 17 incident edges plus 7 original and 16*4 historical fields.
     // Another 33 visits include the successor and its holder links.
-    // Two distinct effects need four temporary values to memoise status.
-    assert_eq!((audit.nodes_read_bound, audit.held_bound_peak), (121, 92));
+    // The first request checks both historical and current holder
+    // (7 + 8), then a second event checks its own last effect (7).
+    // Memoise the version, holder and status for each distinct head.
+    assert_eq!((audit.nodes_read_bound, audit.held_bound_peak), (143, 94));
     assert_eq!((audit.work, audit.applications), (0, 0));
     assert_eq!(g.mutation_revision(), original);
 }

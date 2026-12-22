@@ -89,12 +89,12 @@ pub(crate) enum Retain<'p> {
     /// An explicit binding: at most `max` live versions, refused at the bound; revisions must increase.
     Hard(usize),
     /// The span policy: at most `max` live versions; at the bound the oldest version no dependency pins is
-    /// retired for the budget. Revisions must increase, or (`restate`: an intervention at the memory's clock) not
-    /// decrease.
+    /// retired for the budget. Revisions must increase. Equality requires the actual head to be among
+    /// the versions this operation can restate.
     Span {
         max: usize,
         pins: &'p super::Pins,
-        restate: bool,
+        restate: &'p [NodeId],
     },
 }
 
@@ -120,9 +120,36 @@ fn targets(g: &Graph, n: NodeId, name: &str) -> Vec<NodeId> {
 
 /// Whether `v` is a version node: of [`VERSION_KIND`], with a relation attribute and a holder.
 pub fn is_version(g: &Graph, v: NodeId) -> bool {
-    g.kind(v) == Some(VERSION_KIND)
-        && relation(g, v).is_ok_and(|k| g.types.name(k.0).starts_with(super::SLOT_PREFIX))
-        && targets(g, v, STATE_OF).len() == 1
+    slot_holder(g, v, || Ok::<_, std::convert::Infallible>(()))
+        .unwrap()
+        .is_some()
+}
+
+/// A slot version has exactly one holder. Visit misses too, and refuse
+/// even duplicate links to the same holder without allocating a list.
+pub(super) fn slot_holder<E>(
+    g: &Graph,
+    v: NodeId,
+    mut visit: impl FnMut() -> Result<(), E>,
+) -> Result<Option<NodeId>, E> {
+    if g.kind(v) != Some(VERSION_KIND)
+        || !relation(g, v).is_ok_and(|k| g.types.name(k.0).starts_with(super::SLOT_PREFIX))
+    {
+        return Ok(None);
+    }
+    let Some(rel) = g.types.get(STATE_OF) else {
+        return Ok(None);
+    };
+    let mut holder = None;
+    for link in g.relation_visits(v, [Some(rel)]) {
+        visit()?;
+        if let Some(link) = link {
+            if holder.replace(link.dst).is_some() {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(holder)
 }
 
 /// Whether node `n` is current (C6), for any kind: nothing supersedes it (no incoming `version_of` from a node the
@@ -790,7 +817,11 @@ impl SlotView<'_> {
         let newest = chain.first().map(|v| v.revision);
         let (max, pins, restate) = match retain {
             Retain::Hard(max) => (max, None, false),
-            Retain::Span { max, pins, restate } => (max, Some(pins), restate),
+            Retain::Span { max, pins, restate } => (
+                max,
+                Some(pins),
+                current.is_some_and(|v| restate.contains(&v)),
+            ),
         };
         let follows = |r: u64| if restate { revision >= r } else { revision > r };
         if revision == 0 || newest.is_some_and(|r| !follows(r)) {

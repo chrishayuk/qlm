@@ -91,7 +91,7 @@ history per link. The binding resolver examines the current set and
 resolves a singleton against the same immutable graph borrow. It no
 longer reconstructs the same history for each step in that check.
 
-In the 17-ended-request case, checking the two distinct effects once
+At `adab8b4d`, in the 17-ended-request case, checking the two distinct effects once
 per immutable inspection bounds the work at 121 reads and 92 temporary
 values. The status map ends before the edit. Each request, directed use
 and check is preserved. Duplicate notification still inspects the trigger
@@ -105,6 +105,35 @@ can therefore refuse an edit that previously escaped accounting. DB-23
 still needs ordinary slot read admission, the remaining write planning
 and protection scans, and the causal chain test. No inventory reduction
 is claimed for these corrections.
+
+### DB-23 prior effects and same-tick replacement
+
+The previous inspection called `is_version` inside the charged walk,
+but that call allocated all matching holder links without charging the
+scan. A resumed replacement collected them again. Public version tests
+and binding inspection now use one constant-space singleton check. The
+check charges every inspected arc in readiness and resume. A missing
+holder or a second link, even to the same Entity, refuses the request.
+The current edit retains the validated holder only within its immutable
+inspection. Resume validates again after mutation.
+
+The duplicate notification still executes zero operations. It now pays
+seven more reads for the prior effect in this fixture. The 17-ended
+fixture adds 22 holder visits and two saved holder IDs, giving 143 reads
+and 94 temporary values. Its previous 121/92 limit must refuse without
+debit or mutation. The two-revision control still admits at exactly
+151 reads including discovery and 11 temporary values. Production
+allowances are unchanged.
+
+Return to a previous holder used to look up the slot edge a second time.
+The shared version planner compares its checked head with the actual
+effect or withdrawal IDs of the request before accepting an equal tick.
+An explicit edit names the head found at its clock. A new observation
+names no prior version. The historical value, tick or holder alone cannot
+authorise a restatement. Tests cover reversal, a replaced head, legal
+return, extra arcs, cancellation and refused malformed holders. Ordinary
+slot metering, the remaining version-chain and protection scans and the
+causal wake gate stay open.
 
 ### Proposed recount for independent review
 

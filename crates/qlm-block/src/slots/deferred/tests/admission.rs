@@ -175,3 +175,124 @@ fn irrelevant_edges_consume_reads_without_becoming_dependencies() {
     assert_eq!(reference::uses(&g, holder).unwrap(), support);
     assert_eq!(measure(&g, holder), noisy);
 }
+
+#[test]
+fn an_effect_requires_a_unique_holder_and_charges_misses_before_admission() {
+    let (mut g, [h, _, end], holder) = waiting();
+    let limits = StepLimits {
+        max_nodes_read: 512,
+        max_held: 128,
+    };
+    let mut costs = StepCosts::default();
+    let ids = affected(&g, h, limits, &mut costs, &|| false).unwrap();
+    let op = ids[0];
+    resume(&mut g, h, ids.clone(), 4, limits, &mut costs, &|| false).unwrap();
+    let request = binding(&g, op).unwrap().unwrap();
+    let v = request.effect.unwrap();
+    let inspect_cost = |g: &Graph| {
+        let mut audit = StepCosts::default();
+        assert_eq!(affected(g, h, limits, &mut audit, &|| false).unwrap(), ids);
+        audit
+    };
+    let base = inspect_cost(&g);
+    let noise = g.types.id("noise");
+    for _ in 0..16 {
+        g.add_edge(end, noise, holder, 1.).unwrap();
+    }
+    assert_eq!(inspect_cost(&g), base);
+    for _ in 0..16 {
+        g.add_edge(v, noise, end, 1.).unwrap();
+    }
+    let mut full = base;
+    full.nodes_read_bound += 16;
+    assert_eq!(inspect_cost(&g), full);
+    assert_eq!(binding(&g, op).unwrap(), Some(request));
+    let before = g.mutation_revision();
+    let mut blank = StepCosts::default();
+    let short = StepLimits {
+        max_nodes_read: full.nodes_read_bound - 1,
+        ..limits
+    };
+    assert_eq!(
+        affected(&g, h, short, &mut blank, &|| false),
+        Err(Error::Sequence(StateError::Budget("binding readiness")))
+    );
+    for cut in 1..=full.nodes_read_bound {
+        let calls = std::cell::Cell::new(0);
+        assert_eq!(
+            affected(&g, h, limits, &mut blank, &|| {
+                calls.set(calls.get() + 1);
+                calls.get() == cut
+            }),
+            Err(Error::Cancelled)
+        );
+        assert_eq!(blank, StepCosts::default());
+    }
+    assert_eq!(g.mutation_revision(), before);
+
+    let of = g.types.get(crate::effects::state::names::STATE_OF).unwrap();
+    for second in [None, Some(holder), Some(holder + 1)] {
+        let mut broken = g.clone();
+        match second {
+            Some(n) => broken.add_edge(v, of, n, 1.).unwrap(),
+            None => {
+                broken.remove_edges(v, of).unwrap();
+            }
+        }
+        assert!(!versions::is_version(&broken, v));
+        assert_eq!(binding(&broken, op), Err(Error::Incomplete));
+        assert_eq!(
+            affected(&broken, h, limits, &mut blank, &|| false),
+            Err(Error::Incomplete)
+        );
+        assert_eq!(blank, StepCosts::default());
+    }
+}
+
+#[test]
+fn a_restatement_must_name_the_actual_head_even_at_the_same_tick() {
+    let (mut g, [h, _, end], holder) = waiting();
+    let limits = StepLimits {
+        max_nodes_read: 512,
+        max_held: 128,
+    };
+    let mut costs = StepCosts::default();
+    let ids = affected(&g, h, limits, &mut costs, &|| false).unwrap();
+    let op = ids[0];
+    resume(&mut g, h, ids, 4, limits, &mut costs, &|| false).unwrap();
+    let effect = binding(&g, op).unwrap().unwrap().effect.unwrap();
+    let at = || BindingWrite {
+        revision: 1,
+        new: 0,
+        observed_at: Some(Place::Node(end)),
+        provenance: Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: TRANSITION.into(),
+        },
+    };
+    let plan = |g: &Graph, allowed: &[NodeId]| {
+        SlotView::of(g).plan_binding(
+            Place::Node(holder),
+            Some(holder),
+            1,
+            Place::Node(holder + 1),
+            Retain::Span {
+                max: 4,
+                pins: &Pins::default(),
+                restate: allowed,
+            },
+            at(),
+        )
+    };
+    assert!(plan(&g, &[effect]).is_ok());
+    assert!(matches!(plan(&g, &[]), Err(Error::Revision)));
+    let clear = SlotView::of(&g).plan_clear(holder, 1, at()).unwrap();
+    apply_writes(&mut g, None, &clear).unwrap();
+    let withdrawal = SlotView::of(&g).chain(holder, 1).unwrap()[0].node;
+    assert_ne!(withdrawal, effect);
+    let before = g.mutation_revision();
+    assert!(matches!(plan(&g, &[effect]), Err(Error::Revision)));
+    assert!(plan(&g, &[withdrawal]).is_ok());
+    assert_eq!(g.mutation_revision(), before);
+}
