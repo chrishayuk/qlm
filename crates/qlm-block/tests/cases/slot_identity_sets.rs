@@ -550,3 +550,233 @@ fn a_repoint_makes_a_slot_read_made_before_it_ineligible() {
     drop(g);
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+fn pending_pair() -> (Session, Vec<(usize, usize)>) {
+    let m = model();
+    let c = composition(&m, BESIDE);
+    let words = span(&m).repeat(2);
+    let s = pushed(&c, &m, &words);
+    let roles = {
+        let g = s.document().graph();
+        last_span(&g, m.end() as u32)
+            .into_iter()
+            .filter_map(|t| {
+                let set = candidates(&g, t).unwrap();
+                (set.len() == 2).then(|| (t, set[0].node))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(roles.len(), 3);
+    (s, roles)
+}
+
+fn requests(s: &Session) -> Vec<qlm_block::slots::deferred::BindingRequest> {
+    let g = s.document().graph();
+    (0..g.len())
+        .filter_map(|n| qlm_block::slots::deferred::binding(&g, n).unwrap())
+        .collect()
+}
+
+#[test]
+fn late_bindings_check_only_incident_requests_and_execute_once_in_every_order() {
+    use qlm_block::compose::edit_request::GraphEditRequest as R;
+    use qlm_block::cycle::{
+        identity::revision,
+        selection::{is_eligible, names::DERIVED_FROM},
+    };
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let (mut s, roles) = pending_pair();
+        let before = versions(&s.document().graph());
+        assert_eq!(requests(&s).len(), 2);
+        let mut ready = [false; 3];
+        let mut completed = 0;
+        for i in order {
+            let (mention, to) = roles[i];
+            let prior = s.step_costs();
+            s.apply_graph_edit(R::MentionRepoint { mention, to })
+                .unwrap();
+            ready[i] = true;
+            let expected = usize::from(ready[1]) * (usize::from(ready[0]) + usize::from(ready[2]));
+            let checks = if i == 1 { 2 } else { 1 };
+            let work = (checks + expected - completed) as u64;
+            assert_eq!(s.step_costs().work - prior.work, work);
+            assert_eq!(s.step_costs().applications - prior.applications, work);
+            completed = expected;
+            let g = s.document().graph();
+            assert_eq!(versions(&g), before + expected);
+            for op in requests(&s) {
+                assert_eq!(op.holder, roles[1].0);
+                let j = roles.iter().position(|r| r.0 == op.target).unwrap();
+                assert_eq!(op.effect.is_some(), ready[1] && ready[j]);
+                assert_eq!(
+                    op.checks.len(),
+                    usize::from(ready[1]) + usize::from(ready[j])
+                );
+                if let Some(effect) = op.effect {
+                    assert!(is_eligible(&g, effect).unwrap());
+                    let deps = g.edges(effect, g.types.get(DERIVED_FROM).unwrap());
+                    for role in [op.holder, op.target] {
+                        let rev = revision(&g, role).unwrap().unwrap();
+                        assert!(deps.iter().any(|e| e.dst == rev));
+                    }
+                }
+            }
+            drop(g);
+            assert!(s.replay_difference().unwrap().is_none());
+        }
+        let done = requests(&s);
+        let first = s.next_log_probs().unwrap();
+        assert_eq!(first, s.next_log_probs().unwrap());
+        assert_eq!(done, requests(&s));
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}
+
+#[test]
+fn a_refused_wake_undoes_the_identity_edit_and_its_work() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
+    use qlm_block::cycle::identity::history;
+    let (s, roles) = pending_pair();
+    let original = s.allowance();
+    let mut low = original;
+    low.nodes_per_token = 0;
+    let mut s = s.with_allowance(low);
+    let (mention, to) = roles[1];
+    let before = requests(&s);
+    let revisions = history(&s.document().graph(), mention).unwrap();
+    let costs = s.step_costs();
+    let edit = || R::MentionRepoint { mention, to };
+    assert!(matches!(
+        s.apply_graph_edit(edit()),
+        Err(GraphEditError::Slot(_))
+    ));
+    assert_eq!(history(&s.document().graph(), mention).unwrap(), revisions);
+    assert_eq!(before, requests(&s));
+    assert_eq!(costs, s.step_costs());
+    let mut s = s.with_allowance(original);
+    s.apply_graph_edit(edit()).unwrap();
+    assert!(requests(&s)
+        .iter()
+        .all(|r| r.checks.len() == 1 && r.effect.is_none()));
+    assert!(s.replay_difference().unwrap().is_none());
+}
+
+#[test]
+fn live_requests_replace_only_uses_of_the_revised_mention() {
+    use qlm_block::{
+        compose::edit_request::GraphEditRequest::MentionRepoint, cycle::selection::is_eligible,
+    };
+    for (index, change) in [(0, false), (1, false), (2, true), (1, true)] {
+        let (mut s, roles) = pending_pair();
+        let mention = roles[index].0;
+        let to = candidates(&s.document().graph(), mention).unwrap()[usize::from(change)].node;
+        for &(mention, to) in &roles {
+            s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+        }
+        let original = requests(&s);
+        let before = s.step_costs();
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+        let fresh = requests(&s);
+        let n = if index == 1 { 2 } else { 1 };
+        assert_eq!(
+            s.step_costs().work - before.work,
+            n * (2 + u64::from(index == 1 && change))
+        );
+        {
+            let g = s.document().graph();
+            for (old, new) in original.iter().zip(&fresh) {
+                assert!(is_eligible(&g, new.effect.unwrap()).unwrap());
+                let affected = old.holder == mention || old.target == mention;
+                assert_eq!(is_eligible(&g, old.effect.unwrap()).unwrap(), !affected);
+                if affected {
+                    assert_eq!(new.effects, vec![old.effect.unwrap(), new.effect.unwrap()]);
+                    assert_eq!(new.checks.len(), 3);
+                    let role = if index == 1 { "state_of" } else { "value_of" };
+                    assert_eq!(
+                        g.edges(new.effect.unwrap(), g.types.get(role).unwrap())[0].dst,
+                        to
+                    );
+                } else {
+                    assert_eq!(old, new);
+                }
+            }
+        }
+        let first = s.next_log_probs().unwrap();
+        assert_eq!(first, s.next_log_probs().unwrap());
+        assert_eq!(requests(&s), fresh);
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}
+
+#[test]
+fn a_replaced_binding_cannot_overwrite_its_successor() {
+    use qlm_block::compose::edit_request::GraphEditRequest as R;
+    let (mut s, roles) = pending_pair();
+    for &(mention, to) in &roles {
+        s.apply_graph_edit(R::MentionRepoint { mention, to })
+            .unwrap();
+    }
+    let m = model();
+    for w in span(&m) {
+        s.push(w).unwrap();
+    }
+    let later = last_span(&s.document().graph(), m.end() as u32);
+    for (i, &(_, to)) in roles.iter().enumerate() {
+        let mention = later[[1, 2, 4][i]];
+        s.apply_graph_edit(R::MentionRepoint { mention, to })
+            .unwrap();
+    }
+    let original = requests(&s);
+    let op = &original[0];
+    assert!(!qlm_block::slots::is_current(
+        &s.document().graph(),
+        op.effect.unwrap()
+    ));
+    let to = roles.iter().find(|r| r.0 == op.target).unwrap().1;
+    let before = s.step_costs();
+    s.apply_graph_edit(R::MentionRepoint {
+        mention: op.target,
+        to,
+    })
+    .unwrap();
+    assert_eq!(before, s.step_costs());
+    assert_eq!(original, requests(&s));
+    assert!(s.replay_difference().unwrap().is_none());
+}
+
+#[test]
+fn a_holder_can_return_to_its_own_withdrawn_slot() {
+    use qlm_block::{
+        compose::edit_request::GraphEditRequest::MentionRepoint, cycle::selection::is_eligible,
+    };
+    let (mut s, roles) = pending_pair();
+    let (mention, first) = roles[1];
+    let second = candidates(&s.document().graph(), mention).unwrap()[1].node;
+    for &(mention, to) in &roles {
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+    }
+    for to in [second, first] {
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+        let g = s.document().graph();
+        for op in requests(&s) {
+            assert_eq!(op.withdrawals.len() + 1, op.effects.len());
+            let current = op.effect.unwrap();
+            for v in op.effects {
+                assert_eq!(is_eligible(&g, v).unwrap(), v == current);
+            }
+            assert_eq!(
+                g.edges(current, g.types.get("state_of").unwrap())[0].dst,
+                to
+            );
+        }
+        drop(g);
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}

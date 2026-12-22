@@ -432,7 +432,31 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 self.edit_graph(|g| set_mention_value(g, mention, value).map_err(Mention))
             }
             GraphEditRequest::MentionRepoint { mention, to } => {
-                self.edit_graph(|g| repoint(g, mention, to).map_err(Mention))
+                let max = self.slot_step().map(|step| step.max_versions());
+                // No distribution row is held by an identity edit.
+                let limits = self.position_limits(0, 0);
+                let mut costs = self.step_costs();
+                self.edit_graph(|g| {
+                    let Some(max) = max else {
+                        return repoint(g, mention, to).map_err(Mention);
+                    };
+                    let refused = |e| Slot(SlotEditError::Version(e));
+                    let requests = crate::slots::deferred::affected(g, mention, limits, &mut costs)
+                        .map_err(refused)?;
+                    let edit = repoint(g, mention, to).map_err(Mention)?;
+                    crate::slots::deferred::resume(
+                        g,
+                        mention,
+                        requests,
+                        max as usize,
+                        limits,
+                        &mut costs,
+                    )
+                    .map_err(refused)?;
+                    Ok(edit)
+                })?;
+                self.record_costs(costs);
+                Ok(())
             }
             GraphEditRequest::SlotSet { key, class, value } => {
                 let (cfg, limits) = self.slots_to_edit()?;

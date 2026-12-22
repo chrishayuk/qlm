@@ -424,6 +424,23 @@ fn ineligible(
     } else if result && is_true(g, n, super::REJECTED) {
         Some(Ineligible::Rejected { node: n })
     } else {
+        // Identity-only reads still require the owner's matching revision.
+        // A removed pin cannot silently change the dependency into a label.
+        if let Some(rel) = g.types.get(super::identity::IDENTITY_USE) {
+            for use_of in g.edges(n, rel) {
+                let owner = use_of.dst;
+                if super::identity::revision(g, owner)
+                    .map_err(EligibilityError::Identity)?
+                    .is_none()
+                    || !super::identity::read_under_identity(g, n, owner)
+                        .map_err(EligibilityError::Identity)?
+                {
+                    let reason = Some(Ineligible::Identity { node: owner });
+                    memo.insert(n, Walk::Decided(reason));
+                    return Ok(reason);
+                }
+            }
+        }
         // every dependency relation, by its declared rule (names::requires): the one walk for every node kind
         let mut found = None;
         for name in names::DEPENDENCY {

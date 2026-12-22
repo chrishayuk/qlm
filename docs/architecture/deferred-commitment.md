@@ -306,3 +306,52 @@ above.
   log, and replay of a session with holders is equal, tested with at least two holders and a namesake. The posterior is a function of the graph, and it is recomputed on whatever graph holds the evidence.
 
 D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.
+
+## D4 review increment • resuming a directed binding
+
+For a slot transition still ambiguous at the sentence boundary, a pending
+mention identifies a missing input. It cannot say which writes can run. The
+transition now records each outstanding directed write as an Event on the
+same graph. The Event names the holder and target mentions, the observation
+Token, the slot class and the original tick. The pending edge on each
+unresolved mention still names the Sentence. Only the final write per
+holder and class in that transition can take effect.
+
+A logged MentionRepoint visits incident operations through the reverse
+index. Each checks both of its own inputs. A single identity for each
+permits the existing binding writer to run. The effect pins the specific
+identity revisions through derived_from. The identity.use links identify
+the owners of those pins without importing predictions that happened to
+use the same Token. A missing pin or superseded revision excludes the use.
+The history API can still inspect the old version. Current walks check the
+head before following it.
+
+An unfinished operation, or one still responsible for the head, has demand.
+A subsequent independent write ends that demand. A repeated notification
+of the same revision causes no further effect. A fresh identity revision,
+including an assignment to the same target, requires a fresh check and a
+replacement when ready. A holder change withdraws the old head. The request
+may return to its own withdrawal at that tick. It cannot restate someone
+else's withdrawal under that exception.
+
+Inspect each Event through `slots::deferred::binding`. The `checks` list
+records triggering revisions. The `effects` and `withdrawals` lists name
+the versions written, in order within each list. The latest effect can
+itself be historical. Check eligibility before use. For this transition
+each readiness check and each version write costs one application and one
+work unit. Admission uses the session's physical allowances and the graph's
+node, edge and retention bounds. Failed edits do not commit work or advance
+the session log. There is no independent queue or polling at prediction.
+
+Run the open checks with
+
+```sh
+cargo test -p qlm-block --test compose_sections slot_identity_sets
+cargo test -p qlm-block --lib duplicate_notification
+```
+
+Report distributions, directed versions and checks separately. This scope
+covers deferred slot requests and logged identity edits. It excludes
+cascading wakes (DB-23), arbitrary graph mutations and general learned
+dependency discovery. Engine owns this restriction until a chained binding
+can resume under a declared shared budget without another input Token.

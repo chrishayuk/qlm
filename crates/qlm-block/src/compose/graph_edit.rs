@@ -555,7 +555,7 @@ pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Mentio
 
 /// Identifies the slot mention `n` (a Token whose identity set holds Entities) with the Entity `to` alone, an
 /// intervention replacing its whole set (C3, S2b): the same request as a quantity mention's re-point, with an Entity
-/// as its target. A binding waiting on the mention (`PendingRole::Binding`) stays waiting until the wake (D4, S2b-2).
+/// as its target. The enclosing session rechecks affected bindings before committing the edit.
 /// Refused while a read holds the mention, and for a target that is not an Entity; nothing is written then.
 fn repoint_slot_mention(
     g: &mut Graph,

@@ -31,6 +31,7 @@ pub use support::{read_support, ReadSupport, SLOT_SUPPORT, SUPPORT_VALUE, SUPPOR
 mod retention;
 pub(crate) use retention::Pins;
 pub use retention::{RetirementReason, SlotWriteError, Visibility};
+pub mod deferred;
 pub mod versions;
 pub use versions::{
     commit_binding, current_of, declare_relations, history, is_current, is_version, not_current,
@@ -209,13 +210,26 @@ impl<'a> SlotView<'a> {
             _ => None,
         }
     }
+    // Historical inspection still reads the original version. A current
+    // walk must refuse a stale head before ranking any path through it.
+    fn live_value(&self, v: NodeId) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
+        let held = self.held(v)?;
+        if held.is_some()
+            && !crate::cycle::selection::is_eligible(self.g, v)
+                .map_err(|_| SlotWriteError::Dependency)?
+        {
+            return Err(SlotWriteError::Dependency);
+        }
+        Ok(held)
+    }
+
     /// A node's slots that hold a value: the value and revision of each slot's newest version (a slot whose newest
     /// version was retired holds none). A slot edge that does not lead to a well-formed version, or a value that is
     /// not a labelled Entity, is refused: a malformed memory is never read as an empty one.
     fn slots_of(&self, n: NodeId) -> Result<BTreeMap<u32, Fact>, SlotWriteError> {
         let mut out = BTreeMap::new();
         for (class, e) in qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX) {
-            if let Some((target, time)) = self.held(e.dst)? {
+            if let Some((target, time)) = self.live_value(e.dst)? {
                 let value = self.word(target).ok_or(SlotWriteError::NotEntity(target))?;
                 out.insert(class, Fact { value, time });
             }
@@ -259,7 +273,7 @@ impl<'a> SlotView<'a> {
         // the newest revision per value node, over the start's current slots
         let mut newest: BTreeMap<NodeId, u64> = BTreeMap::new();
         for (_, e) in qlm_wgraph::policies::numbered_edges(self.g, start, SLOT_PREFIX) {
-            if let Some((target, t)) = self.held(e.dst)? {
+            if let Some((target, t)) = self.live_value(e.dst)? {
                 let at = newest.entry(target).or_insert(t);
                 *at = (*at).max(t);
             }
@@ -277,7 +291,7 @@ impl<'a> SlotView<'a> {
         let heads = |n: NodeId| -> Result<Vec<NodeId>, SlotWriteError> {
             let mut held = Vec::new();
             for (_, e) in qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX) {
-                held.extend(self.held(e.dst)?.map(|h| h.0));
+                held.extend(self.live_value(e.dst)?.map(|h| h.0));
             }
             Ok(held)
         };
@@ -406,6 +420,21 @@ impl<'a> SlotView<'a> {
                 // a binding never takes a share: it waits on each of its unresolved mentions (holder's, target's or
                 // both), each in its own Sentence, so resolving any of them wakes it
                 (holder, target) => {
+                    if final_write[&(key, class)] != i {
+                        continue;
+                    }
+                    let (Some(h), Some(v), Some(at)) =
+                        (mention(key_at), mention(value_at), observed_at.clone())
+                    else {
+                        return Err(SlotWriteError::Unscoped {
+                            word: if holder == Referred::Several {
+                                key
+                            } else {
+                                value
+                            },
+                        });
+                    };
+                    deferred::request(&mut list, h, v, at, class, t);
                     let unresolved = [(holder, key, key_at), (target, value, value_at)];
                     for (r, word, at) in unresolved {
                         if r != Referred::Several {
