@@ -63,6 +63,11 @@ for binary, revision in zip(pairs[::2], pairs[1::2]):
     canonical = raw.replace(
         b'"engine_revision":"' + revision.encode() + b'"', b'"engine_revision":""'
     )
+    require(
+        digest(canonical)
+        == "3a2791c64cc339b7235053c27d10f2477c65e0622bd9582f6a8cbe15c47bb5bd",
+        "drift from archived spelling and copy responses",
+    )
     if original is None:
         original = canonical
     require(original == canonical, "response drift")

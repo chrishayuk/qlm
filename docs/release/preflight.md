@@ -50,7 +50,7 @@ A raw attribute assignment on a Token makes its materialised operand stale. With
 
 A separate test used the public MentionRepoint edit after fixture-supplied earlier Results, explicit reference binding, payload materialisation and a supplied downstream Result. Reasserting the same target, switching to another equal target and switching to a different value all succeeded. The old reference correctly failed resolution in each case. Yet both old payload and product were still offered in 3/3 committed branches versus 0/3 uncommitted branches. The existing MentionValue refusal covers a different edit. The fixture does not demonstrate that an ordinary model currently makes the commitment.
 
-The [commitment contract](../architecture/deferred-commitment.md) preserves an authoritative dependency closure. Require typed atomic refusal of protected changes, including fresh revisions of the same identity. Keep unrelated and uncommitted controls admissible. Do not change global eligibility to hide stale dependencies. The diagnostic reports observations even when the regression is present. Require the strict independent committed control on the fixed revision.
+The [commitment contract](../architecture/deferred-commitment.md) preserves an authoritative dependency closure. Require typed atomic refusal of protected changes, including fresh revisions of the same identity. Keep unrelated and uncommitted controls admissible. Do not change global eligibility to hide stale dependencies. The original diagnostic only printed the regression. The corrected verifier rejects this tree. Require the strict independent committed control on the fixed revision.
 
 A successful scratch build cannot substitute for ordinary session demand, reference-bearing reconstruction, the [combined experiment](combined.md), the nine frozen refits or Guardian's final review.
 
@@ -69,17 +69,7 @@ The 13 lifecycle cases reproduced the earlier 4aca4b0f digest in both processes.
 
 Delivery also generated a disposable source tree including both fixes, the revised occurrence code, membership, shared reductions, constitutional changes and relationship contracts. The loss register contains both the corrected LI-10 and LI-11. The tree excludes later review changes. The clean workspace and the instrumented tests use separate archives.
 
-```sh
-set -eu
-tree=$(perl -e 'alarm 90; exec @ARGV' python3 -B tests/release/stack.py 1be27eb7 dd07aabd)
-test "$tree" = bd02f14f9b6f89f33a0405c24f8932666502efae
-scratch=$(mktemp -d)
-export CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
-perl -e 'alarm 1800; exec @ARGV' python3 -B tests/release/committed.py "$scratch/source" "$tree"
-cd "$scratch/source"
-perl -e 'alarm 900; exec @ARGV' cargo test --offline --locked -p qlm-block --test compose_numeric graph_edit -- --test-threads=1
-perl -e 'alarm 900; exec @ARGV' cargo test --offline --locked -p qlm-block --lib slots::deferred
-```
+Historical preview bd02f14f used the manual conflict resolver in #332 at 1692c9b7. Its results below predate strict assertions. Use the conflict-free recipe at the end for the reviewed preview.
 
 The instrumented archive passed three invocation cases, 16 slot identity cases, one region case, 21 numeric graph edit cases including Delivery's regression, and one deferred unit test. The 17 ended requests reached a bound of 88 for reads and peak held items. All four insufficient allowance cases refused without accumulating cost. Duplicate notification caused no new work. Protected repoints returned MentionEditError::Committed, including reassertion of the same endpoint. Direct graph mutation can still bypass session protections. These tests supply the earlier commitment.
 
@@ -96,22 +86,33 @@ Delivery built the untouched Git archive of bd02f14f in a separate target. The d
 | Story likelihood | 320/320 score records matched byte for byte |
 | Open vocabulary copy | 5/5 full responses matched, second process exact |
 
-### Conflict-free preview
+### Guardian-reviewed preview under hold
 
-On #326 at 2362ab05, the row placement change removes the need for manual resolution. This pinned preview includes the original #332 evidence commit sequence through 5edf03d4. The only differences from bd02f14f are the register row order, research tests and Delivery documentation. It has the same Rust workspace source. Preserve this preview for comparison and repeat with the actual head before each merge.
+The [combined assessment](https://github.com/chrishayuk/qlm/issues/322#issuecomment-7960854355) applies to this pre-remediation tree. The fixture code used for assertions comes from the verifier checkout. Pin that revision separately.
 
 ```sh
 set -eu
 tree=29cf333c
-for head in 2362ab05 e4a1ddd5 dd07aabd 1be27eb7 2b7704b9 b0e0c447 85ed6f7b 5edf03d4
+for head in 2362ab05 e4a1ddd5 be239ec4 1be27eb7 2b7704b9 b0e0c447 85ed6f7b 1692c9b7
 do
   case "$head" in
     1be27eb7) base=addb91ff ;;
-    2b7704b9|b0e0c447|85ed6f7b|5edf03d4) base=42a37bc8 ;;
+    2b7704b9|b0e0c447|85ed6f7b|1692c9b7) base=42a37bc8 ;;
     *) base=e35cecbd ;;
   esac
   tree=$(perl -e 'alarm 60; exec @ARGV' git merge-tree --write-tree --merge-base="$base" "$tree" "$head")
 done
-test "$tree" = 95faee0b8085004728e9d31e0af2ca7e5a676814
-git diff --exit-code bd02f14f "$tree" -- crates Cargo.toml Cargo.lock apps scripts
+test "$tree" = 1db62eb18df1b6a46a00e67d1ada9282c04009d6
 ```
+
+The historical preview passed 1,567 tests in each workspace profile with seven ignored, nine exact refits, 320 story comparisons and 1,000 frozen predictions. Four explicit reference bindings failed replay. None of these results transfer to corrected heads or merged main.
+
+### Verifier correction after review
+
+The corrected test on cc12c54d failed at the first protected reassertion, as required. On 1db62eb1 all three protected edits returned typed atomic refusals. All six peer-only or uncommitted controls remained editable. In the separate raw mutation probe, four committed products remained available and four uncommitted products were excluded. Strict mode rejected the first stale committed product. Historical mode checked those exact eight outcomes alongside nine legal cases, 16 slot tests and one region test. This leaves the ordinary reference gate open.
+
+Five spelling and copy responses on both 42a37bc8 and the 1db62eb1 preview matched the pinned SHA-256 `3a2791c64cc339b7235053c27d10f2477c65e0622bd9582f6a8cbe15c47bb5bd` after revision normalisation, with exact raw repeats per binary.
+
+### Reproduction limits
+
+The release scripts are manual checks outside CI. Frozen model, corpus, story and Workbench panels depend on custodian artifacts under the original ignored $Q paths. Missing inputs block release. The Git archive probes require source objects and Cargo dependencies but no private checkpoint. They instrument copies using existing fixture helpers. Archive results must remain separate from untouched workspace tests. The raw overwrite control bypasses session authority. Reproducing the expected failure cannot qualify a candidate.

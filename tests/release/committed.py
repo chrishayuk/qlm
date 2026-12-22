@@ -1,12 +1,27 @@
 """Append a diagnostic to a disposable Git archive. Never modifies the checkout."""
 
+import argparse
+import os
 from pathlib import Path
 import subprocess
 import re
-import sys
 
-root = Path(sys.argv[1]).resolve()
-tree = sys.argv[2]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("directory", type=Path)
+parser.add_argument("tree")
+parser.add_argument(
+    "--expect-raw-gap",
+    action="store_true",
+    help="Only reproduce the historical raw mutation defect",
+)
+args = parser.parse_args()
+root = args.directory.resolve()
+tree = args.tree
+env = os.environ.copy()
+env.pop("QLM_TEST_EXPECT_RAW_GAP", None)
+if args.expect_raw_gap:
+    env["QLM_TEST_EXPECT_RAW_GAP"] = "1"
+    print("EXPECTED FAILURE replay only. Cannot qualify a release.", flush=True)
 if root.exists() or len(tree) != 40:
     raise ValueError("expected new directory and full Git tree id")
 if subprocess.check_output(["git", "cat-file", "-t", tree]).strip() != b"tree":
@@ -29,10 +44,10 @@ quantity.write_text(
 )
 print("Source tree before test instrumentation", tree, flush=True)
 for suite, case, expected in [
+    ("compose_numeric", "delivery_committed_repoint", 1),
     ("invoke", "reference_", 3),
     ("compose_sections", "slot_identity_sets", 15),
     ("region", "revisions_are_local", 1),
-    ("compose_numeric", "delivery_committed_repoint", 1),
 ]:
     package = "qlm-wgraph" if suite == "region" else "qlm-block"
     run = subprocess.run(
@@ -51,12 +66,19 @@ for suite, case, expected in [
             "--test-threads=1",
         ],
         cwd=root,
+        env=env,
         text=True,
         stdout=subprocess.PIPE,
-        check=True,
         timeout=1200,
     )
     print(run.stdout, flush=True)
+    run.check_returncode()
+    for label, total in {
+        "compose_numeric": [("REPOINT protected=", 9)],
+        "invoke": [("DELIVERY owner=", 8)],
+    }.get(suite, []):
+        if run.stdout.count(label) != total:
+            raise RuntimeError(f"missing or repeated {suite} cases")
     required = {
         "invoke": "reference_handoff_keeps_equal_occurrences_separate_through_an_acquired_consumer",
         "compose_sections": "late_bindings_check_only_incident_requests_and_execute_once_in_every_order",

@@ -10,6 +10,8 @@ export CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
 head=$(git rev-parse HEAD)
 test -z "$(git status --porcelain)"
 perl -e 'alarm 120; exec @ARGV' cargo fmt --all --check
+perl -e 'alarm 1800; exec @ARGV' cargo clippy --workspace --locked --all-targets -- -D warnings
+perl -e 'alarm 5400; exec @ARGV' cargo test --workspace --locked -- --test-threads=4
 perl -e 'alarm 1800; exec @ARGV' cargo clippy --workspace --release --locked --all-targets -- -D warnings
 perl -e 'alarm 1800; exec @ARGV' cargo build --workspace --release --locked --lib --bins
 perl -e 'alarm 1500; exec @ARGV' bash tests/release/story.sh "$Q" target/language
@@ -49,7 +51,7 @@ For B2Y, run the historical package's SHA256SUMS verification, qlm-chat info and
 
 ## Copy with spelling
 
-Set DEL4_S2B to the existing delivery-2026-12-12/del3/b2y-mv16-s2b migration fixture. Supply absolute paths to separately built CLI binaries. The runner checks the checkpoint ID and every array and requires ordinary copy evidence and exact output across independent processes. Keep historical B2Y separate.
+Set DEL4_S2B to the existing delivery-2026-12-12/del3/b2y-mv16-s2b migration fixture. Supply absolute paths to separately built CLI binaries. The runner checks the checkpoint ID and every array and requires ordinary copy evidence and exact output across independent processes. Each binary must also match the archived digest. Keep historical B2Y separate.
 
 ```sh
 perl -e 'alarm 800; exec @ARGV' python3 -B tests/release/open_vocab.py "$DEL4_S2B" \
@@ -66,24 +68,21 @@ Run `perl -e 'alarm 30; exec @ARGV' python3 -B -m unittest discover -s tests/rel
 
 See the [consolidation register](../../docs/release/consolidation.md) for remaining gates.
 
-## Independent lifecycle, integration and Workbench checks
+## Independent lifecycle and Workbench checks
 
 Use the following commands in Bash with the exact source objects present. The archive tests build in new directories. The combined tree below is historical diagnostic evidence only. Regenerate the dependency order and recalculate merge bases when heads change. No branch or release reference moves.
 
 ```sh
 set -eu
 perl -e 'alarm 1200; exec @ARGV' bash tests/release/lifecycle.sh b81b73a9 target/d4-replay
-tree=$(git merge-tree --write-tree 2ebe10ae e4a1ddd5)
-tree=$(git merge-tree --write-tree --merge-base=e35cecbd "$tree" b81b73a9)
-tree=$(git merge-tree --write-tree --merge-base=42a37bc8 "$tree" 2b7704b9)
-tree=$(git merge-tree --write-tree --merge-base=42a37bc8 "$tree" b0e0c447)
-test "$tree" = cc12c54d187eee7f8eac0de550785dd1f62be28f
+# Reconstruct this tree with the reviewed preview recipe in preflight.md.
+tree=1db62eb18df1b6a46a00e67d1ada9282c04009d6
 scratch=$(mktemp -d)
-CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 perl -e 'alarm 1800; exec @ARGV' python3 -B tests/release/committed.py "$scratch/source" "$tree"
+CARGO_BUILD_JOBS=1 CARGO_PROFILE_TEST_DEBUG=0 perl -e 'alarm 1800; exec @ARGV' python3 -B tests/release/committed.py "$scratch/source" "$tree" --expect-raw-gap
 wb="$Q/workbench-consolidation-42a37bc8"
 perl -e 'alarm 1100; exec @ARGV' bash tests/release/workbench.sh "$PWD/target/release/qlm" "$(git rev-parse HEAD)" "$wb/engines/shipped" ae6a160a2acee1ef22ac6867410f877271c517ac target/wb-evidence
 ```
 
-Read the DELIVERY and REPOINT records even when the diagnostic completes. An old operand visible after a protected reassignment indicates a failure. Require typed refusal on legal protected edits and check the unchanged session record, graph, costs and operands. No supplied commitment counts as a learned capability.
+The [historical preview](../../docs/release/preflight.md) must refuse three protected edits atomically and allow six independent controls. The earlier cc12c54d tree must fail the protected assertion. The explicit historical flag additionally requires exactly four stale committed products visible and four uncommitted products excluded after raw writes. This reproduces a defect.
 
-For the occurrence follow-up, run `perl -e 'alarm 90; exec @ARGV' python3 -B tests/release/stack.py 2ebe10ae b81b73a9`. This produces scratch tree 1f50d68cbdb583da92520b4a133a33fa27f8ecf2. It keeps the LI-10 correction from 29cf333c and LI-11 from addb91ff. The two arguments are the reference and deferred binding heads. Revisit the script when the branch topology changes. Record a new digest before running committed.py on a different tree.
+For strict verification use a fresh directory, pass the candidate's full Git tree ID and **omit** `--expect-raw-gap`. Any stale product offered as a current operand fails. Fixture commitments and raw field writes do not demonstrate ordinary logged production. Require the ordinary session and reconstruction controls separately.
