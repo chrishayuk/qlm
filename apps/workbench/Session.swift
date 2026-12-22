@@ -225,6 +225,8 @@ struct ModelProfile: Decodable {
     // The text the engine returned for each turn, sent back as context for the next one.
     private var raw: [Int:String] = [:]
     private var prompts: [Int:String] = [:]
+    // The HTTP request in flight. Stop cancels it.
+    private var request: Task<[String:Any],Error>?
     var predictsOneToken: Bool { profile != nil && server == nil }
     init(readerURL: URL = DEL4Read.executable, server: EngineServer? = nil) {
         worker = Worker(readerURL); self.readerURL = readerURL; self.server = server
@@ -232,6 +234,8 @@ struct ModelProfile: Decodable {
     func park() { stop() }
     func stop() {
         worker.interrupt()
+        request?.cancel()
+        request = nil
         revision += 1
         answers = [:]
         selected = nil
@@ -284,8 +288,11 @@ struct ModelProfile: Decodable {
             throw RPCError(message:"This conversation is over \(PreviewLimits.promptBytes) bytes. Start a new chat.")
         }
         let start = ProcessInfo.processInfo.systemUptime
-        let row = try await server.run(prompt:prompt,limit:a.limit,ends:1)
+        let call = Task { try await server.run(prompt:prompt,limit:a.limit,ends:1) }
+        request = call
+        let row = try await withTaskCancellationHandler { try await call.value } onCancel: { call.cancel() }
         guard nonce == revision else { throw CancellationError() }
+        request = nil
         let frame = try ServedReply.frame(row,turn:turn,words:server.words,
                                           ms:(ProcessInfo.processInfo.systemUptime-start)*1000)
         raw[turn] = row["text"] as? String ?? ""

@@ -208,10 +208,11 @@ extension Worker {
         guard let session = opened["session"] as? Int, let answer = opened["answer"] as? [String:Any] else {
             throw RPCError(message:"Unexpected session response.")
         }
+        // Closed whatever happens next, so a refused step leaves no session open in the engine.
+        defer { _ = try? exchange("session.close",["session":session]) }
         let again = try LocalTurn(input:turn.input,prompt:turn.prompt,limit:turn.limit,ends:turn.ends,sampling:turn.sampling,model:local,answer:answer)
         guard again.digest == turn.digest else { throw RPCError(message:"The turn was not reproduced, so its later tokens are not shown.") }
         let evidence = try object("graph.explain",["session":session,"position":turn.promptIDs.count + index])
-        _ = try exchange("session.close",["session":session])
         let reads = try TurnReads(evidence:evidence,links:nil,words:turn.words,end:turn.end)
 
         let earlier = Array(turn.ids[..<index])

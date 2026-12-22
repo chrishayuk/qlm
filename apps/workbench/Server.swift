@@ -5,10 +5,11 @@ import AppKit
 // engine (the bundled qlm serve) or uses one that is already running at an address the
 // owner sets. Rust loads the checkpoint, generates and reports evidence. This client only
 // sends text and shows what comes back.
+// Raw values are stored in settings. Labels are for the screen only.
 enum EngineSource: String, CaseIterable, Identifiable {
-    case own = "Start its own engine"
-    case remote = "Connect to a running engine"
+    case own, remote
     var id: String { rawValue }
+    var label: String { self == .own ? "Start its own engine" : "Connect to a running engine" }
 }
 
 enum EngineSettings {
@@ -17,8 +18,14 @@ enum EngineSettings {
     static let port = "qlm.engine.port"
     // Folder of the checkpoint the app's own engine serves. Empty means the bundled one.
     static let checkpoint = "qlm.engine.checkpoint"
+    // The folder the Models page lists checkpoints from.
+    static let checkpointFolder = "qlm.checkpointFolder"
     static let defaultPort = 11435
+    static var defaultAddress: String { "http://127.0.0.1:\(defaultPort)" }
+    // Seconds to wait for a stopped engine to release its port before it is killed.
+    static let exitWait: TimeInterval = 10
     static let contextLimit = 1024
+    static let api = "qlm/1"
     static let replyTokens = 40
     static let probeTimeout: TimeInterval = 2
 }
@@ -30,9 +37,8 @@ struct ServedModel: Equatable {
 }
 
 struct EngineInfo: Decodable {
-    let checkpoint_id, engine_revision: String
-    let api: String?
-    let max_tokens: Int?
+    let checkpoint_id, engine_revision, api: String
+    let max_tokens: Int
 }
 
 @MainActor final class EngineServer: ObservableObject {
@@ -60,7 +66,7 @@ struct EngineInfo: Decodable {
         let value = defaults.integer(forKey:EngineSettings.port)
         return (1024...65535).contains(value) ? value : EngineSettings.defaultPort
     }
-    var address: String { defaults.string(forKey:EngineSettings.address) ?? "http://127.0.0.1:\(EngineSettings.defaultPort)" }
+    var address: String { defaults.string(forKey:EngineSettings.address) ?? EngineSettings.defaultAddress }
     var checkpointFolder: String { defaults.string(forKey:EngineSettings.checkpoint) ?? "" }
     var bundled: URL { Pins.resources(executable).appendingPathComponent("model") }
 
@@ -79,8 +85,9 @@ struct EngineInfo: Decodable {
         defaults.set(folder.path,forKey:EngineSettings.checkpoint)
         if source == .own { restart() }
     }
-    func restart() { stop(); Task { await start() } }
+    func restart() { Task { await shutdown(); await start() } }
 
+    // Ends this app's engine without waiting, as when the app quits.
     func stop() {
         attempt += 1
         if let p = process, p.isRunning { p.terminate() }
@@ -88,6 +95,23 @@ struct EngineInfo: Decodable {
         base = nil
         words = nil
         state = .stopped
+        EngineRecord.clear(defaults)
+    }
+
+    // Ends this app's engine and waits until it has released its port.
+    func shutdown() async {
+        let ending = process
+        stop()
+        await Self.wait(ending)
+    }
+
+    nonisolated static func wait(_ task: Process?) async {
+        guard let task else { return }
+        let began = Date()
+        while task.isRunning && Date().timeIntervalSince(began) < EngineSettings.exitWait {
+            try? await Task.sleep(nanoseconds:100_000_000)
+        }
+        if task.isRunning { kill(task.processIdentifier,SIGKILL) }
     }
 
     // Waits for a served model, starting the engine if nothing is running.
@@ -131,46 +155,49 @@ struct EngineInfo: Decodable {
         }
         state = .starting("Connecting to " + url.absoluteString + "…")
         let info = try await Self.capabilities(url,timeout:PreviewLimits.responseTimeout)
-        guard info.api == nil || info.api == "qlm/1" else { throw RPCError(message:"The server does not speak qlm/1.") }
+        guard mine == attempt else { throw CancellationError() }
+        guard info.api == EngineSettings.api else { throw RPCError(message:"The server does not speak \(EngineSettings.api).") }
+        let pinned = (try? Pins.read(executable).engine) ?? ""
+        let note = info.engine_revision == pinned ? "" : " · engine \(info.engine_revision.prefix(8)), not this app's \(pinned.prefix(8))"
         base = url
         words = nil
         return ServedModel(checkpoint:info.checkpoint_id,engine:info.engine_revision,
-                           name:"Model " + info.checkpoint_id.prefix(8),address:url.absoluteString,
-                           contextLimit:info.max_tokens ?? EngineSettings.contextLimit,own:false)
+                           name:"Model " + info.checkpoint_id.prefix(8) + note,address:url.absoluteString,
+                           contextLimit:info.max_tokens,own:false)
     }
 
     private func startOwn(_ mine: Int) async throws -> ServedModel {
         let pins = try Pins.read(executable)
-        // Nothing chosen yet: the newest checkpoint in the folder the Models page remembers.
-        let remembered = defaults.string(forKey:"qlm.checkpointFolder") ?? ""
-        let newest: URL? = remembered.isEmpty ? nil : CheckpointFolder.scan(URL(fileURLWithPath:remembered)).first?.url
-        var folder = checkpointFolder.isEmpty ? (newest ?? bundled) : URL(fileURLWithPath:checkpointFolder)
-        if !FileManager.default.fileExists(atPath:folder.appendingPathComponent("manifest.json").path) { folder = bundled }
+        // An engine this app started and did not stop, for example after a crash.
+        await EngineRecord.end(defaults,executable:executable)
+        guard mine == attempt else { throw CancellationError() }
+        let folder = try servedFolder()
         let isBundled = folder == bundled
         let limit = isBundled ? pins.limit : EngineSettings.contextLimit
-        let local = try? LocalCheckpoint(folder,budget:limit)
-        let expected = isBundled ? pins.checkpoint : (local?.id ?? "")
+        let local = try LocalCheckpoint(folder,budget:limit)
+        let expected = isBundled ? pins.checkpoint : local.id
         let name = isBundled ? "Built-in test model" : folder.lastPathComponent
-        guard !expected.isEmpty else { throw RPCError(message:"Cannot read the checkpoint in " + folder.path + ".") }
         let url = URL(string:"http://127.0.0.1:\(port)")!
         state = .starting("Starting the engine with " + name + "…")
-        // An engine left running on this port is used if it serves the same checkpoint.
         if let info = try? await Self.capabilities(url,timeout:EngineSettings.probeTimeout) {
-            guard info.checkpoint_id == expected, info.engine_revision == pins.engine else {
-                throw RPCError(message:"Port \(port) is used by another engine (model \(info.checkpoint_id.prefix(8))). Change the port in Settings.")
-            }
-        } else {
-            let task = Process()
-            task.executableURL = executable
-            task.arguments = ["serve","--model",folder.path,"--port",String(port),"--max-tokens",String(limit)]
-            let notes = FileManager.default.temporaryDirectory.appendingPathComponent("qlm-serve-\(port).log")
-            FileManager.default.createFile(atPath:notes.path,contents:nil)
-            let sink = try FileHandle(forWritingTo:notes)
-            task.standardError = sink
-            task.standardOutput = sink
-            try task.run()
-            try? sink.close()
-            process = task
+            guard mine == attempt else { throw CancellationError() }
+            throw RPCError(message:"Port \(port) is used by an engine this app did not start (model \(info.checkpoint_id.prefix(8))). Stop it or change the port in Settings.")
+        }
+        guard mine == attempt else { throw CancellationError() }
+        let task = Process()
+        task.executableURL = executable
+        task.arguments = ["serve","--model",folder.path,"--port",String(port),"--max-tokens",String(limit)]
+        let notes = FileManager.default.temporaryDirectory.appendingPathComponent("qlm-serve-" + UUID().uuidString + ".log")
+        FileManager.default.createFile(atPath:notes.path,contents:nil)
+        defer { try? FileManager.default.removeItem(at:notes) }
+        let sink = try FileHandle(forWritingTo:notes)
+        task.standardError = sink
+        task.standardOutput = sink
+        try task.run()
+        try? sink.close()
+        process = task
+        EngineRecord.save(defaults,pid:task.processIdentifier)
+        do {
             let began = Date()
             while true {
                 guard mine == attempt else { throw CancellationError() }
@@ -179,7 +206,7 @@ struct EngineInfo: Decodable {
                     throw RPCError(message:"The engine stopped. " + String(said.suffix(400)))
                 }
                 if let info = try? await Self.capabilities(url,timeout:EngineSettings.probeTimeout) {
-                    guard info.checkpoint_id == expected, info.engine_revision == pins.engine else {
+                    guard info.checkpoint_id == expected, info.engine_revision == pins.engine, info.api == pins.api else {
                         throw RPCError(message:"The engine serves a different checkpoint or revision.")
                     }
                     break
@@ -190,18 +217,38 @@ struct EngineInfo: Decodable {
                 state = .starting("Reading \(name), \(Int(Date().timeIntervalSince(began))) s…")
                 try await Task.sleep(nanoseconds:500_000_000)
             }
+        } catch {
+            // This attempt's engine never serves, whoever has started since.
+            if task.isRunning { task.terminate() }
+            if process === task { process = nil; EngineRecord.clear(defaults) }
+            throw error
         }
+        guard mine == attempt else { throw CancellationError() }
         base = url
-        words = local?.words
+        words = local.words
         return ServedModel(checkpoint:expected,engine:pins.engine,name:name,address:url.absoluteString,
                            contextLimit:limit,own:true)
+    }
+
+    // The checkpoint chosen for Chat. A chosen one that has gone is reported, never replaced.
+    private func servedFolder() throws -> URL {
+        if !checkpointFolder.isEmpty {
+            let chosen = URL(fileURLWithPath:checkpointFolder)
+            guard FileManager.default.fileExists(atPath:chosen.appendingPathComponent("manifest.json").path) else {
+                throw RPCError(message:"Checkpoint not found: " + chosen.path + ". Choose another under Models.")
+            }
+            return chosen
+        }
+        let remembered = defaults.string(forKey:EngineSettings.checkpointFolder) ?? ""
+        let newest: URL? = remembered.isEmpty ? nil : CheckpointFolder.scan(URL(fileURLWithPath:remembered)).first?.url
+        return newest ?? bundled
     }
 
     // One generation through /qlm/v1/run. The row is what the engine returned.
     func run(prompt: String, limit: Int, ends: Int, sampling: Sampling? = nil) async throws -> [String:Any] {
         guard let base else { throw RPCError(message:"No engine is connected.") }
         let params = Sampling.request(prompt,limit:limit,ends:ends,sampling:sampling)
-        let row = try await Self.call(base.appendingPathComponent("qlm/v1/run"),body:params,timeout:PreviewLimits.loadTimeout)
+        let row = try await Self.call(base.appendingPathComponent("qlm/v1/run"),body:params,timeout:PreviewLimits.responseTimeout)
         if let message = row["error"] as? String { throw RPCError(message:message) }
         return row
     }
@@ -237,5 +284,28 @@ struct EngineInfo: Decodable {
             throw RPCError(message:"The engine answered HTTP \(http.statusCode).")
         }
         return data
+    }
+}
+
+// The process ID of the engine this app started, kept in its settings so that an engine left
+// behind by a crash is ended at the next launch. Only a process running this app's own
+// engine executable is ended.
+enum EngineRecord {
+    static let key = "qlm.engine.pid"
+    static func save(_ d: UserDefaults, pid: Int32) { d.set(Int(pid),forKey:key) }
+    static func clear(_ d: UserDefaults) { d.removeObject(forKey:key) }
+    @MainActor static func end(_ d: UserDefaults, executable: URL) async {
+        let pid = Int32(d.integer(forKey:key))
+        clear(d)
+        guard pid > 0, kill(pid,0) == 0 else { return }
+        var path = [CChar](repeating:0,count:4096)
+        guard proc_pidpath(pid,&path,UInt32(path.count)) > 0,
+              String(cString:path) == executable.resolvingSymlinksInPath().path else { return }
+        kill(pid,SIGTERM)
+        let began = Date()
+        while kill(pid,0) == 0 && Date().timeIntervalSince(began) < EngineSettings.exitWait {
+            try? await Task.sleep(nanoseconds:100_000_000)
+        }
+        if kill(pid,0) == 0 { kill(pid,SIGKILL) }
     }
 }

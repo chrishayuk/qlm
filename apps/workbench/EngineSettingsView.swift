@@ -4,14 +4,14 @@ import SwiftUI
 struct EngineSettingsView: View {
     @ObservedObject var engine = EngineServer.shared
     @AppStorage(EngineSettings.source) private var source = EngineSource.own.rawValue
-    @AppStorage(EngineSettings.address) private var address = "http://127.0.0.1:\(EngineSettings.defaultPort)"
+    @AppStorage(EngineSettings.address) private var address = EngineSettings.defaultAddress
     @AppStorage(EngineSettings.port) private var port = EngineSettings.defaultPort
 
     var body: some View {
         VStack(alignment:.leading,spacing:10) {
             Text("Engine").font(.headline)
             Picker("Engine",selection:$source) {
-                ForEach(EngineSource.allCases) { Text($0.rawValue).tag($0.rawValue) }
+                ForEach(EngineSource.allCases) { Text($0.label).tag($0.rawValue) }
             }.pickerStyle(.radioGroup).labelsHidden()
             if source == EngineSource.own.rawValue {
                 HStack {

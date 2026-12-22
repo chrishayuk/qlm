@@ -1,6 +1,8 @@
 import SwiftUI
 
-let stages = ["Address", "Extend", "Select", "Commit", "Retain"]
+// What each frame reports, in order. These are not the engine's five decisions:
+// the engine names its own steps inside the reads.
+let stages = ["Reads", "Graph", "Choice", "Output", "Context"]
 private let kinds = ["token", "entity", "quantity", "result", "goal"]
 private let palette: [Color] = [.secondary, .teal, .orange, .indigo, .pink]
 
@@ -190,7 +192,7 @@ struct Inspector: View {
                             Text("Orange paths show dependencies. Invalidation evidence unavailable.").foregroundStyle(.secondary)
                         }
                         Text(stages[stage]).font(.headline)
-                        Text(f.decisions[stage]).monospacedDigit()
+                        Text(f.decisions.indices.contains(stage) ? f.decisions[stage] : "Not reported").monospacedDigit()
                         if let read = f.numeric, lane.selected != f.emitted {
                             Divider()
                             NumericDetail(read:read,frame:f.why)
@@ -233,7 +235,7 @@ struct ResearchPanel: View {
                         case "Execution":
                             ForEach(stages.indices,id:\.self) { i in
                                 Text(stages[i]).font(.headline)
-                                Text(f.decisions[i]).foregroundStyle(.secondary)
+                                Text(f.decisions.indices.contains(i) ? f.decisions[i] : "Not reported").foregroundStyle(.secondary)
                             }
                         case "Memory":
                             memory(f)

@@ -206,10 +206,7 @@ extension Studio {
                 Divider()
                 EngineSettingsView()
             } else if sheet == "Models" {
-                Text(engine.summary).font(.headline).textSelection(.enabled)
-                Text("Chat talks to the model the engine serves. Choose a checkpoint to serve it.").foregroundStyle(.secondary)
-                Button("Choose a checkpoint…") { sheet = nil; talking = true }.disabled(locked || engine.source == .remote)
-                if engine.source == .remote { Text("A running engine serves its own model. Change it where that engine runs.").foregroundStyle(.secondary) }
+                ServedModelPicker(engine:engine) { sheet = nil; talking = true }.disabled(locked)
             } else {
                 Button("Open saved experiment…") { sheet = nil; NSDocumentController.shared.openDocument(nil) }
                 Button("Replay this conversation") { sheet = nil; execute(nil) }.disabled(locked || doc.actions.isEmpty)
