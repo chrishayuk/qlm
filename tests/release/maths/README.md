@@ -35,6 +35,26 @@ and a same-value rewrite, and three replay points per history. Check that
 previous versions remain readable but leave the invocation operand list.
 The other mention stays available. This control does not bind a reference.
 
+## Committed dependency protection
+
+Run against the candidate containing the repoint guard. This is a strict
+regression check. It fails on 2ebe10ae, where all three protected edits were
+accepted and left the previous payload and descendant in the operand list.
+
+```sh
+bash tests/release/maths/verify.sh committed HEAD
+```
+
+Here HEAD must be the engine candidate when invoked, or replace it with its
+commit ID. The fixture supplies earlier Results, explicit demands and indirect
+products. Two mentions initially share one endpoint. Reassert the first
+mention, switch it to an equal rival or switch it to a different rival. A
+committed descendant of that mention must cause typed atomic refusal in
+all three cases. Verify graph, mutation revision, costs, logged record and
+live operands. Commit only the peer or neither use and all six edits must
+succeed, exclude the superseded operands and preserve the peer. These are
+legal session edits over supplied graph state. No automatic demand is tested.
+
 ## Negative control only
 
 ```sh

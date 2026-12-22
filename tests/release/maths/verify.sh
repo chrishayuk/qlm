@@ -4,12 +4,13 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here"
 if [[ $# != 2 ]]; then
-    echo "usage: bash verify.sh {quantity|d4|negative} REVISION" >&2
+    echo "usage: bash verify.sh {quantity|d4|negative|committed} REVISION" >&2
     exit 2
 fi
 case "$1" in
     quantity) suite=compose_numeric; fixture=graph_edit; cases=4; name=maths_logged_quantity_replay ;;
     d4) suite=compose_sections; fixture=slot_identity_sets; cases=33; name=maths_late_resolution ;;
+    committed) suite=compose_numeric; fixture=graph_edit; cases=9; name=maths_protect_committed_repoint ;;
     negative) suite=compose_sections; fixture=slot_identity_sets; cases=5; name=maths_unlogged_bind_negative ;;
     *) echo "unknown control: $1" >&2; exit 2 ;;
 esac
