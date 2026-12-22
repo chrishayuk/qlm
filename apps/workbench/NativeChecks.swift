@@ -42,7 +42,20 @@ extension NativeChecks {
         precondition(TranscriptPrompt.next(previousPrompt:nil,previousReply:nil,input:"hi") == "hi")
         precondition(TranscriptPrompt.next(previousPrompt:"a",previousReply:"",input:"c") == "a\nc")
         precondition(TranscriptPrompt.next(previousPrompt:"a",previousReply:"b\n",input:"c") == "a\nb\n\nc")
-        print("Row decoder, labels and transcript prompt passed.")
+        // END is decided by id. A word spelled like the END label is a word, and without a
+        // vocabulary END is unknown rather than absent.
+        func frame(_ ids: [Int], _ vocab: [String]?) throws -> Frame {
+            var row: [String:Any] = ["ids":ids,"text":"","prompt_ids":[0],"distribution":["log_probs":[-1.0,-2.0,-0.5]]]
+            if let vocab { row["distribution"] = ["log_probs":[-1.0,-2.0,-0.5],"vocab":vocab] }
+            return try ServedReply.frame(try RunRow(row),turn:0,words:nil,ms:0)
+        }
+        let spelled = try frame([0],[Vocabulary.endLabel,"b"])
+        precondition(spelled.endID == 2 && !spelled.selectedEnd && !spelled.endUnknown)
+        let ended = try frame([2],[Vocabulary.endLabel,"b"])
+        precondition(ended.selectedEnd && !ended.endUnknown)
+        let unknown = try frame([2],nil)
+        precondition(unknown.endID == nil && !unknown.selectedEnd && unknown.endUnknown)
+        print("Row decoder, labels, END by id and transcript prompt passed.")
     }
 
     static func localSmoke(_ cli:URL) async throws {

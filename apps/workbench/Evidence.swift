@@ -174,6 +174,9 @@ struct Transcript: View {
             }
             if let j = step, lane.frames[j].selectedEnd {
                 ModelEnded(p:lane.frames[j].generatedID.map { lane.frames[j].predictions[$0].p })
+            } else if let j = step, lane.frames[j].endUnknown {
+                Text("The engine sent no vocabulary, so END cannot be told from a word.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing:14) {
                 if showEvidence, let j = step {
