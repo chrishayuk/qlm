@@ -1,7 +1,8 @@
-# QLM Workbench releases. On a pushed tag workbench-v*, build the pinned engine, build and check the
-# app with its built-in test model, and publish the zipped app, install.sh and their SHA-256 files as
-# that tag's GitHub release. A pull request that changes the release files builds the same assets
-# without publishing anything. Engine releases (v*) are separate: see release.yml.
+# QLM Workbench releases. On a pushed tag workbench-vX.Y.Z whose commit is on main, build the pinned
+# engine, build and check the app with its built-in test model, and publish the zipped app, install.sh
+# and their SHA-256 files as that tag's GitHub release. Only the owner pushes these tags. A pull request
+# that changes the release files builds the same assets without publishing anything. Engine releases
+# (v*) are separate: see release.yml.
 name: workbench-release
 
 on:
@@ -25,6 +26,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+      - name: Refuse a tag that is not on main, or not of the form workbench-vX.Y.Z
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          printf '%s' "$TAG" | grep -Eq '^workbench-v[0-9]+[.][0-9]+[.][0-9]+$' || { echo "Tag $TAG is not workbench-vX.Y.Z"; exit 1; }
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD || { echo "The tagged commit $GITHUB_SHA is not on main"; exit 1; }
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: stable
@@ -35,19 +44,20 @@ jobs:
           cd "$RUNNER_TEMP/engine"
           cargo build --release --locked -p qlm-cli
       - name: Version
-        id: version
+        # The tag's version for a release, Info.plist's for a pull request. It is passed through the
+        # environment, never pasted into a script.
         run: |
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then v=${GITHUB_REF_NAME#workbench-v}
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#workbench-v}"
           else v=$(plutil -extract CFBundleShortVersionString raw -o - apps/workbench/Info.plist); fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+          printf 'WORKBENCH_VERSION=%s\n' "$v" >> "$GITHUB_ENV"
       - name: Build, check and package the app
         env:
           QLM_NATIVE_CLI: ${{ runner.temp }}/engine/target/release/qlm
-        run: apps/workbench/release.sh "${{ steps.version.outputs.version }}" "$RUNNER_TEMP/dist"
+        run: apps/workbench/release.sh "$WORKBENCH_VERSION" "$RUNNER_TEMP/dist"
       - name: Check the install script against the packaged app
         run: |
           bash -n "$RUNNER_TEMP/dist/install.sh"
-          grep -q "^release=\"${{ steps.version.outputs.version }}\"$" "$RUNNER_TEMP/dist/install.sh"
+          grep -qx "release=\"$WORKBENCH_VERSION\"" "$RUNNER_TEMP/dist/install.sh"
           cd "$RUNNER_TEMP/dist" && shasum -a 256 -c ./*.sha256
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -74,7 +84,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v=${GITHUB_REF_NAME#workbench-v}
+          v="${GITHUB_REF_NAME#workbench-v}"
           sed "s/VERSION/$v/g" apps/workbench/RELEASE.md > "$RUNNER_TEMP/notes.md"
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "QLM Workbench $v" --notes-file "$RUNNER_TEMP/notes.md" dist/*

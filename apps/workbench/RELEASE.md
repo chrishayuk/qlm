@@ -23,6 +23,10 @@ Only a **small built-in test model** ships with the app. It is a 32 KB fixture u
 
 No other model is published with this release.
 
+## Who publishes
+
+Only the repository owner pushes `workbench-v*` tags. No agent session pushes a release tag. The release workflow publishes only a tag of the form `workbench-vX.Y.Z` whose commit is on `main`.
+
 ## Assets
 
 - `QLM-Workbench-VERSION-macos-arm64.zip`, the app, with the engine binary inside it.
