@@ -288,12 +288,12 @@ open. No limits or strict counts changed.
 
 ### Dependency priority and remaining walk costs
 
-The child of af66537d drops full rescans for later dependency types
-when an earlier pass has already ruled them out. Only the suffix
-starting at the first possible later dependency can matter. After a
-short circuit keep the uninspected suffix too. Charge every inspected
-arc, including misses and revisits. Relation priority and insertion
-order still determine the first error. Run
+At 6cad47e4 the dependency loop counted a suffix starting at the
+first possible later dependency. After a short circuit it kept the
+uninspected suffix too. The filter could still evaluate the skipped
+prefix. All figures from that revision below count callbacks. The
+separate predicate measurements follow the table. Relation priority
+and insertion order still determine the first error. Run
 `irrelevant_prefix_is_charged_once_and_priority_still_beats_insertion_order`
 with all three types present. A root with 17 unrelated edges consumes
 18 visits. The same 14,336 eligibility outcomes matched the parent.
@@ -308,7 +308,7 @@ For a paired comparison run `compose_sections slot_identity_sets` on
 both revisions, excluding `direct_settlement` and `cancellation_at_every`.
 The latter replays once per poll, so it no longer has equal multiplicity.
 Measure only successful calls. On 18 tests the ordered version IDs and
-field counts match, including repeats. Eligibility visits drop from
+field counts match, including repeats. Eligibility debits drop from
 241,316 to 203,730 over 744 prediction calls with checks, and from
 228,868 to 192,724 over 720 settlements with checks.
 
@@ -327,13 +327,59 @@ session totals.
 
 In the eight-token case 36 assignments still scan the same two version
 nodes 47 times each in the walk. Both phases have 13 declared reads,
-14 field inspections, 274 eligibility visits, 94 head discovery visits,
+14 field inspections, 274 eligibility debits, 94 head discovery visits,
 94 source and 658 through-edge inspections. The 658 come from two
 seven-edge versions. Sharing head validation did not eliminate these
 walks. Any replacement must preserve every directed hop and assignment,
 even for equal values. Check per-use exclusions, malformed versions,
 ties, ordered support and LI-12 independently. Full nested admission
 and accounting of simultaneous scratch remain open.
+
+### Physical filter correction after 6cad47e4
+
+Relationship Research found that `enumerate().skip(start)` after
+`relation_visits` can evaluate the predicate on the skipped prefix.
+Engine reproduced this in an instrumented development build. With 17
+unrelated edges followed by one full dependency the filter ran 36 times
+for 19 charged edge visits. The two other debits cover the root and
+descent. Stopping after 19 debits also evaluated all 36 edges.
+
+The graph now takes the suffix of the backing slice before mapping
+edges to typed hits or misses. The original entry starts at zero.
+Selection uses absolute offsets and checks cancellation and budget
+before asking for the next item. The same fixture evaluates 19 edges
+on success and 18 when stopped after 19 debits. All 21 interruption
+points leave the graph unchanged and allow an exact retry. An isolated
+instrumented sweep varied the prefix length `p` from zero through 27.
+For each limit below `p + 4` return cancellation and budget errors in
+separate runs. All 980 refusals preserved the mutation revision and
+retried exactly. With `k` paid debits the observed predicate calls were
+`min(max(k - 1, 0), p + 2)`, including the successful retry.
+
+The graph unit test `a_typed_suffix_filters_only_the_requested_physical_edges`
+counts actual predicate evaluations across forward and reverse reads,
+absent relations, missing nodes and offsets beyond the last edge.
+
+Repeat the paired 18 tests above with a counter inside the graph's
+outbound predicate for the three dependency types. Measure its delta
+and the dependency loop iterations around each version eligibility
+check. Compare each visit individually. The figures include misses.
+The loop iterations match on both revisions. Only the child has one
+predicate evaluation per iteration.
+
+| Phase | Version checks | Filter evaluations on 6cad47e4 | Corrected evaluations | Extra prefix evaluations removed |
+|---|---:|---:|---:|---:|
+| Apply | 1,486 | 48,094 | 39,118 | 8,976 |
+| Settle | 1,440 | 46,272 | 37,608 | 8,664 |
+
+The ordered versions, fields, callback debits, held peaks and walk
+filter widths matched across 2,634 completed calls. Including the
+missed evaluations raises the **parent** peaks for declaration plus
+version checks to 612 and 532. The wider partial peak was 1,159 in
+both phases. The child reproduces the table above including 1,147
+and the same 12 and 8 calls above 602. These measurements concern
+filter evaluations in instrumented builds. They establish neither
+a release timing change nor a bound on the entire operation.
 
 ### Proposed recount for independent review
 

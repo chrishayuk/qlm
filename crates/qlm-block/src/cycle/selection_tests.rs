@@ -603,6 +603,26 @@ fn irrelevant_prefix_is_charged_once_and_priority_still_beats_insertion_order() 
         assert_eq!(read(&g, limit).0, Err(EligibilityError::Budget));
     }
 
+    // The last edge must be inspected again under its own priority.
+    // One root, 18 initial visits, one suffix visit and one descent.
+    let mut last = g.clone();
+    last.add_edge(root, full, leaf, 1.).unwrap();
+    let before = last.mutation_revision();
+    for limit in 0..21 {
+        let mut paid = 0;
+        let result = ineligibility_charged(&last, root, &mut |n, _| {
+            if paid + n > limit {
+                return Err(EligibilityError::Cancelled);
+            }
+            paid += n;
+            Ok(())
+        });
+        assert_eq!(result, Err(EligibilityError::Cancelled));
+        assert_eq!(paid, limit);
+        assert_eq!(last.mutation_revision(), before);
+        assert_eq!(read(&last, 21), (Ok(None), 21));
+    }
+
     // A cycle on the full dependency must be reached before a malformed
     // identity, even when the candidate edge precedes the derivation.
     g.add_edge(root, any, rival, 1.).unwrap();

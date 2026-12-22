@@ -504,10 +504,14 @@ fn dependencies(
         let rule = names::requires(name).expect("every DEPENDENCY relation has a rule");
         let mut tried = false;
         let mut later = None;
-        for (at, edge) in g.relation_visits(n, types).enumerate().skip(start) {
+        let mut suffix = g.relation_visits_from(n, types, start);
+        for at in start..start + suffix.len() {
             let saved = memo.len() as u64;
+            // Reserve before evaluating the typed filter, even on a miss.
             visit(1, saved)?;
-            let Some(e) = edge else { continue };
+            let Some(e) = suffix.next().expect("exact outbound length") else {
+                continue;
+            };
             if e.rel != rel {
                 if later.is_none() && types[index + 1..].contains(&Some(e.rel)) {
                     later = Some(at);

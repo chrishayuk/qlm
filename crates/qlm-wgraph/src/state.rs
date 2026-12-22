@@ -541,9 +541,27 @@ impl Graph {
         n: NodeId,
         types: [Option<TypeId>; N],
     ) -> impl DoubleEndedIterator<Item = Option<&Edge>> + ExactSizeIterator {
+        self.relation_visits_from(n, types, 0)
+    }
+
+    /// As [`Self::relation_visits`], starting at a physical outbound
+    /// edge offset. Missing nodes and offsets past the end yield nothing.
+    /// Slice before filtering. Skipping mapped entries can evaluate them.
+    pub fn relation_visits_from<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [Option<TypeId>; N],
+        start: usize,
+    ) -> impl DoubleEndedIterator<Item = Option<&Edge>> + ExactSizeIterator {
         self.out_edges(n)
+            .get(start..)
+            .unwrap_or_default()
             .iter()
-            .map(move |e| types.contains(&Some(e.rel)).then_some(e))
+            .map(move |e| {
+                #[cfg(test)]
+                offset_tests::EVALUATIONS.with(|count| count.set(count.get() + 1));
+                types.contains(&Some(e.rel)).then_some(e)
+            })
     }
 
     /// Every edge out of `n`, in insertion order (empty for a node not in the graph).
@@ -617,5 +635,59 @@ impl Graph {
 
     pub fn model_ref(&self, n: NodeId) -> Option<ModelRef> {
         self.nodes.get(n).and_then(|x| x.model)
+    }
+}
+
+#[cfg(test)]
+mod offset_tests {
+    use super::*;
+
+    // Count evaluation of the predicate, including any discarded outputs.
+    std::thread_local! {
+        pub(super) static EVALUATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn a_typed_suffix_filters_only_the_requested_physical_edges() {
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, crate::Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 2,
+            max_edges: 32,
+            max_dense_values: 0,
+        });
+        g.add(1);
+        let source = g.token_nodes()[0];
+        let noise = g.types.id("noise");
+        let selected = g.types.id("selected");
+        for i in 0..21 {
+            let rel = if i == 17 || i == 19 { selected } else { noise };
+            g.add_edge(source, rel, source, f64::from(i + 1)).unwrap();
+        }
+
+        for start in (0..=22).chain([usize::MAX]) {
+            EVALUATIONS.with(|c| c.set(0));
+            let mut it = g.relation_visits_from(source, [None, Some(selected)], start);
+            let len = 21usize.saturating_sub(start);
+            assert_eq!(it.len(), len);
+            let mut offsets = start..21;
+            for i in 0..len {
+                let (edge, at) = if i % 2 == 0 {
+                    (it.next(), offsets.next())
+                } else {
+                    (it.next_back(), offsets.next_back())
+                };
+                let at = at.unwrap();
+                let expected = matches!(at, 17 | 19).then_some((at + 1) as f64);
+                assert_eq!(edge.unwrap().map(|e| e.weight), expected);
+                assert_eq!(it.len(), len - i - 1);
+                assert_eq!(EVALUATIONS.with(|c| c.get()), i + 1);
+            }
+            assert!(it.next().is_none());
+            assert_eq!(EVALUATIONS.with(|c| c.get()), len);
+        }
+        assert_eq!(
+            g.relation_visits_from(usize::MAX, [Some(noise)], 0).len(),
+            0
+        );
     }
 }
