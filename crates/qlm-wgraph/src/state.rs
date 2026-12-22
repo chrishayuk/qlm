@@ -181,7 +181,7 @@ pub fn shared_graph(budgets: StateBudgets) -> SharedGraph {
 pub(crate) struct State {
     revision: u64,
     pub(crate) budgets: Option<StateBudgets>,
-    pub(crate) typed_nodes: usize,
+    pub(crate) entities: usize,
     /// (attribute type, exact value) → nodes holding it.
     pub(crate) attr_index: HashMap<TypeId, HashMap<Exact, BTreeSet<NodeId>>>,
     /// Statistical features written on typed nodes (`crate::typed_features`): type → value → nodes. Kept apart
@@ -267,9 +267,15 @@ impl Graph {
             prov: Some(prov),
             ..Default::default()
         });
-        self.state.typed_nodes += 1;
+        self.state.entities += usize::from(kind == NodeKind::Entity);
         self.mark_write();
         Ok(n)
+    }
+
+    /// Number of Entity nodes in the current graph, including open regions.
+    /// Equivalent to enumerating them for admission, without collecting IDs.
+    pub fn entity_count(&self) -> usize {
+        self.state.entities
     }
 
     pub fn kind(&self, n: NodeId) -> Option<NodeKind> {

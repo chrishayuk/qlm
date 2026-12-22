@@ -551,3 +551,71 @@ fn reverse_links_survive_nested_forward_links_and_reused_ids() {
         assert_eq!(g.incoming_visits(moved, [Some(of)]).len(), 0);
     }
 }
+
+#[test]
+fn entity_count_tracks_only_retained_entities_across_nested_scopes() {
+    let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+    g.set_state_budgets(budgets(4, 4));
+    let add = |g: &mut Graph, kind| g.add_node(kind, prov(Mode::Observed, "count"));
+    let check = |g: &Graph, expected| {
+        assert_eq!(g.entity_count(), expected);
+        assert_eq!(g.nodes_of(NodeKind::Entity).len(), expected);
+    };
+    g.add(1);
+    add(&mut g, NodeKind::Entity).unwrap();
+    g.add(2);
+    add(&mut g, NodeKind::Quantity).unwrap();
+    let outer = g.open_region(budgets(3, 4)).unwrap();
+    let excess = add(&mut g, NodeKind::Entity).unwrap();
+    let inner = g.open_region(budgets(4, 4)).unwrap();
+    let dropped = add(&mut g, NodeKind::Entity).unwrap();
+    let kept = add(&mut g, NodeKind::Entity).unwrap();
+    let root = add(&mut g, NodeKind::Result).unwrap();
+    let key = g.types.id("ref");
+    g.set_attr(root, key, Exact::Ref(g.node_ref(kept).unwrap()))
+        .unwrap();
+    check(&g, 4);
+    let rev = g.mutation_revision();
+    assert_eq!(
+        g.commit_region(&inner, &[root, dropped]),
+        Err(StateError::Budget("max_nodes"))
+    );
+    assert_eq!(g.mutation_revision(), rev);
+    check(&g, 4);
+    let map = g.commit_region(&inner, &[root]).unwrap();
+    let root = map.get(root).unwrap();
+    check(&g, 3);
+    assert_eq!(
+        add(&mut g, NodeKind::Entity),
+        Err(StateError::Budget("max_nodes"))
+    );
+    assert_eq!(
+        g.commit_region(&outer, &[root, excess]),
+        Err(StateError::Budget("max_nodes"))
+    );
+    check(&g, 3);
+    let mut discard = g.clone();
+    discard.discard_region(&outer).unwrap();
+    check(&discard, 1);
+    let map = g.commit_region(&outer, &[root]).unwrap();
+    check(&g, 2);
+    let root = map.get(root).unwrap();
+    assert_eq!(
+        g.attr(root, key),
+        Some(&Exact::Ref(g.node_ref(root - 1).unwrap()))
+    );
+    assert_eq!(g.kind(root - 1), Some(NodeKind::Entity));
+    assert_eq!(
+        add(&mut g, NodeKind::Entity),
+        Err(StateError::Budget("max_nodes"))
+    );
+    check(&g, 2);
+    let noise = g.open_region(budgets(4096, 1)).unwrap();
+    for _ in 0..4096 {
+        add(&mut g, NodeKind::Quantity).unwrap();
+    }
+    check(&g, 2);
+    assert_eq!(g.token_nodes().len(), 2);
+    g.discard_region(&noise).unwrap();
+    check(&g, 2);
+}

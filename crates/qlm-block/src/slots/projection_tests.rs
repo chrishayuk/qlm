@@ -158,6 +158,38 @@ fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
         })
         .unwrap();
     assert_eq!(recorded, versions[..5]);
+
+    // A repeated interpretation still has its own direct and two-hop
+    // support. Changing which node starts the walk changes its pins.
+    let overlapping = ReadScope {
+        assignments: [0, 1, 0]
+            .map(|start| Assignment {
+                p: 1. / 3.,
+                starts: vec![start],
+                via: vec![],
+            })
+            .into(),
+        exclude: vec![1, 2, 4],
+    };
+    let mut witnesses = vec![];
+    let per = view
+        .assignment_offers(&overlapping, &cfg, Some(3), |a, _, pins| {
+            witnesses.push((a.starts[0], pins.0.into_iter().collect::<Vec<_>>()));
+        })
+        .unwrap();
+    assert_eq!(
+        witnesses,
+        vec![
+            (0, versions[..5].to_vec()),
+            (1, vec![versions[3]]),
+            (0, versions[..5].to_vec()),
+        ]
+    );
+    assert_eq!(per.len(), 3);
+    for row in per {
+        assert_eq!(row.len(), 1);
+        assert_eq!((row[0].node, row[0].weight), (3, 1.));
+    }
     assert_eq!(rows[0].len(), 1);
     assert_eq!((rows[0][0].node, rows[0][0].weight), (3, 1.));
     for word in [None, Some(1)] {
@@ -166,4 +198,20 @@ fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
             .unwrap();
         assert_eq!(control[0][0].weight.to_bits(), rows[0][0].weight.to_bits());
     }
+    // An earlier validation cannot mask a broken link on a subsequent read.
+    let value = g.types.get(versions::names::VALUE_OF).unwrap();
+    g.remove_edges(versions[3], value).unwrap();
+    assert!(SlotView::of(&g)
+        .assignment_offers(&overlapping, &cfg, Some(3), |_, _, _| panic!(
+            "malformed first walk"
+        ))
+        .is_err());
+    g.add_edge(versions[3], value, 3, 1.).unwrap();
+    let mut restored = vec![];
+    SlotView::of(&g)
+        .assignment_offers(&overlapping, &cfg, Some(3), |a, _, pins| {
+            restored.push((a.starts[0], pins.0.into_iter().collect::<Vec<_>>()));
+        })
+        .unwrap();
+    assert_eq!(restored, witnesses);
 }

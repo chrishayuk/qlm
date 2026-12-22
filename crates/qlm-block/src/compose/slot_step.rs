@@ -576,7 +576,7 @@ impl Operator for SlotStep {
     /// At most every Token node (the span back to the last end word) and every Entity; the weights, the
     /// mixture and the output row held.
     fn physical(&self, g: &Graph) -> Physical {
-        let entities = g.nodes_of(qlm_wgraph::NodeKind::Entity).len() as u64;
+        let entities = g.entity_count() as u64;
         let width = self.cfg.slot_of.len() as u64;
         Physical {
             nodes_read: g.token_nodes().len() as u64 + entities,

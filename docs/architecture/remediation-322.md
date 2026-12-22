@@ -180,6 +180,43 @@ cover neither the entire operator nor its peak storage. The declaration
 of 13 counts tokens and entities, a different unit. Ordinary admission,
 direct settlement and cancellation remain open. No policy count changes.
 
+### Ordinary slot preflight and repeated assignments
+
+Engine removed the call to `nodes_of(Entity)` in `SlotStep::physical`.
+The same declaration runs before admission and in the operator. It now
+reads two lengths without enumerating nodes or allocating an ID list.
+The graph replaces its redundant typed-node count with the entity count.
+Tokens cannot be added in a region, so typed usage is total length
+minus token count at the root, or length minus region start inside it.
+Only discarded entities decrement the count. The region regression
+checks clone, nested commit, rejected writes, retained references, discard
+and 4,096 unrelated nodes at fixed token and entity counts.
+
+A single immutable read checks each distinct version once. The scratch
+map holds at most one optional destination per visited version. The
+exclusion set holds stale versions only. Neither escapes the call.
+Starts and exclusions still select the paths separately for each
+assignment. The projection regression checks the ordered per-assignment
+pins on overlapping walks, a broken dependency and restoration.
+
+In two instrumented runs of the 19 slot identity tests, the ordered
+first visits agreed for every successful call. The samples include
+repeated reconstruction and cancellation tests.
+
+| Phase | Calls with version checks | Checks before | Checks after |
+|---|---:|---:|---:|
+| Apply | 3,696 | 14,946 | 7,390 |
+| Settle | 3,672 | 14,884 | 7,344 |
+
+In the eight-token case each phase went from 94 checks to two.
+Field inspections fell from 658 to 14 and eligibility debits from
+18,612 to 396. Those diagnostics cover just version checks. They do
+not bound the walk, temporary values or total time. Ordinary admission
+still needs to account for nested visits and simultaneous scratch,
+including the map. Check settlement directly without a preceding
+prediction and exercise atomic refusal, cancellation and retry before
+closing it. LI-12 and the policy counts are unchanged.
+
 ### Proposed recount for independent review
 
 | Inventory | Guardian baseline | If accepted | Entries removed |

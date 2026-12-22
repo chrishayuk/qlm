@@ -200,6 +200,15 @@ pub struct SlotView<'a> {
     g: &'a Graph,
 }
 
+// Scratch for one immutable read. Only a version's validity and endpoint
+// are invariant across assignments. Starts, paths, exclusions and support
+// must still be evaluated for each assignment, in their original order.
+#[derive(Default)]
+struct CheckedHeads {
+    targets: BTreeMap<NodeId, Option<NodeId>>,
+    stale: std::collections::BTreeSet<NodeId>,
+}
+
 impl<'a> SlotView<'a> {
     pub fn of(g: &'a Graph) -> Self {
         SlotView { g }
@@ -294,30 +303,37 @@ impl<'a> SlotView<'a> {
     /// a second hop out of each value a start holds) must lead to a well-formed version node. The walk's hop goes
     /// through a version's `value_of`, so without this check a slot edge to anything else would be passed over as
     /// if empty.
-    pub(crate) fn check_heads(
+    fn check_heads(
         &self,
         starts: &[NodeId],
         cfg: &SlotConfig,
-    ) -> Result<std::collections::BTreeSet<NodeId>, String> {
-        let mut stale = std::collections::BTreeSet::new();
-        let mut heads = |n: NodeId| -> Result<Vec<NodeId>, SlotWriteError> {
-            let mut held = Vec::new();
-            for (_, e) in qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX) {
-                if let Some((target, _)) = self.live_value(e.dst, Some(&mut stale))? {
-                    held.push(target)
+        checked: &mut CheckedHeads,
+    ) -> Result<(), String> {
+        use std::collections::btree_map::Entry;
+        let mut heads =
+            |n: NodeId, mut visit: Option<&mut Vec<NodeId>>| -> Result<(), SlotWriteError> {
+                for (_, e) in qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX) {
+                    let target = match checked.targets.entry(e.dst) {
+                        Entry::Occupied(entry) => *entry.get(),
+                        Entry::Vacant(entry) => *entry.insert(
+                            self.live_value(e.dst, Some(&mut checked.stale))?
+                                .map(|(node, _)| node),
+                        ),
+                    };
+                    if let (Some(out), Some(node)) = (&mut visit, target) {
+                        out.push(node);
+                    }
                 }
-            }
-            Ok(held)
-        };
+                Ok(())
+            };
+        let mut values = Vec::new();
         for &s in starts {
-            let values = heads(s).map_err(String::from)?;
-            if cfg.rho > 0. {
-                for v in values {
-                    heads(v).map_err(String::from)?;
-                }
+            heads(s, (cfg.rho > 0.).then_some(&mut values)).map_err(String::from)?;
+            for v in values.drain(..) {
+                heads(v, None).map_err(String::from)?;
             }
         }
-        Ok(stale)
+        Ok(())
     }
 
     /// The slots of `key` that hold a value (None if none does); refused for a malformed memory.
@@ -614,11 +630,12 @@ impl<'a> SlotView<'a> {
         cfg.check()?;
         let mut excluded = vec![source];
         excluded.extend_from_slice(exclude);
-        let stale = self.check_heads(&[source], cfg)?;
+        let mut checked = CheckedHeads::default();
+        self.check_heads(&[source], cfg, &mut checked)?;
         let Some(types) = self.version_types()? else {
             return Ok(Vec::new());
         };
-        self.walk(&[source], &excluded, cfg, &types, &stale)
+        self.walk(&[source], &excluded, cfg, &types, &checked.stale)
             .paths(self.g, budget)
             .map_err(|e| format!("slot address: {e:?}"))
     }
@@ -672,18 +689,19 @@ impl<'a> SlotView<'a> {
     ) -> Result<Vec<Vec<Offer>>, String> {
         let mut rows = Vec::with_capacity(scope.assignments.len());
         let mut failure = None;
+        let mut checked = CheckedHeads::default();
         for a in &scope.assignments {
             if a.starts.is_empty() {
                 rows.push(vec![]);
                 continue;
             }
-            let stale = self.check_heads(&a.starts, cfg)?;
+            self.check_heads(&a.starts, cfg, &mut checked)?;
             let Some(types) = self.version_types()? else {
                 rows.push(vec![]);
                 continue;
             };
             let excluded = scope.excluded(a);
-            let walk = self.walk(&a.starts, &excluded, cfg, &types, &stale);
+            let walk = self.walk(&a.starts, &excluded, cfg, &types, &checked.stale);
             let (ranked, pins) = walk
                 .scores_with(self.g, Pins::default(), |pins, path| {
                     if let Some(word) = word {
