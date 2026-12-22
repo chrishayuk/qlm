@@ -47,6 +47,17 @@ perl -e 'alarm 49000; exec @ARGV' python3 -B tests/release/refits.py "$Q" target
 
 For B2Y, run the historical package's SHA256SUMS verification, qlm-chat info and the documented greedy opening in that package only. Require checkpoint 08a5777f and engine fcfcf2c. Workbench must use its normal load and request path against the actual release binary. Report the installed engine and candidate separately.
 
+## Copy with spelling
+
+Set DEL4_S2B to the existing delivery-2026-12-12/del3/b2y-mv16-s2b migration fixture. Supply absolute paths to separately built CLI binaries. The runner checks the checkpoint ID and every array and requires ordinary copy evidence and exact output across independent processes. Keep historical B2Y separate.
+
+```sh
+perl -e 'alarm 800; exec @ARGV' python3 -B tests/release/open_vocab.py "$DEL4_S2B" \
+  "$MAIN_CLI" 42a37bc8433e3009d3fd6e8c053c3624831fa14e \
+  "$REVIEW_CLI" 29cf333c7b52a6f74e100337e9d6732b2be92724 \
+  "$ORIGINAL_CLI" e35cecbd3986ef78ada9bf59745ed27e36bb9d60
+```
+
 ## Custody and deferred reference checks
 
 Verify [Gym custody](custody/RELEASE-CUSTODY.md) against the open archive. Run the verifier from the root containing qualify with sibling qlm-maths. The original exposure tables stay with Gym. Keep the 5,974 exposed prompts and their families outside acquisition, tuning and qualification.

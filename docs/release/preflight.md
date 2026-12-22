@@ -26,7 +26,11 @@ Delivery also checked the response comparator against archived 3964c6f4. Native 
 
 Delivery repeated the five focused commands in [the follow-up recount](https://github.com/chrishayuk/qlm/blob/29cf333c7b52a6f74e100337e9d6732b2be92724/docs/architecture/recount-322.md) against a clean archive of 29cf333c. All 37 tests passed. This revision restores the DB-67 exit. Addressable graph storage remains outstanding. C1 preserves winner features while the group mass changes. C2 and C7 compare odds under a common normaliser. C9 tests within-clause repetition separately from a shared form. Guardian should review those distinctions. The shifted control now follows first active occurrence order, which changes some edited rows. Preserve the earlier controls for comparison.
 
-The 168 composed manifest configurations in Delivery's local qualification archive contain no copy_read step. The two copy-run fits exercise reuse. This inventory cannot rule out a supported composition with spelling and the copy step. Keep real checkpoint coverage open.
+The 168 composed manifest configurations in Delivery's local qualification archive contain no copy_read step. The two copy-run fits exercise reuse. For the real copy step, Delivery located a separate immutable DEL4 migration fixture df079e6c in the historical experiment archive. The original B2Y package stayed on its own revision.
+
+The [spelling and copy test](../../tests/release/open_vocab.py) verified 127 arrays and vocabulary. One familiar and four unfamiliar prompts produced identical complete responses across main, e35cecbd and 29cf333c after excluding only engine revision values. Each CLI repeated byte for byte in a second process. Normalised SHA-256 was 3a2791c64cc339b7235053c27d10f2477c65e0622bd9582f6a8cbe15c47bb5bd. All rows contained copy place evidence. Four prompts used input IDs at or above 8526. The session maps a completed spelling to the base unknown ID in compose/session/push.rs. Directly storing an extended ID on a Token therefore needs its own test. See extended_tokens_do_not_change_the_original_boundary on 29cf333c.
+
+Main CLI e3484c1a10373a0a1d29ce4b17974f61483311e193e8c581b1445c91039952ae ran the two copy refits and this comparison. The earlier main CLI 7e507732 used for Workbench and the baseline panels also repeated the five prompts exactly. The other CLIs were 776ac9d7b922ee8afbf2fcece568f8b37766e32d42b89bc67bbdcb74f14256df and 26c62f35d5753150b8e69c61c777cd2703cf83f4ba87381bfa76a6f933329a4c respectively.
 
 ## Independent increments
 
