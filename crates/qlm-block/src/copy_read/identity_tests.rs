@@ -162,10 +162,10 @@ fn a_removed_edge_changes_only_the_match_that_needed_it_and_is_reported() {
     // the edge itself: the two words' ids are still equal, and nothing falls back to them
     let rel = g.types.get(FORM).unwrap();
     g.remove_edges(tokens[1], rel).unwrap();
-    assert!(read()
-        .reading(&g, at)
-        .unwrap_err()
-        .contains("needs preparation"));
+    assert_eq!(
+        read().reading(&g, at).unwrap_err(),
+        crate::occurrence::ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)
+    );
     prepare(&mut g);
     let after = reading(&g, at);
     assert_eq!(g.token(tokens[1]), g.token(tokens[4]));
@@ -187,10 +187,10 @@ fn removing_the_edge_of_a_word_no_match_needed_leaves_the_match() {
     let before = reading(&g, at);
     let rel = g.types.get(FORM).unwrap();
     g.remove_edges(tokens[2], rel).unwrap();
-    assert!(read()
-        .reading(&g, at)
-        .unwrap_err()
-        .contains("needs preparation"));
+    assert_eq!(
+        read().reading(&g, at).unwrap_err(),
+        crate::occurrence::ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)
+    );
     prepare(&mut g);
     let after = reading(&g, at);
     assert_eq!(after.features, before.features);
@@ -209,10 +209,17 @@ fn the_reading_does_not_depend_on_node_ids() {
 #[test]
 fn inspection_refuses_missing_and_malformed_preparation_without_a_write() {
     let (mut g, _, at) = document(&REPEATED, 0);
-    let check = |g: &Graph, message: &str| {
+    let check = |g: &Graph, message: Option<&str>| {
         let before = g.clone();
         let e = read().reading(g, at).unwrap_err();
-        assert!(e.contains(message), "{e}");
+        if let Some(message) = message {
+            assert!(e.to_string().contains(message), "{e}");
+        } else {
+            assert_eq!(
+                e,
+                crate::occurrence::ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)
+            );
+        }
         assert_eq!(g.mutation_revision(), before.mutation_revision());
         assert_eq!(g.first_difference(&before, &|_| false), None);
     };
@@ -221,14 +228,14 @@ fn inspection_refuses_missing_and_malformed_preparation_without_a_write() {
     g.add(0);
     let n = g.current().unwrap();
     crate::cycle::write_sequence(&mut g, n, previous, None).unwrap();
-    check(&g, "no origin");
+    check(&g, Some("no origin"));
     g.set_provenance(n, said("word")).unwrap();
-    check(&g, "missing address row");
+    check(&g, Some("missing address row"));
     let address = g.types.get("copy.address").unwrap();
     g.set_dense(n, address, &[1.0]).unwrap();
     let running = g.declare_dense("copy.running", 2).unwrap();
     g.set_dense(n, running, &[0., 0.]).unwrap();
-    check(&g, "needs preparation");
+    check(&g, None);
     prepare(&mut g);
-    check(&g, "incorrect evidence or running row width");
+    check(&g, Some("incorrect evidence or running row width"));
 }

@@ -306,11 +306,19 @@ The fixed boost remains readable as section data. The composed session
 requires learned tables. The last standalone implementation is at
 `345a495e`. Its boost predictions are a test reference only.
 
-`make parity-arch` needs complete local fixtures. Set
-`QLM_SLOT_CHECKPOINTS` to a directory with `learned_em` and
-`learned_consume`, `QLM_SPELL_CHECKPOINT` to the ov-engine checkpoint
-and `QLM_NR7_NATIVE` to the verified template model. The qualification
-runner reports missing inputs separately.
+The historical fixtures described above require the local
+research archive. Missing inputs, internal skips and incomplete verdicts in
+the slot, spelling, section and numeric suites fail full qualification.
+
+## Inspecting copy evidence in Rust
+
+`CopyRead::reading` returns `Result<Option<Reading>, occurrence::ReadError>`.
+For `ReadError::Graph(StateError::OccurrenceNotPrepared)`, prepare the
+current graph with `Graph::prepare_runs` and the required depth before
+retrying. The composed cycle already does this. Treat `StateError::Malformed`
+as corruption. Only explicit preparation can replace damaged derived pins
+after validating the source order and storage limits. Inspection cannot
+repair the graph.
 
 ## Spelling in a composed session
 

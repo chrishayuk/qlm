@@ -221,9 +221,7 @@ impl<'g> Path<'g> {
         let mut row = self.graph.read_relation(self.order)?;
         let stored = row.depth >= depth && n > 0 && row.spans.len() == n;
         if depth > 0 && !stored {
-            return Err(StateError::Malformed(
-                "occurrence relation needs preparation",
-            ));
+            return Err(StateError::OccurrenceNotPrepared);
         }
         if !stored {
             row.spans.resize(n, Span::default());
@@ -293,7 +291,10 @@ mod tests {
             }
             previous = Some(t);
         }
-        assert!(g.occurrences("form", 4, 5).unwrap().runs(2).is_err());
+        assert!(matches!(
+            g.occurrences("form", 4, 5).unwrap().runs(2),
+            Err(StateError::OccurrenceNotPrepared)
+        ));
         g.prepare_runs(
             "form",
             Demand {
@@ -418,7 +419,7 @@ mod tests {
         assert_eq!(g.first_difference(&before, &|_| false), None);
         assert_eq!(g.mutation_revision(), before.mutation_revision());
         g.set_state_budgets(crate::StateBudgets {
-            max_edges: 7, // the witness and its source pin
+            max_edges: 2, // exactly the witness and its source pin
             ..budgets
         });
         assert!(g.prepare_runs("form", d).unwrap());

@@ -41,17 +41,22 @@ impl Graph {
             order,
             ..Row::default()
         };
+        self.fill_relation(&mut row)?;
+        Ok(row)
+    }
+
+    fn fill_relation(&self, row: &mut Row) -> Result<(), StateError> {
         let Some(anchor) = row.order.last().map(|o| o.token) else {
-            return Ok(row);
+            return Ok(());
         };
         let [Some(rel), Some(active), Some(depth), Some(form), Some(end)] =
             FIELDS.map(|name| self.types.get(name))
         else {
-            return Ok(row);
+            return Ok(());
         };
         let root = self.token_nodes()[0];
         if self.attr(root, active) != Some(&Value::Ref(Ref::from_index(anchor))) {
-            return Ok(row);
+            return Ok(());
         }
         let mut links = self.relation_edges(anchor, rel);
         row.depth = number(self.attr(root, depth))?;
@@ -74,7 +79,7 @@ impl Graph {
             {
                 row.depth = 0;
                 row.spans.clear();
-                return Ok(row);
+                return Ok(());
             }
             let length = e.weight as usize;
             let forms = pin.weight as usize;
@@ -93,7 +98,7 @@ impl Graph {
         if links.next().is_some() {
             return Err(StateError::Malformed("duplicate occurrence support"));
         }
-        Ok(row)
+        Ok(())
     }
 
     /// Returns whether a new projection was written. Refuse a short graph
@@ -106,7 +111,20 @@ impl Graph {
         };
         let n = path.order.len();
         let depth = d.depth.min(n);
-        let mut row = self.read_relation(path.order).map_err(Error::Graph)?;
+        // Only explicit preparation may discard a corrupt derived projection.
+        // Validate the source path first and preflight storage before any edit.
+        let mut row = Row {
+            order: path.order,
+            ..Row::default()
+        };
+        match self.fill_relation(&mut row) {
+            Ok(()) => {}
+            Err(StateError::Malformed(_)) => {
+                row.depth = 0;
+                row.spans.clear();
+            }
+            Err(e) => return Err(Error::Graph(e)),
+        }
         if row.depth >= depth && row.spans.len() == n {
             return Ok(false);
         }
@@ -141,18 +159,12 @@ impl Graph {
         for o in &row.order {
             self.writable(o.token)?;
             let mut used = 1usize;
-            let mut pinned = false;
             for edge in self.out_edges(o.token) {
                 if Some(edge.rel) == prior {
                     if Some(o.token) != old {
                         return Err(StateError::Malformed("orphan occurrence support"));
                     }
-                } else if Some(edge.rel) == pin {
-                    if pinned || edge.qualifier.is_some() {
-                        return Err(StateError::Malformed("ambiguous occurrence source"));
-                    }
-                    pinned = true;
-                } else {
+                } else if Some(edge.rel) != pin {
                     used += 1;
                 }
             }
@@ -179,7 +191,16 @@ impl Graph {
         // a rebuilt relation would move its own pin among the match edges.
         for (&o, s) in row.order.iter().zip(&row.spans) {
             let dst = source(o);
-            let previous = self.relation_edges(o.token, form).next().copied();
+            let (previous, extra) = {
+                let mut pins = self.relation_edges(o.token, form);
+                (pins.next().copied(), pins.next().is_some())
+            };
+            let previous = if previous.is_some_and(|p| p.qualifier.is_some()) || extra {
+                self.erase_edges(o.token, form)?;
+                None
+            } else {
+                previous
+            };
             let weight = s.forms as f64;
             match previous {
                 None => self.append_edge(o.token, form, dst, weight, None)?,
@@ -355,21 +376,41 @@ mod tests {
         // Inject corruption inside this crate to check the read guard too.
         let mut incomplete = g.clone();
         incomplete.erase_edges(last, rel).unwrap();
-        assert!(matches!(
-            incomplete.prepare_runs("form", demand),
-            Err(Error::Graph(StateError::Malformed(_)))
-        ));
+
         let mut malformed = g.clone();
         malformed
             .revise_edge(last, rel, |e| e.weight = 0.25)
             .unwrap();
-        assert!(matches!(
-            malformed.prepare_runs("form", demand),
-            Err(Error::Graph(StateError::Malformed(_)))
-        ));
+        let mut duplicate = g.clone();
+        duplicate
+            .append_edge(g.token_nodes()[0], rel, form, 0., Some(link))
+            .unwrap();
+        for mut broken in [incomplete, malformed, duplicate] {
+            let read = |g: &Graph| {
+                g.occurrences("form", 4, 1024)
+                    .unwrap()
+                    .runs(8)
+                    .map(|r| r.row.spans)
+            };
+            assert!(matches!(read(&broken), Err(StateError::Malformed(_))));
+            let mut tight = broken.clone();
+            tight.set_state_budgets(limits);
+            let rev = tight.mutation_revision();
+            assert_eq!(
+                tight.prepare_runs("form", demand),
+                Err(Error::Graph(StateError::Budget("max_edges")))
+            );
+            assert_eq!(tight.mutation_revision(), rev);
+            assert!(broken.prepare_runs("form", demand).unwrap());
+            assert_eq!(read(&broken), read(&g));
+            assert!(!broken.prepare_runs("form", demand).unwrap());
+        }
         g.remove_edges(last, link).unwrap();
         let revision = g.mutation_revision();
-        assert!(g.occurrences("form", 4, 1024).unwrap().runs(8).is_err());
+        assert!(matches!(
+            g.occurrences("form", 4, 1024).unwrap().runs(8),
+            Err(StateError::OccurrenceNotPrepared)
+        ));
         assert_eq!(g.mutation_revision(), revision);
         assert!(g.prepare_runs("form", demand).unwrap());
         let edited = g.occurrences("form", 4, 1024).unwrap().runs(8).unwrap();

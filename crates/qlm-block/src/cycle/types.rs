@@ -193,6 +193,7 @@ impl RefusalReason {
             StateError::Budget(_) => C::Budget,
             StateError::NoBudgets
             | StateError::NoNode(_)
+            | StateError::OccurrenceNotPrepared
             | StateError::Weight
             | StateError::Malformed(_) => C::Evaluated,
         };

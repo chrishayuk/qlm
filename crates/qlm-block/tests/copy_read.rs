@@ -73,16 +73,17 @@ fn read(
     assert!(engine
         .reading(&g, position)
         .unwrap_err()
+        .to_string()
         .contains("position has no row"));
     assert_eq!(g.mutation_revision(), revision);
     let et = g.declare_dense_log(&p.evidence_row, p.words).unwrap();
     g.set_dense(position, et, evidence).unwrap();
     let revision = g.mutation_revision();
     if expected.is_some() {
-        assert!(engine
-            .reading(&g, position)
-            .unwrap_err()
-            .contains("needs preparation"));
+        assert_eq!(
+            engine.reading(&g, position).unwrap_err(),
+            qlm_block::occurrence::ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)
+        );
         assert_eq!(g.mutation_revision(), revision);
     }
     use qlm_block::cycle::Operator;

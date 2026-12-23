@@ -6,7 +6,7 @@
 use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
 use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
-use crate::occurrence::witness::sequence_in;
+use crate::occurrence::{witness::sequence_in, ReadError};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
@@ -59,11 +59,13 @@ impl CopyRead {
     /// The newest Token supplies the running row (initially zero).
     /// Missing form edges are unresolved. This inspection never writes to
     /// the graph or fills in missing preparation.
-    pub fn reading(&self, g: &Graph, position: NodeId) -> Result<Option<Reading>, String> {
+    /// A missing or stale projection returns
+    /// `ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)`.
+    pub fn reading(&self, g: &Graph, position: NodeId) -> Result<Option<Reading>, ReadError> {
         Ok(self.gather(g, position)?.reading.map(|(r, _)| r))
     }
 
-    fn gather<'g>(&self, g: &'g Graph, position: NodeId) -> Result<Gathered<'g>, String> {
+    fn gather<'g>(&self, g: &'g Graph, position: NodeId) -> Result<Gathered<'g>, ReadError> {
         let p = &*self.params;
         let path = sequence_in(g, p.words, p.max_words, usize::MAX)?;
         let nodes = path.sources();
@@ -113,7 +115,7 @@ impl CopyRead {
         let reading = if places.is_empty() {
             None
         } else {
-            let runs = path.runs(2).map_err(|e| format!("copy relation: {e:?}"))?;
+            let runs = path.runs(2).map_err(ReadError::Graph)?;
             let result =
                 super::compute::from_scores(p, g, &runs, places, scores, &evidence, &running)?;
             Some((result, runs))
