@@ -426,7 +426,7 @@ impl Graph {
         Ok(())
     }
 
-    /// Change the relation of a single edge in place, preserving both
+    /// Toggle one lexical form link in place, preserving both
     /// iteration orders. Refuse an absent, ambiguous or occupied relation.
     /// No node or edge allocation is needed, even at the edge limit.
     pub fn relabel_edge(
@@ -437,6 +437,17 @@ impl Graph {
     ) -> Result<(), StateError> {
         self.editable_field(old)?;
         self.editable_field(new)?;
+        use crate::occurrence::{DETACHED, FORM};
+        if !matches!(
+            (self.types.name(old), self.types.name(new)),
+            (FORM, DETACHED) | (DETACHED, FORM)
+        ) || self.kind(src) != Some(NodeKind::Token)
+            || !self.relation_edges(src, old).next().is_some_and(|edge| {
+                self.kind(edge.dst) == Some(NodeKind::Form) && edge.qualifier.is_none()
+            })
+        {
+            return Err(StateError::Malformed("expected a lexical form link"));
+        }
         if self.relation_edges(src, new).next().is_some() {
             return Err(StateError::Malformed(
                 "expected one edge and a free relation",

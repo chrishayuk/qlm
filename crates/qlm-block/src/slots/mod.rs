@@ -229,7 +229,7 @@ impl<'a> SlotView<'a> {
         let held = self.held(v)?;
         if held.is_some()
             && !crate::cycle::selection::is_eligible(self.g, v)
-                .map_err(|_| SlotWriteError::Dependency)?
+                .map_err(SlotWriteError::Eligibility)?
         {
             if let Some(skipped) = stale {
                 skipped.insert(v);
@@ -709,7 +709,9 @@ impl<'a> SlotView<'a> {
                 .scores_with(self.g, Pins::default(), |pins, path| {
                     if let Some(word) = word {
                         if failure.is_none() && self.word(path.destination()) == Some(word) {
-                            failure = pins.record(self.g, path, cfg.slot_of.len()).err();
+                            failure = pins
+                                .record(self.g, path, cfg.slot_of.len(), scope.marginalises())
+                                .err();
                         }
                     }
                     Ok(())

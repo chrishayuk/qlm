@@ -664,6 +664,155 @@ fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() 
 }
 
 #[test]
+fn a_detached_identity_blocks_older_namesakes_in_focus_and_exclusion() {
+    use crate::effects::state::names::STATE_OF;
+    use crate::slots::support::read_scope;
+    let (mut g, [_, _, _, older, _]) = graph(32);
+    let latest = g.add_node(NodeKind::Entity, prov()).unwrap();
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
+    g.set_attr(older, label, qlm_alu::Value::int(1)).unwrap();
+    g.set_attr(latest, label, qlm_alu::Value::int(2)).unwrap();
+    let old = g.token_nodes()[0];
+    g.add(1);
+    let current = g.token_nodes()[1];
+    let order = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    g.add_edge(old, order, current, 1.).unwrap();
+    let bind = |t, e| set(t, &[(Place::Node(e), 1., IdentityReason::Asserted)]);
+    apply_writes(&mut g, None, &[bind(old, older), bind(current, latest)]).unwrap();
+    let check = |g: &Graph, expected: &[NodeId]| {
+        let scope = read_scope(g, &[1], &[1], 1).unwrap();
+        assert_eq!(scope.assignments[0].starts, expected);
+        assert_eq!(scope.exclude, expected);
+    };
+    check(&g, &[latest]);
+    let id = g.types.get(IDENTITY).unwrap();
+    let head = revision(&g, current).unwrap().unwrap();
+    let owner = g.types.get(STATE_OF).unwrap();
+    let mut missing_owner = g.clone();
+    assert_eq!(missing_owner.remove_edges(head, owner).unwrap(), 1);
+    assert!(read_scope(&missing_owner, &[1], &[], 1).is_err());
+    assert!(read_scope(&missing_owner, &[], &[1], 1).is_err());
+    assert_eq!(g.remove_edges(current, id).unwrap(), 1);
+    check(&g, &[]);
+    assert_eq!(
+        crate::slots::support::focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+        crate::slots::support::FocusSet::Detached
+    );
+    assert_eq!(
+        read_scope(&g, &[2], &[1], 1),
+        Err(crate::slots::SlotWriteError::Dependency)
+    );
+    assert_eq!(
+        read_scope(&g, &[2], &[], 1).unwrap().assignments[0].starts,
+        [latest]
+    );
+    for focus in [[1, 2], [2, 1]] {
+        assert_eq!(
+            read_scope(&g, &focus, &[], 1),
+            Err(crate::slots::SlotWriteError::Dependency)
+        );
+    }
+    let inactive = read_scope(&g, &[1, 99], &[], 1).unwrap();
+    assert!(inactive.assignments[0].starts.is_empty());
+    let field = g
+        .types
+        .get(crate::slots::versions::names::RELATION)
+        .unwrap();
+    for raw in [-1, 65536] {
+        let mut damaged = g.clone();
+        damaged
+            .set_attr(head, field, qlm_alu::Value::int(raw))
+            .unwrap();
+        for (focus, exclude) in [(&[1][..], &[][..]), (&[2][..], &[1][..])] {
+            assert_eq!(
+                read_scope(&damaged, focus, exclude, 1),
+                Err(crate::slots::SlotWriteError::IdentityRead(
+                    IdentityReadError::History {
+                        mention: current,
+                        error: crate::slots::VersionError::NoRelation,
+                    }
+                ))
+            );
+        }
+    }
+    g.add_edge(current, id, head, 1.).unwrap();
+    check(&g, &[latest]);
+    // LI-1a negative control. With both directions gone, the Token is
+    // indistinguishable from surface text that was never identified.
+    missing_owner.remove_edges(current, id).unwrap();
+    check(&missing_owner, &[older]);
+}
+
+#[test]
+fn detached_history_checks_both_revisions_in_either_arc_order() {
+    use crate::effects::state::names::STATE_OF;
+    use crate::slots::{
+        support::read_scope, versions::names::RELATION, SlotWriteError, VersionError,
+    };
+    let (mut g, [_, _, _, entity, _]) = graph(32);
+    let mention = g.token_nodes()[0];
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
+    g.set_attr(entity, label, qlm_alu::Value::int(2)).unwrap();
+    let revisions = [0, 1].map(|_| {
+        apply_writes(
+            &mut g,
+            None,
+            &[set(
+                mention,
+                &[(Place::Node(entity), 1., IdentityReason::Asserted)],
+            )],
+        )
+        .unwrap();
+        revision(&g, mention).unwrap().unwrap()
+    });
+    let id = g.types.get(IDENTITY).unwrap();
+    let owner = g.types.get(STATE_OF).unwrap();
+    let field = g.types.get(RELATION).unwrap();
+    assert_eq!(g.remove_edges(mention, id).unwrap(), 1);
+    for [first, second] in [revisions, [revisions[1], revisions[0]]] {
+        assert_eq!(
+            g.incoming_sources(mention, owner).collect::<Vec<_>>(),
+            [first, second]
+        );
+        assert!(read_scope(&g, &[1], &[], 1).unwrap().assignments[0]
+            .starts
+            .is_empty());
+        assert_eq!(
+            read_scope(&g, &[2, 1], &[], 1),
+            Err(SlotWriteError::Dependency)
+        );
+        for bad in revisions {
+            for raw in [-1, 65536] {
+                let mut damaged = g.clone();
+                damaged
+                    .set_attr(bad, field, qlm_alu::Value::int(raw))
+                    .unwrap();
+                for (focus, exclude) in [
+                    (&[1][..], &[][..]),
+                    (&[1, 2], &[]),
+                    (&[2, 1], &[]),
+                    (&[2], &[1]),
+                ] {
+                    assert_eq!(
+                        read_scope(&damaged, focus, exclude, 1),
+                        Err(SlotWriteError::IdentityRead(IdentityReadError::History {
+                            mention,
+                            error: VersionError::NoRelation,
+                        }))
+                    );
+                }
+                assert_eq!(
+                    read_scope(&damaged, &[2], &[], 1),
+                    read_scope(&g, &[2], &[], 1)
+                );
+            }
+        }
+        assert_eq!(g.remove_edges(first, owner).unwrap(), 1);
+        g.add_edge(first, owner, mention, 1.).unwrap();
+    }
+}
+
+#[test]
 fn revisions_are_readable_only_under_their_own_mentions() {
     use crate::cycle::selection::{is_eligible, EligibilityError};
     use crate::effects::state::names::{STATE_OF, VERSION_OF};

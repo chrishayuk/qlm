@@ -11,16 +11,24 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &self,
         held: u64,
         width: u64,
-    ) -> crate::compose::StepLimits {
+    ) -> Result<crate::compose::StepLimits, &'static str> {
         let tokens = self.max_tokens as u64;
         let al = self.allowance;
-        crate::compose::steps::StepLimits {
-            // every Token and the position; a slot read also the memory's Entity nodes (at most two per word)
-            max_nodes_read: al.nodes_per_token * tokens + 2,
-            max_held: al.held_per_token * tokens
-                + al.held_per_row_value * held
-                + al.held_per_width * width,
-        }
+        let max_nodes_read = al
+            .nodes_per_token
+            .checked_mul(tokens)
+            .and_then(|n| n.checked_add(2))
+            .ok_or("node read allowance overflow")?;
+        let max_held = al
+            .held_per_token
+            .checked_mul(tokens)
+            .and_then(|n| n.checked_add(al.held_per_row_value.checked_mul(held)?))
+            .and_then(|n| n.checked_add(al.held_per_width.checked_mul(width)?))
+            .ok_or("held allowance overflow")?;
+        Ok(crate::compose::StepLimits {
+            max_nodes_read,
+            max_held,
+        })
     }
 
     pub(in crate::compose) fn record_costs(&self, costs: crate::compose::StepCosts) {
@@ -54,7 +62,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         // temporary values linear in the tokens, the rows and the distribution
         let width = lp.len() as u64;
         let held: u64 = rows.iter().map(|r| r.1.len() as u64).sum();
-        let limits = self.position_limits(held, width);
+        let limits = self.position_limits(held, width)?;
         let mut costs = self.step_costs.get();
         // a distribution a later step reads by name is kept as it stands when it is made
         let mut kept = Vec::new();
@@ -323,7 +331,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let rows = self.position_rows();
         let mut kept = self.kept.clone();
         let held: u64 = (rows.iter().chain(&kept)).map(|r| r.1.len() as u64).sum();
-        let limits = self.position_limits(held, lp.len() as u64);
+        let limits = self.position_limits(held, lp.len() as u64)?;
         let mut costs = self.step_costs.get();
         let g = &mut self.doc.graph_mut();
         let end = self.complete..self.order.len();

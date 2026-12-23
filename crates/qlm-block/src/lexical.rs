@@ -32,14 +32,14 @@ use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use std::sync::Arc;
 
 /// The relation from an occurrence (Token) to its form.
-pub const FORM: &str = "lexical.form";
+pub use qlm_wgraph::occurrence::FORM;
 /// The attribute saying whether a form is in use: absent until it is first retired ([`retirement`]).
 pub const FORM_STATE: &str = "lexical.state";
 const IN_USE: u64 = 0;
 /// The attribute of a Token written without a form: why its word had no identity ([`cause`]).
 pub const CAUSE: &str = "lexical.unresolved";
 /// The relation from an occurrence to the form an identity edit took from it ([`link_writes`]). No read addresses it.
-pub const DETACHED: &str = "lexical.detached";
+pub use qlm_wgraph::occurrence::DETACHED;
 /// The graph names only this module writes: no other writer, in Rust or Python, may use one.
 pub const RESERVED: [&str; 4] = [FORM, FORM_STATE, CAUSE, DETACHED];
 /// The domains of the content names.

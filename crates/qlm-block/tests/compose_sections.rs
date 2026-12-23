@@ -808,6 +808,8 @@ mod copy_cases;
 #[path = "cases/slot_edit.rs"]
 mod slot_edit;
 
+#[path = "cases/slot_destination_pins.rs"]
+mod slot_destination_pins;
 #[path = "cases/slot_identity_sets.rs"]
 mod slot_identity_sets;
 

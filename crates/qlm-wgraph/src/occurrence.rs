@@ -6,6 +6,10 @@ use crate::{basics::NodeId, Graph, NodeKind, StateError};
 mod relation;
 pub use relation::{Demand, FIELDS, MATCH};
 
+/// The reversible labels of the same Token-to-Form witness.
+pub const FORM: &str = "lexical.form";
+pub const DETACHED: &str = "lexical.detached";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Occurrence {
     pub token: NodeId,
@@ -190,7 +194,8 @@ impl Runs<'_> {
     pub fn provenance(&self, place: usize) -> Option<&crate::Provenance> {
         self.graph.provenance(self.row.order.get(place)?.token)
     }
-    /// The revision at which the source path was validated, local to this graph.
+    /// The revision of the borrowed graph, including unrelated changes.
+    /// It does not identify when the projection was materialised.
     pub fn revision(&self) -> u64 {
         self.graph.mutation_revision()
     }

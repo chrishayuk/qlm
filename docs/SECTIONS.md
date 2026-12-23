@@ -232,6 +232,31 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
   stages over the independently loaded research base. The candidate uses
   its own base. The separate nr7 research test compares to lamdev directly.
 
+**PR base reproduction for #334.** The fixture writer first landed in
+7493e987. A separate build used the clean PR base
+`87bd557be746c278e4b61f58d7b84712a561f355`. The writer source from
+12f372ef (SHA-256 `2f963e6af276e6272537633c418bbc230dedc94d7d08de02957836696206408e`)
+was the only file taken from the child. From the base checkout,
+`cargo build --locked -j 1 -p qlm-block --lib --message-format=json`
+provided the rlib paths for qlm_block, qlm_format, sha2 and serde_json.
+Compile the writer with `rustc --edition=2021`, one `--extern name=path`
+per library and `-L dependency=TARGET/debug/deps` in that base build.
+Run the resulting executable with the frozen nr7-em directory,
+`r17/templates.json`, `selfcontained-15facb9/ckpt` and a fresh output
+directory. A recursive byte comparison (`diff -qr`) against the three
+earlier fixture trees found no differences.
+
+| Directory | Checkpoint ID reproduced using the PR base |
+|---|---|
+| policy-only | `ab75cba859705b104f7ca68f6e27cd4a37e3adb233bc580b5439e669bba47f90` |
+| native | `d6a69d3d9467c992fb83962a77631a0d11ec16382ee350483e1370964455cd47` |
+| reference | `97cd2d6fe5d2875a3fea694fba893750c955faa432d49b9270dc5aabb9bec2c3` |
+
+This verifies fixture production. Archived execution parity covers
+16,182 open positions and 80 greedy continuations, with historical IDs
+for 46 unsupported encoding calls. The 1,634 arithmetic positions in
+the older 17,816-position report were excluded from this check.
+
 Run these commands with a new output directory. The archive input is the
 engine-readiness-2026-12-12 directory containing both r17/templates.json
 and selfcontained-15facb9/ckpt. The qualification harness uses the same

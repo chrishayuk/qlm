@@ -392,16 +392,20 @@ impl SlotStep {
         let mut pins = Pins::default();
         // Number support nodes after any identities already planned.
         let start = read.len();
+        let mut support = Ok(());
         let per = view
-            .assignment_offers(&scope, &self.cfg, Some(word), |a, offers, own| {
-                if scope.marginalises() {
-                    for o in offers.iter().filter(|o| o.word == word) {
-                        support_writes(&mut read, word, o.node, o.weight, a, &own);
-                    }
+            .assignment_offers(&scope, &self.cfg, Some(word), |a, offers, mut own| {
+                if scope.marginalises() && support.is_ok() {
+                    support = offers.iter().filter(|o| o.word == word).try_for_each(|o| {
+                        let used = own.take_destination(o.node)?;
+                        support_writes(&mut read, word, o.node, o.weight, a, &used);
+                        Ok::<_, SlotWriteError>(())
+                    });
                 }
                 pins.0.extend(own.0);
             })
             .map_err(SlotWriteError::from)?;
+        support?;
         let support_len = read.len() - start;
         for offer in crate::slots::marginal(&scope, per)
             .into_iter()

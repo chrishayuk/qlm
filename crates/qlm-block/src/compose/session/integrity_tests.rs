@@ -49,7 +49,7 @@ fn failed_row_only_transition_restores_the_type_table() {
     let result: Result<(), &str> = s.transition(|s| {
         let mut paid = s.step_costs();
         assert!(paid.reserve(
-            s.position_limits(0, 1),
+            s.position_limits(0, 1).unwrap(),
             crate::cycle::Physical {
                 nodes_read: 7,
                 held: 9
