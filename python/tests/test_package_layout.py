@@ -70,7 +70,7 @@ def test_no_name_in_two_submodules():
 
 def test_moved_names_warn_and_resolve():
     for name, new in [("BlockModel", "block"), ("AttentionStep", "learn"), ("Graph", "graph"),
-                      ("SlotSession", "transitional"), ("call_operation", "capabilities"), ("Metrics", "observe"),
+                      ("SlotData", "block"), ("call_operation", "capabilities"), ("Metrics", "observe"),
                       ("Session", "block")]:
         with warnings.catch_warnings(record=True) as w:
             warnings.simplefilter("always")
@@ -100,7 +100,9 @@ def test_retired_names_say_what_replaced_them():
     for name, why in t.RETIRED.items():
         with pytest.raises(AttributeError, match="retired") as e:
             getattr(t, name)
-        assert why in str(e.value) and "archive/" in why
+        assert why in str(e.value)
+        last = {"SlotSession": "345a495e", "ValueReadSession": "345a495e", "SpellSession": "345a495e"}
+        assert last.get(name, "archive/") in why
         assert name not in t.__all__ and not hasattr(qlm._engine, name)
 
 
@@ -138,3 +140,20 @@ def test_composed_sessions_reject_external_scorers_before_opening_a_document():
         qlm.Model.session(None, 16, forbidden)
     with pytest.raises(TypeError):
         Session(None, None, 16, forbidden)
+
+
+def test_slot_writer_data_cannot_run_a_document():
+    import numpy as np
+    from qlm.block import CheckpointSections, SlotData
+    classes = np.array([0, 1], dtype=np.int64)
+    mask = np.array([False, True])
+    args = dict(recency=0.5, rho=0.25, carry=True, consume=False)
+    data = SlotData(classes, mask, mask, 1, **args)
+    for name in ("push", "commit", "next_log_probs", "boost", "state"):
+        assert not hasattr(data, name)
+    for name in ("slot_session", "spell_session"):
+        assert not hasattr(CheckpointSections, name)
+    with pytest.raises(ValueError, match="end token"):
+        SlotData(classes, mask, mask, 2, **args)
+    with pytest.raises(ValueError, match="cover"):
+        SlotData(classes, mask[:1], mask, 1, **args)

@@ -150,7 +150,7 @@ impl Parent {
         if let Some(u) = unknown {
             rarity[u as usize] = 0.0; // never a candidate: its row pools many words
         }
-        let mut read = Reuse {
+        let read = Reuse {
             version: VERSION,
             text: crate::spell::SENTENCES_1.into(),
             width: checkpoint.vocab.len() + 1,
@@ -166,12 +166,19 @@ impl Parent {
         };
         // the rows of the composition the read joins, through the one resolver
         let mut joint = sections.clone();
-        joint.occurrences = Some(read.clone().into());
-        read.rows = joint.rows_for(&checkpoint.vocab)?;
+        joint.occurrences = Some(read.into());
+        joint.attach_rows(&checkpoint.vocab)?;
+        let Some(crate::occurrence::Form::Reuse(read)) = &joint.occurrences else {
+            return Err(Refusal::Composition("missing reuse policy"));
+        };
+        let read = read.clone();
         read.check(checkpoint.vocab.len() + 1)
             .map_err(|e| Refusal::Session(e.to_string()))?;
-        let composition = Composition::from_sections(sections.clone(), &checkpoint.vocab)
-            .map_err(Refusal::Session)?;
+        // The candidate must declare its own demand through the cycle.
+        // Observe the parent row immediately before that terminal step.
+        joint.composition.push(CompositionStage::Occurrences);
+        let composition =
+            Composition::from_sections(joint, &checkpoint.vocab).map_err(Refusal::Session)?;
         let model = Model::from_checkpoint_base_only(&checkpoint)?;
         Ok(Self {
             checkpoint,
@@ -235,7 +242,7 @@ impl Parent {
                 .map(move |(i, t)| (&s[..i], t))
         });
         for (here, t) in words {
-            let row = session.next_log_probs().map_err(Refusal::Session)?;
+            let row = session.occurrence_input().map_err(Refusal::Session)?;
             let reading = self
                 .read
                 .read(&session.document().graph(), &row)

@@ -16,8 +16,8 @@
 //! - [`ReadGraph::objective`]: F and its exact gradient (the joint reference), parallel and
 //!   deterministic.
 //! - Row optimisers, the graph walk (one row, all others fixed, over its consumers only):
-//!   [`ReadGraph::row_newton`] (damped Newton, the local correctness reference; Hessian
-//!   O(C d^2 V1), formed only at accepted points) and [`ReadGraph::row_lbfgs`] (loss and gradient
+//!   [`ReadGraph::row_apply`] with [`Method::Newton`] (damped Newton, the local correctness reference; Hessian
+//!   O(C d^2 V1), formed only at accepted points) and [`Method::Lbfgs`] (loss and gradient
 //!   only, O(C d V1) per evaluation). Consumer logits are cached in bounded chunks; every
 //!   evaluation aggregates over every chunk, so chunking bounds memory without changing the
 //!   algorithm. Line searches reject steps without sufficient decrease.
@@ -28,7 +28,7 @@
 //!
 //! Layout: this module builds the graph and evaluates logits; `objective` (F, its gradient and
 //! the joint L-BFGS reference), `row` (the row optimisers and line search), `sweep` (colour
-//! classes and parallel sweeps). Shared searches and directions live in `fit::optim`.
+//! classes and parallel sweeps). Shared searches and directions live in `qlm_wgraph::descent`.
 
 mod objective;
 

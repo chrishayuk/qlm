@@ -51,6 +51,8 @@ _MOVED = {n: m for m in SUBMODULES for n in _importlib.import_module(f"{__name__
 def __getattr__(name):
     """A moved name, from its new module, with a DeprecationWarning (kept for one release)."""
     m = _MOVED.get(name)
+    if m is None and name in transitional.RETIRED:
+        raise AttributeError(f"qlm.{name} was retired on {transitional.RETIRED[name]}")
     if m is None and name in transitional.TEST_ONLY:
         raise AttributeError(f"qlm.{name} is test-only and not served here: from qlm.transitional import {name} "
                              f"(qlm.transitional.TEST_ONLY: {transitional.TEST_ONLY[name]})")

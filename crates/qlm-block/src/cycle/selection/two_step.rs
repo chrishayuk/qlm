@@ -82,39 +82,49 @@ impl Selection {
         support: Partition<'_>,
         odds: Option<f64>,
     ) -> Result<Vec<f64>, SelectionError> {
+        // Without an addressed complement there is nowhere to apply
+        // supplied odds, even for zero or one offer.
+        if support.kept.is_none() && odds.is_some() {
+            return Err(SelectionError::NoMass);
+        }
+        let mut row = support.base.to_vec();
+        // A singleton cannot move without a competing recipient. This
+        // admission check precedes both gate validation and normalisation.
+        if support.choices() < 2 {
+            return Ok(row);
+        }
+        if support.kept.is_some() && odds.is_none() {
+            return Err(SelectionError::NoMass);
+        }
         let Partition {
-            base,
             offers,
             branches,
             kept,
+            ..
         } = support;
-        let mut row = base.to_vec();
-        let allocation = match (kept, odds) {
-            (Some(_), _) if branches.native_odds().is_none() => return Ok(row),
-            (Some(ids), Some(gate)) => {
+        let allocation = odds
+            .map(|gate| {
                 if !gate.is_finite() {
                     return Err(SelectionError::Gate { gate });
                 }
-                let split = branches.allocate(gate);
-                let shift = split.outside - branches.others.ln();
-                let mut members = offers.iter().map(|p| p.0).peekable();
-                for (i, x) in row.iter_mut().enumerate() {
-                    if members.next_if_eq(&i).is_none() && !ids.contains(&i) {
-                        *x += shift;
-                    }
+                Ok(branches.allocate(gate))
+            })
+            .transpose()?;
+        if let Some((ids, split)) = kept.zip(allocation.as_ref()) {
+            let shift = split.outside - branches.others.ln();
+            let mut members = offers.iter().map(|p| p.0).peekable();
+            for (i, x) in row.iter_mut().enumerate() {
+                if members.next_if_eq(&i).is_none() && !ids.contains(&i) {
+                    *x += shift;
                 }
-                Some(split.inside)
             }
-            (None, None) if offers.len() < 2 => return Ok(row),
-            (None, None) => None,
-            _ => return Err(SelectionError::NoMass),
-        };
+        }
         let offers = offers.iter().map(|&(i, x)| (i, 0, x));
         settle(
             &mut row,
             &mut [LogTotal::default(); 2],
             offers,
-            Order::Share(allocation),
+            Order::Share(allocation.map(|a| a.inside)),
         )?;
         Ok(row)
     }
@@ -182,6 +192,16 @@ pub(crate) struct Partition<'a> {
 }
 
 impl Partition<'_> {
+    /// Count addressed outcomes plus the complement when it participates.
+    /// A two-sided transfer requires positive linear mass on both sides.
+    /// Within one set even log weights below linear underflow remain valid.
+    fn choices(&self) -> usize {
+        if self.kept.is_some() && !self.branches.transferable() {
+            return 0;
+        }
+        self.offers.len() + usize::from(self.kept.is_some())
+    }
+
     pub(crate) fn scores(&self) -> &[(usize, f64)] {
         &self.offers
     }
@@ -211,8 +231,12 @@ pub(crate) fn log_shares(odds: f64) -> (f64, f64) {
 }
 
 impl Branches {
+    fn transferable(self) -> bool {
+        self.members > 0. && self.others > 0.
+    }
     pub(crate) fn native_odds(self) -> Option<f64> {
-        (self.members > 0. && self.others > 0.).then(|| self.members.ln() - self.others.ln())
+        self.transferable()
+            .then(|| self.members.ln() - self.others.ln())
     }
 
     fn allocate(self, odds: f64) -> Allocation {
@@ -410,6 +434,31 @@ mod tests {
         let fixed = Selection::redistribute(&base, &scores, None).unwrap();
         assert_ne!(fixed[0], base[0]); // log space still distinguishes these members
         assert_eq!(fixed[2].to_bits(), base[2].to_bits());
+    }
+
+    #[test]
+    fn admission_counts_the_complement_only_when_it_can_receive_mass() {
+        let base = row();
+        let support = |kept| Selection::support(&base, [(1, 1.)].into_iter(), kept).unwrap();
+        assert_eq!(support(None).choices(), 1);
+        for n in 0..=1 {
+            let fixed = Selection::support(&base, [(1, 1.)].into_iter().take(n), None).unwrap();
+            assert_eq!(
+                Selection::partition(fixed, Some(0.)),
+                Err(SelectionError::NoMass)
+            );
+        }
+        assert_eq!(support(Some(&KEPT)).choices(), 2);
+        assert_eq!(support(Some(&[0, 2, 3, 4, 5])).choices(), 0);
+        assert_eq!(Selection::partition(support(None), None).unwrap(), base);
+        assert_ne!(
+            Selection::partition(support(Some(&KEPT)), Some(0.)).unwrap(),
+            base
+        );
+        assert_eq!(
+            Selection::partition(support(Some(&KEPT)), None),
+            Err(SelectionError::NoMass)
+        );
     }
 
     #[test]

@@ -32,10 +32,10 @@ pub(super) const NAME: &str = "slots";
 /// How the slot memory is read.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SlotRead {
-    /// The learned read ([`crate::SlotSession::next_log_probs`]) with its tables.
+    /// The learned read with its tables.
     /// Shared ([`std::sync::Arc`]): a composition built from these sections holds the same tables.
     Learned(std::sync::Arc<ReadTables>),
-    /// The fixed-strength read ([`crate::SlotSession::boost`]).
+    /// The fixed-strength read.
     Boost { gamma: f64 },
 }
 

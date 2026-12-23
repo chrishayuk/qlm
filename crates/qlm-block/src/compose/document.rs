@@ -107,24 +107,9 @@ impl Document {
     /// (written by the base story session just before, or by the document itself when it writes its own).
     /// Refused otherwise, with nothing changed.
     pub fn push(&mut self, tok: u32) -> Result<(), String> {
-        self.push_closing(tok, &[], 0)
-    }
-
-    /// Check the sequence and the complete reservation before releasing
-    /// even the innermost region. Only self-writing documents can close
-    /// regions while appending a Token.
-    pub(super) fn push_closing(
-        &mut self,
-        tok: u32,
-        closing: &[&qlm_wgraph::Region],
-        dense: usize,
-    ) -> Result<(), String> {
-        if !self.writes_tokens && (!closing.is_empty() || dense != 0) {
-            return Err("document does not own Token writes".into());
-        }
         if self.writes_tokens {
             let g = self.graph.borrow();
-            if closing.is_empty() && g.open_regions() != 0 {
+            if g.open_regions() != 0 {
                 return Err("cannot append a document token inside a region".into());
             }
             let sequence = g.token_sequence().map_err(|e| format!("{e:?}"))?;
@@ -132,15 +117,9 @@ impl Document {
             if sequence.len() != self.accepted || previous != g.current() {
                 return Err("document append cursor disagrees with sequence".into());
             }
-            g.room_for_token_after_discard(closing, dense)
+            g.room_for_token_after_discard(&[], 0)
                 .map_err(|e| format!("{e:?}"))?;
             drop(g);
-            for r in closing {
-                self.graph
-                    .borrow_mut()
-                    .discard_region(r)
-                    .expect("checked discard stack");
-            }
             crate::token_graph::push(&self.graph, tok as usize, None, |_, _| {}).without_text();
         }
         {

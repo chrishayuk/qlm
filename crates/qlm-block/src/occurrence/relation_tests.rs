@@ -5,6 +5,7 @@ fn redirect(g: &mut Graph, token: usize, to: usize) {
     let rel = g.types.get(FORM).unwrap();
     assert_eq!(g.remove_edges(token, rel).unwrap(), 1);
     g.add_edge(token, rel, to, 1.).unwrap();
+    prepare(g);
 }
 fn policy() -> Reuse {
     let mut r = runs(8);
@@ -179,6 +180,7 @@ fn depth_order_and_detach_match_flat_and_cold_reads() {
         let mut g = d.graph_mut();
         if let Some(i) = edit {
             link_form(&mut g, t[i], false).unwrap();
+            prepare(&mut g);
         }
         let cold = (*g).clone();
         let first = copy(&g);
@@ -188,6 +190,7 @@ fn depth_order_and_detach_match_flat_and_cold_reads() {
         assert_eq!(copy(&cold), first);
         if let Some(i) = edit {
             link_form(&mut g, t[i], true).unwrap();
+            prepare(&mut g);
         }
     }
 }
@@ -198,7 +201,7 @@ fn shifted_control_uses_occurrence_order_even_when_form_ids_are_reversed() {
     let build = |reverse: bool| {
         let mut d = Document::new(StateBudgets {
             max_nodes: 64,
-            max_edges: 8,
+            max_edges: 20,
             max_dense_values: 0,
         });
         for id in ids {
@@ -215,6 +218,7 @@ fn shifted_control_uses_occurrence_order_even_when_form_ids_are_reversed() {
             )
             .unwrap();
         }
+        prepare(&mut d.graph_mut());
         d
     };
     let mut r = policy();
@@ -235,6 +239,7 @@ fn shifted_control_uses_occurrence_order_even_when_form_ids_are_reversed() {
         let t = g.token_sequence().unwrap();
         let original = observe(&g, &r);
         link_form(&mut g, t[0], false).unwrap();
+        prepare(&mut g);
         // First active forms are now 1,2,3,0. The shifted evidence of
         // each must refer to the next active form, wrapping 0 back to 1.
         let changed = observe(&g, &r);
@@ -243,6 +248,7 @@ fn shifted_control_uses_occurrence_order_even_when_form_ids_are_reversed() {
         }
         assert_ne!(original, changed);
         link_form(&mut g, t[0], true).unwrap();
+        prepare(&mut g);
         assert_eq!(observe(&g, &r), original);
     }
 }

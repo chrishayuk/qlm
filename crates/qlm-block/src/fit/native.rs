@@ -2,7 +2,7 @@
 //! One document owns one composed session. Rows are observations before a
 //! push, never an alternative execution path. Only local parameters vary.
 pub(super) mod credit;
-pub(super) mod descent;
+use qlm_wgraph::descent;
 pub(super) mod scalar;
 use crate::compose::{ExactMixConfig, StageConfig};
 use crate::{ComposeConfig, ComposeData, ComposedSession, Composition, ExactMemory, Model, Policy};
@@ -228,12 +228,14 @@ pub(super) fn solve(
     loss_and_gradient: impl Fn(&[f64]) -> Result<(f64, Vec<f64>), Refusal>,
 ) -> Result<Estimate, Refusal> {
     limits.validate()?;
-    use descent::{Direction, End};
+    use descent::{End, Method};
     let mut first = true;
     let mut gradient_inf = 0.;
     let result = descent::run(
         &mut x,
-        Direction::History(limits.memory),
+        Method::Lbfgs {
+            memory: limits.memory,
+        },
         limits.iterations,
         limits.trials,
         |trial, _| {

@@ -547,7 +547,7 @@ impl Sections {
         Ok(())
     }
 
-    fn attach_rows(&mut self, vocab: &[String]) -> Result<()> {
+    pub(crate) fn attach_rows(&mut self, vocab: &[String]) -> Result<()> {
         let reuse = matches!(self.occurrences, Some(crate::occurrence::Form::Reuse(_)));
         if !reuse && self.clauses.is_none() && self.selected.is_none() {
             return Ok(());

@@ -24,7 +24,7 @@ test:             ## Rust unit tests
 #   test_exact_memory, test_slot_state,      the q-lm-arch research repository (candidate specs, fixtures, data;
 #   test_spell, test_compose,                not public)
 #   test_compute, test_compose_nr7
-#   test_sections, test_compose_checkpoint   a checkpoint written from q-lm-arch (make sections / sections-nr7)
+#   test_sections, test_compose_checkpoint   verified Rust fixtures (make sections-nr7, then make sections)
 QLM_HOME_TEST ?= $(abspath target/qlm-home)
 
 test-py: build    ## the self-contained Python tests (as CI runs them)
@@ -54,18 +54,22 @@ parity: build     ## engine against the Python reference (graph bit-identical; H
 parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and v6/t2r1.py (F1 and F3)
 	$(PY) python/tests/test_block_parity.py
 
+SECTION_FIXTURES ?= $(abspath target-ckpt/section-parity)
+QLM_SLOT_CHECKPOINTS ?= $(SECTION_FIXTURES)
+QLM_SPELL_CHECKPOINT ?= $(SECTION_FIXTURES)/ov-engine
+
 parity-arch: build  ## the ported ARCH mechanisms against q-lm-arch (tables, fixtures, held-out bits)
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_exact_memory.py
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_slot_state.py
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_spell.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_slot_state.py "$(QLM_SLOT_CHECKPOINTS)"
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_spell.py "$(QLM_SPELL_CHECKPOINT)"
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose.py
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compute.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" QLM_SECTIONS="$(SECTIONS_OUT)" $(PY) python/tests/test_compute.py
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" $(PY) python/tests/test_compose_nr7.py
 
-SECTIONS_OUT ?= target-ckpt/ov-st-mix4em
+SECTIONS_OUT ?= $(SECTION_FIXTURES)/ov-st-mix4em
 
-sections: build   ## write the sections of the frozen candidate ov-st-mix4em onto its base checkpoint (SECTIONS_OUT), verified
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(SECTIONS_OUT)
+sections:  ## after sections-nr7, isolate historical section fixtures from the verified native checkpoint
+	cargo run --release --locked -p qlm-block --example section_fixtures -- "$(QLM_NR7_NATIVE)" "$(SECTION_FIXTURES)" "$(SECTIONS_OUT)"
 
 NR7_OUT ?= target-ckpt/nr7-em
 NR7_ARCHIVE ?= ../qlm-archive/experiments/engine-readiness-2026-12-12
@@ -81,7 +85,7 @@ parity-checkpoint: build  ## independently constructed reference and isolated re
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" QLM_NR7_REFERENCE="$(QLM_NR7_REFERENCE)" $(PY) python/tests/test_compose_checkpoint.py "$(NR7_OUT)/policy-only"
 
 parity-sections: build  ## that checkpoint: backward compatibility, encode/decode parity, the candidate composed from its sections
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_sections.py $(SECTIONS_OUT)
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_sections.py "$(SECTIONS_OUT)"
 
 bench:            ## criterion microbenchmarks on synthetic stories (load average printed first)
 	@sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg

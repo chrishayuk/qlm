@@ -7,8 +7,8 @@ use crate::capability_address::PyCapabilityAddress;
 use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::interact::PyInteraction;
-use crate::slots::PySlotSession;
-use crate::spell::PySpellSession;
+use crate::slots::PySlotData;
+use crate::spell::PySpellData;
 use crate::story_read::PyStoryRead;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
@@ -212,8 +212,8 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// `base`, None) a format-3 checkpoint from a native model's parts and these sections, with no base (see
 /// `sections_native` for the dict; `replace`, `label`, `numeric_read` and `numeric_address` need a base). `exact` is a
 /// qlm.learn.ExactMemory, and `exact_prefix` the token ids its history starts with at the start of a document (part of
-/// the composition section; empty for none); `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
-/// parameters and tables; without tables, `slots_gamma` is the boost's strength); `spell` a qlm.SpellSession with `spell_text` the text layer's name and, optionally,
+/// the composition section; empty for none); `mixture` a dict (see the module); `slots` qlm.block.SlotData (its data,
+/// parameters and tables; without tables, `slots_gamma` is the boost's strength); `spell` a qlm.SpellData with `spell_text` the text layer's name and, optionally,
 /// `spell_max_words` the most spelled words a document may remember (the checkpoint's declared budget).
 /// `composition` lists the stages innermost first; `provenance` maps each section written to
 /// {"writer": str, "sources": [{"path", "sha256"}], ...}. Returns the new checkpoint id.
@@ -256,9 +256,9 @@ pub(crate) fn write_sections(
     exact: Option<PyRef<'_, PyExactMemory>>,
     exact_prefix: Vec<u32>,
     mixture: Option<&Bound<'_, PyDict>>,
-    slots: Option<PyRef<'_, PySlotSession>>,
+    slots: Option<PyRef<'_, PySlotData>>,
     slots_gamma: Option<f64>,
-    spell: Option<PyRef<'_, PySpellSession>>,
+    spell: Option<PyRef<'_, PySpellData>>,
     spell_text: Option<String>,
     spell_max_words: Option<u64>,
     readout_refit: Option<PyReadonlyArray2<'_, f64>>,
@@ -324,8 +324,7 @@ pub(crate) fn write_sections(
         (None, None) => None,
         (None, Some(_)) => return Err(PyValueError::new_err("slots_gamma without slots")),
         (Some(s), g) => {
-            let s = &s.inner;
-            let read = match (s.tables(), g) {
+            let read = match (s.tables.as_ref(), g) {
                 (Some(t), None) => b::SlotRead::Learned(std::sync::Arc::new(t.clone())),
                 (None, Some(gamma)) => b::SlotRead::Boost { gamma },
                 _ => {
@@ -335,8 +334,8 @@ pub(crate) fn write_sections(
                 }
             };
             Some(b::SlotSection {
-                config: s.config().clone(),
-                end: s.end(),
+                config: s.config.clone(),
+                end: s.end,
                 read,
             })
         }

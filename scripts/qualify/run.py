@@ -10,12 +10,12 @@ checkpoint (load, hashes, round trip, composed refusal), perf (this revision aga
 throughput, peak RSS) and determinism (same outputs twice in a process and across processes).
 
 Each record: name, group, command, status (pass | fail | skip | flag), seconds, numbers, reason, log. Written to
-OUT/summary.json (default qualify/) with every log under OUT/logs; a markdown table to stdout. A check is skipped only
+OUT/summary.json (default qualify/) with every log under OUT/logs; a markdown table to stdout. Missing historical section and numeric parity inputs fail qualification. Other checks are skipped only
 with a stated reason (its data is missing, or a check it needs failed); nothing is dropped silently.
 
 `qualified` in the summary is:
 - true only if no check fails, every flag is waived, and every REQUIRED stage (cargo fmt, clippy and tests; the
-  Makefile's test-py commands; parity-checkpoint; the checkpoint sub-checks other than published:*; determinism) ran
+  Makefile's test-py commands, historical section, slot, spelling and numeric suites, parity-checkpoint, the checkpoint sub-checks other than published:*; determinism) ran
   and passed: a required stage that was skipped (missing data, a failed build) or did not run gives false;
 - "partial" when that holds for everything that ran but the user excluded a required stage's group (--only/--skip);
 - false otherwise. Exit 1 when it is false.
@@ -64,7 +64,10 @@ ROUNDS = int(os.environ.get("QUALIFY_ROUNDS", "3"))
 PY = os.path.join(ROOT, ".venv", "bin", "python")
 SLOWDOWN = 1.05  # flag a ratio (this revision / base) above this
 # The stages `qualified: true` requires (each: the group that runs it, and which records belong to it).
+HISTORICAL = ("test_slot_state.py", "test_spell.py", "test_sections.py", "test_compute.py")
 REQUIRED = {
+    **{suite: ("parity", lambda r, suite=suite: r["group"] == "parity" and suite in r["name"])
+       for suite in HISTORICAL},
     "rust": ("rust", lambda r: r["group"] == "rust"),
     "test-py": ("python", lambda r: r["name"].startswith("test-py: ")),
     "parity-checkpoint": ("parity", lambda r: r["name"].startswith("parity-checkpoint")),
@@ -190,13 +193,15 @@ def tail(text, n=15):
 def check(name, group, cmd, env=None, cwd=ROOT, timeout=SUITE_TIMEOUT, parse=None, needs=None, after_fail=None):
     """One check: skipped with the missing paths if `needs` are missing, else run; pass iff exit 0 (and `parse`,
     given the output, may return numbers and a status override)."""
+    historical = group == "parity" and any(s in name for s in HISTORICAL)
+    unavailable = "fail" if historical else "skip"
     if needs:
         miss = missing(needs)
         if miss:
-            return add(name, group, cmd, "skip", reason="missing data: " + ", ".join(miss))
+            return add(name, group, cmd, unavailable, reason="missing data: " + ", ".join(miss))
     if after_fail:
-        return add(name, group, cmd, "skip", reason=after_fail)
-    key = (cmd, cwd, tuple(sorted((env or {}).items())))
+        return add(name, group, cmd, unavailable, reason=after_fail)
+    key = (cmd, cwd, tuple(sorted((env or {}).items())), historical)
     if key in RAN:
         prev = RAN[key]
         return add(name, group, cmd, prev["status"], 0.0, prev["numbers"],
@@ -208,6 +213,11 @@ def check(name, group, cmd, env=None, cwd=ROOT, timeout=SUITE_TIMEOUT, parse=Non
         numbers, override = parse(out)
         if override:
             status, reason = override
+    if historical and status == "pass":
+        if numbers.get("internal_skips"):
+            status, reason = "fail", "a required historical check was skipped"
+        elif not re.search(r"^(?:PASS 0 failures|all checks passed)\s*$", out, re.M):
+            status, reason = "fail", "missing final historical parity verdict"
     if status == "fail" and reason is None:
         reason = f"exit {code}" + (" (timeout)" if code == 124 else "") + "; last lines:\n" + tail(out)
     rec = add(name, group, cmd, status, dt, numbers, reason, log)
@@ -335,15 +345,21 @@ def suites_of(cmd):
 
 def g_parity_and_suites(built):
     unbuilt = None if built else "the Python extension did not build"
-    sections_out = os.path.join(OUT, "ckpt", "ov-st-mix4em")
     fixtures = nr7_fixtures() if built else None
     nr7 = NR7_NATIVE if fixtures else None
-    extra = [f"QLM_HOME_TEST={CACHE}", f"NR7_OUT={fixtures or NR7_CKPT}", f"SECTIONS_OUT={sections_out}", f"RESEARCH={R}", f"ARCH={A}"]
+    sections = os.path.join(fixtures or OUT, "section-parity")
+    slots = env_path("QLM_SLOT_CHECKPOINTS", sections)
+    spell = env_path("QLM_SPELL_CHECKPOINT", os.path.join(sections, "ov-engine"))
+    extra = [f"SECTIONS_OUT={os.path.join(sections, 'ov-st-mix4em')}",
+             f"QLM_SLOT_CHECKPOINTS={slots}", f"QLM_SPELL_CHECKPOINT={spell}", f"SECTION_FIXTURES={sections}",
+             f"QLM_HOME_TEST={CACHE}", f"NR7_OUT={fixtures or NR7_CKPT}", f"RESEARCH={R}", f"ARCH={A}"]
     if fixtures:
         # Command-line Make variables take priority over an inherited
         # QLM_NR7_NATIVE from another worktree.
         extra.extend([f"QLM_NR7_NATIVE={NR7_NATIVE}",
                       f"QLM_NR7_REFERENCE={os.path.join(fixtures, 'reference')}"])
+        for command in make_commands("sections", extra):
+            check("Rust projections of pinned historical sections", "parity", command, timeout=3600)
     covered = set()
     for target in PARITY_TARGETS:
         reason = unbuilt
@@ -351,14 +367,9 @@ def g_parity_and_suites(built):
         if target == "parity-checkpoint":
             needs_extra = [(NR7_CKPT, "manifest.json")]
         if target == "parity-sections":
-            # its checkpoint is written fresh by this revision (make sections), never reused from an older run
-            shutil.rmtree(sections_out, ignore_errors=True)
-            os.makedirs(os.path.dirname(sections_out), exist_ok=True)
-            for c in make_commands("sections", extra):
-                rec = check("sections (write ov-st-mix4em for parity-sections)", "parity", c, env=suite_env(),
-                            needs=NEEDS["test_sections.py"], after_fail=reason, timeout=3600)
-                if rec["status"] != "pass":
-                    reason = reason or f"make sections did not write the checkpoint ({rec['status']})"
+            needs_extra = [(sections, "ov-st-mix4em/manifest.json")]
+            if not fixtures:
+                reason = reason or "no verified Rust nr7-em parity fixtures"
         for c in make_commands(target, extra):
             suites = suites_of(c)
             covered.update(suites)
@@ -366,7 +377,18 @@ def g_parity_and_suites(built):
                     else f"{target}: {' + '.join(suites)}")
             needs = [n for x in suites for n in NEEDS.get(x, [])] + needs_extra
             env = suite_env()
-            if {"test_compose_nr7.py", "test_compose_checkpoint.py"}.intersection(suites):
+            if "test_graph_view.py" in suites:
+                if fixtures:
+                    env.update(QLM_BASE_CK=NR7_NATIVE, QLM_NUMERIC_CK=NR7_NATIVE)
+                else:
+                    reason = reason or "numeric probe requires verified Rust nr7-em fixtures"
+            if "test_slot_state.py" in suites:
+                needs.extend((slots, os.path.join(k, "manifest.json")) for k in ("learned_em", "learned_consume"))
+            if "test_compute.py" in suites:
+                needs.append((sections, "ov-st-mix4em/manifest.json"))
+            if "test_spell.py" in suites:
+                needs.append((spell, "manifest.json"))
+            if {"test_compute.py", "test_compose_nr7.py", "test_compose_checkpoint.py"}.intersection(suites):
                 if fixtures:
                     env["QLM_NR7_NATIVE"] = NR7_NATIVE
                     env["QLM_NR7_REFERENCE"] = os.path.join(fixtures, "reference")

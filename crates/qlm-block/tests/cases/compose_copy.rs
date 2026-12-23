@@ -827,7 +827,30 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
                 .unwrap()
         };
         for depth in [2, 8, 2] {
-            let run = path().runs(depth).unwrap();
+            // Inspection may demand a deeper projection only on a separate
+            // graph, leaving the live session and its replay log untouched.
+            let mut inspection;
+            let run = if depth == 8 {
+                inspection = (*g).clone();
+                inspection
+                    .prepare_runs(
+                        qlm_block::lexical::FORM,
+                        qlm_wgraph::occurrence::Demand {
+                            width: p.words,
+                            input_width: p.words,
+                            limit: p.max_words,
+                            depth,
+                        },
+                    )
+                    .unwrap();
+                inspection
+                    .occurrences(qlm_block::lexical::FORM, p.words, p.max_words)
+                    .unwrap()
+                    .runs(depth)
+                    .unwrap()
+            } else {
+                path().runs(depth).unwrap()
+            };
             if depth == 2 {
                 assert!(run.stored());
                 let anchor = run.anchor().unwrap();

@@ -7,6 +7,28 @@ fn bits(v: &[f64]) -> Vec<u64> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
+fn reference(
+    row: &[f64],
+    gate: f64,
+    terms: impl IntoIterator<Item = (usize, f64)>,
+    floor: Floor,
+) -> Vec<f64> {
+    let mut mass: Vec<_> = row.iter().map(|x| (1. - gate) * x.exp()).collect();
+    for (i, x) in terms {
+        mass[i] += x;
+    }
+    mass.into_iter()
+        .map(|x| {
+            match floor {
+                Floor::None => x,
+                Floor::Add(v) => x + v,
+                Floor::Max(v) => x.max(v),
+            }
+            .ln()
+        })
+        .collect()
+}
+
 const ROW: [f64; 4] = [-1.2, -0.7, -2.5, -3.1];
 
 /// Both senses at the floor: a gate equal to the floor opens AtLeast and not Above.
@@ -55,8 +77,7 @@ fn each_scale_is_its_old_expression() {
                 empty: Empty::Scale,
             };
             let p = ReadProposal::new(g, vec![(2, xs[0]), (0, xs[1]), (3, xs[2])], scale).unwrap();
-            let want =
-                mix::linear_in_probability(&ROW, g, [(2, old[0]), (0, old[1]), (3, old[2])], floor);
+            let want = reference(&ROW, g, [(2, old[0]), (0, old[1]), (3, old[2])], floor);
             assert_eq!(
                 bits(&sel.apply(&ROW, Some(&p)).unwrap()),
                 bits(&want),
@@ -76,7 +97,7 @@ fn an_open_proposal_without_weights_scales_the_row() {
         empty: Empty::Scale,
     };
     let p = ReadProposal::new(0.4, Vec::new(), Scale::Gate).unwrap();
-    let want = mix::linear_in_probability(&ROW, 0.4, [], Floor::None);
+    let want = reference(&ROW, 0.4, [], Floor::None);
     assert_eq!(bits(&sel.apply(&ROW, Some(&p)).unwrap()), bits(&want));
 }
 
@@ -95,65 +116,6 @@ fn an_outcome_outside_the_row_is_refused() {
             outcome: 4,
             width: 4
         })
-    );
-}
-
-/// The mixture is applied here and nowhere else: no other source file of the crate calls
-/// linear_in_probability (the files are read at test time from the crate's sources).
-#[test]
-fn this_is_the_only_mixture_call_site() {
-    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = Vec::new();
-    let mut dirs = vec![src.clone()];
-    while let Some(d) = dirs.pop() {
-        for e in std::fs::read_dir(&d).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                dirs.push(p);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                files.push(p);
-            }
-        }
-    }
-    // a file is tests, not code, only where a module declares it so: `#[cfg(test)]` then `#[path = "…"]`
-    let mut test_files = std::collections::HashSet::new();
-    for p in &files {
-        let text = std::fs::read_to_string(p).unwrap();
-        let lines: Vec<&str> = text.lines().map(str::trim).collect();
-        for w in lines.windows(2) {
-            let declared = (w[1].strip_prefix("#[path = \"")).and_then(|s| s.strip_suffix("\"]"));
-            if let (true, Some(name)) = (w[0] == "#[cfg(test)]", declared) {
-                test_files.insert(p.parent().unwrap().join(name));
-            }
-        }
-    }
-    assert!(
-        test_files
-            .iter()
-            .any(|p| p.ends_with("cycle/selection_tests.rs")),
-        "the scan finds this file's own declaration"
-    );
-    let mut callers = Vec::new();
-    for p in files.iter().filter(|p| !test_files.contains(*p)) {
-        let text = std::fs::read_to_string(p).unwrap();
-        // the code, not its in-file tests
-        let code = text.split("#[cfg(test)]").next().unwrap_or_default();
-        let calls = (code.lines())
-            .filter(|l| !l.trim_start().starts_with("//"))
-            .filter(|l| l.contains("linear_in_probability("))
-            .count();
-        if calls > 0 {
-            callers.push((p.strip_prefix(&src).unwrap().display().to_string(), calls));
-        }
-    }
-    callers.sort();
-    // mix.rs defines it; this file calls it once (the definition's line is "pub fn linear_in_probability(")
-    assert_eq!(
-        callers,
-        [
-            ("cycle/selection.rs".to_string(), 1),
-            ("mix.rs".to_string(), 1)
-        ]
     );
 }
 

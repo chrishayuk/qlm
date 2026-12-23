@@ -1,21 +1,23 @@
 # Selection
 
-**One selection contract** decides, for every read of a composed session, whether it opens, how its proposal mixes
-into the distribution, and what is committed or expires. Code: `qlm_block::cycle::selection` (S2.2, 17 Dec 2026).
-Every read decision outside that module is a call into it (the copy read, the value and Boolean reads, the reads
-after an answer and inside a spelled value, the slot reads); `this_is_the_only_mixture_call_site` enforces the one
-mixture.
+The composed reads submit ordered terms to `Selection::apply_ordered`.
+The public probability interface is `Selection::apply`. The Rust syntax
+check requires exactly one probability application in `Selection::apply_recorded`.
+It checks the full call and recording hook. Only the explicit log modes are
+excluded. A variable mode, a qualified call or an indirect reference to the
+method fails the check. The fixture `a_second_probability_mixture_fails_the_contract`
+covers duplication, disappearance and replacement. Calls to the retired
+helper remain forbidden. The historical site register accepts removals only.
 
 ## The contract
 
-- **Open test** (`Selection::opens`): a family's declared sense (`Above`, `AtLeast`, `Always`) over its gate weight. A
-  non-finite gate is refused, typed.
-- **Proposal and mixture** (`Selection::applies`, `posterior`): the proposal's weight by its declared `Scale` form, a
-  floor (`None`, `Add`, `Max`), an `Empty` policy. The reads' mixture is linear in probability
-  (`mix::linear_in_probability`), called only from `Selection::apply` (pinned by a test).
-- **Not through this contract:** the exact-context memory mixes log-linearly into the base row
-  (`mix::log_linear`, `exact::operator`), a distribution step of the chain with its own fitted weight, not a read's
-  open test and mixture. Bringing it under one weighted selection is T5's destination (with S2.2e's shared scorer).
+- **Admission** uses the declared sense (`Above`, `AtLeast`, `Always`),
+  a finite gate and the proposal’s empty policy.
+- **Application** uses the declared scale, floor and reduction. Probability
+  mixtures retain linear mass arithmetic. Exact memory, masks, selected
+  additive contributions and evidence apply log scores. Evidence preserves
+  running log-add order. These policies still need separate parity checks.
+- **Posterior** uses the admitted proposal’s contribution to the observed token.
 - **Commit** (`selection::commit`): the choice (the `asked` edge and the commit marks) is ONE write list through
   `cycle::apply_writes`, recorded (`ComposedSession::last_read_writes`).
 - **Expiry** (`selection::expire`, from the read's settlement): close the holder's link to this Goal.

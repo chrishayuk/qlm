@@ -25,7 +25,7 @@ mod reads;
 mod spell;
 mod token;
 pub use invoke_rows::{InvokeRowsConfig, RowPositions};
-pub use spell::SpellSession;
+
 use std::sync::Arc;
 
 /// One document run through a composition (see the module docs of [`super`]).

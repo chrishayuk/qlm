@@ -1,4 +1,4 @@
-//! **Slot decision rules.** The decisions [`crate::SlotSession`] leaves to its caller (a span's
+//! **Slot decision rules.** The decisions at a span boundary (a span's
 //! focus, its subject, whether it writes, the condition it sets for the next span), as generic
 //! rules over supplied data:
 //!

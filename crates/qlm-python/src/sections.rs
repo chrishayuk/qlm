@@ -10,8 +10,8 @@ use crate::capability_address::PyCapabilityAddress;
 use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::interact::PyInteraction;
-use crate::slots::{PySlotSession, PySlotTables};
-use crate::spell::{PyCharNgram, PySpellSession, PySpellVocab};
+use crate::slots::PySlotTables;
+use crate::spell::{PyCharNgram, PySpellVocab};
 use crate::story_read::PyStoryRead;
 use crate::text::PyTextLayer;
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1};
@@ -266,28 +266,6 @@ impl PyCheckpointSections {
         })
     }
 
-    /// A slot session over at most `max_tokens` tokens, keeping the versions the checkpoint's slot rules declare
-    /// (refused without them).
-    fn slot_session(&self, max_tokens: usize) -> PyResult<PySlotSession> {
-        let s = self.s.slots.as_ref().ok_or_else(|| absent("slots"))?;
-        let t = match &s.read {
-            b::SlotRead::Learned(t) => Some((**t).clone()),
-            b::SlotRead::Boost { .. } => None,
-        };
-        let rules =
-            (self.s.slot_rules.as_ref()).ok_or_else(|| err(b::compose::MISSING_MAX_VERSIONS))?;
-        Ok(PySlotSession {
-            inner: b::SlotSession::new(
-                s.config.clone(),
-                t,
-                s.end,
-                max_tokens,
-                (rules.max_versions, rules.identity),
-            )
-            .map_err(err)?,
-        })
-    }
-
     /// The open vocabulary's token extension.
     fn spell_vocab(&self) -> PyResult<PySpellVocab> {
         let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
@@ -305,7 +283,6 @@ impl PyCheckpointSections {
         })
     }
 
-    /// A spelling session (one document).
     /// The composition the sections describe (`qlm.Composition`; its sessions run over the
     /// checkpoint's model). Needs a complete composition section (stage order, exact prefix,
     /// slot rules). The data are copied from the sections.
@@ -353,20 +330,6 @@ impl PyCheckpointSections {
         (self.s.read_templates.as_ref())
             .map(|t| crate::to_py_json(py, &t.to_json().map_err(err)?))
             .transpose()
-    }
-
-    fn spell_session(&self, max_tokens: usize) -> PyResult<PySpellSession> {
-        let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
-        Ok(PySpellSession {
-            inner: b::SpellSession::shared(
-                s.vocab.clone(),
-                std::sync::Arc::clone(&s.ngram),
-                s.params,
-                max_tokens,
-                s.max_words.map(usize::try_from).transpose().map_err(err)?,
-            )
-            .map_err(err)?,
-        })
     }
 }
 

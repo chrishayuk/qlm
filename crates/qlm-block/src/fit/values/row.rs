@@ -3,10 +3,7 @@
 //! decrease.
 
 use super::{ReadGraph, Work};
-use crate::fit::{
-    native::descent::{self, Direction, End},
-    optim::norm,
-};
+use qlm_wgraph::descent::{self, norm, End};
 use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
@@ -130,59 +127,9 @@ impl ReadGraph {
         (f, gr, hess.then_some(h))
     }
 
-    /// Optimise one value row (all others fixed) by damped Newton over its consumers: the graph
-    /// walk's local correctness reference. The Hessian is formed once per accepted point, never for
-    /// a line-search trial; a step that finds no sufficient decrease is rejected (the row keeps its
-    /// best point and the result says it stalled). Updates `vals` in place.
-    #[allow(clippy::too_many_arguments)]
-    pub fn row_newton(
-        &self,
-        j: usize,
-        vals: &mut [f64],
-        v0: &[f64],
-        lambda: f64,
-        max_cached: usize,
-        tol: f64,
-        max_steps: usize,
-        work: &mut Work,
-    ) -> RowResult {
-        let o = RowOpts {
-            method: Method::Newton,
-            lambda,
-            tol,
-            max_steps,
-            max_cached,
-        };
-        self.row_apply(j, vals, v0, &o, work)
-    }
-
-    /// Optimise one value row by limited-memory BFGS (`memory` curvature pairs) over its
-    /// consumers: only the row's loss and gradient, O(C d V1) per evaluation, no Hessian. A step
-    /// without sufficient decrease is rejected, as in [`ReadGraph::row_newton`].
-    #[allow(clippy::too_many_arguments)]
-    pub fn row_lbfgs(
-        &self,
-        j: usize,
-        vals: &mut [f64],
-        v0: &[f64],
-        lambda: f64,
-        max_cached: usize,
-        tol: f64,
-        max_steps: usize,
-        memory: usize,
-        work: &mut Work,
-    ) -> RowResult {
-        let o = RowOpts {
-            method: Method::Lbfgs { memory },
-            lambda,
-            tol,
-            max_steps,
-            max_cached,
-        };
-        self.row_apply(j, vals, v0, &o, work)
-    }
-
-    pub(super) fn row_apply(
+    /// Fit one row over its consumers and apply the accepted delta in place.
+    /// The solver, tolerance and budgets are supplied together, as for a sweep.
+    pub fn row_apply(
         &self,
         j: usize,
         vals: &mut [f64],
@@ -247,13 +194,9 @@ pub(super) fn solve(
     steps: usize,
     mut eval: impl FnMut(&[f64], bool) -> descent::Evaluation,
 ) -> RowResult {
-    let direction = match method {
-        Method::Newton => Direction::Newton,
-        Method::Lbfgs { memory } => Direction::History(memory),
-    };
     let Ok(r) = descent::run(
         x,
-        direction,
+        method,
         steps,
         LS_MAX,
         |x, h| Ok::<_, std::convert::Infallible>(eval(x, h)),
@@ -274,14 +217,7 @@ pub(super) fn solve(
     }
 }
 
-/// A row optimiser.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Method {
-    /// Damped Newton (the local correctness reference).
-    Newton,
-    /// Limited-memory BFGS with `memory` curvature pairs.
-    Lbfgs { memory: usize },
-}
+pub use qlm_wgraph::descent::Method;
 
 /// Options for row optimisation.
 #[derive(Clone, Copy, Debug, PartialEq)]

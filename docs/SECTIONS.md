@@ -189,7 +189,7 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
   - `qlm.write_sections(...)` writes sections (model sections: `readout_refit=`, `story_read=`,
     `interaction=`, `story_params=`; `dependencies=[{"path", "sha256"}]`), and
     `qlm.CheckpointSections(path)` reads them and builds the mechanisms (`exact_memory`,
-    `exact_compose`, `mask_terms`, `slot_session`, `spell_session`,
+    `exact_compose`, `mask_terms`,
     `story_read`, `interaction`, `readout_refit`, ...; `model_sections`, `dependencies`).
   - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.open_checkpoint`): `model.engine`
     has the model sections applied, and `model.sections` is set when the checkpoint has any.
@@ -209,17 +209,22 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
     (`model.text`, from the verified open `qlm.block.open_model`). With a spell
     section the vocabulary is open (unknown words spelled). Without one it is closed: unknown
     words are `<unk>` (refused if the vocabulary has none), as the research `CandidateBackend`.
-- **The frozen candidate.** `make sections` writes `ov-st-mix4em`'s sections onto its base
-  checkpoint and compares every table with its research source. `make parity-sections` checks
-  three things:
-  - backward compatibility;
-  - encode/decode against the research text layer;
-  - the candidate composed from the sections against the research backend.
+- **Historical section fixtures.** After `make sections-nr7`, run `make sections`
+  with the same `NR7_OUT`. The [Rust projector](../bench/compose/section_fixtures.rs)
+  checks the pinned native checkpoint ID, keeps the dv3 base and selects
+  the stage lists for `ov-engine`, `learned_em`, `learned_consume` and
+  `ov-st-mix4em`. The consume fixture enables consumption and omits the EM
+  overrides. Every retained array is checked against the parent on reload.
+  These fixtures use the explicit historical slot contract and are for
+  testing only. The original checkpoints stay unchanged.
 
-  The candidate's dv3 base composition (`dv3-ro100k-engine`: the refitted readout, the story
-  read and the interaction block) is in its model sections, so `qlm.load` of the written
-  checkpoint runs the base model with no research files; its 19-file dependency manifest records
-  everything it was made from.
+  `make parity-arch` and `make parity-sections` compare the composed
+  sessions with the isolated research backends. Set `SECTION_FIXTURES`
+  to the same fresh directory for all three targets. The comparison
+  reports literal `<unk>` refusals separately from supported text.
+  Historical character training types retain their original ranking and
+  use the research alphabet's explicit fallback in the test corpus only.
+  The native encoder still refuses unsupported input.
 - **nr7-em reference parity.** The frozen 040e2a43 model predates slot
   limits, identity declarations and templates. Keep it unchanged. The
   Rust example [nr7_fixture](../bench/compose/nr7_fixture.rs) verifies the
@@ -280,27 +285,60 @@ The isolated process must run without reading any research source.
 The span copy section (`span_copy`, `span-copy/1`) was retired on 14 Dec 2026: no checkpoint used it, and an engine
 from then on refuses it as an unknown feature. The last engine that reads it is tagged `archive/span-copy-2026-12-14`.
 
-## Standalone spelling
+## Slot and value reads
 
-The proposed Rust and Python constructor change requires a caller limit.
-Use `SpellSession::new(vocab, ngram, params, max_tokens)` or
-`SpellSession::shared(vocab, arc_ngram, params, max_tokens, max_words)`.
-In Python pass `max_tokens=n` to `qlm.SpellSession`, or call
-`sections.spell_session(n)` to inherit the checkpoint's `max_words`.
+Use `Composition::session` or a complete checkpoint with
+`qlm.load(path).session(n)`. The document supplies slot rules, versions,
+the numeric offer, sign continuation and posterior. The session exposes
+`slot_state()` and `trace()` in Python. Caller-supplied focus, decisions
+and external base rows are no longer an inference interface.
 
-* `max_tokens` counts accepted extended ids, including SPELL, each symbol
-  and EOW. Zero admits no pushes. A refused push consumes no id.
-* `max_len` controls the generated word length. It does not limit documents.
-* `max_words` counts completed spelled occurrences, including repetitions.
-  Zero refuses SPELL. An absent field or Rust `None` imposes only the caller
-  limit. The direct constructors have no checkpoint word cap.
-* To supply immutable data to Python `write_sections`, use `max_tokens=0`.
-  Construction and serialization require no live graph. The document limit
-  is never serialized. The existing `spell_max_words` argument independently
-  controls the checkpoint field.
+Rust callers inspecting a document use `SlotView::of(graph)`.
+`SlotView::weights` returns a Result. A successful empty result means
+no evidence. Propagate an ambiguous or over-budget read to the caller.
+The separate `SlotMemory` clock, `SlotSession`, `ValueReadSession`
+and the Python section factory `slot_session` were removed.
 
-Use finite base log probabilities or negative infinity. A key outside
-the finite graph range refuses before replacing the last successful key.
-A successful word-mode read supplies the next SPELL query even if push
-offers a different row. A direct SPELL needs a base row. Inside a word
-the caller's row is ignored. Only EOW returns the unknown id to the base.
+For historical section writers, use
+`qlm.block.SlotData(slot_of, value, addressable, end, recency=recency, rho=rho, carry=carry, consume=consume, tables=tables)`.
+Version limits and identity policy belong in the composition's rules.
+The fixed boost remains readable as section data. The composed session
+requires learned tables. The last standalone implementation is at
+`345a495e`. Its boost predictions are a test reference only.
+
+The historical fixtures described above require the local
+research archive. Missing inputs, internal skips and incomplete verdicts in
+the slot, spelling, section and numeric suites fail full qualification.
+
+## Inspecting copy evidence in Rust
+
+`CopyRead::reading` returns `Result<Option<Reading>, occurrence::ReadError>`.
+For `ReadError::Graph(StateError::OccurrenceNotPrepared)`, prepare the
+current graph with `Graph::prepare_runs` and the required depth before
+retrying. The composed cycle already does this. Treat `StateError::Malformed`
+as corruption. Only explicit preparation can replace damaged derived pins
+after validating the source order and storage limits. Inspection cannot
+repair the graph.
+
+## Spelling in a composed session
+
+The standalone Rust and Python spelling sessions and the section factory
+have been removed. A caller that previously supplied a base row must load
+a complete composition with spelling enabled. In Rust use
+`Composition::session`. In Python use `qlm.load(path).session(n)` or
+`sections.composed().session(model.engine, n)`. The session supplies the
+key, records reads and can replay partial words. Only EOW advances the
+base with the unknown id and the completed spelling.
+
+* The caller's document limit counts accepted extended ids, including
+  SPELL, each character and EOW. Refused ids consume no space.
+* `max_len` bounds a single generated word.
+* `max_words` bounds completed spelled occurrences, including repeats.
+  Zero refuses SPELL. An absent field adds no separate word cap.
+
+For existing Python section writers, construct
+`qlm.block.SpellData(vocab, ngram, lam=lam, half=half, beta=beta, max_len=max_len)`.
+This immutable object holds parameters only. Pass it to `write_sections`
+with the separate `spell_max_words` argument. The document limit belongs
+to the session and is never serialized. The parameter writer remains
+[transitional](architecture/python-debt.md#py-07-after-the-drivers-deletion).

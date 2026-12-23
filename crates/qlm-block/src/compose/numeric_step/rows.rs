@@ -4,7 +4,7 @@
 //! (raw, not binned), the distribution below the reads at the target id, and for each read its candidates
 //! (executed derivations) with the target's probability under each. Read only: the read itself must have been made
 //! ([`NumericStep::read_with`]). The said form of a value and its first id are the ones today's mixture uses
-//! ([`crate::quantity::ValueReadSession::said_first_id`]), so a read's `l` is the mixture's read vector at the
+//! ([`crate::quantity::ValueKernel::said_first_id`]), so a read's `l` is the mixture's read vector at the
 //! target.
 
 use super::*;

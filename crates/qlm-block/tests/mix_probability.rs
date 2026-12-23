@@ -1,7 +1,29 @@
-//! The probability-domain linear mixture (`qlm_block::mix::linear_in_probability`) gives, bit for bit, the
+//! The probability-domain linear mixture (`Selection::apply`) gives, bit for bit, the
 //! hand-written forms it replaced in the slot read, the copy read and the value read, on varied inputs. Each
 //! reference below is the expression as it stood before the fold.
-use qlm_block::mix::{linear_in_probability, Floor};
+use qlm_block::{
+    cycle::{
+        selection::{Empty, Scale},
+        Opens, ReadProposal, Selection,
+    },
+    mix::Floor,
+};
+fn mixture(
+    row: &[f64],
+    gate: f64,
+    terms: impl IntoIterator<Item = (usize, f64)>,
+    scale: Scale,
+    floor: Floor,
+) -> Vec<f64> {
+    let p = ReadProposal::new(gate, terms.into_iter().collect(), scale).unwrap();
+    Selection {
+        opens: Opens::Always,
+        empty: Empty::Scale,
+        floor,
+    }
+    .apply(row, Some(&p))
+    .unwrap()
+}
 
 /// A deterministic stream in (0, 1).
 struct Lcg(u64);
@@ -42,10 +64,11 @@ fn the_slot_reads_form_bit_for_bit() {
             p[i] += lam * (q / s);
         }
         let want: Vec<f64> = p.iter().map(|&x| x.max(1e-300).ln()).collect();
-        let got = linear_in_probability(
+        let got = mixture(
             &lp,
             lam,
-            ids.iter().zip(&ps).map(|(&i, &q)| (i, lam * (q / s))),
+            ids.iter().zip(&ps).map(|(&i, &q)| (i, q)),
+            Scale::GateOfShare(s),
             Floor::Max(1e-300),
         );
         assert_eq!(bits(&got), bits(&want), "case {case}");
@@ -68,10 +91,11 @@ fn the_copy_reads_form_bit_for_bit() {
             pr[w as usize] += gate * v;
         }
         let want: Vec<f64> = pr.iter().map(|x| (x + tiny).ln()).collect();
-        let got = linear_in_probability(
+        let got = mixture(
             &row,
             gate,
-            copy.iter().map(|&(w, v)| (w as usize, gate * v)),
+            copy.iter().map(|&(w, v)| (w as usize, v)),
+            Scale::Gate,
             Floor::Add(tiny),
         );
         assert_eq!(bits(&got), bits(&want), "case {case}");
@@ -92,20 +116,22 @@ fn the_value_reads_dense_forms_bit_for_bit() {
         let want: Vec<f64> = (lp.iter().zip(&q))
             .map(|(&l, &x)| ((1.0 - w) * l.exp() + w * x).ln())
             .collect();
-        let got = linear_in_probability(
+        let got = mixture(
             &lp[..k],
             w,
-            q[..k].iter().enumerate().map(|(i, &x)| (i, w * x)),
+            q[..k].iter().enumerate().map(|(i, &x)| (i, x)),
+            Scale::Gate,
             Floor::None,
         );
         assert_eq!(bits(&got), bits(&want), "case {case}");
         let want: Vec<f64> = (lp.iter().zip(&q))
             .map(|(&l, &x)| ((1.0 - w) * l.exp() + w * x / tot).ln())
             .collect();
-        let got = linear_in_probability(
+        let got = mixture(
             &lp[..k],
             w,
-            q[..k].iter().enumerate().map(|(i, &x)| (i, w * x / tot)),
+            q[..k].iter().enumerate().map(|(i, &x)| (i, x)),
+            Scale::ShareOfGated(tot),
             Floor::None,
         );
         assert_eq!(bits(&got), bits(&want), "case {case}");
@@ -113,8 +139,18 @@ fn the_value_reads_dense_forms_bit_for_bit() {
 }
 
 #[test]
-fn an_addition_outside_the_distribution_panics() {
-    let r =
-        std::panic::catch_unwind(|| linear_in_probability(&[0.0], 0.5, [(1, 0.1)], Floor::None));
-    assert!(r.is_err());
+fn an_addition_outside_the_distribution_refuses() {
+    let p = ReadProposal::new(0.5, vec![(1, 0.1)], Scale::Gate).unwrap();
+    let sel = Selection {
+        opens: Opens::Always,
+        empty: Empty::Scale,
+        floor: Floor::None,
+    };
+    assert_eq!(
+        sel.apply(&[0.], Some(&p)),
+        Err(qlm_block::cycle::SelectionError::OutOfRow {
+            outcome: 1,
+            width: 1
+        })
+    );
 }

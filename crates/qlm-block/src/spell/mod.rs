@@ -7,7 +7,7 @@
 //! - **Character n-gram** ([`CharNgram`]): interpolated Witten-Bell over character symbols and
 //!   an end-of-word symbol, with a begin-of-word context marker; its tables are data (counted
 //!   from word spellings by [`CharNgram::count`], or supplied).
-//! - **Spelling session** ([`SpellSession`]): word mode passes the base distribution through,
+//! - **Spelling step** ([`crate::compose::SpellStep`]): word mode passes the base distribution through,
 //!   with the unknown token's mass moved to SPELL; spelling mode gives the exact conditional of
 //!   the next symbol under a word-level mixture of a context-keyed copy memory of the spellings
 //!   seen in the document and the character n-gram.
@@ -20,7 +20,6 @@ pub mod kernel;
 mod ngram;
 mod text;
 
-pub use crate::compose::SpellSession;
 pub use ngram::CharNgram;
 /// The spelling read's parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]

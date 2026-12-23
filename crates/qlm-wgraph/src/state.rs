@@ -161,6 +161,8 @@ pub enum StateError {
     NoNode(NodeId),
     /// A weight that is not finite.
     Weight,
+    /// The requested positive depth has no current occurrence projection.
+    OccurrenceNotPrepared,
     /// A write that is not well formed (named), e.g. an item whose operands are not yet written.
     Malformed(&'static str),
 }

@@ -212,25 +212,19 @@ impl<'g> Path<'g> {
     pub fn sources(&self) -> &[Occurrence] {
         &self.order
     }
-    /// At most one comparison per witness per additional depth. Exact
-    /// dependency comparison handles rewrites, rollback and reused node IDs.
+    /// Read a prepared projection. A read cannot extend its own search
+    /// budget or silently replace stale support. At depth zero only the
+    /// validated source order is needed, with no comparisons.
     pub fn runs(self, depth: usize) -> Result<Runs<'g>, StateError> {
         let n = self.order.len();
         let depth = depth.min(n);
         let mut row = self.graph.read_relation(self.order)?;
         let stored = row.depth >= depth && n > 0 && row.spans.len() == n;
-        if row.spans.is_empty() {
-            row.spans.resize(n, Span::default());
+        if depth > 0 && !stored {
+            return Err(StateError::OccurrenceNotPrepared);
         }
-        if depth > row.depth {
-            let order = &row.order;
-            for (i, span) in row.spans.iter_mut().enumerate() {
-                span.extend(row.depth, depth.min(i), |k| {
-                    let (a, b) = (order[i - k], order[n - k]);
-                    (a.form.is_some() && a.form == b.form, a.boundary, b.boundary)
-                });
-            }
-            row.depth = depth;
+        if !stored {
+            row.spans.resize(n, Span::default());
         }
         Ok(Runs {
             graph: self.graph,
@@ -268,7 +262,7 @@ mod tests {
         let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
         g.set_state_budgets(crate::StateBudgets {
             max_nodes: 4,
-            max_edges: 2,
+            max_edges: 7,
             max_dense_values: 0,
         });
         let r = g.types.id("form");
@@ -297,6 +291,20 @@ mod tests {
             }
             previous = Some(t);
         }
+        assert!(matches!(
+            g.occurrences("form", 4, 5).unwrap().runs(2),
+            Err(StateError::OccurrenceNotPrepared)
+        ));
+        g.prepare_runs(
+            "form",
+            Demand {
+                width: 4,
+                input_width: 4,
+                limit: 5,
+                depth: 2,
+            },
+        )
+        .unwrap();
         let spans = |d| g.occurrences("form", 4, 5).unwrap().runs(d).unwrap();
         assert_eq!(spans(2).at(2).unwrap().1.forms, 2);
         assert_eq!(spans(0).at(2).unwrap().1.forms, 0);
@@ -341,6 +349,7 @@ mod tests {
             depth,
         };
         assert!(g.prepare_runs("form", demand(2)).unwrap());
+        assert!(g.occurrences("form", 4, 8).unwrap().runs(3).is_err());
         let row = get(&g, 2);
         assert_eq!(row.depth, 2);
         let anchor = t[7];
@@ -410,7 +419,7 @@ mod tests {
         assert_eq!(g.first_difference(&before, &|_| false), None);
         assert_eq!(g.mutation_revision(), before.mutation_revision());
         g.set_state_budgets(crate::StateBudgets {
-            max_edges: 2, // the witness and its source pin
+            max_edges: 2, // exactly the witness and its source pin
             ..budgets
         });
         assert!(g.prepare_runs("form", d).unwrap());

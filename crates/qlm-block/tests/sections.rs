@@ -547,27 +547,46 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
             mix.apply(&lp(h.len()), &pb, b, &h).unwrap()
         );
     }
-    let (sa, sb) = (want.slots.unwrap(), got.slots.unwrap());
-    let tabs = |s: &SlotSection| match &s.read {
-        SlotRead::Learned(t) => Some((**t).clone()),
-        _ => None,
-    };
-    let mut ra =
-        SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100, (4, IDENTITY)).unwrap();
-    let mut rb =
-        SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100, (4, IDENTITY)).unwrap();
-    for (i, &tok) in [2u32, 3, 5, END, 4, 3, 1, END, 2, 5, 3].iter().enumerate() {
-        assert_eq!(
-            ra.next_log_probs(&lp(i), &[2], Some(4)).unwrap(),
-            rb.next_log_probs(&lp(i), &[2], Some(4)).unwrap()
-        );
-        ra.push(tok, &[2]).unwrap();
-        rb.push(tok, &[2]).unwrap();
-        if tok == END {
-            ra.commit(Some(2), true, &[2]).unwrap();
-            rb.commit(Some(2), true, &[2]).unwrap();
+    // Isolate the real composition stage. Exercise both the declared
+    // section and its deserialised copy against frozen main distributions.
+    use sha2::{Digest, Sha256};
+    let m = Arc::new(bench_data::model(
+        bench_data::Sizes {
+            v: V,
+            ..bench_data::Sizes::SMALL
+        },
+        false,
+        21,
+    ));
+    let vocab = (0..V).map(|i| format!("w{i}")).collect::<Vec<_>>();
+    let slot_rows = |section: SlotSection, rules: Option<compose::SlotRulesConfig>| {
+        let c = compose::Composition::from_sections(
+            Sections {
+                slots: Some(section),
+                slot_rules: rules,
+                composition: vec![St::Slots],
+                ..Default::default()
+            },
+            &vocab,
+        )
+        .unwrap();
+        let mut s = c.session(m.clone(), Policy::Threshold, 100).unwrap();
+        let mut hash = Sha256::new();
+        for tok in [4u32, 3, 1, END, 4, 3, 5, END, 4, 1, END, 2, 5, 3] {
+            for p in s.next_log_probs().unwrap() {
+                hash.update(p.to_le_bytes());
+            }
+            s.push_unscored(tok).unwrap();
         }
-    }
+        assert!(!s.slot_entries().unwrap().unwrap().is_empty());
+        format!("{:x}", hash.finalize())
+    };
+    let original = slot_rows(want.slots.unwrap(), want.slot_rules);
+    assert_eq!(original, slot_rows(got.slots.unwrap(), got.slot_rules));
+    assert_eq!(
+        original,
+        "421f2c2cd547d654c5d14ac865513aacbb19e8bd40d53f9657f2c290f1d28582"
+    );
     // a policy description holds no reals
     let mut real = all(false);
     real.read_policy.as_mut().unwrap().description = json!({"x": 0.5});

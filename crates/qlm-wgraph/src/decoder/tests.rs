@@ -96,3 +96,66 @@ fn positions_without_one_feature_per_weight_are_refused() {
     let r = std::panic::catch_unwind(|| d.stats(&[0.5, 0.5], None, 64).ll);
     assert!(r.is_err());
 }
+
+#[test]
+fn decoder_iteration_bits() {
+    for nonneg in [false, true] {
+        let opt = FitOptions {
+            nonneg,
+            chunk: 7,
+            l2: 0.013,
+            ..FitOptions::default()
+        };
+        let (weights, log) =
+            toy().fit_bucket(0, &[0.5, 0.5], &opt, &AtomicBool::new(false), |_| {});
+        let actual: Vec<_> = weights
+            .into_iter()
+            .chain(
+                log.iter()
+                    .flat_map(|r| [r.ll_per_position, r.grad_norm, r.kkt, r.step]),
+            )
+            .map(f64::to_bits)
+            .collect();
+        // Every iteration and final weight at 8126ff61, before moving the solver.
+        let expected: &[u64] = if nonneg {
+            &[
+                0,
+                4584885904383877820,
+                13833299120010136883,
+                4594500282249342090,
+                4585925428558828685,
+                4607182418800017408,
+                13833296167805498138,
+                4594342326113891663,
+                4539948066046611853,
+                4607182418800017408,
+                13833296167803524222,
+                4594342205224209597,
+                4451411588795282227,
+                4607182418800017408,
+            ]
+        } else {
+            &[
+                13815527786038729898,
+                4582380771176385598,
+                13833472031547242613,
+                4599831021367301454,
+                4599831021367301454,
+                4607182418800017408,
+                13833262409701573947,
+                4573954189380642707,
+                4573954189380642707,
+                4607182418800017408,
+                13833262322681028602,
+                4532841341580333466,
+                4532841341580333466,
+                4607182418800017408,
+                13833262322680755000,
+                4450542796415172608,
+                4450542796415172608,
+                4607182418800017408,
+            ]
+        };
+        assert_eq!(actual, expected);
+    }
+}

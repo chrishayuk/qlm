@@ -1,4 +1,4 @@
-"""The open vocabulary (qlm.SpellVocab, qlm.CharNgram, qlm.SpellSession) on the real engine
+"""The open vocabulary (qlm.SpellVocab, qlm.CharNgram, composed spelling) on the real engine
 candidate and the real character n-gram, against the research implementation q-lm-arch
 v6/openvocab.py (spec ov-engine: λ 0.9, half 1e9, β 40, order 5, max_len 24, skip 1000):
 
@@ -9,7 +9,7 @@ v6/openvocab.py (spec ov-engine: λ 0.9, half 1e9, β 40, order 5, max_len 24, s
 3. greedy spellings after SPELL of every repeated out-of-vocabulary word;
 4. open-vocabulary bits per base token, throughput and table memory.
 
-    QLM_ARCH=../esoteric/q-lm-arch QEXP_LOG=- python python/tests/test_spell.py [--stories 60]
+    QLM_ARCH=../esoteric/q-lm-arch QEXP_LOG=- python python/tests/test_spell.py CKPT [--stories 60]
 """
 import argparse, collections, json, os, sys, time
 
@@ -17,15 +17,17 @@ import numpy as np
 import qlm
 
 A = os.path.abspath(os.environ.get("QLM_ARCH") or os.path.join(os.path.dirname(__file__), "..", "..", "..", "esoteric", "q-lm-arch"))
-sys.path.insert(0, os.path.join(A, "v6"))
-os.chdir(A)
-import openvocab as O  # noqa: E402
-
 ap = argparse.ArgumentParser()
+ap.add_argument("ckpt", help="complete ov-engine checkpoint with fitted base and spelling")
 ap.add_argument("--spec", default="docs/tables/explore/candidates/ov-engine.json")
 ap.add_argument("--stories", type=int, default=60)
 ap.add_argument("--out", default=None)
 args = ap.parse_args()
+checkpoint = os.path.abspath(args.ckpt)
+sys.path.insert(0, os.path.join(A, "v6"))
+os.chdir(A)
+import openvocab as O  # noqa: E402
+
 fails, report = [], {}
 
 
@@ -36,8 +38,9 @@ def check(ok, what):
 
 
 be = O.OVBackend(args.spec)
+candidate = qlm.load(checkpoint)
 base = be.inner
-voc = qlm.SpellVocab(be.V, be.unk, O.SYMS, len(O.CHARS))
+voc = candidate.sections.spell_vocab()
 assert voc.n_vocab == be.n_vocab and voc.spell_id == be.SPELL and voc.first_char_id == be.C0
 
 # 1. tables
@@ -45,12 +48,29 @@ freq = collections.Counter()
 for line in open(os.path.join(A, "data/ts/train.txt")):
     freq.update(w for w in line.lower().split() if w != "<unk>" and w.isalnum())
 words = [w for w, _ in freq.most_common()[be.skip:]]
+# The historical corpus counted one fallback symbol per unsupported
+# character *after* ranking the raw types. Keep all duplicates and their
+# original weight. The production codec must still refuse raw input.
+unsupported = {c for w in words for c in w if c not in O.SYMS}
+if unsupported:
+    try:
+        voc.spell(min(unsupported))
+    except qlm.block.UnsupportedCharacter:
+        check(True, "the native codec refuses unsupported raw text")
+    else:
+        check(False, "the native codec silently collapsed a character")
+    table = str.maketrans({c: O.FALLBACK for c in unsupported})
+    words = [w.translate(table) for w in words]
+    print(f"Historical training corpus includes {len(unsupported)} characters outside its alphabet")
 t0 = time.time(); ng = qlm.CharNgram.count(words, be.order, voc); t_count = time.time() - t0
 ref = be.ng
 got = ng.tables()
 same = set(got) == set(ref) and all(np.array_equal(got[k], ref[k]) for k in ref)
 check(same, f"character n-gram counted in Rust from {len(words)} word types equals the reference's tables ({len(ref)} contexts; {t_count * 1e3:.0f} ms)")
-ng_file = qlm.CharNgram.from_tables(be.order, voc, {k: np.asarray(v, np.float64) for k, v in ref.items()})
+ng_file = candidate.sections.char_ngram()
+stored = ng_file.tables()
+check(set(stored) == set(ref) and all(np.array_equal(stored[k], ref[k]) for k in ref),
+      "the checkpoint stores every historical n-gram count")
 rng = np.random.default_rng(3)
 worst = 0.0
 for _ in range(2000):
@@ -62,24 +82,13 @@ report["ngram"] = {"contexts": len(ref), "word_types": len(words), "equal": bool
                    "bytes_rust": ng.nbytes, "bytes_python_counts": int(sum(v.nbytes for v in ref.values()))}
 
 
-class RustSpell:
-    """The composition under test: the engine's story session below qlm.SpellSession."""
+stack = candidate.sections.composed()
+assert list(candidate.sections.composition) == ["spell"]
+assert stack.n_vocab == voc.n_vocab
 
-    def __init__(self, max_tokens):
-        self.s = base.session(max_tokens)
-        self.o = qlm.SpellSession(voc, ng, lam=be.lam, half=be.half, beta=be.beta, max_len=be.max_len, max_tokens=max_tokens)
 
-    def next_log_probs(self):
-        return self.o.next_log_probs(None if self.o.spelling else np.asarray(self.s.next_log_probs()))
-
-    def push_unscored(self, t):
-        t = int(t)  # the base distribution is needed only at SPELL (the query), if not already read here
-        b = self.o.push(t, np.asarray(self.s.next_log_probs()) if t == voc.spell_id and not self.o.spelling else None)
-        if b is not None:
-            self.s.push_unscored(b)
-
-    def push(self, t):
-        lp = float(self.next_log_probs()[t]); self.push_unscored(t); return lp
+def RustSpell(max_tokens):
+    return stack.session(candidate.engine, max_tokens)
 
 
 lines = open("data/ts/dev.txt").read().splitlines(); sid = [int(x) for x in open("data/ts/dev.txt.story")]
@@ -104,7 +113,7 @@ for t in texts:
             worst = np.inf
         else:
             worst = max(worst, float(np.abs(pa[fa] - pb[fb]).max()))
-        npos += 1; nspell += b.o.spelling
+        npos += 1; nspell += b.spelling
         a.push_unscored(x); b.push_unscored(x)
 check(worst < 1e-4, f"full distributions at {npos} positions of {len(texts)} documents ({nspell} in spelling mode): max |diff| {worst:.2e}")
 report["full"] = {"documents": len(texts), "positions": npos, "spelling_positions": nspell, "max_abs_diff": worst}

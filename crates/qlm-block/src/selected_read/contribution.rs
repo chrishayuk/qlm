@@ -3,7 +3,7 @@
 use super::condition::predicates_valid;
 use super::{Conditions, Predicate, ReadError, Real, Weighted};
 use crate::clause_read::Origin;
-use crate::cycle::selection::{ReadProposal, Reduction, Scale, Selection};
+use crate::cycle::selection::{Empty, Opens, ReadProposal, Reduction, Scale};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -133,8 +133,15 @@ impl Contribution {
         let terms = found.iter().map(|&(id, w)| (id as usize, w));
         let proposal =
             ReadProposal::ordered(self.weight, terms, Scale::Gate).map_err(ReadError::Selection)?;
-        Selection::POSITIVE
-            .scores(base.to_vec(), 1., proposal, Reduction::LogScore, |_, _| {})
+        Opens::Above(0.)
+            .selection(Empty::Skip)
+            .apply_ordered(
+                base.to_vec(),
+                1.,
+                proposal,
+                Reduction::LogScore,
+                |_, _, _| {},
+            )
             .ok_or(ReadError::Invalid("global normalization"))
     }
 }

@@ -2,6 +2,9 @@
 //! errors and limits. Parity with the research code: tests/quantity.rs.
 
 mod common;
+#[path = "common/slot_reference.rs"]
+mod slot_reference;
+use slot_reference::SlotMemory;
 
 use common::quantity::*;
 use qlm_alu::{Alu, AluOp, Limits, Value};
@@ -9,8 +12,7 @@ use qlm_block::compare::{equal, member, Item};
 use qlm_block::quantity::Record;
 use qlm_block::{
     derive, AnswerTable, Comparison, CountedGate, Derivation, DerivationPolicy, Expression,
-    GateParams, Operand, QuantityLexicon, QuantityState, QuestionStatus, SlotConfig, SlotMemory,
-    ValueRead, ValueReadSession,
+    GateParams, Operand, QuantityLexicon, QuantityState, QuestionStatus, SlotConfig,
 };
 use std::collections::HashMap;
 use std::ops::Range;
@@ -204,61 +206,6 @@ fn expression_says_integers_within_bounds() {
     assert!(e
         .distribution(&[(Value::ratio(1, 3).unwrap(), 1.0)])
         .is_empty());
-}
-
-#[test]
-fn value_read_contracts_and_errors() {
-    let (cfg, _) = session_fixture(&fixture());
-    let n = cfg.vocab.len();
-    let lp = lp_at(0, n);
-    let mut s = ValueReadSession::new(cfg.clone()).unwrap();
-    // no read, or a read below min_lam: the backend unchanged
-    assert_eq!(
-        s.next_log_probs(&lp, None, &ValueRead::default()).unwrap(),
-        lp
-    );
-    let weak = ValueRead {
-        lam: 0.05,
-        values: vec![("12".into(), 1.0)],
-    };
-    assert_eq!(s.next_log_probs(&lp, None, &weak).unwrap(), lp);
-    for text in ["99é", "-99é"] {
-        let invalid = ValueRead {
-            lam: 0.5,
-            values: vec![(text.into(), 1.)],
-        };
-        assert!(s
-            .next_log_probs(&lp, None, &invalid)
-            .unwrap_err()
-            .contains("outside spelling alphabet"));
-        assert!(s.push(cfg.vocab.spell_id(), &lp, &invalid).is_err());
-        assert!(!s.spelling());
-    }
-    // a read: the mixture is normalised, and puts the value's mass on its word
-    let r = ValueRead {
-        lam: 0.5,
-        values: vec![("12".into(), 0.5), ("999".into(), 0.5)],
-    };
-    let out = s.next_log_probs(&lp, None, &r).unwrap();
-    let z: f64 = out.iter().map(|x| x.exp()).sum();
-    assert!((z - 1.0).abs() < 1e-12);
-    let i12 = cfg.base_words["12"] as usize;
-    assert!((out[i12].exp() - (0.5 * lp[i12].exp() + 0.25)).abs() < 1e-12);
-    // the spelled value's posterior carries to its digits: after SPELL, "9" is most likely
-    s.push(cfg.vocab.spell_id(), &lp, &r).unwrap();
-    let out = s.next_log_probs(&lp, None, &r).unwrap();
-    let nine = cfg.vocab.first_char_id() as usize + cfg.vocab.symbol('9').unwrap();
-    assert!(out[nine].exp() > 0.4);
-    // errors: wrong length, a base token inside a spelled word, a token outside the vocabulary
-    assert!(s.next_log_probs(&lp[1..], None, &r).is_err());
-    assert!(s.push(3, &lp, &r).is_err());
-    assert!(s.push(n as u32, &lp, &r).is_err());
-    let mut bad = cfg.clone();
-    bad.post_mu = 1.5;
-    assert!(ValueReadSession::new(bad).is_err());
-    let mut bad = cfg.clone();
-    std::sync::Arc::make_mut(&mut bad.base_words).insert("x".into(), n as u32);
-    assert!(ValueReadSession::new(bad).is_err());
 }
 
 #[test]

@@ -6,9 +6,13 @@
 //!   the read's tables;
 //! - errors and limits.
 
+#[path = "common/slot_reference.rs"]
+mod slot_reference;
 use qlm_block::slots::{read::Key, Fact};
-use qlm_block::{ReadTables, SlotConfig, SlotMemory, SlotSession};
+use qlm_block::{ReadTables, SlotConfig};
 use serde_json::Value;
+use slot_reference::SlotMemory;
+use slot_reference::SlotReference;
 use std::collections::{BTreeMap, HashMap};
 
 /// The live versions each slot keeps: every write is a version, and the oldest unpinned one retires at the bound,
@@ -130,7 +134,7 @@ fn sessions_match_the_reference() {
         for (d, run) in c["runs"].as_array().unwrap().iter().enumerate() {
             let end = f["end"].as_u64().unwrap() as u32;
             let mut s =
-                SlotSession::new(cfg.clone(), tab.clone(), end, 10_000, (VERSIONS, IDENTITY))
+                SlotReference::new(cfg.clone(), tab.clone(), end, 10_000, (VERSIONS, IDENTITY))
                     .unwrap();
             for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
                 let focus = u32s(&st["focus"]);
@@ -311,7 +315,7 @@ fn session_carry_consume_and_read_key() {
     c.carry = true;
     c.consume = true;
     let end = 9;
-    let mut s = SlotSession::new(c, Some(tabs()), end, 100, (VERSIONS, IDENTITY)).unwrap();
+    let mut s = SlotReference::new(c, Some(tabs()), end, 100, (VERSIONS, IDENTITY)).unwrap();
     s.push(4, &[]).unwrap();
     s.push(end, &[]).unwrap();
     assert!(s.push(5, &[]).is_err(), "commit first");
@@ -339,7 +343,7 @@ fn session_carry_consume_and_read_key() {
 #[test]
 fn boost_is_log_linear() {
     let c = cfg(4);
-    let mut s = SlotSession::new(c, None, 3, 10, (VERSIONS, IDENTITY)).unwrap();
+    let mut s = SlotReference::new(c, None, 3, 10, (VERSIONS, IDENTITY)).unwrap();
     s.push(1, &[]).unwrap();
     s.push(3, &[]).unwrap();
     s.commit(Some(0), true, &[]).unwrap();
@@ -357,24 +361,24 @@ fn boost_is_log_linear() {
 fn errors_and_limits() {
     let mut c = cfg(5);
     c.value.pop();
-    assert!(SlotSession::new(c, None, 4, 10, (VERSIONS, IDENTITY)).is_err());
+    assert!(SlotReference::new(c, None, 4, 10, (VERSIONS, IDENTITY)).is_err());
     let mut c = cfg(5);
     c.recency = -1.0;
-    assert!(SlotSession::new(c, None, 4, 10, (VERSIONS, IDENTITY)).is_err());
+    assert!(SlotReference::new(c, None, 4, 10, (VERSIONS, IDENTITY)).is_err());
     assert!(
-        SlotSession::new(cfg(5), None, 5, 10, (VERSIONS, IDENTITY)).is_err(),
+        SlotReference::new(cfg(5), None, 5, 10, (VERSIONS, IDENTITY)).is_err(),
         "end outside"
     );
     let mut t = tabs();
     t.n.insert(vec![1], 1.0);
     assert!(
-        SlotSession::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err(),
+        SlotReference::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err(),
         "key length"
     );
     let mut t = tabs();
     t.lam.insert(vec![1, 1], 1.5);
     assert!(
-        SlotSession::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err(),
+        SlotReference::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err(),
         "λ outside [0, 1]"
     );
     let t = ReadTables {
@@ -382,8 +386,8 @@ fn errors_and_limits() {
         b: 0.0,
         ..tabs()
     };
-    assert!(SlotSession::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err());
-    let mut s = SlotSession::new(cfg(5), None, 4, 2, (VERSIONS, IDENTITY)).unwrap();
+    assert!(SlotReference::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err());
+    let mut s = SlotReference::new(cfg(5), None, 4, 2, (VERSIONS, IDENTITY)).unwrap();
     assert!(s.push(7, &[]).is_err(), "token outside");
     s.push(1, &[]).unwrap();
     s.push(2, &[]).unwrap();
@@ -444,8 +448,8 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
     assert!(small.commit(0, &[1, 2], &c).is_err());
 }
 
-/// In a composed session the slot memory writes into the document's working graph: one graph,
-/// shared. Other typed state in that graph (a Result node with edges) leaves the slots unchanged.
+/// Apply a caller-driven transition to a document with unrelated Result
+/// evidence. The composed session itself is covered by compose_sections.
 #[test]
 fn the_memory_shares_the_documents_graph() {
     use qlm_block::compose::Document;
@@ -476,17 +480,22 @@ fn the_memory_shares_the_documents_graph() {
     };
     let end = 3;
     let mut s =
-        SlotSession::on_graph(cfg(4), None, end, 10, (VERSIONS, IDENTITY), doc.shared()).unwrap();
+        SlotReference::on_graph(cfg(4), None, end, 10, (VERSIONS, IDENTITY), doc.shared()).unwrap();
     s.push(1, &[]).unwrap();
     s.push(end, &[]).unwrap();
     s.commit(Some(0), true, &[]).unwrap();
-    let mut alone = SlotSession::new(cfg(4), None, end, 10, (VERSIONS, IDENTITY)).unwrap();
+    let mut alone = SlotReference::new(cfg(4), None, end, 10, (VERSIONS, IDENTITY)).unwrap();
     alone.push(1, &[]).unwrap();
     alone.push(end, &[]).unwrap();
     alone.commit(Some(0), true, &[]).unwrap();
-    // the same memory as on its own graph
+    // Both paths exercise SlotView. Pin the forward and reverse facts
+    // independently so that a shared omission cannot pass by agreement.
+    let expected = vec![(0, vec![(1, 1, 1)]), (1, vec![(0, 0, 1)])];
+    for session in [&s, &alone] {
+        assert_eq!(state_of(session.memory()), expected);
+        assert_eq!(session.weights(&[0]), vec![(1, 1.)]);
+    }
     assert_eq!(s.memory(), alone.memory());
-    assert_eq!(s.weights(&[0]), alone.weights(&[0]));
     // and its entities are the document's nodes
     let g = doc.graph();
     assert_eq!(g.kind(other), Some(NodeKind::Result));

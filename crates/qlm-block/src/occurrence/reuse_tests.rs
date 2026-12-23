@@ -40,7 +40,7 @@ fn gated(gate: &[(Input, f64)], paths: &[(Path, f64)]) -> Reuse {
 fn document(ids: &[u32]) -> Document {
     let mut d = Document::new(StateBudgets {
         max_nodes: 64,
-        max_edges: 8,
+        max_edges: 20,
         max_dense_values: 0,
     });
     for &t in ids {
@@ -62,7 +62,22 @@ fn document(ids: &[u32]) -> Document {
             .unwrap();
         }
     }
+    if ids.len() <= 16 && ids.iter().all(|&t| t < WIDTH as u32) {
+        prepare(&mut d.graph_mut());
+    }
     d
+}
+fn prepare(g: &mut Graph) {
+    g.prepare_runs(
+        crate::lexical::FORM,
+        qlm_wgraph::occurrence::Demand {
+            width: WIDTH,
+            input_width: WIDTH,
+            limit: 16,
+            depth: 16,
+        },
+    )
+    .unwrap();
 }
 fn base() -> Vec<f64> {
     [0.1, 0.2, 0.05, 0.25, 0.3, 0.1_f64].map(f64::ln).to_vec()
@@ -134,7 +149,7 @@ fn the_gate_sees_the_position_and_no_word() {
 fn a_token_without_a_form_is_unresolved_whatever_its_word() {
     let mut d = Document::new(StateBudgets {
         max_nodes: 8,
-        max_edges: 8,
+        max_edges: 20,
         max_dense_values: 0,
     });
     d.push(1).unwrap();
@@ -264,10 +279,12 @@ fn detaching_the_only_use_of_a_word_makes_it_new_and_one_of_two_changes_only_its
     let before = p(&d);
     close(before[1], used(0.25) * 0.2 / 0.25);
     link_form(&mut d.graph_mut(), only, false).unwrap();
+    prepare(&mut d.graph_mut());
     let after = p(&d);
     close(after[1], (0.6 - used(0.05)) * 0.2 / 0.55);
     close(after[2], used(0.05));
     link_form(&mut d.graph_mut(), only, true).unwrap();
+    prepare(&mut d.graph_mut());
     assert_eq!(bits(&before), bits(&p(&d)), "undone");
 
     let d = document(&[1, 2, 1]);
@@ -276,6 +293,7 @@ fn detaching_the_only_use_of_a_word_makes_it_new_and_one_of_two_changes_only_its
     let before = p(&d);
     close(before[1], used(0.25) * 0.2 * e / (0.2 * e + 0.05));
     link_form(&mut d.graph_mut(), first, false).unwrap();
+    prepare(&mut d.graph_mut());
     let after = p(&d);
     close(after[1], used(0.25) * 0.2 / 0.25);
     close(after[0], before[0]);
@@ -427,12 +445,14 @@ fn detached_end_preserves_structure_but_breaks_a_form_match() {
     );
     assert!(!inspect(&d.graph(), 1).crosses_end());
     link_form(&mut d.graph_mut(), order[0], false).unwrap();
+    prepare(&mut d.graph_mut());
     let detached = inspect(&d.graph(), 2);
     assert_eq!(
         (detached.length, detached.forms, detached.within_sentence()),
         (2, 1, 1)
     );
     link_form(&mut d.graph_mut(), order[0], true).unwrap();
+    prepare(&mut d.graph_mut());
     assert_eq!(inspect(&d.graph(), 2), before);
 }
 
@@ -463,6 +483,7 @@ fn each_follower_survives_pooling_and_the_longer_witness_can_be_removed_and_repl
     assert_eq!((initial[2].1.length, initial[5].1.length), (2, 1));
     for i in [3, 2, 5] {
         link_form(&mut d.graph_mut(), order[i], false).unwrap();
+        prepare(&mut d.graph_mut());
         let after = snapshot(&d.graph());
         assert_eq!(after[i].0.token, order[i]);
         assert_eq!(after[i].0.form, None);
@@ -476,11 +497,13 @@ fn each_follower_survives_pooling_and_the_longer_witness_can_be_removed_and_repl
             assert_eq!(result.1, before.1);
         }
         link_form(&mut d.graph_mut(), order[i], true).unwrap();
+        prepare(&mut d.graph_mut());
         assert_eq!(score(&d.graph()), before);
         assert_eq!(snapshot(&d.graph()), initial);
     }
     assert_eq!(score(&document(&ids).graph()), before);
     link_form(&mut d.graph_mut(), order[1], false).unwrap();
+    prepare(&mut d.graph_mut());
     assert_eq!(snapshot(&d.graph())[2].1.length, 0);
     let after = score(&d.graph());
     assert!(f64::from_bits(after.1[2]) < f64::from_bits(before.1[2]));
@@ -499,6 +522,7 @@ fn a_changed_source_can_leave_the_distribution_unchanged_when_the_gate_is_closed
     let original = r.predict(&d.graph(), &base()).unwrap();
     let witness = before.candidates[2].run.witness.unwrap();
     link_form(&mut d.graph_mut(), witness, false).unwrap();
+    prepare(&mut d.graph_mut());
     let after = r.read(&d.graph(), &base()).unwrap();
     assert_ne!(before.candidates[2].run, after.candidates[2].run);
     assert_eq!(

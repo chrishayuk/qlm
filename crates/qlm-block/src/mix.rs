@@ -9,7 +9,7 @@
 //!   source floored the same way. λ may depend on the context through a [`Gate`].
 //!
 //! - **linear in probability:** q = (1 - λ) p_base + Σ additions, summed in probability and then logged, with an
-//!   explicit floor ([`linear_in_probability`]). The slot read, the copy read and the value read use it; its
+//!   explicit floor ([`crate::cycle::Selection::apply`]). The slot read, the copy read and the value read use it; its
 //!   numbers differ from the log-domain form in the last bits, which is why both are kept: each is what its
 //!   checkpoints were qualified with.
 //!
@@ -19,7 +19,7 @@
 //! Reference: `q-lm-arch/v6/ngram.py` (`_MixSession.next_log_probs`: the "loglin" branch and the
 //! gated linear branch).
 
-use crate::cycle::selection::{ReadProposal, Reduction, Scale, Selection};
+use crate::cycle::selection::{Empty, Opens, ReadProposal, Reduction, Scale};
 use qlm_wgraph::Graph;
 
 /// Which of the token ids `0..n` are on `g`'s Token nodes (every pushed token, of any origin, the opening and END
@@ -78,7 +78,7 @@ pub(crate) fn log_linear_recorded(
     k_base: f64,
     w: f64,
     floor: f64,
-    record: impl FnMut(f64, f64),
+    mut record: impl FnMut(f64, f64),
 ) -> Result<Vec<f64>, String> {
     check(base_lp, other_p, floor)?;
     if !(k_base.is_finite() && w.is_finite()) {
@@ -89,13 +89,14 @@ pub(crate) fn log_linear_recorded(
         .enumerate()
         .map(|(i, p)| (i, log_term(*p, floor)));
     let proposal = ReadProposal::ordered(w, terms, Scale::Gate).map_err(|e| e.to_string())?;
-    Selection::FULL
-        .scores(
+    Opens::Always
+        .selection(Empty::Scale)
+        .apply_ordered(
             base_lp.to_vec(),
             k_base,
             proposal,
             Reduction::LogScore,
-            record,
+            |_, x, y| record(x, y),
         )
         .ok_or_else(|| "the log-linear mixture has no mass".into())
 }
@@ -336,16 +337,14 @@ impl MaskTerm {
         let proposal =
             ReadProposal::ordered(gate, terms, Scale::Gate).map_err(|e| e.to_string())?;
         // An open all-false mask still normalises the parent.
-        Selection {
-            empty: crate::cycle::selection::Empty::Scale,
-            ..Selection::POSITIVE
-        }
-        .scores(lp.to_vec(), 1., proposal, Reduction::LogScore, |_, _| {})
-        .ok_or_else(|| "the mask term left no mass".into())
+        Opens::Above(0.)
+            .selection(Empty::Scale)
+            .apply_ordered(lp.to_vec(), 1., proposal, Reduction::LogScore, |_, _, _| {})
+            .ok_or_else(|| "the mask term left no mass".into())
     }
 }
 
-/// How [`linear_in_probability`] keeps a probability away from zero before taking its logarithm.
+/// How [`crate::cycle::Selection::apply`] keeps a probability away from zero before taking its logarithm.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Floor {
     /// None: `ln(p)` (a zero gives minus infinity).
@@ -354,21 +353,6 @@ pub enum Floor {
     Max(f64),
     /// `ln(p + t)`.
     Add(f64),
-}
-
-/// log q with q_i = (1 - λ) exp(base_lp_i), then each addition `(i, x)` added to q_i in the order given, then the
-/// floor. The caller computes each addition (its arithmetic is part of the model: λ q / s and λ (q / s) differ in
-/// the last bit). Panics if an addition's index is outside `base_lp`.
-pub fn linear_in_probability(
-    base_lp: &[f64],
-    lam: f64,
-    additions: impl IntoIterator<Item = (usize, f64)>,
-    floor: Floor,
-) -> Vec<f64> {
-    let base = base_lp.iter().map(|&l| (1.0 - lam) * l.exp()).collect();
-    Reduction::Mass(floor)
-        .apply(base, additions, None)
-        .expect("probability additions do not renormalise")
 }
 
 pub(crate) fn log_term(probability: f64, floor: f64) -> f64 {
