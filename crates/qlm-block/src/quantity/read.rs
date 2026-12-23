@@ -174,7 +174,7 @@ impl ValueReadSession {
             self.support_ids
                 .extend(p.weights().iter().map(|w| w.0 as u32));
         }
-        if let Some((r, _)) = self.value_proposal(&self.in_force(read))? {
+        if let Some((r, _)) = self.value_proposal(self.in_force(read))? {
             self.offer_support(&r);
         }
         Ok(())
@@ -194,7 +194,7 @@ impl ValueReadSession {
 
     /// The value read `r`'s proposal where it applies: its gate and its values' mass at the ids they begin with
     /// (None: no values, or the selection does not apply it). The one decision of whether the value read applies.
-    fn value_proposal(&self, r: &ValueRead) -> Result<Option<(ValueRead, ReadProposal)>, String> {
+    fn value_proposal(&self, r: ValueRead) -> Result<Option<(ValueRead, ReadProposal)>, String> {
         if r.values.is_empty() {
             return Ok(None);
         }
@@ -213,7 +213,7 @@ impl ValueReadSession {
                 }
             }
         }
-        Ok(Some((r.clone(), p)))
+        Ok(Some((r, p)))
     }
 
     /// What the value read `r` offers: the ids its values begin with (a base word, or the sign word) and the values
@@ -230,6 +230,26 @@ impl ValueReadSession {
             }
         }
     }
+
+    /// Restore the spelled prefix from the graph after selecting the word-start
+    /// read once. Its offered words still determine a hit at EOW even when
+    /// the posterior no longer contributes to the next character.
+    pub(crate) fn resume_spelling(
+        &mut self,
+        given: &ValueRead,
+        posterior: Option<f64>,
+        prefix: impl FnOnce() -> String,
+    ) -> Result<(), String> {
+        let (read, values, _) = self.spelled_values(given)?;
+        self.set_state(ValueReadState {
+            spell: Some(prefix()),
+            num: posterior.map(|w| (w, values)),
+            ..Default::default()
+        });
+        self.offer_support(&read);
+        Ok(())
+    }
+
     /// Takes the offered support of `other` (a session resumed at the word's start).
     pub fn take_support(&mut self, other: &ValueReadSession) {
         self.support_ids = other.support_ids.clone();
@@ -301,10 +321,11 @@ impl ValueReadSession {
     /// The read in force, its values kept only where the selection applies it ([`Self::value_proposal`]).
     fn read(&self, given: &ValueRead) -> Result<ValueRead, String> {
         let r = self.in_force(given);
-        Ok(match self.value_proposal(&r)? {
+        let lam = r.lam;
+        Ok(match self.value_proposal(r)? {
             Some((r, _)) => r,
             None => ValueRead {
-                lam: r.lam,
+                lam,
                 values: Vec::new(),
             },
         })
@@ -370,7 +391,7 @@ impl ValueReadSession {
         self.check(lp)?;
         let e = |e: crate::cycle::SelectionError| e.to_string();
         let Some(pre) = &self.spell else {
-            let offered = self.value_proposal(&self.in_force(read))?;
+            let offered = self.value_proposal(self.in_force(read))?;
             self.support_ids.clear();
             self.support_values.clear();
             let sel = self.selection();
@@ -486,3 +507,7 @@ impl ValueReadSession {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "read_resume_tests.rs"]
+mod resume_tests;

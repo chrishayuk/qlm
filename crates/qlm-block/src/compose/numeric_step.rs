@@ -390,24 +390,16 @@ impl NumericStep {
 
     /// The arithmetic resumed inside the spelled word at `goal`, with the read in force at its start.
     fn in_word(&self, g: &Graph, goal: NodeId, o: &Offer) -> Result<ValueReadSession, String> {
-        let mut at_start = self.kernel.clone();
-        at_start.set_state(ValueReadState {
+        let mut s = self.kernel.clone();
+        s.set_state(ValueReadState {
             cont: o.cont.clone(),
             ..Default::default()
         });
-        let (_, vals, _) = at_start.spelled_values(&o.given)?;
-        let mut s = self.kernel.clone();
-        s.set_state(ValueReadState {
-            spell: Some(self.spell.text(g, goal)),
-            num: one(g, goal, NUMERIC_POSTERIOR)
-                .filter(|w| *w >= 0.0)
-                .map(|w| (w, vals)),
-            ..Default::default()
-        });
-        // what the read offered at the word's start (a spelled value is compared with it at the word's end)
-        let mut support = at_start;
-        support.set_support(None, &o.given)?;
-        s.take_support(&support);
+        s.resume_spelling(
+            &o.given,
+            one(g, goal, NUMERIC_POSTERIOR).filter(|w| *w >= 0.0),
+            || self.spell.text(g, goal),
+        )?;
         Ok(s)
     }
 
