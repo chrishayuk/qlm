@@ -115,12 +115,16 @@ impl ReadTables {
 
     /// λ(key).
     pub fn lam(&self, key: &Key) -> f64 {
-        if let Some(&l) = self.lam.get(key) {
-            return l;
-        }
-        let n = self.n.get(key).copied().unwrap_or(0.0);
-        let hit = self.hit.get(key).copied().unwrap_or(0.0);
-        crate::select::rate(hit, n, self.a, self.b)
+        use crate::select::HitCounts;
+        HitCounts::estimate((self.a, self.b), self.lam.get(key).copied(), || {
+            (
+                HitCounts {
+                    total: self.n.get(key).copied().unwrap_or(0.),
+                    hits: self.hit.get(key).copied().unwrap_or(0.),
+                },
+                None,
+            )
+        })
     }
 
     /// The class counts used at (key, condition), with the fallback to no condition.
@@ -143,10 +147,8 @@ impl ReadTables {
         key: &Key,
         cond: Option<u32>,
     ) -> Result<Vec<f64>, SelectionError> {
-        match self.proposal(lp, weights, slot_of, key, cond)? {
-            Some(p) => Self::SELECTION.apply(lp, Some(&p)),
-            None => Ok(lp.to_vec()),
-        }
+        let p = self.proposal(lp, weights, slot_of, key, cond)?;
+        Self::SELECTION.apply(lp, p.as_ref())
     }
 
     pub(crate) fn proposal(

@@ -217,7 +217,6 @@ impl AddressTable {
                 None => return Ok(None),
             },
         };
-        let words: Vec<Option<&str>> = key.iter().map(|w| w.as_deref()).collect();
-        g.lam(&words).map(Some)
+        g.words(key.iter().map(Option::as_deref)).map(Some)
     }
 }

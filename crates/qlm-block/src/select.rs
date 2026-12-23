@@ -28,11 +28,119 @@ pub fn backoff(hits: f64, n: f64, s: f64, prior: f64) -> f64 {
     (hits + s * prior) / (n + s)
 }
 
+/// Evidence for one counted weight, in order from broad to specific.
+/// A recorded estimate (including zero) is authoritative. An unseen
+/// fine cell is still a cell with zero counts, not an absent level.
+#[derive(Clone, Copy)]
+pub(crate) struct HitCounts {
+    pub hits: f64,
+    pub total: f64,
+}
+
+impl HitCounts {
+    pub(crate) fn estimate(
+        prior: (f64, f64),
+        fixed: Option<f64>,
+        counts: impl FnOnce() -> (Self, Option<(Self, f64)>),
+    ) -> f64 {
+        fixed.unwrap_or_else(|| {
+            let (base, fine) = counts();
+            let mean = rate(base.hits, base.total, prior.0, prior.1);
+            fine.map_or(mean, |(cell, strength)| {
+                backoff(cell.hits, cell.total, strength, mean)
+            })
+        })
+    }
+}
+
+/// Logistic weight of a binary choice. Centre and scale in feature order
+/// before the dot product. Clipping applies after the intercept.
+pub(crate) fn logistic(
+    features: &[f64],
+    bias: f64,
+    coefficients: &[f64],
+    standardise: Option<(&[f64], &[f64])>,
+    clip: Option<f64>,
+) -> Result<f64, String> {
+    if features.len() != coefficients.len() {
+        return Err(format!(
+            "{} features for {} coefficients",
+            features.len(),
+            coefficients.len()
+        ));
+    }
+    if standardise.is_some_and(|(m, s)| m.len() != features.len() || s.len() != features.len()) {
+        return Err("gate standardisation width differs from feature count".into());
+    }
+    if clip.is_some_and(|b| b.is_nan() || b < 0.) {
+        return Err("invalid gate logit bound".into());
+    }
+    let mut sum = 0.;
+    for (i, (&x, &coefficient)) in features.iter().zip(coefficients).enumerate() {
+        let x = standardise.map_or(x, |(mean, scale)| (x - mean[i]) / scale[i]);
+        sum += x * coefficient;
+    }
+    let mut z = bias + sum;
+    if let Some(bound) = clip {
+        z = z.clamp(-bound, bound);
+    }
+    if !z.is_finite() {
+        return Err(format!("gate logit {z} is not finite"));
+    }
+    Ok(1.0 / (1.0 + (-z).exp()))
+}
+
 pub use qlm_wgraph::decay::{finite_nonneg, hop_weight, Decay};
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_and_backed_off_counts() {
+        let prior = (1., 4.);
+        assert_eq!(HitCounts::estimate(prior, Some(0.), || unreachable!()), 0.);
+        let unseen = HitCounts {
+            hits: 0.,
+            total: 0.,
+        };
+        let seen = HitCounts {
+            hits: 4.,
+            total: 7.,
+        };
+        assert_eq!(HitCounts::estimate(prior, None, || (unseen, None)), 1. / 5.);
+        for cell in [unseen, seen] {
+            let got = HitCounts::estimate(prior, None, || (seen, Some((cell, 1.7))));
+            assert_eq!(
+                got.to_bits(),
+                ((cell.hits + 1.7 * (5. / 12.)) / (cell.total + 1.7)).to_bits()
+            );
+        }
+    }
+
+    #[test]
+    fn logistic_arithmetic_and_limits() {
+        let xs = [0.7_f64, -0.3];
+        let coef = [2., 4.];
+        let norm = Some((&[0.5, 0.1][..], &[0.3, 0.4][..]));
+        for b in [-100., 0., 100.] {
+            let dot = (xs[0] - 0.5) / 0.3 * 2. + (xs[1] - 0.1) / 0.4 * 4.;
+            let z = (b + dot).clamp(-5., 5.);
+            assert_eq!(
+                logistic(&xs, b, &coef, norm, Some(5.)).unwrap(),
+                1. / (1. + (-z).exp())
+            );
+            let simple = b + (2. * xs[0] + 4. * xs[1]);
+            assert_eq!(
+                logistic(&xs, b, &coef, None, None).unwrap(),
+                1. / (1. + (-simple).exp())
+            );
+        }
+        assert!(logistic(&xs, 0., &[], None, None).is_err());
+        assert!(logistic(&xs, 0., &coef, Some((&[], &[])), None).is_err());
+        assert!(logistic(&xs, 0., &coef, None, Some(f64::NAN)).is_err());
+        assert!(logistic(&xs, f64::NAN, &coef, None, None).is_err());
+    }
 
     #[test]
     fn estimates() {

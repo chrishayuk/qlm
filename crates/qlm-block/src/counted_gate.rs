@@ -112,7 +112,7 @@ impl CountedGate {
             let ids = (k.iter())
                 .map(|w| w.map_or(Ok(NO_WORD), |w| g.intern(w)))
                 .collect::<Result<Vec<u32>, String>>()?;
-            let key = g.pack(&ids)?;
+            let key = g.pack(ids.into_iter())?;
             let c = coarse.entry(g.coarse_of(key)).or_default();
             c.0 += n;
             c.1 += h;
@@ -229,14 +229,15 @@ impl CountedGate {
     }
 
     /// Pack symbol ids, padded to the width with [`PAD`].
-    fn pack(&self, ids: &[u32]) -> Result<u64, String> {
+    fn pack(&self, ids: impl ExactSizeIterator<Item = u32>) -> Result<u64, String> {
         let (w, b) = (self.params.width, self.bits);
         if ids.len() > w {
             return Err(format!("a key of {} components for width {w}", ids.len()));
         }
+        let mut ids = ids.fuse();
         let mut k = 0u64;
-        for c in 0..w {
-            let s = ids.get(c).copied().unwrap_or(PAD) as u64;
+        for _ in 0..w {
+            let s = ids.next().unwrap_or(PAD) as u64;
             if b < 64 && s >> b != 0 {
                 return Err(format!("symbol {s} does not fit {b} bits"));
             }
@@ -266,31 +267,49 @@ impl CountedGate {
         }
     }
 
-    fn lam_packed(&self, key: Option<u64>, coarse: Option<u64>) -> f64 {
+    // A missing symbol invalidates every prefix containing it. Distinguish
+    // that from a known NO_WORD and from the padding of a short input.
+    fn estimate(&self, symbols: impl ExactSizeIterator<Item = Option<u32>>) -> Result<f64, String> {
+        let width = self.params.width;
+        let mut known = width;
+        let packed = self.pack(symbols.enumerate().map(|(i, id)| {
+            id.unwrap_or_else(|| {
+                known = known.min(i);
+                PAD
+            })
+        }))?;
+        let key = (known == width).then_some(packed);
+        let coarse = (known >= self.params.coarse_len).then(|| self.coarse_of(packed));
         let p = &self.params;
-        let (nc, hc) = coarse.map_or((0.0, 0.0), |c| self.coarse.get(c));
-        let lc = crate::select::rate(hc, nc, p.a, p.b);
-        let (n, h) = key.map_or((0.0, 0.0), |k| self.fine.get(k));
-        crate::select::backoff(h, n, p.s, lc)
+        let cell = |table: &Counts, id: Option<u64>| {
+            let (total, hits) = id.map_or((0., 0.), |k| table.get(k));
+            crate::select::HitCounts { total, hits }
+        };
+        Ok(crate::select::HitCounts::estimate((p.a, p.b), None, || {
+            (
+                cell(&self.coarse, coarse),
+                Some((cell(&self.fine, key), p.s)),
+            )
+        }))
     }
 
     /// λ of a key given as symbol ids (unseen keys back off to their coarse key, then to
     /// a / (a + b)). Errors only for a malformed key.
     pub fn lam_ids(&self, ids: &[u32]) -> Result<f64, String> {
-        let k = self.pack(ids)?;
-        Ok(self.lam_packed(Some(k), Some(self.coarse_of(k))))
+        self.estimate(ids.iter().copied().map(Some))
     }
 
     /// λ of a key given as words. A word outside the pool is in no counted key: the key is
     /// unseen, and so is its coarse key if the word is among the first `coarse_len`.
     pub fn lam(&self, key: &[Word<'_>]) -> Result<f64, String> {
-        let ids: Vec<Option<u32>> = key.iter().map(|w| self.symbol(*w)).collect();
-        let packed = self.pack(&ids.iter().map(|x| x.unwrap_or(PAD)).collect::<Vec<_>>())?;
-        let known = |c: &[Option<u32>]| c.iter().all(|x| x.is_some());
-        let fine = known(&ids).then_some(packed);
-        let head = &ids[..ids.len().min(self.params.coarse_len)];
-        let coarse = known(head).then(|| self.coarse_of(packed));
-        Ok(self.lam_packed(fine, coarse))
+        self.words(key.iter().copied())
+    }
+
+    pub(crate) fn words<'a>(
+        &self,
+        key: impl ExactSizeIterator<Item = Word<'a>>,
+    ) -> Result<f64, String> {
+        self.estimate(key.map(|w| self.symbol(w)))
     }
 
     /// Fine keys.
