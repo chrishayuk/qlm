@@ -46,14 +46,16 @@
 
 use crate::capability::{id, Id};
 use crate::contract::ContractId;
-use crate::graph::{Action, Control, Memory, Next, Operation, ProgramGraph, StepBound, WindowRegs};
+use crate::graph::{Action, Memory, Operation, ProgramGraph, StepBound, WindowRegs};
 use qlm_alu::{Alu, AluOp, BigInt, Value};
 use qlm_step::{record_bits, Budget, Instr, Machine, Operand, StepError, StepRecord, Target};
 use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Write};
 
 mod checked;
+mod control;
 use checked::Guard;
 pub use checked::{call_checked, call_checked_under, BitLimits, Receipt, Remembered};
+pub use control::follow;
 
 /// Steps executed, those inside calls at every depth included, against a limit. A call's own
 /// allowance bounds that call alone; this bounds the whole computation, whatever is nested in it.
@@ -148,19 +150,20 @@ fn compare(m: &Machine, op: AluOp, a: &Value, b: &Value) -> Option<bool> {
     }
 }
 
-/// The successor cell for the current state: 0 `<`, 1 `=`, 2 `>` (0 for `Always`).
-fn cell(m: &Machine, control: &Control, node: usize) -> Result<usize, ExecError> {
-    let Control::Compare { a, b, .. } = control else {
-        return Ok(0);
-    };
-    let x = m.store().reg(*a).map_err(ExecError::Read)?.clone();
-    let y = m.store().reg(*b).map_err(ExecError::Read)?.clone();
+fn compare_registers(
+    m: &Machine,
+    node: usize,
+    a: Reg,
+    b: Reg,
+) -> Result<std::cmp::Ordering, ExecError> {
+    let x = m.store().reg(a).map_err(ExecError::Read)?.clone();
+    let y = m.store().reg(b).map_err(ExecError::Read)?.clone();
     if compare(m, AluOp::Lt, &x, &y).ok_or(ExecError::Compare { node })? {
-        Ok(0)
+        Ok(std::cmp::Ordering::Less)
     } else if compare(m, AluOp::Eq, &x, &y).ok_or(ExecError::Compare { node })? {
-        Ok(1)
+        Ok(std::cmp::Ordering::Equal)
     } else {
-        Ok(2)
+        Ok(std::cmp::Ordering::Greater)
     }
 }
 
@@ -502,13 +505,7 @@ fn perform(
     marks: Option<&mut Vec<Mark>>,
     guard: Option<&mut Guard<'_>>,
 ) -> Result<(), ExecError> {
-    // a spent allowance refuses the action before it is counted as work, and before a call runs
-    let (allowed, action) = (m.budget().steps, &g.nodes[node].action);
-    if m.steps_used().saturating_add(action.steps()) > allowed {
-        return Err(ExecError::Step(StepError::BudgetExhausted {
-            steps: allowed,
-        }));
-    }
+    let action = &g.nodes[node].action;
     if !work.steps(action.steps()) {
         return Err(ExecError::Work);
     }
@@ -562,22 +559,22 @@ fn run_valid(
     mut marks: Option<&mut Vec<Mark>>,
     mut guard: Option<&mut Guard<'_>>,
 ) -> Result<(), ExecError> {
-    let mut at = 0;
-    loop {
-        perform(
-            machine,
-            graph,
-            at,
-            work,
-            marks.as_deref_mut(),
-            guard.as_deref_mut(),
-        )?;
-        let node = &graph.nodes[at];
-        let c = cell(machine, &node.control, at)?;
-        match node.cell(c) {
-            None => return Err(ExecError::NoRule { node: at }),
-            Some(Next::Halt) => return machine.step(&Instr::Halt).map_err(ExecError::Step),
-            Some(Next::Node(j)) => at = j,
-        }
-    }
+    follow(
+        graph,
+        machine.steps_used(),
+        machine.budget().steps,
+        machine,
+        |m, at, _| {
+            perform(
+                m,
+                graph,
+                at,
+                work,
+                marks.as_deref_mut(),
+                guard.as_deref_mut(),
+            )
+        },
+        compare_registers,
+    )?;
+    machine.step(&Instr::Halt).map_err(ExecError::Step)
 }
