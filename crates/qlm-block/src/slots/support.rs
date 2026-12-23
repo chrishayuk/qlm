@@ -115,9 +115,21 @@ pub(crate) fn focus_set(
                 use crate::cycle::selection::names::IDENTITY;
                 use crate::effects::state::names::STATE_OF;
                 if let (Some(of), Some(id)) = (g.types.get(STATE_OF), g.types.get(IDENTITY)) {
-                    if g.incoming_sources(t, of)
-                        .any(|v| relation(g, v) == Ok(RelationKey(id)))
-                    {
+                    // A valid owner cannot mask a malformed sibling revision.
+                    // Check all relations before classifying a detached head.
+                    let mut detached = false;
+                    for v in g.incoming_sources(t, of) {
+                        let key = relation(g, v).map_err(|error| {
+                            SlotWriteError::IdentityRead(
+                                crate::cycle::identity::IdentityReadError::History {
+                                    mention: t,
+                                    error,
+                                },
+                            )
+                        })?;
+                        detached |= key == RelationKey(id);
+                    }
+                    if detached {
                         return Ok(FocusSet::Detached);
                     }
                 }
@@ -146,10 +158,18 @@ pub(crate) fn read_scope(
 ) -> Result<ReadScope, SlotWriteError> {
     let sequence = g.token_sequence().map_err(SlotWriteError::Sequence)?;
     let mut sets = Vec::new();
+    let mut detached = false;
     for &w in focus {
-        if let FocusSet::Referents { mention, members } = focus_set(g, &sequence, w)? {
-            sets.push((mention, members));
+        match focus_set(g, &sequence, w)? {
+            FocusSet::Referents { mention, members } => sets.push((mention, members)),
+            FocusSet::Detached => detached = true,
+            FocusSet::Absent | FocusSet::Waiting => {}
         }
+    }
+    // Each start also excludes its referent from every other start's walk.
+    // A damaged start is harmless only when there is no walk.
+    if detached && !sets.is_empty() {
+        return Err(SlotWriteError::Dependency);
     }
     let count = (sets.iter()).try_fold(1usize, |n, s| n.checked_mul(s.1.len()));
     match count {

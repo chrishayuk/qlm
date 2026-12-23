@@ -183,12 +183,35 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
     assert_eq!(read(&g), [(4, 1.)]);
     assert!(excluded(&g).is_empty());
     assert_eq!(independent(&g), [(2, 1.)]);
+    // A start is also excluded from every other start's destinations.
+    // With both starts present, 5 must not offer the referent of 1.
+    let mixed = |g: &Graph, focus: &[u32]| SlotView::of(g).weights(focus, &cfg, &[], 1);
+    for words in [[1, 5], [5, 1]] {
+        assert_eq!(mixed(&g, &words), [(4, 1.)]);
+    }
     let mut sham = g.clone();
     let unrelated = sham.types.id("control");
     sham.add_edge(mention, unrelated, 1, 1.).unwrap();
     assert_eq!(sham.remove_edges(mention, unrelated).unwrap(), 1);
     assert_eq!(read(&sham), read(&g));
     assert_eq!(g.remove_edges(mention, rel).unwrap(), 1);
+    for words in [[1, 5], [5, 1]] {
+        assert!(mixed(&g, &words).is_empty(), "lost exclusion for {words:?}");
+    }
+    for raw in [-1, 65536] {
+        let mut bad = g.clone();
+        let field = bad
+            .types
+            .get(qlm_block::slots::versions::names::RELATION)
+            .unwrap();
+        bad.set_attr(head, field, qlm_alu::Value::int(raw)).unwrap();
+        assert!(
+            read(&bad).is_empty(),
+            "malformed history selected the namesake"
+        );
+        assert!(excluded(&bad).is_empty());
+        assert_eq!(independent(&bad), independent(&g));
+    }
     assert_eq!(SlotView::of(&g).candidates(1), [1]);
     assert_eq!(
         SlotView::of(&g).paths_from(1, &cfg, &[], 1).unwrap()[0].destination(),
@@ -201,7 +224,17 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
         lost.is_empty(),
         "namesake supplied an unrelated value: {lost:?}"
     );
+    // The damaged exclusion stays closed across an unrelated edit.
+    let other = g.types.id("control");
+    g.add_edge(mention, other, 1, 1.).unwrap();
+    assert!(excluded(&g).is_empty());
+    assert!(mixed(&g, &[5, 1]).is_empty());
+    assert_eq!(independent(&g), [(2, 1.)]);
+    g.remove_edges(mention, other).unwrap();
     g.add_edge(mention, rel, head, 1.).unwrap();
+    for words in [[1, 5], [5, 1]] {
+        assert_eq!(mixed(&g, &words), [(4, 1.)]);
+    }
     assert_eq!(read(&g), [(4, 1.)]);
     assert!(excluded(&g).is_empty());
     assert_eq!(independent(&g), [(2, 1.)]);

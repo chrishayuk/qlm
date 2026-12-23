@@ -388,7 +388,7 @@ a release timing change nor a bound on the entire operation.
 | Mixtures | 8 | 8 | None |
 | Copy or reuse | 5 | 5 | None |
 | Fitting | 6 | 5 | B4.3 |
-| Transitional | 10 | 9 | B5.4 |
+| Transitional | 10 | 9 (provisional) | B5.4 |
 
 [Guardian's recount of 7dbc9f35](https://github.com/chrishayuk/qlm/issues/322#issuecomment-7971230004)
 accepted B1.7 and B4.3. The [provisional review of 12f372ef](https://github.com/chrishayuk/qlm/pull/334#issuecomment-7973661794)
@@ -811,6 +811,13 @@ a dependency or forging one via this API is refused. This narrows the
 public Rust mutation contract. The graph still exposes other low-level
 construction methods. The protected occurrence projection remains a cache.
 
+An independent later assertion owns the current slot at its destination.
+Restating the same holder after that assertion advances the mention revision
+and makes the earlier effect historical. The later assertion does not depend
+on that mention, so it remains current. The restatement neither withdraws
+that head nor replays the old binding. A correction to a different holder
+still checks the new destination at the original observation time.
+
 The proposed change shares a single ordered scan across shadowed requests
 that precede one superseded writer. It keeps the ids of eligible preceding
 requests in the scan's scratch allowance. Each request still decodes its
@@ -876,8 +883,12 @@ The earlier head blocked namesake substitution on the focus. On the same
 fault it treated an exclusion as absent, so a read from Entity 5 could
 offer Entity 2 despite excluding a mention of 2. The checked scope now
 distinguishes a detached head from a genuinely absent key. A detached
-focus supplies no start. If a live start depends on a detached exclusion,
-the walk refuses with `Dependency`. The public convenience read returns
+focus supplies no start. Every start also excludes its referent from the
+other starts. A live start with a detached co-focus or explicit exclusion
+therefore refuses with `Dependency`, independent of word order. All surviving reverse links are
+checked before classifying the detached head. A malformed revision relation
+returns the identity history error regardless of the order of those links,
+before looking for an earlier mention or a matching label. The public convenience read returns
 an empty offer. An unrelated address remains readable. The first draft
 refused even when there was no start, aborting the identity-removal
 prediction in GRAPH-DEPENDENCE-001. The test still requires a complete
