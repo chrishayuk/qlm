@@ -67,3 +67,15 @@ def test_the_top_level_names_the_test_only_route():
 def test_only_the_named_harnesses_use_it():
     py = [p for p in (ROOT / "python").rglob("*.py") if ".venv" not in p.parts]
     assert py and users(py, allowed=HARNESSES) == []
+
+
+def test_retired_sessions_give_the_migration_at_both_import_paths():
+    import pytest
+    import qlm
+
+    for name in ("SlotSession", "SpellSession", "ValueReadSession"):
+        for module in (qlm, t):
+            with pytest.raises(AttributeError, match="retired") as exc:
+                getattr(module, name)
+            assert t.RETIRED[name] in str(exc.value)
+            assert name not in module.__all__
