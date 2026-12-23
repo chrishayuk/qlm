@@ -93,14 +93,20 @@ const STEPS: usize = 100;
 /// The table: each cell with at least `minimum` positions gets the strength in `[0, limit]` that minimises its
 /// objective plus `ridge·s²` (the ridge is on each cell's strength; the comparator's is on its coefficients, so the
 /// same number is not the same penalty); every other cell gets none.
-pub fn table(cells: &Cells, minimum: usize, ridge: f64, limit: f64) -> Vec<f64> {
+pub fn table(
+    cells: &Cells,
+    minimum: usize,
+    ridge: f64,
+    limit: f64,
+    cancel: &dyn Fn() -> bool,
+) -> Option<Vec<f64>> {
     (0..cells.points.len())
         .map(|k| {
             if cells.points[k].len() < minimum {
-                return 0.;
+                return Some(0.);
             }
             let slope = |s: f64| cells.value(k, s).1 + 2. * ridge * s;
-            crate::fit::native::scalar::convex(limit, STEPS, slope)
+            crate::fit::native::scalar::convex(limit, STEPS, slope, cancel)
         })
         .collect()
 }
@@ -229,16 +235,16 @@ mod tests {
         cells.add(1., (0..10).map(|_| point(1, 1.)));
         cells.add(1., (0..10).map(|_| point(2, 0.)));
         cells.add(1., (0..2).map(|_| point(3, 1.)));
-        let s = table(&cells, 5, 0., 8.);
+        let s = table(&cells, 5, 0., 8., &|| false).unwrap();
         assert_eq!(s[0], 0.);
         assert!(s[1] > 0. && s[1] <= 8.);
         assert!(cells.value(1, s[1]).1.abs() < 1e-9 || s[1] == 8.);
         assert_eq!(s[2], 0.);
         assert_eq!(s[3], 0.);
         // the ridge pulls toward none
-        assert!(table(&cells, 5, 1., 8.)[1] < s[1]);
+        assert!(table(&cells, 5, 1., 8., &|| false).unwrap()[1] < s[1]);
         // a bound that binds
-        assert_eq!(table(&cells, 5, 0., 0.01)[1], 0.01);
+        assert_eq!(table(&cells, 5, 0., 0.01, &|| false).unwrap()[1], 0.01);
     }
 
     fn strengths(l: &Linear, predicates: usize, limit: f64) -> Vec<f64> {
@@ -262,7 +268,7 @@ mod tests {
         cells.add(1., (0..50).map(|_| point(1, 1.)));
         cells.add(1., (0..50).map(|_| point(1, 0.5)));
         cells.add(1., (0..50).map(|_| point(0, 0.)));
-        let table = table(&cells, 1, 0., 8.);
+        let table = table(&cells, 1, 0., 8., &|| false).unwrap();
         assert_eq!(table[0], 0.);
         assert!(table[1] > 0.5 && table[1] < 8.);
         let l = linear(&cells, 1, 1, 0., 8., (200, 1e-10), &|| false).unwrap();
@@ -275,7 +281,7 @@ mod tests {
         assert_eq!(s[0], 0.);
         assert!((objective(&cells, 1, &s) - objective(&cells, 1, &table)).abs() < 1e-8);
         // a bound that binds: both stop at it
-        let bound = super::table(&cells, 1, 0., 0.05);
+        let bound = super::table(&cells, 1, 0., 0.05, &|| false).unwrap();
         let l = linear(&cells, 1, 1, 0., 0.05, (200, 1e-10), &|| false).unwrap();
         assert_eq!(bound[1], 0.05);
         assert_eq!(strengths(&l, 1, 0.05)[1], 0.05);

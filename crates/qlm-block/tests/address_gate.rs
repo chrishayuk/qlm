@@ -520,3 +520,173 @@ fn a_read_across_a_sign_word_keeps_its_weight() {
     let own = table.lam(&key, false).unwrap().unwrap();
     assert_ne!(own.to_bits(), after.value.lam.to_bits(), "{own}");
 }
+
+/// A live K table. Different counts make checking the actual weight
+/// independent of merely echoing a plausible key in the report.
+fn kinds(m: &Model, skip: bool) -> Composition {
+    let mut data = compositions(m).1.data().clone();
+    let w = Arc::make_mut(data.words.as_mut().unwrap());
+    w[id("how") as usize] = "4?5!".into();
+    w[id("many") as usize] = "both".into();
+    let numeric = data.numeric.as_mut().unwrap();
+    let lex = Arc::make_mut(&mut numeric.lexicon);
+    lex.number_words.insert("both".into(), Value::int(2));
+    if skip {
+        lex.not_in_question.insert("both".into());
+    }
+    let counts = CountedGate::from_counts(
+        &[],
+        [(vec![Some("number")], 10, 9), (vec![Some("word")], 10, 1)],
+        params(1),
+    )
+    .unwrap();
+    numeric.address = Some(
+        AddressTable::new(
+            vec!["K".into()],
+            vec![vec![]],
+            Arc::new(vec![0; m.v1()]),
+            Arc::new(counts),
+            None,
+            m.v1(),
+        )
+        .unwrap(),
+    );
+    Composition::new(config(m), data, m.v1()).unwrap()
+}
+
+#[test]
+fn lexical_kind_follows_the_graph_token_including_after_the_frame() {
+    use qlm_block::compose::edit_request::GraphEditRequest;
+    let m = model();
+    for skip in [false, true] {
+        let c = kinds(&m, skip);
+        let table = c.data().numeric.as_ref().unwrap().address.as_ref().unwrap();
+        let session = || {
+            c.session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+                .unwrap()
+        };
+        let check = |s: &mut ComposedSession<Arc<Model>>, expected: &str| {
+            let row = s
+                .next_log_probs()
+                .unwrap()
+                .iter()
+                .map(|x| x.to_bits())
+                .collect::<Vec<_>>();
+            let g = s.document().graph();
+            let n = *g.token_nodes().last().unwrap();
+            let key = table.key_of_row(g.dense(n, g.types.get(NUMERIC_READ_KEY).unwrap()).unwrap());
+            assert_eq!(key, vec![Some(expected.into())]);
+            let weight = g.dense(n, g.types.get(NUMERIC_READ).unwrap()).unwrap()[0];
+            assert_eq!(
+                weight.to_bits(),
+                table.lam(&key, false).unwrap().unwrap().to_bits()
+            );
+            drop(g);
+            assert_eq!(s.replay_difference().unwrap(), None);
+            (weight.to_bits(), row)
+        };
+        for (word, kind) in [
+            ("3", "number"),
+            ("how", "number"),
+            ("many", if skip { "word" } else { "number" }),
+            ("and", "word"),
+        ] {
+            for after in [false, true] {
+                let mut s = session();
+                if after {
+                    s.push_unscored(id("?")).unwrap();
+                }
+                s.push_unscored(id(word)).unwrap();
+                check(&mut s, kind);
+            }
+        }
+        // Losing the optional Form does not rewrite the observed Token.
+        let mut detached = session();
+        detached.push_unscored(id("3")).unwrap();
+        let token = detached.document().graph().token_nodes()[0];
+        detached
+            .apply_graph_edit(GraphEditRequest::FormLink {
+                token,
+                attached: false,
+            })
+            .unwrap();
+        let mut attached = session();
+        attached.push_unscored(id("3")).unwrap();
+        assert_eq!(
+            check(&mut detached, "number"),
+            check(&mut attached, "number")
+        );
+
+        // Inside the frame the same edit may create a new productive read.
+        // Such a transition cannot replace a differently shaped history.
+        let mut unaligned = session();
+        unaligned.push_unscored(id("and")).unwrap();
+        unaligned.push_unscored(m.end() as u32).unwrap();
+        let node = unaligned.document().graph().token_nodes()[0];
+        let before = (
+            unaligned.record(),
+            unaligned.document().graph().mutation_revision(),
+        );
+        assert!(matches!(
+            unaligned.apply_graph_edit(GraphEditRequest::TokenSet {
+                node,
+                token: id("3")
+            }),
+            Err(qlm_block::compose::edit_request::GraphEditError::Reconstruct(_))
+        ));
+        assert_eq!(
+            before,
+            (
+                unaligned.record(),
+                unaligned.document().graph().mutation_revision()
+            )
+        );
+        assert_eq!(unaligned.replay_difference().unwrap(), None);
+
+        let mut s = session();
+        for id in c.vocab().unwrap().spell("12").unwrap() {
+            s.push_unscored(id).unwrap();
+        }
+        check(&mut s, "spelled");
+        let mut s = session();
+        s.push_unscored(m.end() as u32).unwrap();
+        check(&mut s, "end");
+        let mut s = session();
+        // Outside the frame the edit changes the lexical key without
+        // creating a new operand and changing the count of read transitions.
+        s.push_unscored(id("?")).unwrap();
+        s.push_unscored(id("and")).unwrap();
+        let node = s.document().graph().token_nodes()[1];
+        let edit = GraphEditRequest::TokenSet {
+            node,
+            token: id("3"),
+        };
+        assert!(matches!(
+            s.apply_graph_edit(edit.clone()),
+            Err(qlm_block::compose::edit_request::GraphEditError::OpenSentence { .. })
+        ));
+        // Token edits reconstruct the read at the changed occurrence.
+        // Close the sentence first so the edit is legal.
+        s.push_unscored(m.end() as u32).unwrap();
+        let saved = |s: &ComposedSession<Arc<Model>>| {
+            let g = s.document().graph();
+            let n = g.token_nodes()[1];
+            (
+                table.key_of_row(g.dense(n, g.types.get(NUMERIC_READ_KEY).unwrap()).unwrap()),
+                g.dense(n, g.types.get(NUMERIC_READ).unwrap()).unwrap()[0].to_bits(),
+            )
+        };
+        let initial = saved(&s);
+        assert_eq!(initial.0, [Some("word".into())]);
+        s.apply_graph_edit(edit).unwrap();
+        let changed = saved(&s);
+        assert_eq!(changed.0, [Some("number".into())]);
+        assert_ne!(initial.1, changed.1);
+        let mut fresh = session();
+        fresh.push_unscored(id("?")).unwrap();
+        fresh.push_unscored(id("3")).unwrap();
+        fresh.push_unscored(m.end() as u32).unwrap();
+        assert_eq!(changed, saved(&fresh));
+        assert_eq!(check(&mut s, "end"), check(&mut fresh, "end"));
+    }
+}

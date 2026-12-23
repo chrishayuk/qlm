@@ -8,13 +8,13 @@
   },
   "qlm:python/bin/qlm_write_sections.py": {
    "recorded": "b2fcecb215140be55c4c8e0c5c4b8568df0b37a89f4b00ffd33b4617eab266a7",
-   "current": "e1435a51bf7877c02723d814b557c8edfb42e150e41ab9734c8a88e32fe3e505",
-   "reason": "The writer (engine side; recorded at 37da998). 8f47f7a: the engine's namespace moves (qlm.observe.file_sha256 for its own sha helper, qlm.learn.StoryRead / Interaction, qlm.block.write_sections / CheckpointSections). engine/review-infra: QLM_ARCH required (no default to a research worktree). The tables it writes and verifies are unchanged; it is not run by the parity suites."
+   "current": "8eb62a5a768e34a836ef3eaa0c19999618800c3c90e4e4b978214393c4756368",
+   "reason": "S1 and S2a only updated the provenance description and the post-write checks for max_versions and identity. This historical writer never runs in NR7 parity."
   },
   "qlm:python/research/arch_candidate.py": {
    "recorded": "f60c27bb89ce96a1cac8d620bfe05f2d7f32dbdf072ed1b9ea3f51d8b0eebe4b",
-   "current": "026d2df0dd8771b664965e9f77ba38c823c6089d1522c6c2cf4cd8ee9d8375ea",
-   "reason": "Engine side (recorded at 37da998). 8f47f7a: the transitional classes moved to qlm.transitional (Composition, QuantityLexicon, Comparison, AnswerTable, ExactMemory, SlotTables, SpellVocab, CharNgram); 11 lines, names only. test_compose_checkpoint compares the composition it builds with the checkpoint's, config for config."
+   "current": "b21150c0ee833b4c6ab2d7b7c6582444030d4cc754cb265ec14ba99b1ac4ed7c",
+   "reason": "The independent legacy comparison uses qlm.learn.ExactMemory, keeps its original comparison for status checks and declares 64 versions and one lexical entity per word. These are explicit bounds for the NR7 reference. Its masks, counts, gates and base weights are unchanged."
   },
   "qlm:python/research/arch_gates.py": {
    "recorded": "846aaf873afc25f18ffb7f911eea928f1a515f56aa5edb4e227df8403833a560",
@@ -23,8 +23,8 @@
   },
   "qlm:python/research/numop_policy.py": {
    "recorded": "29d1ef592ca8d200f330db5f916b9818ad1a465cacf7ddf0c2a5b25d151a5f1f",
-   "current": "8df1155f3ad5657cf8acff240c5ef07818931e54a5063aab5842f0e35d7dfb7b",
-   "reason": "Engine side. The recorded content is not in git: the checkpoint was written from an uncommitted tree (engine_revision 78680ea-dirty) and the file was committed in 37da998 with further edits. Since then 8f47f7a moved qlm.derive / register_read_policy to qlm.transitional (docstrings and register()), and engine/review-infra made QLM_ARCH required and added the sha256 check of numop.py in register(). The scorer (numop_policy, NAME, DESCRIPTION, params, factory) is the one the checkpoint's parity is tested against."
+   "current": "831a195dca62c078ce6be1a1fd73c54c49cd27895b0df798e2630cb830bf083d",
+   "reason": "Engine PY-08 replacement of 8df1155f3ad5657cf8acff240c5ef07818931e54a5063aab5842f0e35d7dfb7b. Removed the model registration and scoring factory. The isolated historical derivation reference retains the numop source hash check."
   },
   "docs/tables/explore/candidates/dv3-ro100k-engine.json": {
    "recorded": "ddca9149788a5936f4a468abba99119371339a4fcf09475224d48f98c55f2dde",

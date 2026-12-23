@@ -104,10 +104,8 @@ impl Position {
 
     /// The read's probability that the next word is one the document has used.
     pub fn reuse(&self, w: &Weights) -> f64 {
-        let Branches { members, others } = self.branches;
-        self.gate.as_ref().map_or(members, |x| {
-            (members + others) * log_shares(dot(&w.gate, x)).0.exp()
-        })
+        self.branches
+            .probability(self.gate.as_ref().map(|x| dot(&w.gate, x)))
     }
 
     /// The read's log-probability of the word that came.
@@ -115,16 +113,13 @@ impl Position {
         let Some(x) = self.decided() else {
             return self.target;
         };
-        let Branches { members, others } = self.branches;
-        let (used, new) = log_shares(dot(&w.gate, x));
-        let mass = (members + others).ln();
-        match self.hit {
-            Some(h) => {
-                let score = dot(&w.words, &self.candidates[h].values);
-                mass + used + self.target + score - self.masses(&w.words).1.ln()
-            }
-            None => mass + new + self.target - others.ln(),
-        }
+        let member = self.hit.map(|h| {
+            (
+                dot(&w.words, &self.candidates[h].values),
+                self.masses(&w.words).1,
+            )
+        });
+        self.branches.observed(dot(&w.gate, x), self.target, member)
     }
 
     /// Adds the gradient of this position's loss in `step` to `g`, and returns the loss.

@@ -21,6 +21,18 @@ fn bits(x: &[f64]) -> Vec<u64> {
     x.iter().map(|v| v.to_bits()).collect()
 }
 
+fn check_unresolved(g: &qlm_wgraph::Graph, expected: usize) {
+    use qlm_block::lexical::{cause, form_of, FormlessCause, Unresolved};
+    let tokens = g.token_sequence().unwrap();
+    assert_eq!(tokens.len(), expected);
+    assert_eq!(tokens.as_slice(), g.token_nodes());
+    for token in tokens {
+        assert_eq!(cause(g, token), Some(FormlessCause::NoTextPolicy));
+        assert_eq!(form_of(g, token), Err(Unresolved::NoForm(token)));
+    }
+    assert!(g.nodes_of(NodeKind::Form).is_empty());
+}
+
 fn graph_path(n: usize) -> ReadPath {
     ReadPath::Graph { max_tokens: n }
 }
@@ -123,6 +135,7 @@ fn token_nodes_carry_their_positions_and_rows() {
     let pos = g.types.get(POSITION).unwrap();
     assert_eq!(key, tg.key());
     assert_eq!(g.token_nodes().len(), seq.len() + 1);
+    check_unresolved(&g, seq.len() + 1);
     for (n, want) in [(s0, NodeKind::Sentence), (s1, NodeKind::Sentence)] {
         assert_eq!(g.kind(n), Some(want));
         assert_eq!(g.dense(n, key).unwrap(), m.address.vector(m.start()));
@@ -162,6 +175,7 @@ fn a_refused_token_changes_nothing() {
     let mut s = Session::on_path(&m, Policy::Threshold, graph_path(2)).unwrap();
     s.push(5);
     s.push_unscored(6);
+    let before = s.token_graph().unwrap().graph_ref().mutation_revision();
     let (z, r) = s.next_logits();
     assert_eq!(s.try_push(7), Err(StateError::Budget("max_tokens")));
     assert_eq!(
@@ -169,6 +183,11 @@ fn a_refused_token_changes_nothing() {
         Err(StateError::Budget("max_tokens"))
     );
     assert_eq!(&s.tokens()[..], &[5, 6]);
+    {
+        let tg = s.token_graph().unwrap().graph_ref();
+        check_unresolved(&tg, 2);
+        assert_eq!(tg.mutation_revision(), before);
+    }
     assert_eq!(s.history().len(), 2);
     assert_eq!(s.next_logits_uncached(), z);
     // a token out of range is refused the same way (an error, not a panic)
@@ -176,6 +195,11 @@ fn a_refused_token_changes_nothing() {
     assert_eq!(s.try_push(m.v + 1).map(|_| ()), out);
     assert_eq!(s.try_push_unscored(m.v + 1), out);
     assert_eq!(&s.tokens()[..], &[5, 6]);
+    {
+        let tg = s.token_graph().unwrap().graph_ref();
+        check_unresolved(&tg, 2);
+        assert_eq!(tg.mutation_revision(), before);
+    }
     assert_eq!(s.next_logits_uncached(), z);
     assert_eq!(s.next_logits().1, r);
     // the budgets cover a sentence node per token, and one more
@@ -467,6 +491,7 @@ fn story_sessions_are_equal_on_both_paths_across_sentences() {
         let tg = g.token_graph_ref().unwrap().graph();
         let tg = tg.borrow();
         assert_eq!(tg.token_nodes().len(), story.len());
+        check_unresolved(&tg, story.len());
         assert_eq!(tg.nodes_of(NodeKind::Sentence).len(), 6);
         // the story's limit bounds both; reset begins a new graph
         assert!(a.push(1).is_err() && g.push(1).is_err());

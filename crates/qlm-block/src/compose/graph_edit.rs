@@ -290,9 +290,13 @@ impl std::fmt::Display for HeldByOpenRead {
 pub enum MentionEditError {
     /// A read depends on the mention.
     Held(HeldByOpenRead),
+    Budget,
     /// A committed Result depends on the mention (over [`crate::cycle::selection::names::DEPENDENCY`]): it is
     /// authoritative, so a value edit that would make it stale is refused before any mutation.
-    Committed { mention: NodeId, result: NodeId },
+    Committed {
+        mention: NodeId,
+        result: NodeId,
+    },
     /// Whether the target is current could not be decided ([`crate::cycle::selection::EligibilityError`]).
     Eligibility(crate::cycle::selection::EligibilityError),
     /// Any other refusal of the mention edit itself (not a mention, not a number, a bad target, the budget): nothing
@@ -303,6 +307,7 @@ pub enum MentionEditError {
 impl std::fmt::Display for MentionEditError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            MentionEditError::Budget=>f.write_str("mention edit dependency budget"),
             MentionEditError::Held(h) => h.fmt(f),
             MentionEditError::Eligibility(e) => e.fmt(f),
             MentionEditError::Committed { mention, result } => write!(
@@ -384,43 +389,38 @@ pub fn set_mention_value(
     n: NodeId,
     v: Value,
 ) -> Result<GraphEdit, MentionEditError> {
+    set_value_charged(g, n, v, &mut |_| Ok(()))
+}
+type Charge<'a> = dyn FnMut(u64) -> Result<(), MentionEditError> + 'a;
+pub(super) fn set_value_charged(
+    g: &mut Graph,
+    n: NodeId,
+    v: Value,
+    charge: &mut Charge<'_>,
+) -> Result<GraphEdit, MentionEditError> {
     editable_mention(g, n)?;
     // a mention that is a Result is refused by the write itself (re-point it instead); for any other, a committed
     // Result computed from it refuses the edit before anything is written
     if crate::cycle::identity::targets(g, n).is_empty() {
-        if let Some(result) = committed_dependant(g, n) {
-            return Err(MentionEditError::Committed { mention: n, result });
-        }
+        protect_commitment(g, n, charge)?;
     }
     Ok(write_mention_value(g, n, v)?)
 }
 
-/// The first committed Result (in discovery order) that depends on node `n` over
-/// [`crate::cycle::selection::names::DEPENDENCY`]: derived from it, or from a mention that may be a Result derived
-/// from it. Each node is visited once.
-fn committed_dependant(g: &Graph, n: NodeId) -> Option<NodeId> {
-    use crate::cycle::selection::names;
-    let from = g.types.get(names::DERIVED_FROM)?;
-    let identity = g.types.get(names::IDENTITY);
-    let committed = g.types.get(names::COMMITTED);
-    let yes = Some(&Value::Bool(true));
-    let (mut seen, mut todo) = (std::collections::HashSet::new(), vec![n]);
-    while let Some(x) = todo.pop() {
-        if !seen.insert(x) {
-            continue;
-        }
-        if x != n
-            && g.kind(x) == Some(NodeKind::Result)
-            && committed.is_some_and(|c| g.attr(x, c) == yes)
-        {
-            return Some(x);
-        }
-        todo.extend(g.incoming(x, from));
-        if let Some(is) = identity {
-            todo.extend(g.incoming(x, is));
-        }
+/// Reasserting the same endpoint also changes the identity revision.
+/// Protect this use, never every other mention of its target.
+fn protect_commitment(
+    g: &Graph,
+    n: NodeId,
+    charge: &mut Charge<'_>,
+) -> Result<(), MentionEditError> {
+    let at = crate::cycle::identity::revision(g, n)
+        .map_err(|e| MentionEditError::Refused(e.to_string()))?
+        .unwrap_or(n);
+    match crate::cycle::selection::committed_dependant(g, at, charge)? {
+        Some(result) => Err(MentionEditError::Committed { mention: n, result }),
+        None => Ok(()),
     }
-    None
 }
 
 fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, String> {
@@ -536,8 +536,16 @@ fn derives_from(
 /// or is not held; a Result written after the mention (a
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
+    repoint_charged(g, n, to, &mut |_| Ok(()))
+}
+pub(super) fn repoint_charged(
+    g: &mut Graph,
+    n: NodeId,
+    to: NodeId,
+    charge: &mut Charge<'_>,
+) -> Result<GraphEdit, MentionEditError> {
     if is_slot_mention(g, n) {
-        return repoint_slot_mention(g, n, to);
+        return repoint_slot_mention(g, n, to, charge);
     }
     editable_mention(g, n)?;
     // a held Result that is history (computed from a version an edit has since superseded) is never a mention's identity;
@@ -550,23 +558,23 @@ pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Mentio
             "Result {to} is history: it was computed from a version an edit has since superseded"
         )));
     }
-    Ok(write_repoint(g, n, to)?)
+    validate_result_target(g, n, to)?;
+    replace_identity(g, n, to, charge)
 }
 
 /// Identifies the slot mention `n` (a Token whose identity set holds Entities) with the Entity `to` alone, an
 /// intervention replacing its whole set (C3, S2b): the same request as a quantity mention's re-point, with an Entity
-/// as its target. A binding waiting on the mention (`PendingRole::Binding`) stays waiting until the wake (D4, S2b-2).
+/// as its target. The enclosing session rechecks affected bindings before committing the edit.
 /// Refused while a read holds the mention, and for a target that is not an Entity; nothing is written then.
 fn repoint_slot_mention(
     g: &mut Graph,
     n: NodeId,
     to: NodeId,
+    charge: &mut Charge<'_>,
 ) -> Result<GraphEdit, MentionEditError> {
     if let Some(h) = held_by_open_read(g, n) {
         return Err(MentionEditError::Held(h));
     }
-    let set = crate::cycle::identity::candidates(g, n)
-        .map_err(|e| MentionEditError::Refused(e.to_string()))?;
     match g.kind(to) {
         Some(NodeKind::Entity) => {}
         other => {
@@ -575,6 +583,20 @@ fn repoint_slot_mention(
         )))
         }
     }
+    replace_identity(g, n, to, charge)
+}
+
+// Slot and quantity edits validate their own target type first. Both
+// protect the same dependency closure before making an identity write.
+fn replace_identity(
+    g: &mut Graph,
+    n: NodeId,
+    to: NodeId,
+    charge: &mut Charge<'_>,
+) -> Result<GraphEdit, MentionEditError> {
+    protect_commitment(g, n, charge)?;
+    let set = crate::cycle::identity::candidates(g, n)
+        .map_err(|e| MentionEditError::Refused(e.to_string()))?;
     let from = match set.as_slice() {
         [one] => Some(one.node),
         _ => None,
@@ -605,7 +627,7 @@ fn is_slot_mention(g: &Graph, n: NodeId) -> bool {
         })
 }
 
-fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, String> {
+fn validate_result_target(g: &Graph, n: NodeId, to: NodeId) -> Result<(), String> {
     let (_, q) = mention(g, n)?;
     let kind = g.kind(to).ok_or_else(|| format!("no node {to}"))?;
     if kind != NodeKind::Result {
@@ -627,28 +649,7 @@ fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Stri
             "Result {to} is derived from mention {n}: the re-point would make a cycle"
         ));
     }
-    // the identity replaced: the Result the mention was when resolved; an unresolved set (D2) is replaced whole by
-    // the one Result named, and recorded as none (no single Result was the mention)
-    let from = match crate::cycle::identity::targets(g, n).as_slice() {
-        [one] => Some(*one),
-        _ => None,
-    };
-    // one identity write replaces the whole set by the one Result named, an intervention (checked, budget included,
-    // before anything is written)
-    let set = crate::cycle::GraphWrite::Identity {
-        mention: crate::cycle::Place::Node(n),
-        candidates: vec![(
-            crate::cycle::Place::Node(to),
-            1.0,
-            crate::cycle::IdentityReason::Intervention,
-        )],
-    };
-    crate::cycle::apply_writes(g, None, &[set]).map_err(|e| e.to_string())?;
-    Ok(GraphEdit::Repoint {
-        mention: n,
-        from,
-        to,
-    })
+    Ok(())
 }
 
 /// A mention for a caller: its node, the Token that says it, its value (absent only for a malformed mention, which

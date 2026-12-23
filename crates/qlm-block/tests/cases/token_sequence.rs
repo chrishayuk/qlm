@@ -186,3 +186,56 @@ fn settlement_cannot_forge_or_clear_sequence() {
         }
     }
 }
+
+#[test]
+fn documents_and_stories_record_one_reason_per_unresolved_occurrence() {
+    use qlm_block::compose::Document;
+    use qlm_wgraph::{Mode, StateBudgets};
+    let m = bench_data::model(Sizes::SMALL, false, 21);
+    let stream = [2, 2, m.end(), 2, m.end()];
+    let max_tokens = stream.len();
+    let budgets = StateBudgets {
+        max_nodes: 0,
+        max_edges: 1,
+        max_dense_values: 0,
+    };
+    let mut doc = Document::new(budgets);
+    let graph = token_graph::model_graph(
+        &m,
+        token_graph::budgets(max_tokens, token_graph::row_width(&m)),
+    );
+    let mut accepted = Document::with_token_nodes(graph.clone());
+    let mut story = StorySession::on_graph(
+        &m,
+        Policy::Threshold,
+        StoryLimits { max_tokens },
+        graph.clone(),
+    )
+    .unwrap();
+    for (i, tok) in stream.into_iter().enumerate() {
+        doc.push(tok as u32).unwrap();
+        if i % 2 == 0 {
+            story.push_unscored_from(tok, Mode::Observed).unwrap();
+        } else {
+            story.push_from(tok, Mode::Statistical).unwrap();
+        }
+        let before = graph.borrow().mutation_revision();
+        accepted.push(tok as u32).unwrap();
+        assert_eq!(graph.borrow().mutation_revision(), before);
+        assert_eq!(accepted.tokens(), doc.tokens());
+        check_unresolved(&doc.graph(), i + 1);
+        check_unresolved(&graph.borrow(), i + 1);
+    }
+    let mut replay = Document::new(budgets);
+    for id in doc.tokens() {
+        replay.push(id).unwrap();
+    }
+    assert_eq!(
+        doc.graph().first_difference(&replay.graph(), &|_| false),
+        None
+    );
+    assert_eq!(
+        doc.graph().mutation_revision(),
+        replay.graph().mutation_revision()
+    );
+}

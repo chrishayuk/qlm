@@ -26,7 +26,8 @@ states, every skipped check with its reason, and the groups excluded. A suite th
 (no ok/FAIL count, no "PASS n failures", no pytest summary) fails: exit 0 alone is not evidence that its checks ran.
 
 Environment: QLM_RESEARCH (default ../esoteric/q-lm), QLM_ARCH (../esoteric/q-lm-arch), QLM_BENCH (../qlm-bench),
-QUALIFY_REF_CKPT and QUALIFY_NR7_CKPT (the frozen reference checkpoints), QUALIFY_BASE_REF (default origin/main),
+QUALIFY_REF_CKPT and QUALIFY_NR7_CKPT (the frozen reference checkpoints), QUALIFY_NR7_ARCHIVE
+(the engine-readiness-2026-12-12 archive with r17 and selfcontained-15facb9), QUALIFY_BASE_REF (default origin/main),
 QUALIFY_BASE_DIR (the base worktree; default a fresh directory TMPDIR/qlm-qualify-base-PID, created by the harness
 and removed afterwards unless QUALIFY_KEEP_BASE=1; an existing QUALIFY_BASE_DIR is refused unless QUALIFY_REUSE_BASE=1,
 and a reused one must already be a clean checkout of the base ref: it is never checked out, changed or removed),
@@ -51,6 +52,9 @@ B = env_path("QLM_BENCH", os.path.join(PARENT, "qlm-bench"))
 SAFE = os.path.join(A, "safekeep", "2026-12-08")
 REF_CKPT = env_path("QUALIFY_REF_CKPT", os.path.join(SAFE, "q-lm-ckpt", "ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xLR"))
 NR7_CKPT = env_path("QUALIFY_NR7_CKPT", os.path.join(SAFE, "native-nr7", "nr7-em"))
+NR7_ARCHIVE = env_path("QUALIFY_NR7_ARCHIVE", os.path.join(
+    PARENT, "qlm-archive", "experiments", "engine-readiness-2026-12-12"))
+NR7_NATIVE = None
 BASE_REF = os.environ.get("QUALIFY_BASE_REF", "origin/main")
 # the base worktree: by default a fresh directory of this run's own (never an existing worktree; see base_worktree)
 BASE_DIR = env_path("QUALIFY_BASE_DIR", os.path.join(tempfile.gettempdir(), f"qlm-qualify-base-{os.getpid()}"))
@@ -308,29 +312,21 @@ def make_commands(target, extra):
     return [l for l in p.stdout.splitlines() if l.strip() and "maturin develop" not in l]
 
 
-def tree_digest(path):
-    h = {}
-    for d, _, fs in os.walk(path):
-        for f in fs:
-            p = os.path.join(d, f)
-            with open(p, "rb") as fh:
-                h[os.path.relpath(p, path)] = hashlib.sha256(fh.read()).hexdigest()
-    return h
-
-
-def copy_reference(src, dst):
-    """test_compose_checkpoint's isolated run denies reads under the research tree (the parent of QLM_ARCH), where the
-    frozen reference lives; it runs against a byte-identical copy outside it (verified here)."""
-    if not os.path.isfile(os.path.join(src, "manifest.json")):
+def nr7_fixtures():
+    """Pin both sources and the historical templates in Rust. Never score a policy-only checkpoint."""
+    global NR7_NATIVE
+    folder = tempfile.mkdtemp(prefix="nr7-", dir=OUT)
+    output = os.path.join(folder, "fixtures")
+    declaration = os.path.join(NR7_ARCHIVE, "r17", "templates.json")
+    reference = os.path.join(NR7_ARCHIVE, "selfcontained-15facb9", "ckpt")
+    cmd = shlex.join(["cargo", "run", "--locked", "--release", "-p", "qlm-block",
+                      "--example", "nr7_fixture", "--", NR7_CKPT, declaration, reference, output])
+    rec = check("pinned nr7-em template and independent reference", "parity", cmd,
+                needs=[(NR7_CKPT, "manifest.json"), (reference, "manifest.json"), (NR7_ARCHIVE, "r17/templates.json")])
+    if rec["status"] != "pass":
         return None
-    t0 = now()
-    shutil.rmtree(dst, ignore_errors=True)
-    shutil.copytree(src, dst)
-    a, b = tree_digest(src), tree_digest(dst)
-    ok = a == b
-    add("copy of the frozen nr7-em reference (outside the sandboxed research tree)", "parity", f"cp -R {src} {dst}",
-        "pass" if ok else "fail", now() - t0, {"files": len(a), "identical": ok}, None if ok else "the copy differs")
-    return dst if ok else None
+    NR7_NATIVE = os.path.join(output, "native")
+    return output
 
 
 def suites_of(cmd):
@@ -340,8 +336,14 @@ def suites_of(cmd):
 def g_parity_and_suites(built):
     unbuilt = None if built else "the Python extension did not build"
     sections_out = os.path.join(OUT, "ckpt", "ov-st-mix4em")
-    nr7 = copy_reference(NR7_CKPT, os.path.join(OUT, "ckpt", "nr7-em-reference"))
-    extra = [f"QLM_HOME_TEST={CACHE}", f"NR7_OUT={nr7 or NR7_CKPT}", f"SECTIONS_OUT={sections_out}", f"RESEARCH={R}", f"ARCH={A}"]
+    fixtures = nr7_fixtures() if built else None
+    nr7 = NR7_NATIVE if fixtures else None
+    extra = [f"QLM_HOME_TEST={CACHE}", f"NR7_OUT={fixtures or NR7_CKPT}", f"SECTIONS_OUT={sections_out}", f"RESEARCH={R}", f"ARCH={A}"]
+    if fixtures:
+        # Command-line Make variables take priority over an inherited
+        # QLM_NR7_NATIVE from another worktree.
+        extra.extend([f"QLM_NR7_NATIVE={NR7_NATIVE}",
+                      f"QLM_NR7_REFERENCE={os.path.join(fixtures, 'reference')}"])
     covered = set()
     for target in PARITY_TARGETS:
         reason = unbuilt
@@ -363,7 +365,14 @@ def g_parity_and_suites(built):
             name = ("parity-checkpoint: native nr7-em vs frozen reference" if target == "parity-checkpoint"
                     else f"{target}: {' + '.join(suites)}")
             needs = [n for x in suites for n in NEEDS.get(x, [])] + needs_extra
-            r = check(name, "python" if target.startswith("test-py") else "parity", c, env=suite_env(), needs=needs,
+            env = suite_env()
+            if {"test_compose_nr7.py", "test_compose_checkpoint.py"}.intersection(suites):
+                if fixtures:
+                    env["QLM_NR7_NATIVE"] = NR7_NATIVE
+                    env["QLM_NR7_REFERENCE"] = os.path.join(fixtures, "reference")
+                else:
+                    reason = reason or "no verified Rust nr7-em parity fixtures"
+            r = check(name, "python" if target.startswith("test-py") else "parity", c, env=env, needs=needs,
                       after_fail=reason, parse=parse_suite)
             if target == "parity-checkpoint" and r["status"] == "pass" and r["numbers"].get("failures") != 0:
                 r["status"], r["reason"] = "fail", "no 'PASS 0 failures' verdict"
@@ -633,7 +642,7 @@ def report(started, rev, dirty, excluded_groups=()):
                "finished": datetime.datetime.now().isoformat(timespec="seconds"), "base_ref": BASE_REF,
                "counts": counts, "qualified": qualified, "coverage": cov,
                "waivers": {k: {"reason": v, "used": k in used} for k, v in WAIVERS.items()}, "checks": RECORDS,
-               "paths": {"research": R, "arch": A, "bench": B, "ref_ckpt": REF_CKPT, "nr7_ckpt": NR7_CKPT}}
+               "paths": {"research": R, "arch": A, "bench": B, "ref_ckpt": REF_CKPT, "nr7_ckpt": NR7_CKPT, "nr7_native": NR7_NATIVE}}
     with open(os.path.join(OUT, "summary.json"), "w") as f:
         json.dump(summary, f, indent=1)
     print(f"\n## Qualification of {rev[:12]}{' (dirty)' if dirty else ''}: "

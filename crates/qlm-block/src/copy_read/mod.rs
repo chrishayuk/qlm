@@ -27,7 +27,7 @@ pub(crate) mod compute;
 mod operator;
 mod params;
 
-pub use compute::{address, mix, project, read, settle, Reading};
+pub use compute::{address, mix, project, settle, Reading};
 pub use operator::{CopyRead, COPY_READ_SEMANTICS};
 pub use params::{CopyParams, FITTED_BEFORE_RECORDED, FIXED_FEATURES};
 

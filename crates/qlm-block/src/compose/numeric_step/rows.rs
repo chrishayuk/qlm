@@ -188,23 +188,19 @@ impl NumericStep {
             .map(|terms| Some((goal, terms)))
     }
 
-    /// The base vocabulary's word of id `y` (None for END and ids beyond the base).
-    pub(crate) fn base_word(&self, y: u32) -> Option<String> {
-        (y != self.end).then(|| self.words.get(y as usize).cloned())?
-    }
-
-    /// Whether `word` is a number, as the frame's record reader reads one (the lexicon's data): the one segment
-    /// parser over the word's tokens, as a frame of one segment.
-    pub(crate) fn is_number(&self, word: &str) -> Result<bool, String> {
-        use crate::quantity::mention::{frame_records, parse_segment, FrameSegment};
-        let tokens = self.cfg.tokens.split(word);
-        let lex = &self.data.lexicon;
-        let mentions = parse_segment(&tokens, lex, &self.alu)?;
-        let one = [FrameSegment {
-            tokens: &tokens,
-            mentions: &mentions,
-        }];
-        Ok(!frame_records(&one, lex).is_empty())
+    /// Diagnostic filtering of a future target. A completed spelling
+    /// has no base row. No predictive feature reads the target.
+    pub(crate) fn target_number(&self, y: u32, spelling: Option<&str>) -> Result<bool, String> {
+        if let Some(word) = spelling {
+            let tokens = self.cfg.tokens.split(word);
+            let mentions =
+                crate::quantity::mention::parse_segment(&tokens, &self.data.lexicon, &self.alu)?;
+            return Ok(mentions.iter().any(|m| m.in_frame(true)));
+        }
+        if y == self.end || y as usize >= self.base_words() {
+            return Ok(false);
+        }
+        self.vocabulary.number(y as usize)
     }
 
     /// The row of the word start after the newest Token for target `y`, given the distribution below the reads

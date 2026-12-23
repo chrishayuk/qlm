@@ -9,42 +9,198 @@
 //!
 //! A fixed branch retains its original mass. A learned choice redistributes
 //! mass between branches. Both normalise members with the same weighted read.
-use super::log_linear;
 use super::SelectionError;
 
-fn within(row: &[f64], members: &[(usize, f64)], mass: Option<f64>) -> Option<(f64, Vec<f64>)> {
-    let held: Vec<_> = members
-        .iter()
-        .map(|m| row.get(m.0).copied())
-        .collect::<Option<_>>()?;
-    let mass = mass.unwrap_or_else(|| qlm_wgraph::linalg::logsumexp(&held));
-    let terms = members.iter().map(|m| m.1).enumerate();
-    Some((mass, log_linear(held, 1., 1., terms, |_, _| {})?))
+use super::Selection;
+use qlm_wgraph::linalg::LogTotal;
+
+impl Selection {
+    /// Score one set of outcomes with log evidence. By default the
+    /// set retains its mass. Supplying (log odds, protected outcomes)
+    /// allocates the unprotected mass between the set and its complement.
+    /// The complement keeps its relative odds. The partition and its
+    /// mass always come from the same row as the evidence is applied to.
+    pub fn redistribute(
+        base: &[f64],
+        scores: &[(usize, f64)],
+        gate: Option<(f64, &[usize])>,
+    ) -> Result<Vec<f64>, SelectionError> {
+        let (odds, kept) = gate.unzip();
+        Self::partition(Self::support(base, scores.iter().copied(), kept)?, odds)
+    }
+
+    /// Capture one ordered support on this exact row. Without a complement
+    /// all outcomes outside the support are protected. Otherwise only the
+    /// specified ids are protected, including when that list is empty.
+    pub(crate) fn support<'a>(
+        base: &'a [f64],
+        scores: impl Iterator<Item = (usize, f64)>,
+        kept: Option<&[usize]>,
+    ) -> Result<Partition<'a>, SelectionError> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut offers = Vec::with_capacity(scores.size_hint().0.min(base.len()));
+        for (i, score) in scores {
+            if !seen.insert(i) {
+                return Err(SelectionError::Duplicate { outcome: i });
+            }
+            if let Some(ids) = &kept {
+                if i >= base.len() {
+                    return Err(SelectionError::OutOfRow {
+                        outcome: i,
+                        width: base.len(),
+                    });
+                }
+                if ids.contains(&i) || offers.last().is_some_and(|&(last, _)| last > i) {
+                    return Err(SelectionError::NoMass);
+                }
+            }
+            if base.get(i).is_some_and(|x| x.is_finite()) {
+                offers.push((i, score));
+            }
+        }
+        let mut branches = Branches::default();
+        if let Some(ids) = &kept {
+            let mut members = offers.iter().map(|p| p.0).peekable();
+            for (i, x) in base.iter().enumerate() {
+                if members.next_if_eq(&i).is_some() {
+                    branches.members += x.exp();
+                } else if !ids.contains(&i) {
+                    branches.others += x.exp();
+                }
+            }
+        }
+        Ok(Partition {
+            base,
+            offers,
+            branches,
+            kept: kept.map(<[_]>::to_vec),
+        })
+    }
+
+    /// Consume the support once and apply it only to its original row.
+    pub(crate) fn partition(
+        support: Partition<'_>,
+        odds: Option<f64>,
+    ) -> Result<Vec<f64>, SelectionError> {
+        let Partition {
+            base,
+            offers,
+            branches,
+            kept,
+        } = support;
+        let mut row = base.to_vec();
+        let allocation = match (kept, odds) {
+            (Some(_), _) if branches.native_odds().is_none() => return Ok(row),
+            (Some(ids), Some(gate)) => {
+                if !gate.is_finite() {
+                    return Err(SelectionError::Gate { gate });
+                }
+                let split = branches.allocate(gate);
+                let shift = split.outside - branches.others.ln();
+                let mut members = offers.iter().map(|p| p.0).peekable();
+                for (i, x) in row.iter_mut().enumerate() {
+                    if members.next_if_eq(&i).is_none() && !ids.contains(&i) {
+                        *x += shift;
+                    }
+                }
+                Some(split.inside)
+            }
+            (None, None) if offers.len() < 2 => return Ok(row),
+            (None, None) => None,
+            _ => return Err(SelectionError::NoMass),
+        };
+        let offers = offers.iter().map(|&(i, x)| (i, 0, x));
+        settle(
+            &mut row,
+            &mut [LogTotal::default(); 2],
+            offers,
+            Order::Share(allocation),
+        )?;
+        Ok(row)
+    }
+
+    /// All classes retain their mass. Each outcome occurs exactly once.
+    pub(crate) fn within_classes(
+        row: &mut [f64],
+        classes: &crate::correct::Classes,
+        g: &[f64],
+        b: f64,
+    ) {
+        let offers = g
+            .iter()
+            .enumerate()
+            .map(|(i, &x)| (i, classes.of(i), b * x));
+        let mut groups = vec![LogTotal::default(); 2 * classes.count()];
+        settle(row, &mut groups, offers, Order::Shift)
+            .expect("a shift leaves classes without mass untouched");
+    }
 }
 
-/// `base` with the total of `members` (outcome, log score) shared out among them in proportion to
-/// `base(w) · exp(score)`. A member `base` rules out has no mass to share and is left out. With fewer than two
-/// members the row is `base`. Every other outcome keeps its value bit for bit; the members' total is kept to the
-/// rounding of one sum.
-pub fn share_out(base: &[f64], members: &[(usize, f64)]) -> Result<Vec<f64>, SelectionError> {
-    let mut row = base.to_vec();
-    let members: Vec<(usize, f64)> = (members.iter().copied())
-        .filter(|m| base.get(m.0).is_some_and(|b| b.is_finite()))
-        .collect();
-    if members.len() > 1 {
-        let (mass, shares) = within(base, &members, None).ok_or(SelectionError::NoMass)?;
-        for (m, share) in members.iter().zip(shares) {
-            row[m.0] = mass + share;
+// The two equivalent expressions round differently. Checkpoints fix
+// their operation order, including for singletons and masked outcomes.
+#[derive(Clone, Copy)]
+enum Order {
+    Share(Option<f64>), // total + ((base + evidence) - log Z)
+    Shift,              // base + (evidence + (total - log Z))
+}
+
+/// Both mass policies use the same partition of the same addressed
+/// outcomes. Even and odd indices hold its original and raised totals.
+/// No per-word table or sorting is needed for a dense partition.
+fn settle(
+    row: &mut [f64],
+    groups: &mut [LogTotal],
+    offers: impl Iterator<Item = (usize, usize, f64)> + Clone,
+    order: Order,
+) -> Result<(), SelectionError> {
+    let pairs = offers
+        .clone()
+        .flat_map(|(i, c, x)| [(2 * c, row[i]), (2 * c + 1, row[i] + x)]);
+    LogTotal::reduce(groups, pairs).ok_or(SelectionError::NoMass)?;
+    if matches!(order, Order::Share(_)) && !groups[1].value().is_finite() {
+        return Err(SelectionError::NoMass);
+    }
+    for (i, c, x) in offers {
+        let original = groups[2 * c].value();
+        if original > f64::NEG_INFINITY {
+            let z = groups[2 * c + 1].value();
+            row[i] = match order {
+                Order::Share(mass) => mass.unwrap_or(original) + ((row[i] + x) - z),
+                Order::Shift => row[i] + (x + (original - z)),
+            };
         }
     }
-    Ok(row)
+    Ok(())
 }
 
-/// The probability mass each branch holds in a row.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// Immutable ordered evidence and the row it addresses.
+pub(crate) struct Partition<'a> {
+    base: &'a [f64],
+    offers: Vec<(usize, f64)>,
+    branches: Branches,
+    kept: Option<Vec<usize>>,
+}
+
+impl Partition<'_> {
+    pub(crate) fn scores(&self) -> &[(usize, f64)] {
+        &self.offers
+    }
+    pub(crate) fn branches(&self) -> Branches {
+        self.branches
+    }
+}
+
+/// Sufficient statistics retained for reweighting during fitting.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Branches {
-    pub members: f64,
-    pub others: f64,
+    members: f64,
+    others: f64,
+}
+
+struct Allocation {
+    inside: f64,
+    outside: f64,
+    probability: f64,
 }
 
 /// ln σ(x) and ln σ(-x), each exact where the other vanishes.
@@ -55,65 +211,34 @@ pub(crate) fn log_shares(odds: f64) -> (f64, f64) {
 }
 
 impl Branches {
-    /// `members` and `kept` are ascending row ids with none in common.
-    pub(crate) fn of(row: &[f64], members: &[usize], kept: &[usize]) -> Self {
-        let mut out = Self {
-            members: 0.0,
-            others: 0.0,
-        };
-        for (i, x) in row.iter().enumerate() {
-            if members.binary_search(&i).is_ok() {
-                out.members += x.exp();
-            } else if !kept.contains(&i) {
-                out.others += x.exp();
-            }
-        }
-        out
+    pub(crate) fn native_odds(self) -> Option<f64> {
+        (self.members > 0. && self.others > 0.).then(|| self.members.ln() - self.others.ln())
     }
 
-    /// Whether there is a choice to make: with one branch empty, nothing moves between them.
-    pub(crate) fn open(&self) -> bool {
-        self.members > 0.0 && self.others > 0.0
+    fn allocate(self, odds: f64) -> Allocation {
+        let (inside, outside) = log_shares(odds);
+        let total = self.members + self.others;
+        Allocation {
+            inside: total.ln() + inside,
+            outside: total.ln() + outside,
+            // Calibration historically multiplies probabilities in linear space.
+            probability: total * inside.exp(),
+        }
     }
 
-    /// The row's own log-odds of the member branch.
-    pub(crate) fn odds(&self) -> f64 {
-        self.members.ln() - self.others.ln()
+    pub(crate) fn probability(self, odds: Option<f64>) -> f64 {
+        odds.map_or(self.members, |x| self.allocate(x).probability)
     }
 
-    /// The row after both steps. `members` pairs each member with its score; `odds` are the log-odds of their
-    /// branch. A closed decision returns the row untouched.
-    pub(crate) fn decide(
-        &self,
-        mut row: Vec<f64>,
-        members: &[(usize, f64)],
-        kept: &[usize],
-        odds: f64,
-    ) -> Option<Vec<f64>> {
-        if !self.open() {
-            return Some(row);
+    /// Score a single observation with exactly the allocation used for
+    /// prediction. Preserve the fit's left-to-right arithmetic and lazy
+    /// evaluation of the conditional score and normaliser on a hit.
+    pub(crate) fn observed(self, odds: f64, target: f64, member: Option<(f64, f64)>) -> f64 {
+        let split = self.allocate(odds);
+        match member {
+            Some((score, total)) => split.inside + target + score - total.ln(),
+            None => split.outside + target - self.others.ln(),
         }
-        if !odds.is_finite() {
-            return None;
-        }
-        let mass = (self.members + self.others).ln();
-        let (member, other) = log_shares(odds);
-        if members.windows(2).any(|p| p[0].0 >= p[1].0)
-            || members.iter().any(|m| kept.contains(&m.0))
-        {
-            return None;
-        }
-        let (assigned, within) = within(&row, members, Some(mass + member))?;
-        let mut next = members.iter().zip(within).peekable();
-        let shift = mass + other - self.others.ln();
-        for (i, x) in row.iter_mut().enumerate() {
-            if let Some((_, share)) = next.next_if(|(m, _)| m.0 == i) {
-                *x = assigned + share;
-            } else if !kept.contains(&i) {
-                *x += shift;
-            }
-        }
-        Some(row)
     }
 }
 
@@ -127,19 +252,81 @@ mod tests {
     const KEPT: [usize; 2] = [4, 5];
 
     #[test]
+    fn ordered_partitions_reproduce_both_old_formulas_exactly() {
+        fn old_z(row: &[f64]) -> f64 {
+            let m = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            m + row.iter().map(|s| (s - m).exp()).sum::<f64>().ln()
+        }
+        let mut different = false;
+        for n in [2, 3, 7, 47, 127] {
+            let base: Vec<_> = (0..n).map(|i| -0.13 - (i * i) as f64 * 0.7).collect();
+            let scores: Vec<_> = (0..n).map(|i| (i, (i as f64).cos())).collect();
+            let new: Vec<_> = scores.iter().map(|&(i, x)| base[i] + x).collect();
+            let share = Selection::redistribute(&base, &scores, None).unwrap();
+            let (p, q) = (old_z(&base), old_z(&new));
+            for i in 0..n {
+                assert_eq!(share[i].to_bits(), (p + (new[i] - q)).to_bits());
+                different |= share[i].to_bits() != (base[i] + (scores[i].1 + (p - q))).to_bits();
+            }
+            let mut row = base.clone();
+            let ids: Vec<_> = (0..n).map(|i| (i % 5) as u32).collect();
+            let classes = crate::correct::Classes::new(ids, 6).unwrap();
+            let terms: Vec<_> = scores.iter().map(|s| s.1).collect();
+            Selection::within_classes(&mut row, &classes, &terms, 1.);
+            for i in 0..n {
+                let z = |v: &[f64]| old_z(&(i % 5..n).step_by(5).map(|j| v[j]).collect::<Vec<_>>());
+                assert_eq!(
+                    row[i].to_bits(),
+                    (base[i] + (terms[i] + (z(&base) - z(&new)))).to_bits()
+                );
+            }
+        }
+        assert!(different);
+    }
+
+    #[test]
+    fn fixed_and_learned_mass_keep_member_odds_and_protected_outcomes() {
+        let base = row();
+        let scores = [(1, -0.25), (2, 0.125)];
+        let fixed = Selection::redistribute(&base, &scores, None).unwrap();
+        let gated = Selection::redistribute(&base, &scores, Some((0., &KEPT))).unwrap();
+        let odds = base[1] - base[2] + scores[0].1 - scores[1].1;
+        for (r, mass) in [(&fixed, 0.25), (&gated, 0.3)] {
+            assert!((r[1] - r[2] - odds).abs() < 1e-14);
+            assert!((r[1].exp() + r[2].exp() - mass).abs() < 1e-14);
+            for i in KEPT {
+                assert_eq!(r[i].to_bits(), base[i].to_bits())
+            }
+        }
+        assert_eq!(fixed[0].to_bits(), base[0].to_bits());
+        assert_eq!(
+            Selection::redistribute(&base, &[(1, 9.)], None).unwrap(),
+            base
+        );
+        assert!(matches!(
+            Selection::redistribute(&base, &[(1, 0.), (2, 0.), (1, 1.)], None),
+            Err(SelectionError::Duplicate { outcome: 1 })
+        ));
+        assert!(Selection::redistribute(&base, &[(1, f64::NAN), (2, 1.)], None).is_err());
+    }
+
+    #[test]
     fn malformed_branch_members_are_refused() {
-        let b = Branches::of(&row(), &[0, 1], &[]);
         for ids in [[1, 0], [0, 0], [0, usize::MAX], [0, 2]] {
-            assert!(b.decide(row(), &ids.map(|i| (i, 0.)), &[2], 0.).is_none());
+            assert!(
+                Selection::redistribute(&row(), &ids.map(|i| (i, 0.)), Some((0., &[2]))).is_err()
+            );
         }
     }
     #[test]
     fn each_outcome_is_in_one_branch_or_in_none() {
-        let b = Branches::of(&row(), &[1, 2], &KEPT);
+        let b = Selection::support(&row(), [(1, 0.), (2, 1.)].into_iter(), Some(&KEPT))
+            .unwrap()
+            .branches;
         assert!((b.members - 0.25).abs() < 1e-15);
         assert!((b.others - 0.35).abs() < 1e-15);
         let scores = [(1, 0.0), (2, 1.0)];
-        let out = b.decide(row(), &scores, &KEPT, 0.0).unwrap();
+        let out = Selection::redistribute(&row(), &scores, Some((0., &KEPT))).unwrap();
         for k in KEPT {
             assert_eq!(out[k].to_bits(), row()[k].to_bits());
         }
@@ -153,8 +340,14 @@ mod tests {
 
     #[test]
     fn the_rows_own_odds_and_no_scores_give_the_row_back() {
-        let b = Branches::of(&row(), &[0, 3], &KEPT);
-        let out = b.decide(row(), &[(0, 0.0), (3, 0.0)], &KEPT, b.odds());
+        let b = Selection::support(&row(), [(0, 0.), (3, 0.)].into_iter(), Some(&KEPT))
+            .unwrap()
+            .branches;
+        let out = Selection::redistribute(
+            &row(),
+            &[(0, 0.), (3, 0.)],
+            Some((b.native_odds().unwrap(), &KEPT)),
+        );
         for (a, b) in out.unwrap().iter().zip(row()) {
             assert!((a - b).abs() < 1e-14);
         }
@@ -162,13 +355,61 @@ mod tests {
 
     #[test]
     fn an_empty_branch_leaves_the_row_and_odds_without_a_value_are_refused() {
-        let none = Branches::of(&row(), &[], &KEPT);
-        assert_eq!(none.decide(row(), &[], &KEPT, 3.0).unwrap(), row());
-        let all = Branches::of(&row(), &[0, 1, 2, 3], &KEPT);
+        assert_eq!(
+            Selection::redistribute(&row(), &[], Some((3., &KEPT))).unwrap(),
+            row()
+        );
         let scores = [(0, 1.0), (1, 0.0), (2, 0.0), (3, 0.0)];
-        assert_eq!(all.decide(row(), &scores, &KEPT, 3.0).unwrap(), row());
-        let b = Branches::of(&row(), &[1], &KEPT);
-        assert!(b.decide(row(), &[(1, 0.0)], &KEPT, f64::NAN).is_none());
+        assert_eq!(
+            Selection::redistribute(&row(), &scores, Some((3., &KEPT))).unwrap(),
+            row()
+        );
+        assert!(Selection::redistribute(&row(), &[(1, 0.)], Some((f64::NAN, &KEPT))).is_err());
+    }
+
+    #[test]
+    fn fit_and_prediction_assign_the_same_mass_with_their_original_rounding() {
+        let base = row();
+        let scores = [(1, -0.125), (2, 0.7)];
+        for odds in [-800., -1.2, 0., 2., 800.] {
+            let p = Selection::support(&base, scores.into_iter(), Some(&KEPT)).unwrap();
+            let b = p.branches;
+            let out = Selection::partition(p, Some(odds)).unwrap();
+            let (inside, outside) = log_shares(odds);
+            let members = base[1].exp() + base[2].exp();
+            let others = base[0].exp() + base[3].exp();
+            let mass = members + others;
+            let z: f64 = scores.iter().map(|&(i, x)| base[i].exp() * x.exp()).sum();
+            assert_eq!(
+                b.probability(Some(odds)).to_bits(),
+                (mass * inside.exp()).to_bits()
+            );
+            assert_eq!(b.probability(None).to_bits(), members.to_bits());
+            for i in 0..4 {
+                let member = scores.iter().find(|p| p.0 == i).map(|p| (p.1, z));
+                let expected = match member {
+                    Some((x, _)) => mass.ln() + inside + base[i] + x - z.ln(),
+                    None => mass.ln() + outside + base[i] - others.ln(),
+                };
+                assert_eq!(
+                    b.observed(odds, base[i], member).to_bits(),
+                    expected.to_bits()
+                );
+                assert!((out[i] - expected).abs() < 2e-13);
+            }
+        }
+    }
+
+    #[test]
+    fn protection_and_empty_mass_precede_gate_validation() {
+        let base = [-800.0, -801.0, 0.0];
+        let scores = [(0, 0.5), (1, -0.5)];
+        let p = Selection::support(&base, scores.into_iter(), Some(&[])).unwrap();
+        assert_eq!(p.branches.native_odds(), None);
+        assert_eq!(Selection::partition(p, Some(f64::NAN)).unwrap(), base);
+        let fixed = Selection::redistribute(&base, &scores, None).unwrap();
+        assert_ne!(fixed[0], base[0]); // log space still distinguishes these members
+        assert_eq!(fixed[2].to_bits(), base[2].to_bits());
     }
 
     #[test]

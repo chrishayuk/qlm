@@ -56,6 +56,12 @@ pub trait Operator {
         (crate::compose::StepAllowance::STANDARD, 0)
     }
 
+    /// The shared occurrence projection this read consumes, if any.
+    /// The session prepares it under the operator's physical bound.
+    fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
+        None
+    }
+
     /// The content id of the operator's model data.
     fn content(&self) -> Id;
     /// The output row for input row `row`, read on the derivation's `newest` node; `position` is the cycle's

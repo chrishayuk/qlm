@@ -250,6 +250,30 @@ fn equal_destinations_retain_each_edge_and_excluded_intermediate() {
         paths[1].second.unwrap().edge,
         paths[2].second.unwrap().edge
     ));
+    for (combine, expected) in [(Combine::Max, 4.), (Combine::Sum, 9.5)] {
+        walk.combine = combine;
+        let (scores, witnesses) = walk
+            .scores_with(&g, vec![], |out, p| {
+                out.push((p.first.dst(), p.weight, p.second.unwrap().edge));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(scores, [(3, expected)]);
+        assert_eq!(witnesses.len(), 3);
+        for ((via, w, edge), p) in witnesses.iter().zip(&paths) {
+            assert_eq!((*via, *w), (p.first.dst(), p.weight));
+            assert!(std::ptr::eq(*edge, p.second.unwrap().edge));
+        }
+        let limited = walk.scores_with(&g, 0, |count, _| {
+            *count += 1;
+            if *count > 2 {
+                return Err(StateError::Budget("support"));
+            }
+            Ok(())
+        });
+        assert_eq!(limited, Err(StateError::Budget("support")));
+    }
+    walk.combine = Combine::Max;
     assert_eq!(walk.scores(&g, 0).unwrap(), [(3, 4.)]);
     walk.combine = Combine::Sum;
     assert_eq!(walk.scores(&g, 0).unwrap(), [(3, 9.5)]);
@@ -440,4 +464,55 @@ fn preceding_tokens_are_nearest_first_and_a_pending_position_follows_the_last() 
     let rel = g.types.id(sequence::PRECEDES);
     g.remove_edges(0, rel).unwrap();
     assert!(matches!(two.scores(&g, at), Err(StateError::Malformed(_))));
+}
+
+#[test]
+fn ordered_destinations_reduce_all_paths_or_refuse_the_whole_projection() {
+    for combine in [Combine::Max, Combine::Sum] {
+        let scores = combine
+            .destinations(4096, |send| {
+                send(4095, -1.)?;
+                send(64, -2.)?;
+                send(64, -1.)?;
+                send(63, -1.)
+            })
+            .unwrap();
+        assert_eq!(scores.keys().copied().collect::<Vec<_>>(), [63, 64, 4095]);
+        assert_eq!(
+            scores[&64],
+            match combine {
+                Combine::Max => -1.,
+                Combine::Sum => -3.,
+            }
+        );
+        assert_eq!(combine.destinations(0, |_| Ok(())).unwrap().len(), 0);
+        assert_eq!(
+            combine.destinations(2, |send| {
+                send(0, 1.)?;
+                send(2, 1.)
+            }),
+            Err(StateError::Malformed("unknown walk target"))
+        );
+        assert_eq!(
+            combine.destinations(2, |send| {
+                send(0, 1.)?;
+                send(1, f64::NAN)
+            }),
+            Err(StateError::Weight)
+        );
+        assert_eq!(
+            combine.destinations(2, |send| {
+                send(1, 1.)?;
+                Err(StateError::Budget("walk paths"))
+            }),
+            Err(StateError::Budget("walk paths"))
+        );
+    }
+    assert_eq!(
+        Combine::Sum.destinations(1, |send| {
+            send(0, f64::MAX)?;
+            send(0, f64::MAX)
+        }),
+        Err(StateError::Weight)
+    );
 }

@@ -399,11 +399,18 @@ pub fn form_of(g: &Graph, token: NodeId) -> Result<NodeId, Unresolved> {
     if g.kind(token) != Some(NodeKind::Token) {
         return Err(Unresolved::NotAnOccurrence(token));
     }
-    let edges = (g.types.get(FORM)).map_or(vec![], |rel| g.edges(token, rel));
-    match edges.as_slice() {
-        [] => Err(Unresolved::NoForm(token)),
-        [e] if g.kind(e.dst) == Some(NodeKind::Form) => Ok(e.dst),
-        _ => Err(Unresolved::Malformed(token)),
+    g.token_form(token, FORM)
+        .map_err(|_| Unresolved::Malformed(token))?
+        .ok_or(Unresolved::NoForm(token))
+}
+
+/// A detached or unresolved occurrence carries no usable form. Malformed
+/// edges and non-token handles are graph errors for every reader.
+pub(crate) fn attached(g: &Graph, token: NodeId) -> Result<Option<NodeId>, Unresolved> {
+    match form_of(g, token) {
+        Ok(form) => Ok(Some(form)),
+        Err(Unresolved::NoForm(_)) => Ok(None),
+        Err(e) => Err(e),
     }
 }
 
@@ -412,7 +419,7 @@ pub fn form_of(g: &Graph, token: NodeId) -> Result<NodeId, Unresolved> {
 pub enum FormlessCause {
     /// Only the shared unknown row is known.
     SharedUnknown,
-    /// The composition was made without a vocabulary to resolve a spelled word with.
+    /// No text layer was supplied, or it cannot resolve a spelled word.
     NoTextPolicy,
 }
 
@@ -610,27 +617,6 @@ pub fn write_occurrence(
     let writes = occurrence_writes(g, token, identity, limits)?;
     write_occurrence_lists(g, &[writes]).map_err(FormRefusal::Write)?;
     form_of(g, token).map_err(FormRefusal::Unresolved)
-}
-
-/// Compare the prefixes ending immediately before a witness and a pending
-/// occurrence. The resolver distinguishes unknown identity from a match.
-/// Each comparison contributes its boundary flag in the same traversal.
-pub(crate) fn preceding_run(
-    witness: usize,
-    pending: usize,
-    limit: usize,
-    compare: impl Fn(usize, usize) -> Option<bool>,
-) -> (usize, bool) {
-    let mut length = 0;
-    let mut crosses_end = false;
-    for k in 1..=witness.min(pending).min(limit) {
-        let Some(boundary) = compare(witness - k, pending - k) else {
-            break;
-        };
-        length += 1;
-        crosses_end |= boundary;
-    }
-    (length, crosses_end)
 }
 
 #[cfg(test)]

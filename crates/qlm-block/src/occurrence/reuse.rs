@@ -9,11 +9,11 @@
 //! A path type counts once for a word however many occurrences witness it. The witnesses are kept in the evidence.
 //! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / scale)`.
 use super::gate::{Input, Position};
+use super::witness::sequence;
 use super::{ReadError, NAME};
-use crate::cycle::selection::Branches;
+use crate::cycle::selection::{Branches, Partition};
 use crate::cycle::{Operator, Output, Physical};
-use crate::lexical::detached_form;
-use crate::lexical::{form_of, Rows, Unresolved};
+use crate::lexical::Rows;
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};
 use serde::{Deserialize, Serialize};
@@ -32,7 +32,7 @@ const PER_TOKEN: usize = 8;
 const NODES_PER_TOKEN: u64 = 4;
 /// Values held per Token only when the runs are read: its symbol in the sequence, its place among its form's
 /// witnesses, and (at most one form per Token) a run's length, end flag and witness.
-const RUN_PER_TOKEN: usize = 5;
+const RUN_PER_TOKEN: usize = 5 + qlm_wgraph::occurrence::RUN_VALUES;
 
 /// What a candidate's uses in the document say about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -57,8 +57,8 @@ pub enum Path {
     LogDistance,
     LastWord,
     PreviousWord,
-    /// ln(1 + the candidate's copy run): the most Tokens just before the pending position that equal, by occurrence
-    /// identity, the Tokens just before one of its witnesses ([`Run`]), and whether that stretch crosses a sentence end.
+    /// ln(1 + the candidate's copy run): the most Tokens just before the pending position whose resolved forms match
+    /// those just before one of its witnesses ([`Run`]), and whether that stretch crosses a sentence end.
     CopyRun,
     RunCrossesEnd,
     /// The same two values taken from the next candidate in the document's form order: a control that keeps each
@@ -138,15 +138,6 @@ pub struct Reading {
     pub gate: Option<Vec<f64>>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Symbol {
-    /// The word, by its form on the graph.
-    Word(NodeId),
-    End,
-    /// No identity: not known to be the same word as any other occurrence.
-    Unresolved,
-}
-
 #[derive(Default)]
 struct Uses {
     nodes: Vec<NodeId>,
@@ -167,31 +158,14 @@ pub struct Run {
     pub witness: Option<NodeId>,
 }
 
-impl Symbol {
-    fn same(self, other: Symbol) -> bool {
-        match (self, other) {
-            (Symbol::Word(a), Symbol::Word(b)) => a == b,
-            (Symbol::End, Symbol::End) => true,
-            _ => false,
-        }
-    }
-}
-
 impl Run {
-    /// The longest run, traced back over at most `limit` Tokens, over the witnesses `nodes` at `at`, before the
-    /// pending position `symbols.len()`; the later witness on a tie.
-    fn of(symbols: &[Symbol], (nodes, at): (&[NodeId], &[usize]), limit: usize) -> Run {
-        let n = symbols.len();
-        let run = |(&node, &j): (&NodeId, &usize)| {
-            let (length, crosses_end) = crate::lexical::preceding_run(j, n, limit, |a, b| {
-                symbols[a]
-                    .same(symbols[b])
-                    .then_some(symbols[a] == Symbol::End)
-            });
-            (length, j, crosses_end, node)
-        };
-        let best =
-            crate::cycle::Selection::strongest(nodes.iter().zip(at).map(run), |r| (r.0, r.1));
+    /// Read each witness before pooling by form. A tie goes to the later occurrence.
+    fn of(row: &qlm_wgraph::occurrence::Runs, at: &[usize]) -> Run {
+        let spans = at.iter().map(|&j| {
+            let (node, span) = row.at(j).expect("position from the same occurrence path");
+            (span.length, j, span.crosses_end(), node)
+        });
+        let best = crate::cycle::Selection::ranked(spans, 1, |r| (r.0, r.1)).pop();
         best.filter(|r| r.0 > 0).map_or(Run::default(), |r| Run {
             length: r.0,
             crosses_end: r.2,
@@ -356,11 +330,14 @@ impl Reuse {
         Ok(())
     }
 
+    fn nodes_per_token(&self) -> u64 {
+        NODES_PER_TOKEN + if self.reads_runs() { 3 } else { 0 }
+    }
     pub(crate) fn allowance(&self) -> crate::compose::StepAllowance {
         let base = crate::compose::StepAllowance::STANDARD;
         crate::compose::StepAllowance {
             // what physical() reads, so a document of the session's token budget is admitted
-            nodes_per_token: base.nodes_per_token.max(NODES_PER_TOKEN),
+            nodes_per_token: base.nodes_per_token.max(self.nodes_per_token()),
             held_per_token: base.held_per_token.max(self.held_per_token()),
             ..base
         }
@@ -383,72 +360,38 @@ impl Reuse {
         unknown.into_iter().chain([self.width - 1]).collect()
     }
 
-    fn sequence(&self, g: &Graph) -> Result<Vec<(NodeId, Symbol)>, ReadError> {
-        let nodes = g.token_sequence().map_err(ReadError::Graph)?;
-        if nodes.len() > self.max_tokens {
-            return Err(ReadError::TokenLimit);
-        }
-        let end = self.width - 1;
-        nodes
-            .into_iter()
-            .map(|n| {
-                // END is the text's structure, not a word: nothing repeats it, and no edit takes it away
-                let row = g
-                    .token(n)
-                    .and_then(|t| usize::try_from(t).ok())
-                    .filter(|&i| i <= end)
-                    .ok_or(ReadError::Invalid("token outside the vocabulary"))?;
-                if row == end {
-                    return Ok((n, Symbol::End));
-                }
-                match form_of(g, n) {
-                    Ok(form) => Ok((n, Symbol::Word(form))),
-                    Err(Unresolved::NoForm(_)) => Ok((n, Symbol::Unresolved)),
-                    Err(e) => Err(ReadError::Identity(e)),
-                }
-            })
-            .collect()
-    }
-
-    /// Every occurrence of a word that has, or had, an identity edge ([`super::Form::identities`]).
-    pub(super) fn identities(&self, g: &Graph) -> Result<Vec<(NodeId, NodeId, bool)>, ReadError> {
-        let known = |(n, symbol)| match symbol {
-            Symbol::Word(form) => Some((n, form, true)),
-            Symbol::Unresolved => detached_form(g, n).map(|form| (n, form, false)),
-            Symbol::End => None,
-        };
-        Ok(self.sequence(g)?.into_iter().filter_map(known).collect())
-    }
-
     /// The document's distinct words, and what the gate sees. A word outside the vocabulary is no outcome, so never
     /// a candidate.
     pub fn read(&self, g: &Graph, base: &[f64]) -> Result<Reading, ReadError> {
+        self.prepare(g, base).map(|(found, _)| found)
+    }
+
+    fn prepare<'a>(
+        &self,
+        g: &Graph,
+        base: &'a [f64],
+    ) -> Result<(Reading, Partition<'a>), ReadError> {
         if base.len() != self.width || self.rarity.len() != self.width {
             return Err("reuse row or rarity width".into());
         }
-        let tokens = self.sequence(g)?;
-        // the sequence and the witnesses' places are kept only for a policy that reads the runs
+        let tokens = sequence(g, self.width, self.max_tokens)?;
         let reads_runs = self.reads_runs();
-        let symbols: Vec<Symbol> = if reads_runs {
-            tokens.iter().map(|t| t.1).collect()
-        } else {
-            vec![]
-        };
         let mut uses: BTreeMap<NodeId, Uses> = BTreeMap::new();
         let mut unresolved = vec![];
         let mut at = Pending {
-            length: tokens.len(),
+            length: tokens.sources().len(),
             sentence: 0,
         };
         let mut begins = 0;
-        for (i, (node, symbol)) in tokens.into_iter().enumerate() {
-            match symbol {
-                Symbol::End => {
+        for (i, occurrence) in tokens.sources().iter().enumerate() {
+            let node = occurrence.token;
+            match occurrence.form {
+                _ if occurrence.boundary => {
                     at.sentence += 1;
                     begins = i + 1;
                 }
-                Symbol::Unresolved => unresolved.push(node),
-                Symbol::Word(word) => {
+                None => unresolved.push(node),
+                Some(word) => {
                     let u = uses.entry(word).or_default();
                     u.nodes.push(node);
                     if reads_runs {
@@ -461,11 +404,15 @@ impl Reuse {
         }
         let distinct_words = uses.len();
         let mut candidates = Vec::with_capacity(uses.len());
-        // the copy runs, only when the policy reads them: in the form order, so the control's "next" is fixed by the
-        // graph
+        // A shifted control takes the next form in order of first active
+        // occurrence. Form allocation order carries no linguistic evidence.
+        let mut uses: Vec<_> = uses.into_iter().collect();
+        if reads_runs {
+            uses.sort_unstable_by_key(|(_, u)| u.at[0]);
+        }
         let runs: Vec<Run> = if let (true, Some(limit)) = (reads_runs, self.run_limit) {
-            let of = |u: &Uses| Run::of(&symbols, (&u.nodes, &u.at), limit);
-            uses.values().map(of).collect()
+            let row = tokens.runs(limit).map_err(ReadError::Graph)?;
+            uses.iter().map(|(_, u)| Run::of(&row, &u.at)).collect()
         } else {
             vec![Run::default(); uses.len()]
         };
@@ -502,60 +449,66 @@ impl Reuse {
             });
         }
         candidates.sort_by_key(|c| c.word);
-        let members: Vec<usize> = candidates.iter().map(|c| c.word as usize).collect();
-        let branches = Branches::of(base, &members, &self.kept());
-        let gate = branches.open().then(|| {
+        let scores = candidates
+            .iter()
+            .map(|c| (c.word as usize, total(&self.paths, &c.values)));
+        let inputs = |native_odds| {
             let at = Position {
-                native_odds: branches.odds(),
+                native_odds,
                 distinct_words,
                 in_sentence: at.length - begins,
                 longest_run: longest,
             };
             let value = |w: &Weighted<Input>| w.evidence.value(&at) / w.scale;
-            self.gate.iter().map(value).collect()
-        });
-        Ok(Reading {
-            candidates,
-            unresolved,
-            branches,
-            distinct_words,
-            gate,
-        })
-    }
-
-    fn combine(&self, base: &[f64], found: &Reading) -> Result<Vec<f64>, ReadError> {
-        let Some(gate) = &found.gate else {
-            return Ok(base.to_vec());
+            self.gate.iter().map(value).collect::<Vec<_>>()
         };
-        let score = |c: &Candidate| (c.word as usize, total(&self.paths, &c.values));
-        let members: Vec<_> = found.candidates.iter().map(score).collect();
-        let odds = total(&self.gate, gate);
-        (found.branches)
-            .decide(base.to_vec(), &members, &self.kept(), odds)
-            .ok_or(ReadError::Invalid("the reuse read leaves no mass"))
+        let support = crate::cycle::Selection::support(base, scores, Some(&self.kept()))
+            .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))?;
+        let branches = support.branches();
+        let gate = branches.native_odds().map(inputs);
+        Ok((
+            Reading {
+                candidates,
+                unresolved,
+                branches,
+                distinct_words,
+                gate,
+            },
+            support,
+        ))
     }
 
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
-        self.combine(base, &self.read(g, base)?)
+        let (found, support) = self.prepare(g, base)?;
+        let odds = found.gate.as_ref().map(|v| total(&self.gate, v));
+        crate::cycle::Selection::partition(support, odds)
+            .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))
     }
 
     /// The row, the gate's contributions, and which uses gave each candidate which contribution.
     pub(crate) fn evidence(&self, g: &Graph, base: &[f64]) -> Result<(Vec<f64>, Value), ReadError> {
-        let found = self.read(g, base)?;
-        let row = self.combine(base, &found)?;
+        let (found, support) = self.prepare(g, base)?;
+        let odds = found.gate.as_ref().map(|v| total(&self.gate, v));
         let gate = found.gate.as_ref().map(|values| {
-            json!({"log_odds": total(&self.gate, values), "terms": terms(&self.gate, values),
-                "base_log_odds": found.branches.odds(), "distinct_words": found.distinct_words,
+            json!({"log_odds": odds, "terms": terms(&self.gate, values),
+                "base_log_odds": found.branches.native_odds(), "distinct_words": found.distinct_words,
                 "beyond_fit": found.distinct_words > self.fitted_words})
         });
-        let candidate = |c: &Candidate| {
+        let candidate = |(c, &(_, score)): (&Candidate, &(usize, f64))| {
             let run = (self.reads_runs()).then(|| {
                 json!({"length": c.run.length, "crosses_end": c.run.crosses_end, "witness": c.run.witness})
             });
             json!({"word": c.word, "form": c.form, "witnesses": c.witnesses, "run": run,
-                "score": total(&self.paths, &c.values), "terms": terms(&self.paths, &c.values)})
+                "score": score, "terms": terms(&self.paths, &c.values)})
         };
-        let candidates: Vec<Value> = found.candidates.iter().map(candidate).collect();
+        let candidates: Vec<Value> = found
+            .candidates
+            .iter()
+            .zip(support.scores())
+            .map(candidate)
+            .collect();
+        let row = crate::cycle::Selection::partition(support, odds)
+            .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))?;
         Ok((
             row,
             json!({"form": FORM, "gate": gate, "candidates": candidates, "unresolved": found.unresolved}),
@@ -564,6 +517,14 @@ impl Reuse {
 }
 
 impl Operator for Reuse {
+    fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
+        self.run_limit.map(|depth| qlm_wgraph::occurrence::Demand {
+            width: self.width,
+            input_width: self.width,
+            limit: self.max_tokens,
+            depth,
+        })
+    }
     fn requirements(&self) -> (crate::compose::StepAllowance, u64) {
         (self.allowance(), 0)
     }
@@ -582,9 +543,9 @@ impl Operator for Reuse {
         })
     }
     fn work(&self) -> u64 {
-        // tracing a run back compares at most run_limit Tokens for each witness, at most one witness per Token
+        // A run checks the source order once, then up to run_limit pairs per witness.
         let trace = match (self.reads_runs(), self.run_limit) {
-            (true, Some(limit)) => self.max_tokens * limit.min(self.max_tokens),
+            (true, Some(limit)) => self.max_tokens * (1 + limit.min(self.max_tokens)),
             _ => 0,
         };
         (self.max_tokens * (1 + self.paths.len()) + 2 * self.width + trace) as u64
@@ -592,7 +553,7 @@ impl Operator for Reuse {
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;
         Physical {
-            nodes_read: NODES_PER_TOKEN * n,
+            nodes_read: self.nodes_per_token() * n,
             held: n * self.held_per_token() + 2 * self.width as u64,
         }
     }

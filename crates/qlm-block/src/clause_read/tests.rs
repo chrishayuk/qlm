@@ -582,6 +582,12 @@ fn regulatory_veto_and_strength_share_the_frozen_read() {
         .settle(&mixed, &found)
         .unwrap();
         assert_eq!(s.predict(&g, &base()).unwrap(), expected);
+        let support = s.support(&g, 16).unwrap();
+        assert_eq!(support.eligible(), found);
+        let decision = support.decision(&base()).unwrap();
+        assert_eq!(decision.strength, Some(weight));
+        assert_eq!(bits(&decision.redistributed), bits(&mixed));
+        assert_eq!(bits(&decision.output), bits(&expected));
     }
     // a code that names no strength, a table of the wrong size and conditions that are not valid are refused
     let refused = |conditions: crate::selected_read::Conditions, cells: Vec<u8>| {
@@ -768,3 +774,159 @@ fn regulator_recency_uses_directed_order() {
 #[cfg(test)]
 #[path = "edit_tests.rs"]
 mod edit_tests;
+
+#[test]
+fn inspection_keeps_equal_form_occurrences_separate_and_respects_the_document_limit() {
+    let d = document(&FACTS);
+    let mut r = read(&[(Evidence::SharedOnce, 1.)], 1.);
+    let seq = d.graph().token_sequence().unwrap();
+    let (first, last) = (seq[4], seq[9]);
+    let links = r.identities(&d.graph()).unwrap();
+    assert_eq!(links.len(), FACTS.len() - 1);
+    assert!(links
+        .iter()
+        .all(|&(n, _, attached)| n != seq[8] && attached));
+    let form = links.iter().find(|e| e.0 == first).unwrap().1;
+    assert!(links.contains(&(last, form, true)));
+    link_form(&mut d.graph_mut(), first, false).unwrap();
+    let changed = r.identities(&d.graph()).unwrap();
+    assert!(changed.contains(&(first, form, false)));
+    assert!(changed.contains(&(last, form, true)));
+    let s = selected(1.);
+    assert_eq!(s.rows.member(&d.graph(), first, WIDTH), Ok(None));
+    assert_eq!(
+        s.rows.member(&d.graph(), last, WIDTH),
+        Ok(Some((form, BEN)))
+    );
+    assert!(matches!(
+        s.rows.member(&d.graph(), form, WIDTH),
+        Err(ReadError::Identity(_))
+    ));
+    link_form(&mut d.graph_mut(), first, true).unwrap();
+    assert_eq!(links, r.identities(&d.graph()).unwrap());
+    r.max_tokens = FACTS.len() - 1;
+    assert_eq!(r.identities(&d.graph()), Err(ReadError::TokenLimit));
+}
+
+// C3 and C9. BEN is a non-cut word unique to the second clause. Redirecting to the first holder crosses the clause cut.
+#[test]
+fn redirect_keeps_same_clause_members_and_excludes_cross_clause_members() {
+    for to in [5, 0] {
+        let writer = read(&[(Evidence::SharedOnce, 2.)], 0.5);
+        let reader = selected(1.);
+        let ids = [ANN, HAS, CUP, CUP, AND, BEN, HAS, CUP, STOP, END, BEN, HAS];
+        let d = document(&ids);
+        let mut g = d.graph_mut();
+        writer.write_selection(&mut g).unwrap();
+        let t = g.token_sequence().unwrap();
+        let form = |i: usize| crate::lexical::form_of(&g, t[i]).unwrap();
+        let (cup, other) = (form(7), form(to));
+        let score = |g: &Graph| {
+            let partition = writer
+                .read(g)
+                .unwrap()
+                .clauses
+                .into_iter()
+                .map(|c| c.tokens)
+                .collect::<Vec<_>>();
+            assert_eq!(partition, [t[..4].to_vec(), t[4..9].to_vec()]);
+            let found = reader
+                .found(g)
+                .unwrap()
+                .into_iter()
+                .map(|(w, _)| w)
+                .collect::<Vec<_>>();
+            (
+                found,
+                bits(&reader.predict(g, &base()).unwrap()),
+                bits(&writer.predict(g, &base()).unwrap()),
+            )
+        };
+        let before = score(&g);
+        let rel = g.types.id("test.irrelevant");
+        g.add_edge(t[7], rel, cup, 1.).unwrap();
+        g.add_edge(cup, rel, other, 1.).unwrap();
+        g.set_attr(t[7], rel, qlm_alu::Value::Int(1.into()))
+            .unwrap();
+        assert_eq!(score(&g), before);
+        let rel = g.types.get(crate::lexical::FORM).unwrap();
+        let move_to = |g: &mut Graph, dst| {
+            assert_eq!(g.remove_edges(t[7], rel).unwrap(), 1);
+            g.add_edge(t[7], rel, dst, 1.).unwrap();
+        };
+        assert!(!before.0.contains(&CUP));
+        assert!(before.0.contains(&ids[to]));
+        move_to(&mut g, other);
+        let after = score(&g);
+        assert!(after.0.contains(&CUP));
+        assert_eq!(after.0.contains(&ids[to]), to == 5);
+        for w in 0..WIDTH as u32 {
+            if !before.0.contains(&w) && !after.0.contains(&w) {
+                assert_eq!(before.1[w as usize], after.1[w as usize]);
+            }
+        }
+        move_to(&mut g, cup);
+        assert_eq!(score(&g), before);
+    }
+}
+
+#[test]
+fn membership_follows_each_token_before_equal_forms_are_pooled() {
+    let writer = read(&[(Evidence::SharedOnce, 2.)], 0.5);
+    let reader = selected(1.);
+    for (a, b) in [(ANN, BEN), (BEN, ANN)] {
+        let ids = [a, HAS, CUP, CUP, AND, b, HAS, CUP, STOP, END, BEN, HAS];
+        let d = document(&ids);
+        let inspect = || {
+            writer.write_selection(&mut d.graph_mut()).unwrap();
+            let g = d.graph();
+            let row = g
+                .occurrences(crate::lexical::FORM, WIDTH, ids.len())
+                .unwrap()
+                .runs(0)
+                .unwrap();
+            let membership = g.types.get(MEMBER).unwrap();
+            let holders = [2, 3, 7].map(|i| {
+                let (token, span) = row.at(i).unwrap();
+                assert_eq!(span.length, 0);
+                let nodes = g.incoming(token, membership);
+                assert_eq!(nodes.len(), 1);
+                let clause = nodes[0];
+                assert_eq!(g.provenance(clause).unwrap().op, CUTS_SUPPLIED);
+                assert!(g
+                    .edges(clause, membership)
+                    .iter()
+                    .any(|edge| g.token(edge.dst) == Some(if i == 7 { b } else { a }.into())));
+                (row.sources()[i], clause)
+            });
+            let eligible = reader
+                .found(&g)
+                .unwrap()
+                .iter()
+                .any(|(word, _)| *word == CUP);
+            (holders, eligible)
+        };
+        let before = inspect();
+        let ([(first, x), (second, y), (third, z)], eligible) = before;
+        assert!(!eligible);
+        assert_ne!(first.token, second.token);
+        assert_ne!(second.token, third.token);
+        assert_eq!(first.form, second.form);
+        assert_eq!(first.form, third.form);
+        assert_eq!(x, y);
+        assert_ne!(x, z);
+        for (i, source) in [first, second, third].into_iter().enumerate() {
+            link_form(&mut d.graph_mut(), source.token, false).unwrap();
+            let (after, eligible) = inspect();
+            assert_eq!(after[i].0.token, source.token);
+            assert_eq!(after[i].0.form, None);
+            assert_eq!(after[i].1, before.0[i].1);
+            assert_eq!(eligible, i == 2);
+            link_form(&mut d.graph_mut(), source.token, true).unwrap();
+            assert_eq!(inspect(), before);
+        }
+    }
+}
+
+#[path = "tests/support.rs"]
+mod support;

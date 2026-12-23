@@ -171,7 +171,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// A session over `base` with the steps `order` applied in order (each a step of the cycle) and the open
     /// vocabulary (if any) on top, over a document on the working graph the base story session writes its Token nodes
     /// into ([`Document::with_token_nodes`]); it must be empty; at most `max_tokens` ids are pushed. Crate-private:
-    /// a session is made by its composition's recipe ([`super::Composition::session_with`]), the one construction
+    /// a session is made by its composition's recipe ([`super::Composition::session`]), the one construction
     /// path, so every session can be reconstructed.
     ///
     /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error (RETIREMENT-PLAN).
@@ -398,7 +398,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// With the computation reads above the open vocabulary, their derivations scored by `policy`. The word stream
     /// they read is the step's, from the Token nodes ([`NumericStep::words`]).
-    pub fn with_numeric(
+    pub(super) fn with_numeric(
         mut self,
         step: Arc<NumericStep>,
         policy: Box<dyn ReadPolicy>,

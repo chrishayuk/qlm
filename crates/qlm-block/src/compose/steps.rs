@@ -258,7 +258,12 @@ impl StepOperator {
     }
     /// What the operator writes on the graph, by type name: all derived state ([`Operator::derived_types`]).
     pub fn derived_types(&self) -> Vec<String> {
-        self.operator().derived_types()
+        let op = self.operator();
+        let mut names = op.derived_types();
+        if op.occurrences().is_some() {
+            names.extend(qlm_wgraph::occurrence::FIELDS.map(String::from));
+        }
+        names
     }
 
     /// The step's operator: what the cycle runs, through one lifecycle for every kind.
@@ -338,6 +343,56 @@ pub struct StepCosts {
     pub work: u64,
     pub nodes_read_bound: u64,
     pub held_bound_peak: u64,
+}
+
+impl StepCosts {
+    /// Admission for a distribution operator, whether reading a row or
+    /// settling a word. Limits are per operator. Only committed costs
+    /// accumulate across requests.
+    pub(super) fn admit(
+        &mut self,
+        g: &Graph,
+        name: &str,
+        op: &dyn Operator,
+        limits: StepLimits,
+    ) -> Result<(), String> {
+        let p = op.physical(g);
+        if self.reserve(limits, p) {
+            return Ok(());
+        }
+        Err(format!(
+            "step '{name}' would read {} nodes and hold {} values; the session allows {} and {}",
+            p.nodes_read, p.held, limits.max_nodes_read, limits.max_held
+        ))
+    }
+
+    /// An edit can span multiple effects. The session gives us its
+    /// absolute read ceiling. Held scratch is a peak across effects.
+    pub(crate) fn reserve_within(
+        &mut self,
+        mut ceiling: StepLimits,
+        p: crate::cycle::Physical,
+    ) -> bool {
+        let Some(left) = ceiling.max_nodes_read.checked_sub(self.nodes_read_bound) else {
+            return false;
+        };
+        ceiling.max_nodes_read = left;
+        self.reserve(ceiling, p)
+    }
+
+    /// Reserve physical capacity before an application. A refused reservation
+    /// charges nothing. Logical work is accounted when it actually runs.
+    pub(crate) fn reserve(&mut self, limits: StepLimits, p: crate::cycle::Physical) -> bool {
+        if p.nodes_read > limits.max_nodes_read || p.held > limits.max_held {
+            return false;
+        }
+        let Some(total) = self.nodes_read_bound.checked_add(p.nodes_read) else {
+            return false;
+        };
+        self.nodes_read_bound = total;
+        self.held_bound_peak = self.held_bound_peak.max(p.held);
+        true
+    }
 }
 
 /// The coefficients from which a composed session sets each application's physical limits
@@ -549,17 +604,14 @@ fn run_chain(
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     // physical bounds first: nothing is written for a step that would traverse or hold more than allowed
     for s in &chain {
-        let p = s.op.physical(g);
-        if p.nodes_read > limits.max_nodes_read || p.held > limits.max_held {
-            return Err(format!(
-                "step '{}' would read {} nodes and hold {} values; the session allows {} and {}",
-                s.name, p.nodes_read, p.held, limits.max_nodes_read, limits.max_held
-            ));
-        }
-        costs.nodes_read_bound += p.nodes_read;
-        costs.held_bound_peak = costs.held_bound_peak.max(p.held);
+        costs.admit(g, s.name, s.op, limits)?;
     }
-    prepare(g, &chain, rows)?;
+    prepare(
+        g,
+        &chain,
+        rows,
+        chain.iter().filter_map(|s| s.op.occurrences()),
+    )?;
     // each step's input type has the width of what reaches it, its output type the width its operator gives
     let (mut width, mut widest, mut total) = (lp.len(), lp.len(), lp.len());
     for s in &chain {
@@ -648,8 +700,21 @@ fn prepare(
     g: &mut Graph,
     chain: &[DistributionStep<'_>],
     rows: &[(String, Vec<f64>)],
+    mut needs: impl Iterator<Item = qlm_wgraph::occurrence::Demand>,
 ) -> Result<(), String> {
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    if let Some(mut demand) = needs.next() {
+        for d in needs {
+            if d.width != demand.width {
+                return Err("inconsistent occurrence boundary".into());
+            }
+            demand.input_width = demand.input_width.min(d.input_width);
+            demand.limit = demand.limit.min(d.limit);
+            demand.depth = demand.depth.max(d.depth);
+        }
+        g.prepare_runs(crate::lexical::FORM, demand)
+            .map_err(|err| format!("occurrence preparation: {err:?}"))?;
+    }
     for s in chain {
         let new = s.op.prepare(g, rows)?;
         let Some(&token) = g.token_nodes().last() else {
@@ -684,8 +749,23 @@ pub fn settle(
     steps: &[&PlacedStep],
     rows: &[(String, Vec<f64>)],
     word: u32,
+    (limits, costs): (StepLimits, &mut StepCosts),
 ) -> Result<Vec<crate::cycle::Settlement>, String> {
-    let all: Vec<DistributionStep<'_>> = (steps.iter())
+    // Admit the entire group before preparing the first position.
+    // A read-only operator can demand a deeper relation or a tighter
+    // document limit. Admit its preparation even without a Token write.
+    let mut staged = *costs;
+    let participating = steps.iter().copied().filter(|s| settles(s));
+    if participating.clone().next().is_none() {
+        return Ok(vec![]);
+    }
+    for &step in steps {
+        let op = step.op.operator();
+        if settles(step) || op.occurrences().is_some() {
+            staged.admit(g, &step.name, op, limits)?;
+        }
+    }
+    let all: Vec<DistributionStep<'_>> = participating
         .map(|s| DistributionStep {
             name: &s.name,
             from: &s.from,
@@ -693,7 +773,12 @@ pub fn settle(
             op: s.op.operator(),
         })
         .collect();
-    prepare(g, &all, rows)?;
+    prepare(
+        g,
+        &all,
+        rows,
+        steps.iter().filter_map(|s| s.op.operator().occurrences()),
+    )?;
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     for (name, row) in rows {
         declare(g, order, name, row.len())?;
@@ -723,6 +808,9 @@ pub fn settle(
         Ok(out)
     })();
     g.discard_region(&region).map_err(e)?;
+    if result.is_ok() {
+        *costs = staged;
+    }
     result
 }
 

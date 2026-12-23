@@ -43,6 +43,7 @@
 //! position order and groups merge in group order, so results are bit-identical across runs
 //! and thread counts. Parity with numpy is to a stated tolerance, not bit-identity.
 
+use super::optim::dot;
 use crate::readout::linear;
 use rayon::prelude::*;
 
@@ -521,11 +522,6 @@ impl AttnStep {
         drop(x);
         (f, self.grad(p, &g))
     }
-}
-
-#[inline]
-fn dot(a: &[f64], b: &[f64]) -> f64 {
-    a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
 fn seq_pairs(l: usize) -> u64 {

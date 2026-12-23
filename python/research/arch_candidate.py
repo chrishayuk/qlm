@@ -21,11 +21,11 @@ What comes from where (all data; the rules that consume it are the engine's):
 - pronoun ids, the label (":") and question ("?") ids: state.PRONOUNS looked up in the index;
 - read tables: the spec's stats pickle (n, hit, cls, post, lam_em);
 - character n-gram: openvocab's table file (arch031-charngram-o{order}-skip{skip}.npz);
-- the computation reads (nr7-em): the selector θ/W (numop.load_model), the gate counts (the spec's
+- the computation reads (nr7-em): the gate counts (the spec's
   stats and bool_stats pickles, via arch_gates), the answer table (bool_stats "tab"), the quantity
   lexicon (numop.NUMERAL and numop's parse rules as data), the embedding rows of the comparison
-  (boolread._emb) with τ 0.4, and the derivation policy: numop's own scorer (numop_policy), a
-  Python callable the engine calls per read.
+  (boolread._emb) with τ 0.4. The numeric configuration is for section
+  inspection only. Execution requires a checkpoint with native templates.
 
     import arch_candidate as AC
     cand = AC.load(ARCH_ROOT, "docs/tables/explore/candidates/ov-st-mix4em.json")
@@ -38,7 +38,7 @@ import sys
 import types
 
 import numpy as np
-from qlm import transitional as T
+from qlm import learn, transitional as T
 
 KEYS = {  # every key each level may carry (anything else is refused)
     "num": {"numread", "base_spec", "model", "stats", "lam_a", "lam_b", "min_lam", "beam", "depth", "bool_stats",
@@ -135,7 +135,11 @@ def config(specs, model, mk):
              "prefix": [int(model.END)]},
             {"kind": "mask_evidence", "g_new": repr(float(en["g_new"])), "g_old": repr(float(en["g_old"])),
              "after_segments": 1},
-            {"kind": "slots", "recency": repr(float(st.get("recency", 0.0))), "rho": repr(float(st["rho"])),
+            # Test fixture for the historical one-entity-per-word reference.
+            {"kind": "slots", "max_versions": 64,
+             "identity": {"lexical": "1.0", "introduced": "1.0", "introduced_beside": "0.0",
+                          "max_candidates": 1, "max_assignments": 1},
+             "recency": repr(float(st.get("recency", 0.0))), "rho": repr(float(st["rho"])),
              "carry": bool(st.get("carry", False)), "consume": bool(st.get("consume", False)),
              "topic": bool(st.get("topic", False)), "pronouns": [int(x) for x in mk["pronouns"]],
              "label": None if mk["label"] is None else int(mk["label"]),
@@ -183,7 +187,6 @@ def numeric_data(root, specs, words, mk):
     p = lambda x: x if os.path.isabs(x) else os.path.join(root, x)  # noqa: E731
     cwd = os.getcwd(); os.chdir(root)
     try:
-        theta, W = numop.load_model(n["model"])
         emb = np.ascontiguousarray(BR._emb())
     finally:
         os.chdir(cwd)
@@ -201,26 +204,18 @@ def numeric_data(root, specs, words, mk):
             comparison=T.Comparison(emb, np.ascontiguousarray(mk["content"], dtype=bool), tau=TAU, normalize=False),
             answer_table=T.AnswerTable({k: {w: float(c) for w, c in v.items()} for k, v in bs["tab"].items()
                                           if k is not None}, smoothing=0.5))
-    return out, (theta, W)
-
-
-def read_policy(theta, W):
-    """The derivation policy factory: frame text -> numop's scorer over that frame's records."""
-    import numop
-    from numop_policy import numop_policy
-    return lambda text: numop_policy(numop.Doc(text), theta, W)
+    return out
 
 
 class Candidate:
     """The engine's composition of a candidate: `session(max_tokens)` starts a document."""
 
-    def __init__(self, composition, engine, model, specs, masks, policy=None, words=None):
+    def __init__(self, composition, engine, model, specs, masks, words=None):
         self.composition, self.engine, self.model, self.specs, self.masks = composition, engine, model, specs, masks
-        self.policy = policy  # the numeric read's derivation policy factory, if any
         self.words = words  # the base words in id order (with the numeric read)
 
     def session(self, max_tokens):
-        return self.composition.session(self.engine, max_tokens, read_policy=self.policy)
+        return self.composition.session(self.engine, max_tokens)
 
 
 def load(root, spec_path, check=True, built=None):
@@ -241,7 +236,7 @@ def load(root, spec_path, check=True, built=None):
     z = np.load(p(specs["ngram"]["ngram"]))
     if int(z["V"]) != V1:
         raise ValueError(f"KN5 tables over {int(z['V'])} ids, the model has {V1}")
-    exact = T.ExactMemory.from_tables(
+    exact = learn.ExactMemory.from_tables(
         V1, [(z[f"c{k}"].astype(np.uint64), z[f"w{k}"].astype(np.int64), z[f"n{k}"].astype(np.int64)) for k in range(1, 6)],
         discount=0.75, floor=0.01)  # v6/ngram5.py's D and unigram floor
     st = specs["state"]
@@ -255,17 +250,18 @@ def load(root, spec_path, check=True, built=None):
     voc = T.SpellVocab(V1, model.index["<unk>"], mk["symbols"], mk["fallback"])
     zc = np.load(os.path.join(root, f"runs/explore/arch031-charngram-o{order}-skip{skip}.npz"), allow_pickle=True)
     ngram = T.CharNgram.from_tables(order, voc, {str(k): np.asarray(c, np.float64) for k, c in zip(zc["ctx"], zc["cnt"])})
-    extra, policy = {}, None
+    extra = {}
     if "num" in specs:
         # the base words in id order; the end token has no word (the word stream reads it as "\n")
         words = [w for w, _ in sorted(((w, i) for w, i in model.index.items() if i < V1), key=lambda x: x[1])]
         if [model.index[w] for w in words] != list(range(V1 - 1)) or model.END != V1 - 1:
             raise ValueError("the base vocabulary's words do not cover its ids once each, the end token last")
         words.append("\n")
-        extra, (theta, W) = numeric_data(root, specs, words[:-1], mk)
+        extra = numeric_data(root, specs, words[:-1], mk)
         extra["words"] = words
-        policy = read_policy(theta, W)
     comp = T.Composition(config(specs, model, mk), V1, exact=exact, evidence_mask=mk["names"],
                            slot_of=mk["slot_of"], slot_value=mk["content"], slot_addressable=mk["entity"],
                            slot_tables=tables, char_ngram=ngram, **extra)
-    return Candidate(comp, engine, model, specs, mk, policy, extra.get("words"))
+    candidate = Candidate(comp, engine, model, specs, mk, extra.get("words"))
+    candidate.comparison = extra.get("comparison")
+    return candidate

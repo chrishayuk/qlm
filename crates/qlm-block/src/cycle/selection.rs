@@ -55,6 +55,11 @@
 //! and passes the zero-difference gate.
 
 mod lifetime;
+pub(crate) use lifetime::committed_dependant;
+mod membership;
+pub use membership::Admission;
+pub(crate) use membership::Members;
+mod rank;
 mod reduction;
 mod two_step;
 use super::{GraphWrite, Place};
@@ -63,9 +68,10 @@ use crate::slots::NotCurrentCause;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
-pub(crate) use reduction::{log_linear, Reduction};
-pub use two_step::share_out;
-pub(crate) use two_step::{log_shares, Branches};
+pub(crate) use reduction::{
+    add_dense, normalise_log, normalise_masked, normalise_with_prior, Reduction,
+};
+pub(crate) use two_step::{log_shares, Branches, Partition};
 
 /// The names of the selection's graph types (the strings the quantity graph has always used).
 pub mod names {
@@ -91,7 +97,8 @@ pub mod names {
     /// The relations a node depends on its sources through: what it was derived from, and through a mention, every
     /// node the mention may be. The one list the eligibility rule ([`super::is_eligible`]) and the lifetime traversal read (and,
     /// as they migrate, the commit closure and the write plan's cycle check: plan #218, Q3 and C6).
-    pub const DEPENDENCY: [&str; 2] = [DERIVED_FROM, IDENTITY];
+    pub const DEPENDENCY: [&str; 3] =
+        [super::super::identity::IDENTITY_USE, DERIVED_FROM, IDENTITY];
 
     /// What a node's eligibility requires of its edges over one [`DEPENDENCY`] relation (None: not a dependency
     /// relation). Defined for every entry of [`DEPENDENCY`], and the only place each relation's rule is stated.
@@ -102,6 +109,7 @@ pub mod names {
             DERIVED_FROM => Some(super::Requires::Every),
             // an explanation needs one eligible witness; a mention with no identity is an observation
             IDENTITY => Some(super::Requires::Any),
+            super::super::identity::IDENTITY_USE => Some(super::Requires::Revision),
             _ => None,
         }
     }
@@ -111,6 +119,9 @@ pub mod names {
 /// with no edges of the relation is unconstrained by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Requires {
+    /// Only the identity was used. The revision pin, not an unrelated
+    /// prediction made before observing this Token, is a value dependency.
+    Revision,
     /// Every target is current ([`crate::slots::is_current`]) and eligible.
     Every,
     /// At least one target is eligible.
@@ -160,13 +171,13 @@ impl Scale {
     }
 }
 
-/// What a read family proposes at a position: made only by [`ReadProposal::new`], which refuses a gate that is not
+/// What a read family proposes at a position: checked on construction, which refuses a gate that is not
 /// finite. A family with no reading at all (no answers, no values, no continuation counts) proposes nothing (None); a
 /// proposal whose weights are empty is decided by the selection's [`Empty`] policy.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ReadProposal {
+pub struct ReadProposal<W = Vec<(usize, f64)>> {
     gate: f64,
-    weights: Vec<(usize, f64)>,
+    weights: W,
     scale: Scale,
 }
 
@@ -178,14 +189,7 @@ impl ReadProposal {
         weights: Vec<(usize, f64)>,
         scale: Scale,
     ) -> Result<Self, SelectionError> {
-        if !gate.is_finite() {
-            return Err(SelectionError::Gate { gate });
-        }
-        Ok(ReadProposal {
-            gate,
-            weights,
-            scale,
-        })
+        Self::ordered(gate, weights, scale)
     }
     /// The read's weight in the mixture.
     pub fn gate(&self) -> f64 {
@@ -197,25 +201,39 @@ impl ReadProposal {
     }
 }
 
+impl<W> ReadProposal<W> {
+    // An owned proposal and a borrowed stream have the same admission
+    // contract. Dense terms need no parallel list of vocabulary ids.
+    pub(crate) fn ordered(gate: f64, weights: W, scale: Scale) -> Result<Self, SelectionError> {
+        if !gate.is_finite() {
+            return Err(SelectionError::Gate { gate });
+        }
+        Ok(ReadProposal {
+            gate,
+            weights,
+            scale,
+        })
+    }
+}
+
 /// A refused selection.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SelectionError {
+    /// No finite mass remains for the proposed selection.
     NoMass,
+    /// Two proposals attempted to share the same outcome twice.
+    Duplicate { outcome: usize },
     /// An outcome outside the row.
-    OutOfRow {
-        outcome: usize,
-        width: usize,
-    },
+    OutOfRow { outcome: usize, width: usize },
     /// A gate that is not a finite number.
-    Gate {
-        gate: f64,
-    },
+    Gate { gate: f64 },
 }
 
 impl std::fmt::Display for SelectionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             SelectionError::NoMass => f.write_str("selection: no finite mass"),
+            SelectionError::Duplicate { outcome } => write!(f, "repeated outcome {outcome}"),
             SelectionError::OutOfRow { outcome, width } => {
                 write!(f, "selection: outcome {outcome} outside a row of {width}")
             }
@@ -229,34 +247,26 @@ impl std::fmt::Display for SelectionError {
 /// What an open proposal with no weights does (model data, as its checkpoints were qualified).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Empty {
-    /// It does not apply: the row is left as it is.
+    /// Leave the row as it is.
     Skip,
-    /// It applies: the row is scaled by 1 − g and nothing is added.
+    /// Apply the base transformation with no additions. Probability
+    /// mixtures scale by 1 − g. Log scores still normalise the row.
     Scale,
 }
 
 impl std::error::Error for SelectionError {}
 
-/// The model data of one read's decision.
+/// Model data for admitting an ordered proposal. The floor is in the
+/// row's units. Probability additions use [`Floor`] after addition.
+/// Log scores use an optional lower bound before scaling the input row.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Selection {
+pub struct Selection<F = Floor> {
     pub opens: Opens,
-    pub floor: Floor,
+    pub floor: F,
     pub empty: Empty,
 }
 
-impl Selection {
-    /// Keep the last witness at the best declared rank, with no choice for an empty set.
-    pub(crate) fn strongest<T, K: Ord>(
-        items: impl Iterator<Item = T>,
-        rank: impl Fn(&T) -> K,
-    ) -> Option<T> {
-        items
-            .map(|item| (rank(&item), item))
-            .reduce(|left, right| if left.0 > right.0 { left } else { right })
-            .map(|(_, item)| item)
-    }
-
+impl<F> Selection<F> {
     /// Whether a read with gate `gate` is considered at all, before its weights exist (the numeric read decides
     /// whether to run its derivations here): the gate test of [`Self::applies`] alone. A gate that is not finite is
     /// refused.
@@ -270,9 +280,15 @@ impl Selection {
     /// Whether `p` applies: its gate opens, and it has weights or the selection scales on none ([`Empty`]). The one
     /// test of whether a read applies.
     pub fn applies(&self, p: &ReadProposal) -> bool {
-        self.opens.at(p.gate) && (!p.weights.is_empty() || self.empty == Empty::Scale)
+        self.admits(p.gate, || p.weights.is_empty())
     }
 
+    fn admits(&self, gate: f64, is_empty: impl FnOnce() -> bool) -> bool {
+        self.opens.at(gate) && (self.empty == Empty::Scale || !is_empty())
+    }
+}
+
+impl Selection {
     /// The read's weight after an id whose probability below the read was `p_tok` and under the read `mass`: the
     /// Bayes update of this selection's mixture, `g·mass / ((1 − g)·p_tok + g·mass)`. None where the gate does not
     /// open, the read gave the id no mass, or the mixture gave it none: the read leaves the mixture.
@@ -353,8 +369,21 @@ pub fn is_eligible(g: &Graph, n: NodeId) -> Result<bool, EligibilityError> {
 /// Why node `n` is not eligible, `None` when it is ([`is_eligible`]): the first cause its walk meets, at the node that
 /// has it, which may be a source of a source.
 pub fn ineligibility(g: &Graph, n: NodeId) -> Result<Option<Ineligible>, EligibilityError> {
-    let mut memo = std::collections::HashMap::new();
-    ineligible(g, n, &mut memo)
+    ineligibility_charged(g, n, &mut |_, _| Ok(()))
+}
+
+/// Physical admission for the same walk. The callback cannot change
+/// dependency order, evidence or eligibility. Charge before following
+/// each link, even if the destination is already in the memo.
+pub(crate) type Visit<'a> = dyn FnMut(u64, u64) -> Result<(), EligibilityError> + 'a;
+
+pub(crate) fn ineligibility_charged(
+    g: &Graph,
+    n: NodeId,
+    visit: &mut Visit<'_>,
+) -> Result<Option<Ineligible>, EligibilityError> {
+    visit(1, 1)?;
+    ineligible(g, n, None, &mut std::collections::HashMap::new(), visit)
 }
 
 /// A cause of ineligibility and the node that has it ([`ineligibility`]).
@@ -392,6 +421,8 @@ impl std::fmt::Display for Ineligible {
 /// Why eligibility could not be decided (typed: a reader refuses its read with it, never assumes either answer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EligibilityError {
+    Budget,
+    Cancelled,
     Identity(super::identity::IdentityReadError),
     /// The dependency walk from a node reached `node` again while deciding it: a cycle over [`names::DEPENDENCY`].
     Cycle {
@@ -402,6 +433,8 @@ pub enum EligibilityError {
 impl std::fmt::Display for EligibilityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Budget => f.write_str("eligibility dependency budget"),
+            Self::Cancelled => f.write_str("eligibility walk cancelled"),
             Self::Identity(e) => e.fmt(f),
             EligibilityError::Cycle { node } => {
                 write!(f, "eligibility: a dependency cycle through node {node}")
@@ -423,7 +456,9 @@ enum Walk {
 fn ineligible(
     g: &Graph,
     n: NodeId,
+    via: Option<Requires>,
     memo: &mut std::collections::HashMap<NodeId, Walk>,
+    visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
     match memo.get(&n) {
         Some(Walk::Decided(known)) => return Ok(*known),
@@ -439,67 +474,99 @@ fn ineligible(
     } else if result && is_true(g, n, super::REJECTED) {
         Some(Ineligible::Rejected { node: n })
     } else {
-        // every dependency relation, by its declared rule (names::requires): the one walk for every node kind
-        let mut found = None;
-        for name in names::DEPENDENCY {
-            let Some(rel) = g.types.get(name) else {
-                continue;
-            };
-            let to: Vec<NodeId> = g.edges(n, rel).into_iter().map(|e| e.dst).collect();
-            if to.is_empty() {
-                continue;
-            }
-            found = match names::requires(name).expect("every DEPENDENCY relation has a rule") {
-                Requires::Every => every(g, n, &to, memo)?,
-                Requires::Any => any(g, n, &to, memo)?,
-            };
-            if found.is_some() {
-                break;
-            }
-        }
-        found
+        dependencies(g, n, via, memo, visit)?
     };
     memo.insert(n, Walk::Decided(verdict));
     Ok(verdict)
 }
 
-/// [`Requires::Every`]: the first of `n`'s sources `to` that it may no longer stand on.
-fn every(
-    g: &Graph,
-    n: NodeId,
-    to: &[NodeId],
-    memo: &mut std::collections::HashMap<NodeId, Walk>,
-) -> Result<Option<Ineligible>, EligibilityError> {
-    for &node in to {
-        if let Some(cause) = crate::slots::not_current(g, node) {
-            return Ok(Some(Ineligible::Source { node, cause }));
-        }
-        if !crate::cycle::identity::read_under_identity(g, n, node)
-            .map_err(EligibilityError::Identity)?
-        {
-            return Ok(Some(Ineligible::Identity { node }));
-        }
-        if let Some(cause) = ineligible(g, node, memo)? {
-            return Ok(Some(cause));
-        }
+impl From<super::identity::IdentityReadError> for EligibilityError {
+    fn from(err: super::identity::IdentityReadError) -> Self {
+        Self::Identity(err)
     }
-    Ok(None)
 }
 
-/// [`Requires::Any`]: `n` has an identity candidate in `to` that is eligible, or none.
-fn any(
+// Preserve relation priority, insertion order and short circuiting.
+// A failed match costs a visit, never a witness or a memo entry.
+fn dependencies(
     g: &Graph,
     n: NodeId,
-    to: &[NodeId],
+    via: Option<Requires>,
     memo: &mut std::collections::HashMap<NodeId, Walk>,
+    visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
-    super::identity::validate_dependency(g, n).map_err(EligibilityError::Identity)?;
-    for &d in to {
-        if ineligible(g, d, memo)?.is_none() {
-            return Ok(None);
+    // After a complete pass, the next priority can only start where a
+    // lower priority first matched. Keep the suffix, never an edge list.
+    let types = names::DEPENDENCY.map(|name| g.types.get(name));
+    let mut start = 0;
+    for (index, name) in names::DEPENDENCY.into_iter().enumerate() {
+        let Some(rel) = types[index] else { continue };
+        let rule = names::requires(name).expect("every DEPENDENCY relation has a rule");
+        let mut tried = false;
+        let mut later = None;
+        let mut suffix = g.relation_visits_from(n, types, start);
+        for at in start..start + suffix.len() {
+            let saved = memo.len() as u64;
+            // Reserve before evaluating the typed filter, even on a miss.
+            visit(1, saved)?;
+            let Some(e) = suffix.next().expect("exact outbound length") else {
+                continue;
+            };
+            if e.rel != rel {
+                if later.is_none() && types[index + 1..].contains(&Some(e.rel)) {
+                    later = Some(at);
+                }
+                continue;
+            }
+            let d = e.dst;
+            visit(1, saved + 1)?;
+            let mut charge = |reads, held| visit(reads, saved + 1 + held);
+            match rule {
+                Requires::Any => {
+                    // An Every edge can recurse only after check_use
+                    // validated this very node's history on this graph.
+                    // An entry point or an Any candidate has no such check.
+                    if !tried && via != Some(Requires::Every) {
+                        super::identity::validate_dependency(g, n, &mut charge)?;
+                    }
+                    tried = true;
+                    if ineligible(g, d, Some(rule), memo, visit)?.is_none() {
+                        // Short circuit only this relation. Any uninspected
+                        // suffix could contain a lower-priority dependency.
+                        later.get_or_insert(at + 1);
+                        tried = false;
+                        break;
+                    }
+                }
+                Requires::Revision | Requires::Every => {
+                    let full = matches!(rule, Requires::Every);
+                    if full {
+                        if let Some(cause) =
+                            crate::slots::versions::not_current_charged(g, d, |scratch| {
+                                charge(1, scratch)
+                            })?
+                        {
+                            return Ok(Some(Ineligible::Source { node: d, cause }));
+                        }
+                    }
+                    if !super::identity::check_use(g, n, d, !full, &mut charge)? {
+                        return Ok(Some(Ineligible::Identity { node: d }));
+                    }
+                    if full {
+                        if let Some(cause) = ineligible(g, d, Some(rule), memo, visit)? {
+                            return Ok(Some(cause));
+                        }
+                    }
+                }
+            }
         }
+        if tried {
+            return Ok(Some(Ineligible::NoCandidate { node: n }));
+        }
+        let Some(next) = later else { break };
+        start = next;
     }
-    Ok(Some(Ineligible::NoCandidate { node: n }))
+    Ok(None)
 }
 
 /// The selector's choice, as one list: `goal` asked for Result `chosen` (an [`names::ASKED`] edge), and `chosen`

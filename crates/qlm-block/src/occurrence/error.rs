@@ -4,6 +4,10 @@ use qlm_wgraph::StateError;
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReadError {
     TokenLimit,
+    InvalidSelectionWeight,
+    WitnessLimit {
+        limit: usize,
+    },
     Write(crate::cycle::WriteRefusal),
     UnboundSurface,
     /// An occurrence's identity edge is malformed.

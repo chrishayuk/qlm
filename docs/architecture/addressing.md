@@ -89,3 +89,123 @@ ambiguous names with a role swap and deletion, inverse lookup after replacement,
 a superseded operand returning to the same value. The test supplies the read sequence.
 Automatic enforcement across ordinary reads, tombstones, general snapshot queries
 and text-to-graph construction remain open. See [principles §2.7](principles.md).
+
+## ADDRESS-001 acceptance for an acquired reference
+
+Computational equivalence must never imply referential equivalence. The open
+requirement is for a capability to return a reference on the shared graph.
+A subsequent capability must be able to follow a directed relationship or
+request the payload when it needs it. Each use needs its own ordered
+dependencies, source occurrence, role, scope, revision and provenance.
+Prediction may combine equal outcomes while future operations can still
+distinguish their sources.
+
+This remains open ([LI-11](status.md#lost-identity-register)). The selected
+read currently produces a word row. Its borrowed support view expires with
+the graph borrow. Neither that view nor the presence of historical selection
+links demonstrates that an operation used the selected member.
+
+* Use ordinary graph execution. Confirm the producer resolves a member and
+  stop if it only selects a source. No injected choice or diagnostic lookup
+  can supply the next operation's operand.
+* With equal forms and distinguishable consequences, exchange membership
+  and payload independently. The double exchange should restore the answer
+  while changing which occurrence the consumer uses. Trace the actual
+  operand and the first demand for its payload.
+* Correct one of two equal observations. Only uses requiring current support
+  from the old version should lose eligibility. A pinned historical use should
+  still resolve that version. Check an independent use and restore exactly.
+* Reconstruct in a fresh process from model, logged input and edits. Compare
+  logical provenance, dependencies and prediction bits. Repeating the original
+  query cannot demonstrate reference continuity.
+* Count shared executions separately. Retained Result reuse requires the same
+  operation, level and eligible ordered operands. Equal payloads alone do not
+  meet that test.
+
+The separate D4 wake control changes when missing evidence becomes available.
+Compare resolving a pending binding before versus after the sentence boundary.
+Trace whether the existing graph lifecycle wakes the binding and creates the
+expected versions. ADDRESS-001 supplies all inputs before use.
+
+### What the current primitives establish
+
+| Operation | Existing contract | Remaining gap |
+|---|---|---|
+| Address | `WeightedPath::scores` on selection and membership relations identifies weighted source and Token endpoints. `Graph::node_ref` wraps an existing node ID. | The fitted member projection produces word weights. It does not return a newly addressed occurrence as the output of an acquired program. |
+| Bind | `cycle::identity` records identity revisions and checks uses through `read_under_identity`. The graph checks referenced nodes on attribute writes. | A graph-local `Value::Ref` alone does not pin the directed support, version or scope. The selected read writes no resolved member. |
+| Dereference | `Graph::resolve` checks that an index exists. The ALU can compare references. The store accepts node addresses for supplied memory. | Program invocation has no live working-graph memory argument. Resolving an index or comparing two references cannot request a graph payload under the consumer's dependencies. |
+| Compose | `invoke_step` and the cycle can re-address a valued Result. They bind operands from existing value attributes. | A supplied reference literal or forwarded argument would show transport only. The integer examples in `qlm_synth::task` do not specify a graph-derived reference. No ordinary path here establishes a new member choice followed by a demand from a second acquired capability. |
+
+These are requirements on the shared graph, selection and program executor.
+A separate lookup in the evaluation harness cannot satisfy them.
+
+## ADDRESS-001 • inspect an ordinary use
+
+An identity revision already records an owner and its directed candidates.
+The numeric read resolves a singleton on the working graph and uses the
+addressed Result itself as an operand. A settled slot uses the same identity
+resolution for its entities. A use pins its revision through the ordinary
+dependency writer. No new counter or payload copy is needed.
+
+- `cycle::identity::reference::uses(g, consumer)` reads the ordered owner
+  and revision pairs on a Goal, effect or derived Result. It preserves
+  repeated uses and historical candidates. Slot effects put the holder
+  before the target. The list on a Goal covers resolved references only.
+  Its offsets need not be operand indices. Check the read's ordered
+  operands and candidate derivations separately.
+- `reference::target(g, revision)` checks the exact current singleton and
+  endpoint eligibility. A stale revision cannot follow the next head.
+  A multi-candidate revision remains unresolved. Check the consumer's
+  own eligibility separately before using it.
+- A legal quantity edit creates a new mention version. A repoint revises
+  the owner even when the value or endpoint repeats. Historical
+  inspection remains possible. Raw attribute replacement lies outside
+  the session contract.
+
+The numeric test supplies the same continuation in statistical and
+observed mode. In the statistical case an earlier Goal's Result appears
+in the next Goal's operands and as an ordered input to a new candidate.
+The observed control uses the mention. For each mode two fresh processes
+receive only the logged read and push inputs, reconstruct on the same
+fixture and compare the ordered witnesses, read account and row bits.
+The engine's own replay comparison also checks the graph. The continuation
+is supplied. The test makes no claim about greedy generation, an acquired
+member selector or a checkpoint-independent session file format.
+
+```sh
+cargo test -p qlm-block --test compose_numeric ordinary_result_use
+cargo test -p qlm-block --test compose_sections late_bindings_check
+cargo test -p qlm-block --test invoke each_consumer_role
+```
+
+### Historical negative control and remaining loss
+
+On 1be27eb7, all four accepted explicit test binds diverged on session
+replay. They wrote directly through the fault interface without a
+transition. The removed operations were `bind` and `materialise`. The
+unclassified `identity.reference`, `identity.payload`, `use.value_source`
+and `use.value_revision` fields and the per-attribute counters were
+removed with them. Ordinary reads use the existing classified dependency
+relations. The cold test asserts an empty unclassified set.
+
+Engine retains LI-11 until an ordinary acquired computation selects a
+member and an independently acquired consumer uses that reference after
+pooling and reconstruction. A numeric read of an already resolved
+Result only verifies part of that contract.
+
+### Repointing a committed use
+
+Before a session changes a mention, follow reverse dependency edges from
+the current identity revision, or from the mention if still unidentified.
+A committed dependent Result protects that use. The edit returns
+`MentionEditError::Committed` before either the revision or the log changes.
+The same rule applies to slot and quantity identities, including an edit
+which would assign the same endpoint a fresh revision. A peer mention
+of the very same Result remains independently editable. Uncommitted uses
+remain in history and leave the current operand list when invalidated.
+
+The guard traverses each reachable node once. The graph limits bound the
+visited set and work list. Direct mutation through the raw graph interface
+bypasses session guards. A committed descendant can remain eligible after
+such an overwrite. Engine owns this limitation until protected writes are
+enforced at the underlying mutation boundary or callers lose raw access.

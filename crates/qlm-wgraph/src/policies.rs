@@ -281,12 +281,51 @@ pub enum Combine {
     Max,
     Sum,
 }
+
+impl Combine {
+    /// Reduce a bounded stream of path weights in visit order. Keys are
+    /// graph nodes or their positions in the caller's directed sequence.
+    /// Retain one weight per addressed destination. Equal labels on two
+    /// destinations do not merge them. The caller owns witness recording.
+    pub fn destinations(
+        self,
+        width: usize,
+        visit: impl FnOnce(
+            &mut dyn FnMut(usize, f64) -> Result<(), StateError>,
+        ) -> Result<(), StateError>,
+    ) -> Result<BTreeMap<usize, f64>, StateError> {
+        let mut weights = BTreeMap::<usize, f64>::new();
+        visit(&mut |destination, w| {
+            if destination >= width {
+                return Err(StateError::Malformed("unknown walk target"));
+            }
+            if !w.is_finite() {
+                return Err(StateError::Weight);
+            }
+            weights
+                .entry(destination)
+                .and_modify(|v| match self {
+                    Self::Max => *v = v.max(w),
+                    Self::Sum => *v += w,
+                })
+                .or_insert(w);
+            Ok(())
+        })?;
+        if weights.values().any(|x| !x.is_finite()) {
+            return Err(StateError::Weight);
+        }
+        Ok(weights)
+    }
+}
+
 /// Select existing outgoing edges. Numbered relations are functional:
 /// a later edge of the same class replaces the earlier edge.
 #[derive(Clone, Copy, Debug)]
 pub enum Relations<'a> {
     Only(&'a [TypeId]),
     Numbered(&'a str),
+    /// Filter reified edges before computing recency or expanding a hop.
+    NumberedExcept(&'a str, &'a std::collections::BTreeSet<NodeId>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -373,7 +412,8 @@ fn select<'g>(g: &'g Graph, n: NodeId, relations: Relations<'_>) -> Vec<&'g crat
             .iter()
             .filter(|e| ids.contains(&e.rel))
             .collect(),
-        Relations::Numbered(prefix) => numbered_edges(g, n, prefix).into_values().collect(),
+        Relations::Numbered(prefix) | Relations::NumberedExcept(prefix,_) => numbered_edges(g,n,prefix)
+            .into_values().filter(|e| !matches!(relations,Relations::NumberedExcept(_,rejected) if rejected.contains(&e.dst))).collect(),
     }
 }
 
@@ -511,25 +551,29 @@ impl Walk<'_> {
         })?;
         Ok(paths)
     }
+
+    /// Rank and retain support from the same visit. The observer sees
+    /// every eligible path in order, before pooling. Keep bounded
+    /// scratch in `support`; neither output is returned on failure.
+    pub fn scores_with<'g, T>(
+        &self,
+        g: &'g Graph,
+        mut support: T,
+        mut observe: impl FnMut(&mut T, WalkPath<'g>) -> Result<(), StateError>,
+    ) -> Result<(Scores, T), StateError> {
+        let weights = self.combine.destinations(g.len(), |emit| {
+            self.visit_paths(g, |path| {
+                observe(&mut support, path)?;
+                emit(path.destination(), path.weight)
+            })
+        })?;
+        Ok((ranked(weights.into_iter().collect())?, support))
+    }
 }
 impl ReadAddress for Walk<'_> {
     fn scores(&self, g: &Graph, _from: NodeId) -> Result<Scores, StateError> {
-        let mut weights = BTreeMap::<NodeId, f64>::new();
-        self.visit(g, |path| {
-            let w = path.weight;
-            weights
-                .entry(path.destination())
-                .and_modify(|v| match self.combine {
-                    Combine::Max => *v = v.max(w),
-                    Combine::Sum => *v += w,
-                })
-                .or_insert(w);
-            Ok(())
-        })?;
-        for n in self.exclude {
-            weights.remove(n);
-        }
-        ranked(weights.into_iter().collect())
+        self.scores_with(g, (), |_, _| Ok(()))
+            .map(|(scores, _)| scores)
     }
 }
 /// The Tokens before the query, nearest first, at most `most` of them. A score is minus the number of Tokens between.

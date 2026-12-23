@@ -50,7 +50,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const ENTITY_WORD: &str = "token";
 
 /// A node a write names.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Place {
     /// The Token node of the word being accepted (refused where no word is being accepted).
     Token,
@@ -75,7 +75,7 @@ pub enum GraphWrite {
     /// An edge `from --relation--> to` with `weight`, added beside any other `relation` edges out of `from`.
     ///
     /// **The pin (C1 contract, S3 §3).** Depending on an identified mention depends on what it is now. A `derived_from`
-    /// edge (the one [`DEPENDENCY`] relation written by edge) to a node with a current identity revision
+    /// or `identity.use` edge to a node with a current identity revision
     /// ([`identity::revision`]) also writes `from --derived_from--> revision`, the revision current when the list
     /// applies it: the one the consumer read. A later re-point supersedes that revision, so the consumer is no longer
     /// eligible ([`super::selection::is_eligible`]) while the pin still names what it read. Each pin is reported
@@ -430,8 +430,8 @@ pub(crate) fn write_sequence(
     membership: Option<(NodeId, usize)>,
 ) -> Result<AppliedWrites, WriteRefusal> {
     use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
-    // Standalone stage documents have no sentence model. Both writers
-    // always link successive occurrences through the same transaction.
+    // Standalone stage documents have no sentence model. All pushes
+    // link successive occurrences through the same transaction.
     let mut writes = vec![];
     if let Some((sentence, position)) = membership {
         writes.push(GraphWrite::Attr {
@@ -466,6 +466,46 @@ pub(crate) fn write_occurrence_lists(
 ) -> Result<AppliedWrites, WriteRefusal> {
     let joined = join_scoped(lists.iter().map(Vec::as_slice))?;
     apply_writes(g, None, &joined)
+}
+
+// A detach or reattachment changes only the label of one witness.
+// Removing and appending it would reorder the graph on undo. Keep the
+// same two entries in the write record and the same preflight checks.
+fn move_form_link(
+    g: &mut Graph,
+    src: NodeId,
+    old: &str,
+    next: &GraphWrite,
+    out: &mut AppliedWrites,
+) -> Result<bool, WriteRefusal> {
+    use crate::lexical::{DETACHED, FORM};
+    let GraphWrite::Edge {
+        from: Place::Node(at),
+        relation: new,
+        to: Place::Node(dst),
+        weight,
+    } = next
+    else {
+        return Ok(false);
+    };
+    if src != *at || !matches!((old, new.as_str()), (FORM, DETACHED) | (DETACHED, FORM)) {
+        return Ok(false);
+    }
+    let Some(rel) = g.types.get(old) else {
+        return Ok(false);
+    };
+    if !matches!(g.edges(src,rel).as_slice(),[e] if e.dst==*dst && e.weight==*weight && e.qualifier.is_none())
+        || g.types
+            .get(new)
+            .is_some_and(|r| !g.edges(src, r).is_empty())
+    {
+        return Ok(false);
+    }
+    let label = g.types.id(new);
+    g.relabel_edge(src, rel, label).map_err(state)?;
+    out.removed.push((src, old.into()));
+    out.edges.push((src, new.clone(), *dst, *weight));
+    Ok(true)
 }
 
 fn apply_writes(
@@ -557,6 +597,14 @@ fn apply_writes(
             t.1 = t.1.max(t.0);
         };
         match w {
+            GraphWrite::Edge { relation: name, .. }
+            | GraphWrite::RemoveEdges { relation: name, .. }
+            | GraphWrite::Attr { name, .. }
+            | GraphWrite::Row { name, .. }
+                if qlm_wgraph::occurrence::FIELDS.contains(&name.as_str()) =>
+            {
+                return Err(WriteRefusal::ProtectedRelation(name.clone()));
+            }
             GraphWrite::Node { kind, .. } => {
                 if matches!(kind, NodeKind::Token | NodeKind::Form) {
                     return Err(WriteRefusal::Kind(*kind));
@@ -588,7 +636,7 @@ fn apply_writes(
                 };
                 change(src, relation, &|now| now + 1);
                 // depending on an identified mention depends on what it is now: the edge pins its current revision
-                if relation == DERIVED_FROM {
+                if relation == DERIVED_FROM || relation == identity::IDENTITY_USE {
                     let identified_now = match dst {
                         Source::Old(n) if !identity::is_revision(g, n) => {
                             identity::revision(g, n).map_err(malformed)?.is_some()
@@ -597,7 +645,7 @@ fn apply_writes(
                     };
                     let identified_now = *identified.entry(dst).or_insert(identified_now);
                     if identified_now {
-                        change(src, relation, &|now| now + 1);
+                        change(src, DERIVED_FROM, &|now| now + 1);
                     }
                 }
                 if let Some(&rel) = DEPENDENCY.iter().find(|r| **r == relation.as_str()) {
@@ -795,7 +843,20 @@ fn apply_writes(
         }
         Place::Node(n) => n,
     };
-    for w in writes {
+    let mut pending = writes.iter().peekable();
+    while let Some(w) = pending.next() {
+        if let GraphWrite::RemoveEdges {
+            from: Place::Node(src),
+            relation: old,
+        } = w
+        {
+            if let Some(next) = pending.peek() {
+                if move_form_link(g, *src, old, next, &mut out)? {
+                    pending.next();
+                    continue;
+                }
+            }
+        }
         match w {
             GraphWrite::Node { kind, provenance } => {
                 let n = g.add_node(*kind, provenance.clone()).map_err(state)?;
@@ -821,12 +882,13 @@ fn apply_writes(
                 let r = g.types.id(relation);
                 g.add_edge(src, r, dst, *weight).map_err(state)?;
                 out.edges.push((src, relation.clone(), dst, *weight));
-                if relation == DERIVED_FROM {
+                if relation == DERIVED_FROM || relation == identity::IDENTITY_USE {
                     if identity::is_revision(g, dst) {
                         continue;
                     }
                     if let Some(rev) = identity::revision(g, dst).map_err(malformed)? {
-                        g.add_edge(src, r, rev, 1.0).map_err(state)?;
+                        let pin = g.types.id(DERIVED_FROM);
+                        g.add_edge(src, pin, rev, 1.0).map_err(state)?;
                         out.pins.push((src, rev));
                     }
                 }

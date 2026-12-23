@@ -82,7 +82,6 @@ pub(crate) struct OpenRegion {
     id: u64,
     start: NodeId,
     budgets: StateBudgets,
-    typed_before: usize,
     dense_before: usize,
 }
 
@@ -107,7 +106,6 @@ impl Graph {
             id,
             start,
             budgets,
-            typed_before: self.state.typed_nodes,
             dense_before: self.state.dense.values,
         });
         Ok(Region { id, start })
@@ -154,7 +152,7 @@ impl Graph {
             }
         }
         // The kept nodes must fit the enclosing scope (checked before anything changes).
-        let outer = self.scope_outside(open.typed_before, open.dense_before)?;
+        let outer = self.scope_outside(&open)?;
         if outer.used.saturating_add(kept.len()) > outer.budgets.max_nodes {
             return Err(StateError::Budget("max_nodes"));
         }
@@ -184,6 +182,7 @@ impl Graph {
         }
         for (i, mut node) in region.into_iter().enumerate() {
             if remap.map[i].is_none() {
+                self.state.entities -= usize::from(node.kind == crate::NodeKind::Entity);
                 continue;
             }
             for e in node.edges.iter_mut() {
@@ -198,12 +197,17 @@ impl Graph {
                     }
                 }
             }
-            let n = self.nodes.len();
+            // All old sources of an inner node were in the drained region.
+            // Release their storage, including fan-in from discarded sources.
+            node.incoming = Vec::new();
             self.nodes.push(node);
+        }
+        // Install every destination before rebuilding even the first
+        // reverse edge. A retained source may reference a later node.
+        for n in start..self.nodes.len() {
             self.reindex(n);
             self.index_typed_features(n);
         }
-        self.state.typed_nodes = open.typed_before + kept.len();
         self.state.regions.pop();
         self.mark_write();
         Ok(remap)
@@ -231,12 +235,10 @@ impl Graph {
             }
         }
         for e in &node.edges {
-            if let Some(v) = self.state.incoming.get_mut(&e.dst) {
-                if let Some(i) = v.iter().position(|&(r, s)| r == e.rel && s == n) {
-                    v.remove(i);
-                }
-                if v.is_empty() {
-                    self.state.incoming.remove(&e.dst);
+            if let Some(target) = self.nodes.get_mut(e.dst) {
+                target.unindex_edge(e.rel, n);
+                if target.incoming.is_empty() {
+                    target.incoming = Vec::new();
                 }
             }
         }
@@ -250,12 +252,9 @@ impl Graph {
                 .or_default()
                 .insert(n);
         }
-        for e in &node.edges {
-            self.state
-                .incoming
-                .entry(e.dst)
-                .or_default()
-                .push((e.rel, n));
+        for i in 0..node.edges.len() {
+            let e = self.nodes[n].edges[i];
+            self.nodes[e.dst].incoming.push((e.rel, n));
         }
     }
 
@@ -265,32 +264,32 @@ impl Graph {
         Ok(match self.state.regions.last() {
             Some(o) => Scope {
                 budgets: o.budgets,
-                used: self.state.typed_nodes - o.typed_before,
+                used: self.nodes.len() - o.start,
                 dense_used: self.state.dense.values - o.dense_before,
             },
             None => Scope {
                 budgets: b,
-                used: self.state.typed_nodes,
+                used: self.nodes.len() - self.token_nodes().len(),
                 dense_used: self.state.dense.values,
             },
         })
     }
 
-    /// The scope enclosing the innermost region (whose typed and dense counts began at `typed_before` and
-    /// `dense_before`).
-    fn scope_outside(&self, typed_before: usize, dense_before: usize) -> Result<Scope, StateError> {
+    /// Regions contain only typed nodes. No token can be appended while
+    /// any region is open, so all token IDs precede the outermost start.
+    fn scope_outside(&self, inner: &OpenRegion) -> Result<Scope, StateError> {
         let b = self.state.budgets.ok_or(StateError::NoBudgets)?;
         let depth = self.state.regions.len();
         Ok(match depth.checked_sub(2).map(|d| &self.state.regions[d]) {
             Some(o) => Scope {
                 budgets: o.budgets,
-                used: typed_before - o.typed_before,
-                dense_used: dense_before - o.dense_before,
+                used: inner.start - o.start,
+                dense_used: inner.dense_before - o.dense_before,
             },
             None => Scope {
                 budgets: b,
-                used: typed_before,
-                dense_used: dense_before,
+                used: inner.start - self.token_nodes().len(),
+                dense_used: inner.dense_before,
             },
         })
     }

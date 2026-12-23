@@ -808,6 +808,10 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
     );
     let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]);
     let without = Composition::new(cfg.clone(), data(&m, true), m.v1()).unwrap();
+    assert!(matches!(
+        without.try_session(m.clone(), Policy::Threshold, 64),
+        Err(qlm_block::compose::NumericConfigError::MissingDerivationPolicy)
+    ));
     let e = without.session(m.clone(), Policy::Threshold, 64).err();
     assert!(e.unwrap().contains("needs a derivation policy"));
     let d = ComposeData {

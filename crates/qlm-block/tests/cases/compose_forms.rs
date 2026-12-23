@@ -62,6 +62,12 @@ fn every_resolved_token_has_one_form_and_replay_makes_the_same() {
         assert_eq!(form_of(&g, unknown), Err(Unresolved::NoForm(unknown)));
         assert_eq!(cause(&g, unknown), Some(FormlessCause::SharedUnknown));
         assert_eq!(cause(&g, twelve), None);
+        let reason = g.types.get(qlm_block::lexical::CAUSE).unwrap();
+        for &n in g.token_nodes() {
+            // A form would mask a spurious cause in cause(). Inspect
+            // the underlying record directly as well.
+            assert_eq!(g.attr(n, reason).is_some(), n == unknown);
+        }
         assert_eq!(g.nodes_of(NodeKind::Form).len(), 5);
     }
     assert_eq!(s.replay_difference().unwrap(), None);

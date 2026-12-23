@@ -327,25 +327,59 @@ pub fn operands(
     t: &QuantityTypes,
     extra: &dyn Fn(NodeId) -> Vec<String>,
 ) -> Result<Vec<Operand>, EligibilityError> {
-    let mut out = Vec::new();
     let nodes = operand_nodes(g, t)?;
-    for (i, n) in nodes.inputs.into_iter().enumerate() {
-        let mut feats = vec!["kind:quantity".to_string(), format!("rank:{i}")];
-        feats.extend(extra(n));
-        out.push(Operand { node: n, feats });
+    let refs = |n| ((), n);
+    Ok(feature_operands(
+        g,
+        t,
+        nodes.inputs.into_iter().map(refs),
+        nodes.constants.into_iter().map(refs),
+        nodes.results.into_iter().map(refs),
+        |_, mut operand, _| {
+            operand.feats.extend(extra(operand.node));
+            Some(operand)
+        },
+    ))
+}
+
+/// The caller supplies the visible population and its references. Keep
+/// duplicate occurrences and operand order, even for equal values. Only
+/// valued, nonconstant inputs take a rank. A caller filtering a rejected
+/// operand must keep later ranks and must never request its extra features.
+pub(crate) fn feature_operands<R, T>(
+    g: &Graph,
+    t: &QuantityTypes,
+    inputs: impl IntoIterator<Item = (R, NodeId)>,
+    constants: impl IntoIterator<Item = (R, NodeId)>,
+    results: impl IntoIterator<Item = (R, NodeId)>,
+    mut emit: impl FnMut(R, Operand, &Value) -> Option<T>,
+) -> Vec<T> {
+    let mut out = Vec::new();
+    let mut rank = 0;
+    let values = |(r, n)| g.attr(n, t.value).map(|v| (r, n, v));
+    let constant = |v: &Value| vec!["kind:constant".into(), format!("constant:{v}")];
+    let mut push = |r, node, v: &Value, feats: Vec<String>| {
+        if let Some(item) = emit(r, Operand { node, feats }, v) {
+            out.push(item);
+        }
+    };
+    for (r, n, v) in inputs.into_iter().filter_map(values) {
+        let features = if is_constant(g, n) {
+            constant(v)
+        } else {
+            let f = vec!["kind:quantity".into(), format!("rank:{rank}")];
+            rank += 1;
+            f
+        };
+        push(r, n, v, features);
     }
-    for n in nodes.constants {
-        let v = g.attr(n, t.value).expect("filtered on a value");
-        let mut feats = vec!["kind:constant".to_string(), format!("constant:{v}")];
-        feats.extend(extra(n));
-        out.push(Operand { node: n, feats });
+    for (r, n, v) in constants.into_iter().filter_map(values) {
+        push(r, n, v, constant(v));
     }
-    for n in nodes.results {
-        let mut feats = vec!["kind:result".to_string(), "rank:result".to_string()];
-        feats.extend(extra(n));
-        out.push(Operand { node: n, feats });
+    for (r, n, v) in results.into_iter().filter_map(values) {
+        push(r, n, v, vec!["kind:result".into(), "rank:result".into()]);
     }
-    Ok(out)
+    out
 }
 
 /// Counts and value kinds follow the live operand set used by invocation.
@@ -495,4 +529,55 @@ pub fn invoke_step(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+#[test]
+fn visible_operands_rank_before_filtering_and_keep_occurrences() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+    g.set_state_budgets(qlm_wgraph::StateBudgets {
+        max_nodes: 12,
+        max_edges: 8,
+        max_dense_values: 0,
+    });
+    let t = QuantityTypes::intern(&mut g);
+    let mut add = |kind| {
+        g.add_node(
+            kind,
+            Provenance {
+                mode: Mode::Supplied,
+                by: None,
+                op: "test".into(),
+            },
+        )
+        .unwrap()
+    };
+    let a = add(NodeKind::Quantity);
+    let b = add(NodeKind::Quantity);
+    let missing = add(NodeKind::Quantity);
+    let result = add(NodeKind::Result);
+    let v = Value::Bool(true);
+    for n in [a, b, result] {
+        g.set_attr(n, t.value, v.clone()).unwrap();
+    }
+    let constant = super::constant::write_constant(&mut g, &t, v.clone()).unwrap();
+    let got = feature_operands(
+        &g,
+        &t,
+        [(0, missing), (1, a), (2, constant), (3, b)],
+        [(4, constant)],
+        [(5, result)],
+        |i, o, value| {
+            assert_eq!(value, &v);
+            (i != 1).then_some((i, o.node, o.feats))
+        },
+    );
+    assert_eq!(got.len(), 4);
+    assert_eq!(got[0].2, ["kind:constant", &format!("constant:{v}")]);
+    assert_eq!(
+        got[1],
+        (3, b, vec!["kind:quantity".into(), "rank:1".into()])
+    );
+    assert_eq!(got[2].2, got[0].2);
+    assert_eq!(got[3].2, ["kind:result", "rank:result"]);
 }

@@ -731,3 +731,199 @@ fn stale_results_leave_the_operand_set_and_cannot_be_resubmitted() {
         assert_eq!(g.len(), before);
     }
 }
+
+fn identify(g: &mut Graph, owner: usize, targets: &[usize]) {
+    use qlm_block::cycle::{apply_writes, GraphWrite, IdentityReason, Place};
+    apply_writes(
+        g,
+        None,
+        &[GraphWrite::Identity {
+            mention: Place::Node(owner),
+            candidates: targets
+                .iter()
+                .map(|&n| (Place::Node(n), 1., IdentityReason::Asserted))
+                .collect(),
+        }],
+    )
+    .unwrap();
+}
+
+#[test]
+fn each_consumer_role_keeps_its_revision_and_shared_results_remain_eligible() {
+    use qlm_block::cycle::{
+        identity::{reference, revision},
+        selection::is_eligible,
+    };
+    use qlm_block::quantity::graph::write_result;
+    let (mut g, t, _) = setup(&[]);
+    let supplied = || Provenance {
+        mode: Mode::Supplied,
+        by: None,
+        op: "fixture".into(),
+    };
+    let result = |g: &mut Graph, from: &[usize]| {
+        write_result(
+            g,
+            (t.value, t.derived_from),
+            Value::int(3),
+            from,
+            supplied(),
+        )
+        .unwrap()
+    };
+    let first = result(&mut g, &[]);
+    let peer = result(&mut g, &[]);
+    let [a, b] = [0, 1].map(|_| g.add_node(NodeKind::Support, supplied()).unwrap());
+    for n in [a, b] {
+        identify(&mut g, n, &[first]);
+    }
+    let pins = [a, b].map(|n| revision(&g, n).unwrap().unwrap());
+    let use_a = result(&mut g, &[a, a]);
+    let use_b = result(&mut g, &[b]);
+    let history = reference::uses(&g, use_a).unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0], history[1]);
+    let marker = g.types.id("identity.use");
+    let dep = t.derived_from;
+    for bad in [
+        vec![(marker, a)],
+        vec![(marker, a), (marker, a), (dep, pins[0])],
+        vec![(marker, a), (dep, pins[1])],
+        vec![(dep, b), (dep, pins[0])],
+    ] {
+        let mut branch = g.clone();
+        for (kind, dst) in bad {
+            branch.add_edge(use_a, kind, dst, 1.0).unwrap();
+        }
+        assert_eq!(
+            reference::uses(&branch, use_a),
+            Err(reference::Refusal::InvalidReference(use_a))
+        );
+    }
+    let two_roles = result(&mut g, &[]);
+    for _ in 0..2 {
+        g.add_edge(two_roles, marker, a, 1.0).unwrap();
+        g.add_edge(two_roles, dep, pins[0], 1.0).unwrap();
+    }
+    assert_eq!(reference::uses(&g, two_roles).unwrap(), history);
+    assert_ne!(pins[0], pins[1]);
+    for r in pins {
+        assert_eq!(reference::target(&g, r), Ok(first));
+    }
+    for replacement in [first, peer] {
+        let mut branch = g.clone();
+        identify(&mut branch, a, &[replacement]);
+        assert!(reference::target(&branch, pins[0]).is_err());
+        assert_eq!(reference::target(&branch, pins[1]), Ok(first));
+        assert_eq!(reference::uses(&branch, use_a).unwrap(), history);
+        assert!(!is_eligible(&branch, use_a).unwrap());
+        assert!(is_eligible(&branch, use_b).unwrap());
+        assert_eq!(
+            reference::target(&branch, revision(&branch, a).unwrap().unwrap()),
+            Ok(replacement)
+        );
+    }
+}
+
+#[test]
+fn reference_ambiguity_and_unpinned_literals_do_not_create_uses() {
+    use qlm_block::cycle::identity::{reference, revision};
+    let (mut g, _, goal) = setup(&[]);
+    g.add(0);
+    g.add(0);
+    let endpoints = g.token_nodes().to_vec();
+    identify(&mut g, goal, &endpoints);
+    let rev = revision(&g, goal).unwrap().unwrap();
+    assert!(matches!(
+        reference::target(&g, rev),
+        Err(reference::Refusal::Unresolved(_))
+    ));
+    assert!(reference::target(&g, endpoints[0]).is_err());
+    assert!(reference::target(&g, g.len()).is_err());
+}
+
+#[test]
+fn reference_pin_and_dependency_exhaustion_are_atomic() {
+    use qlm_block::cycle::{apply_writes, selection::names::DERIVED_FROM, GraphWrite, Place};
+    let (mut g, _, goal) = setup(&[]);
+    g.add(0);
+    let node = g.token_nodes()[0];
+    identify(&mut g, goal, &[node]);
+    let mut limits = g.state_budgets().unwrap();
+    limits.max_edges = 1;
+    g.set_state_budgets(limits);
+    let before = g.clone();
+    let edge = GraphWrite::Edge {
+        from: Place::New(0),
+        relation: DERIVED_FROM.into(),
+        to: Place::Node(goal),
+        weight: 1.,
+    };
+    let create = GraphWrite::Node {
+        kind: NodeKind::Result,
+        provenance: Provenance {
+            mode: Mode::Supplied,
+            by: None,
+            op: "test".into(),
+        },
+    };
+    assert!(apply_writes(&mut g, None, &[create, edge]).is_err());
+    assert_eq!(g.first_difference(&before, &|_| false), None);
+}
+
+/// Supplied demand over a pinned result. The program and operand reader are
+/// the ordinary ones. No producer or choice is inferred from this fixture.
+#[test]
+fn changing_a_pin_changes_the_acquired_double_and_excludes_the_old_use() {
+    use qlm_block::cycle::{
+        identity::{reference, revision},
+        selection::is_eligible,
+    };
+    use qlm_block::quantity::graph::write_result;
+    let (mut g, t, goal) = setup(&[]);
+    let by = || Provenance {
+        mode: Mode::Supplied,
+        by: None,
+        op: "fixture".into(),
+    };
+    let owner = g.add_node(NodeKind::Support, by()).unwrap();
+    let c = caps(&["arithmetic.double"]);
+    let targets = [3, 5].map(|x| {
+        write_result(&mut g, (t.value, t.derived_from), Value::int(x), &[], by()).unwrap()
+    });
+    let mut past = vec![];
+    for (i, want) in [(0, 6), (1, 10), (0, 6)] {
+        identify(&mut g, owner, &[targets[i]]);
+        let pin = revision(&g, owner).unwrap().unwrap();
+        let selected = reference::target(&g, pin).unwrap();
+        assert_eq!(selected, targets[i]);
+        let value = g.attr(selected, t.value).unwrap().clone();
+        let input = write_result(
+            &mut g,
+            (t.value, t.derived_from),
+            value,
+            &[owner, selected],
+            by(),
+        )
+        .unwrap();
+        let uses = reference::uses(&g, input).unwrap();
+        assert_eq!(uses.len(), 1);
+        assert_eq!((uses[0].owner, uses[0].revision), (owner, pin));
+        let available = operands(&g, &t, &|_| vec![]).unwrap();
+        for &(old, product) in &past {
+            for node in [old, product] {
+                assert!(!is_eligible(&g, node).unwrap());
+                assert!(available.iter().all(|o| o.node != node));
+                assert!(g.attr(node, t.value).is_some());
+            }
+        }
+        let out = step(&mut g, &t, goal, &c, &available, &cfg(true, Some(input))).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].operands, vec![input]);
+        assert_eq!(out[0].value, Value::int(want));
+        let product = out[0].node.unwrap();
+        assert_eq!(g.attr(product, t.value), Some(&Value::int(want)));
+        assert!(is_eligible(&g, product).unwrap());
+        past.push((input, product));
+    }
+}

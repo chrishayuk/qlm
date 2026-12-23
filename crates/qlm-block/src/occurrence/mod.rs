@@ -22,6 +22,7 @@ mod form;
 pub mod gate;
 mod lexicon;
 pub mod reuse;
+pub(crate) mod witness;
 pub use edit::{Change, Refusal};
 pub use form::Form;
 pub use lexicon::Binding;
@@ -35,7 +36,8 @@ pub const FEATURE: &str = "occurrence-read/1";
 // weight, five for a rule index. Numeric weights travel with the read.
 pub(crate) const CONTEXT: usize = 3;
 pub(crate) const RULE_LIMIT: usize = (1 << 5) - 1;
-pub(crate) const TOKEN_LIMIT: usize = u64::BITS as usize;
+// Version 1 admission contract. Destination positions are independent of this limit.
+pub(crate) const TOKEN_LIMIT: usize = 64;
 pub(crate) const PATH_LIMIT: usize = 65536;
 pub(crate) const ARM: &str = "F0";
 pub(crate) const RESIDUAL: &str = "<other>";
@@ -96,7 +98,7 @@ pub(crate) struct Observation {
     nodes: Vec<NodeId>,
     words: Vec<u32>,
     paths: Vec<Vec<(usize, usize)>>,
-    endpoints: [u64; ADDRESSES],
+    distinct: [usize; ADDRESSES],
 }
 pub(crate) const LINKS: [&str; SIDE] = [
     "occurrence.forward.1",
@@ -131,9 +133,10 @@ impl Observation {
         g: &Graph,
         addresses: impl Iterator<Item = usize>,
         mut remaining: usize,
+        limit: usize,
     ) -> Result<Self, ReadError> {
         let nodes = g.token_sequence().map_err(ReadError::Graph)?;
-        if nodes.len() > u64::BITS as usize {
+        if nodes.len() > limit {
             return Err(ReadError::TokenLimit);
         }
         let words = nodes
@@ -145,7 +148,10 @@ impl Observation {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut paths = vec![vec![]; ADDRESSES];
-        let mut endpoints = [0; ADDRESSES];
+        let mut distinct = [0; ADDRESSES];
+        // Count unique endpoints once per address while retaining every path.
+        // Position j can be the destination of multiple redirected links.
+        let mut seen = vec![None; nodes.len()];
         for a in addresses {
             let Some(q) = nodes.len().checked_sub(1 + a % SIDE) else {
                 continue;
@@ -159,8 +165,10 @@ impl Observation {
                 }
                 // The writer and logged edits keep one destination per distance.
                 // This also bounds saved paths by addresses times tokens.
-                let outgoing = g.edges(nodes[i], rel);
-                if outgoing.len() > 1 || outgoing.iter().any(|e| e.qualifier.is_some()) {
+                let mut outgoing = g.relation_edges(nodes[i], rel);
+                if outgoing.next().is_some_and(|e| e.qualifier.is_some())
+                    || outgoing.next().is_some()
+                {
                     return Err("ambiguous occurrence link".into());
                 }
                 let walk = Walk {
@@ -184,7 +192,10 @@ impl Observation {
                         .ok_or("occurrence destination outside sequence")?;
                     if j < q {
                         paths[a].push((i, j));
-                        endpoints[a] |= 1u64 << j;
+                        if seen[j] != Some(a) {
+                            seen[j] = Some(a);
+                            distinct[a] += 1;
+                        }
                     }
                 }
             }
@@ -193,7 +204,7 @@ impl Observation {
             nodes,
             words,
             paths,
-            endpoints,
+            distinct,
         })
     }
     fn trigger(&self, c: Condition) -> Option<NodeId> {
@@ -206,53 +217,51 @@ impl Observation {
         weights: &[f64; 4],
         mut witness: impl FnMut(Witness),
     ) -> Result<Option<ReadProposal>, ReadError> {
-        let mut mass = [0.0_f64; 64];
-        for (index, r) in policy.rules.iter().enumerate() {
-            let activation = r.when.and_then(|c| self.trigger(c));
-            if r.when.is_some() && activation.is_none() {
-                continue;
-            }
-            let veto = policy
-                .veto
-                .filter(|(i, _)| *i == index)
-                .and_then(|(_, c)| self.trigger(c));
-            let mut mask = self.endpoints[r.address];
-            if mask == 0 {
-                continue;
-            }
-            let w = weights[r.weight];
-            let share = (w / (1. - w)) / mask.count_ones() as f64;
-            for &(i, j) in &self.paths[r.address] {
-                witness(Witness {
-                    rule: index,
-                    query: self.nodes[self.nodes.len() - 1 - r.address % SIDE],
-                    source: self.nodes[i],
-                    destination: self.nodes[j],
-                    activation,
-                    veto,
-                    before_veto: share,
-                    mass: if veto.is_some() { 0. } else { share },
-                });
-            }
-            if veto.is_some() {
-                continue;
-            }
-            while mask != 0 {
-                let j = mask.trailing_zeros() as usize;
-                mass[j] = mass[j].max(share);
-                mask &= mask - 1;
-            }
-        }
-        let z = mass.iter().sum::<f64>();
+        let mass = Combine::Max
+            .destinations(self.nodes.len(), |emit| {
+                for (index, r) in policy.rules.iter().enumerate() {
+                    let activation = r.when.and_then(|c| self.trigger(c));
+                    if r.when.is_some() && activation.is_none() {
+                        continue;
+                    }
+                    let veto = policy
+                        .veto
+                        .filter(|(i, _)| *i == index)
+                        .and_then(|(_, c)| self.trigger(c));
+                    let count = self.distinct[r.address];
+                    if count == 0 {
+                        continue;
+                    }
+                    let w = weights[r.weight];
+                    let share = (w / (1. - w)) / count as f64;
+                    for &(i, j) in &self.paths[r.address] {
+                        witness(Witness {
+                            rule: index,
+                            query: self.nodes[self.nodes.len() - 1 - r.address % SIDE],
+                            source: self.nodes[i],
+                            destination: self.nodes[j],
+                            activation,
+                            veto,
+                            before_veto: share,
+                            mass: if veto.is_some() { 0. } else { share },
+                        });
+                        if veto.is_none() {
+                            emit(j, share)?;
+                        }
+                    }
+                }
+                Ok(())
+            })
+            .map_err(ReadError::Graph)?;
+        // Directed sequence order, including separate occurrences of the same word.
+        let z = mass.values().sum::<f64>();
         if z == 0. {
             return Ok(None);
         }
-        let terms = self
-            .words
-            .iter()
-            .zip(mass)
+        let terms = mass
+            .into_iter()
             .filter(|(_, m)| *m > 0.)
-            .map(|(&word, m)| (word, m / z));
+            .map(|(j, m)| (self.words[j], m / z));
         let proposal = crate::copy_read::compute::copy_proposal(z / (1. + z), terms)
             .map_err(ReadError::Selection)?;
         Ok(Some(proposal))
@@ -359,7 +368,7 @@ impl Read {
         for d in self.distances() {
             if let Some(t) = g.types.get(&relation(d)) {
                 for &source in &nodes {
-                    for e in g.edges(source, t) {
+                    for e in g.relation_edges(source, t) {
                         out.push((d, source, e.dst));
                     }
                 }
@@ -377,7 +386,12 @@ impl Read {
         if g.token_nodes().len() > self.max_tokens {
             return Err(ReadError::TokenLimit);
         }
-        let frame = Observation::gather(g, self.addresses().into_iter(), self.max_paths)?;
+        let frame = Observation::gather(
+            g,
+            self.addresses().into_iter(),
+            self.max_paths,
+            self.max_tokens,
+        )?;
         if frame.words.iter().any(|&w| w as usize >= base.len()) {
             return Err("occurrence outside vocabulary".into());
         }

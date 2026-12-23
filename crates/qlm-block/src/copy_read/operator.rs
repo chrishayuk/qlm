@@ -6,11 +6,12 @@
 use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
 use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
-use crate::evidence_read::{history, History};
-use crate::lexical::{form_of, Unresolved};
+use crate::occurrence::witness::sequence_in;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::occurrence::Runs;
+use qlm_wgraph::occurrence::RUN_VALUES;
 use qlm_wgraph::Graph;
 use std::sync::Arc;
 
@@ -26,9 +27,9 @@ pub struct CopyRead {
 }
 
 /// What a read gathered from the graph.
-struct Gathered {
-    history: History,
-    reading: Option<Reading>,
+struct Gathered<'g> {
+    len: usize,
+    reading: Option<(Reading, Runs<'g>)>,
     evidence: Vec<f64>,
     running: Vec<f64>,
 }
@@ -53,24 +54,23 @@ impl CopyRead {
         g.types.get(name).and_then(|t| g.dense(n, t))
     }
 
-    /// The read at the pending position: the words and origins, the address rows and the running evidences from
-    /// the Token nodes, the evidence distribution from the position node.
-    pub(crate) fn reading(&self, g: &Graph, position: NodeId) -> Result<Option<Reading>, String> {
-        Ok(self.gather(g, position)?.reading)
+    /// Inspect the pending position through its configured evidence row,
+    /// the ordered Tokens with provenance and their prepared address rows.
+    /// The newest Token supplies the running row (initially zero).
+    /// Missing form edges are unresolved. This inspection never writes to
+    /// the graph or fills in missing preparation.
+    pub fn reading(&self, g: &Graph, position: NodeId) -> Result<Option<Reading>, String> {
+        Ok(self.gather(g, position)?.reading.map(|(r, _)| r))
     }
 
-    fn gather(&self, g: &Graph, position: NodeId) -> Result<Gathered, String> {
+    fn gather<'g>(&self, g: &'g Graph, position: NodeId) -> Result<Gathered<'g>, String> {
         let p = &*self.params;
-        let history = history(g, u32::MAX)?;
-        let nodes = g
-            .token_sequence()
-            .map_err(|e| format!("copy sequence: {e:?}"))?;
-        if nodes.len() > p.max_words {
-            return Err(format!(
-                "copy read: the document has {} words, the read is bounded at {}",
-                nodes.len(),
-                p.max_words
-            ));
+        let path = sequence_in(g, p.words, p.max_words, usize::MAX)?;
+        let nodes = path.sources();
+        let len = nodes.len();
+        // A filtered-out origin must not hide a damaged Token.
+        for node in nodes {
+            crate::evidence_read::observation(g, node.token)?;
         }
         let evidence = (self.dense(g, position, &p.evidence_row))
             .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
@@ -96,31 +96,30 @@ impl CopyRead {
                 kernel: Kernel::NegSquaredDistance,
             };
             pairs = policy
-                .scores(g, nodes[nodes.len() - 1])
+                .scores(g, nodes[nodes.len() - 1].token)
                 .map_err(|e| format!("copy address: {e:?}"))?;
         }
         // Score order is independent of occurrence order. Restore the latter
         // for the reduction and for its settlement witness.
         let mut by_node: std::collections::HashMap<_, _> = pairs.into_iter().collect();
-        let (places, scores) = nodes
+        let (places, scores): (Vec<_>, Vec<_>) = nodes
             .iter()
             .enumerate()
-            .filter_map(|(i, n)| by_node.remove(n).map(|score| (i, score)))
+            .filter_map(|(i, n)| by_node.remove(&n.token).map(|score| (i, score)))
             .unzip();
         let running = (nodes.last())
-            .and_then(|&n| self.dense(g, n, &p.row(RUNNING)))
+            .and_then(|n| self.dense(g, n.token, &p.row(RUNNING)))
             .map_or(vec![0.0; p.rates.len()], <[f64]>::to_vec);
-        let words = (nodes.iter())
-            .map(|&n| match form_of(g, n) {
-                Ok(form) => Ok(Some(form)),
-                Err(Unresolved::NoForm(_)) => Ok(None),
-                Err(e) => Err(format!("copy read: {e}")),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let reading =
-            super::compute::from_scores(p, &history, &words, places, scores, &evidence, &running)?;
+        let reading = if places.is_empty() {
+            None
+        } else {
+            let runs = path.runs(2).map_err(|e| format!("copy relation: {e:?}"))?;
+            let result =
+                super::compute::from_scores(p, g, &runs, places, scores, &evidence, &running)?;
+            Some((result, runs))
+        };
         Ok(Gathered {
-            history,
+            len,
             reading,
             evidence,
             running,
@@ -129,6 +128,26 @@ impl CopyRead {
 }
 
 impl Operator for CopyRead {
+    fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
+        Some(qlm_wgraph::occurrence::Demand {
+            width: self.params.words,
+            input_width: usize::MAX,
+            limit: self.params.max_words,
+            depth: 2,
+        })
+    }
+    fn requirements(&self) -> (crate::compose::StepAllowance, u64) {
+        use crate::compose::StepAllowance;
+        (
+            StepAllowance {
+                nodes_per_token: 5,
+                held_per_token: self.params.a as u64 + 7 + RUN_VALUES as u64,
+                ..StepAllowance::STANDARD
+            },
+            0,
+        )
+    }
+
     fn content(&self) -> Id {
         self.id
     }
@@ -146,36 +165,36 @@ impl Operator for CopyRead {
     ) -> Result<Output, String> {
         let p = &*self.params;
         let x = self.gather(g, position)?;
-        let n = x.history.uses.len() as u64;
+        let n = x.len as u64;
         Ok(Output {
-            row: mix(p, x.reading.as_ref(), row)?,
+            row: mix(p, x.reading.as_ref().map(|(r, _)| r), row)?,
             // charged at its declared bound: the read does not count its own multiply-adds
             work: self.work(),
             // every Token node, its form, and the position; per word its use, form and address row, the evidence
             // and the row
             counted: Physical {
-                nodes_read: 2 * n + 1,
-                held: n * (p.a as u64 + 5) + p.words as u64 + row.len() as u64,
+                nodes_read: 5 * n + 1,
+                held: n * (p.a as u64 + 5 + RUN_VALUES as u64) + p.words as u64 + row.len() as u64,
             },
         })
     }
 
-    /// Every Token node and its form once. Held: per word its use, form, address row and weight; the evidence distribution, its
+    /// Preparing and validating reads Tokens and forms twice and scans the previous links. Held: per word its use, form, address row and weight; the evidence distribution, its
     /// entropy terms, and an input row of up to twice the words.
     fn physical(&self, g: &Graph) -> Physical {
         let p = &*self.params;
         let n = g.token_nodes().len() as u64;
         Physical {
-            nodes_read: 2 * n + 1,
-            held: n * (p.a as u64 + 7) + 4 * p.words as u64,
+            nodes_read: 5 * n + 1,
+            held: n * (p.a as u64 + 7 + RUN_VALUES as u64) + 4 * p.words as u64,
         }
     }
 
-    /// Multiply-adds of one application, at most: one squared distance per word, the entropy terms, the gate and
+    /// Multiply-adds of one application, at most: one dependency comparison, two span comparisons and one squared distance per word, the entropy terms, the gate and
     /// the mixture over a row of up to twice the words.
     fn work(&self) -> u64 {
         let p = &*self.params;
-        p.max_words as u64 * (p.a as u64 + 2) + 3 * p.words as u64 + p.features() as u64
+        p.max_words as u64 * (p.a as u64 + 5) + 3 * p.words as u64 + p.features() as u64
     }
 
     /// The read admits places by origin: a word without one is refused before it is pushed.
@@ -219,29 +238,32 @@ impl Operator for CopyRead {
     fn settle(&self, g: &Graph, position: NodeId, word: u32) -> Result<Option<Settlement>, String> {
         let p = &*self.params;
         let x = self.gather(g, position)?;
-        let running = settle(p, x.reading.as_ref(), word, &x.evidence, &x.running)?;
+        let running = settle(
+            p,
+            x.reading.as_ref().map(|(r, _)| r),
+            word,
+            &x.evidence,
+            &x.running,
+        )?;
         let mut out = Settlement {
             rows: vec![(p.row(RUNNING), running)],
             writes: Vec::new(),
         };
         let sel = super::compute::selection(p);
         let opened = match x.reading {
-            Some(r) => {
+            Some((r, runs)) => {
                 let proposed = super::compute::proposal(&r).map_err(|e| e.to_string())?;
-                sel.applies(&proposed).then_some(r)
+                sel.applies(&proposed).then_some((r, runs))
             }
             None => None,
         };
-        if let Some(r) = opened {
+        if let Some((r, runs)) = opened {
             let (place, weight) = r.best();
             out.rows.push((p.row(GATE), vec![r.gate]));
             out.writes.push(GraphWrite::Edge {
                 from: Place::Token,
                 relation: p.row(READ),
-                to: Place::Node(
-                    g.token_sequence()
-                        .map_err(|e| format!("copy sequence: {e:?}"))?[place + 1],
-                ),
+                to: Place::Node(runs.sources()[place + 1].token),
                 weight,
             });
         }

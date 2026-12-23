@@ -122,7 +122,12 @@ pub(super) fn fit_documents(
             if cancel() {
                 return Err(Refusal::Cancelled);
             }
-            let f = Observation::gather(&s.document().graph(), 0..ADDRESSES, limits.paths)?;
+            let f = Observation::gather(
+                &s.document().graph(),
+                0..ADDRESSES,
+                limits.paths,
+                limits.tokens,
+            )?;
             obs.push((f, y as usize, s.occurrence_input()?));
             if index != last {
                 s.push_unscored_from(y, qlm_wgraph::Mode::Observed)?;

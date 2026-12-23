@@ -2,7 +2,7 @@
 //! and the lexical identity edges at every prediction. Nothing here is kept.
 use super::evidence::{values, Link};
 use super::ClauseRead;
-use crate::lexical::{form_of, Unresolved, FORM};
+use crate::lexical::FORM;
 use crate::occurrence::ReadError;
 use qlm_wgraph::address::Back;
 use qlm_wgraph::basics::NodeId;
@@ -62,15 +62,7 @@ pub fn own_clause(_: NodeId, clause: usize, _: usize) -> Option<usize> {
 impl ClauseRead {
     /// The word of `token`: its form and vocabulary row. None: unresolved, or a word that is no outcome.
     fn word(&self, g: &Graph, token: NodeId) -> Result<Option<(NodeId, u32)>, ReadError> {
-        match form_of(g, token) {
-            Ok(form) => {
-                let rows = (self.rows.checked(self.width))
-                    .ok_or("the clause read has no row index of its composition")?;
-                Ok(rows.row(g, form).map(|row| (form, row)))
-            }
-            Err(Unresolved::NoForm(_)) => Ok(None),
-            Err(e) => Err(ReadError::Identity(e)),
-        }
+        self.rows.member(g, token, self.width)
     }
 
     /// The clauses of the completed sentences, and the Tokens of the current one.
@@ -138,29 +130,28 @@ impl ClauseRead {
     }
 
     fn members(&self, g: &Graph, clauses: &[Clause]) -> Result<Vec<Member>, ReadError> {
-        let mut found: BTreeMap<u32, (Member, bool)> = BTreeMap::new();
+        let mut found = crate::cycle::selection::Members::new(self.unknown);
         for (clause, c) in clauses.iter().enumerate() {
-            for &t in &c.tokens {
-                let Some((form, word)) = self.word(g, t)? else {
-                    continue;
-                };
-                let (m, only) = found.entry(word).or_insert_with(|| {
-                    let witnesses = vec![];
-                    let m = Member {
+            for &token in &c.tokens {
+                if let Some((form, word)) = self.word(g, token)? {
+                    found.offer(
                         word,
-                        form,
                         clause,
-                        witnesses,
-                    };
-                    (m, true)
-                });
-                *only &= m.clause == clause;
-                m.witnesses.push(t);
+                        || (form, vec![token]),
+                        |(_, tokens)| tokens.push(token),
+                    );
+                }
             }
         }
-        // the pooled row is no word, so it has no one source
-        let kept = |(m, only): (Member, bool)| (only && Some(m.word) != self.unknown).then_some(m);
-        Ok(found.into_values().filter_map(kept).collect())
+        Ok(found
+            .eligible()
+            .map(|(word, clause, (form, witnesses))| Member {
+                word,
+                clause,
+                form,
+                witnesses,
+            })
+            .collect())
     }
 
     pub fn read(&self, g: &Graph) -> Result<Reading, ReadError> {

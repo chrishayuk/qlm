@@ -8,7 +8,7 @@ use super::types::*;
 use super::{is_rejected, score_checked, Scored, Scorer};
 use super::{DefinitionError, LimitError, TransformError};
 use crate::invoke::enumerate::{candidates, Enumerate};
-use crate::invoke::{is_constant, BindTable, Classified, Invocable, Operand};
+use crate::invoke::{feature_operands, BindTable, Classified, Invocable, Operand};
 use qlm_alu::{Alu, Value};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
@@ -182,44 +182,32 @@ impl InvokeTransform<'_> {
     /// `rank:<i>` among the inputs with a value), constants (`kind:constant`, `constant:<v>`), its own Results
     /// (`kind:result`, `rank:result`); each with its reference and value.
     fn operands(&self, g: &Graph, t: &CycleTypes, at: &Partial) -> Vec<(Ref, Operand, Value)> {
-        let v = t.quantity.value;
         let extra = match &self.binding {
             Binding::Counted { extra, .. } => *extra,
             Binding::Exhaustive { .. } => None,
         };
-        let mut out = Vec::new();
-        let mut push = |r: Ref, n: NodeId, mut feats: Vec<String>| {
-            if let (Some(val), false) = (g.attr(n, v), is_rejected(g, n)) {
-                if let Some(x) = extra {
-                    feats.extend(x(n));
+        feature_operands(
+            g,
+            &t.quantity,
+            at.inputs
+                .iter()
+                .enumerate()
+                .map(|(k, &n)| (Ref::Input(k), n)),
+            at.constants
+                .iter()
+                .enumerate()
+                .map(|(k, &n)| (Ref::Constant(k), n)),
+            at.results(),
+            |r, mut operand, value| {
+                if is_rejected(g, operand.node) {
+                    return None;
                 }
-                out.push((r, Operand { node: n, feats }, val.clone()));
-            }
-        };
-        let mut rank = 0;
-        for (k, &n) in at.inputs.iter().enumerate() {
-            if g.attr(n, v).is_some() && !is_constant(g, n) {
-                push(
-                    Ref::Input(k),
-                    n,
-                    vec!["kind:quantity".into(), format!("rank:{rank}")],
-                );
-                rank += 1;
-            } else if let (Some(val), true) = (g.attr(n, v), is_constant(g, n)) {
-                let f = vec!["kind:constant".into(), format!("constant:{val}")];
-                push(Ref::Input(k), n, f);
-            }
-        }
-        for (c, &n) in at.constants.iter().enumerate() {
-            if let Some(val) = g.attr(n, v) {
-                let f = vec!["kind:constant".into(), format!("constant:{val}")];
-                push(Ref::Constant(c), n, f);
-            }
-        }
-        for (r, n) in at.results() {
-            push(r, n, vec!["kind:result".into(), "rank:result".into()]);
-        }
-        out
+                if let Some(x) = extra {
+                    operand.feats.extend(x(operand.node));
+                }
+                Some((r, operand, value.clone()))
+            },
+        )
     }
 }
 

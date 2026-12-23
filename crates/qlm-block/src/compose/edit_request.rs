@@ -27,7 +27,7 @@ use super::control_edit::{add_control_edge, ControlEditError};
 use super::edit_route::EditRouteError;
 use super::form_edit::{link_form, FormEditError};
 use super::graph_edit::{
-    repoint, set_mention_value, token_held, GraphEdit, MentionEditError, OpenRead,
+    repoint_charged, set_value_charged, token_held, GraphEdit, MentionEditError, OpenRead,
 };
 use super::numeric_step::MentionTypes;
 use super::reconstruct::{
@@ -43,9 +43,9 @@ use qlm_wgraph::Graph;
 pub enum GraphEditRequest {
     /// Token node `node`, of a completed sentence, takes word `token` (a word of the base vocabulary).
     TokenSet { node: NodeId, token: u32 },
-    /// Mention `mention` takes value `value` (a number) ([`set_mention_value`]).
+    /// Mention `mention` takes value `value` (a number) ([`super::graph_edit::set_mention_value`]).
     MentionValue { mention: NodeId, value: Value },
-    /// Mention `mention` is identified with `to` alone ([`repoint`]): a quantity mention with an earlier held Result,
+    /// Mention `mention` is identified with `to` alone ([`super::graph_edit::repoint`]): a quantity mention with an earlier held Result,
     /// a slot mention (a Token identified with Entities) with an Entity.
     MentionRepoint { mention: NodeId, to: NodeId },
     /// Slot `class` of entity `key` is set to the word `value`, at the memory's clock ([`set_slot`]).
@@ -74,6 +74,8 @@ pub enum GraphEditRequest {
 /// Why a graph edit was refused. Nothing was changed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphEditError {
+    /// Cancelled before committing a transition.
+    Cancelled,
     /// The node is not a Token node.
     NotAToken(NodeId),
     /// The Token is in the open sentence (a Token edit is of a completed sentence only).
@@ -155,6 +157,7 @@ impl From<EditRouteError> for GraphEditError {
 impl std::fmt::Display for GraphEditError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            GraphEditError::Cancelled => f.write_str("graph edit cancelled"),
             GraphEditError::NotAToken(n) => write!(f, "node {n} is not a Token node"),
             GraphEditError::OpenSentence { node } => write!(
                 f,
@@ -408,14 +411,32 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Applies graph edit `edit` through the logged edit route; refused, typed, with nothing changed. Its node ids are
     /// read in the epoch it names ([`EditAt`]; a bare request: the current epoch).
     pub fn apply_graph_edit(&mut self, edit: impl Into<EditAt>) -> Result<(), GraphEditError> {
+        self.apply_graph_edit_cancellable(edit, &|| false)
+    }
+
+    /// Check cancellation before the request and during binding wake-up.
+    /// A cancelled edit leaves no transition. Replay of a successful edit
+    /// reads the original request alone and has no cancellation dependency.
+    pub fn apply_graph_edit_cancellable(
+        &mut self,
+        edit: impl Into<EditAt>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), GraphEditError> {
+        if cancel() {
+            return Err(GraphEditError::Cancelled);
+        }
         let edit = self.resolve_epoch(edit.into())?;
-        self.transition(|s| s.apply_request(edit))
+        self.transition(|s| s.apply_request(edit, cancel))
     }
 
     /// Applies `edit`, one request ([`super::ComposedSession::transition`]: a refusal after the graph was changed is
     /// rolled back). A Token edit is a reconstruction ([`Self::apply_token_set`]); a mention or slot edit goes through
     /// the edit route and is committed to the log.
-    fn apply_request(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
+    fn apply_request(
+        &mut self,
+        edit: GraphEditRequest,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), GraphEditError> {
         use GraphEditError::{Control, Form, Mention, Slot};
         // the logical keys of the nodes it names, taken before anything is written: a node without one is refused
         // here, with nothing changed (the edit could not be committed to the log by key)
@@ -426,13 +447,86 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             self.document().graph().token_nodes().len(),
         );
         let at = super::slot_edit::clock(&self.document().graph()).map_err(GraphEditError::Slot)?;
+        let mut limits = self.position_limits(0, 0);
+        let mut costs = self.step_costs();
+        limits.max_nodes_read = limits.max_nodes_read.saturating_add(costs.nodes_read_bound);
+        let charge = |c: &mut super::StepCosts, held| {
+            if !c.reserve_within(
+                limits,
+                crate::cycle::Physical {
+                    nodes_read: 1,
+                    held,
+                },
+            ) {
+                return Err(MentionEditError::Budget);
+            }
+            Ok(())
+        };
         match edit {
             GraphEditRequest::TokenSet { node, token } => return self.apply_token_set(node, token),
             GraphEditRequest::MentionValue { mention, value } => {
-                self.edit_graph(|g| set_mention_value(g, mention, value).map_err(Mention))
+                self.edit_graph(|g| {
+                    set_value_charged(g, mention, value, &mut |held| charge(&mut costs, held))
+                        .map_err(Mention)
+                })?;
+                self.record_costs(costs);
+                Ok(())
             }
             GraphEditRequest::MentionRepoint { mention, to } => {
-                self.edit_graph(|g| repoint(g, mention, to).map_err(Mention))
+                let max = self.slot_step().map(|step| step.max_versions());
+                // No distribution row is held by an identity edit.
+
+                self.edit_graph(|g| {
+                    let Some(max) = max else {
+                        return repoint_charged(g, mention, to, &mut |held| {
+                            charge(&mut costs, held)
+                        })
+                        .map_err(Mention);
+                    };
+                    let refused = |e| {
+                        if matches!(e, crate::slots::SlotWriteError::Cancelled) {
+                            return GraphEditError::Cancelled;
+                        }
+                        Slot(match e {
+                            crate::slots::SlotWriteError::Sequence(cause) => {
+                                SlotEditError::State(cause)
+                            }
+                            crate::slots::SlotWriteError::Write(cause) => {
+                                SlotEditError::Write(cause)
+                            }
+                            other => SlotEditError::Version(other),
+                        })
+                    };
+                    let requests = crate::slots::deferred::affected(
+                        g,
+                        mention,
+                        Some(to),
+                        limits,
+                        &mut costs,
+                        cancel,
+                    )
+                    .map_err(refused)?;
+                    let edit = repoint_charged(g, mention, to, &mut |held| {
+                        charge(&mut costs, held + requests.len() as u64)
+                    })
+                    .map_err(Mention)?;
+                    let GraphEdit::Repoint { from, .. } = edit else {
+                        return Err(refused(crate::slots::SlotWriteError::Incomplete));
+                    };
+                    crate::slots::deferred::resume(
+                        g,
+                        (mention, from),
+                        requests,
+                        max as usize,
+                        limits,
+                        &mut costs,
+                        cancel,
+                    )
+                    .map_err(refused)?;
+                    Ok(edit)
+                })?;
+                self.record_costs(costs);
+                Ok(())
             }
             GraphEditRequest::SlotSet { key, class, value } => {
                 let (cfg, limits) = self.slots_to_edit()?;

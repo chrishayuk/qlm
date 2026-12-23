@@ -11,8 +11,11 @@ use std::collections::BTreeSet;
 /// write writes nothing).
 #[derive(Debug, Clone, PartialEq)]
 pub enum SlotWriteError {
+    /// A cancelled edit publishes no partial binding.
+    Cancelled,
     /// A focus or exclusion requires one directed occurrence sequence.
     Sequence(StateError),
+    IdentityRead(crate::cycle::identity::IdentityReadError),
     /// Every retained occurrence of `source`'s slot `class` is pinned by a live dependency: none can retire.
     AllVersionsRequired {
         source: NodeId,
@@ -33,9 +36,13 @@ pub enum SlotWriteError {
     /// A retired version that still holds a value, has an unknown reason, or a `retired_at` that is not one Token.
     Tombstone,
     /// An as-of read of an occurrence that was retired: what it was cannot be claimed.
-    Retired { revision: u64 },
+    Retired {
+        revision: u64,
+    },
     /// An explicit binding over its hard bound (only the span policy retires).
-    Bound { limit: usize },
+    Bound {
+        limit: usize,
+    },
     /// A new revision that does not follow the latest one.
     Revision,
     /// A dependency on a retired version of the slot (nothing may depend on a version it no longer holds).
@@ -49,16 +56,26 @@ pub enum SlotWriteError {
     Identity(crate::cycle::construct::ConstructError),
     /// A binding of `word` whose referent is unresolved and has no mention (or no Sentence) to wait in: a binding
     /// never takes a share, and without a scope it cannot wait ([`crate::cycle::identity::PendingRole::Binding`]).
-    Unscoped { word: u32 },
+    Unscoped {
+        word: u32,
+    },
     /// A word-keyed caller that names one Entity (a comparison, a display, an edit by word, a read without an
     /// identified mention) of a word several Entities carry: refused, never a choice among them.
-    Ambiguous { word: u32, candidates: usize },
+    Ambiguous {
+        word: u32,
+        candidates: usize,
+    },
     /// A read over more identity assignments than the policy's `max_assignments`: refused, never truncated
     /// ([`super::support`]).
-    Assignments { count: usize, max: usize },
+    Assignments {
+        count: usize,
+        max: usize,
+    },
     /// A slot class the stage did not declare ([`super::versions::declare_relations`]): a relation is model data,
     /// never minted by a write.
-    Undeclared { class: u32 },
+    Undeclared {
+        class: u32,
+    },
 }
 impl std::fmt::Display for SlotWriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -71,6 +88,8 @@ impl std::fmt::Display for SlotWriteError {
                 f,
                 "slot version budget {limit} exhausted: every occurrence of {source}/{class} is required"
             ),
+            Self::Cancelled => f.write_str("binding edit cancelled"),
+            Self::IdentityRead(e) => write!(f,"slot binding identity {e}"),
             Self::Sequence(e) => write!(f, "slot sequence: {e:?}"),
             Self::NotEntity(n) => write!(f, "node {n} is not a labelled Entity"),
             Self::Identity(e) => write!(f, "{e}"),
@@ -175,51 +194,37 @@ impl Pins {
             weight: 1.0,
         })
     }
-}
 
-impl SlotView<'_> {
-    /// An observation that supports the emitted word depends on the version of every hop of each walk that
-    /// reaches it. Preserve tied and non-maximal explanations too.
-    /// The pins of a walk from `starts` (excluding `excluded`) to `word`: one read assignment's.
-    pub(crate) fn pins(
-        &self,
-        starts: &[NodeId],
-        excluded: &[NodeId],
-        cfg: &super::SlotConfig,
-        word: u32,
-    ) -> Result<Pins, String> {
-        let mut pins = Pins::default();
-        let mut pin = |v: Option<NodeId>| -> Result<(), StateError> {
-            let v = v.ok_or(StateError::Malformed("a slot hop without its version"))?;
-            if !super::versions::is_current(self.g, v) {
+    /// Record both hops of a supporting path, even for a tied or
+    /// non-maximal explanation. Bound distinct versions per assignment.
+    pub(super) fn record(
+        &mut self,
+        g: &qlm_wgraph::Graph,
+        path: qlm_wgraph::policies::WalkPath<'_>,
+        width: usize,
+    ) -> Result<(), StateError> {
+        for hop in std::iter::once(path.first).chain(path.second) {
+            let v = hop
+                .relation_node()
+                .ok_or(StateError::Malformed("a slot hop without its version"))?;
+            if self.0.contains(&v) {
+                continue;
+            }
+            if !super::versions::is_current(g, v) {
                 return Err(StateError::Malformed(
                     "slot dependency on a version that is not current",
                 ));
             }
-            pins.0.insert(v);
-            if pins.0.len() > cfg.slot_of.len().saturating_mul(2) {
+            if self.0.len() >= width.saturating_mul(2) {
                 return Err(StateError::Budget("slot dependencies"));
             }
-            Ok(())
-        };
-        self.check_heads(starts, cfg)?;
-        let Some(types) = self.version_types()? else {
-            return Ok(pins);
-        };
-        self.walk(starts, excluded, cfg, &types)
-            .visit_paths(self.g, |p| {
-                if self.word(p.destination()) == Some(word) {
-                    pin(p.first.relation_node())?;
-                    if let Some(second) = p.second {
-                        pin(second.relation_node())?;
-                    }
-                }
-                Ok(())
-            })
-            .map_err(|e| format!("slot dependency paths: {e:?}"))?;
-        Ok(pins)
+            self.0.insert(v);
+        }
+        Ok(())
     }
+}
 
+impl SlotView<'_> {
     /// Whether a consumer depends on version `v` (an incoming `derived_from`).
     fn pinned(&self, v: NodeId) -> bool {
         (self.g.types.get(DERIVED_FROM)).is_some_and(|t| !self.g.incoming(v, t).is_empty())

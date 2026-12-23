@@ -10,6 +10,7 @@ its checkpoints.
   the checkpoint's text layer), ``checkpoint_manifest``, ``CheckpointSections``, ``write_sections``, ``story_section``;
 - text: ``TextLayer`` (the checkpoint's text layer "sentences/1": words, encode, decode, over a closed vocabulary or
   one opened by a spell section);
+- ``MissingDerivationPolicy`` when a numeric session requires templates absent from the checkpoint;
 - the block's steps (``qlm.Model`` composes them into the forward pass): ``embedding``, ``address_vectors``,
   ``band``, ``content_scores``, ``distance_scores``, ``query_distance_scores``, ``weigh``, ``read``, ``logits``,
   ``nearest``, ``explain`` and ``logit_parts``.
@@ -19,9 +20,10 @@ its checkpoints.
 from ._engine import (AddressTable, BlockModel, CheckpointSections, Session, StoryFeatures, StorySession, address_vectors, band,  # noqa: F401
                       checkpoint_manifest, content_scores, distance_scores, embedding, explain, logit_parts, logits,
                       nearest, open_checkpoint, open_model, query_distance_scores, read, story_section, weigh,
-                      write_sections, TextLayer, UnsupportedCharacter)
+                      write_sections, TextLayer, UnsupportedCharacter, MissingDerivationPolicy)
 
 __all__ = ["AddressTable", "BlockModel", "Session", "StorySession", "StoryFeatures",
-           "open_checkpoint", "open_model", "TextLayer", "UnsupportedCharacter", "checkpoint_manifest", "CheckpointSections", "write_sections", "story_section",
+           "open_checkpoint", "open_model", "TextLayer", "UnsupportedCharacter", "MissingDerivationPolicy",
+           "checkpoint_manifest", "CheckpointSections", "write_sections", "story_section",
            "embedding", "address_vectors", "band", "content_scores", "distance_scores", "query_distance_scores",
            "weigh", "read", "logits", "nearest", "explain", "logit_parts"]

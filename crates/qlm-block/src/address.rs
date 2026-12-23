@@ -194,23 +194,8 @@ pub struct Query {
 /// selection followed by sorting only the selected ones gives exactly the full sort's first k.
 /// That is used when k is small against the candidates (memory lookups: 4 of ~1,000 keys).
 pub fn top_k(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bool) -> Vec<usize> {
-    let mut c: Vec<usize> = (0..scores.len()).filter(|&j| keep(j, scores[j])).collect();
-    let order = |a: &usize, b: &usize| {
-        scores[*b]
-            .partial_cmp(&scores[*a])
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then(a.cmp(b))
-    };
-    if k == 0 {
-        return Vec::new();
-    }
-    if k < c.len() && c.len() > 4 * k {
-        c.select_nth_unstable_by(k - 1, order);
-        c.truncate(k);
-    }
-    c.sort_by(order);
-    c.truncate(k);
-    c
+    let candidates = (0..scores.len()).filter(|&j| keep(j, scores[j]));
+    crate::cycle::Selection::ranked(candidates, k, |&j| scores[j])
 }
 
 /// The reference selection (a full stable sort), kept for the contract tests.
@@ -219,9 +204,53 @@ pub fn top_k_full_sort(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bo
     c.sort_by(|&a, &b| {
         scores[b]
             .partial_cmp(&scores[a])
-            .unwrap_or(std::cmp::Ordering::Equal)
+            .unwrap_or_else(|| scores[a].is_nan().cmp(&scores[b].is_nan()))
             .then(a.cmp(&b))
     });
     c.truncate(k);
     c
+}
+
+#[cfg(test)]
+mod ranking_tests {
+    use super::*;
+
+    #[test]
+    fn nan_is_last_for_both_partial_and_full_selection() {
+        let scores = [
+            f64::NAN,
+            1.,
+            -1.,
+            f64::NAN,
+            0.,
+            f64::INFINITY,
+            3.,
+            1.,
+            5.,
+            -0.,
+        ];
+        for k in 0..=10 {
+            assert_eq!(
+                top_k(&scores, k, |_, _| true),
+                [5, 8, 6, 1, 7, 4, 9, 2, 0, 3][..k]
+            );
+        }
+    }
+
+    #[test]
+    fn a_single_choice_has_the_same_order_as_the_reference() {
+        let scores = [0., 1., 1., -0., f64::NEG_INFINITY];
+        for mask in 0..(1 << scores.len()) {
+            let keep = |j: usize, _: f64| mask & (1 << j) != 0;
+            assert_eq!(top_k(&scores, 1, keep), top_k_full_sort(&scores, 1, keep));
+        }
+        assert_eq!(
+            crate::cycle::Selection::ranked(0..scores.len(), 1, |&i| scores[i]),
+            [1]
+        );
+        assert_eq!(
+            crate::cycle::Selection::ranked(0..scores.len(), 1, |&i| (scores[i], i)),
+            [2]
+        );
+    }
 }

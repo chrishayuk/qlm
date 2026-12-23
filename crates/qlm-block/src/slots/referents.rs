@@ -9,9 +9,10 @@
 
 use super::{versions, SlotWriteError};
 use crate::cycle::construct::{construct, sole, IdentityPolicy, Referent};
-use crate::cycle::identity::candidates;
+use crate::cycle::identity::{self, reference};
+use crate::cycle::selection::{EligibilityError, Visit};
 use crate::cycle::{GraphWrite, Place, ENTITY_WORD};
-use qlm_wgraph::{Graph, NodeKind, Provenance};
+use qlm_wgraph::{basics::NodeId, Graph, NodeKind, Provenance};
 
 /// A mention's referent for a binding.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +21,43 @@ pub(crate) enum Referred {
     One(Place),
     /// Several candidates: unresolved.
     Several,
+}
+
+/// Only a previously unexamined mention permits fresh construction.
+/// Both the first write and a resumed one require the exact eligible
+/// endpoint. Candidate count alone cannot establish that it is usable.
+pub(super) fn recorded(
+    g: &Graph,
+    mention: NodeId,
+    visit: &mut Visit<'_>,
+) -> Result<Option<Referred>, SlotWriteError> {
+    let refused = |e| match e {
+        reference::Refusal::Eligibility(EligibilityError::Cancelled) => SlotWriteError::Cancelled,
+        reference::Refusal::Eligibility(EligibilityError::Budget) => {
+            SlotWriteError::Sequence(qlm_wgraph::StateError::Budget("binding dependencies"))
+        }
+        reference::Refusal::Identity(e) => SlotWriteError::IdentityRead(e),
+        _ => SlotWriteError::Dependency,
+    };
+    let current = reference::current(g, mention, None, visit).map_err(refused)?;
+    let set = current.candidates();
+    if let Some(c) = set
+        .iter()
+        .find(|c| g.kind(c.node) != Some(NodeKind::Entity))
+    {
+        return Err(SlotWriteError::NotEntity(c.node));
+    }
+    match set.len() {
+        0 => match identity::resolve(g, mention).map_err(SlotWriteError::IdentityRead)? {
+            identity::Resolution::Unexamined => Ok(None),
+            _ => Err(SlotWriteError::Incomplete),
+        },
+        1 => {
+            let entity = current.target(visit).map_err(refused)?;
+            Ok(Some(Referred::One(Place::Node(entity))))
+        }
+        _ => Ok(Some(Referred::Several)),
+    }
 }
 
 /// The referents of one write list being planned.
@@ -58,18 +96,8 @@ impl<'a> Referents<'a> {
             return Ok(r.clone());
         }
         if let Some(Place::Node(n)) = &mention {
-            let set = candidates(self.g, *n).map_err(|e| SlotWriteError::from(e.to_string()))?;
-            if !set.is_empty() {
-                if let Some(c) = set
-                    .iter()
-                    .find(|c| self.g.kind(c.node) != Some(NodeKind::Entity))
-                {
-                    return Err(SlotWriteError::NotEntity(c.node));
-                }
-                return Ok(match set.as_slice() {
-                    [c] => Referred::One(Place::Node(c.node)),
-                    _ => Referred::Several,
-                });
+            if let Some(found) = recorded(self.g, *n, &mut |_, _| Ok(()))? {
+                return Ok(found);
             }
         }
         let set =

@@ -122,7 +122,7 @@ impl MaskEvidence {
     /// Whether the term acts at the current position of `g`.
     pub fn active(&self, g: &Graph) -> Result<bool, String> {
         let seen = self.seen(g)?;
-        Ok(self.term.after_end.is_none_or(|e| seen[e as usize]))
+        Ok(self.term.active(&seen))
     }
 
     /// The term applied to log-probabilities over the mask's vocabulary.

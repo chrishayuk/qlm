@@ -181,11 +181,9 @@ pub fn shared_graph(budgets: StateBudgets) -> SharedGraph {
 pub(crate) struct State {
     revision: u64,
     pub(crate) budgets: Option<StateBudgets>,
-    pub(crate) typed_nodes: usize,
+    pub(crate) entities: usize,
     /// (attribute type, exact value) → nodes holding it.
     pub(crate) attr_index: HashMap<TypeId, HashMap<Exact, BTreeSet<NodeId>>>,
-    /// Reverse edges: target → (relation, source).
-    pub(crate) incoming: HashMap<NodeId, Vec<(TypeId, NodeId)>>,
     /// Statistical features written on typed nodes (`crate::typed_features`): type → value → nodes. Kept apart
     /// from the token index, so token prediction never reads them.
     pub(crate) typed_index:
@@ -269,9 +267,15 @@ impl Graph {
             prov: Some(prov),
             ..Default::default()
         });
-        self.state.typed_nodes += 1;
+        self.state.entities += usize::from(kind == NodeKind::Entity);
         self.mark_write();
         Ok(n)
+    }
+
+    /// Number of Entity nodes in the current graph, including open regions.
+    /// Equivalent to enumerating them for admission, without collecting IDs.
+    pub fn entity_count(&self) -> usize {
+        self.state.entities
     }
 
     pub fn kind(&self, n: NodeId) -> Option<NodeKind> {
@@ -297,9 +301,26 @@ impl Graph {
             .collect()
     }
 
+    // Derived occurrence fields have one writer. Arbitrary uninterned ids
+    // could otherwise become a reserved name at a later interning.
+    fn editable_field(&self, ty: TypeId) -> Result<(), StateError> {
+        if (ty as usize) >= self.types.len() {
+            return Err(StateError::Malformed("unregistered field"));
+        }
+        if crate::occurrence::FIELDS.contains(&self.types.name(ty)) {
+            return Err(StateError::Malformed("derived occurrence field"));
+        }
+        Ok(())
+    }
+
     /// Sets attribute `t` of node `n` to `v` (replacing a previous value) and indexes it. A [`Exact::Ref`] must
     /// name a node in the graph (as an edge's target must), so a region commit can keep and remap it.
     pub fn set_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
+        self.editable_field(t)?;
+        self.put_attr(n, t, v)
+    }
+
+    pub(crate) fn put_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
         self.scope()?;
         self.writable(n)?;
         if let Exact::Ref(r) = &v {
@@ -339,12 +360,18 @@ impl Graph {
 
     /// The nodes whose attribute `t` equals `v`, in id order (exact addressing's index).
     pub fn with_attr(&self, t: TypeId, v: &Exact) -> Vec<NodeId> {
+        self.matching_nodes(t, v).collect()
+    }
+
+    /// Visit the exact attribute index lazily, in node order.
+    pub fn matching_nodes(&self, t: TypeId, v: &Exact) -> impl Iterator<Item = NodeId> + '_ {
         self.state
             .attr_index
             .get(&t)
             .and_then(|m| m.get(v))
-            .map(|s| s.iter().copied().collect())
-            .unwrap_or_default()
+            .into_iter()
+            .flatten()
+            .copied()
     }
 
     /// Adds an edge `src --rel--> dst`.
@@ -367,6 +394,18 @@ impl Graph {
         weight: f64,
         qualifier: Option<TypeId>,
     ) -> Result<(), StateError> {
+        self.editable_field(rel)?;
+        self.append_edge(src, rel, dst, weight, qualifier)
+    }
+
+    pub(crate) fn append_edge(
+        &mut self,
+        src: NodeId,
+        rel: TypeId,
+        dst: NodeId,
+        weight: f64,
+        qualifier: Option<TypeId>,
+    ) -> Result<(), StateError> {
         let s = self.scope()?;
         self.writable(src)?;
         self.check(dst)?;
@@ -382,7 +421,77 @@ impl Graph {
             weight,
             qualifier,
         });
-        self.state.incoming.entry(dst).or_default().push((rel, src));
+        self.nodes[dst].incoming.push((rel, src));
+        self.mark_write();
+        Ok(())
+    }
+
+    /// Change the relation of a single edge in place, preserving both
+    /// iteration orders. Refuse an absent, ambiguous or occupied relation.
+    /// No node or edge allocation is needed, even at the edge limit.
+    pub fn relabel_edge(
+        &mut self,
+        src: NodeId,
+        old: TypeId,
+        new: TypeId,
+    ) -> Result<(), StateError> {
+        self.editable_field(old)?;
+        self.editable_field(new)?;
+        if self.relation_edges(src, new).next().is_some() {
+            return Err(StateError::Malformed(
+                "expected one edge and a free relation",
+            ));
+        }
+        self.revise_edge(src, old, |e| e.rel = new)
+    }
+
+    /// Revise one uniquely identified edge in its original position. A
+    /// weight change leaves the reverse index untouched. Only a change of
+    /// endpoint transfers the reverse entry to another list.
+    pub(crate) fn revise_edge(
+        &mut self,
+        src: NodeId,
+        old: TypeId,
+        change: impl FnOnce(&mut Edge),
+    ) -> Result<(), StateError> {
+        self.check(src)?;
+        self.writable(src)?;
+        let missing = StateError::Malformed("expected one edge and a free relation");
+        let (index, before) = {
+            let mut found = self.nodes[src]
+                .edges
+                .iter()
+                .enumerate()
+                .filter(|(_, e)| e.rel == old);
+            let (i, e) = found.next().ok_or_else(|| missing.clone())?;
+            if found.next().is_some() {
+                return Err(missing);
+            }
+            (i, *e)
+        };
+        let mut after = before;
+        change(&mut after);
+        self.check(after.dst)?;
+        if usize::from(after.rel) >= self.types.len() || after.qualifier != before.qualifier {
+            return Err(missing);
+        }
+        if !after.weight.is_finite() {
+            return Err(StateError::Weight);
+        }
+        if before.dst != after.dst || before.rel != after.rel {
+            let reverse = &mut self.nodes[before.dst].incoming;
+            let at = reverse
+                .iter()
+                .position(|x| *x == (old, src))
+                .ok_or(missing)?;
+            if before.dst == after.dst {
+                reverse[at].0 = after.rel;
+            } else {
+                reverse.remove(at);
+                self.nodes[after.dst].incoming.push((after.rel, src));
+            }
+        }
+        self.nodes[src].edges[index] = after;
         self.mark_write();
         Ok(())
     }
@@ -417,6 +526,11 @@ impl Graph {
     /// Removes every `rel` edge out of `src`; returns how many were removed (0 for a node not in the
     /// graph). Refused for a node outside the open region.
     pub fn remove_edges(&mut self, src: NodeId, rel: TypeId) -> Result<usize, StateError> {
+        self.editable_field(rel)?;
+        self.erase_edges(src, rel)
+    }
+
+    pub(crate) fn erase_edges(&mut self, src: NodeId, rel: TypeId) -> Result<usize, StateError> {
         if src >= self.nodes.len() {
             return Ok(0);
         }
@@ -425,11 +539,7 @@ impl Graph {
         let (gone, kept): (Vec<Edge>, Vec<Edge>) = node.edges.drain(..).partition(|e| e.rel == rel);
         node.edges = kept;
         for e in &gone {
-            if let Some(v) = self.state.incoming.get_mut(&e.dst) {
-                if let Some(i) = v.iter().position(|&(r, s)| r == rel && s == src) {
-                    v.remove(i);
-                }
-            }
+            self.nodes[e.dst].unindex_edge(rel, src);
         }
         if !gone.is_empty() {
             self.mark_write();
@@ -439,10 +549,55 @@ impl Graph {
 
     /// Edges out of `n` with relation `rel`, in insertion order.
     pub fn edges(&self, n: NodeId, rel: TypeId) -> Vec<Edge> {
-        self.nodes
-            .get(n)
-            .map(|x| x.edges.iter().filter(|e| e.rel == rel).copied().collect())
+        self.relation_edges(n, rel).copied().collect()
+    }
+
+    /// Borrow only edges of the requested relation, in insertion order.
+    /// Counting or inspecting the final entry requires no temporary row.
+    pub fn relation_edges(&self, n: NodeId, rel: TypeId) -> impl DoubleEndedIterator<Item = &Edge> {
+        self.relations(n, [rel])
+    }
+
+    /// Borrow the requested relation types in their joint insertion order.
+    /// This preserves interleaved roles and revision pins without visiting
+    /// unrelated edges in the consumer.
+    pub fn relations<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [TypeId; N],
+    ) -> impl DoubleEndedIterator<Item = &Edge> {
+        self.relation_visits(n, types.map(Some)).flatten()
+    }
+
+    /// One visit per physical edge in insertion order. Only requested
+    /// relations expose an edge. A miss carries no evidence or endpoint.
+    /// An absent relation id never matches.
+    pub fn relation_visits<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [Option<TypeId>; N],
+    ) -> impl DoubleEndedIterator<Item = Option<&Edge>> + ExactSizeIterator {
+        self.relation_visits_from(n, types, 0)
+    }
+
+    /// As [`Self::relation_visits`], starting at a physical outbound
+    /// edge offset. Missing nodes and offsets past the end yield nothing.
+    /// Slice before filtering. Skipping mapped entries can evaluate them.
+    pub fn relation_visits_from<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [Option<TypeId>; N],
+        start: usize,
+    ) -> impl DoubleEndedIterator<Item = Option<&Edge>> + ExactSizeIterator {
+        self.out_edges(n)
+            .get(start..)
             .unwrap_or_default()
+            .iter()
+            .map(move |e| {
+                #[cfg(test)]
+                offset_tests::EVALUATIONS.with(|count| count.set(count.get() + 1));
+                types.contains(&Some(e.rel)).then_some(e)
+            })
     }
 
     /// Every edge out of `n`, in insertion order (empty for a node not in the graph).
@@ -452,16 +607,28 @@ impl Graph {
 
     /// Sources of `rel` edges into `n`, in insertion order.
     pub fn incoming(&self, n: NodeId, rel: TypeId) -> Vec<NodeId> {
-        self.state
-            .incoming
-            .get(&n)
-            .map(|v| {
-                v.iter()
-                    .filter(|&&(r, _)| r == rel)
-                    .map(|&(_, s)| s)
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.incoming_sources(n, rel).collect()
+    }
+
+    /// Reverse counterpart of [`Graph::relation_visits`]. Each matching
+    /// edge yields its source, including repetitions in different roles.
+    pub fn incoming_visits<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [Option<TypeId>; N],
+    ) -> impl ExactSizeIterator<Item = Option<NodeId>> + '_ {
+        let entries = self
+            .nodes
+            .get(n)
+            .map_or(&[][..], |node| node.incoming.as_slice());
+        entries
+            .iter()
+            .map(move |&(r, s)| types.contains(&Some(r)).then_some(s))
+    }
+
+    /// Sources for one relation. This filter examines unrelated entries too.
+    pub fn incoming_sources(&self, n: NodeId, rel: TypeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.incoming_visits(n, [Some(rel)]).flatten()
     }
 
     /// The shared identity of node `n` as the computation crates see it (`Value::Ref`).
@@ -504,5 +671,59 @@ impl Graph {
 
     pub fn model_ref(&self, n: NodeId) -> Option<ModelRef> {
         self.nodes.get(n).and_then(|x| x.model)
+    }
+}
+
+#[cfg(test)]
+mod offset_tests {
+    use super::*;
+
+    // Count evaluation of the predicate, including any discarded outputs.
+    std::thread_local! {
+        pub(super) static EVALUATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn a_typed_suffix_filters_only_the_requested_physical_edges() {
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, crate::Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 2,
+            max_edges: 32,
+            max_dense_values: 0,
+        });
+        g.add(1);
+        let source = g.token_nodes()[0];
+        let noise = g.types.id("noise");
+        let selected = g.types.id("selected");
+        for i in 0..21 {
+            let rel = if i == 17 || i == 19 { selected } else { noise };
+            g.add_edge(source, rel, source, f64::from(i + 1)).unwrap();
+        }
+
+        for start in (0..=22).chain([usize::MAX]) {
+            EVALUATIONS.with(|c| c.set(0));
+            let mut it = g.relation_visits_from(source, [None, Some(selected)], start);
+            let len = 21usize.saturating_sub(start);
+            assert_eq!(it.len(), len);
+            let mut offsets = start..21;
+            for i in 0..len {
+                let (edge, at) = if i % 2 == 0 {
+                    (it.next(), offsets.next())
+                } else {
+                    (it.next_back(), offsets.next_back())
+                };
+                let at = at.unwrap();
+                let expected = matches!(at, 17 | 19).then_some((at + 1) as f64);
+                assert_eq!(edge.unwrap().map(|e| e.weight), expected);
+                assert_eq!(it.len(), len - i - 1);
+                assert_eq!(EVALUATIONS.with(|c| c.get()), i + 1);
+            }
+            assert!(it.next().is_none());
+            assert_eq!(EVALUATIONS.with(|c| c.get()), len);
+        }
+        assert_eq!(
+            g.relation_visits_from(usize::MAX, [Some(noise)], 0).len(),
+            0
+        );
     }
 }

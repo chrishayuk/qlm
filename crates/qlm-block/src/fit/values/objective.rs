@@ -1,9 +1,9 @@
 //! The joint objective F(V) with its exact gradient, and the joint reference optimiser
 //! (L-BFGS over the whole table).
 
-use super::row::{RowResult, Status, LS_MAX};
+use super::row::{solve, Method, RowResult};
 use super::{ReadGraph, Work};
-use crate::fit::optim::{armijo, norm, sub, Lbfgs, SearchError};
+
 use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
@@ -76,49 +76,16 @@ impl ReadGraph {
         memory: usize,
         work: &mut Work,
     ) -> RowResult {
-        let (f0, mut gr, w) = self.objective(vals, v0, lambda);
-        work.add(&w);
-        let (mut f, mut steps, mut evals) = (f0, 0, 1);
-        let mut hist = Lbfgs::new(memory);
-        let mut status = Status::MaxSteps;
-        while steps < max_steps {
-            if norm(&gr) < tol {
-                status = Status::Converged;
-                break;
-            }
-            let dir = hist.direction(&gr);
-            let step = armijo(vals, f, &gr, &dir, LS_MAX, |trial| {
-                let (ft, gt, w) = self.objective(trial, v0, lambda);
+        solve(
+            vals,
+            Method::Lbfgs { memory },
+            tol,
+            max_steps,
+            |trial, _| {
+                let (loss, gradient, w) = self.objective(trial, v0, lambda);
                 work.add(&w);
-                evals += 1;
-                Ok::<_, std::convert::Infallible>((ft, gt))
-            });
-            let (trial, ft, gt, _) = match step {
-                Ok(step) => step,
-                Err(SearchError::Dimension(_)) => {
-                    status = Status::Dimension;
-                    break;
-                }
-                Err(SearchError::Stalled(_)) => {
-                    status = Status::Stalled;
-                    break;
-                }
-            };
-            hist.push(sub(&trial, vals), sub(&gt, &gr));
-            vals.copy_from_slice(&trial);
-            f = ft;
-            gr = gt;
-            steps += 1;
-        }
-        if status == Status::MaxSteps && norm(&gr) < tol {
-            status = Status::Converged;
-        }
-        RowResult {
-            decrease: f0 - f,
-            steps,
-            evals,
-            grad_norm: norm(&gr),
-            status,
-        }
+                (loss, gradient, None)
+            },
+        )
     }
 }

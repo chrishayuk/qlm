@@ -36,6 +36,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             log: self.log.len(),
             traces: self.traces.len(),
             history: self.base.history().len(),
+            costs: self.step_costs(),
             incomplete: self.incomplete,
         };
         self.depth = depth + 1;
@@ -91,6 +92,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.traces.truncate(before.traces);
         let epochs = std::mem::take(&mut self.epochs);
         self.adopt(side);
+        // Adoption keeps the calling session's records, including any
+        // read inside the failed request. Restore just the committed cost.
+        self.record_costs(before.costs);
         self.base.set_history(history);
         self.epochs = epochs;
     }
@@ -221,6 +225,7 @@ struct Before {
     log: usize,
     traces: usize,
     history: usize,
+    costs: crate::compose::StepCosts,
     /// Whether the session had ended before the transition (it is not restored then: [`super::BROKEN`]).
     incomplete: bool,
 }

@@ -1,16 +1,17 @@
-"""The complete nr7-em checkpoint (python/bin/qlm_write_sections.py --spec .../nr7-em.json): the model, its whole
-composition and its computation reads from the checkpoint alone, the derivation policy registered by name.
+"""Check the frozen nr7-em dependency manifest, reject a legacy policy-only
+session, and compare a native template checkpoint with a separately loaded
+research base. Use the three outputs of the Rust nr7_fixture example.
+The full research implementation comparison runs in test_compose_nr7.py.
 
 1. the checkpoint: composition section (stage order, exact prefix, slot rules), numeric_read and read_policy sections,
    the dependency manifest with nr7-em's FROZEN.sha256 (and ov-st-mix4em's within it) and every file they list;
    the composition's configuration equals the research-built native composition's (python/research/arch_candidate.py,
    itself parity-tested against the research stack by test_compose_nr7.py);
-2. distributions: ``qlm.load(CKPT).session()`` against that composition on test_compose_nr7.py's independent sets
+2. distributions: ``qlm.load(CKPT).session()`` against the independently loaded base with the same verified stage data on test_compose_nr7.py's independent sets
    (numC-dev, the fresh arithmetic set, yes-no, held-out TinyStories): the full distribution at every position
    bit-identical (sha256 of the float64 distributions), total log-probabilities, greedy answers and value traces equal;
 3. self-contained: the same run in a subprocess, ``python -I`` under sandbox-exec with the research layer unreadable
-   (q-lm-arch and python/research) but for the registered policy module (python/research/numop_policy.py) and the
-   code it runs (v6/numop.py); an audit hook lists every file Python opened: no other research file; results equal;
+   (q-lm-arch and python/research). An audit hook must see zero research reads.
 4. the model-level API (``push_text``, ``generate``, ``trace``) on a few prompts, in that isolated run.
 
 First, the frozen reference is pinned by sha256 (frozen_refs.py): every file the FROZEN manifests and the checkpoint's
@@ -27,7 +28,6 @@ A = os.path.abspath(os.environ.get("QLM_ARCH") or os.path.join(HERE, "..", "..",
 B = os.path.abspath(os.environ.get("QLM_BENCH") or os.path.join(HERE, "..", "..", "..", "qlm-bench"))
 RESEARCH = os.path.abspath(os.path.join(HERE, "..", "research"))
 RUNNER = os.path.abspath(os.path.join(HERE, "..", "bin", "qlm_run_checkpoint.py"))
-POLICY = os.path.join(RESEARCH, "numop_policy.py")
 sys.path.insert(0, os.path.join(A, "v6"))
 sys.path.insert(0, RESEARCH)
 sys.path.insert(0, HERE)
@@ -54,6 +54,8 @@ if problems:
 print(f"  ok   frozen reference: {n_files} files at their recorded sha256 ({len(drift)} allowlisted drifts)", flush=True)
 os.chdir(A)
 import arch_candidate as AC  # noqa: E402
+import lamdev as LD  # noqa: E402
+from qlm.block import MissingDerivationPolicy, UnsupportedCharacter  # noqa: E402
 import numop_policy as NP  # noqa: E402
 import qlm  # noqa: E402
 
@@ -79,27 +81,69 @@ check(sec.composition == ["exact_memory", "mask_terms", "slots", "spell", "numer
       and set(frozen) <= deps and listed <= deps and sec.read_policy()["name"] == NP.NAME,
       f"checkpoint {model.id[:12]}…: composition {sec.composition}; dependencies {len(deps)} files, with "
       f"{len(frozen)} FROZEN manifests and their {len(listed)} files; read policy {NP.NAME}")
-try:
-    model.session(8)
-    unregistered = None
-except LookupError as e:
-    unregistered = str(e)
-check(unregistered is not None and NP.NAME in unregistered, f"without the policy registered, session() is refused: {unregistered}")
-NP.register()
-check(NP.NAME in qlm.read_policies(), f"registered: {qlm.read_policies()}")
+if model.id != "ab75cba859705b104f7ca68f6e27cd4a37e3adb233bc580b5439e669bba47f90":
+    raise ValueError("expected the Rust policy-only fixture")
+if sec.read_templates() is None:
+    for start in (lambda: model.session(8), lambda: model.composition.session(model.engine, 8)):
+        try:
+            start()
+        except MissingDerivationPolicy as exc:
+            check("derivation policy" in str(exc), f"legacy session refused: {exc}")
+        else:
+            raise AssertionError("a legacy scorer without templates was accepted")
+    report["legacy_refusal"] = model.id
+    if not os.environ.get("QLM_NR7_NATIVE"):
+        raise ValueError("legacy input verified, set QLM_NR7_NATIVE to run native parity")
+    CK = os.path.abspath(os.environ["QLM_NR7_NATIVE"])
+    problems, _, _ = frozen_refs.verify(A, CK)
+    if problems:
+        raise ValueError(f"native dependency mismatch: {problems}")
+    model = qlm.load(CK)
+    if model.id != "d6a69d3d9467c992fb83962a77631a0d11ec16382ee350483e1370964455cd47":
+        raise ValueError("expected the Rust template fixture over the original nr7-em arrays")
+    print(f"native template checkpoint {model.id}", flush=True)
+    check(model.sections.read_templates() is not None, "native scorer templates present")
+    check(model.sections.read_policy()["name"] == NP.NAME, "same selector family")
+    check(model.sections.composition == sec.composition, "same ordered composition")
+    check(sec.read_policy()["params"].keys() == model.sections.read_policy()["params"].keys(),
+          "same set of scorer arrays")
+    for name, array in sec.read_policy()["params"].items():
+        other = model.sections.read_policy()["params"][name]
+        check(array.shape == other.shape and array.dtype == other.dtype
+              and array.tobytes() == other.tobytes(), f"exact scorer array {name}")
 t0 = time.time(); comp = model.composition; t_comp = time.time() - t0
 t0 = time.time(); cand = AC.load(A, SPEC); t_cand = time.time() - t0
 print(f"loaded: checkpoint {t_load:.1f}s + composition {t_comp:.1f}s; research-built native {t_cand:.1f}s", flush=True)
 check(comp.config == cand.composition.config and comp.n_vocab == cand.composition.n_vocab,
       "the checkpoint's composition configuration equals the research-built composition's")
+check(model.sections._same_stages(cand.composition),
+      "independent stage sections including tables, masks and order match")
+
 report["checkpoint"] = {"id": model.id, "dependencies": len(deps), "load_seconds": t_load, "composition_seconds": t_comp}
 
 
 # 2. distributions: the same documents as test_compose_nr7.py (ids from the checkpoint's text layer)
+original = LD.load(SPEC)
+raw_refusals = 0
+
+
+def historical_ids(text):
+    global raw_refusals
+    ids = list(map(int, original.encode(text)))
+    try:
+        encoded = model.encode(text)
+    except UnsupportedCharacter:
+        raw_refusals += 1
+    else:
+        if list(encoded) != ids:
+            raise ValueError("representable reference and engine IDs differ")
+    return ids
+
+
 def lines_ids(lines):
     out = []
     for line in lines:
-        out += model.encode(line) + [model.END]
+        out += historical_ids(line) + [model.END]
     return out
 
 
@@ -110,7 +154,19 @@ def held_out(n):
         st.setdefault(s, []).append((i, line))
     pool = [" ".join(line for _, line in v) + " ." for v in st.values() if v[0][0] >= 3000][:3000]
     sp = model.sections.spell_vocab().spell_id
-    return [t for t in pool if sp in model.encode(t)][:n]
+    # Freeze exactly the research IDs used by test_compose_nr7. The
+    # historical corpus includes literal <unk> and other unsupported text.
+    # Compare the encoder on representable documents and record explicit
+    # text refusals separately. Never drop a document or change its IDs.
+    docs = []
+    for text in pool:
+        if len(docs) == n:
+            break
+        if sp in original.encode(text):
+            docs.append((historical_ids(text), None))
+    if len(docs) != n:
+        raise ValueError("incomplete historical ts-dev panel")
+    return docs
 
 
 num = [json.loads(x) for x in open("runs/explore/arch045-numC-dev.jsonl")][: args.num]
@@ -120,15 +176,24 @@ if arith_absent:
     print(f"  skip arithmetic: {arith_absent}", flush=True)
 arith = [json.loads(x) for x in open(arith_path)][: args.arith] if arith_path else []
 yn = [json.loads(x) for x in open("runs/explore/arch044-yn.txt")][: args.yn]
-qa = lambda d: (lines_ids(d), lines_ids(d[:-1]) + model.encode(d[-1].split(":", 1)[0].strip() + " :"))  # noqa: E731
+qa = lambda d: (lines_ids(d), lines_ids(d[:-1]) + historical_ids(d[-1].split(":", 1)[0].strip() + " :"))  # noqa: E731
 sets = {
     "numC-dev": [qa(d) for d in num],
-    **({"arithmetic": [(model.encode(d["context"]), model.encode(d["context"])) for d in arith]} if arith else {}),
+    **({"arithmetic": [(historical_ids(d["context"]), historical_ids(d["context"])) for d in arith]} if arith else {}),
     "yes-no": [qa(d) for d in yn],
-    "ts-dev": [(model.encode(t), None) for t in held_out(args.stories)],
+    "ts-dev": held_out(args.stories),
 }
 t0 = time.time()
-want = R.run_docs(lambda n: cand.session(n), sets, args.greedy)
+report["raw_text_refusals"] = raw_refusals
+print(f"historical ID inputs, unsupported raw strings on {raw_refusals} encoding calls", flush=True)
+# Only the stages come from this independent archive. Its story arrays
+# differ, so use the original research-built base for every reference row.
+reference = qlm.load(os.environ["QLM_NR7_REFERENCE"])
+if reference.id != "97cd2d6fe5d2875a3fea694fba893750c955faa432d49b9270dc5aabb9bec2c3":
+    raise ValueError("expected the independently archived nr7 stage reference")
+if not reference.sections._same_stages(cand.composition):
+    raise ValueError("the reference stages differ from the research-built composition")
+want = R.run_docs(lambda n: reference.composition.session(cand.engine, n), sets, args.greedy)
 t_ref = time.time() - t0
 t0 = time.time()
 got = R.run_docs(lambda n: model.session(n)._s, sets, args.greedy)
@@ -142,25 +207,22 @@ for name in sets:
 report["in_process"] = {k: {x: v[x] for x in ("sha256", "logprob", "positions")} for k, v in got.items()}
 report["seconds"] = {"research_built": t_ref, "checkpoint": t_ck}
 
-# 3. self-contained: python -I, the research layer unreadable but for the policy module, an audit hook
+# 3. self-contained: python -I, the research layer unreadable and an audit hook
 prompts = ["Question: What is 23 minus 45?\nAnswer:", "Question: Tom had 12 apples and ate 5. How many are left?\nAnswer:",
            "Question: Lily has 3 bags with 4 marbles each. How many marbles does she have?\nAnswer:"]
-numop_py = os.path.join(A, "v6", "numop.py")
 with tempfile.TemporaryDirectory() as tmp:
     docs = os.path.join(tmp, "docs.json"); out = os.path.join(tmp, "out.json"); prof = os.path.join(tmp, "isolate.sb")
     json.dump({"sets": sets, "greedy": args.greedy, "prompts": prompts}, open(docs, "w"))
     open(prof, "w").write(f"""(version 1)
 (allow default)
 (deny file-read* (subpath "{os.path.dirname(A)}"))
-(allow file-read* (literal "{numop_py}"))
 (deny file-read* (subpath "{RESEARCH}"))
-(allow file-read* (literal "{POLICY}"))
 """)
     denied = subprocess.run(["sandbox-exec", "-f", prof, "cat", os.path.join(A, SPEC)], capture_output=True, text=True)
-    check(denied.returncode != 0 and "not permitted" in denied.stderr, f"isolation: reading {SPEC} is denied ({denied.stderr.strip()[-40:]})")
+    check(denied.returncode != 0 and "not permitted" in denied.stderr and SPEC in denied.stderr, f"isolation: reading {SPEC} is denied ({denied.stderr.strip()[-40:]})")
     env = {k: v for k, v in os.environ.items() if k in ("HOME", "PATH", "TMPDIR", "QLM_ARCH")}
     t0 = time.time()
-    p = subprocess.run(["sandbox-exec", "-f", prof, sys.executable, "-I", RUNNER, CK, POLICY, docs, out], cwd=tmp, env=env,
+    p = subprocess.run(["sandbox-exec", "-f", prof, sys.executable, "-I", RUNNER, CK, docs, out], cwd=tmp, env=env,
                        capture_output=True, text=True)
     t_iso = time.time() - t0
     if p.returncode:
@@ -178,10 +240,8 @@ def source(f):
 
 research_opened = sorted({source(f) for f in iso["opened"]
                           if source(f).startswith(os.path.dirname(A) + os.sep) or source(f).startswith(RESEARCH + os.sep)})
-check(p.returncode == 0 and research_opened == sorted([numop_py, POLICY]),
-      f"isolated run (python -I, sandbox-exec, {t_iso:.0f}s): {len(iso['opened'])} files opened, research files "
-      f"{[os.path.relpath(f, os.path.dirname(os.path.dirname(A))) for f in research_opened]} (the policy module and the code "
-      f"it runs; their bytecode caches counted as them)")
+check(p.returncode == 0 and not research_opened,
+      f"isolated native checkpoint (python -I, sandbox-exec): research reads {research_opened}")
 for name in sets:
     check(iso["results"].get(name) == want[name], f"isolated {name}: distributions, log-prob, greedy and traces equal")
 report["isolated"] = {"opened": len(iso["opened"]), "research_opened": research_opened,

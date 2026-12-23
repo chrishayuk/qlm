@@ -3,10 +3,10 @@
 
 use super::bind::BindTable;
 use super::step::{Bindings, Invocable, Operand, StepCandidate};
+use crate::cycle::selection::{normalise_log, normalise_with_prior};
 use crate::cycle::LimitError;
 use qlm_alu::{Alu, Value};
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::linalg::logsumexp;
 
 /// The enumeration's bounds and switches (see [`super::InvokeConfig`]).
 pub(crate) struct Enumerate<'a> {
@@ -163,22 +163,28 @@ pub(crate) fn candidates(
             continue; // the state admits no binding: not proposed
         }
         taken += 1;
-        let z = logsumexp(&mine.iter().map(|m| m.2).collect::<Vec<_>>());
-        for (p, v, s) in mine {
-            cands.push((c, p, v, lp[c] + s - z));
-        }
+        let mut scores: Vec<_> = mine.iter().map(|m| m.2).collect();
+        normalise_with_prior(&mut scores, Some(lp[c]), false);
+        cands.extend(
+            mine.into_iter()
+                .zip(scores)
+                .map(|((p, v, _), s)| (c, p, v, s)),
+        );
     }
-    let z = logsumexp(&cands.iter().map(|c| c.3).collect::<Vec<_>>());
-    let mut out: Vec<(StepCandidate, f64)> = (cands.into_iter())
-        .map(|(cap, p, value, s)| {
+    let mut scores: Vec<_> = cands.iter().map(|c| c.3).collect();
+    normalise_log(&mut scores);
+    let mut out: Vec<(StepCandidate, f64)> = cands
+        .into_iter()
+        .zip(scores)
+        .map(|((cap, p, value, _), s)| {
             let c = StepCandidate {
                 cap,
                 operands: p.iter().map(|&i| ops[i].node).collect(),
                 value,
-                prob: (s - z).exp(),
+                prob: s.exp(),
                 node: None,
             };
-            (c, s - z)
+            (c, s)
         })
         .collect();
     out.sort_by(|(a, _), (b, _)| b.prob.total_cmp(&a.prob).then(a.cap.cmp(&b.cap)));

@@ -1,7 +1,7 @@
 //! The read's arithmetic, in the contract's order.
 
 use super::{EvidenceParams, History};
-use crate::cycle::selection::Reduction;
+use crate::cycle::selection::{ReadProposal, Reduction, Scale, Selection};
 use crate::select::Decay;
 use crate::state_read::vec_mat;
 use qlm_wgraph::basics::NodeId;
@@ -189,14 +189,20 @@ pub fn mix(p: &EvidenceParams, lp: &[f64], mut evidence: Vec<f64>) -> Result<Vec
     for &c in &p.cleared {
         evidence[c as usize] = 0.0;
     }
-    let k = 1.0 + p.scale;
-    let base = lp
-        .iter()
-        .map(|&x| p.floor.map_or(x, |f| x.max(f)) * k)
-        .collect();
-    Reduction::RunningLogScore
-        .apply(base, evidence.into_iter().enumerate(), None)
-        .ok_or_else(|| "the evidence read's distribution has no finite normaliser".into())
+    let proposal = ReadProposal::ordered(1., evidence.into_iter().enumerate(), Scale::Gate)
+        .map_err(|e| e.to_string())?;
+    Selection {
+        floor: p.floor,
+        ..Selection::FULL
+    }
+    .scores(
+        lp.to_vec(),
+        1. + p.scale,
+        proposal,
+        Reduction::RunningLogScore,
+        |_, _| {},
+    )
+    .ok_or_else(|| "the evidence read's distribution has no finite normaliser".into())
 }
 
 #[cfg(test)]

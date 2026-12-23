@@ -1,0 +1,770 @@
+# Engine inventory for the remediation review
+
+This is the implementer's ledger for [Guardian's assessment of tree
+1db62eb1](https://github.com/chrishayuk/qlm/issues/322#issuecomment-7960854355).
+The numbers identify the entries in its B1–B5 order. They count overlapping
+behaviours, so adding the five totals would double count work. The review
+baseline is 14 decisions, 8 mixtures, 5 copy mechanisms, 6 fitting paths and
+10 transitional paths. Keep those totals for release decisions until an
+independent recount. The [earlier recount](recount-322.md) distinguishes
+policies from loop sites.
+
+Engine owns the changes below. Delivery owns the verification record.
+A proposed deletion needs both absence of the old entry point and positive
+evidence on the replacement. Sharing a reduction does not remove the policy
+that supplies its inputs. A preserved numerical difference requires a named
+test. Unproved parity blocks retirement.
+
+## Reproduction and scope
+
+Use 42a37bc8 as the main baseline. The review branch descends through
+29cf333c (#324). Compare each child with its parent.
+
+| Revision | Implementation removed | Replacement and observations |
+|---|---|---|
+| 1519ce0c | Separate immediate and resumed effect writes in the #330 preview, label-dependent explicit bind, materialisation and attribute counters in #331 | One binding request per occurrence and class, one effect writer, directed dependencies on existing identity revisions. Check `slot_identity_sets`, `graph_edit`, `reference_` and `each_consumer_role`. Preserve old history and refuse edits of protected dependencies. |
+| 66aeba50 | Private best and ranking rules, four normalisers, accumulation of duplicate endpoint evidence | Shared rank and ordered reduction. Compare ties, nonfinite inputs, qualified edges, diamonds and rejected conflicting weights. |
+| 25d062d5 | Independent fixed and gated member partition and scatter, partial publication on failed traces | `Selection::redistribute` and all-or-nothing path traces. Keep the outside odds and protected outcomes. |
+| 436885f8 | Independent value-table line searches and iteration drivers | Native descent owns acceptance, history, limits and stopping. Compare all 35 records of `bench/compose/value_parity.rs`, including failures and work. The earlier isolated comparison matched 164,777 bytes. |
+| 70d659f8 from 8758345c | `fit/selected.rs::likelihood`, inline word likelihood and its duplicate report in `fit/clauses/loss.rs` | `fit::native::credit::Conditional` scores one set of frozen offers. Test both offset conventions against previous expressions, including local credit, before frozen verification. |
+
+The first four rows form #334. Its first commit carries the member work
+from #326 (2362ab05) and reductions from #327 (e4a1ddd5). It replaces
+#330 (be239ec4) with corrections from 4eccf927 and 856d5679, and #331
+(1be27eb7) with the revision-based implementation from 272bd004.
+Those PRs remain on hold. The comparison tree 89e65f85 has no place in
+the ancestry. The constitution, release oracles and research from other
+teams are separate review dependencies.
+
+### Common source above #334
+
+| Source | On this branch | Deletion and check |
+|---|---|---|
+| ce46b31e and 9ba959dc | Same commits | The mutex and private span index are gone. Read the active gap's graph links, including zero lengths. Check single gaps and every prefix with `occurrence_space.rs`. |
+| 33b2a63a | 0594667a | Story class and fixed or gated partition loops use the same ordered reduction. Check extreme logits and exact rows. |
+| 8758345c | 70d659f8 | Shared native likelihood as above. |
+| 756a26aa | 92f43bde | No Python decision callback or injected scorer. Require templates from the checkpoint. See the [migration tests](python-debt.md) and the two current file hashes updated in the drift ledger. |
+| c9545417 | Guarded wake change | Cumulative work is admitted before binding effects. Exercise cancellation after one effect, ended requests, exact limits and retry with unchanged graph, work and log after refusal. |
+
+To check the common parent 38134d9b, extract 436885f8 into an empty directory. Apply each
+binary diff against 436885f8 in table order, using 9ba959dc for the first
+row. Compare paths, executable bits and contents with 38134d9b. Only
+this ledger should differ. Keep the source IDs separate from
+observations on individual branches.
+
+### Further corrections on the same lineage
+
+At 4f0656e3 one resolver checks both immediate and resumed binding
+endpoints. The graph-level stale dependency test failed on 38134d9b for
+the delayed writer. See the [DB-23 test](deferred-commitment.md#db-23-exit-test-for-independent-design-review)
+for the remaining causal requirement. The next change deletes the
+separate reverse-edge hash map and keeps ordered source lists on the
+destination nodes. Its [measurement](recount-322.md#reverse-links-and-region-compaction)
+includes region compaction, memory and single-gap and all-prefix costs.
+These changes do not retire any additional strict policy.
+
+### DB-23 scan accounting
+
+At 0d242d5a the resumed endpoint check uses the shared eligibility walk.
+The follow-up replaces two filtered incidence passes with one ordered
+scan and decodes each request in one pass per inspection. The edit must
+revalidate it after changing the mention. A missed edge consumes a read.
+Only a retained role or field adds to the request storage bound. Check
+`misses_cost_reads_at_the_visited_endpoint_only` for the zero-match,
+last-match and off-destination cases. In the 17-ended-request control
+the bound rises from 88 to 126 reads, still 88 held values. No operation
+executes. Interrupting the two-request edit at each of 125 polls checks
+the prior costs, revision, requests, log length and reconstruction.
+
+These are local bounds on request discovery, version checks and effect
+reservation. The eligibility walk's internal filters, ordinary slot reads
+and chained wake semantics still require separate verification. There
+is no change to the document allowance or ranking.
+
+### Metering the eligibility walk
+
+The next correction removes the separate dependency-history estimate.
+Selection, membership and identity checks now charge where they visit
+the graph. A miss carries no witness or candidate. A consumer's source
+links test membership in its revision set without rescanning the whole
+history per link. The binding resolver examines the current set and
+resolves a singleton against the same immutable graph borrow. It no
+longer reconstructs the same history for each step in that check.
+
+At `adab8b4d`, in the 17-ended-request case, checking the two distinct effects once
+per immutable inspection bounds the work at 121 reads and 92 temporary
+values. The status map ends before the edit. Each request, directed use
+and check is preserved. Duplicate notification still inspects the trigger
+and request, and produces no additional application or effect.
+
+The two-revision dependency test now charges 146 resumed reads. It checks
+all shorter budgets including the original 64 against the unchanged
+mutation revision. The exact session test replays each of 255 cancellation
+cuts. These changes leave production limits unchanged. A tight budget
+can therefore refuse an edit that previously escaped accounting. DB-23
+still needs ordinary slot read admission, the remaining write planning
+and protection scans, and the causal chain test. No inventory reduction
+is claimed for these corrections.
+
+### DB-23 prior effects and same-tick replacement
+
+The previous inspection called `is_version` inside the charged walk,
+but that call allocated all matching holder links without charging the
+scan. A resumed replacement collected them again. Public version tests
+and binding inspection now use one constant-space singleton check. The
+check charges every inspected arc in readiness and resume. A missing
+holder or a second link, even to the same Entity, refuses the request.
+The current edit retains the validated holder only within its immutable
+inspection. Resume validates again after mutation.
+
+The duplicate notification still executes zero operations. It now pays
+seven more reads for the prior effect in this fixture. The 17-ended
+fixture adds 22 holder visits and two saved holder IDs, giving 143 reads
+and 94 temporary values. Its previous 121/92 limit must refuse without
+debit or mutation. The two-revision control still admits at exactly
+151 reads including discovery and 11 temporary values. Production
+allowances are unchanged.
+
+Return to a previous holder used to look up the slot edge a second time.
+The shared version planner compares its checked head with the actual
+effect or withdrawal IDs of the request before accepting an equal tick.
+An explicit edit names the head found at its clock. A new observation
+names no prior version. The historical value, tick or holder alone cannot
+authorise a restatement. Tests cover reversal, a replaced head, legal
+return, extra arcs, cancellation and refused malformed holders. Ordinary
+slot metering, the remaining version-chain and protection scans and the
+causal wake gate stay open.
+
+### Slot evidence before reduction
+
+Previously settlement called `SlotView::assignment_offers` for ranking,
+cloned all offers, then called `SlotView::pins` to validate heads and
+walk again for every supporting assignment. The second walk, the full
+offer clone, the filtered support vector and the second value lookup
+on stale heads are gone. The same `Walk::scores_with` visit supplies
+both scores and the version pins for the emitted word. A direct or
+two-hop witness contributes its actual version IDs before the destination
+maximum. A repeated version is pinned once within an assignment. Separate
+assignments still write their own directed support and probabilities.
+
+The walk tests require the exact contributing edges for both Max and
+Sum, including distinct equal edges and excluded intermediate nodes.
+Observer refusal returns neither a partial ranking nor partial support.
+The slot projection test requires five distinct versions behind a single
+winning node and excludes an unrelated namesake. Prediction requests
+no pins. The slot write list still places marginal edges before support
+nodes and is discarded on refusal. The ordered score and evidence
+policies remain counted. In particular, two eligible destinations with
+the same word in one assignment share that assignment’s union of pins.
+Their value edges are distinct. See LI-12 for the selective revision
+and sibling checks required before claiming independent use.
+This removes a repeated traversal within
+settlement only. Admission for ordinary nested dependency visits and
+the cost of the exclusion filter still require review.
+
+### Slot version inspection after the 98d50b76 review pin
+
+Engine removed the collecting relation lookups for functional slot fields.
+The ordinary held-value check reads holder and value in one pass, with
+fixed scratch per field. It still refuses repeated destinations, even equal
+ones. Deferred admission requests just the holder through the same scan.
+The regression `reading_a_slot_version_checks_both_roles_in_one_scan`
+checks every interruption point, unrelated links here and elsewhere,
+missing values and duplicates.
+
+In the eight-token ambiguous-holder test, 94 checks of two versions
+visit 658 outgoing links per phase for these two fields together. The old
+two scans account for 1,316 inspections. Eligibility still costs 18,612
+visitor debits per phase in the instrumented one-pass build. These counts
+cover neither the entire operator nor its peak storage. The declaration
+of 13 counts tokens and entities, a different unit. Ordinary admission,
+direct settlement and cancellation remain open. No policy count changes.
+
+### Ordinary slot preflight and repeated assignments
+
+Engine removed the call to `nodes_of(Entity)` in `SlotStep::physical`.
+The same declaration runs before admission and in the operator. It now
+reads two lengths without enumerating nodes or allocating an ID list.
+The graph replaces its redundant typed-node count with the entity count.
+Tokens cannot be added in a region, so typed usage is total length
+minus token count at the root, or length minus region start inside it.
+Only discarded entities decrement the count. The region regression
+checks clone, nested commit, rejected writes, retained references, discard
+and 4,096 unrelated nodes at fixed token and entity counts.
+
+A single immutable read checks each distinct version once. The scratch
+map holds at most one optional destination per visited version. The
+exclusion set holds stale versions only. Neither escapes the call.
+Starts and exclusions still select the paths separately for each
+assignment. The projection regression checks the ordered per-assignment
+pins on overlapping walks, a broken dependency and restoration.
+
+In two instrumented runs of the 19 slot identity tests, the ordered
+first visits agreed for every successful call. The samples include
+repeated reconstruction and cancellation tests.
+
+| Phase | Calls with version checks | Checks before | Checks after |
+|---|---:|---:|---:|
+| Apply | 3,696 | 14,946 | 7,390 |
+| Settle | 3,672 | 14,884 | 7,344 |
+
+In the eight-token case each phase went from 94 checks to two.
+Field inspections fell from 658 to 14 and eligibility debits from
+18,612 to 396. Those diagnostics cover just version checks. They do
+not bound the walk, temporary values or total time. Ordinary admission
+still needs to account for nested visits and simultaneous scratch,
+including the map. Check settlement directly without a preceding
+prediction and exercise atomic refusal, cancellation and retry before
+closing it. LI-12 and the policy counts are unchanged.
+
+### Distribution settlement admission
+
+The previous graph-only path could complete a push under an allowance
+which refused reading the same position. The regression
+`direct_settlement_checks_the_same_allowance_even_without_prediction`
+accepted that push before the correction. It now requires refusal before
+mutation with zero, one and two predictions, then checks retry, row and
+replay equality. Keeping the prefix and lowering the allowance matters.
+Replaying that prefix under a reduced limit cannot substitute for the
+preflight.
+
+The distribution chain and the settling operators both reserve their
+physical declarations with `StepCosts::admit`. The limits apply to each
+operator. A group must fit before graph preparation. A nonwriter does
+no settlement work. Only a successful push posts settlement charges.
+The test with two writers and a nonwriter checks one-short traversal
+and scratch limits at the last writer, unchanged prior costs and exact
+admission with 1,000 earlier reads. A separate row-only refusal test
+caught rollback retaining a failed request's charges. Rollback now
+restores all four counters from before the request.
+
+Physical accounting changes intentionally. Each committed distribution
+settlement adds its operator's declared reads and updates the held peak.
+It contributes no extra prediction applications or prediction work.
+Compare both counters explicitly when replaying old traces. This covers
+the distribution steps in `steps::settle`. It does not measure the
+separate open-word spelling transition. Nested eligibility debits, path
+scratch, preparation allocations, cancellation within an ordinary walk
+and tighter limits for a previously admitted row-backed prefix remain
+open. No allowance coefficient or policy count changed.
+
+### Reusing an identity check within one dependency walk
+
+On the child of 59e594ba a full dependency must pass `check_use`
+before recursion. Its destination has already had its history checked
+on that immutable graph. Remove the repeated history validation when
+entering that node's candidate set and use the owner from the same
+revision scan. A root or a candidate reached through an alternative
+still requires its own validation. Nothing survives into the next walk.
+See `validating_the_incoming_use_never_licenses_a_sibling_or_an_any_candidate`
+for independent owners, broken pins and revisions on a shared endpoint.
+
+The deferred two-revision test now requires 123 reads and 10 held
+values, down from 151 and 11. Readiness accounts for five reads.
+The test checks exact admission, all 118 smaller resume allowances and
+a one-short held limit. Two applications and two work units remain.
+A local comparison against 59e594ba matched all 14,336 eligibility
+outcomes, including typed errors, for two owner encodings with shared
+or distinct targets and damaged histories.
+
+For a separate estimate of ordinary costs, instrument the 19 common
+`slot_identity_sets` tests, including replay, and group successful calls
+with at least one version inspection. Compare the ordered version IDs
+and field visits against the 9d59c523 slot projection. Both matched.
+Count each field arc and each charged eligibility visit once.
+
+| Phase | Calls | Eligibility visits before and after | Largest combined subtotal before and after |
+|---|---:|---:|---:|
+| Prediction | 3,696 | 1,422,920 → 1,168,244 | 850 → 650 |
+| Settlement | 3,672 | 1,406,684 → 1,155,796 | 718 → 554 |
+
+These calls include repeated prefixes. If every visit also counted as
+one declared node read, eight prediction calls in
+`live_requests_replace_only_uses_of_the_revised_mention` would still
+exceed 602 including 18 declared reads. No settlement in this sample
+would exceed it. This comparison does not establish a total work bound
+or an equivalence between those units. Ordinary nested admission remains
+open. No limits or strict counts changed.
+
+### Dependency priority and remaining walk costs
+
+At 6cad47e4 the dependency loop counted a suffix starting at the
+first possible later dependency. After a short circuit it kept the
+uninspected suffix too. The filter could still evaluate the skipped
+prefix. All figures from that revision below count callbacks. The
+separate predicate measurements follow the table. Relation priority
+and insertion order still determine the first error. Run
+`irrelevant_prefix_is_charged_once_and_priority_still_beats_insertion_order`
+with all three types present. A root with 17 unrelated edges consumes
+18 visits. The same 14,336 eligibility outcomes matched the parent.
+
+The two-revision control now needs 118 reads including readiness and
+10 held values. All 113 shorter resume limits refuse. Both uses of a
+shared leaf still count. The 31-read resume checks every smaller limit.
+The wake test interrupts all 247 remaining polls, eight fewer than on
+the parent, with unchanged revision, evidence, log and costs on refusal.
+
+For a paired comparison run `compose_sections slot_identity_sets` on
+both revisions, excluding `direct_settlement` and `cancellation_at_every`.
+The latter replays once per poll, so it no longer has equal multiplicity.
+Measure only successful calls. On 18 tests the ordered version IDs and
+field counts match, including repeats. Eligibility debits drop from
+241,316 to 203,730 over 744 prediction calls with checks, and from
+228,868 to 192,724 over 720 settlements with checks.
+
+Also count outbound slice lengths on entry to the numbered-edge filter
+in `check_heads` and each `select` in `Walk::follow`. Include calls
+without version checks. These extra observations reproduce the earlier
+ordered visits. The following sums test a proposed accounting convention
+where each arc visit consumes one traversal unit in addition to declared
+reads. They are partial diagnostics, **not** a new allowance or charged
+session totals.
+
+| Successful calls | Count | Peak including declaration and version checks | Also including head discovery | Also including walk filters | Above 602 after both |
+|---|---:|---:|---:|---:|---:|
+| Apply | 1,330 | 598 | 600 | 1,147 | 12 |
+| Settle | 1,304 | 518 | 528 | 1,147 | 8 |
+
+In the eight-token case 36 assignments still scan the same two version
+nodes 47 times each in the walk. Both phases have 13 declared reads,
+14 field inspections, 274 eligibility debits, 94 head discovery visits,
+94 source and 658 through-edge inspections. The 658 come from two
+seven-edge versions. Sharing head validation did not eliminate these
+walks. Any replacement must preserve every directed hop and assignment,
+even for equal values. Check per-use exclusions, malformed versions,
+ties, ordered support and LI-12 independently. Full nested admission
+and accounting of simultaneous scratch remain open.
+
+### Physical filter correction after 6cad47e4
+
+Relationship Research found that `enumerate().skip(start)` after
+`relation_visits` can evaluate the predicate on the skipped prefix.
+Engine reproduced this in an instrumented development build. With 17
+unrelated edges followed by one full dependency the filter ran 36 times
+for 19 charged edge visits. The two other debits cover the root and
+descent. Stopping after 19 debits also evaluated all 36 edges.
+
+The graph now takes the suffix of the backing slice before mapping
+edges to typed hits or misses. The original entry starts at zero.
+Selection uses absolute offsets and checks cancellation and budget
+before asking for the next item. The same fixture evaluates 19 edges
+on success and 18 when stopped after 19 debits. All 21 interruption
+points leave the graph unchanged and allow an exact retry. An isolated
+instrumented sweep varied the prefix length `p` from zero through 27.
+For each limit below `p + 4` return cancellation and budget errors in
+separate runs. All 980 refusals preserved the mutation revision and
+retried exactly. With `k` paid debits the observed predicate calls were
+`min(max(k - 1, 0), p + 2)`, including the successful retry.
+
+The graph unit test `a_typed_suffix_filters_only_the_requested_physical_edges`
+counts actual predicate evaluations across forward and reverse reads,
+absent relations, missing nodes and offsets beyond the last edge.
+
+Repeat the paired 18 tests above with a counter inside the graph's
+outbound predicate for the three dependency types. Measure its delta
+and the dependency loop iterations around each version eligibility
+check. Compare each visit individually. The figures include misses.
+The loop iterations match on both revisions. Only the child has one
+predicate evaluation per iteration.
+
+| Phase | Version checks | Filter evaluations on 6cad47e4 | Corrected evaluations | Extra prefix evaluations removed |
+|---|---:|---:|---:|---:|
+| Apply | 1,486 | 48,094 | 39,118 | 8,976 |
+| Settle | 1,440 | 46,272 | 37,608 | 8,664 |
+
+The ordered versions, fields, callback debits, held peaks and walk
+filter widths matched across 2,634 completed calls. Including the
+missed evaluations raises the **parent** peaks for declaration plus
+version checks to 612 and 532. The wider partial peak was 1,159 in
+both phases. The child reproduces the table above including 1,147
+and the same 12 and 8 calls above 602. These measurements concern
+filter evaluations in instrumented builds. They establish neither
+a release timing change nor a bound on the entire operation.
+
+### Proposed recount for independent review
+
+| Inventory | Guardian baseline | If accepted | Entries removed |
+|---|---:|---:|---|
+| Decisions | 14 | 13 | B1.7 |
+| Mixtures | 8 | 8 | None |
+| Copy or reuse | 5 | 5 | None |
+| Fitting | 6 | 5 | B4.3 |
+| Transitional | 10 | 9 | B5.4 |
+
+[Guardian's recount of 7dbc9f35](https://github.com/chrishayuk/qlm/issues/322#issuecomment-7971230004)
+accepted B1.7 and B4.3. The reviewed transitional count is still ten.
+B5.4 is a separate proposal on 92174c0d. B4.4 stays open because
+`row_newton` still reaches a distinct Newton step inside `descent::run`.
+The public Rust scorer hook and Python `PyScorer` in `cycle.rs` remain
+separate audit items. B4.5 tracks the decoder's damped Newton solve. No credit is claimed for sharing
+arithmetic, reducing loop counts, or recording extra witnesses.
+
+## B1. Decision policies
+
+| ID | Source or decision | Disposition and evidence required |
+|---|---|---|
+| 1 | CountedGate | Fine and coarse hit counts with backoff. Compare unseen keys and remove the unused minimum only with a format decision (DB-19). |
+| 2 | Slot lambda | Table overrides a smoothed rate. Share rate estimation with 1. Preserve overrides, missing conditions and zero support. |
+| 3 | Exact mixture | Fixed log interpolation and probability gating have different units. Test floors and empty rows before deleting their separate policy dispatch. |
+| 4 | Copy threshold | Clipped evidence governs whether to copy. Keep threshold equality and unknown forms in the parity controls. |
+| 5 | Block route | Selects earlier nodes with residual mass for no read. Preserve positive-only top-k, ties and the plus-one denominator. |
+| 6 | TemplateScorer | Scores derivations from checkpoint data. Require native session parity and addressable provenance for each alternative. |
+| 7 | PyReadPolicy | Removed registry, scorer callbacks and session injection. Require typed legacy refusal before mutation, native parity and independent stage checks. |
+| 8 | Capability address | Scores capability IDs, including unseen IDs. Keep ordered offers separate from evidence that a program ran. |
+| 9 | AnswerTable | Conditions output probabilities on status. Distinct from 8's program choice. Test shared outcome selection with missing status and smoothing. |
+| 10 | E3 table | Acquired graph feature keys feed separate gates. Compare with 1 and B5.1, including absent keys and vocabulary changes. |
+| 11 | Reuse branches | Learns mass for two sets. Preserve odds, protected rows, empty sets and clipping in the shared selection. |
+| 12 | Clause choice | Produces weights on graph links before word pooling. Require occurrence-level interventions and revision replay. |
+| 13 | Fixed redistribution | Preserves addressed mass. Shares the member choice with 11. Zero outside movement is a different constraint from learned odds. |
+| 14 | Selected contribution | Can move the entire row, unlike 13. Compare omitted, zero and fitted strength on identical offers. |
+
+## B2. Mixtures
+
+| ID | Source | What must survive a common policy |
+|---|---|---|
+| 1 | Exact memory | Probability floors and scaling before evidence, including the linear probability variant. |
+| 2 | Mask terms | Ordered additive terms only for seen and eligible outcomes. Test a repeated word under edits. |
+| 3 | Spelling | Alternative log masses add as probabilities. Keep collisions and continuation masking. |
+| 4 | Story correction | A class retains its total. The shared class reduction preserves the old shifted-log arithmetic. Check decay, singleton and empty classes. |
+| 5 | Evidence read | Clears selected outcomes and uses a running log-add total. Test input floors and extended rows bitwise. |
+| 6 | Reuse | Gated mass for the set, then relative weights within it. Check untouched outcomes and empty complement. |
+| 7 | Clause | A distribution over clauses. Inference writes links. Its old word redistribution survives in test-only comparisons. Keep graph and consumption controls separate. |
+| 8 | Selected | Member redistribution then optional global evidence. Compare each intermediate row and the final probability. |
+
+### B2.1/2/5/8 application and admission (DB-65)
+
+The parent `adab8b4d` had a log-linear function for exact, mask and
+selected terms and a separate floor, scaling and reduction sequence for
+evidence. The mask and selected readers each decided whether to bypass
+application. Those two bypasses and both application sequences are gone.
+All four now submit ordered terms to `Selection::scores`. Probability
+mixtures and log scores use the same proposal construction, admission
+and strength scaling. They retain their respective units and floor stages.
+
+| Offer | Gate and empty case | Terms and reduction |
+|---|---|---|
+| Exact log-linear | Always, including zero or negative strength | Floor the memory probabilities before taking logs. Record every term. |
+| Mask | Closed before the configured END. An open empty mask normalises. | Only marked IDs contribute. Reporting and prediction use the same activation test. |
+| Evidence | Always | Clear the requested terms. Floor input logs before scaling. Keep running log-add order. |
+| Selected additive | Positive strength and nonempty members | Keep ordered unique IDs. Closed and empty offers preserve the parent bits. |
+
+The integration tests in `crates/qlm-block/tests/evidence_read.rs`
+compare direct formulas for the prior applications, including 32 seen
+patterns, empty sets, cleared and extended rows and a case where the
+two orders differ in bits. The reduction tests require no iteration or
+attribution for a closed gate and ordered attribution for repeated IDs.
+This removes independent application code. The strict inventory still
+counts eight policies pending independent review of their remaining
+semantic differences and frozen parity.
+
+### One support for observation, application and likelihood (B2.6/8)
+
+At `7dbc9f35`, Reuse built a candidate partition to decide whether to
+make gate inputs. Its private `combine` then prepared the same partition
+a second time from a separately supplied row. Evidence scored the same
+candidates again. Fitting computed its own allocation of member and
+outside mass.
+
+Engine removed `Branches::of` and `Reuse::combine`. Selection captures
+the ordered scores and protected outcomes against one borrowed row.
+The graph observation and prediction use that same partition. The
+selected read supplies weighted member terms directly. The fitted
+likelihood and calibration consume the same allocation as prediction.
+Only the observed conditional normaliser is evaluated on a fit hit.
+Check `fit_and_prediction_assign_the_same_mass_with_their_original_rounding`,
+`protection_and_empty_mass_precede_gate_validation`, `reuse_fit` and
+the closed-gate witness edit. Compare the parent's fixed-weight losses,
+gate credit, candidate evidence and both intermediate and final rows.
+
+This deletes a repeated decision and a separate fit calculation. It
+does not eliminate the learned odds or the fixed-mass constraint.
+B2.6 may transfer mass to a complement, including for one member.
+B2.8 preserves member mass, skips a singleton and can subsequently offer
+global evidence. Only the learned partition requires sorted in-range
+members. Keep both policies in the strict count.
+
+## B3. Copy and reuse
+
+| ID | Source | What is still distinct |
+|---|---|---|
+| 1 | R28 | Consumes attached suffixes. Check repeated spans, equal forms with different followers and unknown surfaces. |
+| 2 | Story | Depends on sentence history, repetition and admission. Test deletion and replay with origins before replacing memory. |
+| 3 | Rules (section version 1) | Follows relations under the short document limit. Retire only when a shared read passes the frozen relation cases at document length. |
+| 4 | Reuse v3 | Picks a winning span per form with different boundary rules from 1. DB-67 requires the same stored witnesses and both outputs. Keep LI-10 open for lost alternatives. |
+| 5 | Clause and selected | Membership and source competition precede pooling. Preserve distinct Token witnesses and the shared-form exclusion baseline. Changing that exclusion requires semantic review. |
+
+### Directed rule destinations (B3.3, B5.10 and DB-41)
+
+The parent `92174c0d` represented the same links as ordered witnesses
+and one 64-bit mask per address. It counted bits, then walked each bit
+to update a private array of winning weights. The mask, bit traversal
+and maximum array have been removed. The bounded graph walk still
+supplies the ordered source and destination pairs. Gathering counts
+distinct destinations per address with one temporary mark per Token.
+A mark stores the address that last visited the position. Both callers
+supply each address once. The count is independent of vocabulary size.
+
+The walk and the rule read now use `Combine::destinations`. The latter
+retains the maximum by **directed position** before summing in position
+order, irrespective of allocation order. All contributing paths are
+reported before pooling, including vetoed paths at zero mass. Redirected
+sources reaching one endpoint count once. Equal forms at separate
+endpoints remain separate until the copy proposal. The temporary map
+has at most one entry per addressed Token. Its byte cost can exceed the
+old fixed array. No latency or memory improvement is claimed.
+
+The occurrence search also drops its private winner and best-veto
+reductions. The native ordered minimum consumes the incumbent, current
+trial and vetoes in that order. The same minimum selects additions.
+The trial sink still sees drops in order, outside the choice. A refusal
+discards the round. The search still defines its own growth, trial
+description length and stopping rule, so B4.6 remains distinct.
+
+Run `cargo test -p qlm-block --lib occurrence::` and
+`cargo test -p qlm-wgraph --test policies`. The internal 4096-Token
+fixture addresses positions 64 and 4094 with three paths. It checks
+endpoint identity, duplicate rules, final mass, unchanged revision and
+one-short Token and path limits. The trial fixture checks all 1800
+ordinals, ties and both budget and sink refusals at stage boundaries.
+The v1 public admission limit remains 64 Tokens. This is no evidence
+that the frozen WRRU tasks run at document length.
+
+A redirected forward link can change a Rules prediction while leaving
+the Reuse suffix evidence unchanged. Conversion to suffixes alone would
+therefore lose a real intervention. Retain both policies and both
+checkpoint forms until the DB-41 relation and search exit passes.
+No B3 or B5.10 count reduction is proposed.
+
+### R28 and the graph entry (B3.1, DB-67)
+
+The public Rust functions `qlm_block::copy_read::read` and
+`qlm_wgraph::occurrence::Span::resolved` have been removed. This breaks
+source compatibility for callers supplying arrays. The former entry
+selected positions, compared identities and scored a caller's history
+without reading a graph. No production caller in this workspace required
+it. Packages outside this repository may need migration. Checkpoint
+data, CLI, content IDs and the declared physical bounds stay unchanged.
+
+For inspection use `CopyRead::new(params)?.reading(&graph, position)`
+at a prepared position. Use the session's Token order, provenance,
+form links, dense address rows, the latest running evidence and the
+configured position evidence row. A missing form matches nothing.
+The first running row starts at zero. Inspection neither appends missing
+rows nor creates lexical links. To inspect spans use
+`graph.occurrences_in(relation, width, limit, input_width)?.runs(depth)?`
+and `at(follower)`. Supply the actual document and vocabulary limits.
+The read distinguishes an extended input from END. The graph's stored
+relation and its validated read on demand share the span calculation.
+
+R28 no longer reconstructs an evidence history with sentence and word
+counts. It validates each observation on the occurrence path, accumulates
+mass from that path's followers, and settles on the same Token handle.
+The second sequence reconstruction at settlement is gone. The bilinear
+candidate filter still validates order independently. Reuse and R28
+retain different score and boundary policies, so all five copy policies
+are still counted.
+
+The array oracle lives only in `tests/cases/flat_copy.rs` in qlm-block.
+The `copy_read` test runs the graph entry against the oracle and the
+original independent numerical fixture. `compose_sections copy_cases`
+checks settlement and replay against the oracle. Graph controls cover
+a missing origin on the query, missing preparation, malformed width,
+extended input, distinct unresolved forms and detached edges.
+
+## B4. Fitting
+
+| ID | Source | Disposition |
+|---|---|---|
+| 1 | Golden section | Value-only evaluations. Shares the interval driver with 2. Test exact evaluation order and cancellation. |
+| 2 | Bisection | Uses a signed derivative. Replacing it with 1 changes trials and fitted weights. Keep the two rules counted. |
+| 3 | Selected likelihood | Proposed retirement in this branch. The native conditional objective serves both fitters and clause reporting. Check class mass added before the evidence, gradients and frozen records. |
+| 4 | Value Newton and L-BFGS | Retain the count. The native driver still has a distinct Newton direction reached by the Python newton option. |
+| 5 | Decoder Newton | A local solve remains in qlm-wgraph. Use a lower-level common contract without a dependency back into qlm-block. Test singularity, stopping and bounded refusal. |
+| 6 | Occurrence search | Ordered trial selection now uses the native minimum. Discrete growth, trial accounting and stopping remain distinct. A continuous gradient cannot replace this search. |
+
+## B5. Transitional state
+
+| ID | Source | Required exit |
+|---|---|---|
+| 1 | E3 opt-in | Single graph source for the gate features, including a missing-feature refusal and intervention test. |
+| 2 | ReadPath::Array | Retain the array reference only in independent tests after all live callers use budgeted token graphs. |
+| 3 | Source::Text | Closed segments must have recorded mentions or explicit pending state. Open segments need bounded provisional evidence. Exercise budget, boundary and edit cases. |
+| 4 | Single-word number test | Proposed retirement. The observed Token addresses a lexical class in the frozen word index. Only the reporting filter examines a future spelling. |
+| 5 | Story arrays | Recover sentence membership, origins and decayed evidence from edited graph state. Compare history rebuilds. |
+| 6 | Sentence arrays | Replace positional state as an authority. Check both exact unedited parity and intervention dependence. |
+| 7 | Discarded distribution region | Prove retained consumers can address needed state after the region closes, with no dangling endpoints or uncontrolled growth. |
+| 8 | Standalone slot, spelling and value sessions | Collapse duplicate state transitions into ordinary session operations. Test partial words, repeated mentions and budget failure. |
+| 9 | Copy-read/1 fallback | The missing provenance field denotes the historical fitting semantics. Do not rewrite old model data or silently assign the current meaning. Require explicit migration or refusal before removing the fallback. |
+| 10 | Two occurrence forms | Same dependency as B3.3. A single section name does not retire a second interpreter. |
+
+### B5.4 removal of the live single-word parse
+
+At `dfa63ca2`, E3 called `NumericStep::is_number` on the last string
+of the word stream. That created a second text frame, tokenised it,
+parsed mentions and built records during prediction. The target filter
+used the same entry. Both the entry and this extra frame are gone.
+
+The composition's immutable vocabulary now owns both directions of
+the word index and a lexical class for each base id. Construction uses
+the existing segment reader and question filter with this model's
+lexicon, tokenisation and arithmetic limits. The single lexical item
+is its own question segment. This is a lexical feature only. It makes
+no assertion about the word's role, referent or value in context.
+The newest Token addresses the index directly. END takes precedence
+over a completed spelling. The spelling takes precedence over the
+base id. No optional Form edit changes the Token's observed id.
+An absent or invalid Token cannot supply a class.
+
+Preparation scans the vocabulary once per composition, including for
+models requesting only diagnostics. It shares one number-word map
+across the scan. Storage adds one bool per base id plus any per-id
+errors, shared across sessions and replay. Preparation does not reject
+an unused class on a scaling error. Reading that id returns the error.
+The report-only `RowPositions::Numbers` can still parse a future spelling
+with no base id. Prediction never calls that filter.
+
+Run `cargo test -p qlm-block --test address_gate --test compose_numeric`.
+The live K test checks both skip policies, open segments, a multi-piece
+word, a word after a question outside the frame, spelling and END.
+An open-sentence edit and a transition-count change refuse. A legal
+Token edit outside the frame changes the key and weight and matches
+fresh execution and replay. Detaching a Form alone retains the lexical
+key. B5.1, B5.3 and LI-3 remain open. The implementation changes no
+checkpoint, addressing feature family or budget.
+
+### DB-46 and the boundary of B5.2/5/6
+
+The production Token append sites fall from two to one. The standalone
+document previously called `Graph::add` and planned its own successor.
+It retains cursor and budget validation and delegates appending to
+`token_graph::push`, which also serves block and story sessions. A
+document observing a story validates the new node and never appends it
+again. The structural inventory removes the document allowance.
+
+An append carries the graph handle and exact Token ID up the current
+call stack until the caller supplies its text policy. It has no entry
+in session state or the transition log. Lexical completion consumes it.
+Standalone appends now record `lexical.unresolved = NoTextPolicy` on
+each occurrence. This is an intentional graph change. It adds one
+attribute and its index entry per Token, so standalone mutation revisions
+and interned type numbers can change. It creates no form, edge or dense
+row. A composed push still completes after origin and sentence writes.
+There is no provisional cause to erase or to leak when a form is detached.
+
+Check `token_graph` for equal tokens across END, story and document
+agreement, graph and array prediction parity, repeated reconstruction
+and exact refusals. Check `compose_forms` for the underlying cause
+attribute on unresolved Tokens only, spelled identity and replay.
+Require independent verification before retiring DB-46. This deletion
+does not remove array-mode execution or the story and sentence histories.
+
+## Remaining deletions and compatibility boundaries
+
+Engine owns these implementation exits. Delivery verifies each source
+against the named application boundaries. Keep all current counts pending
+independent assessment.
+
+| Register | Implementation to retire | What must survive |
+|---|---|---|
+| DB-65 and DB-68, B2.1/2/5/8 | Source-specific proposal construction and two summation orders after shared log-score admission | Verify matching intermediate terms, attributed evidence and final rows under edits and replay. Preserve both summation orders wherever switching order changes bits. |
+| DB-65, B2.3/4/6/7 | Private decisions about collision mass, class retention, set odds and links | Spell collisions sum probabilities. Story classes preserve their totals. Reuse moves mass between sets. Clause links must remain available before the word read. Keep each constraint explicit until one contract replaces the separate applications with exact observations. |
+| DB-67 and DB-73, B3.1/4 | Independent traversal for copy and reuse | The stored relation supplies both projections. Retain causal tests for detached forms, END and distinct followers, and measure peak space, preparation and every prefix. The projections still differ in admission and scoring. |
+| DB-41 and the exit in `occurrence/form.rs`, B3.3 and B5.10 | Short-document rule interpreter and search | A single relation-following read must pass the original WRRU cases at document length. Workbench checkpoint `072b4119` exercises Rules version 1 with 64 tokens. The nine frozen Reuse version 3 configurations cover 4096 tokens. Delivery reports two with explicit run limits. Neither panel substitutes for the other. |
+| DB-59, B5.9 | Inference of the old fitting provenance from an absent field | Verify the format-2 DEL4 re-declaration `df079e6c`, which omits `fitted_under`. Keep historical fitting provenance distinct from execution semantics. No rewrite of B2Y. |
+| DB-46 and B5.2/5/6 | Independent array authority after the shared Token append | Require one form or an explicit cause per occurrence, including standalone sessions. Check story membership, replay and admission before retiring array reads. Public block sessions, model execution, fits and Python callers must migrate with their explicit limits. A second writer deletion alone would not retire the array path. |
+
+The count of eight mixture policies therefore cannot fall just by
+counting the number of summation functions. A change to the set of
+eligible candidates, order of accumulation or interpretation of a
+checkpoint requires its own review.
+
+## Binding and occurrence integrity after 7164981f
+
+The graph inputs for a run are the ordered Tokens, their boundaries and
+their live Form links. The five `occurrence.*` fields are a derived cache.
+Only the graph's run writer can populate them. Public graph writes, removal
+and relabelling of those fields refuse before mutation. Batched cycle writes
+reject reserved names during preflight. Unregistered field IDs also refuse
+because a future intern could otherwise give an earlier write a reserved
+name. Change the source links to intervene. Their checked pins invalidate
+the cached projection on demand. This does not retire DB-67.
+
+During unscored settlement a read-only consumer can still require more
+history or a smaller token limit than a writer (S1). Restore the combined
+preparation contract for a group with writers. Admit that work explicitly,
+run only the writers, and leave groups without writers idle. Compare the
+stored depth and refusal position against 98d50b76 separately from the
+newer settlement debits. A custom group is needed for this case.
+
+For repeated resolved holders, each directed observation keeps its own
+request even when only the last one writes the current binding (N1).
+At 475f174c the earlier holder could move independently, but moving
+the last holder cleared the old slot despite surviving support. An
+unchanged earlier holder also collided with the later write at the same
+tick. Both outcomes reconstructed exactly, so replay alone missed the loss.
+
+A move now checks the original directed target links in observation order.
+Only an earlier request for the same target occurrence, end, class and tick
+that still resolves to the old holder can replace the departing head.
+The last such survivor uses the ordinary binding writer with its own
+ordered pins. A covered restatement records a check and leaves the later
+head intact. A different tick cannot authorise a same-tick replacement.
+The tests move each of two and three duplicates, restate each remaining
+peer before and after, inspect both live values and revisions, interrupt
+the split at each cancellation point and protect a later independent write.
+Only the existing edit transaction and log participate. Conflicting writes
+outside this case remain subject to the normal version refusal.
+
+At c4636e39 a later independent write to the original holder revealed
+another difference. Redirecting a covered mention updated the destination.
+Redirecting the mention responsible for the superseded effect did nothing.
+The correction applies the [same destination rule](deferred-commitment.md)
+to both. Use the existing supersession cause and logged identity change.
+Keep the old effect as history, check the new endpoint at the original
+tick and refuse a conflicting destination atomically. This changes which
+historical corrections take effect. It adds no wake source, fitting path
+or version system. Chained execution remains a separate open gate.
+
+Recording each request can increase graph use and expose an existing
+limit. For a numeric identity
+set, an ineligible alternative now refuses the demand. Eligibility alone
+can neither choose the remaining candidate nor turn an unsupported result
+into an observed value. These are intentional corrections under rule 5.
+Compare equal edit counts in both orders with the same holder, varying
+only the requested endpoint. Require the two supported words to reverse
+their relative likelihood, independently of the top word.
+
+The matched H1 test cycles the order of direct and indirect starts
+through a shared stale head. Only that support disappears. Keeping N1
+requests raises the number of fixture documents that exhaust 64 nodes
+from six to seven. Check atomic refusal there and at a full graph for
+every edit. Use 128 nodes in every scored intervention arm including the
+unchanged control. These ceilings belong only to the fixture.
+
+The supplied-reference control in `tests/invoke.rs` requires the existing
+acquired double to return 6, 10, 6 for selected values 3, 5, 3. Each old
+input and product must leave the ordinary operand set. It does not show
+autonomous demand. Run `compose_measure verify-arms` with the frozen
+COMPOSE-005 inputs to require answer gain, greater gain than the rival,
+and rival gain on redirect per question. All three held on all 512
+questions here. Both output streams matched the archived baseline.
+
+No strict retirement is claimed for this work. Guardian reassessment and
+the separate chained execution and ordinary admission checks remain open.
+
+## Verification gates
+
+Report predictions, graph state and operation traces independently. The
+ordinary numeric fixture supplies the statistical token 4. The observed
+control has the same token and no resolved use. A later goal consumes the
+earlier Result in a candidate. This demonstrates neither autonomous
+generation nor a winning acquired computation. Reconstruct from the
+recorded Next and Push transitions in fresh processes. Keep the historical
+unlogged-bind failure and original eight missed late writes visible.
+
+DB-23 still requires bounded chained wakes and full dependency metering.
+Cancellation here covers the binding edit, including partial execution. DB-67 and DB-73 require cost and exact replay on the
+graph relation. Keep the strict counts open until the independent audit,
+including causal interventions and frozen checkpoints on the precise
+candidate. The component checks cannot establish compatibility of the
+combined tree.

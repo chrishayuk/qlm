@@ -1,0 +1,93 @@
+//! occurrence_space TOKENS [one|prefix]. Eight-token demand on a repeated form.
+//! one starts after appends. prefix includes appends and all follower checks.
+//! scan_us measures only the independent verification loop. engine_us measures
+//! prepare and read. Total also includes drops, timer overhead and appends in prefix.
+//! Compile once against each pinned release rlib. Set --cfg materialise on
+//! the graph-edge build only. Report process peak RSS externally.
+//! The observable checksum includes every occurrence, including zero runs.
+use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use std::time::{Duration, Instant};
+
+fn main() {
+    let width = 4;
+    let n = std::env::args().nth(1).unwrap().parse::<usize>().unwrap();
+    assert!(n > 0 && std::env::args().len() <= 3);
+    let every = match std::env::args().nth(2).as_deref() {
+        None | Some("one") => false,
+        Some("prefix") => true,
+        _ => panic!("expected one or prefix"),
+    };
+    let mut g = Graph::new(&[], vec![], vec![0; width], 3, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 2,
+        max_edges: n + 2,
+        max_dense_values: 0,
+    });
+    let form = g
+        .add_node(
+            NodeKind::Form,
+            Provenance {
+                mode: Mode::Observed,
+                by: None,
+                op: "fixture".into(),
+            },
+        )
+        .unwrap();
+    let link = g.types.id("form");
+    let next = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    let mut start = Instant::now();
+    let mut checksum = 0u128;
+    let mut verified = 0u128;
+    let mut engine = Duration::ZERO;
+    let mut scan = Duration::ZERO;
+    for prefix in 1..=n {
+        let prev = g.token_nodes().last().copied();
+        g.add(1);
+        let t = *g.token_nodes().last().unwrap();
+        if let Some(p) = prev {
+            g.add_edge(p, next, t, 1.).unwrap();
+        }
+        g.add_edge(t, link, form, 1.).unwrap();
+        if !every {
+            if prefix != n {
+                continue;
+            }
+            start = Instant::now();
+        }
+        let before = Instant::now();
+        #[cfg(materialise)]
+        g.prepare_runs(
+            "form",
+            qlm_wgraph::occurrence::Demand {
+                width,
+                input_width: width,
+                limit: n,
+                depth: 8,
+            },
+        )
+        .unwrap();
+        let read = g.occurrences("form", width, n).unwrap().runs(8).unwrap();
+        #[cfg(materialise)]
+        assert!(read.stored());
+        engine += before.elapsed();
+        let before = Instant::now();
+        for i in 0..prefix {
+            let (token, span) = read.at(i).unwrap();
+            assert_eq!(token, g.token_nodes()[i]);
+            assert_eq!(span.length, i.min(8));
+            checksum += span.length as u128;
+        }
+        verified += prefix as u128;
+        scan += before.elapsed();
+    }
+    let total = start.elapsed();
+    let size = n as u128;
+    assert_eq!(verified, if every { size * (size + 1) / 2 } else { size });
+    println!(
+        "tokens={n} checksum={checksum} us={} mode={} verified={verified} engine_us={} scan_us={}",
+        total.as_micros(),
+        if every { "prefix" } else { "one" },
+        engine.as_micros(),
+        scan.as_micros()
+    );
+}

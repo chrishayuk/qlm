@@ -144,7 +144,7 @@ impl ClauseRead {
                 from: Place::Node(last),
                 relation: SELECTS.into(),
                 to,
-                weight: lp.exp(),
+                weight: crate::occurrence::witness::selection_weight(lp.exp())?,
             });
         }
         writes.push(GraphWrite::Attr {

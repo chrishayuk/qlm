@@ -406,3 +406,125 @@ fn the_runs_need_a_caller_budget_and_only_where_they_are_read() {
     capped.run_limit = Some(64);
     assert_eq!(capped.work() - runs(16).work(), 0);
 }
+
+#[test]
+fn detached_end_preserves_structure_but_breaks_a_form_match() {
+    let d = document(&[END, 0, 1, END, 0]);
+    let order = d.graph().token_sequence().unwrap();
+    let inspect = |g: &Graph, depth| {
+        let row = sequence(g, WIDTH, 16).unwrap().runs(depth).unwrap();
+        assert_eq!(row.revision(), g.mutation_revision());
+        assert_eq!(row.provenance(2), g.provenance(order[2]));
+        assert_eq!(row.at(order.len()), None);
+        let (token, span) = row.at(2).unwrap();
+        assert_eq!(token, order[2]);
+        span
+    };
+    let before = inspect(&d.graph(), 2);
+    assert_eq!(
+        (before.length, before.forms, before.within_sentence()),
+        (2, 2, 1)
+    );
+    assert!(!inspect(&d.graph(), 1).crosses_end());
+    link_form(&mut d.graph_mut(), order[0], false).unwrap();
+    let detached = inspect(&d.graph(), 2);
+    assert_eq!(
+        (detached.length, detached.forms, detached.within_sentence()),
+        (2, 1, 1)
+    );
+    link_form(&mut d.graph_mut(), order[0], true).unwrap();
+    assert_eq!(inspect(&d.graph(), 2), before);
+}
+
+#[test]
+fn each_follower_survives_pooling_and_the_longer_witness_can_be_removed_and_replayed() {
+    let ids = [0, 1, 2, END, 1, 2, 0, 1];
+    let d = document(&ids);
+    let order = d.graph().token_sequence().unwrap();
+    let mut r = runs(8);
+    r.paths[0].weight = 1.0;
+    let score = |g: &Graph| {
+        let reading = r.read(g, &base()).unwrap();
+        let c = reading.candidates.iter().find(|c| c.word == 2).unwrap();
+        (c.run, bits(&r.predict(g, &base()).unwrap()))
+    };
+    let before = score(&d.graph());
+    assert_eq!(before.0.witness, Some(order[2]));
+    assert_eq!(before.0.length, 2);
+    let snapshot = |g: &Graph| {
+        let row = sequence(g, WIDTH, 16).unwrap().runs(8).unwrap();
+        (0..ids.len())
+            .map(|i| (row.sources()[i], row.at(i).unwrap().1))
+            .collect::<Vec<_>>()
+    };
+    let initial = snapshot(&d.graph());
+    assert_eq!(initial[2].0.form, initial[5].0.form);
+    assert_ne!(initial[2].0.token, initial[5].0.token);
+    assert_eq!((initial[2].1.length, initial[5].1.length), (2, 1));
+    for i in [3, 2, 5] {
+        link_form(&mut d.graph_mut(), order[i], false).unwrap();
+        let after = snapshot(&d.graph());
+        assert_eq!(after[i].0.token, order[i]);
+        assert_eq!(after[i].0.form, None);
+        assert_eq!(after[i].1, initial[i].1);
+        let result = score(&d.graph());
+        if i == 2 {
+            assert_eq!(result.0.witness, Some(order[5]));
+            assert_ne!(result.1, before.1);
+        } else {
+            assert_eq!(result.0, before.0);
+            assert_eq!(result.1, before.1);
+        }
+        link_form(&mut d.graph_mut(), order[i], true).unwrap();
+        assert_eq!(score(&d.graph()), before);
+        assert_eq!(snapshot(&d.graph()), initial);
+    }
+    assert_eq!(score(&document(&ids).graph()), before);
+    link_form(&mut d.graph_mut(), order[1], false).unwrap();
+    assert_eq!(snapshot(&d.graph())[2].1.length, 0);
+    let after = score(&d.graph());
+    assert!(f64::from_bits(after.1[2]) < f64::from_bits(before.1[2]));
+    assert_eq!(&after.1[3..], &before.1[3..]);
+    let odds = |row: &[u64]| f64::from_bits(row[1]) - f64::from_bits(row[0]);
+    assert!((odds(&after.1) - odds(&before.1)).abs() < 1e-14);
+}
+
+#[test]
+fn a_changed_source_can_leave_the_distribution_unchanged_when_the_gate_is_closed() {
+    let d = document(&[0, 1, 2, 3, 1, 2, 0, 1]);
+    let mut r = runs(8);
+    r.paths[0].weight = 1.;
+    let before = r.read(&d.graph(), &base()).unwrap();
+    assert!(before.gate.is_none());
+    let original = r.predict(&d.graph(), &base()).unwrap();
+    let witness = before.candidates[2].run.witness.unwrap();
+    link_form(&mut d.graph_mut(), witness, false).unwrap();
+    let after = r.read(&d.graph(), &base()).unwrap();
+    assert_ne!(before.candidates[2].run, after.candidates[2].run);
+    assert_eq!(
+        bits(&original),
+        bits(&r.predict(&d.graph(), &base()).unwrap())
+    );
+}
+
+#[test]
+fn equal_stretches_have_distinct_followers_even_after_reordering() {
+    for (a, b) in [(2, 3), (3, 2)] {
+        let d = document(&[0, 1, a, END, 0, 1, b, END, 0, 1]);
+        let g = d.graph();
+        let row = sequence(&g, WIDTH, 16).unwrap().runs(2).unwrap();
+        let (left, x) = row.at(2).unwrap();
+        let (right, y) = row.at(6).unwrap();
+        assert_ne!(left, right);
+        assert_eq!((x.length, y.length), (2, 2));
+        assert_eq!(
+            (g.token(left), g.token(right)),
+            (Some(a.into()), Some(b.into()))
+        );
+        assert_eq!(row.at(0).unwrap().1.length, 0);
+    }
+}
+
+#[cfg(test)]
+#[path = "relation_tests.rs"]
+mod relation;

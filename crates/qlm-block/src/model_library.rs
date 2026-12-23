@@ -15,7 +15,7 @@
 //! - **Occurrences.** [`ModelLibrary::write_nodes`] writes one [`NodeKind::Capability`] node per library entry
 //!   (dependencies included), in id order, with `ModelRef` = its content id. Bounded: exactly
 //!   [`ModelLibrary::len`] nodes, counted against the graph's `max_nodes` (a composed session adds the library's
-//!   size to its document budget, [`crate::compose::Composition::session_with`]).
+//!   size to its document budget, [`crate::compose::Composition::session`]).
 //!
 //! **Addressing over Capability nodes**: [`crate::capability_address`] resolves the nodes into candidates and scores
 //! them with a fitted counted table (an `Address`, and the cycle's and `invoke_step`'s scorer).

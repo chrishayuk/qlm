@@ -13,6 +13,62 @@ fn limits() -> Limits {
 }
 
 #[test]
+fn ordered_trials_retain_the_first_tie_and_stop_on_refusal() {
+    let plain = ADDRESSES * WEIGHTS.len();
+    let conditions = 2 * CONTEXT;
+    let drop = 1 + plain + conditions + 1;
+    let total = drop + plain * conditions;
+    // No observations. The cost is the description length alone.
+    // Dropping the plain rule ties the incumbent, but is diagnostic only.
+    let run = |limit, stop| {
+        let mut rows = vec![];
+        let result = Search {
+            obs: vec![],
+            bits: HEADER_BITS,
+            symbols: 2,
+            trials: 0,
+            limits: Limits {
+                trials: limit,
+                ..limits()
+            },
+            record: &mut |t| {
+                rows.push((t.ordinal, t.stage));
+                t.ordinal != stop
+            },
+            cancel: &|| false,
+        }
+        .run();
+        (result, rows)
+    };
+    let (result, rows) = run(total, 0);
+    let (winner, reason) = result.unwrap();
+    assert_eq!((winner.ordinal, reason), (1, "local_exhaustion"));
+    assert_eq!(rows.len(), total);
+    for ordinal in 1..=total {
+        let stage = if ordinal == 1 {
+            "empty"
+        } else if ordinal <= 1 + plain {
+            "plain"
+        } else if ordinal < drop {
+            "veto"
+        } else if ordinal == drop {
+            "drop"
+        } else {
+            "add"
+        };
+        assert_eq!(rows[ordinal - 1], (ordinal, stage));
+    }
+    for stop in [1, 1 + plain, drop - 1, drop, total] {
+        let (sink, seen) = run(total, stop);
+        assert_eq!(sink.unwrap_err(), Refusal::Sink);
+        assert_eq!(seen, rows[..stop]);
+        let (short, seen) = run(stop - 1, 0);
+        assert_eq!(short.unwrap_err(), Refusal::Limit("trials"));
+        assert_eq!(seen, rows[..stop - 1]);
+    }
+}
+
+#[test]
 fn incomplete_search_does_not_return_a_checkpoint() {
     let raw = "A x A x";
     let attempt = |l| acquire(raw, l, &|| false, &mut |_| true).err();
@@ -147,7 +203,7 @@ fn mask_limit_is_a_typed_refusal() {
         doc.push(1).unwrap();
     }
     assert_eq!(
-        Observation::gather(&doc.graph(), 0..1, 256).unwrap_err(),
+        Observation::gather(&doc.graph(), 0..1, 256, TOKEN_LIMIT).unwrap_err(),
         ReadError::TokenLimit
     );
     assert_eq!(
@@ -155,4 +211,63 @@ fn mask_limit_is_a_typed_refusal() {
             .unwrap_err(),
         ReadError::TokenLimit
     );
+}
+
+/// Internal projection only. The version 1 loader and fitter retain
+/// their original token ceiling and work declarations.
+#[test]
+fn edited_destinations_beyond_one_machine_word_keep_all_paths() {
+    const N: usize = 4096;
+    let mut doc = crate::compose::Document::new(qlm_wgraph::StateBudgets {
+        max_nodes: 0,
+        max_edges: 3,
+        max_dense_values: 0,
+    });
+    for i in 0..N {
+        doc.push(if i < 3 || i == N - 1 { 0 } else { 1 }).unwrap();
+    }
+    let mut g = doc.graph_mut();
+    let ids = g.token_nodes().to_vec();
+    let rel = g.types.id(crate::occurrence::LINKS[0]);
+    // Two distinct starts converge on one endpoint. The third edge
+    // reaches a different occurrence of the same word.
+    for (i, j) in [(0, 64), (1, 64), (2, N - 2)] {
+        g.add_edge(ids[i], rel, ids[j], 1.).unwrap();
+    }
+    let rev = g.mutation_revision();
+    assert_eq!(
+        Observation::gather(&g, 0..1, 3, N - 1).unwrap_err(),
+        ReadError::TokenLimit
+    );
+    assert_eq!(
+        Observation::gather(&g, 0..1, 2, N).unwrap_err(),
+        ReadError::Graph(qlm_wgraph::StateError::Budget("walk paths"))
+    );
+    let obs = Observation::gather(&g, 0..1, 3, N).unwrap();
+    let rule = Rule {
+        address: 0,
+        weight: 1,
+        when: None,
+    };
+    let mut policy = Policy {
+        rules: vec![rule],
+        veto: None,
+    };
+    let base = vec![0.25f64.ln(); 4];
+    let mut witnesses = vec![];
+    let row = obs
+        .predict(&policy, &WEIGHTS, &base, |w| witnesses.push(w))
+        .unwrap();
+    assert_eq!(witnesses.len(), 3);
+    for (w, (i, j)) in witnesses.iter().zip([(0, 64), (1, 64), (2, N - 2)]) {
+        assert_eq!(
+            (w.query, w.source, w.destination),
+            (ids[N - 1], ids[i], ids[j])
+        );
+        assert_eq!(w.mass.to_bits(), 0.5f64.to_bits());
+    }
+    assert!((row[1].exp() - 0.625).abs() < 1e-15);
+    policy.rules.push(policy.rules[0]);
+    assert_eq!(row, obs.predict(&policy, &WEIGHTS, &base, |_| {}).unwrap());
+    assert_eq!(rev, g.mutation_revision());
 }

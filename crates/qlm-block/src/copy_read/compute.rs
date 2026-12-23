@@ -2,11 +2,11 @@
 
 use super::CopyParams;
 use crate::cycle::selection::{Empty, Opens, ReadProposal, Scale, Selection};
-use crate::evidence_read::History;
 use crate::state_read::vec_mat;
 use qlm_wgraph::linalg::pairwise_sum;
+use qlm_wgraph::{occurrence::Runs, Graph};
 
-/// What one read found (None from [`read`] when no place may be copied from).
+/// What one read found (None from [`super::CopyRead::reading`] when no place may be copied from).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reading {
     /// The candidate places j, ascending.
@@ -31,12 +31,9 @@ impl Reading {
 
     /// The place with the largest weight (the first of equals).
     pub fn best(&self) -> (usize, f64) {
-        let mut b = 0;
-        for i in 1..self.weights.len() {
-            if self.weights[i] > self.weights[b] {
-                b = i;
-            }
-        }
+        let b = crate::cycle::Selection::ranked(0..self.weights.len(), 1, |&i| self.weights[i])
+            .pop()
+            .expect("a copy reading has at least one place");
         (self.places[b], self.weights[b])
     }
 }
@@ -63,76 +60,31 @@ pub fn address(p: &CopyParams, z: &[f64], z_before: &[f64]) -> Result<Vec<f64>, 
     Ok(vec_mat(&both, &p.address, p.a))
 }
 
-/// The read at the position after `h`'s last use. `q[j]` is the address row of place j (unused for j = 0);
-/// `evidence` is the evidence distribution's log-probabilities; `running` the running evidences, one per rate.
-/// `words[i]` identifies use i's word, as the caller tells words apart (a session: by lexical form); `None`: it is
-/// unresolved.
-pub fn read<R: AsRef<[f64]>, W: PartialEq>(
+/// Each place addresses its actual follower on the same occurrence path.
+/// The caller validates the token ids and provenance before scoring.
+pub(super) fn from_scores(
     p: &CopyParams,
-    h: &History,
-    words: &[Option<W>],
-    q: &[R],
-    evidence: &[f64],
-    running: &[f64],
-) -> Result<Option<Reading>, String> {
-    let (y, n) = (&h.uses, h.uses.len());
-    if q.len() != n || evidence.len() != p.words || running.len() != p.rates.len() {
-        return Err(format!(
-            "copy read: {} address rows for {n} words, an evidence row of {} for {}, {} running evidences for {}",
-            q.len(),
-            evidence.len(),
-            p.words,
-            running.len(),
-            p.rates.len()
-        ));
-    }
-    if n < 3 {
-        return Ok(None);
-    }
-    let t = n - 1;
-    let places: Vec<usize> = (1..t)
-        .filter(|&j| y[j + 1].word != p.unknown && p.sources.contains(&y[j + 1].origin))
-        .collect();
-    if places.is_empty() {
-        return Ok(None);
-    }
-    if (places.iter().chain([&t])).any(|&j| q[j].as_ref().len() != p.a) {
-        return Err("copy read: a place has no address row".into());
-    }
-    let mut work = Vec::new();
-    let score = places
-        .iter()
-        .map(|&j| {
-            qlm_wgraph::policies::Kernel::NegSquaredDistance
-                .score(q[t].as_ref(), q[j].as_ref(), &mut work)
-                .map_err(|e| format!("{e:?}"))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    from_scores(p, h, words, places, score, evidence, running)
-}
-
-/// The two entry points (graph operator and row parity fixture) share every
-/// operation after addressing, in the original position order.
-pub(super) fn from_scores<W: PartialEq>(
-    p: &CopyParams,
-    h: &History,
-    words: &[Option<W>],
+    g: &Graph,
+    runs: &Runs<'_>,
     places: Vec<usize>,
     score: Vec<f64>,
     evidence: &[f64],
     running: &[f64],
-) -> Result<Option<Reading>, String> {
+) -> Result<Reading, String> {
     if evidence.len() != p.words || running.len() != p.rates.len() {
         return Err("copy read: incorrect evidence or running row width".into());
     }
-    if places.is_empty() {
-        return Ok(None);
-    }
-    let y = &h.uses;
-    if words.len() != y.len() {
-        return Err("copy read: one identity per word".into());
-    }
-    let t = y.len() - 1;
+    let nodes = runs.sources();
+    let t = nodes.len() - 1;
+    let compared: std::collections::BTreeSet<_> = places
+        .iter()
+        .chain([&t])
+        .flat_map(|&j| [j - 1, j])
+        .collect();
+    let unresolved = compared
+        .into_iter()
+        .filter(|&i| nodes[i].form.is_none())
+        .collect();
     let best = score.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let weights = crate::cycle::selection::Reduction::PairwiseProbability
         .apply(score, [], None)
@@ -142,7 +94,10 @@ pub(super) fn from_scores<W: PartialEq>(
     let mut copy: Vec<(u32, f64)> = Vec::new();
     let mut at: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
     for (&j, &w) in places.iter().zip(&weights) {
-        let word = y[j + 1].word;
+        let word = g
+            .token(nodes[j + 1].token)
+            .and_then(|x| u32::try_from(x).ok())
+            .ok_or("a Token node without a word id")?;
         match at.get(&word) {
             Some(&i) => copy[i].1 += w,
             None => {
@@ -155,18 +110,12 @@ pub(super) fn from_scores<W: PartialEq>(
     let terms: Vec<f64> = (evidence.iter())
         .map(|&l| l.exp() * l.max(p.entropy_floor))
         .collect();
-    let compare = |a: usize, b: usize| {
-        (words[a].is_some() && words[a] == words[b]).then_some(y[a].word as usize + 1 == p.words)
-    };
     let mut matched = 0.0;
     for (&j, &w) in places.iter().zip(&weights) {
-        if crate::lexical::preceding_run(j + 1, t + 1, 2, compare).0 == 2 {
+        if runs.at(j + 1).expect("follower on the same path").1.forms == 2 {
             matched += w;
         }
     }
-    let compared: std::collections::BTreeSet<usize> = (places.iter().chain([&t]))
-        .flat_map(|&j| [j - 1, j])
-        .collect();
     let mut features = vec![best, largest.ln(), -pairwise_sum(&terms), matched];
     features.extend_from_slice(running);
     let mut logit = 0.0;
@@ -174,16 +123,14 @@ pub(super) fn from_scores<W: PartialEq>(
         logit += (f - p.feature_mean[i]) / p.feature_scale[i] * p.gate[i + 1];
     }
     let logit = (p.gate[0] + logit).clamp(-p.logit_clip, p.logit_clip);
-    Ok(Some(Reading {
+    Ok(Reading {
         places,
         weights,
         copy,
         features,
         gate: 1.0 / (1.0 + (-logit).exp()),
-        unresolved: (compared.into_iter())
-            .filter(|&i| words[i].is_none())
-            .collect(),
-    }))
+        unresolved,
+    })
 }
 
 /// The output row: (1 − g) p + g d in probabilities when the gate is above the threshold, else `row` as it is.

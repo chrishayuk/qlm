@@ -187,22 +187,19 @@ class Model:
             self._composition = self.sections.composed()
         return self._composition
 
-    def session(self, max_tokens=4096, read_policy=None, admission=None, allowance=None):
+    def session(self, max_tokens=4096, *, admission=None, allowance=None):
         """A document over the checkpoint's whole composition (a ``qlm.session.Session``): ``push_text``, ``generate``,
-        ``trace``. A numeric read uses ``read_policy`` (``begin(frame_text) -> policy(level, items)``) or else the
-        policy registered under the name the checkpoint's read_policy section gives. ``admission`` (as
+        ``trace``. Numeric reads require the checkpoint's own Rust scorer and templates. ``admission`` (as
         ``BlockModel.story_session``) says which earlier sentences the base model's story read and story memory see, by
         origin: ``push_text`` is observed text, ``generate`` statistical. The other stages read the whole document.
         ``allowance`` is the step allowance, a dict of ``StepAllowance`` fields (``held_per_token`` and the rest); each
         field given replaces the standard one (3 and 2 nodes per token; 8 values per token, 4 per row value, 8 per
         width value). A larger one admits longer documents and changes nothing for a document the standard admits."""
-        from .session import Session, policy_for
+        from .session import Session
         comp = self.composition
         if comp is None:
             raise ValueError("the checkpoint has no composition section; use model.engine's sessions")
-        if read_policy is None and "numeric_read" in self.sections.composition:
-            read_policy = policy_for(self.sections, self.vocab)
-        return Session(self, comp, max_tokens, read_policy, admission, allowance)
+        return Session(self, comp, max_tokens, admission=admission, allowance=allowance)
 
     def __repr__(self):
         sec = ""

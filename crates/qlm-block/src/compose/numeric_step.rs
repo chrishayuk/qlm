@@ -70,15 +70,68 @@ pub struct NumericStep {
     /// The arithmetic, with no state (resumed from the graph at each id).
     kernel: ValueReadSession,
     spell: Arc<SpellStep>,
-    /// The base vocabulary's words, by id, and their ids by word.
-    words: Arc<Vec<String>>,
-    base_words: Arc<HashMap<String, u32>>,
+    vocabulary: Arc<Vocabulary>,
     end: u32,
     /// Whether the stack below keeps a slot memory (the Boolean read needs one).
     memory: bool,
     id: Id,
     /// The document's word stream as last read ([`NumericStep::words`]): a derived index, never authoritative.
     index: Mutex<WordIndex>,
+}
+
+/// Immutable model vocabulary, shared by all sessions including replay.
+/// K is a lexical class of an observed Token, independent of its role
+/// in a particular frame. The spelling stage supplies non-base words.
+#[derive(Debug)]
+pub(super) struct Vocabulary {
+    words: Arc<Vec<String>>,
+    ids: Arc<HashMap<String, u32>>,
+    numbers: Vec<bool>,
+    errors: std::collections::BTreeMap<usize, String>,
+}
+
+impl Vocabulary {
+    pub(super) fn new(
+        words: Arc<Vec<String>>,
+        ids: Arc<HashMap<String, u32>>,
+        cfg: &NumericReadConfig,
+        lex: &crate::quantity::QuantityLexicon,
+    ) -> Self {
+        let alu = Alu::new(Limits::bounded(cfg.result_bits, cfg.work_bits));
+        let names = qlm_alu::number::NumberWords::new(lex.number_words.clone());
+        let mut errors = std::collections::BTreeMap::new();
+        let numbers = words
+            .iter()
+            .enumerate()
+            .map(|(i, w)| {
+                let tokens = cfg.tokens.split(w);
+                // One lexical item is a single question segment, even if it
+                // splits into several pieces. Retain failures until that id is read.
+                match crate::quantity::mention::parse_with(&tokens, lex, &alu, &names) {
+                    Ok(ms) => ms.iter().any(|m| m.in_frame(true)),
+                    Err(e) => {
+                        errors.insert(i, e);
+                        false
+                    }
+                }
+            })
+            .collect();
+        Self {
+            words,
+            ids,
+            numbers,
+            errors,
+        }
+    }
+    fn number(&self, id: usize) -> Result<bool, String> {
+        if let Some(error) = self.errors.get(&id) {
+            return Err(error.clone());
+        }
+        self.numbers
+            .get(id)
+            .copied()
+            .ok_or_else(|| "no lexical class for Token".into())
+    }
 }
 
 /// A derived index of the document's word stream: the Token nodes it was read from and their words. Rebuilt
@@ -193,6 +246,21 @@ impl NumericStep {
         cfg.derive.check()?;
         cfg.expression.check()?;
         boolean_needs_memory(data.boolean.is_some(), memory)?;
+        let vocabulary = Arc::new(Vocabulary::new(words, base_words, &cfg, &data.lexicon));
+        Self::from_vocabulary(cfg, data, spell, vocabulary, end, memory)
+    }
+
+    /// The direct constructor and Composition::new both validate the
+    /// configuration and slot requirement before building this index.
+    /// A fresh replay reuses the same immutable inputs.
+    pub(super) fn from_vocabulary(
+        cfg: Arc<NumericReadConfig>,
+        data: NumericData,
+        spell: Arc<SpellStep>,
+        vocabulary: Arc<Vocabulary>,
+        end: u32,
+        memory: bool,
+    ) -> Result<Self, String> {
         let g = data.value_gate.params();
         let post_mu = if cfg.post_n > 0.0 {
             crate::select::rate(cfg.post_n, cfg.post_n, g.a, g.b)
@@ -201,7 +269,7 @@ impl NumericStep {
         };
         let kernel = ValueReadSession::new(ValueReadConfig {
             vocab: spell.vocab().clone(),
-            base_words: base_words.clone(),
+            base_words: vocabulary.ids.clone(),
             end,
             sign: cfg.sign.clone(),
             min_lam: cfg.min_lam,
@@ -238,8 +306,7 @@ impl NumericStep {
             data,
             kernel,
             spell,
-            words,
-            base_words,
+            vocabulary,
             end,
             memory,
             id: h.finish(),
@@ -249,12 +316,11 @@ impl NumericStep {
 
     /// The same step for a new document: its model data shared, its derived word index empty (a reconstruction's).
     pub(crate) fn fresh(&self) -> Result<NumericStep, String> {
-        NumericStep::new(
+        NumericStep::from_vocabulary(
             self.cfg.clone(),
             self.data.clone(),
             self.spell.clone(),
-            self.base_words.clone(),
-            self.words.clone(),
+            self.vocabulary.clone(),
             self.end,
             self.memory,
         )
@@ -274,7 +340,7 @@ impl NumericStep {
 
     /// The base vocabulary's words it reads tokens as (the end token included).
     pub fn base_words(&self) -> usize {
-        self.words.len()
+        self.vocabulary.words.len()
     }
 
     /// The word stream of the document's Token nodes: a base word by its text, a spelled word assembled, the end
@@ -316,7 +382,7 @@ impl NumericStep {
             Some(w) => w,
             None => match g.token(n) {
                 Some(t) if t as u32 == self.end => self.cfg.end_word.clone(),
-                Some(t) => self.words[t as usize].clone(),
+                Some(t) => self.vocabulary.words[t as usize].clone(),
                 None => String::new(),
             },
         }

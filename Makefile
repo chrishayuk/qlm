@@ -60,7 +60,7 @@ parity-arch: build  ## the ported ARCH mechanisms against q-lm-arch (tables, fix
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_spell.py
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose.py
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compute.py
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose_nr7.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" $(PY) python/tests/test_compose_nr7.py
 
 SECTIONS_OUT ?= target-ckpt/ov-st-mix4em
 
@@ -68,12 +68,17 @@ sections: build   ## write the sections of the frozen candidate ov-st-mix4em ont
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(SECTIONS_OUT)
 
 NR7_OUT ?= target-ckpt/nr7-em
+NR7_ARCHIVE ?= ../qlm-archive/experiments/engine-readiness-2026-12-12
+NR7_SOURCE ?= $(ARCH_DIR)/safekeep/2026-12-08/native-nr7/nr7-em
+QLM_NR7_NATIVE ?= $(abspath $(NR7_OUT))/native
+QLM_NR7_REFERENCE ?= $(abspath $(NR7_OUT))/reference
 
-sections-nr7: build  ## the complete nr7-em checkpoint (composition, numeric read, read policy) onto its base (NR7_OUT), verified
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(NR7_OUT) --spec docs/tables/explore/candidates/nr7-em.json
+sections-nr7:  ## write the three Rust parity fixtures to a new directory
+	mkdir -p "$(dir $(NR7_OUT))"
+	cargo run --release --locked -p qlm-block --example nr7_fixture -- "$(NR7_SOURCE)" "$(NR7_ARCHIVE)/r17/templates.json" "$(NR7_ARCHIVE)/selfcontained-15facb9/ckpt" "$(NR7_OUT)"
 
-parity-checkpoint: build  ## that checkpoint alone (python -I, sandbox, audit hook) against the research-built composition
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose_checkpoint.py $(NR7_OUT)
+parity-checkpoint: build  ## independently constructed reference and isolated replay
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" QLM_NR7_REFERENCE="$(QLM_NR7_REFERENCE)" $(PY) python/tests/test_compose_checkpoint.py "$(NR7_OUT)/policy-only"
 
 parity-sections: build  ## that checkpoint: backward compatibility, encode/decode parity, the candidate composed from its sections
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_sections.py $(SECTIONS_OUT)

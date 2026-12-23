@@ -574,6 +574,72 @@ fn eligibility_refuses_a_cycle() {
     assert_eq!(is_eligible(&g, a), Err(EligibilityError::Cycle { node: a }));
 }
 
+#[test]
+fn irrelevant_prefix_is_charged_once_and_priority_still_beats_insertion_order() {
+    use crate::cycle::identity::IDENTITY_USE;
+    let (mut g, [_, root, missing, leaf, rival]) = result_graph();
+    let noise = g.types.id(names::AWAITS);
+    let revision = g.types.id(IDENTITY_USE);
+    let full = g.types.id(names::DERIVED_FROM);
+    let any = g.types.id(names::IDENTITY);
+    let read = |g: &Graph, limit| {
+        let mut reads = 0;
+        let result = ineligibility_charged(g, root, &mut |n, _| {
+            reads += n;
+            if reads > limit {
+                Err(EligibilityError::Budget)
+            } else {
+                Ok(())
+            }
+        });
+        (result, reads)
+    };
+    for _ in 0..17 {
+        g.add_edge(root, noise, leaf, 1.).unwrap();
+    }
+    // All three dependency names exist. Charge the root and 17 misses.
+    assert_eq!(read(&g, 18), (Ok(None), 18));
+    for limit in 0..18 {
+        assert_eq!(read(&g, limit).0, Err(EligibilityError::Budget));
+    }
+
+    // The last edge must be inspected again under its own priority.
+    // One root, 18 initial visits, one suffix visit and one descent.
+    let mut last = g.clone();
+    last.add_edge(root, full, leaf, 1.).unwrap();
+    let before = last.mutation_revision();
+    for limit in 0..21 {
+        let mut paid = 0;
+        let result = ineligibility_charged(&last, root, &mut |n, _| {
+            if paid + n > limit {
+                return Err(EligibilityError::Cancelled);
+            }
+            paid += n;
+            Ok(())
+        });
+        assert_eq!(result, Err(EligibilityError::Cancelled));
+        assert_eq!(paid, limit);
+        assert_eq!(last.mutation_revision(), before);
+        assert_eq!(read(&last, 21), (Ok(None), 21));
+    }
+
+    // A cycle on the full dependency must be reached before a malformed
+    // identity, even when the candidate edge precedes the derivation.
+    g.add_edge(root, any, rival, 1.).unwrap();
+    g.add_edge(root, full, leaf, 1.).unwrap();
+    g.add_edge(leaf, full, leaf, 1.).unwrap();
+    assert_eq!(
+        ineligibility(&g, root),
+        Err(EligibilityError::Cycle { node: leaf })
+    );
+    // A missing revision on the last edge must in turn preempt that cycle.
+    g.add_edge(root, revision, missing, 1.).unwrap();
+    assert_eq!(
+        ineligibility(&g, root),
+        Ok(Some(Ineligible::Identity { node: missing }))
+    );
+}
+
 /// D2 (plan #218, Q3): downstream holders protect their witnesses. Goal `first` offered Results `a` and `b` (held by
 /// nothing else). A mention may be either (two `identity` edges: unresolved), and a later Result `c` is derived from
 /// the mention and held by another Goal. Closing `first` retires neither witness; a witness the mention cannot be
@@ -624,8 +690,15 @@ fn a_held_result_derived_through_an_unresolved_mention_holds_every_witness() {
 /// candidates. The eligibility rule and the lifetime traversal read it; the commit closure and the write plan's cycle
 /// check are to read it.
 #[test]
-fn the_dependency_list_is_derived_from_then_identity() {
-    assert_eq!(names::DEPENDENCY, [names::DERIVED_FROM, names::IDENTITY]);
+fn each_declared_dependency_has_one_rule() {
+    assert_eq!(
+        names::DEPENDENCY,
+        [
+            crate::cycle::identity::IDENTITY_USE,
+            names::DERIVED_FROM,
+            names::IDENTITY
+        ]
+    );
     // every dependency relation states its rule, and nothing else has one
     for name in names::DEPENDENCY {
         assert!(
@@ -638,5 +711,9 @@ fn the_dependency_list_is_derived_from_then_identity() {
         Some(super::Requires::Every)
     );
     assert_eq!(names::requires(names::IDENTITY), Some(super::Requires::Any));
+    assert_eq!(
+        names::requires(crate::cycle::identity::IDENTITY_USE),
+        Some(super::Requires::Revision)
+    );
     assert_eq!(names::requires(names::EXPRESSES), None);
 }

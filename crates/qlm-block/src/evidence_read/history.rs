@@ -31,10 +31,7 @@ pub fn history(g: &Graph, end: u32) -> Result<History, String> {
     let mut seen: HashMap<u32, usize> = HashMap::new();
     let mut k = 0;
     for n in nodes {
-        let word = (g.token(n).and_then(|t| u32::try_from(t).ok()))
-            .ok_or("a Token node without a word id")?;
-        let origin = (g.provenance(n).map(|p| p.mode))
-            .ok_or("a word with no origin on the graph: the evidence read refuses it")?;
+        let (word, origin) = observation(g, n)?;
         let c = seen.entry(word).or_insert(0);
         *c += 1;
         uses.push(Use {
@@ -46,4 +43,13 @@ pub fn history(g: &Graph, end: u32) -> Result<History, String> {
         k += usize::from(word == end);
     }
     Ok(History { uses, sentences: k })
+}
+
+/// Validate an observed Token, even when its origin excludes it from a later address.
+pub(crate) fn observation(g: &Graph, n: qlm_wgraph::basics::NodeId) -> Result<(u32, Mode), String> {
+    let word =
+        (g.token(n).and_then(|t| u32::try_from(t).ok())).ok_or("a Token node without a word id")?;
+    let origin = (g.provenance(n).map(|p| p.mode))
+        .ok_or("a word with no origin on the graph: the evidence read refuses it")?;
+    Ok((word, origin))
 }

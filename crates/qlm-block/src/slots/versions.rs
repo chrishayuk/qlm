@@ -89,12 +89,12 @@ pub(crate) enum Retain<'p> {
     /// An explicit binding: at most `max` live versions, refused at the bound; revisions must increase.
     Hard(usize),
     /// The span policy: at most `max` live versions; at the bound the oldest version no dependency pins is
-    /// retired for the budget. Revisions must increase, or (`restate`: an intervention at the memory's clock) not
-    /// decrease.
+    /// retired for the budget. Revisions must increase. Equality requires the actual head to be among
+    /// the versions this operation can restate.
     Span {
         max: usize,
         pins: &'p super::Pins,
-        restate: bool,
+        restate: &'p [NodeId],
     },
 }
 
@@ -112,17 +112,77 @@ fn int(g: &Graph, n: NodeId, name: &str) -> Option<u64> {
     }
 }
 
-fn targets(g: &Graph, n: NodeId, name: &str) -> Vec<NodeId> {
-    (g.types.get(name))
-        .map(|t| g.edges(n, t).into_iter().map(|e| e.dst).collect())
-        .unwrap_or_default()
+/// A functional relation needs only the first destination and a
+/// duplicate flag, including when both edges name the same node.
+#[derive(Clone, Copy)]
+enum Target {
+    Absent,
+    One(NodeId),
+    Several,
+}
+
+fn inspect<const N: usize, E>(
+    g: &Graph,
+    n: NodeId,
+    names: [&str; N],
+    mut visit: impl FnMut() -> Result<(), E>,
+) -> Result<[Target; N], E> {
+    let types = names.map(|name| g.types.get(name));
+    let mut result = [Target::Absent; N];
+    if types.iter().all(Option::is_none) {
+        return Ok(result);
+    }
+    let mut links = g.relation_visits(n, types);
+    for _ in 0..links.len() {
+        visit()?;
+        let Some(link) = links.next().expect("exact outbound length") else {
+            continue;
+        };
+        for (id, field) in types.iter().zip(&mut result) {
+            if *id == Some(link.rel) {
+                *field = match *field {
+                    Target::Absent => Target::One(link.dst),
+                    _ => Target::Several,
+                };
+            }
+        }
+        if result.iter().all(|t| matches!(t, Target::Several)) {
+            break;
+        }
+    }
+    Ok(result)
+}
+
+fn target(g: &Graph, n: NodeId, name: &str) -> Target {
+    inspect(g, n, [name], || Ok::<_, std::convert::Infallible>(())).unwrap()[0]
+}
+
+fn slot_type(g: &Graph, v: NodeId) -> bool {
+    g.kind(v) == Some(VERSION_KIND)
+        && relation(g, v).is_ok_and(|k| g.types.name(k.0).starts_with(super::SLOT_PREFIX))
 }
 
 /// Whether `v` is a version node: of [`VERSION_KIND`], with a relation attribute and a holder.
 pub fn is_version(g: &Graph, v: NodeId) -> bool {
-    g.kind(v) == Some(VERSION_KIND)
-        && relation(g, v).is_ok_and(|k| g.types.name(k.0).starts_with(super::SLOT_PREFIX))
-        && targets(g, v, STATE_OF).len() == 1
+    slot_holder(g, v, || Ok::<_, std::convert::Infallible>(()))
+        .unwrap()
+        .is_some()
+}
+
+/// A slot version has exactly one holder. Visit misses too, and refuse
+/// even duplicate links to the same holder without allocating a list.
+pub(super) fn slot_holder<E>(
+    g: &Graph,
+    v: NodeId,
+    visit: impl FnMut() -> Result<(), E>,
+) -> Result<Option<NodeId>, E> {
+    if !slot_type(g, v) {
+        return Ok(None);
+    }
+    Ok(match inspect(g, v, [STATE_OF], visit)? {
+        [Target::One(h)] => Some(h),
+        _ => None,
+    })
 }
 
 /// Whether node `n` is current (C6), for any kind: nothing supersedes it (no incoming `version_of` from a node the
@@ -162,34 +222,84 @@ impl std::fmt::Display for NotCurrentCause {
 /// Why node `n` is not current, `None` when it is ([`is_current`]). A version both retired and superseded is
 /// [`NotCurrentCause::Retired`]: its value is gone.
 pub fn not_current(g: &Graph, n: NodeId) -> Option<NotCurrentCause> {
-    // any `retired` attribute retires (its code is read elsewhere)
-    if g.kind(n).is_none() {
+    not_current_charged(g, n, |_| Ok::<_, std::convert::Infallible>(())).unwrap()
+}
+
+pub(crate) fn not_current_charged<E>(
+    g: &Graph,
+    n: NodeId,
+    visit: impl FnMut(u64) -> Result<(), E>,
+) -> Result<Option<NotCurrentCause>, E> {
+    Ok(if g.kind(n).is_none() {
         Some(NotCurrentCause::Absent)
     } else if crate::cycle::is_rejected(g, n) {
         Some(NotCurrentCause::Rejected)
     } else if is_retired(g, n) {
         Some(NotCurrentCause::Retired)
     } else {
-        superseded(g, n).then_some(NotCurrentCause::Superseded)
-    }
+        superseded_charged(g, n, visit)?.then_some(NotCurrentCause::Superseded)
+    })
 }
 
 /// Whether a version of `n`'s own relation, not rejected by the cycle, supersedes `n` (an incoming `version_of`).
 /// A `version_of` from any other node (a stray Goal, another holder's or another relation's version) supersedes
 /// nothing: it is not part of this relation's chain.
 fn superseded(g: &Graph, n: NodeId) -> bool {
-    (g.types.get(VERSION_OF)).is_some_and(|r| {
-        (g.incoming(n, r).into_iter())
-            .any(|s| !crate::cycle::is_rejected(g, s) && same_relation(g, s, n))
-    })
+    superseded_charged(g, n, |_| Ok::<_, std::convert::Infallible>(())).unwrap()
+}
+
+fn superseded_charged<E>(
+    g: &Graph,
+    n: NodeId,
+    mut visit: impl FnMut(u64) -> Result<(), E>,
+) -> Result<bool, E> {
+    if let Some(r) = g.types.get(VERSION_OF) {
+        let mut sources = g.incoming_visits(n, [Some(r)]);
+        for _ in 0..sources.len() {
+            visit(0)?;
+            let Some(s) = sources.next().expect("exact incoming length") else {
+                continue;
+            };
+            if !crate::cycle::is_rejected(g, s) && same_relation(g, s, n, &mut visit)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `a` and `b` are versions of one relation: the same kind, the same holders (`state_of`; none for a
 /// mention) and the same relation attribute (none for an entity's state).
-fn same_relation(g: &Graph, a: NodeId, b: NodeId) -> bool {
-    let holders = |n: NodeId| -> BTreeSet<NodeId> { targets(g, n, STATE_OF).into_iter().collect() };
-    let relation = |n: NodeId| (g.types.get(RELATION)).and_then(|t| g.attr(n, t));
-    g.kind(a) == g.kind(b) && holders(a) == holders(b) && relation(a) == relation(b)
+fn same_relation<E>(
+    g: &Graph,
+    a: NodeId,
+    b: NodeId,
+    visit: &mut impl FnMut(u64) -> Result<(), E>,
+) -> Result<bool, E> {
+    let relation = |n: NodeId| g.types.get(RELATION).and_then(|t| g.attr(n, t));
+    if g.kind(a) != g.kind(b) || relation(a) != relation(b) {
+        return Ok(false);
+    }
+    let Some(of) = g.types.get(STATE_OF) else {
+        return Ok(true);
+    };
+    let mut sets = [BTreeSet::new(), BTreeSet::new()];
+    let mut held = 0;
+    for (n, set) in [a, b].into_iter().zip(&mut sets) {
+        for e in g.relation_visits(n, [Some(of)]) {
+            let Some(e) = e else {
+                visit(held)?;
+                continue;
+            };
+            let new = !set.contains(&e.dst);
+            held += u64::from(new);
+            visit(held)?;
+            if new {
+                set.insert(e.dst);
+            }
+        }
+    }
+    Ok(sets[0] == sets[1])
 }
 
 /// Whether `n` carries a `retired` attribute.
@@ -332,10 +442,13 @@ impl std::error::Error for VersionError {}
 /// What version `v` holds: `None` once retired (it keeps its node and revision, not its value). The one reader of
 /// a version's value (slots and entity state). Typed refusal for a malformed form.
 pub fn value(g: &Graph, v: NodeId) -> Result<Option<VersionValue>, VersionError> {
-    let nodes = targets(g, v, VALUE_OF);
+    value_from(g, v, target(g, v, VALUE_OF))
+}
+
+fn value_from(g: &Graph, v: NodeId, nodes: Target) -> Result<Option<VersionValue>, VersionError> {
     let exact = (g.types.get(crate::quantity::graph::names::VALUE)).and_then(|t| g.attr(v, t));
     let unknown = (g.types.get(crate::effects::state::names::UNKNOWN)).and_then(|t| g.attr(v, t));
-    let held = usize::from(!nodes.is_empty())
+    let held = usize::from(!matches!(nodes, Target::Absent))
         + usize::from(exact.is_some())
         + usize::from(unknown.is_some());
     let retired = (g.types.get(RETIRED)).is_some_and(|t| g.attr(v, t).is_some());
@@ -346,12 +459,12 @@ pub fn value(g: &Graph, v: NodeId) -> Result<Option<VersionValue>, VersionError>
             Err(VersionError::HeldAfterRetirement)
         };
     }
-    match (held, &nodes[..], exact, unknown) {
+    match (held, nodes, exact, unknown) {
         (0, ..) => Err(VersionError::NoValue),
-        (1, [n], None, None) => Ok(Some(VersionValue::Node(*n))),
-        (1, [], Some(x), None) => Ok(Some(VersionValue::Exact(x.clone()))),
-        (1, [], None, Some(Value::Bool(true))) => Ok(Some(VersionValue::Unknown)),
-        (1, [], None, Some(_)) => Err(VersionError::BadUnknown),
+        (1, Target::One(n), None, None) => Ok(Some(VersionValue::Node(n))),
+        (1, Target::Absent, Some(x), None) => Ok(Some(VersionValue::Exact(x.clone()))),
+        (1, Target::Absent, None, Some(Value::Bool(true))) => Ok(Some(VersionValue::Unknown)),
+        (1, Target::Absent, None, Some(_)) => Err(VersionError::BadUnknown),
         _ => Err(VersionError::SeveralValues),
     }
 }
@@ -364,18 +477,31 @@ pub fn value(g: &Graph, v: NodeId) -> Result<Option<VersionValue>, VersionError>
 /// kept apart, never resolved here). A head edge, where a
 /// relation has one, is an address and must agree with this; it is never a second currency.
 pub fn current_of(g: &Graph, members: &[NodeId]) -> Result<Option<NodeId>, VersionError> {
-    let versions: Vec<NodeId> = (members.iter().copied())
-        .filter(|&v| !crate::cycle::is_rejected(g, v))
-        .collect();
-    let newest: Vec<NodeId> = (versions.iter().copied())
-        .filter(|&v| !superseded(g, v))
-        .collect();
-    match newest[..] {
-        [] if versions.is_empty() => Ok(None),
-        [] => Err(VersionError::NoCurrent),
-        [one] => Ok(Some(one).filter(|&v| is_current(g, v))),
-        _ => Err(VersionError::Branched),
+    current_of_checked(g, members, |_| Ok(()), |e| e)
+}
+
+pub(crate) fn current_of_checked<E>(
+    g: &Graph,
+    members: &[NodeId],
+    mut visit: impl FnMut(u64) -> Result<(), E>,
+    error: impl Fn(VersionError) -> E,
+) -> Result<Option<NodeId>, E> {
+    let mut any = false;
+    let mut head = None;
+    for &v in members {
+        if crate::cycle::is_rejected(g, v) {
+            continue;
+        }
+        any = true;
+        if !superseded_charged(g, v, &mut visit)? && head.replace(v).is_some() {
+            return Err(error(VersionError::Branched));
+        }
     }
+    if any && head.is_none() {
+        return Err(error(VersionError::NoCurrent));
+    }
+    // An unrejected version without a successor is current unless retired.
+    Ok(head.filter(|&v| g.kind(v).is_some() && !is_retired(g, v)))
 }
 
 /// The chain from `from` back through `version_of`, newest first (empty for `None`). Every predecessor must
@@ -386,20 +512,34 @@ pub fn history(
     from: Option<NodeId>,
     belongs: impl Fn(NodeId) -> bool,
 ) -> Result<Vec<NodeId>, VersionError> {
+    history_checked(g, from, belongs, |_, _| Ok(()), |e| e)
+}
+
+pub(crate) fn history_checked<E>(
+    g: &Graph,
+    from: Option<NodeId>,
+    belongs: impl Fn(NodeId) -> bool,
+    mut visit: impl FnMut(NodeId, u64) -> Result<(), E>,
+    error: impl Fn(VersionError) -> E,
+) -> Result<Vec<NodeId>, E> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     let mut at = from;
+    let predecessor = g.types.get(VERSION_OF);
     while let Some(v) = at {
+        visit(v, out.len() as u64 + 1)?;
         if !seen.insert(v) {
-            return Err(VersionError::Loop);
+            return Err(error(VersionError::Loop));
+        }
+        if !out.is_empty() && !belongs(v) {
+            return Err(error(VersionError::ForeignPredecessor));
         }
         out.push(v);
-        at = match targets(g, v, VERSION_OF)[..] {
-            [] => None,
-            [u] if belongs(u) => Some(u),
-            [_] => return Err(VersionError::ForeignPredecessor),
-            _ => return Err(VersionError::SeveralPredecessors),
-        };
+        let mut previous = predecessor.into_iter().flat_map(|t| g.relation_edges(v, t));
+        at = previous.next().map(|link| link.dst);
+        if previous.next().is_some() {
+            return Err(error(VersionError::SeveralPredecessors));
+        }
     }
     Ok(out)
 }
@@ -427,11 +567,21 @@ impl SlotView<'_> {
     /// The value and revision a slot edge's version holds now: None for a retired version. Refused for a slot
     /// edge that does not lead to a version node with one value (a malformed memory).
     pub(crate) fn held(&self, v: NodeId) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
-        if !is_version(self.g, v) {
+        self.held_charged(v, || Ok(()))
+    }
+    pub(super) fn held_charged(
+        &self,
+        v: NodeId,
+        visit: impl FnMut() -> Result<(), SlotWriteError>,
+    ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
+        if !slot_type(self.g, v) {
             return Err(SlotWriteError::Incomplete);
         }
+        let [Target::One(_), nodes] = inspect(self.g, v, [STATE_OF, VALUE_OF], visit)? else {
+            return Err(SlotWriteError::Incomplete);
+        };
         let revision = int(self.g, v, REVISION).ok_or(SlotWriteError::Clock)?;
-        match value(self.g, v) {
+        match value_from(self.g, v, nodes) {
             Ok(None) => Ok(None),
             Ok(Some(VersionValue::Node(t))) => Ok(Some((t, revision))),
             // a slot holds an entity: an exact value or an unknown mark is not a slot's form
@@ -470,10 +620,9 @@ impl SlotView<'_> {
             .into_iter()
             .filter(|&v| self.g.kind(v) == Some(VERSION_KIND) && of_slot(v))
             .collect();
-        let head = targets(self.g, source, &canonical);
-        let head = match head[..] {
-            [] if members.is_empty() => return Ok(vec![]),
-            [v] if members.contains(&v) => v,
+        let head = match target(self.g, source, &canonical) {
+            Target::Absent if members.is_empty() => return Ok(vec![]),
+            Target::One(v) if members.contains(&v) => v,
             _ => return Err(SlotWriteError::Incomplete),
         };
         let walked = history(self.g, Some(head), |u| members.contains(&u))
@@ -506,9 +655,9 @@ impl SlotView<'_> {
                 Some(code) => {
                     let reason =
                         RetirementReason::from_code(code).ok_or(SlotWriteError::Tombstone)?;
-                    let at_token = match targets(self.g, v, RETIRED_AT)[..] {
-                        [] => None,
-                        [t] if self.g.kind(t) == Some(NodeKind::Token) => Some(t),
+                    let at_token = match target(self.g, v, RETIRED_AT) {
+                        Target::Absent => None,
+                        Target::One(t) if self.g.kind(t) == Some(NodeKind::Token) => Some(t),
                         _ => return Err(SlotWriteError::Tombstone),
                     };
                     if value(self.g, v) != Ok(None) {
@@ -714,7 +863,11 @@ impl SlotView<'_> {
         let newest = chain.first().map(|v| v.revision);
         let (max, pins, restate) = match retain {
             Retain::Hard(max) => (max, None, false),
-            Retain::Span { max, pins, restate } => (max, Some(pins), restate),
+            Retain::Span { max, pins, restate } => (
+                max,
+                Some(pins),
+                current.is_some_and(|v| restate.contains(&v)),
+            ),
         };
         let follows = |r: u64| if restate { revision >= r } else { revision > r };
         if revision == 0 || newest.is_some_and(|r| !follows(r)) {

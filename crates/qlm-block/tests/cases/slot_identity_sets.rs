@@ -501,6 +501,77 @@ fn the_assignment_limit_is_declared_and_refused_past() {
     assert!(Composition::new(cfg, data(&m), m.v1()).is_err());
 }
 
+#[test]
+fn committed_reference_uses_protect_the_slot_mention() {
+    use qlm_block::compose::{
+        edit_request::{GraphEditError, GraphEditRequest as R},
+        graph_edit::MentionEditError,
+    };
+    use qlm_block::cycle::{apply_writes, identity::reference, selection};
+    use qlm_wgraph::{Mode, Provenance};
+    let m = model();
+    let c = composition(&m, IDENTITY);
+    for rival in [false, true] {
+        let mut s = pushed(&c, &m, &span(&m));
+        let (mention, pin, target, to, consumer) = {
+            let mut g = s.document().graph_mut();
+            let n = g.token_nodes()[1];
+            let pin = qlm_block::cycle::identity::revision(&g, n)
+                .unwrap()
+                .unwrap();
+            let target = reference::target(&g, pin).unwrap();
+            let to = if rival {
+                g.nodes_of(NodeKind::Entity)
+                    .into_iter()
+                    .find(|x| *x != target)
+                    .unwrap()
+            } else {
+                target
+            };
+            let goal = g
+                .add_node(
+                    NodeKind::Goal,
+                    Provenance {
+                        mode: Mode::Supplied,
+                        op: "test".into(),
+                        by: None,
+                    },
+                )
+                .unwrap();
+            let types = qlm_block::quantity::graph::QuantityTypes::intern(&mut g);
+            let consumer = qlm_block::quantity::graph::write_result(
+                &mut g,
+                (types.value, types.derived_from),
+                qlm_alu::Value::int(1),
+                &[n],
+                Provenance {
+                    mode: Mode::Supplied,
+                    op: "commitment control".into(),
+                    by: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(reference::uses(&g, consumer).unwrap()[0].revision, pin);
+            let writes = selection::commit(&g, goal, consumer);
+            apply_writes(&mut g, None, &writes).unwrap();
+            (n, pin, target, to, consumer)
+        };
+        let before = s.document().graph().clone();
+        let steps = s.transitions().count();
+        let log = s.record().to_string();
+        let changed = s.apply_graph_edit(R::MentionRepoint { mention, to });
+        assert!(
+            matches!(changed,Err(GraphEditError::Mention(MentionEditError::Committed{mention:n,result})) if n==mention && result==consumer),
+            "{changed:?}"
+        );
+        assert_eq!(s.record().to_string(), log);
+        assert_eq!(s.transitions().count(), steps);
+        let g = s.document().graph();
+        assert_eq!(g.first_difference(&before, &|_| false), None);
+        assert_eq!(reference::target(&g, pin), Ok(target));
+    }
+}
+
 /// S3 §3 (LI-9), the stale-dependency gate on a slot read: a read that marginalised over a mention's candidates
 /// pins the revision it read (through its support nodes); a re-point supersedes it, so the read's support is not
 /// eligible, while its trace still names the identity edges it went through. Replay is equal.
@@ -549,4 +620,907 @@ fn a_repoint_makes_a_slot_read_made_before_it_ineligible() {
     assert!(r.identities.iter().any(|i| i.0 == mention));
     drop(g);
     assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+fn pending_pair() -> (Session, Vec<(usize, usize)>) {
+    let m = model();
+    let c = composition(&m, BESIDE);
+    let words = span(&m).repeat(2);
+    let s = pushed(&c, &m, &words);
+    let roles = {
+        let g = s.document().graph();
+        last_span(&g, m.end() as u32)
+            .into_iter()
+            .filter_map(|t| {
+                let set = candidates(&g, t).unwrap();
+                (set.len() == 2).then(|| (t, set[0].node))
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(roles.len(), 3);
+    (s, roles)
+}
+
+fn requests(s: &Session) -> Vec<qlm_block::slots::deferred::BindingRequest> {
+    let g = s.document().graph();
+    (0..g.len())
+        .filter_map(|n| qlm_block::slots::deferred::binding(&g, n).unwrap())
+        // The initial span now records its ordinary operations as well.
+        .filter(|r| r.tick > 1)
+        .collect()
+}
+
+#[test]
+fn late_bindings_check_only_incident_requests_and_execute_once_in_every_order() {
+    use qlm_block::compose::edit_request::GraphEditRequest as R;
+    use qlm_block::cycle::{
+        identity::revision,
+        selection::{is_eligible, names::DERIVED_FROM},
+    };
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let (mut s, roles) = pending_pair();
+        let before = versions(&s.document().graph());
+        assert_eq!(requests(&s).len(), 2);
+        let mut ready = [false; 3];
+        let mut completed = 0;
+        for i in order {
+            let (mention, to) = roles[i];
+            let prior = s.step_costs();
+            s.apply_graph_edit(R::MentionRepoint { mention, to })
+                .unwrap();
+            ready[i] = true;
+            let expected = usize::from(ready[1]) * (usize::from(ready[0]) + usize::from(ready[2]));
+            let checks = if i == 1 { 2 } else { 1 };
+            let work = (checks + expected - completed) as u64;
+            assert_eq!(s.step_costs().work - prior.work, work);
+            assert_eq!(s.step_costs().applications - prior.applications, work);
+            completed = expected;
+            let g = s.document().graph();
+            assert_eq!(versions(&g), before + expected);
+            for op in requests(&s) {
+                assert_eq!(op.holder, roles[1].0);
+                let j = roles.iter().position(|r| r.0 == op.target).unwrap();
+                assert_eq!(op.effect.is_some(), ready[1] && ready[j]);
+                assert_eq!(
+                    op.checks.len(),
+                    usize::from(ready[1]) + usize::from(ready[j])
+                );
+                if let Some(effect) = op.effect {
+                    assert!(is_eligible(&g, effect).unwrap());
+                    let uses = qlm_block::cycle::identity::reference::uses(&g, effect).unwrap();
+                    assert_eq!(
+                        uses.iter().map(|u| u.owner).collect::<Vec<_>>(),
+                        [op.holder, op.target]
+                    );
+                    for (u, expected) in uses.iter().zip([roles[1].1, roles[j].1]) {
+                        assert_eq!(
+                            qlm_block::cycle::identity::reference::target(&g, u.revision),
+                            Ok(expected)
+                        );
+                    }
+                    let deps = g.edges(effect, g.types.get(DERIVED_FROM).unwrap());
+                    for role in [op.holder, op.target] {
+                        let rev = revision(&g, role).unwrap().unwrap();
+                        assert!(deps.iter().any(|e| e.dst == rev));
+                    }
+                }
+            }
+            drop(g);
+            assert!(s.replay_difference().unwrap().is_none());
+        }
+        let done = requests(&s);
+        let first = s.next_log_probs().unwrap();
+        assert_eq!(first, s.next_log_probs().unwrap());
+        assert_eq!(done, requests(&s));
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}
+
+#[test]
+fn cancellation_at_every_wake_cut_preserves_both_pending_requests() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
+    use std::cell::Cell;
+    let (mut s, roles) = pending_pair();
+    let edit = |i: usize| {
+        let (mention, to) = roles[i];
+        R::MentionRepoint { mention, to }
+    };
+    s.apply_graph_edit(edit(0)).unwrap();
+    s.apply_graph_edit(edit(2)).unwrap();
+    let before = requests(&s);
+    assert!(before.iter().all(|r| r.effect.is_none()));
+    let costs = s.step_costs();
+    let log = s.transitions().count();
+    let rev = s.document().graph().mutation_revision();
+    let mut cut = 0;
+    loop {
+        let polls = Cell::new(0);
+        let outcome = s.apply_graph_edit_cancellable(edit(1), &|| {
+            let i = polls.get();
+            polls.set(i + 1);
+            i == cut
+        });
+        if outcome.is_ok() {
+            break;
+        }
+        assert_eq!(outcome, Err(GraphEditError::Cancelled));
+        assert_eq!(requests(&s), before);
+        assert_eq!(s.step_costs(), costs);
+        assert_eq!(s.transitions().count(), log);
+        assert_eq!(s.document().graph().mutation_revision(), rev);
+        assert!(s.replay_difference().unwrap().is_none());
+        cut += 1;
+        assert!(cut <= 247);
+    }
+    // The walk no longer polls eight discarded prefix revisits.
+    assert_eq!(cut, 247);
+    assert!(requests(&s).iter().all(|r| r.effects.len() == 1));
+    assert_eq!(s.transitions().count(), log + 1);
+    assert!(s.replay_difference().unwrap().is_none());
+}
+
+#[test]
+fn a_refused_wake_undoes_the_identity_edit_and_its_work() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
+    use qlm_block::cycle::identity::history;
+    let (s, roles) = pending_pair();
+    let original = s.allowance();
+    let mut low = original;
+    low.nodes_per_token = 0;
+    let mut s = s.with_allowance(low);
+    let (mention, to) = roles[1];
+    let before = requests(&s);
+    let revisions = history(&s.document().graph(), mention).unwrap();
+    let costs = s.step_costs();
+    let edit = || R::MentionRepoint { mention, to };
+    assert!(matches!(
+        s.apply_graph_edit(edit()),
+        Err(GraphEditError::Slot(_))
+    ));
+    assert_eq!(history(&s.document().graph(), mention).unwrap(), revisions);
+    assert_eq!(before, requests(&s));
+    assert_eq!(costs, s.step_costs());
+    let mut s = s.with_allowance(original);
+    s.apply_graph_edit(edit()).unwrap();
+    assert!(requests(&s)
+        .iter()
+        .all(|r| r.checks.len() == 1 && r.effect.is_none()));
+    assert!(s.replay_difference().unwrap().is_none());
+}
+
+#[test]
+fn live_requests_replace_only_uses_of_the_revised_mention() {
+    use qlm_block::{
+        compose::edit_request::GraphEditRequest::MentionRepoint, cycle::selection::is_eligible,
+    };
+    for (index, change) in [(0, false), (1, false), (2, true), (1, true)] {
+        let (mut s, roles) = pending_pair();
+        let mention = roles[index].0;
+        let to = candidates(&s.document().graph(), mention).unwrap()[usize::from(change)].node;
+        for &(mention, to) in &roles {
+            s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+        }
+        let original = requests(&s);
+        let before = s.step_costs();
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+        let fresh = requests(&s);
+        let n = if index == 1 { 2 } else { 1 };
+        assert_eq!(
+            s.step_costs().work - before.work,
+            n * (2 + u64::from(index == 1 && change))
+        );
+        {
+            let g = s.document().graph();
+            for (old, new) in original.iter().zip(&fresh) {
+                assert!(is_eligible(&g, new.effect.unwrap()).unwrap());
+                let affected = old.holder == mention || old.target == mention;
+                assert_eq!(is_eligible(&g, old.effect.unwrap()).unwrap(), !affected);
+                if affected {
+                    assert_eq!(new.effects, vec![old.effect.unwrap(), new.effect.unwrap()]);
+                    assert_eq!(new.checks.len(), 3);
+                    let role = if index == 1 { "state_of" } else { "value_of" };
+                    assert_eq!(
+                        g.edges(new.effect.unwrap(), g.types.get(role).unwrap())[0].dst,
+                        to
+                    );
+                } else {
+                    assert_eq!(old, new);
+                }
+            }
+        }
+        let first = s.next_log_probs().unwrap();
+        assert_eq!(first, s.next_log_probs().unwrap());
+        assert_eq!(requests(&s), fresh);
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}
+
+#[test]
+fn a_replaced_binding_cannot_overwrite_its_successor() {
+    use qlm_block::compose::edit_request::GraphEditRequest as R;
+    let (mut s, roles) = pending_pair();
+    for &(mention, to) in &roles {
+        s.apply_graph_edit(R::MentionRepoint { mention, to })
+            .unwrap();
+    }
+    let m = model();
+    for w in span(&m) {
+        s.push(w).unwrap();
+    }
+    let later = last_span(&s.document().graph(), m.end() as u32);
+    for (i, &(_, to)) in roles.iter().enumerate() {
+        let mention = later[[1, 2, 4][i]];
+        s.apply_graph_edit(R::MentionRepoint { mention, to })
+            .unwrap();
+    }
+    let original = requests(&s);
+    let op = &original[0];
+    assert!(!qlm_block::slots::is_current(
+        &s.document().graph(),
+        op.effect.unwrap()
+    ));
+    let to = roles.iter().find(|r| r.0 == op.target).unwrap().1;
+    let before = s.step_costs();
+    s.apply_graph_edit(R::MentionRepoint {
+        mention: op.target,
+        to,
+    })
+    .unwrap();
+    // The old request still costs an inspection, with no new execution.
+    assert!(before.nodes_read_bound < s.step_costs().nodes_read_bound);
+    assert_eq!(before.work, s.step_costs().work);
+    assert_eq!(before.applications, s.step_costs().applications);
+    assert_eq!(original, requests(&s));
+    assert!(s.replay_difference().unwrap().is_none());
+}
+
+#[test]
+fn a_holder_can_return_to_its_own_withdrawn_slot() {
+    use qlm_block::{
+        compose::edit_request::GraphEditRequest::MentionRepoint, cycle::selection::is_eligible,
+    };
+    let (mut s, roles) = pending_pair();
+    let (mention, first) = roles[1];
+    let second = candidates(&s.document().graph(), mention).unwrap()[1].node;
+    for &(mention, to) in &roles {
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+    }
+    for to in [second, first] {
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+        let g = s.document().graph();
+        for op in requests(&s) {
+            assert_eq!(op.withdrawals.len() + 1, op.effects.len());
+            let current = op.effect.unwrap();
+            for v in op.effects {
+                assert_eq!(is_eligible(&g, v).unwrap(), v == current);
+            }
+            assert_eq!(
+                g.edges(current, g.types.get("state_of").unwrap())[0].dst,
+                to
+            );
+        }
+        // Exercise all request fields, including withdrawal. Unknown
+        // fields must stay visible to the reconstruction audit.
+        use qlm_block::compose::reconstruct::{category, Category};
+        let declared = s.derived_types();
+        for name in (0..g.types.len()).map(|t| g.types.name(t as _)) {
+            let kind = category(name, &declared);
+            assert!(kind.is_some(), "unclassified {name}");
+            if name.starts_with("slot.binding.") || name == "identity.use" {
+                assert_eq!(kind, Some(Category::Derived), "{name}");
+            }
+        }
+        assert_eq!(category("slot.binding.unknown", &declared), None);
+        drop(g);
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}
+
+#[test]
+fn resolved_equal_holders_keep_both_requests_when_only_one_slot_is_written() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::{identity::reference, selection::is_eligible};
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    let mut s = pushed(&c, &m, &[20, 7, 17, 9, end, 20, 7, 17, 17, end]);
+    let (first, last, to, original) = {
+        let g = s.document().graph();
+        let span = last_span(&g, end);
+        let entity = |n| candidates(&g, n).unwrap()[0].node;
+        let old = entity(span[3]);
+        assert_eq!(entity(span[2]), old);
+        let to = entity(g.token_nodes()[3]);
+        assert_ne!(to, old);
+        assert_eq!(label(&g, to), Some(9));
+        (span[2], span[3], to, old)
+    };
+    let binding = |s: &Session, owner| {
+        let mut ops = requests(s).into_iter().filter(|r| r.holder == owner);
+        let op = ops.next().unwrap();
+        assert!(ops.next().is_none());
+        op
+    };
+    let before = binding(&s, first);
+    let peer = binding(&s, last);
+    assert_eq!(before.effect, None);
+    assert_eq!(peer.target, before.target);
+    let active = peer.effect.unwrap();
+    let n = s.transitions().count();
+    s.apply_graph_edit(MentionRepoint { mention: first, to })
+        .unwrap();
+    assert_eq!(s.transitions().count(), n + 1);
+    let after = binding(&s, first);
+    assert_eq!(before.node, after.node);
+    assert_eq!((after.checks.len(), after.effects.len()), (1, 1));
+    assert_eq!(binding(&s, last), peer);
+    {
+        let g = s.document().graph();
+        for (effect, owner, endpoint) in
+            [(after.effect.unwrap(), first, to), (active, last, original)]
+        {
+            assert!(is_eligible(&g, effect).unwrap());
+            let uses = reference::uses(&g, effect).unwrap();
+            assert_eq!(uses.len(), 2);
+            assert_eq!(uses[0].owner, owner);
+            assert_eq!(reference::target(&g, uses[0].revision).unwrap(), endpoint);
+            assert_eq!(uses[1].owner, peer.target);
+        }
+    }
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+#[test]
+fn moving_any_duplicate_preserves_the_last_remaining_witness() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::{identity::reference, selection::is_eligible};
+    use qlm_block::slots::{is_current, SlotView};
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    for count in [2, 3] {
+        let mut input = vec![20, 7, 17, 9, end, 20, 7];
+        input.extend(vec![17; count]);
+        input.push(end);
+        for moved in 0..count {
+            for restated in 0..count {
+                if moved == restated {
+                    continue;
+                }
+                for reverse in [false, true] {
+                    let mut s = pushed(&c, &m, &input);
+                    let (owners, original, to) = {
+                        let g = s.document().graph();
+                        let span = last_span(&g, end);
+                        let entity = |n| candidates(&g, n).unwrap()[0].node;
+                        (
+                            span[2..2 + count].to_vec(),
+                            entity(span[2]),
+                            entity(g.token_nodes()[3]),
+                        )
+                    };
+                    let mut edits = [(moved, to), (restated, original)];
+                    if reverse {
+                        edits.reverse();
+                    }
+                    let mut split = false;
+                    for (index, dest) in edits {
+                        let n = s.transitions().count();
+                        s.apply_graph_edit(MentionRepoint {
+                            mention: owners[index],
+                            to: dest,
+                        })
+                        .unwrap();
+                        split |= index == moved;
+                        assert_eq!(s.transitions().count(), n + 1);
+                        let ops = requests(&s);
+                        let g = s.document().graph();
+                        let mut live = 0;
+                        let remaining = owners
+                            .iter()
+                            .enumerate()
+                            .rev()
+                            .find(|(i, _)| !split || *i != moved)
+                            .unwrap()
+                            .1;
+                        for (i, &owner) in owners.iter().enumerate() {
+                            let b = ops.iter().find(|b| b.holder == owner).unwrap();
+                            let selected = owner == *remaining || (split && i == moved);
+                            for &v in &b.effects {
+                                let expected = selected && Some(v) == b.effect;
+                                assert_eq!(is_current(&g, v), expected);
+                                assert_eq!(is_eligible(&g, v).unwrap(), expected);
+                                if !expected {
+                                    continue;
+                                }
+                                live += 1;
+                                let uses = reference::uses(&g, v).unwrap();
+                                assert_eq!(uses.len(), 2);
+                                assert_eq!((uses[0].owner, uses[1].owner), (owner, b.target));
+                                let endpoint = reference::target(&g, uses[0].revision).unwrap();
+                                assert_eq!(
+                                    endpoint,
+                                    if split && i == moved { to } else { original }
+                                );
+                                assert_eq!(
+                                    label(&g, reference::target(&g, uses[1].revision).unwrap()),
+                                    Some(7)
+                                );
+                                let slots = SlotView::of(&g)
+                                    .slots(label(&g, endpoint).unwrap() as u32)
+                                    .unwrap()
+                                    .unwrap();
+                                assert_eq!(slots[&b.class].value, 7);
+                            }
+                        }
+                        assert_eq!(live, 1 + usize::from(split));
+                        drop(g);
+                        assert_eq!(s.replay_difference().unwrap(), None);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_cancelled_split_preserves_the_original_head_until_retry() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest::MentionRepoint};
+    use std::cell::Cell;
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    let input = [20, 7, 17, 9, end, 20, 7, 17, 17, end];
+    let mut s = pushed(&c, &m, &input);
+    let (mention, to) = {
+        let g = s.document().graph();
+        (
+            last_span(&g, end)[3],
+            candidates(&g, g.token_nodes()[3]).unwrap()[0].node,
+        )
+    };
+    let edit = || MentionRepoint { mention, to };
+    let before = requests(&s);
+    let revision = s.document().graph().mutation_revision();
+    let costs = s.step_costs();
+    let log = s.transitions().count();
+    let mut twin = pushed(&c, &m, &input);
+    let total = Cell::new(0);
+    twin.apply_graph_edit_cancellable(edit(), &|| {
+        total.set(total.get() + 1);
+        false
+    })
+    .unwrap();
+    assert!(total.get() > 0);
+    for cut in 0..total.get() {
+        let polls = Cell::new(0);
+        let result = s.apply_graph_edit_cancellable(edit(), &|| {
+            let i = polls.get();
+            polls.set(i + 1);
+            i == cut
+        });
+        assert_eq!(result, Err(GraphEditError::Cancelled));
+        assert_eq!(s.document().graph().mutation_revision(), revision);
+        assert_eq!(s.step_costs(), costs);
+        assert_eq!(s.transitions().count(), log);
+        assert_eq!(requests(&s), before);
+    }
+    s.apply_graph_edit(edit()).unwrap();
+    assert_eq!(s.step_costs(), twin.step_costs());
+    assert_eq!(requests(&s), requests(&twin));
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+#[test]
+fn a_duplicate_cannot_revive_a_slot_replaced_in_a_later_span() {
+    use qlm_block::compose::edit_request::GraphEditRequest::{MentionRepoint, SlotSet};
+    use qlm_block::slots::SlotView;
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    for size in 2..=4 {
+        let mut words = vec![20, 7, 17, 9, end, 20, 7];
+        words.extend(vec![17; size]);
+        words.push(end);
+        for moved in 0..size {
+            for stayed in (0..size).filter(|&i| i != moved) {
+                for move_first in [false, true] {
+                    let mut s = pushed(&c, &m, &words);
+                    let (writer, peer, original, destination) = {
+                        let g = s.document().graph();
+                        let span = last_span(&g, end);
+                        let peer = span[2 + stayed];
+                        (
+                            span[2 + moved],
+                            peer,
+                            candidates(&g, peer).unwrap()[0].node,
+                            candidates(&g, g.token_nodes()[3]).unwrap()[0].node,
+                        )
+                    };
+                    for word in [20, 37, 17, end] {
+                        s.push(word).unwrap();
+                    }
+                    s.apply_graph_edit(SlotSet {
+                        key: 17,
+                        class: 1,
+                        value: 13,
+                    })
+                    .unwrap();
+                    let mut redirected = false;
+                    for moving in [move_first, !move_first] {
+                        let before = requests(&s);
+                        let cost = s.step_costs();
+                        let (mention, to) = if moving {
+                            (writer, destination)
+                        } else {
+                            (peer, original)
+                        };
+                        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+                        redirected |= moving;
+                        if !moving {
+                            assert_eq!(s.step_costs().applications, cost.applications);
+                            assert_eq!(s.step_costs().work, cost.work);
+                        }
+                        let after = requests(&s);
+                        assert_eq!(before.len(), after.len());
+                        for (old, new) in before.iter().zip(after) {
+                            if moving && old.holder == writer {
+                                assert_eq!(new.effects.len(), old.effects.len() + 1);
+                                assert_eq!(new.withdrawals, old.withdrawals);
+                            } else {
+                                assert_eq!(*old, new);
+                            }
+                        }
+                        let state = |key| {
+                            SlotView::of(&s.document().graph())
+                                .slots(key)
+                                .unwrap()
+                                .and_then(|slots| slots.get(&1).map(|v| (v.value, v.time)))
+                        };
+                        assert_eq!(state(17), Some((13, 3)));
+                        assert_eq!(state(9), redirected.then_some((7, 2)));
+                        assert_eq!(s.replay_difference().unwrap(), None);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn historical_redirect_uses_the_destination_at_the_original_tick() {
+    use qlm_block::compose::edit_request::{
+        GraphEditError,
+        GraphEditRequest::{MentionRepoint, SlotSet},
+    };
+    use qlm_block::compose::slot_edit::SlotEditError;
+    use qlm_block::cycle::{
+        identity::{reference, revision},
+        selection::is_eligible,
+    };
+    use qlm_block::slots::{SlotView, SlotWriteError};
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    for moved in [2, 3] {
+        for overwrite in [7, 13] {
+            for (early, conflict) in [(true, false), (false, false), (false, true)] {
+                let mut s = pushed(&c, &m, &[20, 7, 17, 9, end, 20, 7, 17, 17, end]);
+                let (mention, to) = {
+                    let g = s.document().graph();
+                    (
+                        last_span(&g, end)[moved],
+                        candidates(&g, g.token_nodes()[3]).unwrap()[0].node,
+                    )
+                };
+                let op = |s: &Session| {
+                    requests(s)
+                        .into_iter()
+                        .find(|r| r.holder == mention)
+                        .unwrap()
+                };
+                let before = op(&s);
+                let class = before.class;
+                let prior = before
+                    .effect
+                    .map(|v| reference::uses(&s.document().graph(), v).unwrap());
+                let edit = || MentionRepoint { mention, to };
+                if early {
+                    s.apply_graph_edit(edit()).unwrap();
+                }
+                for word in [20, 37, 17, end] {
+                    s.push(word).unwrap();
+                }
+                s.apply_graph_edit(SlotSet {
+                    key: 17,
+                    class,
+                    value: overwrite,
+                })
+                .unwrap();
+                if conflict {
+                    s.apply_graph_edit(SlotSet {
+                        key: 9,
+                        class,
+                        value: overwrite,
+                    })
+                    .unwrap();
+                }
+                let fact = |s: &Session, k| {
+                    let f = SlotView::of(&s.document().graph())
+                        .slots(k)
+                        .unwrap()
+                        .unwrap()[&class];
+                    (f.value, f.time)
+                };
+                let old = requests(&s);
+                if !early {
+                    let log = s.transitions().count();
+                    let costs = s.step_costs();
+                    let original = s.document().graph().clone();
+                    let result = s.apply_graph_edit(edit());
+                    if conflict {
+                        assert!(matches!(
+                            result,
+                            Err(GraphEditError::Slot(SlotEditError::Version(
+                                SlotWriteError::Revision
+                            )))
+                        ));
+                        let g = s.document().graph();
+                        assert_eq!(original.first_difference(&g, &|_| false), None);
+                        assert_eq!(original.mutation_revision(), g.mutation_revision());
+                        assert_eq!(s.step_costs(), costs);
+                        assert_eq!(log, s.transitions().count());
+                        assert_eq!(requests(&s), old);
+                    } else {
+                        result.unwrap();
+                        assert_eq!(s.transitions().count(), log + 1);
+                        assert_eq!(op(&s).effects.len(), before.effects.len() + 1);
+                    }
+                }
+                assert_eq!(fact(&s, 17), (overwrite, 3));
+                assert_eq!(fact(&s, 9), if conflict { (overwrite, 3) } else { (7, 2) });
+                if !conflict {
+                    let g = s.document().graph();
+                    let live = op(&s).effect.unwrap();
+                    assert!(is_eligible(&g, live).unwrap());
+                    let pins = reference::uses(&g, live).unwrap();
+                    assert_eq!(pins.len(), 2);
+                    for (pin, owner) in pins.iter().zip([mention, before.target]) {
+                        assert_eq!(
+                            (pin.owner, Some(pin.revision)),
+                            (owner, revision(&g, owner).unwrap())
+                        );
+                    }
+                    assert_eq!(reference::target(&g, pins[0].revision).unwrap(), to);
+                    if let Some(v) = before.effect {
+                        assert!(!is_eligible(&g, v).unwrap());
+                        assert_eq!(Some(reference::uses(&g, v).unwrap()), prior);
+                    }
+                }
+                assert_eq!(s.replay_difference().unwrap(), None);
+            }
+        }
+    }
+}
+
+#[test]
+fn ambiguous_equal_holders_can_bind_to_distinct_entities() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::identity::{pending, PendingRole};
+    let m = model();
+    let c = composition(
+        &m,
+        qlm_block::compose::IdentityPolicy {
+            max_assignments: 36,
+            ..BESIDE
+        },
+    );
+    let end = m.end() as u32;
+    let mut s = pushed(&c, &m, &[20, 7, 17, end, 20, 7, 17, 17, end]);
+    let (tokens, targets) = {
+        let g = s.document().graph();
+        let span = last_span(&g, end);
+        let roles = [span[1], span[2], span[3]];
+        let targets = [(roles[0], 0), (roles[1], 0), (roles[2], 1)]
+            .map(|(n, i)| candidates(&g, n).unwrap()[i].node);
+        assert_ne!(targets[1], targets[2]);
+        for n in roles {
+            assert!(pending(&g, n)
+                .unwrap()
+                .iter()
+                .any(|x| x.0 == PendingRole::Binding));
+        }
+        (roles, targets)
+    };
+    let reverse = || {
+        requests(&s)
+            .into_iter()
+            .filter(|r| r.target == tokens[0])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        reverse().iter().map(|op| op.holder).collect::<Vec<_>>(),
+        tokens[1..]
+    );
+    // Resolve each holder before the common target. Observe the independent
+    // reverse dependencies even when the forward class is shared.
+    for i in [1, 2, 0] {
+        s.apply_graph_edit(MentionRepoint {
+            mention: tokens[i],
+            to: targets[i],
+        })
+        .unwrap();
+    }
+    let g = s.document().graph();
+    let held = g
+        .types
+        .get(qlm_block::effects::state::names::STATE_OF)
+        .unwrap();
+    for i in [1, 2] {
+        let op = requests(&s)
+            .into_iter()
+            .find(|op| op.holder == tokens[i])
+            .unwrap();
+        let version = op.effect.unwrap();
+        assert_eq!(g.edges(version, held)[0].dst, targets[i]);
+        assert!(qlm_block::cycle::selection::is_eligible(&g, version).unwrap());
+    }
+    drop(g);
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+#[test]
+fn immediate_and_resumed_bindings_pin_the_same_roles() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::{
+        identity::revision,
+        selection::{is_eligible, names::DERIVED_FROM},
+    };
+    let (mut live, roles) = pending_pair();
+    let (mut blank, _) = pending_pair();
+    // Both edits point at the same new holder. Only the live arm has a
+    // target ready. No prompt token or word identity label changes.
+    for s in [&mut live, &mut blank] {
+        let mention = roles[1].0;
+        let to = candidates(&s.document().graph(), mention).unwrap()[1].node;
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+    }
+    let (mention, to) = roles[0];
+    live.apply_graph_edit(MentionRepoint { mention, to })
+        .unwrap();
+    let mut effects = [0, 0];
+    {
+        let g = live.document().graph();
+        for r in (0..g.len()).filter_map(|n| qlm_block::slots::deferred::binding(&g, n).unwrap()) {
+            let Some(effect) = r.effect else { continue };
+            effects[r.tick as usize - 1] += 1;
+            assert!(is_eligible(&g, effect).unwrap());
+            let pins = g.edges(effect, g.types.get(DERIVED_FROM).unwrap());
+            for role in [r.holder, r.target] {
+                let rev = revision(&g, role).unwrap().unwrap();
+                assert_eq!(pins.iter().filter(|e| e.dst == rev).count(), 1);
+            }
+        }
+    }
+    assert_eq!(effects, [2, 1]);
+    assert!(requests(&blank).iter().all(|r| r.effect.is_none()));
+    for s in [live, blank] {
+        assert_eq!(s.replay_difference().unwrap(), None);
+    }
+}
+
+#[test]
+fn direct_settlement_checks_the_same_allowance_even_without_prediction() {
+    let m = model();
+    let mut cfg = slot_config(&m, BESIDE);
+    cfg.top.clear();
+    let mut inputs = data(&m);
+    inputs.numeric = None;
+    inputs.words = None;
+    let c = Composition::new(cfg, inputs, m.v1()).unwrap();
+    let words = text(&m);
+    let start = |calls: usize| {
+        let mut s = c.session(m.clone(), Policy::Threshold, 200).unwrap();
+        for &w in &words[..8] {
+            s.push_unscored(w).unwrap();
+        }
+        for _ in 0..calls {
+            s.next_log_probs().unwrap();
+        }
+        s
+    };
+    let mut control = start(0);
+    control.push_unscored(words[8]).unwrap();
+    let expected = control.next_log_probs().unwrap();
+    for calls in 0..=2 {
+        let mut s = start(calls);
+        let original = s.allowance();
+        let mut low = original;
+        low.nodes_per_token = 0;
+        let graph = s.document().graph().clone();
+        let before = s.step_costs();
+        let log = s.transitions().count();
+        s = s.with_allowance(low);
+        let err = s.push_unscored(words[8]).unwrap_err();
+        assert!(err.contains("would read"), "{err}");
+        assert!(!s.broken());
+        assert_eq!(s.pushed(), 8);
+        assert_eq!(s.transitions().count(), log);
+        assert_eq!(s.step_costs(), before);
+        assert_eq!(
+            s.document().graph().mutation_revision(),
+            graph.mutation_revision()
+        );
+        assert!(s
+            .document()
+            .graph()
+            .first_difference(&graph, &|_| false)
+            .is_none());
+        s = s.with_allowance(original);
+        assert!(s.replay_difference().unwrap().is_none());
+        s.push_unscored(words[8]).unwrap();
+        let after = s.step_costs();
+        let expected_reads = graph.token_nodes().len() + graph.entity_count();
+        assert_eq!(
+            after.nodes_read_bound - before.nodes_read_bound,
+            expected_reads as u64
+        );
+        assert_eq!(after.work, before.work);
+        assert_eq!(after.applications, before.applications);
+        assert_eq!(s.next_log_probs().unwrap(), expected);
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}
+
+#[test]
+fn changing_only_the_target_reverses_the_read_with_either_edit_order() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::{identity::reference, selection::is_eligible};
+    // Both arms write two revisions and wake the same request. Only the
+    // supplied target endpoint differs. This checks preference, not top-1.
+    let run = |order: [usize; 2], choice: usize| {
+        let (mut s, roles) = pending_pair();
+        let start = s.transitions().count();
+        let holder = candidates(&s.document().graph(), roles[1].0).unwrap()[1].node;
+        let target = roles[choice].1;
+        for k in order {
+            s.apply_graph_edit(MentionRepoint {
+                mention: roles[k].0,
+                to: [target, holder][k],
+            })
+            .unwrap();
+        }
+        assert_eq!(s.transitions().count(), start + 2);
+        let effects: Vec<_> = requests(&s).into_iter().filter_map(|r| r.effect).collect();
+        assert_eq!(effects.len(), 1);
+        {
+            let g = s.document().graph();
+            assert!(is_eligible(&g, effects[0]).unwrap());
+            let uses = reference::uses(&g, effects[0]).unwrap();
+            assert_eq!(uses.len(), 2);
+            for (u, (owner, endpoint)) in uses
+                .iter()
+                .zip([(roles[1].0, holder), (roles[0].0, target)])
+            {
+                assert_eq!(u.owner, owner);
+                assert_eq!(reference::target(&g, u.revision).unwrap(), endpoint);
+            }
+        }
+        let row = s.next_log_probs().unwrap();
+        assert_eq!(s.replay_difference().unwrap(), None);
+        row
+    };
+    let a = run([0, 1], 0);
+    let b = run([0, 1], 2);
+    assert!(a[5] > a[9] && b[9] > b[5]);
+    assert!(a[5] > b[5] && b[9] > a[9]);
+    assert_eq!(a, run([1, 0], 0));
+    assert_eq!(b, run([1, 0], 2));
 }

@@ -306,3 +306,164 @@ above.
   log, and replay of a session with holders is equal, tested with at least two holders and a namesake. The posterior is a function of the graph, and it is recomputed on whatever graph holds the evidence.
 
 D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.
+
+## D4 review increment • resuming a directed binding
+
+For a slot transition still ambiguous at the sentence boundary, a pending
+mention identifies a missing input. It cannot say which writes can run. The
+transition now records each outstanding directed write as an Event on the
+same graph. The Event names the holder and target mentions, the observation
+Token, the slot class and the original tick. The pending edge on each
+unresolved mention still names the Sentence. Only the final write per
+holder and class in that transition can take effect.
+
+A logged MentionRepoint visits incident operations through the reverse
+index. Each checks both of its own inputs. Immediate and resumed writes
+read previously examined mentions through `slots::referents::recorded`.
+An ambiguous set waits. Each singleton must resolve through
+`identity::reference::target` to a current, eligible Entity. An ineligible
+endpoint refuses the operation even if its label and the number of
+candidates are unchanged. The effect pins the specific
+identity revisions through derived_from. The identity.use links identify
+the owners of those pins without importing predictions that happened to
+use the same Token. A missing pin or superseded revision excludes the use.
+The history API can still inspect the old version. Current walks check the
+head before following it.
+
+An unfinished operation, or one still responsible for the head, has demand.
+An independent successor ends demand at that holder. A repeated notification
+of an unchanged revision causes no further effect. For a live write a fresh
+identity revision, including an assignment to the same target, requires a
+fresh check and replacement when ready.
+
+A correction to a different holder is evaluated at the destination using
+the original observation tick. If the old effect still owns its head, a
+surviving witness takes over or the head is withdrawn. If a later version
+already superseded that effect, leave the successor and its history intact.
+A same-holder restatement or target-only edit cannot reactivate the
+superseded write. A covered peer may restate its original identity
+even after the writer moves. Inspect the writer's effect at the original
+holder in the same observation, class and tick. A superseded historical
+effect can establish that demand ended there. It cannot license a new
+write. Retirement and rejection still exclude an effect.
+The request may return to its own withdrawal at the original tick.
+A newer independent destination refuses the whole correction, including
+when its value equals the historical one. A correction cannot restate
+another operation's withdrawal.
+
+The regression `historical_redirect_uses_the_destination_at_the_original_tick`
+checks the same redirect before and after a later observation. At c4636e39
+a late redirect of the original writer silently omitted the destination
+write, although replay was exact. Inspect both slots and each effect's
+ordered uses. On conflict require unchanged graph, mutation revision,
+accounting and log.
+
+Inspect each Event through `slots::deferred::binding`. The `checks` list
+records triggering revisions. The `effects` and `withdrawals` lists name
+the versions written, in order within each list. The latest effect can
+itself be historical. Check eligibility before use. For this transition
+each readiness check and each version write costs one application and one
+work unit. Admission uses the session's physical allowances and the graph's
+node, edge and retention bounds. Failed edits do not commit work or advance
+the session log. There is no independent queue or polling at prediction.
+
+Run the open checks with
+
+```sh
+cargo test -p qlm-block --test compose_sections slot_identity_sets
+cargo test -p qlm-block --lib slots::deferred::tests
+```
+
+On 38134d9b, giving one Entity a dependency on an earlier, superseded
+revision caused the immediate write to refuse while the deferred operation
+succeeded. The graph-level test `stale_endpoint_is_refused_before_either_binding_write`
+now requires both to refuse for each role, with no new readiness record,
+effect or graph revision. It constructs the stale dependency explicitly.
+It measures neither the frequency of those inputs nor a learned handoff.
+
+Report distributions, directed versions and checks separately. This scope
+covers deferred slot requests and logged identity edits. It excludes
+cascading wakes (DB-23), arbitrary graph mutations and general learned
+dependency discovery. Engine owns this restriction until a chained binding
+can resume under a declared shared budget without another input Token.
+
+Admission includes ended requests. The reverse index first yields incident
+role edges without allocating a list. A fan-out above the edge allowance,
+node-read limit or scratch limit refuses before collecting any IDs.
+Reserve the bounded ID buffer, then count directed fields by borrowed
+iteration and reserve the history before testing liveness. Both roles can
+reach one operation. They occupy two entries before deduplication and cause
+at most one execution. An ended request contributes physical inspection
+cost and zero logical checks or applications. The follow-up test exercises
+17 ended records and a refusal one value below the 88-value bound.
+
+### Admission during a deferred binding
+
+The same eligibility walk handles an ordinary reference and a binding
+that resumes during a logged edit. During resume, reserve the endpoint
+and every traversed dependency link against the edit's remaining read
+allowance. A second use still requires inspecting the link. Only the
+first visit expands a node in that walk. Revision checks include the
+history of the owner. The peak bound includes the live request list,
+the current operation's fields, the walk's visited nodes and space for
+the identity history, seen set and current subset. The walk borrows
+edges in their original order. It can cancel before an endpoint,
+dependency or history entry. Ordinary committed and historical semantics
+remain unchanged.
+
+At zero remaining reads an attempted resume now refuses during dependency
+admission, before effect planning. Keep a one-short effect control in
+addition to this earlier refusal. The tests also check exact charging
+for a repeated source, two uses of the same history, scratch exhaustion
+and cancellation. This scope does not establish admission for unbounded
+chains, arbitrary raw graph edits or every ordinary read.
+
+### DB-23 exit test for independent design review
+
+This is an open requirement. At 38134d9b the logged mention edit takes
+one incidence snapshot and is the only production caller of
+`slots::deferred::resume`. Binding writes create slot versions. The
+waiting roles expect identity revisions. No existing effect of that
+writer can supply the missing identity of another operation. Two writes
+unblocked by the same edit test fan-out only.
+
+Use ordinary recorded operations and a frozen graph. Before the edit,
+requests A and B must both be live. A lacks one input. B lacks a
+specific directed dependency that only A's effect can supply. Record
+their role order, scope, producer, revision, endpoints and witnesses.
+Give an independent peer C its own dependency. Neither the initiating
+edit nor a shared lookup may furnish B's missing input.
+
+1. Resolve A's input once. Without another token, query, prediction or
+   edit, observe A's eligible effect, then B's check against that exact
+   effect and B's eligible output. Each executes once. A duplicate
+   notification on unchanged revisions produces no additional effect.
+2. Fork the ordinary log before the trigger. In the control prefix use
+   one legal earlier relationship intervention to withhold only A's
+   support for B. Verify the altered edge and B's missing dependency
+   before applying the identical initiating edit once to each fork.
+   No mutation within the wake, extra triggering edit, polling, manual
+   binding or special replay is allowed. Without a legal pre-trigger
+   intervention the gate stays unmeasured. B must remain pending even
+   with an equal-valued rival. C's eligibility,
+   directed history and output remain identical. Restore the edge on a
+   fresh replay and recover the positive trace. Verify the intervention
+   actually took effect. A refusal cannot be scored as a pending B.
+3. Repeat with a superseded A, a same-value new revision, a changed
+   endpoint and a request whose demand ended. Historical pins remain
+   inspectable. A live replacement cannot read a stale effect. A committed
+   dependency change refuses atomically. No ended request executes.
+4. Compare exact admission with one unit short on each controlling
+   physical limit. Cancel before and between checks and writes. Refusal
+   preserves graph and mutation revision, pending set, history, work and
+   log. Retry from that state must match uninterrupted execution. A cycle
+   with no available first effect cannot invent one or poll indefinitely.
+5. Reconstruct from ordinary transitions alone in two fresh processes,
+   including a cut while both requests wait. Compare the ordered checks,
+   execution counts, logical pins, effects, costs and remaining demand.
+   Compare prediction bits separately. Equal distributions alone cannot
+   satisfy the test.
+
+Engine requests independent review of the missing dependency semantics
+before implementing them. This contract authorises no new scheduler,
+state store, evidence policy, training or release. DB-23 stays open.

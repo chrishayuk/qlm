@@ -84,19 +84,4 @@ pub fn is_rejected(g: &Graph, n: NodeId) -> bool {
     (g.types.get(REJECTED)).is_some_and(|r| g.attr(n, r) == Some(&Value::Bool(true)))
 }
 
-/// Normalises log-scores in place to log-probabilities (−∞ stays −∞; all −∞ stays all −∞).
-pub(crate) fn normalise(xs: &mut [f64]) {
-    let z = qlm_wgraph::linalg::logsumexp(xs);
-    if z.is_finite() {
-        xs.iter_mut().for_each(|x| *x -= z);
-    }
-}
-
-/// The order ops are considered in: score descending, then index; −∞ (masked) omitted.
-pub(crate) fn by_score(scores: &[f64]) -> Vec<usize> {
-    let mut order: Vec<usize> = (0..scores.len())
-        .filter(|&i| scores[i] != f64::NEG_INFINITY)
-        .collect();
-    order.sort_by(|&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
-    order
-}
+pub(crate) use selection::normalise_masked as normalise;

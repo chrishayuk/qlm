@@ -1,7 +1,7 @@
 //! Local maximum likelihood for the last read of an immutable parent. No task labels.
 //! A position is measured before its observed id is added to the session graph.
 mod fitted;
-use super::native::{scalar, Progress};
+use super::native::{credit::Conditional, scalar, Progress};
 
 use super::{base::decimals, clauses::Text, corpus};
 use crate::clause_read::Origin;
@@ -234,11 +234,10 @@ impl Request {
     }
 }
 
-type Label = (Vec<f64>, Vec<f64>, usize);
 #[derive(Default)]
 struct Sample {
     positions: usize,
-    labels: Vec<Label>,
+    labels: Vec<Conditional>,
     /// The positions a fitted stage needs, in corpus order.
     points: Vec<fitted::Point>,
     // Sufficient statistics of local observed loss. Keep the reduction order within each population.
@@ -247,7 +246,7 @@ struct Sample {
 struct Population {
     share: f64,
     positions: usize,
-    labels: Vec<Label>,
+    labels: Vec<Conditional>,
     counts: Vec<usize>,
     loss: Vec<Vec<f64>>,
     points: Vec<fitted::Point>,
@@ -282,19 +281,6 @@ impl Population {
     }
 }
 
-fn likelihood(labels: &[Label], beta: f64) -> f64 {
-    let lse = |x: &[f64]| {
-        let m = x.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        m + x.iter().map(|v| (v - m).exp()).sum::<f64>().ln()
-    };
-    let mut total = 0.;
-    for (b, lw, t) in labels {
-        let scored: Vec<_> = b.iter().zip(lw).map(|(p, w)| p + beta * w).collect();
-        total += lse(b) + b[*t] + beta * lw[*t] - lse(&scored);
-    }
-    total / labels.len() as f64
-}
-
 fn choose(
     read: &mut SelectedRead,
     stage: &Stage,
@@ -311,7 +297,7 @@ fn choose(
             }
             let score = |beta| {
                 pops.iter()
-                    .map(|p| likelihood(&p.labels, beta) * p.share)
+                    .map(|p| Conditional::mean(&p.labels, beta) * p.share)
                     .sum::<f64>()
             };
             let beta =
@@ -346,7 +332,8 @@ fn choose(
             let counts = cells.counts();
             let (form, detail) = match form {
                 FitForm::Table => {
-                    let s = fitted::table(&cells, *minimum, *ridge, limit.0);
+                    let s = fitted::table(&cells, *minimum, *ridge, limit.0, cancel)
+                        .ok_or(Refusal::Cancelled)?;
                     let moved = s.iter().filter(|v| **v > 0.).count();
                     let detail = json!({"cells_moved": moved,
                         "objective": fitted::objective(&cells, *minimum, &s)});
@@ -370,7 +357,8 @@ fn choose(
                         }
                     })?;
                     // beside the table's objective on the same cells, so a comparator that did not move is visible
-                    let table = fitted::table(&cells, *minimum, *ridge, limit.0);
+                    let table = fitted::table(&cells, *minimum, *ridge, limit.0, cancel)
+                        .ok_or(Refusal::Cancelled)?;
                     let detail = json!({"iterations": l.iterations, "converged": l.converged,
                         "objective_with_ridge": l.objective,
                         "table_objective": fitted::objective(&cells, *minimum, &table)});
@@ -614,9 +602,8 @@ pub(crate) fn fit_recorded(
                                 .map_err(|_| Refusal::Budget("members"))?;
                             if matches!(request.stage, Stage::Redistribution { .. }) {
                                 if let Some(i) = found.iter().position(|f| f.0 == target) {
-                                    sample.labels.push((
-                                        found.iter().map(|e| row[e.0 as usize]).collect(),
-                                        found.iter().map(|e| e.1.ln()).collect(),
+                                    sample.labels.push(Conditional::new(
+                                        found.iter().map(|e| (row[e.0 as usize], e.1.ln())),
                                         i,
                                     ));
                                 }

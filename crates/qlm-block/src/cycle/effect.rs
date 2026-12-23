@@ -5,7 +5,7 @@
 //! holds (the initial one, or one an earlier step wrote) and records it in its operands, so replay is defined.
 
 use super::types::*;
-use super::{by_score, normalise, score_checked, Scored, Scorer};
+use super::{normalise, score_checked, Scored, Scorer, Selection};
 use super::{LimitError, TransformError};
 use crate::effects::{
     apply_versions_counted, state, Applied as Written, Bounds, EffectCapability, Refusal,
@@ -131,7 +131,7 @@ impl Transform for EffectTransform<'_> {
         let eligible = |i: usize| {
             self.effects[i].effect.arity <= entities.len() && scores[i] != f64::NEG_INFINITY
         };
-        let ranked = by_score(&scores);
+        let ranked = Selection::operations(&scores);
         let mut unexamined = 0;
         for (pos, &i) in ranked.iter().enumerate() {
             if taken >= b.effect.top_effects {

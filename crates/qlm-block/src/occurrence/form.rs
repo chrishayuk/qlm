@@ -3,7 +3,8 @@
 //! TEMPORARY EXCEPTION (owner: the engine owner). [`Rules`] is the searched link policy, whose 64-Token limit no
 //! language model's documents fit. [`Reuse`] has no evidence that follows a relation between words, so it does not
 //! replace it. Exit test: a read of this section that follows such relations passes the frozen WRRU cases at a
-//! language model's document length; then the rule form, its search and its Token mask are deleted.
+//! language model's document length; then delete the rule form and its search. DB-41 tracks this
+//! exit. The destination mask has already been removed.
 use super::reuse::{self, Reuse};
 use super::{invalid_policy, Change, Read as Rules, ReadError, Refusal};
 use crate::cycle::Operator;
@@ -89,7 +90,7 @@ impl Form {
     pub fn identities(&self, g: &Graph) -> Result<Vec<(NodeId, NodeId, bool)>, ReadError> {
         match self {
             Form::Rules(_) => Ok(vec![]),
-            Form::Reuse(r) => r.identities(g),
+            Form::Reuse(r) => super::witness::identities(g, r.width, r.max_tokens),
         }
     }
     pub(crate) fn edit(

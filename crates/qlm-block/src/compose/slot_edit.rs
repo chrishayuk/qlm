@@ -196,7 +196,7 @@ fn version(
 ) -> Result<Vec<GraphWrite>, SlotEditError> {
     let pins = Pins::default();
     let existing = on_graph(holder);
-    let at = restated(g, existing, class, new)?;
+    let (at, head) = restated(g, existing, class, new)?;
     SlotView::of(g)
         .plan_binding(
             holder.clone(),
@@ -206,7 +206,7 @@ fn version(
             Retain::Span {
                 max: max_versions as usize,
                 pins: &pins,
-                restate: true,
+                restate: head.as_slice(),
             },
             at,
         )
@@ -220,20 +220,23 @@ fn restated(
     holder: Option<NodeId>,
     class: u32,
     new: usize,
-) -> Result<BindingWrite, SlotEditError> {
+) -> Result<(BindingWrite, Option<NodeId>), SlotEditError> {
     let newest = match holder {
         Some(n) => (SlotView::of(g).chain(n, class))
             .map_err(SlotEditError::Version)?
             .first()
-            .map_or(0, |v| v.revision),
-        None => 0,
+            .copied(),
+        None => None,
     };
-    Ok(BindingWrite {
-        revision: clock(g)?.max(newest).max(1),
-        new,
-        observed_at: None,
-        provenance: provenance(),
-    })
+    Ok((
+        BindingWrite {
+            revision: clock(g)?.max(newest.map_or(0, |v| v.revision)).max(1),
+            new,
+            observed_at: None,
+            provenance: provenance(),
+        },
+        newest.map(|v| v.node),
+    ))
 }
 
 /// The writes that empty `holder`'s slot `class`: a new version that holds no value, restated at the memory's clock.
@@ -244,7 +247,7 @@ fn cleared(
     class: u32,
     new: usize,
 ) -> Result<Vec<GraphWrite>, SlotEditError> {
-    (SlotView::of(g).plan_clear(holder, class, restated(g, Some(holder), class, new)?))
+    (SlotView::of(g).plan_clear(holder, class, restated(g, Some(holder), class, new)?.0))
         .map_err(SlotEditError::Version)
 }
 

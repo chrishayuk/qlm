@@ -118,6 +118,7 @@ fn capability_json(c: &Invocable) -> Json {
 pub enum NumericConfigError {
     MissingCapability(qlm_program::capability::Id),
     NoLibrary,
+    MissingDerivationPolicy,
     Invalid(String),
 }
 
@@ -126,6 +127,9 @@ impl std::fmt::Display for NumericConfigError {
         match self {
             Self::MissingCapability(id) => {
                 write!(f, "capability {id} is not in the checkpoint's library")
+            }
+            Self::MissingDerivationPolicy => {
+                f.write_str("the numeric read needs a derivation policy")
             }
             Self::NoLibrary => f.write_str(
                 "numeric_read names capabilities, but the checkpoint has no capabilities section",

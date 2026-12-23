@@ -164,7 +164,11 @@ impl Graph {
 
     /// Whether any typed edge leaves or reaches node `n` (something on the graph was written from it or refers to it).
     pub fn is_referenced(&self, n: NodeId) -> bool {
-        !self.out_edges(n).is_empty() || self.state.incoming.get(&n).is_some_and(|v| !v.is_empty())
+        !self.out_edges(n).is_empty()
+            || self
+                .nodes
+                .get(n)
+                .is_some_and(|node| !node.incoming.is_empty())
     }
 
     /// The token that follows node `n` (`None` for the last token, a typed node, or an id not in the graph).

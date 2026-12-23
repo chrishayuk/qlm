@@ -117,7 +117,7 @@ def slots_session(bc):
                        "pronouns": [], "label": None, "question": None, "max_versions": 4,
                        "identity": {"lexical": "1", "introduced": "1", "introduced_beside": "0", "max_candidates": 1, "max_assignments": 1}}]}
     comp = T.Composition(cfg, v1, slot_of=slot_of, slot_value=value, slot_addressable=addressable, slot_tables=tables)
-    return Session(bc, comp, 200, None)
+    return Session(bc, comp, 200)
 
 
 def part3():

@@ -3,7 +3,7 @@
 use super::condition::predicates_valid;
 use super::{Conditions, Predicate, ReadError, Real, Weighted};
 use crate::clause_read::Origin;
-use crate::cycle::selection::log_linear;
+use crate::cycle::selection::{ReadProposal, Reduction, Scale, Selection};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -130,11 +130,11 @@ impl Contribution {
         {
             return Err("invalid evidence or contribution".into());
         }
-        if self.weight == 0. || found.is_empty() {
-            return Ok(base.to_vec());
-        }
         let terms = found.iter().map(|&(id, w)| (id as usize, w));
-        log_linear(base.to_vec(), 1., self.weight, terms, |_, _| {})
+        let proposal =
+            ReadProposal::ordered(self.weight, terms, Scale::Gate).map_err(ReadError::Selection)?;
+        Selection::POSITIVE
+            .scores(base.to_vec(), 1., proposal, Reduction::LogScore, |_, _| {})
             .ok_or(ReadError::Invalid("global normalization"))
     }
 }

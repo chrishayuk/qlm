@@ -19,7 +19,7 @@
 //! Reference: `q-lm-arch/v6/ngram.py` (`_MixSession.next_log_probs`: the "loglin" branch and the
 //! gated linear branch).
 
-use crate::cycle::selection::Reduction;
+use crate::cycle::selection::{ReadProposal, Reduction, Scale, Selection};
 use qlm_wgraph::Graph;
 
 /// Which of the token ids `0..n` are on `g`'s Token nodes (every pushed token, of any origin, the opening and END
@@ -88,7 +88,15 @@ pub(crate) fn log_linear_recorded(
         .iter()
         .enumerate()
         .map(|(i, p)| (i, log_term(*p, floor)));
-    crate::cycle::selection::log_linear(base_lp.to_vec(), k_base, w, terms, record)
+    let proposal = ReadProposal::ordered(w, terms, Scale::Gate).map_err(|e| e.to_string())?;
+    Selection::FULL
+        .scores(
+            base_lp.to_vec(),
+            k_base,
+            proposal,
+            Reduction::LogScore,
+            record,
+        )
         .ok_or_else(|| "the log-linear mixture has no mass".into())
 }
 
@@ -101,11 +109,17 @@ pub fn linear(base_lp: &[f64], other_p: &[f64], lam: f64, floor: f64) -> Result<
     }
     let a0 = (-lam).ln_1p();
     let b0 = lam.ln();
-    Ok(base_lp
+    // Flooring only the second distribution can increase total mass.
+    // Preserve it here, just as the checkpoint's linear rule specifies.
+    let mut row: Vec<_> = base_lp.iter().map(|&l| a0 + l).collect();
+    let terms = other_p
         .iter()
-        .zip(other_p)
-        .map(|(&l, &p)| log_add_exp(a0 + l, b0 + p.max(floor).ln()))
-        .collect())
+        .enumerate()
+        .map(|(i, &p)| (i, b0 + p.max(floor).ln()));
+    Reduction::LogMass
+        .accumulate(&mut row, terms, |_, _| {})
+        .expect("checked row lengths");
+    Ok(row)
 }
 
 /// log(e^a + e^b), as numpy's logaddexp.
@@ -296,6 +310,10 @@ impl MaskTerm {
         Ok(())
     }
 
+    pub(crate) fn active(&self, seen: &[bool]) -> bool {
+        self.after_end.is_none_or(|e| seen[e as usize])
+    }
+
     /// The term applied to `lp` given the tokens seen so far (`seen[t]`; as long as the mask).
     pub fn apply(&self, lp: &[f64], seen: &[bool]) -> Result<Vec<f64>, String> {
         if lp.len() != self.mask.len() || seen.len() != self.mask.len() {
@@ -306,9 +324,6 @@ impl MaskTerm {
                 seen.len()
             ));
         }
-        if self.after_end.is_some_and(|e| !seen[e as usize]) {
-            return Ok(lp.to_vec());
-        }
         let terms = self
             .mask
             .iter()
@@ -317,8 +332,16 @@ impl MaskTerm {
             .filter_map(|(i, (&active, &known))| {
                 active.then_some((i, if known { self.g_seen } else { self.g_unseen }))
             });
-        crate::cycle::selection::log_linear(lp.to_vec(), 1., 1., terms, |_, _| {})
-            .ok_or_else(|| "the mask term left no mass".into())
+        let gate = f64::from(u8::from(self.active(seen)));
+        let proposal =
+            ReadProposal::ordered(gate, terms, Scale::Gate).map_err(|e| e.to_string())?;
+        // An open all-false mask still normalises the parent.
+        Selection {
+            empty: crate::cycle::selection::Empty::Scale,
+            ..Selection::POSITIVE
+        }
+        .scores(lp.to_vec(), 1., proposal, Reduction::LogScore, |_, _| {})
+        .ok_or_else(|| "the mask term left no mass".into())
     }
 }
 

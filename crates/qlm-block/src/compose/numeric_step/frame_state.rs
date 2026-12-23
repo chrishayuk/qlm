@@ -412,14 +412,8 @@ impl NumericStep {
                         e => format!("the quantity mentions: {e}"),
                     })?
                     .into_iter()
-                    .zip(&identities)
-                    .map(|(n, held)| {
-                        Some(Binding {
-                            mention: n,
-                            operand: operand(n, held),
-                        })
-                    })
-                    .collect();
+                    .map(|n| binding(g, n).map(Some))
+                    .collect::<Result<_, _>>()?;
             let seg = &mut f.segments[si];
             seg.source = Source::Graph;
             seg.nodes = written;
@@ -487,25 +481,7 @@ impl NumericStep {
                 if let Some(cause) = crate::slots::not_current(g, m) {
                     return Err(FrameRefusal::NotCurrent { mention: m, cause }.into());
                 }
-                // only an eligible Result is an operand: one computed from a version an edit has since superseded is
-                // history (plan #218, C6). With none current the mention stands for its own observed value.
-                let mut held: Vec<(NodeId, f64)> = Vec::new();
-                for c in identity::candidates(g, m).map_err(|x| x.to_string())? {
-                    if crate::cycle::selection::is_eligible(g, c.node)
-                        .map_err(FrameRefusal::from)?
-                    {
-                        held.push((c.node, c.weight));
-                    }
-                }
-                // an unresolved identity is a set of equal-valued witnesses of the mention's own value
-                if held.len() > 1
-                    && held
-                        .iter()
-                        .any(|r| g.attr(r.0, qt.value) != g.attr(m, qt.value))
-                {
-                    return Err("a mention whose identities differ in value from it".into());
-                }
-                let node = operand(m, &held);
+                let node = binding(g, m)?.operand;
                 let value = g
                     .attr(node, qt.value)
                     .cloned()
@@ -666,11 +642,34 @@ fn write_segment(
     Ok(applied.nodes.iter().map(|&(_, n)| n).collect())
 }
 
-fn operand(mention: NodeId, held: &[(NodeId, f64)]) -> NodeId {
-    match held {
-        [(one, _)] => *one,
-        _ => mention,
+/// Freshly written and reconstructed mentions both use the same retained
+/// graph revision. Equal alternatives remain a mention, never a tie break.
+fn binding(g: &Graph, mention: NodeId) -> Result<Binding, String> {
+    let mut operand = mention;
+    if let Some(pin) = identity::revision(g, mention).map_err(|e| e.to_string())? {
+        let set = identity::revision_candidates(g, mention, pin).map_err(|e| e.to_string())?;
+        if set.len() == 1 {
+            operand = identity::reference::target(g, pin)
+                .map_err(|e| format!("identity demand {e:?}"))?;
+        } else {
+            let qt = QuantityTypes::lookup(g).ok_or("mentions without quantity types")?;
+            // Eligibility cannot resolve an identity set. In particular,
+            // losing the last alternative must not turn a derived value
+            // into an independent observation.
+            for c in set {
+                if !crate::cycle::selection::is_eligible(g, c.node).map_err(|e| e.to_string())? {
+                    return Err(format!(
+                        "ineligible identity {} for mention {mention}",
+                        c.node
+                    ));
+                }
+                if g.attr(c.node, qt.value) != g.attr(mention, qt.value) {
+                    return Err("a mention whose identities differ in value from it".into());
+                }
+            }
+        }
     }
+    Ok(Binding { mention, operand })
 }
 
 #[cfg(test)]

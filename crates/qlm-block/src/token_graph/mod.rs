@@ -615,18 +615,96 @@ impl TokenGraph {
     /// its rows. Refused (nothing written) beyond the token or dense budgets, or inside an open
     /// region.
     pub fn push(&mut self, m: &Model, tok: usize) -> Result<NodeId, StateError> {
+        Ok(self.append(m, tok)?.without_text())
+    }
+
+    pub(crate) fn append(&mut self, m: &Model, tok: usize) -> Result<Appended, StateError> {
         self.check_token()?;
-        let mut g = self.graph.borrow_mut();
-        let previous = g.current();
-        g.add(tok as Token);
-        let n = g.current().expect("just added");
-        self.write_rows(&mut g, m, n, tok);
-        // check_token reserved both structural edges before any mutation.
-        crate::cycle::write_sequence(&mut g, n, previous, Some((self.sentence, self.len)))
-            .expect("preflighted sequence writes");
+        let node = push(&self.graph, tok, Some((self.sentence, self.len)), |g, n| {
+            self.write_rows(g, m, n, tok)
+        });
         self.len += 1;
         self.tokens += 1;
-        Ok(n)
+        Ok(node)
+    }
+}
+
+/// A single in-flight append. Only the enclosing push has the text
+/// policy. Finish it after the story has written origin and END, so a
+/// new Form never moves a sentence node or its provenance on replay.
+#[must_use]
+pub(crate) struct Appended {
+    graph: SharedGraph,
+    node: NodeId,
+}
+
+impl Appended {
+    pub(crate) fn node(&self) -> NodeId {
+        self.node
+    }
+
+    pub(crate) fn finish(
+        self,
+        text: Option<(
+            &crate::lexical::Lexicon,
+            Option<&str>,
+            crate::lexical::FormLimits,
+        )>,
+    ) -> Result<NodeId, String> {
+        use crate::lexical::{self, FormlessCause};
+        let mut g = self.graph.borrow_mut();
+        let token = self.node;
+        let writes = match text {
+            None => lexical::formless_writes(token, FormlessCause::NoTextPolicy),
+            Some((lexicon, surface, limits)) => {
+                let id = g
+                    .token(token)
+                    .and_then(|i| u32::try_from(i).ok())
+                    .ok_or("missing lexical token")?;
+                let identity = match surface {
+                    Some(word) => lexicon.of_surface(word),
+                    None => lexicon.of_id(id),
+                };
+                match identity {
+                    Ok(i) => lexical::occurrence_writes(&g, token, &i, limits)
+                        .map_err(|e| e.to_string())?,
+                    Err(e) => lexical::formless_writes(
+                        token,
+                        FormlessCause::try_from(e).map_err(|fault| fault.to_string())?,
+                    ),
+                }
+            }
+        };
+        crate::cycle::write_occurrence_lists(&mut g, &[writes]).map_err(|e| e.to_string())?;
+        Ok(token)
+    }
+
+    // A scalar attribute on the newly appended token needs no node,
+    // edge or dense reservation. The enclosing push preflighted scope.
+    pub(crate) fn without_text(self) -> NodeId {
+        self.finish(None).expect("preflighted Token attribute")
+    }
+}
+
+/// The only Token append. Block and document preflight their respective
+/// cursors and budgets. The optional membership carries the sentence
+/// position. Row writes must precede sequence edges.
+pub(crate) fn push(
+    graph: &SharedGraph,
+    tok: usize,
+    membership: Option<(NodeId, usize)>,
+    rows: impl FnOnce(&mut Graph, NodeId),
+) -> Appended {
+    let mut g = graph.borrow_mut();
+    let previous = g.current();
+    g.add(tok as Token);
+    let node = g.current().expect("just added");
+    rows(&mut g, node);
+    crate::cycle::write_sequence(&mut g, node, previous, membership)
+        .expect("preflighted sequence writes");
+    Appended {
+        graph: graph.clone(),
+        node,
     }
 }
 

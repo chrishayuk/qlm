@@ -158,9 +158,26 @@ slot boost, a slot stage without rules, no open vocabulary).
 The numeric read's derivations are scored by the checkpoint's policy. The `read_policy` section
 stores its parameters and a description. With a `read_templates` section the engine computes the
 policy itself (`quantity::scorer`): the templates say which facts of a derivation make a feature,
-and the checkpoint needs no code. Without one the policy is registered by name from Python
-(`qlm.transitional.register_read_policy(name, factory)`), and `Model.session()` refuses to start
-without it.
+and the checkpoint needs no code. Without templates, an otherwise readable
+legacy numeric section remains available for inspection. Both Python session
+constructors refuse to start that read. Supply a checkpoint with native templates.
+The `read_policy=` callback argument and registration API have been removed.
+Pass `admission` and `allowance` by keyword. No callback can change the meaning
+of a checkpoint during reconstruction.
+
+For a local parity check use an existing template-bearing format 1 or 2
+migration fixture and a fresh scratch directory. Compile
+`bench/compose/without_templates.rs` against the matching release
+`qlm_format` library. Run it with the source checkpoint and a new output path.
+It verifies that the negative fixture retains the array and vocabulary manifest.
+Run `python python/tests/native_session_policy.py QLM NEGATIVE SOURCE` with
+the extension and CLI from the same source. This checks rejection, all finite
+log-probability bits, exactly the same masked positions, greedy IDs and replay.
+The Rust comparison override `Composition::session_with` is restricted to
+the crate's test feature. `ComposedSession::with_numeric` is internal.
+Use `Composition::try_session` with the model's own scorer. It reports
+`NumericConfigError::MissingDerivationPolicy` for a policy without templates.
+Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
 
 ## Using them
 
@@ -203,14 +220,37 @@ without it.
   read and the interaction block) is in its model sections, so `qlm.load` of the written
   checkpoint runs the base model with no research files; its 19-file dependency manifest records
   everything it was made from.
-- **nr7-em, complete.** `make sections-nr7` writes the whole nr7-em: the model sections, its
-  composition (with the slot rules and the exact prefix), the numeric read and the numop policy's
-  parameters (θ, W and the word tables its features read), with a dependency manifest that
-  includes nr7-em's and ov-st-mix4em's FROZEN.sha256 manifests and every file they list.
-  `make parity-checkpoint` runs it from the checkpoint alone against the research-built
-  composition (bit-identical distributions), then again under `python -I` in a sandbox where the
-  research layer is unreadable except the registered policy module and the code it runs.
+- **nr7-em reference parity.** The frozen 040e2a43 model predates slot
+  limits, identity declarations and templates. Keep it unchanged. The
+  Rust example [nr7_fixture](../bench/compose/nr7_fixture.rs) verifies the
+  parent IDs and the SHA-256 of the archived R17 template declaration.
+  It writes a policy-only negative control (ab75cba8), a native fixture
+  (d6a69d3d), and a separate reference (97cd2d6f). The first two retain
+  all 91 original arrays and vocabulary. The last uses the independently
+  archived templates and four matching read-policy arrays of 5e915588.
+  Six of that archive's other arrays differ, so the reference runs its
+  stages over the independently loaded research base. The candidate uses
+  its own base. The separate nr7 research test compares to lamdev directly.
 
+Run these commands with a new output directory. The archive input is the
+engine-readiness-2026-12-12 directory containing both r17/templates.json
+and selfcontained-15facb9/ckpt. The qualification harness uses the same
+Rust example and accepts QUALIFY_NR7_ARCHIVE for this directory.
+
+```sh
+make sections-nr7 ARCH="$QLM_ARCH" NR7_ARCHIVE="$archive" NR7_OUT="$out"
+make parity-checkpoint ARCH="$QLM_ARCH" NR7_OUT="$out"
+QLM_NR7_NATIVE="$out/native" QEXP_LOG=- .venv/bin/python python/tests/test_compose_nr7.py
+```
+
+All three fixtures declare one lexical Entity per word and 64 versions.
+A separate 16-version diagnostic (746981a0) refused TinyStories with
+`slot version budget 16 exhausted: every occurrence of 440/31 is required`.
+The 64-version panel starts from scratch at the same limit in both arms.
+There is no runtime retry, hidden default or equivalence claim at 16.
+Score historical IDs even when the current text layer rejects the raw
+string. Check exact IDs for representable text and report the refusals.
+The isolated process must run without reading any research source.
 
 The span copy section (`span_copy`, `span-copy/1`) was retired on 14 Dec 2026: no checkpoint used it, and an engine
 from then on refuses it as an unknown feature. The last engine that reads it is tagged `archive/span-copy-2026-12-14`.

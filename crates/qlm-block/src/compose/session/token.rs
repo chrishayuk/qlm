@@ -2,7 +2,6 @@
 //! own writers link it to.
 
 use super::ComposedSession;
-use crate::lexical::{self, FormlessCause};
 use crate::model::Model;
 use qlm_wgraph::Mode;
 use std::ops::Deref;
@@ -17,29 +16,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         origin: Option<Mode>,
         surface: Option<&str>,
     ) -> Result<(), String> {
-        match origin {
-            None => self.base.push_unscored(id as usize),
-            Some(m) => self.base.push_unscored_from(id as usize, m),
-        }
-        .map_err(|e| e.to_string())?;
+        let node = self
+            .base
+            .append_unscored(id as usize, origin)
+            .map_err(|e| e.to_string())?
+            .ok_or("a pushed word has no Token node")?;
         self.doc.push(id)?;
-        let mut g = self.doc.graph_mut();
-        let token = (g.current()).ok_or("a pushed word has no Token node")?;
-        let lexicon = &self.recipe.lexicon;
-        let identity = match surface {
-            Some(word) => lexicon.of_surface(word),
-            None => lexicon.of_id(id),
-        };
-        let form = match identity {
-            Ok(i) => lexical::occurrence_writes(&g, token, &i, self.recipe.form_limits)
-                .map_err(|e| e.to_string())?,
-            // no edge, and the cause on the Token; a word the text policy cannot have produced is refused
-            Err(e) => {
-                let cause = FormlessCause::try_from(e).map_err(|fault| fault.to_string())?;
-                lexical::formless_writes(token, cause)
-            }
-        };
-        crate::cycle::write_occurrence_lists(&mut g, &[form]).map_err(|e| e.to_string())?;
+        node.finish(Some((
+            &self.recipe.lexicon,
+            surface,
+            self.recipe.form_limits,
+        )))?;
         Ok(())
     }
 }
