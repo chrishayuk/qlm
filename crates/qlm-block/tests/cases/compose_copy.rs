@@ -932,3 +932,89 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
     assert_eq!(inspect(&mut s), before);
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+#[test]
+fn authority_copy_evidence_has_exactly_one_declared_source() {
+    use qlm_block::sections::StepPlace;
+    let m = model();
+    let source = composition(&m, params(&m, 6.0));
+    let section = source.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let mut accepted = vec![];
+    for change in [
+        "absent",
+        "ambiguous",
+        "shadow",
+        "unused",
+        "wrong",
+        "feature",
+    ] {
+        let mut edited = section.clone();
+        let step = &mut edited.steps[0];
+        match change {
+            "absent" => step.reads.clear(),
+            "feature" => {
+                step.reads.clear();
+                let qlm_block::sections::StepRead::Copy(p) = &mut step.read else {
+                    unreachable!()
+                };
+                Arc::make_mut(p).evidence_row = "block.x".into();
+            }
+            "ambiguous" => step.reads.push((StepPlace::Base, step.reads[0].1.clone())),
+            "shadow" => step.reads.push((StepPlace::Base, step.from.clone())),
+            "unused" => step.reads.push((StepPlace::Base, "unused".into())),
+            _ => step.reads[0].1 = "wrong".into(),
+        }
+        assert!(
+            edited.check().is_err(),
+            "{change} should refuse before writing"
+        );
+        if Composition::from_sections(edited, &vocab(&m)).is_ok() {
+            accepted.push(change);
+        }
+    }
+    assert!(accepted.is_empty(), "ignored dependencies {accepted:?}");
+}
+
+#[test]
+fn authority_repoint_only_the_copy_input_and_replay_the_effect() {
+    use qlm_block::sections::StepPlace;
+    let m = model();
+    let original = composition(&m, params(&m, 6.0));
+    let mut section = original.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let run = |section: Sections| {
+        let c = Composition::from_sections(section, &vocab(&m)).unwrap();
+        let mut s = session(&c, &m);
+        let mut observations = vec![];
+        for (t, origin) in pushes(&m) {
+            let source = s.position_row("prediction/below").unwrap().unwrap();
+            let lp = s.next_log_probs().unwrap();
+            s.push_from(t, origin).unwrap();
+            observations.push((source, lp, held(&s).2));
+        }
+        observations
+    };
+    let baseline = run(section.clone());
+    let old = std::mem::replace(&mut section.steps[0].reads[0].0, StepPlace::Base);
+    let edited = run(section.clone());
+    let changes = (0..3)
+        .map(|i| {
+            baseline
+                .iter()
+                .zip(&edited)
+                .filter(|(x, y)| match i {
+                    0 => x.0 != y.0,
+                    1 => x.1 != y.1,
+                    _ => x.2 != y.2,
+                })
+                .count()
+        })
+        .collect::<Vec<_>>();
+    eprintln!(
+        "copy intervention over {} positions (source, prediction, running) {changes:?}",
+        baseline.len()
+    );
+    assert_eq!(changes, [18, 15, 15]);
+    assert_eq!(edited, run(section.clone()));
+    section.steps[0].reads[0].0 = old;
+    assert_eq!(baseline, run(section));
+}

@@ -405,7 +405,26 @@ impl Sections {
                 }
             }
         }
+        if let Err(why) = steps::bindings(
+            self.steps
+                .iter()
+                .map(|s| (s.from.as_str(), s.to.as_str(), s.reads.as_slice())),
+        ) {
+            return bad(why);
+        }
         for step in &self.steps {
+            let inputs = match &step.read {
+                StepRead::Copy(p) => {
+                    steps::check_inputs(&step.name, &step.reads, p.position_inputs())
+                }
+                StepRead::Evidence(p) => {
+                    steps::check_inputs(&step.name, &step.reads, p.position_inputs())
+                }
+            };
+            if let Err(why) = inputs {
+                return bad(why);
+            }
+
             // a step follows the base model or a stage the composition lists below the open vocabulary
             let below = |at: &StepPlace| match at {
                 StepPlace::Stage(a) => (self.composition.iter())

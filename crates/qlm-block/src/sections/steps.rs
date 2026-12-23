@@ -86,6 +86,72 @@ pub struct StepSection {
     pub read: StepRead,
 }
 
+/// A position name has one producer, even when several operators
+/// consume it. Check both the wire representation and in-memory orders.
+pub(crate) fn bindings<'a, T: PartialEq + 'a>(
+    steps: impl Iterator<Item = (&'a str, &'a str, &'a [(T, String)])> + Clone,
+) -> std::result::Result<std::collections::BTreeMap<&'a str, &'a T>, String> {
+    let mut aliases = std::collections::BTreeMap::new();
+    for (_, _, reads) in steps.clone() {
+        let mut local = std::collections::BTreeSet::new();
+        for (source, alias) in reads {
+            if alias.is_empty()
+                || alias.starts_with(crate::token_graph::BLOCK_PREFIX)
+                || !local.insert(alias)
+                || aliases
+                    .insert(alias.as_str(), source)
+                    .is_some_and(|old| old != source)
+            {
+                return Err(format!("invalid or ambiguous distribution input {alias:?}"));
+            }
+        }
+    }
+    for (from, to, _) in steps {
+        for row in [from, to] {
+            if aliases.contains_key(row) {
+                return Err(format!("retained input shadows chain row {row:?}"));
+            }
+        }
+    }
+    Ok(aliases)
+}
+
+/// Match each consumer to its own declarations. Aliases from another
+/// step that happens to share its position do not satisfy its inputs.
+pub(crate) fn check_inputs<'a, T>(
+    name: &str,
+    reads: &[(T, String)],
+    required: impl Iterator<Item = &'a str>,
+) -> std::result::Result<(), String> {
+    let mut needed: std::collections::BTreeSet<_> = required.collect();
+    for (_, alias) in reads {
+        if !needed.remove(alias.as_str()) {
+            return Err(format!("step {name:?}: unused distribution {alias:?}"));
+        }
+    }
+    if let Some(input) = needed.first() {
+        return Err(format!("step {name:?}: no declared source for {input:?}"));
+    }
+    Ok(())
+}
+
+impl crate::copy_read::CopyParams {
+    pub(crate) fn position_inputs(&self) -> impl Iterator<Item = &str> {
+        // The evidence must always be a distribution, never a block feature.
+        std::iter::once(self.state_row.as_str())
+            .filter(|r| !r.starts_with(crate::token_graph::BLOCK_PREFIX))
+            .chain(std::iter::once(self.evidence_row.as_str()))
+    }
+}
+
+impl EvidenceParams {
+    pub(crate) fn position_inputs(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.state.leading.as_str())
+            .chain(self.state.groups.iter().map(|g| g.row.as_str()))
+            .filter(|r| !r.starts_with(crate::token_graph::BLOCK_PREFIX))
+    }
+}
+
 /// The fields every step has, as JSON (`reads` only when there are any: older sections stay byte-identical).
 fn common(s: &StepSection, operator: &str, read: Value) -> Value {
     let mut v = json!({
