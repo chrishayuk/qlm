@@ -8,9 +8,9 @@ use qlm_alu::{NodeId as Ref, Value};
 pub const MATCH: &str = "occurrence.match";
 const ACTIVE: &str = "occurrence.anchor";
 const DEPTH: &str = "occurrence.depth";
-const FORM: &str = "occurrence.source";
+const SOURCE_PIN: &str = "occurrence.source";
 const END: &str = "occurrence.end";
-pub const FIELDS: [&str; 5] = [MATCH, ACTIVE, DEPTH, FORM, END];
+pub const FIELDS: [&str; 5] = [MATCH, ACTIVE, DEPTH, SOURCE_PIN, END];
 
 #[derive(Clone, Copy, Debug)]
 pub struct Demand {
@@ -44,7 +44,7 @@ impl Graph {
         let Some(anchor) = row.order.last().map(|o| o.token) else {
             return Ok(row);
         };
-        let [Some(rel), Some(active), Some(depth), Some(form), Some(end)] =
+        let [Some(rel), Some(active), Some(depth), Some(source_pin), Some(end)] =
             FIELDS.map(|name| self.types.get(name))
         else {
             return Ok(row);
@@ -65,7 +65,7 @@ impl Graph {
         for (i, o) in row.order.iter().enumerate() {
             let invalid = StateError::Malformed("incomplete occurrence relation");
             let e = links.next().ok_or_else(|| invalid.clone())?;
-            let mut pins = self.relation_edges(o.token, form);
+            let mut pins = self.relation_edges(o.token, source_pin);
             let pin = pins.next().ok_or_else(|| invalid.clone())?;
             if pins.next().is_some() || pin.qualifier.is_some() {
                 return Err(invalid);
@@ -121,7 +121,7 @@ impl Graph {
             _ => return Err(StateError::Malformed("occurrence anchor")),
         };
         let prior = self.types.get(MATCH);
-        let pin = self.types.get(FORM);
+        let pin = self.types.get(SOURCE_PIN);
         let limit = self.scope_budgets()?.max_edges;
         for o in &row.order {
             self.writable(o.token)?;
@@ -157,19 +157,19 @@ impl Graph {
                 prior.ok_or(StateError::Malformed("missing occurrence relation"))?,
             )?;
         }
-        let [rel, active, depth, form, end] = FIELDS.map(|name| self.types.id(name));
+        let [rel, active, depth, source_pin, end] = FIELDS.map(|name| self.types.id(name));
         self.put_attr(root, active, Value::Ref(Ref::from_index(anchor)))?;
         self.put_attr(root, depth, Value::int(row.depth))?;
         // Install all source pins first, including the anchor's. Otherwise
         // a rebuilt relation would move its own pin among the match edges.
         for (&o, s) in row.order.iter().zip(&row.spans) {
             let dst = source(o);
-            let previous = self.relation_edges(o.token, form).next().copied();
+            let previous = self.relation_edges(o.token, source_pin).next().copied();
             let weight = s.forms as f64;
             match previous {
-                None => self.append_edge(o.token, form, dst, weight, None)?,
+                None => self.append_edge(o.token, source_pin, dst, weight, None)?,
                 Some(p) if p.dst != dst || p.weight != weight => {
-                    self.revise_edge(o.token, form, |e| {
+                    self.revise_edge(o.token, source_pin, |e| {
                         e.dst = dst;
                         e.weight = weight;
                     })?
@@ -311,7 +311,7 @@ mod tests {
             }
         }
         let last = g.token_nodes()[1023];
-        let rel = g.types.get(FORM).unwrap();
+        let rel = g.types.get(SOURCE_PIN).unwrap();
         let denied = StateError::Malformed("derived occurrence field");
         let matched = g.types.get(MATCH).unwrap();
         let active = g.types.get(ACTIVE).unwrap();
