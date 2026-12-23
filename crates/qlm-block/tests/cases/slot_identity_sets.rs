@@ -1125,35 +1125,188 @@ fn a_duplicate_cannot_revive_a_slot_replaced_in_a_later_span() {
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let end = m.end() as u32;
-    for i in [2, 3] {
-        let mut s = pushed(&c, &m, &[20, 7, 17, 9, end, 20, 7, 17, 17, end]);
-        let (mention, to) = {
-            let g = s.document().graph();
-            (
-                last_span(&g, end)[i],
-                candidates(&g, g.token_nodes()[3]).unwrap()[0].node,
-            )
-        };
-        for word in [20, 37, 17, end] {
-            s.push(word).unwrap();
+    for size in 2..=4 {
+        let mut words = vec![20, 7, 17, 9, end, 20, 7];
+        words.extend(vec![17; size]);
+        words.push(end);
+        for moved in 0..size {
+            for stayed in (0..size).filter(|&i| i != moved) {
+                for move_first in [false, true] {
+                    let mut s = pushed(&c, &m, &words);
+                    let (writer, peer, original, destination) = {
+                        let g = s.document().graph();
+                        let span = last_span(&g, end);
+                        let peer = span[2 + stayed];
+                        (
+                            span[2 + moved],
+                            peer,
+                            candidates(&g, peer).unwrap()[0].node,
+                            candidates(&g, g.token_nodes()[3]).unwrap()[0].node,
+                        )
+                    };
+                    for word in [20, 37, 17, end] {
+                        s.push(word).unwrap();
+                    }
+                    s.apply_graph_edit(SlotSet {
+                        key: 17,
+                        class: 1,
+                        value: 13,
+                    })
+                    .unwrap();
+                    let mut redirected = false;
+                    for moving in [move_first, !move_first] {
+                        let before = requests(&s);
+                        let cost = s.step_costs();
+                        let (mention, to) = if moving {
+                            (writer, destination)
+                        } else {
+                            (peer, original)
+                        };
+                        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+                        redirected |= moving;
+                        if !moving {
+                            assert_eq!(s.step_costs().applications, cost.applications);
+                            assert_eq!(s.step_costs().work, cost.work);
+                        }
+                        let after = requests(&s);
+                        assert_eq!(before.len(), after.len());
+                        for (old, new) in before.iter().zip(after) {
+                            if moving && old.holder == writer {
+                                assert_eq!(new.effects.len(), old.effects.len() + 1);
+                                assert_eq!(new.withdrawals, old.withdrawals);
+                            } else {
+                                assert_eq!(*old, new);
+                            }
+                        }
+                        let state = |key| {
+                            SlotView::of(&s.document().graph())
+                                .slots(key)
+                                .unwrap()
+                                .and_then(|slots| slots.get(&1).map(|v| (v.value, v.time)))
+                        };
+                        assert_eq!(state(17), Some((13, 3)));
+                        assert_eq!(state(9), redirected.then_some((7, 2)));
+                        assert_eq!(s.replay_difference().unwrap(), None);
+                    }
+                }
+            }
         }
-        s.apply_graph_edit(SlotSet {
-            key: 17,
-            class: 1,
-            value: 13,
-        })
-        .unwrap();
-        let before = requests(&s);
-        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
-        let slots = SlotView::of(&s.document().graph())
-            .slots(17)
-            .unwrap()
-            .unwrap();
-        assert_eq!((slots[&1].value, slots[&1].time), (13, 3));
-        if i == 3 {
-            assert_eq!(requests(&s), before);
+    }
+}
+
+#[test]
+fn historical_redirect_uses_the_destination_at_the_original_tick() {
+    use qlm_block::compose::edit_request::{
+        GraphEditError,
+        GraphEditRequest::{MentionRepoint, SlotSet},
+    };
+    use qlm_block::compose::slot_edit::SlotEditError;
+    use qlm_block::cycle::{
+        identity::{reference, revision},
+        selection::is_eligible,
+    };
+    use qlm_block::slots::{SlotView, SlotWriteError};
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    for moved in [2, 3] {
+        for overwrite in [7, 13] {
+            for (early, conflict) in [(true, false), (false, false), (false, true)] {
+                let mut s = pushed(&c, &m, &[20, 7, 17, 9, end, 20, 7, 17, 17, end]);
+                let (mention, to) = {
+                    let g = s.document().graph();
+                    (
+                        last_span(&g, end)[moved],
+                        candidates(&g, g.token_nodes()[3]).unwrap()[0].node,
+                    )
+                };
+                let op = |s: &Session| {
+                    requests(s)
+                        .into_iter()
+                        .find(|r| r.holder == mention)
+                        .unwrap()
+                };
+                let before = op(&s);
+                let class = before.class;
+                let prior = before
+                    .effect
+                    .map(|v| reference::uses(&s.document().graph(), v).unwrap());
+                let edit = || MentionRepoint { mention, to };
+                if early {
+                    s.apply_graph_edit(edit()).unwrap();
+                }
+                for word in [20, 37, 17, end] {
+                    s.push(word).unwrap();
+                }
+                s.apply_graph_edit(SlotSet {
+                    key: 17,
+                    class,
+                    value: overwrite,
+                })
+                .unwrap();
+                if conflict {
+                    s.apply_graph_edit(SlotSet {
+                        key: 9,
+                        class,
+                        value: overwrite,
+                    })
+                    .unwrap();
+                }
+                let fact = |s: &Session, k| {
+                    let f = SlotView::of(&s.document().graph())
+                        .slots(k)
+                        .unwrap()
+                        .unwrap()[&class];
+                    (f.value, f.time)
+                };
+                let old = requests(&s);
+                if !early {
+                    let log = s.transitions().count();
+                    let costs = s.step_costs();
+                    let original = s.document().graph().clone();
+                    let result = s.apply_graph_edit(edit());
+                    if conflict {
+                        assert!(matches!(
+                            result,
+                            Err(GraphEditError::Slot(SlotEditError::Version(
+                                SlotWriteError::Revision
+                            )))
+                        ));
+                        let g = s.document().graph();
+                        assert_eq!(original.first_difference(&g, &|_| false), None);
+                        assert_eq!(original.mutation_revision(), g.mutation_revision());
+                        assert_eq!(s.step_costs(), costs);
+                        assert_eq!(log, s.transitions().count());
+                        assert_eq!(requests(&s), old);
+                    } else {
+                        result.unwrap();
+                        assert_eq!(s.transitions().count(), log + 1);
+                        assert_eq!(op(&s).effects.len(), before.effects.len() + 1);
+                    }
+                }
+                assert_eq!(fact(&s, 17), (overwrite, 3));
+                assert_eq!(fact(&s, 9), if conflict { (overwrite, 3) } else { (7, 2) });
+                if !conflict {
+                    let g = s.document().graph();
+                    let live = op(&s).effect.unwrap();
+                    assert!(is_eligible(&g, live).unwrap());
+                    let pins = reference::uses(&g, live).unwrap();
+                    assert_eq!(pins.len(), 2);
+                    for (pin, owner) in pins.iter().zip([mention, before.target]) {
+                        assert_eq!(
+                            (pin.owner, Some(pin.revision)),
+                            (owner, revision(&g, owner).unwrap())
+                        );
+                    }
+                    assert_eq!(reference::target(&g, pins[0].revision).unwrap(), to);
+                    if let Some(v) = before.effect {
+                        assert!(!is_eligible(&g, v).unwrap());
+                        assert_eq!(Some(reference::uses(&g, v).unwrap()), prior);
+                    }
+                }
+                assert_eq!(s.replay_difference().unwrap(), None);
+            }
         }
-        assert_eq!(s.replay_difference().unwrap(), None);
     }
 }
 

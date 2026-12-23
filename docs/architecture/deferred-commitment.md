@@ -331,12 +331,32 @@ The history API can still inspect the old version. Current walks check the
 head before following it.
 
 An unfinished operation, or one still responsible for the head, has demand.
-A subsequent independent write ends that demand. A repeated notification
-of the same revision causes no further effect. A fresh identity revision,
-including an assignment to the same target, requires a fresh check and a
-replacement when ready. A holder change withdraws the old head. The request
-may return to its own withdrawal at that tick. It cannot restate someone
-else's withdrawal under that exception.
+An independent successor ends demand at that holder. A repeated notification
+of an unchanged revision causes no further effect. For a live write a fresh
+identity revision, including an assignment to the same target, requires a
+fresh check and replacement when ready.
+
+A correction to a different holder is evaluated at the destination using
+the original observation tick. If the old effect still owns its head, a
+surviving witness takes over or the head is withdrawn. If a later version
+already superseded that effect, leave the successor and its history intact.
+A same-holder restatement or target-only edit cannot reactivate the
+superseded write. A covered peer may restate its original identity
+even after the writer moves. Inspect the writer's effect at the original
+holder in the same observation, class and tick. A superseded historical
+effect can establish that demand ended there. It cannot license a new
+write. Retirement and rejection still exclude an effect.
+The request may return to its own withdrawal at the original tick.
+A newer independent destination refuses the whole correction, including
+when its value equals the historical one. A correction cannot restate
+another operation's withdrawal.
+
+The regression `historical_redirect_uses_the_destination_at_the_original_tick`
+checks the same redirect before and after a later observation. At c4636e39
+a late redirect of the original writer silently omitted the destination
+write, although replay was exact. Inspect both slots and each effect's
+ordered uses. On conflict require unchanged graph, mutation revision,
+accounting and log.
 
 Inspect each Event through `slots::deferred::binding`. The `checks` list
 records triggering revisions. The `effects` and `withdrawals` lists name

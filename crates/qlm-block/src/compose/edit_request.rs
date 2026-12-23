@@ -497,16 +497,25 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                             other => SlotEditError::Version(other),
                         })
                     };
-                    let requests =
-                        crate::slots::deferred::affected(g, mention, limits, &mut costs, cancel)
-                            .map_err(refused)?;
+                    let requests = crate::slots::deferred::affected(
+                        g,
+                        mention,
+                        Some(to),
+                        limits,
+                        &mut costs,
+                        cancel,
+                    )
+                    .map_err(refused)?;
                     let edit = repoint_charged(g, mention, to, &mut |held| {
                         charge(&mut costs, held + requests.len() as u64)
                     })
                     .map_err(Mention)?;
+                    let GraphEdit::Repoint { from, .. } = edit else {
+                        return Err(refused(crate::slots::SlotWriteError::Incomplete));
+                    };
                     crate::slots::deferred::resume(
                         g,
-                        mention,
+                        (mention, from),
                         requests,
                         max as usize,
                         limits,

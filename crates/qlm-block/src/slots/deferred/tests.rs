@@ -3,6 +3,17 @@ use super::*;
 use crate::compose::{StepCosts, StepLimits};
 use qlm_wgraph::{Predict, StateBudgets};
 
+// A readiness notification without an edit has no new destination.
+fn affected(
+    g: &Graph,
+    mention: NodeId,
+    limits: StepLimits,
+    costs: &mut StepCosts,
+    cancel: &dyn Fn() -> bool,
+) -> Result<Vec<NodeId>, Error> {
+    super::affected(g, mention, None, limits, costs, cancel)
+}
+
 fn identify(mention: NodeId, to: NodeId) -> GraphWrite {
     GraphWrite::Identity {
         mention: Place::Node(mention),
@@ -100,7 +111,9 @@ fn stale_endpoint_is_refused_before_either_binding_write() {
             let ids = affected(&g, trigger, limits, &mut costs, &|| false).unwrap();
             assert_eq!(ids.len(), 1);
             let op = ids[0];
-            let delayed = resume(&mut g, trigger, ids, 4, limits, &mut costs, &|| false);
+            let delayed = resume(&mut g, (trigger, None), ids, 4, limits, &mut costs, &|| {
+                false
+            });
             assert_eq!(delayed, Err(Error::Dependency));
             assert_eq!(before, g.mutation_revision());
             let request = binding(&g, op).unwrap().unwrap();
@@ -129,7 +142,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     let mut exact = costs;
     resume(
         &mut g.clone(),
-        h,
+        (h, None),
         ids.clone(),
         4,
         limits,
@@ -148,7 +161,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     let mut at_limit = costs;
     resume(
         &mut g.clone(),
-        h,
+        (h, None),
         ids.clone(),
         4,
         StepLimits {
@@ -165,7 +178,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         let mut scratch = costs;
         let value = resume(
             &mut g,
-            h,
+            (h, None),
             ids.clone(),
             4,
             StepLimits {
@@ -192,7 +205,15 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         };
         let mut scratch = costs;
         assert_eq!(
-            resume(&mut g, h, ids.clone(), 4, limit, &mut scratch, &|| false),
+            resume(
+                &mut g,
+                (h, None),
+                ids.clone(),
+                4,
+                limit,
+                &mut scratch,
+                &|| false
+            ),
             Err(Error::Sequence(StateError::Budget("binding dependencies")))
         );
         assert_eq!(before, g.mutation_revision());
@@ -200,7 +221,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     let mut scratch = costs;
     let stops = std::cell::Cell::new(0);
     assert_eq!(
-        resume(&mut g, h, ids, 4, limits, &mut scratch, &|| {
+        resume(&mut g, (h, None), ids, 4, limits, &mut scratch, &|| {
             stops.set(stops.get() + 1);
             stops.get() == 17
         }),
@@ -236,7 +257,7 @@ fn a_shared_dependency_charges_each_use_before_writing() {
     let mut exact = costs;
     resume(
         &mut g.clone(),
-        h,
+        (h, None),
         ids.clone(),
         4,
         limits,
@@ -254,7 +275,15 @@ fn a_shared_dependency_charges_each_use_before_writing() {
             ..limits
         };
         let mut scratch = costs;
-        let error = resume(&mut g, h, ids.clone(), 4, short, &mut scratch, &|| false);
+        let error = resume(
+            &mut g,
+            (h, None),
+            ids.clone(),
+            4,
+            short,
+            &mut scratch,
+            &|| false,
+        );
         if (8..28).contains(&i) {
             assert_eq!(
                 error,
@@ -269,7 +298,7 @@ fn a_shared_dependency_charges_each_use_before_writing() {
         max_nodes_read: exact.nodes_read_bound,
         ..limits
     };
-    resume(&mut g, h, ids, 4, tight, &mut costs, &|| false).unwrap();
+    resume(&mut g, (h, None), ids, 4, tight, &mut costs, &|| false).unwrap();
     assert_eq!(costs, exact);
 }
 
@@ -312,7 +341,7 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
     }
     let op = ids[0];
     let wake = |g: &mut Graph, costs: &mut StepCosts| {
-        resume(g, h, ids.clone(), 4, limits, costs, &|| false).unwrap()
+        resume(g, (h, None), ids.clone(), 4, limits, costs, &|| false).unwrap()
     };
     wake(&mut g, &mut costs);
     let first = binding(&g, op).unwrap().unwrap();
@@ -374,9 +403,15 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
         };
         let mut scratch = costs;
         assert_eq!(
-            resume(&mut g, h, ids.clone(), 4, exhausted, &mut scratch, &|| {
-                false
-            }),
+            resume(
+                &mut g,
+                (h, None),
+                ids.clone(),
+                4,
+                exhausted,
+                &mut scratch,
+                &|| { false }
+            ),
             Err(Error::Sequence(StateError::Budget(stage)))
         );
         assert_eq!(g.mutation_revision(), before);

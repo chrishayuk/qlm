@@ -715,6 +715,16 @@ the split at each cancellation point and protect a later independent write.
 Only the existing edit transaction and log participate. Conflicting writes
 outside this case remain subject to the normal version refusal.
 
+At c4636e39 a later independent write to the original holder revealed
+another difference. Redirecting a covered mention updated the destination.
+Redirecting the mention responsible for the superseded effect did nothing.
+The correction applies the [same destination rule](deferred-commitment.md)
+to both. Use the existing supersession cause and logged identity change.
+Keep the old effect as history, check the new endpoint at the original
+tick and refuse a conflicting destination atomically. This changes which
+historical corrections take effect. It adds no wake source, fitting path
+or version system. Chained execution remains a separate open gate.
+
 Recording each request can increase graph use and expose an existing
 limit. For a numeric identity
 set, an ineligible alternative now refuses the demand. Eligibility alone

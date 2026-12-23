@@ -99,7 +99,7 @@ pub struct BindingRequest {
 }
 /// Inspect an event. Other nodes have no binding request.
 pub fn binding(g: &Graph, n: NodeId) -> Result<Option<BindingRequest>, Error> {
-    Ok(inspect(g, n, |_| None, |_| Ok(()))?.map(|(b, _)| b))
+    Ok(inspect(g, n, |_| None, |_, _| {}, |_| Ok(()))?.map(|(b, _)| b))
 }
 
 // Preflight, public inspection and execution decode one event identically.
@@ -108,6 +108,7 @@ fn inspect(
     g: &Graph,
     n: NodeId,
     checked: impl Fn(NodeId) -> Option<NodeId>,
+    mut observe: impl FnMut(NodeId, NodeId),
     mut visit: impl FnMut(bool) -> Result<(), Error>,
 ) -> Result<Option<(BindingRequest, Option<NodeId>)>, Error> {
     if g.kind(n) != Some(NodeKind::Event) || !g.provenance(n).is_some_and(|p| p.op == REQUEST) {
@@ -145,6 +146,7 @@ fn inspect(
                         versions::slot_holder(g, dst, || visit(false))?.ok_or(Error::Incomplete)?
                     }
                 };
+                observe(dst, holder);
                 previous = Some(holder);
                 effects.push(dst)
             }
@@ -173,14 +175,14 @@ fn inspect(
     )))
 }
 
-fn ended(
+fn inactive(
     g: &Graph,
     request: &BindingRequest,
     visit: impl FnMut(u64) -> Result<(), Error>,
-) -> Result<bool, Error> {
+) -> Result<Option<versions::NotCurrentCause>, Error> {
     match request.effect {
-        None => Ok(false),
-        Some(n) => Ok(versions::not_current_charged(g, n, visit)?.is_some()),
+        None => Ok(None),
+        Some(n) => versions::not_current_charged(g, n, visit),
     }
 }
 
@@ -189,6 +191,7 @@ fn ended(
 pub(crate) fn affected(
     g: &Graph,
     mention: NodeId,
+    destination: Option<NodeId>,
     limits: crate::compose::StepLimits,
     costs: &mut crate::compose::StepCosts,
     cancel: &dyn Fn() -> bool,
@@ -231,7 +234,8 @@ pub(crate) fn affected(
     requests.dedup();
     // All queries here borrow one immutable graph. Share the status of
     // a version, never its requests. Discard the memo before the edit.
-    let mut checked = std::collections::BTreeMap::<NodeId, (NodeId, bool)>::new();
+    let mut checked =
+        std::collections::BTreeMap::<NodeId, (NodeId, Option<versions::NotCurrentCause>)>::new();
     let mut fields = 0;
     let mut live = 0;
     for i in 0..requests.len() {
@@ -241,6 +245,7 @@ pub(crate) fn affected(
             g,
             n,
             |v| checked.get(&v).map(|x| x.0),
+            |_, _| {},
             |keep| {
                 if !keep && cancel() {
                     return Err(Error::Cancelled);
@@ -259,7 +264,7 @@ pub(crate) fn affected(
             let obsolete = if let Some(&(_, status)) = checked.get(&v) {
                 status
             } else {
-                let status = ended(g, &b, |scratch| {
+                let status = inactive(g, &b, |scratch| {
                     if cancel() {
                         return Err(Error::Cancelled);
                     }
@@ -269,7 +274,14 @@ pub(crate) fn affected(
                 checked.insert(v, (previous.ok_or(Error::Incomplete)?, status));
                 status
             };
-            if obsolete {
+            // A newer version ends the assertion at this holder. A
+            // correction of the original holder can still establish
+            // the same observation elsewhere, at its original tick.
+            let redirect = obsolete == Some(versions::NotCurrentCause::Superseded)
+                && b.holder == mention
+                && destination.is_some()
+                && destination != previous;
+            if obsolete.is_some() && !redirect {
                 continue;
             }
         }
@@ -291,7 +303,7 @@ impl From<identity::IdentityReadError> for Error {
 
 pub(crate) fn resume(
     g: &mut Graph,
-    mention: NodeId,
+    (mention, from_identity): (NodeId, Option<NodeId>),
     requests: Vec<NodeId>,
     max: usize,
     limits: crate::compose::StepLimits,
@@ -335,13 +347,16 @@ pub(crate) fn resume(
             cancel,
             retained: held,
         };
-        let (b, previous) =
-            inspect(g, n, |_| None, |keep| scan.pay(keep, 0))?.ok_or(Error::Incomplete)?;
-        if b.checks.contains(&rev) || ended(g, &b, |scratch| scan.pay(false, scratch))? {
+        let (b, previous) = inspect(g, n, |_| None, |_, _| {}, |keep| scan.pay(keep, 0))?
+            .ok_or(Error::Incomplete)?;
+        if b.checks.contains(&rev) {
             continue;
         }
-        scan.costs.applications += 1;
-        scan.costs.work += 1;
+        let redirected = match inactive(g, &b, |scratch| scan.pay(false, scratch))? {
+            None => false,
+            Some(versions::NotCurrentCause::Superseded) if b.holder == mention => true,
+            Some(_) => continue,
+        };
         let from = Place::Node(n);
         let check = edge(from.clone(), CHECK, Place::Node(rev));
         use super::referents::Referred;
@@ -349,11 +364,18 @@ pub(crate) fn resume(
             (Referred::One(Place::Node(h)), Referred::One(Place::Node(t))) => (h, t),
             (Referred::Several, _) | (_, Referred::Several) => {
                 apply_writes(g, None, &[check])?;
+                costs.applications += 1;
+                costs.work += 1;
                 continue;
             }
             _ => return Err(Error::Incomplete),
         };
-        let moved = previous.filter(|old| *old != holder);
+        // Never withdraw a successor. Admission at the new endpoint
+        // still goes through the ordinary revision and version checks.
+        if redirected && previous == Some(holder) {
+            return Err(Error::Revision);
+        }
+        let moved = previous.filter(|old| !redirected && *old != holder);
         let at = |new| BindingWrite {
             revision: b.tick,
             new,
@@ -394,7 +416,7 @@ pub(crate) fn resume(
         let mut effects = 0;
         if let Some(old) = moved {
             scan.reserve(old)?;
-            if let Some(peer) = scan.same_observation(&b, old, peers::Role::Survivor)? {
+            if let Some((peer, _)) = scan.same_observation(&b, old, peers::Role::Survivor)? {
                 bind(&mut writes, &peer, old, b.effect.as_slice())?;
                 scan.costs.applications += 1;
                 scan.costs.work += 1;
@@ -415,13 +437,17 @@ pub(crate) fn resume(
             Err(Error::Revision) if previous.is_none() => {
                 // A restated, shadowed mention remains a distinct
                 // request. Never overwrite a later observation.
-                if scan
-                    .same_observation(&b, holder, peers::Role::Covering)?
-                    .is_none()
-                {
-                    return Err(Error::Revision);
+                match scan.same_observation(&b, holder, peers::Role::Covering)? {
+                    Some((_, None)) => writes.push(check),
+                    // The covering write has a successor. A notification
+                    // about its old holder must leave both requests inert.
+                    Some((_, Some(versions::NotCurrentCause::Superseded)))
+                        if b.holder != mention || from_identity == Some(holder) =>
+                    {
+                        continue
+                    }
+                    _ => return Err(Error::Revision),
                 }
-                writes.push(check);
             }
             Err(e) => return Err(e),
         }
@@ -429,8 +455,8 @@ pub(crate) fn resume(
             return Err(Error::Cancelled);
         }
         apply_writes(g, None, &writes)?;
-        costs.applications += effects;
-        costs.work += effects;
+        costs.applications += 1 + effects;
+        costs.work += 1 + effects;
     }
     if cancel() {
         return Err(Error::Cancelled);

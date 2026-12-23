@@ -186,7 +186,16 @@ fn an_effect_requires_a_unique_holder_and_charges_misses_before_admission() {
     let mut costs = StepCosts::default();
     let ids = affected(&g, h, limits, &mut costs, &|| false).unwrap();
     let op = ids[0];
-    resume(&mut g, h, ids.clone(), 4, limits, &mut costs, &|| false).unwrap();
+    resume(
+        &mut g,
+        (h, None),
+        ids.clone(),
+        4,
+        limits,
+        &mut costs,
+        &|| false,
+    )
+    .unwrap();
     let request = binding(&g, op).unwrap().unwrap();
     let v = request.effect.unwrap();
     let inspect_cost = |g: &Graph| {
@@ -259,7 +268,7 @@ fn a_restatement_must_name_the_actual_head_even_at_the_same_tick() {
     let mut costs = StepCosts::default();
     let ids = affected(&g, h, limits, &mut costs, &|| false).unwrap();
     let op = ids[0];
-    resume(&mut g, h, ids, 4, limits, &mut costs, &|| false).unwrap();
+    resume(&mut g, (h, None), ids, 4, limits, &mut costs, &|| false).unwrap();
     let effect = binding(&g, op).unwrap().unwrap().effect.unwrap();
     let at = || BindingWrite {
         revision: 1,
@@ -308,7 +317,7 @@ fn reading_a_slot_version_checks_both_roles_in_one_scan() {
     let mut costs = StepCosts::default();
     let ids = affected(&g, h, limits, &mut costs, &|| false).unwrap();
     let op = ids[0];
-    resume(&mut g, h, ids, 4, limits, &mut costs, &|| false).unwrap();
+    resume(&mut g, (h, None), ids, 4, limits, &mut costs, &|| false).unwrap();
     let v = binding(&g, op).unwrap().unwrap().effect.unwrap();
     let before = SlotView::of(&g).held(v).unwrap().unwrap();
     let value = g.types.get(versions::names::VALUE_OF).unwrap();

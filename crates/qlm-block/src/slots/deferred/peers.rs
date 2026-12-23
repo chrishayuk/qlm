@@ -8,7 +8,7 @@ use crate::cycle::selection::EligibilityError;
 pub(super) enum Role {
     /// The last earlier, shadowed request still pointing at this holder.
     Survivor,
-    /// A later request already holding the current version.
+    /// A later request that wrote at this holder, possibly since superseded.
     Covering,
 }
 
@@ -74,7 +74,7 @@ impl Scan<'_> {
         b: &BindingRequest,
         holder: NodeId,
         role: Role,
-    ) -> Result<Option<BindingRequest>, Error> {
+    ) -> Result<Option<(BindingRequest, Option<versions::NotCurrentCause>)>, Error> {
         let g = self.g;
         let mut found = None;
         // Target links follow the observation's write order. The last
@@ -97,8 +97,19 @@ impl Scan<'_> {
             if after != matches!(role, Role::Covering) {
                 continue;
             }
-            let (peer, old) =
-                inspect(g, n, |_| None, |keep| self.pay(keep, 0))?.ok_or(Error::Incomplete)?;
+            let mut at_holder = None;
+            let (peer, old) = inspect(
+                g,
+                n,
+                |_| None,
+                |version, at| {
+                    if at == holder {
+                        at_holder = Some(version);
+                    }
+                },
+                |keep| self.pay(keep, 0),
+            )?
+            .ok_or(Error::Incomplete)?;
             if peer.class != b.class
                 || peer.end != b.end
                 || peer.tick != b.tick
@@ -109,16 +120,25 @@ impl Scan<'_> {
             }
             match role {
                 Role::Survivor if old.is_some() => continue,
-                Role::Covering
-                    if old != Some(holder) || ended(g, &peer, |extra| self.pay(false, extra))? =>
-                {
-                    continue
+                Role::Covering if old != Some(holder) => {
+                    // A redirect changes the peer's latest endpoint. Its
+                    // superseded write still explains why the shadowed
+                    // request ended here, but cannot authorise a write.
+                    if let Some(v) = at_holder {
+                        let status =
+                            versions::not_current_charged(g, v, |extra| self.pay(false, extra))?;
+                        if status == Some(versions::NotCurrentCause::Superseded) {
+                            found = Some((peer, status));
+                        }
+                    }
+                    continue;
                 }
                 _ => {}
             }
             let current = self.current(peer.holder)?;
             if current == Referred::One(Place::Node(holder)) {
-                found = Some(peer);
+                let status = inactive(g, &peer, |extra| self.pay(false, extra))?;
+                found = Some((peer, status));
             }
         }
         if !after {
