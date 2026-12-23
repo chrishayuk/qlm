@@ -663,6 +663,20 @@ fn append_reserves_only_surviving_rows_and_requires_the_whole_stack_in_order() {
     assert_eq!(g.first_difference(&before, &|_| false), None);
     g.discard_region(&inner).unwrap();
     g.discard_region(&outer).unwrap();
-    assert_eq!(g.room_for_token_after_discard(&[], 2), Ok(()));
-    assert_eq!(g.room_for_dense(2), Ok(()));
+    for (dense, expected) in [
+        (2, Ok(())),
+        (3, Err(StateError::Budget("max_dense_values"))),
+    ] {
+        assert_eq!(g.room_for_token_after_discard(&[], dense), expected);
+        assert_eq!(g.room_for_dense(dense), expected);
+    }
+    // The edge bound is per node. Fill the last Token's one free
+    // edge and compare append preflight with the direct reservation.
+    let last = g.current().unwrap();
+    assert_eq!(g.room_for(0, &[(last, 1)]), Ok(()));
+    let link = g.types.id("test.edge");
+    g.add_edge(last, link, e, 1.).unwrap();
+    let expected = Err(StateError::Budget("max_edges"));
+    assert_eq!(g.room_for_token_after_discard(&[], 0), expected);
+    assert_eq!(g.room_for(0, &[(last, 1)]), expected);
 }

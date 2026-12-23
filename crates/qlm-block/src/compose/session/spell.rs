@@ -271,8 +271,13 @@ impl SpellSession {
             self.position = None;
             if let Some(rows) = settled {
                 let mut g = doc.graph_mut();
-                let token = *g.token_nodes().last().ok_or("missing spelling token")?;
-                steps::write(&mut g, token, &[rows])?;
+                // The append committed the new Token and reserved exactly
+                // these rows. No caller refusal is possible after that point.
+                let token = *g
+                    .token_nodes()
+                    .last()
+                    .expect("just appended spelling token");
+                steps::write(&mut g, token, &[rows]).expect("preflight admitted spelling rows");
             }
         }
         self.remaining -= 1;
@@ -362,15 +367,21 @@ fn standalone_eow_refusal_preserves_the_word_and_retries_exactly() {
             let mut twin = prepare(with_query);
             // Internal fault injection. A standalone caller cannot
             // change root budgets in the middle of a word.
-            let limits = s.document().graph().state_budgets().unwrap();
+            // The previous Token needs one successor. The new Token
+            // stores one symbol, one length and the two-element query.
+            let limits = StateBudgets {
+                max_edges: 1,
+                max_dense_values: 1 + 1 + lp.len(),
+                ..s.document().graph().state_budgets().unwrap()
+            };
             let short = if edge {
                 StateBudgets {
-                    max_edges: 0,
+                    max_edges: limits.max_edges - 1,
                     ..limits
                 }
             } else {
                 StateBudgets {
-                    max_dense_values: 3,
+                    max_dense_values: limits.max_dense_values - 1,
                     ..limits
                 }
             };
@@ -395,8 +406,19 @@ fn standalone_eow_refusal_preserves_the_word_and_retries_exactly() {
                 assert!(s.open.is_some());
             }
             s.document().graph_mut().set_state_budgets(limits);
+            twin.document().graph_mut().set_state_budgets(limits);
             let expected = twin.push(v.eow_id(), None).unwrap();
             assert_eq!(s.push(v.eow_id(), None).unwrap(), expected);
+            {
+                use qlm_wgraph::StateError::Budget;
+                let g = s.document().graph();
+                assert_eq!(g.open_regions(), 0);
+                assert_eq!(g.room_for_dense(0), Ok(()));
+                assert_eq!(g.room_for_dense(1), Err(Budget("max_dense_values")));
+                let previous = g.token_nodes()[0];
+                assert_eq!(g.room_for(0, &[(previous, 0)]), Ok(()));
+                assert_eq!(g.room_for(0, &[(previous, 1)]), Err(Budget("max_edges")));
+            }
             assert_eq!(s.remaining, twin.remaining);
             assert_eq!(s.remembered(), twin.remembered());
             assert_eq!(
