@@ -706,12 +706,110 @@ fn a_detached_identity_blocks_older_namesakes_in_focus_and_exclusion() {
         read_scope(&g, &[2], &[], 1).unwrap().assignments[0].starts,
         [latest]
     );
+    for focus in [[1, 2], [2, 1]] {
+        assert_eq!(
+            read_scope(&g, &focus, &[], 1),
+            Err(crate::slots::SlotWriteError::Dependency)
+        );
+    }
+    let inactive = read_scope(&g, &[1, 99], &[], 1).unwrap();
+    assert!(inactive.assignments[0].starts.is_empty());
+    let field = g
+        .types
+        .get(crate::slots::versions::names::RELATION)
+        .unwrap();
+    for raw in [-1, 65536] {
+        let mut damaged = g.clone();
+        damaged
+            .set_attr(head, field, qlm_alu::Value::int(raw))
+            .unwrap();
+        for (focus, exclude) in [(&[1][..], &[][..]), (&[2][..], &[1][..])] {
+            assert_eq!(
+                read_scope(&damaged, focus, exclude, 1),
+                Err(crate::slots::SlotWriteError::IdentityRead(
+                    IdentityReadError::History {
+                        mention: current,
+                        error: crate::slots::VersionError::NoRelation,
+                    }
+                ))
+            );
+        }
+    }
     g.add_edge(current, id, head, 1.).unwrap();
     check(&g, &[latest]);
     // LI-1a negative control. With both directions gone, the Token is
     // indistinguishable from surface text that was never identified.
     missing_owner.remove_edges(current, id).unwrap();
     check(&missing_owner, &[older]);
+}
+
+#[test]
+fn detached_history_checks_both_revisions_in_either_arc_order() {
+    use crate::effects::state::names::STATE_OF;
+    use crate::slots::{
+        support::read_scope, versions::names::RELATION, SlotWriteError, VersionError,
+    };
+    let (mut g, [_, _, _, entity, _]) = graph(32);
+    let mention = g.token_nodes()[0];
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
+    g.set_attr(entity, label, qlm_alu::Value::int(2)).unwrap();
+    let revisions = [0, 1].map(|_| {
+        apply_writes(
+            &mut g,
+            None,
+            &[set(
+                mention,
+                &[(Place::Node(entity), 1., IdentityReason::Asserted)],
+            )],
+        )
+        .unwrap();
+        revision(&g, mention).unwrap().unwrap()
+    });
+    let id = g.types.get(IDENTITY).unwrap();
+    let owner = g.types.get(STATE_OF).unwrap();
+    let field = g.types.get(RELATION).unwrap();
+    assert_eq!(g.remove_edges(mention, id).unwrap(), 1);
+    for [first, second] in [revisions, [revisions[1], revisions[0]]] {
+        assert_eq!(
+            g.incoming_sources(mention, owner).collect::<Vec<_>>(),
+            [first, second]
+        );
+        assert!(read_scope(&g, &[1], &[], 1).unwrap().assignments[0]
+            .starts
+            .is_empty());
+        assert_eq!(
+            read_scope(&g, &[2, 1], &[], 1),
+            Err(SlotWriteError::Dependency)
+        );
+        for bad in revisions {
+            for raw in [-1, 65536] {
+                let mut damaged = g.clone();
+                damaged
+                    .set_attr(bad, field, qlm_alu::Value::int(raw))
+                    .unwrap();
+                for (focus, exclude) in [
+                    (&[1][..], &[][..]),
+                    (&[1, 2], &[]),
+                    (&[2, 1], &[]),
+                    (&[2], &[1]),
+                ] {
+                    assert_eq!(
+                        read_scope(&damaged, focus, exclude, 1),
+                        Err(SlotWriteError::IdentityRead(IdentityReadError::History {
+                            mention,
+                            error: VersionError::NoRelation,
+                        }))
+                    );
+                }
+                assert_eq!(
+                    read_scope(&damaged, &[2], &[], 1),
+                    read_scope(&g, &[2], &[], 1)
+                );
+            }
+        }
+        assert_eq!(g.remove_edges(first, owner).unwrap(), 1);
+        g.add_edge(first, owner, mention, 1.).unwrap();
+    }
 }
 
 #[test]
