@@ -17,7 +17,7 @@
 
 use crate::cycle::selection::{Empty, Opens, ReadProposal, Scale, Selection, SelectionError};
 use crate::mix::Floor;
-use crate::select::finite_nonneg;
+use crate::select::{finite_nonneg, Observation, Rates};
 use std::collections::{BTreeMap, HashMap};
 
 /// The least probability the slot reads take a logarithm of.
@@ -113,18 +113,33 @@ impl ReadTables {
             .collect()
     }
 
-    /// λ(key).
+    fn observation(&self, key: &Key) -> Observation {
+        Observation {
+            total: self.n.get(key).copied().unwrap_or(0.),
+            hits: self.hit.get(key).copied().unwrap_or(0.),
+            fitted: self.lam.get(key).copied(),
+        }
+    }
+
+    // The three sparse checkpoint columns may have different support.
+    // Preserve every address, including one with only a fitted weight.
+    pub(crate) fn rates(&self) -> Result<Rates<i64>, String> {
+        let keys = self
+            .n
+            .keys()
+            .chain(self.hit.keys().filter(|k| !self.n.contains_key(*k)))
+            .chain(
+                self.lam
+                    .keys()
+                    .filter(|k| !self.n.contains_key(*k) && !self.hit.contains_key(*k)),
+            );
+        Rates::compile((self.a, self.b), keys.map(|k| (k, self.observation(k))))
+    }
+
+    /// Inspect one observation of editable checkpoint data. The composed
+    /// model compiles the same observations once during construction.
     pub fn lam(&self, key: &Key) -> f64 {
-        use crate::select::HitCounts;
-        HitCounts::estimate((self.a, self.b), self.lam.get(key).copied(), || {
-            (
-                HitCounts {
-                    total: self.n.get(key).copied().unwrap_or(0.),
-                    hits: self.hit.get(key).copied().unwrap_or(0.),
-                },
-                None,
-            )
-        })
+        self.observation(key).weight((self.a, self.b))
     }
 
     /// The class counts used at (key, condition), with the fallback to no condition.
@@ -136,21 +151,6 @@ impl ReadTables {
             .or_else(|| self.classes.get(&(key.clone(), None)).filter(nonempty))
     }
 
-    /// The mixture read of `lp` (log-probabilities) with the memory's `weights` (value,
-    /// weight), at `key` and condition `cond`. Values outside `lp` are ignored; with no
-    /// positive weight the distribution is returned unchanged. A gate that is not finite is refused.
-    pub fn mix(
-        &self,
-        lp: &[f64],
-        weights: &[(u32, f64)],
-        slot_of: &[u32],
-        key: &Key,
-        cond: Option<u32>,
-    ) -> Result<Vec<f64>, SelectionError> {
-        let p = self.proposal(lp, weights, slot_of, key, cond)?;
-        Self::SELECTION.apply(lp, p.as_ref())
-    }
-
     pub(crate) fn proposal(
         &self,
         lp: &[f64],
@@ -158,8 +158,8 @@ impl ReadTables {
         slot_of: &[u32],
         key: &Key,
         cond: Option<u32>,
+        lam: f64,
     ) -> Result<Option<ReadProposal>, SelectionError> {
-        let lam = self.lam(key);
         let cc = self.class_counts(key, cond);
         let tot: f64 = cc.map(|c| c.values().sum()).unwrap_or(0.0);
         let inv = 1.0 / self.n_classes as f64;

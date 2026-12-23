@@ -294,12 +294,8 @@ fn read_tables_lam_classes_post() {
         t.class_counts(&k, Some(7)).is_some(),
         "falls back to no condition"
     );
-    // the mixture puts λ of the mass on the values
+    // The production mixture assertions live with the compiled projection.
     let lp = vec![(0.25f64).ln(); 4];
-    let out = t.mix(&lp, &[(1, 1.0)], &[0, 1, 2, 0], &k, None).unwrap();
-    assert!((out[1].exp() - (0.1 * 0.25 + 0.9)).abs() < 1e-12);
-    assert!((out.iter().map(|x| x.exp()).sum::<f64>() - 1.0).abs() < 1e-12);
-    assert_eq!(t.mix(&lp, &[], &[0, 1, 2, 0], &k, None).unwrap(), lp);
     // post: one continuation with all the counts: mu = n / (n + k)
     t.post_k = 2.0;
     t.post.insert(k.clone(), BTreeMap::from([(3, 2.0)]));

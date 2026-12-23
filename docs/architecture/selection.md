@@ -35,6 +35,73 @@ forms, as declared data, never as a branch on the family. Today only some VALUES
 code for bit-identical parity with the delivered models are listed by family at the top of
 `cycle/selection.rs`, each with its migration (fields of the family's checkpoint section, T8) and deletion condition.
 
+## Counted weights and the slot decision
+
+The proposed retirement is B1.2 in the [decision inventory](remediation-322.md#b1-decision-policies).
+The question is how much weight to give a read given an address. The
+composition resolves that address from the current graph. A compiled
+table is a projection of immutable model data and holds no document
+state, witnesses, predictions or clocks. It is shared across sessions.
+No program or acquisition rule changes.
+
+`select::Observation` accepts a total, hits and an optional fitted
+probability. `Rates::compile` resolves an explicit fit, including zero,
+or the smoothed rate in the original operation order. It stores one
+weight per key and the unseen prior. Counted gates and slot reads
+both search the same fixed-width representation. Signed context
+tokens keep their full width and leading -1. A packed prefix remains
+an unsigned 64-bit address, with an unknown prefix distinct from
+a known padding symbol. A numeric fine row still shrinks toward
+that primary weight. Even a missing fine row executes the final
+multiply and divide because omitting them can change the last bit.
+
+The slot step used to consult three maps to decide each read. Its
+only gate input during prediction is now one compiled weight. The
+class distribution, condition fallback, continuation and graph scope
+are separate and unchanged. The raw checkpoint inspection method
+`ReadTables::lam` evaluates one observation for diagnostics. There is
+no public `ReadTables::mix` path to run a prediction from caller values.
+The test reference computes the historical arithmetic independently.
+Checkpoint hash inputs still include the original three sparse columns
+in their original order. A different model builds a new index.
+
+### Costs and limits
+
+The index owns two flat arrays. For N distinct addresses of width W
+the payload is 8 × N × (W + 1) bytes. Compile time includes sorting
+the addresses and temporary row storage. Lookup compares at most W
+components per binary search probe. Counted prefixes replace their
+old 16 bytes per key with the same 16 bytes. The slot index adds to
+the retained checkpoint columns. The following payloads exclude
+allocator overhead, headers and compilation scratch.
+
+| Fixture | Distinct keys | Width | Additional payload |
+|---|---:|---:|---:|
+| NR7, EM and composed sections, each | 154,931 | 2 | 3,718,344 bytes |
+| Consume | 151,149 | 2 | 3,627,576 bytes |
+
+Engine owns this duplication until the section reader can retain one
+lossless representation that reproduces the count columns, fitted
+columns, step identities and model bytes. An execution retirement
+does not pay down this storage cost.
+
+### Other decisions still in the inventory
+
+Copy and exact reads now evaluate one logistic formula with model
+coefficients. Copy retains standardisation, logit clipping and a
+strict threshold. The numeric gate includes equality. Copy and
+numeric reads use the same ordered accumulator for equal outcomes.
+Only the numeric read sorts the pooled output by ID. Copy settlement
+uses the gate and the existing occurrence witness without projecting
+a second proposal. These changes remove repeated work. All eight
+mixture policies and five copy or reuse mechanisms remain counted.
+
+Independent review should check the sparse support combinations,
+missing prefixes and overflow, frozen slot round-trip, re-pointed
+identities, copy threshold equality, calibrated outcomes and replay
+before moving B1.2. If override resolution at model construction
+still counts as a separate policy, keep the count at 13.
+
 ## Declared debt
 
 - The per-family parts above, still code (parity).

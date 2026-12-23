@@ -12,6 +12,60 @@ use qlm_wgraph::{shared_graph, Graph, SharedGraph, StateBudgets};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+// Independent arithmetic for the former caller-supplied mixture. It
+// cannot consult a compiled weight, a production proposal or Selection.
+fn reference_mix(
+    t: &ReadTables,
+    base: &[f64],
+    offers: &[(u32, f64)],
+    classes: &[u32],
+    key: &Key,
+    cond: Option<u32>,
+) -> Vec<f64> {
+    let gate = t.lam.get(key).copied().unwrap_or_else(|| {
+        let hits = t.hit.get(key).copied().unwrap_or(0.);
+        let count = t.n.get(key).copied().unwrap_or(0.);
+        (hits + t.a) / (count + t.a + t.b)
+    });
+    let counts = [cond, None]
+        .into_iter()
+        .find_map(|c| t.classes.get(&(key.clone(), c)).filter(|v| !v.is_empty()));
+    let total = counts.into_iter().flat_map(|m| m.values()).sum::<f64>();
+    let mut weights: Vec<_> = offers
+        .iter()
+        .filter_map(|&(word, w)| {
+            let i = word as usize;
+            let lp = *base.get(i)?;
+            let class = classes.get(i).copied().unwrap_or(u32::MAX);
+            let n = counts.and_then(|m| m.get(&class)).copied().unwrap_or(0.);
+            Some((
+                i,
+                w * ((n + 1. / t.n_classes as f64) / (total + 1.)),
+                t.beta * lp,
+            ))
+        })
+        .collect();
+    if t.beta != 0. {
+        let peak = weights
+            .iter()
+            .map(|x| x.2)
+            .fold(f64::NEG_INFINITY, f64::max);
+        for (_, w, z) in &mut weights {
+            *w *= (*z - peak).exp();
+        }
+    }
+    let normalizer = weights.iter().map(|x| x.1).sum::<f64>();
+    if normalizer <= 0. {
+        return base.to_vec();
+    }
+    let mut out: Vec<_> = base.iter().map(|lp| (1. - gate) * lp.exp()).collect();
+    for (i, w, _) in weights {
+        out[i] += gate * (w / normalizer);
+    }
+    out.iter_mut().for_each(|p| *p = p.max(1e-300).ln());
+    out
+}
+
 /// A document's slot memory and read state.
 #[derive(Clone, Debug)]
 pub struct SlotReference {
@@ -196,12 +250,7 @@ impl SlotReference {
             .ok_or("the learned read needs tables; use boost")?;
         let key = t.key(&self.recent);
         let wt = self.weights(focus);
-        let out = if wt.is_empty() {
-            lp.to_vec()
-        } else {
-            t.mix(lp, &wt, &self.cfg.slot_of, &key, cond)
-                .map_err(|e| e.to_string())?
-        };
+        let out = reference_mix(t, lp, &wt, &self.cfg.slot_of, &key, cond);
         Ok(match &self.read_key {
             Some(k) => t.post(&out, k).map_err(|e| e.to_string())?,
             None => out,

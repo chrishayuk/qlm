@@ -32,8 +32,8 @@
 //!   all code (the END weight post_mu is derived from data).
 //! - inside a spelled value (`quantity::read::IN_WORD`): `Always`, floor `None`, `Empty::Scale`,
 //!   `Scale::ShareOfGated`, all code.
-//! - slot reads (`slots::read::SELECTION`, `SLOT_FLOOR`, `mix`, `post`): `Always`, floor `Max(SLOT_FLOOR)`,
-//!   `Empty::Scale`; `Scale::GateOfShare` (`mix`) and `Scale::ShareOfGated` (`post`); all code (the read's weights
+//! - slot reads (`slots::read::SELECTION`, `SLOT_FLOOR`, `proposal`, `post`): `Always`, floor `Max(SLOT_FLOOR)`,
+//!   `Empty::Scale`; `Scale::GateOfShare` (`proposal`) and `Scale::ShareOfGated` (`post`); all code (the read's weights
 //!   are data).
 //!
 //! All proposals reduce through the same ordered contributions. Log scores (exact, mask, evidence),

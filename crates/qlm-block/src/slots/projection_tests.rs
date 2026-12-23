@@ -24,15 +24,14 @@ fn equal_words_use_the_strongest_marginal_independent_of_node_order() {
         n_classes: 1,
         ..Default::default()
     };
+    let rates = tables.rates().unwrap();
     let predict = |weights: &[(u32, f64)]| {
-        tables
-            .mix(
-                &[-std::f64::consts::LN_2; 2],
-                weights,
-                &[0, 0],
-                &vec![],
-                None,
-            )
+        let base = [-std::f64::consts::LN_2; 2];
+        let p = tables
+            .proposal(&base, weights, &[0, 0], &vec![], None, rates.at(None))
+            .unwrap();
+        ReadTables::SELECTION
+            .apply(&base, p.as_ref())
             .unwrap()
             .into_iter()
             .map(f64::to_bits)
@@ -263,4 +262,84 @@ fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
         assert_eq!(pins[&0], [versions[1], versions[2], versions[4]]);
         assert_eq!(pins[&2], [versions[4]]);
     }
+}
+
+#[test]
+fn compiled_primary_rates_match_the_original_slot_estimator_for_every_support() {
+    let mut t = ReadTables {
+        context: 2,
+        a: 0.1,
+        b: 4.,
+        n_classes: 1,
+        ..Default::default()
+    };
+    // All eight combinations of total, hits and fitted weight, including
+    // fitted-only and hits-only addresses. Neither column is the key set.
+    for i in 0..80 {
+        let k = vec![-1, i];
+        if i & 1 != 0 {
+            t.n.insert(k.clone(), i as f64 + 0.125);
+        }
+        if i & 2 != 0 {
+            t.hit.insert(k.clone(), 0.25);
+        }
+        if i & 4 != 0 {
+            t.lam.insert(k, [-0., 0., 0.1, 1.][i as usize % 4]);
+        }
+    }
+    t.check().unwrap();
+    let rates = t.rates().unwrap();
+    assert_eq!(rates.bytes(), 70 * std::mem::size_of::<([i64; 2], f64)>());
+    for i in -1..=80 {
+        let k = vec![-1, i];
+        let n = t.n.get(&k).copied().unwrap_or_default();
+        let h = t.hit.get(&k).copied().unwrap_or_default();
+        let expected = t
+            .lam
+            .get(&k)
+            .copied()
+            .unwrap_or((h + t.a) / (n + t.a + t.b));
+        assert_eq!(rates.at(Some(&k)).to_bits(), expected.to_bits());
+        assert_eq!(t.lam(&k).to_bits(), expected.to_bits());
+    }
+
+    let key = vec![-1, 7];
+    assert_eq!(rates.at(Some(&key)), 1.);
+    t.lam.insert(key.clone(), 0.);
+    assert_eq!(t.rates().unwrap().at(Some(&key)), 0.);
+    assert_eq!(rates.at(Some(&key)), 1.);
+}
+
+#[test]
+fn compiled_gate_scales_only_supported_slot_offers() {
+    let key = vec![-1, 3];
+    let t = ReadTables {
+        context: 2,
+        a: 0.1,
+        b: 4.,
+        n_classes: 3,
+        lam: [(key.clone(), 0.9)].into(),
+        classes: [((key.clone(), None), [(1, 2.)].into())].into(),
+        ..Default::default()
+    };
+    let rates = t.rates().unwrap();
+    let lp = vec![0.25_f64.ln(); 4];
+    let mix = |weights: &[(u32, f64)]| {
+        let p = t
+            .proposal(
+                &lp,
+                weights,
+                &[0, 1, 2, 0],
+                &key,
+                None,
+                rates.at(Some(&key)),
+            )
+            .unwrap();
+        ReadTables::SELECTION.apply(&lp, p.as_ref()).unwrap()
+    };
+    let out = mix(&[(1, 1.)]);
+    assert!((out[1].exp() - (0.1 * 0.25 + 0.9)).abs() < 1e-12);
+    assert!((out.iter().map(|x| x.exp()).sum::<f64>() - 1.).abs() < 1e-12);
+    assert_eq!(mix(&[]), lp);
+    assert_eq!(mix(&[(8, 1.)]), lp);
 }

@@ -55,6 +55,7 @@ pub const SLOT_FOCUS: &str = "slots.focus";
 pub struct SlotStep {
     cfg: SlotConfig,
     tables: Arc<ReadTables>,
+    rates: Arc<crate::select::Rates<i64>>,
     rules: SlotRules,
     end: u32,
     id: Id,
@@ -187,6 +188,7 @@ impl SlotStep {
         Ok(SlotStep {
             id: h.finish(),
             cfg,
+            rates: Arc::new(tables.rates()?),
             tables,
             rules: SlotRules::new(stage.rules.clone()),
             end,
@@ -332,8 +334,10 @@ impl SlotStep {
                 .map_err(|e| e.to_string())
         };
         let mut out = lp.to_vec();
+        let key = t.key(&at.recent);
+        let weight = self.rates.at(Some(&key));
         if let Some(p) = t
-            .proposal(lp, &wt, &self.cfg.slot_of, &t.key(&at.recent), at.cond)
+            .proposal(lp, &wt, &self.cfg.slot_of, &key, at.cond, weight)
             .map_err(|e| e.to_string())?
         {
             record("read", &p);

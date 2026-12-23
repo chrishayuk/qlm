@@ -13,11 +13,12 @@
 //! of words is data in the table: it starts with the caller's base vocabulary in id order (word
 //! id i is symbol i + 2), then every other word the counts mention (spelled words, numbers).
 //! A key packs its symbols into one u64 (`64 / width` bits each, first component highest), so
-//! the fine and coarse tables are sorted parallel arrays (key, n, hits) searched by bisection,
+//! the fine counts (key, n, hits) and compiled primary rates (prefix, rate) use bisection,
 //! 16 bytes an entry. Counts are integers below 2^32.
 //!
 //! Reference: `q-lm-arch/v6/numread.py` (`NumReadBackend.lam`, `lam_bool`).
 
+use crate::select::{backoff, Observation, Rates};
 use std::collections::HashMap;
 
 /// Symbol of "no word" in a key component.
@@ -87,7 +88,7 @@ pub struct CountedGate {
     words: Vec<String>,
     index: HashMap<String, u32>,
     fine: Counts,
-    coarse: Counts,
+    coarse: Rates<u64>,
 }
 
 impl CountedGate {
@@ -121,7 +122,7 @@ impl CountedGate {
             f.1 += h;
         }
         g.fine = Counts::from_map(fine)?;
-        g.coarse = Counts::from_map(coarse)?;
+        g.set_coarse(coarse)?;
         Ok(g)
     }
 
@@ -140,7 +141,7 @@ impl CountedGate {
             words: Vec::new(),
             index: HashMap::new(),
             fine: Counts::default(),
-            coarse: Counts::default(),
+            coarse: Rates::empty((p.a, p.b)),
         })
     }
 
@@ -196,7 +197,7 @@ impl CountedGate {
             c.0 += n[i] as u64;
             c.1 += hit[i] as u64;
         }
-        g.coarse = Counts::from_map(coarse)?;
+        g.set_coarse(coarse)?;
         g.fine = Counts { keys, n, hit };
         Ok(g)
     }
@@ -246,6 +247,33 @@ impl CountedGate {
         Ok(k)
     }
 
+    fn set_coarse(&mut self, coarse: HashMap<u64, (u64, u64)>) -> Result<(), String> {
+        // Coarse totals still obey the persisted count bounds even though
+        // only their calibrated weights survive construction.
+        // A rejected model reports the first overflow in sorted key order.
+        if let Some((_, &(n, _))) = coarse
+            .iter()
+            .filter(|(_, (n, _))| *n > u64::from(u32::MAX))
+            .min_by_key(|(key, _)| *key)
+        {
+            return Err(format!("count {n} exceeds u32"));
+        }
+        self.coarse = Rates::compile(
+            (self.params.a, self.params.b),
+            coarse.into_iter().map(|(k, (n, h))| {
+                (
+                    [k],
+                    Observation {
+                        total: n as f64,
+                        hits: h as f64,
+                        fitted: None,
+                    },
+                )
+            }),
+        )?;
+        Ok(())
+    }
+
     fn coarse_of(&self, key: u64) -> u64 {
         let drop = (self.params.width - self.params.coarse_len) as u32 * self.bits;
         if drop >= 64 {
@@ -280,17 +308,10 @@ impl CountedGate {
         }))?;
         let key = (known == width).then_some(packed);
         let coarse = (known >= self.params.coarse_len).then(|| self.coarse_of(packed));
-        let p = &self.params;
-        let cell = |table: &Counts, id: Option<u64>| {
-            let (total, hits) = id.map_or((0., 0.), |k| table.get(k));
-            crate::select::HitCounts { total, hits }
-        };
-        Ok(crate::select::HitCounts::estimate((p.a, p.b), None, || {
-            (
-                cell(&self.coarse, coarse),
-                Some((cell(&self.fine, key), p.s)),
-            )
-        }))
+        let primary = self.coarse.at(coarse.as_ref().map(std::slice::from_ref));
+        let (n, hits) = key.map_or((0., 0.), |k| self.fine.get(k));
+        // Even a missing fine address must execute the original arithmetic.
+        Ok(backoff(hits, n, self.params.s, primary))
     }
 
     /// λ of a key given as symbol ids (unseen keys back off to their coarse key, then to
@@ -326,6 +347,6 @@ impl CountedGate {
     /// Bytes of the tables and the word pool (the pool's strings and index estimated).
     pub fn nbytes(&self) -> usize {
         let pool: usize = self.words.iter().map(|w| 2 * (24 + w.len()) + 12).sum();
-        self.fine.nbytes() + self.coarse.nbytes() + pool
+        self.fine.nbytes() + self.coarse.bytes() + pool
     }
 }
