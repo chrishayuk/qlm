@@ -77,3 +77,47 @@ Both produced 35 rows and 164,777 bytes with SHA-256 `788a34f88d9f87b0d1c5c99fa8
 ### Reference state (LI-11)
 
 272bd004 removes the unlogged helper writes and per-field counters. The [reference check](preflight.md) covers ordinary numeric replay and supplied commitment protection. Verify revision authority for each new consumer, payload correction under stable identity, bounds and deferred consumption separately before closing LI-11.
+
+## Retirement queue after the physical filter correction
+
+The [Guardian assessment of 12f372ef](https://github.com/chrishayuk/qlm/pull/334#issuecomment-7973661794)
+counts 13 decisions, eight mixtures, five copy mechanisms, five fitting
+paths and provisionally nine transitional paths on that branch. Newton
+remains selectable. The source audit gives no further retirement credit
+for shared helper code or reduced traversal costs. The original inventory
+above remains the historical comparison. Recheck all counts on merged main.
+
+Engine owns each production change. Delivery checks the parent and candidate
+with the [fixed retirement fixtures](../../tests/release/retirement/README.md),
+frozen panels and caller audit. Maths independently checks computational
+effects. Relationship Research checks whether references and provenance
+survive the proposed replacement. Guardian reviews each proposed count against
+the same head. Keep the source diff and outcome comparison together.
+
+| Priority | Entries | Production decision to remove | Evidence needed beyond a deletion diff |
+|---|---|---|---|
+| Shared partition | B2.6 and B2.8 | dfa63ca2 removed the duplicate partition and private redistribution. Both fixed and gated policies still execute. | Compare membership, odds, protected outcomes, optional contribution and fitted likelihood. A shared flag does not retire either policy. |
+| Provisional retirement | B5.4 | 92174c0d removed the live single-word parse. The key now uses the observed Token id and a frozen vocabulary class. DB-70 still needs to account for this bare id. | Inspect the deletion and run the separate lexical edit test. The 904 records matched on both sides of the deletion and cannot establish retirement. |
+| Copy | B3.3 and B5.10 | `occurrence/form.rs::operator` still chooses separate Rules and Reuse interpreters. The old Rules path follows editable links and the Reuse path follows lexical occurrences. | One ordinary graph executor passes the frozen WRRU relationship cases at document length. Verify the 64-token Workbench Rules v1 package and the 4,096-token Reuse v3 panel independently. Remove the separate search and mask. Refusing every Rules package or merely unifying the codec fails this exit. |
+| Copy | B3.1 and B3.4 | R28 and Reuse still decide candidate admission, boundary handling and scoring separately after the graph match. | With equal-length repeated spans, inspect both follower IDs before projection and the chosen witness afterwards. Repeat with detached forms, END, missing origin and open vocabulary. Removing the array API alone earns no count change. |
+| Mixture | B2.1, B2.2 and B2.5 | Exact, mask and evidence retain distinct rules about floors, eligible outcomes and total mass. | Show a single admission decision, compare cleared and protected outcomes, and preserve running versus shifted arithmetic where results differ. |
+| Mixture | B2.3, B2.4 and B2.7 | Spelling collisions, story classes and clause links have different output domains. | Demonstrate whether the same operation can handle each declared constraint. Inspect colliding spellings, retained class mass and consumed clause links. Never discard path identity to reduce a count. |
+| Copy | B3.2 and B3.5 | Sentence repetition and clause membership still compute support independently. | Keep sentence origin, directed member evidence and equal-valued occurrences editable through subsequent use. Check LI-10 to LI-12 separately. |
+| Transition | B5.1 and B5.3 | Optional E3 admission and text-derived open or truncated segments remain distinct from the K feature. | Check missing keys, pending segments, closure, truncation and repoints. A K change alone cannot retire either entry. |
+| Transition | B5.2, B5.5 and B5.6 | Block and story sessions and the Python argument parser still expose array state. | Migrate public callers, training inputs and sentence history to bounded graph reads with edit and reconstruction controls. |
+| Transition | B5.7 and B5.8 | Temporary distribution state and standalone sessions can own separate transitions. | Verify downstream references survive region discard. Compare ordinary and standalone partial spelling, slots and numeric continuation at every refusal boundary. |
+| Transition | B5.9 | The section reader infers historical fitting provenance for missing metadata. | Keep the historical package immutable. Demonstrate explicit migration or typed refusal and verify `df079e6c` with its frozen engine. Never relabel old fitting semantics as current execution. |
+
+### Baseline limits
+
+The mixture tests fix weights and evaluate probabilities and local derivatives.
+They do not optimise or qualify a model. The K test exercises the actual session
+gate, whereas `every_family_keys_from_the_graph` constructs a Features value
+directly. Both can pass while text still supplies the observed kind. The run
+fixture finds two distinct followers even when the projected word and both
+lengths agree. The current read selects the later witness in those cases.
+Changing that observable needs a declared semantic review.
+
+Keep DB-23 admission and chaining and LI-12 destination provenance open on
+their own evidence. Independently audit the integrated tree before reporting
+any release reduction.
