@@ -768,15 +768,14 @@ fn doc_state() -> Document {
     })
 }
 
-/// The open vocabulary on the working graph gives, id for id and bit for bit, what the standalone spelling
-/// session gives from the same base distributions; and what it remembers is the spelled words' Token rows.
+/// Repeated queries and direct pushes agree at every prefix, including partial words.
 #[test]
-fn the_spelling_step_is_the_spelling_session_and_its_state_is_the_graph() {
+fn spelling_is_on_the_replayable_document() {
     let m = model();
     let c = full(&m);
     let v = c.vocab().unwrap().clone();
     let mut s = c.session(m.clone(), Policy::Threshold, 100).unwrap();
-    let mut r = SpellSession::new(v.clone(), ngram(), spell_cfg().params, 100).unwrap();
+    let mut r = c.session(m.clone(), Policy::Threshold, 100).unwrap();
     let mut ids = vec![5u32];
     for w in ["cab", "ab", "cab", "cabbac", "ab"] {
         ids.extend(v.spell(w).unwrap());
@@ -785,18 +784,15 @@ fn the_spelling_step_is_the_spelling_session_and_its_state_is_the_graph() {
     let nodes = |s: &ComposedSession<Arc<Model>>| s.document().graph().len();
     let (mut words, mut in_word, mut at_spell) = (0, 0, 0);
     for &t in &ids {
-        // the reference is given the stack's distribution in word mode, and nothing inside a word
-        let below = s.base_log_probs().unwrap();
-        let want = match s.spelling() {
-            true => r.next_log_probs(None).unwrap(),
-            false => r.next_log_probs(Some(&below)).unwrap(),
-        };
+        let want = r.next_log_probs().unwrap();
+        assert_eq!(s.next_log_probs().unwrap(), want);
         let got = s.next_log_probs().unwrap();
         assert_eq!(got.len(), v.len());
         let bits = |x: &[f64]| x.iter().map(|y| y.to_bits()).collect::<Vec<_>>();
         assert_eq!(bits(&got), bits(&want), "before id {t}");
         s.push_unscored(t).unwrap();
-        r.push(t, Some(&below)).unwrap();
+        r.push(t).unwrap();
+        assert_eq!(s.replay_difference().unwrap(), None);
         // the word being spelled is a Goal and one node per symbol, in an open region; when it ends they go
         if t == v.spell_id() {
             (in_word, at_spell) = (0, nodes(&s));
@@ -810,7 +806,7 @@ fn the_spelling_step_is_the_spelling_session_and_its_state_is_the_graph() {
         }
     }
     assert_eq!(words, 5);
-    assert_eq!(s.remembered().unwrap(), r.remembered());
+    assert_eq!(s.remembered().unwrap(), r.remembered().unwrap());
     assert_eq!(
         s.remembered().unwrap(),
         vec![("cab".into(), 2), ("ab".into(), 2), ("cabbac".into(), 1)]
@@ -1096,4 +1092,103 @@ fn a_term_excluding_recent_ids_adds_nothing_at_the_last_k_pushed() {
         }
     }
     assert_eq!(i, batch.len());
+}
+
+#[test]
+fn composed_eow_refusal_preserves_the_word_and_retries_exactly() {
+    let m = model();
+    let c = full(&m);
+    let v = c.vocab().unwrap();
+    for queried in [false, true] {
+        for edge in [false, true] {
+            let prepare = || {
+                let mut s = c.session(m.clone(), Policy::Threshold, 12).unwrap();
+                s.push_unscored(5).unwrap();
+                if queried {
+                    s.next_log_probs().unwrap();
+                }
+                s.push_unscored(v.spell_id()).unwrap();
+                s.push_unscored(v.first_char_id()).unwrap();
+                s
+            };
+            let (mut s, mut twin) = (prepare(), prepare());
+            let limits = s.document().graph().state_budgets().unwrap();
+            let mut short = limits;
+            if edge {
+                short.max_edges = 0;
+            } else {
+                short.max_dense_values = v.base + 1;
+            }
+            s.document().graph_mut().set_state_budgets(short);
+            let before = s.document().graph().clone();
+            let record = s.record();
+            for scored in [false, true] {
+                let err = if scored {
+                    s.push(v.eow_id()).unwrap_err()
+                } else {
+                    s.push_unscored(v.eow_id()).unwrap_err()
+                };
+                assert!(
+                    err.contains(if edge {
+                        "max_edges"
+                    } else {
+                        "max_dense_values"
+                    }),
+                    "{err}"
+                );
+                assert_eq!(s.record(), record);
+                let g = s.document().graph();
+                assert_eq!(before.first_difference(&g, &|_| false), None);
+                assert_eq!(g.mutation_revision(), before.mutation_revision());
+                assert!(s.spelling());
+            }
+            s.document().graph_mut().set_state_budgets(limits);
+            assert_eq!(s.push(v.eow_id()).unwrap(), twin.push(v.eow_id()).unwrap());
+            assert_eq!(s.remembered().unwrap(), [("a".into(), 1)]);
+            assert_eq!(s.next_log_probs().unwrap(), twin.next_log_probs().unwrap());
+            assert_eq!(
+                s.document()
+                    .graph()
+                    .first_difference(&twin.document().graph(), &|_| false),
+                None
+            );
+            assert_eq!(s.replay_difference().unwrap(), None);
+        }
+    }
+}
+
+#[test]
+fn spelling_modes_copy_and_extended_id_limit() {
+    let m = model();
+    let c = full(&m);
+    let v = c.vocab().unwrap();
+    let mut s = c.session(m, Policy::Threshold, 10).unwrap();
+    let a = v.first_char_id();
+    let end = v.eow_id();
+    assert!(s.push(a).is_err());
+    let base = s.base_log_probs().unwrap();
+    let row = s.next_log_probs().unwrap();
+    assert_eq!(row[v.spell_id() as usize], base[UNK as usize]);
+    assert_eq!(row[UNK as usize], f64::NEG_INFINITY);
+    s.push_unscored(v.spell_id()).unwrap();
+    assert!(s.push(end).is_err());
+    assert!(s.push(0).is_err());
+    let first = s.next_log_probs().unwrap();
+    assert_eq!(first[end as usize], f64::NEG_INFINITY);
+    assert!((first.iter().map(|x| x.exp()).sum::<f64>() - 1.).abs() < 1e-12);
+    for _ in 0..6 {
+        s.push_unscored(a).unwrap();
+    }
+    assert_eq!(s.next_log_probs().unwrap()[end as usize], 0.);
+    s.push_unscored(end).unwrap();
+    assert_eq!(s.document().tokens(), [UNK]);
+    s.push_unscored(v.spell_id()).unwrap();
+    assert!(s.next_log_probs().unwrap()[a as usize] > first[a as usize]);
+    s.push_unscored(a).unwrap();
+    let row = s.next_log_probs().unwrap();
+    assert!(s.push(end).is_err());
+    assert!(s.spelling());
+    assert_eq!(s.remembered().unwrap(), [("aaaaaa".into(), 1)]);
+    assert_eq!(s.next_log_probs().unwrap(), row);
+    assert_eq!(s.replay_difference().unwrap(), None);
 }

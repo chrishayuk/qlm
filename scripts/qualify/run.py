@@ -366,7 +366,12 @@ def g_parity_and_suites(built):
                     else f"{target}: {' + '.join(suites)}")
             needs = [n for x in suites for n in NEEDS.get(x, [])] + needs_extra
             env = suite_env()
-            if {"test_compose_nr7.py", "test_compose_checkpoint.py"}.intersection(suites):
+            if "test_slot_state.py" in suites:
+                slots = os.environ.get("QLM_SLOT_CHECKPOINTS", os.path.join(ROOT, "target-ckpt", "slot-parity"))
+                needs.extend((slots, os.path.join(k, "manifest.json")) for k in ("learned_em", "learned_consume"))
+            if "test_spell.py" in suites:
+                needs.append((os.environ.get("QLM_SPELL_CHECKPOINT", os.path.join(ROOT, "target-ckpt", "ov-engine")), "manifest.json"))
+            if {"test_compute.py", "test_compose_nr7.py", "test_compose_checkpoint.py"}.intersection(suites):
                 if fixtures:
                     env["QLM_NR7_NATIVE"] = NR7_NATIVE
                     env["QLM_NR7_REFERENCE"] = os.path.join(fixtures, "reference")

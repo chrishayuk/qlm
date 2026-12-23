@@ -31,15 +31,13 @@
 //!                               read as an interpolated Kneser-Ney distribution)
 //!                       mix.rs: composition of two distributions (log-linear, linear, and a
 //!                               context-dependent Gate for the linear weight)
-//!                       slots/: SlotMemory (a document's key -> slot -> (value, time) store:
+//!                       slots/: SlotView (a document's key -> slot -> (value, time) store:
 //!                               transitions, recency-weighted and successive reads),
 //!                               ReadTables (the learned read's statistics, as data),
-//!                               SlotSession (the memory along a document, composed with a
-//!                               model's distribution)
 //!                       spell/: open vocabulary (SpellVocab: SPELL, EOW and character ids
 //!                               after the base's; CharNgram: Witten-Bell tables as data;
-//!                               SpellSession: standalone SpellStep on a separate document
-//!                               graph without a transition log. TextLayer: the checkpoint's
+//!                               SpellStep on the composed document
+//!                               graph with replayable transitions. TextLayer: the checkpoint's
 //!                               text layer, "sentences/1", text to ids and back)
 //!                       compose/: Composition, ComposedSession (the story session, then
 //!                               the stages above in configured order, then the open
@@ -50,7 +48,7 @@
 //!                       quantity/: QuantityState (quantity records, sentences, the question;
 //!                               frame), derive (derivations executed by qlm-alu, scored by a
 //!                               caller's DerivationPolicy), Expression (which values are said),
-//!                               ValueReadSession (the exact mixture of a backend and the said
+//!                               ValueReadConfig (the exact mixture of a backend and the said
 //!                               values over the open vocabulary)
 //!                       counted_gate.rs: CountedGate (λ from hit/n counts with back-off)
 //!                       compare.rs: equality, membership, Comparison (a question's status
@@ -163,7 +161,7 @@ pub use model_library::ModelLibrary;
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
 pub use quantity::{
     derive, AnswerRead, Derivation, Derivations, DeriveConfig, Domain, Expression, Operand,
-    QuantityLexicon, QuantityState, Transform, ValueRead, ValueReadConfig, ValueReadSession,
+    QuantityLexicon, QuantityState, Transform, ValueRead, ValueReadConfig,
 };
 pub use read_parts::{ReadPart, ReadParts, ReadSource};
 pub use readout::Readout;
@@ -174,8 +172,8 @@ pub use sections::{
     Sections, SlotRead, SlotSection, SpellSection,
 };
 pub use session::{Addressed, InspectedCandidate, Inspection, Session};
-pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession, SlotView};
-pub use spell::{CharNgram, Piece, SpellParams, SpellSession, SpellVocab, TextLayer, TextWord};
+pub use slots::{Fact, ReadTables, SlotConfig, SlotView};
+pub use spell::{CharNgram, Piece, SpellParams, SpellVocab, TextLayer, TextWord};
 pub use story::{
     score_story, story_features, DistanceParts, FeatureRow, Opening, StoryAdmission, StoryContext,
     StoryLimits, StoryMemory, StoryParams, StoryRead, StoryReadParts, StorySession, StoryState,

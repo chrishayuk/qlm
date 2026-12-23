@@ -4,7 +4,7 @@
 use crate::cycle::selection::{Empty, Opens, ReadProposal, Scale, Selection, SelectionError};
 use crate::mix::Floor;
 use crate::spell::SpellVocab;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// What a read offers at a word start: its weight λ (from a gate) and the said values'
@@ -41,27 +41,14 @@ pub struct ValueReadConfig {
     pub post_mu: f64,
 }
 
-/// A document's value read. Per position: [`ValueReadSession::next_log_probs`] with the
-/// backend's log-probabilities over the extended vocabulary, then
-/// [`ValueReadSession::push`] with the same.
+/// Frozen parameters only. Projection borrows the graph observation.
+/// Settlement consumes one observation and returns the changes to write.
 #[derive(Clone, Debug)]
-pub struct ValueReadSession {
+pub(crate) struct ValueKernel {
     cfg: ValueReadConfig,
     sign_id: Option<u32>,
-    /// Inside a spelled word: its characters so far.
-    spell: Option<String>,
-    /// Inside a spelled word: the read's posterior weight and its spelled values.
-    num: Option<(f64, Vec<(String, f64)>)>,
-    /// Ids and spelled values the reads offered at the current word start.
-    support_ids: HashSet<u32>,
-    support_values: HashSet<String>,
-    answered: bool,
-    /// After the read's sign word: the read of the magnitude (posterior weight, magnitudes).
-    cont: Option<ValueRead>,
 }
 
-/// A [`ValueReadSession`]'s state between two ids, as plain data: what a caller that keeps the state elsewhere
-/// (the composed numeric step keeps it on the working graph) gives to and takes from the arithmetic.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ValueReadState {
     /// Inside a spelled word: its characters so far.
@@ -74,23 +61,9 @@ pub struct ValueReadState {
     pub cont: Option<ValueRead>,
 }
 
-/// After a read's answer: the END word's weight opens where it is above zero.
-/// Parity policy (declared in code, not model data): kept bit for bit for parity with the delivered models.
-/// Migration and deletion condition: [`crate::cycle::selection`]'s "Policies kept for parity".
-const AFTER_ANSWER: Selection = Selection {
-    opens: Opens::Above(0.0),
-    floor: Floor::None,
-    empty: Empty::Scale,
-};
-
-/// Inside a spelled value: always open (a prefix no value continues proposes nothing).
-/// Parity policy (declared in code, not model data): kept bit for bit for parity with the delivered models.
-/// Migration and deletion condition: [`crate::cycle::selection`]'s "Policies kept for parity".
-const IN_WORD: Selection = Selection {
-    opens: Opens::Always,
-    floor: Floor::None,
-    empty: Empty::Scale,
-};
+// A read inside a word always opens. After an answer the END weight must be positive.
+const AFTER_ANSWER: Selection = Opens::Above(0.).selection(Empty::Scale);
+const IN_WORD: Selection = Opens::Always.selection(Empty::Scale);
 
 /// The mass per outcome, summed per outcome in the order given, the outcomes in increasing order.
 fn merged(mass: impl IntoIterator<Item = (usize, f64)>) -> Vec<(usize, f64)> {
@@ -109,7 +82,7 @@ fn proposal(
     ReadProposal::new(gate, merged(mass), scale).map_err(|e: SelectionError| e.to_string())
 }
 
-impl ValueReadSession {
+impl ValueKernel {
     pub fn new(cfg: ValueReadConfig) -> Result<Self, String> {
         if !(0.0..=1.0).contains(&cfg.post_mu) || cfg.min_lam.is_nan() || cfg.min_lam < 0.0 {
             return Err("post_mu in [0, 1] and min_lam >= 0".into());
@@ -127,57 +100,7 @@ impl ValueReadSession {
             return Err("the end token is outside the base vocabulary".into());
         }
         let sign_id = cfg.base_words.get(&cfg.sign).copied();
-        Ok(ValueReadSession {
-            cfg,
-            sign_id,
-            spell: None,
-            num: None,
-            support_ids: HashSet::new(),
-            support_values: HashSet::new(),
-            answered: false,
-            cont: None,
-        })
-    }
-
-    /// The state between two ids (the offered support is not part of it: [`ValueReadSession::set_support`]).
-    pub fn state(&self) -> ValueReadState {
-        ValueReadState {
-            spell: self.spell.clone(),
-            num: self.num.clone(),
-            answered: self.answered,
-            cont: self.cont.clone(),
-        }
-    }
-    /// Resumes from `state` (the offered support is emptied).
-    pub fn set_state(&mut self, state: ValueReadState) {
-        self.spell = state.spell;
-        self.num = state.num;
-        self.answered = state.answered;
-        self.cont = state.cont;
-        self.support_ids.clear();
-        self.support_values.clear();
-    }
-    /// What the reads offer at a word start: the ids and the spelled values a pushed word is compared with.
-    /// [`ValueReadSession::next_log_probs`] sets the same.
-    pub fn set_support(
-        &mut self,
-        answer: Option<&AnswerRead>,
-        read: &ValueRead,
-    ) -> Result<(), String> {
-        self.support_ids.clear();
-        self.support_values.clear();
-        if let Some(p) = answer
-            .map(|a| self.answer_proposal(a))
-            .transpose()?
-            .flatten()
-        {
-            self.support_ids
-                .extend(p.weights().iter().map(|w| w.0 as u32));
-        }
-        if let Some((r, _)) = self.value_proposal(&self.in_force(read))? {
-            self.offer_support(&r);
-        }
-        Ok(())
+        Ok(Self { cfg, sign_id })
     }
 
     /// The Boolean read's proposal where it applies: its gate and the mass of its answers in the base vocabulary
@@ -216,25 +139,6 @@ impl ValueReadSession {
         Ok(Some((r.clone(), p)))
     }
 
-    /// What the value read `r` offers: the ids its values begin with (a base word, or the sign word) and the values
-    /// that are spelled out.
-    fn offer_support(&mut self, r: &ValueRead) {
-        for (s, _) in &r.values {
-            match self.said_first_id(s) {
-                (i, true) => {
-                    self.support_ids.insert(i);
-                }
-                (_, false) => {
-                    self.support_values.insert(s.clone());
-                }
-            }
-        }
-    }
-    /// Takes the offered support of `other` (a session resumed at the word's start).
-    pub fn take_support(&mut self, other: &ValueReadSession) {
-        self.support_ids = other.support_ids.clone();
-        self.support_values = other.support_values.clone();
-    }
     /// The spelled values of the read in force for `given` (its values that are neither negative nor base
     /// words), normalised, with their mass: what a spelled word's posterior runs over.
     pub fn spelled_values(
@@ -274,33 +178,9 @@ impl ValueReadSession {
     pub fn config(&self) -> &ValueReadConfig {
         &self.cfg
     }
-    /// Inside a spelled word.
-    pub fn spelling(&self) -> bool {
-        self.spell.is_some()
-    }
-    /// The read the session will use at the next word start is its own continuation (after
-    /// the read's sign word), so the caller's read is not needed.
-    pub fn continuing(&self) -> bool {
-        self.cont.is_some()
-    }
-    /// Inside a spelled word, the read's component is still in the mixture (its posterior
-    /// weight is updated by the next push, which reads the backend's distribution).
-    pub fn spelled_read(&self) -> bool {
-        self.num.is_some()
-    }
-    /// The last word was a read's answer.
-    pub fn answered(&self) -> bool {
-        self.answered
-    }
-
-    /// The read in force: the sign continuation if there is one, else the caller's read.
-    fn in_force(&self, given: &ValueRead) -> ValueRead {
-        self.cont.clone().unwrap_or_else(|| given.clone())
-    }
-
     /// The read in force, its values kept only where the selection applies it ([`Self::value_proposal`]).
     fn read(&self, given: &ValueRead) -> Result<ValueRead, String> {
-        let r = self.in_force(given);
+        let r = given.clone();
         Ok(match self.value_proposal(&r)? {
             Some((r, _)) => r,
             None => ValueRead {
@@ -350,18 +230,9 @@ impl ValueReadSession {
         Ok(v.first_char_id() as usize + v.symbol(c).map_err(|e| e.to_string())?)
     }
 
-    /// The next-token log-probabilities: `lp` (the backend's) mixed with the reads.
-    pub fn next_log_probs(
-        &mut self,
-        lp: &[f64],
-        answer: Option<&AnswerRead>,
-        read: &ValueRead,
-    ) -> Result<Vec<f64>, String> {
-        self.next_recorded(lp, answer, read, |_, _, _| {})
-    }
-
     pub(crate) fn next_recorded(
-        &mut self,
+        &self,
+        state: &ValueReadState,
         lp: &[f64],
         answer: Option<&AnswerRead>,
         read: &ValueRead,
@@ -369,13 +240,11 @@ impl ValueReadSession {
     ) -> Result<Vec<f64>, String> {
         self.check(lp)?;
         let e = |e: crate::cycle::SelectionError| e.to_string();
-        let Some(pre) = &self.spell else {
-            let offered = self.value_proposal(&self.in_force(read))?;
-            self.support_ids.clear();
-            self.support_values.clear();
+        let Some(pre) = &state.spell else {
+            let offered = self.value_proposal(state.cont.as_ref().unwrap_or(read))?;
             let sel = self.selection();
             let mut lp = lp.to_vec();
-            if self.answered {
+            if state.answered {
                 let end = [(self.cfg.end as usize, 1.0)];
                 let p = proposal(self.cfg.post_mu, end, Scale::Gate)?;
                 record(super::ReadStage::AfterAnswer, &AFTER_ANSWER, &p);
@@ -386,19 +255,16 @@ impl ValueReadSession {
                 .transpose()?
                 .flatten()
             {
-                self.support_ids
-                    .extend(p.weights().iter().map(|w| w.0 as u32));
                 record(super::ReadStage::Boolean, &sel, &p);
                 lp = sel.apply(&lp, Some(&p)).map_err(e)?;
             }
-            let Some((r, p)) = offered else {
+            let Some((_, p)) = offered else {
                 return Ok(lp);
             };
-            self.offer_support(&r);
             record(super::ReadStage::Value, &sel, &p);
             return sel.apply(&lp, Some(&p)).map_err(e);
         };
-        let Some((w, vals)) = &self.num else {
+        let Some((w, vals)) = &state.num else {
             return Ok(lp.to_vec());
         };
         let mut mass = Vec::new();
@@ -421,30 +287,37 @@ impl ValueReadSession {
         IN_WORD.apply(lp, Some(&p)).map_err(e)
     }
 
-    /// Advance by `tok`; `lp` is the backend's log-probabilities at this position (as given to
-    /// [`ValueReadSession::next_log_probs`]) and `read` the read offered here.
-    pub fn push(&mut self, tok: u32, lp: &[f64], read: &ValueRead) -> Result<(), String> {
+    /// Compute one transition. Only the current graph offer can supply
+    /// support. No prior read or remembered set of ids is required.
+    pub(crate) fn advance(
+        &self,
+        mut state: ValueReadState,
+        tok: u32,
+        lp: &[f64],
+        answer: Option<&AnswerRead>,
+        given: &ValueRead,
+    ) -> Result<ValueReadState, String> {
+        let read = state.cont.as_ref().unwrap_or(given);
         self.check(lp)?;
         let v = &self.cfg.vocab;
         if tok as usize >= v.len() {
             return Err(format!("token {tok} outside the extended vocabulary"));
         }
         let p_tok = lp[tok as usize].exp();
-        if self.spell.is_none() && tok == v.spell_id() {
+        if state.spell.is_none() && tok == v.spell_id() {
             let (r, q, m) = self.spelled_values(read)?;
-            self.cont = None;
             if let Some(w) = self.selection().posterior(r.lam, m, p_tok) {
-                self.num = Some((w, q));
+                state.num = Some((w, q));
             }
-            self.spell = Some(String::new());
-            return Ok(());
+            state.spell = Some(String::new());
+            return Ok(state);
         }
-        if let Some(pre) = self.spell.clone() {
+        if let Some(pre) = state.spell.clone() {
             let ch = v.char_symbol(tok).map(|k| v.symbols[k]);
             if tok != v.eow_id() && ch.is_none() {
                 return Err(format!("token {tok} inside a spelled word"));
             }
-            if let Some((w, vals)) = self.num.take() {
+            if let Some((w, vals)) = state.num.take() {
                 let tot: f64 = (vals.iter())
                     .filter(|(s, _)| s.starts_with(pre.as_str()))
                     .map(|x| x.1)
@@ -461,28 +334,44 @@ impl ValueReadSession {
                 };
                 let pn = if tot != 0.0 { hit / tot } else { 0.0 };
                 if let Some(w) = IN_WORD.posterior(w, pn, p_tok) {
-                    self.num = Some((w, vals));
+                    state.num = Some((w, vals));
                 }
             }
             match ch {
                 None => {
-                    self.answered = self.support_values.contains(&pre);
-                    self.spell = None;
-                    self.num = None;
+                    state.answered = self
+                        .read(read)?
+                        .values
+                        .iter()
+                        .any(|(s, _)| *s == pre && !self.said_first_id(s).1);
+                    state.cont = None;
+                    state.spell = None;
+                    state.num = None;
                 }
-                Some(c) => self.spell.as_mut().expect("spelling").push(c),
+                Some(c) => state.spell.as_mut().expect("spelling").push(c),
             }
-            return Ok(());
+            return Ok(state);
         }
+        let boolean = answer
+            .map(|a| self.answer_proposal(a))
+            .transpose()?
+            .flatten();
+        let values = self.read(read)?;
+        let supported = boolean
+            .is_some_and(|p| p.weights().iter().any(|&(i, _)| i == tok as usize))
+            || values
+                .values
+                .iter()
+                .any(|(s, _)| self.said_first_id(s) == (tok, true));
         let mut cont = None;
-        if Some(tok) == self.sign_id && self.support_ids.contains(&tok) {
+        if Some(tok) == self.sign_id && supported {
             let (r, q, m) = self.magnitudes(read)?;
             if let Some(lam) = self.selection().posterior(r.lam, m, p_tok) {
                 cont = Some(ValueRead { lam, values: q });
             }
         }
-        self.cont = cont;
-        self.answered = self.support_ids.contains(&tok) && Some(tok) != self.sign_id;
-        Ok(())
+        state.cont = cont;
+        state.answered = supported && Some(tok) != self.sign_id;
+        Ok(state)
     }
 }

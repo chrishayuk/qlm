@@ -8,8 +8,8 @@ checkpoint python/bin/qlm_write_sections.py writes for the frozen candidate ov-s
    v6/engine_candidate.py) on the 62 documents of test_spell.py: identical ids, identical decoded text;
 3. distributions: the base model of the checkpoint (its model sections: refitted readout, story read, interaction
    block) against the research CandidateBackend(dv3-ro100k-engine) at every position of documents; then the candidate
-   composed from the checkpoint alone (that base -> exact memory -> mask term -> slots -> spell; the state's caller
-   decisions from a shadow research session) against the research backend;
+   composed from the checkpoint alone (that base -> exact memory -> mask term -> slots -> spell; all transitions
+   on the engine document) against the research backend;
 4. load time and memory of the sections.
 
     QLM_ARCH=../esoteric/q-lm-arch QEXP_LOG=- python python/tests/test_sections.py CKPT [--docs 6]
@@ -30,7 +30,6 @@ CK = os.path.abspath(args.ckpt)
 sys.path.insert(0, os.path.join(A, "v6"))
 os.chdir(A)
 import openvocab as O  # noqa: E402
-import state as S  # noqa: E402
 
 fails, report = [], {}
 
@@ -119,53 +118,18 @@ report["base"] = {"documents": 20, "positions": nb, "max_abs_diff": worst, "bits
 
 
 # 3b. the candidate composed from the checkpoint
-class FromSections:
-    """The checkpoint's base model -> exact memory -> mask term -> slots -> spell, every stage from the checkpoint."""
-
-    def __init__(self, n):
-        self.base = model.engine.story_session(n, None)
-        self.ctx, self.seen = [cand.END], np.zeros(cand.END + 1, bool)
-        self.slots, self.sh, self.focus = sec.slot_session(n), S._StS(st, None), []
-        self.sp = sec.spell_session(n)
-
-    def inner_lp(self):
-        lq = np.asarray(self.base.next_log_probs())
-        lp = sec.mask_terms(sec.exact_compose(lq, self.ctx), self.seen)
-        return np.asarray(self.slots.next_log_probs(lp, self.focus, self.sh.prev_q))
-
-    def inner_push(self, t):
-        t = int(t); sh = self.sh
-        self.base.push_unscored(t)
-        self.ctx = (self.ctx + [t])[-6:]; self.seen[t] = True
-        self.slots.push(t, self.focus)
-        if t == cand.END:
-            toks = list(sh.cur)
-            write = bool(toks) and not (st.qmark is not None and st.qmark in toks)
-            self.slots.commit(sh._subject(toks) if write else None, write, sh._focus(toks))
-        sh.push_unscored(t)
-        self.focus = sh._focus(sh.cur)
-
-    def next_log_probs(self):
-        return self.sp.next_log_probs(None if self.sp.spelling else self.inner_lp())
-
-    def push_unscored(self, t):
-        t = int(t)
-        b = self.sp.push(t, self.inner_lp() if t == ov.SPELL and not self.sp.spelling else None)
-        if b is not None:
-            self.inner_push(b)
-
-
+stack = sec.composed()
 worst = 0.0; npos = nsp = 0; tot = {"python": 0.0, "sections": 0.0}
 docs = invented + with_oov[: max(0, args.docs - len(invented))]
 for t in docs:
     ids = ov.encode(t)
-    a, b = ov.session(len(ids) + 2), FromSections(len(ids) + 2)
+    a, b = ov.session(len(ids) + 2), stack.session(model.engine, len(ids) + 2)
     for x in ids:
         pa, pb = np.asarray(a.next_log_probs()), b.next_log_probs()
         fa, fb = np.isfinite(pa), np.isfinite(pb)
         worst = np.inf if not np.array_equal(fa, fb) else max(worst, float(np.abs(pa[fa] - pb[fb]).max()))
         tot["python"] += pa[x]; tot["sections"] += pb[x]
-        npos += 1; nsp += b.sp.spelling
+        npos += 1; nsp += b.spelling
         a.push_unscored(x); b.push_unscored(x)
 bits = {k: -v / npos / np.log(2) for k, v in tot.items()}
 check(worst < 1e-4, f"ov-st-mix4em composed from the sections vs the research backend: {len(docs)} documents, {npos} positions "

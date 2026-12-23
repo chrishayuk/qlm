@@ -43,7 +43,7 @@ def main():
     alphabet += "".join(sorted(set("".join(words)) - set(alphabet)))
     voc = qlm.SpellVocab(v + 1, bc.index["<unk>"], alphabet, alphabet.index("?"))
     ng = qlm.CharNgram.count(words, 3, voc)
-    spell = qlm.SpellSession(voc, ng, lam=0.5, half=2.0, beta=1.0, max_len=12, max_tokens=0)
+    spell = qlm.block.SpellData(voc, ng, lam=0.5, half=2.0, beta=1.0, max_len=12)
     tmp = tempfile.mkdtemp()
     try:
         out = os.path.join(tmp, "composed")

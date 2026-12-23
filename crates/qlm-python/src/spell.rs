@@ -1,5 +1,5 @@
 //! Bindings for the open vocabulary (qlm_block::spell): `SpellVocab`, `CharNgram`,
-//! `SpellSession`.
+//! `SpellData`.
 
 use crate::args::err;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
@@ -188,18 +188,16 @@ impl PyCharNgram {
     }
 }
 
-/// A document's open-vocabulary session over a base model: word mode (pass base
-/// log-probabilities to next_log_probs) and spelling mode; push returns the token to push to
-/// the base model, or None. max_tokens counts extended ids, including SPELL and EOW.
-#[pyclass(name = "SpellSession", module = "qlm", unsendable)]
-pub struct PySpellSession {
-    pub(crate) inner: b::SpellSession,
+/// Validated, immutable spelling data for write_sections.
+#[pyclass(name = "SpellData", module = "qlm", frozen)]
+pub struct PySpellData {
+    pub(crate) inner: b::compose::SpellStep,
 }
 
 #[pymethods]
-impl PySpellSession {
+impl PySpellData {
     #[new]
-    #[pyo3(signature = (vocab, ngram, *, lam, half, beta, max_len, max_tokens))]
+    #[pyo3(signature = (vocab, ngram, *, lam, half, beta, max_len))]
     fn new(
         vocab: &PySpellVocab,
         ngram: &PyCharNgram,
@@ -207,7 +205,6 @@ impl PySpellSession {
         half: f64,
         beta: f64,
         max_len: usize,
-        max_tokens: usize,
     ) -> PyResult<Self> {
         let p = b::SpellParams {
             lam,
@@ -215,46 +212,15 @@ impl PySpellSession {
             beta,
             max_len,
         };
-        Ok(PySpellSession {
-            inner: b::SpellSession::new(vocab.inner.clone(), ngram.inner.clone(), p, max_tokens)
-                .map_err(err)?,
+        Ok(PySpellData {
+            inner: b::compose::SpellStep::new(
+                vocab.inner.clone(),
+                ngram.inner.clone().into(),
+                p,
+                None,
+            )
+            .map_err(err)?,
         })
-    }
-
-    #[pyo3(signature = (base_lp=None))]
-    fn next_log_probs<'py>(
-        &mut self,
-        py: Python<'py>,
-        base_lp: Option<PyReadonlyArray1<'_, f64>>,
-    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let lp = match &base_lp {
-            Some(a) => Some(a.as_slice().map_err(err)?),
-            None => None,
-        };
-        Ok(self.inner.next_log_probs(lp).map_err(err)?.into_pyarray(py))
-    }
-
-    #[pyo3(signature = (tok, base_lp=None))]
-    fn push(
-        &mut self,
-        tok: u32,
-        base_lp: Option<PyReadonlyArray1<'_, f64>>,
-    ) -> PyResult<Option<u32>> {
-        let lp = match &base_lp {
-            Some(a) => Some(a.as_slice().map_err(err)?),
-            None => None,
-        };
-        self.inner.push(tok, lp).map_err(err)
-    }
-
-    #[getter]
-    fn spelling(&self) -> bool {
-        self.inner.spelling()
-    }
-    /// [(spelling, occurrences)] remembered in this document.
-    #[getter]
-    fn remembered(&self) -> Vec<(String, usize)> {
-        self.inner.remembered()
     }
 }
 
@@ -265,6 +231,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add_class::<PySpellVocab>()?;
     m.add_class::<PyCharNgram>()?;
-    m.add_class::<PySpellSession>()?;
+    m.add_class::<PySpellData>()?;
     Ok(())
 }

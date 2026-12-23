@@ -54,12 +54,15 @@ parity: build     ## engine against the Python reference (graph bit-identical; H
 parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and v6/t2r1.py (F1 and F3)
 	$(PY) python/tests/test_block_parity.py
 
+QLM_SLOT_CHECKPOINTS ?= $(abspath target-ckpt/slot-parity)
+QLM_SPELL_CHECKPOINT ?= $(abspath target-ckpt/ov-engine)
+
 parity-arch: build  ## the ported ARCH mechanisms against q-lm-arch (tables, fixtures, held-out bits)
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_exact_memory.py
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_slot_state.py
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_spell.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_slot_state.py "$(QLM_SLOT_CHECKPOINTS)"
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_spell.py "$(QLM_SPELL_CHECKPOINT)"
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose.py
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compute.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" $(PY) python/tests/test_compute.py
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" $(PY) python/tests/test_compose_nr7.py
 
 SECTIONS_OUT ?= target-ckpt/ov-st-mix4em

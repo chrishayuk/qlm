@@ -1,14 +1,14 @@
 //! **Slots.** A per-document associative memory: keys (tokens) with slots, each slot holding
 //! the latest value written to it and the time of the write.
 //!
-//! - **Store** ([`SlotMemory`]): key -> {slot -> (value, time)}, held in a working graph as Entity
+//! - **Store** ([`SlotView`]): key -> {slot -> (value, time)}, held in a working graph as Entity
 //!   nodes and **version nodes** ([`versions`]): a write adds a version of the slot and moves the slot to it,
 //!   keeping the earlier versions (an update, not an overwrite). The caller declares how many live versions a
 //!   slot keeps; the oldest unpinned one is retired to make room.
-//! - **Transition** ([`SlotMemory::commit`]): one tick of the clock. The subject's slots get every
+//! - **Transition** ([`SlotView::transition`]): one tick of the clock. The subject's slots get every
 //!   value token of a span, each in its slot class `slot_of[value]`; every addressable value in
 //!   the span gets the subject written back into slot `slot_of[subject]` (the reverse link).
-//! - **Read** ([`SlotMemory::weights`]): focus keys address their slots. A value at age a (clock
+//! - **Read** ([`SlotView::weights`]): focus keys address their slots. A value at age a (clock
 //!   ticks since the key's newest write) gets weight recency^a (1 with recency 0). Values that
 //!   are themselves keys (addressable by data, or present in the store) are read again, a
 //!   successive read: their values get weight rho · (first weight) · recency^(age in the second
@@ -18,8 +18,7 @@
 //! Which tokens are values, which are addressable and which slot each belongs to are data
 //! ([`SlotConfig`]). The memory does not decide what a subject or a focus is: the caller
 //! supplies them (the reference's entity heuristics, question routing and label rules stay in
-//! the research layer). [`SlotSession`] runs the memory along a document and composes its read
-//! with a model's distribution ([`ReadTables`]).
+//! the research layer). The composed cycle reads these relationships through [`SlotView`].
 //!
 //! Reference: `q-lm-arch/v6/state.py` (`_StS._commit`, `_StS._weights`, `_StS._mix`,
 //! `_StS._post`).
@@ -38,18 +37,16 @@ pub use versions::{
     relation as version_relation, supersede, value as version_value, Binding, Declared,
     NotCurrentCause, RelationKey, VersionError, VersionValue, VERSION_EDGES,
 };
-mod session;
 
 pub use read::ReadTables;
-pub use session::SlotSession;
 
 use crate::cycle::construct::{labelled, IdentityPolicy};
 use crate::cycle::identity::PendingRole;
-use crate::cycle::{apply_writes, GraphWrite, Place, ENTITY_WORD};
+use crate::cycle::{GraphWrite, Place, ENTITY_WORD};
 use crate::select::{finite_nonneg, hop_weight, Decay};
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{shared_graph, Graph, Mode, NodeKind, Provenance, SharedGraph, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance};
 use referents::Referred;
 use std::collections::BTreeMap;
 
@@ -133,53 +130,11 @@ pub(crate) fn project(offers: Vec<Offer>) -> Vec<(u32, f64)> {
     out
 }
 
-/// key -> {slot -> fact}, with the write clock, held in a working graph: every key or value token
-/// is an Entity node (exact attribute `token`), and a slot is an edge `slot/<class>` from the key's
-/// node to its newest version node ([`versions`]), which holds the value and the clock tick of the write as its
-/// revision. A key is in the memory when its node has a slot holding a value. Each slot keeps at most
-/// `max_versions` live versions (declared; refused at 0).
-///
-/// The graph is a [`SharedGraph`]: in a composed session it is the document's working graph
-/// ([`SlotMemory::on`]), shared with every other mechanism of the document; on its own
-/// ([`SlotMemory::new`]) it is a fresh graph. Cloning copies the graph (the clone is detached).
-pub struct SlotMemory {
-    g: SharedGraph,
-    time: u64,
-    max_versions: u32,
-    identity: IdentityPolicy,
-}
-
 /// The mentions of a span being observed: the Token of each span word, and the subject's Token (in the span, or the
 /// last subject's).
 pub(crate) struct Mentions<'a> {
     pub span: &'a [NodeId],
     pub subject: NodeId,
-}
-
-impl Clone for SlotMemory {
-    fn clone(&self) -> Self {
-        SlotMemory {
-            g: std::rc::Rc::new(std::cell::RefCell::new(self.g.borrow().clone())),
-            time: self.time,
-            max_versions: self.max_versions,
-            identity: self.identity,
-        }
-    }
-}
-
-impl std::fmt::Debug for SlotMemory {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SlotMemory")
-            .field("time", &self.time)
-            .field("entries", &self.entries())
-            .finish()
-    }
-}
-
-impl PartialEq for SlotMemory {
-    fn eq(&self, o: &Self) -> bool {
-        self.time == o.time && self.entries() == o.entries()
-    }
 }
 
 /// The slot relation of a class, and back (a slot edge's relation is named `slot/<class>`).
@@ -193,8 +148,7 @@ pub const SLOT_PREFIX: &str = "slot/";
 /// The provenance op of the nodes a slot transition writes (its Entities and versions).
 pub const TRANSITION: &str = "slot";
 
-/// The memory as it stands on a graph, read only: every read of the memory is one of these, so a reader holding
-/// the graph (an operator of the cycle) and the [`SlotMemory`] handle read the same thing. It keeps nothing.
+/// Borrowed slot relations on the document graph.
 #[derive(Clone, Copy)]
 pub struct SlotView<'a> {
     g: &'a Graph,
@@ -358,7 +312,7 @@ impl<'a> SlotView<'a> {
         Ok(keys)
     }
 
-    /// The graph writes of one transition at clock tick `t` (see [`SlotMemory::commit`]), in the order written:
+    /// The graph writes of one transition at clock tick `t` (see [`SlotView::transition`]), in the order written:
     /// for each (key, slot class, value), the two Entity nodes are ensured and, for the last value of each slot, a
     /// new version written, keeping at most `max_versions` live versions per slot.
     pub fn transition(
@@ -541,20 +495,6 @@ impl<'a> SlotView<'a> {
         Ok(list)
     }
 
-    /// Read weights of the values addressed by `focus` (see the module docs), sorted by value, over at most
-    /// `max_assignments` identity assignments ([`support`]). Excluded values are removed. Empty for no match or an
-    /// invalid address (as for Address).
-    pub fn weights(
-        &self,
-        focus: &[u32],
-        cfg: &SlotConfig,
-        exclude: &[u32],
-        max_assignments: usize,
-    ) -> Vec<(u32, f64)> {
-        self.checked_weights(focus, cfg, exclude, max_assignments)
-            .unwrap_or_default()
-    }
-
     /// Whether `node` already waits for `role`.
     fn waits(&self, node: NodeId, role: PendingRole) -> Result<bool, SlotWriteError> {
         Ok((crate::cycle::identity::pending(self.g, node)
@@ -643,7 +583,9 @@ impl<'a> SlotView<'a> {
             .map_err(|e| format!("slot address: {e:?}"))
     }
 
-    fn checked_weights(
+    /// Project a successful read onto words. An empty projection means
+    /// no evidence. Propagate ambiguous addresses and exhausted limits.
+    pub fn weights(
         &self,
         focus: &[u32],
         cfg: &SlotConfig,
@@ -771,95 +713,6 @@ pub(crate) fn marginal(scope: &support::ReadScope, mut per: Vec<Vec<Offer>>) -> 
     (sum.into_iter())
         .map(|(node, (word, weight))| Offer { node, word, weight })
         .collect()
-}
-
-impl SlotMemory {
-    /// An empty memory in a fresh graph that holds at most `budgets.max_nodes` nodes and
-    /// `budgets.max_edges` edges per node, keeping at most `max_versions` live versions per slot; a write beyond
-    /// them is refused.
-    pub fn new(
-        budgets: StateBudgets,
-        max_versions: u32,
-        identity: IdentityPolicy,
-        declared: versions::Declared,
-    ) -> Self {
-        Self::on(shared_graph(budgets), max_versions, identity, declared)
-    }
-    /// An empty memory in the working graph `g` (its budgets bound the memory's writes), keeping at most
-    /// `max_versions` live versions per slot, constructing each key's and value's referent under `identity`, over the
-    /// slot relations `declared` (interned here; a write of any other class is refused, [`SlotWriteError::Undeclared`]).
-    pub fn on(
-        g: SharedGraph,
-        max_versions: u32,
-        identity: IdentityPolicy,
-        declared: versions::Declared,
-    ) -> Self {
-        versions::declare_relations(&mut g.borrow_mut(), &[declared]);
-        SlotMemory {
-            g,
-            time: 0,
-            max_versions,
-            identity,
-        }
-    }
-    /// The live versions each slot keeps.
-    pub fn max_versions(&self) -> u32 {
-        self.max_versions
-    }
-    /// The working graph holding the memory.
-    pub fn graph(&self) -> std::cell::Ref<'_, Graph> {
-        self.g.borrow()
-    }
-    /// Clock ticks so far (one per committed transition).
-    pub fn time(&self) -> u64 {
-        self.time
-    }
-    /// See [`SlotView::contains`].
-    pub fn contains(&self, key: u32) -> Result<bool, SlotWriteError> {
-        SlotView::of(&self.g.borrow()).contains(key)
-    }
-    /// See [`SlotView::slots`].
-    pub fn slots(&self, key: u32) -> Result<Option<BTreeMap<u32, Fact>>, SlotWriteError> {
-        SlotView::of(&self.g.borrow()).slots(key)
-    }
-    /// See [`SlotView::entries`].
-    pub fn entries(&self) -> Result<Vec<(u32, BTreeMap<u32, Fact>)>, SlotWriteError> {
-        SlotView::of(&self.g.borrow()).entries()
-    }
-
-    /// One transition: tick the clock, write every value token of `span` (except the subject;
-    /// later tokens of a slot overwrite earlier ones) into the subject's slots, then write the
-    /// subject back into each addressable value's slot `slot_of[subject]`. Tokens outside the
-    /// configuration are not values.
-    ///
-    /// The writes are a graph-write list ([`SlotView::transition`]) applied by the shared routine
-    /// ([`crate::cycle::apply_writes`]): all or nothing, so a refused transition leaves the graph, the slots,
-    /// their times and the clock as they were. A slot write is a new version of the slot; at the version bound the
-    /// slot's oldest version is retired (the memory holds no dependencies of its own).
-    pub fn commit(
-        &mut self,
-        subject: u32,
-        span: &[u32],
-        cfg: &SlotConfig,
-    ) -> Result<(), SlotWriteError> {
-        let mut g = self.g.borrow_mut();
-        let list = SlotView::of(&g).transition(
-            subject,
-            span,
-            cfg,
-            self.time + 1,
-            (self.max_versions, &self.identity),
-        )?;
-        apply_writes(&mut g, None, &list)?;
-        self.time += 1;
-        Ok(())
-    }
-
-    /// Read weights of the values addressed by `focus` ([`SlotView::weights`]), under the memory's declared
-    /// assignment limit.
-    pub fn weights(&self, focus: &[u32], cfg: &SlotConfig, exclude: &[u32]) -> Vec<(u32, f64)> {
-        SlotView::of(&self.g.borrow()).weights(focus, cfg, exclude, self.identity.max_assignments)
-    }
 }
 
 #[cfg(test)]

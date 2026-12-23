@@ -8,10 +8,13 @@
 //!   vocabulary, dtypes or mask values, an inconsistent composition, a write without provenance
 //!   or over an existing section.
 
+#[path = "common/slot_reference.rs"]
+mod slot_reference;
 use qlm_block::sections::{self, CompositionStage as St, EntryPoint, FEATURES};
 use qlm_block::*;
 use qlm_format::{Array, Checkpoint};
 use serde_json::{json, Value};
+use slot_reference::SlotReference;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -553,9 +556,9 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
         _ => None,
     };
     let mut ra =
-        SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100, (4, IDENTITY)).unwrap();
+        SlotReference::new(sa.config.clone(), tabs(&sa), sa.end, 100, (4, IDENTITY)).unwrap();
     let mut rb =
-        SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100, (4, IDENTITY)).unwrap();
+        SlotReference::new(sb.config.clone(), tabs(&sb), sb.end, 100, (4, IDENTITY)).unwrap();
     for (i, &tok) in [2u32, 3, 5, END, 4, 3, 1, END, 2, 5, 3].iter().enumerate() {
         assert_eq!(
             ra.next_log_probs(&lp(i), &[2], Some(4)).unwrap(),

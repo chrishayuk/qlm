@@ -51,7 +51,7 @@ def spell_composed(tmp):
     alphabet += "".join(sorted(set("".join(words)) - set(alphabet)))
     voc = qlm.SpellVocab(bc.engine.v + 1, bc.index["<unk>"], alphabet, alphabet.index("?"))
     ng = qlm.CharNgram.count(words, 3, voc)
-    spell = qlm.SpellSession(voc, ng, lam=0.5, half=2.0, beta=1.0, max_len=12, max_tokens=0)
+    spell = qlm.block.SpellData(voc, ng, lam=0.5, half=2.0, beta=1.0, max_len=12)
     out = os.path.join(tmp, "composed")
     prov = {n: {"writer": "python/tests/test_graph_view.py", "sources": []} for n in ("spell", "composition")}
     qlm.write_sections(bc.path, out, "test", provenance=prov, composition=["spell"], spell=spell,

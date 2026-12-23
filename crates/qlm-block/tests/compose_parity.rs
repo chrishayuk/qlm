@@ -4,10 +4,13 @@
 //! (fixtures/slot_state.json: the reference's own decisions at every position, its output
 //! distributions and its final state). Sessions, contracts, errors and limits: compose.rs.
 
+#[path = "common/slot_reference.rs"]
+mod slot_reference;
 use qlm_block::compose::*;
 use qlm_block::slots::read::Key;
 use qlm_block::*;
 use serde_json::Value;
+use slot_reference::SlotReference;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -185,7 +188,7 @@ fn slot_rules_make_the_reference_decisions() {
         let rules = SlotRules::new(rules_for(name));
         for run in c["runs"].as_array().unwrap() {
             // the memory driven by the rules' decisions; every decision compared with the reference's
-            let mut s = SlotSession::new(cfg.clone(), None, end, 10_000, (4, IDENTITY)).unwrap();
+            let mut s = SlotReference::new(cfg.clone(), None, end, 10_000, (4, IDENTITY)).unwrap();
             let (mut last, mut cond) = (None, None);
             for st in run["steps"].as_array().unwrap() {
                 let focus = rules.focus(

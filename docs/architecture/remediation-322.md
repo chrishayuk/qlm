@@ -393,11 +393,20 @@ a release timing change nor a bound on the entire operation.
 [Guardian's recount of 7dbc9f35](https://github.com/chrishayuk/qlm/issues/322#issuecomment-7971230004)
 accepted B1.7 and B4.3. The [provisional review of 12f372ef](https://github.com/chrishayuk/qlm/pull/334#issuecomment-7973661794)
 counts nine transitional paths after B5.4. DB-70 covers the remaining
-bare Token id lookup for K. B4.4 stays open because
-`row_newton` still reaches a distinct Newton step inside `descent::run`.
+bare Token id lookup for K. At #334, B4.4 remained open because
+`row_newton` still reached a distinct Newton step inside `descent::run`.
 The public scorer hook was removed in 7493e987. The Python
 callback audit remains separate. B4.5 tracks the decoder's damped Newton solve. No credit is claimed for sharing
 arithmetic, reducing loop counts, or recording extra witnesses.
+
+### 23 December implementation candidate
+
+The [independent assessment of main](https://github.com/chrishayuk/qlm/issues/322#issuecomment-7984956790)
+counts 13 decisions, eight mixtures, five copy or reuse mechanisms, five
+fitting paths and provisionally nine transitional paths. This candidate
+starts from main at `345a495e`, including #336, #338, #337 and #339.
+The independent combined review and any count changes are pending.
+The public scorer hook in the earlier inventory was removed in 7493e987.
 
 ## B1. Decision policies
 
@@ -437,7 +446,7 @@ The parent `adab8b4d` had a log-linear function for exact, mask and
 selected terms and a separate floor, scaling and reduction sequence for
 evidence. The mask and selected readers each decided whether to bypass
 application. Those two bypasses and both application sequences are gone.
-All four now submit ordered terms to `Selection::scores`. Probability
+All four now submit ordered terms to `Selection::apply_ordered`. Probability
 mixtures and log scores use the same proposal construction, admission
 and strength scaling. They retain their respective units and floor stages.
 
@@ -482,6 +491,17 @@ B2.6 may transfer mass to a complement, including for one member.
 B2.8 preserves member mass, skips a singleton and can subsequently offer
 global evidence. Only the learned partition requires sorted in-range
 members. Keep both policies in the strict count.
+
+The candidate removes the separate log-score entry and its FULL and
+POSITIVE policies. Probability, log scores, numeric continuation and
+selected evidence express the open and empty cases with the same
+`Opens`, `Empty` and `Selection` types. The two-step admission test
+counts eligible alternatives on a single partition. A transferable
+complement contributes one choice. Without it, one member alone cannot
+move mass. A required transfer with an empty side has no choices.
+The learned odds, protected rows and original rounding orders remain.
+See `admission_counts_the_complement_only_when_it_can_receive_mass`
+and `protection_and_empty_mass_precede_gate_validation`.
 
 ## B3. Copy and reuse
 
@@ -553,8 +573,14 @@ The first running row starts at zero. Inspection neither appends missing
 rows nor creates lexical links. To inspect spans use
 `graph.occurrences_in(relation, width, limit, input_width)?.runs(depth)?`
 and `at(follower)`. Supply the actual document and vocabulary limits.
-The read distinguishes an extended input from END. The graph's stored
-relation and its validated read on demand share the span calculation.
+The read distinguishes an extended input from END. On nonempty histories
+at positive depth, first call `graph.prepare_runs(relation, demand)` with
+the required depth and dimensions. Only this writer computes or extends
+spans. Missing, shallow or invalidated support refuses inspection. The
+cycle prepares the relation before the read. Reuse fitting now declares
+its candidate in the composition, resolves the same vocabulary rows and
+observes the actual terminal input. It reads the candidate statistics
+again from the prepared graph. Measure that added read separately.
 
 R28 no longer reconstructs an evidence history with sentence and word
 counts. It validates each observation on the occurrence path, accumulates
@@ -578,8 +604,8 @@ extended input, distinct unresolved forms and detached edges.
 | 1 | Golden section | Value-only evaluations. Shares the interval driver with 2. Test exact evaluation order and cancellation. |
 | 2 | Bisection | Uses a signed derivative. Replacing it with 1 changes trials and fitted weights. Keep the two rules counted. |
 | 3 | Selected likelihood | Proposed retirement in this branch. The native conditional objective serves both fitters and clause reporting. Check class mass added before the evidence, gradients and frozen records. |
-| 4 | Value Newton and L-BFGS | Retain the count. The native driver still has a distinct Newton direction reached by the Python newton option. |
-| 5 | Decoder Newton | A local solve remains in qlm-wgraph. Use a lower-level common contract without a dependency back into qlm-block. Test singularity, stopping and bounded refusal. |
+| 4 | Value Newton and L-BFGS | Both use `row_apply(RowOpts)` and the shared `qlm_wgraph::descent` driver. Cholesky Newton and L-BFGS remain distinct directions. The row-specific entry points and duplicate method enum are gone. |
+| 5 | Decoder Newton | The decoder’s iteration and backtracking loops are gone. The shared driver retains active-set projection, the pivoted damped solve and the projected gradient fallback. Compare the recorded weights, losses, steps and cancellation in the decoder and descent tests. |
 | 6 | Occurrence search | Ordered trial selection now uses the native minimum. Discrete growth, trial accounting and stopping remain distinct. A continuous gradient cannot replace this search. |
 
 ## B5. Transitional state
@@ -597,29 +623,39 @@ extended input, distinct unresolved forms and detached edges.
 | 9 | Copy-read/1 fallback | The missing provenance field denotes the historical fitting semantics. Do not rewrite old model data or silently assign the current meaning. Require explicit migration or refusal before removing the fallback. |
 | 10 | Two occurrence forms | Same dependency as B3.3. A single section name does not retire a second interpreter. |
 
-### B5.8 standalone spelling (DB-6, partial)
+### B5.8 composed spelling, slots and values (DB-6, proposed retirement)
 
-The standalone API now accepts an explicit document limit. It drops its
-occurrence vectors, position clock, running n-gram, prefix, query, copy
-weights and private accumulation loop. The caller supplies a base row.
-The graph holds the last successful query key in a temporary position
-region. Both interfaces use SpellStep for admission, symbol writes, reads
-and settlement. The only retained handles identify open regions.
-The standalone session owns a separate `Document` graph. When used beside
-a base story session, it mirrors that session's token history. Its reads
-call `SpellStep::read` directly, outside `run_cycle`, without a transition
-log. Sharing the kernel removes the duplicate copy computation. DB-6
-still requires one graph and ordinary replay of the spelling transitions.
+The 23 Dec candidate removes the second document graph, manual base
+rows and direct session reads. Spelling now uses the composed session’s
+Token order, word region, settlement and replay log. Python section
+writers take immutable spelling data. See [caller migration](../SECTIONS.md#spelling-in-a-composed-session).
+The follow-up removes the production slot clock, span buffer, read key,
+carry state, caller-written slot session and mutable value session.
+`tests/common/slot_reference.rs` retains the old driver for fixture and
+parity checks only. It is compiled solely by integration tests and cannot
+supply model sections. The composed slot reader continues to use directed
+slot support. `SlotView::weights` now propagates refused addresses.
+See `bound_slot_paths_follow_identity_before_word_projection`.
 
-Both standalone and composed callers now use `SpellStep::key`, which
-refuses a non-finite spelling key. This changes error handling for invalid
-inputs on the composed path. Parity comparisons cover supported inputs.
+The numeric kernel retains only frozen configuration and the sign id.
+Each read borrows a projection of the graph. Settlement checks the
+current offer for support and returns the state to write. No previous
+read seeds a support set. Compare the frozen value distributions in
+`quantity::read_tests`, including continuation, with composed numeric
+prediction, unscored pushes, edits and replay. The old fixed slot boost
+has no composed execution contract. Its data remain decodable and its
+standalone inference API is gone. See [migration](../SECTIONS.md#slot-and-value-reads).
 
-Compare against 12f372ef on supported inputs, including repeated reads,
-missing base rows, direct SPELL, partial words, duplicate spellings and
-both limits. Change one completed Token's symbols and require a directional
-copy change and exact restoration. See [caller migration](../SECTIONS.md#standalone-spelling).
-Standalone spelling, slot and value sessions all keep B5.8 and DB-6 open. No count change.
+Engine proposes B5.8 for independent review. Require exact retained
+behaviour on the merged stack, including ambiguous focus, repeated
+mentions, exhausted assignments, sign continuation, open words and
+retry. Keep DB-6 open until that review. No change to LI-10 through
+LI-12 or the DEL4 promotion decision.
+
+`spelling_is_on_the_replayable_document` covers partial and completed
+words. `spelling_copy_uses_directed_occurrence_order_for_groups_and_age`
+checks directed order, renumbering and malformed history at fixed weights.
+The independent review of this change remains pending.
 
 ### Standalone end-of-word refusal (DB-6)
 
@@ -631,19 +667,13 @@ lowering the private graph budget after SPELL. The supported interface
 cannot change this budget mid-word. Its caller-supplied extended ID cap
 already refuses before mutation.
 
-Engine checks the existing document cursor, pending region stack,
-sequence edge and settled rows before releasing either the word or
-its optional query. Only retained dense values count against the root
-after discard. No history copy or additional log is used.
-
-The exit test `standalone_eow_refusal_preserves_the_word_and_retries_exactly`
-injects an exhausted edge budget or one missing dense value, with and
-without a prior query. Two refusals must preserve the graph, mutation
-revision, pending handles and remaining IDs. Restore the budget and
-require the same return, graph, remembered words and next row as an
-uninterrupted session. Also keep the public ID cap and checkpoint
-word limit controls in `tests/spell.rs`. B5.8 still requires one shared
-document and replayable reads through the ordinary cycle.
+The standalone exit test on #339 becomes
+`composed_eow_refusal_preserves_the_word_and_retries_exactly` in
+`tests/compose.rs`. Admission checks the retained dense rows and sequence
+edge before the session can discard the word. Restore either budget after
+two refusals and compare against uninterrupted execution. Keep the extended
+ID and checkpoint word limits independent. Review this regression on the
+combined revision before closing the spelling item.
 
 ### B5.4 removal of the live single-word parse
 
@@ -729,13 +759,13 @@ checkpoint requires its own review.
 ## Binding and occurrence integrity after 7164981f
 
 The graph inputs for a run are the ordered Tokens, their boundaries and
-their live Form links. The five `occurrence.*` fields are a derived cache.
+their live Form links. The five `occurrence.*` fields hold the derived span relation required by both consumers.
 Only the graph's run writer can populate them. Public graph writes, removal
 and relabelling of those fields refuse before mutation. Batched cycle writes
 reject reserved names during preflight. Unregistered field IDs also refuse
 because a future intern could otherwise give an earlier write a reserved
 name. Change the source links to intervene. Their checked pins invalidate
-the cached projection on demand. This does not retire DB-67.
+the projection on demand. Inspection cannot repair it. The DB-67 review still requires cold parity and measured preparation costs.
 
 During unscored settlement a read-only consumer can still require more
 history or a smaller token limit than a writer (S1). Restore the combined

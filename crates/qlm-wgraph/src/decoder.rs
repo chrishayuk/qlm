@@ -325,140 +325,69 @@ impl Dataset {
                 }
             }
         };
-        let mut st = self.stats(&w, Some(bucket), opt.chunk);
-        penal(&mut st, &w);
-        let n = st.n.max(1) as f64;
+        use crate::descent::{optimise, Method, Search};
+        // The population is fixed for all trials. Reuse the count from
+        // the initial evaluation for the per-position stopping rule.
+        let n = std::cell::Cell::new(1.);
         let mut log = Vec::new();
-        for it in 0..opt.max_iters {
-            if cancel.load(Ordering::Relaxed) {
-                break;
-            }
-            // solve (H - 1e-6 I) step = -g, as the reference. With nonneg, over the free set only:
-            // a weight at 0 whose gradient points below 0 is held at 0.
-            let free: Vec<usize> = (0..j)
-                .filter(|&k| !opt.nonneg || w[k] > 0.0 || st.grad[k] > 0.0)
-                .collect();
-            let f = free.len();
-            let mut step = vec![0.0; j];
-            if f > 0 {
-                let mut a = vec![0.0; f * f];
-                for (r, &kr) in free.iter().enumerate() {
-                    for (c, &kc) in free.iter().enumerate() {
-                        a[r * f + c] = st.hess[kr * j + kc];
-                    }
-                    a[r * f + r] -= 1e-6;
-                }
-                let sub = solve(
-                    &a,
-                    &free.iter().map(|&k| -st.grad[k]).collect::<Vec<_>>(),
-                    f,
-                );
-                for (r, &k) in free.iter().enumerate() {
-                    step[k] = sub[r];
-                }
-            }
-            let mut alpha = 1.0;
-            let (mut w2, mut st2);
-            loop {
-                w2 = w
-                    .iter()
-                    .zip(&step)
-                    .map(|(x, d)| x + alpha * d)
-                    .collect::<Vec<_>>();
-                if opt.nonneg {
-                    w2.iter_mut().for_each(|x| *x = x.max(0.0)); // projection
-                }
-                st2 = self.stats(&w2, Some(bucket), opt.chunk);
-                penal(&mut st2, &w2);
-                if st2.ll >= st.ll - 1e-9 || alpha < 1e-4 {
-                    break;
-                }
-                alpha /= 2.0;
-            }
-            if opt.nonneg && st2.ll <= st.ll {
-                // the projected Newton step stalled: fall back to a projected gradient (ascent) step
-                let gmax = st
-                    .grad
-                    .iter()
-                    .fold(0.0f64, |m, g| m.max(g.abs()))
-                    .max(1e-300);
-                let mut beta = 1.0 / gmax;
-                for _ in 0..40 {
-                    let wg: Vec<f64> = w
-                        .iter()
-                        .zip(&st.grad)
-                        .map(|(x, g)| (x + beta * g).max(0.0))
-                        .collect();
-                    let mut sg = self.stats(&wg, Some(bucket), opt.chunk);
-                    penal(&mut sg, &wg);
-                    if sg.ll > st.ll {
-                        w2 = wg;
-                        st2 = sg;
-                        alpha = -beta; // recorded as a negative step: a gradient step was taken
-                        break;
-                    }
-                    beta /= 2.0;
-                }
-            }
-            if opt.nonneg && st2.ll <= st.ll {
-                // neither step improves: stop without accepting a non-improving step
-                let gn = st.grad.iter().fold(0.0f64, |m, g| m.max(g.abs())) / n;
-                let kkt = (0..j)
-                    .map(|k| {
-                        if w[k] <= 0.0 {
-                            st.grad[k].max(0.0)
-                        } else {
-                            st.grad[k].abs()
-                        }
-                    })
-                    .fold(0.0f64, f64::max)
-                    / n;
-                let rec = Iteration {
-                    bucket,
-                    iteration: it + 1,
-                    ll_per_position: st.ll / n,
-                    grad_norm: gn,
-                    kkt,
-                    step: 0.0,
-                };
-                on_iter(&rec);
-                log.push(rec);
-                break;
-            }
-            let improvement = st2.ll - st.ll;
-            w = w2;
-            st = st2;
-            let gn = st.grad.iter().fold(0.0f64, |m, g| m.max(g.abs())) / n;
-            let kkt = (0..j)
-                .map(|k| {
-                    if opt.nonneg && w[k] <= 0.0 {
-                        st.grad[k].max(0.0)
+        // A unit step halved fourteen times is the first below 1e-4.
+        let search = Search::Damped {
+            ridge: 1e-6,
+            slack: 1e-9,
+            trials: 15,
+            projected_trials: opt.nonneg.then_some(40),
+        };
+        let Ok(_) = optimise(
+            &mut w,
+            Method::Newton,
+            opt.max_iters,
+            search,
+            |x, _| {
+                let mut st = self.stats(x, Some(bucket), opt.chunk);
+                penal(&mut st, x);
+                n.set(st.n.max(1) as f64);
+                st.grad
+                    .iter_mut()
+                    .chain(&mut st.hess)
+                    .for_each(|v| *v = -*v);
+                Ok::<_, std::convert::Infallible>((-st.ll, st.grad, Some(st.hess)))
+            },
+            |p| {
+                let mut done = false;
+                if let Some(previous) = p.previous {
+                    let n = n.get();
+                    let gn = p.gradient.iter().fold(0.0f64, |m, g| m.max(g.abs())) / n;
+                    let kkt =
+                        p.x.iter()
+                            .zip(p.gradient)
+                            .map(|(&x, &g)| {
+                                if opt.nonneg && x <= 0. {
+                                    (-g).max(0.)
+                                } else {
+                                    g.abs()
+                                }
+                            })
+                            .fold(0.0f64, f64::max)
+                            / n;
+                    let rec = Iteration {
+                        bucket,
+                        iteration: p.iteration,
+                        ll_per_position: -p.loss / n,
+                        grad_norm: gn,
+                        kkt,
+                        step: p.step,
+                    };
+                    on_iter(&rec);
+                    log.push(rec);
+                    done = if opt.nonneg {
+                        kkt < opt.kkt_tol
                     } else {
-                        st.grad[k].abs()
-                    }
-                })
-                .fold(0.0f64, f64::max)
-                / n;
-            let rec = Iteration {
-                bucket,
-                iteration: it + 1,
-                ll_per_position: st.ll / n,
-                grad_norm: gn,
-                kkt,
-                step: alpha,
-            };
-            on_iter(&rec);
-            log.push(rec);
-            // Unconstrained: the reference's rule. Constrained: also require the KKT residual to be small.
-            let converged = if opt.nonneg {
-                kkt < opt.kkt_tol
-            } else {
-                improvement < opt.tol * n || gn < opt.grad_tol
-            };
-            if converged || (opt.nonneg && improvement < opt.tol * n && kkt < opt.kkt_tol) {
-                break;
-            }
-        }
+                        previous - p.loss < opt.tol * n || gn < opt.grad_tol
+                    };
+                }
+                (done || cancel.load(Ordering::Relaxed)).then_some(())
+            },
+        );
         (w, log)
     }
 
@@ -485,46 +414,6 @@ impl Dataset {
             + self.reg.bases.iter().map(|b| b.len() * 8).sum::<usize>()
             + self.reg.maps.iter().map(|m| m.len() * 4).sum::<usize>()
     }
-}
-
-/// Solve A x = b (A J x J, row-major) by Gaussian elimination with partial pivoting.
-fn solve(a: &[f64], b: &[f64], j: usize) -> Vec<f64> {
-    let mut m = a.to_vec();
-    let mut x = b.to_vec();
-    for c in 0..j {
-        let p = (c..j)
-            .max_by(|&r1, &r2| {
-                m[r1 * j + c]
-                    .abs()
-                    .partial_cmp(&m[r2 * j + c].abs())
-                    .unwrap()
-            })
-            .unwrap();
-        if p != c {
-            for k in 0..j {
-                m.swap(c * j + k, p * j + k);
-            }
-            x.swap(c, p);
-        }
-        let d = m[c * j + c];
-        for r in c + 1..j {
-            let f = m[r * j + c] / d;
-            if f != 0.0 {
-                for k in c..j {
-                    m[r * j + k] -= f * m[c * j + k];
-                }
-                x[r] -= f * x[c];
-            }
-        }
-    }
-    for c in (0..j).rev() {
-        let mut s = x[c];
-        for k in c + 1..j {
-            s -= m[c * j + k] * x[k];
-        }
-        x[c] = s / m[c * j + c];
-    }
-    x
 }
 
 #[cfg(test)]

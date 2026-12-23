@@ -1,15 +1,14 @@
 //! Bindings for computation over quantity state (qlm_block::quantity): `QuantityLexicon`,
 //! `QuantityState`, `quantity_frame`, `derive` (with a Python callable as the selection
-//! policy), `Derivations`, `ValueReadSession`.
+//! policy), `Derivations`.
 //!
 //! Values cross as their canonical text (`12`, `-7/3`; qlm-alu's form) and, where a policy
 //! needs one, as a float.
 
 use crate::args::err;
 use num_traits::ToPrimitive;
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::prelude::*;
-use pyo3::types::{PyList, PyTuple};
+use pyo3::types::PyList;
 use qlm_alu::{Alu, AluOp, Limits, Value};
 use qlm_block as b;
 use qlm_block::quantity::Record;
@@ -344,115 +343,10 @@ impl PyDerivations {
     }
 }
 
-fn pairs(v: &Bound<'_, PyAny>) -> PyResult<Vec<(String, f64)>> {
-    if v.is_none() {
-        return Ok(Vec::new());
-    }
-    v.extract()
-}
-
-/// A document's value read over an open vocabulary (base, unk, symbols, fallback as for
-/// `SpellVocab`). Per position: `next_log_probs(lp, lam, values, answer)` with the backend's
-/// log-probabilities over the extended vocabulary, then `push(tok, lp, lam, values)` with the
-/// same; `values` is [(text, p)] (the said values), `answer` None or (lam, [(word, p)]).
-#[pyclass(name = "ValueReadSession", module = "qlm", unsendable)]
-pub struct PyValueReadSession {
-    inner: b::ValueReadSession,
-}
-
-#[pymethods]
-impl PyValueReadSession {
-    #[new]
-    #[pyo3(signature = (base, unk, symbols, fallback, *, base_words, end, sign, min_lam, post_mu))]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        base: usize,
-        unk: u32,
-        symbols: &str,
-        fallback: usize,
-        base_words: HashMap<String, u32>,
-        end: u32,
-        sign: String,
-        min_lam: f64,
-        post_mu: f64,
-    ) -> PyResult<Self> {
-        let vocab =
-            b::SpellVocab::new(base, unk, symbols.chars().collect(), fallback).map_err(err)?;
-        let cfg = b::ValueReadConfig {
-            vocab,
-            base_words: std::sync::Arc::new(base_words),
-            end,
-            sign,
-            min_lam,
-            post_mu,
-        };
-        Ok(PyValueReadSession {
-            inner: b::ValueReadSession::new(cfg).map_err(err)?,
-        })
-    }
-
-    #[pyo3(signature = (lp, lam, values, answer=None))]
-    fn next_log_probs<'py>(
-        &mut self,
-        py: Python<'py>,
-        lp: PyReadonlyArray1<'_, f64>,
-        lam: f64,
-        values: Bound<'_, PyAny>,
-        answer: Option<Bound<'_, PyTuple>>,
-    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let read = b::ValueRead {
-            lam,
-            values: pairs(&values)?,
-        };
-        let answer = match answer {
-            Some(t) => Some(b::AnswerRead {
-                lam: t.get_item(0)?.extract()?,
-                answers: pairs(&t.get_item(1)?)?,
-            }),
-            None => None,
-        };
-        let out = self
-            .inner
-            .next_log_probs(lp.as_slice().map_err(err)?, answer.as_ref(), &read)
-            .map_err(err)?;
-        Ok(out.into_pyarray(py))
-    }
-
-    fn push(
-        &mut self,
-        tok: u32,
-        lp: PyReadonlyArray1<'_, f64>,
-        lam: f64,
-        values: Bound<'_, PyAny>,
-    ) -> PyResult<()> {
-        let read = b::ValueRead {
-            lam,
-            values: pairs(&values)?,
-        };
-        self.inner
-            .push(tok, lp.as_slice().map_err(err)?, &read)
-            .map_err(err)
-    }
-    #[getter]
-    fn spelling(&self) -> bool {
-        self.inner.spelling()
-    }
-    /// The next word start uses the read's own continuation (after its sign word).
-    #[getter]
-    fn continuing(&self) -> bool {
-        self.inner.continuing()
-    }
-    #[getter]
-    fn answered(&self) -> bool {
-        self.inner.answered()
-    }
-}
-
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyQuantityLexicon>()?;
     m.add_class::<PyQuantityState>()?;
     m.add_class::<PyDerivations>()?;
-    m.add_class::<PyValueReadSession>()?;
     m.add_function(wrap_pyfunction!(quantity_frame, m)?)?;
     m.add_function(wrap_pyfunction!(derive, m)?)?;
     Ok(())

@@ -6,8 +6,8 @@
 //!   nothing. The proposal's weights are what the read knows; everything after them is here.
 //! - [`Selection`] holds the model data of the decision: when the gate opens ([`Opens`], read from the family's
 //!   existing configuration field) and how a probability is kept from zero ([`Floor`]).
-//! - [`Selection::apply`] is the only caller of [`crate::mix::linear_in_probability`] (pinned by a unit test and by
-//!   CI): a proposal that does not apply leaves the row as it is, bit for bit.
+//! - Probability and log-score proposals pass through one ordered application.
+//!   Closed offers leave the parent untouched and consume no terms.
 //! - [`commit`] and [`expire`] are what a read that chose a Result leaves on the graph, as [`GraphWrite`] data
 //!   written by [`super::apply_writes`].
 //!
@@ -63,7 +63,7 @@ mod rank;
 mod reduction;
 mod two_step;
 use super::{GraphWrite, Place};
-use crate::mix::{self, Floor};
+use crate::mix::Floor;
 use crate::slots::NotCurrentCause;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
@@ -140,6 +140,15 @@ pub enum Opens {
 }
 
 impl Opens {
+    /// Admission is independent of the units of the offered weights.
+    pub(crate) const fn selection(self, empty: Empty) -> Selection {
+        Selection {
+            opens: self,
+            empty,
+            floor: Floor::None,
+        }
+    }
+
     /// Whether `gate` opens.
     pub fn at(&self, gate: f64) -> bool {
         match *self {
@@ -260,13 +269,13 @@ impl std::error::Error for SelectionError {}
 /// row's units. Probability additions use [`Floor`] after addition.
 /// Log scores use an optional lower bound before scaling the input row.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Selection<F = Floor> {
+pub struct Selection {
     pub opens: Opens,
-    pub floor: F,
+    pub floor: Floor,
     pub empty: Empty,
 }
 
-impl<F> Selection<F> {
+impl Selection {
     /// Whether a read with gate `gate` is considered at all, before its weights exist (the numeric read decides
     /// whether to run its derivations here): the gate test of [`Self::applies`] alone. A gate that is not finite is
     /// refused.
@@ -310,26 +319,28 @@ impl Selection {
         &self,
         row: &[f64],
         p: Option<&ReadProposal>,
-        record: impl FnMut(&(usize, f64)),
+        mut record: impl FnMut(&(usize, f64)),
     ) -> Result<Vec<f64>, SelectionError> {
-        let Some(p) = p.filter(|p| self.applies(p)) else {
-            return Ok(row.to_vec());
-        };
-        if let Some(&(outcome, _)) = p.weights.iter().find(|w| w.0 >= row.len()) {
-            return Err(SelectionError::OutOfRow {
-                outcome,
-                width: row.len(),
-            });
+        let Some(p) = p else { return Ok(row.to_vec()) };
+        // Preserve the typed error before emitting any trace. A closed
+        // gate must not inspect even an invalid outcome.
+        if self.opens.at(p.gate) {
+            if let Some(&(outcome, _)) = p.weights.iter().find(|w| w.0 >= row.len()) {
+                return Err(SelectionError::OutOfRow {
+                    outcome,
+                    width: row.len(),
+                });
+            }
         }
-        Ok(mix::linear_in_probability(
-            row,
-            p.gate,
-            p.weights
-                .iter()
-                .map(|&(i, x)| (i, p.scale.of(p.gate, x)))
-                .inspect(record),
-            self.floor,
-        ))
+        let proposal = ReadProposal {
+            gate: p.gate,
+            weights: p.weights.iter().copied(),
+            scale: p.scale,
+        };
+        self.apply_ordered(row.to_vec(), 1., proposal, Reduction::Mass, |i, _, term| {
+            record(&(i, term))
+        })
+        .ok_or(SelectionError::NoMass)
     }
 }
 

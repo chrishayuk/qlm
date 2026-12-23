@@ -23,7 +23,6 @@ This document mixes three things, now kept apart. Details are in `docs/stocktake
   remains transitional is in `architecture/status.md`.
 - **Transitional mechanisms.** These are kept until migrated, with parity:
   - the base story session's per-session arrays, and the token array read path;
-  - the standalone slot and value sessions, which still keep private state. Standalone spelling uses the same graph step as composition;
   - the numeric read's own derivation enumeration, beam and scoring;
   - the Python wrapper layers of research candidates.
 - **Target architecture** (`stocktake/03`, under review). Graph-native QLM:
@@ -635,8 +634,8 @@ V-length updates, d²×V Hessian contributions):
 |---|---|---|
 | `objective` | exact F and gradient (the joint reference) | O(N d V) |
 | `joint_lbfgs` | whole-table L-BFGS (the global reference) | O(N d V) |
-| `row_newton` | one row by damped Newton (the local correctness reference) | O(C d V); Hessian O(C d² V) only at accepted points |
-| `row_lbfgs` | one row by L-BFGS (the practical graph-walk step) | O(C d V), no Hessian |
+| `row_apply` with `Method::Newton` | one row by damped Newton (the local correctness reference) | O(C d V); Hessian O(C d² V) only at accepted points |
+| `row_apply` with `Method::Lbfgs` | one row by L-BFGS (the practical graph-walk step) | O(C d V), no Hessian |
 
 **Line searches** use Armijo backtracking with *strict* decrease. A step that finds no decrease
 within 40 halvings is rejected and the row keeps its best point (`Status::Stalled`). Near an

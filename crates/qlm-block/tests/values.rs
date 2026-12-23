@@ -173,7 +173,19 @@ fn row_newton_walks_reach_the_joint_optimum() {
     let mut last = g.objective(&v, &v0, lambda).0;
     for _sweep in 0..200 {
         for j in 0..g.rows {
-            g.row_newton(j, &mut v, &v0, lambda, usize::MAX, 1e-12, 30, &mut work);
+            g.row_apply(
+                j,
+                &mut v,
+                &v0,
+                &RowOpts {
+                    method: Method::Newton,
+                    lambda,
+                    max_cached: usize::MAX,
+                    tol: 1e-12,
+                    max_steps: 30,
+                },
+                &mut work,
+            );
         }
         let f = g.objective(&v, &v0, lambda).0;
         assert!(
@@ -208,8 +220,32 @@ fn bounded_consumer_chunks_do_not_change_the_row_update() {
     assert!(g.consumers(j).0.len() > 4, "a row with several consumers");
     let (mut a, mut b) = (v0.clone(), v0.clone());
     let (mut wa, mut wb) = (Work::default(), Work::default());
-    let ra = g.row_newton(j, &mut a, &v0, 0.05, usize::MAX, 1e-12, 30, &mut wa);
-    let rb = g.row_newton(j, &mut b, &v0, 0.05, 2, 1e-12, 30, &mut wb);
+    let ra = g.row_apply(
+        j,
+        &mut a,
+        &v0,
+        &RowOpts {
+            method: Method::Newton,
+            lambda: 0.05,
+            max_cached: usize::MAX,
+            tol: 1e-12,
+            max_steps: 30,
+        },
+        &mut wa,
+    );
+    let rb = g.row_apply(
+        j,
+        &mut b,
+        &v0,
+        &RowOpts {
+            method: Method::Newton,
+            lambda: 0.05,
+            max_cached: 2,
+            tol: 1e-12,
+            max_steps: 30,
+        },
+        &mut wb,
+    );
     for (x, y) in a.iter().zip(&b) {
         assert!((x - y).abs() < 1e-12);
     }
@@ -284,11 +320,35 @@ fn row_lbfgs_walks_and_joint_lbfgs_reach_the_joint_newton_optimum() {
         assert!(dv < 1e-5, "{what}: max |V - V_ref| {dv}");
     };
     let (vn, wn) = sweep_to_convergence(&g, &v0, lambda, |j, v, w| {
-        g.row_newton(j, v, &v0, lambda, usize::MAX, 1e-10, 30, w)
+        g.row_apply(
+            j,
+            v,
+            &v0,
+            &RowOpts {
+                method: Method::Newton,
+                lambda,
+                max_cached: usize::MAX,
+                tol: 1e-10,
+                max_steps: 30,
+            },
+            w,
+        )
     });
     close(&vn, "row Newton");
     let (vl, wl) = sweep_to_convergence(&g, &v0, lambda, |j, v, w| {
-        g.row_lbfgs(j, v, &v0, lambda, usize::MAX, 1e-10, 100, 8, w)
+        g.row_apply(
+            j,
+            v,
+            &v0,
+            &RowOpts {
+                method: Method::Lbfgs { memory: 8 },
+                lambda,
+                max_cached: usize::MAX,
+                tol: 1e-10,
+                max_steps: 100,
+            },
+            w,
+        )
     });
     close(&vl, "row L-BFGS");
     let mut vj = v0.clone();
@@ -316,7 +376,19 @@ fn the_newton_hessian_is_formed_only_at_accepted_points() {
     let c = g.consumers(j).0.len() as u64;
     let mut v = v0.clone();
     let mut w = Work::default();
-    let r = g.row_newton(j, &mut v, &v0, 0.05, usize::MAX, 1e-8, 30, &mut w);
+    let r = g.row_apply(
+        j,
+        &mut v,
+        &v0,
+        &RowOpts {
+            method: Method::Newton,
+            lambda: 0.05,
+            max_cached: usize::MAX,
+            tol: 1e-8,
+            max_steps: 30,
+        },
+        &mut w,
+    );
     assert_eq!(r.status, Status::Converged, "{r:?}");
     assert_eq!(w.positions, r.evals as u64 * c);
     assert_eq!(w.hessians, (r.steps as u64 + 1) * c);
@@ -324,7 +396,19 @@ fn the_newton_hessian_is_formed_only_at_accepted_points() {
     // L-BFGS never forms one
     let mut wl = Work::default();
     let mut vl = v0.clone();
-    g.row_lbfgs(j, &mut vl, &v0, 0.05, usize::MAX, 1e-8, 100, 8, &mut wl);
+    g.row_apply(
+        j,
+        &mut vl,
+        &v0,
+        &RowOpts {
+            method: Method::Lbfgs { memory: 8 },
+            lambda: 0.05,
+            max_cached: usize::MAX,
+            tol: 1e-8,
+            max_steps: 100,
+        },
+        &mut wl,
+    );
     assert_eq!(wl.hessians, 0);
 }
 
@@ -339,12 +423,48 @@ fn a_line_search_without_decrease_rejects_its_step() {
     let j = (0..g.rows).max_by_key(|&j| g.consumers(j).0.len()).unwrap();
     let mut v = v0.clone();
     let mut w = Work::default();
-    g.row_newton(j, &mut v, &v0, lambda, usize::MAX, 1e-14, 50, &mut w);
+    g.row_apply(
+        j,
+        &mut v,
+        &v0,
+        &RowOpts {
+            method: Method::Newton,
+            lambda,
+            max_cached: usize::MAX,
+            tol: 1e-14,
+            max_steps: 50,
+        },
+        &mut w,
+    );
     let f_opt = g.objective(&v, &v0, lambda).0;
     for _ in 0..3 {
         let before = v.clone();
-        let rn = g.row_newton(j, &mut v, &v0, lambda, usize::MAX, 0.0, 50, &mut w);
-        let rl = g.row_lbfgs(j, &mut v, &v0, lambda, usize::MAX, 0.0, 50, 5, &mut w);
+        let rn = g.row_apply(
+            j,
+            &mut v,
+            &v0,
+            &RowOpts {
+                method: Method::Newton,
+                lambda,
+                max_cached: usize::MAX,
+                tol: 0.0,
+                max_steps: 50,
+            },
+            &mut w,
+        );
+        let rl = g.row_apply(
+            j,
+            &mut v,
+            &v0,
+            &RowOpts {
+                method: Method::Lbfgs { memory: 5 },
+                lambda,
+                max_cached: usize::MAX,
+                tol: 0.0,
+                max_steps: 50,
+            },
+            &mut w,
+        );
         for r in [rn, rl] {
             assert!(r.decrease >= 0.0 && r.decrease < 1e-9, "{r:?}");
             assert!(
@@ -560,7 +680,19 @@ fn an_indefinite_newton_hessian_stops_the_row_where_it_is() {
     v[j * g.d] += 0.5;
     let moved = v.clone();
     let mut w = Work::default();
-    let r = g.row_newton(j, &mut v, &v0, 0.0, usize::MAX, 0.0, 30, &mut w);
+    let r = g.row_apply(
+        j,
+        &mut v,
+        &v0,
+        &RowOpts {
+            method: Method::Newton,
+            lambda: 0.0,
+            max_cached: usize::MAX,
+            tol: 0.0,
+            max_steps: 30,
+        },
+        &mut w,
+    );
     assert_eq!(r.status, Status::Indefinite, "{r:?}");
     assert_eq!((r.steps, r.decrease), (0, 0.0));
     assert!(
@@ -571,7 +703,19 @@ fn an_indefinite_newton_hessian_stops_the_row_where_it_is() {
     );
     // control: an anchor weight makes the Hessian positive definite, and Newton returns the row to its anchor
     let mut c = moved.clone();
-    let rc = g.row_newton(j, &mut c, &v0, 0.05, usize::MAX, 1e-12, 30, &mut w);
+    let rc = g.row_apply(
+        j,
+        &mut c,
+        &v0,
+        &RowOpts {
+            method: Method::Newton,
+            lambda: 0.05,
+            max_cached: usize::MAX,
+            tol: 1e-12,
+            max_steps: 30,
+        },
+        &mut w,
+    );
     assert_eq!(rc.status, Status::Converged, "{rc:?}");
     assert!((c[j * g.d] - v0[j * g.d]).abs() < 1e-12);
 }

@@ -7,6 +7,28 @@ fn bits(v: &[f64]) -> Vec<u64> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
+fn reference(
+    row: &[f64],
+    gate: f64,
+    terms: impl IntoIterator<Item = (usize, f64)>,
+    floor: Floor,
+) -> Vec<f64> {
+    let mut mass: Vec<_> = row.iter().map(|x| (1. - gate) * x.exp()).collect();
+    for (i, x) in terms {
+        mass[i] += x;
+    }
+    mass.into_iter()
+        .map(|x| {
+            match floor {
+                Floor::None => x,
+                Floor::Add(v) => x + v,
+                Floor::Max(v) => x.max(v),
+            }
+            .ln()
+        })
+        .collect()
+}
+
 const ROW: [f64; 4] = [-1.2, -0.7, -2.5, -3.1];
 
 /// Both senses at the floor: a gate equal to the floor opens AtLeast and not Above.
@@ -55,8 +77,7 @@ fn each_scale_is_its_old_expression() {
                 empty: Empty::Scale,
             };
             let p = ReadProposal::new(g, vec![(2, xs[0]), (0, xs[1]), (3, xs[2])], scale).unwrap();
-            let want =
-                mix::linear_in_probability(&ROW, g, [(2, old[0]), (0, old[1]), (3, old[2])], floor);
+            let want = reference(&ROW, g, [(2, old[0]), (0, old[1]), (3, old[2])], floor);
             assert_eq!(
                 bits(&sel.apply(&ROW, Some(&p)).unwrap()),
                 bits(&want),
@@ -76,7 +97,7 @@ fn an_open_proposal_without_weights_scales_the_row() {
         empty: Empty::Scale,
     };
     let p = ReadProposal::new(0.4, Vec::new(), Scale::Gate).unwrap();
-    let want = mix::linear_in_probability(&ROW, 0.4, [], Floor::None);
+    let want = reference(&ROW, 0.4, [], Floor::None);
     assert_eq!(bits(&sel.apply(&ROW, Some(&p)).unwrap()), bits(&want));
 }
 
@@ -98,7 +119,7 @@ fn an_outcome_outside_the_row_is_refused() {
     );
 }
 
-/// The mixture is applied here and nowhere else: no other source file of the crate calls
+/// No production file may define or call the retired mixture
 /// linear_in_probability (the files are read at test time from the crate's sources).
 #[test]
 fn this_is_the_only_mixture_call_site() {
@@ -146,15 +167,7 @@ fn this_is_the_only_mixture_call_site() {
             callers.push((p.strip_prefix(&src).unwrap().display().to_string(), calls));
         }
     }
-    callers.sort();
-    // mix.rs defines it; this file calls it once (the definition's line is "pub fn linear_in_probability(")
-    assert_eq!(
-        callers,
-        [
-            ("cycle/selection.rs".to_string(), 1),
-            ("mix.rs".to_string(), 1)
-        ]
-    );
+    assert!(callers.is_empty(), "retired probability entry: {callers:?}");
 }
 
 /// A gate that is not a finite number is refused when the proposal is made (S2.2 review L4): never a silent close.

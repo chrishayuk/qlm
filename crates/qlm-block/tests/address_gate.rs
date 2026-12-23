@@ -504,7 +504,7 @@ fn a_read_across_a_sign_word_keeps_its_weight() {
         "every value is in top: {}",
         at_sign.value.count
     );
-    // the kernel's update (ValueReadSession::push): the read's mass on negative values among its sayable values,
+    // the kernel's update (ValueKernel::advance): the read's mass on negative values among its sayable values,
     // against the distribution below the read
     let mass = mass / at_sign.value.sayable;
     let p = at_sign.log_p_lang.exp();

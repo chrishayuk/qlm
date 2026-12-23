@@ -73,7 +73,7 @@ fn document_with_extension(
     let mut g = Graph::new(&[], vec![], vec![], 4, true, Predict::Final);
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
-        max_edges: 4,
+        max_edges: 10,
         max_dense_values: 64,
     });
     let (t, address) = (layer(), g.declare_dense("copy.address", 1).unwrap());
@@ -98,6 +98,7 @@ fn document_with_extension(
     let row = g.declare_dense("prediction/below", WORDS).unwrap();
     g.set_dense(position, row, &[-(WORDS as f64).ln(); WORDS])
         .unwrap();
+    prepare(&mut g);
     (g, tokens, position)
 }
 
@@ -119,6 +120,11 @@ fn copy_accepts_an_extended_input_id_without_moving_end() {
     let first = reading(&g, at);
     assert_eq!(addressed(&first), addressed(&expected));
     assert_eq!(first.features[MATCHED], expected.features[MATCHED]);
+}
+
+fn prepare(g: &mut Graph) {
+    use crate::cycle::Operator;
+    g.prepare_runs(FORM, read().occurrences().unwrap()).unwrap();
 }
 
 fn reading(g: &Graph, position: NodeId) -> Reading {
@@ -156,6 +162,11 @@ fn a_removed_edge_changes_only_the_match_that_needed_it_and_is_reported() {
     // the edge itself: the two words' ids are still equal, and nothing falls back to them
     let rel = g.types.get(FORM).unwrap();
     g.remove_edges(tokens[1], rel).unwrap();
+    assert!(read()
+        .reading(&g, at)
+        .unwrap_err()
+        .contains("needs preparation"));
+    prepare(&mut g);
     let after = reading(&g, at);
     assert_eq!(g.token(tokens[1]), g.token(tokens[4]));
     assert_eq!(after.features[MATCHED], 0.0);
@@ -165,6 +176,7 @@ fn a_removed_edge_changes_only_the_match_that_needed_it_and_is_reported() {
     // written again by the writer: the reading it had
     let marla = layer().lexical("marla").unwrap();
     write_occurrence(&mut g, tokens[1], &marla, LIMITS).unwrap();
+    prepare(&mut g);
     assert_eq!(reading(&g, at), before);
 }
 
@@ -175,6 +187,11 @@ fn removing_the_edge_of_a_word_no_match_needed_leaves_the_match() {
     let before = reading(&g, at);
     let rel = g.types.get(FORM).unwrap();
     g.remove_edges(tokens[2], rel).unwrap();
+    assert!(read()
+        .reading(&g, at)
+        .unwrap_err()
+        .contains("needs preparation"));
+    prepare(&mut g);
     let after = reading(&g, at);
     assert_eq!(after.features, before.features);
     assert_eq!(after.gate, before.gate);
@@ -211,5 +228,7 @@ fn inspection_refuses_missing_and_malformed_preparation_without_a_write() {
     g.set_dense(n, address, &[1.0]).unwrap();
     let running = g.declare_dense("copy.running", 2).unwrap();
     g.set_dense(n, running, &[0., 0.]).unwrap();
+    check(&g, "needs preparation");
+    prepare(&mut g);
     check(&g, "incorrect evidence or running row width");
 }

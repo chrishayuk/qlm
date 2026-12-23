@@ -5,7 +5,7 @@
 //!
 //! The table form solves each cell's bounded one-dimensional problem exactly, by bisection on its derivative. The
 //! linear comparator (one coefficient per predicate and a constant, clipped to `[0, limit]`) uses the shared L-BFGS
-//! direction and Armijo search ([`crate::fit::optim`]). Both are deterministic.
+//! direction and Armijo search ([`qlm_wgraph::descent`]). Both are deterministic.
 use crate::fit::{native, optim::dot};
 use std::f64::consts::LN_2;
 

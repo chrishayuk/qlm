@@ -77,8 +77,8 @@ replacement to remove its predecessor. See the [implementation status and regist
 - **Still transitional.**
   - The base story session (token history, first-pass states, role filters, story context and counts) uses
     caches checked against Token nodes in debug builds. The token array read path remains available for parity.
-  - Standalone `SlotSession` keeps its own state. Standalone `SpellSession` uses the same `SpellStep` as the
-    composed path, but mirrors the base session's Tokens on a separate document graph without a transition log.
+  - Slot, value and spelling prediction now use the composed document. The old standalone
+    APIs were removed. See [caller migration](docs/SECTIONS.md#slot-and-value-reads).
     `SpanCopySession` was retired on 14 Dec 2026 (tag `archive/span-copy-2026-12-14`).
   - The cycle runs numeric derivations. The numeric read retains its own scoring policy and lexical gate.
   - Supplied rules remain (for example the slot read's `SlotRules`).

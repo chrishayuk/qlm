@@ -13,8 +13,8 @@ use common::quantity::*;
 use qlm_alu::AluOp;
 use qlm_block::quantity::frame;
 use qlm_block::{
-    derive, AnswerRead, Comparison, CountedGate, Derivation, DerivationPolicy, GateParams, Operand,
-    QuantityState, QuestionStatus, ValueRead, ValueReadSession,
+    derive, Comparison, CountedGate, Derivation, DerivationPolicy, GateParams, Operand,
+    QuantityState,
 };
 use serde_json::Value as J;
 use std::collections::HashMap;
@@ -238,65 +238,4 @@ fn status_matches_the_reference() {
         let got = cmp.status(&q, |t| state.contains_key(&t), |e| state[&e].clone());
         assert_eq!(got.map(|x| x.name()), c[1].as_str(), "{q:?}");
     }
-}
-
-#[test]
-fn value_read_matches_the_reference() {
-    let f = fixture();
-    let (cfg, table) = session_fixture(&f);
-    let n = cfg.vocab.len();
-    let (spell, eow) = (cfg.vocab.spell_id(), cfg.vocab.eow_id());
-    let mut checked = 0;
-    for run in f["session"]["runs"].as_array().unwrap() {
-        let mut s = ValueReadSession::new(cfg.clone()).unwrap();
-        let mut words = 0usize;
-        let mut spelling = false;
-        for (pos, (t, want)) in (run["tokens"].as_array().unwrap().iter())
-            .zip(run["out"].as_array().unwrap())
-            .enumerate()
-        {
-            let t = t.as_u64().unwrap() as u32;
-            let lp = lp_at(pos, n);
-            let read = match run["reads"].get(words.to_string()) {
-                Some(r) => ValueRead {
-                    lam: r[0].as_f64().unwrap(),
-                    values: (r[1].as_array().unwrap().iter())
-                        .map(|x| (x[0].as_str().unwrap().to_string(), x[1].as_f64().unwrap()))
-                        .collect(),
-                },
-                None => ValueRead::default(),
-            };
-            let answer = (run["answers"].get(words.to_string())).and_then(|a| {
-                let st = QuestionStatus::parse(a[1].as_str()?)?;
-                Some(AnswerRead {
-                    lam: a[0].as_f64().unwrap(),
-                    answers: table.distribution(st)?,
-                })
-            });
-            let got = s.next_log_probs(&lp, answer.as_ref(), &read).unwrap();
-            let want: HashMap<usize, f64> = (want.as_array().unwrap().iter())
-                .map(|x| (x[0].as_u64().unwrap() as usize, x[1].as_f64().unwrap()))
-                .collect();
-            for (j, &g) in got.iter().enumerate() {
-                match want.get(&j) {
-                    Some(&w) => assert!((g - w).abs() < 1e-12, "pos {pos} id {j}: {g} vs {w}"),
-                    None => assert_eq!(g, f64::NEG_INFINITY),
-                }
-            }
-            checked += 1;
-            s.push(t, &lp, &read).unwrap();
-            if t == spell && !spelling {
-                spelling = true;
-            } else if spelling {
-                if t == eow {
-                    spelling = false;
-                    words += 1;
-                }
-            } else {
-                words += 1;
-            }
-            assert_eq!(s.spelling(), spelling);
-        }
-    }
-    assert!(checked > 40);
 }

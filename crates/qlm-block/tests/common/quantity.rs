@@ -3,13 +3,8 @@
 
 use num_traits::ToPrimitive;
 use qlm_alu::{Alu, AluOp, Limits, Value};
-use qlm_block::{
-    AnswerTable, DeriveConfig, Expression, QuantityLexicon, QuestionStatus, SpellVocab,
-    ValueReadConfig,
-};
+use qlm_block::{DeriveConfig, Expression, QuantityLexicon};
 use serde_json::Value as J;
-use std::collections::HashMap;
-
 pub fn fixture() -> J {
     serde_json::from_str(include_str!("../fixtures/quantity.json")).unwrap()
 }
@@ -77,52 +72,4 @@ pub fn said() -> Expression {
         max_abs: Value::int(1_000_000_000),
         max_places: 0,
     }
-}
-
-pub fn lp_at(pos: usize, n: usize) -> Vec<f64> {
-    let raw: Vec<f64> = (0..n)
-        .map(|j| 2.0 * (0.53 * j as f64 + 0.21 * pos as f64).sin() + 0.3 * (1.7 * j as f64).cos())
-        .collect();
-    let lz = qlm_wgraph::linalg::logsumexp(&raw);
-    raw.iter().map(|x| x - lz).collect()
-}
-
-pub fn session_fixture(f: &J) -> (ValueReadConfig, AnswerTable) {
-    let s = &f["session"];
-    let base = strs(&s["base"]);
-    let vocab = SpellVocab::new(
-        base.len(),
-        0,
-        s["symbols"].as_str().unwrap().chars().collect(),
-        s["fallback"].as_u64().unwrap() as usize,
-    )
-    .unwrap();
-    let base_words: HashMap<String, u32> = base
-        .iter()
-        .enumerate()
-        .map(|(i, w)| (w.clone(), i as u32))
-        .collect();
-    let cfg = ValueReadConfig {
-        vocab,
-        end: base_words["<end>"],
-        base_words: std::sync::Arc::new(base_words),
-        sign: "-".into(),
-        min_lam: s["min_lam"].as_f64().unwrap(),
-        post_mu: s["post_mu"].as_f64().unwrap(),
-    };
-    let table = (s["table"].as_object().unwrap().iter())
-        .map(|(st, c)| {
-            let c = c
-                .as_object()
-                .unwrap()
-                .iter()
-                .map(|(a, n)| (a.clone(), n.as_f64().unwrap()))
-                .collect();
-            (QuestionStatus::parse(st).unwrap(), c)
-        })
-        .collect();
-    (
-        cfg,
-        AnswerTable::new(table, s["smoothing"].as_f64().unwrap()).unwrap(),
-    )
 }

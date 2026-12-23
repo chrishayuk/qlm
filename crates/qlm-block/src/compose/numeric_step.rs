@@ -1,6 +1,6 @@
 //! **The computation reads as a step of the cycle** (the value read and the Boolean read above the open
 //! vocabulary). The step keeps nothing of its own: what a document's reads know is on its working graph, and the
-//! arithmetic is [`crate::quantity::ValueReadSession`]'s, resumed from that state at each id.
+//! arithmetic is [`crate::quantity::ValueKernel`]'s, resumed from that state at each id.
 //!
 //! On the graph (the word start of a read is the position after the newest Token node, here "its Token"):
 //! - [`NUMERIC_READ`], a one-value row on that Token: the read of this word start was made, with its gate's λ.
@@ -36,8 +36,8 @@ use super::SpellStep;
 use crate::cycle::{Advance, AdvanceAt, GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::quantity::graph::{answer_values, QuantityTypes};
 use crate::quantity::{
-    frame, AnswerRead, Derivation, Derivations, Operand, QuantityState, Transform, ValueRead,
-    ValueReadConfig, ValueReadSession, ValueReadState,
+    frame, AnswerRead, Derivation, Derivations, Operand, QuantityState, Transform, ValueKernel,
+    ValueRead, ValueReadConfig, ValueReadState,
 };
 use crate::slots::SlotView;
 use qlm_alu::Value;
@@ -68,7 +68,7 @@ pub struct NumericStep {
     data: NumericData,
     alu: Alu,
     /// The arithmetic, with no state (resumed from the graph at each id).
-    kernel: ValueReadSession,
+    kernel: ValueKernel,
     spell: Arc<SpellStep>,
     vocabulary: Arc<Vocabulary>,
     end: u32,
@@ -267,7 +267,7 @@ impl NumericStep {
         } else {
             0.0
         };
-        let kernel = ValueReadSession::new(ValueReadConfig {
+        let kernel = ValueKernel::new(ValueReadConfig {
             vocab: spell.vocab().clone(),
             base_words: vocabulary.ids.clone(),
             end,
@@ -389,26 +389,18 @@ impl NumericStep {
     }
 
     /// The arithmetic resumed inside the spelled word at `goal`, with the read in force at its start.
-    fn in_word(&self, g: &Graph, goal: NodeId, o: &Offer) -> Result<ValueReadSession, String> {
-        let mut at_start = self.kernel.clone();
-        at_start.set_state(ValueReadState {
+    fn in_word(&self, g: &Graph, goal: NodeId, o: &Offer) -> Result<ValueReadState, String> {
+        let (_, vals, _) = self
+            .kernel
+            .spelled_values(o.cont.as_ref().unwrap_or(&o.given))?;
+        Ok(ValueReadState {
             cont: o.cont.clone(),
-            ..Default::default()
-        });
-        let (_, vals, _) = at_start.spelled_values(&o.given)?;
-        let mut s = self.kernel.clone();
-        s.set_state(ValueReadState {
             spell: Some(self.spell.text(g, goal)),
             num: one(g, goal, NUMERIC_POSTERIOR)
                 .filter(|w| *w >= 0.0)
                 .map(|w| (w, vals)),
             ..Default::default()
-        });
-        // what the read offered at the word's start (a spelled value is compared with it at the word's end)
-        let mut support = at_start;
-        support.set_support(None, &o.given)?;
-        s.take_support(&support);
-        Ok(s)
+        })
     }
 
     /// Whether the push of `tok` reads the distribution below the step at this position: a spelled value's
@@ -452,17 +444,17 @@ impl NumericStep {
         let offer_at = |goal: NodeId| newest.map(|t| (goal, t));
         let mut out = Advance::default();
         if let Some(word) = self.spell.open(g) {
-            let mut s = self.in_word(g, word, &o)?;
+            let state = self.in_word(g, word, &o)?;
             let pre = self.spell.text(g, word);
-            s.push(tok, below, &ValueRead::default())?;
+            let s = self.kernel.advance(state, tok, below, None, &o.given)?;
             if tok != v.eow_id() {
                 if (g.types.get(NUMERIC_POSTERIOR)).is_some_and(|t| g.dense(word, t).is_some()) {
-                    let w = s.state().num.map_or(-1.0, |x| x.0);
+                    let w = s.num.map_or(-1.0, |x| x.0);
                     out.word_rows.push((NUMERIC_POSTERIOR.into(), vec![w]));
                 }
                 return Ok(out);
             }
-            let answered = s.answered();
+            let answered = s.answered;
             let expire = o.goal.and_then(offer_at);
             let said = match after_sign {
                 // after a sign word the read did not offer, nothing is said (the word is not the read's)
@@ -486,21 +478,21 @@ impl NumericStep {
             return Ok(out);
         }
         let answer = self.answer(g, &words)?;
-        let mut s = self.kernel.clone();
-        s.set_state(ValueReadState {
+        let state = ValueReadState {
             cont: o.cont.clone(),
             ..Default::default()
-        });
-        s.set_support(answer.as_ref(), &o.given)?;
-        s.push(tok, below, &o.given)?;
+        };
+        let s = self
+            .kernel
+            .advance(state, tok, below, answer.as_ref(), &o.given)?;
         if tok == v.spell_id() {
             // the read's posterior weight, kept on the Goal of the word SPELL opens
-            let w = s.state().num.map_or(-1.0, |x| x.0);
+            let w = s.num.map_or(-1.0, |x| x.0);
             out.word_rows.push((NUMERIC_POSTERIOR.into(), vec![w]));
             return Ok(out);
         }
-        let answered = s.answered();
-        let (continues, expire) = match (s.state().cont, o.goal) {
+        let answered = s.answered;
+        let (continues, expire) = match (s.cont, o.goal) {
             (Some(c), Some(goal)) => (Some((c.lam, goal)), None),
             _ => (None, o.goal.and_then(offer_at)),
         };
@@ -628,20 +620,21 @@ impl NumericStep {
             .ok_or("the numeric read of this word start has not been made")?;
         let out = match self.spell.open(g) {
             Some(word) => {
-                let mut s = self.in_word(g, word, &o)?;
-                s.next_recorded(row, None, &ValueRead::default(), record)?
+                let state = self.in_word(g, word, &o)?;
+                self.kernel
+                    .next_recorded(&state, row, None, &o.given, record)?
             }
             None => {
                 let answer = self.answer(g, &words)?;
-                let mut s = self.kernel.clone();
                 let answered =
                     (g.token_nodes().last()).is_some_and(|&t| flag(g, t, NUMERIC_ANSWERED));
-                s.set_state(ValueReadState {
+                let state = ValueReadState {
                     answered,
                     cont: o.cont.clone(),
                     ..Default::default()
-                });
-                s.next_recorded(row, answer.as_ref(), &o.given, record)?
+                };
+                self.kernel
+                    .next_recorded(&state, row, answer.as_ref(), &o.given, record)?
             }
         };
         Ok(out)

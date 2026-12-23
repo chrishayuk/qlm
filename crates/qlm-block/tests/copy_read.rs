@@ -36,7 +36,7 @@ fn read(
     let mut g = Graph::new(&[], vec![], vec![], 4, true, Predict::Final);
     g.set_state_budgets(StateBudgets {
         max_nodes: n + 1,
-        max_edges: 2,
+        max_edges: n + 2,
         max_dense_values: p.a * n + running.len() + evidence.len(),
     });
     let at = g.declare_dense(&p.row("address"), p.a).unwrap();
@@ -77,6 +77,17 @@ fn read(
     assert_eq!(g.mutation_revision(), revision);
     let et = g.declare_dense_log(&p.evidence_row, p.words).unwrap();
     g.set_dense(position, et, evidence).unwrap();
+    let revision = g.mutation_revision();
+    if expected.is_some() {
+        assert!(engine
+            .reading(&g, position)
+            .unwrap_err()
+            .contains("needs preparation"));
+        assert_eq!(g.mutation_revision(), revision);
+    }
+    use qlm_block::cycle::Operator;
+    g.prepare_runs(qlm_block::lexical::FORM, engine.occurrences().unwrap())
+        .map_err(|e| format!("{e:?}"))?;
     let revision = g.mutation_revision();
     let actual = engine.reading(&g, position)?;
     assert_eq!(g.mutation_revision(), revision);

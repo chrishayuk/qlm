@@ -78,7 +78,7 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     };
     assert_eq!(view.contains(1).unwrap_err(), two);
     assert_eq!(view.slots(1).unwrap_err(), two);
-    assert!(view.weights(&[1], &cfg, &[], 1).is_empty());
+    assert!(view.weights(&[1], &cfg, &[], 1).is_err());
     assert!(view
         .transition(1, &[2], &cfg, 3, (VERSIONS as u32, &IDENTITY))
         .is_err());
@@ -103,7 +103,7 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     // Edit only a relationship: entity 2 now holds 3, a new version. Equal output, different causal witness.
     bind(&mut g, 2, 0, 3, 3);
     let view = SlotView::of(&g);
-    assert!(view.weights(&[1], &cfg, &[], 1).is_empty());
+    assert!(view.weights(&[1], &cfg, &[], 1).is_err());
     assert_eq!(
         view.paths_from(2, &cfg, &[], 1).unwrap()[0].destination(),
         3
@@ -111,7 +111,10 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     g.set_attr(2, label, qlm_alu::Value::int(6)).unwrap();
     let view = SlotView::of(&g);
     assert_eq!(view.candidates(1), [1]);
-    assert_eq!(view.weights(&[1], &cfg, &[], 1), [(2, 0.5), (3, 1.)]);
+    assert_eq!(
+        view.weights(&[1], &cfg, &[], 1).unwrap(),
+        [(2, 0.5), (3, 1.)]
+    );
     assert_eq!(
         view.paths_from(2, &cfg, &[], 1).unwrap()[0].destination(),
         3
@@ -166,9 +169,9 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
     bind(&mut g, 5, 0, 2, 1);
     let excluded = |g: &Graph| SlotView::of(g).weights(&[5], &cfg, &[1], 1);
     let independent = |g: &Graph| SlotView::of(g).weights(&[5], &cfg, &[], 1);
-    assert_eq!(excluded(&g), [(2, 1.)]);
+    assert_eq!(excluded(&g).unwrap(), [(2, 1.)]);
     let read = |g: &Graph| SlotView::of(g).weights(&[1], &cfg, &[], 1);
-    assert_eq!(read(&g), [(3, 1.)]); // unexamined lexical control
+    assert_eq!(read(&g).unwrap(), [(3, 1.)]); // unexamined lexical control
     apply_writes(
         &mut g,
         None,
@@ -180,14 +183,14 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
     .unwrap();
     let head = revision(&g, mention).unwrap().unwrap();
     let rel = g.types.get("identity").unwrap();
-    assert_eq!(read(&g), [(4, 1.)]);
-    assert!(excluded(&g).is_empty());
-    assert_eq!(independent(&g), [(2, 1.)]);
+    assert_eq!(read(&g).unwrap(), [(4, 1.)]);
+    assert!(excluded(&g).unwrap().is_empty());
+    assert_eq!(independent(&g).unwrap(), [(2, 1.)]);
     // A start is also excluded from every other start's destinations.
     // With both starts present, 5 must not offer the referent of 1.
     let mixed = |g: &Graph, focus: &[u32]| SlotView::of(g).weights(focus, &cfg, &[], 1);
     for words in [[1, 5], [5, 1]] {
-        assert_eq!(mixed(&g, &words), [(4, 1.)]);
+        assert_eq!(mixed(&g, &words).unwrap(), [(4, 1.)]);
     }
     let mut sham = g.clone();
     let unrelated = sham.types.id("control");
@@ -196,7 +199,7 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
     assert_eq!(read(&sham), read(&g));
     assert_eq!(g.remove_edges(mention, rel).unwrap(), 1);
     for words in [[1, 5], [5, 1]] {
-        assert!(mixed(&g, &words).is_empty(), "lost exclusion for {words:?}");
+        assert!(mixed(&g, &words).is_err(), "lost exclusion for {words:?}");
     }
     for raw in [-1, 65536] {
         let mut bad = g.clone();
@@ -206,10 +209,10 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
             .unwrap();
         bad.set_attr(head, field, qlm_alu::Value::int(raw)).unwrap();
         assert!(
-            read(&bad).is_empty(),
+            read(&bad).is_err(),
             "malformed history selected the namesake"
         );
-        assert!(excluded(&bad).is_empty());
+        assert!(excluded(&bad).is_err());
         assert_eq!(independent(&bad), independent(&g));
     }
     assert_eq!(SlotView::of(&g).candidates(1), [1]);
@@ -217,25 +220,25 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
         SlotView::of(&g).paths_from(1, &cfg, &[], 1).unwrap()[0].destination(),
         3
     );
-    assert!(excluded(&g).is_empty(), "detachment lifted the exclusion");
-    assert_eq!(independent(&g), [(2, 1.)]);
+    assert!(excluded(&g).is_err(), "detachment lifted the exclusion");
+    assert_eq!(independent(&g).unwrap(), [(2, 1.)]);
     let lost = read(&g);
     assert!(
-        lost.is_empty(),
+        lost.as_ref().is_ok_and(Vec::is_empty),
         "namesake supplied an unrelated value: {lost:?}"
     );
     // The damaged exclusion stays closed across an unrelated edit.
     let other = g.types.id("control");
     g.add_edge(mention, other, 1, 1.).unwrap();
-    assert!(excluded(&g).is_empty());
-    assert!(mixed(&g, &[5, 1]).is_empty());
-    assert_eq!(independent(&g), [(2, 1.)]);
+    assert!(excluded(&g).is_err());
+    assert!(mixed(&g, &[5, 1]).is_err());
+    assert_eq!(independent(&g).unwrap(), [(2, 1.)]);
     g.remove_edges(mention, other).unwrap();
     g.add_edge(mention, rel, head, 1.).unwrap();
     for words in [[1, 5], [5, 1]] {
-        assert_eq!(mixed(&g, &words), [(4, 1.)]);
+        assert_eq!(mixed(&g, &words).unwrap(), [(4, 1.)]);
     }
-    assert_eq!(read(&g), [(4, 1.)]);
-    assert!(excluded(&g).is_empty());
-    assert_eq!(independent(&g), [(2, 1.)]);
+    assert_eq!(read(&g).unwrap(), [(4, 1.)]);
+    assert!(excluded(&g).unwrap().is_empty());
+    assert_eq!(independent(&g).unwrap(), [(2, 1.)]);
 }

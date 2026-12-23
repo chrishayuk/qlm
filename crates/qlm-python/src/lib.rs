@@ -26,9 +26,8 @@
 //! - [`story_read`]: the story read (`StoryRead`, `StoryCandidates`: cross-sentence attention);
 //! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
-//! - [`slots`]: the slot memory (`SlotSession`, `SlotTables`: a document's key -> slot
-//!   store and its learned read);
-//! - [`spell`]: the open vocabulary (`SpellVocab`, `CharNgram`, `SpellSession`);
+//! - [`slots`]: frozen slot parameters (`SlotData`, `SlotTables`).
+//! - [`spell`]: the open vocabulary (`SpellVocab`, `CharNgram`, `SpellData`);
 //! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
 //!   the stages above and the open vocabulary as one session);
 //! - [`call`]: capability execution (`call_operation`, `capability_id`, `Library`);

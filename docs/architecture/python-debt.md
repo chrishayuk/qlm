@@ -11,6 +11,20 @@ assessment explicitly. Do not trade one debt item for a different one.
 
 ## PY-07 after the drivers' deletion
 
+23 Dec 2026 candidate. Removed the standalone Python `SpellSession`
+and `CheckpointSections.spell_session`. Inference now requires the
+composed model. The immutable `qlm.block.SpellData` carries the existing
+writer inputs without a document or prediction methods. Both writer
+routes below remain open under PY-07.
+
+The follow-up removes `SlotSession`, `slot_session` and
+`ValueReadSession`. Existing writers take immutable `qlm.block.SlotData`.
+The Python comparisons now ask the composed checkpoint for each row.
+The research backend supplies comparison measurements only. Historical
+slot boost arithmetic remains a test-only reference in Rust. Neither
+parameter provenance nor callback debt is closed by this removal.
+
+
 `qlm fit` constructs, validates, writes and reopens the base model from one declared request
 ([command](../CLI.md#fit-a-base-model)). The two drivers in python/research/del4_native_1, their tests and the corpus
 bindings only they called are deleted. **The responsibility stays open**, with two routes identified in #322.

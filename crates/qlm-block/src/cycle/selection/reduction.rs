@@ -4,33 +4,24 @@
 use crate::mix::{log_add_exp, Floor};
 use qlm_wgraph::linalg::{logsumexp, softmax, Total};
 
-use super::{Empty, Opens, ReadProposal, Selection};
+use super::{ReadProposal, Selection};
 
-impl Selection<Option<f64>> {
-    /// Full-row log-linear evidence. Always normalise even if only the
-    /// base weight acts. The input floor, if any, precedes scaling.
-    pub(crate) const FULL: Self = Self {
-        opens: Opens::Always,
-        empty: Empty::Scale,
-        floor: None,
-    };
-    /// A positive gate admits an ordered subset. Zero leaves every bit
-    /// of the parent unchanged, including a row that is not normalised.
-    pub(crate) const POSITIVE: Self = Self {
-        opens: Opens::Above(0.),
-        empty: Empty::Skip,
-        floor: None,
-    };
-    pub(crate) fn scores<W: IntoIterator<Item = (usize, f64)>>(
+impl Selection {
+    pub(crate) fn apply_ordered<W: IntoIterator<Item = (usize, f64)>>(
         &self,
         mut row: Vec<f64>,
         base_weight: f64,
         proposal: ReadProposal<W>,
         order: Reduction,
-        record: impl FnMut(f64, f64),
+        record: impl FnMut(usize, f64, f64),
     ) -> Option<Vec<f64>> {
         if !base_weight.is_finite()
-            || !matches!(order, Reduction::LogScore | Reduction::RunningLogScore)
+            || !matches!(
+                order,
+                Reduction::LogScore | Reduction::RunningLogScore | Reduction::Mass
+            )
+            || (matches!(order, Reduction::Mass) && base_weight != 1.)
+            || (!matches!(order, Reduction::Mass) && matches!(self.floor, Floor::Add(_)))
         {
             return None;
         }
@@ -43,24 +34,28 @@ impl Selection<Option<f64>> {
         if !self.admits(gate, || terms.peek().is_none()) {
             return Some(row);
         }
-        if self.floor.is_some() || base_weight != 1. {
+        if matches!(order, Reduction::Mass) {
             for x in &mut row {
-                *x = self.floor.map_or(*x, |f| x.max(f)) * base_weight;
+                *x = (1. - gate) * x.exp();
+            }
+        } else if self.floor != Floor::None || base_weight != 1. {
+            for x in &mut row {
+                *x = match self.floor {
+                    Floor::None => *x,
+                    Floor::Max(f) => x.max(f),
+                    Floor::Add(_) => unreachable!("checked probability floor"),
+                } * base_weight;
             }
         }
-        order.recorded(
-            row,
-            terms.map(|(i, x)| (i, scale.of(gate, x))),
-            None,
-            record,
-        )
+        order.add_terms(&mut row, terms.map(|(i, x)| (i, scale.of(gate, x))), record)?;
+        order.finish(row, self.floor)
     }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum Reduction {
     /// Add probability masses, floor once after all contributions, then log.
-    Mass(Floor),
+    Mass,
     /// Add log-score contributions and subtract log Z.
     LogScore,
     /// As LogScore, with a left-to-right log-add normaliser.
@@ -122,9 +117,18 @@ impl Reduction {
         terms: impl IntoIterator<Item = (usize, f64)>,
         mut record: impl FnMut(f64, f64),
     ) -> Option<()> {
+        self.add_terms(row, terms, |_, x, y| record(x, y))
+    }
+
+    fn add_terms(
+        self,
+        row: &mut [f64],
+        terms: impl IntoIterator<Item = (usize, f64)>,
+        mut record: impl FnMut(usize, f64, f64),
+    ) -> Option<()> {
         for (i, x) in terms {
             let slot = row.get_mut(i)?;
-            record(*slot, x);
+            record(i, *slot, x);
             match self {
                 Self::LogMass => *slot = log_add_exp(*slot, x),
                 _ => *slot += x,
@@ -154,8 +158,12 @@ impl Reduction {
         if let Some(i) = exclude {
             *row.get_mut(i)? = f64::NEG_INFINITY;
         }
+        self.finish(row, Floor::None)
+    }
+
+    fn finish(self, mut row: Vec<f64>, floor: Floor) -> Option<Vec<f64>> {
         match self {
-            Self::Mass(floor) => {
+            Self::Mass => {
                 for x in &mut row {
                     *x = match floor {
                         Floor::None => x.ln(),
@@ -190,6 +198,7 @@ impl Reduction {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Empty, Opens};
     use super::*;
     #[test]
     fn conditional_scores_preserve_rounding_masks_and_subtotals() {
@@ -215,20 +224,22 @@ mod tests {
         let propose =
             |gate, weights| ReadProposal::ordered(gate, weights, super::super::Scale::Gate);
         let p = propose(0.5, [(0, 3.), (0, 1.)]).unwrap();
-        let row = Selection::FULL
-            .scores(vec![1., 2.], 2., p, Reduction::LogScore, |x, y| {
+        let row = Opens::Always
+            .selection(Empty::Scale)
+            .apply_ordered(vec![1., 2.], 2., p, Reduction::LogScore, |_, x, y| {
                 trace.push((x, y))
             })
             .unwrap();
         assert_eq!(trace, [(2., 1.5), (3.5, 0.5)]);
         assert_eq!(row[0].to_bits(), row[1].to_bits());
-        assert!(Selection::FULL
-            .scores(
+        assert!(Opens::Always
+            .selection(Empty::Scale)
+            .apply_ordered(
                 vec![1.],
                 1.,
                 propose(1., [(1, 2.), (0, 1.)]).unwrap(),
                 Reduction::LogScore,
-                |_, _| {}
+                |_, _, _| {}
             )
             .is_none());
         assert!(propose(f64::INFINITY, [(0, 1.); 2]).is_err());
@@ -237,15 +248,19 @@ mod tests {
     fn a_closed_offer_consumes_no_terms_and_the_floor_cannot_change_the_parent() {
         let base = vec![-10., -0.];
         let policy = Selection {
-            floor: Some(-2.),
-            ..Selection::POSITIVE
+            floor: Floor::Max(-2.),
+            ..Opens::Above(0.).selection(Empty::Skip)
         };
         let never = std::iter::from_fn(|| panic!("closed offer was read"));
         let proposal = ReadProposal::ordered(0., never, super::super::Scale::Gate).unwrap();
         let out = policy
-            .scores(base.clone(), 1.5, proposal, Reduction::LogScore, |_, _| {
-                panic!("closed offer was recorded")
-            })
+            .apply_ordered(
+                base.clone(),
+                1.5,
+                proposal,
+                Reduction::LogScore,
+                |_, _, _| panic!("closed offer was recorded"),
+            )
             .unwrap();
         assert_eq!(
             out.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
@@ -254,25 +269,25 @@ mod tests {
         let empty = ReadProposal::ordered(1., [], super::super::Scale::Gate).unwrap();
         assert_eq!(
             policy
-                .scores(base.clone(), 1.5, empty, Reduction::LogScore, |_, _| {})
+                .apply_ordered(base.clone(), 1.5, empty, Reduction::LogScore, |_, _, _| {})
                 .unwrap(),
             base
         );
-        for wrong in [
-            Reduction::LogMass,
-            Reduction::Probability,
-            Reduction::Mass(Floor::None),
-        ] {
+        let offer = ReadProposal::ordered(1., [(0, 1.)], super::super::Scale::Gate).unwrap();
+        assert!(policy
+            .apply_ordered(base.clone(), 2., offer, Reduction::Mass, |_, _, _| {})
+            .is_none());
+        for wrong in [Reduction::LogMass, Reduction::Probability] {
             let offer = ReadProposal::ordered(1., [(0, 1.)], super::super::Scale::Gate).unwrap();
             assert!(policy
-                .scores(base.clone(), 1., offer, wrong, |_, _| {})
+                .apply_ordered(base.clone(), 1., offer, wrong, |_, _, _| {})
                 .is_none());
         }
     }
 
     #[test]
     fn repeated_contributions_and_masking() {
-        let lp = Reduction::Mass(Floor::None)
+        let lp = Reduction::Mass
             .apply(vec![0.25, 0.25], [(0, 0.25), (0, 0.25)], None)
             .unwrap();
         assert_eq!(lp, vec![0.75_f64.ln(), 0.25_f64.ln()]);

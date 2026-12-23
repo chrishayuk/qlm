@@ -12,7 +12,7 @@
 //!   [`crate::cycle::DerivationPolicy`] scores. P(derivation) is the softmax of the scores and P(value) sums
 //!   the derivations that give it.
 //! - **Expression** ([`Expression`]): which values are said, and their words.
-//! - **Value read** ([`ValueReadSession`]): the exact sequence mixture of a backend and the
+//! - **Value read** (composed numeric step): the exact sequence mixture of a backend and the
 //!   expressed values, P = (1 − λ) P_backend + λ P_value, over an open vocabulary (a value
 //!   word in the base vocabulary, else spelled), with the read's posterior carried across
 //!   spelled characters and across a sign word; and a categorical answer read
@@ -35,6 +35,8 @@ pub mod graph;
 pub mod holders;
 pub mod mention;
 mod read;
+#[cfg(test)]
+mod read_tests;
 
 pub(crate) enum ReadStage {
     Value,
@@ -50,7 +52,8 @@ mod transform;
 pub(crate) use derive::softmax;
 pub use derive::{derive, Derivation, Derivations, DeriveConfig, Operand};
 pub use express::Expression;
-pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession, ValueReadState};
+pub use read::{AnswerRead, ValueRead, ValueReadConfig};
+pub(crate) use read::{ValueKernel, ValueReadState};
 pub use tokens::NumeralTokens;
 pub use transform::{Domain, Transform};
 

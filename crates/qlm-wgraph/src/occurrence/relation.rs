@@ -101,14 +101,29 @@ impl Graph {
     /// This happens before the temporary distribution region is opened.
     pub fn prepare_runs(&mut self, relation: &str, d: Demand) -> Result<bool, Error> {
         let path = self.occurrences_in(relation, d.width, d.limit, d.input_width)?;
-        let runs = path.runs(d.depth).map_err(Error::Graph)?;
-        let Some(anchor) = runs.anchor() else {
+        let Some(anchor) = path.order.last().map(|o| o.token) else {
             return Ok(false);
         };
-        if runs.stored() {
+        let n = path.order.len();
+        let depth = d.depth.min(n);
+        let mut row = self.read_relation(path.order).map_err(Error::Graph)?;
+        if row.depth >= depth && row.spans.len() == n {
             return Ok(false);
         }
-        self.store_runs(anchor, runs.row).map_err(Error::Graph)?;
+        if row.spans.is_empty() {
+            row.spans.resize(n, Span::default());
+        }
+        if depth > row.depth {
+            let order = &row.order;
+            for (i, span) in row.spans.iter_mut().enumerate() {
+                span.extend(row.depth, depth.min(i), |k| {
+                    let (a, b) = (order[i - k], order[n - k]);
+                    (a.form.is_some() && a.form == b.form, a.boundary, b.boundary)
+                });
+            }
+            row.depth = depth;
+        }
+        self.store_runs(anchor, row).map_err(Error::Graph)?;
         Ok(true)
     }
 
@@ -353,12 +368,9 @@ mod tests {
             Err(Error::Graph(StateError::Malformed(_)))
         ));
         g.remove_edges(last, link).unwrap();
-        assert!(!g
-            .occurrences("form", 4, 1024)
-            .unwrap()
-            .runs(8)
-            .unwrap()
-            .stored());
+        let revision = g.mutation_revision();
+        assert!(g.occurrences("form", 4, 1024).unwrap().runs(8).is_err());
+        assert_eq!(g.mutation_revision(), revision);
         assert!(g.prepare_runs("form", demand).unwrap());
         let edited = g.occurrences("form", 4, 1024).unwrap().runs(8).unwrap();
         assert_eq!(edited.witness(last).unwrap().length, 0);

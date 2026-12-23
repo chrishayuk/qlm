@@ -1,14 +1,8 @@
-"""Computation over contextual state (qlm.transitional.QuantityState and derive, qlm.ValueReadSession,
-qlm.CountedGate, qlm.Comparison, qlm.AnswerTable) on the real frozen candidate nr7-em, against
-the research implementation q-lm-arch v6/numread.py (NumReadBackend and its session _NS, which
-use v6/numop.py and v6/boolread.py), run unchanged.
+"""Compare native nr7-em responses with the research backend.
 
-The research backend below the read (open vocabulary over contextual state, ov-st-mix4em)
-supplies the base distributions to both sides, and the research selector (numop's θ/W scorer)
-is the engine's policy (python/tests/numop_policy.py). The engine does the rest: the quantity
-state and frame, the derivations (executed exactly by qlm-alu), P(value), the expression, the
-counted gates, the comparison status (over the research model's own slot state: see below), the
-answer table and the exact sequence mixture.
+QLM_NR7_NATIVE points to the frozen template-bearing checkpoint.
+Separate diagnostics compare gates, quantity states, derivations and
+status calculations. None of their outputs enter the composition.
 
 Documents (none from GSM8K, SVAMP or bAbI):
   (a) items of runs/explore/arch045-numC-dev.jsonl (the selector's own dev split) as
@@ -23,7 +17,7 @@ timings (medians; the machine is shared, so they are noisy) and table memory.
 
     QLM_ARCH=../esoteric/q-lm-arch QEXP_LOG=- python python/tests/test_compute.py [--n-num 50 --n-arith 30 --n-yn 30]
 """
-import argparse, json, math, os, random, statistics, sys, time
+import argparse, hashlib, json, math, os, random, statistics, sys, time
 from fractions import Fraction
 
 import numpy as np
@@ -113,19 +107,23 @@ print(f"  gate tables: Rust {num_gate.nbytes / 1e6:.1f} MB + {bool_gate.nbytes /
 report["gates"]["lookup_us_median"] = [1e6 * statistics.median(lk_py), 1e6 * statistics.median(lk_rs)]
 
 # ---- the composition under test -----------------------------------------------------------------------
-T = {k: [] for k in ("read_py", "read_rust", "read_rust_zero", "gate_py", "gate_rust", "status_py", "status_rust", "read_py_step", "read_eng_step", "mix_rust")}
+T = {k: [] for k in ("read_py", "read_rust", "read_rust_zero", "gate_py", "gate_rust", "status_py", "status_rust", "read_py_step", "native_step")}
 D = {"frames": 0, "frame_diff": 0, "reads": 0, "rec_diff": 0, "pv_max": 0.0, "pv_keys_diff": 0, "said_max": 0.0, "said_keys_diff": 0,
      "status": 0, "status_diff": 0}
 
 
+native = qlm.load(os.environ["QLM_NR7_NATIVE"])
+if native.id != "d6a69d3d9467c992fb83962a77631a0d11ec16382ee350483e1370964455cd47":
+    raise ValueError("expected the Rust nr7 native parity fixture")
+
+
 class Engine:
-    """The engine's value read over the research backend's base distributions."""
+    """Composed Rust predictions with independent diagnostics."""
 
     def __init__(self, n):
         self.ov = ov.session(n)
-        self.s = qlm.ValueReadSession(ov.V, ov.unk, O.SYMS, len(O.CHARS), base_words=base_words, end=be.END, sign="-",
-                                      min_lam=be.min_lam, post_mu=be.post_mu)
-        self.words, self.cur, self._lp, self._read, self._pn = [], None, None, None, None
+        self.s = native.composition.session(native.engine, n)
+        self.words, self.cur, self._read, self._pn = [], None, None, None
 
     def key(self):
         w = self.words
@@ -183,7 +181,7 @@ class Engine:
     def read(self):
         if self._read is not None and self._read[0] == len(self.words):
             return self._read[1]
-        if self.s.continuing or self.s.spelling:
+        if self.cur is not None:
             r = (0.0, None)
         else:
             k = self.key()
@@ -194,7 +192,7 @@ class Engine:
         return r
 
     def answer(self):
-        if self.s.spelling:
+        if self.cur is not None:
             return None
         k = self.key()
         lb = bool_gate.lam(bool_key(k))
@@ -209,23 +207,17 @@ class Engine:
         dist = table.distribution(st) if st is not None else None
         return (lb, dist) if dist else None
 
-    def lp(self):
-        if self._lp is None:
-            self._lp = np.asarray(self.ov.next_log_probs(), dtype=np.float64)
-        return self._lp
-
     def next_log_probs(self):
-        lam, vals = self.read()
-        lp, ans = self.lp(), self.answer()
+        self.read()
+        self.answer()
         t0 = time.perf_counter()
-        out = self.s.next_log_probs(lp, lam, vals, ans)
-        T["mix_rust"].append(time.perf_counter() - t0)
+        out = self.s.next_log_probs()
+        T["native_step"].append(time.perf_counter() - t0)
         return out
 
     def push_unscored(self, t):
         t = int(t)
-        lam, vals = self.read()
-        self.s.push(t, self.lp(), lam, vals)
+        self.s.push_unscored(t)
         if self.cur is None and t == ov.SPELL:
             self.cur = []
         elif self.cur is not None:
@@ -236,7 +228,6 @@ class Engine:
         else:
             self.words.append("\n" if t == be.END else inv.get(t, "<unk>"))
         self.ov.push_unscored(t)
-        self._lp = None
 
 
 # ---- documents -------------------------------------------------------------------------------------
@@ -271,7 +262,11 @@ def ids(lines):
 
 
 def run(name, docs):
-    worst, support_diff, pos = 0.0, 0, 0
+    # Use the same research tolerances as test_compose_nr7. The previous
+    # standalone test supplied the reference's own spelling rows to Rust.
+    # The composed checkpoint now computes those rows with its f32 copy key.
+    worst, worst_spell, nspell, support_diff, pos = 0.0, 0.0, 0, 0, 0
+    rows = hashlib.sha256()
     t_ref, t_eng = [], []
     for lines in docs:
         x = ids(lines)
@@ -282,12 +277,18 @@ def run(name, docs):
             t0 = time.perf_counter(); r.inner.next_log_probs(); t_in = time.perf_counter() - t0
             t0 = time.perf_counter(); r.inner.next_log_probs(); t_w = time.perf_counter() - t0
             t0 = time.perf_counter(); a = np.asarray(r.next_log_probs()); T["read_py_step"].append(time.perf_counter() - t0 - t_w)
-            t0 = time.perf_counter(); e.lp(); t_lp = time.perf_counter() - t0
-            t0 = time.perf_counter(); b = e.next_log_probs(); T["read_eng_step"].append(time.perf_counter() - t0)
-            t_ref.append(t_in + T["read_py_step"][-1]); t_eng.append(t_lp + T["read_eng_step"][-1])
+            b = e.next_log_probs()
+            t_ref.append(t_in + T["read_py_step"][-1])
+            t_eng.append(T["native_step"][-1])
             fa, fb = np.isfinite(a), np.isfinite(b)
             support_diff += int((fa != fb).sum())
-            worst = max(worst, float(np.abs(a[fa & fb] - b[fa & fb]).max()))
+            rows.update(np.asarray(b, dtype="<f8").tobytes())
+            diff = float(np.abs(a[fa & fb] - b[fa & fb]).max())
+            if e.s.spelling:
+                worst_spell = max(worst_spell, diff)
+                nspell += 1
+            else:
+                worst = max(worst, diff)
             r.push_unscored(t); e.push_unscored(t)
             pos += 1
     agree = correct = 0
@@ -308,10 +309,14 @@ def run(name, docs):
             outs.append(g)
         agree += outs[0] == outs[1]
         correct += be.decode([t for t in outs[1] if t != be.END]).strip() == lines[-1].split(":", 1)[1].strip()
-    check(support_diff == 0 and worst < 1e-9, f"{name}: {len(docs)} documents, {pos:,} positions: full distributions max |diff| {worst:.1e}, "
-          f"support differences {support_diff}")
+    check(support_diff == 0 and worst < 1e-9 and worst_spell < 1e-4,
+          f"{name}: {len(docs)} documents, {pos:,} positions: max |diff| word {worst:.1e}, "
+          f"spelling {worst_spell:.1e} at {nspell} positions, support differences {support_diff}")
+    print(f"{name} native rows sha256 {rows.hexdigest()}", flush=True)
     check(agree == len(docs), f"{name}: greedy answers identical {agree}/{len(docs)} (engine correct {correct}/{len(docs)})")
-    report[name] = {"docs": len(docs), "positions": pos, "max_abs_diff": worst, "support_diff": support_diff,
+    report[name] = {"docs": len(docs), "positions": pos, "max_abs_diff": max(worst, worst_spell), "support_diff": support_diff,
+                    "word_max_abs_diff": worst, "spelling_max_abs_diff": worst_spell, "spelling_positions": nspell,
+                    "native_rows_sha256": rows.hexdigest(),
                     "greedy_identical": agree, "greedy_correct": correct,
                     "step_ms_median": [1e3 * statistics.median(t_ref), 1e3 * statistics.median(t_eng)]}
 
@@ -372,8 +377,7 @@ report["timing_us_median"] = {k: med(k) for k in T}
 print(f"  timings (median µs; shared machine, noisy): P(value) read Python {med('read_py'):.0f} | engine with the Python numop policy "
       f"{med('read_rust'):.0f} | engine with a zero policy {med('read_rust_zero'):.0f}; gate λ Python {med('gate_py'):.2f} | "
       f"Rust {med('gate_rust'):.2f}; status Python {med('status_py'):.1f} | Rust {med('status_rust'):.1f} (state read in place); "
-      f"the read's work per step (less the backend's): reference {med('read_py_step'):.0f} | engine composition "
-      f"{med('read_eng_step'):.0f}, of which the Rust session call {med('mix_rust'):.0f}")
+      f"native composed step {med('native_step'):.0f} µs")
 for name in ("numC-dev", "arithmetic", "yes-no"):
     print(f"  {name}: whole step median ms: reference {report[name]['step_ms_median'][0]:.2f}, engine composition {report[name]['step_ms_median'][1]:.2f}")
 if args.out:
