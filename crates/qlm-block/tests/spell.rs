@@ -101,7 +101,9 @@ fn sessions_match_the_reference() {
             .iter()
             .zip(c["runs"].as_array().unwrap())
         {
-            let mut s = SpellSession::new(v.clone(), ng.clone(), params).unwrap();
+            let mut s =
+                SpellSession::new(v.clone(), ng.clone(), params, doc.as_array().unwrap().len())
+                    .unwrap();
             let mut base_pos = 0;
             for (t, want) in doc.as_array().unwrap().iter().zip(run.as_array().unwrap()) {
                 let lp = base_lp(base_pos, v.base);
@@ -182,7 +184,7 @@ fn word_mode_moves_unk_to_spell_and_tells_the_base_what_to_push() {
         beta: 0.0,
         max_len: 3,
     };
-    let mut s = SpellSession::new(v.clone(), ng, p).unwrap();
+    let mut s = SpellSession::new(v.clone(), ng, p, 16).unwrap();
     let lp = vec![(0.2f64).ln(); 5];
     let out = s.next_log_probs(Some(&lp)).unwrap();
     assert_eq!(out[5], lp[1]);
@@ -237,14 +239,14 @@ fn errors_and_limits() {
         beta: 0.0,
         max_len: 3,
     };
-    assert!(SpellSession::new(v.clone(), ng.clone(), p).is_err());
+    assert!(SpellSession::new(v.clone(), ng.clone(), p, 16).is_err());
     let wrong = CharNgram::count(&[], 2, 3).unwrap();
     let ok = SpellParams { lam: 0.5, ..p };
     assert!(
-        SpellSession::new(v.clone(), wrong, ok).is_err(),
+        SpellSession::new(v.clone(), wrong, ok, 16).is_err(),
         "alphabet mismatch"
     );
-    let mut s = SpellSession::new(v, ng, ok).unwrap();
+    let mut s = SpellSession::new(v, ng, ok, 16).unwrap();
     assert!(s.next_log_probs(None).is_err(), "word mode needs the base");
     assert!(
         s.push(8, None).is_err(),
@@ -316,4 +318,73 @@ fn spelling_copy_uses_directed_occurrence_order_for_groups_and_age() {
     assert!(run([0., 1., 0.], &[0, 1])
         .unwrap_err()
         .contains("linear Token sequence"));
+}
+
+#[test]
+fn last_successful_query_wins_and_limits_refuse_before_advancing() {
+    let v = small();
+    let ng = CharNgram::count(&[], 1, v.n_sym()).unwrap();
+    let p = SpellParams {
+        lam: 0.9,
+        half: 5.,
+        beta: 4.,
+        max_len: 2,
+    };
+    let make = |ids, words| {
+        SpellSession::shared(v.clone(), std::sync::Arc::new(ng.clone()), p, ids, words).unwrap()
+    };
+    let (a, b) = (
+        [0., -3., -5., -9., f64::NEG_INFINITY],
+        [-5., -3., 0., -9., f64::NEG_INFINITY],
+    );
+    let mut stored = make(9, Some(3));
+    let mut direct = make(9, None);
+    for (id, lp) in [(7, &a), (8, &b), (7, &a)] {
+        stored.next_log_probs(Some(&b)).unwrap();
+        stored.next_log_probs(Some(lp)).unwrap();
+        assert!(stored.next_log_probs(Some(&lp[1..])).is_err());
+        assert!(stored.next_log_probs(Some(&[f64::NAN; 5])).is_err());
+        stored.push(5, Some(&b)).unwrap();
+        direct.push(5, Some(lp)).unwrap();
+        for s in [&mut stored, &mut direct] {
+            assert!(s.push(6, None).is_err());
+        }
+        for t in [id, 6] {
+            let row = direct.next_log_probs(None).unwrap();
+            assert_eq!(stored.next_log_probs(None).unwrap(), row);
+            assert_eq!(stored.next_log_probs(Some(&[])).unwrap(), row);
+            assert_eq!(stored.push(t, None).unwrap(), direct.push(t, None).unwrap());
+        }
+    }
+    assert_eq!(stored.remembered(), [("a".into(), 2), ("b".into(), 1)]);
+    assert!(stored.push(0, None).unwrap_err().contains("id limit"));
+    assert_eq!(stored.remembered(), direct.remembered());
+    assert!(make(0, None).push(1, None).is_err());
+    let mut capped = make(7, Some(2));
+    for _ in 0..2 {
+        for t in [5, 7, 6] {
+            capped.push(t, Some(&a)).unwrap();
+        }
+    }
+    assert!(capped
+        .push(5, Some(&a))
+        .unwrap_err()
+        .contains("2 spelled words"));
+    assert_eq!(capped.remembered(), [("a".into(), 2)]);
+    assert_eq!(capped.push(0, None), Ok(Some(0)));
+    let mut zero = make(1, Some(0));
+    assert!(zero
+        .push(5, Some(&a))
+        .unwrap_err()
+        .contains("0 spelled words"));
+    assert_eq!(zero.push(2, None), Ok(Some(2)));
+    let mut short = make(2, None);
+    short.next_log_probs(Some(&b)).unwrap();
+    short.push(5, None).unwrap();
+    short.push(7, None).unwrap();
+    let row = short.next_log_probs(None).unwrap();
+    assert!(short.push(6, None).is_err());
+    assert!(short.spelling());
+    assert!(short.remembered().is_empty());
+    assert_eq!(short.next_log_probs(None).unwrap(), row);
 }

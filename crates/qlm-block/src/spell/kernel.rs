@@ -1,6 +1,4 @@
-//! The spelling read's arithmetic, apart from where its state lives: [`super::SpellSession`] keeps its own
-//! (a standalone session), [`crate::compose::SpellStep`] reads the document's working graph. One implementation
-//! of each formula.
+//! Spelling arithmetic. Both session interfaces read the document through [`crate::compose::SpellStep`].
 //!
 //! Reference: `q-lm-arch/v6/openvocab.py` (`_OS`).
 

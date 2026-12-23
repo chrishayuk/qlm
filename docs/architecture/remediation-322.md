@@ -597,6 +597,30 @@ extended input, distinct unresolved forms and detached edges.
 | 9 | Copy-read/1 fallback | The missing provenance field denotes the historical fitting semantics. Do not rewrite old model data or silently assign the current meaning. Require explicit migration or refusal before removing the fallback. |
 | 10 | Two occurrence forms | Same dependency as B3.3. A single section name does not retire a second interpreter. |
 
+### B5.8 standalone spelling (DB-6, partial)
+
+The standalone API now accepts an explicit document limit. It drops its
+occurrence vectors, position clock, running n-gram, prefix, query, copy
+weights and private accumulation loop. The caller supplies a base row.
+The graph holds the last successful query key in a temporary position
+region. Both interfaces use SpellStep for admission, symbol writes, reads
+and settlement. The only retained handles identify open regions.
+The standalone session owns a separate `Document` graph. When used beside
+a base story session, it mirrors that session's token history. Its reads
+call `SpellStep::read` directly, outside `run_cycle`, without a transition
+log. Sharing the kernel removes the duplicate copy computation. DB-6
+still requires one graph and ordinary replay of the spelling transitions.
+
+Both standalone and composed callers now use `SpellStep::key`, which
+refuses a non-finite spelling key. This changes error handling for invalid
+inputs on the composed path. Parity comparisons cover supported inputs.
+
+Compare against 12f372ef on supported inputs, including repeated reads,
+missing base rows, direct SPELL, partial words, duplicate spellings and
+both limits. Change one completed Token's symbols and require a directional
+copy change and exact restoration. See [caller migration](../SECTIONS.md#standalone-spelling).
+Standalone spelling, slot and value sessions all keep B5.8 and DB-6 open. No count change.
+
 ### B5.4 removal of the live single-word parse
 
 At `dfa63ca2`, E3 called `NumericStep::is_number` on the last string

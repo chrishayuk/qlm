@@ -67,7 +67,7 @@ class RustSpell:
 
     def __init__(self, max_tokens):
         self.s = base.session(max_tokens)
-        self.o = qlm.SpellSession(voc, ng, lam=be.lam, half=be.half, beta=be.beta, max_len=be.max_len)
+        self.o = qlm.SpellSession(voc, ng, lam=be.lam, half=be.half, beta=be.beta, max_len=be.max_len, max_tokens=max_tokens)
 
     def next_log_probs(self):
         return self.o.next_log_probs(None if self.o.spelling else np.asarray(self.s.next_log_probs()))
