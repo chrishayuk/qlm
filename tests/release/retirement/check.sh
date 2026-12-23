@@ -25,6 +25,15 @@ extend_test "$root/src/clause_read/tests.rs" selected
 extend_test "$root/src/cycle/selection/two_step.rs" branches
 extend_test "$root/src/fit/reuse/loss.rs" loss
 export CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$out/target"
+# A prediction fingerprint cannot distinguish live text parsing from lexical
+# lookup. Check graph edits and their replay independently of the 904 rows.
+cargo test -j 1 --locked --offline -p qlm-block --test address_gate \
+  lexical_kind_follows_the_graph_token_including_after_the_frame \
+  -- --exact > "$out/lexical.log" 2>&1 || {
+  tail -30 "$out/lexical.log" >&2
+  exit 1
+}
+grep -q 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$out/lexical.log"
 for pass in first repeat; do
   cargo test -j 2 --locked --offline -p qlm-block --lib --test address_gate delivery_ \
     -- --test-threads=1 --nocapture > "$out/$pass.log" 2>&1 || {

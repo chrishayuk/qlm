@@ -42,6 +42,36 @@ fn delivery_loss() {
                     assert_eq!(trace[1], target.ln().to_bits());
                     assert_eq!(&trace[2..], &[0; 4]);
                 }
+                // Independent closed form for this fixture. Gate odds split
+                // 0.7 available mass. The other 0.3 is protected.
+                let check = |i: usize, want: f64| {
+                    let got = f64::from_bits(trace[i]);
+                    assert!((got - want).abs() < 1e-13, "{kind:?} {i}: {got} vs {want}");
+                };
+                let used = 1.0 / (1.0 + (-odds).exp());
+                check(0, 0.7 * used);
+                if !matches!(kind, Kind::End | Kind::Unknown) {
+                    let gate_loss = if hit.is_some() {
+                        (-odds).exp().ln_1p()
+                    } else {
+                        odds.exp().ln_1p()
+                    };
+                    check(2, gate_loss);
+                    check(3, used - if hit.is_some() { 1.0 } else { 0.0 });
+                    let (word_loss, gradient) = match hit {
+                        Some(i) => {
+                            let a = 0.1 * slope.exp();
+                            let b = 0.2 * (-0.75 * slope).exp();
+                            let loss = -([a, b][i] / (a + b)).ln();
+                            let grad = 1.75 * (a / (a + b) - if i == 0 { 1.0 } else { 0.0 });
+                            (loss, grad)
+                        }
+                        None => (0.0, 0.0),
+                    };
+                    check(4, word_loss);
+                    check(5, gradient);
+                    check(1, 0.7_f64.ln() - gate_loss - word_loss);
+                }
                 println!("B4 {kind:?} {odds} {slope} {trace:?}");
             }
         }

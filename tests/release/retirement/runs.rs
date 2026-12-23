@@ -24,7 +24,14 @@ fn delivery_runs() {
                     .filter(|c| c.word == a || c.word == last)
                     .map(|c| (c.word, c.run.witness, c.run.length))
                     .collect();
-                assert_eq!(winners.len(), if a == last { 1 } else { 2 });
+                // Ties select the later occurrence of a form. Distinct forms
+                // keep both witnesses, in vocabulary order.
+                let mut expected = vec![(last, Some(observations[1].0), depth.min(2))];
+                if a != last {
+                    expected.push((a, Some(observations[0].0), depth.min(2)));
+                    expected.sort_by_key(|x| x.0);
+                }
+                assert_eq!(winners, expected);
                 println!(
                     "B3 {reverse} {last} {depth} {observations:?} {winners:?} {:?}",
                     bits(&r.predict(&g, &base()).unwrap())

@@ -34,8 +34,33 @@ fn delivery_selected() {
                 let support = s.support(&state, 64).unwrap();
                 let before = state.mutation_revision();
                 let found = support.eligible();
-                if weights[0] > 0. && weights[1] > 0. {
-                    assert!(found.iter().all(|x| x.0 != HAS));
+                let [left, right] = weights;
+                let mut expected = Vec::new();
+                if left > 0.0 {
+                    expected.extend([(ANN, left), (CUP, left)]);
+                }
+                if right > 0.0 {
+                    expected.extend([(BEN, right), (HAT, right), (AND, right), (STOP, right)]);
+                }
+                if (left > 0.0) != (right > 0.0) {
+                    expected.push((HAS, left + right));
+                }
+                expected.sort_by_key(|x| x.0);
+                assert_eq!(found.to_vec(), expected);
+                let links = support.witnesses().collect::<Vec<_>>();
+                let expected_links = 3 * usize::from(left > 0.0) + 5 * usize::from(right > 0.0);
+                assert_eq!(links.len(), expected_links);
+                let has: Vec<_> = links
+                    .iter()
+                    .filter(|(w, _)| w.word == Some(HAS))
+                    .map(|(w, _)| w.token)
+                    .collect();
+                assert_eq!(
+                    has.len(),
+                    usize::from(left > 0.0) + usize::from(right > 0.0)
+                );
+                if has.len() == 2 {
+                    assert_ne!(has[0], has[1]);
                 }
                 let p = base();
                 let decision = support.decision(&p).unwrap();
@@ -56,7 +81,7 @@ fn delivery_selected() {
                 assert_eq!(before, state.mutation_revision());
                 println!(
                     "B28 {arm} {beta} {strength:?} {:?} {:?} {:?} {:?} {:?}",
-                    support.witnesses().collect::<Vec<_>>(),
+                    links,
                     found,
                     decision.strength,
                     bits(&decision.redistributed),

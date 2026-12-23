@@ -10,11 +10,11 @@ revision. The output includes a complete source export and its build.
 
 ```sh
 perl -e 'alarm 900; exec @ARGV' bash tests/release/retirement/check.sh \
-  7dbc9f358deeadba44d9fbe9b0eff4d249be55f4 /tmp/qlm-policy-before
+  12f372ef0cbddec394643d252998c39e1cd2cc04 /tmp/qlm-policy-before
 ```
 
 Repeat with the candidate commit and a different destination. The runner only
-appends test code in the exported tree. It invokes seven Rust tests twice,
+appends test code in the exported tree. It checks the Engine lexical edit test once, invokes seven Rust tests twice,
 compares the ordered records across processes and checks each family against
 the pinned baseline. Inspect the two directories with e.g.
 `diff -u /tmp/qlm-policy-before/B28.rows /tmp/qlm-policy-after/B28.rows`.
@@ -47,3 +47,15 @@ logged edits separately. The baseline intentionally fails if Reuse starts
 following the Rules link. A unified implementation must retain both
 configured behaviours, or present the semantic change for separate review.
 The 24 cases do not qualify WRRU at document length.
+
+The 904 original rows matched across the single-word parser removal. They
+cannot prove which code supplied the lexical key. The separate exact-name
+test requires a legal post-question Token edit to change the key, a Form-only
+edit to preserve it and a refused edit to leave the session intact. Check
+the source diff independently for deletion of the per-position parser.
+
+B3 asserts the winning occurrence, including the later equal-length witness.
+B28 checks every eligible word and its mass against the two supplied source
+weights, including the two separate observations of HAS. B4 checks gate
+probabilities, word and gate losses and both derivatives against a two-choice
+closed form. These assertions supplement the unchanged bit fingerprints.

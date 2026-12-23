@@ -80,11 +80,12 @@ Both produced 35 rows and 164,777 bytes with SHA-256 `788a34f88d9f87b0d1c5c99fa8
 
 ## Retirement queue after the physical filter correction
 
-This section uses the [Engine inventory at 7dbc9f35](https://github.com/chrishayuk/qlm/blob/7dbc9f358deeadba44d9fbe9b0eff4d249be55f4/docs/architecture/remediation-322.md).
-Keep the independent count of eight mixtures, five copy mechanisms and ten
-transitional paths until Guardian checks the deletion diff. The other proposed
-reductions are B1.7 and B4.3/4. Faster scans, fewer allocations and successful
-budget checks have no effect on these counts.
+The [Guardian assessment of 12f372ef](https://github.com/chrishayuk/qlm/pull/334#issuecomment-7973661794)
+counts 13 decisions, eight mixtures, five copy mechanisms, five fitting
+paths and provisionally nine transitional paths on that branch. Newton
+remains selectable. The source audit gives no further retirement credit
+for shared helper code or reduced traversal costs. The original inventory
+above remains the historical comparison. Recheck all counts on merged main.
 
 Engine owns each production change. Delivery checks the parent and candidate
 with the [fixed retirement fixtures](../../tests/release/retirement/README.md),
@@ -95,8 +96,8 @@ the same head. Keep the source diff and outcome comparison together.
 
 | Priority | Entries | Production decision to remove | Evidence needed beyond a deletion diff |
 |---|---|---|---|
-| First | B2.6 and B2.8 | Reuse partitions in `occurrence/reuse.rs`, then `Reuse::combine` supplies odds to a second partition. `SelectedRead::redistribute` constructs its own fixed-mass proposal. `fit/reuse/loss.rs` splits gate probability again. | One decision on the input row serves both consumers and fixed-weight scoring. Compare protected outcomes, empty sets, damped and extreme odds, shared-form witnesses, redistribution and optional global influence separately. Inspect the caller after inlining or renaming. Count any independent choice still made there. |
-| Next | B5.4 | The observed K feature invokes the single-word parser at `compose/numeric_step/features.rs:30` before `address_lams_of` obtains the gate weight. | Use one graph observation for the recorded key and the actual read. Change only a relevant relationship, inspect the key and weight, restore and replay. Cover an open segment, a number in a phrase, spelled input and END. Keep unobserved target diagnostics in `compose/session/invoke_rows.rs` isolated from prediction. |
+| Shared partition | B2.6 and B2.8 | dfa63ca2 removed the duplicate partition and private redistribution. Both fixed and gated policies still execute. | Compare membership, odds, protected outcomes, optional contribution and fitted likelihood. A shared flag does not retire either policy. |
+| Provisional retirement | B5.4 | 92174c0d removed the live single-word parse. The key now uses the observed Token id and a frozen vocabulary class. DB-70 still needs to account for this bare id. | Inspect the deletion and run the separate lexical edit test. The 904 records matched on both sides of the deletion and cannot establish retirement. |
 | Copy | B3.3 and B5.10 | `occurrence/form.rs::operator` still chooses separate Rules and Reuse interpreters. The old Rules path follows editable links and the Reuse path follows lexical occurrences. | One ordinary graph executor passes the frozen WRRU relationship cases at document length. Verify the 64-token Workbench Rules v1 package and the 4,096-token Reuse v3 panel independently. Remove the separate search and mask. Refusing every Rules package or merely unifying the codec fails this exit. |
 | Copy | B3.1 and B3.4 | R28 and Reuse still decide candidate admission, boundary handling and scoring separately after the graph match. | With equal-length repeated spans, inspect both follower IDs before projection and the chosen witness afterwards. Repeat with detached forms, END, missing origin and open vocabulary. Removing the array API alone earns no count change. |
 | Mixture | B2.1, B2.2 and B2.5 | Exact, mask and evidence retain distinct rules about floors, eligible outcomes and total mass. | Show a single admission decision, compare cleared and protected outcomes, and preserve running versus shifted arithmetic where results differ. |
