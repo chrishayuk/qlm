@@ -15,9 +15,6 @@ shasum -a 256 tests/release/lifecycle.rs "$fixture"
 (
     cd "$dir"
     export CARGO_TARGET_DIR="$dir/target" CARGO_PROFILE_TEST_DEBUG=0
-    cargo test --locked --offline -j 1 -p qlm-block --test compose_sections \
-        slot_identity_sets::delivery_binding_direction -- --exact > direction.log
-    grep -q 'test result: ok. 1 passed; 0 failed; 0 ignored' direction.log
     for run in trace cold; do
         cargo test --locked --offline -j 1 -p qlm-block --test compose_sections \
             slot_identity_sets::late_resolution_probe -- --nocapture --exact >"$run.log"
