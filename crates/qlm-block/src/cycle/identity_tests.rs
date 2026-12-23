@@ -1101,7 +1101,9 @@ fn an_endpoint_check_shares_only_the_last_walk_on_the_same_immutable_graph() {
         ],
     )
     .unwrap();
-    g.types.id(crate::effects::state::names::VERSION_OF);
+    // Give the second owner real history. Its supersession scan must
+    // still be charged and cancellable on a shared endpoint.
+    apply_writes(&mut g, None, &[bind(b, endpoint)]).unwrap();
     let reject = g.types.id(crate::cycle::REJECTED);
     for node in [rival, rejected] {
         g.set_attr(node, reject, qlm_alu::Value::Bool(true))
@@ -1118,37 +1120,44 @@ fn an_endpoint_check_shares_only_the_last_walk_on_the_same_immutable_graph() {
     fn inspect(_: u64, _: u64) -> Result<(), EligibilityError> {
         Ok(())
     }
+    let before = g.clone();
+    let sibling_before = sibling.clone();
     let mut prior = None;
-    let first = current(&g, a, None, &mut inspect).unwrap();
-    assert_eq!(first.target(&mut prior, &mut inspect), Ok(endpoint));
+    let first = || current(&g, a, None, &mut inspect).unwrap();
+    let exact = first().target(&mut None, &mut inspect);
+    assert_eq!(exact, Ok(endpoint));
+    assert_eq!(first().target(&mut prior, &mut inspect), exact);
     let second = || current(&g, b, None, &mut inspect).unwrap();
     let mut full = 0;
-    assert_eq!(
-        second().target(&mut None, &mut |n, _| {
-            full += n;
-            Ok(())
-        }),
-        Ok(endpoint)
-    );
+    let exact = second().target(&mut None, &mut |n, _| {
+        full += n;
+        Ok(())
+    });
+    assert_eq!(exact, Ok(endpoint));
     let mut paid = 0;
-    assert_eq!(
-        second().target(&mut prior, &mut |n, _| {
-            paid += n;
-            Ok(())
-        }),
-        Ok(endpoint)
-    );
+    let shared = second().target(&mut prior, &mut |n, _| {
+        paid += n;
+        Ok(())
+    });
+    assert_eq!(shared, exact);
     assert!(paid > 0 && paid < full);
+    let mut stop = |_, _| Err(EligibilityError::Cancelled);
+    let cancelled = second().target(&mut None, &mut stop);
     assert_eq!(
-        second().target(&mut prior, &mut |_, _| Err(EligibilityError::Cancelled)),
+        cancelled,
         Err(Refusal::Eligibility(EligibilityError::Cancelled))
     );
+    assert_eq!(second().target(&mut prior, &mut stop), cancelled);
+    assert_eq!(second().target(&mut prior, &mut inspect), exact);
     // Even when the endpoint is valid, another owner can independently fail.
     for (graph, owner) in [(&g, rejected), (&g, different), (&sibling, b)] {
-        let resolved = current(graph, owner, None, &mut inspect).unwrap();
-        assert!(matches!(
-            resolved.target(&mut prior, &mut inspect),
-            Err(Refusal::Ineligible(_))
-        ));
+        let resolved = || current(graph, owner, None, &mut inspect).unwrap();
+        let exact = resolved().target(&mut None, &mut inspect);
+        assert!(matches!(exact, Err(Refusal::Ineligible(_))));
+        assert_eq!(resolved().target(&mut prior, &mut inspect), exact);
+    }
+    for (graph, original) in [(&g, &before), (&sibling, &sibling_before)] {
+        assert_eq!(graph.first_difference(original, &|_| false), None);
+        assert_eq!(graph.mutation_revision(), original.mutation_revision());
     }
 }

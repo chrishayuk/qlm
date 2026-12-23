@@ -498,3 +498,4 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
 }
 
 mod admission;
+mod coverage;
