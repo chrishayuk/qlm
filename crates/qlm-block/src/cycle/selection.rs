@@ -61,6 +61,7 @@ pub use membership::Admission;
 pub(crate) use membership::Members;
 mod rank;
 mod reduction;
+pub(crate) use reduction::OutcomeMass;
 mod two_step;
 use super::{GraphWrite, Place};
 use crate::mix::Floor;
@@ -292,7 +293,7 @@ impl Selection {
         self.admits(p.gate, || p.weights.is_empty())
     }
 
-    fn admits(&self, gate: f64, is_empty: impl FnOnce() -> bool) -> bool {
+    pub(crate) fn admits(&self, gate: f64, is_empty: impl FnOnce() -> bool) -> bool {
         self.opens.at(gate) && (self.empty == Empty::Scale || !is_empty())
     }
 }

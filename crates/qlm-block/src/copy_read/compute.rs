@@ -89,23 +89,15 @@ pub(super) fn from_scores(
     let weights = crate::cycle::selection::Reduction::PairwiseProbability
         .apply(score, [], None)
         .ok_or("copy read: invalid address scores")?;
-    // the copy mass per word, words in order of their first place; `at` indexes it (the sums are taken in place
-    // order, as before)
-    let mut copy: Vec<(u32, f64)> = Vec::new();
-    let mut at: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    let mut mass = crate::cycle::selection::OutcomeMass::new();
     for (&j, &w) in places.iter().zip(&weights) {
         let word = g
             .token(nodes[j + 1].token)
             .and_then(|x| u32::try_from(x).ok())
             .ok_or("a Token node without a word id")?;
-        match at.get(&word) {
-            Some(&i) => copy[i].1 += w,
-            None => {
-                at.insert(word, copy.len());
-                copy.push((word, w));
-            }
-        }
+        mass.add(word, w);
     }
+    let copy = mass.into_terms();
     let largest = copy.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max);
     let terms: Vec<f64> = (evidence.iter())
         .map(|&l| l.exp() * l.max(p.entropy_floor))
@@ -118,17 +110,19 @@ pub(super) fn from_scores(
     }
     let mut features = vec![best, largest.ln(), -pairwise_sum(&terms), matched];
     features.extend_from_slice(running);
-    let mut logit = 0.0;
-    for (i, f) in features.iter().enumerate() {
-        logit += (f - p.feature_mean[i]) / p.feature_scale[i] * p.gate[i + 1];
-    }
-    let logit = (p.gate[0] + logit).clamp(-p.logit_clip, p.logit_clip);
+    let gate = crate::select::logistic(
+        &features,
+        p.gate[0],
+        &p.gate[1..],
+        Some((&p.feature_mean, &p.feature_scale)),
+        Some(p.logit_clip),
+    )?;
     Ok(Reading {
         places,
         weights,
         copy,
         features,
-        gate: 1.0 / (1.0 + (-logit).exp()),
+        gate,
         unresolved,
     })
 }

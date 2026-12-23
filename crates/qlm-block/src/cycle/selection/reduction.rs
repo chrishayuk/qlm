@@ -6,6 +6,45 @@ use qlm_wgraph::linalg::{logsumexp, softmax, Total};
 
 use super::{ReadProposal, Selection};
 
+/// Pool before applying a gate only when the model assigns mass to
+/// outcomes. Witnesses stay with the caller. The vector fixes first-seen
+/// order independent of hash iteration. Numeric rows subsequently sort by id.
+#[derive(Debug)]
+pub(crate) struct OutcomeMass<K> {
+    positions: std::collections::HashMap<K, usize>,
+    terms: Vec<(K, f64)>,
+}
+
+impl<K: Copy + std::hash::Hash + Eq> OutcomeMass<K> {
+    pub(crate) fn new() -> Self {
+        Self {
+            positions: Default::default(),
+            terms: Vec::new(),
+        }
+    }
+
+    pub(crate) fn add(&mut self, key: K, mass: f64) {
+        let index = *self.positions.entry(key).or_insert_with(|| {
+            self.terms.push((key, 0.));
+            self.terms.len() - 1
+        });
+        self.terms[index].1 += mass;
+    }
+
+    pub(crate) fn into_terms(self) -> Vec<(K, f64)> {
+        self.terms
+    }
+}
+
+#[test]
+fn pool_in_visit_order_and_emit_in_first_seen_order() {
+    let mut mass = OutcomeMass::new();
+    for (id, w) in [(8, 1.), (2, 0.), (8, 1e-16), (8, 1e-16), (2, 0.75)] {
+        mass.add(id, w);
+    }
+    assert_eq!(mass.into_terms(), vec![(8, 1.), (2, 0.75)]);
+}
+
 impl Selection {
     pub(crate) fn apply_ordered<W: IntoIterator<Item = (usize, f64)>>(
         &self,
