@@ -712,6 +712,24 @@ fn a_detached_identity_blocks_older_namesakes_in_focus_and_exclusion() {
             Err(crate::slots::SlotWriteError::Dependency)
         );
     }
+    // Correct an independent mention. Its new revision must be visible,
+    // and cannot supply the missing exclusion or turn refusal into a row.
+    let mut control = g.clone();
+    let prior = revision(&control, old).unwrap().unwrap();
+    apply_writes(&mut control, None, &[bind(old, latest)]).unwrap();
+    assert_ne!(revision(&control, old).unwrap().unwrap(), prior);
+    assert_eq!(
+        read_scope(&control, &[2], &[1], 1),
+        Err(crate::slots::SlotWriteError::Dependency)
+    );
+    assert_eq!(
+        read_scope(&control, &[2], &[], 1),
+        read_scope(&g, &[2], &[], 1)
+    );
+    assert_eq!(
+        read_scope(&control, &[1], &[], 1),
+        read_scope(&g, &[1], &[], 1)
+    );
     let inactive = read_scope(&g, &[1, 99], &[], 1).unwrap();
     assert!(inactive.assignments[0].starts.is_empty());
     let field = g

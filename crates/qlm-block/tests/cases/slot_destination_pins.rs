@@ -125,14 +125,8 @@ fn changing_one_same_word_destination_leaves_its_sibling_eligible() {
     }
 }
 
-#[test]
-fn replay_retains_separate_same_word_support_after_a_single_identity_correction() {
-    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
-    use qlm_block::cycle::{identity::candidates, selection::is_eligible};
-    use qlm_block::slots::read_support;
-    let m = model();
-    let end = m.end() as u32;
-    let mut c = config(&m);
+fn two_destination_composition(m: &Model) -> Composition {
+    let mut c = config(m);
     c.top.clear();
     let StageConfig::Slots(stage) = &mut c.stages[2] else {
         unreachable!()
@@ -143,10 +137,85 @@ fn replay_retains_separate_same_word_support_after_a_single_identity_correction(
         max_assignments: 12, // after push the next read has 2 × 2 × 3 assignments
         ..IDENTITY
     };
-    let mut d = data(&m);
+    let mut d = data(m);
     d.numeric = None;
     d.words = None;
-    let composition = Composition::new(c, d, m.v1()).unwrap();
+    Composition::new(c, d, m.v1()).unwrap()
+}
+
+struct ObservedPair {
+    mentions: [usize; 2],
+    targets: [usize; 2],
+    token: usize,
+    before: Vec<qlm_block::slots::ReadSupport>,
+    uses: [usize; 2],
+}
+
+fn observe_pair(s: &mut ComposedSession<Arc<Model>>, end: u32) -> ObservedPair {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::identity::candidates;
+    let start = s.document().len();
+    for word in [7, 17, end, 37, 17, end] {
+        s.push(word).unwrap();
+    }
+    // The second occurrence of 17 can denote the first or a new Entity.
+    let (mentions, targets) = {
+        let g = s.document().graph();
+        let t = &g.token_nodes()[start..];
+        let first = candidates(&g, t[1]).unwrap()[0].node;
+        let second = candidates(&g, t[4])
+            .unwrap()
+            .into_iter()
+            .find(|c| c.node != first)
+            .unwrap()
+            .node;
+        ([t[1], t[4]], [first, second])
+    };
+    s.apply_graph_edit(MentionRepoint {
+        mention: mentions[1],
+        to: targets[1],
+    })
+    .unwrap();
+    for word in [7, 37, 17] {
+        s.push(word).unwrap();
+    }
+    let (token, before, uses) = {
+        let g = s.document().graph();
+        let token = *g.token_nodes().last().unwrap();
+        let before = read_support(&g, token);
+        let pair = before
+            .iter()
+            .find_map(|x| {
+                if x.value != targets[0] {
+                    return None;
+                }
+                let y = before
+                    .iter()
+                    .find(|r| r.value == targets[1] && r.identities == x.identities)?;
+                assert_eq!(x.versions.len(), 1);
+                assert_eq!(y.versions.len(), 1);
+                assert_ne!(x.versions, y.versions);
+                Some([x.node?, y.node?])
+            })
+            .expect("one assignment offers both occurrences");
+        assert!(pair.iter().all(|&n| is_eligible(&g, n).unwrap()));
+        (token, before, pair)
+    };
+    ObservedPair {
+        mentions,
+        targets,
+        token,
+        before,
+        uses,
+    }
+}
+
+#[test]
+fn replay_retains_separate_same_word_support_after_a_single_identity_correction() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    let m = model();
+    let end = m.end() as u32;
+    let composition = two_destination_composition(&m);
     // Only the public read, token and intervention inputs cross the process
     // boundary. Both mentioned Token and Entity have unanchored logical keys.
     use qlm_block::compose::reconstruct::{KeyMap, LoggedEdit, LogicalKey, ReadKind, Transition};
@@ -225,52 +294,13 @@ fn replay_retains_separate_same_word_support_after_a_single_identity_correction(
         let mut s = composition
             .session_with(m.clone(), Policy::Threshold, 200, None)
             .unwrap();
-        for word in [7, 17, end, 37, 17, end] {
-            s.push(word).unwrap();
-        }
-        // The second occurrence of 17 can denote the first or a new Entity.
-        let (mentions, targets) = {
-            let g = s.document().graph();
-            let t = g.token_nodes();
-            let first = candidates(&g, t[1]).unwrap()[0].node;
-            let second = candidates(&g, t[4])
-                .unwrap()
-                .into_iter()
-                .find(|c| c.node != first)
-                .unwrap()
-                .node;
-            ([t[1], t[4]], [first, second])
-        };
-        s.apply_graph_edit(MentionRepoint {
-            mention: mentions[1],
-            to: targets[1],
-        })
-        .unwrap();
-        for word in [7, 37, 17] {
-            s.push(word).unwrap();
-        }
-        let (token, before, uses) = {
-            let g = s.document().graph();
-            let token = *g.token_nodes().last().unwrap();
-            let before = read_support(&g, token);
-            let pair = before
-                .iter()
-                .find_map(|x| {
-                    if x.value != targets[0] {
-                        return None;
-                    }
-                    let y = before
-                        .iter()
-                        .find(|r| r.value == targets[1] && r.identities == x.identities)?;
-                    assert_eq!(x.versions.len(), 1);
-                    assert_eq!(y.versions.len(), 1);
-                    assert_ne!(x.versions, y.versions);
-                    Some([x.node?, y.node?])
-                })
-                .expect("one assignment offers both occurrences");
-            assert!(pair.iter().all(|&n| is_eligible(&g, n).unwrap()));
-            (token, before, pair)
-        };
+        let ObservedPair {
+            mentions,
+            targets,
+            token,
+            before,
+            uses,
+        } = observe_pair(&mut s, end);
         assert_eq!(s.replay_difference().unwrap(), None);
         // A new revision at an unchanged endpoint stales only its own support.
         s.apply_graph_edit(MentionRepoint {
@@ -301,4 +331,115 @@ fn replay_retains_separate_same_word_support_after_a_single_identity_correction(
                 .any(|line| line.ends_with(&expected)));
         }
     }
+}
+
+#[test]
+fn a_fresh_prediction_follows_each_same_word_destination_and_its_inverse() {
+    use qlm_block::compose::edit_request::GraphEditRequest::{MentionRepoint, SlotSet};
+    use qlm_block::cycle::identity::candidates;
+    let m = model();
+    let end = m.end() as u32;
+    let composition = two_destination_composition(&m);
+    let mut outcomes = Vec::new();
+    for side in 0..2 {
+        let mut s = composition
+            .session_with(m.clone(), Policy::Threshold, 200, None)
+            .unwrap();
+        for word in [2, 5, end] {
+            s.push(word).unwrap();
+        }
+        let other = s.document().graph().token_nodes()[1];
+        let rival = candidates(&s.document().graph(), other).unwrap()[0].node;
+        let ObservedPair {
+            mentions,
+            targets,
+            token,
+            before: history,
+            uses: pair,
+        } = observe_pair(&mut s, end);
+        // End the question without asserting an answer. Address both
+        // holders again. This reads their current bindings. The old
+        // Supports serve as witnesses and are checked separately.
+        for word in [14, end, 7, 37] {
+            s.push(word).unwrap();
+        }
+        let inspect = |s: &mut ComposedSession<Arc<Model>>| {
+            let row = s.next_log_probs().unwrap();
+            assert_eq!(s.replay_difference().unwrap(), None);
+            let g = s.document().graph();
+            assert_eq!(read_support(&g, token), history);
+            let active = pair.map(|n| is_eligible(&g, n).unwrap());
+            (row, active)
+        };
+        let (base, active) = inspect(&mut s);
+        let endpoint = |s: &ComposedSession<Arc<Model>>, mention| {
+            let g = s.document().graph();
+            let c = candidates(&g, mention).unwrap();
+            assert_eq!(c.len(), 1);
+            c[0].node
+        };
+        assert_eq!(active, [true, true]);
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        // A word-keyed edit cannot choose between an existing and a
+        // possible new Entity. Keep that refusal separate from the
+        // admitted intervention below.
+        let rev = s.document().graph().mutation_revision();
+        let log = s.transitions().count();
+        let paid = s.step_costs();
+        assert!(matches!(
+            s.apply_graph_edit(SlotSet {
+                key: 2,
+                class: 1,
+                value: 13
+            }),
+            Err(edit_request::GraphEditError::Slot(
+                qlm_block::compose::slot_edit::SlotEditError::Version(
+                    qlm_block::slots::SlotWriteError::Ambiguous { word: 2, .. }
+                )
+            ))
+        ));
+        assert_eq!(s.document().graph().mutation_revision(), rev);
+        assert_eq!(s.transitions().count(), log);
+        assert_eq!(s.step_costs(), paid);
+        s.apply_graph_edit(SlotSet {
+            key: 0,
+            class: 1,
+            value: 13,
+        })
+        .unwrap();
+        let (control, active) = inspect(&mut s);
+        assert_eq!(active, [true, true]);
+        assert_eq!(bits(&control), bits(&base));
+        // Change the same endpoint on an unrelated owner and undo it.
+        // Both predictions must match before editing either live holder.
+        for to in [targets[side], rival] {
+            s.apply_graph_edit(MentionRepoint { mention: other, to })
+                .unwrap();
+            assert_eq!(endpoint(&s, other), to);
+            let (control, active) = inspect(&mut s);
+            assert_eq!(active, [true, true]);
+            assert_eq!(bits(&control), bits(&base));
+        }
+        s.apply_graph_edit(MentionRepoint {
+            mention: mentions[side],
+            to: rival,
+        })
+        .unwrap();
+        assert_eq!(endpoint(&s, mentions[side]), rival);
+        let (changed, active) = inspect(&mut s);
+        assert!(!active[side] && active[1 - side]);
+        assert!(changed[5] > base[5] && changed[17] < base[17]);
+        s.apply_graph_edit(MentionRepoint {
+            mention: mentions[side],
+            to: targets[side],
+        })
+        .unwrap();
+        assert_eq!(endpoint(&s, mentions[side]), targets[side]);
+        let (restored, active) = inspect(&mut s);
+        assert!(!active[side] && active[1 - side]);
+        assert_eq!(bits(&restored), bits(&base));
+        outcomes.push((bits(&base), bits(&changed)));
+    }
+    // Equal predictions across sides conceal opposite stale Supports.
+    assert_eq!(outcomes[0], outcomes[1]);
 }
