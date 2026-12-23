@@ -1017,3 +1017,47 @@ atomically. Five sampled cancellation points per case gave 80 exact
 retries with replay. These counts measure the stated panel only. Neither
 elapsed work nor all physical traversals can be inferred from them.
 DB-74 and DB-75 remain open.
+
+### Exact heads for the [#338 reassessment](https://github.com/chrishayuk/qlm/pull/338#issuecomment-7978906401)
+
+Maths rebuilt [#336 at 8c93fd2e](https://github.com/chrishayuk/qlm/commit/8c93fd2efcc59dc39f2e7e1c915484737a8553ec)
+and [#338 at a98aa8cc](https://github.com/chrishayuk/qlm/commit/a98aa8ccc22f59179c878ca12b07e6c45a944c8d).
+The two columns for reads measure the increment in `nodes_read_bound`
+on a funded edit. The two peak columns measure `held_bound_peak` for
+the whole session, including its prefix. A single number means both
+builds gave that result. Arrows run from #336 to #338.
+
+| Holders | Restate reads | Redirect reads | Restate peak | Redirect peak |
+|---:|---:|---:|---:|---:|
+| 1 | 698 | 828 | 216 | 216 |
+| 2 | 932 | 1,060 | 216 | 216 |
+| 3 | 983 → 968 | 1,114 → 1,098 | 216 | 216 |
+| 4 | 1,036 → 1,004 | 1,170 → 1,136 | 216 | 216 |
+| 8 | 1,268 → 1,148 | 1,414 → 1,288 | 216 | 216 |
+| 16 | 1,828 → 1,436 | 1,998 → 1,592 | 216 | 216 |
+| 32 | 3,332 → 2,012 | 3,550 → 2,200 | 216 | 216 |
+| 64 | 7,876 → 3,164 | 8,190 → 3,416 | 340 → 341 | 341 → 342 |
+
+For the seven measured sizes with n ≥ 2, the charges for restatement and
+redirection respectively match `n² + 46n + 836` and `n² + 49n + 958` on
+#336, then `36n + 860` and `38n + 984` on #338. The singleton is separate.
+The two work deltas stayed at 8 and 12. Both builds refused all 16 edits
+at the ordinary 602-read limit. The lower charge changes admission for
+intermediate budgets. Neither peak measures bytes or the cost of rollback.
+
+Use the input of `a_shared_target_reuses_only_the_unchanged_covering_scan`
+with n copies of 17 at tick 2. Push the prefix in a 200-token session and
+use `MentionRepoint` on the shared target, first in a fresh session with
+ordinary allowances, then with only `nodes_per_token` set to 5,000.
+Restate the original referent or select the first span's 9. Verify the
+old pins, current value at tick 3, eligibility and exact replay. The
+production ceiling is unchanged. DB-74 and DB-75 remain open.
+
+At each head 16/16 edits succeeded with exactly the charged read
+allowance. One read less refused 16/16 at the binding effect. Set
+`nodes_per_token` to one and the fresh session's token limit to the
+desired read allowance minus two to check these boundaries. Every
+refusal preserved the graph, mutation revision, transitions and costs.
+All arms replayed exactly. Maths recorded 32 summary rows in its
+`public338/rows.csv` with SHA-256
+`1338ac6f57ea6055515d2efb89261592759897023435a0fdf305d46203feb0f1`.
