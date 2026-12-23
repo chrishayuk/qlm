@@ -605,14 +605,21 @@ weights and private accumulation loop. The caller supplies a base row.
 The graph holds the last successful query key in a temporary position
 region. Both interfaces use SpellStep for admission, symbol writes, reads
 and settlement. The only retained handles identify open regions.
-Standalone calls use the step directly. They have no composed model
-or reconstruction log. No claim of full composed session accounting.
+The standalone session owns a separate `Document` graph. When used beside
+a base story session, it mirrors that session's token history. Its reads
+call `SpellStep::read` directly, outside `run_cycle`, without a transition
+log. Sharing the kernel removes the duplicate copy computation. DB-6
+still requires one graph and ordinary replay of the spelling transitions.
+
+Both standalone and composed callers now use `SpellStep::key`, which
+refuses a non-finite spelling key. This changes error handling for invalid
+inputs on the composed path. Parity comparisons cover supported inputs.
 
 Compare against 12f372ef on supported inputs, including repeated reads,
 missing base rows, direct SPELL, partial words, duplicate spellings and
 both limits. Change one completed Token's symbols and require a directional
 copy change and exact restoration. See [caller migration](../SECTIONS.md#standalone-spelling).
-The slot and value sessions keep B5.8 and DB-6 open. No count change.
+Standalone spelling, slot and value sessions all keep B5.8 and DB-6 open. No count change.
 
 ### B5.4 removal of the live single-word parse
 

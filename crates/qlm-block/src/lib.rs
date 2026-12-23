@@ -38,8 +38,8 @@
 //!                               model's distribution)
 //!                       spell/: open vocabulary (SpellVocab: SPELL, EOW and character ids
 //!                               after the base's; CharNgram: Witten-Bell tables as data;
-//!                               SpellSession: word and spelling mode, the copy memory of
-//!                               spellings keyed by context; TextLayer: the checkpoint's
+//!                               SpellSession: standalone SpellStep on a separate document
+//!                               graph without a transition log. TextLayer: the checkpoint's
 //!                               text layer, "sentences/1", text to ids and back)
 //!                       compose/: Composition, ComposedSession (the story session, then
 //!                               the stages above in configured order, then the open
