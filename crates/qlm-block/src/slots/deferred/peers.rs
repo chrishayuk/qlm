@@ -5,11 +5,34 @@ use super::super::referents::{recorded, Referred};
 use super::*;
 use crate::cycle::selection::EligibilityError;
 
-pub(super) enum Role {
+/// A proof from one ordered scan of the target links. Only shadowed
+/// requests preceding the single writer can share its supersession.
+/// Each still resolves its own holder. Drop before any graph write.
+#[derive(Default)]
+pub(super) struct Coverage {
+    earlier: std::collections::BTreeSet<NodeId>,
+    writer: Option<NodeId>,
+    endpoint: Option<NodeId>,
+}
+
+impl Coverage {
+    pub(super) fn held(&self) -> u64 {
+        self.earlier.len() as u64 + u64::from(self.endpoint.is_some()) * 2
+    }
+
+    pub(super) fn covers(&self, b: &BindingRequest, holder: &Referred) -> bool {
+        self.endpoint
+            .is_some_and(|h| *holder == Referred::One(Place::Node(h)))
+            && self.writer != Some(b.holder)
+            && self.earlier.contains(&b.node)
+    }
+}
+
+pub(super) enum Role<'a> {
     /// The last earlier, shadowed request still pointing at this holder.
     Survivor,
     /// A later request that wrote at this holder, possibly since superseded.
-    Covering,
+    Covering(Option<&'a mut Coverage>),
 }
 
 pub(super) struct Scan<'a> {
@@ -73,10 +96,11 @@ impl Scan<'_> {
         &mut self,
         b: &BindingRequest,
         holder: NodeId,
-        role: Role,
+        mut role: Role<'_>,
     ) -> Result<Option<(BindingRequest, Option<versions::NotCurrentCause>)>, Error> {
         let g = self.g;
         let mut found = None;
+        let mut writers = 0;
         // Target links follow the observation's write order. The last
         // matching link before this request is its predecessor, independent
         // of the allocation order of events and Entities.
@@ -94,7 +118,7 @@ impl Scan<'_> {
                 after = true;
                 continue;
             }
-            if after != matches!(role, Role::Covering) {
+            if after != matches!(role, Role::Covering(_)) {
                 continue;
             }
             let mut at_holder = None;
@@ -114,13 +138,25 @@ impl Scan<'_> {
                 || peer.end != b.end
                 || peer.tick != b.tick
                 || peer.target != b.target
-                || peer.holder == b.holder
             {
+                continue;
+            }
+            if let Role::Covering(Some(ref mut proof)) = role {
+                if old.is_some() {
+                    writers += 1;
+                } else if writers == 0 {
+                    // Retain just the request id. The original fields are
+                    // already charged by inspect, including its target link.
+                    self.pay(true, 0)?;
+                    proof.earlier.insert(n);
+                }
+            }
+            if peer.holder == b.holder {
                 continue;
             }
             match role {
                 Role::Survivor if old.is_some() => continue,
-                Role::Covering if old != Some(holder) => {
+                Role::Covering(_) if old != Some(holder) => {
                     // A redirect changes the peer's latest endpoint. Its
                     // superseded write still explains why the shadowed
                     // request ended here, but cannot authorise a write.
@@ -143,6 +179,19 @@ impl Scan<'_> {
         }
         if !after {
             return Err(Error::Incomplete);
+        }
+        if let Role::Covering(Some(proof)) = role {
+            if let Some((peer, Some(versions::NotCurrentCause::Superseded))) = &found {
+                if writers == 1 && !proof.earlier.is_empty() {
+                    self.pay(true, 0)?;
+                    self.pay(true, 0)?;
+                    proof.writer = Some(peer.holder);
+                    proof.endpoint = Some(holder);
+                }
+            }
+            if proof.endpoint.is_none() {
+                *proof = Coverage::default();
+            }
         }
         Ok(found)
     }

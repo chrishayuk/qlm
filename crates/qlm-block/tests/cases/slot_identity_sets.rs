@@ -1209,10 +1209,13 @@ fn historical_redirect_uses_the_destination_at_the_original_tick() {
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let end = m.end() as u32;
-    for moved in [2, 3] {
+    for (size, moved) in (2..=4).flat_map(|size| (2..size + 2).map(move |m| (size, m))) {
         for overwrite in [7, 13] {
             for (early, conflict) in [(true, false), (false, false), (false, true)] {
-                let mut s = pushed(&c, &m, &[20, 7, 17, 9, end, 20, 7, 17, 17, end]);
+                let mut words = vec![20, 7, 17, 9, end, 20, 7];
+                words.extend(vec![17; size]);
+                words.push(end);
+                let mut s = pushed(&c, &m, &words);
                 let (mention, to) = {
                     let g = s.document().graph();
                     (
@@ -1307,6 +1310,213 @@ fn historical_redirect_uses_the_destination_at_the_original_tick() {
                 assert_eq!(s.replay_difference().unwrap(), None);
             }
         }
+    }
+}
+
+#[test]
+fn an_older_destination_can_be_corrected_then_independently_superseded() {
+    use qlm_block::compose::edit_request::GraphEditRequest::{MentionRepoint, SlotSet};
+    use qlm_block::cycle::{identity::reference, selection::is_eligible};
+    use qlm_block::slots::SlotView;
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    for moved in [2, 3] {
+        let mut s = pushed(&c, &m, &[20, 7, 17, 9, end]);
+        let set = |key| SlotSet {
+            key,
+            class: 1,
+            value: 13,
+        };
+        s.apply_graph_edit(set(9)).unwrap();
+        let fact = |s: &Session, key| {
+            let f = SlotView::of(&s.document().graph())
+                .slots(key)
+                .unwrap()
+                .unwrap()[&1];
+            (f.value, f.time)
+        };
+        assert_eq!(fact(&s, 9), (13, 1));
+        for w in [20, 7, 17, 17, end] {
+            s.push(w).unwrap();
+        }
+        let (mention, to) = {
+            let g = s.document().graph();
+            (
+                last_span(&g, end)[moved],
+                candidates(&g, g.token_nodes()[3]).unwrap()[0].node,
+            )
+        };
+        for w in [20, 37, 17, end] {
+            s.push(w).unwrap();
+        }
+        s.apply_graph_edit(set(17)).unwrap();
+        let edit = || MentionRepoint { mention, to };
+        s.apply_graph_edit(edit()).unwrap();
+        assert_eq!(fact(&s, 17), (13, 3));
+        assert_eq!(fact(&s, 9), (7, 2));
+        let effect = requests(&s)
+            .into_iter()
+            .find(|r| r.holder == mention)
+            .unwrap()
+            .effect
+            .unwrap();
+        let pins = reference::uses(&s.document().graph(), effect).unwrap();
+        assert_eq!(pins[0].owner, mention);
+        assert!(is_eligible(&s.document().graph(), effect).unwrap());
+        s.apply_graph_edit(set(9)).unwrap();
+        // A later independent assertion displaces the head. Its predecessor's
+        // identity pins remain valid until the identity itself is revised.
+        assert_eq!(
+            qlm_block::slots::not_current(&s.document().graph(), effect),
+            Some(qlm_block::slots::NotCurrentCause::Superseded)
+        );
+        assert_eq!(fact(&s, 9), (13, 3));
+        let before = requests(&s);
+        let costs = s.step_costs();
+        s.apply_graph_edit(edit()).unwrap();
+        assert_eq!(requests(&s), before);
+        assert!(!is_eligible(&s.document().graph(), effect).unwrap());
+        assert_eq!(s.step_costs().work, costs.work);
+        assert_eq!(s.step_costs().applications, costs.applications);
+        assert_eq!(fact(&s, 9), (13, 3));
+        assert_eq!(fact(&s, 17), (13, 3));
+        assert_eq!(
+            reference::uses(&s.document().graph(), effect).unwrap(),
+            pins
+        );
+        assert_eq!(s.replay_difference().unwrap(), None);
+    }
+}
+
+#[test]
+fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest::MentionRepoint};
+    use qlm_block::cycle::{identity::reference, selection::is_eligible};
+    use qlm_block::slots::{is_current, SlotView};
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    for (n, prior) in [(1, [698, 828]), (4, [1433, 1563]), (8, [2591, 2725])] {
+        let mut words = vec![20, 7, 17, 9, end, 20, 7];
+        words.extend(vec![17; n]);
+        words.extend([end, 20, 37, 17, end]);
+        for (redirect, before) in prior.into_iter().enumerate() {
+            let run = |limit: u64, short: bool| {
+                let scorer =
+                    (!c.config().top.is_empty()).then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
+                let mut s = c
+                    .session_with(m.clone(), Policy::Threshold, (limit - 2) as usize, scorer)
+                    .unwrap();
+                let mut al = s.allowance();
+                al.nodes_per_token = 1;
+                s = s.with_allowance(al);
+                for &w in &words {
+                    s.push(w).unwrap();
+                }
+                let (key, to) = {
+                    let g = s.document().graph();
+                    let entity = |i: usize| candidates(&g, g.token_nodes()[i]).unwrap()[0].node;
+                    (entity(2), entity(3))
+                };
+                let version = |s: &Session, t| {
+                    SlotView::of(&s.document().graph())
+                        .version_at(key, 1, t)
+                        .unwrap()
+                        .unwrap()
+                };
+                let (old, head) = (version(&s, 2), version(&s, 3));
+                let pins = |s: &Session, v| reference::uses(&s.document().graph(), v).unwrap();
+                let history = pins(&s, old);
+                let source = pins(&s, head);
+                assert_eq!(history[1], source[1]);
+                let target = &source[1];
+                let destination = if redirect == 0 {
+                    target.candidates[0].node
+                } else {
+                    to
+                };
+                let snapshot = s.document().graph().clone();
+                let before_cost = s.step_costs();
+                let log = s.transitions().count();
+                let result = s.apply_graph_edit(MentionRepoint {
+                    mention: target.owner,
+                    to: destination,
+                });
+                if short {
+                    assert!(matches!(result, Err(GraphEditError::Slot(_))));
+                    assert_eq!(s.transitions().count(), log);
+                    assert_eq!(s.step_costs(), before_cost);
+                    let g = s.document().graph();
+                    assert_eq!(snapshot.first_difference(&g, &|_| false), None);
+                    assert_eq!(snapshot.mutation_revision(), g.mutation_revision());
+                } else {
+                    result.unwrap();
+                    let live = version(&s, 3);
+                    let fresh = pins(&s, live);
+                    assert_eq!(fresh[0], source[0]);
+                    assert_eq!(fresh[1].owner, target.owner);
+                    assert_ne!(fresh[1].revision, target.revision);
+                    let g = s.document().graph();
+                    assert_eq!(reference::target(&g, fresh[1].revision), Ok(destination));
+                    assert!(is_current(&g, live) && is_eligible(&g, live).unwrap());
+                    assert!(!is_current(&g, head) && !is_eligible(&g, head).unwrap());
+                    let value = SlotView::of(&g).slots(17).unwrap().unwrap()[&1];
+                    assert_eq!(
+                        (value.value, value.time),
+                        (if redirect == 0 { 7 } else { 9 }, 3)
+                    );
+                }
+                assert_eq!(pins(&s, old), history);
+                assert_eq!(pins(&s, head), source);
+                assert_eq!(s.replay_difference().unwrap(), None);
+                s.step_costs().nodes_read_bound - before_cost.nodes_read_bound
+            };
+            let paid = run(before, false);
+            if n > 1 {
+                assert!(paid < before);
+            }
+            assert_eq!(run(paid, false), paid);
+            assert_eq!(run(paid - 1, true), 0);
+        }
+    }
+}
+
+#[test]
+fn overflowing_edit_allowances_refuse_before_any_identity_change() {
+    use qlm_block::compose::{
+        edit_request::{GraphEditError, GraphEditRequest},
+        graph_edit::MentionEditError,
+    };
+    for scale in [u64::MAX, (u64::MAX - 2) / 200] {
+        let (mut s, roles) = pending_pair();
+        let old = s.allowance();
+        let mut large = old;
+        large.nodes_per_token = scale;
+        s = s.with_allowance(large);
+        let (mention, to) = roles[1];
+        let graph = s.document().graph().clone();
+        let costs = s.step_costs();
+        let log = s.transitions().count();
+        assert!(costs.nodes_read_bound > 200);
+        let edit = || GraphEditRequest::MentionRepoint { mention, to };
+        assert!(matches!(
+            s.apply_graph_edit(edit()),
+            Err(GraphEditError::Mention(MentionEditError::Budget))
+        ));
+        assert_eq!(s.transitions().count(), log);
+        assert_eq!(s.step_costs(), costs);
+        assert_eq!(
+            s.document().graph().mutation_revision(),
+            graph.mutation_revision()
+        );
+        assert_eq!(
+            graph.first_difference(&s.document().graph(), &|_| false),
+            None
+        );
+        let mut s = s.with_allowance(old);
+        s.apply_graph_edit(edit()).unwrap();
+        assert_eq!(s.replay_difference().unwrap(), None);
     }
 }
 

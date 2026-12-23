@@ -187,21 +187,74 @@ mod tests {
         );
     }
     #[test]
+    fn a_dependency_cannot_be_retyped_or_forged_by_relabeling() {
+        use crate::occurrence::{DETACHED, FORM};
+        let (mut g, n) = graph();
+        let form = g.types.id(FORM);
+        let detached = g.types.id(DETACHED);
+        let free = g.types.id("free");
+        let dst = g
+            .add_node(
+                NodeKind::Form,
+                Provenance {
+                    mode: Mode::Observed,
+                    by: None,
+                    op: "test".into(),
+                },
+            )
+            .unwrap();
+        g.add_edge(n[0], form, dst, 1.).unwrap();
+        for name in ["derived_from", "version_of", "identity.use"] {
+            let mut g = g.clone();
+            let pin = g.types.id(name);
+            g.add_edge(n[1], pin, dst, 1.).unwrap();
+            let before = g.clone();
+            for (src, old, new) in [(n[1], pin, free), (n[1], pin, form), (n[0], form, pin)] {
+                assert!(g.relabel_edge(src, old, new).is_err());
+                assert_eq!(g.first_difference(&before, &|_| false), None);
+                assert_eq!(g.mutation_revision(), before.mutation_revision());
+            }
+        }
+        let before = g.clone();
+        g.relabel_edge(n[0], form, detached).unwrap();
+        g.relabel_edge(n[0], detached, form).unwrap();
+        assert_eq!(g.first_difference(&before, &|_| false), None);
+    }
+
+    #[test]
     fn relabel_preserves_both_orders_and_refuses_ambiguous_edges() {
         let (mut g, n) = graph();
-        let (mem, other) = (g.types.id("mem"), g.types.id("other"));
-        assert!(g.relabel_edge(n[3], mem, other).is_err());
-        assert!(g.relabel_edge(n[4], other, mem).is_err());
-        g.add_edge(n[4], other, n[0], 1.).unwrap();
-        assert!(g.relabel_edge(n[4], mem, other).is_err());
-        let moved = g.types.id("moved");
-        let copy = g.clone();
-        g.relabel_edge(n[4], mem, moved).unwrap();
-        assert_eq!(g.incoming(n[1], moved), [n[4]]);
-        assert_eq!(g.incoming(n[1], mem), [n[3]]);
-        g.relabel_edge(n[4], moved, mem).unwrap();
-        assert_eq!(g.first_difference(&copy, &|_| false), None);
-        assert_eq!(g.incoming(n[1], mem), copy.incoming(n[1], mem));
+        use crate::occurrence::{DETACHED, FORM};
+        let form = g.types.id(FORM);
+        let detached = g.types.id(DETACHED);
+        let dst = g
+            .add_node(
+                NodeKind::Form,
+                Provenance {
+                    mode: Mode::Observed,
+                    by: None,
+                    op: "test".into(),
+                },
+            )
+            .unwrap();
+        assert!(g.relabel_edge(n[0], form, detached).is_err());
+        g.add_edge(n[0], form, dst, 1.).unwrap();
+        g.add_edge(n[2], form, dst, 1.).unwrap();
+        let before = g.clone();
+        g.relabel_edge(n[0], form, detached).unwrap();
+        assert_eq!(g.incoming(dst, form), [n[2]]);
+        assert_eq!(g.incoming(dst, detached), [n[0]]);
+        g.relabel_edge(n[0], detached, form).unwrap();
+        assert_eq!(g.first_difference(&before, &|_| false), None);
+        assert_eq!(g.incoming(dst, form), [n[0], n[2]]);
+        for extra in [form, detached] {
+            let mut bad = g.clone();
+            bad.add_edge(n[0], extra, dst, 1.).unwrap();
+            let snapshot = bad.clone();
+            assert!(bad.relabel_edge(n[0], form, detached).is_err());
+            assert_eq!(bad.first_difference(&snapshot, &|_| false), None);
+            assert_eq!(bad.mutation_revision(), snapshot.mutation_revision());
+        }
     }
 
     #[test]

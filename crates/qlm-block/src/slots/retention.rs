@@ -5,7 +5,7 @@ use super::SlotView;
 use crate::cycle::selection::names::DERIVED_FROM;
 use crate::cycle::{GraphWrite, Place};
 use qlm_wgraph::{basics::NodeId, StateError};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Why a slot version was refused: a read of a damaged or retired history, or an identity-bound write (a refused
 /// write writes nothing).
@@ -16,6 +16,8 @@ pub enum SlotWriteError {
     /// A focus or exclusion requires one directed occurrence sequence.
     Sequence(StateError),
     IdentityRead(crate::cycle::identity::IdentityReadError),
+    /// A failed dependency walk is distinct from an ineligible historical use.
+    Eligibility(crate::cycle::selection::EligibilityError),
     /// Every retained occurrence of `source`'s slot `class` is pinned by a live dependency: none can retire.
     AllVersionsRequired {
         source: NodeId,
@@ -115,6 +117,7 @@ impl std::fmt::Display for SlotWriteError {
             Self::Bound { limit } => write!(f, "slot version bound {limit} exceeded"),
             Self::Revision => f.write_str("expected an increasing exact slot revision"),
             Self::Dependency => f.write_str("invalid slot dependency"),
+            Self::Eligibility(cause) => cause.fmt(f),
             Self::Write(e) => write!(f, "{e}"),
             Self::Transition(s) => f.write_str(s),
         }
@@ -182,10 +185,22 @@ pub enum Visibility {
 
 /// The versions an observation being planned depends on, before its Token exists.
 #[derive(Default)]
-pub(crate) struct Pins(pub(crate) BTreeSet<NodeId>);
+pub(crate) struct Pins(
+    // The union is the retention guard for the whole observation.
+    pub(crate) BTreeSet<NodeId>,
+    // Only a marginal assignment produces distinct Support consumers.
+    // Key by the actual final node, before projection to a word.
+    BTreeMap<NodeId, BTreeSet<NodeId>>,
+);
 impl Pins {
-    /// Record the support on its consumer: one `derived_from` edge to each version. A region that retains a
-    /// descendant retains this holder through the graph reference closure.
+    /// Drain only the paths ending at this value. The aggregate is
+    /// still needed when the same settlement also plans a transition.
+    pub(crate) fn take_destination(&mut self, value: NodeId) -> Result<Self, SlotWriteError> {
+        let versions = self.1.remove(&value).ok_or(SlotWriteError::Dependency)?;
+        Ok(Self(versions, BTreeMap::new()))
+    }
+
+    /// One dependency edge per distinct version on the actual consumer.
     pub(crate) fn writes(&self, holder: Place) -> impl Iterator<Item = GraphWrite> + '_ {
         self.0.iter().map(move |&v| GraphWrite::Edge {
             from: holder.clone(),
@@ -202,11 +217,23 @@ impl Pins {
         g: &qlm_wgraph::Graph,
         path: qlm_wgraph::policies::WalkPath<'_>,
         width: usize,
+        marginal: bool,
     ) -> Result<(), StateError> {
+        let destination = path.destination();
+        // The offer row bounds the number of destinations. Each set
+        // is a subset of the original two-hop version allowance.
+        if marginal && self.1.len() >= width && !self.1.contains_key(&destination) {
+            return Err(StateError::Budget("slot support destinations"));
+        }
         for hop in std::iter::once(path.first).chain(path.second) {
             let v = hop
                 .relation_node()
                 .ok_or(StateError::Malformed("a slot hop without its version"))?;
+            // One version can support several destinations, including
+            // as a first hop. Register each use even on a validation hit.
+            if marginal {
+                self.1.entry(destination).or_default().insert(v);
+            }
             if self.0.contains(&v) {
                 continue;
             }

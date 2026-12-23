@@ -12,9 +12,9 @@
 //!   never a truncation and never a fallback to one candidate.
 //!
 //! **Support nodes.** A settled read that marginalises (several assignments) records, for the value the text said, one
-//! [`NodeKind::Support`] node per assignment that supports it: `slots.support` (the value's word),
+//! [`NodeKind::Support`] node per assignment and supported destination: `slots.support` (the value's word),
 //! `slots.support.value → v` (weight `offer_a(v)`), `slots.support.via → e` for each unresolved mention's candidate
-//! (weight its share), `derived_from` the versions its walk went through and the mentions whose identity it used;
+//! (weight its share), `derived_from` only the versions leading to that destination and the mentions whose identity it used;
 //! the reading Token is `derived_from` each. They are derived (rebuilt by replay, never authoritative) and nothing
 //! but [`read_support`] reads them. A resolved read writes none: its support is its pins.
 
@@ -34,8 +34,11 @@ pub const SUPPORT_VIA: &str = "slots.support.via";
 /// A focus word's referents.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FocusSet {
-    /// No Entity carries the word: nothing to read.
+    /// No Entity carries the word.
     Absent,
+    /// The latest mention lost its head. It supplies no start and
+    /// cannot safely exclude a destination from another start.
+    Detached,
     /// Its mention waits for its identity: it offers nothing.
     Waiting,
     /// Each referent with its share (summing to one), and the mention they came from (None: the word's one
@@ -103,9 +106,22 @@ pub(crate) fn focus_set(
             // A slot requires Entity assignments. A non-Entity alternative
             // cannot be discarded or replaced by an earlier namesake.
             Resolution::Identified(_) => return Ok(FocusSet::Waiting),
-            // An unexamined token has no identity claim (e.g. ordinary
-            // surface text), so it does not supersede an examined mention.
-            Resolution::Unexamined => continue,
+            Resolution::Unexamined => {
+                // A detached head can leave a revision owned by this
+                // Token. It is no longer addressable. Neither an older
+                // namesake nor a unique label can supply its referent.
+                // Ordinary surface text has no such revision.
+                use super::versions::{relation, RelationKey};
+                use crate::cycle::selection::names::IDENTITY;
+                use crate::effects::state::names::STATE_OF;
+                if let (Some(of), Some(id)) = (g.types.get(STATE_OF), g.types.get(IDENTITY)) {
+                    if g.incoming_sources(t, of)
+                        .any(|v| relation(g, v) == Ok(RelationKey(id)))
+                    {
+                        return Ok(FocusSet::Detached);
+                    }
+                }
+            }
         }
     }
     match crate::cycle::construct::labelled(g, word).as_slice() {
@@ -171,8 +187,14 @@ pub(crate) fn read_scope(
     }
     let mut excluded = Vec::new();
     for &w in exclude {
-        if let FocusSet::Referents { members, .. } = focus_set(g, &sequence, w)? {
-            excluded.extend(members.into_iter().map(|m| m.0));
+        match focus_set(g, &sequence, w)? {
+            FocusSet::Referents { members, .. } => {
+                excluded.extend(members.into_iter().map(|m| m.0));
+            }
+            // No start means no walk and no possible exclusion leak.
+            // A live start, however, cannot proceed without its exclusion.
+            FocusSet::Detached if !sets.is_empty() => return Err(SlotWriteError::Dependency),
+            FocusSet::Detached | FocusSet::Absent | FocusSet::Waiting => {}
         }
     }
     Ok(ReadScope {
