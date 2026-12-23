@@ -1080,3 +1080,84 @@ fn validating_the_incoming_use_never_licenses_a_sibling_or_an_any_candidate() {
         }
     }
 }
+
+#[test]
+fn an_endpoint_check_shares_only_the_last_walk_on_the_same_immutable_graph() {
+    use crate::cycle::identity::reference::{current, Refusal};
+    use crate::cycle::selection::EligibilityError;
+    let (mut g, [a, endpoint, rival, _, _]) = graph(32);
+    let b = g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let rejected = g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let different = g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let bind = |owner, to| set(owner, &[(Place::Node(to), 1., IdentityReason::Asserted)]);
+    apply_writes(
+        &mut g,
+        None,
+        &[
+            bind(a, endpoint),
+            bind(b, endpoint),
+            bind(rejected, endpoint),
+            bind(different, rival),
+        ],
+    )
+    .unwrap();
+    // Give the second owner real history. Its supersession scan must
+    // still be charged and cancellable on a shared endpoint.
+    apply_writes(&mut g, None, &[bind(b, endpoint)]).unwrap();
+    let reject = g.types.id(crate::cycle::REJECTED);
+    for node in [rival, rejected] {
+        g.set_attr(node, reject, qlm_alu::Value::Bool(true))
+            .unwrap();
+    }
+    // Equal mutation counters and equal node IDs do not mean the same graph.
+    let mut sibling = g.clone();
+    g.set_attr(endpoint, reject, qlm_alu::Value::Bool(false))
+        .unwrap();
+    sibling
+        .set_attr(endpoint, reject, qlm_alu::Value::Bool(true))
+        .unwrap();
+    assert_eq!(g.mutation_revision(), sibling.mutation_revision());
+    fn inspect(_: u64, _: u64) -> Result<(), EligibilityError> {
+        Ok(())
+    }
+    let before = g.clone();
+    let sibling_before = sibling.clone();
+    let mut prior = None;
+    let first = || current(&g, a, None, &mut inspect).unwrap();
+    let exact = first().target(&mut None, &mut inspect);
+    assert_eq!(exact, Ok(endpoint));
+    assert_eq!(first().target(&mut prior, &mut inspect), exact);
+    let second = || current(&g, b, None, &mut inspect).unwrap();
+    let mut full = 0;
+    let exact = second().target(&mut None, &mut |n, _| {
+        full += n;
+        Ok(())
+    });
+    assert_eq!(exact, Ok(endpoint));
+    let mut paid = 0;
+    let shared = second().target(&mut prior, &mut |n, _| {
+        paid += n;
+        Ok(())
+    });
+    assert_eq!(shared, exact);
+    assert!(paid > 0 && paid < full);
+    let mut stop = |_, _| Err(EligibilityError::Cancelled);
+    let cancelled = second().target(&mut None, &mut stop);
+    assert_eq!(
+        cancelled,
+        Err(Refusal::Eligibility(EligibilityError::Cancelled))
+    );
+    assert_eq!(second().target(&mut prior, &mut stop), cancelled);
+    assert_eq!(second().target(&mut prior, &mut inspect), exact);
+    // Even when the endpoint is valid, another owner can independently fail.
+    for (graph, owner) in [(&g, rejected), (&g, different), (&sibling, b)] {
+        let resolved = || current(graph, owner, None, &mut inspect).unwrap();
+        let exact = resolved().target(&mut None, &mut inspect);
+        assert!(matches!(exact, Err(Refusal::Ineligible(_))));
+        assert_eq!(resolved().target(&mut prior, &mut inspect), exact);
+    }
+    for (graph, original) in [(&g, &before), (&sibling, &sibling_before)] {
+        assert_eq!(graph.first_difference(original, &|_| false), None);
+        assert_eq!(graph.mutation_revision(), original.mutation_revision());
+    }
+}

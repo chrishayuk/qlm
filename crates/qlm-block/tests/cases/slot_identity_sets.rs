@@ -1397,7 +1397,13 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let end = m.end() as u32;
-    for (n, prior) in [(1, [698, 828]), (4, [1433, 1563]), (8, [2591, 2725])] {
+    // Previous scan-sharing head and this head, respectively. Every
+    // owner's revision remains checked even if two endpoints coincide.
+    for (n, prior, expected) in [
+        (1, [698, 828], [698, 828]),
+        (4, [1036, 1170], [1004, 1136]),
+        (8, [1268, 1414], [1148, 1288]),
+    ] {
         let mut words = vec![20, 7, 17, 9, end, 20, 7];
         words.extend(vec![17; n]);
         words.extend([end, 20, 37, 17, end]);
@@ -1473,6 +1479,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                 s.step_costs().nodes_read_bound - before_cost.nodes_read_bound
             };
             let paid = run(before, false);
+            assert_eq!(paid, expected[redirect]);
             if n > 1 {
                 assert!(paid < before);
             }

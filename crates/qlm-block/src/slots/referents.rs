@@ -26,9 +26,10 @@ pub(crate) enum Referred {
 /// Only a previously unexamined mention permits fresh construction.
 /// Both the first write and a resumed one require the exact eligible
 /// endpoint. Candidate count alone cannot establish that it is usable.
-pub(super) fn recorded(
-    g: &Graph,
+pub(super) fn recorded<'g>(
+    g: &'g Graph,
     mention: NodeId,
+    prior: &mut Option<reference::ValidEndpoint<'g>>,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Referred>, SlotWriteError> {
     let refused = |e| match e {
@@ -53,7 +54,7 @@ pub(super) fn recorded(
             _ => Err(SlotWriteError::Incomplete),
         },
         1 => {
-            let entity = current.target(visit).map_err(refused)?;
+            let entity = current.target(prior, visit).map_err(refused)?;
             Ok(Some(Referred::One(Place::Node(entity))))
         }
         _ => Ok(Some(Referred::Several)),
@@ -96,7 +97,7 @@ impl<'a> Referents<'a> {
             return Ok(r.clone());
         }
         if let Some(Place::Node(n)) = &mention {
-            if let Some(found) = recorded(self.g, *n, &mut |_, _| Ok(()))? {
+            if let Some(found) = recorded(self.g, *n, &mut None, &mut |_, _| Ok(()))? {
                 return Ok(found);
             }
         }
