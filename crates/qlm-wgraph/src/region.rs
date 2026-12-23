@@ -94,6 +94,22 @@ pub(crate) struct Scope {
     pub(crate) dense_used: usize,
 }
 
+impl Scope {
+    fn check_capacity(
+        &self,
+        nodes: usize,
+        dense: impl FnOnce() -> usize,
+    ) -> Result<(), StateError> {
+        if self.used.saturating_add(nodes) > self.budgets.max_nodes {
+            return Err(StateError::Budget("max_nodes"));
+        }
+        if self.dense_used.saturating_add(dense()) > self.budgets.max_dense_values {
+            return Err(StateError::Budget("max_dense_values"));
+        }
+        Ok(())
+    }
+}
+
 impl Graph {
     /// Opens a region bounded by `budgets` (inside the innermost open region, if any).
     pub fn open_region(&mut self, budgets: StateBudgets) -> Result<Region, StateError> {
@@ -114,6 +130,40 @@ impl Graph {
     /// How many regions are open.
     pub fn open_regions(&self) -> usize {
         self.state.regions.len()
+    }
+
+    /// Check a Token append after discarding exactly the given stack,
+    /// innermost first. No handle is consumed. Tokens and their sequence
+    /// edges cannot change while the stack is open. Use only the dense
+    /// values that survive the discard when reserving the new Token rows.
+    pub fn room_for_token_after_discard(
+        &self,
+        closing: &[&Region],
+        dense: usize,
+    ) -> Result<(), StateError> {
+        let stack = &self.state.regions;
+        if closing.len() != stack.len() {
+            return Err(StateError::Malformed("incomplete region stack"));
+        }
+        let mut root = None;
+        for (r, (index, open)) in closing.iter().zip(stack.iter().enumerate().rev()) {
+            if r.id != open.id || r.start != open.start {
+                return Err(StateError::Malformed("wrong region for discard"));
+            }
+            let outer = self.scope_outside(index)?;
+            outer.check_capacity(0, || 0)?;
+            root = Some(outer);
+        }
+        let root = match root {
+            Some(scope) => scope,
+            None => self.scope()?,
+        };
+        if let Some(n) = self.current() {
+            if self.nodes[n].edges.len() >= root.budgets.max_edges {
+                return Err(StateError::Budget("max_edges"));
+            }
+        }
+        root.check_capacity(0, || dense)
     }
 
     /// Releases every node of the innermost region `r`.
@@ -152,14 +202,10 @@ impl Graph {
             }
         }
         // The kept nodes must fit the enclosing scope (checked before anything changes).
-        let outer = self.scope_outside(&open)?;
-        if outer.used.saturating_add(kept.len()) > outer.budgets.max_nodes {
-            return Err(StateError::Budget("max_nodes"));
-        }
-        let kept_dense = (self.state.dense).values_of(start, |n| kept.contains(&n));
-        if outer.dense_used.saturating_add(kept_dense) > outer.budgets.max_dense_values {
-            return Err(StateError::Budget("max_dense_values"));
-        }
+        let outer = self.scope_outside(self.state.regions.len() - 1)?;
+        outer.check_capacity(kept.len(), || {
+            (self.state.dense).values_of(start, |n| kept.contains(&n))
+        })?;
         if kept
             .iter()
             .any(|&n| self.nodes[n].edges.len() > outer.budgets.max_edges)
@@ -277,10 +323,10 @@ impl Graph {
 
     /// Regions contain only typed nodes. No token can be appended while
     /// any region is open, so all token IDs precede the outermost start.
-    fn scope_outside(&self, inner: &OpenRegion) -> Result<Scope, StateError> {
+    fn scope_outside(&self, index: usize) -> Result<Scope, StateError> {
         let b = self.state.budgets.ok_or(StateError::NoBudgets)?;
-        let depth = self.state.regions.len();
-        Ok(match depth.checked_sub(2).map(|d| &self.state.regions[d]) {
+        let inner = &self.state.regions[index];
+        Ok(match index.checked_sub(1).map(|d| &self.state.regions[d]) {
             Some(o) => Scope {
                 budgets: o.budgets,
                 used: inner.start - o.start,

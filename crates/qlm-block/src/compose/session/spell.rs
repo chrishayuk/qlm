@@ -73,10 +73,13 @@ impl SpellStep {
 }
 
 impl Spelling {
+    fn rows(&self, step: &SpellStep, g: &Graph) -> Result<Settlement, String> {
+        step.settle(g, self.goal, step.vocab().unk)?
+            .ok_or_else(|| "missing spelling settlement".into())
+    }
+
     pub(super) fn finish(&self, step: &SpellStep, g: &mut Graph) -> Result<Settlement, String> {
-        let rows = step
-            .settle(g, self.goal, step.vocab().unk)?
-            .ok_or("missing spelling settlement")?;
+        let rows = self.rows(step, g)?;
         g.discard_region(&self.region)
             .map_err(|e| format!("{e:?}"))?;
         Ok(rows)
@@ -246,14 +249,26 @@ impl SpellSession {
             let settled = self
                 .open
                 .as_ref()
-                .map(|w| w.finish(&self.step, &mut g))
+                .map(|w| w.rows(&self.step, &g))
                 .transpose()?;
-            self.open = None;
-            if let Some(pos) = self.position.take() {
-                g.discard_region(&pos).map_err(|e| format!("{e:?}"))?;
-            }
+            let dense = if let Some(rows) = &settled {
+                if !rows.writes.is_empty() {
+                    return Err("expected spelling rows only".into());
+                }
+                crate::cycle::token_row_size(&g, &rows.rows).map_err(|e| e.to_string())?
+            } else {
+                0
+            };
             drop(g);
-            doc.push(id)?;
+            let closing: Vec<_> = self
+                .open
+                .iter()
+                .map(|w| &w.region)
+                .chain(self.position.iter())
+                .collect();
+            doc.push_closing(id, &closing, dense)?;
+            self.open = None;
+            self.position = None;
             if let Some(rows) = settled {
                 let mut g = doc.graph_mut();
                 let token = *g.token_nodes().last().ok_or("missing spelling token")?;
@@ -315,4 +330,85 @@ fn standalone_spelling_reads_the_completed_token_at_the_next_query() {
     assert_eq!(edit(&s, 0.), base);
     s.push(v.spell_id(), Some(&lp)).unwrap();
     assert_eq!(s.next_log_probs(None).unwrap(), before);
+}
+
+#[test]
+fn standalone_eow_refusal_preserves_the_word_and_retries_exactly() {
+    let v = SpellVocab::new(2, 1, vec!['a', 'b'], 0).unwrap();
+    let lp = [0., f64::NEG_INFINITY];
+    let prepare = |with_query| {
+        let ng = CharNgram::count(&[], 1, v.n_sym()).unwrap();
+        let p = SpellParams {
+            lam: 0.9,
+            half: 5.,
+            beta: 1.,
+            max_len: 3,
+        };
+        let mut s = SpellSession::new(v.clone(), ng, p, 12).unwrap();
+        s.push(0, Some(&lp)).unwrap();
+        if with_query {
+            s.next_log_probs(Some(&lp)).unwrap();
+        }
+        for t in v.spell("a").unwrap() {
+            if t != v.eow_id() {
+                s.push(t, Some(&lp)).unwrap();
+            }
+        }
+        s
+    };
+    for with_query in [false, true] {
+        for edge in [false, true] {
+            let mut s = prepare(with_query);
+            let mut twin = prepare(with_query);
+            // Internal fault injection. A standalone caller cannot
+            // change root budgets in the middle of a word.
+            let limits = s.document().graph().state_budgets().unwrap();
+            let short = if edge {
+                StateBudgets {
+                    max_edges: 0,
+                    ..limits
+                }
+            } else {
+                StateBudgets {
+                    max_dense_values: 3,
+                    ..limits
+                }
+            };
+            s.document().graph_mut().set_state_budgets(short);
+            let before = s.document().graph().clone();
+            let left = s.remaining;
+            for _ in 0..2 {
+                let e = s.push(v.eow_id(), None).unwrap_err();
+                assert!(
+                    e.contains(if edge {
+                        "max_edges"
+                    } else {
+                        "max_dense_values"
+                    }),
+                    "{e}"
+                );
+                let g = s.document().graph();
+                assert_eq!(before.first_difference(&g, &|_| false), None);
+                assert_eq!(g.mutation_revision(), before.mutation_revision());
+                assert_eq!(s.remaining, left);
+                assert_eq!(s.position.is_some(), with_query);
+                assert!(s.open.is_some());
+            }
+            s.document().graph_mut().set_state_budgets(limits);
+            let expected = twin.push(v.eow_id(), None).unwrap();
+            assert_eq!(s.push(v.eow_id(), None).unwrap(), expected);
+            assert_eq!(s.remaining, twin.remaining);
+            assert_eq!(s.remembered(), twin.remembered());
+            assert_eq!(
+                s.document()
+                    .graph()
+                    .first_difference(&twin.document().graph(), &|_| false),
+                None
+            );
+            assert_eq!(
+                s.next_log_probs(Some(&lp)).unwrap(),
+                twin.next_log_probs(Some(&lp)).unwrap()
+            );
+        }
+    }
 }

@@ -508,6 +508,45 @@ fn move_form_link(
     Ok(true)
 }
 
+fn check_row(
+    g: &Graph,
+    name: &str,
+    values: &[f64],
+    widths: &mut BTreeMap<String, usize>,
+) -> Result<(), WriteRefusal> {
+    if qlm_wgraph::occurrence::FIELDS.contains(&name) {
+        return Err(WriteRefusal::ProtectedRelation(name.to_owned()));
+    }
+    if values.is_empty() || values.iter().any(|x| !x.is_finite()) {
+        return Err(match values.is_empty() {
+            true => WriteRefusal::RowWidth(name.to_owned()),
+            false => WriteRefusal::Weight,
+        });
+    }
+    let declared = g.types.get(name).and_then(|t| g.dense_declared(t));
+    if declared.is_some_and(|d| d != (values.len(), false)) {
+        return Err(WriteRefusal::RowWidth(name.to_owned()));
+    }
+    // a type the list declares takes the width of its first row: every other row of it must match
+    if *widths.entry(name.to_owned()).or_insert(values.len()) != values.len() {
+        return Err(WriteRefusal::RowWidth(name.to_owned()));
+    }
+    Ok(())
+}
+
+/// Reserve only rows for one fresh Token. There is no Token node to
+/// resolve until the document has released its temporary regions.
+pub(crate) fn token_row_size(
+    g: &Graph,
+    rows: &[(String, Vec<f64>)],
+) -> Result<usize, WriteRefusal> {
+    let mut widths = BTreeMap::new();
+    for (name, values) in rows {
+        check_row(g, name, values, &mut widths)?;
+    }
+    Ok(widths.values().sum())
+}
+
 fn apply_writes(
     g: &mut Graph,
     token: Option<NodeId>,
@@ -600,7 +639,6 @@ fn apply_writes(
             GraphWrite::Edge { relation: name, .. }
             | GraphWrite::RemoveEdges { relation: name, .. }
             | GraphWrite::Attr { name, .. }
-            | GraphWrite::Row { name, .. }
                 if qlm_wgraph::occurrence::FIELDS.contains(&name.as_str()) =>
             {
                 return Err(WriteRefusal::ProtectedRelation(name.clone()));
@@ -682,20 +720,7 @@ fn apply_writes(
                 }
             }
             GraphWrite::Row { at, name, values } => {
-                if values.is_empty() || values.iter().any(|x| !x.is_finite()) {
-                    return Err(match values.is_empty() {
-                        true => WriteRefusal::RowWidth(name.clone()),
-                        false => WriteRefusal::Weight,
-                    });
-                }
-                let declared = g.types.get(name).and_then(|t| g.dense_declared(t));
-                if declared.is_some_and(|d| d != (values.len(), false)) {
-                    return Err(WriteRefusal::RowWidth(name.clone()));
-                }
-                // a type the list declares takes the width of its first row: every other row of it must match
-                if *widths.entry(name.clone()).or_insert(values.len()) != values.len() {
-                    return Err(WriteRefusal::RowWidth(name.clone()));
-                }
+                check_row(g, name, values, &mut widths)?;
                 let src = writable(fresh, at)?;
                 let has = match src {
                     Source::Old(n) => {
