@@ -64,6 +64,7 @@ impl Scan {
             | "argmax"
             | "max_by"
             | "max_by_key"
+            | "apply_ordered"
             | "linear_in_probability" => self.record("decision", name, site),
             "unwrap_or" | "unwrap_or_else" | "unwrap_or_default" | "map_or" | "map_or_else"
             | "default"
@@ -361,4 +362,25 @@ fn a_test_filename_alone_cannot_hide_a_mutation() {
     assert!(
         !scan("#[cfg(test)] mod example_tests; #[path=\"example_tests.rs\"] mod live;").is_empty()
     );
+}
+
+#[test]
+fn a_second_probability_mixture_changes_the_inventory() {
+    let scan = |source: &str| {
+        let mut s = Scan::default();
+        s.visit_file(&syn::parse_file(source).unwrap());
+        s.inventory()
+    };
+    let call = "s.apply_ordered(x, 1., p, Reduction::Mass, cb);";
+    let one = scan(&format!("fn apply() {{ {call} }}"));
+    assert!(one.contains("apply_ordered"));
+    let two = scan(&format!("fn apply() {{ {call} {call} }}"));
+    assert!(two.contains("#2"));
+    assert_ne!(one, two);
+    assert_ne!(
+        one,
+        scan("fn apply(){s.apply_ordered(x, 1., p, Reduction::LogScore, cb);}")
+    );
+    assert!(scan("fn f(){Selection::apply_ordered(s,x,1.,p,mode,cb);}").contains("apply_ordered"));
+    assert!(scan("fn f(){ linear_in_probability(x); }").contains("linear_in_probability"));
 }

@@ -82,13 +82,18 @@ impl Selection {
         support: Partition<'_>,
         odds: Option<f64>,
     ) -> Result<Vec<f64>, SelectionError> {
+        // Without an addressed complement there is nowhere to apply
+        // supplied odds, even for zero or one offer.
+        if support.kept.is_none() && odds.is_some() {
+            return Err(SelectionError::NoMass);
+        }
         let mut row = support.base.to_vec();
         // A singleton cannot move without a competing recipient. This
         // admission check precedes both gate validation and normalisation.
         if support.choices() < 2 {
             return Ok(row);
         }
-        if support.kept.is_some() != odds.is_some() {
+        if support.kept.is_some() && odds.is_none() {
             return Err(SelectionError::NoMass);
         }
         let Partition {
@@ -436,6 +441,13 @@ mod tests {
         let base = row();
         let support = |kept| Selection::support(&base, [(1, 1.)].into_iter(), kept).unwrap();
         assert_eq!(support(None).choices(), 1);
+        for n in 0..=1 {
+            let fixed = Selection::support(&base, [(1, 1.)].into_iter().take(n), None).unwrap();
+            assert_eq!(
+                Selection::partition(fixed, Some(0.)),
+                Err(SelectionError::NoMass)
+            );
+        }
         assert_eq!(support(Some(&KEPT)).choices(), 2);
         assert_eq!(support(Some(&[0, 2, 3, 4, 5])).choices(), 0);
         assert_eq!(Selection::partition(support(None), None).unwrap(), base);

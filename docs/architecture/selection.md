@@ -1,9 +1,13 @@
 # Selection
 
 The composed reads submit ordered terms to `Selection::apply_ordered`.
-The public probability interface is `Selection::apply`. The source guard
-`this_is_the_only_mixture_call_site` checks that the retired standalone
-probability mixer has no callers.
+The public probability interface is `Selection::apply`. The syntax test
+`production_sites_match_the_register` records every ordered reduction
+call, including calls with a variable reduction. The register includes
+the caller, expression and multiplicity. The fixture
+`a_second_probability_mixture_changes_the_inventory` checks duplicate
+mass applications and replacement by a log reduction. A call to the
+retired probability helper would also require a register change.
 
 ## The contract
 
