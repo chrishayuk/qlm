@@ -60,6 +60,7 @@ Delivery verified #330 dd07aabd9a8fe6e2027b5974d08e31631af68fe3 and #331 1be27eb
 
 ```sh
 set -eu
+# Historical fixture from Delivery revision 4572dc83
 perl -e 'alarm 1200; exec @ARGV' bash tests/release/lifecycle.sh dd07aabd target/d4-admission
 # In a checkout of #329 at 85ed6f7b with the same Git objects
 perl -e 'alarm 1200; exec @ARGV' bash tests/release/maths/verify.sh committed 1be27eb7
@@ -116,3 +117,27 @@ Five spelling and copy responses on both 42a37bc8 and the 1db62eb1 preview match
 ### Reproduction limits
 
 The release scripts are manual checks outside CI. Frozen model, corpus, story and Workbench panels depend on custodian artifacts under the original ignored $Q paths. Missing inputs block release. The Git archive probes require source objects and Cargo dependencies but no private checkpoint. They instrument copies using existing fixture helpers. Archive results must remain separate from untouched workspace tests. The raw overwrite control bypasses session authority. Reproducing the expected failure cannot qualify a candidate.
+
+### Deferred binding correction on 4eccf927
+
+The original Delivery probe assumed every binding event belonged to the second span. It stopped when the immediate writer started retaining events too. The revised probe checks both first-span requests and their directed revision dependencies, then checks the two later requests independently. For older heads use the verifier at 4572dc83.
+
+All 13 prediction hashes matched dd07aabd by arm. Two fresh runs of the corrected lifecycle panel reproduced trace SHA-256 `35b0b0fb6c7925b4c596633e69c8f77c36947d5665ac72ed79e63f4503b12750`. This evidence covers supplied edits on a single isolated revision. Live eligibility traversal accounting and cancellation under DB-23 still need verification.
+
+The sole delta in 856d5679 over 4eccf927 was compose_parity.rs. Delivery reran that target with the revised test file. All six tests passed, including explicit checks of 18 atomic refusals under the original 64-node budget. Success with more capacity is separate from refusal safety at the original limit.
+
+### Reference correction on 272bd004
+
+Run the current committed.py against the tree of 272bd004bf88e6bd8a85854fd44d116e1e38638b. Seven exact test names ran on the untouched source archive, then the separate instrumented fixture verified three protected refusals and six editable controls. Both owners pointed at the same endpoint. The common writer recorded the pins. No unlogged bind or materialise call was made.
+
+The ordinary numeric fixture replays Next and Push transitions in two child processes per origin. With the supplied statistical token 4, a candidate for the later goal consumes the earlier Result as its first argument. With observed 4 the operand remains the mention. This is an input-controlled test of transport. Neither a winning candidate, autonomous reference production nor suspension across that use is established. The earlier explicit-bind failures remain reproducible at 4572dc83.
+
+### Direction and lifecycle controls on the reviewed correction
+
+Delivery repeated the [release commands](../../tests/release/README.md#independent-lifecycle-and-workbench-checks) for reference and binding on Engine commit `12f372ef0cbddec394643d252998c39e1cd2cc04`, tree `7e0ee331d1d56ac8601dfba2bfaeb981baee6d63`, in response to the [independent review](https://github.com/chrishayuk/qlm/issues/322#issuecomment-7971230004). The archive checks executed eleven individually named tests, including nine protected and peer edit cases within the repoint test. Only the verification fragments change in the archive. Two fresh processes gave the same 13 lifecycle records (SHA-256 `35b0b0fb6c7925b4c596633e69c8f77c36947d5665ac72ed79e63f4503b12750`).
+
+* The supplied owner first addresses the Result valued 3, then the Result valued 5, then the original Result again. The acquired double operation writes 6, 10 and 6. Both historical products are ineligible at the end. The harness supplies the endpoints, identity edits, payload demand and goal. No ordinary session reconstructs those fixture writes.
+* Fully bound, partial and no-edit next-row digests agree on the lifecycle prefix. The corresponding late effect counts are two, zero and zero. The Engine structural test checks the immediate and resumed roles separately.
+* On a second prefix the Engine matched test changes only the endpoint, fixes the holder and uses two logged edits per arm. Both edit orders produce the same full rows for each endpoint. The two endpoint words reverse their relative order, with both probabilities moving in the expected direction. Each effect uses the holder and target revisions in order. All four sessions replay. This comparison does not isolate an effect from every other consequence of changing its endpoint.
+
+These tests do not establish autonomous addressing, an A-to-B wake, or qualification of a later engine revision.

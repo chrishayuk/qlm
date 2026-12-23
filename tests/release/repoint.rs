@@ -1,3 +1,4 @@
+// Supplied Results and commitments are unlogged and cannot replay from session history.
 // Test-only extension of compose_numeric's graph_edit fixture.
 #[test]
 fn delivery_committed_repoint() {
@@ -11,10 +12,16 @@ fn delivery_committed_repoint() {
                 let mention = s.mentions()[idx].node;
                 s.apply_graph_edit(R::MentionRepoint { mention, to: rs[0] })
                     .unwrap();
-                let mut g = s.document().graph_mut();
-                let pin = reference::bind(&mut g, mention).unwrap();
-                let payload = reference::materialise(&mut g, pin).unwrap();
-                drop(g);
+                // The fixture supplies a computation, never a pin. The common
+                // dependency writer must record the exact revision it consumed.
+                let payload = result(s, "3", false, &[mention, rs[0]]);
+                let pin = {
+                    let g = s.document().graph();
+                    let uses = reference::uses(&g, payload).unwrap();
+                    assert_eq!(uses.len(), 1);
+                    assert_eq!(uses[0].owner, mention);
+                    uses[0].revision
+                };
                 let product = result(s, "6", false, &[payload]);
                 let mut g = s.document().graph_mut();
                 if protected == Some(idx) {

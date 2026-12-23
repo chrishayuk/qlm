@@ -4,24 +4,16 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
-import re
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("directory", type=Path)
 parser.add_argument("tree")
-parser.add_argument(
-    "--expect-raw-gap",
-    action="store_true",
-    help="Only reproduce the historical raw mutation defect",
-)
 args = parser.parse_args()
 root = args.directory.resolve()
 tree = args.tree
 env = os.environ.copy()
-env.pop("QLM_TEST_EXPECT_RAW_GAP", None)
-if args.expect_raw_gap:
-    env["QLM_TEST_EXPECT_RAW_GAP"] = "1"
-    print("EXPECTED FAILURE replay only. Cannot qualify a release.", flush=True)
+env.pop("QLM_TEST_ORDINARY_USE_INPUT", None)
+env["CARGO_TARGET_DIR"] = str(root / "target")
 if root.exists() or len(tree) != 40:
     raise ValueError("expected new directory and full Git tree id")
 if subprocess.check_output(["git", "cat-file", "-t", tree]).strip() != b"tree":
@@ -31,25 +23,10 @@ with subprocess.Popen(["git", "archive", tree], stdout=subprocess.PIPE) as archi
     subprocess.run(["tar", "-xf", "-", "-C", root], stdin=archive.stdout, check=True)
     if archive.wait():
         raise RuntimeError("incomplete archive")
-test = root / "crates/qlm-block/tests/invoke.rs"
-src = test.read_text()
-marker = "    let first = uses.map(|r| run(&mut g, r));"
-if src.count(marker) != 1:
-    raise ValueError("review the changed reference fixture")
-fragment = Path(__file__).with_suffix(".rs").read_text()
-test.write_text(src.replace(marker, marker + "\n" + fragment))
-quantity = root / "crates/qlm-block/tests/cases/graph_edit.rs"
-quantity.write_text(
-    quantity.read_text() + "\n" + Path(__file__).with_name("repoint.rs").read_text()
-)
 print("Source tree before test instrumentation", tree, flush=True)
-for suite, case, expected in [
-    ("compose_numeric", "delivery_committed_repoint", 1),
-    ("invoke", "reference_", 3),
-    ("compose_sections", "slot_identity_sets", 15),
-    ("region", "revisions_are_local", 1),
-]:
-    package = "qlm-wgraph" if suite == "region" else "qlm-block"
+
+
+def check(suite, case):
     run = subprocess.run(
         [
             "cargo",
@@ -57,11 +34,12 @@ for suite, case, expected in [
             "--offline",
             "--locked",
             "-p",
-            package,
+            "qlm-block",
             "--test",
             suite,
             case,
             "--",
+            "--exact",
             "--nocapture",
             "--test-threads=1",
         ],
@@ -73,18 +51,47 @@ for suite, case, expected in [
     )
     print(run.stdout, flush=True)
     run.check_returncode()
-    for label, total in {
-        "compose_numeric": [("REPOINT protected=", 9)],
-        "invoke": [("DELIVERY owner=", 8)],
-    }.get(suite, []):
-        if run.stdout.count(label) != total:
-            raise RuntimeError(f"missing or repeated {suite} cases")
-    required = {
-        "invoke": "reference_handoff_keeps_equal_occurrences_separate_through_an_acquired_consumer",
-        "compose_sections": "late_bindings_check_only_incident_requests_and_execute_once_in_every_order",
-        "region": "revisions_are_local_to_a_field_and_survive_region_compaction",
-        "compose_numeric": "delivery_committed_repoint",
-    }[suite]
-    count = re.search(r"test result: ok\. (\d+) passed;", run.stdout)
-    if not count or int(count[1]) < expected or required not in run.stdout:
-        raise RuntimeError(f"review test inventory for {suite}")
+    if "test result: ok. 1 passed; 0 failed; 0 ignored;" not in run.stdout or (
+        f"test {case} ..." not in run.stdout
+    ):
+        raise RuntimeError(f"missing, skipped or repeated case {case}")
+    return run.stdout
+
+
+# The ordinary logged transport and its subprocess controls run on the
+# unmodified tree. Keep the supplied commitment fixture separate.
+for name in (
+    "ordinary_result_use_reconstructs_from_the_session_log",
+    "a_mention_edit_under_a_committed_result_is_refused_with_nothing_changed",
+    "committed_reference_uses_protect_the_numeric_mention",
+):
+    check("compose_numeric", f"graph_edit::{name}")
+check(
+    "compose_sections",
+    "slot_identity_sets::committed_reference_uses_protect_the_slot_mention",
+)
+
+for name in (
+    "each_consumer_role_keeps_its_revision_and_shared_results_remain_eligible",
+    "reference_ambiguity_and_unpinned_literals_do_not_create_uses",
+    "reference_pin_and_dependency_exhaustion_are_atomic",
+):
+    check("invoke", name)
+
+check(
+    "compose_sections",
+    "slot_identity_sets::immediate_and_resumed_bindings_pin_the_same_roles",
+)
+check(
+    "compose_sections",
+    "slot_identity_sets::changing_only_the_target_reverses_the_read_with_either_edit_order",
+)
+check("invoke", "changing_a_pin_changes_the_acquired_double_and_excludes_the_old_use")
+
+quantity = root / "crates/qlm-block/tests/cases/graph_edit.rs"
+quantity.write_text(
+    quantity.read_text() + "\n" + Path(__file__).with_name("repoint.rs").read_text()
+)
+out = check("compose_numeric", "graph_edit::delivery_committed_repoint")
+if out.count("REPOINT protected=") != 9:
+    raise RuntimeError("missing or repeated repoint cases")

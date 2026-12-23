@@ -1,4 +1,5 @@
 from pathlib import Path as P
+import hashlib
 import json
 import sys
 
@@ -10,6 +11,19 @@ raw = (folder / "trace.jsonl").read_bytes()
 assert raw == (folder / "cold.jsonl").read_bytes()
 rows = {r["arm"]: r for r in map(json.loads, raw.splitlines())}
 assert len(rows) == len(raw.splitlines()) == 13
+# Compare predictions separately from local node numbers and execution costs.
+predictions = {arm: case["row"] for arm, case in rows.items()}
+# This particular prefix has no prediction sensitivity to the late writes.
+# The binding test in committed.py exercises a different, sensitive prefix.
+assert predictions["unchanged"] == predictions["unrelated"]
+assert predictions["unchanged"] == predictions["partial"] == predictions["reverse_order"]
+for arm, count in (("unchanged", 2), ("partial", 0), ("unrelated", 0)):
+    requests = rows[arm]["states"][-1]["requests"]
+    assert len(requests) == 2
+    assert sum(r["effect"] is not None for r in requests) == count, arm
+assert hashlib.sha256(json.dumps(predictions, sort_keys=True).encode()).hexdigest() == (
+    "ee351e05cd01d4b39f2842419e71c58ea13a63bde2c21e95b6c9a6d1d264062d"
+), "prediction drift from the 13 dd07aabd controls"
 for arm in [
     "unchanged",
     "same_after",

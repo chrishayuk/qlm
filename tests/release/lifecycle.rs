@@ -33,6 +33,29 @@ fn late_resolution_probe() {
         ("unrelated", vec![]),
     ] {
         let mut s = pushed(&c, &m, &span(&m));
+        // Both spans now write requests. Validate the immediate ones before
+        // measuring replacement and wake-up in the second span.
+        let early = {
+            let g = s.document().graph();
+            let mut early = Vec::new();
+            for n in g.nodes_of(NodeKind::Event) {
+                let Some(b) = binding(&g, n).unwrap() else {
+                    continue;
+                };
+                let effect = b.effect.expect("immediate binding");
+                assert_eq!(b.effects, [effect]);
+                assert!(is_eligible(&g, effect).unwrap());
+                let deps = g.edges(effect, g.types.get(DERIVED_FROM).unwrap());
+                for role in [b.holder, b.target] {
+                    let pin = revision(&g, role).unwrap().unwrap();
+                    assert!(deps.iter().any(|e| e.dst == pin));
+                }
+                assert!(deps.iter().any(|e| e.dst == n));
+                early.push((n, b.holder, b.target, b.end, b.class, effect));
+            }
+            assert_eq!(early.len(), 2);
+            early
+        };
         let mut ws = span(&m);
         let end = ws.pop().unwrap();
         for w in ws {
@@ -69,6 +92,14 @@ fn late_resolution_probe() {
                 let Some(b) = binding(&g, n).unwrap() else {
                     continue;
                 };
+                if let Some(old) = early.iter().find(|x| x.0 == n) {
+                    assert_eq!(
+                        (n, b.holder, b.target, b.end, b.class, b.effect.unwrap()),
+                        *old
+                    );
+                    assert_eq!(b.effects, [old.5]);
+                    continue;
+                }
                 assert_eq!(pos(b.holder), 1);
                 assert_eq!(pos(b.target), 2 - b.class as usize);
                 assert_eq!(g.token(b.end), Some(end as i64));
@@ -127,6 +158,9 @@ fn late_resolution_probe() {
                     })
                     .collect::<Vec<_>>();
                 req.push(json!({"node":n,"holder":pos(b.holder),"target":pos(b.target),"class":b.class,"tick":b.tick,"end":b.end,"checks":b.checks,"effect":effect,"archive":archive}));
+            }
+            for &(n, ..) in &early {
+                assert!(binding(&g, n).unwrap().is_some());
             }
             assert_eq!(req.len(), 2);
             let current = (0..g.len())
