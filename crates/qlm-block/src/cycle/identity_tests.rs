@@ -982,3 +982,75 @@ fn validating_the_incoming_use_never_licenses_a_sibling_or_an_any_candidate() {
         }
     }
 }
+
+#[test]
+fn an_endpoint_check_shares_only_the_last_walk_on_the_same_immutable_graph() {
+    use crate::cycle::identity::reference::{current, Refusal};
+    use crate::cycle::selection::EligibilityError;
+    let (mut g, [a, endpoint, rival, _, _]) = graph(32);
+    let b = g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let rejected = g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let different = g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let bind = |owner, to| set(owner, &[(Place::Node(to), 1., IdentityReason::Asserted)]);
+    apply_writes(
+        &mut g,
+        None,
+        &[
+            bind(a, endpoint),
+            bind(b, endpoint),
+            bind(rejected, endpoint),
+            bind(different, rival),
+        ],
+    )
+    .unwrap();
+    g.types.id(crate::effects::state::names::VERSION_OF);
+    let reject = g.types.id(crate::cycle::REJECTED);
+    for node in [rival, rejected] {
+        g.set_attr(node, reject, qlm_alu::Value::Bool(true))
+            .unwrap();
+    }
+    // Equal mutation counters and equal node IDs do not mean the same graph.
+    let mut sibling = g.clone();
+    g.set_attr(endpoint, reject, qlm_alu::Value::Bool(false))
+        .unwrap();
+    sibling
+        .set_attr(endpoint, reject, qlm_alu::Value::Bool(true))
+        .unwrap();
+    assert_eq!(g.mutation_revision(), sibling.mutation_revision());
+    fn inspect(_: u64, _: u64) -> Result<(), EligibilityError> {
+        Ok(())
+    }
+    let mut prior = None;
+    let first = current(&g, a, None, &mut inspect).unwrap();
+    assert_eq!(first.target(&mut prior, &mut inspect), Ok(endpoint));
+    let second = || current(&g, b, None, &mut inspect).unwrap();
+    let mut full = 0;
+    assert_eq!(
+        second().target(&mut None, &mut |n, _| {
+            full += n;
+            Ok(())
+        }),
+        Ok(endpoint)
+    );
+    let mut paid = 0;
+    assert_eq!(
+        second().target(&mut prior, &mut |n, _| {
+            paid += n;
+            Ok(())
+        }),
+        Ok(endpoint)
+    );
+    assert!(paid > 0 && paid < full);
+    assert_eq!(
+        second().target(&mut prior, &mut |_, _| Err(EligibilityError::Cancelled)),
+        Err(Refusal::Eligibility(EligibilityError::Cancelled))
+    );
+    // Even when the endpoint is valid, another owner can independently fail.
+    for (graph, owner) in [(&g, rejected), (&g, different), (&sibling, b)] {
+        let resolved = current(graph, owner, None, &mut inspect).unwrap();
+        assert!(matches!(
+            resolved.target(&mut prior, &mut inspect),
+            Err(Refusal::Ineligible(_))
+        ));
+    }
+}

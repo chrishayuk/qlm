@@ -337,6 +337,7 @@ pub(crate) fn resume(
     .copied()
     .ok_or(Error::Incomplete)?;
     let mut covered = peers::Coverage::default();
+    let mut checked_holder = None;
     let mut remaining = requests.into_iter();
     while let Some(n) = remaining.next() {
         if cancel() {
@@ -347,7 +348,7 @@ pub(crate) fn resume(
             limits,
             costs,
             cancel,
-            retained: held + covered.held(),
+            retained: held + covered.held() + u64::from(checked_holder.is_some()),
         };
         let (b, previous) = inspect(g, n, |_| None, |_, _| {}, |keep| scan.pay(keep, 0))?
             .ok_or(Error::Incomplete)?;
@@ -362,7 +363,19 @@ pub(crate) fn resume(
         let from = Place::Node(n);
         let check = edge(from.clone(), CHECK, Place::Node(rev));
         use super::referents::Referred;
-        let resolved = scan.current(b.holder)?;
+        // Only the endpoint walk can be shared. Different mentions
+        // still check their own history, current owner and candidates.
+        let resolved = if b.target == mention
+            && b.holder != mention
+            && (remaining.len() > 0 || checked_holder.is_some())
+        {
+            if checked_holder.is_none() {
+                scan.pay(true, 0)?;
+            }
+            scan.resolve(b.holder, &mut checked_holder)?
+        } else {
+            scan.current(b.holder)?
+        };
         // The earlier scan validated this exact target and its sole
         // covering writer on the unchanged graph. A different holder,
         // observation or target must still go through ordinary planning.
@@ -373,6 +386,7 @@ pub(crate) fn resume(
             (Referred::One(Place::Node(h)), Referred::One(Place::Node(t))) => (h, t),
             (Referred::Several, _) | (_, Referred::Several) => {
                 covered = peers::Coverage::default();
+                checked_holder = None;
                 apply_writes(g, None, &[check])?;
                 costs.applications += 1;
                 costs.work += 1;
@@ -473,6 +487,7 @@ pub(crate) fn resume(
             return Err(Error::Cancelled);
         }
         covered = peers::Coverage::default();
+        checked_holder = None;
         apply_writes(g, None, &writes)?;
         costs.applications += 1 + effects;
         costs.work += 1 + effects;

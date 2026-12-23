@@ -45,7 +45,7 @@ pub fn target(g: &Graph, revision: NodeId) -> Result<NodeId, Refusal> {
     let owner = super::owner(g, revision).ok_or(Refusal::Identity(IdentityReadError::Head {
         mention: revision,
     }))?;
-    current(g, owner, Some(revision), &mut |_, _| Ok(()))?.target(&mut |_, _| Ok(()))
+    current(g, owner, Some(revision), &mut |_, _| Ok(()))?.target(&mut None, &mut |_, _| Ok(()))
 }
 
 /// Borrow the same graph from checking the revision until resolving the
@@ -93,11 +93,22 @@ pub(crate) fn current<'g>(
     })
 }
 
-impl Current<'_> {
+/// Evidence for the endpoint alone, valid only while this exact graph is
+/// immutably borrowed. A second owner must prove its own identity and pin.
+pub(crate) struct ValidEndpoint<'g> {
+    graph: &'g Graph,
+    node: NodeId,
+}
+
+impl<'g> Current<'g> {
     pub(crate) fn candidates(&self) -> &[super::Candidate] {
         &self.choices
     }
-    pub(crate) fn target(self, visit: &mut selection::Visit<'_>) -> Result<NodeId, Refusal> {
+    pub(crate) fn target(
+        self,
+        prior: &mut Option<ValidEndpoint<'g>>,
+        visit: &mut selection::Visit<'_>,
+    ) -> Result<NodeId, Refusal> {
         let Self {
             g,
             owner,
@@ -125,7 +136,16 @@ impl Current<'_> {
         {
             return Err(Refusal::InvalidReference(revision));
         }
-        require(g, one.node, visit)?;
+        if !prior
+            .as_ref()
+            .is_some_and(|checked| std::ptr::eq(checked.graph, g) && checked.node == one.node)
+        {
+            require(g, one.node, visit)?;
+            *prior = Some(ValidEndpoint {
+                graph: g,
+                node: one.node,
+            });
+        }
         Ok(one.node)
     }
 }

@@ -956,3 +956,36 @@ orders and balanced and skewed weights were identical at 12f372ef and
 This is supplied graph evidence. A blanket deduplication of word keys
 would lose separate occurrences. This change leaves assignment construction
 untouched pending review of referent identity.
+
+### Shared endpoint validation within one graph borrow
+
+DB-74 includes validation of the same Entity once per holder mention.
+Before this change, resolving n different owners of one current Entity
+repeated its complete incoming-edge and eligibility walk n times on
+the same unchanged graph. The owner checks and the endpoint check
+answer different questions. The correction keeps every owner’s history,
+revision, candidate membership, weight and current status separate.
+
+A shared-target wake can retain the last successful endpoint validation
+during one immutable borrow, charging one held value. The graph and
+endpoint must both match. A new write ends the borrow. A new request,
+a sibling graph with the same counter or a different endpoint cannot
+inherit the proof. Slots without a shared target retain no proof.
+The graph, assignment order, execution and commitment rules are unchanged.
+
+Run `cargo test -p qlm-block an_endpoint_check_shares` for owner rejection,
+equal-counter sibling graphs, invalid endpoints and interruption.
+Run `cargo test -p qlm-block --test compose_sections a_shared_target_reuses`
+for independent current and historical pins, exact ceilings, one-short
+rollback and replay.
+
+Maths compared the endpoint-only patch on 7d9dbbe2 (binary Git diff
+SHA-256 `a88c704af387977342ab378d8f52f88f69600087d2d3d0d16b084204f8797006`).
+For measured holder counts 2, 3, 4, 8, 16, 32 and 64, the public session
+charged 36n + 860 for restatement and 38n + 984 for redirection. At 64
+the charges were 3,164 and 3,416, down from 7,876 and 8,190.
+The two session peaks reached 341 and 342 held values. All 16 funded
+cases retained the expected pins and current values and replayed exactly.
+All 16 still refused atomically at 602. No caller limit changed.
+These counts measure the stated panel only. Neither elapsed work nor all
+physical traversals can be inferred from them. DB-74 and DB-75 remain open.

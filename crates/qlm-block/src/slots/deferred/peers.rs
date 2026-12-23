@@ -35,15 +35,15 @@ pub(super) enum Role<'a> {
     Covering(Option<&'a mut Coverage>),
 }
 
-pub(super) struct Scan<'a> {
-    pub g: &'a Graph,
+pub(super) struct Scan<'g, 'a> {
+    pub g: &'g Graph,
     pub limits: crate::compose::StepLimits,
     pub costs: &'a mut crate::compose::StepCosts,
     pub cancel: &'a dyn Fn() -> bool,
     pub retained: u64,
 }
 
-impl Scan<'_> {
+impl<'g> Scan<'g, '_> {
     pub(super) fn pay(&mut self, keep: bool, extra: u64) -> Result<(), Error> {
         if !keep && (self.cancel)() {
             return Err(Error::Cancelled);
@@ -62,7 +62,15 @@ impl Scan<'_> {
     }
 
     pub(super) fn current(&mut self, owner: NodeId) -> Result<Referred, Error> {
-        recorded(self.g, owner, &mut |nodes_read, extra| {
+        self.resolve(owner, &mut None)
+    }
+
+    pub(super) fn resolve(
+        &mut self,
+        owner: NodeId,
+        prior: &mut Option<identity::reference::ValidEndpoint<'g>>,
+    ) -> Result<Referred, Error> {
+        recorded(self.g, owner, prior, &mut |nodes_read, extra| {
             if (self.cancel)() {
                 return Err(EligibilityError::Cancelled);
             }
