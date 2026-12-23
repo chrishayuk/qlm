@@ -664,6 +664,45 @@ fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() 
 }
 
 #[test]
+fn a_detached_identity_blocks_older_namesakes_in_focus_and_exclusion() {
+    use crate::effects::state::names::STATE_OF;
+    use crate::slots::support::read_scope;
+    let (mut g, [_, _, _, older, _]) = graph(32);
+    let latest = g.add_node(NodeKind::Entity, prov()).unwrap();
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
+    g.set_attr(older, label, qlm_alu::Value::int(1)).unwrap();
+    g.set_attr(latest, label, qlm_alu::Value::int(2)).unwrap();
+    let old = g.token_nodes()[0];
+    g.add(1);
+    let current = g.token_nodes()[1];
+    let order = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    g.add_edge(old, order, current, 1.).unwrap();
+    let bind = |t, e| set(t, &[(Place::Node(e), 1., IdentityReason::Asserted)]);
+    apply_writes(&mut g, None, &[bind(old, older), bind(current, latest)]).unwrap();
+    let check = |g: &Graph, expected: &[NodeId]| {
+        let scope = read_scope(g, &[1], &[1], 1).unwrap();
+        assert_eq!(scope.assignments[0].starts, expected);
+        assert_eq!(scope.exclude, expected);
+    };
+    check(&g, &[latest]);
+    let id = g.types.get(IDENTITY).unwrap();
+    let head = revision(&g, current).unwrap().unwrap();
+    let owner = g.types.get(STATE_OF).unwrap();
+    let mut missing_owner = g.clone();
+    assert_eq!(missing_owner.remove_edges(head, owner).unwrap(), 1);
+    assert!(read_scope(&missing_owner, &[1], &[], 1).is_err());
+    assert!(read_scope(&missing_owner, &[], &[1], 1).is_err());
+    assert_eq!(g.remove_edges(current, id).unwrap(), 1);
+    check(&g, &[]);
+    g.add_edge(current, id, head, 1.).unwrap();
+    check(&g, &[latest]);
+    // LI-1a negative control. With both directions gone, the Token is
+    // indistinguishable from surface text that was never identified.
+    missing_owner.remove_edges(current, id).unwrap();
+    check(&missing_owner, &[older]);
+}
+
+#[test]
 fn revisions_are_readable_only_under_their_own_mentions() {
     use crate::cycle::selection::{is_eligible, EligibilityError};
     use crate::effects::state::names::{STATE_OF, VERSION_OF};

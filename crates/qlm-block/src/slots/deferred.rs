@@ -336,7 +336,9 @@ pub(crate) fn resume(
     .first()
     .copied()
     .ok_or(Error::Incomplete)?;
-    for n in requests {
+    let mut covered = peers::Coverage::default();
+    let mut remaining = requests.into_iter();
+    while let Some(n) = remaining.next() {
         if cancel() {
             return Err(Error::Cancelled);
         }
@@ -345,7 +347,7 @@ pub(crate) fn resume(
             limits,
             costs,
             cancel,
-            retained: held,
+            retained: held + covered.held(),
         };
         let (b, previous) = inspect(g, n, |_| None, |_, _| {}, |keep| scan.pay(keep, 0))?
             .ok_or(Error::Incomplete)?;
@@ -360,9 +362,17 @@ pub(crate) fn resume(
         let from = Place::Node(n);
         let check = edge(from.clone(), CHECK, Place::Node(rev));
         use super::referents::Referred;
-        let (holder, target) = match (scan.current(b.holder)?, scan.current(b.target)?) {
+        let resolved = scan.current(b.holder)?;
+        // The earlier scan validated this exact target and its sole
+        // covering writer on the unchanged graph. A different holder,
+        // observation or target must still go through ordinary planning.
+        if b.target == mention && b.holder != mention && covered.covers(&b, &resolved) {
+            continue;
+        }
+        let (holder, target) = match (resolved, scan.current(b.target)?) {
             (Referred::One(Place::Node(h)), Referred::One(Place::Node(t))) => (h, t),
             (Referred::Several, _) | (_, Referred::Several) => {
+                covered = peers::Coverage::default();
                 apply_writes(g, None, &[check])?;
                 costs.applications += 1;
                 costs.work += 1;
@@ -373,7 +383,9 @@ pub(crate) fn resume(
         // Never withdraw a successor. Admission at the new endpoint
         // still goes through the ordinary revision and version checks.
         if redirected && previous == Some(holder) {
-            return Err(Error::Revision);
+            // A same-holder notification is inert even if this request
+            // became superseded after the pre-edit incident scan.
+            continue;
         }
         let moved = previous.filter(|old| !redirected && *old != holder);
         let at = |new| BindingWrite {
@@ -437,7 +449,13 @@ pub(crate) fn resume(
             Err(Error::Revision) if previous.is_none() => {
                 // A restated, shadowed mention remains a distinct
                 // request. Never overwrite a later observation.
-                match scan.same_observation(&b, holder, peers::Role::Covering)? {
+                covered = peers::Coverage::default();
+                let share = b.target == mention && b.holder != mention && remaining.len() > 0;
+                match scan.same_observation(
+                    &b,
+                    holder,
+                    peers::Role::Covering(share.then_some(&mut covered)),
+                )? {
                     Some((_, None)) => writes.push(check),
                     // The covering write has a successor. A notification
                     // about its old holder must leave both requests inert.
@@ -454,6 +472,7 @@ pub(crate) fn resume(
         if cancel() {
             return Err(Error::Cancelled);
         }
+        covered = peers::Coverage::default();
         apply_writes(g, None, &writes)?;
         costs.applications += 1 + effects;
         costs.work += 1 + effects;

@@ -447,10 +447,20 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             self.document().graph().token_nodes().len(),
         );
         let at = super::slot_edit::clock(&self.document().graph()).map_err(GraphEditError::Slot)?;
-        let mut limits = self.position_limits(0, 0);
         let mut costs = self.step_costs();
-        limits.max_nodes_read = limits.max_nodes_read.saturating_add(costs.nodes_read_bound);
-        let charge = |c: &mut super::StepCosts, held| {
+        // Only mention edits use the cumulative read ceiling. Reject an
+        // unrepresentable ceiling before entering the graph transaction.
+        let limits = || {
+            let mut limits = self
+                .position_limits(0, 0)
+                .map_err(|_| Mention(MentionEditError::Budget))?;
+            limits.max_nodes_read = limits
+                .max_nodes_read
+                .checked_add(self.step_costs().nodes_read_bound)
+                .ok_or(Mention(MentionEditError::Budget))?;
+            Ok::<_, GraphEditError>(limits)
+        };
+        let charge = |limits, c: &mut super::StepCosts, held| {
             if !c.reserve_within(
                 limits,
                 crate::cycle::Physical {
@@ -465,21 +475,25 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         match edit {
             GraphEditRequest::TokenSet { node, token } => return self.apply_token_set(node, token),
             GraphEditRequest::MentionValue { mention, value } => {
+                let limits = limits()?;
                 self.edit_graph(|g| {
-                    set_value_charged(g, mention, value, &mut |held| charge(&mut costs, held))
-                        .map_err(Mention)
+                    set_value_charged(g, mention, value, &mut |held| {
+                        charge(limits, &mut costs, held)
+                    })
+                    .map_err(Mention)
                 })?;
                 self.record_costs(costs);
                 Ok(())
             }
             GraphEditRequest::MentionRepoint { mention, to } => {
+                let limits = limits()?;
                 let max = self.slot_step().map(|step| step.max_versions());
                 // No distribution row is held by an identity edit.
 
                 self.edit_graph(|g| {
                     let Some(max) = max else {
                         return repoint_charged(g, mention, to, &mut |held| {
-                            charge(&mut costs, held)
+                            charge(limits, &mut costs, held)
                         })
                         .map_err(Mention);
                     };
@@ -507,7 +521,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                     )
                     .map_err(refused)?;
                     let edit = repoint_charged(g, mention, to, &mut |held| {
-                        charge(&mut costs, held + requests.len() as u64)
+                        charge(limits, &mut costs, held + requests.len() as u64)
                     })
                     .map_err(Mention)?;
                     let GraphEdit::Repoint { from, .. } = edit else {

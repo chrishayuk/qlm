@@ -392,11 +392,12 @@ a release timing change nor a bound on the entire operation.
 | Transitional | 10 | 9 | B5.4 |
 
 [Guardian's recount of 7dbc9f35](https://github.com/chrishayuk/qlm/issues/322#issuecomment-7971230004)
-accepted B1.7 and B4.3. The reviewed transitional count is still ten.
-B5.4 is a separate proposal on 92174c0d. B4.4 stays open because
+accepted B1.7 and B4.3. The [provisional review of 12f372ef](https://github.com/chrishayuk/qlm/pull/334#issuecomment-7973661794)
+counts nine transitional paths after B5.4. DB-70 covers the remaining
+bare Token id lookup for K. B4.4 stays open because
 `row_newton` still reaches a distinct Newton step inside `descent::run`.
-The public Rust scorer hook and Python `PyScorer` in `cycle.rs` remain
-separate audit items. B4.5 tracks the decoder's damped Newton solve. No credit is claimed for sharing
+The public scorer hook was removed in 7493e987. The Python
+callback audit remains separate. B4.5 tracks the decoder's damped Newton solve. No credit is claimed for sharing
 arithmetic, reducing loop counts, or recording extra witnesses.
 
 ## B1. Decision policies
@@ -768,3 +769,80 @@ graph relation. Keep the strict counts open until the independent audit,
 including causal interventions and frozen checkpoints on the precise
 candidate. The component checks cannot establish compatibility of the
 combined tree.
+
+### Shared target edit admission
+
+DB-74 records the eight typed, atomic refusals from 12f372ef. Relationship
+Research changed the mention shared by the two ticks. Both versions depend
+on that target. Restating the target refreshes the use of 7. Redirecting it
+changes the current class-1 slot of 17 to 9 at tick 3. The historical pins
+remain readable, stale uses lose eligibility and the unrelated class-0
+head and its pins stay unchanged. This differs from a holder correction
+at the earlier tick.
+
+| Holder occurrences at tick 2 | Restate reads | Redirect reads |
+|---:|---:|---:|
+| 1 | 698 | 828 |
+| 2 | 932 | 1060 |
+| 3 | 1176 | 1305 |
+| 4 | 1433 | 1563 |
+
+At a 200-token limit the per-edit read ceiling is
+`200 * nodes_per_token + 2`, shared across affected requests. With
+the ordinary coefficients this gives 602 reads and 1,600 held values.
+An edit reserves against the cumulative counter plus one edit's ceiling.
+Arithmetic overflow now refuses before mutation. Held storage is a peak.
+No limit was increased. The independent panel refused all eight at 602,
+with only extra scratch, and just below the required read coefficient.
+All eight succeeded at the first sufficient coefficient and at 9,602.
+All 40 replayed. The separate exact limits also admitted eight and
+refused eight at one read less. These are measured charges for this
+fixture. DB-75 tracks work outside these charges.
+
+For this panel only, the measured restatement cost for n ≥ 2 follows
+`483 + (13n² + 423n)/2` reads, plus `126 + n` for redirection.
+Duplicate endpoint checks on an unchanged graph and repeated covering
+scans overlap. Any sharing must preserve the distinct ordered uses,
+invalidate on writes and charge retained scratch. Standard admission
+and the bound for the whole computation remain open.
+
+Graph::relabel_edge now permits only the in-place toggle of the single
+unqualified Token-to-Form link between active and detached. Retyping
+a dependency or forging one via this API is refused. This narrows the
+public Rust mutation contract. The graph still exposes other low-level
+construction methods. The protected occurrence projection remains a cache.
+
+The proposed change shares a single ordered scan across shadowed requests
+that precede one superseded writer. It keeps the ids of eligible preceding
+requests in the scan's scratch allowance. Each request still decodes its
+own roles, checks its own status and resolves its own holder. The proof
+requires the same target mention, class, end, tick and resolved holder,
+and a different holder mention from the writer. A second writer disables
+sharing. Every graph write discards the proof, including a pending check.
+This removes repeated validation only on the unchanged graph. On the
+four-holder development case, independent preliminary checks report
+1,036 and 1,170 reads, down from 1,433 and 1,563. Both exceed 602.
+Timing and the 64-holder scaling panel require a release build.
+
+### Causal follow-ups for the provisional review
+
+The removal rows in GRAPH-DEPENDENCE-001 now require a lower target for
+identity, slot, joint and full removal. A refusal fails the test. The
+holder-only alternative preserves every log probability. The new-only
+alternative raises the first and third target probabilities and lowers
+the second. Replacing the second parent lowers the target. These are
+regression expectations from the existing open fixtures. The population
+and model inputs have not changed. Report fields for expectations and
+direction accuracy change. The separate frozen verify-arms run still
+needs its external checkpoint and observations.
+
+The new LI-1a fixture uses an asserted identity and a different, unique
+Entity labelled with the same word as the mention. Before the correction,
+deleting the mention head changed the predicted slot value from 4 to 3.
+A retained state_of link to the identity revision now blocks both a
+namesake and an older mention from taking over the focus. The read loses
+support, while a direct Entity path still reaches 3. A sham preserves
+the row and restoring the head restores the original offer. This is a
+raw graph fault control. It does not establish the result for simultaneous
+loss of every trace of the previous identity, nor does it remove explicit
+word-keyed queries. DB-75 includes the remaining traversal cost.

@@ -199,12 +199,15 @@ fn ownership_history_and_family_removal() {
                     witness: json!({"removed":cut,"work":s.step_costs().work}),
                     micros: start.elapsed().as_micros(),
                 };
-                effects.insert(family, compare(&name, &[old], &full, &arm, Expect::Observe));
+                effects.insert(family, compare(&name, &[old], &full, &arm, Expect::Lower));
             }
-            Err(e) => println!(
-                "GD001 {}",
-                json!({"case":name,"scheduled":1,"paired":0,"refused":1,"reason":e,"removed":cut})
-            ),
+            Err(e) => {
+                println!(
+                    "GD001 {}",
+                    json!({"case":name,"scheduled":1,"paired":0,"refused":1,"reason":e,"removed":cut})
+                );
+                panic!("{name} refused instead of scoring the removal: {e}");
+            }
         }
     }
     let joint = effects
@@ -312,14 +315,14 @@ fn coreference_and_alternatives() {
         suffix,
         &open,
         &bound,
-        Expect::Observe,
+        Expect::Equal,
     );
     compare(
         "alternatives/keep-new-only",
         suffix,
         &open,
         &away,
-        Expect::Observe,
+        Expect::Directions(&[false, true, false]),
     );
     compare(
         "coreference/bound-control",

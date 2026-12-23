@@ -16,6 +16,8 @@ pub enum SlotWriteError {
     /// A focus or exclusion requires one directed occurrence sequence.
     Sequence(StateError),
     IdentityRead(crate::cycle::identity::IdentityReadError),
+    /// A failed dependency walk is distinct from an ineligible historical use.
+    Eligibility(crate::cycle::selection::EligibilityError),
     /// Every retained occurrence of `source`'s slot `class` is pinned by a live dependency: none can retire.
     AllVersionsRequired {
         source: NodeId,
@@ -115,6 +117,7 @@ impl std::fmt::Display for SlotWriteError {
             Self::Bound { limit } => write!(f, "slot version bound {limit} exceeded"),
             Self::Revision => f.write_str("expected an increasing exact slot revision"),
             Self::Dependency => f.write_str("invalid slot dependency"),
+            Self::Eligibility(cause) => cause.fmt(f),
             Self::Write(e) => write!(f, "{e}"),
             Self::Transition(s) => f.write_str(s),
         }

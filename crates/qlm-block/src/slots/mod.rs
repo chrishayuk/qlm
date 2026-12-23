@@ -229,7 +229,7 @@ impl<'a> SlotView<'a> {
         let held = self.held(v)?;
         if held.is_some()
             && !crate::cycle::selection::is_eligible(self.g, v)
-                .map_err(|_| SlotWriteError::Dependency)?
+                .map_err(SlotWriteError::Eligibility)?
         {
             if let Some(skipped) = stale {
                 skipped.insert(v);

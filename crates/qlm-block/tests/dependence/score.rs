@@ -21,7 +21,9 @@ pub fn measure(f: impl FnOnce() -> (Vec<Vec<f64>>, Value)) -> Arm {
 pub enum Expect {
     Equal,
     Lower,
-    Observe,
+    /// Every listed target has a strict direction, in position order.
+    /// True means the edit decreases its probability.
+    Directions(&'static [bool]),
 }
 
 pub fn signed_bits(a: f64, b: f64) -> f64 {
@@ -61,6 +63,10 @@ pub fn compare(name: &str, targets: &[u32], full: &Arm, edit: &Arm, expect: Expe
     assert_eq!((full.rows.len(), edit.rows.len()), (n, n));
     let mut changed = 0;
     let mut lower = 0;
+    let mut matched = 0;
+    if let Expect::Directions(directions) = expect {
+        assert_eq!(directions.len(), n, "{name}");
+    }
     let mut terms = vec![];
     let mut delta = 0.;
     let mut loss = [0., 0.];
@@ -77,6 +83,13 @@ pub fn compare(name: &str, targets: &[u32], full: &Arm, edit: &Arm, expect: Expe
         let moved = a.iter().zip(b).any(|(x, y)| x.to_bits() != y.to_bits());
         changed += usize::from(moved);
         lower += usize::from(a[t] > b[t]);
+        if let Expect::Directions(directions) = expect {
+            matched += usize::from(if directions[i] {
+                a[t] > b[t]
+            } else {
+                a[t] < b[t]
+            });
+        }
         delta += signed_bits(a[t], b[t]);
         terms.push(json!({"target":t,"changed":moved,"bits":bits(signed_bits(a[t],b[t]))}));
     }
@@ -101,10 +114,11 @@ pub fn compare(name: &str, targets: &[u32], full: &Arm, edit: &Arm, expect: Expe
             "permutation_scope":name.starts_with("ids/").then_some("detached-slot-fixed-token-order"),
             "cross_entropy":loss.map(|l|bits(l/count)),
             "top1_accuracy":correct.map(|c|c as f64/count),
-            "direction_accuracy":match expect {Expect::Lower=>Some(lower as f64/count),_=>None},
+            "direction_accuracy":match expect {Expect::Lower=>Some(lower as f64/count),Expect::Directions(_)=>Some(matched as f64/count),Expect::Equal=>None},
             "target_decreased":lower,
             "expected":match expect {
-                Expect::Equal=>"equal",Expect::Lower=>"decrease",Expect::Observe=>"unscored"
+                Expect::Equal=>json!("equal"),Expect::Lower=>json!("decrease"),
+                Expect::Directions(ds)=>json!(ds.iter().map(|&d|if d {"decrease"} else {"increase"}).collect::<Vec<_>>())
             },
             "positions":terms, "elapsed_us":[full.micros,edit.micros],
             "witnesses":[full.witness,edit.witness]
@@ -113,7 +127,7 @@ pub fn compare(name: &str, targets: &[u32], full: &Arm, edit: &Arm, expect: Expe
     match expect {
         Expect::Equal => assert_eq!(changed, 0, "{name}"),
         Expect::Lower => assert_eq!(lower, n, "{name}"),
-        Expect::Observe => {}
+        Expect::Directions(_) => assert_eq!(matched, n, "{name}"),
     }
     delta / count
 }

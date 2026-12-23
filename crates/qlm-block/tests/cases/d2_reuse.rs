@@ -537,6 +537,6 @@ fn graph_dependence_001_reuse() {
         &[id("3")],
         &run(false),
         &run(true),
-        Expect::Observe,
+        Expect::Directions(&[true]),
     );
 }

@@ -383,3 +383,20 @@ fn the_slot_head_is_always_the_derived_current_version() {
         }
     }
 }
+
+#[test]
+fn a_cyclic_dependency_is_preserved_as_the_cause_of_a_failed_current_read() {
+    use qlm_block::cycle::selection::{names::DERIVED_FROM, EligibilityError};
+    let mut g = fixture(slots::VERSION_EDGES + 1);
+    commit_binding(&mut g, fact(4, 2, 1), 3).unwrap();
+    let v = SlotView::of(&g).version_at(4, 0, 1).unwrap().unwrap();
+    let rel = g.types.id(DERIVED_FROM);
+    g.add_edge(v, rel, v, 1.).unwrap();
+    let before = g.mutation_revision();
+    let view = SlotView::of(&g);
+    assert!(
+        matches!(view.slots(3), Err(SlotWriteError::Eligibility(EligibilityError::Cycle{node})) if node==v)
+    );
+    assert_eq!(view.version_at(4, 0, 1).unwrap(), Some(v));
+    assert_eq!(g.mutation_revision(), before);
+}

@@ -34,7 +34,7 @@ pub const SUPPORT_VIA: &str = "slots.support.via";
 /// A focus word's referents.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum FocusSet {
-    /// No Entity carries the word: nothing to read.
+    /// No Entity carries the word, or the addressed mention lost its head.
     Absent,
     /// Its mention waits for its identity: it offers nothing.
     Waiting,
@@ -103,9 +103,22 @@ pub(crate) fn focus_set(
             // A slot requires Entity assignments. A non-Entity alternative
             // cannot be discarded or replaced by an earlier namesake.
             Resolution::Identified(_) => return Ok(FocusSet::Waiting),
-            // An unexamined token has no identity claim (e.g. ordinary
-            // surface text), so it does not supersede an examined mention.
-            Resolution::Unexamined => continue,
+            Resolution::Unexamined => {
+                // A detached head can leave a revision owned by this
+                // Token. It is no longer addressable. Neither an older
+                // namesake nor a unique label can supply its referent.
+                // Ordinary surface text has no such revision.
+                use super::versions::{relation, RelationKey};
+                use crate::cycle::selection::names::IDENTITY;
+                use crate::effects::state::names::STATE_OF;
+                if let (Some(of), Some(id)) = (g.types.get(STATE_OF), g.types.get(IDENTITY)) {
+                    if g.incoming_sources(t, of)
+                        .any(|v| relation(g, v) == Ok(RelationKey(id)))
+                    {
+                        return Ok(FocusSet::Absent);
+                    }
+                }
+            }
         }
     }
     match crate::cycle::construct::labelled(g, word).as_slice() {

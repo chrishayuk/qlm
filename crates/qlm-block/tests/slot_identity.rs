@@ -117,3 +117,82 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
         3
     );
 }
+
+/// LI-1a. Mention 1 resolves to Entity 2, while the only Entity labelled
+/// 1 holds a different value. Losing the mention head must not transfer
+/// demand to the namesake. A raw graph edit models a damaged link.
+#[test]
+fn removing_the_only_identity_never_reads_the_namesakes_value() {
+    use qlm_block::cycle::{
+        apply_writes,
+        identity::{revision, IdentityReason},
+        GraphWrite, Place,
+    };
+    let cfg = SlotConfig {
+        slot_of: vec![0; 8],
+        value: vec![true; 8],
+        addressable: vec![true; 8],
+        recency: 0.5,
+        rho: 0.,
+        carry: false,
+        consume: false,
+    };
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 16,
+        max_edges: 40,
+        max_dense_values: 0,
+    });
+    qlm_block::slots::declare_relations(&mut g, &[qlm_block::slots::Declared::SlotClasses(1)]);
+    g.add(1);
+    let mention = g.token_nodes()[0];
+    let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
+    for w in 1..=4 {
+        let n = g
+            .add_node(
+                NodeKind::Entity,
+                Provenance {
+                    mode: Mode::Supplied,
+                    by: None,
+                    op: "supplied".into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(n, w);
+        g.set_attr(n, label, qlm_alu::Value::int(w as i64)).unwrap();
+    }
+    bind(&mut g, 1, 0, 3, 1);
+    bind(&mut g, 2, 0, 4, 1);
+    let read = |g: &Graph| SlotView::of(g).weights(&[1], &cfg, &[], 1);
+    assert_eq!(read(&g), [(3, 1.)]); // unexamined lexical control
+    apply_writes(
+        &mut g,
+        None,
+        &[GraphWrite::Identity {
+            mention: Place::Node(mention),
+            candidates: vec![(Place::Node(2), 1., IdentityReason::Asserted)],
+        }],
+    )
+    .unwrap();
+    let head = revision(&g, mention).unwrap().unwrap();
+    let rel = g.types.get("identity").unwrap();
+    assert_eq!(read(&g), [(4, 1.)]);
+    let mut sham = g.clone();
+    let unrelated = sham.types.id("control");
+    sham.add_edge(mention, unrelated, 1, 1.).unwrap();
+    assert_eq!(sham.remove_edges(mention, unrelated).unwrap(), 1);
+    assert_eq!(read(&sham), read(&g));
+    assert_eq!(g.remove_edges(mention, rel).unwrap(), 1);
+    assert_eq!(SlotView::of(&g).candidates(1), [1]);
+    assert_eq!(
+        SlotView::of(&g).paths_from(1, &cfg, &[], 1).unwrap()[0].destination(),
+        3
+    );
+    let lost = read(&g);
+    assert!(
+        lost.is_empty(),
+        "namesake supplied an unrelated value: {lost:?}"
+    );
+    g.add_edge(mention, rel, head, 1.).unwrap();
+    assert_eq!(read(&g), [(4, 1.)]);
+}

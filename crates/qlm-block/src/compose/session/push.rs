@@ -114,7 +114,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// This probe charges nothing. Settlement admits the live graph.
     fn check_graph_settlement(&self) -> Result<(), String> {
         let g = self.doc.graph();
-        let limits = self.position_limits(0, self.base.model().v1() as u64);
+        let limits = self.position_limits(0, self.base.model().v1() as u64)?;
         let mut probe = self.step_costs();
         for step in &self.order[..self.below] {
             if !step.rows && crate::compose::steps::settles(step) {
@@ -221,7 +221,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             if needs_rows {
                 let rows = self.pending_rows();
                 let limits =
-                    self.position_limits(rows.iter().map(|r| r.1.len() as u64).sum(), width);
+                    self.position_limits(rows.iter().map(|r| r.1.len() as u64).sum(), width)?;
                 let steps: Vec<&PlacedStep> = self.order.iter().filter(with_rows).collect();
                 settled = crate::compose::steps::settle(
                     &mut self.doc.graph_mut(),
@@ -232,7 +232,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     (limits, &mut costs),
                 )?;
             }
-            let limits = self.position_limits(0, width);
+            let limits = self.position_limits(0, width)?;
             for step in self.order[..self.below].iter().filter(|s| !s.rows) {
                 if crate::compose::steps::settles(step) {
                     settled.extend(crate::compose::steps::settle(
