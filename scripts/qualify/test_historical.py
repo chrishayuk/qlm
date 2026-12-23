@@ -20,3 +20,16 @@ class Historical(unittest.TestCase):
                     self.assertTrue(runner.REQUIRED[suite][1](record))
             other = runner.check("optional", "parity", "never run", after_fail="missing")
             self.assertEqual(other["status"], "skip")
+
+    def test_requires_complete_output_even_on_successful_exit(self):
+        with patch.multiple(runner, RECORDS=[], RAN={}, LOGS="."), patch.object(runner, "sh") as shell:
+            for output, expected in [
+                ("ok one check\n", "fail"),
+                ("SKIP held-out\nPASS 0 failures\n", "fail"),
+                ("PASS 0 failures\n", "pass"),
+                ("ok one check\nall checks passed\n", "pass"),
+            ]:
+                shell.return_value = (0, output, 0.0)
+                record = runner.check("parity-arch: test_compute.py", "parity", output,
+                                      parse=runner.parse_suite)
+                self.assertEqual(record["status"], expected)

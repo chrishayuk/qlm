@@ -63,7 +63,7 @@ parity-arch: build  ## the ported ARCH mechanisms against q-lm-arch (tables, fix
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_slot_state.py "$(QLM_SLOT_CHECKPOINTS)"
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_spell.py "$(QLM_SPELL_CHECKPOINT)"
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose.py
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" $(PY) python/tests/test_compute.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" QLM_SECTIONS="$(SECTIONS_OUT)" $(PY) python/tests/test_compute.py
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- QLM_NR7_NATIVE="$(QLM_NR7_NATIVE)" $(PY) python/tests/test_compose_nr7.py
 
 SECTIONS_OUT ?= $(SECTION_FIXTURES)/ov-st-mix4em

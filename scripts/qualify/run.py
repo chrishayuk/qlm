@@ -15,7 +15,7 @@ with a stated reason (its data is missing, or a check it needs failed); nothing 
 
 `qualified` in the summary is:
 - true only if no check fails, every flag is waived, and every REQUIRED stage (cargo fmt, clippy and tests; the
-  Makefile's test-py commands; parity-checkpoint; the checkpoint sub-checks other than published:*; determinism) ran
+  Makefile's test-py commands, historical section, slot, spelling and numeric suites, parity-checkpoint, the checkpoint sub-checks other than published:*; determinism) ran
   and passed: a required stage that was skipped (missing data, a failed build) or did not run gives false;
 - "partial" when that holds for everything that ran but the user excluded a required stage's group (--only/--skip);
 - false otherwise. Exit 1 when it is false.
@@ -193,14 +193,15 @@ def tail(text, n=15):
 def check(name, group, cmd, env=None, cwd=ROOT, timeout=SUITE_TIMEOUT, parse=None, needs=None, after_fail=None):
     """One check: skipped with the missing paths if `needs` are missing, else run; pass iff exit 0 (and `parse`,
     given the output, may return numbers and a status override)."""
-    unavailable = "fail" if group == "parity" and any(s in name for s in HISTORICAL) else "skip"
+    historical = group == "parity" and any(s in name for s in HISTORICAL)
+    unavailable = "fail" if historical else "skip"
     if needs:
         miss = missing(needs)
         if miss:
             return add(name, group, cmd, unavailable, reason="missing data: " + ", ".join(miss))
     if after_fail:
         return add(name, group, cmd, unavailable, reason=after_fail)
-    key = (cmd, cwd, tuple(sorted((env or {}).items())))
+    key = (cmd, cwd, tuple(sorted((env or {}).items())), historical)
     if key in RAN:
         prev = RAN[key]
         return add(name, group, cmd, prev["status"], 0.0, prev["numbers"],
@@ -212,6 +213,11 @@ def check(name, group, cmd, env=None, cwd=ROOT, timeout=SUITE_TIMEOUT, parse=Non
         numbers, override = parse(out)
         if override:
             status, reason = override
+    if historical and status == "pass":
+        if numbers.get("internal_skips"):
+            status, reason = "fail", "a required historical check was skipped"
+        elif not re.search(r"^(?:PASS 0 failures|all checks passed)\s*$", out, re.M):
+            status, reason = "fail", "missing final historical parity verdict"
     if status == "fail" and reason is None:
         reason = f"exit {code}" + (" (timeout)" if code == 124 else "") + "; last lines:\n" + tail(out)
     rec = add(name, group, cmd, status, dt, numbers, reason, log)
@@ -378,6 +384,8 @@ def g_parity_and_suites(built):
                     reason = reason or "numeric probe requires verified Rust nr7-em fixtures"
             if "test_slot_state.py" in suites:
                 needs.extend((slots, os.path.join(k, "manifest.json")) for k in ("learned_em", "learned_consume"))
+            if "test_compute.py" in suites:
+                needs.append((sections, "ov-st-mix4em/manifest.json"))
             if "test_spell.py" in suites:
                 needs.append((spell, "manifest.json"))
             if {"test_compute.py", "test_compose_nr7.py", "test_compose_checkpoint.py"}.intersection(suites):
@@ -388,8 +396,6 @@ def g_parity_and_suites(built):
                     reason = reason or "no verified Rust nr7-em parity fixtures"
             r = check(name, "python" if target.startswith("test-py") else "parity", c, env=env, needs=needs,
                       after_fail=reason, parse=parse_suite)
-            if set(suites).intersection(HISTORICAL) and r["status"] == "skip":
-                r["status"] = "fail"
             if target == "parity-checkpoint" and r["status"] == "pass" and r["numbers"].get("failures") != 0:
                 r["status"], r["reason"] = "fail", "no 'PASS 0 failures' verdict"
     # every other suite under python/tests, run directly

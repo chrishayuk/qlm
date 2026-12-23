@@ -1,6 +1,7 @@
 """Compare native nr7-em responses with the research backend.
 
 QLM_NR7_NATIVE points to the frozen template-bearing checkpoint.
+QLM_SECTIONS points to the ov-st-mix4em fixture from make sections.
 Separate diagnostics compare gates, quantity states, derivations and
 status calculations. None of their outputs enter the composition.
 
@@ -15,7 +16,7 @@ Checks: at every position the full next-token distribution (max |diff|, identica
 frames, records and P(value) at every read; the gates on every table key; greedy answers;
 timings (medians; the machine is shared, so they are noisy) and table memory.
 
-    QLM_ARCH=../esoteric/q-lm-arch QEXP_LOG=- python python/tests/test_compute.py [--n-num 50 --n-arith 30 --n-yn 30]
+    Run make sections-nr7, make sections and make parity-arch with ARCH set.
 """
 import argparse, hashlib, json, math, os, random, statistics, sys, time
 from fractions import Fraction
@@ -117,6 +118,29 @@ if native.id != "d6a69d3d9467c992fb83962a77631a0d11ec16382ee350483e1370964455cd4
     raise ValueError("expected the Rust nr7 native parity fixture")
 
 
+lower = qlm.load(os.environ["QLM_SECTIONS"])
+if lower.id != "78009ed99a4f1a9951c78245978e118b6f279cb0db74b7046bfc0aa3bd2b5882":
+    raise ValueError("expected the Rust ov-st-mix4em parity fixture")
+
+
+class SameInput:
+    """Isolate the archived numeric computation with Rust's lower rows.
+
+    The independent reference owns its own continuation and mixture.
+    Its Boolean status still observes the research session's slot state.
+    Nothing from the reference enters the Rust prediction.
+    """
+    def __init__(self, research):
+        self.inner = research.inner
+        self.session = lower.composition.session(lower.engine, 4096)
+
+    def next_log_probs(self):
+        return self.session.next_log_probs()
+
+    def push_unscored(self, t):
+        self.session.push_unscored(int(t))
+
+
 class Engine:
     """Composed Rust predictions with independent diagnostics."""
 
@@ -178,16 +202,21 @@ class Engine:
         self._pn = (len(self.words), out)
         return out
 
+    def continuing(self):
+        if not self.words or self.words[-1] != "-" or self.cur is not None:
+            return False
+        graph = self.s.graph()
+        return bool(graph.attr(graph.nodes_of("token")[-1], "numeric.continues"))
+
     def read(self):
+        if self.cur is not None or self.continuing():
+            return 0.0, None
         if self._read is not None and self._read[0] == len(self.words):
             return self._read[1]
-        if self.cur is not None:
-            r = (0.0, None)
-        else:
-            k = self.key()
-            t0 = time.perf_counter(); lam = num_gate.lam(num_key(k)); T["gate_rust"].append(time.perf_counter() - t0)
-            t0 = time.perf_counter(); be.lam(k); T["gate_py"].append(time.perf_counter() - t0)
-            r = (lam, self.pnum() if lam >= be.min_lam else None)
+        k = self.key()
+        t0 = time.perf_counter(); lam = num_gate.lam(num_key(k)); T["gate_rust"].append(time.perf_counter() - t0)
+        t0 = time.perf_counter(); be.lam(k); T["gate_py"].append(time.perf_counter() - t0)
+        r = (lam, self.pnum() if lam >= be.min_lam else None)
         self._read = (len(self.words), r)
         return r
 
@@ -266,18 +295,29 @@ def run(name, docs):
     # standalone test supplied the reference's own spelling rows to Rust.
     # The composed checkpoint now computes those rows with its f32 copy key.
     worst, worst_spell, nspell, support_diff, pos = 0.0, 0.0, 0, 0, 0
+    matched, continuations = 0.0, 0
     rows = hashlib.sha256()
     t_ref, t_eng = [], []
     for lines in docs:
         x = ids(lines)
         r, e = be.session(4096), Engine(4096)
+        isolated = be.session(4096)
+        isolated.inner = SameInput(r.inner)
         for t in x:
             # the backend's distribution (first call: its full cost; a repeat call costs t_w, the part the backend
             # does not cache), then the read: the reference's read work is its call less t_w (it asks the backend again)
             t0 = time.perf_counter(); r.inner.next_log_probs(); t_in = time.perf_counter() - t0
             t0 = time.perf_counter(); r.inner.next_log_probs(); t_w = time.perf_counter() - t0
             t0 = time.perf_counter(); a = np.asarray(r.next_log_probs()); T["read_py_step"].append(time.perf_counter() - t0 - t_w)
+            if e.continuing() != (isolated.cont is not None):
+                raise AssertionError(f"{name} position {pos}: sign continuation disagrees")
+            continuations += int(isolated.cont is not None)
+            isolated_row = np.asarray(isolated.next_log_probs())
             b = e.next_log_probs()
+            if not np.allclose(isolated_row, b, atol=1e-9, rtol=0):
+                raise AssertionError(f"{name} position {pos}: numeric parity on identical input failed")
+            finite = np.isfinite(isolated_row)
+            matched = max(matched, float(np.max(np.abs(isolated_row[finite] - b[finite]))))
             t_ref.append(t_in + T["read_py_step"][-1])
             t_eng.append(T["native_step"][-1])
             fa, fb = np.isfinite(a), np.isfinite(b)
@@ -289,6 +329,7 @@ def run(name, docs):
                 nspell += 1
             else:
                 worst = max(worst, diff)
+            isolated.push_unscored(t)
             r.push_unscored(t); e.push_unscored(t)
             pos += 1
     agree = correct = 0
@@ -309,6 +350,9 @@ def run(name, docs):
             outs.append(g)
         agree += outs[0] == outs[1]
         correct += be.decode([t for t in outs[1] if t != be.END]).strip() == lines[-1].split(":", 1)[1].strip()
+    if name == "arithmetic" and args.seed == 7121 and args.n_arith == 30:
+        check(continuations == 7, "the fixed arithmetic panel exercised all seven sign continuations")
+    check(matched < 1e-9, f"{name}: numeric layer, all positions including spelling, max |diff| {matched:.2e}, {continuations} continuations")
     check(support_diff == 0 and worst < 1e-9 and worst_spell < 1e-4,
           f"{name}: {len(docs)} documents, {pos:,} positions: max |diff| word {worst:.1e}, "
           f"spelling {worst_spell:.1e} at {nspell} positions, support differences {support_diff}")
@@ -316,7 +360,7 @@ def run(name, docs):
     check(agree == len(docs), f"{name}: greedy answers identical {agree}/{len(docs)} (engine correct {correct}/{len(docs)})")
     report[name] = {"docs": len(docs), "positions": pos, "max_abs_diff": max(worst, worst_spell), "support_diff": support_diff,
                     "word_max_abs_diff": worst, "spelling_max_abs_diff": worst_spell, "spelling_positions": nspell,
-                    "native_rows_sha256": rows.hexdigest(),
+                    "native_rows_sha256": rows.hexdigest(), "matched_input_max": matched, "continuations": continuations,
                     "greedy_identical": agree, "greedy_correct": correct,
                     "step_ms_median": [1e3 * statistics.median(t_ref), 1e3 * statistics.median(t_eng)]}
 
