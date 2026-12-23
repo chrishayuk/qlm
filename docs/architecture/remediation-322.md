@@ -621,6 +621,30 @@ both limits. Change one completed Token's symbols and require a directional
 copy change and exact restoration. See [caller migration](../SECTIONS.md#standalone-spelling).
 Standalone spelling, slot and value sessions all keep B5.8 and DB-6 open. No count change.
 
+### Standalone end-of-word refusal (DB-6)
+
+**Open until integrated and independently checked.** At `49e0dccb`
+(runtime unchanged at `5ce61619`) a failed standalone word completion
+can discard the unfinished word. With insufficient dense storage the
+document also appends a Token without the spelling rows. This requires
+lowering the private graph budget after SPELL. The supported interface
+cannot change this budget mid-word. Its caller-supplied extended ID cap
+already refuses before mutation.
+
+Engine checks the existing document cursor, pending region stack,
+sequence edge and settled rows before releasing either the word or
+its optional query. Only retained dense values count against the root
+after discard. No history copy or additional log is used.
+
+The exit test `standalone_eow_refusal_preserves_the_word_and_retries_exactly`
+injects an exhausted edge budget or one missing dense value, with and
+without a prior query. Two refusals must preserve the graph, mutation
+revision, pending handles and remaining IDs. Restore the budget and
+require the same return, graph, remembered words and next row as an
+uninterrupted session. Also keep the public ID cap and checkpoint
+word limit controls in `tests/spell.rs`. B5.8 still requires one shared
+document and replayable reads through the ordinary cycle.
+
 ### B5.4 removal of the live single-word parse
 
 At `dfa63ca2`, E3 called `NumericStep::is_number` on the last string

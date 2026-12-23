@@ -619,3 +619,50 @@ fn entity_count_tracks_only_retained_entities_across_nested_scopes() {
     g.discard_region(&noise).unwrap();
     check(&g, 2);
 }
+
+#[test]
+fn append_reserves_only_surviving_rows_and_requires_the_whole_stack_in_order() {
+    let (mut g, e, _) = document();
+    let limits = StateBudgets {
+        max_dense_values: 4,
+        ..budgets(2, 1)
+    };
+    g.set_state_budgets(limits);
+    g.add(7);
+    let t = g.declare_dense("test", 2).unwrap();
+    g.set_dense(e, t, &[1., 2.]).unwrap();
+    let old = g.open_region(limits).unwrap();
+    g.discard_region(&old).unwrap();
+    let outer = g.open_region(limits).unwrap();
+    let temp = g
+        .add_node(NodeKind::Result, prov(Mode::Observed, "position"))
+        .unwrap();
+    g.set_dense(temp, t, &[1., 2.]).unwrap();
+    let inner = g.open_region(limits).unwrap();
+    let goal = g
+        .add_node(NodeKind::Goal, prov(Mode::Observed, "goal"))
+        .unwrap();
+    g.set_dense(goal, t, &[3., 4.]).unwrap();
+    let before = g.clone();
+    assert_eq!(g.room_for_token_after_discard(&[&inner, &outer], 2), Ok(()));
+    assert_eq!(
+        g.room_for_token_after_discard(&[&inner, &outer], 3),
+        Err(StateError::Budget("max_dense_values"))
+    );
+    for wrong in [[&outer, &inner], [&inner, &old], [&inner, &inner]] {
+        assert!(matches!(
+            g.room_for_token_after_discard(&wrong, 0),
+            Err(StateError::Malformed(_))
+        ));
+    }
+    assert!(matches!(
+        g.room_for_token_after_discard(&[&inner], 0),
+        Err(StateError::Malformed(_))
+    ));
+    assert_eq!(g.mutation_revision(), before.mutation_revision());
+    assert_eq!(g.first_difference(&before, &|_| false), None);
+    g.discard_region(&inner).unwrap();
+    g.discard_region(&outer).unwrap();
+    assert_eq!(g.room_for_token_after_discard(&[], 2), Ok(()));
+    assert_eq!(g.room_for_dense(2), Ok(()));
+}

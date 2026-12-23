@@ -69,7 +69,7 @@ pub use writes::{
     apply_operator_writes as apply_writes, join_scoped, AppliedWrites, GraphWrite, Place,
     WriteRefusal, ENTITY_WORD,
 };
-pub(crate) use writes::{write_occurrence_lists, write_sequence};
+pub(crate) use writes::{token_row_size, write_occurrence_lists, write_sequence};
 
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
