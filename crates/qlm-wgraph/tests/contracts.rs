@@ -1,8 +1,8 @@
 //! Engine contracts that do not need the Python reference (see python/tests for parity).
 
 use qlm_wgraph::{
-    bench_data, count_lift, count_lift_parallel, py_sum, story_probs_many, Features, Graph, Op,
-    Predict, Program, ValueKind,
+    bench_data, count_lift, count_lift_parallel, py_sum, story_probs_many, Features, Graph,
+    LiftTable, Op, Predict, Program, ValueKind,
 };
 
 #[test]
@@ -156,4 +156,50 @@ fn tracing_does_not_change_computation() {
             }
         }
     }
+}
+
+#[test]
+fn all_passes_accumulate_only_for_the_current_prediction() {
+    let ops = [
+        Op::new("w", "w", ValueKind::Word),
+        Op::new("w", "w", ValueKind::Word),
+    ];
+    let first = LiftTable {
+        map: [((0, 1), 3.), ((0, 2), 2.)].into_iter().collect(),
+    };
+    let last = LiftTable {
+        map: [((0, 2), 5.), ((0, 3), 4.)].into_iter().collect(),
+    };
+    let mut g = Graph::new(&ops, vec![first, last], vec![], 3, true, Predict::All);
+    for tok in [1, 2, 3, 0] {
+        g.add(tok);
+    }
+    let prior = [0.25; 4];
+    // run always returns the last pass. The middle node occurs in
+    // both passes and contributes 1 + 4 to its successor, token 3.
+    assert_eq!(g.run(), [(1, 4.), (2, 3.)]);
+    for (mode, mass, denominator) in [
+        (Predict::All, vec![(2, 2.), (3, 5.), (0, 3.)], 11.),
+        (Predict::Final, vec![(3, 4.), (0, 3.)], 8.),
+        (Predict::All, vec![(2, 2.), (3, 5.), (0, 3.)], 11.),
+    ] {
+        g.predict = mode;
+        g.tracing = true;
+        let d = g.dist(&prior);
+        assert_eq!(d.rest, 1. / denominator);
+        assert_eq!(
+            d.explicit.into_iter().collect::<Vec<_>>(),
+            mass.into_iter()
+                .map(|(t, w)| (t, w / denominator + d.rest * 0.25))
+                .collect::<Vec<_>>()
+        );
+        let passes = g.take_trace();
+        assert_eq!(passes.len(), 2);
+        assert_eq!(passes[0].matches, [(0, 2.), (1, 1.)]);
+        assert_eq!(passes[1].matches, [(1, 4.), (2, 3.)]);
+    }
+    g.add(1);
+    let empty = g.dist(&prior);
+    assert_eq!(empty.rest, 1.);
+    assert!(empty.explicit.is_empty());
 }

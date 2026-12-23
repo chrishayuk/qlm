@@ -136,14 +136,16 @@ pub fn derive(
     alu: &Alu,
 ) -> Result<Derivations, String> {
     use super::graph::{derive_on_graph, write_records, QuantityOp, QuantityTypes};
-    use qlm_wgraph::{Graph, NodeKind, Predict, StateBudgets};
+    use qlm_wgraph::{Graph, NodeKind, StateBudgets};
     cfg.check()?;
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
-    g.set_state_budgets(StateBudgets {
-        max_nodes: usize::MAX,
-        max_edges: usize::MAX,
-        max_dense_values: 0,
-    });
+    let mut g = Graph::typed(
+        0,
+        StateBudgets {
+            max_nodes: usize::MAX,
+            max_edges: usize::MAX,
+            max_dense_values: 0,
+        },
+    );
     let t = QuantityTypes::intern(&mut g);
     let records = write_records(state, &mut g, &t).map_err(|x| x.to_string())?;
     let question = crate::cycle::GraphWrite::Node {

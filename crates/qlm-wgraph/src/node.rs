@@ -64,6 +64,14 @@ pub struct Types {
 }
 
 impl Types {
+    pub(crate) fn token_types() -> Self {
+        let mut types = Self::default();
+        for name in crate::basics::ORIGINAL {
+            types.id(name);
+        }
+        types
+    }
+
     pub fn id(&mut self, name: &str) -> TypeId {
         if let Some(&i) = self.ids.get(name) {
             return i;

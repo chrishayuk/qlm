@@ -1,27 +1,14 @@
-//! The working graph of one story: addressing, bounded writes, read-outs and traces.
+//! The working graph of one document. The original statistical passes
+//! and story readouts are isolated in the optional lift program.
 
-use crate::basics::{smoothing, Budgets, NodeId, Token, TypeId, Value, PS_CAP, SS_CAP};
+mod passes;
+pub use passes::{story_probs_many, Dist, PassTrace};
+
+use crate::basics::{Budgets, NodeId, Token, TypeId, Value, PS_CAP, SS_CAP};
 use crate::*;
 use indexmap::IndexMap;
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
-/// A sparse next-token distribution: explicit probabilities, and `rest`, the weight on the
-/// unigram for every token not listed (an explicit entry already includes rest * p_uni).
-#[derive(Clone, Debug, Default)]
-pub struct Dist {
-    pub explicit: IndexMap<Token, f64>,
-    pub rest: f64,
-}
-
-impl Dist {
-    pub fn prob(&self, tok: Token, p_uni: &[f64]) -> f64 {
-        match self.explicit.get(&tok) {
-            Some(p) => *p,
-            None => self.rest * p_uni[tok as usize],
-        }
-    }
-}
 /// The working graph of one story prefix, built token by token.
 #[derive(Clone)]
 pub struct Graph {
@@ -29,11 +16,10 @@ pub struct Graph {
     pub frozen: bool,
     pub predict: Predict,
     pub types: Types,
-    prog: Arc<Program>,
+    passes: Option<passes::Passes>,
     end: Token,
     pub(crate) nodes: Vec<Node>,
     index: Vec<IndexMap<Value, BTreeSet<NodeId>>>, // by TypeId
-    all_addr: IndexMap<NodeId, f64>,
     pub(crate) sent: i64,
     pub(crate) pos: i64,
     t_w: TypeId,
@@ -44,7 +30,6 @@ pub struct Graph {
     pub lookups: u64,
     /// The `Trace` observability level: when set, every pass of `run` records what it did.
     pub tracing: bool,
-    trace: Vec<PassTrace>,
     /// The current position: the last token node (typed nodes never become it).
     pub(crate) current: Option<NodeId>,
     /// The token nodes in order: the addressing window counts tokens, not typed nodes.
@@ -54,59 +39,28 @@ pub struct Graph {
     pub(crate) state: crate::state::State,
 }
 
-/// One pass of one `run`, as computed (the `Trace` level). Recording copies values the
-/// computation already produced; it never changes them.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PassTrace {
-    /// The query node (the current position).
-    pub node: NodeId,
-    /// The pass number (1-based) and its operation.
-    pub pass: usize,
-    pub q: String,
-    pub k: String,
-    pub v: ValueKind,
-    /// The query node's q-features.
-    pub query: Vec<(Value, f64)>,
-    /// Addressed nodes with their scores, in the order kept (score, then node index).
-    pub matches: Vec<(NodeId, f64)>,
-    /// Sum of the kept scores, and the write strength tot / (tot + 1).
-    pub total: f64,
-    pub strength: f64,
-    /// What was read: (addressed node, value read, weight contributed).
-    pub read: Vec<(NodeId, Value, f64)>,
-    /// The written feature on the query node after the write's bounds ("p{pass}").
-    pub written: Vec<(Value, f64)>,
-    /// Earlier nodes revised by the backward write ("p{pass}b"); empty when frozen.
-    pub revised: Vec<NodeId>,
-}
-
 impl Graph {
-    /// `cls[tok]` is the class of a token; tokens at or beyond `cls.len()` have class -1.
-    pub fn new(
-        ops: &[Op],
-        lifts: Vec<LiftTable>,
-        cls: Vec<Value>,
-        end: Token,
-        frozen: bool,
-        predict: Predict,
-    ) -> Self {
-        Graph::from_program(Program::new(ops, lifts, cls, end, frozen, predict))
+    /// An empty working graph with the caller's sentence boundary
+    /// and typed-state budgets. The session limits Token count separately.
+    pub fn typed(end: Token, budgets: StateBudgets) -> Self {
+        let mut g = Self::empty(end, None);
+        g.set_state_budgets(budgets);
+        g
     }
 
-    /// A fresh graph for one story, sharing a program's tables.
-    pub fn from_program(prog: Arc<Program>) -> Self {
-        let types = prog.types.clone();
+    fn empty(end: Token, passes: Option<passes::Passes>) -> Self {
+        let prog = passes.as_ref().map(|p| &p.program);
+        let types = prog.map_or_else(Types::token_types, |p| p.types.clone());
         let (t_w, t_c, t_ps, t_ss) = (0, 1, 2, 3); // ORIGINAL, interned first
         Graph {
-            budgets: prog.budgets,
-            frozen: prog.frozen,
-            predict: prog.predict,
+            budgets: prog.map_or_else(Budgets::default, |p| p.budgets),
+            frozen: prog.is_none_or(|p| p.frozen),
+            predict: prog.map_or(Predict::Final, |p| p.predict),
             types,
-            end: prog.end,
-            prog,
+            end,
+            passes,
             nodes: Vec::new(),
             index: Vec::new(),
-            all_addr: IndexMap::new(),
             sent: 0,
             pos: 0,
             t_w,
@@ -115,7 +69,6 @@ impl Graph {
             t_ss,
             lookups: 0,
             tracing: false,
-            trace: Vec::new(),
             current: None,
             token_nodes: Vec::new(),
             token_revision: 0,
@@ -139,11 +92,11 @@ impl Graph {
     }
 
     fn class_of(&self, tok: Token) -> Value {
-        if tok >= 0 && (tok as usize) < self.prog.cls.len() {
-            self.prog.cls[tok as usize]
-        } else {
-            -1
-        }
+        self.passes
+            .as_ref()
+            .and_then(|passes| passes.program.cls.get(tok as usize))
+            .copied()
+            .unwrap_or(-1)
     }
 
     /// The features of type `t` on node `n` (empty if absent, or if `n` is not in the graph).
@@ -176,13 +129,24 @@ impl Graph {
         self.nodes.get(n).and_then(|node| node.succ)
     }
 
+    /// Tokens and sentence membership belong to the document. A region
+    /// holds only typed nodes and cannot change the previous successor.
+    /// Call this before preparing an append. The session checks capacity.
+    pub fn check_token_scope(&self) -> Result<(), StateError> {
+        if self.state.regions.is_empty() {
+            Ok(())
+        } else {
+            Err(StateError::Malformed(
+                "a token or sentence written while a region is open",
+            ))
+        }
+    }
+
     /// Append the next token as a new node (and record it as the previous node's successor).
-    /// Panics while a region is open (`crate::region`): a region holds typed nodes only.
+    /// Panics while a region is open. Use [`Self::check_token_scope`] before committing.
     pub fn add(&mut self, tok: Token) {
-        assert!(
-            self.state.regions.is_empty(),
-            "a token added while a working-graph region is open"
-        );
+        self.check_token_scope()
+            .expect("a token added while a working-graph region is open");
         if let Some(last) = self.current {
             self.nodes[last].succ = Some(tok);
         }
@@ -426,117 +390,6 @@ impl Graph {
         out
     }
 
-    /// Apply every pass at the current position; return the last pass's addressed nodes.
-    ///
-    /// The passes write the current token node, which lies outside any open region, so while a region is open
-    /// `run` is refused: it writes nothing and returns no nodes (check [`Graph::open_regions`] to tell this
-    /// refusal from a pass that addressed nothing).
-    pub fn run(&mut self) -> Vec<(NodeId, f64)> {
-        if !self.state.regions.is_empty() {
-            return Vec::new();
-        }
-        let Some(qn) = self.current else {
-            return Vec::new();
-        };
-        self.all_addr.clear();
-        let mut addr = Vec::new();
-        let prog = Arc::clone(&self.prog);
-        for p in 0..prog.resolved.len() {
-            let ResolvedOp {
-                q,
-                k,
-                v,
-                out: out_t,
-                back: back_t,
-            } = prog.resolved[p];
-            addr = self.address_rows(qn, q, k, &prog.rows[p], false);
-            let tot = py_sum(addr.iter().map(|x| x.1));
-            let mut pt = self.tracing.then(|| PassTrace {
-                node: qn,
-                pass: p + 1,
-                q: prog.ops[p].q.clone(),
-                k: prog.ops[p].k.clone(),
-                v,
-                query: self.nodes[qn]
-                    .get(q)
-                    .map(|f| f.iter().map(|(&a, &b)| (a, b)).collect())
-                    .unwrap_or_default(),
-                matches: addr.clone(),
-                total: tot,
-                strength: 0.0,
-                read: Vec::new(),
-                written: Vec::new(),
-                revised: Vec::new(),
-            });
-            if tot <= 0.0 {
-                if let Some(pt) = pt {
-                    self.trace.push(pt);
-                }
-                continue;
-            }
-            let strength = tot / (tot + 1.0);
-            if let Some(pt) = pt.as_mut() {
-                pt.strength = strength;
-            }
-            let mut wvals = Features::new();
-            for &(n, s) in &addr {
-                let read: Features = match v {
-                    ValueKind::Word => self.nodes[n].get(self.t_w).cloned().unwrap_or_default(),
-                    ValueKind::Class => self.nodes[n].get(self.t_c).cloned().unwrap_or_default(),
-                    ValueKind::Successor => {
-                        let mut f = Features::new();
-                        f.insert(
-                            self.nodes[n]
-                                .succ
-                                .expect("an addressed node has a successor"),
-                            1.0,
-                        );
-                        f
-                    }
-                };
-                for (x, w) in read {
-                    let c = strength * s / tot * w;
-                    if let Some(pt) = pt.as_mut() {
-                        pt.read.push((n, x, c));
-                    }
-                    *wvals.entry(x).or_insert(0.0) += c;
-                }
-            }
-            self.write_token(qn, out_t, &wvals);
-            if let Some(pt) = pt.as_mut() {
-                pt.written = self.nodes[qn]
-                    .get(out_t)
-                    .map(|f| f.iter().map(|(&a, &b)| (a, b)).collect())
-                    .unwrap_or_default();
-                if !self.frozen {
-                    pt.revised = addr.iter().map(|x| x.0).collect();
-                }
-            }
-            if !self.frozen {
-                let qw = self.nodes[qn].get(self.t_w).cloned().unwrap_or_default();
-                for &(n, s) in &addr {
-                    let back: Features = qw
-                        .iter()
-                        .map(|(&x, &w)| (x, strength * s / tot * w))
-                        .collect();
-                    self.write_token(n, back_t, &back);
-                }
-            }
-            for &(n, s) in &addr {
-                *self.all_addr.entry(n).or_insert(0.0) += s;
-            }
-            if let Some(pt) = pt {
-                self.trace.push(pt);
-            }
-        }
-        addr
-    }
-
-    /// The recorded passes since the last call (empty unless `tracing`).
-    pub fn take_trace(&mut self) -> Vec<PassTrace> {
-        std::mem::take(&mut self.trace)
-    }
-
     /// A counter of changes to existing Token nodes' words (by a feature write of the word type): appending a Token
     /// does not move it. What is derived from the Tokens' words compares
     /// their (node, word) pairs again only when it moved, so a story that was never edited pays nothing.
@@ -551,89 +404,6 @@ impl Graph {
             .and_then(|nd| nd.get(self.t_w))
             .and_then(|f| f.keys().next().copied())
     }
-
-    /// The next-token distribution at the current position (runs every pass once).
-    ///
-    /// Refused while a region is open (see [`Graph::run`]): nothing is written and the result is the empty
-    /// `Dist::default()`, with no mass on any token (`rest` 0), never a distribution.
-    pub fn dist(&mut self, p_uni: &[f64]) -> Dist {
-        if !self.state.regions.is_empty() {
-            return Dist::default();
-        }
-        let Some(cur) = self.current else {
-            return Dist {
-                explicit: IndexMap::new(),
-                rest: 1.0,
-            }; // an empty prefix: the unigram
-        };
-        let mut addr = self.run();
-        if self.predict == Predict::Identity {
-            let last = format!("p{}", self.prog.resolved.len());
-            let vals = self.features(cur, &last);
-            let rest = 1.0 - py_sum(vals.values().copied());
-            let explicit = vals
-                .iter()
-                .map(|(&y, &w)| (y, w + rest * p_uni[y as usize]))
-                .collect();
-            return Dist { explicit, rest };
-        }
-        if self.predict == Predict::All {
-            addr = self.all_addr.iter().map(|(&n, &s)| (n, s)).collect();
-        }
-        let b = smoothing::BETA;
-        let mut e: IndexMap<Token, f64> = IndexMap::new();
-        let mut tot = 0.0;
-        for &(n, s) in &addr {
-            if let Some(y) = self.nodes[n].succ {
-                *e.entry(y).or_insert(0.0) += s;
-                tot += s;
-            }
-        }
-        let explicit = e
-            .iter()
-            .map(|(&y, &x)| (y, x / (tot + b) + b / (tot + b) * p_uni[y as usize]))
-            .collect();
-        Dist {
-            explicit,
-            rest: b / (tot + b),
-        }
-    }
-
-    /// The probability of every token of a story under this graph's predictions: at each
-    /// position with a prefix, the passes run once and the next token is scored; at the
-    /// story's first token, the unigram. Matches composite.py's WGComp.probs_ctx.
-    ///
-    /// Refused while a region is open (tokens cannot be added then): nothing is written and the result is empty.
-    pub fn story_probs(&mut self, toks: &[Token], p_uni: &[f64]) -> Vec<f64> {
-        if !self.state.regions.is_empty() {
-            return Vec::new();
-        }
-        let mut out = Vec::with_capacity(toks.len());
-        for &tok in toks {
-            let p = if self.nodes.is_empty() {
-                p_uni[tok as usize]
-            } else {
-                self.dist(p_uni).prob(tok, p_uni)
-            };
-            out.push(p.max(1e-12));
-            self.add(tok);
-        }
-        out
-    }
-}
-
-/// Every story's token probabilities (as `Graph::story_probs`), stories in parallel. Each
-/// story is computed exactly as sequentially, so the result is identical to the reference.
-pub fn story_probs_many(
-    prog: &Arc<Program>,
-    stories: &[Vec<Token>],
-    p_uni: &[f64],
-) -> Vec<Vec<f64>> {
-    use rayon::prelude::*;
-    stories
-        .par_iter()
-        .map(|toks| Graph::from_program(Arc::clone(prog)).story_probs(toks, p_uni))
-        .collect()
 }
 
 impl std::fmt::Debug for Graph {
@@ -641,5 +411,76 @@ impl std::fmt::Debug for Graph {
         f.debug_struct("Graph")
             .field("nodes", &self.nodes.len())
             .finish_non_exhaustive()
+    }
+}
+
+#[test]
+fn typed_documents_have_no_lift_program_and_keep_the_token_contract() {
+    let caps = StateBudgets {
+        max_nodes: 1,
+        max_edges: 0,
+        max_dense_values: 0,
+    };
+    for end in [0, 2, 9] {
+        let mut g = Graph::typed(end, caps);
+        assert!(g.passes.is_none());
+        let mut original = Graph::new(&[], vec![], vec![], end, true, Predict::Final);
+        original.set_state_budgets(caps);
+        assert_eq!(g.state_budgets(), Some(caps));
+        for (position, tok) in [1, end, end, 0, 2, 1].into_iter().enumerate() {
+            if position == 1 {
+                let prov = Provenance {
+                    mode: Mode::Observed,
+                    by: None,
+                    op: "interleaved".into(),
+                };
+                for graph in [&mut g, &mut original] {
+                    assert_eq!(graph.add_node(NodeKind::Entity, prov.clone()), Ok(1));
+                    let rev = graph.mutation_revision();
+                    assert_eq!(
+                        graph.add_node(NodeKind::Entity, prov.clone()),
+                        Err(StateError::Budget("max_nodes"))
+                    );
+                    assert_eq!(graph.mutation_revision(), rev);
+                }
+            }
+            let region = g.open_region(caps).unwrap();
+            let before = g.clone();
+            assert!(matches!(
+                g.check_token_scope(),
+                Err(StateError::Malformed(_))
+            ));
+            assert_eq!(g.first_difference(&before, &|_| false), None);
+            assert_eq!(g.mutation_revision(), before.mutation_revision());
+            g.discard_region(&region).unwrap();
+            let region = original.open_region(caps).unwrap();
+            original.discard_region(&region).unwrap();
+            g.check_token_scope().unwrap();
+            g.add(tok);
+            let node = g.current().unwrap();
+            original.add(tok);
+            assert_eq!(Some(node), original.current());
+            assert_eq!(g.first_difference(&original, &|_| false), None);
+            assert_eq!(g.mutation_revision(), original.mutation_revision());
+            assert_eq!(g.features(node, "c").get(&-1), Some(&1.0));
+            if position == 3 {
+                assert_eq!(g.features(node, "ps").get(&0), Some(&1.0));
+                assert_eq!(g.features(node, "ss").get(&2), Some(&1.0));
+            }
+            g.tracing = true;
+            assert!(g.run().is_empty());
+            assert!(g.take_trace().is_empty());
+            for mode in [Predict::Final, Predict::Identity, Predict::All] {
+                g.predict = mode;
+                original.predict = mode;
+                let a = g.dist(&[0.1; 10]);
+                let b = original.dist(&[0.1; 10]);
+                assert_eq!(
+                    (a.explicit, a.rest.to_bits()),
+                    (b.explicit, b.rest.to_bits())
+                );
+            }
+        }
+        assert!(g.passes.is_none());
     }
 }

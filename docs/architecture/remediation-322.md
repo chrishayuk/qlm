@@ -768,3 +768,35 @@ graph relation. Keep the strict counts open until the independent audit,
 including causal interventions and frozen checkpoints on the precise
 candidate. The component checks cannot establish compatibility of the
 combined tree.
+
+### DB-72 typed document construction
+
+A typed document previously allocated a lift program with zero operations,
+copied its type index and kept an address accumulator for a historical
+story readout. `Graph::typed(end, budgets)` now creates the graph directly.
+The document, model, standalone quantity derivation and typed Python
+constructor all use it. The model supplies its own END. Graphs that used
+zero as the boundary keep that value. The shared token feature order
+remains word, class, position and sentence. Unclassified tokens keep
+class −1. Limits on typed nodes still exclude Tokens, whose document
+limit belongs to the caller.
+
+The historical constructors attach the program and its optional trace
+to the same graph. The CLI, Python and Rust lift callers still use that
+contract. All three prediction settings keep their existing meaning.
+Only an All readout needs the sum of matches over passes. The sum is now
+local to one prediction and cannot survive into the next one.
+The public `run` still returns only the last pass.
+
+Use `Graph::check_token_scope` before appending. The Python binding translates
+the open-region refusal before any index, successor or counter changes.
+Existing Rust callers of `Graph::add` retain its panic contract. The block
+and composed writers check that same scope before the registered append.
+No new address, selection, fitting or replay policy is introduced.
+
+Run `cargo test -p qlm-wgraph typed_documents` for feature parity with
+the old empty program, interleaved typed nodes, the exact typed-node
+limit and refused appends. Run `cargo test -p qlm-wgraph all_passes`
+for order and shared destinations across passes. The lift API remains
+public. Engine owns compatibility and review of the remaining boundary.
+This change claims no strict inventory reduction.

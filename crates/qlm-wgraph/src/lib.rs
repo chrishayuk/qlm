@@ -1,4 +1,6 @@
-//! The Q-LM working graph (QLM-WORKING-GRAPH-001 and 002 semantics).
+//! The Q-LM working graph. [`Graph::typed`] builds bounded document state
+//! without a statistical program. The historical WG-001 and WG-002 callers
+//! supply a [`Program`] to [`Graph::from_program`] for lift passes and readout.
 //!
 //! One node per token occurrence. Each node carries sparse weighted features by type:
 //! the original types ("w" word, "c" class, "ps" position in sentence, "ss" sentence in

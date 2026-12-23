@@ -80,10 +80,7 @@ impl Program {
         predict: Predict,
     ) -> Arc<Self> {
         assert_eq!(ops.len(), lifts.len(), "one lift table per operation");
-        let mut types = Types::default();
-        for t in crate::basics::ORIGINAL {
-            types.id(t);
-        }
+        let mut types = Types::token_types();
         let resolved = ops
             .iter()
             .enumerate()

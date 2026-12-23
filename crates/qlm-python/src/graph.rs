@@ -170,11 +170,9 @@ impl PyGraph {
     /// Adds a token node and returns its node id (refused while a region is open: a region holds typed nodes
     /// only). Token and typed nodes share one id space, so the id is the only reliable handle on the token node.
     fn add(&mut self, tok: i64) -> PyResult<usize> {
-        if !self.regions.is_empty() {
-            return Err(PyValueError::new_err(
-                "a token added while a region is open",
-            ));
-        }
+        self.inner
+            .check_token_scope()
+            .map_err(|_| PyValueError::new_err("a token added while a region is open"))?;
         self.inner.add(tok);
         Ok(self.inner.current().expect("a token was just added"))
     }
@@ -290,12 +288,14 @@ impl PyGraph {
     #[staticmethod]
     #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]
     fn typed(max_nodes: usize, max_edges: usize, max_dense_values: usize) -> PyGraph {
-        let mut inner = g::Graph::new(&[], vec![], vec![], 0, true, g::Predict::Final);
-        inner.set_state_budgets(g::StateBudgets {
-            max_nodes,
-            max_edges,
-            max_dense_values,
-        });
+        let inner = g::Graph::typed(
+            0,
+            g::StateBudgets {
+                max_nodes,
+                max_edges,
+                max_dense_values,
+            },
+        );
         PyGraph {
             inner,
             p_uni: std::sync::Arc::new(Vec::new()),

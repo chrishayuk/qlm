@@ -70,9 +70,7 @@ pub(crate) use read::{Reads, Table};
 use crate::model::Model;
 
 use qlm_wgraph::basics::{NodeId, Token, TypeId};
-use qlm_wgraph::{
-    Graph, Mode, NodeKind, Predict, Provenance, SharedGraph, StateBudgets, StateError,
-};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, SharedGraph, StateBudgets, StateError};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -202,9 +200,7 @@ pub fn add_budgets(a: StateBudgets, b: StateBudgets) -> StateBudgets {
 /// A new shared working graph for `m`'s tokens under `budgets`: its end token is the model's
 /// END, so the token index's sentence features agree with the model's sentences.
 pub fn model_graph(m: &Model, budgets: StateBudgets) -> SharedGraph {
-    let mut g = Graph::new(&[], vec![], vec![], m.end() as Token, true, Predict::Final);
-    g.set_state_budgets(budgets);
-    Rc::new(RefCell::new(g))
+    Rc::new(RefCell::new(Graph::typed(m.end() as Token, budgets)))
 }
 
 impl TokenGraph {
@@ -547,11 +543,7 @@ impl TokenGraph {
     /// Room for one more node's rows beyond `pending` values, outside any region: tokens and
     /// sentences are never written inside a region (a region holds typed nodes it may discard).
     fn check_row(&self, g: &Graph, pending: usize) -> Result<(), StateError> {
-        if g.open_regions() > 0 {
-            return Err(StateError::Malformed(
-                "a token or sentence written while a region is open",
-            ));
-        }
+        g.check_token_scope()?;
         let b = g.scope_budgets()?;
         let used = g.dense_values().saturating_add(pending);
         if used.saturating_add(self.width) > b.max_dense_values {

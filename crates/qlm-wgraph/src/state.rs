@@ -171,9 +171,7 @@ pub type SharedGraph = std::rc::Rc<std::cell::RefCell<Graph>>;
 
 /// A new shared working graph with typed-state budgets.
 pub fn shared_graph(budgets: StateBudgets) -> SharedGraph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, crate::Predict::Final);
-    g.set_state_budgets(budgets);
-    std::rc::Rc::new(std::cell::RefCell::new(g))
+    std::rc::Rc::new(std::cell::RefCell::new(Graph::typed(0, budgets)))
 }
 
 /// Typed state of one graph: per-node data lives on the nodes; these are the indexes.
