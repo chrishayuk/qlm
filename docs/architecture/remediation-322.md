@@ -605,7 +605,7 @@ extended input, distinct unresolved forms and detached edges.
 | 2 | Bisection | Uses a signed derivative. Replacing it with 1 changes trials and fitted weights. Keep the two rules counted. |
 | 3 | Selected likelihood | Proposed retirement in this branch. The native conditional objective serves both fitters and clause reporting. Check class mass added before the evidence, gradients and frozen records. |
 | 4 | Value Newton and L-BFGS | Both use `row_apply(RowOpts)` and the shared `qlm_wgraph::descent` driver. Cholesky Newton and L-BFGS remain distinct directions. The row-specific entry points and duplicate method enum are gone. |
-| 5 | Decoder Newton | The decoder’s iteration and backtracking loops are gone. The shared driver retains active-set projection, the pivoted damped solve and the projected gradient fallback. Compare the recorded weights, losses, steps and cancellation in the decoder and descent tests. |
+| 5 | Decoder Newton | The decoder’s iteration and backtracking loops are gone. The shared driver retains active-set projection, the pivoted damped solve and the projected gradient fallback. The 345a495e controls are `decoder_backtracking_exhaustion_and_cancellation_match_main` and `decoder_projected_fallback_and_stall_match_main`. They pin the returned weights, every callback and the iteration log. |
 | 6 | Occurrence search | Ordered trial selection now uses the native minimum. Discrete growth, trial accounting and stopping remain distinct. A continuous gradient cannot replace this search. |
 
 ## B5. Transitional state

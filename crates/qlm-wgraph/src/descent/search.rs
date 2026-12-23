@@ -2,7 +2,13 @@
 //! system to free coordinates and clips the resulting trial to the cone.
 use super::{dot, pivot, Evaluation, Search};
 
-pub(super) fn damped(x: &[f64], g: &[f64], h: &[f64], ridge: f64, project: bool) -> Vec<f64> {
+pub(super) fn damped(
+    x: &[f64],
+    g: &[f64],
+    h: &[f64],
+    ridge: f64,
+    project: bool,
+) -> Option<Vec<f64>> {
     let free: Vec<_> = (0..x.len())
         .filter(|&i| !project || x[i] > 0. || g[i] < 0.)
         .collect();
@@ -16,10 +22,10 @@ pub(super) fn damped(x: &[f64], g: &[f64], h: &[f64], ridge: f64, project: bool)
         rhs.push(g[i]);
     }
     let mut step = vec![0.; x.len()];
-    for (k, v) in free.into_iter().zip(pivot::solve(&a, &rhs, n)) {
+    for (k, v) in free.into_iter().zip(pivot::solve(&a, &rhs, n)?) {
         step[k] = v;
     }
-    step
+    Some(step)
 }
 
 #[derive(Debug)]

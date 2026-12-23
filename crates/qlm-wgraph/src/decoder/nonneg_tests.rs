@@ -64,3 +64,100 @@ fn nonneg_fit_keeps_weights_non_negative_and_improves() {
         logn.last()
     );
 }
+
+/// Binary rows with the second logit fixed to zero. The recorded values
+/// come from Dataset::fit_bucket at 345a495e, before sharing the search.
+fn trace(
+    rows: &[[f64; 2]],
+    init: [f64; 2],
+    nonneg: bool,
+    n: usize,
+    cut: usize,
+) -> (Vec<u64>, Vec<[u64; 4]>) {
+    let d = Dataset {
+        v1: 2,
+        reg: Registry::default(),
+        positions: rows
+            .iter()
+            .map(|row| Position {
+                feats: row
+                    .iter()
+                    .map(|&v| Feature {
+                        dense: Some(vec![v, 0.]),
+                        ..Default::default()
+                    })
+                    .collect(),
+                y: 0,
+                bucket: 0,
+            })
+            .collect(),
+    };
+    let flag = AtomicBool::new(cut == 0);
+    let mut events = Vec::new();
+    let bits = |p: &Iteration| [p.ll_per_position, p.grad_norm, p.kkt, p.step].map(f64::to_bits);
+    let (w, log) = d.fit_bucket(
+        0,
+        &init,
+        &FitOptions {
+            max_iters: n,
+            nonneg,
+            ..Default::default()
+        },
+        &flag,
+        |p| {
+            assert_eq!((p.bucket, p.iteration), (0, events.len() + 1));
+            events.push(bits(p));
+            if p.iteration == cut {
+                flag.store(true, Ordering::Relaxed);
+            }
+        },
+    );
+    assert_eq!(events, log.iter().map(bits).collect::<Vec<_>>());
+    (w.into_iter().map(f64::to_bits).collect(), events)
+}
+
+#[test]
+fn decoder_backtracking_exhaustion_and_cancellation_match_main() {
+    let run = |n, cut| trace(&[[1., 0.], [1., 0.], [-1., 0.]], [8., 0.], false, n, cut);
+    let first = [
+        13827487909085962495,
+        4592239797136258915,
+        4592239797136258915,
+        4575657221408423936,
+    ];
+    let second = [
+        13827280819260583465,
+        4571471140813457323,
+        4571471140813457323,
+        4607182418800017408,
+    ];
+    assert_eq!(run(5, 0), (vec![8f64.to_bits(), 0], vec![]));
+    assert_eq!(run(5, 1), (vec![4598081654458024320, 0], vec![first]));
+    assert_eq!(
+        run(2, usize::MAX),
+        (vec![4604249566812836426, 0], vec![first, second])
+    );
+}
+
+#[test]
+fn decoder_projected_fallback_and_stall_match_main() {
+    assert_eq!(
+        trace(&[[-5., -5.], [4., 5.]], [1., 1.], true, 1, usize::MAX),
+        (
+            vec![0, 4537906205121478656],
+            vec![[
+                13827790571185365728,
+                4598177720644664452,
+                4549823414624272384,
+                13819746855146200266
+            ]]
+        )
+    );
+    assert_eq!(
+        trace(&[[-1., 0.]], [0., 0.], true, 3, usize::MAX),
+        (
+            vec![0, 0],
+            vec![[13827790571168217583, 4602678819172646912, 0, 0]]
+        )
+    );
+}

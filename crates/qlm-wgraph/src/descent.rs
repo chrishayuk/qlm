@@ -118,7 +118,7 @@ pub(crate) fn optimise<C, E>(
                 break End::Dimension;
             };
             if x.len().checked_mul(x.len()) != Some(h.len()) {
-                break End::Dimension;
+                break End::Indefinite;
             }
             match search {
                 Search::Armijo { .. } => {
@@ -132,7 +132,14 @@ pub(crate) fn optimise<C, E>(
                     ridge,
                     projected_trials,
                     ..
-                } => search::damped(x, &gradient, h, ridge, projected_trials.is_some()),
+                } => {
+                    let Some(step) =
+                        search::damped(x, &gradient, h, ridge, projected_trials.is_some())
+                    else {
+                        break End::Indefinite;
+                    };
+                    step
+                }
             }
         };
         let next = match backtrack(x, loss, &gradient, &direction, search, &mut objective) {
@@ -240,6 +247,35 @@ mod tests {
             .unwrap();
             assert!(matches!(result.reason, End::Converged(1)));
             assert_eq!(x, [0.]);
+        }
+    }
+
+    #[test]
+    fn malformed_or_nonfinite_newton_system_never_installs_a_trial() {
+        for (h, search) in [
+            (vec![1.], Search::Armijo { trials: 1 }),
+            (
+                vec![1., 0., f64::NAN, 1.],
+                Search::Damped {
+                    ridge: 1e-6,
+                    slack: 1e-9,
+                    trials: 15,
+                    projected_trials: Some(40),
+                },
+            ),
+        ] {
+            let mut x = [1., 1.];
+            let out = optimise(
+                &mut x,
+                Method::Newton,
+                1,
+                search,
+                |_, _| Ok::<_, ()>((1., vec![1., 1.], Some(h.clone()))),
+                |_| None::<()>,
+            )
+            .unwrap();
+            assert!(matches!(out.reason, End::Indefinite));
+            assert_eq!((out.steps, out.evals, x), (0, 1, [1., 1.]));
         }
     }
 }
