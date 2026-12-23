@@ -1233,3 +1233,39 @@ fn composed_spelling_matches_frozen_main_rows() {
         );
     }
 }
+
+#[test]
+fn authority_the_declared_stage_order_changes_the_computation() {
+    let m = model();
+    let original = full(&m);
+    let mut cfg = original.config().clone();
+    let run = |cfg: &ComposeConfig| {
+        let cfg = ComposeConfig::from_json(&cfg.to_json()).unwrap();
+        let c = Composition::new(cfg, original.data().clone(), m.v1()).unwrap();
+        let mut s = c.session(m.clone(), Policy::Threshold, 200).unwrap();
+        doc(&m, 9)
+            .into_iter()
+            .map(|t| {
+                let row = s.next_log_probs().unwrap();
+                s.push_unscored(t).unwrap();
+                row
+            })
+            .collect::<Vec<_>>()
+    };
+    let baseline = run(&cfg);
+    cfg.stages.swap(0, 1);
+    let reversed = run(&cfg);
+    let changed = baseline
+        .iter()
+        .zip(&reversed)
+        .filter(|(a, b)| a != b)
+        .count();
+    eprintln!(
+        "reordered stages changed {changed}/{} distributions",
+        baseline.len()
+    );
+    assert_eq!(changed, 19);
+    assert_eq!(run(&cfg), reversed);
+    cfg.stages.swap(0, 1);
+    assert_eq!(run(&cfg), baseline);
+}

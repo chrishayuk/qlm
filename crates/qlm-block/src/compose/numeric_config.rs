@@ -100,6 +100,7 @@ fn opt_char(o: &Map<String, Json>, k: &str) -> Result<Option<char>, String> {
 }
 fn key(o: &Map<String, Json>, k: &str) -> Result<QuestionKey, String> {
     let m = get(o, k)?.as_object().ok_or("a key layout object")?;
+    super::config::fields(m, k, &["question_words", "empty_as_none"])?;
     Ok(QuestionKey {
         question_words: u(m, "question_words")? as usize,
         empty_as_none: get(m, "empty_as_none")?
@@ -166,11 +167,11 @@ fn capabilities(
     list.iter()
         .map(|c| {
             let c = c.as_object().ok_or("a capability is an object")?;
-            if let Some(k) = (c.keys())
-                .find(|k| !["id", "name", "domain", "work", "store_bits"].contains(&k.as_str()))
-            {
-                return Err(format!("a capability: unknown field {k:?}").into());
-            }
+            super::config::fields(
+                c,
+                "a capability",
+                &["id", "name", "domain", "work", "store_bits"],
+            )?;
             let id = s(c, "id")?
                 .parse()
                 .map_err(|e| format!("a capability id: {e:?}"))?;

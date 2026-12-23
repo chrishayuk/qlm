@@ -815,3 +815,47 @@ mod slot_identity_sets;
 
 #[path = "dependence/semantic.rs"]
 mod graph_dependence_001;
+
+#[test]
+fn authority_refuses_silent_schedule_loss_at_every_source_boundary() {
+    let original = config(&model()).to_json();
+    let mut lost = vec![];
+    for path in [
+        "",
+        "/stages/0",
+        "/stages/1",
+        "/stages/2",
+        "/spell",
+        "/top/0",
+        "/top/0/value_key",
+        "/top/0/bool_key",
+    ] {
+        for schedule in [json!(["second", "first"]), json!(["first", "first"])] {
+            let mut edited = original.clone();
+            edited.pointer_mut(path).unwrap()["schedule"] = schedule;
+            match ComposeConfig::from_json(&edited) {
+                Ok(got) => {
+                    assert_eq!(got.to_json(), original);
+                    lost.push(path);
+                }
+                Err(why) => assert!(why.contains("schedule"), "{path}: {why}"),
+            }
+        }
+    }
+    assert!(lost.is_empty(), "silently ignored schedule at {lost:?}");
+}
+
+#[test]
+fn authority_malformed_top_cannot_erase_arithmetic() {
+    let mut edited = config(&model()).to_json();
+    for value in [json!({"kind":"numeric_read"}), json!(false), json!(null)] {
+        edited["top"] = value;
+        assert!(
+            ComposeConfig::from_json(&edited).is_err(),
+            "dropped {}",
+            edited["top"]
+        );
+    }
+    edited.as_object_mut().unwrap().remove("top");
+    assert!(ComposeConfig::from_json(&edited).unwrap().top.is_empty());
+}
