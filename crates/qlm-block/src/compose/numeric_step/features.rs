@@ -32,7 +32,7 @@ impl NumericStep {
                     .token(n)
                     .and_then(|id| usize::try_from(id).ok())
                     .ok_or("missing Token for lexical class")?;
-                if self.vocabulary.number(id)? {
+                if self.bound.vocabulary.number(id)? {
                     "number"
                 } else {
                     "word"

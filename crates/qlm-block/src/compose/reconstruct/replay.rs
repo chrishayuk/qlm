@@ -94,19 +94,10 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
     }
 
     /// The numeric read for a reconstruction: a new step (no derived index yet) and the policy's initial state.
-    fn numeric_again(
-        &self,
-    ) -> Result<Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>, ReconstructError> {
-        match &self.numeric {
-            None => Ok(None),
-            Some((step, initial)) => {
-                let p = initial.initial();
-                let step = step
-                    .fresh()
-                    .map_err(|message| ReconstructError::Replay { at: 0, message })?;
-                Ok(Some((Arc::new(step), p)))
-            }
-        }
+    fn numeric_again(&self) -> Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)> {
+        self.numeric
+            .as_ref()
+            .map(|(step, initial)| (Arc::new(step.fresh()), initial.initial()))
     }
 }
 
@@ -223,7 +214,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         #[cfg(feature = "reconstruct-fault")]
         self.replays.set(self.replays.get() + 1);
         let recipe = self.recipe.clone();
-        let numeric = recipe.numeric_again()?;
+        let numeric = recipe.numeric_again();
         let mut side = recipe
             .assemble(numeric)
             .map_err(|message| ReconstructError::Replay { at: 0, message })?;

@@ -691,5 +691,48 @@ fn lexical_kind_follows_the_graph_token_including_after_the_frame() {
     }
 }
 
+/// Isolate the recorded observation from the frozen estimator. Only the
+/// test feature can write past the normal logged edit boundary.
+#[test]
+fn settlement_uses_the_observed_weight_for_both_addresses() {
+    let m = model();
+    let (word, graph) = compositions(&m);
+    for c in [word, graph] {
+        let mut s = c
+            .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+            .unwrap();
+        for &t in &document(&m)[..9] {
+            s.push(t).unwrap();
+        }
+        s.next_log_probs().unwrap();
+        {
+            let mut g = s.document().graph_mut();
+            let n = *g.token_nodes().last().unwrap();
+            let read = g.types.get(NUMERIC_READ).unwrap();
+            assert_ne!(g.dense(n, read).unwrap()[0], 0.625);
+            g.set_dense(n, read, &[0.625]).unwrap();
+        }
+        s.push(id("7")).unwrap();
+        assert_eq!(s.traces().last().unwrap().lam, 0.625);
+    }
+}
+
 #[path = "dependencies/numeric.rs"]
 mod dependencies;
+
+#[test]
+fn graph_session_and_replay_release_the_inactive_word_table() {
+    let m = model();
+    let (_, c) = compositions(&m);
+    let inactive = Arc::downgrade(&c.data().numeric.as_ref().unwrap().value_gate);
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+        .unwrap();
+    drop(c);
+    assert!(inactive.upgrade().is_none());
+    for t in document(&m) {
+        s.push(t).unwrap();
+    }
+    assert!(s.replay_difference().unwrap().is_none());
+    assert_eq!(s.traces().last().unwrap().value, "7");
+}

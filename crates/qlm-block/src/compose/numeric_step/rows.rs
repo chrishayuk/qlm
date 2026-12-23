@@ -194,13 +194,13 @@ impl NumericStep {
         if let Some(word) = spelling {
             let tokens = self.cfg.tokens.split(word);
             let mentions =
-                crate::quantity::mention::parse_segment(&tokens, &self.data.lexicon, &self.alu)?;
+                crate::quantity::mention::parse_segment(&tokens, &self.bound.lexicon, &self.alu)?;
             return Ok(mentions.iter().any(|m| m.in_frame(true)));
         }
         if y == self.end || y as usize >= self.base_words() {
             return Ok(false);
         }
-        self.vocabulary.number(y as usize)
+        self.bound.vocabulary.number(y as usize)
     }
 
     /// The row of the word start after the newest Token for target `y`, given the distribution below the reads
@@ -232,12 +232,14 @@ impl NumericStep {
         };
         let (w1, w2) = (back(1), back(2));
         // with an address table: the key the reads' weights were looked up under (as the read wrote it)
-        let key = (self.data.address.as_ref()).map(|a| {
-            let row = (newest.zip(g.types.get(NUMERIC_READ_KEY)))
-                .and_then(|(n, t)| g.dense(n, t).map(<[f64]>::to_vec))
-                .unwrap_or_else(|| a.row(&f));
-            a.key_of_row(&row)
-        });
+        let key = match (self.bound.value.address(), newest) {
+            (None, _) => None,
+            (Some(a), Some(n)) if o.cont.is_none() => {
+                Some(a.read_key(g, n).map_err(RowsRefusal::Session)?)
+            }
+            // No gate is run before the first Token or on a sign continuation.
+            (Some(a), _) => Some(a.key(&f)),
+        };
         // the value read: its candidates from the Goal's candidate edges, in derivation order
         let given = o.cont.clone().unwrap_or_else(|| o.given.clone());
         let mut cands: Vec<InvokeCandidate> = Vec::new();

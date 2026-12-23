@@ -3,7 +3,33 @@
 
 use super::*;
 
+struct Estimate {
+    lam: f64,
+    address: Option<(Option<f64>, Vec<f64>)>,
+    frame: Option<FrameState>,
+}
+
 impl NumericStep {
+    /// Reuse the frame that supplied the graph address for derivation.
+    fn estimate(&self, g: &Graph, words: &[String]) -> Result<Estimate, String> {
+        match &self.bound.value {
+            ValueSource::Words(gate) => Ok(Estimate {
+                lam: gate.lam(&gate_key(words, &self.cfg.question, self.cfg.value_key))?,
+                address: None,
+                frame: None,
+            }),
+            ValueSource::Graph(a) => {
+                let frame = self.frame_state(g, words)?;
+                let (lam, b, row) = self.address_lams_of(a, g, words, &frame)?;
+                Ok(Estimate {
+                    lam,
+                    address: Some((b, row)),
+                    frame: Some(frame),
+                })
+            }
+        }
+    }
+
     /// Check before upstream reads populate any caches, and again at the
     /// write boundary where earlier steps may have consumed room.
     pub(in crate::compose) fn read_target(&self, g: &Graph) -> Result<Option<NodeId>, String> {
@@ -14,7 +40,11 @@ impl NumericStep {
         let Some(&newest) = g.token_nodes().last() else {
             return Ok(None);
         };
-        if one(g, newest, NUMERIC_READ).is_some() || flag(g, newest, NUMERIC_CONTINUES) {
+        if flag(g, newest, NUMERIC_CONTINUES) {
+            return Ok(None);
+        }
+        if one(g, newest, NUMERIC_READ).is_some() || self.offer_goal(g, newest).is_some() {
+            super::settle::recorded_weight(g, newest)?;
             return Ok(None);
         }
         // the read is written on the document's Token nodes: not while the caller holds a region open
@@ -43,29 +73,10 @@ impl NumericStep {
         g.edges(token, t).first().map(|e| e.dst)
     }
 
-    pub(super) fn gate(&self, words: &[String]) -> Result<f64, String> {
-        let key = gate_key(words, &self.cfg.question, self.cfg.value_key);
-        self.data.value_gate.lam(&key)
-    }
-
-    /// The value read's weight at the word start after the newest Token: the word-keyed gate, or with an address
-    /// table the weight the read wrote (computed before the first word).
-    pub(super) fn value_lam(&self, g: &Graph, words: &[String]) -> Result<f64, String> {
-        match &self.data.address {
-            None => self.gate(words),
-            Some(a) => match g.token_nodes().last() {
-                Some(&n) => one(g, n, NUMERIC_READ)
-                    .ok_or_else(|| "the numeric read of this word start has not been made".into()),
-                None => Ok(self.address_lams(a, g, words)?.0),
-            },
-        }
-    }
-
-    /// The read in force at the word start after the newest Token, if it was made.
     pub(super) fn offer(&self, g: &Graph, words: &[String]) -> Result<Option<Offer>, String> {
         let Some(&newest) = g.token_nodes().last() else {
             // before the first word: no frame, so no value; nothing to keep
-            let lam = self.value_lam(g, words)?;
+            let lam = self.estimate(g, words)?.lam;
             return Ok(Some(Offer {
                 given: ValueRead {
                     lam,
@@ -138,20 +149,14 @@ impl NumericStep {
         };
         let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;
         let words = self.words(g);
-        // the frame, taken once for this word start (by the address table's features and by the read): its closed
-        // segments' mentions are addressed on the graph, not parsed again
-        let mut frame: Option<FrameState> = None;
-        // with an address table: both reads' weights and the key, from the graph's features, written beside the read
-        let (lam, address) = match &self.data.address {
-            None => (self.gate(&words)?, None),
-            Some(a) => {
-                let f = self.frame_state(g, &words)?;
-                let (v, b, row) = self.address_lams_of(a, g, &words, &f)?;
-                frame = Some(f);
-                dense_room(g, 1 + row.len() + usize::from(b.is_some()))?;
-                (v, Some((b, row)))
-            }
-        };
+        let Estimate {
+            lam,
+            address,
+            frame,
+        } = self.estimate(g, &words)?;
+        if let Some((b, row)) = &address {
+            dense_room(g, 1 + row.len() + usize::from(b.is_some()))?;
+        }
         let mut ran = false;
         let mut goal = None;
         if every || (self.kernel.selection().opens(lam)).map_err(|e| e.to_string())? {

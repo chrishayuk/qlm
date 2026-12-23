@@ -189,6 +189,34 @@ impl AddressTable {
             .collect()
     }
 
+    pub(super) fn read_key(
+        &self,
+        g: &qlm_wgraph::Graph,
+        n: qlm_wgraph::basics::NodeId,
+    ) -> Result<Vec<Option<String>>, String> {
+        let row = g
+            .types
+            .get(super::NUMERIC_READ_KEY)
+            .and_then(|t| g.dense(n, t))
+            .ok_or("numeric offer is missing its address key")?;
+        if row.len() != self.families.len()
+            || !self
+                .families
+                .iter()
+                .zip(&self.bins)
+                .zip(row)
+                .all(|((family, bins), &x)| match family.as_str() {
+                    "K" => x.fract() == 0. && (0.0..KINDS.len() as f64).contains(&x),
+                    "c1" | "c2" => x.fract() == 0. && (-1.0..=u32::MAX as f64).contains(&x),
+                    "Q" if x == -2. => true,
+                    _ => x == 0. || bins.iter().any(|&e| x == e as f64),
+                })
+        {
+            return Err("invalid recorded numeric address key".into());
+        }
+        Ok(self.key_of_row(row))
+    }
+
     /// The key a row stands for, one component per family (None: no word there).
     pub fn key_of_row(&self, row: &[f64]) -> Vec<Option<String>> {
         (self.families.iter().zip(row))

@@ -4,6 +4,12 @@
 use super::*;
 use qlm_wgraph::Mode;
 
+pub(super) fn recorded_weight(g: &Graph, n: NodeId) -> Result<f64, String> {
+    one(g, n, NUMERIC_READ)
+        .filter(|w| (0.0..=1.0).contains(w))
+        .ok_or_else(|| "numeric offer has no valid recorded weight".into())
+}
+
 impl NumericStep {
     /// The account of a value said at word `at` (said form `said`), if the read of that word start offered it:
     /// built from the read's Goal on the graph. Returns the saying to write once the value's last Token exists.
@@ -60,20 +66,19 @@ impl NumericStep {
                 .collect(),
             tokens,
         });
-        // with an address table: the weight and the key the read wrote on the Token before word `at`
-        let (lam, key) = match (
-            &self.data.address,
-            at.checked_sub(1)
-                .and_then(|i| g.token_nodes().get(i).copied()),
-        ) {
-            (Some(a), Some(n)) => (
-                one(g, n, NUMERIC_READ).unwrap_or(0.0),
-                (g.types.get(NUMERIC_READ_KEY))
-                    .and_then(|t| g.dense(n, t))
-                    .map(|r| a.key_of_row(r)),
-            ),
-            _ => (self.gate(words)?, None),
-        };
+        // Both address modes recorded the weight before the saying,
+        // including before a sign or an open spelling.
+        let n = *at
+            .checked_sub(1)
+            .and_then(|i| g.token_nodes().get(i))
+            .ok_or("numeric offer has no preceding Token")?;
+        let lam = recorded_weight(g, n)?;
+        let key = self
+            .bound
+            .value
+            .address()
+            .map(|a| a.read_key(g, n))
+            .transpose()?;
         traces.push(ValueTrace {
             position: at,
             value: said,
