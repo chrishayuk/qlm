@@ -776,7 +776,7 @@ fn the_spelling_step_is_the_spelling_session_and_its_state_is_the_graph() {
     let c = full(&m);
     let v = c.vocab().unwrap().clone();
     let mut s = c.session(m.clone(), Policy::Threshold, 100).unwrap();
-    let mut r = SpellSession::new(v.clone(), ngram(), spell_cfg().params).unwrap();
+    let mut r = SpellSession::new(v.clone(), ngram(), spell_cfg().params, 100).unwrap();
     let mut ids = vec![5u32];
     for w in ["cab", "ab", "cab", "cabbac", "ab"] {
         ids.extend(v.spell(w).unwrap());

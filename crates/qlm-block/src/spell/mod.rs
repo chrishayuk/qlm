@@ -18,11 +18,22 @@
 
 pub mod kernel;
 mod ngram;
-mod session;
 mod text;
 
+pub use crate::compose::SpellSession;
 pub use ngram::CharNgram;
-pub use session::{SpellParams, SpellSession};
+/// The spelling read's parameters.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpellParams {
+    /// Weight of the copy memory in the word-level mixture, in [0, 1].
+    pub lam: f64,
+    /// Half-life of a stored occurrence, in base tokens (> 0).
+    pub half: f64,
+    /// Strength of the context match (0: copy by recency only).
+    pub beta: f64,
+    /// Longest word generated (symbols); at this length only EOW.
+    pub max_len: usize,
+}
 pub(crate) use text::unknown_row;
 pub use text::{TextLayer, TextWord, SENTENCES_1, TEXT_LAYERS};
 

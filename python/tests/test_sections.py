@@ -126,7 +126,7 @@ class FromSections:
         self.base = model.engine.story_session(n, None)
         self.ctx, self.seen = [cand.END], np.zeros(cand.END + 1, bool)
         self.slots, self.sh, self.focus = sec.slot_session(n), S._StS(st, None), []
-        self.sp = sec.spell_session()
+        self.sp = sec.spell_session(n)
 
     def inner_lp(self):
         lq = np.asarray(self.base.next_log_probs())

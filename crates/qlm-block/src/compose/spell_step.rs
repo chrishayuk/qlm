@@ -239,11 +239,28 @@ impl SpellStep {
         origin: Option<Mode>,
         max_symbols: usize,
     ) -> Result<(Region, NodeId, AppliedWrites), String> {
-        let e = |e: qlm_wgraph::StateError| format!("the spelled word's state: {e:?}");
+        self.begin_key(g, self.key(lp)?, origin, max_symbols)
+    }
+
+    pub(super) fn key(&self, lp: &[f64]) -> Result<Vec<f64>, String> {
         if lp.len() != self.vocab.base {
             return Err("SPELL needs the base log-probabilities here".into());
         }
-        let query: Vec<f64> = kernel::key_of(lp).iter().map(|&x| x as f64).collect();
+        let key: Vec<_> = kernel::key_of(lp).into_iter().map(f64::from).collect();
+        if key.iter().any(|x| !x.is_finite()) {
+            return Err("non-finite spelling key".into());
+        }
+        Ok(key)
+    }
+
+    pub(super) fn begin_key(
+        &self,
+        g: &mut Graph,
+        query: Vec<f64>,
+        origin: Option<Mode>,
+        max_symbols: usize,
+    ) -> Result<(Region, NodeId, AppliedWrites), String> {
+        let e = |e: qlm_wgraph::StateError| format!("the spelled word's state: {e:?}");
         let now = g.token_nodes().len() as u64;
         let key = g.types.get(SPELL_KEY);
         let weights: Vec<f64> = (self.remembered_nodes(g)?.iter())
@@ -352,7 +369,7 @@ impl SpellStep {
 
     /// The distribution over the extended vocabulary at the graph's position, from the base distribution `lp`
     /// (read in word mode only), with the Token nodes it visited.
-    fn read(&self, g: &Graph, lp: &[f64]) -> Result<(Vec<f64>, usize), String> {
+    pub(super) fn read(&self, g: &Graph, lp: &[f64]) -> Result<(Vec<f64>, usize), String> {
         let Some(goal) = self.open(g) else {
             return Ok((kernel::word_mode(&self.vocab, lp)?, 0));
         };

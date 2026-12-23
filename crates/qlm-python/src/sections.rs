@@ -355,13 +355,15 @@ impl PyCheckpointSections {
             .transpose()
     }
 
-    fn spell_session(&self) -> PyResult<PySpellSession> {
+    fn spell_session(&self, max_tokens: usize) -> PyResult<PySpellSession> {
         let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
         Ok(PySpellSession {
             inner: b::SpellSession::shared(
                 s.vocab.clone(),
                 std::sync::Arc::clone(&s.ngram),
                 s.params,
+                max_tokens,
+                s.max_words.map(usize::try_from).transpose().map_err(err)?,
             )
             .map_err(err)?,
         })

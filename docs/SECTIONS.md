@@ -254,3 +254,28 @@ The isolated process must run without reading any research source.
 
 The span copy section (`span_copy`, `span-copy/1`) was retired on 14 Dec 2026: no checkpoint used it, and an engine
 from then on refuses it as an unknown feature. The last engine that reads it is tagged `archive/span-copy-2026-12-14`.
+
+## Standalone spelling
+
+The proposed Rust and Python constructor change requires a caller limit.
+Use `SpellSession::new(vocab, ngram, params, max_tokens)` or
+`SpellSession::shared(vocab, arc_ngram, params, max_tokens, max_words)`.
+In Python pass `max_tokens=n` to `qlm.SpellSession`, or call
+`sections.spell_session(n)` to inherit the checkpoint's `max_words`.
+
+* `max_tokens` counts accepted extended ids, including SPELL, each symbol
+  and EOW. Zero admits no pushes. A refused push consumes no id.
+* `max_len` controls the generated word length. It does not limit documents.
+* `max_words` counts completed spelled occurrences, including repetitions.
+  Zero refuses SPELL. An absent field or Rust `None` imposes only the caller
+  limit. The direct constructors have no checkpoint word cap.
+* To supply immutable data to Python `write_sections`, use `max_tokens=0`.
+  Construction and serialization require no live graph. The document limit
+  is never serialized. The existing `spell_max_words` argument independently
+  controls the checkpoint field.
+
+Use finite base log probabilities or negative infinity. A key outside
+the finite graph range refuses before replacing the last successful key.
+A successful word-mode read supplies the next SPELL query even if push
+offers a different row. A direct SPELL needs a base row. Inside a word
+the caller's row is ignored. Only EOW returns the unknown id to the base.

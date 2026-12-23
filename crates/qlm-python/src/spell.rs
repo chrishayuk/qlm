@@ -190,7 +190,7 @@ impl PyCharNgram {
 
 /// A document's open-vocabulary session over a base model: word mode (pass base
 /// log-probabilities to next_log_probs) and spelling mode; push returns the token to push to
-/// the base model, or None.
+/// the base model, or None. max_tokens counts extended ids, including SPELL and EOW.
 #[pyclass(name = "SpellSession", module = "qlm", unsendable)]
 pub struct PySpellSession {
     pub(crate) inner: b::SpellSession,
@@ -199,7 +199,7 @@ pub struct PySpellSession {
 #[pymethods]
 impl PySpellSession {
     #[new]
-    #[pyo3(signature = (vocab, ngram, *, lam, half, beta, max_len))]
+    #[pyo3(signature = (vocab, ngram, *, lam, half, beta, max_len, max_tokens))]
     fn new(
         vocab: &PySpellVocab,
         ngram: &PyCharNgram,
@@ -207,6 +207,7 @@ impl PySpellSession {
         half: f64,
         beta: f64,
         max_len: usize,
+        max_tokens: usize,
     ) -> PyResult<Self> {
         let p = b::SpellParams {
             lam,
@@ -215,7 +216,7 @@ impl PySpellSession {
             max_len,
         };
         Ok(PySpellSession {
-            inner: b::SpellSession::new(vocab.inner.clone(), ngram.inner.clone(), p)
+            inner: b::SpellSession::new(vocab.inner.clone(), ngram.inner.clone(), p, max_tokens)
                 .map_err(err)?,
         })
     }
