@@ -38,8 +38,9 @@ def check(ok, what):
 
 
 be = O.OVBackend(args.spec)
+candidate = qlm.load(checkpoint)
 base = be.inner
-voc = qlm.SpellVocab(be.V, be.unk, O.SYMS, len(O.CHARS))
+voc = candidate.sections.spell_vocab()
 assert voc.n_vocab == be.n_vocab and voc.spell_id == be.SPELL and voc.first_char_id == be.C0
 
 # 1. tables
@@ -47,12 +48,29 @@ freq = collections.Counter()
 for line in open(os.path.join(A, "data/ts/train.txt")):
     freq.update(w for w in line.lower().split() if w != "<unk>" and w.isalnum())
 words = [w for w, _ in freq.most_common()[be.skip:]]
+# The historical corpus counted one fallback symbol per unsupported
+# character *after* ranking the raw types. Keep all duplicates and their
+# original weight. The production codec must still refuse raw input.
+unsupported = {c for w in words for c in w if c not in O.SYMS}
+if unsupported:
+    try:
+        voc.spell(min(unsupported))
+    except qlm.block.UnsupportedCharacter:
+        check(True, "the native codec refuses unsupported raw text")
+    else:
+        check(False, "the native codec silently collapsed a character")
+    table = str.maketrans({c: O.FALLBACK for c in unsupported})
+    words = [w.translate(table) for w in words]
+    print(f"Historical training corpus includes {len(unsupported)} characters outside its alphabet")
 t0 = time.time(); ng = qlm.CharNgram.count(words, be.order, voc); t_count = time.time() - t0
 ref = be.ng
 got = ng.tables()
 same = set(got) == set(ref) and all(np.array_equal(got[k], ref[k]) for k in ref)
 check(same, f"character n-gram counted in Rust from {len(words)} word types equals the reference's tables ({len(ref)} contexts; {t_count * 1e3:.0f} ms)")
-ng_file = qlm.CharNgram.from_tables(be.order, voc, {k: np.asarray(v, np.float64) for k, v in ref.items()})
+ng_file = candidate.sections.char_ngram()
+stored = ng_file.tables()
+check(set(stored) == set(ref) and all(np.array_equal(stored[k], ref[k]) for k in ref),
+      "the checkpoint stores every historical n-gram count")
 rng = np.random.default_rng(3)
 worst = 0.0
 for _ in range(2000):
@@ -64,7 +82,6 @@ report["ngram"] = {"contexts": len(ref), "word_types": len(words), "equal": bool
                    "bytes_rust": ng.nbytes, "bytes_python_counts": int(sum(v.nbytes for v in ref.values()))}
 
 
-candidate = qlm.load(checkpoint)
 stack = candidate.sections.composed()
 assert list(candidate.sections.composition) == ["spell"]
 assert stack.n_vocab == voc.n_vocab

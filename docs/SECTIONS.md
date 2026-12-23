@@ -209,17 +209,22 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
     (`model.text`, from the verified open `qlm.block.open_model`). With a spell
     section the vocabulary is open (unknown words spelled). Without one it is closed: unknown
     words are `<unk>` (refused if the vocabulary has none), as the research `CandidateBackend`.
-- **The frozen candidate.** `make sections` writes `ov-st-mix4em`'s sections onto its base
-  checkpoint and compares every table with its research source. `make parity-sections` checks
-  three things:
-  - backward compatibility;
-  - encode/decode against the research text layer;
-  - the candidate composed from the sections against the research backend.
+- **Historical section fixtures.** After `make sections-nr7`, run `make sections`
+  with the same `NR7_OUT`. The [Rust projector](../bench/compose/section_fixtures.rs)
+  checks the pinned native checkpoint ID, keeps the dv3 base and selects
+  the stage lists for `ov-engine`, `learned_em`, `learned_consume` and
+  `ov-st-mix4em`. The consume fixture enables consumption and omits the EM
+  overrides. Every retained array is checked against the parent on reload.
+  These fixtures use the explicit historical slot contract and are for
+  testing only. The original checkpoints stay unchanged.
 
-  The candidate's dv3 base composition (`dv3-ro100k-engine`: the refitted readout, the story
-  read and the interaction block) is in its model sections, so `qlm.load` of the written
-  checkpoint runs the base model with no research files; its 19-file dependency manifest records
-  everything it was made from.
+  `make parity-arch` and `make parity-sections` compare the composed
+  sessions with the isolated research backends. Set `SECTION_FIXTURES`
+  to the same fresh directory for all three targets. The comparison
+  reports literal `<unk>` refusals separately from supported text.
+  Historical character training types retain their original ranking and
+  use the research alphabet's explicit fallback in the test corpus only.
+  The native encoder still refuses unsupported input.
 - **nr7-em reference parity.** The frozen 040e2a43 model predates slot
   limits, identity declarations and templates. Keep it unchanged. The
   Rust example [nr7_fixture](../bench/compose/nr7_fixture.rs) verifies the

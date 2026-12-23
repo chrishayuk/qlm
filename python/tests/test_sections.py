@@ -1,5 +1,5 @@
 """Checkpoint sections from Python (qlm.write_sections, qlm.CheckpointSections, Model.encode/decode), on the
-checkpoint python/bin/qlm_write_sections.py writes for the frozen candidate ov-st-mix4em:
+checkpoint bench/compose/section_fixtures.rs writes for the frozen candidate ov-st-mix4em:
 
 1. backward compatibility: the published checkpoints (cached bc and fr) and the candidate's base checkpoint load as
    before (same ids, no sections); their encode/decode is the closed-vocabulary text layer, equal to the research
@@ -94,14 +94,29 @@ with_oov = [t for t in held if ov.SPELL in ov.encode(t)][:60]
 invented = ["Zorblat met Ezra at 7. Zorblat smiled at Ezra. Then Zorblat and Ezra ate 12 plums with Quillon.",
             "In 1999, Ezra paid 3 dollars for 12 eggs. Ezra gave the eggs to Mirabel. Mirabel thanked Ezra."]
 texts = invented + with_oov
-ids_eq = dec_eq = 0; spelled = 0
+ids_eq = dec_eq = rejected = spelled = controls = 0
 for t in texts:
-    a, b = ov.encode(t), model.encode(t)
-    ids_eq += a == b; spelled += a.count(ov.SPELL)
-    dec_eq += ov.decode(a) == model.decode(b) and ov.decode(a[:-3]) == model.decode(b[:-3])
-check(ids_eq == dec_eq == len(texts) == 62, f"encode/decode on {len(texts)} documents ({spelled} spelled words): ids equal {ids_eq}, "
-      f"decoded text equal {dec_eq} (whole and cut inside the last word)")
-report["text"] = {"documents": len(texts), "spelled_words": spelled, "ids_equal": ids_eq, "decoded_equal": dec_eq}
+    a = ov.encode(t)
+    spelled += a.count(ov.SPELL)
+    try:
+        b = model.encode(t)
+    except qlm.block.UnsupportedCharacter as error:
+        # Only the legacy literal unknown marker is intentionally outside
+        # the alphabet. Keep its original ids for both decode comparisons.
+        if "<unk>" not in t or "character '<'" not in str(error):
+            raise
+        rejected += 1
+        clean = t.replace("<unk>", "zorblat")
+        controls += model.encode(clean) == ov.encode(clean)
+    else:
+        ids_eq += a == b
+        check("<unk>" not in t, "the native codec must refuse literal <unk>")
+    dec_eq += ov.decode(a) == model.decode(a) and ov.decode(a[:-3]) == model.decode(a[:-3])
+check(ids_eq + rejected == dec_eq == len(texts) == 62 and ids_eq > 0 and controls == rejected,
+      f"{len(texts)} documents ({spelled} spelled words): ids equal {ids_eq}, literal <unk> refused {rejected}, "
+      f"supported controls equal {controls}, decoded text equal {dec_eq} (whole and cut inside the last word)")
+report["text"] = {"documents": len(texts), "spelled_words": spelled, "ids_equal": ids_eq,
+                  "literal_unk_refused": rejected, "supported_controls_equal": controls, "decoded_equal": dec_eq}
 
 
 # 3a. the base model: the checkpoint's model sections against the research composition

@@ -9,6 +9,13 @@ verifies the deletion diff and independent test. Remove a row only after the Rus
 and caller deletion land together. Preserve the history in Git. New findings reopen the
 assessment explicitly. Do not trade one debt item for a different one.
 
+## Historical qualification inputs
+
+The section qualification target now uses the pinned Rust projection in
+`bench/compose/section_fixtures.rs`. It removes the qualification call to
+`python/bin/qlm_write_sections.py`. The old writer and Python parameter
+interfaces still exist. This does not close PY-07.
+
 ## PY-07 after the drivers' deletion
 
 23 Dec 2026 candidate. Removed the standalone Python `SpellSession`

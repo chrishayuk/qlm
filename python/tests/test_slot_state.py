@@ -60,12 +60,6 @@ texts = port_fixtures.docs(4) + [" ".join(d) for d in qa]
 tmp = tempfile.mkdtemp()
 
 
-def tables(be):
-    st, ctx = be.stats, 2
-    return qlm.SlotTables(ctx, st["n"], st["hit"], st["cls"], st["post"], a=be.lam_a, b=be.lam_b, n_classes=be.n_cls,
-                          post_k=be.post_k, beta=be.beta, lam=st.get("lam_em") if be.use_em else None)
-
-
 for name, spec in CONFIGS.items():
     path = os.path.join(tmp, name + ".json"); json.dump(spec, open(path, "w"))
     be = S.StateBackend(path)
@@ -76,19 +70,28 @@ for name, spec in CONFIGS.items():
     def native(limit):
         return stack.session(model.engine, limit)
 
-    tab = tables(be) if be.stats is not None else None
+    tab = model.sections.slot_tables()
+    stats = be.stats
+    check(tab is not None and tab.tables() == (stats["n"], stats["hit"], stats.get("lam_em", {}),
+                                               stats["cls"], stats["post"]),
+          f"{name}: every checkpoint count and fitted override equals the historical source")
     worst, changed, npos, state_ok = 0.0, 0, 0, True
     for t in texts:
         ids = be.encode(t)
         ref, rs = be.session(len(ids) + 2), native(len(ids) + 2)
+        # base_log_probs includes every base-vocabulary stage, including
+        # slots. Observe the same frozen engine with no stage attached.
+        bare = model.engine.story_session(len(ids) + 2, None)
         for x in ids:
             a, b = np.asarray(ref.next_log_probs()), rs.next_log_probs()
             worst = max(worst, float(np.abs(a - b).max()))
-            changed += bool(np.abs(a - np.asarray(rs.base_log_probs())).max() > 1e-9); npos += 1
+            changed += bool(np.abs(b - np.asarray(bare.next_log_probs())).max() > 1e-9)
+            npos += 1
+            bare.push_unscored(x)
             ref.push_unscored(x); rs.push_unscored(x)
         want = {e: {c: (w, tw) for c, (w, tw) in sl.items()} for e, sl in ref.state.items()}
         state_ok &= want == {e: dict(sl) for e, sl in rs.slot_state().items()}
-    check(worst < 1e-9 and state_ok, f"{name}: {npos} positions ({changed} changed by the state), max |diff| {worst:.2e}; states equal {state_ok}")
+    check(worst < 1e-9 and state_ok and changed > 0, f"{name}: {npos} positions ({changed} changed by the state), max |diff| {worst:.2e}; states equal {state_ok}")
     rep = {"positions": npos, "changed": changed, "max_abs_diff": worst, "states_equal": bool(state_ok)}
 
     # greedy answers after each QA question

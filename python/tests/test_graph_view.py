@@ -189,21 +189,52 @@ def part2(ck):
     m = qlm.load(ck, offline=True)
     V = E.GRAPH_VIEW_KEYS
 
-    def run(edit=None):
+    question = "What is seven minus two?"
+    # Greedy text can continue the story instead of opening an answer.
+    # Preserve that trajectory as a control, including the reads it made.
+    def free_text():
         s = m.session()
-        s.push_text("What is seven minus two?")
-        s.generate(1, stop_at_end=False)  # the line ends: the read at the next word start writes the mentions
+        s.push_text(question)
+        s.generate(1, stop_at_end=False)
         s.next_log_probs()
-        if edit:
-            edit(s)  # takes effect at the next read (a word start is read once)
         s.generate(3, stop_at_end=False)
+        s.push_text(" plus three?")
+        s.generate(4, stop_at_end=False)
+        return s.ids, s.reads()
+
+    check(free_text() == free_text(), "the unconstrained continuation and reads replay exactly")
+
+    def offer():
+        s = m.session()
+        s.push_text(question)
+        s.push(m.END, "observed")
+        s.push_text("Answer :")
+        s.next_log_probs()
+        if not s.mentions():
+            raise AssertionError("the completed question did not write its mentions")
         return s
 
-    s = run()
+    def run(edit=None):
+        s = offer()
+        # Close the active offer before editing. Read again at the same
+        # cue in both forks without supplying an answer or new quantities.
+        s.push(m.END, "observed")
+        if edit:
+            edit(s)
+        s.push_text("Answer :")
+        return s
+
+    s = offer()
+    s.generate(1, stop_at_end=False)
+    s.push(m.END, "observed")
     s.push_text(" plus three?")
-    s.generate(4, stop_at_end=False)
+    s.push(m.END, "observed")
+    s.push_text("Answer :")
+    s.generate(4, stop_at_end=True)  # an answer can require SPELL, digits and EOW
     said = [r for r in s.reads() if r[V["said"]]]
     check(len(said) >= 2, f"two answering reads are listed ({len(said)})")
+    if len(said) < 2:
+        return  # check recorded a failure, avoid indexing a missing read
     first = [x[V["node"]] for x in s.mentions()[:2]]
     check(said[0][V["operands"]][:2] == first, "the first read's operands are its question's mentions")
     check(all(r[V["results"]] and r[V["step"]] > 0 for r in said), "each read lists the Results it wrote and its step")
@@ -212,9 +243,16 @@ def part2(ck):
     check(all(e in offered(r) for r in said for e in r[V["said"]][0][V["expresses"]]), "a saying expresses what its read offered")
     # an intervention, the text held constant
     a, b = run(), run(lambda s: s.apply_graph_edit(E.MentionValue(s.mentions()[0][V["node"]], 9)))
-    n_prompt = len(m.encode("What is seven minus two?"))
-    check(a.ids[:n_prompt] == b.ids[:n_prompt], "the same prompt")
+    check(a.ids == b.ids, "the same complete prompt including the answer cue")
     check(not np.array_equal(a.next_log_probs(), b.next_log_probs()), "a value edit changes a later read's distribution")
+    def restore(s):
+        node = s.mentions()[0][V["node"]]
+        s.apply_graph_edit(E.MentionValue(node, 9))
+        s.apply_graph_edit(E.MentionValue(s.mentions()[0][V["node"]], 7))
+
+    restored = run(restore)
+    check(a.ids == restored.ids and np.array_equal(a.next_log_probs(), restored.next_log_probs()),
+          "restoring the operand restores the full distribution")
     K = E.GRAPH_EDIT_KEYS
     rec = b.record().get(E.GRAPH_EDITS_KEY, [])
     check(len(rec) == 1 and rec[0][K["provenance"]] == E.GRAPH_EDIT_PROVENANCE and rec[0][K["new"]] == "9",
@@ -223,6 +261,9 @@ def part2(ck):
     check(b.graph().attr(edited, E.GRAPH_EDIT_MARK) == 0, "the edited mention carries the mark on the graph")
     tok = b.mentions()[0][V["token"]]
     refused(lambda: b.apply_graph_edit(E.MentionValue(tok, 1)), "not a mention", "a Token is not a mention")
+    refused(lambda: b.apply_graph_edit(E.MentionRepoint(edited, tok)), "held by an open read",
+            "the active answer protects the edited mention")
+    b.push(m.END, "observed")
     refused(lambda: b.apply_graph_edit(E.MentionRepoint(edited, tok)), "not a Result", "a re-point to a Token")
     refused(lambda: b.apply_graph_edit(E.MentionValue(10 ** 9, 1)), "no node", "an unknown node")
     # reading the accounts changes nothing

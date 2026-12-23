@@ -47,3 +47,7 @@ path = "../../bench/compose/reuse_report.rs"
 [[example]]
 name = "nr7_fixture"
 path = "../../bench/compose/nr7_fixture.rs"
+
+[[example]]
+name = "section_fixtures"
+path = "../../bench/compose/section_fixtures.rs"
