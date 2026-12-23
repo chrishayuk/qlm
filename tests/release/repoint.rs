@@ -1,3 +1,4 @@
+// Supplied Results and commitments are unlogged and cannot replay from session history.
 // Test-only extension of compose_numeric's graph_edit fixture.
 #[test]
 fn delivery_committed_repoint() {

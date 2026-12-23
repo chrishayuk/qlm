@@ -78,6 +78,16 @@ for name in (
 ):
     check("invoke", name)
 
+check(
+    "compose_sections",
+    "slot_identity_sets::immediate_and_resumed_bindings_pin_the_same_roles",
+)
+check(
+    "compose_sections",
+    "slot_identity_sets::changing_only_the_target_reverses_the_read_with_either_edit_order",
+)
+check("invoke", "changing_a_pin_changes_the_acquired_double_and_excludes_the_old_use")
+
 quantity = root / "crates/qlm-block/tests/cases/graph_edit.rs"
 quantity.write_text(
     quantity.read_text() + "\n" + Path(__file__).with_name("repoint.rs").read_text()
