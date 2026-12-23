@@ -52,7 +52,7 @@ even when CI and benchmarks pass. Delivery decides empirical acceptance. Answer 
 [record open losses](docs/architecture/status.md#lost-identity-register).
 
 At every major integration milestone, repeat the independent [architecture, information
-loss and causal behaviour reviews](docs/architecture/guardian.md#major-integration-review)
+loss, causal behaviour and hidden computational dependency reviews](docs/architecture/guardian.md#major-integration-review)
 on the combined revision. Record which predictions survive removal of the relevant relationships.
 
 ## Read first: the architecture

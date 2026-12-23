@@ -1,6 +1,6 @@
 <!-- Every production PR answers these (AGENTS.md, the constitution). Docs-only and test-only PRs may answer "n/a". -->
 
-<!-- At every major integration milestone, link the independent three-part review
+<!-- At every major integration milestone, link the independent four-part review
 from docs/architecture/guardian.md#major-integration-review on the combined SHA.
 Record pending verdicts explicitly. Keep the seven headings. -->
 
@@ -10,6 +10,9 @@ Record pending verdicts explicitly. Keep the seven headings. -->
 where applicable. Trace the same graph evidence through both. Name any untested stages. -->
 
 ## What did we remove?
+<!-- Hidden computational dependencies. Trace every changed input to its last consumer.
+Give removal, perturbation, substitution, restoration and cold replay results, including
+termination and deferred work. Which effects survive in shared machinery? Name gaps. -->
 <!-- Link the deletion diff, migrated callers and Python debt IDs before and after.
 Identify any independent references and show that their outputs cannot enter the model. -->
 
