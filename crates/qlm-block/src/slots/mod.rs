@@ -126,7 +126,7 @@ pub(crate) struct Offer {
 /// Only the strongest node marginal per word reaches the word distribution.
 /// Resolved walks arrive ranked, marginalised offers arrive in node order.
 /// The graph retains both witnesses for settlement and later edits.
-pub(crate) fn project(offers: Vec<Offer>) -> Vec<(u32, f64)> {
+fn project(offers: Vec<Offer>) -> Vec<(u32, f64)> {
     let mut out: Vec<_> = offers.into_iter().map(|o| (o.word, o.weight)).collect();
     out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)));
     out.dedup_by_key(|x| x.0);
@@ -643,17 +643,6 @@ impl<'a> SlotView<'a> {
             .map_err(|e| format!("slot address: {e:?}"))
     }
 
-    fn checked_weights(
-        &self,
-        focus: &[u32],
-        cfg: &SlotConfig,
-        exclude: &[u32],
-        max_assignments: usize,
-    ) -> Result<Vec<(u32, f64)>, String> {
-        self.offers(focus, cfg, exclude, max_assignments)
-            .map(project)
-    }
-
     /// The scope of a read of `focus` excluding `exclude` ([`support::read_scope`]): its identity assignments, at most
     /// `max_assignments`.
     pub(crate) fn read_scope(
@@ -665,19 +654,18 @@ impl<'a> SlotView<'a> {
         support::read_scope(self.g, focus, exclude, max_assignments)
     }
 
-    /// Common address step for word prediction and settlement: the marginal over the read's identity assignments,
-    /// `Σ_a P(a) · offer_a` per value node ([`support`]). One assignment (every resolved read) is its own offers,
-    /// unchanged. Preserve every distinct destination until the read explicitly requests word weights.
-    pub(crate) fn offers(
+    /// Project to words only after resolving the marginal over distinct
+    /// destinations. Settlement still uses the per-assignment evidence below.
+    pub(crate) fn checked_weights(
         &self,
         focus: &[u32],
         cfg: &SlotConfig,
         exclude: &[u32],
         max_assignments: usize,
-    ) -> Result<Vec<Offer>, String> {
+    ) -> Result<Vec<(u32, f64)>, String> {
         let scope = self.read_scope(focus, exclude, max_assignments)?;
         let per = self.assignment_offers(&scope, cfg, None, |_, _, _| {})?;
-        Ok(marginal(&scope, per))
+        Ok(project(marginal(&scope, per)))
     }
 
     /// One visit per assignment. Only settlement requests support.

@@ -54,6 +54,15 @@ pub struct ReadTables {
     pub beta: f64,
 }
 
+/// Graph offers and their class evidence for the current context.
+/// A previous read can have a continuation even with no current offers.
+pub(crate) struct Values<'a> {
+    pub weights: &'a [(u32, f64)],
+    pub slot_of: &'a [u32],
+    pub key: &'a Key,
+    pub cond: Option<u32>,
+}
+
 impl ReadTables {
     pub fn check(&self) -> Result<(), String> {
         if self.context == 0 {
@@ -143,19 +152,56 @@ impl ReadTables {
         key: &Key,
         cond: Option<u32>,
     ) -> Result<Vec<f64>, SelectionError> {
-        match self.proposal(lp, weights, slot_of, key, cond)? {
-            Some(p) => Self::SELECTION.apply(lp, Some(&p)),
-            None => Ok(lp.to_vec()),
-        }
+        self.read_recorded(
+            lp,
+            Some(Values {
+                weights,
+                slot_of,
+                key,
+                cond,
+            }),
+            None,
+            |_, _| {},
+        )
     }
 
-    pub(crate) fn proposal(
+    /// Apply current evidence first, then the continuation of the previous
+    /// read to that result. Only actual proposals enter the evidence trace.
+    pub(crate) fn read_recorded(
         &self,
         lp: &[f64],
-        weights: &[(u32, f64)],
-        slot_of: &[u32],
-        key: &Key,
-        cond: Option<u32>,
+        values: Option<Values<'_>>,
+        after: Option<&Key>,
+        mut record: impl FnMut(&str, &ReadProposal),
+    ) -> Result<Vec<f64>, SelectionError> {
+        let mut row = std::borrow::Cow::Borrowed(lp);
+        let mut apply = |stage: &str, p: ReadProposal| -> Result<(), SelectionError> {
+            record(stage, &p);
+            row = std::borrow::Cow::Owned(Self::SELECTION.apply(&row, Some(&p))?);
+            Ok(())
+        };
+        if let Some(v) = values.filter(|v| !v.weights.is_empty()) {
+            if let Some(p) = self.proposal(lp, v)? {
+                apply("read", p)?;
+            }
+        }
+        if let Some(key) = after {
+            if let Some(p) = self.post_proposal(lp.len(), key)? {
+                apply("post", p)?;
+            }
+        }
+        Ok(row.into_owned())
+    }
+
+    fn proposal(
+        &self,
+        lp: &[f64],
+        Values {
+            weights,
+            slot_of,
+            key,
+            cond,
+        }: Values<'_>,
     ) -> Result<Option<ReadProposal>, SelectionError> {
         let lam = self.lam(key);
         let cc = self.class_counts(key, cond);
@@ -206,12 +252,12 @@ impl ReadTables {
     /// The post-read continuation of `lp` after a value read at `key` (unchanged when the key
     /// has no continuation counts or post_k is 0: no continuation read). A gate that is not finite is refused.
     pub fn post(&self, lp: &[f64], key: &Key) -> Result<Vec<f64>, SelectionError> {
-        let p = self.post_proposal(lp, key)?;
-        Self::SELECTION.apply(lp, p.as_ref())
+        self.read_recorded(lp, None, Some(key), |_, _| {})
     }
-    pub(crate) fn post_proposal(
+
+    fn post_proposal(
         &self,
-        lp: &[f64],
+        width: usize,
         key: &Key,
     ) -> Result<Option<ReadProposal>, SelectionError> {
         let Some(pc) = self.post.get(key) else {
@@ -225,11 +271,11 @@ impl ReadTables {
         let mu = n / (n + self.post_k) * pmax.powi(2);
         let kept: f64 = pc
             .iter()
-            .filter(|(&t, _)| (t as usize) < lp.len())
+            .filter(|(&t, _)| (t as usize) < width)
             .map(|(_, &c)| c)
             .sum();
         let weights = (pc.iter())
-            .filter(|(&t, _)| (t as usize) < lp.len())
+            .filter(|(&t, _)| (t as usize) < width)
             .map(|(&t, &c)| (t as usize, c))
             .collect();
         let p = ReadProposal::new(mu, weights, Scale::ShareOfGated(kept))?;
@@ -250,5 +296,92 @@ impl ReadTables {
                 .map(|c| key + 8 + inner(c))
                 .sum::<usize>()
             + self.post.values().map(|c| key + inner(c)).sum::<usize>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn current_and_previous_evidence_are_ordered_and_independently_optional() {
+        let key = vec![1];
+        let before = vec![0];
+        let mut t = ReadTables {
+            context: 1,
+            n_classes: 2,
+            a: 1.,
+            b: 1.,
+            post_k: 2.,
+            ..Default::default()
+        };
+        t.classes.insert((key.clone(), Some(2)), [(1, 3.)].into());
+        t.post.insert(before.clone(), [(0, 2.)].into());
+        let lp = [0.25_f64.ln(), 0.75_f64.ln()];
+        let run = |weights: &[(u32, f64)], after: Option<&Key>, cond| {
+            let mut seen = Vec::new();
+            let row = t
+                .read_recorded(
+                    &lp,
+                    Some(Values {
+                        weights,
+                        slot_of: &[0, 1],
+                        key: &key,
+                        cond,
+                    }),
+                    after,
+                    |stage, p| seen.push((stage.to_owned(), p.clone())),
+                )
+                .unwrap();
+            (row, seen)
+        };
+        let both = [(0, 1.), (1, 1.)];
+        let (row, seen) = run(&both, Some(&before), Some(2));
+        let read =
+            ReadProposal::new(0.5, vec![(0, 0.125), (1, 0.875)], Scale::GateOfShare(1.)).unwrap();
+        let post = ReadProposal::new(0.5, vec![(0, 2.)], Scale::ShareOfGated(2.)).unwrap();
+        let apply = |row: &[f64], p| ReadTables::SELECTION.apply(row, Some(p)).unwrap();
+        let first = apply(&lp, &read);
+        let last = apply(&lp, &post);
+        assert_eq!(row, apply(&first, &post));
+        assert_ne!(row, apply(&last, &read));
+        assert_eq!(seen, [("read".into(), read), ("post".into(), post)]);
+        assert_eq!(run(&both, None, Some(2)), (first, seen[..1].to_vec()));
+        assert_ne!(run(&both, None, None).0, run(&both, None, Some(2)).0);
+        for weights in [&[][..], &[(0, 0.)], &[(2, 1.)]] {
+            assert_eq!(
+                run(weights, Some(&before), None),
+                (last.clone(), seen[1..].to_vec())
+            );
+            assert_eq!(run(weights, Some(&key), None), (lp.to_vec(), vec![]));
+        }
+    }
+
+    #[test]
+    fn a_refused_gate_does_not_record_that_stage_or_start_the_next_one() {
+        let mut t = ReadTables {
+            n_classes: 1,
+            post_k: 1.,
+            ..Default::default()
+        };
+        let key = vec![0];
+        t.post.insert(key.clone(), [(0, 0.)].into());
+        for (gate, expected) in [(f64::INFINITY, vec![]), (0.5, vec!["read"])] {
+            t.lam.insert(key.clone(), gate);
+            let mut seen = Vec::new();
+            let row = t.read_recorded(
+                &[0.],
+                Some(Values {
+                    weights: &[(0, 1.)],
+                    slot_of: &[0],
+                    key: &key,
+                    cond: None,
+                }),
+                Some(&key),
+                |stage, _| seen.push(stage.to_owned()),
+            );
+            assert!(matches!(row, Err(SelectionError::Gate { gate: g }) if !g.is_finite()));
+            assert_eq!(seen, expected);
+        }
     }
 }

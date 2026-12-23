@@ -200,18 +200,18 @@ impl SlotSession {
             .tables
             .as_ref()
             .ok_or("the learned read needs tables; use boost")?;
-        let key = t.key(&self.recent);
-        let wt = self.weights(focus);
-        let out = if wt.is_empty() {
-            lp.to_vec()
-        } else {
-            t.mix(lp, &wt, &self.cfg.slot_of, &key, cond)
-                .map_err(|e| e.to_string())?
-        };
-        Ok(match &self.read_key {
-            Some(k) => t.post(&out, k).map_err(|e| e.to_string())?,
-            None => out,
-        })
+        t.read_recorded(
+            lp,
+            Some(super::read::Values {
+                weights: &self.weights(focus),
+                slot_of: &self.cfg.slot_of,
+                key: &t.key(&self.recent),
+                cond,
+            }),
+            self.read_key.as_ref(),
+            |_, _| {},
+        )
+        .map_err(|e| e.to_string())
     }
 
     /// The fixed-strength read: lp + gamma · weight, renormalised (unchanged with no weights).

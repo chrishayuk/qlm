@@ -314,41 +314,30 @@ impl SlotStep {
         &self,
         g: &Graph,
         lp: &[f64],
-        mut record: impl FnMut(&str, &crate::cycle::selection::ReadProposal),
+        record: impl FnMut(&str, &crate::cycle::selection::ReadProposal),
     ) -> Result<Vec<f64>, String> {
         let at = self.position(g)?;
         let view = SlotView::of(g);
         let (focus, exclude) = self.read_scope(&view, &at);
-        let wt = crate::slots::project(view.offers(
+        let wt = view.checked_weights(
             &focus,
             &self.cfg,
             exclude,
             self.rules.cfg.identity.max_assignments,
-        )?);
+        )?;
         let t = &self.tables;
-        let apply = |lp: &[f64], p: &crate::cycle::selection::ReadProposal| {
-            crate::slots::ReadTables::SELECTION
-                .apply(lp, Some(p))
-                .map_err(|e| e.to_string())
-        };
-        let mut out = lp.to_vec();
-        if let Some(p) = t
-            .proposal(lp, &wt, &self.cfg.slot_of, &t.key(&at.recent), at.cond)
-            .map_err(|e| e.to_string())?
-        {
-            record("read", &p);
-            out = apply(lp, &p)?;
-        }
-        if at.newest_read {
-            if let Some(p) = t
-                .post_proposal(&out, &t.key(&at.before))
-                .map_err(|e| e.to_string())?
-            {
-                record("post", &p);
-                out = apply(&out, &p)?;
-            }
-        }
-        Ok(out)
+        t.read_recorded(
+            lp,
+            Some(crate::slots::read::Values {
+                weights: &wt,
+                slot_of: &self.cfg.slot_of,
+                key: &t.key(&at.recent),
+                cond: at.cond,
+            }),
+            at.newest_read.then(|| t.key(&at.before)).as_ref(),
+            record,
+        )
+        .map_err(|e| e.to_string())
     }
 
     /// The graph writes of accepting `word` on `g` (see the module docs).
