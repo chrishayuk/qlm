@@ -4,13 +4,10 @@
 //! (fixtures/slot_state.json: the reference's own decisions at every position, its output
 //! distributions and its final state). Sessions, contracts, errors and limits: compose.rs.
 
-#[path = "common/slot_reference.rs"]
-mod slot_reference;
 use qlm_block::compose::*;
 use qlm_block::slots::read::Key;
 use qlm_block::*;
 use serde_json::Value;
-use slot_reference::SlotReference;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -187,27 +184,23 @@ fn slot_rules_make_the_reference_decisions() {
         let cfg = slot_data(&f, c);
         let rules = SlotRules::new(rules_for(name));
         for run in c["runs"].as_array().unwrap() {
-            // the memory driven by the rules' decisions; every decision compared with the reference's
-            let mut s = SlotReference::new(cfg.clone(), None, end, 10_000, (4, IDENTITY)).unwrap();
+            // Focus needs only membership. Derive that independently from the
+            // recorded commits, without calling the implementation under test.
+            let mut keys = std::collections::BTreeSet::new();
+            let mut span = Vec::new();
             let (mut last, mut cond) = (None, None);
             for st in run["steps"].as_array().unwrap() {
-                let focus = rules.focus(
-                    s.span(),
-                    s.config(),
-                    |w| s.memory().contains(w).unwrap(),
-                    last,
-                );
+                let focus = rules.focus(&span, &cfg, |w| keys.contains(&w), last);
                 assert_eq!(focus, u32s(&st["focus"]), "{name}: focus");
                 assert_eq!(cond, opt(&st["cond"]), "{name}: condition");
                 let tok = st["tok"].as_u64().unwrap() as u32;
-                s.push(tok, &focus).unwrap();
-                if tok == end {
-                    let span = s.span().to_vec();
+                if tok != end {
+                    span.push(tok);
+                } else {
                     let write = rules.writes(&span);
-                    let carry =
-                        rules.focus(&span, s.config(), |w| s.memory().contains(w).unwrap(), last);
+                    let carry = rules.focus(&span, &cfg, |w| keys.contains(&w), last);
                     let subject = if write {
-                        rules.subject(&span, s.config(), last)
+                        rules.subject(&span, &cfg, last)
                     } else {
                         None
                     };
@@ -215,11 +208,21 @@ fn slot_rules_make_the_reference_decisions() {
                     assert_eq!(write, cm["write"].as_bool().unwrap(), "{name}: write");
                     assert_eq!(subject, opt(&cm["subject"]), "{name}: subject");
                     assert_eq!(carry, u32s(&cm["carry"]), "{name}: carry");
-                    s.commit(subject, write, &carry).unwrap();
+                    if let Some(owner) = opt(&cm["subject"]).filter(|_| write) {
+                        for &w in &span {
+                            if w != owner && cfg.value[w as usize] {
+                                keys.insert(owner);
+                                if cfg.addressable[w as usize] {
+                                    keys.insert(w);
+                                }
+                            }
+                        }
+                    }
                     if subject.is_some() {
                         last = subject;
                     }
                     cond = rules.condition(&span);
+                    span.clear();
                 }
                 checked += 1;
             }

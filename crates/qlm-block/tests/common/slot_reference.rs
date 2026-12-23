@@ -1,4 +1,6 @@
-//! Test-only reference for caller-driven slot transitions at 5c3e5c74.
+//! Test harness for caller-driven transitions from 345a495e.
+//! SlotView is the subject under test. Independent expectations come from
+//! fixtures/slot_state.json and fixtures/slot_commit_refusals.jsonl.
 //! It has no model writer or production entry point.
 #![allow(dead_code)]
 use qlm_block::compose::IdentityPolicy;

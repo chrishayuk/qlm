@@ -448,8 +448,8 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
     assert!(small.commit(0, &[1, 2], &c).is_err());
 }
 
-/// In a composed session the slot memory writes into the document's working graph: one graph,
-/// shared. Other typed state in that graph (a Result node with edges) leaves the slots unchanged.
+/// Apply a caller-driven transition to a document with unrelated Result
+/// evidence. The composed session itself is covered by compose_sections.
 #[test]
 fn the_memory_shares_the_documents_graph() {
     use qlm_block::compose::Document;
@@ -488,9 +488,14 @@ fn the_memory_shares_the_documents_graph() {
     alone.push(1, &[]).unwrap();
     alone.push(end, &[]).unwrap();
     alone.commit(Some(0), true, &[]).unwrap();
-    // the same memory as on its own graph
+    // Both paths exercise SlotView. Pin the forward and reverse facts
+    // independently so that a shared omission cannot pass by agreement.
+    let expected = vec![(0, vec![(1, 1, 1)]), (1, vec![(0, 0, 1)])];
+    for session in [&s, &alone] {
+        assert_eq!(state_of(session.memory()), expected);
+        assert_eq!(session.weights(&[0]), vec![(1, 1.)]);
+    }
     assert_eq!(s.memory(), alone.memory());
-    assert_eq!(s.weights(&[0]), alone.weights(&[0]));
     // and its entities are the document's nodes
     let g = doc.graph();
     assert_eq!(g.kind(other), Some(NodeKind::Result));
