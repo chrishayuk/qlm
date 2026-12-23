@@ -16,7 +16,7 @@ impl SpellStep {
             if g.open_regions() != open.depth {
                 return Err("an id of a spelled word while a region is open inside it".into());
             }
-            if tok == v.eow_id() && !self.prefix(g, open.goal).0.is_empty() {
+            if tok == v.eow_id() && !self.symbols(g, open.goal)?.0.is_empty() {
                 open.room.clone()?;
                 // Preflight the rows against the root before a scored push
                 // can issue a read or release the unfinished word.

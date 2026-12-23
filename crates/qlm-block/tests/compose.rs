@@ -868,7 +868,7 @@ fn a_spelled_word_is_written_in_its_own_region() {
     let g = s.document().graph();
     let goal = s.spell().unwrap().open(&g).unwrap();
     assert_eq!(g.kind(goal), Some(qlm_wgraph::NodeKind::Goal));
-    assert_eq!(s.spell().unwrap().text(&g, goal), "a");
+    assert_eq!(s.spell().unwrap().text(&g, goal).unwrap(), "a");
     assert_eq!((g.open_regions(), g.len()), (1, before + 2));
     assert_eq!(g.token_nodes().len(), 1);
 }
