@@ -1,13 +1,13 @@
 # Selection
 
 The composed reads submit ordered terms to `Selection::apply_ordered`.
-The public probability interface is `Selection::apply`. The syntax test
-`production_sites_match_the_register` records every ordered reduction
-call, including calls with a variable reduction. The register includes
-the caller, expression and multiplicity. The fixture
-`a_second_probability_mixture_changes_the_inventory` checks duplicate
-mass applications and replacement by a log reduction. A call to the
-retired probability helper would also require a register change.
+The public probability interface is `Selection::apply`. The Rust syntax
+check requires exactly one probability application in `Selection::apply_recorded`.
+It checks the full call and recording hook. Only the explicit log modes are
+excluded. A variable mode, a qualified call or an indirect reference to the
+method fails the check. The fixture `a_second_probability_mixture_fails_the_contract`
+covers duplication, disappearance and replacement. Calls to the retired
+helper remain forbidden. The historical site register accepts removals only.
 
 ## The contract
 

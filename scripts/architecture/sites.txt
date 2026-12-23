@@ -1,17 +1,12 @@
 decision qlm-block/src/compare.rs status max_by_key 1609d4727abf5ffd #1
 decision qlm-block/src/compose/numeric_step/rows.rs read_terms softmax 2fb7c30165c291e7 #1
 decision qlm-block/src/compose/trace.rs most_probable max_by 9ec9f8b9e0f84b77 #1
-decision qlm-block/src/cycle/selection.rs apply_recorded apply_ordered 06f04cb032f16111 #1
-decision qlm-block/src/evidence_read/compute.rs mix apply_ordered 92d68fa38c717b85 #1
 decision qlm-block/src/explain.rs probs softmax 9e3bca2caabb89a3 #1
 decision qlm-block/src/explain.rs probs_without_read softmax 90abbdca9ce7a43b #1
 decision qlm-block/src/invoke/step.rs apply apply_counted 347f97c51d36d31b #1
 decision qlm-block/src/invoke/step.rs apply_outcome call_checked_under f927c3e7439698b0 #1
 decision qlm-block/src/invoke/step.rs apply_outcome call_one b2506101f513b9b3 #1
-decision qlm-block/src/mix.rs apply apply_ordered 9b151d72f1893112 #1
-decision qlm-block/src/mix.rs log_linear_recorded apply_ordered 7ba713378e545365 #1
 decision qlm-block/src/quantity/derive_cycle.rs derive_on_graph softmax 34653764550fa597 #1
-decision qlm-block/src/selected_read/contribution.rs settle apply_ordered 6577e7e773f934a3 #1
 decision qlm-cli/src/block/mod.rs main evaluate 3ef15c912666e8ad #1
 decision qlm-cli/src/block/mod.rs main execute 6c0e56600113f7fb #1
 decision qlm-cli/src/block/mod.rs main execute 849ceef0820f6eed #1

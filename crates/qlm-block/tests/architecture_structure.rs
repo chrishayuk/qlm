@@ -12,6 +12,7 @@ struct Scan {
     scope: String,
     shared_impl: bool,
     sites: BTreeMap<String, usize>,
+    probability_calls: Vec<(String, String, String)>,
     test_only: BTreeMap<std::path::PathBuf, bool>,
 }
 
@@ -127,6 +128,27 @@ impl Scan {
         }
     }
 
+    // Require a live production call, independently of the removals-only
+    // baseline. Compare the full expression, including the recording hook.
+    fn single_probability_call(&self) -> bool {
+        let expected: syn::Expr = syn::parse_quote! {
+            self.apply_ordered(row.to_vec(), 1., proposal, Reduction::Mass, |i, _, term| {
+                record(&(i, term))
+            })
+        };
+        let mut calls = self
+            .probability_calls
+            .iter()
+            .filter(|(file, _, _)| self.test_only.get(Path::new(file)) != Some(&true));
+        let Some((file, scope, call)) = calls.next() else {
+            return false;
+        };
+        file == "qlm-block/src/cycle/selection.rs"
+            && scope == "apply_recorded"
+            && *call == expected.to_token_stream().to_string()
+            && calls.next().is_none()
+    }
+
     fn inventory(self) -> String {
         self.sites
             .into_iter()
@@ -206,8 +228,39 @@ impl<'ast> Visit<'ast> for Scan {
                 self.record("mutation", &method, c);
             }
         }
-        self.call(&method, c);
+        if method == "apply_ordered" {
+            // Only explicit log modes are incapable of applying probability
+            // mass. A variable, alias or other expression must fail closed.
+            let mode = c
+                .args
+                .iter()
+                .nth(3)
+                .map(|e| e.to_token_stream().to_string());
+            if !matches!(
+                mode.as_deref(),
+                Some("Reduction :: LogScore" | "Reduction :: RunningLogScore")
+            ) {
+                self.probability_calls.push((
+                    self.file.clone(),
+                    self.scope.clone(),
+                    c.to_token_stream().to_string(),
+                ));
+            }
+        } else {
+            self.call(&method, c);
+        }
         visit::visit_expr_method_call(self, c);
+    }
+    fn visit_expr_path(&mut self, p: &'ast syn::ExprPath) {
+        // Also forbid indirect calls through a qualified function value.
+        if p.path
+            .segments
+            .last()
+            .is_some_and(|s| s.ident == "apply_ordered")
+        {
+            self.record("decision", "apply_ordered", p);
+        }
+        visit::visit_expr_path(self, p);
     }
     fn visit_expr_call(&mut self, c: &'ast syn::ExprCall) {
         if let syn::Expr::Path(p) = c.func.as_ref() {
@@ -282,6 +335,11 @@ fn inventory() -> String {
     ] {
         scan.walk(root, &root.join(package).join("src"));
     }
+    assert!(
+        scan.single_probability_call(),
+        "expected one probability mixture in Selection::apply_recorded, found {:?}",
+        scan.probability_calls
+    );
     scan.inventory()
 }
 
@@ -365,22 +423,27 @@ fn a_test_filename_alone_cannot_hide_a_mutation() {
 }
 
 #[test]
-fn a_second_probability_mixture_changes_the_inventory() {
-    let scan = |source: &str| {
-        let mut s = Scan::default();
-        s.visit_file(&syn::parse_file(source).unwrap());
-        s.inventory()
+fn a_second_probability_mixture_fails_the_contract() {
+    let valid = |body: &str| {
+        let mut s = Scan {
+            file: "qlm-block/src/cycle/selection.rs".into(),
+            ..Scan::default()
+        };
+        s.visit_file(&syn::parse_file(&format!("fn apply_recorded() {{ {body} }}")).unwrap());
+        s.single_probability_call() && s.inventory().is_empty()
     };
-    let call = "s.apply_ordered(x, 1., p, Reduction::Mass, cb);";
-    let one = scan(&format!("fn apply() {{ {call} }}"));
-    assert!(one.contains("apply_ordered"));
-    let two = scan(&format!("fn apply() {{ {call} {call} }}"));
-    assert!(two.contains("#2"));
-    assert_ne!(one, two);
-    assert_ne!(
-        one,
-        scan("fn apply(){s.apply_ordered(x, 1., p, Reduction::LogScore, cb);}")
-    );
-    assert!(scan("fn f(){Selection::apply_ordered(s,x,1.,p,mode,cb);}").contains("apply_ordered"));
-    assert!(scan("fn f(){ linear_in_probability(x); }").contains("linear_in_probability"));
+    let call = "self.apply_ordered(row.to_vec(), 1., proposal, Reduction::Mass, |i, _, term| {record(&(i, term))});";
+    assert!(valid(call));
+    assert!(!valid(""));
+    assert!(!valid(&call.replace("Mass", "LogScore")));
+    assert!(!valid(&call.replace("1.", "0.")));
+    for extra in [
+        call,
+        "s.apply_ordered(x, 1., p, mode, cb);",
+        "Selection::apply_ordered(s, x, 1., p, Reduction::Mass, cb);",
+        "let f = Selection::apply_ordered;",
+        "linear_in_probability(x);",
+    ] {
+        assert!(!valid(&format!("{call} {extra}")), "{extra}");
+    }
 }
