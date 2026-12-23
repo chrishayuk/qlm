@@ -1061,3 +1061,47 @@ refusal preserved the graph, mutation revision, transitions and costs.
 All arms replayed exactly. Maths recorded 32 summary rows in its
 `public338/rows.csv` with SHA-256
 `1338ac6f57ea6055515d2efb89261592759897023435a0fdf305d46203feb0f1`.
+
+### DB-6 caller boundaries after #338
+
+Two independent review branches start at `a98aa8cc`. Neither depends on
+#337 or #339. Their combined validation tree is
+`bef2d8fd16acb7beeb274610683189cde6d5bee7`, reproducible with
+`git merge-tree --write-tree 1256c567 803fee55`. The branches change
+disjoint paths. This register describes the review candidates. Its
+own branch contains neither implementation.
+
+* [Slot reads at 1256c567](https://github.com/chrishayuk/qlm/commit/1256c567cfe91822a3070b20c2835f44a5b5ee1d)
+  remove independent ordering of the current read and prior continuation
+  in `SlotSession` and `SlotStep`. Both use the same checked graph
+  projection and `ReadTables::read_recorded`. The public standalone
+  address contract still returns empty offers on invalid addresses.
+  The composed path propagates the refusal. The standalone caller still
+  supplies focus, carry and commitment. It tracks the span, consumed
+  words, recent context and read key outside the graph.
+* [Numeric resumption at 803fee55](https://github.com/chrishayuk/qlm/commit/803fee550a8439499b8a9d7ab2fded07c31bb6ca)
+  removes the second session clone, repeated value selection and
+  support copy within a single `NumericStep::in_word` call. Reuse the
+  admitted word-start offer even when the character posterior disappears.
+  No production caller in this repository still calls `take_support`.
+  The public Rust method remains available. Standalone `ValueReadSession`
+  still stores its own support, sign continuation and spelling state.
+
+On the synthetic slot fixtures, two fresh processes per build matched
+the parent on 1,167 standalone records (including 389 fixed boosts) and
+778 composed rows with ordered writes. On the numeric offer fixture,
+139 rows including step costs and nine final graph and saying traces
+matched, with exact replay. The combined tree reproduced both comparisons.
+Run `cargo test -p qlm-block --lib slots::read::tests` and
+`cargo test -p qlm-block --lib quantity::read::resume_tests` on the
+combined source for stage ordering, refusal and support controls.
+
+**Inventory delta zero.** B5.8 remains one entry for three standalone
+sessions. Engine must migrate each remaining caller to graph state and
+ordinary logged transitions before removing it. Preserve externally
+owned graphs without duplicate Tokens, ordered duplicate carry and
+non-writing commits. Require signed value and spelling replay, including
+partial words, retained support at a lost posterior, exact cap refusal
+and retry. The separate spelling work still needs shared document
+ownership, cycle reads and a caller migration for typed cap errors.
+The mixture, decision, copy and fitting inventories do not change.
