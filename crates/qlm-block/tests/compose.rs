@@ -1269,3 +1269,6 @@ fn authority_the_declared_stage_order_changes_the_computation() {
     cfg.stages.swap(0, 1);
     assert_eq!(run(&cfg), baseline);
 }
+
+#[path = "dependencies/composition.rs"]
+mod dependencies;

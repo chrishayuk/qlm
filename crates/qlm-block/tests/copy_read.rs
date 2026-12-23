@@ -343,3 +343,6 @@ fn malformed_inputs_and_model_data_are_refused() {
         assert!(bad.check().is_err());
     }
 }
+
+#[path = "dependencies/copy_read.rs"]
+mod dependencies;

@@ -642,3 +642,6 @@ fn a_read_names_its_search_and_its_policy() {
     assert_eq!(named.policy, qlm_block::PolicyIdentity::Section(id));
     assert_eq!(named.scores, d.scores, "the name changes nothing scored");
 }
+
+#[path = "dependencies/quantity_scorer.rs"]
+mod dependencies;

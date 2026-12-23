@@ -690,3 +690,6 @@ fn lexical_kind_follows_the_graph_token_including_after_the_frame() {
         assert_eq!(check(&mut s, "end"), check(&mut fresh, "end"));
     }
 }
+
+#[path = "dependencies/numeric.rs"]
+mod dependencies;

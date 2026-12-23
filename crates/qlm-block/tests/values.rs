@@ -719,3 +719,149 @@ fn an_indefinite_newton_hessian_stops_the_row_where_it_is() {
     assert_eq!(rc.status, Status::Converged, "{rc:?}");
     assert!((c[j * g.d] - v0[j * g.d]).abs() < 1e-12);
 }
+
+#[path = "dependencies/panel.rs"]
+mod dependency_panel;
+#[test]
+fn dependency_row_fit() {
+    use dependency_panel::{bits, probe, Rows};
+    let (m, seqs) = f1();
+    let g = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
+    let v0 = table(&m);
+    let run = |o: &RowOpts| -> Result<Rows, String> {
+        let mut v = v0.clone();
+        let mut work = Work::default();
+        let mut records = vec![];
+        for j in 0..g.rows {
+            let r = g.row_apply(j, &mut v, &v0, o, &mut work);
+            records.extend([
+                r.decrease.to_bits(),
+                r.grad_norm.to_bits(),
+                r.steps as u64,
+                r.evals as u64,
+            ]);
+        }
+        Ok((records, bits(&v)))
+    };
+    for method in [Method::Newton, Method::Lbfgs { memory: 4 }] {
+        let b = RowOpts {
+            method,
+            lambda: 0.05,
+            tol: 1e-7,
+            max_steps: 4,
+            max_cached: 64,
+        };
+        let name = |x: &str| format!("{method:?}.{x}");
+        probe(
+            "B4.4",
+            &name("lambda"),
+            &b,
+            [0., 0.051, 1.],
+            |x, v| x.lambda = v,
+            run,
+        );
+        probe(
+            "B4.4",
+            &name("tol"),
+            &b,
+            [0., 1e-6, 10.],
+            |x, v| x.tol = v,
+            run,
+        );
+        probe(
+            "B4.4",
+            &name("max_steps"),
+            &b,
+            [0, 3, 8],
+            |x, v| x.max_steps = v,
+            run,
+        );
+        assert_eq!(
+            probe(
+                "B4.4",
+                &name("max_cached"),
+                &b,
+                [1, 63, usize::MAX],
+                |x, v| x.max_cached = v,
+                run
+            ),
+            ["same"; 3]
+        );
+    }
+}
+
+#[test]
+fn dependency_decoder() {
+    use dependency_panel::{bits, probe, Rows};
+    use qlm_wgraph::decoder::{Dataset, Feature, FitOptions, Position, Registry};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let run = |(o, init, cut): &(FitOptions, f64, usize)| -> Result<Rows, String> {
+        let d = Dataset {
+            v1: 2,
+            reg: Registry::default(),
+            positions: [1., 1., -1.]
+                .into_iter()
+                .map(|v| Position {
+                    feats: vec![Feature {
+                        dense: Some(vec![v, 0.]),
+                        ..Default::default()
+                    }],
+                    y: 0,
+                    bucket: 0,
+                })
+                .collect(),
+        };
+        let cancel = AtomicBool::new(*cut == 0);
+        let (w, log) = d.fit_bucket(0, &[*init], o, &cancel, |p| {
+            if p.iteration == *cut {
+                cancel.store(true, Ordering::Relaxed)
+            }
+        });
+        Ok((
+            log.iter()
+                .flat_map(|p| [p.ll_per_position, p.grad_norm, p.kkt, p.step].map(f64::to_bits))
+                .collect(),
+            bits(&w),
+        ))
+    };
+    let b = (
+        FitOptions {
+            max_iters: 5,
+            l2: 0.1,
+            ..Default::default()
+        },
+        8.,
+        usize::MAX,
+    );
+    probe("B4.5", "init", &b, [0., 8.1, -1.], |x, v| x.1 = v, run);
+    probe("B4.5", "cancel", &b, [0, 1, 2], |x, v| x.2 = v, run);
+    probe(
+        "B4.5",
+        "max_iters",
+        &b,
+        [0, 4, 1],
+        |x, v| x.0.max_iters = v,
+        run,
+    );
+    probe("B4.5", "l2", &b, [0., 0.11, 2.], |x, v| x.0.l2 = v, run);
+    probe("B4.5", "tol", &b, [0., 1e-6, 1.], |x, v| x.0.tol = v, run);
+    probe(
+        "B4.5",
+        "grad_tol",
+        &b,
+        [0., 1e-6, 1.],
+        |x, v| x.0.grad_tol = v,
+        run,
+    );
+    probe("B4.5", "chunk", &b, [1, 2, 3], |x, v| x.0.chunk = v, run);
+    let mut constrained = b;
+    constrained.0.nonneg = true;
+    probe(
+        "B4.5",
+        "kkt_tol",
+        &constrained,
+        [0., 1e-6, 1.],
+        |x, v| x.0.kkt_tol = v,
+        run,
+    );
+}

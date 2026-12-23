@@ -552,3 +552,75 @@ fn equal_stretches_have_distinct_followers_even_after_reordering() {
 #[cfg(test)]
 #[path = "relation_tests.rs"]
 mod relation;
+
+#[test]
+fn dependency_reuse() {
+    use crate::dependency_panel::{probe, Rows};
+    let mut r = runs(16);
+    for p in &mut r.paths {
+        p.weight = 0.6;
+    }
+    r.gate[1].weight = 0.5;
+    let run = |r: &Reuse| -> Result<Rows, String> {
+        r.check(WIDTH).map_err(|e| format!("{e:?}"))?;
+        let d = document(&[0, 1, END, 2, 0, 1, 2, 0]);
+        let g = d.graph();
+        let found = r.read(&g, &base()).map_err(|e| format!("{e:?}"))?;
+        let row = r.predict(&g, &base()).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(row[END as usize].to_bits(), base()[END as usize].to_bits());
+        Ok((bits(found.gate.as_deref().unwrap()), bits(&row)))
+    };
+    let ids = "B1.11,B2.6,B3.4";
+    for i in 0..r.paths.len() {
+        probe(
+            ids,
+            &format!("path{i}.weight"),
+            &r,
+            [0., 0.61, 2.],
+            |x, v| x.paths[i].weight = v,
+            run,
+        );
+        probe(
+            ids,
+            &format!("path{i}.scale"),
+            &r,
+            [0., 1.1, 2.],
+            |x, v| x.paths[i].scale = v,
+            run,
+        );
+    }
+    for i in 0..r.gate.len() {
+        probe(
+            ids,
+            &format!("gate{i}.weight"),
+            &r,
+            [0., 0.51, 1.4],
+            |x, v| x.gate[i].weight = v,
+            run,
+        );
+        probe(
+            ids,
+            &format!("gate{i}.scale"),
+            &r,
+            [0., 1.1, 2.],
+            |x, v| x.gate[i].scale = v,
+            run,
+        );
+    }
+    probe(
+        ids,
+        "run_limit",
+        &r,
+        [None, Some(15), Some(1)],
+        |x, v| x.run_limit = v,
+        run,
+    );
+    probe(
+        ids,
+        "rarity_floor",
+        &r,
+        [0., 0.012, 0.15],
+        |x, v| x.rarity_floor = v,
+        run,
+    );
+}

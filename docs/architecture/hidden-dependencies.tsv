@@ -1,0 +1,212 @@
+# 86c053133c64bc6eecd5c20d169db1f7c4ef85fc with the test overlay on arm64 macOS
+# marker	entries	probe	arm1	arm2	arm3	observations_sha256
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.a	same	same	same	cc6a5e102e358107930d5c54bb4830a8946c77994f5300c3e42cbfec8fa9505b
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.active.a	both	both	both	1cc2d44b716722d767f69eaebb91d52c31952d59554be537ea887be7e49b6da3
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.active.b	both	both	both	0d4189a046473f8ff8fc901598ed2c18d8ffa18865a1ea6679dd85c607e5a101
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.active.coarse_len	both	both	refused(1 <= width <= 8 and coarse_len <= width)	6b5556665e55e2f583c0cb51a20cc78c43f15c0b88f201cadee4330370da8661
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.active.min_lam	same	same	same	cc6a5e102e358107930d5c54bb4830a8946c77994f5300c3e42cbfec8fa9505b
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.active.s	refused(a, b >= 0 with a + b > 0, s > 0 and min_lam >= 0)	both	both	6b146ad30450b910f07abebac81d2c9ce615afab974d5fc7b6cf327f2171c7db
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.address	same	both	both	c7547061e3f964763eeed3d3e7b4252c3ee64b392ed13d553e44e7c9b0ee9a3b
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.answer_class	both	both	both	cf48f1225292c25c5ae980905c6ad15ef96f43e254c46ee218d974c48a32f6ad
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.b	same	same	same	cc6a5e102e358107930d5c54bb4830a8946c77994f5300c3e42cbfec8fa9505b
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.coarse_len	same	same	refused(1 <= width <= 8 and coarse_len <= width)	e89b2de489f54a1197daa3f84b440bc0919c353a5948776a42aa00467fe023f8
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.counts	same	same	same	cc6a5e102e358107930d5c54bb4830a8946c77994f5300c3e42cbfec8fa9505b
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.min_lam	same	same	same	cc6a5e102e358107930d5c54bb4830a8946c77994f5300c3e42cbfec8fa9505b
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.s	refused(a, b >= 0 with a + b > 0, s > 0 and min_lam >= 0)	same	same	6a5a320ad432d98820b029ac299cec9d8b93928ef88cbf25c3702a6d61eeedea
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post0.width	refused(1 <= width <= 8 and coarse_len <= width)	refused(a key of 2 components for width 1)	same	215ee4df0fdfd62bbb61a0fce1c721c709aa300a04c98a60360c72de07355579
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.a	downstream	downstream	downstream	e02109a9f3a78ef47cb5d21ff7369f4ddf664bcaeed2b0e30f2c9fd1bf47d0fd
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.active.a	both	both	both	1e7d478f3cab6631d69c55f9ca794f25c777da29755ebb34ff1a1bf7ba1839c0
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.active.b	both	both	both	d8ab9c198a1913ce2295c89bcf857ac0c68f9bf3327c7b9086ccd8bbb28f8d20
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.active.coarse_len	both	both	refused(1 <= width <= 8 and coarse_len <= width)	ee55a5560f7545b3203a755a0cfe733010cd715adb6bab48760a6334f32677a9
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.active.min_lam	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.active.s	refused(a, b >= 0 with a + b > 0, s > 0 and min_lam >= 0)	both	both	11d227d272123847e0b9fa9df62c085908734376135aac060b6cc2f02027322c
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.address	same	both	both	72236860c0e490b9a4be3d5595384c8a29b6afae326ae7e76b6b89e4f3de16b7
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.answer_class	both	both	both	80b240a0dd8b7056301d8e00d2ef4ad62f1f916deb63aba4f48a5dd78deaab7c
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.b	downstream	downstream	downstream	517e636dabae47ebb5c876bde220daf6d5b072d6cd4dbb83179c8cc4b8485bfd
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.beam	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.coarse_len	same	same	refused(1 <= width <= 8 and coarse_len <= width)	5907d725fba6d5c69870c13a4e8b83ba8998a750015c30450fe29f834ba5ca65
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.counts	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.depth	both	same	same	e27d06cd22fae27ddf23a97638bd726fe41a86316cea8ed2ada657b9f9bb38a3
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.key.question_words	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.min_lam	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.offer_limit	refused(numeric read refused: the checkpoint's budget of 0 offered nodes is spent)	same	refused(numeric read refused: the checkpoint's budget of 1 offered nodes is spent)	dbe051edf50522c8c70a93d59ae095b9d20b313b940b5e4924cc4de7fbd0fd91
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.operations	both	downstream	both	9ef390960e41524caa7d1f32e48d59d23e80c9d1b3e2bb490164db5a21927fb9
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.post_n	downstream	downstream	downstream	7a2fafba3abeed123aa22ec55b941471930ac645b91b625d2f7d227fc09b01cd
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.read_min_lam	downstream	same	both	4f5c23919e1b0c6a78f002f95c7059781ff93c0d9e29263003a2f7736c0795a2
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.result_bits	refused(numeric_read: ALU limits must be > 0)	same	both	f2db9bafca8ceb36bae005e35c46bd5c7d120c7fc7a2b5b2823c7217e58fa900
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.s	refused(a, b >= 0 with a + b > 0, s > 0 and min_lam >= 0)	same	same	a68a5a612f2e7e42d58b8081f1332a1dd641871a85311a3079d3786819ed136c
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.sign	downstream	downstream	both	6528b659ad6005a22f1e310dc93c98ceb102636546fa9ff5c91bde4389c1fb65
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.width	refused(1 <= width <= 8 and coarse_len <= width)	refused(a key of 2 components for width 1)	same	da7dd7497e3119a099a5d3987578dca0c230bdfbfaa97f36f8b4cf64ce207653
+DEPENDENCY	B1.1,B1.10,B5.1	graph.post2.work_bits	refused(numeric_read: ALU limits must be > 0)	same	both	70491382ee12c5d684d1730884416078a14ced037c6d49440acb6f204ea300f7
+DEPENDENCY	B1.1,B1.10,B5.1	word.post0.a	both	both	both	274f506dce9fe29e45dc1c91fa25ff6c6ff8c1d48052f1fe9c94b4e397415548
+DEPENDENCY	B1.1,B1.10,B5.1	word.post0.b	both	both	both	53c451a0d61d961e8ad4b3c022330444fde24008f91dfae2736b7fb045f70ec7
+DEPENDENCY	B1.1,B1.10,B5.1	word.post0.coarse_len	both	both	refused(1 <= width <= 8 and coarse_len <= width)	6b5556665e55e2f583c0cb51a20cc78c43f15c0b88f201cadee4330370da8661
+DEPENDENCY	B1.1,B1.10,B5.1	word.post0.counts	both	both	both	eb7753d3298b6be6610bb2c62f99b60ed158baa1fc924e3864d69ecabe3407e9
+DEPENDENCY	B1.1,B1.10,B5.1	word.post0.min_lam	same	same	same	cc6a5e102e358107930d5c54bb4830a8946c77994f5300c3e42cbfec8fa9505b
+DEPENDENCY	B1.1,B1.10,B5.1	word.post0.s	refused(a, b >= 0 with a + b > 0, s > 0 and min_lam >= 0)	both	both	3c6825162d38cd58f41eb12be23a74afdd450093f0db5e13056ac4a36b8f3cd7
+DEPENDENCY	B1.1,B1.10,B5.1	word.post0.width	refused(1 <= width <= 8 and coarse_len <= width)	refused(a key of 2 components for width 1)	same	215ee4df0fdfd62bbb61a0fce1c721c709aa300a04c98a60360c72de07355579
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.a	both	both	both	f6fc5a0b72920d9a852bc217e0cf6f04fac1e15cee6fda1d0e6a07e08af0ba59
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.b	both	both	both	a5b136e81efee38dd4de779da1cca4589ddb8deab4536bfdcd67505b351af27e
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.beam	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.coarse_len	both	both	refused(1 <= width <= 8 and coarse_len <= width)	ee55a5560f7545b3203a755a0cfe733010cd715adb6bab48760a6334f32677a9
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.counts	both	both	both	5d5b5599c84826685524211deccb9c87b62a9662f763bf1832065572a6679081
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.depth	both	same	same	e27d06cd22fae27ddf23a97638bd726fe41a86316cea8ed2ada657b9f9bb38a3
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.key.question_words	same	refused(the distribution steps ending at prediction/numeric_read did not finish (Exhausted): a key of 3 components for width 2)	refused(the distribution steps ending at prediction/numeric_read did not finish (Exhausted): a key of 4 components for width 2)	e5b29aa4d40c4aaa7c2c2232ac06f44babc2e0db088a6c7a6a8d35f82aa99d28
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.min_lam	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.offer_limit	refused(numeric read refused: the checkpoint's budget of 0 offered nodes is spent)	same	refused(numeric read refused: the checkpoint's budget of 1 offered nodes is spent)	dbe051edf50522c8c70a93d59ae095b9d20b313b940b5e4924cc4de7fbd0fd91
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.operations	both	downstream	both	9ef390960e41524caa7d1f32e48d59d23e80c9d1b3e2bb490164db5a21927fb9
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.post_n	downstream	downstream	downstream	7a2fafba3abeed123aa22ec55b941471930ac645b91b625d2f7d227fc09b01cd
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.read_min_lam	downstream	same	both	4f5c23919e1b0c6a78f002f95c7059781ff93c0d9e29263003a2f7736c0795a2
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.result_bits	refused(numeric_read: ALU limits must be > 0)	same	both	f2db9bafca8ceb36bae005e35c46bd5c7d120c7fc7a2b5b2823c7217e58fa900
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.s	refused(a, b >= 0 with a + b > 0, s > 0 and min_lam >= 0)	both	both	1d31e17d9dcbe7f7705db65c3581a0a2273bb944c0ead4f123ffd11ba57f7bfc
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.sign	downstream	downstream	both	6528b659ad6005a22f1e310dc93c98ceb102636546fa9ff5c91bde4389c1fb65
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.width	refused(1 <= width <= 8 and coarse_len <= width)	refused(a key of 2 components for width 1)	same	da7dd7497e3119a099a5d3987578dca0c230bdfbfaa97f36f8b4cf64ce207653
+DEPENDENCY	B1.1,B1.10,B5.1	word.post2.work_bits	refused(numeric_read: ALU limits must be > 0)	same	both	70491382ee12c5d684d1730884416078a14ced037c6d49440acb6f204ea300f7
+DEPENDENCY	B1.11,B2.6,B3.4	gate0.scale	refused(Invalid("invalid reuse policy or limits"))	both	both	d68203d27e00984808414e01b863671f22049d823af94434cec57a4f8e4eeb63
+DEPENDENCY	B1.11,B2.6,B3.4	gate0.weight	downstream	downstream	downstream	c13b2d61038b2a88bc2db13f8bfad4c96311f3cf82747606880645ad24261bac
+DEPENDENCY	B1.11,B2.6,B3.4	gate1.scale	refused(Invalid("invalid reuse policy or limits"))	both	both	f7ef10169b5c6914548f15f70c822bb9085d1a006a6beac2f3e1250dbc6610fc
+DEPENDENCY	B1.11,B2.6,B3.4	gate1.weight	downstream	downstream	downstream	502eaec29bfb8beab1024cf5c63c1c7b332b465deabaea0420304f439187f175
+DEPENDENCY	B1.11,B2.6,B3.4	path0.scale	refused(Invalid("invalid reuse policy or limits"))	downstream	downstream	c63cd2ac238e1d02a5fb914186576b396f761bb64cf73ae2a0c4eac2f4a04f2c
+DEPENDENCY	B1.11,B2.6,B3.4	path0.weight	downstream	downstream	downstream	958dfb29b4f8b2356dd4167f5dc65ada9011aad81bc8403c6c19c9045ffa3e49
+DEPENDENCY	B1.11,B2.6,B3.4	path1.scale	refused(Invalid("invalid reuse policy or limits"))	same	same	4fee84a47fd2488575ee707d1cb901865076b4028afd5cbc635b459fc5eb54fc
+DEPENDENCY	B1.11,B2.6,B3.4	path1.weight	same	same	same	125af29050326730c4e59ebc37b2964bf2fbdff69a7ba6f8b13c45a72f892198
+DEPENDENCY	B1.11,B2.6,B3.4	path2.scale	refused(Invalid("invalid reuse policy or limits"))	downstream	downstream	3173547311a5fcdb497bd71271d54b02530ab59058daa3fc664960a3801fbb5c
+DEPENDENCY	B1.11,B2.6,B3.4	path2.weight	downstream	downstream	downstream	439e372735fce5f05ec47fc01398edb104183bb020cdf8c5c252f8ce402a3afa
+DEPENDENCY	B1.11,B2.6,B3.4	path3.scale	refused(Invalid("invalid reuse policy or limits"))	same	same	4fee84a47fd2488575ee707d1cb901865076b4028afd5cbc635b459fc5eb54fc
+DEPENDENCY	B1.11,B2.6,B3.4	path3.weight	same	same	same	125af29050326730c4e59ebc37b2964bf2fbdff69a7ba6f8b13c45a72f892198
+DEPENDENCY	B1.11,B2.6,B3.4	rarity_floor	refused(Invalid("invalid reuse policy or limits"))	same	refused(Invalid("invalid reuse rarity table or width"))	3f3742f519f5e8be36309ab2bdd046d2b749700a5449f78734a3747f874cd9f0
+DEPENDENCY	B1.11,B2.6,B3.4	run_limit	refused(Invalid("invalid reuse policy or limits"))	same	both	d21128258a32003564b68c5d0cdb289709e49410839fa9b5248eccfc7f53a6ab
+DEPENDENCY	B1.12,B2.7,B3.5	clause.scale	refused(Invalid("invalid clause policy or limits"))	both	both	fd1bae17fceee18222337359620a8fd601af9da1629622dcc5a4a8add03dcc94
+DEPENDENCY	B1.12,B2.7,B3.5	clause.weight	both	both	both	89e57a8a1f1ac6b7e8dc3c1d88ec94f7c231139c21b715a7194001141a5353f3
+DEPENDENCY	B1.13,B2.8,B3.5	member.scale	refused(Invalid("invalid selected read policy or limits"))	both	both	edfa4a00e61c8ee0f75c540a3707e64a8aa13ccbb82f8f48b26f6521796da724
+DEPENDENCY	B1.13,B2.8,B3.5	member.weight	both	both	both	351a47740e1c0f092d741870059ef771b8469728441b4b25fd6b4e2a11e4efbb
+DEPENDENCY	B1.14,B2.8	contribution	downstream	downstream	downstream	54df5341397e3a67772210d1ffe0689075e130e96c78eec7c80519ef67a68374
+DEPENDENCY	B1.2	a	both	both	both	7421881587d49657920d890787927d4474f9ccd8327e6fd14dff629560250fd1
+DEPENDENCY	B1.2	b	both	both	both	06cc87d72a8cb460674b186bcca20765dbce5cae955ca4d4ab1bc31c054bf0c4
+DEPENDENCY	B1.2	fitted	both	both	both	4b90dd6d11ea95c4a33470aa93c730f398f4fad585025f04cc4dcb43d2816c4b
+DEPENDENCY	B1.2	hit	both	both	both	1fc72e1406d2a8257ba4892630cefde4dff8f7038838a2d62d9c543c9c9df9bf
+DEPENDENCY	B1.2	masked_hits	same	same	same	a633bedfd48f6b10e5a9631162f8547b87d719dc186af7e48cf30673975d401e
+DEPENDENCY	B1.2	n	both	both	both	d3ac2f81fccde4411ef137ad61b5d93bff4d8d0be8667e45ca18b1b776c27be4
+DEPENDENCY	B1.2	post_k	downstream	downstream	downstream	5a2e12ef56deb2ed979d463d7fef8e3445ec39fcbe81e561d33dc64f9894be4b
+DEPENDENCY	B1.2	resume.held	refused(Sequence(Budget("binding readiness")))	same	refused(Sequence(Budget("binding readiness")))	cba225fb4ae9907b05e81a8ce146467097c19c4b04939eef7ea4e5807f600c04
+DEPENDENCY	B1.2	resume.reads	refused(Sequence(Budget("binding readiness")))	same	refused(Sequence(Budget("binding readiness")))	cba225fb4ae9907b05e81a8ce146467097c19c4b04939eef7ea4e5807f600c04
+DEPENDENCY	B1.3,B2.1	floor	refused(exact_log_linear: floor must be finite and > 0)	same	both	350fff5422f1f3d4c9cdb03b4408107e576ea563d25e83a994e5e1267ab520ca
+DEPENDENCY	B1.3,B2.1	k_base	both	both	both	b3416025ed207170a359971c3b807b33ba2bddf736b8651b91f7b5c420be6c8e
+DEPENDENCY	B1.3,B2.1	prefix	both	both	both	8444bc5cee5f6617ef6fcf15cd1070a19bd6a33e82414286baf57b730ab415a9
+DEPENDENCY	B1.3,B2.1	w	both	both	both	2153d3a6dbde76c5444752dc0923c63aace2a73e89075e9fe962df2024546220
+DEPENDENCY	B1.4,B3.1	address	both	both	both	60e33a4cea3588bb9d46fac727fc778f1436ed27b0d6bcab2e833b4beb83557d
+DEPENDENCY	B1.4,B3.1	copy_floor	refused(copy read: the floors and clips are positive)	both	both	a9537fdfc46ade63f8ed99ea51418523f71d57bec7722b273599b6064c2069a2
+DEPENDENCY	B1.4,B3.1	delta_clip	refused(copy read: the floors and clips are positive)	both	both	f381754b5dc294312ebb0e225261268e2b002e0d0bd045760028ff4f8d08e240
+DEPENDENCY	B1.4,B3.1	entropy_floor	both	same	both	cc48d9570afbdc98277b827349ca08b0f0d4252bec270f24d85d84ccca4e9ad8
+DEPENDENCY	B1.4,B3.1	feature_mean	both	both	both	42164bc56f9d1b84047089fcebe62306dec094382f9c7f20bc1fadfa5c0a0228
+DEPENDENCY	B1.4,B3.1	feature_scale	refused(copy read: a feature scale is zero)	both	both	78bfc606409231d4cfa63937e5be5781fccbfbd80bbc8b1d8b2739f550a58e3d
+DEPENDENCY	B1.4,B3.1	gate	both	both	both	ce0d866f7ae56645f649575518af8aac6788ac58a4fa26c3babbc068d2d3e862
+DEPENDENCY	B1.4,B3.1	logit_clip	refused(copy read: the floors and clips are positive)	intermediate	both	ddffe24b9cebb46caa65f81864cb2a44a15dc8b6324bcdbb1c7e122bb8666b35
+DEPENDENCY	B1.4,B3.1	mean	both	both	both	a0529b6aad6c7922418e5e4bfbb20cc7a21c0413a842437ef7716cab64bfe22f
+DEPENDENCY	B1.4,B3.1	projection	both	both	both	daf770c50ecfb6f4acc8886f6a224abd38a62b309732bc8e9de89bc5211fa91f
+DEPENDENCY	B1.4,B3.1	rates	both	both	both	c41a888a38524b5955f14f235e91ab32953bc94370114706eed93279376721ea
+DEPENDENCY	B1.4,B3.1	sources	refused(copy read: at least one origin to copy from)	both	both	8d3351ad42a0f1b8c5d0b26def59a03e8ae2da63b811bdbcdfd3f9feff4abcf2
+DEPENDENCY	B1.4,B3.1	threshold	downstream	same	same	c2d898bdeaa24bddc64da20a5208d5ca5f23e6624157b7dd7208b40c84837570
+DEPENDENCY	B1.4,B3.1	tiny	refused(copy read: the floors and clips are positive)	same	downstream	e572e39ce5dc5540009f7c679c30ff8013a414b707eae3d05b62036eee7ff464
+DEPENDENCY	B1.5,B5.2,B5.6	selection	both	both	both	cbbb1c62b20992358963b81481dcb1abac8dc2b61a29b6ade0baaf1b414e1373
+DEPENDENCY	B1.5,B5.2,B5.6	temperature	both	both	both	e8812f7c5228a92d1a6d4bae4be104713c00399b1654af3f268b770beac9e547
+DEPENDENCY	B1.5,B5.2,B5.6	window	both	both	both	f6fa714fd7ba8c372ecd17dd1c519ff980a0b35a7b7c3728aa0375a894556bac
+DEPENDENCY	B1.6	dense	both	both	both	32544cf8fb28ed543ad5ccaeabdf26dcf94a2f55d52757af6719bd5cbd226737
+DEPENDENCY	B1.6	theta	both	same	both	4fe1c688c2e286a9bba184ef17f5e92d8eabd7d08c86b732a4ec634a5618bf78
+DEPENDENCY	B1.6	word_classes	both	both	both	01ceecfb9fb786761eee7417856169358e4ebeff35c3b758648c8d7a57f618e1
+DEPENDENCY	B1.6	word_vectors	both	same	both	b01c5ec723c122d787034ed86cd02fa3310e4fc0ea336781119484dce0142a5b
+DEPENDENCY	B1.8	families	refused("no feature families")	refused("feature \"n:1\" is not from the table's families")	refused("feature \"state:quantities=1\" is not from the table's families")	f4dc98d72a88d88aceb39852b0592ecc77f45d8aa54afec1748ecb6d73328912
+DEPENDENCY	B1.8	records	refused("no records to fit")	both	both	78c1b60e7476327a2f33d0fe29fbac5f46cb6f64258967abbd81f066d9163cb3
+DEPENDENCY	B1.8	smoothing	refused("smoothing 0 must be finite and > 0")	intermediate	both	9d78450b237bbebd44048780af03946640dde811e020011c71ab211481a1208a
+DEPENDENCY	B1.9	no	downstream	downstream	downstream	cc172b615d9ea208616b634949594838cb176ab6e61a35f39c20a7cf14d4bd83
+DEPENDENCY	B1.9	smoothing	both	both	both	76a057976e76f0efecb94ae7172e044f2759b57d13b856d6d62b599e45cb20f8
+DEPENDENCY	B1.9	yes	downstream	downstream	downstream	11871917a4f6ae38020aa4bd791470baef4426e66e19f5541feb63a4a844edef
+DEPENDENCY	B2.2	after_segments	both	refused(mask evidence after 2 segments: 0 or 1 are supported)	refused(mask evidence after 5 segments: 0 or 1 are supported)	2c1333a4682b4903018397324e0dc5db1289111f238f5ad794ae3098fa08c781
+DEPENDENCY	B2.2	g_new	both	both	both	cd3e4e1dab632ba7a2c8c02fcb02fe0d1409d9f7ef25c8b053e88e344c78d743
+DEPENDENCY	B2.2	g_old	both	both	both	48db4da04dd896dbe3b7a1302262adada34b726a216ae55c81a5ab5ffddc173c
+DEPENDENCY	B2.2	mask	both	both	both	a281d4e0fae008164d10693856a1eb2117abfe376d847d7bfaecb266f8d29223
+DEPENDENCY	B2.3	beta	both	both	both	8c4b3b4e1d8d8fda7efde7a3dbbae195a64b407c0d7bd480ae44dbc3204b432a
+DEPENDENCY	B2.3	half	refused(half must be > 0 and beta finite)	both	both	69a3768af59d54dbb6b4d398ddcce698b80bb1ba955ec1801dfd2e075e971fc7
+DEPENDENCY	B2.3	lam	both	both	both	5b2e6656185d2fc6f449906448135c2d9e02125cb384e8eb5923d940451c4243
+DEPENDENCY	B2.3	max_len	both	same	both	596d8d3f55f9bdfa9d22df31de8f83c214c60472dcb3057cceff80ac2d088cf2
+DEPENDENCY	B2.4,B3.2,B5.5	cache_content	both	both	both	d3a96d71626ecbb0eef65717a3fd18ddb2a5e665e5993ef5860c2f39bedc80e5
+DEPENDENCY	B2.4,B3.2,B5.5	cache_stop	both	both	both	9552d2f579993e48ce08aff4de24ee7f74462a6d900e070e139ce916d5d77cc8
+DEPENDENCY	B2.4,B3.2,B5.5	in_sentence	both	both	both	89a6861aaeda9cc109bffd2769070bbe37367bf10a9ad2d090e4b8cf54e943d6
+DEPENDENCY	B2.4,B3.2,B5.5	signed	both	both	both	580acde077857772a5ec2a3198c646140ada84988965a287a34c59a30c608347
+DEPENDENCY	B2.4,B3.2,B5.5	trigger	both	both	both	e9c37ecc84dbd67904c255cfe2ae316183a63ee8d309c755ef5a57fc2694e9b0
+DEPENDENCY	B2.5	bias	both	both	both	3a2ea885b3047b68f3bf62a9c16cfe5afa9c992447e7755375b04a4985c4afe8
+DEPENDENCY	B2.5	cleared	downstream	downstream	downstream	ab0aa01b1d5579d8b40caca74243c582ec3e59807294dcec5e5f6b301aa7e720
+DEPENDENCY	B2.5	context	both	both	both	e2d8faf515980c0565b9f03d2e8bbfdc16c9230359b4612d937a11e668ff646b
+DEPENDENCY	B2.5	count	both	both	both	c05c1209323d9ab32fcea7b4960d5f64c3a161e268bc66fd05e87529a5776b6d
+DEPENDENCY	B2.5	fades	both	both	both	af61445339b61393d99ba152b4aba740145f520d67bb7997d77022205c3f8d17
+DEPENDENCY	B2.5	floor	downstream	downstream	downstream	a10c39e847a078a1851bbacf36b7dbb7946d7c11bba411ffbaf3c53323d42766
+DEPENDENCY	B2.5	gate	both	both	both	d0dd57d870a26455fc530a2c8b7d20c0578f43230bed21a653133a8553fdf8f8
+DEPENDENCY	B2.5	group0.matrix	both	both	both	6cde03712c9cec228d44522e8496281b07620899414dce99cf62fa61e6c84939
+DEPENDENCY	B2.5	group0.mean	both	both	both	9e214293af893013b8ab721ea34e3844d50f691cf4c89f73fa6c29fa87fb6b89
+DEPENDENCY	B2.5	group1.matrix	both	both	both	9f7d5d95d026a69f2a78faa2d4b99f8a68730098e08fc38b74cfb8e07bb5c05c
+DEPENDENCY	B2.5	group1.mean	both	both	both	ee6145e9d66cd46539810ab7d8d301cf3fd5d8eea75ac8b3df27b7e60e8eafd5
+DEPENDENCY	B2.5	match1	both	both	both	d297871fa83ece8e47010d38de6aac356022759eb8a5e3022f489c67c8c7d9db
+DEPENDENCY	B2.5	match1_word	both	both	both	4e91d99addc5e8df0d0de9c454663181316c5d213eaaf5b57cda067060cc55ff
+DEPENDENCY	B2.5	match2	both	both	both	a8f74c273cb74907a39bc0e639a92d52aeb6d2f26556bbc1816ab0a8411414d9
+DEPENDENCY	B2.5	rec	both	both	both	28ebae403905def0d5b9709eda0ed52ab0d4155058ffda91336e7746b726078c
+DEPENDENCY	B2.5	rec_word	both	both	both	7a6e4da1c60dde84279c87c045c33769278d0b97a202fe86b67df683102a7aa1
+DEPENDENCY	B2.5	scale	downstream	downstream	downstream	b98713d21c307c204538cb4516c239decba88c772281b1333d27b9bd7d2fc46f
+DEPENDENCY	B2.5	state.scale	both	both	both	d4a0ebaf02db6ef00ea17b623d85e6b860f4e33729e7f216feab52272ed3125b
+DEPENDENCY	B2.5	state_scale	refused(evidence read: a value is not finite, or a divisor is zero)	both	both	cfcd1fc4710b7049a26abf97a61f5c5274220dc92e838348d4b81e36e559e25e
+DEPENDENCY	B2.5	state_word	both	both	both	4f3ad463fea9f926e67508d2ed6a58978c8b877680d5616231d010036b842222
+DEPENDENCY	B2.5	topic	both	both	both	f5e05ac4d6f8ee41acddf5033ea45b6182793a2c984da965865d9026df0706e9
+DEPENDENCY	B2.5	topic_scale	refused(evidence read: a value is not finite, or a divisor is zero)	both	both	b43f437a778a3177a3c80b54a54ee7c6360d88a6539204005783338c847c0827
+DEPENDENCY	B2.5	trust.context	both	both	both	d5f77ad78f1519e3817ea564751b0f4c7b15406c234962e11aec6d9af34a3e07
+DEPENDENCY	B2.5	trust.count	both	both	both	34eefa1f1f516581ff29a1494bf1ec6acbb556355aed8c5394770b8266fa8934
+DEPENDENCY	B2.5	trust.match1	both	both	both	419178d42f0428df816b17f7f8f3f85700827c6a16a809d40528ce5d84fe4fba
+DEPENDENCY	B2.5	trust.match2	both	both	both	bfc4d809d78959c94ef2d2a61c0ee2710e2255e5c0838886d7004d410cecb947
+DEPENDENCY	B2.5	trust.recency	both	both	both	c4b00ff6d224487fb9e388da512c5f70b3d7082cf51a69e2bf70b53c5855a89a
+DEPENDENCY	B2.5	vectors	both	both	both	ab09f766df5d9237a764a170eb135f07a356becf93f8c39af3649964321bfc07
+DEPENDENCY	B2.5	window	refused(evidence read: words, vector width, state width and window are positive)	both	both	a07d369f0e1268dace582cedee756f1cba6f32f458dcd45938dc2779af354e71
+DEPENDENCY	B2.5	word_free	both	same	both	c4f0145efcd785e7c9863683a34cd6cc978247209a03759dc9937f0fa5a90d19
+DEPENDENCY	B3.3,B5.10	rule.address	both	both	both	8d9cb3c205966740152a930fa2b2d598802c6bf292e54c7895726cd015dad70f
+DEPENDENCY	B3.3,B5.10	rule.veto	both	both	both	4d88928957eb6e25889cd404f13214dddae34c013696a2d40646e1aab55485f9
+DEPENDENCY	B3.3,B5.10	rule.weight	refused(Invalid("invalid occurrence policy or limits"))	both	both	985a68bce825de3aaab77bcd823d2134971e267eeea22d6968975e957dc1e4f5
+DEPENDENCY	B4.1	cancel	refused(cancelled)	refused(cancelled)	refused(cancelled)	85ea2a301b0f570946cbc20225750ae886740745528e46189180fdd1112ac87d
+DEPENDENCY	B4.1	iterations	both	both	both	4105dc9eef49de82900e921bdd770fb1e29c69cdcbab2e1816886c70db3a54b5
+DEPENDENCY	B4.1	target	both	both	both	2ca34ceb14d7d5e93dc925f9d43c942c0bdc12f6c8b0732f9e2a87ff666543a6
+DEPENDENCY	B4.1	upper	both	both	both	0cd7a8fd75213d5c4592518eecc463908c6ca86a4d068db354639319d52fe873
+DEPENDENCY	B4.2	cancel	refused(cancelled)	refused(cancelled)	refused(cancelled)	88e039f7447f4abc7267dad50d9b487e3c21f865af7d386391f7395e52c09ee8
+DEPENDENCY	B4.2	iterations	both	both	both	af05f3ac57974e02c0f6258b58a5b2b72c35ede1d4cd65c0a388778fd72aa4e2
+DEPENDENCY	B4.2	target	both	both	both	49fc56b0ee10dca51b8a240b076c8d64ce9153ca9fb6835efaf8ddedb04069a4
+DEPENDENCY	B4.2	upper	both	both	both	4ae7a7bc14019b0af89330b6024a03a9a7bb51dec264a6ebd0a9a6f06ced6570
+DEPENDENCY	B4.4	Lbfgs { memory: 4 }.lambda	both	both	both	cb32f8f1b9e75143524e7e0c50d46f45d70309cdecfc1b49db6e3b2507d7c60e
+DEPENDENCY	B4.4	Lbfgs { memory: 4 }.max_cached	same	same	same	702d4e03cff3cf11acff7cf302c44b87a301d8a2725a1f2968cd2703c40df951
+DEPENDENCY	B4.4	Lbfgs { memory: 4 }.max_steps	both	both	both	139df03ef89e98a35774252d52d1b9b484036318cc12195c6d89f4cf671276e9
+DEPENDENCY	B4.4	Lbfgs { memory: 4 }.tol	both	both	both	5718580d15640f8ea4dbd091987095a14ac8907958f08c5f5170cdd472c25933
+DEPENDENCY	B4.4	Newton.lambda	both	both	both	838169981e4cebc3a66d6ac30f579bcfb9a4d407869b6611ad3a60c42eb9ce27
+DEPENDENCY	B4.4	Newton.max_cached	same	same	same	e626bcafc04a25b958cfe1b22e9c32673ba06132523aa429ef2ea15c1ab8f276
+DEPENDENCY	B4.4	Newton.max_steps	both	both	same	d56f6f01a79f98103ed2b0e7a944a54f838966bfe4dddd1b89b2202b7eb8546c
+DEPENDENCY	B4.4	Newton.tol	both	both	both	cf0d2385e77aee7fe54750c8e0bad5e1733ec7b7555f6de91187e21503cc5e66
+DEPENDENCY	B4.5	cancel	both	both	both	2d1013f839af97d075aa8fce7b350f9066f0c200d10f9a8c6e0be4e5c47e5316
+DEPENDENCY	B4.5	chunk	same	same	same	9b29a2584e99978fcc4a9ac43f18c767845ab996ca680d00f50617e9f6f46f10
+DEPENDENCY	B4.5	grad_tol	same	same	both	a62a508179e6910a90e3ec51ca5de21341fdc8108a2fd42415618f107e94b1b6
+DEPENDENCY	B4.5	init	both	both	both	e995a82b1ca121cf478aa7a8eead22bbda4c04506c8ba56125ef94b52e398271
+DEPENDENCY	B4.5	kkt_tol	intermediate	same	both	134e7906dcb5ba01ff8be15918ace5af527800d1d679902df8ffe5113a88dabe
+DEPENDENCY	B4.5	l2	both	both	both	6e49f5af915add40d94d298b18fc422b89739802b4320e0b36b6699c327abc3a
+DEPENDENCY	B4.5	max_iters	both	both	both	4270b981227e084dac7639f8cd18864284bea6717e84db883209bf45e8ba3ce5
+DEPENDENCY	B4.5	tol	same	same	both	33741cd8ec31ee96281bff9893a59ab2d6a4cc7550d72f4f395f372f0b50f73e
+DEPENDENCY	B4.6	documents	refused(Limit("documents"))	same	same	5157b2fceb1f543da279f857a7b6832d13da79594f1fccce4f75bd2263b70d5a
+DEPENDENCY	B4.6	paths	refused(Limit("codec"))	same	refused(Limit("paths"))	ffaf79b20d50bc2a4ee44cf1ddbf7ade2bb6f86027621c9114e58fc2e3d9ffaf
+DEPENDENCY	B4.6	positions	refused(Limit("positions"))	same	refused(Limit("positions"))	4dcced7e397086b7bb61af9d21c8e8a987ec5e5afa7f4a98df27d0d51096fa55
+DEPENDENCY	B4.6	rules	refused(Limit("codec"))	same	refused(Limit("rules"))	be712b7a085a23a46f49e126960e086d94a515c6f782840fe8f2eddfe29defed
+DEPENDENCY	B4.6	symbols	refused(Limit("symbols"))	same	refused(Limit("symbols"))	eecd9abfba20f556715707be6f1eaf7276cdc2b0dcd0bc92af9857ce39fa420a
+DEPENDENCY	B4.6	tokens	refused(Limit("codec"))	same	refused(Limit("positions"))	76ccddec943e33d62a5b4e0ffb99b66d04b638bc97e924c9d1277aa5263d8096
+DEPENDENCY	B4.6	trials	refused(Limit("trials"))	same	refused(Limit("trials"))	c7c3fac8c0fdfaa9e9923ce0636e661cfa59ce924502903af9536ec55a4468cb
+DEPENDENCY	B5.3	graph.post0.frame_window	same	same	same	cc6a5e102e358107930d5c54bb4830a8946c77994f5300c3e42cbfec8fa9505b
+DEPENDENCY	B5.3	graph.post0.lexical_limit	both	same	same	fa692cfff177b90a592e2adb31a514966c7fae3df27f1e07203702bcfc254f30
+DEPENDENCY	B5.3	graph.post2.frame_window	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
+DEPENDENCY	B5.3	graph.post2.lexical_limit	both	same	same	031464936db1fcc053e4aef4ba4d9965d3a4eefd810f3b9f3d99e5c0c979b735
+DEPENDENCY	B5.3	word.post0.frame_window	same	same	same	cc6a5e102e358107930d5c54bb4830a8946c77994f5300c3e42cbfec8fa9505b
+DEPENDENCY	B5.3	word.post0.lexical_limit	both	same	same	fa692cfff177b90a592e2adb31a514966c7fae3df27f1e07203702bcfc254f30
+DEPENDENCY	B5.3	word.post2.frame_window	same	same	same	c285ac3d1a73247d417b1577f6ac217d4a27e64bbfab100ebdb5c21a29f451a4
+DEPENDENCY	B5.3	word.post2.lexical_limit	both	same	same	031464936db1fcc053e4aef4ba4d9965d3a4eefd810f3b9f3d99e5c0c979b735
+DEPENDENCY	B5.7	distribution_stages	refused(data for stage exact_log_linear, which is not configured)	refused(data for stage mask_evidence, which is not configured)	both	96311ca454ce2ebd370f2ef6f844fd7919c06e1aecd306b4b217408f3182e262
+DEPENDENCY	B5.7	supplied.rare	both	both	both	7effede5df60d4995fae08600a2eecf2198a57adf3be55b42bce01d92f9d8f84
+DEPENDENCY	B5.9	fitted_under	refused(copy read: fitted_under "" is not a copy read's meaning)	same	refused(copy read: fitted_under "unsupported" is not a copy read's meaning)	5f72e3996490848adbfdc415d14d2b96abcb126912813094fe94295f9a80ed2d
+DEPENDENCY	B5.9	section.fitted_under	intermediate	refused(Format("copy.fitted_under must be text"))	intermediate	9f9ef43ab7b315670c8d3ef88f18cb4911e1eee44661beeefdee9f78ce0a572e

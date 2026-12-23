@@ -278,3 +278,73 @@ fn rare_witness_survives_live_pushes_edit_and_replay() {
     );
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+#[path = "dependencies/panel.rs"]
+mod dependency_panel;
+
+/// Only this supplied fixture owns likelihoods. Check the ordinary
+/// composition's retention boundary through END and another observation.
+#[test]
+fn dependency_deferred() {
+    use dependency_panel::{bits, probe, Rows};
+    let m = Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21));
+    let end = m.end() as u32;
+    let run = |&rare: &f64| -> Result<Rows, String> {
+        let mut rows = vec![vec![0.; m.v1()]; m.v1()];
+        for (source, r) in [(5, 0.4 / 9802.), (6, rare)] {
+            rows[source][COMMON as usize] = 0.5;
+            rows[source][end as usize] = 0.1;
+            rows[source][RARE as usize] = r;
+            rows[source][OTHER as usize] = 0.4 - r;
+        }
+        let step = PlacedStep {
+            rows: false,
+            reads: vec![],
+            name: "deferred".into(),
+            from: "prediction/deferred/below".into(),
+            to: "prediction/deferred".into(),
+            op: StepOperator::Other(Arc::new(Supplied { rows })),
+        };
+        let c = Composition::new(
+            ComposeConfig {
+                end,
+                unk: None,
+                stages: vec![],
+                spell: None,
+                top: vec![],
+            },
+            ComposeData {
+                order: order_of(0, [(Some(0), step)]).unwrap(),
+                ..Default::default()
+            },
+            m.v1(),
+        )?;
+        let mut s = c.session(m.clone(), Policy::Threshold, 32)?;
+        let mut witnesses = vec![];
+        for id in [5, 6, COMMON, COMMON, end, RARE] {
+            s.push(id)?;
+            let g = s.document().graph();
+            let n = *g.token_nodes().last().unwrap();
+            witnesses.push(n as u64);
+            witnesses.extend(
+                active(&g, n)
+                    .iter()
+                    .flat_map(|(id, p)| [*id as u64, p.to_bits()]),
+            );
+        }
+        let out = bits(&s.next_log_probs()?);
+        assert_eq!(s.replay_difference().unwrap(), None);
+        Ok((witnesses, out))
+    };
+    assert_eq!(
+        probe(
+            "B5.7",
+            "supplied.rare",
+            &(0.4 * 9801. / 9802.),
+            [0., 0.399, 0.2],
+            |x, v| *x = v,
+            run
+        ),
+        ["both"; 3]
+    );
+}

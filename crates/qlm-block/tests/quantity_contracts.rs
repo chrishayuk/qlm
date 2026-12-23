@@ -450,3 +450,37 @@ fn compiled_prefix_rates_preserve_backoff_rounding_and_coarse_overflow() {
         "count 4294967296 exceeds u32"
     );
 }
+
+#[path = "dependencies/panel.rs"]
+mod dependency_panel;
+#[test]
+fn dependency_answer() {
+    use dependency_panel::{probe, Rows};
+    use qlm_block::compare::{AnswerTable, QuestionStatus::*};
+    let run = |&(a, b, smoothing): &(f64, f64, f64)| -> Result<Rows, String> {
+        let t = AnswerTable::new(
+            [
+                (Match, [("yes".into(), a), ("no".into(), b)].into()),
+                (Mismatch, [("no".into(), 3.)].into()),
+            ]
+            .into(),
+            smoothing,
+        )?;
+        assert_eq!(t.distribution(Unknown), None);
+        let probs = |k| {
+            t.distribution(k)
+                .unwrap()
+                .into_iter()
+                .map(|(_, v)| v.to_bits())
+                .collect()
+        };
+        Ok((probs(Mismatch), probs(Match)))
+    };
+    let b = (6., 2., 0.1);
+    assert_eq!(
+        probe("B1.9", "yes", &b, [0., 6.1, 1.], |x, v| x.0 = v, run),
+        ["downstream"; 3]
+    );
+    probe("B1.9", "no", &b, [0., 2.1, 9.], |x, v| x.1 = v, run);
+    probe("B1.9", "smoothing", &b, [0., 0.11, 1.], |x, v| x.2 = v, run);
+}

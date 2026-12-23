@@ -343,3 +343,74 @@ fn compiled_gate_scales_only_supported_slot_offers() {
     assert_eq!(mix(&[]), lp);
     assert_eq!(mix(&[(8, 1.)]), lp);
 }
+
+#[test]
+fn dependency_slot() {
+    use crate::dependency_panel::{bits, probe, Rows};
+    let k = vec![-1, 3];
+    let t = ReadTables {
+        context: 2,
+        a: 0.1,
+        b: 4.,
+        n_classes: 3,
+        n: [(k.clone(), 10.)].into(),
+        hit: [(k.clone(), 5.)].into(),
+        classes: [((k.clone(), None), [(1, 2.), (2, 3.)].into())].into(),
+        post: [(k.clone(), [(3, 2.)].into())].into(),
+        post_k: 2.,
+        ..Default::default()
+    };
+    let run = |t: &ReadTables| -> Result<Rows, String> {
+        t.check()?;
+        let rate = t.rates()?.at(Some(&k));
+        let lp = vec![0.25_f64.ln(); 4];
+        let p = t
+            .proposal(&lp, &[(1, 1.), (2, 1.)], &[0, 1, 2, 0], &k, None, rate)
+            .unwrap();
+        let row = ReadTables::SELECTION.apply(&lp, p.as_ref()).unwrap();
+        Ok((vec![rate.to_bits()], bits(&t.post(&row, &k).unwrap())))
+    };
+    for field in ["a", "b", "n", "hit", "post_k"] {
+        probe(
+            "B1.2",
+            field,
+            &t,
+            [0., 1.25, 6.],
+            |x, v| match field {
+                "a" => x.a = v,
+                "b" => x.b = v,
+                "n" => *x.n.get_mut(&k).unwrap() = v,
+                "hit" => *x.hit.get_mut(&k).unwrap() = v,
+                _ => x.post_k = v,
+            },
+            run,
+        );
+    }
+    let mut fitted = t.clone();
+    fitted.lam.insert(k.clone(), 0.8);
+    let e = probe(
+        "B1.2",
+        "fitted",
+        &fitted,
+        [None, Some(0.82), Some(0.)],
+        |x, v| {
+            x.lam.clear();
+            if let Some(w) = v {
+                x.lam.insert(k.clone(), w);
+            }
+        },
+        run,
+    );
+    assert_eq!(e[2], "both");
+    assert_eq!(
+        probe(
+            "B1.2",
+            "masked_hits",
+            &fitted,
+            [0., 5.1, 9.],
+            |x, v| *x.hit.get_mut(&k).unwrap() = v,
+            run
+        ),
+        ["same"; 3]
+    );
+}

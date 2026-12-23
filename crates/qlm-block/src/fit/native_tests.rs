@@ -337,3 +337,33 @@ fn progress_names_every_iterate_and_leaves_the_estimate_unchanged() {
         }
     );
 }
+
+#[test]
+fn dependency_brackets() {
+    use crate::dependency_panel::{probe, Rows};
+    for (id, slope) in [("B4.1", false), ("B4.2", true)] {
+        let run = |&(limit, n, target, cut): &(f64, usize, f64, usize)| -> Result<Rows, String> {
+            let seen = std::cell::RefCell::new(Vec::new());
+            let eval = |x: f64| {
+                seen.borrow_mut().push(x.to_bits());
+                if slope {
+                    x - target
+                } else {
+                    -(x - target).powi(2)
+                }
+            };
+            let cancel = || seen.borrow().len() >= cut;
+            let x = if slope {
+                scalar::convex(limit, n, eval, &cancel)
+            } else {
+                scalar::maximize(limit, n, eval, &cancel)
+            };
+            Ok((seen.into_inner(), vec![x.ok_or("cancelled")?.to_bits()]))
+        };
+        let b = (4., 12, 1.25, usize::MAX);
+        probe(id, "upper", &b, [0., 4.1, 1.], |x, v| x.0 = v, run);
+        probe(id, "iterations", &b, [0, 11, 32], |x, v| x.1 = v, run);
+        probe(id, "target", &b, [0., 1.26, 6.], |x, v| x.2 = v, run);
+        probe(id, "cancel", &b, [0, 2, 5], |x, v| x.3 = v, run);
+    }
+}
