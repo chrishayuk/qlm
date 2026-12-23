@@ -2,7 +2,6 @@
 //! committed as one transition.
 
 use super::ComposedSession;
-use super::Spelling;
 use crate::compose::reconstruct::Transition;
 use crate::compose::steps::PlacedStep;
 use crate::model::Model;
@@ -59,42 +58,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let base_tok = match &self.spell {
             None => Some(tok),
             Some(s) => {
-                let v = s.vocab();
-                // a spelled word is written on the graph as it is spelled, in its own region: no id of one is
-                // taken while the caller holds a region open (it would be written inside that region)
-                let regions = self.doc.graph().open_regions();
-                if let Some(open) = &self.spelling {
-                    if regions != open.depth {
-                        return Err(
-                            "an id of a spelled word while a region is open inside it".into()
-                        );
-                    }
-                    let empty = s.prefix(&self.doc.graph(), open.goal).0.is_empty();
-                    if tok == v.eow_id() && !empty {
-                        // the base story session cannot be asked while the word's region is open: it was
-                        // asked at SPELL, and nothing outside the region has changed since
-                        open.room.clone()?;
-                        return self.check_graph_settlement();
-                    } else if v.char_symbol(tok).is_some() {
-                        None
-                    } else {
-                        return Err(format!(
-                            "token {tok} is not a character or EOW inside a spelled word"
-                        ));
-                    }
-                } else if (tok as usize) < v.base {
-                    Some(tok)
-                } else if tok == v.spell_id() {
-                    if regions > 0 {
-                        return Err(
-                            "SPELL while a region is open: a spelled word has its own".into()
-                        );
-                    }
-                    s.room(&self.doc.graph())?;
-                    None
-                } else {
-                    return Err(format!("token {tok} outside a spelled word"));
+                let g = self.doc.graph();
+                if self.spelling.is_none() && tok == s.vocab().spell_id() && g.open_regions() > 0 {
+                    return Err("SPELL while a region is open: a spelled word has its own".into());
                 }
+                let base = s.accept_id(&g, self.spelling.as_ref(), tok)?;
+                if self.spelling.is_some() && base.is_some() {
+                    // The base was checked at SPELL, before opening its region.
+                    drop(g);
+                    return self.check_graph_settlement();
+                }
+                base
             }
         };
         match base_tok {
@@ -199,9 +173,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             if let (Some(s), Some(open)) = (&self.spell, self.spelling.take()) {
                 let mut g = self.doc.graph_mut();
                 surface = Some(s.text(&g, open.goal));
-                spelled.extend(crate::cycle::Operator::settle(&**s, &g, open.goal, b)?);
-                g.discard_region(&open.region)
-                    .map_err(|e| format!("{e:?}"))?;
+                spelled.push(open.finish(s, &mut g)?);
             }
             // what the steps write on this word's Token, from the graph before the word is on it
             self.written = Default::default();
@@ -348,32 +320,30 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         origin: Option<Mode>,
     ) -> Result<Option<u32>, String> {
         let s = self.spell.clone().expect("spell");
-        let v = s.vocab();
-        if let Some(open) = &self.spelling {
-            if tok == v.eow_id() {
-                return Ok(Some(v.unk));
-            }
+        let start = if self.spelling.is_none() && tok == s.vocab().spell_id() {
+            let lp = self.stack_log_probs()?;
+            let room = self
+                .base
+                .check_push(s.vocab().unk as usize)
+                .map_err(|e| e.to_string());
+            Some((s.key(&lp)?, room))
+        } else {
+            None
+        };
+        if start.is_some() || self.spelling.is_some() {
             self.incomplete = true;
-            let applied = s.push_symbol(&mut self.doc.graph_mut(), open.goal, tok, origin)?;
-            self.written.extend(applied);
-            return Ok(None);
         }
-        if tok != v.spell_id() {
-            return Ok(Some(tok));
+        let (base, applied) = s.take_id(
+            &mut self.doc.graph_mut(),
+            &mut self.spelling,
+            tok,
+            origin,
+            self.max_tokens - self.pushed,
+            start,
+        )?;
+        if let Some(writes) = applied {
+            self.written.extend(writes);
         }
-        let lp = self.stack_log_probs()?;
-        let room = (self.base.check_push(v.unk as usize)).map_err(|e| e.to_string());
-        self.incomplete = true;
-        let left = self.max_tokens - self.pushed;
-        let (region, goal, applied) = s.begin(&mut self.doc.graph_mut(), &lp, origin, left)?;
-        self.written.extend(applied);
-        let depth = self.doc.graph().open_regions();
-        self.spelling = Some(Spelling {
-            region,
-            goal,
-            room,
-            depth,
-        });
-        Ok(None)
+        Ok(base)
     }
 }

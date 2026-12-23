@@ -23,7 +23,7 @@ This document mixes three things, now kept apart. Details are in `docs/stocktake
   remains transitional is in `architecture/status.md`.
 - **Transitional mechanisms.** These are kept until migrated, with parity:
   - the base story session's per-session arrays, and the token array read path;
-  - the standalone per-mechanism sessions (slots, span copy, spell), which the composed path no longer uses;
+  - the standalone slot and value sessions, which still keep private state. Standalone spelling uses the same graph step as composition;
   - the numeric read's own derivation enumeration, beam and scoring;
   - the Python wrapper layers of research candidates.
 - **Target architecture** (`stocktake/03`, under review). Graph-native QLM:
