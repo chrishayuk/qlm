@@ -3,6 +3,7 @@
 //! follows it. Neither step changes the candidate order used by a weighted read.
 use crate::basics::{NodeId, Token, TypeId};
 use crate::linalg::{dot, pairwise_sum};
+use crate::occurrence::Path;
 use crate::{Address, Graph, Matrix, Mode, NodeKind, StateError};
 use std::collections::BTreeMap;
 
@@ -13,10 +14,15 @@ pub trait ReadAddress: Address {
     fn scores(&self, g: &Graph, from: NodeId) -> Result<Scores, StateError>;
 }
 
-fn ranked(mut pairs: Scores) -> Result<Scores, StateError> {
+fn finite(pairs: &[(NodeId, f64)]) -> Result<(), StateError> {
     if pairs.iter().any(|(_, s)| !s.is_finite()) {
         return Err(StateError::Weight);
     }
+    Ok(())
+}
+
+fn ranked(mut pairs: Scores) -> Result<Scores, StateError> {
+    finite(&pairs)?;
     pairs.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     Ok(pairs)
 }
@@ -89,6 +95,29 @@ pub struct Bilinear<'a> {
     pub bias: Bias<'a>,
     pub kernel: Kernel,
 }
+// Preserve directed order until the consumer requests a ranking.
+// The follower supplies eligibility. The predecessor supplies the key.
+fn successors<K>(
+    g: &Graph,
+    at: usize,
+    token: impl Fn(usize) -> NodeId,
+    except: Token,
+    modes: &[Mode],
+    project: impl Fn(NodeId, usize) -> K,
+) -> Result<Vec<K>, StateError> {
+    let mut out = vec![];
+    for place in 1..at {
+        let follower = token(place + 1);
+        let origin = g
+            .provenance(follower)
+            .ok_or(StateError::Malformed("missing successor provenance"))?;
+        if g.token(follower) != Some(except) && modes.contains(&origin.mode) {
+            out.push(project(token(place), place));
+        }
+    }
+    Ok(out)
+}
+
 impl Candidates<'_> {
     fn nodes(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, usize)>, StateError> {
         match *self {
@@ -99,21 +128,12 @@ impl Candidates<'_> {
                 .map(|n| (n, 0))
                 .collect()),
             Self::Successors { except, modes } => {
-                let mut out = vec![];
                 let tokens = g.token_sequence()?;
                 let at = tokens
                     .iter()
                     .position(|&t| t == from)
                     .ok_or(StateError::Malformed("expected Token query"))?;
-                for pair in tokens[..=at].windows(2).skip(1) {
-                    let origin = g
-                        .provenance(pair[1])
-                        .ok_or(StateError::Malformed("missing successor provenance"))?;
-                    if g.token(pair[1]) != Some(except) && modes.contains(&origin.mode) {
-                        out.push((pair[0], 0));
-                    }
-                }
-                Ok(out)
+                successors(g, at, |i| tokens[i], except, modes, |node, _| (node, 0))
             }
             Self::Sentences { end, window } => {
                 let mut distance = 0;
@@ -140,6 +160,55 @@ impl Candidates<'_> {
 }
 impl ReadAddress for Bilinear<'_> {
     fn scores(&self, g: &Graph, from: NodeId) -> Result<Scores, StateError> {
+        ranked(self.evaluate(g, from, || {
+            Ok(self
+                .candidates
+                .nodes(g, from)?
+                .into_iter()
+                .map(|(node, distance)| (node, distance, node)))
+        })?)
+    }
+}
+impl Bilinear<'_> {
+    /// Score predecessors of eligible successors at the tail of a validated
+    /// path. Return occurrence positions in path order, before ranking.
+    pub fn successor_places(&self, path: &Path<'_>) -> Result<Vec<(usize, f64)>, StateError> {
+        let Candidates::Successors { except, modes } = self.candidates else {
+            return Err(StateError::Malformed("expected successor candidates"));
+        };
+        let g = path.graph();
+        let order = path.sources();
+        let from = order
+            .last()
+            .ok_or(StateError::Malformed("expected Token query"))?
+            .token;
+        let scores = self.evaluate(g, from, || {
+            let pairs = successors(
+                g,
+                order.len() - 1,
+                |i| order[i].token,
+                except,
+                modes,
+                |node, place| (node, place),
+            )?;
+            // Successors always use bias bucket zero, regardless of position.
+            Ok(pairs.into_iter().map(|(node, place)| (node, 0, place)))
+        })?;
+        finite(&scores)?;
+        Ok(scores)
+    }
+
+    // Resolve the query before enumerating candidates, as in the ranked read.
+    // A key, its distance bucket and its output identifier are distinct.
+    fn evaluate<I>(
+        &self,
+        g: &Graph,
+        from: NodeId,
+        candidates: impl FnOnce() -> Result<I, StateError>,
+    ) -> Result<Scores, StateError>
+    where
+        I: Iterator<Item = (NodeId, usize, usize)>,
+    {
         let missing = StateError::Malformed("missing address row");
         let projected;
         let q = match self.query {
@@ -152,7 +221,7 @@ impl ReadAddress for Bilinear<'_> {
         };
         let mut out = Vec::new();
         let mut work = Vec::new();
-        for (n, d) in self.candidates.nodes(g, from)? {
+        for (n, d, output) in candidates()? {
             let mapped;
             let k = match self.keys {
                 Keys::Dense(t) => g.dense(n, t).ok_or(StateError::Malformed("missing key"))?,
@@ -185,9 +254,9 @@ impl ReadAddress for Bilinear<'_> {
                         .ok_or(StateError::Malformed("missing distance bucket"))?
                 }
             }
-            out.push((n, score));
+            out.push((output, score));
         }
-        ranked(out)
+        Ok(out)
     }
 }
 

@@ -516,6 +516,29 @@ and `protection_and_empty_mass_precede_gate_validation`.
 | 4 | Reuse v3 | Picks a winning span per form with different boundary rules from 1. DB-67 requires the same stored witnesses and both outputs. Keep LI-10 open for lost alternatives. |
 | 5 | Clause and selected | Membership and source competition precede pooling. Preserve distinct Token witnesses and the shared-form exclusion baseline. Changing that exclusion requires semantic review. |
 
+### Copy addresses in the occurrence order (#365 follow-up)
+
+Copy and reuse borrow the directed order through the working graph's occurrence
+path. Copy used to walk the token sequence again, rank predecessor scores and
+build a hash map to recover the original order for the reduction. It now selects
+eligible successors on the validated path. The query comes from the path tail.
+The ranked address and the occurrence projection use the same provenance check,
+key lookup, arithmetic, bias and finite-score check. The occurrence projection
+keeps the predecessor position and never ranks. Its caller cannot supply a
+different graph.
+
+The follower's origin can exclude an address. Detaching a form can instead
+change run evidence. A detached sentence boundary can break the lexical match
+while the structural span across the boundary survives. Keep both measurements
+and the individual occurrences. The graph tests permute all seven tokens under
+two provenance policies and two score regimes. The copy fixtures check both
+output rows, empty witnesses, restoration and fresh construction.
+
+B3.1 and B3.4 still make different admission, evidence and redistribution
+decisions. This removes redundant order discovery and ranking. It earns no
+whole-policy retirement. Engine still owes independent controls before changing
+those decisions. No checkpoint or allowance changes.
+
 ### Directed rule destinations (B3.3, B5.10 and DB-41)
 
 The parent `92174c0d` represented the same links as ordered witnesses

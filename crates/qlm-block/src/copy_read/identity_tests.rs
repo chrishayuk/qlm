@@ -79,10 +79,15 @@ fn document_with_extension(
     let (t, address) = (layer(), g.declare_dense("copy.address", 1).unwrap());
     let mut tokens: Vec<NodeId> = vec![];
     for (i, w) in words.iter().enumerate() {
+        let (word, identity) = if *w == "<END>" {
+            (t.end(), crate::lexical::LexicalIdentity::end())
+        } else {
+            (t.id(w).unwrap_or(UNK), t.lexical(w).unwrap())
+        };
         g.add(if extended == Some(i) {
             WORDS as _
         } else {
-            t.id(w).unwrap_or(UNK).into()
+            word.into()
         });
         let n = g.current().unwrap();
         g.set_provenance(n, said("word")).unwrap();
@@ -91,7 +96,7 @@ fn document_with_extension(
         for _ in 0..padding {
             g.add_node(NodeKind::Goal, said("padding")).unwrap();
         }
-        write_occurrence(&mut g, n, &t.lexical(w).unwrap(), LIMITS).unwrap();
+        write_occurrence(&mut g, n, &identity, LIMITS).unwrap();
         tokens.push(n);
     }
     let position = g.add_node(NodeKind::Goal, said("position")).unwrap();
@@ -240,11 +245,7 @@ fn inspection_refuses_missing_and_malformed_preparation_without_a_write() {
     check(&g, Some("incorrect evidence or running row width"));
 }
 
-/// Cross the follower's provenance and its form link on the very same
-/// prepared graph. The two edits affect different uses of this occurrence.
-#[test]
-fn successor_admission_and_form_evidence_vary_independently() {
-    use crate::compose::form_edit::link_form;
+fn run_reader() -> crate::occurrence::Reuse {
     use crate::occurrence::gate::Input;
     use crate::occurrence::reuse::{Path, Reuse, Weighted, VERSION};
     let reuse = Reuse {
@@ -270,6 +271,15 @@ fn successor_admission_and_form_evidence_vary_independently() {
         rows: crate::lexical::closed_rows(["cat", "ran", "<unk>", "."].map(String::from).to_vec()),
     };
     reuse.check(WORDS).unwrap();
+    reuse
+}
+
+/// Cross the follower's provenance and its form link on the very same
+/// prepared graph. The two edits affect different uses of this occurrence.
+#[test]
+fn successor_admission_and_form_evidence_vary_independently() {
+    use crate::compose::form_edit::link_form;
+    let reuse = run_reader();
     let words = ["cat", "ran", "ran", "cat", "ran"];
     let (mut g, tokens, at) = document(&words, 0);
     let follower = tokens[2];
@@ -277,7 +287,14 @@ fn successor_admission_and_form_evidence_vary_independently() {
     let observe = |g: &Graph, at| {
         let row = reuse.predict(g, &base).unwrap();
         let bits = row.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
-        (reading(g, at), reuse.read(g, &base).unwrap(), bits)
+        let c = reading(g, at);
+        let copy = super::mix(read().params(), Some(&c), &base).unwrap();
+        (
+            c,
+            reuse.read(g, &base).unwrap(),
+            bits,
+            copy.into_iter().map(f64::to_bits).collect::<Vec<_>>(),
+        )
     };
     let before = observe(&g, at);
     assert_eq!(before.0.places, [1, 2, 3]);
@@ -289,12 +306,15 @@ fn successor_admission_and_form_evidence_vary_independently() {
     assert_eq!(origin.0.places, [2, 3]);
     assert_eq!(origin.1, before.1);
     assert_eq!(origin.2, before.2);
+    assert!(f64::from_bits(origin.3[1]) < f64::from_bits(before.3[1]));
 
     link_form(&mut g, follower, false).unwrap();
     prepare(&mut g);
     let both = observe(&g, at);
     assert_eq!(addressed(&both.0), addressed(&origin.0));
     assert_eq!(both.1.unresolved, [follower]);
+    assert_eq!(both.1.candidates[1].run.witness, None);
+    assert_eq!(both.3, origin.3);
     assert_eq!(both.1.candidates[1].witnesses, [tokens[1], tokens[4]]);
     assert!(f64::from_bits(both.2[1]) < f64::from_bits(before.2[1]));
 
@@ -303,9 +323,57 @@ fn successor_admission_and_form_evidence_vary_independently() {
     assert_eq!(addressed(&detached.0), addressed(&before.0));
     assert_eq!(detached.1, both.1);
     assert_eq!(detached.2, both.2);
+    assert_eq!(detached.3, before.3);
     link_form(&mut g, follower, true).unwrap();
     prepare(&mut g);
     assert_eq!(observe(&g, at), before);
     let (cold, _, position) = document(&words, 0);
+    assert_eq!(observe(&cold, position), before);
+}
+
+/// Both readers address the same span. Copy needs two attached forms,
+/// while reuse can cross a structural END even when its form is detached.
+#[test]
+fn detaching_a_boundary_separates_form_match_from_structural_run() {
+    use crate::compose::form_edit::link_form;
+    let words = ["<END>", "cat", "ran", "<END>", "cat"];
+    let reuse = run_reader();
+    let mut params = read().params().clone();
+    params.gate[0] = 4.0;
+    let copy = CopyRead::new(Arc::new(params)).unwrap();
+    let base = [-(WORDS as f64).ln(); WORDS];
+    let observe = |g: &Graph, at| {
+        let c = copy.reading(g, at).unwrap().unwrap();
+        let bits = |row: Vec<f64>| row.into_iter().map(f64::to_bits).collect::<Vec<_>>();
+        let z = bits(super::mix(copy.params(), Some(&c), &base).unwrap());
+        (
+            c,
+            z,
+            reuse.read(g, &base).unwrap(),
+            bits(reuse.predict(g, &base).unwrap()),
+        )
+    };
+    let (mut g, tokens, at) = document(&words, 1);
+    let before = observe(&g, at);
+    assert_eq!(before.0.features[MATCHED], before.0.weights[0]);
+    assert!(before.0.features[MATCHED] > 0.);
+    let run = before.2.candidates[1].run;
+    assert_eq!(run.witness, Some(tokens[2]));
+    assert!(run.crosses_end && run.length == 2);
+    for i in [0, 3] {
+        link_form(&mut g, tokens[i], false).unwrap();
+        prepare(&mut g);
+        let after = observe(&g, at);
+        assert_eq!(addressed(&after.0), addressed(&before.0));
+        assert_eq!(after.0.unresolved, [i]);
+        assert_eq!(after.0.features[MATCHED], 0.);
+        assert_ne!(after.1, before.1);
+        assert_eq!(after.2, before.2);
+        assert_eq!(after.3, before.3);
+        link_form(&mut g, tokens[i], true).unwrap();
+        prepare(&mut g);
+        assert_eq!(observe(&g, at), before);
+    }
+    let (cold, _, position) = document(&words, 1);
     assert_eq!(observe(&cold, position), before);
 }

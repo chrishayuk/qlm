@@ -77,7 +77,7 @@ impl CopyRead {
         let evidence = (self.dense(g, position, &p.evidence_row))
             .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
             .to_vec();
-        use qlm_wgraph::policies::{Bias, Bilinear, Candidates, Kernel, Keys, Query, ReadAddress};
+        use qlm_wgraph::policies::{Bias, Bilinear, Candidates, Kernel, Keys, Query};
         let mut pairs = Vec::new();
         if nodes.len() >= 3 {
             let kind = g
@@ -98,17 +98,10 @@ impl CopyRead {
                 kernel: Kernel::NegSquaredDistance,
             };
             pairs = policy
-                .scores(g, nodes[nodes.len() - 1].token)
+                .successor_places(&path)
                 .map_err(|e| format!("copy address: {e:?}"))?;
         }
-        // Score order is independent of occurrence order. Restore the latter
-        // for the reduction and for its settlement witness.
-        let mut by_node: std::collections::HashMap<_, _> = pairs.into_iter().collect();
-        let (places, scores): (Vec<_>, Vec<_>) = nodes
-            .iter()
-            .enumerate()
-            .filter_map(|(i, n)| by_node.remove(&n.token).map(|score| (i, score)))
-            .unzip();
+        let (places, scores): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
         let running = (nodes.last())
             .and_then(|n| self.dense(g, n.token, &p.row(RUNNING)))
             .map_or(vec![0.0; p.rates.len()], <[f64]>::to_vec);

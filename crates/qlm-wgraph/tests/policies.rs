@@ -516,3 +516,139 @@ fn ordered_destinations_reduce_all_paths_or_refuse_the_whole_projection() {
         Err(StateError::Weight)
     );
 }
+
+#[test]
+fn successor_places_use_occurrence_order_even_for_ties() {
+    let mut g = fixture();
+    let rel = g.types.id(sequence::PRECEDES);
+    for n in 0..6 {
+        g.remove_edges(n, rel).unwrap();
+    }
+    let order = [0, 5, 1, 4, 3, 2, 6];
+    for pair in order.windows(2) {
+        g.add_edge(pair[0], rel, pair[1], 1.).unwrap();
+    }
+    let t = g.types.get("row").unwrap();
+    let absent = g.declare_dense("missing", 2).unwrap();
+    let path = g.occurrences(occurrence::FORM, 3, 7).unwrap();
+    let policy = Bilinear {
+        query: Query::Vector(&[0., 0.]),
+        keys: Keys::Dense(t),
+        candidates: Candidates::Successors {
+            except: 0,
+            modes: &[Mode::Observed],
+        },
+        bias: Bias::None,
+        kernel: Kernel::Dot,
+    };
+    assert_eq!(policy.successor_places(&path).unwrap(), [(1, 0.), (5, 0.)]);
+    assert_eq!(policy.scores(&g, 6).unwrap(), [(2, 0.), (5, 0.)]);
+    assert_eq!(policy.scores(&g, 1).unwrap(), [(5, 0.)]);
+    let empty = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let no_tokens = empty.occurrences(occurrence::FORM, 3, 7).unwrap();
+    assert_eq!(
+        policy.successor_places(&no_tokens),
+        Err(StateError::Malformed("expected Token query"))
+    );
+    let no_key = Bilinear {
+        keys: Keys::Dense(absent),
+        ..policy
+    };
+    assert_eq!(
+        no_key.successor_places(&path),
+        Err(StateError::Malformed("missing key"))
+    );
+    assert_eq!(
+        no_key.scores(&g, 6),
+        Err(StateError::Malformed("missing key"))
+    );
+    let invalid = Bilinear {
+        bias: Bias::Distance(&[f64::NAN]),
+        keys: Keys::Dense(t),
+        ..no_key
+    };
+    assert_eq!(invalid.successor_places(&path), Err(StateError::Weight));
+    assert_eq!(invalid.scores(&g, 6), Err(StateError::Weight));
+    let other = Bilinear {
+        candidates: Candidates::Dense {
+            kind: t,
+            causal: false,
+        },
+        ..invalid
+    };
+    assert!(matches!(
+        other.successor_places(&path),
+        Err(StateError::Malformed(_))
+    ));
+}
+
+#[test]
+fn successor_places_preserve_all_seven_token_orders() {
+    let mut cases = 0;
+    for number in 0..5040 {
+        let mut code = number;
+        let mut order = [0, 1, 2, 3, 4, 5, 6];
+        for i in (1..7).rev() {
+            order.swap(i, code % (i + 1));
+            code /= i + 1;
+        }
+        let mut g = fixture();
+        let rel = g.types.id(sequence::PRECEDES);
+        for n in 0..6 {
+            g.remove_edges(n, rel).unwrap();
+        }
+        for p in order.windows(2) {
+            g.add_edge(p[0], rel, p[1], 1.).unwrap();
+        }
+        let t = g.types.get("row").unwrap();
+        let path = g.occurrences(occurrence::FORM, 3, 7).unwrap();
+        let values = [1, 2, 0, 2, 0, 1, 2];
+        for tied in [false, true] {
+            for both in [false, true] {
+                let modes: &[Mode] = if both {
+                    &[Mode::Observed, Mode::Statistical]
+                } else {
+                    &[Mode::Observed]
+                };
+                let b = Bilinear {
+                    query: if tied {
+                        Query::Vector(&[0., 0.])
+                    } else {
+                        Query::Dense(t)
+                    },
+                    keys: Keys::Dense(t),
+                    candidates: Candidates::Successors { except: 0, modes },
+                    bias: Bias::None,
+                    kernel: if tied {
+                        Kernel::Dot
+                    } else {
+                        Kernel::NegSquaredDistance
+                    },
+                };
+                let expected: Vec<_> = (1..6)
+                    .filter(|i| values[order[i + 1]] != 0 && (both || order[i + 1] != 3))
+                    .map(|i| {
+                        (
+                            i,
+                            if tied {
+                                0.0f64
+                            } else {
+                                -((order[6] as f64 - order[i] as f64).powi(2))
+                            },
+                        )
+                    })
+                    .collect();
+                let actual = b.successor_places(&path).unwrap();
+                assert_eq!(actual.len(), expected.len());
+                for ((a, x), (e, y)) in actual.iter().zip(&expected) {
+                    assert_eq!((*a, x.to_bits()), (*e, y.to_bits()));
+                }
+                let mut by_id: Vec<_> = expected.iter().map(|&(p, x)| (order[p], x)).collect();
+                by_id.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+                assert_eq!(b.scores(&g, order[6]).unwrap(), by_id);
+                cases += 1;
+            }
+        }
+    }
+    assert_eq!(cases, 20160);
+}
