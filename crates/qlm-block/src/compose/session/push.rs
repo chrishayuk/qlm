@@ -172,7 +172,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let mut surface = None;
             if let (Some(s), Some(open)) = (&self.spell, self.spelling.take()) {
                 let mut g = self.doc.graph_mut();
-                surface = Some(s.text(&g, open.goal));
+                surface = Some(s.text(&g, open.goal)?);
                 spelled.push(open.finish(s, &mut g)?);
             }
             // what the steps write on this word's Token, from the graph before the word is on it
