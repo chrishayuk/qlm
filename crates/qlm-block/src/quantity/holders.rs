@@ -6,7 +6,7 @@
 //! Token.
 //!
 //! This module reads the relation. The semantic graph (S3) owns it and adds the writers that construct it from text.
-//! Until then the only writer is a supplied fixture (provenance [`qlm_wgraph::Mode::Supplied`]), through C1.
+//! Supplied interventions use [`crate::compose::edit_request::GraphEditRequest::Holders`] and replay through C1.
 //!
 //! [`consistent`] is the relationship evidence of D2's supplied-state acceptance: whether a witness's operands are
 //! held only by holders of the quantity it explains. Its likelihood goes through [`crate::cycle::identity::posterior`],

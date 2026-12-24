@@ -53,12 +53,13 @@ pub mod keys {
     pub const NODE: &str = "node";
     pub const TOKEN_SET: &str = "token_set";
     pub const OCCURRENCE_LINKS: &str = "occurrence_links";
+    pub const HOLDERS: &str = "quantity_holders";
     pub const CONTROL_EDGE: &str = "control_edge";
     pub const FORM_LINK: &str = "form_link";
     pub const ATTACHED: &str = "attached";
     pub const SELECTS: &str = "selects";
     /// Every key and kind, by its Rust name lower-cased (as exported to Python).
-    pub const ALL: [(&str, &str); 24] = [
+    pub const ALL: [(&str, &str); 25] = [
         ("kind", KIND),
         ("provenance", PROVENANCE),
         ("mention", MENTION),
@@ -79,6 +80,7 @@ pub mod keys {
         ("node", NODE),
         ("token_set", TOKEN_SET),
         ("occurrence_links", OCCURRENCE_LINKS),
+        ("holders", HOLDERS),
         ("control_edge", CONTROL_EDGE),
         ("form_link", FORM_LINK),
         ("attached", ATTACHED),
@@ -131,6 +133,11 @@ pub enum GraphEdit {
     },
     /// Token node `node` (of a completed sentence) took word `new` (it had `old`) ([`super::edit_request`]).
     TokenSet { node: NodeId, old: u32, new: u32 },
+    Holders {
+        mention: NodeId,
+        old: Vec<NodeId>,
+        holders: Vec<super::holder_edit::HolderRef>,
+    },
     /// The control edge `from --control.unused--> to` between two Token nodes ([`super::control_edit`]).
     ControlEdge { from: NodeId, to: NodeId },
     /// The selects edges of Token `token` replaced by `to` ([`super::selects_edit`]).
@@ -186,6 +193,13 @@ impl GraphEdit {
             GraphEdit::OccurrenceLinks { distance, changes } => {
                 json!({k::KIND:k::OCCURRENCE_LINKS,k::PROVENANCE:PROVENANCE,"distance":distance,"changes":changes})
             }
+            GraphEdit::Holders {
+                mention,
+                old,
+                holders,
+            } => {
+                json!({k::KIND:k::HOLDERS,k::PROVENANCE:PROVENANCE,k::MENTION:mention,k::OLD:old,k::NEW:holders})
+            }
             GraphEdit::ControlEdge { from, to } => json!({
                 k::KIND: k::CONTROL_EDGE, k::PROVENANCE: PROVENANCE, k::FROM: from, k::TO: to}),
             GraphEdit::FormLink { token, attached } => json!({
@@ -211,6 +225,16 @@ impl GraphEdit {
                 .flat_map(|c| c.nodes().copied())
                 .collect::<std::collections::BTreeSet<_>>()
                 .into_iter()
+                .collect(),
+            GraphEdit::Holders {
+                mention,
+                ref holders,
+                ..
+            } => std::iter::once(mention)
+                .chain(holders.iter().filter_map(|h| match h {
+                    super::holder_edit::HolderRef::Fresh { token, .. } => Some(*token),
+                    _ => None,
+                }))
                 .collect(),
             GraphEdit::ControlEdge { from, to } => vec![from, to],
             GraphEdit::FormLink { token, .. } => vec![token],
@@ -369,7 +393,7 @@ fn position_read(g: &Graph) -> Option<OpenRead> {
 }
 
 /// Mention `n` for an edit: a mention ([`mention`]) no read holds.
-fn editable_mention(
+pub(super) fn editable_mention(
     g: &Graph,
     n: NodeId,
 ) -> Result<(MentionTypes, QuantityTypes), MentionEditError> {
