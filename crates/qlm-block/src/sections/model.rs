@@ -45,6 +45,15 @@ pub struct ModelSections {
 pub(super) fn check_features(ck: &Checkpoint, features: &[(&str, &str)]) -> Result<()> {
     let req = ck.requires()?;
     for &(name, feature) in features {
+        let feature =
+            if name == super::numeric::NAME && req.iter().any(|r| r == super::LEGACY_NUMERIC) {
+                if req.iter().any(|r| r == feature) {
+                    return bad("numeric-read/1 requires only the legacy numeric_read section");
+                }
+                super::LEGACY_NUMERIC
+            } else {
+                feature
+            };
         let (sec, wanted) = (ck.config(name).is_some(), req.iter().any(|r| r == feature));
         if sec != wanted {
             return bad(if sec {

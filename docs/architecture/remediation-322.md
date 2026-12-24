@@ -1180,6 +1180,51 @@ matched every occurrence checksum at 1,024, 4,096 and 16,384 tokens.
 At 16,384, process peak RSS in one macOS run increased from 28,655,616
 to 31,145,984 bytes. This is a storage tradeoff. No timing claim follows.
 
+### Ordinary slot dependency visits (DB-75)
+
+The static step reservation covers the Token population, Entity
+population and distribution buffers. Slot prediction and settlement
+now debit nested visits against the rest of that operator's original
+limit. This includes reverse ownership checks on unexamined Tokens,
+numbered heads (including misses), eligibility, versions and pins.
+An exhausted check or cancellation fails the transaction. The same
+meter applies to direct settlement. Additions across successful steps
+contribute to StepCosts. An attempted step that rolls back cannot add
+them. The new Rust cancellable push methods accept the caller's poll.
+
+The first implementation charged a repeated raw scan of dependency
+edges. It refused an existing 18-token span control. The final control
+keeps its 56-read ceiling and original revision and retirement assertions.
+For a fixed graph, group outgoing edge ordinals by type, retaining
+insertion order and repetitions within each type. A consumer's ordered
+dependency rows preserve relation priority. Membership in a revision
+chain may be reused. Whether that consumer actually named the revision
+must be checked separately. Invalidate temporary proofs on error.
+
+Select each numbered source row once, including empty rows. Reserve
+one source plus three values per outgoing edge for the class map and
+ordered ordinals. Retain only the source and winning ordinal per class.
+Walk takes that exact selection, refuses foreign and missing rows and
+still ranks each assignment's witnesses separately. It uses a typed
+slice for a single through relation. Rejected versions stay excluded
+before recency scoring. A persistent outgoing ordinal index takes
+additional memory proportional to edges. All temporary rows die with
+the immutable read. There is no cross-revision cache.
+
+Controls include differential index checks over 256 operations, a
+duplicate on the same endpoint, discarded regions, graph replacement,
+identical local IDs, peer pins, direct and scored one-short admission,
+cancellation at early, middle and last polls, retry, cold replay and the
+existing shared-target edit panel. The separate edit path now needs 40
+fewer visits per measured edit. At eight holders restate costs 571,
+redirect 648. Redirect still exceeds 602. No allowance changed.
+
+Keep DB-75 open for review of the remaining bounds. Logical visits
+and reserved scratch are not measurements of allocation bytes. The
+rule's focus enumeration, the assignment product, ranking buffers and
+retained support still use structural bounds. General chained binding
+and independent metering of every operation remain separate work.
+
 ### Decoder acceptance and pivot register (B4.5)
 
 The unconstrained reference at 345a495e accepts its fifteenth trial

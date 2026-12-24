@@ -577,11 +577,11 @@ pub(crate) fn run_recorded(
     rows: &[(String, Vec<f64>)],
     kept: &mut Kept,
     mut lp: Vec<f64>,
-    account: (StepLimits, &mut StepCosts),
+    account: (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
     reads: Option<&mut StepReads<'_>>,
     observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
-    let (limits, costs) = account;
+    let (limits, costs, cancel) = account;
     // address, select, write: the steps' reads of this word start, before any transform
     if let Some(r) = reads {
         make_reads(g, order, range.clone(), r)?;
@@ -615,7 +615,7 @@ pub(crate) fn run_recorded(
             i..j,
             unit_rows,
             lp,
-            (limits, &mut *costs),
+            (limits, &mut *costs, cancel),
             observe,
         )?;
         keep(order, kept, &order[j - 1].to, &lp);
@@ -632,13 +632,13 @@ fn run_chain(
     range: std::ops::Range<usize>,
     rows: &[(String, Vec<f64>)],
     lp: Vec<f64>,
-    account: (StepLimits, &mut StepCosts),
+    account: (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
     observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
     let unit = &steps[range.clone()];
     let chain = chain(unit);
 
-    let (limits, costs) = account;
+    let (limits, costs, cancel) = account;
     let (Some(first), Some(last)) = (chain.first().map(|s| s.from), chain.last().map(|s| s.to))
     else {
         return Ok(lp);
@@ -688,7 +688,9 @@ fn run_chain(
             g.set_dense(pos, ty(g, name), row).map_err(e)?;
         }
         g.set_dense(pos, ty(g, first), &lp).map_err(e)?;
-        let seq = DistributionSteps::new(&chain);
+        let meter = crate::cycle::Traversal::new(limits, *costs, cancel);
+        let mut seq = DistributionSteps::new(&chain);
+        seq.traversal = Some(&meter);
         let done = |g: &Graph, _: &CycleTypes, r: &[NodeId], _: &Partial| match r
             .first()
             .and_then(|&n| g.dense(n, last))
@@ -699,6 +701,7 @@ fn run_chain(
         let cfg = bounds(&chain, widest);
         let out = run_cycle(g, t, None, &[pos], &[], &[&seq], &done, &cfg, None)
             .map_err(|e| e.to_string())?; // E2 residue: this step's own error is a String (DB-2)
+        *costs = meter.costs();
         costs.applications += out.expansions_by_kind[Kind::Dense.index()];
         costs.work += out.work_by_kind[Kind::Dense.index()];
         let row = (out.chains.first())
@@ -792,7 +795,7 @@ pub fn settle(
     steps: &[&PlacedStep],
     rows: &[(String, Vec<f64>)],
     word: u32,
-    (limits, costs): (StepLimits, &mut StepCosts),
+    (limits, costs, cancel): (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
 ) -> Result<Vec<crate::cycle::Settlement>, String> {
     // Admit the entire group before preparing the first position.
     // A read-only operator can demand a deeper relation or a tighter
@@ -845,9 +848,11 @@ pub fn settle(
             g.set_dense(pos, t, row).map_err(e)?;
         }
         let mut out = Vec::new();
+        let meter = crate::cycle::Traversal::new(limits, staged, cancel);
         for s in &all {
-            out.extend(s.op.settle(g, pos, word)?);
+            out.extend(s.op.settle_metered(g, pos, word, &mut meter.visitor(s.op.physical(g)))?);
         }
+        staged = meter.costs();
         Ok(out)
     })();
     g.discard_region(&region).map_err(e)?;
@@ -1030,7 +1035,7 @@ mod tests {
                 &[],
                 &mut kept,
                 vec![0.],
-                (limits, &mut StepCosts::default()),
+                (limits, &mut StepCosts::default(), &|| false),
                 None,
                 Some(&|g, pos, index, _, _, _| {
                     assert_eq!(i, index);

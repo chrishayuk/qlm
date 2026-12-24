@@ -82,10 +82,20 @@ impl ReadScope {
 
 /// Resolve before considering older mentions or a label-only read. A pending
 /// identity has no candidates yet and must still stop the search.
+#[cfg(test)]
 pub(crate) fn focus_set(
     g: &Graph,
     sequence: &[NodeId],
     word: u32,
+) -> Result<FocusSet, SlotWriteError> {
+    focus_set_charged(g, sequence, word, &mut |_, _| Ok(()))
+}
+
+pub(crate) fn focus_set_charged(
+    g: &Graph,
+    sequence: &[NodeId],
+    word: u32,
+    charge: &mut crate::cycle::selection::Visit<'_>,
 ) -> Result<FocusSet, SlotWriteError> {
     for &t in sequence.iter().rev() {
         if g.token(t) != Some(i64::from(word)) {
@@ -118,7 +128,11 @@ pub(crate) fn focus_set(
                     // A valid owner cannot mask a malformed sibling revision.
                     // Check all relations before classifying a detached head.
                     let mut detached = false;
-                    for v in g.incoming_sources(t, of) {
+                    charge(1, 0).map_err(SlotWriteError::Eligibility)?;
+                    let mut sources = g.incoming_sources(t, of);
+                    for _ in 0..sources.len() {
+                        charge(1, 0).map_err(SlotWriteError::Eligibility)?;
+                        let v = sources.next().expect("exact reverse length");
                         let key = relation(g, v).map_err(|error| {
                             SlotWriteError::IdentityRead(
                                 crate::cycle::identity::IdentityReadError::History {
@@ -150,17 +164,28 @@ pub(crate) fn focus_set(
 }
 
 /// The scope of a read of `focus` excluding `exclude`, at most `max_assignments` assignments.
+#[cfg(test)]
 pub(crate) fn read_scope(
     g: &Graph,
     focus: &[u32],
     exclude: &[u32],
     max_assignments: usize,
 ) -> Result<ReadScope, SlotWriteError> {
+    read_scope_charged(g, focus, exclude, max_assignments, &mut |_, _| Ok(()))
+}
+
+pub(crate) fn read_scope_charged(
+    g: &Graph,
+    focus: &[u32],
+    exclude: &[u32],
+    max_assignments: usize,
+    charge: &mut crate::cycle::selection::Visit<'_>,
+) -> Result<ReadScope, SlotWriteError> {
     let sequence = g.token_sequence().map_err(SlotWriteError::Sequence)?;
     let mut sets = Vec::new();
     let mut detached = false;
     for &w in focus {
-        match focus_set(g, &sequence, w)? {
+        match focus_set_charged(g, &sequence, w, charge)? {
             FocusSet::Referents { mention, members } => sets.push((mention, members)),
             FocusSet::Detached => detached = true,
             FocusSet::Absent | FocusSet::Waiting => {}
@@ -207,7 +232,7 @@ pub(crate) fn read_scope(
     }
     let mut excluded = Vec::new();
     for &w in exclude {
-        match focus_set(g, &sequence, w)? {
+        match focus_set_charged(g, &sequence, w, charge)? {
             FocusSet::Referents { members, .. } => {
                 excluded.extend(members.into_iter().map(|m| m.0));
             }

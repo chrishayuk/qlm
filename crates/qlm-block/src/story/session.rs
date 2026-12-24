@@ -67,26 +67,24 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
 }
 
-/// The decayed-mean sums of a story session, with the Token nodes and tokens they were advanced over, and, when a
-/// part has an origin policy, each node's recorded origin (read once, when the node is first seen: a token's
-/// origin is recorded as it is pushed, and the debug check re-reads it from the graph).
+/// Inputs to the incremental fold. Reuse requires an exact prefix, including any
+/// origin read by the model. Node ids and revision counters are local to a graph.
 struct StoryDecay {
     nodes: Vec<qlm_wgraph::basics::NodeId>,
     tokens: Vec<usize>,
-    /// The graph's token revision when `nodes` and `tokens` were last brought up (TokenGraph::sync_tokens).
-    revision: u64,
-    origins: Vec<Option<Mode>>,
+    origins: Option<Vec<Option<Mode>>>,
     state: DecayState,
 }
 
-/// The recorded origins of Token nodes `nodes` (`None`: a node with no provenance).
-fn origins_of(tg: &TokenGraph, nodes: &[qlm_wgraph::basics::NodeId]) -> Vec<Option<Mode>> {
-    let g = tg.graph();
-    let g = g.borrow();
-    nodes
-        .iter()
-        .map(|&n| g.provenance(n).map(|p| p.mode))
-        .collect()
+impl StoryDecay {
+    fn empty(rr: &crate::readout::rows::ReadoutRows) -> Self {
+        Self {
+            nodes: vec![],
+            tokens: vec![],
+            origins: rr.has_origin_policy().then(Vec::new),
+            state: rr.decay_state(),
+        }
+    }
 }
 
 fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
@@ -188,15 +186,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let terms = terms_of(&model, &state);
         let decay = (model.readout_rows.as_ref())
             .filter(|r| r.has_decay())
-            .map(|r| {
-                RefCell::new(StoryDecay {
-                    nodes: Vec::new(),
-                    tokens: Vec::new(),
-                    revision: 0,
-                    origins: Vec::new(),
-                    state: r.decay_state(),
-                })
-            });
+            .map(|r| RefCell::new(StoryDecay::empty(r)));
         Ok(StorySession {
             model,
             policy,
@@ -381,15 +371,22 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         {
             let tg = (self.sentence.token_graph())
                 .expect("readout rows run on the token graph (checked at the start)");
-            let recent = tg.last_tokens(rr.reach());
+            let g = tg.graph_ref();
+            let nodes = g.token_sequence().expect("valid document sequence");
+            let tokens: Vec<_> = nodes
+                .iter()
+                .map(|&n| g.token(n).expect("a token node") as usize)
+                .collect();
+            let suffix = |n| tokens.iter().rev().take(n).copied().collect::<Vec<_>>();
+            let recent = suffix(rr.reach());
             // the seen set, for terms filtered to the story's unseen outcomes (engine requirement 34)
             let seen =
                 (rr.has_target(crate::readout::rows::Target::UnseenInStory)).then(|| tg.seen(v1));
             // the ids attested after the previous pushed token (END included; none at the story's start)
-            let attested = (self.exact.as_ref())
-                .map(|e| e.attested_after(tg.last_tokens(1).first().copied(), v1));
+            let attested =
+                (self.exact.as_ref()).map(|e| e.attested_after(tokens.last().copied(), v1));
             // the last pushed ids, for terms excluding recent ids (END included, no reset at sentence ends)
-            let last = tg.last_tokens(rr.exclude_reach());
+            let last = suffix(rr.exclude_reach());
             let filters = crate::readout::rows::Filters {
                 seen: seen.as_deref(),
                 attested: attested.as_deref(),
@@ -400,24 +397,26 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 None => Some(f(rr, &recent, &rr.decay_state(), &filters)),
                 Some(d) => {
                     let d = &mut *d.borrow_mut();
-                    if tg.sync_tokens(&mut d.nodes, &mut d.tokens, &mut d.revision) {
+                    let origins: Option<Vec<_>> = rr.has_origin_policy().then(|| {
+                        nodes
+                            .iter()
+                            .map(|&n| g.provenance(n).map(|p| p.mode))
+                            .collect()
+                    });
+                    if !nodes.starts_with(&d.nodes)
+                        || !tokens.starts_with(&d.tokens)
+                        || !origins
+                            .as_deref()
+                            .unwrap_or_default()
+                            .starts_with(d.origins.as_deref().unwrap_or_default())
+                    {
                         d.state = rr.decay_state();
-                        d.origins.clear();
                     }
-                    let origins = if rr.has_origin_policy() {
-                        let new = origins_of(tg, &d.nodes[d.origins.len()..]);
-                        d.origins.extend(new);
-                        Some(d.origins.as_slice())
-                    } else {
-                        None
-                    };
-                    rr.advance(&mut d.state, &d.tokens, origins);
-                    debug_assert!(decay_is_direct(
-                        rr,
-                        &d.state,
-                        &d.tokens,
-                        origins.map(|_| origins_of(tg, &d.nodes)).as_deref()
-                    ));
+                    rr.advance(&mut d.state, &tokens, origins.as_deref());
+                    debug_assert!(decay_is_direct(rr, &d.state, &tokens, origins.as_deref()));
+                    d.nodes = nodes;
+                    d.tokens = tokens;
+                    d.origins = origins;
                     Some(f(rr, &recent, &d.state, &filters))
                 }
             }
@@ -651,6 +650,9 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             ));
         }
         self.state.reset();
+        if let (Some(d), Some(rr)) = (&mut self.decay, &self.model.readout_rows) {
+            *d.get_mut() = StoryDecay::empty(rr);
+        }
         self.mode = Some(Mode::Observed);
         if let Some(a) = &mut self.admitted {
             a.reset();

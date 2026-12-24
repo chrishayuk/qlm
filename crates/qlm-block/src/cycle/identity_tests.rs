@@ -741,6 +741,33 @@ fn a_detached_identity_blocks_older_namesakes_in_focus_and_exclusion() {
     // indistinguishable from surface text that was never identified.
     missing_owner.remove_edges(current, id).unwrap();
     check(&missing_owner, &[older]);
+    // An empty reverse relation costs one probe. The detached case also
+    // inspects one revision. Both focus and exclusion must pay, before
+    // deciding whether the detached occurrence blocks this assignment.
+    use crate::cycle::selection::EligibilityError;
+    use crate::slots::support::read_scope_charged;
+    use crate::slots::SlotWriteError;
+    let mut detached = g.clone();
+    detached.remove_edges(current, id).unwrap();
+    for (doc, count) in [(&missing_owner, 1), (&detached, 2)] {
+        for (focus, exclude) in [(&[1][..], &[][..]), (&[2][..], &[1][..])] {
+            let mut paid = 0;
+            let actual = read_scope_charged(doc, focus, exclude, 1, &mut |n, _| {
+                paid += n;
+                Ok(())
+            });
+            assert_eq!(actual, read_scope(doc, focus, exclude, 1));
+            assert_eq!(paid, count);
+            for err in [EligibilityError::Budget, EligibilityError::Cancelled] {
+                let mut left = count - 1;
+                let failure = read_scope_charged(doc, focus, exclude, 1, &mut |n, _| {
+                    left = left.checked_sub(n).ok_or(err)?;
+                    Ok(())
+                });
+                assert_eq!(failure, Err(SlotWriteError::Eligibility(err)));
+            }
+        }
+    }
 }
 
 #[test]
@@ -1042,6 +1069,51 @@ fn validating_the_incoming_use_never_licenses_a_sibling_or_an_any_candidate() {
         let left = consumer(a, first);
         let right = consumer(b, second);
         let crossed = consumer(a, second);
+        // Consumer order and the first error cannot license a crossed pin.
+        let compare = |doc: &Graph| {
+            use crate::cycle::selection::Eligibility;
+            let sequence = [
+                left,
+                right,
+                crossed,
+                first,
+                through_any,
+                outer,
+                second,
+                left,
+            ];
+            let mut reverse = sequence;
+            reverse.reverse();
+            for order in [sequence, reverse] {
+                let mut group = Eligibility::new(doc);
+                for n in order {
+                    assert_eq!(group.inspect(n, &mut |_, _| Ok(())), ineligibility(doc, n));
+                }
+            }
+            for stop in 1..=3 {
+                let mut group = Eligibility::new(doc);
+                assert_eq!(
+                    group.inspect(left, &mut |_, _| Ok(())),
+                    ineligibility(doc, left)
+                );
+                let mut polls = 0;
+                let stopped = group.inspect(right, &mut |_, _| {
+                    polls += 1;
+                    if polls == stop {
+                        Err(EligibilityError::Cancelled)
+                    } else {
+                        Ok(())
+                    }
+                });
+                assert_eq!(stopped, Err(EligibilityError::Cancelled));
+                assert_eq!(group.held(), 0);
+                assert_eq!(
+                    group.inspect(right, &mut |_, _| Ok(())),
+                    ineligibility(doc, right)
+                );
+            }
+        };
+        compare(&valid);
         for n in [left, right, first, second, through_any, outer] {
             assert_eq!(ineligibility(&valid, n), Ok(None));
         }
@@ -1056,6 +1128,7 @@ fn validating_the_incoming_use_never_licenses_a_sibling_or_an_any_candidate() {
                 Err(EligibilityError::Identity(_))
             ));
         }
+        compare(&foreign);
         assert_eq!(ineligibility(&foreign, left), Ok(None));
         for duplicate in [a, b] {
             let mut broken = valid.clone();
@@ -1070,12 +1143,14 @@ fn validating_the_incoming_use_never_licenses_a_sibling_or_an_any_candidate() {
                     "node {n}"
                 );
             }
+            compare(&broken);
             assert_eq!(ineligibility(&broken, right), Ok(None));
         }
         for replacement in [end, other] {
             let mut changed = valid.clone();
             apply_writes(&mut changed, None, &[identify(a, replacement)]).unwrap();
             assert!(ineligibility(&changed, left).unwrap().is_some());
+            compare(&changed);
             assert_eq!(ineligibility(&changed, right), Ok(None));
         }
     }

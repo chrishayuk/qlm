@@ -232,3 +232,24 @@ Implemented for quantities in `qlm_block::quantity::graph`:
 - Contextual information lives in the working graph. **No private per-document stores** and no private copies of the
   token stream. The existing ones are transitional ([status.md](status.md)).
 - Exact values are `qlm_alu::Value`. Uncertainty is a weight on an edge or a feature, never a rounded exact value.
+
+### Story readout after reset and origin edits (B5.5)
+
+A reset starts a different graph. The first four nodes and token
+revision can match those of the old prompt exactly while the first
+word differs. A provenance write within one graph can also change the
+decay weights without changing the token revision. Both cases defeated
+the old cache. The reset now forgets the fold. The next read derives
+both suffixes, the previous token and decay inputs from one ordered
+sequence. Incremental advance requires a matching prefix of node IDs,
+tokens and, only for policies consuming them, origins. Otherwise the
+same fold starts empty. Each read checks O(document length) inputs.
+The Rust TokenGraph::sync_tokens shortcut has been removed. Use the
+graph's token_sequence and check every consumed input before reuse.
+
+In story_index compare warm predictions with fresh sessions, restore
+the input, and repeat the provenance intervention with no origin
+filter. The intervention changes only the token's origin. Sentence
+provenance and admission remain separate dependencies. This fixes
+decay reuse. Keep B5.5 open for history and admission under membership
+edits, and use logged edits for durable reconstruction.

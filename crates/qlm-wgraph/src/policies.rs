@@ -325,6 +325,10 @@ pub enum Relations<'a> {
     Only(&'a [TypeId]),
     Numbered(&'a str),
     /// Filter reified edges before computing recency or expanding a hop.
+    /// Reuse the exact edges inspected before a walk. Reject an
+    /// unprepared source or a projection from another graph.
+    Prepared(&'a NumberedRows<'a>, &'a std::collections::BTreeSet<NodeId>),
+    /// As Numbered, excluding rejected targets.
     NumberedExcept(&'a str, &'a std::collections::BTreeSet<NodeId>),
 }
 
@@ -341,16 +345,28 @@ pub enum EdgeScore {
     },
 }
 
-/// Indexed view used both to enumerate facts and to follow them.
-pub fn numbered_edges<'a>(g: &'a Graph, n: NodeId, prefix: &str) -> BTreeMap<u32, &'a crate::Edge> {
+fn numbered(g: &Graph, n: NodeId, prefix: &str) -> BTreeMap<u32, usize> {
     g.out_edges(n)
         .iter()
-        .filter_map(|e| {
+        .enumerate()
+        .filter_map(|(i, e)| {
             let class = g.types.name(e.rel).strip_prefix(prefix)?.parse().ok()?;
-            Some((class, e))
+            Some((class, i))
         })
         .collect()
 }
+
+/// Indexed view used both to enumerate facts and to follow them.
+pub fn numbered_edges<'a>(g: &'a Graph, n: NodeId, prefix: &str) -> BTreeMap<u32, &'a crate::Edge> {
+    let all = g.out_edges(n);
+    numbered(g, n, prefix)
+        .into_iter()
+        .map(|(c, i)| (c, &all[i]))
+        .collect()
+}
+
+mod numbered;
+pub use numbered::NumberedRows;
 
 /// One hop, optionally followed by a second weighted hop. Exclusions
 /// apply to the output only, never prune intermediate paths.
@@ -405,8 +421,14 @@ impl WalkPath<'_> {
 }
 
 /// The edges of `n` a relation filter selects.
-fn select<'g>(g: &'g Graph, n: NodeId, relations: Relations<'_>) -> Vec<&'g crate::Edge> {
-    match relations {
+fn select<'g>(
+    g: &'g Graph,
+    n: NodeId,
+    relations: Relations<'_>,
+) -> Result<Vec<&'g crate::Edge>, StateError> {
+    Ok(match relations {
+        Relations::Prepared(rows,rejected)=>rows.selected(g,n)?.filter(|e| !rejected.contains(&e.dst)).collect(),
+        Relations::Only([rel]) => g.relation_edges(n, *rel).collect(),
         Relations::Only(ids) => g
             .out_edges(n)
             .iter()
@@ -414,7 +436,7 @@ fn select<'g>(g: &'g Graph, n: NodeId, relations: Relations<'_>) -> Vec<&'g crat
             .collect(),
         Relations::Numbered(prefix) | Relations::NumberedExcept(prefix,_) => numbered_edges(g,n,prefix)
             .into_values().filter(|e| !matches!(relations,Relations::NumberedExcept(_,rejected) if rejected.contains(&e.dst))).collect(),
-    }
+    })
 }
 
 /// The exact clock attribute `clock` of `n` (refused when absent, negative or not an integer).
@@ -430,7 +452,7 @@ fn clock_of(g: &Graph, n: NodeId, clock: TypeId) -> Result<u64, StateError> {
 impl Walk<'_> {
     /// The hops out of `n`, each with its score.
     fn follow<'g>(&self, g: &'g Graph, n: NodeId) -> Result<Vec<(Hop<'g>, f64)>, StateError> {
-        let edges = select(g, n, self.relations);
+        let edges = select(g, n, self.relations)?;
         let scored: Vec<(&crate::Edge, f64)> = match self.scoring {
             EdgeScore::Weight => edges.into_iter().map(|e| (e, e.weight)).collect(),
             EdgeScore::Recency { decay, clock } => {
@@ -453,7 +475,7 @@ impl Walk<'_> {
                     },
                     w,
                 )),
-                Some(through) => out.extend((select(g, edge.dst, through).into_iter()).map(|t| {
+                Some(through) => out.extend((select(g, edge.dst, through)?.into_iter()).map(|t| {
                     (
                         Hop {
                             edge,
