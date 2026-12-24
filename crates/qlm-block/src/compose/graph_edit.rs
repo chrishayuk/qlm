@@ -258,7 +258,7 @@ fn mention(g: &Graph, n: NodeId) -> Result<(MentionTypes, QuantityTypes), String
     }
     let types = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g));
     let (m, q) = types.ok_or("no mentions written yet")?;
-    if g.incoming(n, m.mentions).is_empty() {
+    if g.incoming_sources(n, m.mentions).len() == 0 {
         return Err(format!(
             "node {n} is not a mention (a Quantity no Token mentions)"
         ));
@@ -352,23 +352,42 @@ impl From<String> for MentionEditError {
 /// The read that holds mention `n`, if any: an active offer reaching it (checked first), else the read of the current
 /// word start, if made.
 pub(crate) fn held_by_open_read(g: &Graph, n: NodeId) -> Option<HeldByOpenRead> {
-    let by = offer_holding(g, n).or_else(|| position_read(g))?;
-    Some(HeldByOpenRead { mention: n, by })
+    held_checked(g, n, &mut |_, _| Ok(())).expect("unlimited inspection")
 }
 
-fn offer_holding(g: &Graph, n: NodeId) -> Option<OpenRead> {
-    let offer = g.types.get(super::numeric_step::NUMERIC_OFFER)?;
-    let (_, q) = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g))?;
-    // Resolved records point to the shared Result as a candidate and to
-    // the selecting mention as a dependency. Never infer the latter from
-    // all mentions which currently name that Result.
-    let holds = |goal: NodeId| {
-        g.edges(goal, q.candidate).iter().any(|c| c.dst == n)
-            || g.edges(goal, q.derived_from).iter().any(|e| e.dst == n)
-    };
-    let goals = g.token_nodes().iter().flat_map(|&t| g.edges(t, offer));
-    let goal = goals.map(|e| e.dst).find(|&goal| holds(goal))?;
-    Some(OpenRead::Offer { goal })
+fn held_checked(
+    g: &Graph,
+    n: NodeId,
+    visit: &mut crate::cycle::selection::Visit<'_>,
+) -> Result<Option<HeldByOpenRead>, crate::cycle::selection::EligibilityError> {
+    let held = |by| Some(HeldByOpenRead { mention: n, by });
+    if let (Some(offer), Some((_, q))) = (
+        g.types.get(super::numeric_step::NUMERIC_OFFER),
+        MentionTypes::lookup(g).zip(QuantityTypes::lookup(g)),
+    ) {
+        // Preserve the earliest active offer in token and edge order.
+        // A miss is still a lookup. Never materialise the whole edge row.
+        for &token in g.token_nodes() {
+            let mut offers = g.relation_visits(token, [Some(offer)]);
+            for _ in 0..offers.len().max(1) {
+                visit(1, 1)?;
+                let Some(Some(link)) = offers.next() else {
+                    continue;
+                };
+                let goal = link.dst;
+                let mut evidence =
+                    g.relation_visits(goal, [Some(q.candidate), Some(q.derived_from)]);
+                for _ in 0..evidence.len().max(1) {
+                    visit(1, 2)?;
+                    if evidence.next().flatten().is_some_and(|e| e.dst == n) {
+                        return Ok(held(OpenRead::Offer { goal }));
+                    }
+                }
+            }
+        }
+    }
+    visit(1, 1)?;
+    Ok(position_read(g).and_then(held))
 }
 
 /// The read that holds every Token against a Token edit, if any: an active offer (its derivations were selected from
@@ -397,9 +416,24 @@ pub(super) fn editable_mention(
     g: &Graph,
     n: NodeId,
 ) -> Result<(MentionTypes, QuantityTypes), MentionEditError> {
+    editable_checked(g, n, &mut |_, _| Ok(()))
+}
+
+pub(super) fn editable_checked(
+    g: &Graph,
+    n: NodeId,
+    visit: &mut crate::cycle::selection::Visit<'_>,
+) -> Result<(MentionTypes, QuantityTypes), MentionEditError> {
+    use crate::cycle::selection::EligibilityError;
+    let refusal = |e| match e {
+        EligibilityError::Identity(i) => MentionEditError::Refused(i.to_string()),
+        EligibilityError::Budget => MentionEditError::Budget,
+        other => MentionEditError::Eligibility(other),
+    };
+    visit(1, 0).map_err(refusal)?;
     let types = mention(g, n)?;
-    crate::cycle::identity::candidates(g, n).map_err(|e| e.to_string())?;
-    match held_by_open_read(g, n) {
+    crate::cycle::identity::current_candidates(g, n, visit).map_err(refusal)?;
+    match held_checked(g, n, visit).map_err(refusal)? {
         Some(h) => Err(MentionEditError::Held(h)),
         None => Ok(types),
     }
@@ -784,6 +818,81 @@ mod tests {
         g.add_edge(goal, q.candidate, candidate, 1.0).unwrap();
     }
 
+    #[test]
+    fn holder_replacement_reserves_the_entire_candidate_set_before_resolution() {
+        use crate::compose::{
+            edit_request::{GraphEditError as E, TokenBounds},
+            holder_edit::{replace, HolderRef},
+        };
+        use crate::cycle::{selection::EligibilityError, GraphWrite, IdentityReason, Place};
+        let (mut g, [q, _], _, _) = with_mentions();
+        let token = g.token_nodes()[1];
+        let mut candidates = Vec::new();
+        for _ in 0..7 {
+            let entity = g
+                .add_node(
+                    NodeKind::Entity,
+                    qlm_wgraph::Provenance {
+                        mode: Mode::Supplied,
+                        by: None,
+                        op: "test".into(),
+                    },
+                )
+                .unwrap();
+            candidates.push((Place::Node(entity), 1., IdentityReason::Asserted));
+        }
+        crate::cycle::apply_writes(
+            &mut g,
+            None,
+            &[GraphWrite::Identity {
+                mention: Place::Node(token),
+                candidates,
+            }],
+        )
+        .unwrap();
+        let run = |max_read, max_held, stop| {
+            let mut trial = g.clone();
+            let (mut read, mut peak, mut calls) = (0, 0, 0);
+            let result = replace(
+                &mut trial,
+                q,
+                vec![HolderRef::Existing(token)],
+                TokenBounds {
+                    end: 10,
+                    spelled: None,
+                    open_from: 0,
+                },
+                false,
+                &mut |n, h| {
+                    calls += 1;
+                    if calls == stop {
+                        return Err(EligibilityError::Cancelled);
+                    }
+                    if read + n > max_read || h > max_held {
+                        return Err(EligibilityError::Budget);
+                    }
+                    read += n;
+                    peak = peak.max(h);
+                    Ok(())
+                },
+            );
+            if result.is_err() {
+                assert_eq!(trial.first_difference(&g, &|_| false), None);
+                assert_eq!(trial.mutation_revision(), g.mutation_revision());
+            }
+            (result, read, peak, calls)
+        };
+        let (ok, reads, held, calls) = run(u64::MAX, u64::MAX, 0);
+        ok.unwrap();
+        assert!(reads >= 14 && held >= 7 * 7 + 7);
+        run(reads, held, 0).0.unwrap();
+        for (r, h) in [(reads - 1, held), (reads, held - 1)] {
+            assert_eq!(run(r, h, 0).0, Err(E::Mention(MentionEditError::Budget)));
+        }
+        for stop in 1..=calls {
+            assert_eq!(run(reads, held, stop).0, Err(E::Cancelled));
+        }
+    }
     #[test]
     fn no_read_holds_nothing() {
         let (g, [a, b], _, _) = with_mentions();

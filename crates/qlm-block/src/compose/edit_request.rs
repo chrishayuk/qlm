@@ -573,12 +573,23 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                     .ok_or(Mention(MentionEditError::Refused("no token graph".into())))?;
                 let slot_model = self.slot_step().is_some();
                 self.edit_graph(|g| {
-                    super::holder_edit::replace(g, mention, holders, bounds, slot_model, |held| {
-                        if cancel() {
-                            return Err(GraphEditError::Cancelled);
-                        }
-                        charge(limits, &mut costs, held).map_err(Mention)
-                    })
+                    use crate::cycle::selection::EligibilityError;
+                    super::holder_edit::replace(
+                        g,
+                        mention,
+                        holders,
+                        bounds,
+                        slot_model,
+                        &mut |nodes_read, held| {
+                            if cancel() {
+                                return Err(EligibilityError::Cancelled);
+                            }
+                            costs
+                                .reserve_within(limits, crate::cycle::Physical { nodes_read, held })
+                                .then_some(())
+                                .ok_or(EligibilityError::Budget)
+                        },
+                    )
                 })?;
                 self.record_costs(costs);
                 Ok(())
