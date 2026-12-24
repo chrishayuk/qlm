@@ -455,3 +455,70 @@ fn count_overflow_is_refused_before_reading_the_corpus() {
         qlm_block::exact::DocumentError::Capacity
     );
 }
+
+#[test]
+fn the_two_counted_rows_keep_their_own_exact_reduction_order() {
+    use qlm_block::{AnswerTable, QuestionStatus::*};
+    let n = 17;
+    let raw: Vec<u32> = (0..n).map(|i| if i == 0 { u32::MAX } else { 0 }).collect();
+    let counts = raw
+        .iter()
+        .enumerate()
+        .map(|(i, &x)| (format!("w{i:02}"), f64::from(x)))
+        .rev()
+        .collect();
+    let mut config = cfg(1);
+    config.floor = 1e-7;
+    let table = AnswerTable::new(
+        [(Match, counts), (Mismatch, Default::default())].into(),
+        config.floor,
+    )
+    .unwrap();
+    let terms: Vec<_> = raw.iter().map(|&x| f64::from(x) + config.floor).collect();
+    let seq: f64 = terms.iter().sum();
+    let pair = qlm_wgraph::linalg::pairwise_sum(&terms);
+    assert_ne!(seq.to_bits(), pair.to_bits());
+    let exact = ExactMemory::from_tables(
+        n,
+        config,
+        vec![OrderRows {
+            ctx: vec![0],
+            next: vec![0],
+            count: vec![raw[0]],
+        }],
+    )
+    .unwrap();
+    for status in [Mismatch, Unknown] {
+        assert!(table.counts(status).is_none());
+        assert!(table.distribution(status).is_none());
+    }
+    for _ in 0..2 {
+        let row = table.distribution(Match).unwrap();
+        assert_eq!(row.len(), n);
+        for (i, (label, p)) in row.iter().enumerate() {
+            assert_eq!(*label, format!("w{i:02}"));
+            assert_eq!(table.counts(Match).unwrap()[i], f64::from(raw[i]));
+            assert_eq!(p.to_bits(), (terms[i] / pair).to_bits());
+            assert_eq!(exact.unigram()[i].to_bits(), (terms[i] / seq).to_bits());
+        }
+    }
+    let t = AnswerTable::new([(Match, [("w".into(), 0.)].into())].into(), 0.).unwrap();
+    assert_eq!(t.counts(Match), Some([0.].as_slice()));
+    assert_eq!(t.distribution(Match), None);
+}
+
+#[test]
+fn a_nonfinite_outcome_cannot_become_a_distribution() {
+    use qlm_block::{AnswerTable, QuestionStatus::Match};
+    for (x, y, prior) in [
+        (f64::MAX, f64::MAX, 0.),
+        (f64::INFINITY, 1., 0.),
+        (1., 1., f64::INFINITY),
+        (f64::NAN, 1., 0.),
+        (1., -1., 0.),
+        (f64::MAX, 0., f64::MAX),
+    ] {
+        let counts = [("a".into(), x), ("b".into(), y)].into();
+        assert!(AnswerTable::new([(Match, counts)].into(), prior).is_err());
+    }
+}

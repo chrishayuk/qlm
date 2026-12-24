@@ -177,12 +177,23 @@ impl LogTotal {
     }
 }
 
-/// How a softmax totals its weights: in order, or in numpy's pairwise order ([`pairwise_sum`]) where a numpy
+/// How an estimator totals its weights: in order, or in numpy's pairwise order ([`pairwise_sum`]) where a numpy
 /// reference fixes the order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Total {
     InOrder,
     Pairwise,
+}
+
+impl Total {
+    /// Sum in the declared arithmetic order. Empty input has zero mass.
+    /// This is a floating-point sum, including propagation of nonfinite inputs.
+    pub fn sum(self, weights: &[f64]) -> f64 {
+        match self {
+            Self::InOrder => weights.iter().sum(),
+            Self::Pairwise => pairwise_sum(weights),
+        }
+    }
 }
 
 /// The softmax of `xs` at temperature `temp`: exp((x − max) / temp), each divided by their total. The one softmax
@@ -201,10 +212,7 @@ pub fn softmax(xs: &[f64], temp: f64, total: Total) -> Option<Vec<f64>> {
         return None;
     }
     let mut e: Vec<f64> = xs.iter().map(|x| ((x - m) / temp).exp()).collect();
-    let z = match total {
-        Total::InOrder => e.iter().sum::<f64>(),
-        Total::Pairwise => pairwise_sum(&e),
-    };
+    let z = total.sum(&e);
     e.iter_mut().for_each(|w| *w /= z);
     Some(e)
 }
@@ -212,6 +220,17 @@ pub fn softmax(xs: &[f64], temp: f64, total: Total) -> Option<Vec<f64>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sum_order_is_part_of_the_result() {
+        let terms = [1e18, 0., 1., 1., -1e18, 0., 1., 1.];
+        assert_eq!(Total::InOrder.sum(&terms), 2.);
+        assert_eq!(Total::Pairwise.sum(&terms), 0.);
+        for t in [Total::InOrder, Total::Pairwise] {
+            assert_eq!(t.sum(&[]), 0.);
+            assert!(t.sum(&[f64::INFINITY, f64::NEG_INFINITY]).is_nan());
+        }
+    }
 
     #[test]
     fn grouped_totals_respect_order_empty_groups_and_atomic_refusal() {

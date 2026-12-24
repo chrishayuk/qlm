@@ -209,17 +209,18 @@ impl ExactMemory {
                 }
             }
         }
-        let mut unigram = vec![config.floor; vocab];
-        for (&w, &c) in orders[0].next.iter().zip(&orders[0].count) {
-            unigram[w as usize] += c as f64;
-        }
-        let z: f64 = unigram.iter().sum();
-        if z <= 0.0 || !z.is_finite() {
-            return Err("the unigram has no mass (empty tables and floor 0)".into());
-        }
-        for p in &mut unigram {
-            *p /= z;
-        }
+        let counts = orders[0]
+            .next
+            .iter()
+            .zip(&orders[0].count)
+            .map(|(&w, &c)| (w as usize, f64::from(c)));
+        let unigram = crate::select::smoothed_outcomes(
+            vocab,
+            config.floor,
+            counts,
+            qlm_wgraph::linalg::Total::InOrder,
+        )?
+        .ok_or("the unigram has no mass (empty tables and floor 0)")?;
         Ok(ExactMemory {
             config,
             vocab,
