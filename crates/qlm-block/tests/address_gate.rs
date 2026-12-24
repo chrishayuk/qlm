@@ -985,3 +985,6 @@ fn a_recorded_offer_cannot_silently_drop_trailing_mass_or_edge_weight() {
         assert_eq!(rev, s.document().graph().mutation_revision());
     }
 }
+
+#[path = "cases/observation_integrity.rs"]
+mod observation_integrity;
