@@ -89,7 +89,7 @@ impl PyComposition {
                         carry: false,
                         consume: false,
                     },
-                    tables: Arc::new(t.inner.clone()),
+                    tables: Arc::new(t.inner.clone().resolve().map_err(err)?),
                 }),
                 _ => return Err(PyValueError::new_err(
                     "the slot stage needs slot_of, slot_value, slot_addressable and slot_tables",
@@ -441,8 +441,8 @@ impl PyComposedSession {
     }
     /// The word stream read by the stages above the open vocabulary ("\n" for the end token).
     #[getter]
-    fn words(&self) -> Vec<String> {
-        self.inner.words().to_vec()
+    fn words(&self) -> PyResult<Vec<String>> {
+        self.inner.words().map_err(err)
     }
     /// The stack's slot memory {key: {slot: (value, time)}}, or None without a slots stage.
     fn slot_state<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {

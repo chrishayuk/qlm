@@ -8,7 +8,7 @@ impl NumericStep {
     /// Perf note: the distribution is now read at every word start of a composition with a Boolean read, even where
     /// its gate is closed (one slot-memory view and one status lookup); intended, so that one site decides. Measured
     /// in the perf run; if it matters, the step asks the selection's gate test (`Selection::opens`) before it.
-    pub(super) fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
+    pub(super) fn answer(&self, g: &Graph, words: &Stream) -> Result<Option<AnswerRead>, String> {
         let Some(lam) = self.answer_lam(g, words)? else {
             return Ok(None);
         };
@@ -18,7 +18,7 @@ impl NumericStep {
     }
 
     /// The Boolean read's gate weight at this word start (None: the composition has no Boolean read).
-    pub(super) fn answer_lam(&self, g: &Graph, words: &[String]) -> Result<Option<f64>, String> {
+    pub(super) fn answer_lam(&self, g: &Graph, words: &Stream) -> Result<Option<f64>, String> {
         let Some(b) = &self.bound.boolean else {
             return Ok(None);
         };
@@ -31,8 +31,11 @@ impl NumericStep {
             .value
             .address()
             .ok_or("missing Boolean address")?;
-        match g.token_nodes().last() {
-            Some(&n) => Ok(one(g, n, NUMERIC_READ_BOOLEAN)),
+        match words.nodes.last() {
+            // A valid sign continuation carries the previous offer. No new
+            // graph address was evaluated on the sign Token.
+            Some(&n) if continues(g, n).is_some() => Ok(None),
+            Some(&n) => recorded_weight(g, n, NUMERIC_READ_BOOLEAN).map(Some),
             None => Ok(self.address_lams(a, g, words)?.1),
         }
     }
@@ -42,7 +45,7 @@ impl NumericStep {
     pub(super) fn answer_dist(
         &self,
         g: &Graph,
-        words: &[String],
+        words: &Stream,
     ) -> Result<Option<Vec<(String, f64)>>, String> {
         let Some(b) = &self.bound.boolean else {
             return Ok(None);

@@ -62,7 +62,7 @@ fn state<M: std::ops::Deref<Target = Model> + Clone>(
         s.pushed(),
         s.document().len(),
         s.base().state().tokens(),
-        s.words().len(),
+        s.words().unwrap().len(),
         s.spelling(),
     )
 }
@@ -318,7 +318,7 @@ fn a_push_that_fails_part_way_is_rolled_back() {
     let before = s.next_log_probs().unwrap();
     let state = |s: &ComposedSession<Arc<Model>>| {
         (
-            s.words(),
+            s.words().unwrap(),
             s.pushed(),
             s.transitions().count(),
             s.document().graph().len(),

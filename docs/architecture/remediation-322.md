@@ -416,7 +416,7 @@ The public scorer hook in the earlier inventory was removed in 7493e987.
 | ID | Source or decision | Disposition and evidence required |
 |---|---|---|
 | 1 | CountedGate | Fine and coarse hit counts with backoff. Compare unseen keys and remove the unused minimum only with a format decision (DB-19). |
-| 2 | Slot lambda | Proposed retirement into B1.1 pending independent review. [One compiled primary rate](selection.md#counted-weights-and-the-slot-decision) replaces the runtime choice between fitted and counted weights. Check explicit zeros, missing conditions, sparse support and the additional slot index cost. |
+| 2 | Slot lambda | [Resolved slot weights](selection.md#resolved-weights-in-the-model) proposed for independent review. Require one resolved weight per address in the section or a common fitted rule for both gates. Preserve explicit zeros, missing conditions and sparse support. Remove the duplicate slot index (DB-76). |
 | 3 | Exact mixture | Fixed log interpolation and probability gating have different units. Test floors and empty rows before deleting their separate policy dispatch. |
 | 4 | Copy threshold | Clipped evidence governs whether to copy. Keep threshold equality and unknown forms in the parity controls. |
 | 5 | Block route | Selects earlier nodes with residual mass for no read. Preserve positive-only top-k, ties and the plus-one denominator. |
@@ -616,7 +616,7 @@ extended input, distinct unresolved forms and detached edges.
 | ID | Source | Required exit |
 |---|---|---|
 | 1 | E3 opt-in | Single graph source for the gate features, including a missing-feature refusal and intervention test. |
-| 2 | ReadPath::Array | Retain the array reference only in independent tests after all live callers use budgeted token graphs. |
+| 2 | ReadPath::Array | Proposed [incremental path retirement](state.md#incremental-session-migration). Verify the shipped API, warm and cold interventions, exact graph limits and parent parity. Batch kernels still use arrays. |
 | 3 | Source::Text | Closed segments must have recorded mentions or explicit pending state. Open segments need bounded provisional evidence. Exercise budget, boundary and edit cases. |
 | 4 | Single-word number test | Proposed retirement. The observed Token addresses a lexical class in the frozen word index. Only the reporting filter examines a future spelling. |
 | 5 | Story arrays | Recover sentence membership, origins and decayed evidence from edited graph state. Compare history rebuilds. |

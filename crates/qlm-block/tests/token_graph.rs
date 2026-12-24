@@ -638,13 +638,13 @@ fn role_filters_are_rows_on_token_nodes() {
 
 /// The session's token list on the graph path is a derived index of its sentence's Token nodes: at every step of
 /// every model's sentences it equals the walk over the nodes (and the array path's list), and it borrows rather
-/// than rebuilding. A token graph carried out of the session takes the index with it: the session left on the
-/// array path holds no tokens.
+/// than rebuilding. Transferring the graph consumes the session and preserves every Token node.
 #[test]
 fn the_graph_paths_token_list_is_the_token_nodes_at_every_step() {
     for (name, m) in models() {
         for s in sentences(m.v) {
-            let mut a = Session::new(&m, Policy::Threshold).unwrap();
+            let mut a =
+                Session::on_path(&m, Policy::Threshold, qlm_block::ReadPath::Array).unwrap();
             let mut g = Session::on_path(&m, Policy::Threshold, graph_path(64)).unwrap();
             for &t in &s {
                 let walked = g.token_graph().unwrap().sentence_tokens();
@@ -656,12 +656,34 @@ fn the_graph_paths_token_list_is_the_token_nodes_at_every_step() {
                 g.push_unscored(t);
             }
             assert_eq!(g.tokens().len(), s.len());
-            let tg = g.take_token_graph().unwrap();
+            let tg = g.into_token_graph().unwrap();
             assert_eq!(tg.sentence_tokens(), s);
-            assert!(g.tokens().is_empty(), "{name}");
+            assert_eq!(tg.sentence_tokens(), a.tokens().as_ref(), "{name}");
         }
     }
 }
 
 #[path = "cases/token_sequence.rs"]
 mod token_sequence;
+
+#[test]
+fn sentence_constructor_binds_graph_and_preserves_state_at_the_exact_limit() {
+    let m = bench_data::model(Sizes::SMALL, false, 21);
+    for limit in [0, 1, 8] {
+        let mut s = Session::new(&m, Policy::Threshold, limit).unwrap();
+        assert_eq!(s.read_path(), graph_path(limit));
+        let mut reference = Session::on_path(&m, Policy::Threshold, ReadPath::Array).unwrap();
+        for i in 0..limit {
+            assert_eq!(s.next_logits(), reference.next_logits());
+            assert_eq!(s.try_push(i), reference.try_push(i));
+        }
+        let row = s.next_logits();
+        let tokens = s.tokens().into_owned();
+        let history = s.history().to_vec();
+        assert!(s.try_push(2).is_err());
+        assert!(s.try_push_unscored(2).is_err());
+        assert_eq!(s.next_logits(), row);
+        assert_eq!(s.history(), history);
+        assert_eq!(s.into_token_graph().unwrap().sentence_tokens(), tokens);
+    }
+}

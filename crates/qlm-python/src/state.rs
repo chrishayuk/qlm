@@ -179,16 +179,13 @@ impl PySession {
         self.inner.try_push_unscored(tok).map_err(refused)
     }
 
-    /// The read path: "array" or "graph".
+    /// Incremental reads always address the bounded token graph.
     #[getter]
     fn read_path(&self) -> &'static str {
-        match self.inner.read_path() {
-            b::ReadPath::Array => "array",
-            b::ReadPath::Graph { .. } => "graph",
-        }
+        "graph"
     }
 
-    /// Token nodes in the session's working graph (None on the array path).
+    /// Token nodes in the session's working graph.
     #[getter]
     fn graph_tokens(&self) -> Option<usize> {
         (self.inner.token_graph()).map(|g| g.graph_ref().token_nodes().len())

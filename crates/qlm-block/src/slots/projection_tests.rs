@@ -336,7 +336,10 @@ fn compiled_gate_scales_only_supported_slot_offers() {
         a: 0.1,
         b: 4.,
         n_classes: 3,
-        lam: [(key.clone(), 0.9)].into(),
+        gate: super::Columns {
+            lam: [(key.clone(), 0.9)].into(),
+            ..Default::default()
+        },
         classes: [((key.clone(), None), [(1, 2.)].into())].into(),
         ..Default::default()
     };
@@ -371,8 +374,11 @@ fn dependency_slot() {
         a: 0.1,
         b: 4.,
         n_classes: 3,
-        n: [(k.clone(), 10.)].into(),
-        hit: [(k.clone(), 5.)].into(),
+        gate: super::Columns {
+            n: [(k.clone(), 10.)].into(),
+            hit: [(k.clone(), 5.)].into(),
+            ..Default::default()
+        },
         classes: [((k.clone(), None), [(1, 2.), (2, 3.)].into())].into(),
         post: [(k.clone(), [(3, 2.)].into())].into(),
         post_k: 2.,
@@ -431,4 +437,27 @@ fn dependency_slot() {
         ),
         ["same"; 3]
     );
+
+    // An explicit override, including zero, must mask the counts only
+    // until it is removed. Rebuilding the same table restores both rows.
+    for weight in [0., 0.8] {
+        let mut with_override = t.clone();
+        with_override.lam.insert(k.clone(), weight);
+        let fixed = run(&with_override).unwrap();
+        for hits in [0., 5.1, 9.] {
+            let mut altered = with_override.clone();
+            *altered.hit.get_mut(&k).unwrap() = hits;
+            assert_eq!(fixed, run(&altered).unwrap());
+            altered.lam.remove(&k);
+            let (rate, row) = run(&altered).unwrap();
+            let actual = f64::from_bits(rate[0]);
+            assert_eq!(
+                actual.to_bits(),
+                ((hits + t.a) / (10. + t.a + t.b)).to_bits()
+            );
+            assert_ne!(row, run(&t).unwrap().1);
+            altered.lam.insert(k.clone(), weight);
+            assert_eq!(fixed, run(&altered).unwrap());
+        }
+    }
 }

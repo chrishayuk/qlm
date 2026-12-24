@@ -31,7 +31,7 @@ use super::config::SlotStageConfig;
 use super::rules::SlotRules;
 use crate::cycle::selection::Visit;
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
-use crate::slots::{Pins, ReadTables, SlotConfig, SlotView, SlotWriteError};
+use crate::slots::{Pins, SlotConfig, SlotView, SlotWriteError};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
@@ -55,8 +55,7 @@ pub const SLOT_FOCUS: &str = "slots.focus";
 #[derive(Clone, Debug)]
 pub struct SlotStep {
     cfg: SlotConfig,
-    tables: Arc<ReadTables>,
-    rates: Arc<crate::select::Rates<i64>>,
+    tables: Arc<crate::slots::ResolvedRead>,
     rules: SlotRules,
     end: u32,
     id: Id,
@@ -113,7 +112,7 @@ impl SlotStep {
     /// stage always did), with tables already checked.
     pub fn new(
         slots: SlotConfig,
-        tables: Arc<ReadTables>,
+        tables: Arc<crate::slots::ResolvedRead>,
         stage: &SlotStageConfig,
         end: u32,
     ) -> Result<Self, String> {
@@ -138,7 +137,7 @@ impl SlotStep {
         h.f64(cfg.rho);
         h.n(u64::from(cfg.carry));
         h.n(u64::from(cfg.consume));
-        let t = &*tables;
+        let t = &tables.0;
         h.n(t.context as u64);
         h.n(t.n_classes as u64);
         for x in [t.a, t.b, t.post_k, t.beta] {
@@ -152,9 +151,22 @@ impl SlotStep {
                 h.f64(v);
             }
         };
-        hash_counts(&mut h, &t.n, key, |h, &v| h.f64(v));
-        hash_counts(&mut h, &t.hit, key, |h, &v| h.f64(v));
-        hash_counts(&mut h, &t.lam, key, |h, &v| h.f64(v));
+        // Preserve the three original ordered hash streams without
+        // retaining three independently keyed maps in the model.
+        for column in 0..3 {
+            let entries = || {
+                tables
+                    .rows()
+                    .filter_map(|(k, w, source)| source.column(column, w).map(|v| (k, v)))
+            };
+            h.n(entries().count() as u64);
+            for (k, v) in entries() {
+                for &x in k {
+                    h.n(x as u64);
+                }
+                h.f64(v);
+            }
+        }
         hash_counts(
             &mut h,
             &t.classes,
@@ -189,7 +201,6 @@ impl SlotStep {
         Ok(SlotStep {
             id: h.finish(),
             cfg,
-            rates: Arc::new(tables.rates()?),
             tables,
             rules: SlotRules::new(stage.rules.clone()),
             end,
@@ -234,7 +245,7 @@ impl SlotStep {
         let nodes = g
             .token_sequence()
             .map_err(crate::slots::SlotWriteError::Sequence)?;
-        let context = self.tables.context;
+        let context = self.tables.0.context;
         let tail = |upto: usize| -> Result<Vec<u32>, String> {
             (nodes[upto.saturating_sub(context)..upto].iter())
                 .map(|&n| Self::word(g, n))
@@ -338,7 +349,7 @@ impl SlotStep {
             self.rules.cfg.identity.max_assignments,
             charge,
         )?);
-        let t = &self.tables;
+        let t = &self.tables.0;
         let apply = |lp: &[f64], p: &crate::cycle::selection::ReadProposal| {
             crate::slots::ReadTables::SELECTION
                 .apply(lp, Some(p))
@@ -346,7 +357,7 @@ impl SlotStep {
         };
         let mut out = lp.to_vec();
         let key = t.key(&at.recent);
-        let weight = self.rates.at(Some(&key));
+        let weight = self.tables.weight(&key);
         if let Some(p) = t
             .proposal(lp, &wt, &self.cfg.slot_of, &key, at.cond, weight)
             .map_err(|e| e.to_string())?

@@ -9,6 +9,13 @@ verifies the deletion diff and independent test. Remove a row only after the Rus
 and caller deletion land together. Preserve the history in Git. New findings reopen the
 assessment explicitly. Do not trade one debt item for a different one.
 
+## Incremental session migration
+
+The sentence and story bindings reject the retired array path. Call
+`BlockModel.session(max_tokens=n)` for a sentence. The captured array
+traces in `python/tests/test_token_graph.py` come from 5cd4f92d. Rust
+owns both reads and resource enforcement. No acquisition ID changes.
+
 ## Historical qualification inputs
 
 The section qualification target now uses the pinned Rust projection in

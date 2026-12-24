@@ -50,6 +50,7 @@ mod evidence;
 pub mod form_edit;
 mod generate;
 pub mod graph_edit;
+pub mod holder_edit;
 mod numeric;
 mod numeric_config;
 mod numeric_step;
@@ -77,8 +78,8 @@ pub use document::Document;
 pub use evidence::{evidence_config, mask_term, MaskEvidence, MASK_EVIDENCE_SEMANTICS};
 pub use generate::Stop;
 pub use numeric::{
-    kept_per_read, offered_nodes, BooleanData, NumericData, NumericReadConfig, QuestionKey,
-    ReadPolicy, ReadTerms, NUMERIC_KEPT,
+    kept_per_read, offered_nodes, BooleanData, EndPrior, NumericData, NumericReadConfig,
+    QuestionKey, ReadPolicy, ReadTerms, NUMERIC_KEPT,
 };
 pub use numeric_config::{numeric_read_max_work, NumericConfigError, NUMERIC_READ_MAX_EXPANSIONS};
 pub use numeric_step::author;
@@ -124,7 +125,7 @@ use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::quantity::scorer::{ScorerData, TemplateScorer};
 use crate::route::Policy;
-use crate::slots::{ReadTables, SlotConfig};
+use crate::slots::SlotConfig;
 use crate::spell::{CharNgram, SpellVocab};
 use crate::token_graph;
 use std::ops::Deref;
@@ -135,7 +136,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub struct SlotData {
     pub slots: SlotConfig,
-    pub tables: Arc<ReadTables>,
+    pub tables: Arc<crate::slots::ResolvedRead>,
 }
 
 /// The data the stages read, each present when its stage is configured.
@@ -364,7 +365,6 @@ impl Composition {
         }
         if let Some(d) = &data.slots {
             d.slots.check()?;
-            d.tables.check()?;
             if d.slots.slot_of.len() != v1 {
                 return Err(format!(
                     "the slot data cover {} ids, not {v1}",

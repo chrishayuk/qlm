@@ -79,11 +79,12 @@ impl<M: Deref<Target = Model>> Session<M> {
                     continue;
                 }
             };
-            let scored: Vec<(usize, Option<NodeId>, f64)> = match &self.graph {
-                None => (m.candidates_with(seq, t, rel, cfg).into_iter())
+            let scored: Vec<(usize, Option<NodeId>, f64)> = match &self.prefix {
+                #[cfg(feature = "reconstruct-fault")]
+                super::Prefix::Array { .. } => (m.candidates_with(seq, t, rel, cfg).into_iter())
                     .map(|(p, s)| (p, None, s))
                     .collect(),
-                Some(tg) => {
+                super::Prefix::Graph(tg) => {
                     let g = tg.graph();
                     let g = g.borrow();
                     let at = m.graph_attention(tg, rel, cfg.candidates);

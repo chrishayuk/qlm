@@ -48,7 +48,7 @@ use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 pub const NUMERIC_STEP_SEMANTICS: &str = "qlm-block/numeric-step/1";
 /// The family of the numeric read's state: every name of it starts with this.
@@ -66,8 +66,7 @@ mod bind;
 pub(super) use bind::BoundRead;
 use bind::ValueSource;
 
-/// The computation reads of a composition: configuration and tables. Its one document-dependent field is a derived
-/// index of the word stream ([`WordIndex`]), rebuilt from the Token nodes whenever they disagree with it.
+/// Immutable computation reads. Each operation borrows its input from one graph.
 pub struct NumericStep {
     cfg: Arc<NumericReadConfig>,
     bound: Arc<BoundRead>,
@@ -79,8 +78,6 @@ pub struct NumericStep {
     /// Whether the stack below keeps a slot memory (the Boolean read needs one).
     memory: bool,
     id: Id,
-    /// The document's word stream as last read ([`NumericStep::words`]): a derived index, never authoritative.
-    index: Mutex<WordIndex>,
 }
 
 /// Immutable model vocabulary, shared by all sessions including replay.
@@ -138,16 +135,21 @@ impl Vocabulary {
     }
 }
 
-/// A derived index of the document's word stream: the Token nodes it was read from and their words. Rebuilt
-/// from the Token nodes whenever they are not its nodes; extended by the new ones. A Token's word is final once
-/// the push that added it is done (its settlement writes on it during that push), so only the newest is read
-/// again at every call.
-#[derive(Default)]
-struct WordIndex {
+/// A single read's surface forms and their exact Token occurrences.
+/// This projection is never retained by an operator or a session.
+struct Stream {
     nodes: Vec<NodeId>,
-    words: Arc<Vec<String>>,
-    /// The graph's token revision when the words were read ([`qlm_wgraph::Graph::token_revision`]).
-    revision: u64,
+    words: Vec<String>,
+}
+impl std::ops::Deref for Stream {
+    type Target = [String];
+    fn deref(&self) -> &Self::Target {
+        &self.words
+    }
+}
+fn sequence(g: &Graph) -> Result<Vec<NodeId>, String> {
+    g.token_sequence()
+        .map_err(|e| format!("numeric Token order: {e:?}"))
 }
 
 /// What the word a push ends leaves the read to write on its Token ([`NumericStep::settlement`]).
@@ -195,6 +197,13 @@ fn continues(g: &Graph, n: NodeId) -> Option<f64> {
 fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     let t = g.types.get(name)?;
     g.dense(n, t).and_then(|r| r.first().copied())
+}
+
+/// An observation can have zero mass. Missing or invalid mass is never an abstention.
+fn recorded_weight(g: &Graph, n: NodeId, name: &str) -> Result<f64, String> {
+    one(g, n, name)
+        .filter(|w| (0.0..=1.0).contains(w))
+        .ok_or_else(|| format!("numeric offer has no valid recorded weight for {name}"))
 }
 
 mod address;
@@ -276,6 +285,14 @@ impl NumericStep {
         for x in bound.identity {
             h.f64(x);
         }
+        // Preserve old identities exactly when the two priors coincide.
+        let (a, b) = bound.end.counts();
+        if a.to_bits() != bound.identity[0].to_bits() || b.to_bits() != bound.identity[1].to_bits()
+        {
+            h.text("end_prior");
+            h.f64(a);
+            h.f64(b);
+        }
         h.n(end as u64);
         h.n(u64::from(memory));
         // hashed only when present: a step without an address table keeps its id
@@ -303,23 +320,7 @@ impl NumericStep {
             end,
             memory,
             id: h.finish(),
-            index: Mutex::default(),
         })
-    }
-
-    /// The same step for a new document: its model data shared, its derived word index empty (a reconstruction's).
-    pub(crate) fn fresh(&self) -> Self {
-        Self {
-            cfg: self.cfg.clone(),
-            bound: self.bound.clone(),
-            alu: self.alu,
-            kernel: self.kernel.clone(),
-            spell: self.spell.clone(),
-            end: self.end,
-            memory: self.memory,
-            id: self.id,
-            index: Mutex::default(),
-        }
     }
 
     pub fn config(&self) -> &NumericReadConfig {
@@ -339,49 +340,38 @@ impl NumericStep {
         self.bound.vocabulary.words.len()
     }
 
-    /// The word stream of the document's Token nodes: a base word by its text, a spelled word assembled, the end
-    /// token as its configured word. Read through the step's derived index ([`WordIndex`]): the words of the
-    /// Tokens before the newest are kept from the last call when the Token nodes up to them are the same and no
-    /// existing Token's word changed since ([`qlm_wgraph::Graph::token_revision`]: an edit restarts the index); the
-    /// newest is read again. Equal to [`NumericStep::words_rebuilt`] at every call (asserted in debug builds).
-    pub fn words(&self, g: &Graph) -> Arc<Vec<String>> {
-        let nodes = g.token_nodes();
-        let mut ix = self.index.lock().unwrap_or_else(|e| e.into_inner());
-        // the cached words to keep: those of nodes before the newest, where the node list still agrees and no word
-        // of an existing Token changed
-        let keep = ix.nodes.len().min(nodes.len().saturating_sub(1));
-        let same = ix.revision == g.token_revision() && ix.nodes[..keep] == nodes[..keep];
-        let keep = if same { keep } else { 0 };
-        ix.revision = g.token_revision();
-        ix.nodes.truncate(keep);
-        ix.nodes.extend_from_slice(&nodes[keep..]);
-        let words = Arc::make_mut(&mut ix.words);
-        words.truncate(keep);
-        words.extend(nodes[keep..].iter().map(|&n| self.word_of(g, n)));
-        debug_assert_eq!(
-            *ix.words,
-            self.words_rebuilt(g),
-            "the word index is the Token nodes' words"
-        );
-        ix.words.clone()
+    /// Read the ordered word stream, refusing malformed Tokens or spellings.
+    pub fn words(&self, g: &Graph) -> Result<Vec<String>, String> {
+        Ok(self.stream(g)?.words)
     }
 
-    /// The word stream read from every Token node afresh: what [`NumericStep::words`] equals.
-    pub fn words_rebuilt(&self, g: &Graph) -> Vec<String> {
-        (g.token_nodes().iter())
-            .map(|&n| self.word_of(g, n))
-            .collect()
+    fn stream(&self, g: &Graph) -> Result<Stream, String> {
+        let nodes = sequence(g)?;
+        self.read_nodes(g, nodes)
     }
-
-    fn word_of(&self, g: &Graph, n: NodeId) -> String {
-        match self.spell.token_word(g, n) {
-            Some(w) => w,
-            None => match g.token(n) {
-                Some(t) if t as u32 == self.end => self.cfg.end_word.clone(),
-                Some(t) => self.bound.vocabulary.words[t as usize].clone(),
-                None => String::new(),
-            },
-        }
+    fn read_nodes(&self, g: &Graph, nodes: Vec<NodeId>) -> Result<Stream, String> {
+        let words = nodes
+            .iter()
+            .map(|&n| {
+                if let Some(word) = self.spell.token_word(g, n)? {
+                    return Ok(word);
+                }
+                let t = g
+                    .token(n)
+                    .and_then(|v| usize::try_from(v).ok())
+                    .ok_or("missing numeric Token word")?;
+                if t == self.end as usize {
+                    return Ok(self.cfg.end_word.clone());
+                }
+                self.bound
+                    .vocabulary
+                    .words
+                    .get(t)
+                    .cloned()
+                    .ok_or_else(|| format!("numeric Token word {t} outside vocabulary"))
+            })
+            .collect::<Result<Vec<String>, String>>()?;
+        Ok(Stream { nodes, words })
     }
 
     /// The arithmetic resumed inside the spelled word at `goal`, with the read in force at its start.
@@ -391,7 +381,7 @@ impl NumericStep {
             .spelled_values(o.cont.as_ref().unwrap_or(&o.given))?;
         Ok(ValueReadState {
             cont: o.cont.clone(),
-            spell: Some(self.spell.text(g, goal)),
+            spell: Some(self.spell.text(g, goal)?),
             num: one(g, goal, NUMERIC_POSTERIOR)
                 .filter(|w| *w >= 0.0)
                 .map(|w| (w, vals)),
@@ -421,27 +411,32 @@ impl NumericStep {
         below: &[f64],
         at: &mut AdvanceAt<'_>,
     ) -> Result<Advance, String> {
-        let words = self.words(g);
+        let words = self.stream(g)?;
         let n = words.len();
         let v = &self.kernel.config().vocab;
         let sign = self.kernel.config().base_words.get(&self.cfg.sign).copied();
         let o = (self.offer(g, &words)?)
             .ok_or("the numeric read of this word start has not been made")?;
-        let newest = g.token_nodes().last().copied();
+        let newest = words.nodes.last().copied();
         // the newest word is the sign word, said where a read (not a continuation) stood
-        let after_sign = newest.is_some_and(|t| {
-            let nodes = g.token_nodes();
+        let after_sign = if let Some(t) = newest {
+            let nodes = &words.nodes;
             let before = nodes.len().checked_sub(2).map(|i| nodes[i]);
             g.token(t).map(|x| x as u32) == sign
                 && sign.is_some()
-                && self.spell.token_word(g, t).is_none()
+                && self.spell.token_word(g, t)?.is_none()
                 && !before.is_some_and(|b| flag(g, b, NUMERIC_CONTINUES))
-        });
+        } else {
+            false
+        };
         let offer_at = |goal: NodeId| newest.map(|t| (goal, t));
         let mut out = Advance::default();
         if let Some(word) = self.spell.open(g) {
             let state = self.in_word(g, word, &o)?;
-            let pre = self.spell.text(g, word);
+            let pre = state
+                .spell
+                .clone()
+                .ok_or("missing numeric spelling prefix")?;
             let s = self.kernel.advance(state, tok, below, None, &o.given)?;
             if tok != v.eow_id() {
                 if (g.types.get(NUMERIC_POSTERIOR)).is_some_and(|t| g.dense(word, t).is_some()) {
@@ -470,7 +465,7 @@ impl NumericStep {
                 said,
                 expire,
             };
-            out.settlement = Some(self.settlement(g, ends, at.author)?);
+            out.settlement = Some(self.settlement(g, &words.nodes, ends, at.author)?);
             return Ok(out);
         }
         let answer = self.answer(g, &words)?;
@@ -499,7 +494,7 @@ impl NumericStep {
             expire,
         };
         if Some(tok) == sign && o.cont.is_none() {
-            out.settlement = Some(self.settlement(g, ends, at.author)?);
+            out.settlement = Some(self.settlement(g, &words.nodes, ends, at.author)?);
             return Ok(out);
         }
         let base = &self.kernel.config().base_words;
@@ -523,7 +518,7 @@ impl NumericStep {
         if let Some((x, said, tokens)) = said {
             ends.said = self.trace(g, &words, x, said, tokens, o.goal, at.said)?;
         }
-        out.settlement = Some(self.settlement(g, ends, at.author)?);
+        out.settlement = Some(self.settlement(g, &words.nodes, ends, at.author)?);
         Ok(out)
     }
 }
@@ -611,7 +606,7 @@ impl NumericStep {
             &crate::cycle::selection::ReadProposal,
         ),
     ) -> Result<Vec<f64>, String> {
-        let words = self.words(g);
+        let words = self.stream(g)?;
         let o = (self.offer(g, &words)?)
             .ok_or("the numeric read of this word start has not been made")?;
         let out = match self.spell.open(g) {
@@ -622,8 +617,7 @@ impl NumericStep {
             }
             None => {
                 let answer = self.answer(g, &words)?;
-                let answered =
-                    (g.token_nodes().last()).is_some_and(|&t| flag(g, t, NUMERIC_ANSWERED));
+                let answered = (words.nodes.last()).is_some_and(|&t| flag(g, t, NUMERIC_ANSWERED));
                 let state = ValueReadState {
                     answered,
                     cont: o.cont.clone(),

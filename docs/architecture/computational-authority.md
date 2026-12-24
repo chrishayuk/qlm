@@ -146,3 +146,68 @@ stages. In the copy test the source is redirected from the slot output to
 the base. The source changes at all 18 positions. Predictions and running
 evidence change at 15 positions each. Three predictions survive the edit.
 Both tests require repeatability after the edit and restoration.
+
+## Spelling prefix intervention
+
+The open spelling path is derived from committed input during session replay.
+A Rust caller can also run the public spelling operator on a working graph.
+These are different surfaces. The composed session has no logged edit for
+`spell.next`. Do not expose an unlogged graph mutation to supply one.
+
+With the word "ba" remembered, start the next word with "ab". Redirect
+the Goal's first successor to the second symbol. The visible prefix is now
+"b". In the fixed table in
+`spelling_successor_edit_recomputes_mass_and_rejects_cycles`, its likelihood
+is 1/3. Using the former "ab" likelihood of 1/21 would change the next
+probability of "a" from 11/14 to 74/77. Compare every output bit with
+the one-character construction, then undo the edit and compare with the
+original. Removing the first edge gives an empty prefix. Settlement must
+refuse it. A cycle must refuse without adding a character.
+
+The operator now derives the likelihood along the current edges in order.
+A temporary `spell.symbol` row holds one symbol. Reconstruct the open region
+from input when migrating. The frozen table, vocabulary and model parameters
+have the same meaning. Rust callers of `SpellStep::prefix` and
+`SpellStep::text` must propagate the new error result. A missing symbol,
+invalid ID, fork or cycle cannot supply a partial word.
+
+This deletes a stored running probability and a second walk to find the tail
+on append. It increases work on reads. For a length below the cap each
+read evaluates the start conditional, then the observed symbol at each
+later position using the same Witten–Bell calculation. The bound includes
+these extra multiply-adds. Scoring every prefix of a long word has quadratic
+cost in the number of symbols for a fixed order and alphabet. Engine owns
+the cost and edit limitations. Any future reuse must preserve the edit and
+cold reconstruction controls, including equal symbols on different paths.
+Rust still initiates and closes a spelling. The intervention demonstrates
+dependence of one distribution on its path, with no scheduling credit.
+
+### Numeric reads follow occurrence order
+
+A numeric operator can be shared across graphs whose node numbers and
+local Token revision counters coincide. Those counters cannot identify
+a document. Do not retain decoded words in the operator. Each read
+takes its occurrences from the directed Token sequence. The same
+projection supplies surfaces, question and sign context, lexical and
+class keys, mention anchors, saying endpoints and the settlement's
+previous Token. A closed spelling has to supply a complete, integral
+symbol row of the stated width. An invalid chain or row is an error.
+
+In `address_gate::successor_order_controls_both_numeric_addresses` the
+same question mark follows two alternative operand orders. Change only
+the successor relationships before its first read. The word and class
+keys must each give the weight of a fresh document in the edited order.
+Restore the edges, reverse storage order relative to reading order,
+and cut the chain. Compare the whole word sequence and the persisted
+key where present. These are supplied fault-injection controls. A raw
+relationship edit does not re-execute already settled offers. Ordinary
+edits still require the composed transition and reconstruction contract.
+
+`NumericStep::words` and `ComposedSession::words` now return
+`Result<Vec<String>, String>`. Remove calls to `words_rebuilt` and
+share the immutable step instead of calling `fresh`. Rust callers of
+`SpellStep::token_word` must propagate the outer Result. A successful
+Python read still returns a list. Checkpoints are unchanged. Reading
+all Token surfaces afresh costs linear temporary space in the number
+of Tokens and decoded symbols. Repeated prefix reads can be quadratic.
+There is no policy retirement or evidence of learned ordering here.

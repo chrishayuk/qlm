@@ -16,13 +16,12 @@ const CONSTANT: &str = "CONTROL_RELATION";
 /// guardian): every one filters by relation except the out-degree counts in `numeric_step/offer.rs` (offer room) and
 /// `cycle/writes.rs` (budgets), which a control edge does change, so a control comparison holds only while no budget
 /// binds. A new caller fails here until it is reviewed and added.
-const UNTYPED_EDGE_READERS: [&str; 8] = [
+const UNTYPED_EDGE_READERS: [&str; 7] = [
     "compose/edit_request.rs",
     "compose/graph_edit.rs",
     "compose/numeric_step/offer.rs",
     "compose/reconstruct/replay.rs",
     "compose/slot_step.rs",
-    "compose/spell_step.rs",
     "cycle/writes.rs",
     "slots/versions.rs",
 ];

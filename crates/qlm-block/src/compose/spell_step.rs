@@ -9,8 +9,8 @@
 //!   nodes.
 //! - The word being spelled: a Goal node in a region held open from SPELL to the word's end, carrying the
 //!   position's key (`spell.query`) and the remembered spellings' copy weights (`spell.weights.<m>`, fixed for
-//!   the word), followed by one Result node per accepted symbol (`spell.symbol`: the symbol and the n-gram's
-//!   running log-probability of the prefix), chained by `spell.next` edges.
+//!   the word), followed by one Result node per accepted symbol (`spell.symbol`), chained by
+//!   `spell.next` edges. The n-gram likelihood is derived from this chain when a read needs it.
 //!
 //! **What it writes.** At SPELL the Goal ([`SpellStep::begin`]); at each character its node
 //! ([`SpellStep::push_symbol`]); when the word ends, the word's rows on its new Token ([`Operator::settle`]),
@@ -154,35 +154,97 @@ impl SpellStep {
         g.dense_nodes(t).last().copied()
     }
 
-    /// The symbols accepted so far in the word at `goal`, with the n-gram's log-probability of that prefix.
-    pub fn prefix(&self, g: &Graph, goal: NodeId) -> (Vec<u16>, f64) {
-        let (mut word, mut log_n, mut at) = (Vec::new(), 0.0, goal);
-        let (Some(next), Some(sym)) = (g.types.get(SPELL_NEXT), g.types.get(SPELL_SYMBOL)) else {
-            return (word, log_n);
-        };
-        while let Some(e) = g.out_edges(at).iter().find(|e| e.rel == next) {
-            at = e.dst;
-            let Some(&[k, l]) = g.dense(at, sym).and_then(|r| <&[f64; 2]>::try_from(r).ok()) else {
-                break;
-            };
-            word.push(k as u16);
-            log_n = l;
+    /// Walk the current edges once. A symbol carries no probability from an earlier
+    /// path. The node count bounds a malformed cycle even for a low-level graph caller.
+    pub(super) fn symbols(&self, g: &Graph, goal: NodeId) -> Result<(Vec<u16>, NodeId), String> {
+        if self.open(g) != Some(goal) {
+            return Err("missing active spelling goal".into());
         }
-        (word, log_n)
+        let next = g.types.get(SPELL_NEXT).ok_or("missing spelling relation")?;
+        let sym = g.types.get(SPELL_SYMBOL).ok_or("missing symbol type")?;
+        let mut word = Vec::new();
+        let mut at = goal;
+        for _ in 0..g.len() {
+            let mut edges = g.relation_edges(at, next);
+            let Some(edge) = edges.next() else {
+                return Ok((word, at));
+            };
+            if edges.next().is_some() {
+                return Err("ambiguous spelling successor".into());
+            }
+            at = edge.dst;
+            let Some([k]) = g.dense(at, sym) else {
+                return Err("missing spelling symbol".into());
+            };
+            word.push(self.symbol(*k)?);
+        }
+        Err("cyclic spelling prefix".into())
+    }
+
+    /// Symbols and n-gram log probability under the current path, in push order.
+    pub fn prefix(&self, g: &Graph, goal: NodeId) -> Result<(Vec<u16>, f64), String> {
+        let (word, _) = self.symbols(g, goal)?;
+        let log_n = self.likelihood(&word);
+        Ok((word, log_n))
+    }
+
+    fn likelihood(&self, word: &[u16]) -> f64 {
+        let mut log_n = 0.0;
+        for (i, &k) in word.iter().enumerate() {
+            let p = if i == 0 {
+                kernel::ngram_at(&self.vocab, &self.ngram, &[])[k as usize]
+            } else {
+                self.ngram.probability(&word[..i], k)
+            };
+            log_n += p.ln();
+        }
+        log_n
     }
 
     /// The word being spelled, as text.
-    pub fn text(&self, g: &Graph, goal: NodeId) -> String {
-        let (w, _) = self.prefix(g, goal);
-        w.iter().map(|&k| self.vocab.symbols[k as usize]).collect()
+    pub fn text(&self, g: &Graph, goal: NodeId) -> Result<String, String> {
+        let (w, _) = self.symbols(g, goal)?;
+        Ok(w.iter().map(|&k| self.vocab.symbols[k as usize]).collect())
     }
 
-    /// The spelled word Token `n` stands for, if it is one.
-    pub fn token_word(&self, g: &Graph, n: NodeId) -> Option<String> {
-        let len = g.types.get(SPELL_LENGTH)?;
-        let &[l] = <&[f64; 1]>::try_from(g.dense(n, len)?).ok()?;
-        let row = g.dense(n, g.types.get(&spell_word(l as usize))?)?;
-        Some((row.iter().map(|&k| self.vocab.symbols[k as usize])).collect())
+    fn symbol(&self, k: f64) -> Result<u16, String> {
+        let symbol = k as u16;
+        if f64::from(symbol) != k || symbol as usize >= self.vocab.symbols.len() {
+            return Err("invalid spelling symbol".into());
+        }
+        Ok(symbol)
+    }
+
+    fn written(&self, g: &Graph, n: NodeId) -> Result<Option<Vec<u16>>, String> {
+        let Some(length) = g.types.get(SPELL_LENGTH).and_then(|t| g.dense(n, t)) else {
+            return Ok(None);
+        };
+        let [l] = length else {
+            return Err("invalid spelling length".into());
+        };
+        let width = *l as usize;
+        if width == 0 || width as f64 != *l {
+            return Err("invalid spelling length".into());
+        }
+        let row = g
+            .types
+            .get(&spell_word(width))
+            .and_then(|t| g.dense(n, t))
+            .filter(|r| r.len() == width)
+            .ok_or("missing spelling sequence")?;
+        row.iter()
+            .map(|&k| self.symbol(k))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
+    }
+
+    /// A spelled Token's text. Missing or invalid declared symbols refuse.
+    pub fn token_word(&self, g: &Graph, n: NodeId) -> Result<Option<String>, String> {
+        Ok(self.written(g, n)?.map(|row| {
+            row.into_iter()
+                .map(|k| self.vocab.symbols[k as usize])
+                .collect()
+        }))
     }
 
     fn candidates(g: &Graph) -> Option<qlm_wgraph::policies::TypedNodes<'static>> {
@@ -204,14 +266,7 @@ impl SpellStep {
             .into_iter()
             .map(|group| {
                 let n = group[0].1;
-                let len = g.types.get(SPELL_LENGTH).ok_or("missing length")?;
-                let width = g.dense(n, len).ok_or("missing length row")?[0] as usize;
-                let row = g
-                    .types
-                    .get(&spell_word(width))
-                    .and_then(|t| g.dense(n, t))
-                    .ok_or("missing sequence")?;
-                let word = row.iter().map(|&s| s as u16).collect();
+                let word = self.written(g, n)?.ok_or("missing spelling length")?;
                 Ok(Remembered { word, at: group })
             })
             .collect()
@@ -273,7 +328,7 @@ impl SpellStep {
             })
             .collect();
         let tq = g.declare_dense(SPELL_QUERY, query.len()).map_err(e)?;
-        g.declare_dense(SPELL_SYMBOL, 2).map_err(e)?;
+        g.declare_dense(SPELL_SYMBOL, 1).map_err(e)?;
         let tw = match weights.is_empty() {
             true => None,
             false => Some(
@@ -287,7 +342,7 @@ impl SpellStep {
                 max_nodes: max_symbols + 1,
                 max_edges: 1,
                 // one value more: a step above may keep one value on the word in progress
-                max_dense_values: query.len() + weights.len() + 2 * max_symbols + 1,
+                max_dense_values: query.len() + weights.len() + max_symbols + 1,
             })
             .map_err(e)?;
         let goal = Place::New(0);
@@ -320,9 +375,7 @@ impl SpellStep {
         }
     }
 
-    /// A character of the word at `goal`: one node after the last, with the symbol and the n-gram's running
-    /// log-probability. All or nothing: room for the node and its edge is checked before anything is written
-    /// (the region [`SpellStep::begin`] opened holds two values for every node it allows).
+    /// Append one character to the current chain. The symbol and its edge are atomic.
     pub fn push_symbol(
         &self,
         g: &mut Graph,
@@ -333,14 +386,7 @@ impl SpellStep {
         let k = (self.vocab.char_symbol(tok)).ok_or_else(|| {
             format!("token {tok} is not a character or EOW inside a spelled word")
         })?;
-        let (prefix, log_n) = self.prefix(g, goal);
-        let ng = kernel::ngram_at(&self.vocab, &self.ngram, &prefix);
-        let (sym, next) = (g.types.get(SPELL_SYMBOL), g.types.get(SPELL_NEXT));
-        let (sym, next) = sym.zip(next).ok_or("a spelled word that was not begun")?;
-        let mut last = goal;
-        while let Some(e) = g.out_edges(last).iter().find(|e| e.rel == next) {
-            last = e.dst;
-        }
+        let (_, last) = self.symbols(g, goal)?;
         // one list: the symbol's node, its row and the edge from the last (room for all is checked first)
         let symbol = Place::New(0);
         let writes = [
@@ -354,12 +400,12 @@ impl SpellStep {
             },
             GraphWrite::Row {
                 at: symbol.clone(),
-                name: g.types.name(sym).into(),
-                values: vec![k as f64, log_n + ng[k].ln()],
+                name: SPELL_SYMBOL.into(),
+                values: vec![k as f64],
             },
             GraphWrite::Edge {
                 from: Place::Node(last),
-                relation: g.types.name(next).into(),
+                relation: SPELL_NEXT.into(),
                 to: symbol,
                 weight: 1.0,
             },
@@ -367,13 +413,26 @@ impl SpellStep {
         apply_writes(g, None, &writes).map_err(|x| format!("the spelled word's state: {x}"))
     }
 
+    /// Bound the extra multiply-adds for the complete word-start row and
+    /// one observed outcome per later prefix at each context level.
+    fn read_work(&self, scored: usize) -> u64 {
+        let base = (self.vocab.len() + 4 * self.vocab.n_sym()) as u64;
+        let levels = self.ngram.order().min(scored.saturating_add(1)) as u64;
+        if scored == 0 {
+            return base;
+        }
+        let start = self.ngram.order().min(2) as u64 * self.vocab.n_sym() as u64;
+        base.saturating_add(start)
+            .saturating_add((scored as u64 - 1).saturating_mul(levels))
+    }
+
     /// The distribution over the extended vocabulary at the graph's position, from the base distribution `lp`
     /// (read in word mode only), with the Token nodes it visited.
-    pub(super) fn read(&self, g: &Graph, lp: &[f64]) -> Result<(Vec<f64>, usize), String> {
+    fn read(&self, g: &Graph, lp: &[f64]) -> Result<(Vec<f64>, usize, usize), String> {
         let Some(goal) = self.open(g) else {
-            return Ok((kernel::word_mode(&self.vocab, lp)?, 0));
+            return Ok((kernel::word_mode(&self.vocab, lp)?, 0, 0));
         };
-        let (cur, log_n) = self.prefix(g, goal);
+        let (cur, _) = self.symbols(g, goal)?;
         let memory = self.remembered_nodes(g)?;
         let words: Vec<&[u16]> = memory.iter().map(|r| r.word.as_slice()).collect();
         use qlm_wgraph::policies::{ReadAddress, Typed};
@@ -402,8 +461,11 @@ impl SpellStep {
             }
         }
         let (v, p) = (&self.vocab, &self.params);
+        // At the length cap only EOW has support. No prefix likelihood is consumed.
+        let scored = if cur.len() < p.max_len { cur.len() } else { 0 };
+        let log_n = self.likelihood(&cur[..scored]);
         let out = kernel::spelling_mode(v, &self.ngram, p, &cur, log_n, &words, &weights)?;
-        Ok((out, g.token_nodes().len() + cur.len() + 1))
+        Ok((out, g.token_nodes().len() + cur.len() + 1, scored))
     }
 }
 
@@ -412,10 +474,10 @@ impl Operator for SpellStep {
         self.id
     }
     fn apply(&self, g: &Graph, _: NodeId, _: NodeId, row: &[f64]) -> Result<Output, String> {
-        let (out, nodes_read) = self.read(g, row)?;
+        let (out, nodes_read, scored) = self.read(g, row)?;
         Ok(Output {
             row: out,
-            work: self.work(),
+            work: self.read_work(scored),
             counted: Physical {
                 nodes_read: nodes_read as u64,
                 held: self.vocab.len() as u64,
@@ -425,12 +487,14 @@ impl Operator for SpellStep {
     fn out_width(&self, _: usize) -> usize {
         self.vocab.len()
     }
-    /// One pass over the extended vocabulary, and the mixture over the alphabet.
+    /// At the length cap the read no longer evaluates the prefix.
     fn work(&self) -> u64 {
-        (self.vocab.len() + 4 * self.vocab.n_sym()) as u64
+        self.read_work(self.params.max_len.saturating_sub(1))
     }
     fn physical(&self, g: &Graph) -> Physical {
-        let word = self.open(g).map_or(0, |n| self.prefix(g, n).0.len() + 1);
+        let word = self.open(g).map_or(0, |n| {
+            self.symbols(g, n).map_or(g.len(), |(w, _)| w.len() + 1)
+        });
         Physical {
             nodes_read: (g.token_nodes().len() + word) as u64,
             held: self.vocab.len() as u64,
@@ -442,7 +506,7 @@ impl Operator for SpellStep {
         let Some(goal) = self.open(g).filter(|_| word == self.vocab.unk) else {
             return Ok(None);
         };
-        let (symbols, _) = self.prefix(g, goal);
+        let (symbols, _) = self.symbols(g, goal)?;
         let query = (g.types.get(SPELL_QUERY))
             .and_then(|t| g.dense(goal, t))
             .ok_or("a spelled word without its key")?;

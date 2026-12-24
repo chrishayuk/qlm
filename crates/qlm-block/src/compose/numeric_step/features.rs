@@ -6,15 +6,15 @@ use super::*;
 impl NumericStep {
     /// The features of the word start after the newest Token (one implementation: the rows report them, and an
     /// address table keys the reads' weights by them). Known before the read derives.
-    pub(crate) fn features(&self, g: &Graph, words: &[String]) -> Result<Features, String> {
-        self.features_of(g, words, &self.frame_state(g, words)?)
+    pub(super) fn features(&self, g: &Graph, words: &Stream) -> Result<Features, String> {
+        self.features_of(g, words, &self.frame_state(g, words, &words.nodes)?)
     }
 
     /// [`NumericStep::features`] of the frame state `f` (the read's own: the frame is taken once per word start).
-    pub(crate) fn features_of(
+    pub(super) fn features_of(
         &self,
         g: &Graph,
-        words: &[String],
+        words: &Stream,
         f: &FrameState,
     ) -> Result<Features, String> {
         let (r, state, placed) = (f.range.clone(), &f.state, &f.words);
@@ -22,11 +22,11 @@ impl NumericStep {
             None => Some(0),
             Some((s, m)) => Some(placed.iter().filter(|&&w| s <= w && w < m).count()),
         };
-        let newest = g.token_nodes().last().copied();
+        let newest = words.nodes.last().copied();
         let kind = match newest {
             None => "start",
             Some(n) if g.token(n).is_some_and(|t| t as u32 == self.end) => "end",
-            Some(n) if self.spell.token_word(g, n).is_some() => "spelled",
+            Some(n) if self.spell.token_word(g, n)?.is_some() => "spelled",
             Some(n) => {
                 let id = g
                     .token(n)
@@ -40,7 +40,7 @@ impl NumericStep {
             }
         };
         let said = (QuantityTypes::lookup(g)).map_or(0, |t| {
-            let nodes = g.token_nodes();
+            let nodes = &words.nodes;
             (r.clone().filter_map(|i| nodes.get(i)))
                 .filter(|&&n| g.attr(n, t.said_value).is_some())
                 .count()
@@ -65,9 +65,9 @@ impl NumericStep {
         &self,
         a: &AddressTable,
         g: &Graph,
-        words: &[String],
+        words: &Stream,
     ) -> Result<(f64, Option<f64>, Vec<f64>), String> {
-        self.address_lams_of(a, g, words, &self.frame_state(g, words)?)
+        self.address_lams_of(a, g, words, &self.frame_state(g, words, &words.nodes)?)
     }
 
     /// [`NumericStep::address_lams`] of the frame state `f`.
@@ -75,7 +75,7 @@ impl NumericStep {
         &self,
         a: &AddressTable,
         g: &Graph,
-        words: &[String],
+        words: &Stream,
         f: &FrameState,
     ) -> Result<(f64, Option<f64>, Vec<f64>), String> {
         let row = a.row(&self.features_of(g, words, f)?);

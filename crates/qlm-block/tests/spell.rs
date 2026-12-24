@@ -329,3 +329,127 @@ fn spelling_copy_uses_directed_occurrence_order_for_groups_and_age() {
         .unwrap_err()
         .contains("linear Token sequence"));
 }
+
+/// A raw graph intervention on the public Rust operator. The composed
+/// session does not currently expose a logged edit for this derived edge.
+#[test]
+fn spelling_successor_edit_recomputes_mass_and_rejects_cycles() {
+    use qlm_block::compose::SPELL_NEXT;
+
+    let v = SpellVocab::new(2, 1, vec!['a', 'b', '?'], 2).unwrap();
+    let ng = CharNgram::from_tables(1, v.n_sym(), vec![(vec![], vec![1., 2., 3., 4.])]).unwrap();
+    let step = SpellStep::new(
+        v.clone(),
+        ng.into(),
+        SpellParams {
+            lam: 0.5,
+            half: 1.,
+            beta: 0.,
+            max_len: 8,
+        },
+        None,
+    )
+    .unwrap();
+    let lp = [0.5f64.ln(); 2];
+    let a = v.first_char_id();
+    let b = a + 1;
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 32,
+        max_edges: 1,
+        max_dense_values: 512,
+    });
+    let (r, q, _) = step.begin(&mut g, &lp, None, 8).unwrap();
+    for id in [b, a] {
+        step.push_symbol(&mut g, q, id, None).unwrap();
+    }
+    let data = step.settle(&g, q, v.unk).unwrap().unwrap();
+    g.discard_region(&r).unwrap();
+    g.add(v.unk.into());
+    let n = g.current().unwrap();
+    let writes: Vec<_> = data
+        .rows
+        .into_iter()
+        .map(|(name, values)| GraphWrite::Row {
+            at: Place::Token,
+            name,
+            values,
+        })
+        .collect();
+    apply_writes(&mut g, Some(n), &writes).unwrap();
+    assert_eq!(step.remembered(&g).unwrap(), vec![("ba".into(), 1)]);
+    let read = |g: &Graph| {
+        let goal = step.open(g).unwrap();
+        let (prefix, logp) = step.prefix(g, goal).unwrap();
+        let out = step.apply(g, goal, goal, &lp).unwrap();
+        assert!(out.work <= step.work());
+        let row = out.row;
+        (
+            prefix,
+            logp.to_bits(),
+            row.into_iter().map(f64::to_bits).collect::<Vec<_>>(),
+        )
+    };
+    let (r, q, _) = step.begin(&mut g, &lp, None, 8).unwrap();
+    let empty = read(&g);
+    step.push_symbol(&mut g, q, b, None).unwrap();
+    let cold = read(&g);
+    g.discard_region(&r).unwrap();
+    let (_r, q, _) = step.begin(&mut g, &lp, None, 8).unwrap();
+    for id in [a, b] {
+        step.push_symbol(&mut g, q, id, None).unwrap();
+    }
+    let intact = read(&g);
+    let rel = g.types.get(SPELL_NEXT).unwrap();
+    let first = g.edges(q, rel)[0].dst;
+    let last = g.edges(first, rel)[0].dst;
+    assert_eq!(g.remove_edges(q, rel).unwrap(), 1);
+    assert_eq!(read(&g), empty);
+    assert!(step.settle(&g, q, v.unk).is_err());
+    g.set_edge(q, rel, last, 1.).unwrap();
+    let edit = read(&g);
+    assert_eq!(edit.0, cold.0);
+    assert_eq!(edit, read(&g));
+    g.set_edge(q, rel, first, 1.).unwrap();
+    assert_eq!(read(&g), intact);
+    assert_eq!(edit, cold);
+    assert_ne!(edit.2, intact.2);
+
+    // A cycle must neither hang the physical preflight nor admit another write.
+    g.set_edge(last, rel, first, 1.).unwrap();
+    let before = g.len();
+    let _ = step.physical(&g);
+    assert!(step.prefix(&g, q).is_err());
+    assert!(step.apply(&g, q, q, &lp).is_err());
+    assert!(step.push_symbol(&mut g, q, a, None).is_err());
+    assert!(step.settle(&g, q, v.unk).is_err());
+    assert_eq!(g.len(), before);
+    g.remove_edges(last, rel).unwrap();
+    assert_eq!(read(&g), intact);
+
+    let sym = g.types.get(qlm_block::compose::SPELL_SYMBOL).unwrap();
+    assert_eq!(g.dense_width(sym), Some(1));
+    for invalid in [-1., 0.25, v.eow_sym() as f64, 65536.] {
+        g.set_dense(first, sym, &[invalid]).unwrap();
+        assert!(step.text(&g, q).is_err());
+        assert!(step.apply(&g, q, q, &lp).is_err());
+        assert!(step.push_symbol(&mut g, q, b, None).is_err());
+        assert_eq!(g.len(), before);
+    }
+    g.set_dense(first, sym, &[0.]).unwrap();
+    assert_eq!(read(&g), intact);
+    assert!(step.prefix(&g, first).is_err());
+    g.set_edge(q, rel, n, 1.).unwrap();
+    assert!(step.apply(&g, q, q, &lp).is_err());
+    g.set_edge(q, rel, first, 1.).unwrap();
+    assert_eq!(read(&g), intact);
+
+    for _ in 2..8 {
+        step.push_symbol(&mut g, q, b, None).unwrap();
+    }
+    let capped = step.apply(&g, q, q, &lp).unwrap();
+    assert_eq!(capped.row[v.eow_id() as usize], 0.);
+    assert_eq!(capped.work, step.apply(&g, q, q, &lp).unwrap().work);
+    assert!(capped.work < step.work());
+    assert!(step.push_symbol(&mut g, q, b, None).is_err());
+}

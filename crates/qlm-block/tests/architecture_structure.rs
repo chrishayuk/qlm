@@ -12,6 +12,7 @@ struct Scan {
     scope: String,
     shared_impl: bool,
     sites: BTreeMap<String, usize>,
+    log_calls: Vec<(String, String, String)>,
     probability_calls: Vec<(String, String, String)>,
     test_only: BTreeMap<std::path::PathBuf, bool>,
 }
@@ -149,6 +150,20 @@ impl Scan {
             && calls.next().is_none()
     }
 
+    // Log scores have different units from a probability mixture.
+    // Pin the actual expressions in the parent independently of the
+    // removals-only ledger, including scope, floor, scale and hook.
+    fn logged(&self) -> Vec<(String, String, String)> {
+        let mut calls: Vec<_> = self
+            .log_calls
+            .iter()
+            .filter(|(file, _, _)| self.test_only.get(Path::new(file)) != Some(&true))
+            .cloned()
+            .collect();
+        calls.sort();
+        calls
+    }
+
     fn inventory(self) -> String {
         self.sites
             .into_iter()
@@ -236,16 +251,17 @@ impl<'ast> Visit<'ast> for Scan {
                 .iter()
                 .nth(3)
                 .map(|e| e.to_token_stream().to_string());
-            if !matches!(
-                mode.as_deref(),
-                Some("Reduction :: LogScore" | "Reduction :: RunningLogScore")
-            ) {
-                self.probability_calls.push((
-                    self.file.clone(),
-                    self.scope.clone(),
-                    c.to_token_stream().to_string(),
-                ));
-            }
+            let calls = match mode.as_deref() {
+                Some("Reduction :: LogScore" | "Reduction :: RunningLogScore") => {
+                    &mut self.log_calls
+                }
+                _ => &mut self.probability_calls,
+            };
+            calls.push((
+                self.file.clone(),
+                self.scope.clone(),
+                c.to_token_stream().to_string(),
+            ));
         } else {
             self.call(&method, c);
         }
@@ -322,6 +338,48 @@ impl<'ast> Visit<'ast> for Scan {
     }
 }
 
+fn registered_log_calls() -> Vec<(String, String, String)> {
+    let site = |file: &str, scope: &str, call: syn::Expr| {
+        (
+            format!("qlm-block/src/{file}.rs"),
+            scope.to_owned(),
+            call.to_token_stream().to_string(),
+        )
+    };
+    vec![
+        site(
+            "evidence_read/compute",
+            "mix",
+            syn::parse_quote! {
+                Selection {floor:p.floor.map_or(crate::mix::Floor::None,crate::mix::Floor::Max), ..Opens::Always.selection(Empty::Scale)}
+                    .apply_ordered(lp.to_vec(),1. + p.scale,proposal,Reduction::RunningLogScore,|_,_,_| {},)
+            },
+        ),
+        site(
+            "mix",
+            "apply",
+            syn::parse_quote! {
+                Opens::Above(0.).selection(Empty::Scale)
+                  .apply_ordered(lp.to_vec(),1.,proposal,Reduction::LogScore,|_,_,_| {})
+            },
+        ),
+        site(
+            "mix",
+            "log_linear_recorded",
+            syn::parse_quote! {
+                Opens::Always.selection(Empty::Scale).apply_ordered(base_lp.to_vec(),k_base,proposal,Reduction::LogScore,|_,x,y| record(x,y),)
+            },
+        ),
+        site(
+            "selected_read/contribution",
+            "settle",
+            syn::parse_quote! {
+                Opens::Above(0.).selection(Empty::Skip).apply_ordered(base.to_vec(),1.,proposal,Reduction::LogScore,|_,_,_| {},)
+            },
+        ),
+    ]
+}
+
 fn inventory() -> String {
     let mut scan = Scan::default();
     let root = Path::new("..");
@@ -339,6 +397,11 @@ fn inventory() -> String {
         scan.single_probability_call(),
         "expected one probability mixture in Selection::apply_recorded, found {:?}",
         scan.probability_calls
+    );
+    assert_eq!(
+        scan.logged(),
+        registered_log_calls(),
+        "log reduction sites changed"
     );
     scan.inventory()
 }
@@ -430,7 +493,7 @@ fn a_second_probability_mixture_fails_the_contract() {
             ..Scan::default()
         };
         s.visit_file(&syn::parse_file(&format!("fn apply_recorded() {{ {body} }}")).unwrap());
-        s.single_probability_call() && s.inventory().is_empty()
+        s.single_probability_call() && s.logged().is_empty() && s.inventory().is_empty()
     };
     let call = "self.apply_ordered(row.to_vec(), 1., proposal, Reduction::Mass, |i, _, term| {record(&(i, term))});";
     assert!(valid(call));
@@ -440,10 +503,36 @@ fn a_second_probability_mixture_fails_the_contract() {
     for extra in [
         call,
         "s.apply_ordered(x, 1., p, mode, cb);",
+        "s.apply_ordered(x, 1., p, Reduction::LogScore, cb);",
+        "s.apply_ordered(x, 1., p, Reduction::RunningLogScore, cb);",
         "Selection::apply_ordered(s, x, 1., p, Reduction::Mass, cb);",
         "let f = Selection::apply_ordered;",
         "linear_in_probability(x);",
     ] {
         assert!(!valid(&format!("{call} {extra}")), "{extra}");
+    }
+}
+
+#[test]
+fn log_sites_bind_the_exact_mode_and_scope_once() {
+    for (file, scope, source) in registered_log_calls() {
+        let scan = |name: &str, code: &str| {
+            let mut s = Scan {
+                file: file.clone(),
+                ..Default::default()
+            };
+            s.visit_file(&syn::parse_file(&format!("fn {name}() {{ {code}; }}")).unwrap());
+            s.logged()
+        };
+        let expected = vec![(file.clone(), scope.clone(), source.clone())];
+        assert_eq!(scan(&scope, &source), expected);
+        assert_ne!(scan("other", &source), expected);
+        assert_ne!(scan(&scope, &format!("{source}; {source}")), expected);
+        let mode = if source.contains("RunningLogScore") {
+            "RunningLogScore"
+        } else {
+            "LogScore"
+        };
+        assert_ne!(scan(&scope, &source.replace(mode, "Mass")), expected);
     }
 }

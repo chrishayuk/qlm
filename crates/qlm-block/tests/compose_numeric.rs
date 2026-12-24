@@ -169,6 +169,7 @@ fn data(m: &Model, numeric: bool) -> ComposeData {
         numeric: numeric.then(|| NumericData {
             address: None,
             lexicon: Arc::new(lexicon()),
+            end_prior: qlm_block::compose::EndPrior::new(1., 3.).unwrap(),
             value_gate: gate(&w),
             boolean: None,
         }),
@@ -283,7 +284,7 @@ fn without_records_the_stack_below_is_unchanged() {
         assert_eq!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
         push_both(&mut a, &mut b, t);
     }
-    assert_eq!(a.words(), ["how", "many", "and", "?"]);
+    assert_eq!(a.words().unwrap(), ["how", "many", "and", "?"]);
 }
 
 #[test]
@@ -329,8 +330,8 @@ fn the_value_read_is_an_exact_mixture() {
     assert!(p[(c0 + 2) as usize] > q[(c0 + 2) as usize]);
     push_both(&mut a, &mut b, c0 + 2);
     push_both(&mut a, &mut b, spell + 1);
-    assert_eq!(a.words().last().unwrap(), "12");
-    assert_eq!(a.words()[6], "\n");
+    assert_eq!(a.words().unwrap().last().unwrap(), "12");
+    assert_eq!(a.words().unwrap()[6], "\n");
 }
 
 #[test]
@@ -547,7 +548,7 @@ fn errors_and_limits() {
     s.push(id("how")).unwrap();
     s.push(id("many")).unwrap();
     assert!(s.push(id("and")).is_err());
-    assert_eq!(s.words(), ["how", "many"]);
+    assert_eq!(s.words().unwrap(), ["how", "many"]);
 }
 
 #[test]
@@ -574,7 +575,7 @@ fn prompt_pushes_equal_scored_pushes() {
         c.push_unscored(t).unwrap();
     }
     assert_eq!(a.next_log_probs().unwrap(), c.next_log_probs().unwrap());
-    assert_eq!(a.words(), c.words());
+    assert_eq!(a.words().unwrap(), c.words().unwrap());
 }
 
 /// The value read runs in a region of the document's working graph. While its offer is active the Goal reaches

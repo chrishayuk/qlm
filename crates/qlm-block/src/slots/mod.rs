@@ -38,7 +38,9 @@ pub use versions::{
     NotCurrentCause, RelationKey, VersionError, VersionValue, VERSION_EDGES,
 };
 
-pub use read::ReadTables;
+pub(crate) mod resolved;
+pub use read::{Columns, ReadTables};
+pub use resolved::ResolvedRead;
 
 use crate::cycle::construct::{labelled, IdentityPolicy};
 use crate::cycle::identity::PendingRole;

@@ -107,7 +107,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     ) -> Result<bool, String> {
         match &cfg.positions {
             RowPositions::All => Ok(true),
-            RowPositions::Words(w) => Ok(w.contains(&numeric.words(&self.doc.graph()).len())),
+            RowPositions::Words(w) => Ok(w.contains(&numeric.words(&self.doc.graph())?.len())),
             RowPositions::Numbers => {
                 let spelling = match (&self.spell, ids[t]) {
                     (Some(s), y) if y == s.vocab().spell_id() => {

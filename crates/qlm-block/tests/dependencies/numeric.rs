@@ -42,6 +42,9 @@ fn dependency_numeric() {
             type Entry<'a> = ([Option<&'a str>; 2], u64, u64);
             let run_gate = |(p, counts): &(GateParams, Vec<Entry<'_>>)| {
                 let mut x = b.clone();
+                // A version 1 edit changes both priors. Keep the original
+                // panel and test independent edits in dependencies/context.
+                x.0.numeric.as_mut().unwrap().end_prior = EndPrior::new(p.a, p.b)?;
                 x.0.numeric.as_mut().unwrap().value_gate = Arc::new(CountedGate::from_counts(
                     &words(&m),
                     counts.iter().map(|(k, n, h)| (k.to_vec(), *n, *h)),

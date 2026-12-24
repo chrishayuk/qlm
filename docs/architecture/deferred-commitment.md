@@ -467,3 +467,22 @@ edit nor a shared lookup may furnish B's missing input.
 Engine requests independent review of the missing dependency semantics
 before implementing them. This contract authorises no new scheduler,
 state store, evidence policy, training or release. DB-23 stays open.
+
+## Supplied holder reconstruction (DB-38)
+
+The Rust intervention `GraphEditRequest::Holders` replaces the ordered joint
+holder edges of one quantity mention. Each `HolderRef::Existing` names a
+Token with Entity candidates. `Fresh` requires an explicit word and an
+unexamined Token. This asserts a distinct supplied Entity even for a
+namesake. It refuses an active slot model, which owns its own formation and
+pending bindings. No resolution is inferred from other occurrences.
+The record keeps the old edges, requested roles and assertion mode. An empty
+list removes the links and leaves the Entities and previous records intact.
+
+The test of the weaker witness now uses the same logged edit and checks
+reconstruction at every replacement. The namesake control checks exact
+cold replay, ordered logical identities and weights after an unrelated
+word edit, and refusal of a word edit that would silently retarget a
+supplied assertion. Node numbers can shift across an edited reconstruction.
+Supplied evidence remains an intervention. There is no production role
+acquisition, new prediction policy or Python constructor in this change.

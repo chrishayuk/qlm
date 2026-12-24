@@ -746,7 +746,7 @@ fn distinct_unfamiliar_forms_keep_all_occurrences_on_the_live_graph() {
         let spell = s.spell().unwrap();
         let forms: Vec<_> = nodes
             .iter()
-            .map(|&n| spell.token_word(&g, n).unwrap())
+            .map(|&n| spell.token_word(&g, n).unwrap().unwrap())
             .collect();
         assert_eq!(forms, ["123", "124", "123"]);
     }
@@ -1017,4 +1017,38 @@ fn authority_repoint_only_the_copy_input_and_replay_the_effect() {
     assert_eq!(edited, run(section.clone()));
     section.steps[0].reads[0].0 = old;
     assert_eq!(baseline, run(section));
+}
+
+#[test]
+fn section_import_refuses_cross_step_conflicts_and_shadowed_inputs() {
+    use qlm_block::sections::StepPlace;
+    let m = model();
+    let source = composition(&m, params(&m, 6.0));
+    let mut section = source.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let mut second = section.steps[0].clone();
+    second.name = "second".into();
+    second.from = section.steps[0].to.clone();
+    second.to = "prediction/second".into();
+    section.steps.push(second);
+    section.check().unwrap();
+    // Both local declarations still exactly satisfy the operator's input.
+    let mut conflict = section.clone();
+    assert_ne!(conflict.steps[1].reads[0].0, StepPlace::Base);
+    conflict.steps[1].reads[0].0 = StepPlace::Base;
+    let reason = conflict.check().unwrap_err().to_string();
+    assert!(reason.contains("ambiguous distribution input"), "{reason}");
+    for output in [false, true] {
+        let mut shadow = section.clone();
+        let alias = shadow.steps[0].reads[0].1.clone();
+        if output {
+            shadow.steps[1].to = alias;
+        } else {
+            shadow.steps[0].from = alias;
+        }
+        let reason = shadow.check().unwrap_err().to_string();
+        assert!(
+            reason.contains("retained input shadows chain row"),
+            "{reason}"
+        );
+    }
 }
