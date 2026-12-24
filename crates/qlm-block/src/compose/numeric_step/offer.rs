@@ -11,7 +11,7 @@ struct Estimate {
 
 impl NumericStep {
     /// Reuse the frame that supplied the graph address for derivation.
-    fn estimate(&self, g: &Graph, words: &[String]) -> Result<Estimate, String> {
+    fn estimate(&self, g: &Graph, words: &Stream) -> Result<Estimate, String> {
         match &self.bound.value {
             ValueSource::Words(gate) => Ok(Estimate {
                 lam: gate.lam(&gate_key(words, &self.cfg.question, self.cfg.value_key))?,
@@ -19,7 +19,7 @@ impl NumericStep {
                 frame: None,
             }),
             ValueSource::Graph(a) => {
-                let frame = self.frame_state(g, words)?;
+                let frame = self.frame_state(g, words, &words.nodes)?;
                 let (lam, b, row) = self.address_lams_of(a, g, words, &frame)?;
                 Ok(Estimate {
                     lam,
@@ -33,11 +33,14 @@ impl NumericStep {
     /// Check before upstream reads populate any caches, and again at the
     /// write boundary where earlier steps may have consumed room.
     pub(in crate::compose) fn read_target(&self, g: &Graph) -> Result<Option<NodeId>, String> {
+        self.target(g, &sequence(g)?)
+    }
+    fn target(&self, g: &Graph, nodes: &[NodeId]) -> Result<Option<NodeId>, String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
         if self.spell.open(g).is_some() {
             return Ok(None);
         }
-        let Some(&newest) = g.token_nodes().last() else {
+        let Some(&newest) = nodes.last() else {
             return Ok(None);
         };
         if flag(g, newest, NUMERIC_CONTINUES) {
@@ -81,8 +84,8 @@ impl NumericStep {
         g.edges(token, t).first().map(|e| e.dst)
     }
 
-    pub(super) fn offer(&self, g: &Graph, words: &[String]) -> Result<Option<Offer>, String> {
-        let Some(&newest) = g.token_nodes().last() else {
+    pub(super) fn offer(&self, g: &Graph, words: &Stream) -> Result<Option<Offer>, String> {
+        let Some(&newest) = words.nodes.last() else {
             // before the first word: no frame, so no value; nothing to keep
             let lam = self.estimate(g, words)?.lam;
             return Ok(Some(Offer {
@@ -124,7 +127,7 @@ impl NumericStep {
     /// [`NumericStep::token_room`] edges, inside the per-node budget the composition sizes.
     pub fn room(&self, g: &Graph) -> Result<(), String> {
         let b = g.state_budgets().ok_or(NO_ROOM)?;
-        match g.token_nodes().last() {
+        match sequence(g)?.last() {
             Some(&n) if g.out_edges(n).len() + self.token_room().1 > b.max_edges => {
                 Err(format!("{NO_ROOM} (edges on the newest Token)"))
             }
@@ -152,11 +155,12 @@ impl NumericStep {
         written: &mut crate::cycle::AppliedWrites,
     ) -> Result<bool, String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
-        let Some(newest) = self.read_target(g)? else {
+        let nodes = sequence(g)?;
+        let Some(newest) = self.target(g, &nodes)? else {
             return Ok(false);
         };
         let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;
-        let words = self.words(g);
+        let words = self.read_nodes(g, nodes)?;
         let Estimate {
             lam,
             address,
@@ -170,11 +174,11 @@ impl NumericStep {
         if every || (self.kernel.selection().opens(lam)).map_err(|e| e.to_string())? {
             let mut f = match frame {
                 Some(f) => f,
-                None => self.frame_state(g, &words)?,
+                None => self.frame_state(g, &words, &words.nodes)?,
             };
             if !f.state.records.is_empty() {
                 // the quantities the read needs, written once (the document's state, kept whatever the read offers)
-                self.write_mentions(g, &mut f)?;
+                self.write_mentions(g, &words.nodes, &mut f)?;
                 policy.begin(&f.text)?;
                 ran = true;
                 goal = offer_in_region(g, &f, policy, &self.cfg, &self.alu)?;

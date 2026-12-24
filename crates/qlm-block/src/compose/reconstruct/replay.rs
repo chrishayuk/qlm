@@ -93,11 +93,11 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
             .with_sources(self.sources.clone()))
     }
 
-    /// The numeric read for a reconstruction: a new step (no derived index yet) and the policy's initial state.
+    /// The numeric read for a reconstruction: the immutable step and the policy's initial state.
     fn numeric_again(&self) -> Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)> {
         self.numeric
             .as_ref()
-            .map(|(step, initial)| (Arc::new(step.fresh()), initial.initial()))
+            .map(|(step, initial)| (step.clone(), initial.initial()))
     }
 }
 
@@ -465,6 +465,27 @@ fn same_outcome(
                 attached: b,
             },
         ) => a == b && same_key(Some(*y), Some(*x)),
+        (
+            E::Holders {
+                mention: x,
+                old: a,
+                holders: s,
+            },
+            E::Holders {
+                mention: y,
+                old: b,
+                holders: t,
+            },
+        ) => {
+            same_key(Some(*y), Some(*x))
+                && a.len() == b.len()
+                && a.iter().zip(b).all(|(&p, &q)| same_key(Some(q), Some(p)))
+                && s.len() == t.len()
+                && s.iter().zip(t).all(|(l, r)| {
+                    l.asserted_word() == r.asserted_word()
+                        && same_key(Some(*r.token()), Some(*l.token()))
+                })
+        }
         (E::ControlEdge { from: x, to: y }, E::ControlEdge { from: p, to: q }) => {
             same_key(Some(*p), Some(*x)) && same_key(Some(*q), Some(*y))
         }

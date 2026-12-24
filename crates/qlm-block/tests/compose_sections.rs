@@ -379,7 +379,7 @@ fn a_composition_round_trips_through_a_checkpoint() {
         assert_eq!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
         assert_eq!(a.push(t).unwrap(), b.push(t).unwrap());
     }
-    assert_eq!(a.words(), b.words());
+    assert_eq!(a.words().unwrap(), b.words().unwrap());
 }
 
 #[test]

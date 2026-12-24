@@ -189,7 +189,15 @@ pub(crate) fn checked_history<E: From<IdentityReadError>>(
         malformed,
     )?;
     let held = chain.len() as u64;
-    if versions::current_of_checked(g, &chain, |scratch| visit(1, held + scratch), malformed)?
+    // The complete walk already proved each adjacent version_of,
+    // revision kind, identity relation and unique owner. A predecessor
+    // with an unrejected successor cannot be current. Where that proof
+    // stops (head or rejected successor), check all incoming versions.
+    let possible = chain
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &v)| (i == 0 || crate::cycle::is_rejected(g, chain[i - 1])).then_some(v));
+    if versions::current_of_checked(g, possible, |scratch| visit(1, held + scratch), malformed)?
         != Some(head)
     {
         return Err(IdentityReadError::Head { mention }.into());

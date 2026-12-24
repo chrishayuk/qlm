@@ -186,20 +186,25 @@ fn inactive(
     }
 }
 
+mod wake;
+pub(crate) use wake::repoint;
+use wake::{Decoded, Wake};
+
 /// The document edge allowance bounds one edit's fan-out. The ordinary
 /// version, node and edge limits apply to the resulting writes as well.
-pub(crate) fn affected(
+fn affected(
     g: &Graph,
     mention: NodeId,
     destination: Option<NodeId>,
     limits: crate::compose::StepLimits,
     costs: &mut crate::compose::StepCosts,
     cancel: &dyn Fn() -> bool,
-) -> Result<Vec<NodeId>, Error> {
+) -> Result<Wake, Error> {
+    let mut wake = Wake::default();
     let limit = g.scope_budgets().map_err(Error::Sequence)?.max_edges;
     let roles = [HOLDER, TARGET].map(|name| g.types.get(name));
     if roles == [None, None] {
-        return Ok(vec![]);
+        return Ok(wake);
     }
     let budget = || Error::Sequence(StateError::Budget("binding readiness"));
     let mut charged = *costs;
@@ -281,6 +286,14 @@ pub(crate) fn affected(
                 && b.holder == mention
                 && destination.is_some()
                 && destination != previous;
+            // Only written events have a version walk to share. The
+            // event fields were charged while decoding. Add the event
+            // ID, class, tick, previous holder and reuse flag.
+            if destination.is_some() {
+                fields += 5;
+                reserve(&mut charged, 0, count + fields + 3 * checked.len() as u64)?;
+                wake.remember(b, previous.ok_or(Error::Incomplete)?);
+            }
             if obsolete.is_some() && !redirect {
                 continue;
             }
@@ -292,7 +305,8 @@ pub(crate) fn affected(
     // Release space for ended requests. The reservation above already
     // allows the original vector plus one id per request field.
     *costs = charged;
-    Ok(requests.into_boxed_slice().into_vec())
+    wake.ids = requests.into_boxed_slice().into_vec();
+    Ok(wake)
 }
 
 impl From<identity::IdentityReadError> for Error {
@@ -301,10 +315,10 @@ impl From<identity::IdentityReadError> for Error {
     }
 }
 
-pub(crate) fn resume(
+fn resume(
     g: &mut Graph,
     (mention, from_identity): (NodeId, Option<NodeId>),
-    requests: Vec<NodeId>,
+    requests: impl Into<Wake>,
     max: usize,
     limits: crate::compose::StepLimits,
     costs: &mut crate::compose::StepCosts,
@@ -313,11 +327,12 @@ pub(crate) fn resume(
     if cancel() {
         return Err(Error::Cancelled);
     }
-    if requests.is_empty() {
+    let mut requests = requests.into();
+    if requests.ids.is_empty() {
         identity::retire_pending(g, mention, PendingRole::Binding).map_err(Error::Sequence)?;
         return Ok(());
     }
-    let held = requests.len() as u64;
+    let held = requests.held();
     let rev = identity::checked_history(g, mention, &mut |nodes_read, extra| {
         if cancel() {
             return Err(Error::Cancelled);
@@ -338,20 +353,20 @@ pub(crate) fn resume(
     .ok_or(Error::Incomplete)?;
     let mut covered = peers::Coverage::default();
     let mut checked_holder = None;
-    let mut remaining = requests.into_iter();
+    let mut remaining = requests.ids.into_iter();
     while let Some(n) = remaining.next() {
         if cancel() {
             return Err(Error::Cancelled);
         }
         let mut scan = peers::Scan {
+            decoded: &requests.decoded,
             g,
             limits,
             costs,
             cancel,
             retained: held + covered.held() + u64::from(checked_holder.is_some()),
         };
-        let (b, previous) = inspect(g, n, |_| None, |_, _| {}, |keep| scan.pay(keep, 0))?
-            .ok_or(Error::Incomplete)?;
+        let (b, previous) = scan.event(n, None, &mut None)?;
         if b.checks.contains(&rev) {
             continue;
         }
@@ -387,7 +402,9 @@ pub(crate) fn resume(
             (Referred::Several, _) | (_, Referred::Several) => {
                 covered = peers::Coverage::default();
                 checked_holder = None;
-                apply_writes(g, None, &[check])?;
+                let writes = [check];
+                wake::invalidate_sources(&mut requests.decoded, &writes);
+                apply_writes(g, None, &writes)?;
                 costs.applications += 1;
                 costs.work += 1;
                 continue;
@@ -488,6 +505,7 @@ pub(crate) fn resume(
         }
         covered = peers::Coverage::default();
         checked_holder = None;
+        wake::invalidate_sources(&mut requests.decoded, &writes);
         apply_writes(g, None, &writes)?;
         costs.applications += 1 + effects;
         costs.work += 1 + effects;
@@ -509,22 +527,21 @@ fn reserve(
 ) -> Result<u64, Error> {
     let mut state = 0;
     if let Some(r) = g.types.get(crate::effects::state::names::STATE_OF) {
-        let mut sources = g.incoming_visits(holder, [Some(r)]);
-        for _ in 0..sources.len() {
-            if cancel() {
-                return Err(Error::Cancelled);
-            }
-            if !costs.reserve_within(
-                limits,
-                crate::cycle::Physical {
-                    nodes_read: 1,
-                    held,
-                },
-            ) {
-                return Err(Error::Sequence(StateError::Budget("binding effect")));
-            }
-            state += u64::from(sources.next().expect("exact incoming length").is_some());
+        // Only the number of versions enters the reservation. Debit
+        // the index lookup once, then the full footprint below.
+        if cancel() {
+            return Err(Error::Cancelled);
         }
+        if !costs.reserve_within(
+            limits,
+            crate::cycle::Physical {
+                nodes_read: 1,
+                held,
+            },
+        ) {
+            return Err(Error::Sequence(StateError::Budget("binding effect")));
+        }
+        state = g.incoming_sources(holder, r).len() as u64;
     }
     // Each state version may lead to a value. Count both endpoints.
     let footprint = 2 + 2 * state;
