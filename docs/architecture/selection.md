@@ -230,3 +230,22 @@ This removes a per-read estimator. Compare the missing status, smoothing,
 perturbed counts, and ordinary downstream distribution before any
 independent recount. Preserve the distinction between status-conditioned
 answers and capability selection from multiple feature observations.
+
+### The exact memory observation (B1.3 and B2.1)
+
+A section used to accept a probability row from one context with
+the gate of another. ExactMix::apply now takes only the base row,
+memory and history. It obtains both outputs from the same suffixes.
+The graph operator uses the same read with its addressed Token nodes
+and prefix. ExactMixStep::mix is internal. Use the operator on the
+graph to execute a stage. The Python section method keeps its
+signature. Its explicit history remains a section inspection input.
+
+Each suffix extends the preceding packed key. Resolve the range once,
+preserving exact integer counts for feature evidence and ordered
+double sums for discounting. Refuse unused vocabulary bit patterns
+at import. Keys longer than 64 bits give no address. No rewriting of
+checkpoints. The fixed coefficient in log space and the learned
+probability gate retain their units, floors and different support.
+This deletes the second context lookup and the opportunity to mix
+unrelated observations. It does not retire either numerical policy.

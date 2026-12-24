@@ -56,10 +56,6 @@ impl OrderRows {
     pub fn is_empty(&self) -> bool {
         self.ctx.is_empty()
     }
-    fn positive_types(&self, rows: std::ops::Range<usize>) -> usize {
-        self.count[rows].iter().filter(|&&count| count > 0).count()
-    }
-
     /// The row range of context `key` (empty when the context was never seen).
     pub fn range(&self, key: u64) -> std::ops::Range<usize> {
         let a = self.ctx.partition_point(|&c| c < key);
@@ -204,6 +200,20 @@ impl ExactMemory {
                 if width < 64 && o.ctx[r] >> width != 0 {
                     return Err(format!("order {k}: context key wider than {k} - 1 tokens"));
                 }
+                // Width alone admits unused bit patterns when the vocabulary
+                // is not a power of two. No history can address such a row.
+                let mask = (1u64 << bits) - 1;
+                if !vocab.is_power_of_two() || vocab == 1 {
+                    let mut key = o.ctx[r];
+                    while key != 0 {
+                        if key & mask >= vocab as u64 {
+                            return Err(format!(
+                                "order {k}: context token outside vocabulary at row {r}"
+                            ));
+                        }
+                        key >>= bits;
+                    }
+                }
                 if r > 0 && (o.ctx[r - 1], o.next[r - 1]) >= (o.ctx[r], o.next[r]) {
                     return Err(format!("order {k}: rows not sorted and unique at row {r}"));
                 }
@@ -275,49 +285,79 @@ impl ExactMemory {
         self.orders.iter().map(|o| o.len() * 16).sum::<usize>() + self.vocab * 8
     }
 
-    /// The key of the last `length` tokens of `history` (None if it is shorter or a token is
-    /// outside the vocabulary).
+    /// The key of the last `length` tokens. Reject a missing or invalid
+    /// suffix and a suffix that cannot be represented without truncation.
     pub fn key(&self, history: &[u32], length: usize) -> Option<u64> {
-        if history.len() < length {
+        if length == 0 {
+            return Some(0);
+        }
+        if length > 64 / self.bits as usize || history.len() < length {
             return None;
         }
-        let mut key = 0u64;
-        for &t in &history[history.len() - length..] {
-            if t as usize >= self.vocab {
-                return None;
-            }
-            key = (key << self.bits) | t as u64;
-        }
-        Some(key)
+        self.keys(history).nth(length - 1)
     }
 
-    /// For each context length L = 1..=N - 1 the history is long enough for, the rows and total
-    /// count of its context (types 0 when the context was never seen).
-    pub fn evidence(&self, history: &[u32]) -> Vec<ContextEvidence> {
-        (1..self.config.order)
-            .map_while(|l| {
-                let key = self.key(history, l)?;
-                let o = &self.orders[l];
-                let r = o.range(key);
-                Some(ContextEvidence {
-                    length: l,
-                    types: o.positive_types(r.clone()),
-                    total: o.count[r].iter().map(|&c| c as u64).sum(),
-                })
+    // Extend the previous key by one older token. A missing symbol ends
+    // the walk. Every longer context would also have contained it.
+    fn keys<'a>(&'a self, history: &'a [u32]) -> impl Iterator<Item = u64> + 'a {
+        history
+            .iter()
+            .rev()
+            .take(64 / self.bits as usize)
+            .enumerate()
+            .scan(0, |key, (i, &t)| {
+                if t as usize >= self.vocab {
+                    return None;
+                }
+                *key |= u64::from(t) << (i * self.bits as usize);
+                Some(*key)
             })
-            .collect()
+    }
+
+    /// One address and one count scan per suffix. Keep the exact count
+    /// for gate evidence and the original ordered float sum for discounting.
+    fn contexts<'a>(
+        &'a self,
+        history: &'a [u32],
+    ) -> impl Iterator<Item = (ContextEvidence, std::ops::Range<usize>, f64)> + 'a {
+        self.orders
+            .iter()
+            .enumerate()
+            .skip(1)
+            .zip(self.keys(history))
+            .map(|((length, o), key)| {
+                let rows = o.range(key);
+                let mut evidence = ContextEvidence {
+                    length,
+                    types: 0,
+                    total: 0,
+                };
+                let mut mass = 0.;
+                for &count in &o.count[rows.clone()] {
+                    evidence.types += usize::from(count > 0);
+                    evidence.total += u64::from(count);
+                    mass += f64::from(count);
+                }
+                (evidence, rows, mass)
+            })
+    }
+
+    /// Contexts available to a gate, including unobserved suffixes.
+    pub fn evidence(&self, history: &[u32]) -> Vec<ContextEvidence> {
+        self.contexts(history).map(|(e, _, _)| e).collect()
     }
 
     /// The interpolated Kneser-Ney distribution of the next token after `history` (a full
     /// probability vector over the vocabulary, summing to 1). Errors on a token outside the
     /// vocabulary.
     pub fn dist(&self, history: &[u32]) -> Result<Vec<f64>, String> {
-        self.dist_recorded(history, |_, _, _, _| {})
+        self.dist_recorded(history, |_| {}, |_, _, _, _| {})
     }
 
     pub(crate) fn dist_recorded(
         &self,
         history: &[u32],
+        mut observe: impl FnMut(ContextEvidence),
         mut record: impl FnMut(usize, u32, u64, f64),
     ) -> Result<Vec<f64>, String> {
         if let Some(&t) = history.iter().find(|&&t| t as usize >= self.vocab) {
@@ -325,20 +365,14 @@ impl ExactMemory {
         }
         let mut p = self.unigram.clone();
         let d = self.config.discount;
-        for l in 1..self.config.order {
-            let Some(key) = self.key(history, l) else {
-                break;
-            };
-            let o = &self.orders[l];
-            let r = o.range(key);
-            if r.is_empty() {
-                continue;
-            }
-            let tot: f64 = o.count[r.clone()].iter().map(|&c| c as f64).sum();
+        for (e, r, tot) in self.contexts(history) {
+            observe(e);
             if tot <= 0.0 {
                 continue;
             }
-            let back = d * o.positive_types(r.clone()) as f64 / tot;
+            let l = e.length;
+            let o = &self.orders[l];
+            let back = d * e.types as f64 / tot;
             for x in p.iter_mut() {
                 *x *= back;
             }
@@ -367,7 +401,7 @@ fn check_config(c: &ExactConfig, vocab: usize) -> Result<(), String> {
     if !(c.floor >= 0.0 && c.floor.is_finite()) {
         return Err(format!("floor {} must be finite and >= 0", c.floor));
     }
-    let width = key_bits(vocab) as usize * (c.order - 1);
+    let width = (key_bits(vocab) as usize).saturating_mul(c.order - 1);
     if width > 64 {
         return Err(format!(
             "contexts of {} tokens at {} bits need {width} > 64 key bits",

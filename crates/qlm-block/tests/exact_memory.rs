@@ -522,3 +522,122 @@ fn a_nonfinite_outcome_cannot_become_a_distribution() {
         assert!(AnswerTable::new([(Match, counts)].into(), prior).is_err());
     }
 }
+
+#[test]
+fn exact_gate_and_prediction_consume_the_same_suffixes() {
+    use qlm_block::{ExactMix, GateFeature::*};
+    let stream = [0, 1, 2, 0, 1, 2, 1, 3, 2, 2, 1, 3, 0, 2, 2, 1, 1, 1];
+    let m = ExactMemory::build(
+        &stream,
+        5,
+        ExactConfig {
+            order: 4,
+            discount: 0.75,
+            floor: 0.01,
+        },
+    )
+    .unwrap();
+    let base = [0.05f64, 0.35, 0.2, 0.2, 0.2].map(f64::ln);
+    let gate = Gate {
+        bias: -0.1,
+        coef: vec![0.5, -1., 0.8, 0.12],
+    };
+    let features = vec![LogTypes(1), LogTotal(3), LogTypes(1), LogTotal(2)];
+    let policy = ExactMix::Linear {
+        gate: gate.clone(),
+        features,
+        floor: 0.12,
+    };
+    let fixed = ExactMix::LogLinear {
+        k_base: 0.7,
+        w: -0.25,
+        floor: 1e-8,
+    };
+    for h in (0..=3).flat_map(|n| {
+        (0..5u32.pow(n)).map(move |mut k| {
+            (0..n)
+                .map(|_| {
+                    let t = k % 5;
+                    k /= 5;
+                    t
+                })
+                .collect::<Vec<_>>()
+        })
+    }) {
+        // Isolate the pre-consolidation gate using forward key packing and
+        // a linear table scan, including missing orders and repeated features.
+        let counts = |l: usize, types: bool| {
+            if h.len() < l {
+                return 0.;
+            }
+            let key = h[h.len() - l..]
+                .iter()
+                .fold(0u64, |x, &t| (x << 3) | u64::from(t));
+            let rows = &m.tables()[l];
+            let n: u64 = rows
+                .ctx
+                .iter()
+                .zip(&rows.count)
+                .filter(|(k, _)| **k == key)
+                .map(|(_, &c)| {
+                    if types {
+                        u64::from(c > 0)
+                    } else {
+                        u64::from(c)
+                    }
+                })
+                .sum();
+            (n as f64).ln_1p()
+        };
+        let x = [
+            counts(1, true),
+            counts(3, false),
+            counts(1, true),
+            counts(2, false),
+        ];
+        let p = m.dist(&h).unwrap();
+        let expected = linear(&base, &p, gate.weight(&x).unwrap(), 0.12).unwrap();
+        assert_eq!(policy.apply(&base, &m, &h).unwrap(), expected);
+        assert_eq!(
+            fixed.apply(&base, &m, &h).unwrap(),
+            log_linear(&base, &p, 0.7, -0.25, 1e-8).unwrap()
+        );
+    }
+    for mix in [policy, fixed] {
+        assert!(mix.apply(&base, &m, &[6, 0, 0, 0]).is_err());
+        assert!(mix.apply(&base[..4], &m, &[1, 2]).is_err());
+    }
+}
+
+#[test]
+fn reject_unaddressable_exact_contexts_and_never_truncate_a_key() {
+    let cfg = ExactConfig {
+        order: 3,
+        discount: 0.5,
+        floor: 0.01,
+    };
+    let m = ExactMemory::build(&[0, 1, 2, 0], 3, cfg).unwrap();
+    for key in [3, 12, 15] {
+        let mut orders = m.tables().to_vec();
+        orders[2] = OrderRows {
+            ctx: vec![key],
+            next: vec![1],
+            count: vec![1],
+        };
+        assert!(ExactMemory::from_tables(3, m.config(), orders).is_err());
+    }
+    assert_eq!(m.key(&[2; 32], 32), Some(0xaaaa_aaaa_aaaa_aaaa));
+    assert_eq!(m.key(&[2; 33], 33), None);
+    assert_eq!(m.key(&[3, 1, 2], 2), Some(6));
+    assert_eq!(m.key(&[3, 1, 2], 3), None);
+    assert_eq!(m.key(&[], 0), Some(0));
+    assert!(ExactMemory::from_tables(
+        3,
+        ExactConfig {
+            order: usize::MAX,
+            ..m.config()
+        },
+        vec![]
+    )
+    .is_err());
+}
