@@ -318,7 +318,10 @@ fn compiled_gate_scales_only_supported_slot_offers() {
         a: 0.1,
         b: 4.,
         n_classes: 3,
-        lam: [(key.clone(), 0.9)].into(),
+        gate: super::Columns {
+            lam: [(key.clone(), 0.9)].into(),
+            ..Default::default()
+        },
         classes: [((key.clone(), None), [(1, 2.)].into())].into(),
         ..Default::default()
     };
@@ -353,8 +356,11 @@ fn dependency_slot() {
         a: 0.1,
         b: 4.,
         n_classes: 3,
-        n: [(k.clone(), 10.)].into(),
-        hit: [(k.clone(), 5.)].into(),
+        gate: super::Columns {
+            n: [(k.clone(), 10.)].into(),
+            hit: [(k.clone(), 5.)].into(),
+            ..Default::default()
+        },
         classes: [((k.clone(), None), [(1, 2.), (2, 3.)].into())].into(),
         post: [(k.clone(), [(3, 2.)].into())].into(),
         post_k: 2.,

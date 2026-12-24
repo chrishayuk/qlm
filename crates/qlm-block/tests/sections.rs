@@ -138,7 +138,7 @@ fn slots(reverse: bool) -> SlotSection {
             consume: false,
         },
         end: END,
-        read: SlotRead::Learned(std::sync::Arc::new(tables(reverse))),
+        read: SlotRead::Learned(std::sync::Arc::new(tables(reverse).resolve().unwrap())),
     }
 }
 

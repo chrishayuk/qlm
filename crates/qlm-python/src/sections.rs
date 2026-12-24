@@ -260,7 +260,7 @@ impl PyCheckpointSections {
         let s = self.s.slots.as_ref().ok_or_else(|| absent("slots"))?;
         Ok(match &s.read {
             b::SlotRead::Learned(t) => Some(PySlotTables {
-                inner: (**t).clone(),
+                inner: t.observations(),
             }),
             b::SlotRead::Boost { .. } => None,
         })

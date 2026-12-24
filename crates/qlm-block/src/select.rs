@@ -97,6 +97,31 @@ impl<K: Ord + Copy> Rates<K> {
         })
     }
 
+    pub(crate) fn load(
+        (a, b): (f64, f64),
+        width: usize,
+        keys: &[K],
+        weights: &[f64],
+    ) -> Result<Self, String> {
+        if width == 0 || width.checked_mul(weights.len()) != Some(keys.len()) {
+            return Err("invalid rate table shape".into());
+        }
+        if !keys.chunks_exact(width).is_sorted_by(|a, b| a < b) {
+            return Err("rate keys must be strictly increasing".into());
+        }
+        Ok(Self {
+            keys: keys.into(),
+            weights: weights.into(),
+            unseen: rate(0., 0., a, b),
+        })
+    }
+
+    pub(crate) fn rows(&self, width: usize) -> impl ExactSizeIterator<Item = (&[K], f64)> {
+        self.keys
+            .chunks_exact(width)
+            .zip(self.weights.iter().copied())
+    }
+
     pub(crate) fn at(&self, key: Option<&[K]>) -> f64 {
         let Some(key) = key else { return self.unseen };
         let (mut lo, mut hi) = (0, self.weights.len());

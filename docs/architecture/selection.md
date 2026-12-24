@@ -55,35 +55,67 @@ a known padding symbol. A numeric fine row still shrinks toward
 that primary weight. Even a missing fine row executes the final
 multiply and divide because omitting them can change the last bit.
 
-The slot step used to consult three maps to decide each read. Its
-only gate input during prediction is now one compiled weight. The
-class distribution, condition fallback, continuation and graph scope
-are separate and unchanged. The raw checkpoint inspection method
-`ReadTables::lam` evaluates one observation for diagnostics. There is
-no public `ReadTables::mix` path to run a prediction from caller values.
-The test reference computes the historical arithmetic independently.
-Checkpoint hash inputs still include the original three sparse columns
-in their original order. A different model builds a new index.
+### Resolved weights in the model
 
-### Costs and limits
+The old learned section retained three maps and a fourth lookup table.
+It also asked whether an explicit fit existed at every model construction.
+The replacement stores one resolved weight at each distinct context.
+The class and continuation counts keep their original keys. The unseen
+weight still follows the section prior. No private document state,
+extra choice of program or new learning method is involved.
 
-The index owns two flat arrays. For N distinct addresses of width W
-the payload is 8 × N × (W + 1) bytes. Compile time includes sorting
-the addresses and temporary row storage. Lookup compares at most W
-components per binary search probe. Counted prefixes replace their
-old 16 bytes per key with the same 16 bytes. The slot index adds to
-the retained checkpoint columns. The following payloads exclude
-allocator overhead, headers and compilation scratch.
+The executable read takes `ResolvedRead`, shared between the section and
+operator. Its input to the shared lookup is a context from the graph.
+The resolved format requires a strictly increasing key sequence and
+one weight for each row. It has no lookup by source kind. Source bits
+mark whether total, hits and fit were present. A clear count bit requires
+positive zero in the corresponding storage cell. A fitted zero keeps its
+sign and differs from an absent fit. Unfitted weights must match the
+shared count arithmetic bit for bit. A conflicting declaration,
+duplicate, reordered key or out-of-range fit is refused. Consumption
+never corrects the file by replacing a stored weight.
 
-| Fixture | Distinct keys | Width | Additional payload |
-|---|---:|---:|---:|
-| NR7, EM and composed sections, each | 154,931 | 2 | 3,718,344 bytes |
-| Consume | 151,149 | 2 | 3,627,576 bytes |
+The source data still matters for identity and inspection. It records
+the original observations on the same index. A fitted value is the row
+weight itself. The operator hashes its three original sparse streams in
+key order. Removing a masked count changes its identity, even if the
+active weight stays constant. Five operator IDs from the release build
+of `5cd4f92d` pin the original identity contract.
 
-Engine owns this duplication until the section reader can retain one
-lossless representation that reproduces the count columns, fitted
-columns, step identities and model bytes. An execution retirement
-does not pay down this storage cost.
+### Migration and costs
+
+Old files with `read.kind = learned` are imported as observations.
+They still need the historical fitted-or-smoothed conversion. New files
+use `read.kind = resolved`. The outer slot version stays at 1 and older
+readers explicitly reject the new kind. Keep legacy files for old
+binaries. Rewriting a section changes its bytes and checkpoint digest.
+The boost layout does not change.
+
+Rust builders put sparse inputs in `ReadTables.gate` of type
+`qlm_block::slots::Columns`. Call `tables.resolve()?` before passing the
+result in an Arc to SlotData, SlotStep or SlotRead. The conversion
+validates and consumes the editable input. Use `observations()` for a
+fresh editable copy. Python's public constructor and inspection contract
+are unchanged. Python authoring can hold editable inputs alongside the
+model, but an executable slot step retains no input maps.
+
+At address width W the shared key and weight take 8 × (W + 1) bytes.
+The two source counts and bits take another 17 bytes on disk and 24
+in this build's aligned Rust structure. Lookup remains binary search.
+The table below counts only entry payloads for the two historical
+width-two fixtures. It excludes allocator costs, headers, map overhead
+and temporary storage. This saves resident payload at the cost of larger
+serialized sections. These are layout calculations, not RSS measurements.
+
+| Fixture | Addresses | Old resident | New resident | Old disk | New disk |
+|---|---:|---:|---:|---:|---:|
+| EM | 154,931 | 8,731,968 | 7,436,688 | 5,013,624 | 6,352,171 |
+| Consume | 151,149 | 7,610,424 | 7,255,152 | 3,982,848 | 6,197,109 |
+
+Engine proposes B1.2 and the duplicate slot index for independent review.
+The proposed boundary is executable selection. Historical conversion,
+editable observation inspection, class fallback, post-read evidence and
+all eight mixture policies remain. No count changes before review.
 
 ### Other decisions still in the inventory
 
@@ -97,8 +129,8 @@ a second proposal. These changes remove repeated work. All eight
 mixture policies and five copy or reuse mechanisms remain counted.
 
 [Independent review](https://github.com/chrishayuk/qlm/pull/341#issuecomment-8015117019)
-keeps all 13 decisions. Only the slot columns can supply a fitted
-override. Resolving it at construction still leaves that policy in place.
+kept all 13 decisions at the reviewed head. Only the slot columns could supply a fitted
+override. Construction-time resolution alone left that policy in place.
 DB-76 records the duplicate index and exit test. Preserve sparse support,
 missing prefixes, overflow, round-trip, re-pointed identities, threshold
 equality, calibrated outcomes and replay during migration.
