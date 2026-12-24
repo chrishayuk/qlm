@@ -64,7 +64,7 @@ fn session_matches_full(m: &Model, seq: &[usize], policy: Policy, what: &str) {
     let fast = m.execute(seq, &policy, Mode::Fast);
     assert_eq!(fast.logp, tr.logp, "{what}: fast");
     let dd = m.width();
-    let mut s = Session::new(m, policy.clone()).unwrap();
+    let mut s = Session::new(m, policy.clone(), seq.len()).unwrap();
     for (t, &tok) in seq.iter().enumerate() {
         // the session's state row decodes to exactly the full run's logits
         assert_eq!(
@@ -191,10 +191,10 @@ fn the_occurrence_role_is_the_causal_forward_posterior() {
         assert_eq!(tt.x[..], tr.x[..cut * dd]);
     }
     // the role restarts at each sentence: a fresh session on the suffix sees START's zero role
-    let mut s = Session::new(&m, Policy::Threshold).unwrap();
+    let mut s = Session::new(&m, Policy::Threshold, seq.len()).unwrap();
     let first = s.next_logits().0;
     s.push(seq[0]);
-    let mut s2 = Session::new(&m, Policy::Threshold).unwrap();
+    let mut s2 = Session::new(&m, Policy::Threshold, seq.len()).unwrap();
     assert_eq!(s2.next_logits().0, first);
     s2.push(seq[0]);
     assert_eq!(s2.next_logits().0, s.next_logits().0);
@@ -784,8 +784,8 @@ fn a_session_owning_its_model_matches_a_borrowing_one() {
     let seq = bench_data::sentence(12, bench_data::Sizes::SMALL.v, 5);
     let m = with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 41);
     let shared = std::sync::Arc::new(m.clone());
-    let mut a = Session::new(&m, Policy::Threshold).unwrap();
-    let mut b = Session::new(shared.clone(), Policy::Threshold).unwrap();
+    let mut a = Session::new(&m, Policy::Threshold, seq.len()).unwrap();
+    let mut b = Session::new(shared.clone(), Policy::Threshold, seq.len()).unwrap();
     let u = m.role_inputs(&seq, seq.len(), &Policy::Threshold);
     for (t, &tok) in seq.iter().enumerate() {
         assert_eq!(

@@ -74,9 +74,11 @@ fn keyed(v: &Value) -> HashMap<Key, f64> {
 fn tables(f: &Value, t: &Value, beta: f64) -> ReadTables {
     ReadTables {
         context: 2,
-        n: keyed(&t["n"]),
-        hit: keyed(&t["hit"]),
-        lam: keyed(&t["lam"]),
+        gate: qlm_block::slots::Columns {
+            n: keyed(&t["n"]),
+            hit: keyed(&t["hit"]),
+            lam: keyed(&t["lam"]),
+        },
         a: f["lam_a"].as_f64().unwrap(),
         b: f["lam_b"].as_f64().unwrap(),
         classes: t["classes"]

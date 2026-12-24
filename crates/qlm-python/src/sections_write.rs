@@ -325,7 +325,9 @@ pub(crate) fn write_sections(
         (None, Some(_)) => return Err(PyValueError::new_err("slots_gamma without slots")),
         (Some(s), g) => {
             let read = match (s.tables.as_ref(), g) {
-                (Some(t), None) => b::SlotRead::Learned(std::sync::Arc::new(t.clone())),
+                (Some(t), None) => b::SlotRead::Learned(std::sync::Arc::new(
+                    t.clone().resolve().map_err(PyValueError::new_err)?,
+                )),
                 (None, Some(gamma)) => b::SlotRead::Boost { gamma },
                 _ => {
                     return Err(PyValueError::new_err(

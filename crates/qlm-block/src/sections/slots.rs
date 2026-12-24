@@ -3,16 +3,21 @@
 //! ```text
 //! {"version": 1, "vocab": V1, "end": E, "recency": "0.5", "rho": "0.5", "carry": true,
 //!  "consume": false,
-//!  "read": {"kind": "learned", "context": C, "a": "0.1", "b": "4.0", "n_classes": K,
+//!  "read": {"kind": "resolved", "context": C, "a": "0.1", "b": "4.0", "n_classes": K,
 //!           "post_k": "50.0", "beta": "0.0"}
 //!        | {"kind": "boost", "gamma": "1.0"}}
 //! slots_slot_of       <u4 [V1]      slot class of every token
 //! slots_value         |u1 [V1]      tokens that can be values
 //! slots_addressable   |u1 [V1]      tokens addressable as keys
-//! learned read only (keys: C tokens each, -1 before the start; rows sorted):
+//! legacy "learned" input only (keys: C tokens each, -1 before the start; rows sorted):
 //! slots_n_keys <i8 [R, C], slots_n <f8 [R]           positions with values to offer
 //! slots_hit_keys <i8 [R, C], slots_hit <f8 [R]       of those, hits
 //! slots_lam_keys <i8 [R, C], slots_lam <f8 [R]       fitted λ
+//! resolved read (one shared index for all three inputs):
+//! slots_rate_keys <i8 [R, C], slots_rate <f8 [R]     executable weight
+//! slots_source |u1 [R]                               bits 1 n, 2 hit, 4 fit
+//! slots_counts <f8 [R, 2]                            n and hit (absent = +0)
+//! both layouts:
 //! slots_class_keys <i8 [R, C + 1] (last: condition, -1 = none), slots_class <u4 [R],
 //!   slots_class_count <f8 [R]                        class counts per (key, condition)
 //! slots_post_keys <i8 [R, C], slots_post_next <u4 [R], slots_post_count <f8 [R]
@@ -22,7 +27,7 @@
 
 use super::fields::{bad, dec, floats, i8s, mask, u4, Out, Sec};
 use crate::slots::read::Key;
-use crate::slots::{ReadTables, SlotConfig};
+use crate::slots::{read::Tables, resolved::Source, Columns, ResolvedRead, SlotConfig};
 use qlm_format::{Checkpoint, Error, IntData, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -34,7 +39,7 @@ pub(super) const NAME: &str = "slots";
 pub enum SlotRead {
     /// The learned read with its tables.
     /// Shared ([`std::sync::Arc`]): a composition built from these sections holds the same tables.
-    Learned(std::sync::Arc<ReadTables>),
+    Learned(std::sync::Arc<ResolvedRead>),
     /// The fixed-strength read.
     Boost { gamma: f64 },
 }
@@ -47,23 +52,24 @@ pub struct SlotSection {
     pub read: SlotRead,
 }
 
-fn rows(keys: &mut [(Vec<i64>, f64)]) -> (Vec<i64>, Vec<f64>) {
-    keys.sort_by(|a, b| a.0.cmp(&b.0));
-    (
-        keys.iter().flat_map(|(k, _)| k.iter().copied()).collect(),
-        keys.iter().map(|(_, v)| *v).collect(),
-    )
-}
-
-fn put_map(out: &mut Out, name: &str, c: usize, m: &HashMap<Key, f64>) {
-    let mut r: Vec<(Vec<i64>, f64)> = m.iter().map(|(k, &v)| (k.clone(), v)).collect();
-    let (k, v) = rows(&mut r);
+fn put_weights(out: &mut Out, t: &ResolvedRead) {
+    let n = t.rows().len();
     out.int(
-        &format!("{NAME}_{name}_keys"),
-        vec![v.len(), c],
-        IntData::I8(k),
+        "slots_rate_keys",
+        vec![n, t.0.context],
+        IntData::I8(t.rows().flat_map(|(k, _, _)| k.iter().copied()).collect()),
     );
-    out.float(&format!("{NAME}_{name}"), vec![v.len()], v);
+    out.float("slots_rate", vec![n], t.rows().map(|(_, w, _)| w).collect());
+    out.float(
+        "slots_counts",
+        vec![n, 2],
+        t.rows().flat_map(|(_, _, s)| s.counts).collect(),
+    );
+    out.int(
+        "slots_source",
+        vec![n],
+        IntData::U1(t.rows().map(|(_, _, s)| s.fields).collect()),
+    );
 }
 
 fn put_nested(
@@ -108,10 +114,9 @@ pub(super) fn to_section(s: &SlotSection, out: &mut Out) -> Value {
     let read = match &s.read {
         SlotRead::Boost { gamma } => json!({"kind": "boost", "gamma": dec(*gamma)}),
         SlotRead::Learned(t) => {
+            put_weights(out, t);
+            let t = &t.0;
             let w = t.context;
-            put_map(out, "n", w, &t.n);
-            put_map(out, "hit", w, &t.hit);
-            put_map(out, "lam", w, &t.lam);
             let cls = t
                 .classes
                 .iter()
@@ -129,7 +134,7 @@ pub(super) fn to_section(s: &SlotSection, out: &mut Out) -> Value {
                 w,
                 t.post.iter().map(|(k, m)| (k.clone(), m)).collect(),
             );
-            json!({"kind": "learned", "context": w, "a": dec(t.a), "b": dec(t.b),
+            json!({"kind": "resolved", "context": w, "a": dec(t.a), "b": dec(t.b),
                    "n_classes": t.n_classes, "post_k": dec(t.post_k), "beta": dec(t.beta)})
         }
     };
@@ -165,7 +170,7 @@ fn get_nested(ck: &Checkpoint, name: &str, next: &str, w: usize) -> Result<Neste
         .collect())
 }
 
-fn learned(ck: &Checkpoint, v: &Value) -> Result<ReadTables> {
+fn learned(ck: &Checkpoint, v: &Value, resolved: bool) -> Result<ResolvedRead> {
     let s = Sec::new(
         &format!("config.{NAME}.read"),
         v,
@@ -194,11 +199,9 @@ fn learned(ck: &Checkpoint, v: &Value) -> Result<ReadTables> {
             return bad(format!("{NAME}_post: row repeated"));
         }
     }
-    let t = ReadTables {
+    let t = Tables {
         context: w,
-        n: get_map(ck, "n", w)?,
-        hit: get_map(ck, "hit", w)?,
-        lam: get_map(ck, "lam", w)?,
+        gate: (),
         a: s.real("a")?,
         b: s.real("b")?,
         classes,
@@ -207,9 +210,27 @@ fn learned(ck: &Checkpoint, v: &Value) -> Result<ReadTables> {
         post_k: s.real("post_k")?,
         beta: s.real("beta")?,
     };
-    t.check()
-        .map_err(|e| Error::Format(format!("{}: {e}", s.name)))?;
-    Ok(t)
+    if resolved {
+        let weights = &floats(ck, "slots_rate", &[None])?.data;
+        let n = Some(weights.len());
+        let keys = i8s(ck, "slots_rate_keys", &[n, Some(w)])?;
+        let counts = &floats(ck, "slots_counts", &[n, Some(2)])?.data;
+        let fields = super::fields::u1s(ck, "slots_source", &[n])?;
+        let sources = fields
+            .iter()
+            .zip(counts.as_chunks::<2>().0)
+            .map(|(&fields, c)| Source { fields, counts: *c })
+            .collect();
+        ResolvedRead::load(t, keys, weights, sources)
+    } else {
+        t.with_gate(Columns {
+            n: get_map(ck, "n", w)?,
+            hit: get_map(ck, "hit", w)?,
+            lam: get_map(ck, "lam", w)?,
+        })
+        .resolve()
+    }
+    .map_err(|e| Error::Format(format!("{}: {e}", s.name)))
 }
 
 pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<SlotSection> {
@@ -244,8 +265,28 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Slot
         return bad(format!("{}.end {end} outside the vocabulary", s.name));
     }
     let rv = s.get("read")?;
-    let read = match rv.get("kind").and_then(Value::as_str) {
-        Some("learned") => SlotRead::Learned(std::sync::Arc::new(learned(ck, rv)?)),
+    let kind = rv.get("kind").and_then(Value::as_str);
+    for (owner, names) in [
+        (
+            "learned",
+            &["n", "n_keys", "hit", "hit_keys", "lam", "lam_keys"][..],
+        ),
+        ("resolved", &["rate", "rate_keys", "counts", "source"][..]),
+    ] {
+        for suffix in names {
+            let name = format!("{NAME}_{suffix}");
+            if kind != Some(owner) && (ck.arrays.contains_key(&name) || ck.ints.contains_key(&name))
+            {
+                return bad(format!("{name} conflicts with slot read declaration"));
+            }
+        }
+    }
+    let read = match kind {
+        Some("learned" | "resolved") => SlotRead::Learned(std::sync::Arc::new(learned(
+            ck,
+            rv,
+            kind == Some("resolved"),
+        )?)),
         Some("boost") => {
             let r = Sec::new(&format!("{}.read", s.name), rv, &["kind", "gamma"])?;
             let gamma = r.real("gamma")?;
@@ -256,7 +297,7 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Slot
         }
         _ => {
             return bad(format!(
-                "{}.read.kind must be \"learned\" or \"boost\"",
+                "{}.read.kind must be \"learned\", \"resolved\" or \"boost\"",
                 s.name
             ))
         }
@@ -267,3 +308,6 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Slot
         read,
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -132,26 +132,42 @@ impl CharNgram {
 
     /// P(symbol | BOW + prefix) over the n_sym symbols.
     pub fn cond(&self, prefix: &[u16]) -> Vec<f64> {
-        let mut h: Vec<u16> = vec![Self::BOW];
-        h.extend(prefix);
-        let keep = self.order.saturating_sub(1);
-        let h = if self.order > 1 {
-            &h[h.len().saturating_sub(keep)..]
+        let mut p = vec![0.; self.n_sym];
+        self.conditional(prefix, 0, &mut p);
+        p
+    }
+
+    /// Read a single outcome of the same conditional, without allocating
+    /// the other outcomes. Word-start EOW masking still needs the full row.
+    pub(crate) fn probability(&self, prefix: &[u16], k: u16) -> f64 {
+        let mut p = [0.];
+        self.conditional(prefix, k as usize, &mut p);
+        p[0]
+    }
+
+    fn conditional(&self, prefix: &[u16], first: usize, p: &mut [f64]) {
+        // Copy only when the beginning-of-word marker remains in context.
+        let keep = self.order - 1;
+        let mut initial;
+        let h = if prefix.len() >= keep {
+            &prefix[prefix.len() - keep..]
         } else {
-            &h[..0]
+            initial = Vec::with_capacity(prefix.len() + 1);
+            initial.push(Self::BOW);
+            initial.extend_from_slice(prefix);
+            &initial[..]
         };
-        let mut p = vec![1.0 / self.n_sym as f64; self.n_sym];
+        p.fill(1.0 / self.n_sym as f64);
         for j in 0..=h.len() {
             let Some(c) = self.tables.get(&h[h.len() - j..]) else {
                 break;
             };
             let n = pairwise_sum(c);
             let t = c.iter().filter(|&&x| x > 0.0).count() as f64;
-            for (pi, &ci) in p.iter_mut().zip(c) {
+            for (pi, &ci) in p.iter_mut().zip(&c[first..]) {
                 *pi = crate::select::backoff(ci, n, t, *pi);
             }
         }
-        p
     }
 }
 
@@ -165,4 +181,35 @@ fn check(order: usize, n_sym: usize) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[test]
+fn a_requested_outcome_matches_the_complete_conditional() {
+    for order in 1..=5 {
+        let table = CharNgram::from_tables(
+            order,
+            4,
+            [
+                vec![],
+                vec![CharNgram::BOW],
+                vec![0],
+                vec![1],
+                vec![0, 1],
+                vec![1, 0, 1],
+            ]
+            .into_iter()
+            .enumerate()
+            .filter(|(_, ctx)| ctx.len() < order)
+            .map(|(i, ctx)| (ctx, vec![i as f64, 0.125, 1., 0.]))
+            .collect(),
+        )
+        .unwrap();
+        let seq = [0, 1, 0, 1, 2, 1, 1];
+        for end in 0..=seq.len() {
+            let prefix = &seq[..end];
+            for (k, p) in table.cond(prefix).into_iter().enumerate() {
+                assert_eq!(table.probability(prefix, k as u16).to_bits(), p.to_bits());
+            }
+        }
+    }
 }

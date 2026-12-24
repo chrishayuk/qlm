@@ -89,7 +89,7 @@ impl PyComposition {
                         carry: false,
                         consume: false,
                     },
-                    tables: Arc::new(t.inner.clone()),
+                    tables: Arc::new(t.inner.clone().resolve().map_err(err)?),
                 }),
                 _ => return Err(PyValueError::new_err(
                     "the slot stage needs slot_of, slot_value, slot_addressable and slot_tables",

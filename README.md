@@ -60,9 +60,10 @@ replacement to remove its predecessor. See the [implementation status and regist
 
 ## What runs today
 
-- **Token prediction.** A story or composed session writes each token as a Token node on its working graph
+- **Token prediction.** Each sentence, story or composed session writes each token as a Token node on its working graph
   (`qlm-wgraph`). The block's attention addresses those nodes, and its value reads come from their rows. The token
-  array path remains as the parity reference: both paths give the same predictions, bit for bit.
+  array session exists only in parity tests. Use `Session::new(model, policy, max_tokens)` in Rust or
+  `BlockModel.session(max_tokens=n)` in Python. [Migration and limits](docs/architecture/state.md#incremental-session-migration).
 - **Capabilities.** They live in the checkpoint (`capabilities/1`, with promotion provenance), appear as Capability
   nodes, and can be addressed by a counted table (`capability-address/1`). The composed numeric
   read does not yet use that table to choose newly admitted capabilities.
