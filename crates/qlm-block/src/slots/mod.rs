@@ -193,21 +193,38 @@ impl<'a> SlotView<'a> {
     fn live_value(
         &self,
         v: NodeId,
-        projection: Option<(
-            &qlm_wgraph::policies::NumberedRows<'_>,
+        mut projection: Option<(
+            &mut qlm_wgraph::policies::NumberedRows<'_>,
             &mut std::collections::BTreeSet<NodeId>,
         )>,
         eligibility: &mut Eligibility<'a>,
         charge: &mut Visit<'_>,
     ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
-        let held = self.held_projected(v, projection.as_ref().map(|p| p.0), || {
-            charge(1, eligibility.held()).map_err(SlotWriteError::Eligibility)
-        })?;
+        let proof = if let Some((rows, _)) = projection.as_mut() {
+            charge(1, eligibility.held() + 3).map_err(SlotWriteError::Eligibility)?;
+            crate::cycle::selection::checked_value(
+                rows,
+                v,
+                self.g.types.get(versions::names::VALUE_OF),
+            )
+        } else {
+            None
+        };
+        let held = self.held_projected(
+            v,
+            projection.as_mut().map(|p| &mut *p.0),
+            proof.flatten(),
+            || charge(1, eligibility.held()).map_err(SlotWriteError::Eligibility),
+        )?;
         if held.is_some()
-            && eligibility
-                .checked(v, charge)
-                .map_err(SlotWriteError::Eligibility)?
-                .is_some()
+            && proof.is_none()
+            && (if projection.is_some() {
+                eligibility.inspect(v, charge)
+            } else {
+                eligibility.checked(v, charge)
+            })
+            .map_err(SlotWriteError::Eligibility)?
+            .is_some()
         {
             if let Some((_, skipped)) = projection {
                 skipped.insert(v);
@@ -332,18 +349,19 @@ impl<'a> SlotView<'a> {
                     + destinations
                     + checked.rows.walk_scratch();
                 let queued = next.len() as u64 + 1;
-                // Only the through edge still needs a graph visit. The
-                // charged projection retains the exact head and clock.
-                charge(1, stored + queued + checked.eligibility.held() + 1)
+                // Reserve the destination and temporary fields before
+                // growing the projection. live_value pays for the exact
+                // through edge which scoring will subsequently borrow.
+                charge(0, stored + queued + checked.eligibility.held() + 1)
                     .map_err(SlotWriteError::Eligibility)?;
                 let target = match checked.targets.entry(e.dst) {
                     Entry::Occupied(entry) => *entry.get(),
                     Entry::Vacant(entry) => *entry.insert(
                         self.live_value(
                             e.dst,
-                            Some((&checked.rows, &mut checked.stale)),
+                            Some((&mut checked.rows, &mut checked.stale)),
                             &mut checked.eligibility,
-                            &mut |n, h| charge(n, h + stored + queued + 6),
+                            &mut |n, h| charge(n, h + stored + queued + 9),
                         )?
                         .map(|(node, _)| node),
                     ),

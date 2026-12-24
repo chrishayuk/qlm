@@ -16,9 +16,9 @@ mod revisions;
 pub use revisions::{
     candidates, history, is_revision, read_under_identity, revision, revision_candidates,
 };
-pub(super) use revisions::{check_use, validate_dependency, Memberships};
+pub(super) use revisions::{check_use, revision_cost, validate_dependency, Memberships};
 use revisions::{checked_candidates, owner};
-pub(crate) use revisions::{checked_history, pin_owner};
+pub(crate) use revisions::{checked_history, observed_history, pin_owner};
 
 pub use super::selection::names::DEPENDENCY;
 use super::selection::names::{AWAITS, IDENTITY};
@@ -267,17 +267,31 @@ pub fn targets(g: &Graph, mention: NodeId) -> Vec<NodeId> {
 
 /// The roles `node` waits for, each with the scope it waits in, in written order.
 pub fn pending(g: &Graph, node: NodeId) -> Result<Vec<(PendingRole, NodeId)>, IdentityReadError> {
+    pending_checked(g, node, &mut |_, _| Ok(()))
+}
+
+fn pending_checked<E: From<IdentityReadError>>(
+    g: &Graph,
+    node: NodeId,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+) -> Result<Vec<(PendingRole, NodeId)>, E> {
     let Some(rel) = g.types.get(AWAITS) else {
-        return Ok(Vec::new());
+        return Ok(vec![]);
     };
-    (g.edges(node, rel).into_iter())
-        .map(|e| {
-            let role = (e.qualifier)
-                .and_then(|q| PendingRole::from_qualifier(g.types.name(q)))
-                .ok_or(IdentityReadError::Role { node, scope: e.dst })?;
-            Ok((role, e.dst))
-        })
-        .collect()
+    let mut out = Vec::new();
+    let mut edges = g.relation_visits(node, [Some(rel)]);
+    for _ in 0..edges.len().max(1) {
+        visit(1, 2 * (out.len() as u64 + 1))?;
+        let Some(Some(e)) = edges.next() else {
+            continue;
+        };
+        let role = e
+            .qualifier
+            .and_then(|q| PendingRole::from_qualifier(g.types.name(q)))
+            .ok_or(IdentityReadError::Role { node, scope: e.dst })?;
+        out.push((role, e.dst));
+    }
+    Ok(out)
 }
 
 /// What is known of a mention's identity: three states that never share an encoding, and no reader may take one
@@ -295,19 +309,49 @@ pub enum Resolution {
 
 /// The identity of `mention`, the one normaliser of identity weights: never an empty distribution and never a guess.
 pub fn resolve(g: &Graph, mention: NodeId) -> Result<Resolution, IdentityReadError> {
-    let set = candidates(g, mention)?;
-    let waits = (pending(g, mention)?.into_iter()).find(|p| p.0 == PendingRole::Identity);
+    resolve_checked(g, mention, &mut |_, _| Ok(()))
+}
+
+/// The same identity and normalization as resolve. Reserve the live
+/// candidate, pending and normalization buffers before constructing them.
+pub(crate) fn resolve_checked<E: From<IdentityReadError>>(
+    g: &Graph,
+    mention: NodeId,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+) -> Result<Resolution, E> {
+    let set = current_candidates(g, mention, visit)?;
+    let size = set.len() as u64;
+    let retained =
+        std::mem::size_of_val(set.as_slice()).div_ceil(std::mem::size_of::<f64>()) as u64;
+    let waits = pending_checked(g, mention, &mut |n, h| visit(n, retained + h))?
+        .into_iter()
+        .find(|p| p.0 == PendingRole::Identity);
     match (waits, set.is_empty()) {
-        (Some(_), false) => Err(IdentityReadError::PendingAndIdentified(mention)),
+        (Some(_), false) => Err(IdentityReadError::PendingAndIdentified(mention).into()),
         (Some((_, scope)), true) => Ok(Resolution::Pending { scope }),
         (None, true) => Ok(Resolution::Unexamined),
         (None, false) => {
-            let weights: Vec<f64> = set.iter().map(|c| c.weight).collect();
+            // weights, shares and the pairs being collected. The scaled
+            // temporary used inside shares has already been dropped then.
+            visit(0, retained + 4 * size)?;
+            let weights: Vec<_> = set.iter().map(|c| c.weight).collect();
             let shares = shares(&weights).ok_or(IdentityReadError::Unrepresentable(mention))?;
             Ok(Resolution::Identified(
                 set.iter().zip(shares).map(|(c, p)| (c.node, p)).collect(),
             ))
         }
+    }
+}
+
+pub(crate) fn current_candidates<E: From<IdentityReadError>>(
+    g: &Graph,
+    mention: NodeId,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+) -> Result<Vec<Candidate>, E> {
+    let revision = checked_history(g, mention, visit)?.first().copied();
+    match revision {
+        Some(r) => checked_candidates(g, mention, r, visit),
+        None => Ok(vec![]),
     }
 }
 
@@ -442,33 +486,6 @@ pub(crate) fn pending_count(g: &Graph, node: NodeId, role: PendingRole) -> usize
             .count(),
         _ => 0,
     }
-}
-
-/// Whether adding the `planned` dependency edges (source, target) closes a cycle, where `existing(s)` gives the
-/// targets `s` already depends on that the same list leaves in place. Each planned edge a -> b closes one when b
-/// already reaches a. Generic over the node handle, so a list's nodes not yet on the graph are covered.
-pub(crate) fn closes_cycle<S: Ord + Copy>(
-    planned: &[(S, S)],
-    existing: impl Fn(S) -> Vec<S>,
-) -> bool {
-    use std::collections::BTreeSet;
-    let next = |s: S| -> Vec<S> {
-        let mut v = existing(s);
-        v.extend(planned.iter().filter(|e| e.0 == s).map(|e| e.1));
-        v
-    };
-    planned.iter().any(|&(a, b)| {
-        let (mut seen, mut todo) = (BTreeSet::new(), vec![b]);
-        while let Some(s) = todo.pop() {
-            if s == a {
-                return true;
-            }
-            if seen.insert(s) {
-                todo.extend(next(s));
-            }
-        }
-        false
-    })
 }
 
 #[cfg(test)]

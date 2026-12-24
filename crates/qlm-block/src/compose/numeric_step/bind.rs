@@ -29,7 +29,8 @@ impl BoundRead {
         ids: Arc<HashMap<String, u32>>,
         cfg: &NumericReadConfig,
         data: NumericData,
-    ) -> Self {
+    ) -> Result<Self, String> {
+        data.end_prior.check_total(cfg.post_n)?;
         // Keep the historical gate parameters in the fingerprint only.
         let g = data.value_gate.params();
         let post_mu = if cfg.post_n > 0.0 {
@@ -51,7 +52,7 @@ impl BoundRead {
             comparison: b.comparison,
             table: b.table,
         });
-        Self {
+        Ok(Self {
             vocabulary: Vocabulary::new(words, ids, cfg, &data.lexicon),
             lexicon: data.lexicon,
             value,
@@ -59,6 +60,6 @@ impl BoundRead {
             post_mu,
             end: data.end_prior,
             identity: [g.a, g.b, g.s, g.min_lam, post_mu],
-        }
+        })
     }
 }

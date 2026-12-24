@@ -13,9 +13,13 @@ pub fn is_revision(g: &Graph, r: NodeId) -> bool {
 // A malformed owner still marks a revision. It must fail validation,
 // never fall through to the ordinary unexamined mention case.
 struct RevisionLinks {
+    sole: Option<NodeId>,
     owner: Option<NodeId>,
 }
 fn revision_links(g: &Graph, r: NodeId) -> Option<RevisionLinks> {
+    inspect_revision(g, r, false)
+}
+fn inspect_revision(g: &Graph, r: NodeId, observe: bool) -> Option<RevisionLinks> {
     let id = g.types.get(IDENTITY)?;
     let of = g.types.get(crate::effects::state::names::STATE_OF)?;
     if g.kind(r) != Some(REVISION_KIND)
@@ -23,14 +27,16 @@ fn revision_links(g: &Graph, r: NodeId) -> Option<RevisionLinks> {
     {
         return None;
     }
-    let candidates = g.relation_edges(r, id);
+    let mut candidates = g.relation_edges(r, id);
     let mut owners = g.relation_edges(r, of);
     if candidates.len() == 0 {
         return None;
     }
     let first = owners.next()?;
     let owner = (first.qualifier.is_none() && owners.len() == 0).then_some(first.dst);
-    Some(RevisionLinks { owner })
+    let sole = (observe && owner.is_some() && g.out_degree(r) == 2)
+        .then(|| candidates.next().expect("one identity").dst);
+    Some(RevisionLinks { owner, sole })
 }
 
 /// The current identity revision of `mention` (C2, S3 §3): the node its one `identity` edge heads to (None: no
@@ -49,7 +55,7 @@ pub fn read_under_identity(g: &Graph, c: NodeId, d: NodeId) -> Result<bool, Iden
 
 // Identity and ownership are indexed per source. Independently of
 // duplicate counts, two exact slices establish presence and cardinality.
-fn revision_cost(g: &Graph, n: NodeId) -> u64 {
+pub(in crate::cycle) fn revision_cost(g: &Graph, n: NodeId) -> u64 {
     if g.kind(n) != Some(REVISION_KIND) {
         return 0;
     }
@@ -233,6 +239,15 @@ pub(crate) fn checked_history<E: From<IdentityReadError>>(
     mention: NodeId,
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<Vec<NodeId>, E> {
+    observed_history(g, mention, visit, None)
+}
+
+pub(crate) fn observed_history<E: From<IdentityReadError>>(
+    g: &Graph,
+    mention: NodeId,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+    single: Option<&mut std::collections::BTreeMap<NodeId, NodeId>>,
+) -> Result<Vec<NodeId>, E> {
     use crate::slots::versions;
     let Some(rel) = g.types.get(IDENTITY) else {
         return Ok(vec![]);
@@ -259,22 +274,31 @@ pub(crate) fn checked_history<E: From<IdentityReadError>>(
         return Ok(vec![]);
     };
     visit(revision_cost(g, head), 0)?;
-    if !belongs(head) {
+    let verified =
+        inspect_revision(g, head, single.is_some()).filter(|row| row.owner == Some(mention));
+    let Some(links) = verified else {
         return Err(IdentityReadError::Head { mention }.into());
-    }
+    };
     let malformed = |error| E::from(IdentityReadError::History { mention, error });
-    let chain = versions::history_checked(
-        g,
-        Some(head),
-        belongs,
-        |n, depth| {
-            let rel = g.types.get(crate::effects::state::names::VERSION_OF);
-            let edges = rel.map_or(0, |t| g.relation_edges(n, t).len().max(1)) as u64;
-            let owner = if depth > 1 { revision_cost(g, n) } else { 0 };
-            visit(edges + owner, 2 * depth)
-        },
-        malformed,
-    )?;
+    // An owned identity necessarily has at least one identity link and
+    // its unique state_of. Two edges leave no room for a predecessor.
+    let chain = if links.sole.is_some() {
+        visit(0, 1)?;
+        vec![head]
+    } else {
+        versions::history_checked(
+            g,
+            Some(head),
+            belongs,
+            |n, depth| {
+                let rel = g.types.get(crate::effects::state::names::VERSION_OF);
+                let edges = rel.map_or(0, |t| g.relation_edges(n, t).len().max(1)) as u64;
+                let owner = if depth > 1 { revision_cost(g, n) } else { 0 };
+                visit(edges + owner, 2 * depth)
+            },
+            malformed,
+        )?
+    };
     let held = chain.len() as u64;
     // The complete walk already proved each adjacent version_of,
     // revision kind, identity relation and unique owner. A predecessor
@@ -288,6 +312,9 @@ pub(crate) fn checked_history<E: From<IdentityReadError>>(
         != Some(head)
     {
         return Err(IdentityReadError::Head { mention }.into());
+    }
+    if let (Some(index), Some(only)) = (single, links.sole) {
+        index.insert(head, only);
     }
     Ok(chain)
 }
@@ -305,10 +332,7 @@ fn validate_revision(g: &Graph, mention: NodeId, r: NodeId) -> Result<(), Identi
 
 /// The current revision's candidates, in written order.
 pub fn candidates(g: &Graph, mention: NodeId) -> Result<Vec<Candidate>, IdentityReadError> {
-    match revision(g, mention)? {
-        Some(r) => read_candidates(g, mention, r),
-        None => Ok(vec![]),
-    }
+    super::current_candidates(g, mention, &mut |_, _| Ok(()))
 }
 
 /// The identity set held by revision `r` of `mention` (current or superseded), in written order.

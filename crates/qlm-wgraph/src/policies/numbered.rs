@@ -4,11 +4,14 @@ use crate::{basics::TypeId, Edge};
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 
+type Row<'g> = std::sync::Arc<[(usize, &'g Edge)]>;
+
 pub struct NumberedRows<'g> {
     graph: &'g Graph,
     prefix: &'g str,
-    rows: BTreeMap<NodeId, Vec<(usize, &'g Edge)>>,
+    rows: BTreeMap<NodeId, Row<'g>>,
     held: u64,
+    links: BTreeMap<(NodeId, TypeId), Option<&'g Edge>>,
     clocks: RefCell<BTreeMap<(NodeId, TypeId), u64>>,
 }
 impl std::fmt::Debug for NumberedRows<'_> {
@@ -27,6 +30,7 @@ impl<'g> NumberedRows<'g> {
             rows: BTreeMap::new(),
             held: 0,
             clocks: Default::default(),
+            links: Default::default(),
         }
     }
     /// Read a clock once for this immutable projection. Validation and
@@ -40,9 +44,56 @@ impl<'g> NumberedRows<'g> {
             Entry::Vacant(c) => *c.insert(super::clock_of(g, node, attr)?),
         })
     }
-    /// Number of retained sources, edge ordinals, references and clock fields.
+    /// Inspect a functional relation once. Keep its exact edge, including
+    /// the absence of an edge. Duplicates are invalid even at equal values.
+    /// The caller reserves one relation lookup and three fields per entry.
+    pub fn functional(
+        &mut self,
+        g: &Graph,
+        node: NodeId,
+        rel: TypeId,
+    ) -> Result<Option<&'g Edge>, StateError> {
+        if !std::ptr::eq(g, self.graph) {
+            return Err(StateError::Malformed("foreign walk graph"));
+        }
+        if node >= self.graph.len() {
+            return Err(StateError::NoNode(node));
+        }
+        let entry = self.links.entry((node, rel));
+        Ok(match entry {
+            Entry::Occupied(slot) => *slot.get(),
+            Entry::Vacant(slot) => {
+                let mut edges = self.graph.relation_edges(node, rel);
+                if edges.len() > 1 {
+                    return Err(StateError::Malformed(
+                        "multiple edges for functional relation",
+                    ));
+                }
+                *slot.insert(edges.next())
+            }
+        })
+    }
+    /// Probe a private validation rule once. Install its exact through
+    /// edge only when the rule proved a single occurrence for this row.
+    /// A proof without an edge still requires ordinary structural checks.
+    pub fn checked_link<T: 'static>(
+        &mut self,
+        tag: T,
+        node: NodeId,
+        rel: Option<TypeId>,
+    ) -> Option<Option<NodeId>> {
+        let proof = self.graph.checked_link(tag, node)?;
+        Some(proof.filter(|edge| Some(edge.rel) == rel).map(|edge| {
+            self.links.insert((node, edge.rel), Some(edge));
+            edge.dst
+        }))
+    }
+    pub(super) fn projected(&self, node: NodeId, rel: TypeId) -> Option<Option<&'g Edge>> {
+        self.links.get(&(node, rel)).copied()
+    }
+    /// Number of retained sources, edge ordinals, references, functional links and clock fields.
     pub fn held(&self) -> u64 {
-        self.held + 3 * self.clocks.borrow().len() as u64
+        self.held + 3 * (self.clocks.borrow().len() + self.links.len()) as u64
     }
     /// Additional space for one scored row per source and four
     /// logical values per hop for a functional through relation.
@@ -64,7 +115,7 @@ impl<'g> NumberedRows<'g> {
                 charge(width.max(1), held + 1 + 4 * width)?;
                 let row: Vec<_> = numbered(self.graph, n, self.prefix).into_values().collect();
                 self.held += 1 + 2 * row.len() as u64;
-                slot.insert(row);
+                slot.insert(row.into());
             }
         }
         Ok(())
@@ -84,7 +135,7 @@ impl<'g> NumberedRows<'g> {
         Ok(row.iter().map(move |&(i, _)| &edges[i]))
     }
 
-    fn get(&self, g: &Graph, n: NodeId) -> Result<&[(usize, &'g Edge)], StateError> {
+    fn get(&self, g: &Graph, n: NodeId) -> Result<&Row<'g>, StateError> {
         if n >= g.len() {
             return Err(StateError::NoNode(n));
         }
@@ -103,8 +154,9 @@ impl<'g> NumberedRows<'g> {
         &self,
         g: &Graph,
         n: NodeId,
-    ) -> Result<impl ExactSizeIterator<Item = &'g Edge> + '_, StateError> {
-        Ok(self.get(g, n)?.iter().map(|&(_, edge)| edge))
+    ) -> Result<impl ExactSizeIterator<Item = &'g Edge> + use<'g>, StateError> {
+        let row = self.get(g, n)?.clone();
+        Ok((0..row.len()).map(move |i| row[i].1))
     }
     /// Score against this projection. The walk must name these very rows.
     pub fn scores_with<T>(
@@ -181,7 +233,26 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
         .is_err());
     assert!(rows.clock(&g, 0, g.types.get("q1").unwrap()).is_err());
     assert_eq!(rows.held(), 6);
+    let single = g.types.get("q1").unwrap();
+    let multi = g.types.get("q3").unwrap();
+    assert!(rows.functional(&g.clone(), 0, single).is_err());
+    assert!(rows.functional(&g, g.len(), single).is_err());
+    assert!(rows.functional(&g, 0, multi).is_err());
+    assert!(rows.projected(0, multi).is_none());
     assert_eq!(rows.walk_scratch(), 16);
+    assert!(rows.functional(&g, 1, single).unwrap().is_none());
+    assert!(matches!(rows.projected(1, single), Some(None)));
+    let link = rows.functional(&g, 0, single).unwrap().unwrap();
+    assert!(std::ptr::eq(
+        link,
+        g.relation_edges(0, single).next().unwrap()
+    ));
+    assert!(std::ptr::eq(
+        link,
+        rows.functional(&g, 0, single).unwrap().unwrap()
+    ));
+    assert_eq!(rows.held(), 12);
+    assert_eq!(rows.walk_scratch(), 22);
     for (a, b) in rows
         .borrowed(&g, 0)
         .unwrap()
@@ -189,6 +260,7 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
     {
         assert!(std::ptr::eq(a, b));
     }
+    let read = Relations::Prepared(&rows, &skip);
     assert!(select(&g.clone(), 0, read).is_err());
     assert!(select(&g, 2, read).is_err());
     assert!(select(&g, usize::MAX, read).is_err());

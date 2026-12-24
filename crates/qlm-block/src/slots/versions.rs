@@ -571,20 +571,40 @@ impl SlotView<'_> {
         v: NodeId,
         visit: impl FnMut() -> Result<(), SlotWriteError>,
     ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
-        self.held_projected(v, None, visit)
+        self.held_projected(v, None, None, visit)
     }
 
     pub(super) fn held_projected(
         &self,
         v: NodeId,
-        rows: Option<&qlm_wgraph::policies::NumberedRows<'_>>,
-        visit: impl FnMut() -> Result<(), SlotWriteError>,
+        mut rows: Option<&mut qlm_wgraph::policies::NumberedRows<'_>>,
+        proved: Option<NodeId>,
+        mut visit: impl FnMut() -> Result<(), SlotWriteError>,
     ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
         if !slot_type(self.g, v) {
             return Err(SlotWriteError::Incomplete);
         }
-        let [Target::One(_), nodes] = inspect(self.g, v, [STATE_OF, VALUE_OF], visit)? else {
-            return Err(SlotWriteError::Incomplete);
+        let nodes = if let Some(dst) = proved {
+            Target::One(dst)
+        } else {
+            let [owner] = inspect(self.g, v, [STATE_OF], &mut visit)?;
+            let nodes = match (&mut rows, self.g.types.get(VALUE_OF)) {
+                (Some(rows), Some(rel)) => {
+                    visit()?;
+                    // Preserve clock and retirement error precedence. This node
+                    // was checked above and the rows belong to this graph.
+                    match rows.functional(self.g, v, rel) {
+                        Ok(Some(edge)) => Target::One(edge.dst),
+                        Ok(None) => Target::Absent,
+                        Err(_) => Target::Several,
+                    }
+                }
+                _ => inspect(self.g, v, [VALUE_OF], visit)?[0],
+            };
+            if !matches!(owner, Target::One(_)) {
+                return Err(SlotWriteError::Incomplete);
+            }
+            nodes
         };
         let revision = match rows {
             Some(rows) => rows

@@ -480,6 +480,22 @@ impl Walk<'_> {
         };
         let mut out = Vec::with_capacity(scored.len());
         for (edge, w) in scored {
+            // A prepared walk may already have validated a functional
+            // through edge. Reuse the original reference for every witness.
+            if let (Some(rows), Some(Relations::Only([rel]))) = (prepared, self.through) {
+                if let Some(link) = rows.projected(edge.dst, *rel) {
+                    if let Some(t) = link {
+                        out.push((
+                            Hop {
+                                edge,
+                                through: Some(t),
+                            },
+                            w,
+                        ));
+                    }
+                    continue;
+                }
+            }
             match self.through {
                 None => out.push((
                     Hop {

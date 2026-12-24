@@ -1460,6 +1460,42 @@ fn program_provenance_is_bound_to_program_and_claim() {
 }
 
 #[test]
+fn end_total_is_checked_before_writing_and_when_reloading() {
+    let t = tmp("end_total");
+    let mut section = all(false);
+    let n = section.numeric.as_mut().unwrap();
+    n.config.post_n = f64::MAX;
+    n.data.end_prior = compose::EndPrior::new(0., f64::MAX).unwrap();
+    let out = t.0.join("invalid");
+    let message = "finite post_n + a + b";
+    let err = sections::write(
+        &base(&t),
+        &out,
+        &section,
+        &provenance(&section),
+        &[],
+        EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains(message), "{err}");
+    assert!(!out.exists());
+
+    section.numeric.as_mut().unwrap().config.post_n = f64::MAX / 4.;
+    section.numeric.as_mut().unwrap().data.end_prior =
+        compose::EndPrior::new(0., f64::MAX / 4.).unwrap();
+    let (p, _) = write_all(&t, "finite", &section, "now");
+    assert_eq!(
+        Sections::from_checkpoint(&Checkpoint::open(&p).unwrap()).unwrap(),
+        section
+    );
+    edit(&p, |m| {
+        m["config"]["numeric_read"]["read"]["post_n"] = json!(format!("{:?}", f64::MAX));
+    });
+    refused(&p, message);
+}
+
+#[test]
 fn numeric_end_prior_is_explicit_even_when_the_gate_is_replaced() {
     use compose::EndPrior;
     for (a, b) in [

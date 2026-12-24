@@ -12,14 +12,17 @@ impl NumericStep {
     /// Check before upstream reads populate any caches, and again at the
     /// write boundary where earlier steps may have consumed room.
     pub(in crate::compose) fn read_target(&self, g: &Graph) -> Result<Option<NodeId>, String> {
-        self.target(g, &sequence(g)?)
+        let newest = g
+            .fold_tokens(None, |last, n| *last = Some(n))
+            .map_err(|e| format!("numeric Token order: {e:?}"))?;
+        self.target(g, newest)
     }
-    fn target(&self, g: &Graph, nodes: &[NodeId]) -> Result<Option<NodeId>, String> {
+    fn target(&self, g: &Graph, newest: Option<NodeId>) -> Result<Option<NodeId>, String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
         if self.spell.open(g).is_some() {
             return Ok(None);
         }
-        let Some(&newest) = nodes.last() else {
+        let Some(newest) = newest else {
             return Ok(None);
         };
         if self.observed(g, newest)?.is_some() {
@@ -107,10 +110,10 @@ impl NumericStep {
         }))
     }
 
-    pub(super) fn offer(&self, g: &Graph, words: &Stream) -> Result<Option<Offer>, String> {
-        let Some(&newest) = words.nodes.last() else {
+    pub(super) fn offer(&self, g: &Graph, newest: Option<NodeId>) -> Result<Option<Offer>, String> {
+        let Some(newest) = newest else {
             // before the first word: no frame, so no value; nothing to keep
-            let lam = self.query(g, words, &self.bound.value)?.lam;
+            let lam = self.query(g, &Stream::default(), &self.bound.value)?.lam;
             return Ok(Some(Offer {
                 given: ValueRead {
                     lam,
@@ -184,7 +187,7 @@ impl NumericStep {
     ) -> Result<bool, String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
         let nodes = sequence(g)?;
-        let Some(newest) = self.target(g, &nodes)? else {
+        let Some(newest) = self.target(g, nodes.last().copied())? else {
             return Ok(false);
         };
         let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;

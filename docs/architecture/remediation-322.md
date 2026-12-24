@@ -611,6 +611,22 @@ extended input, distinct unresolved forms and detached edges.
 | 5 | Decoder Newton | The decoder’s iteration and backtracking loops are gone. The shared driver retains active-set projection, the pivoted damped solve and the projected gradient fallback. The 345a495e controls are `decoder_backtracking_exhaustion_and_cancellation_match_main` and `decoder_projected_fallback_and_stall_match_main`. They pin the returned weights, every callback and the iteration log. |
 | 6 | Occurrence search | Ordered trial selection now uses the native minimum. Discrete growth, trial accounting and stopping remain distinct. A continuous gradient cannot replace this search. |
 
+### Numeric application and the directed Token order
+
+The value read needs the offer at the last occurrence. Fold the shared
+directed chain, checking all Token surfaces and refusing malformed chains.
+Count both the membership pass and the ordered visit. The projection
+retains no vector for a value-only application or an open spelling.
+A Boolean status query needs the question words. Reserve the node IDs,
+String headers and UTF-8 bytes in addition to the kernel rows. Compare
+the reservation with the capacities actually retained during application.
+
+The 256-Token control in `tests/cases/numeric_offer.rs` checks both
+modes and a broken link. The existing width limit applies unchanged.
+A Boolean application whose text alone exhausts that limit must refuse.
+The word-start derivation and push transition still use complete
+frames. Their scratch and allocator overhead are separate obligations.
+
 ## B5. Transitional state
 
 | ID | Source | Required exit |
@@ -1323,25 +1339,71 @@ source is a fresh unidentified Event and every pin has a single
 revision in its history. Verify current state and recursively inspect
 distinct sources, pins and candidates. Subscribe to owners, sources,
 pins and all inspected dependencies before reuse. Other shapes require
-the complete walk. An incoming version prevents installation.
-No caller limit, evidence weight or witness multiplicity changes.
+the complete walk. Before installation, check incoming versions on
+prior pins, or all inputs if the proof involved a nested history. New
+pins and sources derive currency from the receipt. All inputs stay
+subscribed to future revisions.
 
-The [permanent panels](../../crates/qlm-block/tests/cases/admission_matrix.rs)
-require 296 scored and unscored admissions plus 256 four-span layouts
-in both modes at limits 18, 28 and 48. Compare exact output with
-limit 200 and check cold replay. On Apple Silicon the original
-79df591e response and layout digests additionally pin the controls.
-The layout digest includes every distribution, scored push and
-ordered candidate identity and weight. Keep DB-75 open for untested
-fan-out, scratch and dependent wake chains. No inventory deduction.
+The [CI panels](../../crates/qlm-block/tests/cases/admission_matrix.rs)
+require 296 admissions and 256 four-span orders in both scoring modes
+at 18, 28 and 48 tokens. A further 2,720 tight layouts and 1,152 mixed
+shapes cover shorter spans, repeated holders, intermediate reads and
+minimum capacities. Compare ordered candidate IDs, weights, probabilities,
+scores and replay with generous limits. On Apple Silicon the first two
+panels pin 79df591e and the additional two pin independent main 0a69a436
+digests. The intermediate de7939b1 restored the first two panels but
+refused 132 tight and 260 mixed cases.
 
-Instrumenting the four-span sequence 7, 17, 27, 37 on an ample
-diagnostic run confirms that the final proof visits 3 typed edges
-instead of 24, requests 12 reverse slices instead of 24 and performs
-no historical chain reconstruction in place of six. The corresponding
-charge falls from 84 to 27. Typed slice lookups, scalar fields on a
-visited node and charged visits are separate measurements. This does
-not qualify the cost of constructing an edit log or the full writer.
+The settlement writer now shares validated histories and checks the
+reverse incidence of each resident source once. A dependency from a
+to b closes a cycle if b can reach a. Traverse backward from a, skipping
+only replaced identity edges. New allocations have no old predecessors.
+A 512-graph control compares the original forward test, including cycles
+already present. Reachability scratch can still revisit the same frontier
+for different sources. The receipt indexes owner assertions once, and
+a protected two-edge revision has exactly one holder and one candidate.
+Only that write transaction can reuse the observed candidate. Inspect it
+after applying the writes. A superseded revision still fails currency.
+
+A retained validation records at most one physical through-edge ordinal
+per root. The graph derives it from its own typed index and invalidates it
+even if removal of an unrelated edge could compact that row. A marker
+cannot supply a destination. Negative zero, occurrence identity, cloning,
+duplicate links and removal are tested. No model branch, ordering decision
+or distribution is cached here.
+
+For 7, 17, 27, 37 the ample final observation with read and scored push
+fell from 168 charged reads at 59249f7e to 75, including 13 in the writer
+and 8 in its subsequent proof. Historical chains rebuilt inside the proof
+fell from six to zero and reverse slices from 24 to two. On the independent
+ninth-token support fixture the read and settlement each cost 27. The
+additional 12 visits pay for three distinct writer inputs and the reverse
+cycle check. This changes reported work, without changing allowances.
+
+An edit now projects only requested logical keys when possible. Equal
+payloads retain their ordinal and epoch. Anchored and ambiguous requests
+still require complete matching. At 48 holders the measured graph kind
+lookups on a direct edit fell from 261,545 to 1,206, and on redirection
+from 261,630 to 1,283. Charged edit reads remain 244 and 307 at one
+holder and 298 + 18n and 360 + 18n at the tested sizes from two to 48.
+At 16 holders redirection needs 648 and must refuse at 602. This is a
+separate edit limit from the prefix admissions above. Counts of index
+probes, visits, fields accessed, scratch values and process bytes are
+different measurements. DB-75 stays open for edit and wake accounting,
+large fan-out and end-to-end scaling. No whole-policy deduction here.
+
+#### Same producer at two distribution placements
+
+Main 0a69a436 and #351 606afe5a refuse the preserved format-2 migration
+fixture df079e6c after #341. The immediate input of a row chain and a
+later retained input may name the same distribution. Prove the producer
+at both section validation and execution placement. Reject a different
+source, any second output under the alias, a retained input visible inside
+that chain, and a source across a vocabulary boundary. The five archived
+responses use digest
+`3a2791c64cc339b7235053c27d10f2477c65e0622bd9582f6a8cbe15c47bb5bd`.
+No model-specific exception or checkpoint rewrite. Historical fitting
+provenance still needs an explicit migration under DB-59.
 
 #### Numeric observations after #342
 
@@ -1352,3 +1414,20 @@ controls check preflight before any preparation and substitute a valid
 recorded key without changing the words. Substituting zero, discarding
 the key, ignoring a failed preflight and reconstructing the row key
 from text each failed its corresponding test in an isolated export.
+#### Holder edit resource correction (#349)
+
+A clear of three supplied holders on 16 Tokens previously succeeded
+with a two-read ceiling. The open-offer scan, old list and identity
+resolution consumed work before admission. The edit now visits the
+mention and identity history, all examined offer and supporting edges,
+the position guard, old holders, proposed Token occurrences and their
+candidate and pending rows. Pay for the simultaneous normalization
+buffers and keep the old and proposed lists live during validation.
+No graph mutation precedes the final successful reservation.
+
+The sixteen-Token session control checks the original two-read failure,
+cancellation, unchanged history and retry under ordinary limits. The
+seven-entity control checks exact read and scratch admission, each
+one short, and every cancellation cut. These are dependency limits.
+General transition logging, graph writer validation and allocator bytes
+remain separate. No limit increase or inventory deduction.

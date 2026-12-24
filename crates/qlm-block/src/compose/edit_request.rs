@@ -278,10 +278,14 @@ fn token_set_checked(
 
 /// Refuses, before it is applied, a mention edit naming a node of the graph (of `len` nodes) that has no logical key:
 /// its record could not be committed to the log. A node not on the graph is left to the edit's own refusal.
-fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), GraphEditError> {
+fn keyed(
+    mut found: impl FnMut(NodeId) -> bool,
+    edit: &GraphEditRequest,
+    len: usize,
+) -> Result<(), GraphEditError> {
     if let GraphEditRequest::OccurrenceLinks { changes, .. } = edit {
         for &node in changes.iter().flat_map(|c| c.nodes()) {
-            if node < len && keys.key(node).is_none() {
+            if node < len && !found(node) {
                 return Err(GraphEditError::Unkeyed { node });
             }
         }
@@ -292,7 +296,7 @@ fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), Graph
         GraphEditRequest::Holders { mention, holders } => {
             for h in holders {
                 let node = *h.token();
-                if node < len && keys.key(node).is_none() {
+                if node < len && !found(node) {
                     return Err(GraphEditError::Unkeyed { node });
                 }
             }
@@ -302,14 +306,14 @@ fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), Graph
         GraphEditRequest::FormLink { token, .. } => &[*token],
         GraphEditRequest::Selects { token, to } => {
             let all = std::iter::once(*token).chain(to.iter().map(|t| t.0));
-            if let Some(node) = all.into_iter().find(|&n| n < len && keys.key(n).is_none()) {
+            if let Some(node) = all.into_iter().find(|&n| n < len && !found(n)) {
                 return Err(GraphEditError::Unkeyed { node });
             }
             &[]
         }
         _ => &[],
     };
-    match nodes.iter().find(|&&n| n < len && keys.key(n).is_none()) {
+    match nodes.iter().find(|&&n| n < len && !found(n)) {
         Some(&node) => Err(GraphEditError::Unkeyed { node }),
         None => Ok(()),
     }
@@ -317,8 +321,12 @@ fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), Graph
 
 /// An applied edit's record as a logged intervention, by the logical keys of the nodes it names (`keys`); a slot
 /// set's write time is `at`.
-fn logged(record: &GraphEdit, keys: &KeyMap, at: u64) -> Result<LoggedEdit, GraphEditError> {
-    let key = |n: NodeId| (keys.key(n).cloned()).ok_or(GraphEditError::Unkeyed { node: n });
+fn logged(
+    record: &GraphEdit,
+    keys: &std::collections::BTreeMap<NodeId, LogicalKey>,
+    at: u64,
+) -> Result<LoggedEdit, GraphEditError> {
+    let key = |n: NodeId| (keys.get(&n).cloned()).ok_or(GraphEditError::Unkeyed { node: n });
     Ok(match record {
         GraphEdit::MentionValue {
             mention, old, new, ..
@@ -467,8 +475,23 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         use GraphEditError::{Control, Form, Mention, Slot};
         // the logical keys of the nodes it names, taken before anything is written: a node without one is refused
         // here, with nothing changed (the edit could not be committed to the log by key)
-        let keys = KeyMap::of(&self.document().graph(), &self.log);
-        keyed(&keys, &edit, self.document().graph().len())?;
+        let keys = {
+            let g = self.document().graph();
+            let mut project = KeyMap::projection(&g, &self.log);
+            let mut keys = std::collections::BTreeMap::new();
+            keyed(
+                |n| {
+                    if let std::collections::btree_map::Entry::Vacant(entry) = keys.entry(n) {
+                        let Some(key) = project(n) else { return false };
+                        entry.insert(key);
+                    }
+                    true
+                },
+                &edit,
+                g.len(),
+            )?;
+            keys
+        };
         let start = (
             self.document().graph().len(),
             self.document().graph().token_nodes().len(),
@@ -573,12 +596,23 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                     .ok_or(Mention(MentionEditError::Refused("no token graph".into())))?;
                 let slot_model = self.slot_step().is_some();
                 self.edit_graph(|g| {
-                    super::holder_edit::replace(g, mention, holders, bounds, slot_model, |held| {
-                        if cancel() {
-                            return Err(GraphEditError::Cancelled);
-                        }
-                        charge(limits, &mut costs, held).map_err(Mention)
-                    })
+                    use crate::cycle::selection::EligibilityError;
+                    super::holder_edit::replace(
+                        g,
+                        mention,
+                        holders,
+                        bounds,
+                        slot_model,
+                        &mut |nodes_read, held| {
+                            if cancel() {
+                                return Err(EligibilityError::Cancelled);
+                            }
+                            costs
+                                .reserve_within(limits, crate::cycle::Physical { nodes_read, held })
+                                .then_some(())
+                                .ok_or(EligibilityError::Budget)
+                        },
+                    )
                 })?;
                 self.record_costs(costs);
                 Ok(())
@@ -683,10 +717,10 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         let (old, keys) = {
             let shared = self.document().shared();
             let g = (shared.try_borrow()).map_err(|_| EditRouteError::GraphBorrowed)?;
-            (
-                token_set_checked(&g, bounds, node, token)?,
-                KeyMap::of(&g, &self.log),
-            )
+            let old = token_set_checked(&g, bounds, node, token)?;
+            let key =
+                KeyMap::projection(&g, &self.log)(node).ok_or(GraphEditError::Unkeyed { node })?;
+            (old, std::collections::BTreeMap::from([(node, key)]))
         };
         let record = GraphEdit::TokenSet {
             node,
@@ -766,16 +800,16 @@ mod tests {
             value: value.clone(),
         };
         assert_eq!(
-            keyed(&keys, &mention(0), 1),
+            keyed(|n| keys.key(n).is_some(), &mention(0), 1),
             Err(GraphEditError::Unkeyed { node: 0 })
         );
-        assert_eq!(keyed(&keys, &mention(5), 1), Ok(()));
+        assert_eq!(keyed(|n| keys.key(n).is_some(), &mention(5), 1), Ok(()));
         let repoint = GraphEditRequest::MentionRepoint { mention: 3, to: 0 };
         assert_eq!(
-            keyed(&keys, &repoint, 2),
+            keyed(|n| keys.key(n).is_some(), &repoint, 2),
             Err(GraphEditError::Unkeyed { node: 0 })
         );
         let slot = GraphEditRequest::SlotClear { key: 0, class: 0 };
-        assert_eq!(keyed(&keys, &slot, 9), Ok(()));
+        assert_eq!(keyed(|n| keys.key(n).is_some(), &slot, 9), Ok(()));
     }
 }

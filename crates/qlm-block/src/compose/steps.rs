@@ -315,6 +315,31 @@ pub fn check(order: &[PlacedStep], bounds: &[usize]) -> Result<(), String> {
         order
             .iter()
             .map(|s| (s.from.as_str(), s.to.as_str(), s.reads.as_slice())),
+        |i, producer, alias| {
+            // The chain input must be the same distribution kept for a
+            // later unit. A placement boundary may change the domain.
+            if !order[i].rows || bounds.contains(&i) {
+                return false;
+            }
+            let made = if i == 0 {
+                BASE
+            } else {
+                if order[i - 1].rows {
+                    return false;
+                }
+                order[i - 1].to.as_str()
+            };
+            let end = bounds
+                .iter()
+                .copied()
+                .find(|&b| b > i)
+                .unwrap_or(order.len())
+                .min(order.len());
+            made == producer
+                && !order[i..unit(order, i, end)]
+                    .iter()
+                    .any(|s| s.reads.iter().any(|(_, name)| name == alias))
+        },
     )?;
     for s in order {
         if !s.rows && !s.reads.is_empty() {
@@ -1051,6 +1076,34 @@ mod tests {
             .unwrap();
         }
         assert_eq!(seen.get(), 2);
+    }
+
+    #[test]
+    fn retained_input_and_immediate_input_must_have_one_producer() {
+        let stage = PlacedStep {
+            rows: false,
+            ..step("stage")
+        };
+        let first = PlacedStep {
+            from: "retained".into(),
+            ..step("first")
+        };
+        let later = PlacedStep {
+            reads: vec![("stage".into(), "retained".into())],
+            ..step("later")
+        };
+        let mut order = [stage, first, later];
+        check(&order, &[2]).unwrap();
+        order[2].reads[0].0 = BASE.into();
+        assert!(check(&order, &[2]).is_err());
+        order[2].reads[0].0 = "stage".into();
+        order[2].from = "first".into();
+        assert!(check(&order, &[])
+            .unwrap_err()
+            .contains("shadows chain row"));
+        assert!(check(&order, &[1, 2]).is_err());
+        order[1].to = "retained".into();
+        assert!(check(&order, &[2]).is_err());
     }
 
     #[test]

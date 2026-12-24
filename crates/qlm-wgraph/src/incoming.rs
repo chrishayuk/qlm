@@ -89,13 +89,20 @@ impl Incoming {
         &self,
         types: [Option<TypeId>; N],
     ) -> impl ExactSizeIterator<Item = Option<NodeId>> + '_ {
+        self.typed_visits(types).map(|hit| hit.map(|(_, src)| src))
+    }
+
+    pub fn typed_visits<const N: usize>(
+        &self,
+        types: [Option<TypeId>; N],
+    ) -> impl ExactSizeIterator<Item = Option<(TypeId, NodeId)>> + '_ {
         let mut lists = types.map(|t| t.map_or(&[][..], |r| self.entries(r)));
         (0..self.len).map(move |i| {
             let mut hit = None;
-            for list in &mut lists {
+            for (ty, list) in types.iter().zip(&mut lists) {
                 if let Some(&(rank, source)) = list.first() {
                     if rank == i {
-                        hit = Some(source);
+                        hit = ty.map(|rel| (rel, source));
                         *list = &list[1..];
                     }
                 }

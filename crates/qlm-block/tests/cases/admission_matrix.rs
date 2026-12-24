@@ -171,3 +171,106 @@ fn slot_order_and_repeated_occurrences() {
         "489883cfdedbc0ec0397b075342e552c52e76fef2e2be99bc4fad1e3f4bd8f01",
     );
 }
+
+// The additional two panels were measured independently against main
+// 0a69a436 on Apple Silicon. Compare the ordinary session at each
+// minimum and near-minimum limit with ample capacity, including
+// intervening read calls, paid scoring, occurrence IDs and cold replay.
+fn tight(
+    c: &Composition,
+    m: &Arc<Model>,
+    words: &[u32],
+    key: &str,
+    spare: &[usize],
+    archive: &mut Sha256,
+) -> usize {
+    let mut count = 0;
+    for scored in [true, false] {
+        for observe in [true, false] {
+            let reference = run(c, m, words, 200, scored, observe).unwrap();
+            let mut digest = Sha256::new();
+            for x in &reference {
+                digest.update(x.to_le_bytes());
+            }
+            let digest = format!("{:x}", digest.finalize());
+            for &extra in spare {
+                let limit = words.len() + extra;
+                let label = format!("{key} {scored} {observe} {limit}");
+                let actual = run(c, m, words, limit, scored, observe)
+                    .unwrap_or_else(|why| panic!("{label} refused at {why}"));
+                assert_eq!(actual, reference, "{label}");
+                archive.update(format!("{label} {digest}\n"));
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn exact_and_one_spare_token() {
+    let (m, c) = fixture();
+    let mut rows = Sha256::new();
+    let mut count = 0;
+    for n in 1..=4 {
+        for code in 0u32..(1 << (n * 2)) {
+            let words = (0..n)
+                .flat_map(|i| [20, 7 + 10 * ((code >> (2 * i)) & 3), 9, m.end() as u32])
+                .collect::<Vec<_>>();
+            count += tight(
+                &c,
+                &m,
+                &words,
+                &format!("layout {n} {code}"),
+                &[0, 1],
+                &mut rows,
+            );
+        }
+    }
+    assert_eq!(count, 2720);
+    frozen(
+        rows,
+        "400f8c0eda4369003f4d914baaf6d0c823ff582920d7c10b568a5ffa21dd3638",
+    );
+}
+
+#[test]
+fn mixed_slot_shapes() {
+    let (m, c) = fixture();
+    let end = m.end() as u32;
+    let mut rows = Sha256::new();
+    let mut count = 0;
+    let options: &[&[u32]] = &[
+        &[20, 5],
+        &[20, 7],
+        &[20, 5, 9],
+        &[20, 7, 17],
+        &[20, 7, 37],
+        &[20, 5, 7, 9],
+        &[20, 5, 7, 22, 9],
+        &[22, 7, 9],
+    ];
+    for (first, prefix) in options.iter().enumerate() {
+        for second in 0..=options.len() {
+            let mut words = prefix.to_vec();
+            words.push(end);
+            if let Some(suffix) = options.get(second) {
+                words.extend_from_slice(suffix);
+                words.push(end);
+            }
+            count += tight(
+                &c,
+                &m,
+                &words,
+                &format!("shape {first} {second}"),
+                &[0, 1, 2, 4],
+                &mut rows,
+            );
+        }
+    }
+    assert_eq!(count, 1152);
+    frozen(
+        rows,
+        "f4e2c3cc8d014d440af3e8c7d216a451044903174bb33e92b7fea63271e03129",
+    );
+}

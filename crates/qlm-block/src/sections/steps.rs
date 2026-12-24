@@ -90,6 +90,7 @@ pub struct StepSection {
 /// consume it. Check both the wire representation and in-memory orders.
 pub(crate) fn bindings<'a, T: PartialEq + 'a>(
     steps: impl Iterator<Item = (&'a str, &'a str, &'a [(T, String)])> + Clone,
+    same_input: impl Fn(usize, &T, &str) -> bool,
 ) -> std::result::Result<std::collections::BTreeMap<&'a str, &'a T>, String> {
     let mut aliases = std::collections::BTreeMap::new();
     for (_, _, reads) in steps.clone() {
@@ -106,11 +107,18 @@ pub(crate) fn bindings<'a, T: PartialEq + 'a>(
             }
         }
     }
-    for (from, to, _) in steps {
-        for row in [from, to] {
-            if aliases.contains_key(row) {
-                return Err(format!("retained input shadows chain row {row:?}"));
-            }
+    // A retained row can name an immediate input of an earlier unit
+    // only when both names identify that very producer. Never allow a
+    // second output under this name, or a shadow in the consuming unit.
+    for (i, (from, to, _)) in steps.enumerate() {
+        if aliases.contains_key(to) {
+            return Err(format!("retained input shadows chain row {to:?}"));
+        }
+        if aliases
+            .get(from)
+            .is_some_and(|source| !same_input(i, source, from))
+        {
+            return Err(format!("retained input shadows chain row {from:?}"));
         }
     }
     Ok(aliases)

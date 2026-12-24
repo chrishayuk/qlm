@@ -1373,7 +1373,7 @@ fn assert_settled_eligibility(fresh: bool) {
     assert_eq!(measure(&g, false), Ok(None));
     let mut polls = 0;
     let mut good = g.clone();
-    verify_writes(&mut good, &written, &mut |_, _| {
+    verify_writes(&mut good, &written, &Default::default(), &mut |_, _| {
         polls += 1;
         Ok(())
     })
@@ -1383,7 +1383,7 @@ fn assert_settled_eligibility(fresh: bool) {
         let mut calls = 0;
         let mut trial = g.clone();
         assert_eq!(
-            verify_writes(&mut trial, &written, &mut |_, _| {
+            verify_writes(&mut trial, &written, &Default::default(), &mut |_, _| {
                 calls += 1;
                 if calls == cut {
                     Err(EligibilityError::Cancelled)
@@ -1445,3 +1445,230 @@ fn assert_settled_eligibility(fresh: bool) {
     assert_eq!(measure(&good, true), Ok(None));
     assert_eq!(measure(&g, false), Ok(None));
 }
+
+#[test]
+fn repeated_uses_in_a_write_list_pin_the_head_at_each_use() {
+    for fresh in [false, true] {
+        let (mut g, [m, a, b, ..]) = graph(12);
+        let mut writes = vec![];
+        let mention = if fresh {
+            writes.push(GraphWrite::Node {
+                kind: NodeKind::Quantity,
+                provenance: prov(),
+            });
+            Place::New(0)
+        } else {
+            apply_writes(
+                &mut g,
+                None,
+                &[set(m, &[(Place::Node(a), 1., IdentityReason::Said)])],
+            )
+            .unwrap();
+            Place::Node(m)
+        };
+        let prior = revision(&g, m).unwrap();
+        for i in 0..4 {
+            if i == 1 || i == 3 {
+                writes.push(GraphWrite::Identity {
+                    mention: mention.clone(),
+                    candidates: vec![(
+                        Place::Node(if i == 1 { b } else { a }),
+                        1.,
+                        IdentityReason::Said,
+                    )],
+                });
+            }
+            writes.push(GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: prov(),
+            });
+            writes.push(GraphWrite::Edge {
+                from: Place::New(usize::from(fresh) + i),
+                relation: DERIVED_FROM.into(),
+                to: mention.clone(),
+                weight: 1.,
+            });
+        }
+        let out = apply_writes(&mut g, None, &writes).unwrap();
+        let [(owner, first), (_, second)] = out.revisions[..] else {
+            panic!("missing revisions")
+        };
+        let consumers = &out.nodes[usize::from(fresh)..];
+        let mut expected = vec![];
+        if let Some(old) = prior {
+            expected.push((consumers[0].1, old));
+        }
+        expected.extend([
+            (consumers[1].1, first),
+            (consumers[2].1, first),
+            (consumers[3].1, second),
+        ]);
+        assert_eq!(out.pins, expected);
+        assert_eq!(
+            history(&g, owner).unwrap(),
+            [Some(second), Some(first), prior]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+        );
+        for (consumer, head) in expected {
+            assert_eq!(
+                crate::cycle::selection::is_eligible(&g, consumer).unwrap(),
+                head == second
+            );
+        }
+    }
+}
+
+// Start at the writer boundary. The post-write cancellation test above
+// exercises the complementary part inside the enclosing transaction.
+#[test]
+fn preflight_shares_head_validation_and_refuses_before_emission() {
+    use crate::cycle::{selection::EligibilityError, writes::apply_checked};
+    let (mut g, [m, old, new, ..]) = graph(20);
+    for dst in [old, new, old] {
+        apply_writes(
+            &mut g,
+            None,
+            &[set(m, &[(Place::Node(dst), 1., IdentityReason::Said)])],
+        )
+        .unwrap();
+    }
+    let mut list = Vec::new();
+    for i in 0..3 {
+        list.push(GraphWrite::Node {
+            kind: NodeKind::Event,
+            provenance: prov(),
+        });
+        list.push(GraphWrite::Edge {
+            from: Place::New(i),
+            relation: DERIVED_FROM.into(),
+            to: Place::Node(m),
+            weight: 1.,
+        });
+    }
+    let trial = |writes: &[GraphWrite], budget: u64, held: u64, cut: usize| {
+        let mut copy = g.clone();
+        let mut reads = 0;
+        let mut peak = 0;
+        let mut calls = 0;
+        let out = apply_checked(
+            &mut copy,
+            None,
+            writes,
+            &mut |n, h| {
+                calls += 1;
+                if calls == cut {
+                    return Err(EligibilityError::Cancelled);
+                }
+                if reads + n > budget || h > held {
+                    return Err(EligibilityError::Budget);
+                }
+                reads += n;
+                peak = peak.max(h);
+                Ok(())
+            },
+            None,
+        );
+        if let Ok(actual) = &out {
+            let mut expected = g.clone();
+            let written = apply_writes(&mut expected, None, writes).unwrap();
+            assert_eq!(actual, &written);
+            assert_eq!(copy.first_difference(&expected, &|_| false), None);
+        } else {
+            assert_eq!(copy.mutation_revision(), g.mutation_revision());
+            assert_eq!(copy.first_difference(&g, &|_| false), None);
+        }
+        (out, reads, peak, calls)
+    };
+    let (_, once, _, _) = trial(&list[..2], u64::MAX, u64::MAX, 0);
+    let (written, reads, held, calls) = trial(&list, u64::MAX, u64::MAX, 0);
+    assert_eq!(written.unwrap().pins.len(), 3);
+    assert_eq!(reads, once);
+    assert!(reads > 0 && held > 0);
+    assert!(trial(&list, reads, held, 0).0.is_ok());
+    for (r, h) in [(reads - 1, held), (reads, held - 1)] {
+        assert_eq!(
+            trial(&list, r, h, 0).0,
+            Err(WriteRefusal::Traversal(EligibilityError::Budget))
+        );
+    }
+    for cut in 1..=calls {
+        assert_eq!(
+            trial(&list, reads, held, cut).0,
+            Err(WriteRefusal::Traversal(EligibilityError::Cancelled))
+        );
+    }
+}
+
+#[test]
+fn a_leaf_only_needs_currency_after_a_directed_use() {
+    use crate::cycle::selection::{apply_verified, ineligibility, Eligibility};
+    let (mut g, [m, r, other, ..]) = graph(24);
+    let token = g.token_nodes()[0];
+    let version = g.types.id(crate::effects::state::names::VERSION_OF);
+    g.add_edge(other, version, r, 1.).unwrap();
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r), 1., IdentityReason::Said)])],
+    )
+    .unwrap();
+    let event = || GraphWrite::Node {
+        kind: NodeKind::Event,
+        provenance: prov(),
+    };
+    let mut list = vec![
+        event(),
+        event(),
+        GraphWrite::Edge {
+            from: Place::New(0),
+            relation: IDENTITY_USE.into(),
+            to: Place::Node(m),
+            weight: 1.,
+        },
+        GraphWrite::Edge {
+            from: Place::New(0),
+            relation: DERIVED_FROM.into(),
+            to: Place::New(1),
+            weight: 1.,
+        },
+    ];
+    let mut before = g.clone();
+    let out = apply_verified(&mut g, token, &list, &mut |_, _| Ok(())).unwrap();
+    let root = out.nodes[0].1;
+    let check = |g: &Graph, cached: bool, eligible: bool| {
+        let mut reads = 0;
+        let answer = Eligibility::new(g).checked(root, &mut |r, _| {
+            reads += r;
+            Ok(())
+        });
+        assert_eq!(answer, ineligibility(g, root));
+        assert_eq!(reads == 1, cached);
+        assert_eq!(answer.unwrap().is_none(), eligible);
+    };
+    check(&g, true, true);
+    let rel = g.types.id(DERIVED_FROM);
+    g.add_edge(out.nodes[1].1, rel, r, 1.).unwrap();
+    check(&g, false, false);
+    // The same use in the original list needs the full currency check.
+    list.push(GraphWrite::Edge {
+        from: Place::New(1),
+        relation: DERIVED_FROM.into(),
+        to: Place::Node(r),
+        weight: 1.,
+    });
+    apply_verified(&mut before, token, &list, &mut |_, _| Ok(())).unwrap();
+    check(&before, false, false);
+    before.remove_edges(other, version).unwrap();
+    check(&before, false, true);
+    let reject = before.types.id(crate::cycle::REJECTED);
+    before
+        .set_attr(r, reject, qlm_alu::Value::Bool(true))
+        .unwrap();
+    check(&before, false, false);
+}
+
+#[cfg(test)]
+#[path = "identity_settlement_tests.rs"]
+mod settlement;

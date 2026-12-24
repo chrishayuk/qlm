@@ -1,7 +1,8 @@
 //! One derived index per graph. A client can remember a successful
 //! validation only with its own private marker. Any relevant mutation
 //! of the inputs invalidates the group. No model decisions are stored.
-use super::{Graph, NodeId, TypeId};
+use super::{Edge, Graph, NodeId, TypeId};
+use std::collections::BTreeMap;
 use std::{any::TypeId as Kind, collections::BTreeSet};
 
 #[derive(Clone, Debug)]
@@ -9,7 +10,7 @@ pub(super) struct Validation {
     tag: Kind,
     prefix: usize,
     mapping: std::sync::Arc<()>,
-    roots: BTreeSet<NodeId>,
+    roots: BTreeMap<NodeId, Option<usize>>,
     inputs: BTreeSet<NodeId>,
     edges: &'static [&'static str],
     reverse: &'static str,
@@ -26,21 +27,30 @@ impl Validation {
 impl Graph {
     /// Install a group of positive proofs, valid only on this graph.
     /// Roots subscribe to outgoing edges. Inputs also subscribe to
-    /// attributes and the specified incoming relation, which must be
-    /// empty at admission. Retain at most two marks per resident node.
+    /// attributes and the specified incoming relation. The caller names
+    /// the subset whose currency requires no existing incoming edge.
+    /// Invalidate on future incoming edges to any input, including leaves.
+    /// One mark per root and input. A private rule may include one exact
+    /// functional edge on a root, proved during emission. Its relation
+    /// must be watched. It is usable only with that same rule.
     pub fn remember_checked<T: 'static>(
         &mut self,
         _tag: T,
-        roots: &BTreeSet<NodeId>,
+        roots: &BTreeMap<NodeId, Option<TypeId>>,
         inputs: &BTreeSet<NodeId>,
         edges: &'static [&'static str],
         reverse: &'static str,
+        current: &BTreeSet<NodeId>,
     ) {
         if !self.state.regions.is_empty()
             || roots.is_empty()
-            || roots.iter().chain(inputs).any(|&n| n >= self.len())
+            || roots.keys().chain(inputs).any(|&n| n >= self.len())
+            || !current.is_subset(inputs)
+            || roots.values().flatten().any(|&rel| {
+                usize::from(rel) >= self.types.len() || !edges.contains(&self.types.name(rel))
+            })
             || self.types.get(reverse).is_some_and(|ty| {
-                inputs
+                current
                     .iter()
                     .any(|&n| self.incoming_sources(n, ty).len() > 0)
             })
@@ -60,6 +70,10 @@ impl Graph {
         {
             self.state.validation = None;
         }
+        // Only this graph can supply an ordinal. Each request costs one
+        // typed index probe. Even a custom marker cannot manufacture a
+        // through edge, change its weight or hide duplicates.
+        let nodes = &self.nodes;
         let index = self.state.validation.get_or_insert_with(|| Validation {
             tag,
             prefix,
@@ -72,23 +86,35 @@ impl Graph {
         if index.tag == tag && index.edges == edges && index.reverse == reverse {
             index.prefix = prefix;
             index.mapping = mapping;
-            index.roots.extend(roots);
+            for (&n, &link) in roots {
+                let ordinal = link.and_then(|rel| {
+                    let row = &nodes[n].outgoing;
+                    let start = row.partition_point(|&(r, _)| r < rel);
+                    let end = row.partition_point(|&(r, _)| r <= rel);
+                    (end - start == 1).then(|| row[start].1)
+                });
+                index.roots.insert(n, ordinal);
+            }
             index.inputs.extend(inputs);
         }
     }
     /// A hit is meaningful only under the contract of the private marker.
     pub fn checked<T: 'static>(&self, _tag: T, n: NodeId) -> bool {
-        self.state
-            .validation
-            .as_ref()
-            .is_some_and(|v| v.tag == Kind::of::<T>() && v.same_types(self) && v.roots.contains(&n))
+        self.checked_link(_tag, n).is_some()
+    }
+    pub(crate) fn checked_link<T: 'static>(&self, _tag: T, n: NodeId) -> Option<Option<&Edge>> {
+        let v = self.state.validation.as_ref()?;
+        if v.tag != Kind::of::<T>() || !v.same_types(self) {
+            return None;
+        }
+        Some(v.roots.get(&n)?.map(|i| &self.nodes[n].edges[i]))
     }
     pub(super) fn changed_attr(&mut self, n: NodeId) {
         if self
             .state
             .validation
             .as_ref()
-            .is_some_and(|v| v.inputs.contains(&n) || v.roots.contains(&n))
+            .is_some_and(|v| v.inputs.contains(&n) || v.roots.contains_key(&n))
         {
             self.state.validation = None;
         }
@@ -97,8 +123,10 @@ impl Graph {
         if self.state.validation.as_ref().is_some_and(|v| {
             !v.same_types(self)
                 || usize::from(rel) >= self.types.len()
+                // Even an unrelated deletion can shift an ordinal.
+                || v.roots.get(&n).is_some_and(Option::is_some)
                 || (v.edges.contains(&self.types.name(rel))
-                    && (v.roots.contains(&n) || v.inputs.contains(&n)))
+                    && (v.roots.contains_key(&n) || v.inputs.contains(&n)))
                 || (self.types.name(rel) == v.reverse && v.inputs.contains(&dst))
         }) {
             self.state.validation = None;
@@ -135,8 +163,26 @@ fn a_proof_belongs_to_one_type_prefix_and_one_validation_rule() {
     alternate.id("read");
     assert_eq!(alternate.len(), g.types.len());
     g.add_edge(0, read, 1, 1.).unwrap();
-    let install =
-        |g: &mut Graph| g.remember_checked(Read, &[0].into(), &[1].into(), &["read"], "next");
+    assert!(g.types.get("next").is_none());
+    g.remember_checked(
+        Read,
+        &[(0, None)].into(),
+        &[1].into(),
+        &["read"],
+        "next",
+        &[2].into(),
+    );
+    assert!(!g.checked(Read, 0));
+    let install = |g: &mut Graph| {
+        g.remember_checked(
+            Read,
+            &[(0, None)].into(),
+            &[1].into(),
+            &["read"],
+            "next",
+            &[1].into(),
+        )
+    };
     install(&mut g);
     assert!(g.checked(Read, 0));
     assert!(!g.checked(Other, 0));

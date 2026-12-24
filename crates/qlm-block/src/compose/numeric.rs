@@ -142,6 +142,18 @@ impl EndPrior {
         }
     }
 
+    /// Check the denominator in the same addition order as select::rate.
+    /// The post count and prior can each be valid while their sum overflows.
+    pub(crate) fn check_total(self, post_n: f64) -> Result<(), String> {
+        let (a, b) = self.counts();
+        if post_n < 0. || !(post_n + a + b).is_finite() {
+            return Err(
+                "numeric_read: END requires nonnegative post_n and a finite post_n + a + b".into(),
+            );
+        }
+        Ok(())
+    }
+
     pub fn counts(self) -> (f64, f64) {
         (self.0, self.1)
     }

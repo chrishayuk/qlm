@@ -335,7 +335,28 @@ fn comparison_primitives() {
         cfg.declared(),
     );
     mem.commit(0, &[2], &cfg).unwrap();
-    let graph = mem.graph();
+    let graph = mem.graph().clone();
+    // The first holder supplies the answer. A later holder still has
+    // to be valid, even when none of its values would be selected.
+    mem.commit(1, &[4], &cfg).unwrap();
+    let mut two = mem.graph().clone();
+    let view = qlm_block::SlotView::of(&two);
+    assert_eq!(
+        cmp.status_in(&[0, 2, 1], &view).unwrap(),
+        Some(QuestionStatus::Match)
+    );
+    let late = view.referent(4).unwrap().unwrap();
+    let word = two.types.get(qlm_block::cycle::ENTITY_WORD).unwrap();
+    two.set_attr(late, word, Value::Bool(true)).unwrap();
+    let view = qlm_block::SlotView::of(&two);
+    assert_eq!(
+        cmp.status_in(&[0, 2], &view).unwrap(),
+        Some(QuestionStatus::Match)
+    );
+    assert_eq!(
+        cmp.status_in(&[0, 2, 1], &view),
+        Err(qlm_block::slots::SlotWriteError::NotEntity(late))
+    );
     let mem = qlm_block::SlotView::of(&graph);
     assert_eq!(
         cmp.status_in(&[0, 2], &mem).unwrap(),

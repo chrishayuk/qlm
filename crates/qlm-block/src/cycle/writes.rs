@@ -29,6 +29,7 @@
 //! on replay as it did when first applied (Tokens are never removed or reordered; a reconstruction preserves their
 //! logical identities).
 
+mod acyclic;
 use super::identity::{
     self, IdentityReason, IdentityRefusal, PendingRole, CANDIDATE_KINDS, DEPENDENCY,
     PENDING_SCOPE_KINDS,
@@ -132,6 +133,8 @@ pub enum GraphWrite {
 /// Why a list was refused (nothing was written).
 #[derive(Clone, Debug, PartialEq)]
 pub enum WriteRefusal {
+    /// The caller refused validation of a dependency before any write.
+    Traversal(super::selection::EligibilityError),
     /// Structural relations belong to the document token writer.
     ReservedSequence,
     /// Forms and their edges belong to the lexical writer.
@@ -170,6 +173,7 @@ impl std::fmt::Display for WriteRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             WriteRefusal::ProtectedRelation(name) => write!(f, "cannot clear protected relation {name}"),
+            WriteRefusal::Traversal(reason) => reason.fmt(f),
             WriteRefusal::ReservedSequence => write!(f,"reserved sequence relation"),
             WriteRefusal::ReservedLexical => write!(f, "reserved lexical write"),
             WriteRefusal::Budget(b) => write!(f, "graph writes refused: budget {b}"),
@@ -401,6 +405,16 @@ pub fn apply_operator_writes(
     token: Option<NodeId>,
     writes: &[GraphWrite],
 ) -> Result<AppliedWrites, WriteRefusal> {
+    apply_checked(g, token, writes, &mut |_, _| Ok(()), None)
+}
+
+pub(super) fn apply_checked(
+    g: &mut Graph,
+    token: Option<NodeId>,
+    writes: &[GraphWrite],
+    charge: &mut super::selection::Visit<'_>,
+    single: Option<&mut BTreeMap<NodeId, NodeId>>,
+) -> Result<AppliedWrites, WriteRefusal> {
     for write in writes {
         if let GraphWrite::Edge { relation, .. } | GraphWrite::RemoveEdges { relation, .. } = write
         {
@@ -419,7 +433,7 @@ pub fn apply_operator_writes(
             return Err(WriteRefusal::ReservedLexical);
         }
     }
-    apply_writes(g, token, writes)
+    apply_writes(g, token, writes, charge, single)
 }
 
 /// Only the token writer supplies these endpoints. No caller-provided relation names.
@@ -454,7 +468,7 @@ pub(crate) fn write_sequence(
             weight: 1.0,
         });
     }
-    apply_writes(g, Some(n), &writes)
+    apply_writes(g, Some(n), &writes, &mut |_, _| Ok(()), None)
 }
 
 /// Applies, as one list, what the engine's own writers plan for an occurrence beside its sequence: one list per
@@ -465,7 +479,7 @@ pub(crate) fn write_occurrence_lists(
     lists: &[Vec<GraphWrite>],
 ) -> Result<AppliedWrites, WriteRefusal> {
     let joined = join_scoped(lists.iter().map(Vec::as_slice))?;
-    apply_writes(g, None, &joined)
+    apply_writes(g, None, &joined, &mut |_, _| Ok(()), None)
 }
 
 // A detach or reattachment changes only the label of one witness.
@@ -551,12 +565,52 @@ fn apply_writes(
     g: &mut Graph,
     token: Option<NodeId>,
     writes: &[GraphWrite],
+    charge: &mut super::selection::Visit<'_>,
+    mut single: Option<&mut BTreeMap<NodeId, NodeId>>,
 ) -> Result<AppliedWrites, WriteRefusal> {
     if writes.is_empty() {
         return Ok(AppliedWrites::default());
     }
-    let malformed = |e| WriteRefusal::Identity(IdentityRefusal::Malformed(e));
+    let refusal = |e| match e {
+        super::selection::EligibilityError::Identity(cause) => {
+            WriteRefusal::Identity(IdentityRefusal::Malformed(cause))
+        }
+        other => WriteRefusal::Traversal(other),
+    };
     let max_edges = g.scope_budgets().map_err(state)?.max_edges;
+    // One immutable preflight proof per existing dependency. Revision
+    // metadata and incoming version links are protected by writable().
+    // Only Identity changes a head, and emission advances it in list order.
+    let mut heads = BTreeMap::new();
+    let mut initial = |n| -> Result<Option<NodeId>, WriteRefusal> {
+        if let Some(head) = heads.get(&n) {
+            return Ok(*head);
+        }
+        let held =
+            (heads.len() as u64 + 1) * 3 + single.as_ref().map_or(0, |m| 2 * (m.len() as u64 + 1));
+        charge(1, held).map_err(refusal)?;
+        // A direct dependency on a revision is already pinned. Cache
+        // the classification too, including a miss on an Event.
+        let cost = identity::revision_cost(g, n);
+        if cost != 0 {
+            charge(cost, held).map_err(refusal)?;
+        }
+        let head = if cost != 0 && identity::is_revision(g, n) {
+            None
+        } else {
+            identity::observed_history(
+                g,
+                n,
+                &mut |reads, extra| charge(reads, held + extra),
+                single.as_deref_mut(),
+            )
+            .map_err(refusal)?
+            .first()
+            .copied()
+        };
+        heads.insert(n, head);
+        Ok(head)
+    };
     let earlier = |k: usize| -> Result<NodeId, WriteRefusal> {
         let t = token.ok_or(WriteRefusal::NoToken)?;
         let nodes = g.token_nodes();
@@ -575,9 +629,9 @@ fn apply_writes(
     let mut fresh_kinds: Vec<NodeKind> = Vec::new();
     // the identity revisions the list adds (one per identity write; never named by a place)
     let mut revisions = 0usize;
-    // dependency edges the list adds, and the (source, relation) pairs whose existing edges it clears
+    // dependency edges the list adds, and the mentions whose identity edges it replaces
     let mut planned: Vec<(Source, &str, Source)> = Vec::new();
-    let mut cleared: BTreeSet<(Source, String)> = BTreeSet::new();
+    let mut cleared: BTreeSet<Source> = BTreeSet::new();
     // per node, whether the list leaves it identified, and the roles it leaves it waiting for
     let mut identified: BTreeMap<Source, bool> = BTreeMap::new();
     let mut waiting: BTreeMap<(Source, PendingRole), bool> = BTreeMap::new();
@@ -616,7 +670,7 @@ fn apply_writes(
         Source::Fresh(_) => 0,
         Source::Old(n) => match relation {
             None => g.out_edges(n).len(),
-            Some(r) => (g.types.get(r)).map_or(0, |t| g.edges(n, t).len()),
+            Some(r) => (g.types.get(r)).map_or(0, |t| g.relation_edges(n, t).len()),
         },
     };
     for w in writes {
@@ -676,9 +730,7 @@ fn apply_writes(
                 // depending on an identified mention depends on what it is now: the edge pins its current revision
                 if relation == DERIVED_FROM || relation == identity::IDENTITY_USE {
                     let identified_now = match dst {
-                        Source::Old(n) if !identity::is_revision(g, n) => {
-                            identity::revision(g, n).map_err(malformed)?.is_some()
-                        }
+                        Source::Old(n) => initial(n)?.is_some(),
                         _ => false,
                     };
                     let identified_now = *identified.entry(dst).or_insert(identified_now);
@@ -744,7 +796,7 @@ fn apply_writes(
                 }
                 let src = writable(fresh, mention)?;
                 if let Source::Old(n) = src {
-                    identity::revision(g, n).map_err(malformed)?;
+                    initial(n)?;
                 }
                 let mut set: BTreeSet<Source> = BTreeSet::new();
                 for (c, w, _) in candidates {
@@ -791,7 +843,7 @@ fn apply_writes(
                 identified.insert(src, true);
                 // the set replaces the mention's identity, the graph's and any the list planned before
                 planned.retain(|e| (e.0, e.1) != (src, IDENTITY));
-                cleared.insert((src, IDENTITY.to_string()));
+                cleared.insert(src);
                 planned.extend(set.into_iter().map(|d| (src, IDENTITY, d)));
             }
             GraphWrite::Pending { at, scope, role } => {
@@ -826,18 +878,10 @@ fn apply_writes(
             }
         }
     }
-    // a node never depends on itself, through the graph's dependency edges the list keeps and those it adds
-    let kept = |s: Source| -> Vec<Source> {
-        let Source::Old(n) = s else { return Vec::new() };
-        (DEPENDENCY.iter())
-            .filter(|r| !cleared.contains(&(s, r.to_string())))
-            .filter_map(|r| g.types.get(r))
-            .flat_map(|t| g.edges(n, t))
-            .map(|e| Source::Old(e.dst))
-            .collect()
-    };
-    let planned: Vec<(Source, Source)> = planned.into_iter().map(|(a, _, b)| (a, b)).collect();
-    if identity::closes_cycle(&planned, kept) {
+    let retained = 3 * heads.len() as u64 + single.as_ref().map_or(0, |m| 2 * m.len() as u64);
+    let cycle = acyclic::closes_cycle(g, &planned, &cleared, &mut |n, h| charge(n, retained + h))
+        .map_err(refusal)?;
+    if cycle {
         return Err(WriteRefusal::Cycle);
     }
     let mut room: Vec<(NodeId, usize)> = touched.into_iter().map(|n| (n, 0)).collect();
@@ -847,6 +891,20 @@ fn apply_writes(
             Source::Fresh(_) if peak > max_edges => return Err(WriteRefusal::Budget("max_edges")),
             Source::Fresh(_) => {}
         }
+    }
+    // Fresh mentions enter the same map only during emission. Reserve
+    // before mutating even when no old source needed a history check.
+    let new_heads = identified
+        .iter()
+        .filter(|(s, yes)| matches!(s, Source::Fresh(_)) && **yes)
+        .count();
+    if new_heads > 0 {
+        charge(
+            0,
+            3 * (heads.len() as u64 + new_heads as u64)
+                + single.as_ref().map_or(0, |m| 2 * m.len() as u64),
+        )
+        .map_err(refusal)?;
     }
     g.room_for(fresh + revisions, &room).map_err(state)?;
     g.room_for_dense(dense).map_err(state)?;
@@ -908,10 +966,16 @@ fn apply_writes(
                 g.add_edge(src, r, dst, *weight).map_err(state)?;
                 out.edges.push((src, relation.clone(), dst, *weight));
                 if relation == DERIVED_FROM || relation == identity::IDENTITY_USE {
-                    if identity::is_revision(g, dst) {
-                        continue;
-                    }
-                    if let Some(rev) = identity::revision(g, dst).map_err(malformed)? {
+                    // A fresh endpoint starts unidentified. Every old
+                    // non-revision endpoint was checked before the first write.
+                    if let Some(&Some(rev)) = heads.get(&dst) {
+                        // Only an Event can acquire revision-shaped metadata
+                        // elsewhere in this list. Preserve that distinction.
+                        if g.kind(dst) == Some(identity::REVISION_KIND)
+                            && identity::is_revision(g, dst)
+                        {
+                            continue;
+                        }
                         let pin = g.types.id(DERIVED_FROM);
                         g.add_edge(src, pin, rev, 1.0).map_err(state)?;
                         out.pins.push((src, rev));
@@ -959,7 +1023,7 @@ fn apply_writes(
                 let rel = g.types.get(IDENTITY).expect("cycle declares identity");
                 // the set is a new revision of the mention's identity (C2): the previous revision keeps its set
                 // and is superseded; the mention's head edge moves to the new one
-                let previous = identity::revision(g, m).map_err(malformed)?;
+                let previous = heads.get(&m).copied().flatten();
                 let mode = match candidates
                     .iter()
                     .any(|c| c.2 == IdentityReason::Intervention)
@@ -996,6 +1060,7 @@ fn apply_writes(
                     }
                     .map_err(state)?;
                 }
+                heads.insert(m, Some(rev));
                 out.revisions.push((m, rev));
                 out.identities.push((m, set));
             }

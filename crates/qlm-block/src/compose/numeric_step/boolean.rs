@@ -53,10 +53,13 @@ impl NumericStep {
         }
         let mem = SlotView::of(g);
         let index = &self.kernel.config().base_words;
-        let q: Vec<u32> = (self.cfg.question.words(words).iter())
-            .filter_map(|w| index.get(w).copied())
-            .collect();
-        let status = (b.comparison.status_in(&q, &mem)).map_err(String::from)?;
+        let q = self
+            .cfg
+            .question
+            .words(words)
+            .iter()
+            .filter_map(|w| index.get(w).copied());
+        let status = (b.comparison.status_words(q, &mem)).map_err(String::from)?;
         Ok(status.and_then(|s| b.table.distribution(s)))
     }
 }

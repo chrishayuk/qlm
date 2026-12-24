@@ -665,6 +665,16 @@ impl Graph {
         self.reverse(n).visits(types)
     }
 
+    /// As incoming_visits, also returning the relation of each hit.
+    /// A reverse walk can then skip just the relations replaced by an edit.
+    pub fn incoming_typed_visits<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [Option<TypeId>; N],
+    ) -> impl ExactSizeIterator<Item = Option<(TypeId, NodeId)>> + '_ {
+        self.reverse(n).typed_visits(types)
+    }
+
     fn reverse(&self, n: NodeId) -> &crate::incoming::Incoming {
         static EMPTY: crate::incoming::Incoming = crate::incoming::Incoming::EMPTY;
         self.nodes.get(n).map_or(&EMPTY, |node| &node.incoming)

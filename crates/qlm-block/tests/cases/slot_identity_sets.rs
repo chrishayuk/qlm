@@ -1713,6 +1713,15 @@ fn immediate_and_resumed_bindings_pin_the_same_roles() {
     }
 }
 
+// The ninth observation in text() writes three supports for the same
+// witnessed value. All three preflight the same directed dependencies.
+// Pay the new Token and absent identity head once, the identified mention
+// (node, head, identity/owner, predecessor, reverse currency) once, and
+// the Event (node, revision classification, absent head) once. The
+// cycle check visits the Token's single incoming position. These are
+// writer costs in addition to the independent SlotStep traversal.
+const SUPPORT_WRITES: u64 = (1 + 1) + (1 + 1 + 2 + 1 + 1) + (1 + 1 + 1) + 1;
+
 #[test]
 fn direct_settlement_checks_the_same_allowance_even_without_prediction() {
     let m = model();
@@ -1782,7 +1791,7 @@ fn direct_settlement_checks_the_same_allowance_even_without_prediction() {
         assert!(nested > 0);
         assert_eq!(
             after.nodes_read_bound - before.nodes_read_bound,
-            expected_reads as u64 + nested
+            expected_reads as u64 + nested + SUPPORT_WRITES
         );
         assert_eq!(after.work, before.work);
         assert_eq!(after.applications, before.applications);
@@ -1872,7 +1881,12 @@ fn nested_slot_walk_rejects_one_short_and_interruptions_on_both_pushes() {
     assert!(needed > static_reads);
     reference.push_unscored(words[8]).unwrap();
     let done = reference.step_costs();
-    assert_eq!(done.nodes_read_bound - read.nodes_read_bound, needed);
+    assert_eq!(reference.last_writes().pins.len(), 6);
+    assert_eq!(reference.last_writes().revisions.len(), 1);
+    assert_eq!(
+        done.nodes_read_bound - read.nodes_read_bound,
+        needed + SUPPORT_WRITES
+    );
     let expected = reference.next_log_probs().unwrap();
     for scored in [false, true] {
         let run = |s: &mut Session, cancel: &dyn Fn() -> bool| {
@@ -1934,7 +1948,7 @@ fn nested_slot_walk_rejects_one_short_and_interruptions_on_both_pushes() {
             run(&mut s, &|| false).unwrap();
             assert_eq!(
                 s.step_costs().nodes_read_bound - costs.nodes_read_bound,
-                needed * (1 + u64::from(scored))
+                needed * (1 + u64::from(scored)) + SUPPORT_WRITES
             );
             s = s.with_allowance(orig);
             assert_eq!(s.next_log_probs().unwrap(), expected);

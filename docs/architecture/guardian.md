@@ -67,10 +67,15 @@ bounds and cancellation at each phase. A failed attempt must leave history,
 published state and the next retry intact. An ample run checks arithmetic
 only. Raising a limit or dropping a charge cannot clear a regression.
 
-For slot traversal run both [admission panels](../../crates/qlm-block/tests/cases/admission_matrix.rs)
+For slot traversal run all four [admission panels](../../crates/qlm-block/tests/cases/admission_matrix.rs)
 with `cargo test --release --locked -p qlm-block --test compose_sections admission_matrix`.
 Require 296 prefix admissions and 512 ordered layouts at the smallest tested
-limit, plus both larger controls. A missing or ignored panel fails Rust CI.
+limit, plus both larger controls. Also require 2,720 exact and one-spare
+token cases and 1,152 mixed shapes. A missing or ignored panel fails Rust CI.
+For changes to placed or retained rows, run the [copy and spelling
+fixture](../release/README.md#copy-with-spelling) against the archived
+digest as well as testing conflicting declarations. A refusal to load a
+previously supported declaration is a regression even if arrays match.
 
 ### Hidden computational dependencies
 
