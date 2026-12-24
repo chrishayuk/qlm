@@ -168,7 +168,7 @@ impl Role {
         start: usize,
         route: &Route,
     ) -> Vec<f64> {
-        self.project(&self.input_ref(f, seq, t, start, route))
+        self.project(&self.input_ref(f, t, route, |pos| node_token(seq, pos, start)))
     }
 
     /// The block's input u at position t (K role probabilities, before projection): the
@@ -182,30 +182,30 @@ impl Role {
         start: usize,
         route: &Route,
     ) -> Vec<f64> {
-        self.input_ref(f, seq, t, start, route).into_owned()
+        self.input_ref(f, t, route, |pos| node_token(seq, pos, start))
+            .into_owned()
     }
 
     /// [`Role::input`], borrowed where it is stored (the per-position path copies nothing).
-    fn input_ref<'a>(
+    pub(crate) fn input_ref<'a>(
         &'a self,
         f: &'a RoleFilter,
-        seq: &[usize],
         t: usize,
-        start: usize,
         route: &Route,
+        word: impl Fn(usize) -> usize,
     ) -> Cow<'a, [f64]> {
         let k = self.states();
         match self.kind {
             RoleKind::Occurrence => Cow::Borrowed(&f.post),
             RoleKind::Static => {
-                let cur = if t == 0 { start } else { seq[t - 1] };
+                let cur = word(crate::route::current_node(t));
                 Cow::Borrowed(&self.table()[cur * k..(cur + 1) * k])
             }
             RoleKind::Attended => {
                 let table = self.table();
                 let mut u = vec![0.0; k];
                 for s in route {
-                    let y = node_token(seq, s.node, start);
+                    let y = word(s.node);
                     for (o, &ty) in u.iter_mut().zip(&table[y * k..(y + 1) * k]) {
                         *o += s.weight * ty;
                     }

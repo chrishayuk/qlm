@@ -150,14 +150,16 @@ impl ReadGraph {
                             .map_err(|e| format!("fixed value: {e:?}"))?,
                     );
                 }
-                let prefix = session.tokens();
-                for sl in route {
-                    let tok = map[crate::route::node_token(&prefix, sl.node, m.start())] as u32;
-                    match acc.iter_mut().find(|(k, _)| *k == tok) {
-                        Some(e) => e.1 += sl.weight,
-                        None => acc.push((tok, sl.weight)),
+                session.with_reads(|prefix| {
+                    for sl in route {
+                        let tok = map[prefix.word(sl.node, m.start())] as u32;
+                        match acc.iter_mut().find(|(k, _)| *k == tok) {
+                            Some(e) => e.1 += sl.weight,
+                            None => acc.push((tok, sl.weight)),
+                        }
                     }
-                }
+                    cur.push(prefix.word(crate::route::current_node(t), m.start()) as u32);
+                });
                 acc.sort_by_key(|e| e.0);
                 for (k, a) in acc {
                     fwd_tok.push(k);
@@ -165,7 +167,6 @@ impl ReadGraph {
                 }
                 fwd_ptr.push(fwd_tok.len());
                 y.push(s[t] as u32);
-                cur.push(prefix.last().copied().unwrap_or_else(|| m.start()) as u32);
                 Ok(None)
             })?;
         }

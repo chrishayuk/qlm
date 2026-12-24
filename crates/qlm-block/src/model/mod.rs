@@ -102,8 +102,8 @@ impl Model {
     /// blocks read the position's route under `policy`. Empty rows without role blocks.
     pub fn role_features(&self, seq: &[usize], n: usize, policy: &Policy) -> Vec<Vec<f64>> {
         let mut out = Vec::with_capacity(n);
-        self.walk_prefix(seq, n, policy, false, |t, s, r| {
-            out.push(self.role_columns(&s.filters(), &s.tokens(), t, r));
+        self.walk_prefix(seq, n, policy, false, |_, s, r| {
+            out.push(s.with_reads(|reads| self.role_columns(&s.filters(), reads, r)));
             Ok(None)
         })
         .expect("invalid role feature request");
@@ -115,14 +115,16 @@ impl Model {
     pub fn role_inputs(&self, seq: &[usize], n: usize, policy: &Policy) -> Vec<Vec<Vec<f64>>> {
         let mut out = Vec::with_capacity(n);
         self.walk_prefix(seq, n, policy, false, |t, s, r| {
-            let tokens = s.tokens();
-            out.push(
+            out.push(s.with_reads(|reads| {
                 self.roles
                     .iter()
                     .zip(s.filters().iter())
-                    .map(|(role, f)| role.input(f, &tokens, t, self.start(), r))
-                    .collect(),
-            );
+                    .map(|(role, f)| {
+                        role.input_ref(f, t, r, |pos| reads.word(pos, self.start()))
+                            .into_owned()
+                    })
+                    .collect()
+            }));
             Ok(None)
         })
         .expect("invalid role input request");
@@ -151,13 +153,14 @@ impl Model {
     pub(crate) fn role_columns(
         &self,
         fs: &[RoleFilter],
-        seq: &[usize],
-        t: usize,
+        reads: crate::token_graph::Reads<'_>,
         route: &Route,
     ) -> Vec<f64> {
         let mut g = Vec::with_capacity(self.role_width());
         for (r, f) in self.roles.iter().zip(fs) {
-            g.extend(r.feature(f, seq, t, self.start(), route));
+            g.extend(
+                r.project(&r.input_ref(f, reads.len(), route, |pos| reads.word(pos, self.start()))),
+            );
         }
         g
     }
@@ -338,17 +341,15 @@ impl Model {
     pub(crate) fn first_pass_at_from<F: crate::heads::FirstPassRows + ?Sized>(
         &self,
         reads: crate::token_graph::Reads<'_>,
-        seq: &[usize],
-        t: usize,
         route: &Route,
         rt: &[f64],
         x: &[f64],
         first: &F,
     ) -> Vec<f64> {
         if self.second_pass() {
-            first.row(t).to_vec()
+            first.row(reads.len()).to_vec()
         } else {
-            self.first_pass_state(reads, seq, route, &x[2 * self.d()..], rt)
+            self.first_pass_state(reads, route, &x[2 * self.d()..], rt)
         }
     }
 
