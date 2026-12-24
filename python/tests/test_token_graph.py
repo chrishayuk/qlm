@@ -1,16 +1,32 @@
-"""Token prediction over the working graph, from Python: the read-path switch of `BlockModel.session` and
-`BlockModel.story_session`. On the published checkpoints (bc, fr; cached in $QLM_HOME, opened offline) the graph
-path's routes, logits and greedy generation equal the array path's exactly; the switch's arguments are explicit
-and checked; a full token graph refuses a token and changes nothing.
+"""Bounded Token graph reads against the pre-migration array implementation.
 
     QLM_HOME=~/.cache/qlm QLM_OFFLINE=1 python python/tests/test_token_graph.py
 """
+import hashlib
+import json
 import sys
 
 import numpy as np
 import qlm
 
+# 5cd4f92d, macOS arm64. Each trace includes the raw logits, routes and
+# scored/unscored history. Each continuation includes every token and score.
+ARRAY_REFERENCE = {
+    "bc": (
+        "32ac7e6b53c6f3bbb8c84ab6d9a0c26b81848309589e36ad13ff3ff39128d99d",
+        "5e4a21791bb8147bd589c5ca4612b0e43be59842f70d5e6c6eae465a9bd50e5a",
+    ),
+    "fr": (
+        "da163e1993b0ba15526019d92af19545011ea5219aa764daa82ad198885317bc",
+        "567e67969f2875fdbd6fa69c4389a585c6b8aa6f334e043b95cd5d1757f02401",
+    ),
+}
 FAILS = []
+
+
+def digest(data):
+    payload = json.dumps(data, separators=(",", ":"), sort_keys=True, allow_nan=False)
+    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def check(ok, what):
@@ -55,17 +71,23 @@ def main():
         m = qlm.load(name, offline=True)
         eng = m.engine
         ids = [i for i in m.encode("the dog wanted to play with the cat , so the dog ran to the park .")]
-        a = trace(eng, ids)
+        expected_trace, expected_generation = ARRAY_REFERENCE[name]
         g = trace(eng, ids, read_path="graph", max_tokens=len(ids))
-        check(a == g, f"{name}: routes, logits and history equal on both read paths ({len(ids)} positions)")
-        s = eng.session(read_path="graph", max_tokens=len(ids))
-        check(s.read_path == "graph" and eng.session().read_path == "array", f"{name}: the read path is reported")
+        rows, history = g
+        actual = digest([[(row.hex(), route) for row, route in rows], history])
+        check(actual == expected_trace, f"{name}: routes, logits and history match frozen array trace")
+        check(g == trace(eng, ids, max_tokens=len(ids)), f"{name}: default cold replay")
+        s = eng.session(max_tokens=len(ids))
+        check(s.read_path == "graph" and s.graph_tokens == 0, f"{name}: graph from the start")
         prompt = m.encode("once upon a time")[:4]
-        ga = greedy(eng, prompt, 200, read_path="array")
         gg = greedy(eng, prompt, 200)
-        check(ga == gg, f"{name}: 200 greedy tokens identical on both paths (the story default is the graph)")
+        check(digest(gg) == expected_generation, f"{name}: 200 greedy tokens and scores match array reference")
+        check(gg == greedy(eng, prompt, 200, read_path="graph"), f"{name}: story cold replay")
+    raises(lambda: eng.session(), "the default session needs max_tokens")
     raises(lambda: eng.session(read_path="graph"), "the graph path needs max_tokens")
-    raises(lambda: eng.session(max_tokens=4), "max_tokens is only for the graph path")
+    raises(lambda: eng.session(read_path="array"), "a budget cannot be bypassed with array")
+    raises(lambda: eng.session(read_path="array", max_tokens=4), "the retired path is refused")
+    raises(lambda: eng.story_session(4, read_path="array"), "no story array path")
     raises(lambda: eng.session(read_path="tree", max_tokens=4), "an unknown read path is refused")
     s = eng.session(read_path="graph", max_tokens=2)
     s.push(5)

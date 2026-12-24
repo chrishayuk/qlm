@@ -637,7 +637,7 @@ fn a_broken_base_checkpoint_is_refused_never_a_panic() {
         let r = std::panic::catch_unwind(|| match Model::from_checkpoint(ck) {
             Err(e) => Some(e.to_string()),
             Ok(m) => {
-                let mut s = Session::new(&m, Policy::Threshold).unwrap();
+                let mut s = Session::new(&m, Policy::Threshold, 3).unwrap();
                 for t in [1, 2, 1] {
                     let p: f64 = s.next_log_probs().iter().map(|l| l.exp()).sum();
                     assert!((p - 1.0).abs() < 1e-9, "{what}: probabilities sum to {p}");

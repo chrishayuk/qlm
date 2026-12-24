@@ -21,7 +21,7 @@ fn model(softmax: bool, seed: u64) -> Model {
 }
 
 fn session_logp(m: &Model, prefix: &[usize]) -> Vec<f64> {
-    let mut s = Session::new(m, Policy::Threshold).unwrap();
+    let mut s = Session::new(m, Policy::Threshold, prefix.len()).unwrap();
     prefix.iter().for_each(|&t| s.push_unscored(t));
     s.next_log_probs()
 }

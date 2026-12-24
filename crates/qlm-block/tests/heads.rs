@@ -92,7 +92,7 @@ fn every_execution_path_agrees_bit_for_bit() {
             let full = m.run(&seq, &Policy::Threshold);
             let fast = m.execute(&seq, &Policy::Threshold, Mode::Fast);
             assert_eq!(full.logp, fast.logp);
-            let mut s = Session::new(&m, Policy::Threshold).unwrap();
+            let mut s = Session::new(&m, Policy::Threshold, seq.len()).unwrap();
             for (t, &y) in seq.iter().enumerate() {
                 if t % 3 == 1 {
                     s.push_unscored(y);
