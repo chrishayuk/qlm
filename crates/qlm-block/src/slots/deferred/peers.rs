@@ -37,6 +37,7 @@ pub(super) enum Role<'a> {
 
 pub(super) struct Scan<'g, 'a> {
     pub g: &'g Graph,
+    pub(super) decoded: &'a [Decoded],
     pub limits: crate::compose::StepLimits,
     pub costs: &'a mut crate::compose::StepCosts,
     pub cancel: &'a dyn Fn() -> bool,
@@ -100,6 +101,45 @@ impl<'g> Scan<'g, '_> {
         Ok(())
     }
 
+    // During this edit, request nodes receive only appended edges.
+    // A write to a peer invalidates its entry. A version retains its
+    // state_of even if its payload retires. Multi-holder history
+    // still needs the full walk when seeking an earlier holder.
+    pub(super) fn event(
+        &mut self,
+        n: NodeId,
+        at: Option<NodeId>,
+        found: &mut Option<NodeId>,
+    ) -> Result<(BindingRequest, Option<NodeId>), Error> {
+        if let Ok(i) = self.decoded.binary_search_by_key(&n, |d| d.request.node) {
+            self.pay(false, 0)?;
+            let d = &self.decoded[i];
+            let r = &d.request;
+            let earlier = at.is_some_and(|h| h != d.holder) && r.effects.len() > 1;
+            if !earlier && d.valid {
+                for _ in 0..r.fields() {
+                    self.pay(true, 0)?;
+                }
+                if at == Some(d.holder) {
+                    *found = r.effect;
+                }
+                return Ok((r.clone(), Some(d.holder)));
+            }
+        }
+        inspect(
+            self.g,
+            n,
+            |_| None,
+            |version, holder| {
+                if at == Some(holder) {
+                    *found = Some(version);
+                }
+            },
+            |keep| self.pay(keep, 0),
+        )?
+        .ok_or(Error::Incomplete)
+    }
+
     pub(super) fn same_observation(
         &mut self,
         b: &BindingRequest,
@@ -130,18 +170,7 @@ impl<'g> Scan<'g, '_> {
                 continue;
             }
             let mut at_holder = None;
-            let (peer, old) = inspect(
-                g,
-                n,
-                |_| None,
-                |version, at| {
-                    if at == holder {
-                        at_holder = Some(version);
-                    }
-                },
-                |keep| self.pay(keep, 0),
-            )?
-            .ok_or(Error::Incomplete)?;
+            let (peer, old) = self.event(n, Some(holder), &mut at_holder)?;
             if peer.class != b.class
                 || peer.end != b.end
                 || peer.tick != b.tick

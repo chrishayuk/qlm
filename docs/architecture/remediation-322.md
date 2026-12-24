@@ -1098,3 +1098,65 @@ atomically. Five sampled cancellation points per case gave 80 exact
 retries with replay. These counts measure the stated panel only. Neither
 elapsed work nor all physical traversals can be inferred from them.
 DB-74 and DB-75 remain open.
+
+### Relation-directed admission of shared-target edits
+
+Engine proposes closing DB-74 on the one-to-four-holder fixture. It
+does not change the allowance, occurrence identity or settlement rules.
+
+The graph keeps one reverse adjacency per destination, grouped by
+relation. Ordinals merge groups in the previous insertion order. Equal
+edges still occur twice. Moving one edge or relabelling it changes the
+corresponding reverse occurrence. The full incident walk still includes
+unrelated visits. A version check pays one lookup even for an empty
+relation, then each matching source and its relation validation. A
+binding reservation uses the indexed state count and still charges the
+entire version and value footprint.
+
+The identity walk checks the entire chain. Each validated adjacency
+proves that its predecessor has a successor of the same relation. Test
+the head and every predecessor of a rejected revision for other incoming
+successors. All 32 rejection patterns on five revisions are checked
+against the complete current-version scan. Foreign, malformed and
+branched histories must still refuse.
+
+Within one mention edit only, an already written request can carry its
+decoded fields and the holder of its last version across the identity
+write. It cannot carry eligibility, referent resolution, a current head
+or a proof of coverage. Invalidate every request touched by a settlement
+edge, including a different peer. Seeking an earlier holder in a
+multi-effect history reopens the graph. Compare the result, graph and
+revision with a fresh walk after a peer changes.
+
+| Holders | Previous restate / redirect | Indexed restate / redirect |
+|---:|---:|---:|
+| 1 | 698 / 828 | 360 / 441 |
+| 2 | 932 / 1,060 | 473 / 550 |
+| 3 | 968 / 1,098 | 496 / 573 |
+| 4 | 1,004 / 1,136 | 519 / 596 |
+| 8 | 1,148 / 1,288 | 611 / 688 |
+
+The composed fixture checks the actual 200-token allowance (602 reads),
+the exact minimum and one fewer, current and historical pins, the full
+earlier request at **each** duplicate position, replay, revision, log
+and work. All eight small cases fit. Both eight-holder controls refuse
+under the ordinary ceiling. The two-request cancellation test exercises
+the shorter walk at every cut (116, previously 247) and compares the
+retry to a fresh ordinary edit. The count here measures polling, not a
+change in the predicted distribution.
+
+The per-edit read ceiling is cumulative across preflight, repoint and
+wake. For R incident role links, F retained request fields and V unique
+version checks the preflight reserves R + F + 3V values, plus the
+current walk's scratch. F counts each decoded role, check, effect and
+withdrawal, plus five values per saved request for ID, class, tick, last
+holder and validity. The identity write and wake reserve the live IDs
+and saved records alongside their own scratch. Read and scratch ceilings
+are checked separately. These are bounds in logical values and charged
+visits. They do not count allocator bytes or every machine instruction.
+Ordinary slot prediction and settlement still require DB-75.
+
+The release occurrence_space one-position control against 5cd4f92d
+matched every occurrence checksum at 1,024, 4,096 and 16,384 tokens.
+At 16,384, process peak RSS in one macOS run increased from 28,655,616
+to 31,145,984 bytes. This is a storage tradeoff. No timing claim follows.
