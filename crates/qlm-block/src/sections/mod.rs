@@ -392,6 +392,10 @@ impl Sections {
             }
         }
         if let Some(n) = &self.numeric {
+            n.data
+                .end_prior
+                .check_total(n.config.post_n)
+                .map_err(Error::Format)?;
             for c in &n.config.derive.capabilities {
                 if self
                     .capabilities

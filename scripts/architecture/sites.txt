@@ -1,4 +1,4 @@
-decision qlm-block/src/compare.rs status max_by_key 1609d4727abf5ffd #1
+decision qlm-block/src/compare.rs compare_words max_by_key 1609d4727abf5ffd #1
 decision qlm-block/src/compose/numeric_step/rows.rs read_terms softmax 2fb7c30165c291e7 #1
 decision qlm-block/src/compose/trace.rs most_probable max_by 9ec9f8b9e0f84b77 #1
 decision qlm-block/src/explain.rs probs softmax 9e3bca2caabb89a3 #1

@@ -817,20 +817,20 @@ fn numeric_application_only_retains_requested_text() {
         .session_with(
             m.clone(),
             Policy::Threshold,
-            270,
+            540,
             Some(Box::new(Counting(Rc::new(Cell::new(0))))),
         )
         .unwrap();
     let value = application(false);
     let boolean = application(true);
     let empty = value.physical(&s.document().graph());
-    for _ in 0..256 {
+    for _ in 0..512 {
         s.push_unscored(id("and")).unwrap();
     }
     let row = s.next_log_probs().unwrap();
     let g = s.document().graph();
     let count = g.token_nodes().len();
-    assert_eq!(count, 256);
+    assert_eq!(count, 512);
     let order = g.token_sequence().unwrap();
     assert_eq!(
         g.fold_tokens(None, |tail, n| *tail = Some(n)).unwrap(),
@@ -839,7 +839,7 @@ fn numeric_application_only_retains_requested_text() {
     let direct = value.apply(&g, 0, 0, &row).unwrap();
     assert_eq!(direct.counted, value.physical(&g));
     assert_eq!(direct.counted.held, empty.held);
-    assert_eq!(direct.counted.nodes_read, 514);
+    assert_eq!(direct.counted.nodes_read, 1026);
     let text = boolean.apply(&g, 0, 0, &row).unwrap();
     assert_eq!(text.counted, boolean.physical(&g));
     let bytes = count * (size_of::<usize>() + size_of::<String>() + "and".len());
@@ -848,6 +848,23 @@ fn numeric_application_only_retains_requested_text() {
         empty.held + bytes.div_ceil(size_of::<f64>()) as u64
     );
     assert_eq!(bits(&text.row), bits(&direct.row));
+    drop(g);
+    // A mark makes all 512 known words comparison inputs. The question
+    // must borrow the stream, with no second projection of question IDs.
+    s.push_unscored(id("?")).unwrap();
+    let row = s.next_log_probs().unwrap();
+    let g = s.document().graph();
+    let marked = boolean.apply(&g, 0, 0, &row).unwrap();
+    assert_eq!(marked.counted, boolean.physical(&g));
+    let mark_bytes = size_of::<usize>() + size_of::<String>() + 1;
+    assert_eq!(
+        marked.counted.held,
+        empty.held + (bytes + mark_bytes).div_ceil(size_of::<f64>()) as u64
+    );
+    assert_eq!(
+        bits(&marked.row),
+        bits(&value.apply(&g, 0, 0, &row).unwrap().row)
+    );
     drop(g);
     let mut broken = s.document().graph_mut();
     let rel = broken.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();

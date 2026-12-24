@@ -45,14 +45,7 @@ impl BoundRead {
         cfg: &NumericReadConfig,
         data: NumericData,
     ) -> Result<Self, String> {
-        // Validate in the addition order of select::rate, including when a
-        // caller constructs a NumericStep directly without the config loader.
-        let (a, b) = data.end_prior.counts();
-        if cfg.post_n < 0. || !(cfg.post_n + a + b).is_finite() {
-            return Err(
-                "numeric_read: END requires nonnegative post_n and a finite post_n + a + b".into(),
-            );
-        }
+        data.end_prior.check_total(cfg.post_n)?;
         // Keep the historical gate parameters in the fingerprint only.
         let g = data.value_gate.params();
         let post_mu = if cfg.post_n > 0.0 {
