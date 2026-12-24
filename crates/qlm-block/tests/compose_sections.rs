@@ -902,7 +902,7 @@ fn graph_boolean_observation_is_required_even_when_no_answer_is_offered() {
         table: Arc::new(AnswerTable::new(Default::default(), 0.5).unwrap()),
     });
     let c = Composition::new(config(&m), d, m.v1()).unwrap();
-    for observation in [None, Some(-0.1), Some(1.1), Some(0.), Some(1.)] {
+    for observation in [None, Some(-0.1), Some(1.1), Some(0.), Some(0.375), Some(1.)] {
         let mut s = c
             .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
             .unwrap();
@@ -922,11 +922,39 @@ fn graph_boolean_observation_is_required_even_when_no_answer_is_offered() {
                 g.set_dense(token, boolean, &[w]).unwrap();
             }
         }
+        let before = s.document().graph().clone();
+        let costs = s.step_costs();
+        let transitions = s.transitions().count();
         let got = s.next_log_probs();
         if observation.is_some_and(|x| (0.0..=1.0).contains(&x)) {
             got.unwrap();
+            // A missing Boolean distribution must not erase a recorded weight.
+            let rows = s
+                .invoke_rows(
+                    &[11],
+                    &InvokeRowsConfig {
+                        top_k: 1,
+                        every: false,
+                        positions: RowPositions::All,
+                        classes: None,
+                        evidence: None,
+                    },
+                )
+                .unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(
+                rows[0].boolean.as_ref().map(|r| r.lam.to_bits()),
+                observation.map(f64::to_bits)
+            );
         } else {
             let reason = got.unwrap_err().to_string();
+            // The error must reach preflight, before any other read writes
+            // rows. A later error from the consumer is insufficient.
+            let after = s.document().graph();
+            assert_eq!(after.mutation_revision(), before.mutation_revision());
+            assert_eq!(after.first_difference(&before, &|_| false), None);
+            assert_eq!(s.step_costs(), costs);
+            assert_eq!(s.transitions().count(), transitions);
             assert!(reason.contains(NUMERIC_READ_BOOLEAN), "{reason}");
         }
     }

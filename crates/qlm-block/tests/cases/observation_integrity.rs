@@ -141,3 +141,44 @@ fn invocation_uses_the_recorded_key_even_when_the_text_suggests_another() {
         serde_json::json!([null, format!("c{}", id("4"))])
     );
 }
+
+/// The sign transfer is already in place. A valid intervention on the
+/// earlier observation must be visible in settlement, without rewriting
+/// the value or the supporting derivations of the observation.
+fn substituted_trace(field: &str, row: &[f64]) {
+    let mut control = signed_offer();
+    control.push(id("4")).unwrap();
+    let expected = control.traces().last().copied().unwrap();
+    let mut changed = signed_offer();
+    {
+        let mut g = changed.document().graph_mut();
+        let source = g.token_nodes()[8];
+        let ty = g.types.get(field).unwrap();
+        assert_ne!(g.dense(source, ty).unwrap(), row);
+        g.set_dense(source, ty, row).unwrap();
+    }
+    changed.push(id("4")).unwrap();
+    let actual = changed.traces().last().copied().unwrap();
+    assert_eq!(actual.position, expected.position);
+    assert_eq!(actual.value, "-4");
+    assert_eq!(actual.support, expected.support);
+    assert_eq!(actual.posterior, expected.posterior);
+    if field == NUMERIC_READ {
+        assert_eq!(actual.lam.to_bits(), row[0].to_bits());
+        assert_eq!(actual.key, expected.key);
+    } else {
+        assert_eq!(actual.lam.to_bits(), expected.lam.to_bits());
+        assert_eq!(actual.key, Some(vec![None, Some(format!("c{}", id("4")))]));
+        assert_ne!(actual.key, expected.key);
+    }
+}
+
+#[test]
+fn settlement_uses_the_substituted_pre_sign_weight() {
+    substituted_trace(NUMERIC_READ, &[0.375]);
+}
+
+#[test]
+fn settlement_uses_the_substituted_pre_sign_key() {
+    substituted_trace(NUMERIC_READ_KEY, &[-1., f64::from(id("4") + 1)]);
+}
