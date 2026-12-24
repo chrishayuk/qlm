@@ -509,11 +509,8 @@ impl PyBlockModel {
 
     /// An incremental session over one sentence (`qlm.Session`), under the threshold rule or a
     /// matched policy (explicit routes cover a whole sentence and cannot be used).
-    /// `read_path`: `"array"` addresses the attention over the token array (the parity
-    /// reference); `"graph"` writes every token as a Token node of a working graph holding at most
-    /// `max_tokens` tokens (required) and addresses the attention over those nodes. Both give the
-    /// same routes and logits.
-    #[pyo3(signature = (policy=None, read_path="array", max_tokens=None))]
+    /// The caller supplies `max_tokens` for the sentence's Token nodes.
+    #[pyo3(signature = (policy=None, read_path="graph", max_tokens=None))]
     fn session(
         &self,
         policy: Option<&Bound<'_, PyAny>>,
@@ -579,9 +576,8 @@ impl PyBlockModel {
 
     /// A story run one token at a time (`qlm.StorySession`), at most `max_tokens` tokens (END
     /// included), under the threshold rule or a matched policy. Without story memory each
-    /// sentence has the block's own distribution. `read_path`: `"graph"` (the default) addresses
-    /// the attention over Token nodes of the story's working graph (bounded by `max_tokens`);
-    /// `"array"` over the token array (the parity reference). Both give the same predictions.
+    /// sentence has the block's own distribution. Reads address the Token nodes
+    /// of the story's working graph under the caller's `max_tokens`.
     /// `admission` (default none: every reader sees every sentence) says which completed sentences
     /// the story read and the story memory see, by origin, as if the others were not in the story:
     /// `{"story_read": {"observed": "all", "statistical": 1}, "memory": {"observed": "all"}}` lets the
@@ -597,10 +593,7 @@ impl PyBlockModel {
         admission: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<crate::story::PyStorySession> {
         let pol = parse_policy(policy, self.inner.address.q1)?;
-        let path = match read_path {
-            "graph" => b::ReadPath::Graph { max_tokens },
-            other => crate::args::parse_read_path(other, None)?,
-        };
+        let path = crate::args::parse_read_path(read_path, Some(max_tokens))?;
         let admission = crate::story::admission(admission)?;
         crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path, admission)
     }

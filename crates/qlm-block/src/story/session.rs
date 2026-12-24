@@ -104,25 +104,24 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         Self::on_path(model, policy, limits, path)
     }
 
-    /// As [`StorySession::new`], addressing the attention on `path`: over token arrays, or over
-    /// a token graph of the whole story, whose `max_tokens` must cover `limits.max_tokens` (the
-    /// story refuses a token before its graph would).
+    /// The token budget must cover the entire story, including END.
     pub fn on_path(
         model: M,
         policy: Policy,
         limits: StoryLimits,
         path: ReadPath,
     ) -> Result<Self, String> {
-        if let ReadPath::Graph { max_tokens } = path {
-            if max_tokens < limits.max_tokens {
+        match path {
+            ReadPath::Graph { max_tokens } if max_tokens < limits.max_tokens => {
                 return Err(format!(
                     "a token graph of {max_tokens} tokens for a story of up to {}",
                     limits.max_tokens
                 ));
             }
+            _ => {}
         }
-        let tg = Self::token_graph(&model, path)?;
-        Self::with_graph(model, policy, limits, path, tg, false, None)
+        let sentence = Session::on_path(model.clone(), policy.clone(), path)?;
+        Self::with_graph(model, policy, limits, sentence, false, None)
     }
 
     /// As [`StorySession::new`], writing the story's Token and Sentence nodes and their rows into
@@ -136,11 +135,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         limits: StoryLimits,
         graph: qlm_wgraph::SharedGraph,
     ) -> Result<Self, String> {
-        let tg = TokenGraph::on(&model, graph, limits.max_tokens).map_err(|e| format!("{e:?}"))?;
-        let path = ReadPath::Graph {
-            max_tokens: limits.max_tokens,
-        };
-        Self::with_graph(model, policy, limits, path, Some(tg), true, None)
+        Self::on_graph_with(model, policy, limits, graph, None)
     }
 
     /// As [`StorySession::on_graph`], with a composition's exact memory for readout terms filtered by what it
@@ -153,22 +148,19 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
     ) -> Result<Self, String> {
         let tg = TokenGraph::on(&model, graph, limits.max_tokens).map_err(|e| format!("{e:?}"))?;
-        let path = ReadPath::Graph {
-            max_tokens: limits.max_tokens,
-        };
-        Self::with_graph(model, policy, limits, path, Some(tg), true, exact)
+        let sentence = Session::on_tokens(model.clone(), policy.clone(), tg)?;
+        Self::with_graph(model, policy, limits, sentence, true, exact)
     }
 
     fn with_graph(
         model: M,
         policy: Policy,
         limits: StoryLimits,
-        path: ReadPath,
-        tg: Option<TokenGraph>,
+        sentence: Session<M>,
         shared: bool,
         exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
     ) -> Result<Self, String> {
-        if model.readout_rows.is_some() && tg.is_none() {
+        if model.readout_rows.is_some() && sentence.token_graph().is_none() {
             return Err("readout terms over named rows read the story's Token nodes: they run on the token graph".into());
         }
         // a term filtered by exact memory's attestation reads a composition's exact memory: without one it is
@@ -191,9 +183,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let exact = exact.filter(|_| attests);
         let state = StoryState::new(model.end(), limits)
             .keeping(model.story_read.as_ref().map_or(0, |r| r.window()));
-        let sentence = Session::new(model.clone(), policy.clone())?
-            .in_story(model.story_context(state.recent()))
-            .with_token_graph(tg);
+        let path = sentence.read_path();
+        let sentence = sentence.in_story(model.story_context(state.recent()));
         let terms = terms_of(&model, &state);
         let decay = (model.readout_rows.as_ref())
             .filter(|r| r.has_decay())
@@ -220,15 +211,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             decay,
             exact,
         })
-    }
-
-    fn token_graph(model: &Model, path: ReadPath) -> Result<Option<TokenGraph>, String> {
-        match path {
-            ReadPath::Array => Ok(None),
-            ReadPath::Graph { max_tokens } => TokenGraph::new(model, max_tokens)
-                .map(Some)
-                .map_err(|e| format!("{e:?}")),
-        }
     }
 
     /// The same (empty) story whose readers see only the sentences `admission` admits. Every token
@@ -492,15 +474,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         out
     }
 
-    /// A session for the next sentence, reading the story's recent sentences (if the model has a
-    /// story read), on the token graph `tg` (graph path).
-    fn new_sentence(&self, tg: Option<TokenGraph>) -> Session<M> {
-        Session::new(self.model.clone(), self.policy.clone())
-            .expect("the policy was accepted at the start")
-            .in_story(self.story_context(tg.as_ref()))
-            .with_token_graph(tg)
-    }
-
     /// Whether `tok` would be accepted now, without changing anything: in range, within the
     /// story's limit, and with room in the token graph (a document graph's budgets, no open
     /// region). [`StorySession::push`] and [`StorySession::push_unscored`] refuse exactly when
@@ -566,22 +539,17 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             );
             return Ok(node);
         }
-        let mut tg = self.sentence.take_token_graph();
-        let node = tg.as_mut().map(|g| {
-            g.append(&self.model, tok)
-                .expect("within the story's limit")
-        });
-        self.record_origin(tg.as_ref(), origin);
+        let node = self.sentence.append_end(tok);
+        let tg = self.sentence.token_graph();
+        self.record_origin(tg, origin);
         let mode = self.mode.replace(Mode::Observed);
         let refold = match (&mut self.admitted, mode) {
-            (Some(a), Some(mode)) => a.close(mode, tg.as_ref()),
+            (Some(a), Some(mode)) => a.close(mode, tg),
             _ => true,
         };
-        if let Some(g) = &mut tg {
-            g.begin_sentence(&self.model)
-                .expect("within the story's limit");
-        }
-        self.sentence = self.new_sentence(tg);
+        self.sentence.begin_sentence();
+        let context = self.story_context(self.sentence.token_graph());
+        self.sentence.set_story_context(context);
         if refold {
             self.terms = terms_of(&self.model, self.memory_state());
         }
@@ -687,8 +655,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         if let Some(a) = &mut self.admitted {
             a.reset();
         }
-        let tg = Self::token_graph(&self.model, self.path).expect("accepted at the start");
-        self.sentence = self.new_sentence(tg);
+        let sentence = Session::on_path(self.model.clone(), self.policy.clone(), self.path)
+            .expect("accepted at the start");
+        let context = self.story_context(sentence.token_graph());
+        self.sentence = sentence.in_story(context);
         self.terms = terms_of(&self.model, self.memory_state());
         self.history.clear();
         Ok(())
