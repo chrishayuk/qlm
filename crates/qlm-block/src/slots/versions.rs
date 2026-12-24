@@ -300,7 +300,7 @@ fn same_relation<E>(
 }
 
 /// Whether `n` carries a `retired` attribute.
-fn is_retired(g: &Graph, n: NodeId) -> bool {
+pub(crate) fn is_retired(g: &Graph, n: NodeId) -> bool {
     (g.types.get(RETIRED)).is_some_and(|t| g.attr(n, t).is_some())
 }
 
@@ -571,13 +571,31 @@ impl SlotView<'_> {
         v: NodeId,
         visit: impl FnMut() -> Result<(), SlotWriteError>,
     ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
+        self.held_projected(v, None, visit)
+    }
+
+    pub(super) fn held_projected(
+        &self,
+        v: NodeId,
+        rows: Option<&qlm_wgraph::policies::NumberedRows<'_>>,
+        visit: impl FnMut() -> Result<(), SlotWriteError>,
+    ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
         if !slot_type(self.g, v) {
             return Err(SlotWriteError::Incomplete);
         }
         let [Target::One(_), nodes] = inspect(self.g, v, [STATE_OF, VALUE_OF], visit)? else {
             return Err(SlotWriteError::Incomplete);
         };
-        let revision = int(self.g, v, REVISION).ok_or(SlotWriteError::Clock)?;
+        let revision = match rows {
+            Some(rows) => rows
+                .clock(
+                    self.g,
+                    v,
+                    self.g.types.get(REVISION).ok_or(SlotWriteError::Clock)?,
+                )
+                .map_err(|_| SlotWriteError::Clock)?,
+            None => int(self.g, v, REVISION).ok_or(SlotWriteError::Clock)?,
+        };
         match value_from(self.g, v, nodes) {
             Ok(None) => Ok(None),
             Ok(Some(VersionValue::Node(t))) => Ok(Some((t, revision))),

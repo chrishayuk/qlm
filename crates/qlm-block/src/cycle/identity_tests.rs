@@ -1319,6 +1319,13 @@ fn indexed_history_and_choices_ignore_noise_but_refuse_an_unqualified_choice() {
 
 #[test]
 fn settled_eligibility_expires_on_relationship_and_state_edits() {
+    assert_settled_eligibility(false);
+}
+#[test]
+fn fresh_use_and_trigger_proof_matches_cold_eligibility_at_every_cut() {
+    assert_settled_eligibility(true);
+}
+fn assert_settled_eligibility(fresh: bool) {
     use crate::cycle::selection::{ineligibility, verify_writes, Eligibility, EligibilityError};
     let (mut g, [m, r, other, ..]) = graph(30);
     let rejected = g.types.id(crate::cycle::REJECTED);
@@ -1330,23 +1337,27 @@ fn settled_eligibility_expires_on_relationship_and_state_edits() {
         &[set(m, &[(Place::Node(r), 1., IdentityReason::Said)])],
     )
     .unwrap();
-    let written = apply_writes(
-        &mut g,
-        None,
-        &[
-            GraphWrite::Node {
-                kind: NodeKind::Event,
-                provenance: prov(),
-            },
-            GraphWrite::Edge {
-                from: Place::New(0),
-                relation: DERIVED_FROM.into(),
-                to: Place::Node(m),
-                weight: 1.,
-            },
-        ],
-    )
-    .unwrap();
+    let event = || GraphWrite::Node {
+        kind: NodeKind::Event,
+        provenance: prov(),
+    };
+    let mut list = vec![event()];
+    if fresh {
+        list.push(event());
+        list.push(GraphWrite::Edge {
+            from: Place::New(0),
+            relation: IDENTITY_USE.into(),
+            to: Place::Node(m),
+            weight: 1.,
+        });
+    }
+    list.push(GraphWrite::Edge {
+        from: Place::New(0),
+        relation: DERIVED_FROM.into(),
+        to: if fresh { Place::New(1) } else { Place::Node(m) },
+        weight: 1.,
+    });
+    let written = apply_writes(&mut g, None, &list).unwrap();
     let c = written.nodes[0].1;
     let revision = written.pins[0].1;
     let measure = |g: &Graph, hit: bool| {
@@ -1385,6 +1396,17 @@ fn settled_eligibility_expires_on_relationship_and_state_edits() {
         assert_eq!(measure(&trial, false), Ok(None));
     }
     assert_eq!(measure(&good, true), Ok(None));
+    if fresh {
+        let mut changed = good.clone();
+        changed
+            .set_attr(written.nodes[1].1, rejected, qlm_alu::Value::Bool(true))
+            .unwrap();
+        assert!(measure(&changed, false).unwrap().is_some());
+        let mut changed = good.clone();
+        let usage = changed.types.get(IDENTITY_USE).unwrap();
+        changed.remove_edges(c, usage).unwrap();
+        assert!(measure(&changed, false).unwrap().is_some());
+    }
     good.add_edge(other, marker, r, 1.).unwrap();
     assert_eq!(measure(&good, true), Ok(None));
     let mut changed = good.clone();
@@ -1398,7 +1420,7 @@ fn settled_eligibility_expires_on_relationship_and_state_edits() {
     let mut changed = good.clone();
     let use_rel = changed.types.get(DERIVED_FROM).unwrap();
     changed.remove_edges(c, use_rel).unwrap();
-    assert_eq!(measure(&changed, false), Ok(None));
+    assert_eq!(measure(&changed, false).unwrap().is_some(), fresh);
     let mut changed = good.clone();
     let identity = changed.types.get(IDENTITY).unwrap();
     changed.add_edge(revision, identity, other, 1.).unwrap();

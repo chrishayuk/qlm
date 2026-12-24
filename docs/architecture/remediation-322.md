@@ -1202,8 +1202,8 @@ chain may be reused. Whether that consumer actually named the revision
 must be checked separately. Invalidate temporary proofs on error.
 
 Select each numbered source row once, including empty rows. Reserve
-one source plus three values per outgoing edge for the class map and
-ordered ordinals. Retain only the source and winning ordinal per class.
+one source plus four values per outgoing edge for the class map and
+ordered projection. Retain the winning ordinal and edge reference per class.
 Walk takes that exact selection, refuses foreign and missing rows and
 still ranks each assignment's witnesses separately. It uses a typed
 slice for a single through relation. Rejected versions stay excluded
@@ -1274,7 +1274,7 @@ reads and 1,894 nested visits against a limit of 998. An unmetered
 walk had hidden the work. Retain the same production limits.
 
 The derived index belongs to the working graph. During settlement,
-run the ordinary eligibility check on newly allocated pinned Events
+verify eligibility on newly allocated pinned Events
 using the existing per-operator limits. This is additional work on
 writes, charged in StepCosts. Abort on exhaustion or cancellation.
 Reuse only a complete positive result. Keep the roots, all consulted
@@ -1289,8 +1289,9 @@ validation rules. Unrelated type additions preserve prior mappings.
 
 The immutable walk expands a prepared source once per assignment.
 Every witness still contributes in traversal order with the original
-floating point grouping. Inspect the head at each use. Consult the
-clock and destination once per expansion. Scratch includes the
+floating point grouping. Keep the exact head references from the paid
+scan and the clocks read during version inspection. The through edge
+still incurs a visit on expansion. Scratch includes the
 retained rows and temporary continuations. A caller lowering the
 step allowance must not prevent rollback of an earlier transition.
 Rust Committed records now carry that allowance. The pending edit
@@ -1301,3 +1302,53 @@ authoritative graph meets the same bounds without retained proofs.
 Verify invalidation, cold replay, cancellation, one-short refusal
 and the six historical documents under their original allowances.
 The index supplies no independent selection or retention policy.
+
+
+#### Admission regression in #352 through #358
+
+On the prefix sweep the pre-change graph admitted 296/296, #352
+admitted 108 and 59249f7e admitted 200. On the four-span sweep the
+latter admitted only 8/512 at limit 18. The first different holder
+predicted the failed settlement at word 8, 12 or 16. Larger limits
+hid all 504 refusals. The ordinary verifier re-read the just-written
+consumer edges, rediscovered each pin and rechecked the same trigger.
+After eliminating that work, repeated row expansion and clock reads
+still left eight layouts at 58 visits against 56. Scoring can borrow
+the original edges directly from the charged immutable projection.
+
+Apply and verify under one exclusive graph borrow. Every identity
+use of an identified mention emits its pin in the writer. On fresh
+Events, accept that pairing only if every use was pinned, every other
+source is a fresh unidentified Event and every pin has a single
+revision in its history. Verify current state and recursively inspect
+distinct sources, pins and candidates. Subscribe to owners, sources,
+pins and all inspected dependencies before reuse. Other shapes require
+the complete walk. An incoming version prevents installation.
+No caller limit, evidence weight or witness multiplicity changes.
+
+The [permanent panels](../../crates/qlm-block/tests/cases/admission_matrix.rs)
+require 296 scored and unscored admissions plus 256 four-span layouts
+in both modes at limits 18, 28 and 48. Compare exact output with
+limit 200 and check cold replay. On Apple Silicon the original
+79df591e response and layout digests additionally pin the controls.
+The layout digest includes every distribution, scored push and
+ordered candidate identity and weight. Keep DB-75 open for untested
+fan-out, scratch and dependent wake chains. No inventory deduction.
+
+Instrumenting the four-span sequence 7, 17, 27, 37 on an ample
+diagnostic run confirms that the final proof visits 3 typed edges
+instead of 24, requests 12 reverse slices instead of 24 and performs
+no historical chain reconstruction in place of six. The corresponding
+charge falls from 84 to 27. Typed slice lookups, scalar fields on a
+visited node and charged visits are separate measurements. This does
+not qualify the cost of constructing an edit log or the full writer.
+
+#### Numeric observations after #342
+
+The [consumer controls](../../crates/qlm-block/tests/cases/observation_integrity.rs)
+follow the original observation across a sign, corrupt its key or
+weight, verify atomic refusal and restore it before retrying. Separate
+controls check preflight before any preparation and substitute a valid
+recorded key without changing the words. Substituting zero, discarding
+the key, ignoring a failed preflight and reconstructing the row key
+from text each failed its corresponding test in an isolated export.

@@ -193,11 +193,14 @@ impl<'a> SlotView<'a> {
     fn live_value(
         &self,
         v: NodeId,
-        stale: Option<&mut std::collections::BTreeSet<NodeId>>,
+        projection: Option<(
+            &qlm_wgraph::policies::NumberedRows<'_>,
+            &mut std::collections::BTreeSet<NodeId>,
+        )>,
         eligibility: &mut Eligibility<'a>,
         charge: &mut Visit<'_>,
     ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
-        let held = self.held_charged(v, || {
+        let held = self.held_projected(v, projection.as_ref().map(|p| p.0), || {
             charge(1, eligibility.held()).map_err(SlotWriteError::Eligibility)
         })?;
         if held.is_some()
@@ -206,7 +209,7 @@ impl<'a> SlotView<'a> {
                 .map_err(SlotWriteError::Eligibility)?
                 .is_some()
         {
-            if let Some(skipped) = stale {
+            if let Some((_, skipped)) = projection {
                 skipped.insert(v);
             }
             return Ok(None);
@@ -294,67 +297,73 @@ impl<'a> SlotView<'a> {
         charge: &mut Visit<'_>,
     ) -> Result<(), SlotWriteError> {
         use std::collections::btree_map::Entry;
-        let mut followed = std::collections::BTreeSet::new();
-        let mut heads = |n: NodeId,
-                         mut visit: Option<&mut Vec<NodeId>>,
-                         pending: u64|
+        // A source may occur as both a start and an arrival, or be
+        // reached by several witnesses. Validate it once. Remember which
+        // starts still require an expansion separately from validation.
+        let mut followed = BTreeMap::<NodeId, Vec<NodeId>>::new();
+        let mut destinations = 0u64;
+        let mut heads = |followed: &mut BTreeMap<NodeId, Vec<NodeId>>,
+                         n: NodeId|
          -> Result<(), SlotWriteError> {
+            if followed.contains_key(&n) {
+                return Ok(());
+            }
+            let mut next = Vec::new();
             let saved = 2 * checked.targets.len() as u64
                 + checked.stale.len() as u64
                 + followed.len() as u64
+                + destinations
                 + 1;
             checked
                 .rows
                 .prepare(n, |reads, scratch| {
-                    charge(
-                        reads,
-                        saved + checked.eligibility.held() + pending + scratch,
-                    )
+                    charge(reads, saved + checked.eligibility.held() + scratch)
                 })
                 .map_err(SlotWriteError::Eligibility)?;
-            let first = followed.insert(n);
+
             let edges = checked
                 .rows
-                .selected(self.g, n)
+                .borrowed(self.g, n)
                 .map_err(|e| format!("slot projection: {e:?}"))?;
             for e in edges {
                 let stored = 2 * checked.targets.len() as u64
                     + checked.stale.len() as u64
                     + followed.len() as u64
-                    + 5 * checked.rows.held();
-                let queued = visit.as_ref().map_or(pending, |v| v.len() as u64);
-                // Check every head. The immutable walk reads the clock
-                // and target only on the first expansion per assignment.
-                charge(
-                    if first { 3 } else { 1 },
-                    stored + queued + checked.eligibility.held() + u64::from(visit.is_some()),
-                )
-                .map_err(SlotWriteError::Eligibility)?;
+                    + destinations
+                    + checked.rows.walk_scratch();
+                let queued = next.len() as u64 + 1;
+                // Only the through edge still needs a graph visit. The
+                // charged projection retains the exact head and clock.
+                charge(1, stored + queued + checked.eligibility.held() + 1)
+                    .map_err(SlotWriteError::Eligibility)?;
                 let target = match checked.targets.entry(e.dst) {
                     Entry::Occupied(entry) => *entry.get(),
                     Entry::Vacant(entry) => *entry.insert(
                         self.live_value(
                             e.dst,
-                            Some(&mut checked.stale),
+                            Some((&checked.rows, &mut checked.stale)),
                             &mut checked.eligibility,
-                            &mut |n, h| charge(n, h + stored + queued + 3),
+                            &mut |n, h| charge(n, h + stored + queued + 6),
                         )?
                         .map(|(node, _)| node),
                     ),
                 };
-                if let (Some(out), Some(node)) = (&mut visit, target) {
-                    out.push(node);
+                if let Some(node) = target {
+                    next.push(node);
                 }
             }
+            destinations += next.len() as u64;
+            followed.insert(n, next);
             Ok(())
         };
-        let mut values = Vec::new();
         for &s in starts {
-            heads(s, (cfg.rho > 0.).then_some(&mut values), 0)?;
-            for &v in &values {
-                heads(v, None, values.len() as u64)?;
+            heads(&mut followed, s)?;
+            if cfg.rho > 0. {
+                for i in 0..followed[&s].len() {
+                    let v = followed[&s][i];
+                    heads(&mut followed, v)?;
+                }
             }
-            values.clear();
         }
         Ok(())
     }
@@ -719,8 +728,9 @@ impl<'a> SlotView<'a> {
             };
             let excluded = scope.excluded(a);
             let walk = self.walk(&a.starts, &excluded, cfg, &types, &checked);
-            let (ranked, pins) = walk
-                .scores_with(self.g, Pins::default(), |pins, path| {
+            let (ranked, pins) = checked
+                .rows
+                .scores_with(&walk, Pins::default(), |pins, path| {
                     if let Some(word) = word {
                         if failure.is_none() && self.word(path.destination()) == Some(word) {
                             failure = pins

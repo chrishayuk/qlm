@@ -411,7 +411,9 @@ pub(crate) struct Eligibility<'g> {
     rows: u64,
 }
 mod verified;
-pub(crate) use verified::verify_writes;
+pub(crate) use verified::apply_verified;
+#[cfg(test)]
+pub(super) use verified::verify_writes;
 
 impl<'g> Eligibility<'g> {
     pub(crate) fn checked(

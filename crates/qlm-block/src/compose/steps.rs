@@ -868,10 +868,12 @@ mod write_tests;
 
 /// Writes settlements on Token node `token`: every settlement's rows (on the Token) and writes, in the settlements'
 /// order, as ONE list applied once by [`crate::cycle::apply_writes`], so a push's writes are all made or none is.
+/// A subsequent verification refusal aborts the enclosing push transaction.
 pub fn write(
     g: &mut Graph,
     token: NodeId,
     settlements: &[crate::cycle::Settlement],
+    charge: &mut crate::cycle::selection::Visit<'_>,
 ) -> Result<crate::cycle::AppliedWrites, String> {
     use crate::cycle::{GraphWrite, Place};
     // each settlement's list, rows first; its fresh-node references stay its own (`join_scoped`)
@@ -887,7 +889,7 @@ pub fn write(
         .collect();
     let list =
         crate::cycle::join_scoped(lists.iter().map(Vec::as_slice)).map_err(|e| e.to_string())?;
-    crate::cycle::apply_writes(g, Some(token), &list).map_err(|e| e.to_string())
+    crate::cycle::selection::apply_verified(g, token, &list, charge)
 }
 
 /// Declares a position row: a distribution (a type some step reads or writes: log-probabilities, which may be

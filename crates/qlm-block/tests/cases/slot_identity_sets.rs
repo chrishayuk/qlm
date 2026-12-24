@@ -1942,3 +1942,6 @@ fn nested_slot_walk_rejects_one_short_and_interruptions_on_both_pushes() {
         }
     }
 }
+
+#[path = "admission_matrix.rs"]
+mod admission_matrix;

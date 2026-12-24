@@ -268,17 +268,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     .token_nodes()
                     .last()
                     .ok_or("a pushed word has no Token node")?;
-                self.written = crate::compose::steps::write(&mut g, token, &settled)?;
                 let meter = crate::cycle::Traversal::new(limits, costs, cancel);
-                crate::cycle::selection::verify_writes(
+                self.written = crate::compose::steps::write(
                     &mut g,
-                    &self.written,
+                    token,
+                    &settled,
                     &mut meter.visitor(crate::cycle::Physical {
                         nodes_read: 0,
                         held: 0,
                     }),
-                )
-                .map_err(|e| e.to_string())?;
+                )?;
                 costs = meter.costs();
             }
             self.record_costs(costs);

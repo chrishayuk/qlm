@@ -1,13 +1,15 @@
 //! An immutable walk can validate and score a row without selecting it twice.
 use super::{numbered, BTreeMap, Graph, NodeId, StateError};
-use crate::Edge;
+use crate::{basics::TypeId, Edge};
+use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 
 pub struct NumberedRows<'g> {
     graph: &'g Graph,
     prefix: &'g str,
-    rows: BTreeMap<NodeId, Vec<usize>>,
+    rows: BTreeMap<NodeId, Vec<(usize, &'g Edge)>>,
     held: u64,
+    clocks: RefCell<BTreeMap<(NodeId, TypeId), u64>>,
 }
 impl std::fmt::Debug for NumberedRows<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -24,11 +26,28 @@ impl<'g> NumberedRows<'g> {
             prefix,
             rows: BTreeMap::new(),
             held: 0,
+            clocks: Default::default(),
         }
     }
-    /// Number of retained sources and edge ordinals.
+    /// Read a clock once for this immutable projection. Validation and
+    /// scoring use the same exact attribute of the same graph node.
+    pub fn clock(&self, g: &Graph, node: NodeId, attr: TypeId) -> Result<u64, StateError> {
+        if !std::ptr::eq(g, self.graph) {
+            return Err(StateError::Malformed("foreign walk graph"));
+        }
+        Ok(match self.clocks.borrow_mut().entry((node, attr)) {
+            Entry::Occupied(c) => *c.get(),
+            Entry::Vacant(c) => *c.insert(super::clock_of(g, node, attr)?),
+        })
+    }
+    /// Number of retained sources, edge ordinals, references and clock fields.
     pub fn held(&self) -> u64 {
-        self.held
+        self.held + 3 * self.clocks.borrow().len() as u64
+    }
+    /// Additional space for one scored row per source and four
+    /// logical values per hop for a functional through relation.
+    pub fn walk_scratch(&self) -> u64 {
+        self.held() + self.held * 2 - self.rows.len() as u64
     }
     /// Charge the complete scan (at least one read even on a miss) and
     /// temporary class map before construction. Never publish a partial row.
@@ -37,13 +56,14 @@ impl<'g> NumberedRows<'g> {
         n: NodeId,
         mut charge: impl FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<(), E> {
+        let held = self.held();
         match self.rows.entry(n) {
-            Entry::Occupied(_) => charge(1, self.held)?,
+            Entry::Occupied(_) => charge(1, held)?,
             Entry::Vacant(slot) => {
                 let width = self.graph.out_degree(n) as u64;
-                charge(width.max(1), self.held + 1 + 3 * width)?;
+                charge(width.max(1), held + 1 + 4 * width)?;
                 let row: Vec<_> = numbered(self.graph, n, self.prefix).into_values().collect();
-                self.held += 1 + row.len() as u64;
+                self.held += 1 + 2 * row.len() as u64;
                 slot.insert(row);
             }
         }
@@ -59,6 +79,12 @@ impl<'g> NumberedRows<'g> {
     where
         'b: 'a,
     {
+        let row = self.get(g, n)?;
+        let edges = g.out_edges(n);
+        Ok(row.iter().map(move |&(i, _)| &edges[i]))
+    }
+
+    fn get(&self, g: &Graph, n: NodeId) -> Result<&[(usize, &'g Edge)], StateError> {
         if n >= g.len() {
             return Err(StateError::NoNode(n));
         }
@@ -69,8 +95,29 @@ impl<'g> NumberedRows<'g> {
             .rows
             .get(&n)
             .ok_or(StateError::Malformed("unprepared walk source"))?;
-        let edges = g.out_edges(n);
-        Ok(row.iter().map(move |&i| &edges[i]))
+        Ok(row)
+    }
+    /// Reuse the exact references obtained in the charged scan. They
+    /// cannot outlive the graph borrowed when this projection was built.
+    pub fn borrowed(
+        &self,
+        g: &Graph,
+        n: NodeId,
+    ) -> Result<impl ExactSizeIterator<Item = &'g Edge> + '_, StateError> {
+        Ok(self.get(g, n)?.iter().map(|&(_, edge)| edge))
+    }
+    /// Score against this projection. The walk must name these very rows.
+    pub fn scores_with<T>(
+        &self,
+        walk: &super::Walk<'_>,
+        support: T,
+        observe: impl FnMut(&mut T, super::WalkPath<'g>) -> Result<(), StateError>,
+    ) -> Result<(super::Scores, T), StateError> {
+        if !matches!(walk.relations, super::Relations::Prepared(rows,_) if std::ptr::eq(rows,self))
+        {
+            return Err(StateError::Malformed("foreign walk projection"));
+        }
+        walk.score_rows(self.graph, Some(self), support, observe)
     }
 }
 
@@ -112,8 +159,8 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
         })
         .unwrap();
     }
-    assert_eq!(seen, [(4, 13), (1, 3), (1, 4)]);
-    assert_eq!(rows.held(), 4);
+    assert_eq!(seen, [(4, 17), (1, 5), (1, 6)]);
+    assert_eq!(rows.held(), 6);
     assert!(rows.selected(&g, 1).unwrap().next().is_none());
     assert_eq!(
         rows.selected(&g, 0)
@@ -128,6 +175,20 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
         select(&g, 0, read).unwrap(),
         select(&g, 0, Relations::NumberedExcept("q", &skip)).unwrap()
     );
+    assert!(rows.borrowed(&g.clone(), 0).is_err());
+    assert!(rows
+        .clock(&g.clone(), 0, g.types.get("q1").unwrap())
+        .is_err());
+    assert!(rows.clock(&g, 0, g.types.get("q1").unwrap()).is_err());
+    assert_eq!(rows.held(), 6);
+    assert_eq!(rows.walk_scratch(), 16);
+    for (a, b) in rows
+        .borrowed(&g, 0)
+        .unwrap()
+        .zip(rows.selected(&g, 0).unwrap())
+    {
+        assert!(std::ptr::eq(a, b));
+    }
     assert!(select(&g.clone(), 0, read).is_err());
     assert!(select(&g, 2, read).is_err());
     assert!(select(&g, usize::MAX, read).is_err());
