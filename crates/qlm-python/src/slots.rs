@@ -58,9 +58,11 @@ impl PySlotTables {
         }
         let inner = b::ReadTables {
             context,
-            n,
-            hit,
-            lam: lam.unwrap_or_default(),
+            gate: b::slots::Columns {
+                n,
+                hit,
+                lam: lam.unwrap_or_default(),
+            },
             a,
             b,
             classes: cl,

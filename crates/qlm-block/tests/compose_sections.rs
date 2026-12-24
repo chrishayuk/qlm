@@ -198,7 +198,7 @@ fn data(m: &Model) -> ComposeData {
                 carry: false,
                 consume: false,
             },
-            tables: Arc::new(tables(v1)),
+            tables: Arc::new(tables(v1).resolve().unwrap()),
         }),
         char_ngram: Some(Arc::new(
             CharNgram::count(&digits, 3, DIGITS.len() + 2).unwrap(),

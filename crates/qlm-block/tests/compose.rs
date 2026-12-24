@@ -713,13 +713,17 @@ fn the_composition_refuses_inconsistent_data() {
             carry: false,
             consume: false,
         },
-        tables: Arc::new(ReadTables {
-            context: 2,
-            a: 0.1,
-            b: 4.0,
-            n_classes: 1,
-            ..Default::default()
-        }),
+        tables: Arc::new(
+            ReadTables {
+                context: 2,
+                a: 0.1,
+                b: 4.0,
+                n_classes: 1,
+                ..Default::default()
+            }
+            .resolve()
+            .unwrap(),
+        ),
     });
     assert!(Composition::new(cfg.clone(), d, v1).is_err());
     let mut d = data.clone();
