@@ -33,7 +33,9 @@ The trace previously recomputed the word weight at settlement. On the test-only
 graph edit, changing the recorded observation to 0.625 left the trace at
 0.8901515151515151. Both address modes now report the observation. An offer
 without a valid weight or a required trace key is an error. A recorded zero is
-valid. A sign continuation carries the original offer. Before the first word
+valid. With a graph Boolean table, the observed Boolean weight is also
+required and must lie in [0, 1], even when no status has an answer.
+A sign continuation carries the original offer without a new graph weight. Before the first word
 there is no Token to carry a read.
 
 The architectural element is selection over a working Token and its Goal.
@@ -134,7 +136,9 @@ open tests. Guardian independently determines retirement.
 Run from the checkout root. Keep compiler, target, profile, numerical libraries
 and reduction order fixed. The captured reference used Apple Silicon and test
 optimisation level 1 for qlm-block and qlm-wgraph. The comparison script reads
-only the Rust test output.
+only the Rust test output. The macOS Rust workflow repeats the filtered
+comparison in release mode and checks the parser against malformed logs.
+A platform discrepancy requires investigation before changing any digest.
 
 ```sh
 perl -e 'alarm 1800; exec @ARGV' cargo \
@@ -230,3 +234,22 @@ an operator under its existing contract. It does not by itself identify
 all model payloads. For example, keep the checkpoint identity alongside
 it when comparing different sets of counts. The controls use supplied
 models and do not establish learned ordering.
+
+### Ordered reductions at the review boundary
+
+A literal log mode used to escape the probability guard without entering
+any other check. The syntax check now requires these live expressions,
+their enclosing functions and their multiplicity in addition to the
+single mass call. The removals-only site ledger does not change.
+
+| Caller | Reduction | Distinction to preserve |
+|---|---|---|
+| Evidence read | Running log score | Cleared outcomes, floor, running total and scaled base |
+| Mask evidence | Log score | An open empty mask normalises the parent |
+| Exact log interpolation | Log score | Two coefficients and the evidence recording hook |
+| Selected contribution | Log score | Empty or zero evidence leaves the parent alone |
+
+A second call, reassignment of a mode or movement to another function
+requires explicit review. A syntax check cannot prove that the input
+row came from the intended graph relationships. Keep the causal and
+replay controls. This change retires no mixture policy.

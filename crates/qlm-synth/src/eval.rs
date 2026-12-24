@@ -14,7 +14,7 @@
 
 use crate::cache::Calls;
 use qlm_alu::{AluOp, Value};
-use qlm_program::exec::{follow, ExecError, Work};
+use qlm_program::exec::{traverse_program, ExecError, Work};
 use qlm_program::graph::{Action, Call, Memory, Operation, ProgramGraph};
 use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
@@ -331,7 +331,7 @@ fn call_in(op: &Operation, args: &[i64], memory: &Mem, work: &mut Work) -> Optio
     };
     // Same control cells, action accounting and halt rule as exact
     // acceptance. Only the conservative machine-integer operations differ.
-    follow(
+    traverse_program(
         &op.graph,
         0,
         allowance,

@@ -44,7 +44,15 @@ impl NumericStep {
             return Ok(None);
         }
         if one(g, newest, NUMERIC_READ).is_some() || self.offer_goal(g, newest).is_some() {
-            super::settle::recorded_weight(g, newest)?;
+            recorded_weight(g, newest, NUMERIC_READ)?;
+            if self
+                .bound
+                .boolean
+                .as_ref()
+                .is_some_and(|b| b.words.is_none())
+            {
+                recorded_weight(g, newest, NUMERIC_READ_BOOLEAN)?;
+            }
             return Ok(None);
         }
         // the read is written on the document's Token nodes: not while the caller holds a region open

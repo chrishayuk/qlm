@@ -416,7 +416,7 @@ The public scorer hook in the earlier inventory was removed in 7493e987.
 | ID | Source or decision | Disposition and evidence required |
 |---|---|---|
 | 1 | CountedGate | Fine and coarse hit counts with backoff. Compare unseen keys and remove the unused minimum only with a format decision (DB-19). |
-| 2 | Slot lambda | Proposed retirement into B1.1 pending independent review. [One compiled primary rate](selection.md#counted-weights-and-the-slot-decision) replaces the runtime choice between fitted and counted weights. Check explicit zeros, missing conditions, sparse support and the additional slot index cost. |
+| 2 | Slot lambda | Open after independent review. [One compiled primary rate](selection.md#counted-weights-and-the-slot-decision) still resolves a slot-only fitted override at construction. Require one resolved weight per address in the section or a common fitted rule for both gates. Preserve explicit zeros, missing conditions and sparse support. Remove the duplicate slot index (DB-76). |
 | 3 | Exact mixture | Fixed log interpolation and probability gating have different units. Test floors and empty rows before deleting their separate policy dispatch. |
 | 4 | Copy threshold | Clipped evidence governs whether to copy. Keep threshold equality and unknown forms in the parity controls. |
 | 5 | Block route | Selects earlier nodes with residual mass for no read. Preserve positive-only top-k, ties and the plus-one denominator. |

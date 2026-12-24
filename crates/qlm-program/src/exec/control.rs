@@ -18,7 +18,7 @@ use std::cmp::Ordering;
 ///
 /// This primitive checks the traversed control path only. Use
 /// [`super::run`] to validate a graph and execute it on the exact machine.
-pub fn follow<M: ?Sized>(
+pub fn traverse_program<M: ?Sized>(
     graph: &ProgramGraph,
     mut used: u64,
     limit: u64,
@@ -86,7 +86,7 @@ mod tests {
     fn malformed_or_spent_paths_are_bounded_even_for_an_unchecked_caller() {
         let run = |g: &ProgramGraph, start, limit| {
             let mut count = 0;
-            let result = follow(
+            let result = traverse_program(
                 g,
                 start,
                 limit,
