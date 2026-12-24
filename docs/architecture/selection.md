@@ -111,3 +111,37 @@ still counts as a separate policy, keep the count at 13.
   contract; it moves into the shared scorer (S2.2e).
 - The read phase's own rows, mentions and candidate edges are written outside the write list (see
   `ComposedSession::last_writes`); routing them through it is a dated follow-up.
+
+## Counted capability selection and binding
+
+The graph capability address, invocation keys and operand binding now use
+one multinomial count update and one posterior calculation in
+[`select::FeatureCounts`](../../crates/qlm-block/src/select/features.rs).
+The class can be an offered capability ID, a dense class index or a slot.
+One record increments its class prior once. Every repeated feature contributes
+in order. A feature absent from the training vocabulary contributes nothing.
+An unseen class still gets the smoothing mass. A duplicated offer competes
+twice and retains its place in the caller's result.
+
+The working graph, feature extractors, family checks and program executor
+are unchanged. This is addressing by statistical counts. It adds no new
+learning rule, session state, capability dispatch or graph write. The sparse
+table keeps its integral counts and canonical checkpoint form. Dense rows
+keep floating-point increments. Feature names are now indexed by an ordered
+map for both representations. The dense feature index previously used a
+hash map. The sparse reader trades repeated feature lookups for repeated
+class-total lookups. Measure both costs before making performance claims.
+
+The full class prior divides by its smoothed total before taking logs.
+An offered subset takes logs of the smoothed counts directly. The common
+constant cancels mathematically. On the parent `afd6c836` on Apple
+Silicon, 204 of 400 paired scores differed at binary64 precision. The
+[regression test](../../crates/qlm-block/tests/feature_counts.rs) scans the
+original records to check both conventions bit for bit, including reordered
+offers, missing classes and repeated observations. An empty list of offers
+produces no scores. An entirely masked subset and an overflowing full
+prior retain their respective historical non-finite behaviour.
+
+This removes a duplicate estimator and scorer. B1.8 still chooses a
+capability. It does not establish execution or choose the answer for a
+comparison status (B1.9). No change to the strict inventory is requested.

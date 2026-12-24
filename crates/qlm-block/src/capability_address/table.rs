@@ -1,6 +1,7 @@
 //! The fitted table: counted P(capability | features), its scores, its JSON form and its content id.
 
 use super::features::{check_families, feature_in_families};
+use crate::select::FeatureCounts;
 use qlm_program::capability::Id;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -28,13 +29,7 @@ pub struct CapabilityRecord {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CapabilityAddress {
     families: Vec<String>,
-    smoothing: f64,
-    /// Records per capability.
-    prior: BTreeMap<Id, u64>,
-    /// feature → capability → count.
-    counts: BTreeMap<String, BTreeMap<Id, u64>>,
-    /// Σ of a capability's feature counts.
-    totals: BTreeMap<Id, u64>,
+    table: FeatureCounts<BTreeMap<Id, u64>>,
 }
 
 fn check_smoothing(s: f64) -> Result<(), String> {
@@ -60,22 +55,13 @@ pub fn fit_capability_address(
     }
     let mut t = CapabilityAddress {
         families,
-        smoothing,
-        prior: BTreeMap::new(),
-        counts: BTreeMap::new(),
-        totals: BTreeMap::new(),
+        table: FeatureCounts::new(smoothing, BTreeMap::new()),
     };
     for r in records {
         if let Some(f) = (r.features.iter()).find(|f| !feature_in_families(f, &t.families)) {
             return Err(format!("feature {f:?} is not from the table's families"));
         }
-        *t.prior.entry(r.capability).or_default() += 1;
-        for f in &r.features {
-            *(t.counts.entry(f.clone()).or_default())
-                .entry(r.capability)
-                .or_default() += 1;
-            *t.totals.entry(r.capability).or_default() += 1;
-        }
+        t.table.observe(r.capability, &r.features);
     }
     Ok(t)
 }
@@ -87,45 +73,29 @@ impl CapabilityAddress {
     }
 
     pub fn smoothing(&self) -> f64 {
-        self.smoothing
+        self.table.smoothing
     }
 
     /// The capabilities with records, in id order, with their record counts.
     pub fn capabilities(&self) -> impl Iterator<Item = (Id, u64)> + '_ {
-        self.prior.iter().map(|(&id, &n)| (id, n))
+        self.table.prior.iter().map(|(&id, &n)| (id, n))
     }
 
     /// Records counted.
     pub fn records(&self) -> u64 {
-        self.prior.values().sum()
+        self.table.prior.values().sum()
     }
 
     /// The feature vocabulary's size.
     pub fn vocabulary(&self) -> usize {
-        self.counts.len()
+        self.table.counts.len()
     }
 
     /// The log-probabilities of `candidates` given `features`, normalised over the candidates (empty for none). A
     /// candidate given twice scores twice the same; the caller's list order is kept.
     pub fn log_scores(&self, features: &[String], candidates: &[Id]) -> Vec<f64> {
-        let a = self.smoothing;
-        let v = self.counts.len() as f64;
-        let mut s: Vec<f64> = (candidates.iter())
-            .map(|c| {
-                let n = self.prior.get(c).copied().unwrap_or(0) as f64;
-                let total = self.totals.get(c).copied().unwrap_or(0) as f64;
-                let mut x = (n + a).ln();
-                for f in features {
-                    if let Some(row) = self.counts.get(f) {
-                        let k = row.get(c).copied().unwrap_or(0) as f64;
-                        x += ((k + a) / (total + a * v)).ln();
-                    }
-                }
-                x
-            })
-            .collect();
-        crate::cycle::normalise(&mut s);
-        s
+        self.table
+            .posterior(features, candidates.iter().copied(), None)
     }
 
     /// The table's JSON form: [`CapabilityAddress::canonical`] with `"id"`, its content id ([`Self::from_json`]
@@ -145,15 +115,15 @@ impl CapabilityAddress {
                 .map(|(id, &n)| (id.to_string(), json!(n)))
                 .collect()
         };
-        let counts: serde_json::Map<String, Value> = (self.counts.iter())
+        let counts: serde_json::Map<String, Value> = (self.table.counts.iter())
             .map(|(f, m)| (f.clone(), Value::Object(ids(m))))
             .collect();
         json!({
             "version": 1,
             "semantics": SEMANTICS,
             "families": self.families,
-            "smoothing": format!("{:?}", self.smoothing),
-            "capabilities": Value::Object(ids(&self.prior)),
+            "smoothing": format!("{:?}", self.table.smoothing),
+            "capabilities": Value::Object(ids(&self.table.prior)),
             "counts": Value::Object(counts),
         })
     }
@@ -244,10 +214,12 @@ impl CapabilityAddress {
         }
         let t = CapabilityAddress {
             families,
-            smoothing,
-            prior,
-            counts,
-            totals,
+            table: FeatureCounts {
+                smoothing,
+                prior,
+                counts,
+                totals,
+            },
         };
         match o.get("id") {
             None => return Err("no \"id\": the content id is required (it is checked)".into()),
