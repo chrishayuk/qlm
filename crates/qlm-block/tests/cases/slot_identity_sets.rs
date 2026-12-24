@@ -764,7 +764,10 @@ fn cancellation_at_every_wake_cut_preserves_both_pending_requests() {
     // The count is a work pin only. Independently compare the complete
     // committed graph to the ordinary uncancelled transaction.
     assert!(cut < 116);
-    assert_eq!(cut, 81);
+    // The prior sweep took 81 polls. Two immutable requests no longer
+    // repeat five trigger history visits. Each event head now adds
+    // three cancellation points before the corresponding effect.
+    assert_eq!(cut, 81 - 2 * (5 - 3));
     let (mut fresh, fresh_roles) = pending_pair();
     assert_eq!(fresh_roles, roles);
     for i in [0, 2, 1] {
@@ -1422,18 +1425,14 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let end = m.end() as u32;
-    // Keep the original ceilings. Each additional shadowed holder
-    // adds incident, event, peer and owner work without revalidating
-    // the unchanged target. The eight-holder redirect has 98 reads
-    // of headroom under the standard 200-token allowance.
+    // Keep every old admission, including the 575 ceiling. The late
+    // atomic refusal moves to one below the actual cost of the edit.
     for (n, prior) in [
         (1, [698, 828]),
         (2, [932, 1060]),
         (3, [968, 1098]),
         (4, [1004, 1136]),
         (8, [1148, 1288]),
-        // Keep the same generous control and exercise the previously
-        // expensive 575-read refusal below the exact 576-read case.
         (12, [1148, 1288]),
     ] {
         let prior_index = if n == 1 {
@@ -1556,10 +1555,22 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                 assert_eq!(s.replays_run(), replays);
                 assert!(work.writes.changes > 0);
                 assert!(work.writes.undo_values >= work.writes.changes);
-                // Directly metered in the parent. The failed arm stops
-                // before its last effect. No replay enters these figures.
-                let full = 40 + n as u64 + [72, 90][redirect];
-                assert_eq!(work.writer.nodes_read, full - if short { 18 } else { 0 });
+                // The original preflight walked the reverse fan-in and
+                // both owner histories per effect. Now the trigger uses
+                // six visits and the sink check one or four. Each event
+                // reads the node, relation and identity index before the
+                // effect reservation, including on a one-short refusal.
+                let parent = 40 + n as u64 + [72, 90][redirect];
+                let events = [4, 5][redirect] + u64::from(n > 1);
+                let writer = 6 + [4, 1][redirect] + 3 * events;
+                assert_eq!(work.writer.nodes_read, writer);
+                assert!(writer < parent - if short { 18 } else { 0 });
+                assert!(work.admitted_reads >= writer);
+                // #362 journal and retained-value peaks. Include the
+                // last failed attempt even though no costs commit.
+                let prior_peak = [183, 245][redirect] + n as u64 - if short { 27 } else { 0 };
+                assert!(work.writes.peak_values <= prior_peak,
+                    "{n} holders, redirect {redirect}, short {short}, measured {work:?}, parent {prior_peak}");
                 if short {
                     assert!(work.admitted_reads <= limit);
                     assert_eq!(work.writes.restored, work.writes.changes);
@@ -1603,7 +1614,13 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
             } else {
                 [298, 360].map(|base| base + 18 * n as u64)
             };
-            assert_eq!(paid, exact[redirect]);
+            // Reuse only the trigger history and the two validated
+            // owners. Each additional shadowed holder still pays
+            // the full 18 visits, including decoding its event.
+            let saved = if n == 1 { [10, 18] } else { [15, 23] };
+            assert_eq!(paid + saved[redirect], exact[redirect]);
+            assert_eq!(run(exact[redirect], false), paid);
+            assert_eq!(run(exact[redirect] - 1, false), paid);
             assert!(paid < prior_index[redirect] - 40);
             assert!(paid < before);
             assert!(paid <= 602);

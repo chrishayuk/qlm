@@ -122,14 +122,18 @@ supports. Experimental comparators provide stress cases only.
   unsupported visibility instead of silently widening it.
 * Record source tensor identity and layout, derived constants, arithmetic,
   packing, reduction order, fusion and row grouping where they influence
-  execution. Compare full outputs for a row alone, in a batch, and at
-  aligned and unaligned replay boundaries. Check an unchanged replacement
-  and paired interventions against uncached execution. Record the first
-  differing row and intermediate, even if the final choice agrees.
+  execution. Vary batch size, final-row demand and the alignment of the
+  resumed suffix. Compare each output coordinate and each historical use
+  with fresh uncached execution. Include unchanged replay, a no-op
+  substitution, relevant and irrelevant edits, pairs of edits and
+  restorations. Record the input layout, first differing operation, row
+  and intermediate value even if the final choice agrees.
 * A cache hit needs the same logical inputs and a compatible execution
-  contract. Vary one dependency at a time and verify exact reuse or a miss
-  followed by correct recomputation. Charge validation, invalidation,
-  reconstruction and any temporary copies. Keep distinct occurrences
+  contract. Identify the graph, committed revision and dependencies of
+  each owner. Vary one dependency at a time and verify exact reuse or a
+  miss followed by correct recomputation. Charge validation, invalidation,
+  reconstruction and any temporary copies. Measure peak storage for live
+  retained and temporary values together. Keep distinct occurrences
   independently editable after sharing.
 
 ### Measuring relationship dependence

@@ -19,7 +19,7 @@ pub(crate) fn repoint(
     limits: StepLimits,
     costs: &mut StepCosts,
     cancel: &dyn Fn() -> bool,
-    mut charge: impl FnMut(&mut StepCosts, u64) -> Result<(), MentionEditError>,
+    mut charge: impl FnMut(&mut StepCosts, u64, u64) -> Result<(), MentionEditError>,
 ) -> Result<GraphEdit, GraphEditError> {
     let refused = |e| {
         if matches!(e, crate::slots::SlotWriteError::Cancelled) {
@@ -41,7 +41,7 @@ pub(crate) fn repoint(
         g,
         mention,
         to,
-        &mut |held| charge(costs, held + requests.held()),
+        &mut |reads, held| charge(costs, reads, held),
         writer,
     )
     .map_err(Mention)?;
@@ -71,10 +71,17 @@ pub(super) struct Wake {
     pub(super) decoded: Vec<Decoded>,
     pub(super) held: u64,
 }
-pub(super) struct Decoded {
-    pub(super) request: BindingRequest,
-    pub(super) holder: NodeId,
-    pub(super) valid: bool,
+pub(super) enum Decoded {
+    Live(BindingRequest, NodeId),
+    Invalidated(NodeId),
+}
+impl Decoded {
+    pub(super) fn id(&self) -> NodeId {
+        match self {
+            Self::Live(r, _) => r.node,
+            Self::Invalidated(n) => *n,
+        }
+    }
 }
 impl Wake {
     pub(super) fn held(&self) -> u64 {
@@ -82,11 +89,7 @@ impl Wake {
     }
     pub(super) fn remember(&mut self, request: BindingRequest, holder: NodeId) {
         self.held += request.fields() + 5;
-        self.decoded.push(Decoded {
-            valid: true,
-            request,
-            holder,
-        });
+        self.decoded.push(Decoded::Live(request, holder));
     }
 }
 impl BindingRequest {
@@ -107,16 +110,69 @@ impl From<Vec<NodeId>> for Wake {
 // Request fields are append-only edges in this transaction. Invalidate
 // every touched source, including a peer taking over a departed head.
 // Never use the absence of a new value as evidence that a check was inert.
-pub(super) fn invalidate_sources(decoded: &mut [Decoded], writes: &[GraphWrite]) {
+// Drop the full record on first invalidation. Keep the id and tag so
+// a later peer still pays for the lookup and reads the graph afresh.
+pub(super) fn invalidate_sources(decoded: &mut [Decoded], writes: &[GraphWrite]) -> u64 {
+    let mut released = 0;
     for write in writes {
         if let GraphWrite::Edge {
             from: Place::Node(n),
             ..
         } = write
         {
-            if let Ok(i) = decoded.binary_search_by_key(n, |d| d.request.node) {
-                decoded[i].valid = false;
+            if let Ok(i) = decoded.binary_search_by_key(n, Decoded::id) {
+                if let Decoded::Live(r, _) = &decoded[i] {
+                    released += r.fields() + 5 - 2;
+                    decoded[i] = Decoded::Invalidated(*n);
+                }
             }
         }
     }
+    released
+}
+
+pub(super) fn effect_error(e: crate::cycle::WriteRefusal) -> Error {
+    if matches!(
+        e,
+        crate::cycle::WriteRefusal::Traversal(crate::cycle::selection::EligibilityError::Budget)
+    ) {
+        Error::Sequence(StateError::Budget("binding effect"))
+    } else {
+        Error::Write(e)
+    }
+}
+pub(super) fn preserves_chain(writes: &[GraphWrite], chain: &[NodeId], mention: NodeId) -> bool {
+    use crate::effects::state::names::VERSION_OF;
+    writes.iter().all(|w| match w {
+        GraphWrite::Node { .. }
+        | GraphWrite::Attr {
+            at: Place::New(_), ..
+        } => true,
+        GraphWrite::Edge {
+            from: Place::New(_),
+            relation,
+            to,
+            ..
+        } => {
+            relation != VERSION_OF
+                || matches!(to, Place::New(_))
+                || matches!(to,Place::Node(n) if *n != mention && !chain.contains(n))
+        }
+        GraphWrite::Edge {
+            from: Place::Node(_),
+            relation,
+            ..
+        } if matches!(relation.as_str(), DONE | CHECK | WITHDRAWN) => true,
+        GraphWrite::RetireSlot(r) => matches!(r.parts().0, Place::New(_)),
+        GraphWrite::Edge {
+            from: Place::Node(n),
+            relation,
+            ..
+        }
+        | GraphWrite::RemoveEdges {
+            from: Place::Node(n),
+            relation,
+        } => *n != mention && !chain.contains(n) && relation.starts_with(super::super::SLOT_PREFIX),
+        _ => false,
+    })
 }

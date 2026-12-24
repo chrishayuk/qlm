@@ -38,9 +38,9 @@ use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 
-/// Work inside a mention re-point, reported even after refusal. The
-/// admission meter, dependency preflight and inverse mutations count
-/// different operations. None are added to committed costs on failure.
+/// Work inside a mention re-point, reported even after refusal. Writer
+/// dependency visits are included in admitted_reads. Inverse mutations
+/// are separate. Neither changes committed costs on failure.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RepointWork {
     /// Successful node reservations within the edit, including wake.
@@ -536,14 +536,8 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 .ok_or(Mention(MentionEditError::Budget))?;
             Ok::<_, GraphEditError>(limits)
         };
-        let charge = |limits, c: &mut super::StepCosts, held| {
-            if !c.reserve_within(
-                limits,
-                crate::cycle::Physical {
-                    nodes_read: 1,
-                    held,
-                },
-            ) {
+        let charge = |limits, c: &mut super::StepCosts, nodes_read, held| {
+            if !c.reserve_within(limits, crate::cycle::Physical { nodes_read, held }) {
                 return Err(MentionEditError::Budget);
             }
             Ok(())
@@ -554,7 +548,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 let limits = limits()?;
                 self.edit_graph(|g| {
                     set_value_charged(g, mention, value, &mut |held| {
-                        charge(limits, &mut costs, held)
+                        charge(limits, &mut costs, 1, held)
                     })
                     .map_err(Mention)
                 })?;
@@ -580,14 +574,14 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                                 limits,
                                 &mut costs,
                                 cancel,
-                                |costs, held| charge(limits, costs, held),
+                                |costs, reads, held| charge(limits, costs, reads, held),
                             )
                         } else {
                             repoint_charged(
                                 &mut graph,
                                 mention,
                                 to,
-                                &mut |held| charge(limits, &mut costs, held),
+                                &mut |reads, held| charge(limits, &mut costs, reads, held),
                                 &mut work.writer,
                             )
                             .map_err(Mention)

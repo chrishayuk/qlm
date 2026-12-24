@@ -11,7 +11,11 @@ pub(super) fn closes_cycle(
     replaced: &BTreeSet<Source>,
     visit: &mut Visit<'_>,
 ) -> Result<bool, EligibilityError> {
-    if planned.is_empty() {
+    // New allocations cannot be reached from any resident node.
+    if planned
+        .iter()
+        .all(|(a, _, b)| matches!((a, b), (Source::Fresh(_), Source::Old(_))))
+    {
         return Ok(false);
     }
     let mut incoming = BTreeMap::<Source, BTreeSet<Source>>::new();
@@ -36,6 +40,27 @@ pub(super) fn closes_cycle(
     let mut loaded = BTreeSet::new();
     let types = DEPENDENCY.map(|name| g.types.get(name));
     let identity = g.types.get(IDENTITY);
+    // Single non-self pair. The only possible return path starts at
+    // the destination. A leaf has none, even after this addition.
+    if one_end && targets.len() == 1 && matches!(targets.keys().next(), Some(Source::Old(_))) {
+        if let Some(Source::Old(to)) = incoming.keys().next() {
+            visit(1, held)?;
+            if g.out_degree(*to) == 0 {
+                return Ok(false);
+            }
+            let mut any = false;
+            for rel in types.into_iter().flatten() {
+                visit(1, held)?;
+                if g.relation_edges(*to, rel).len() != 0 {
+                    any = true;
+                    break;
+                }
+            }
+            if !any {
+                return Ok(false);
+            }
+        }
+    }
     for (root, ends) in &targets {
         if matches!(root, Source::Fresh(_)) && !incoming.contains_key(root) {
             continue;
@@ -191,6 +216,53 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn leaf_proof_pays_before_access_and_falls_back_for_a_return_path() {
+        use qlm_wgraph::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 2,
+            max_edges: 2,
+            max_dense_values: 0,
+        });
+        for _ in 0..2 {
+            g.add_node(
+                NodeKind::Event,
+                Provenance {
+                    mode: Mode::Supplied,
+                    by: None,
+                    op: "sink".into(),
+                },
+            )
+            .unwrap();
+        }
+        let name = crate::cycle::selection::names::DERIVED_FROM;
+        let dependency = g.types.id(name);
+        let other = g.types.id("other");
+        let planned = [(Source::Old(0), name, Source::Old(1))];
+        let run = |g: &Graph, mut budget: u64| {
+            closes_cycle(g, &planned, &BTreeSet::new(), &mut |n, _| {
+                budget = budget.checked_sub(n).ok_or(EligibilityError::Budget)?;
+                Ok(())
+            })
+        };
+        assert!(matches!(run(&g, 0), Err(EligibilityError::Budget)));
+        assert!(!run(&g, 1).unwrap());
+        g.add_edge(1, other, 0, 1.).unwrap();
+        assert!(matches!(run(&g, 1), Err(EligibilityError::Budget)));
+        assert!(!run(&g, 2).unwrap());
+        g.add_edge(1, dependency, 0, 1.).unwrap();
+        assert!(matches!(run(&g, 2), Err(EligibilityError::Budget)));
+        assert!(run(&g, 10).unwrap());
+        let fresh = [(Source::Fresh(0), name, Source::Old(1))];
+        assert!(
+            !closes_cycle(&g, &fresh, &BTreeSet::new(), &mut |_, _| panic!(
+                "unreachable source"
+            ))
+            .unwrap()
+        );
     }
 
     #[test]

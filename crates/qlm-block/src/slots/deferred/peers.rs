@@ -63,28 +63,62 @@ impl<'g> Scan<'g, '_> {
     }
 
     pub(super) fn current(&mut self, owner: NodeId) -> Result<Referred, Error> {
-        self.resolve(owner, &mut None)
+        self.resolve(owner, &mut None, None).map(|x| x.0)
+    }
+
+    fn charge(&mut self, nodes_read: u64, extra: u64) -> Result<(), EligibilityError> {
+        if (self.cancel)() {
+            return Err(EligibilityError::Cancelled);
+        }
+        self.costs
+            .reserve_within(
+                self.limits,
+                crate::cycle::Physical {
+                    nodes_read,
+                    held: self.retained + extra,
+                },
+            )
+            .then_some(())
+            .ok_or(EligibilityError::Budget)
+    }
+
+    pub(super) fn event_head(
+        &mut self,
+        event: NodeId,
+        writer: &mut crate::cycle::Physical,
+    ) -> Result<ObservedHead, Error> {
+        let head = crate::cycle::inspect_head(
+            self.g,
+            event,
+            0,
+            &mut |reads, extra| {
+                self.charge(reads, extra)?;
+                writer.nodes_read += reads;
+                writer.held = writer.held.max(self.retained + extra);
+                Ok(())
+            },
+            None,
+        )
+        .map_err(|e| match e {
+            EligibilityError::Budget => Error::Sequence(StateError::Budget("binding dependencies")),
+            EligibilityError::Cancelled => Error::Cancelled,
+            EligibilityError::Identity(i) => Error::IdentityRead(i),
+            _ => Error::Dependency,
+        })?;
+        if head.revision().is_some() {
+            self.pay(true, 0)?;
+        }
+        Ok(head)
     }
 
     pub(super) fn resolve(
         &mut self,
         owner: NodeId,
         prior: &mut Option<identity::reference::ValidEndpoint<'g>>,
-    ) -> Result<Referred, Error> {
-        recorded(self.g, owner, prior, &mut |nodes_read, extra| {
-            if (self.cancel)() {
-                return Err(EligibilityError::Cancelled);
-            }
-            self.costs
-                .reserve_within(
-                    self.limits,
-                    crate::cycle::Physical {
-                        nodes_read,
-                        held: self.retained + extra,
-                    },
-                )
-                .then_some(())
-                .ok_or(EligibilityError::Budget)
+        verified: Option<ObservedHead>,
+    ) -> Result<(Referred, ObservedHead), Error> {
+        recorded(self.g, owner, prior, verified, &mut |r, h| {
+            self.charge(r, h)
         })?
         .ok_or(Error::Incomplete)
     }
@@ -111,19 +145,19 @@ impl<'g> Scan<'g, '_> {
         at: Option<NodeId>,
         found: &mut Option<NodeId>,
     ) -> Result<(BindingRequest, Option<NodeId>), Error> {
-        if let Ok(i) = self.decoded.binary_search_by_key(&n, |d| d.request.node) {
+        if let Ok(i) = self.decoded.binary_search_by_key(&n, Decoded::id) {
             self.pay(false, 0)?;
-            let d = &self.decoded[i];
-            let r = &d.request;
-            let earlier = at.is_some_and(|h| h != d.holder) && r.effects.len() > 1;
-            if !earlier && d.valid {
-                for _ in 0..r.fields() {
-                    self.pay(true, 0)?;
+            if let Decoded::Live(r, holder) = &self.decoded[i] {
+                let earlier = at.is_some_and(|h| h != *holder) && r.effects.len() > 1;
+                if !earlier {
+                    for _ in 0..r.fields() {
+                        self.pay(true, 0)?;
+                    }
+                    if at == Some(*holder) {
+                        *found = r.effect;
+                    }
+                    return Ok((r.clone(), Some(*holder)));
                 }
-                if at == Some(d.holder) {
-                    *found = r.effect;
-                }
-                return Ok((r.clone(), Some(d.holder)));
             }
         }
         inspect(

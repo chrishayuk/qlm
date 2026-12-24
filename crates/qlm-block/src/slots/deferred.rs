@@ -7,7 +7,6 @@ use super::{
     Pins, SlotView, SlotWriteError as Error, TRANSITION,
 };
 use crate::cycle::{
-    apply_edit,
     identity::{self, PendingRole},
     selection::names::DERIVED_FROM,
     GraphWrite, Place,
@@ -15,6 +14,7 @@ use crate::cycle::{
 use qlm_alu::Value;
 use qlm_wgraph::{basics::NodeId, Graph, Mode, NodeKind, Provenance, StateError};
 
+use crate::cycle::identity::reference::ObservedHead;
 mod peers;
 
 const REQUEST: &str = "slot.binding.request";
@@ -365,7 +365,7 @@ fn resume_edit(
         return Ok(());
     }
     let held = requests.held();
-    let rev = identity::checked_history(g, mention, &mut |nodes_read, extra| {
+    let (trigger, chain) = ObservedHead::history(g, mention, &mut |nodes_read, extra| {
         if cancel() {
             return Err(Error::Cancelled);
         }
@@ -379,10 +379,45 @@ fn resume_edit(
             )
             .then_some(())
             .ok_or(Error::Sequence(StateError::Budget("binding readiness")))
-    })?
-    .first()
-    .copied()
-    .ok_or(Error::Incomplete)?;
+    })?;
+    let rev = trigger.revision().ok_or(Error::Incomplete)?;
+    let chain = if requests.ids.len() > 1 {
+        chain
+    } else {
+        Vec::new()
+    };
+    let mut held = held + chain.len() as u64;
+    g.reserve_scratch(held).map_err(Error::Sequence)?;
+    let mut verified = Some(trigger);
+    // The trigger is already known. Retain a predecessor list only
+    // between requests, never an endpoint eligibility verdict across writes.
+    let settle = |decoded: &mut [wake::Decoded],
+                  live: &mut u64,
+                  g: &mut qlm_wgraph::TypedWrite<'_>,
+                  writes: &[GraphWrite],
+                  pins: &[ObservedHead],
+                  costs: &mut crate::compose::StepCosts,
+                  writer: &mut crate::cycle::Physical| {
+        // Owners already live in the request. The verified trigger lives
+        // in the readiness input. Keep the other revision ids charged
+        // alongside the undo journal until the effect has finished.
+        let retained = pins
+            .iter()
+            .filter(|p| p.owner() != mention && p.revision().is_some())
+            .count();
+        *live -= wake::invalidate_sources(decoded, writes);
+        g.reserve_scratch(*live + retained as u64)
+            .map_err(Error::Sequence)?;
+        crate::cycle::apply_edit(g, writes, writer, pins, &mut |nodes_read, held| {
+            costs
+                .reserve_within(limits, crate::cycle::Physical { nodes_read, held })
+                .then_some(())
+                .ok_or(crate::cycle::selection::EligibilityError::Budget)
+        })
+        .map_err(wake::effect_error)?;
+        g.reserve_scratch(*live).map_err(Error::Sequence)?;
+        Ok::<_, Error>(wake::preserves_chain(writes, &chain, mention))
+    };
     let mut covered = peers::Coverage::default();
     let mut checked_holder = None;
     let mut remaining = requests.ids.into_iter();
@@ -412,16 +447,16 @@ fn resume_edit(
         use super::referents::Referred;
         // Only the endpoint walk can be shared. Different mentions
         // still check their own history, current owner and candidates.
-        let resolved = if b.target == mention
+        let (resolved, h_pin) = if b.target == mention
             && b.holder != mention
             && (remaining.len() > 0 || checked_holder.is_some())
         {
             if checked_holder.is_none() {
                 scan.pay(true, 0)?;
             }
-            scan.resolve(b.holder, &mut checked_holder)?
+            scan.resolve(b.holder, &mut checked_holder, verified)?
         } else {
-            scan.current(b.holder)?
+            scan.resolve(b.holder, &mut None, verified)?
         };
         // The earlier scan validated this exact target and its sole
         // covering writer on the unchanged graph. A different holder,
@@ -429,14 +464,28 @@ fn resume_edit(
         if b.target == mention && b.holder != mention && covered.covers(&b, &resolved) {
             continue;
         }
-        let (holder, target) = match (resolved, scan.current(b.target)?) {
+        if verified.is_none_or(|p| p.owner() != b.holder) {
+            scan.pay(true, 0)?;
+        }
+        let (end, t_pin) = scan.resolve(b.target, &mut None, verified)?;
+        let (holder, target) = match (resolved, end) {
             (Referred::One(Place::Node(h)), Referred::One(Place::Node(t))) => (h, t),
             (Referred::Several, _) | (_, Referred::Several) => {
                 covered = peers::Coverage::default();
                 checked_holder = None;
                 let writes = [check];
-                wake::invalidate_sources(&mut requests.decoded, &writes);
-                apply_edit(g, &writes, writer)?;
+                drop(b);
+                if !settle(
+                    &mut requests.decoded,
+                    &mut held,
+                    g,
+                    &writes,
+                    &[],
+                    costs,
+                    writer,
+                )? {
+                    verified = None;
+                }
                 costs.applications += 1;
                 costs.work += 1;
                 continue;
@@ -450,6 +499,16 @@ fn resume_edit(
             // became superseded after the pre-edit incident scan.
             continue;
         }
+        if b.target != b.holder && verified.is_none_or(|p| p.owner() != b.target) {
+            scan.pay(true, 0)?;
+        }
+        let event_pin = scan.event_head(n, writer)?;
+        let observed = [event_pin, h_pin, t_pin];
+        let pins = if b.target == b.holder {
+            &observed[..2]
+        } else {
+            &observed[..]
+        };
         let moved = previous.filter(|old| !redirected && *old != holder);
         let at = |new| BindingWrite {
             revision: b.tick,
@@ -537,8 +596,18 @@ fn resume_edit(
         }
         covered = peers::Coverage::default();
         checked_holder = None;
-        wake::invalidate_sources(&mut requests.decoded, &writes);
-        apply_edit(g, &writes, writer)?;
+        drop(b);
+        if !settle(
+            &mut requests.decoded,
+            &mut held,
+            g,
+            &writes,
+            pins,
+            costs,
+            writer,
+        )? {
+            verified = None;
+        }
         costs.applications += 1 + effects;
         costs.work += 1 + effects;
     }
