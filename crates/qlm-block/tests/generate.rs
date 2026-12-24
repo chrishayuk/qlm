@@ -59,7 +59,11 @@ fn greedy_generation_is_the_argmax_of_each_distribution_pushed() {
         b.push_unscored_from(t, qlm_wgraph::Mode::Statistical)
             .unwrap();
     }
-    assert_eq!(a.words(), b.words(), "the documents are the same");
+    assert_eq!(
+        a.words().unwrap(),
+        b.words().unwrap(),
+        "the documents are the same"
+    );
     assert_eq!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
 }
 

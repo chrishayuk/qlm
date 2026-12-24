@@ -360,7 +360,7 @@ fn same_composed(s: &mut Composed, clean: &mut Composed, at: &str) {
         (clean.pushed(), clean.document().len(), clean.spelling()),
         "{at}"
     );
-    assert_eq!(s.words(), clean.words(), "{at}");
+    assert_eq!(s.words().unwrap(), clean.words().unwrap(), "{at}");
     let spelt = |s: &Composed| s.remembered().unwrap();
     assert_eq!(spelt(s), spelt(clean), "{at}");
     same_story(s.base(), clean.base(), at);

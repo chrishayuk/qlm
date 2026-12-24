@@ -262,7 +262,7 @@ impl Loaded {
         } else {
             None
         };
-        let answer_from = s.words().len();
+        let answer_from = s.words().map_err(Refusal::Invalid)?.len();
         let t2 = Instant::now();
         let stop = Stop {
             max_tokens: n,

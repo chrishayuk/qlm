@@ -94,7 +94,11 @@ fn editing_an_operand_mention_changes_the_read_as_the_text_would() {
     let mut c = session();
     push_words(&mut c, &["question", ":", "4", "and", "4", "?"]);
     push_words(&mut c, &ANSWER);
-    assert_eq!(a.words(), b.words(), "the text is the same");
+    assert_eq!(
+        a.words().unwrap(),
+        b.words().unwrap(),
+        "the text is the same"
+    );
     assert_ne!(offered(&a), offered(&b), "the edit changes the offer");
     assert_eq!(
         offered(&b),
