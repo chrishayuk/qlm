@@ -204,8 +204,15 @@ impl Comparison {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AnswerTable {
     answers: Vec<String>,
-    counts: HashMap<QuestionStatus, Vec<f64>>,
+    rows: HashMap<QuestionStatus, AnswerRow>,
     smoothing: f64,
+}
+
+/// Counts are checkpoint evidence. Only the resolved row is consumed.
+#[derive(Clone, Debug, PartialEq)]
+struct AnswerRow {
+    counts: Vec<f64>,
+    weights: Option<Vec<f64>>,
 }
 
 impl AnswerTable {
@@ -214,29 +221,31 @@ impl AnswerTable {
         table: HashMap<QuestionStatus, HashMap<String, f64>>,
         smoothing: f64,
     ) -> Result<Self, String> {
-        if smoothing.is_nan() || smoothing < 0.0 {
-            return Err("smoothing must be >= 0".into());
-        }
+        crate::select::finite_nonneg(smoothing, "smoothing")?;
         let mut answers: Vec<String> = table.values().flat_map(|c| c.keys().cloned()).collect();
         answers.sort();
         answers.dedup();
-        let mut counts = HashMap::new();
+        let mut rows = HashMap::new();
         for (s, c) in &table {
             if c.is_empty() {
                 continue; // no answers seen with this status: no read
             }
-            if c.values().any(|&x| x.is_nan() || x < 0.0) {
-                return Err(format!("negative count for {}", s.name()));
-            }
-            let v = answers
+            let counts: Vec<_> = answers
                 .iter()
-                .map(|a| c.get(a).copied().unwrap_or(0.0))
+                .map(|a| c.get(a).copied().unwrap_or(0.))
                 .collect();
-            counts.insert(*s, v);
+            let weights = crate::select::smoothed_outcomes(
+                answers.len(),
+                smoothing,
+                counts.iter().copied().enumerate(),
+                qlm_wgraph::linalg::Total::Pairwise,
+            )
+            .map_err(|e| format!("{}: {e}", s.name()))?;
+            rows.insert(*s, AnswerRow { counts, weights });
         }
         Ok(AnswerTable {
             answers,
-            counts,
+            rows,
             smoothing,
         })
     }
@@ -252,22 +261,17 @@ impl AnswerTable {
 
     /// The counts of a status over [`AnswerTable::answers`], if the table has it.
     pub fn counts(&self, status: QuestionStatus) -> Option<&[f64]> {
-        self.counts.get(&status).map(Vec::as_slice)
+        self.rows.get(&status).map(|r| r.counts.as_slice())
     }
 
     /// P(answer | status) over the sorted answers, or None if the table has no entry for it.
     pub fn distribution(&self, status: QuestionStatus) -> Option<Vec<(String, f64)>> {
-        let c = self.counts.get(&status)?;
-        let x: Vec<f64> = c.iter().map(|n| n + self.smoothing).collect();
-        let z = qlm_wgraph::linalg::pairwise_sum(&x);
-        if z.is_nan() || z <= 0.0 {
-            return None;
-        }
+        let weights = self.rows.get(&status)?.weights.as_deref()?;
         Some(
             self.answers
                 .iter()
                 .cloned()
-                .zip(x.iter().map(|v| v / z))
+                .zip(weights.iter().copied())
                 .collect(),
         )
     }

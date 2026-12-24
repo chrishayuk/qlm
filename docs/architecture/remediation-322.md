@@ -768,7 +768,26 @@ and relabelling of those fields refuse before mutation. Batched cycle writes
 reject reserved names during preflight. Unregistered field IDs also refuse
 because a future intern could otherwise give an earlier write a reserved
 name. Change the source links to intervene. Their checked pins invalidate
-the projection on demand. Inspection cannot repair it. The DB-67 review still requires cold parity and measured preparation costs.
+the projection on demand. Inspection cannot repair it.
+
+Ordinary `Graph::prepare_runs`, including every composed preparation,
+propagates detected corruption. An absent or stale projection can still
+be prepared. For recovery, `Graph::repair_runs` validates the source
+sequence first, rebuilds a malformed derived relation under the same
+limits and returns the fault it repaired. A sound, stale or absent
+projection is left unchanged with no fault returned. A failure is an
+error, including a damaged source path or insufficient graph budget.
+Repair is explicit maintenance of derived state, never a logged
+semantic edit or a fallback during prediction. This checks faults
+detected by the relation reader. It does not establish the integrity
+of arbitrary memory corruption or recompute every stored length.
+
+At 1,024 occurrences, inject a missing, duplicate or fractional pin
+and a missing or fractional match. Ordinary preparation refuses and
+preserves state and revision. A one-short repair also preserves both.
+Verify the reported error, exact restored spans and idempotent retry.
+A removed source link still produces the distinct preparation error.
+The DB-67 review still requires cold parity and measured preparation costs.
 
 During unscored settlement a read-only consumer can still require more
 history or a smaller token limit than a writer (S1). Restore the combined
@@ -1205,3 +1224,24 @@ and reserved scratch are not measurements of allocation bytes. The
 rule's focus enumeration, the assignment product, ranking buffers and
 retained support still use structural bounds. General chained binding
 and independent metering of every operation remain separate work.
+
+### Decoder acceptance and pivot register (B4.5)
+
+The unconstrained reference at 345a495e accepts its fifteenth trial
+at 1/16384 even when likelihood falls. With binary rows 1, 1, −1 and
+initial weight 25 the trial loses more than the allowed slack. The
+test decoder_last_damped_trial_matches_main_even_when_likelihood_falls
+pins both weights and all callback fields to that revision. Cancellation
+after acceptance keeps the accepted point. This records a historical
+rule. Changing the objective or this rule would need separate review.
+
+The pivot guard in #340 changed malformed-system behaviour. It uses
+total comparison of absolute values and keeps the last maximum for
+finite ties. Nonfinite inputs, zero or nonfinite pivots and nonfinite
+solutions refuse the direction. A malformed Newton matrix also ends
+the driver with Indefinite. No trial is installed on that failure.
+The decoder exposes the retained point and iteration log. It does not
+expose the driver's stop reason. Keep this distinct from a projected
+stall, a cancelled update and an exhausted trial budget. See
+a_pivot_must_leave_a_finite_solution and
+malformed_or_nonfinite_newton_system_never_installs_a_trial.

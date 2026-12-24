@@ -207,3 +207,26 @@ On class addresses, perturb the old gate alone, both fields together
 and the termination prior alone. Compare answer and post-answer rows,
 with the observation enabled and disabled, and restore the original.
 This removes a hidden parameter dependency, without retiring a policy.
+
+### Categorical observations (B1.9)
+
+At model admission, exact-memory unigrams and status-conditioned
+answers resolve sparse or dense observations against the same additive
+prior rule. Counts are accumulated by ordered outcome ID. Normalise
+once over that support. Preserve the total order already used by the
+model. Unigrams sum in token order. Answer rows use pairwise summation
+over the sorted answer vocabulary. The order test in exact_memory uses
+17 outcomes where changing the reduction changes the resulting bits.
+
+A status with no counts supplies no row. An explicitly counted all-zero
+row with zero smoothing stays in the checkpoint and supplies no read.
+A zero-mass unigram still refuses admission. Reject negative, nonfinite
+and overflowing observations before publishing a model. The prior and
+counts remain inspectable. The answer table stores up to three extra
+dense rows, eight bytes per answer per populated row. It materialises
+labelled outcomes only when consumed. Wire data and call signatures
+are unchanged. The status itself still comes from graph comparisons.
+This removes a per-read estimator. Compare the missing status, smoothing,
+perturbed counts, and ordinary downstream distribution before any
+independent recount. Preserve the distinction between status-conditioned
+answers and capability selection from multiple feature observations.

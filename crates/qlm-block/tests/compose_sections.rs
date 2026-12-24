@@ -914,6 +914,9 @@ fn graph_boolean_observation_is_required_even_when_no_answer_is_offered() {
             // Inject a partial read past the logged edit boundary.
             let value = g.declare_dense(NUMERIC_READ, 1).unwrap();
             g.set_dense(token, value, &[0.]).unwrap();
+            // Supply the complete c1 row so only the Boolean value varies.
+            let key = g.declare_dense(NUMERIC_READ_KEY, 1).unwrap();
+            g.set_dense(token, key, &[0.]).unwrap();
             if let Some(w) = observation {
                 let boolean = g.declare_dense(NUMERIC_READ_BOOLEAN, 1).unwrap();
                 g.set_dense(token, boolean, &[w]).unwrap();

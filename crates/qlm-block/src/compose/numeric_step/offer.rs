@@ -3,33 +3,12 @@
 
 use super::*;
 
-struct Estimate {
-    lam: f64,
-    address: Option<(Option<f64>, Vec<f64>)>,
-    frame: Option<FrameState>,
+enum Observation {
+    Start { lam: f64, goal: Option<NodeId> },
+    Transfer { weight: f64, goal: NodeId },
 }
 
 impl NumericStep {
-    /// Reuse the frame that supplied the graph address for derivation.
-    fn estimate(&self, g: &Graph, words: &Stream) -> Result<Estimate, String> {
-        match &self.bound.value {
-            ValueSource::Words(gate) => Ok(Estimate {
-                lam: gate.lam(&gate_key(words, &self.cfg.question, self.cfg.value_key))?,
-                address: None,
-                frame: None,
-            }),
-            ValueSource::Graph(a) => {
-                let frame = self.frame_state(g, words, &words.nodes)?;
-                let (lam, b, row) = self.address_lams_of(a, g, words, &frame)?;
-                Ok(Estimate {
-                    lam,
-                    address: Some((b, row)),
-                    frame: Some(frame),
-                })
-            }
-        }
-    }
-
     /// Check before upstream reads populate any caches, and again at the
     /// write boundary where earlier steps may have consumed room.
     pub(in crate::compose) fn read_target(&self, g: &Graph) -> Result<Option<NodeId>, String> {
@@ -43,19 +22,7 @@ impl NumericStep {
         let Some(&newest) = nodes.last() else {
             return Ok(None);
         };
-        if flag(g, newest, NUMERIC_CONTINUES) {
-            return Ok(None);
-        }
-        if one(g, newest, NUMERIC_READ).is_some() || self.offer_goal(g, newest).is_some() {
-            recorded_weight(g, newest, NUMERIC_READ)?;
-            if self
-                .bound
-                .boolean
-                .as_ref()
-                .is_some_and(|b| b.words.is_none())
-            {
-                recorded_weight(g, newest, NUMERIC_READ_BOOLEAN)?;
-            }
+        if self.observed(g, newest)?.is_some() {
             return Ok(None);
         }
         // the read is written on the document's Token nodes: not while the caller holds a region open
@@ -79,15 +46,71 @@ impl NumericStep {
         }
     }
 
-    pub(super) fn offer_goal(&self, g: &Graph, token: NodeId) -> Option<NodeId> {
-        let t = g.types.get(NUMERIC_OFFER)?;
-        g.edges(token, t).first().map(|e| e.dst)
+    /// Check the read as one observation. A partial record must not
+    /// trigger another estimation or silently become a different read.
+    fn observed(&self, g: &Graph, n: NodeId) -> Result<Option<Observation>, String> {
+        let mut links = g
+            .types
+            .get(NUMERIC_OFFER)
+            .into_iter()
+            .flat_map(|t| g.relation_edges(n, t));
+        let link = links.next();
+        if links.next().is_some()
+            || link.is_some_and(|e| {
+                e.qualifier.is_some() || g.kind(e.dst) != Some(qlm_wgraph::NodeKind::Goal)
+            })
+        {
+            return Err("numeric offer requires a unique Goal".into());
+        }
+        let read = one(g, n, NUMERIC_READ);
+        let boolean = one(g, n, NUMERIC_READ_BOOLEAN);
+        let key = one(g, n, NUMERIC_READ_KEY);
+        if let Some(marker) = g.types.get(NUMERIC_CONTINUES).and_then(|t| g.attr(n, t)) {
+            if marker != &Value::Bool(true) {
+                return Err("invalid numeric continuation marker".into());
+            }
+            let Some(e) = link else {
+                return Err("numeric transfer needs its offer".into());
+            };
+            if read.is_some()
+                || boolean.is_some()
+                || key.is_some()
+                || !(0.0..=1.0).contains(&e.weight)
+            {
+                return Err("invalid numeric transfer".into());
+            }
+            return Ok(Some(Observation::Transfer {
+                weight: e.weight,
+                goal: e.dst,
+            }));
+        }
+        if read.is_none() && boolean.is_none() && key.is_none() && link.is_none() {
+            return Ok(None);
+        }
+        if link.is_some_and(|e| e.weight != 1.) {
+            return Err("numeric start needs a unit Goal edge".into());
+        }
+        let lam = recorded_weight(g, n, NUMERIC_READ)?;
+        if let Some(columns) = &self.bound.value.columns {
+            columns.read_key(g, n)?;
+        } else if key.is_some() {
+            return Err("unexpected numeric address key".into());
+        }
+        if self.bound.value.has_second() {
+            recorded_weight(g, n, NUMERIC_READ_BOOLEAN)?;
+        } else if boolean.is_some() {
+            return Err("unexpected numeric Boolean weight".into());
+        }
+        Ok(Some(Observation::Start {
+            lam,
+            goal: link.map(|e| e.dst),
+        }))
     }
 
     pub(super) fn offer(&self, g: &Graph, words: &Stream) -> Result<Option<Offer>, String> {
         let Some(&newest) = words.nodes.last() else {
             // before the first word: no frame, so no value; nothing to keep
-            let lam = self.estimate(g, words)?.lam;
+            let lam = self.query(g, words, &self.bound.value)?.lam;
             return Ok(Some(Offer {
                 given: ValueRead {
                     lam,
@@ -97,27 +120,32 @@ impl NumericStep {
                 goal: None,
             }));
         };
-        let goal = self.offer_goal(g, newest);
-        if let Some(w) = continues(g, newest) {
-            let all = ValueRead {
-                lam: 1.0,
-                values: goal.map_or(Vec::new(), |n| self.values(g, n)),
-            };
-            let (_, values, _) = self.kernel.magnitudes(&all)?;
-            return Ok(Some(Offer {
-                given: ValueRead::default(),
-                cont: Some(ValueRead { lam: w, values }),
+        match self.observed(g, newest)? {
+            None => Ok(None),
+            Some(Observation::Transfer { weight, goal }) => {
+                let all = ValueRead {
+                    lam: 1.,
+                    values: self.values(g, goal),
+                };
+                let (_, values, _) = self.kernel.magnitudes(&all)?;
+                Ok(Some(Offer {
+                    given: ValueRead::default(),
+                    cont: Some(ValueRead {
+                        lam: weight,
+                        values,
+                    }),
+                    goal: Some(goal),
+                }))
+            }
+            Some(Observation::Start { lam, goal }) => Ok(Some(Offer {
+                given: ValueRead {
+                    lam,
+                    values: goal.map_or(Vec::new(), |n| self.values(g, n)),
+                },
+                cont: None,
                 goal,
-            }));
+            })),
         }
-        Ok(one(g, newest, NUMERIC_READ).map(|lam| Offer {
-            given: ValueRead {
-                lam,
-                values: goal.map_or(Vec::new(), |n| self.values(g, n)),
-            },
-            cont: None,
-            goal,
-        }))
     }
 
     /// Room for what one pushed id can make the read write on a node that exists: a saying's edges on the newest
@@ -161,11 +189,11 @@ impl NumericStep {
         };
         let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;
         let words = self.read_nodes(g, nodes)?;
-        let Estimate {
+        let key::Estimate {
             lam,
             address,
             frame,
-        } = self.estimate(g, &words)?;
+        } = self.query(g, &words, &self.bound.value)?;
         if let Some((b, row)) = &address {
             dense_room(g, 1 + row.len() + usize::from(b.is_some()))?;
         }
