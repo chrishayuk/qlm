@@ -161,3 +161,30 @@ fn decoder_projected_fallback_and_stall_match_main() {
         )
     );
 }
+
+/// With a saturated majority logit the fifteenth trial still worsens
+/// likelihood. Pin the unconstrained reference's acceptance, including
+/// callbacks and cancellation immediately after that step (345a495e).
+#[test]
+fn decoder_last_damped_trial_matches_main_even_when_likelihood_falls() {
+    let run = |iters, cut| {
+        trace(
+            &[[1., 0.], [1., 0.], [-1., 0.]],
+            [25., 0.],
+            false,
+            iters,
+            cut,
+        )
+    };
+    let step = [
+        13850826773879684503,
+        4604180019048437075,
+        4604180019048437075,
+        4544132024016830464,
+    ];
+    let actual = run(1, usize::MAX);
+    assert_eq!(actual, (vec![13853639993671360049, 0], vec![step]));
+    assert_eq!(f64::from_bits(actual.1[0][3]), 1. / 16384.);
+    assert!(f64::from_bits(actual.1[0][0]) < -25. / 3. - 1e-6);
+    assert_eq!(run(3, 1), actual);
+}

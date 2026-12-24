@@ -155,8 +155,12 @@ fn shared_target_reports_the_active_checkout_in_both_directions() {
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
     };
     assert_eq!(build(root), a);
-    assert_eq!(build(&other), b);
-    assert_eq!(build(root), a);
+    // The first switch may still rebuild because of timestamp changes.
+    // Alternate again after both worktrees have been compiled.
+    for _ in 0..3 {
+        assert_eq!(build(&other), b);
+        assert_eq!(build(root), a);
+    }
     write(&other, "crates/a/src/lib.rs", "// local");
     assert_eq!(build(&other), format!("{b}-dirty"));
 }
