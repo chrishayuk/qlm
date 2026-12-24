@@ -451,6 +451,40 @@ fn compiled_prefix_rates_preserve_backoff_rounding_and_coarse_overflow() {
     );
 }
 
+#[test]
+fn unknown_inside_a_coarse_key_never_matches_a_short_padded_prefix() {
+    let params = GateParams {
+        a: 1.,
+        b: 1.,
+        s: 2.,
+        width: 3,
+        coarse_len: 2,
+        min_lam: 0.,
+    };
+    let prefix = Some("known");
+    let gate = CountedGate::from_counts(
+        &[],
+        [(vec![prefix], 6, 6), (vec![prefix, None], 6, 0)],
+        params,
+    )
+    .unwrap();
+    let (keys, n, hits) = gate.fine_counts();
+    let decoded = CountedGate::from_packed(
+        gate.pool(),
+        keys.to_vec(),
+        n.to_vec(),
+        hits.to_vec(),
+        params,
+    )
+    .unwrap();
+    for table in [&gate, &decoded] {
+        // Distinguish physical padding, an explicit NO_WORD, and an unseen symbol.
+        assert_eq!(table.lam(&[prefix]).unwrap(), 7.75 / 8.);
+        assert_eq!(table.lam(&[prefix, None]).unwrap(), 0.25 / 8.);
+        assert_eq!(table.lam(&[prefix, Some("unknown")]).unwrap(), 0.5);
+    }
+}
+
 #[path = "dependencies/panel.rs"]
 mod dependency_panel;
 #[test]

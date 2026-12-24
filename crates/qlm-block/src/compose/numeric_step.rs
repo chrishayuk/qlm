@@ -197,6 +197,13 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     g.dense(n, t).and_then(|r| r.first().copied())
 }
 
+/// An observation can have zero mass. Missing or invalid mass is never an abstention.
+fn recorded_weight(g: &Graph, n: NodeId, name: &str) -> Result<f64, String> {
+    one(g, n, name)
+        .filter(|w| (0.0..=1.0).contains(w))
+        .ok_or_else(|| format!("numeric offer has no valid recorded weight for {name}"))
+}
+
 mod address;
 pub mod author;
 mod boolean;
