@@ -363,3 +363,19 @@ Doubling prefix length still approximately quadrupled work. Each node now
 carries an empty vector header even when nothing points to it. Peak memory
 increased in some cases, including the longest single gap. DB-67 and DB-73
 remain open pending cost acceptance, parity and independent review.
+
+### Provenance when alternating checkouts
+
+The build at a596f503 can report the previous checkout's revision when
+two worktrees use the same output directory and caller. This occurred
+in the existing revision test on the return to the primary worktree.
+Watching PWD and the manifest environment variable did not suffice.
+
+Keep one target directory per checkout for qualification. The build
+script now watches an output marker relative to the active package
+when its output sits in the checkout. An external target has no such
+local marker. There the revision check runs on every invocation, with
+the cost of extra rebuilds. The marker carries no model data and does
+not certify a binary. Check the embedded revision and binary digest
+separately. The shared-target regression repeats the full switch with
+both source trees already present, then checks a dirty linked worktree.
