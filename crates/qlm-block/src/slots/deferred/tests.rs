@@ -150,9 +150,11 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         &|| false,
     )
     .unwrap();
-    // The indexed proof replaces 86 reads. Preserve the exact boundary
-    // and exercise every smaller allowance before either write.
-    const WAKE: u64 = 68;
+    // The verified trigger saves its five history visits. Resolving the
+    // request as an input to the effect costs three visits. Require both
+    // the old boundary and every point through the new one.
+    const OLD_WAKE: u64 = 68;
+    const WAKE: u64 = OLD_WAKE - 5 + 3;
     assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, WAKE);
     assert_eq!(
         (exact.nodes_read_bound, exact.held_bound_peak),
@@ -173,6 +175,23 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     )
     .unwrap();
     assert_eq!(at_limit, exact);
+    for reads in WAKE + 1..=OLD_WAKE {
+        let mut audit = costs;
+        resume(
+            &mut g.clone(),
+            (h, None),
+            ids.clone(),
+            4,
+            StepLimits {
+                max_nodes_read: 5 + reads,
+                max_held: 10,
+            },
+            &mut audit,
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(audit, exact);
+    }
     let before = g.mutation_revision();
     for i in 0..WAKE {
         let mut scratch = costs;
@@ -548,4 +567,27 @@ fn dependency_resume() {
     probe("B1.2", "resume.reads", &b, [0, 255, 6], |x, v| x.0 = v, run);
     probe("B1.2", "resume.held", &b, [0, 127, 1], |x, v| x.1 = v, run);
     assert!(run(&(256, 128, true)).is_err());
+}
+
+#[test]
+fn chain_invalidation_controls() {
+    use crate::effects::state::names::VERSION_OF;
+    let keeps = |w| wake::preserves_chain(&[w], &[91, 51, 41], 17);
+    let slot = |n| edge(Place::Node(n), "slot/1", Place::New(0));
+    assert!(keeps(slot(22)));
+    for n in [17, 41, 51, 91] {
+        assert!(!keeps(slot(n)));
+    }
+    let version = |n| edge(Place::New(0), VERSION_OF, Place::Node(n));
+    assert!(keeps(version(18)));
+    for n in [17, 41, 51, 91] {
+        assert!(!keeps(version(n)));
+    }
+    for name in ["identity", "version_of", "derived_from", "arbitrary"] {
+        assert!(!keeps(GraphWrite::RemoveEdges {
+            from: Place::Node(22),
+            relation: name.into()
+        }));
+        assert!(!keeps(edge(Place::Node(17), name, Place::New(0))));
+    }
 }

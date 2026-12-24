@@ -30,6 +30,7 @@
 //! logical identities).
 
 mod acyclic;
+use super::identity::reference::ObservedHead;
 use super::identity::{
     self, IdentityReason, IdentityRefusal, PendingRole, CANDIDATE_KINDS, DEPENDENCY,
     PENDING_SCOPE_KINDS,
@@ -408,6 +409,35 @@ pub fn apply_operator_writes(
     apply_checked(g, token, writes, &mut |_, _| Ok(()), None)
 }
 
+pub(crate) fn inspect_head(
+    g: &Graph,
+    n: NodeId,
+    held: u64,
+    charge: &mut super::selection::Visit<'_>,
+    single: Option<&mut BTreeMap<NodeId, NodeId>>,
+) -> Result<ObservedHead, super::selection::EligibilityError> {
+    charge(1, held)?;
+    // A direct dependency on a revision is already pinned. Cache
+    // the classification too, including a miss on an Event.
+    let cost = identity::revision_cost(g, n);
+    if cost != 0 {
+        charge(cost, held)?;
+    }
+    let pin = if cost != 0 && identity::is_revision(g, n) {
+        None
+    } else {
+        identity::observed_history(
+            g,
+            n,
+            &mut |reads, extra| charge(reads, held + extra),
+            single,
+        )?
+        .first()
+        .copied()
+    };
+    Ok(ObservedHead { owner: n, pin })
+}
+
 pub(super) fn apply_checked(
     g: &mut Graph,
     token: Option<NodeId>,
@@ -415,16 +445,25 @@ pub(super) fn apply_checked(
     charge: &mut super::selection::Visit<'_>,
     single: Option<&mut BTreeMap<NodeId, NodeId>>,
 ) -> Result<AppliedWrites, WriteRefusal> {
-    apply_typed(&mut TypedWrite::direct(g), token, writes, charge, single)
+    apply_typed(
+        &mut TypedWrite::direct(g),
+        token,
+        writes,
+        charge,
+        single,
+        &[],
+    )
 }
 
 // A reversible edit uses the ordinary writer, including its preflight,
-// pins and cycle checks. Keep these observations separate from the
-// reservations already made for address and wake planning.
+// pins and cycle checks. The observer reports the subset of admitted
+// reads spent in preflight. Each reservation precedes the graph access.
 pub(crate) fn apply_edit(
     g: &mut TypedWrite<'_>,
     writes: &[GraphWrite],
     work: &mut super::Physical,
+    pins: &[ObservedHead],
+    pay: &mut super::selection::Visit,
 ) -> Result<AppliedWrites, WriteRefusal> {
     let (prior, remaining) = g.scratch();
     apply_typed(
@@ -435,11 +474,13 @@ pub(crate) fn apply_edit(
             if extra > remaining {
                 return Err(super::selection::EligibilityError::Budget);
             }
+            pay(reads, prior + extra)?;
             work.nodes_read += reads;
             work.held = work.held.max(prior + extra);
             Ok(())
         },
         None,
+        pins,
     )
 }
 
@@ -449,6 +490,7 @@ fn apply_typed(
     writes: &[GraphWrite],
     charge: &mut super::selection::Visit<'_>,
     single: Option<&mut BTreeMap<NodeId, NodeId>>,
+    pins: &[ObservedHead],
 ) -> Result<AppliedWrites, WriteRefusal> {
     for write in writes {
         if let GraphWrite::Edge { relation, .. } | GraphWrite::RemoveEdges { relation, .. } = write
@@ -468,7 +510,7 @@ fn apply_typed(
             return Err(WriteRefusal::ReservedLexical);
         }
     }
-    apply_writes(g, token, writes, charge, single)
+    apply_writes(g, token, writes, charge, single, pins)
 }
 
 /// Only the token writer supplies these endpoints. No caller-provided relation names.
@@ -509,6 +551,7 @@ pub(crate) fn write_sequence(
         &writes,
         &mut |_, _| Ok(()),
         None,
+        &[],
     )
 }
 
@@ -526,6 +569,7 @@ pub(crate) fn write_occurrence_lists(
         &joined,
         &mut |_, _| Ok(()),
         None,
+        &[],
     )
 }
 
@@ -617,7 +661,9 @@ fn apply_writes(
     writes: &[GraphWrite],
     charge: &mut super::selection::Visit<'_>,
     mut single: Option<&mut BTreeMap<NodeId, NodeId>>,
+    pins: &[ObservedHead],
 ) -> Result<AppliedWrites, WriteRefusal> {
+    let pins = |id| pins.iter().find(|p| p.owner == id).map(|p| p.pin);
     if writes.is_empty() {
         return Ok(AppliedWrites::default());
     }
@@ -636,28 +682,14 @@ fn apply_writes(
         if let Some(head) = heads.get(&n) {
             return Ok(*head);
         }
+        if let Some(head) = pins(n) {
+            return Ok(head);
+        }
         let held =
             (heads.len() as u64 + 1) * 3 + single.as_ref().map_or(0, |m| 2 * (m.len() as u64 + 1));
-        charge(1, held).map_err(refusal)?;
-        // A direct dependency on a revision is already pinned. Cache
-        // the classification too, including a miss on an Event.
-        let cost = identity::revision_cost(g, n);
-        if cost != 0 {
-            charge(cost, held).map_err(refusal)?;
-        }
-        let head = if cost != 0 && identity::is_revision(g, n) {
-            None
-        } else {
-            identity::observed_history(
-                g,
-                n,
-                &mut |reads, extra| charge(reads, held + extra),
-                single.as_deref_mut(),
-            )
+        let head = inspect_head(g, n, held, charge, single.as_deref_mut())
             .map_err(refusal)?
-            .first()
-            .copied()
-        };
+            .pin;
         heads.insert(n, head);
         Ok(head)
     };
@@ -1025,7 +1057,11 @@ fn apply_writes(
                 if relation == DERIVED_FROM || relation == identity::IDENTITY_USE {
                     // A fresh endpoint starts unidentified. Every old
                     // non-revision endpoint was checked before the first write.
-                    if let Some(&Some(rev)) = heads.get(&dst) {
+                    if let Some(rev) = heads
+                        .get(&dst)
+                        .copied()
+                        .unwrap_or_else(|| pins(dst).flatten())
+                    {
                         // Only an Event can acquire revision-shaped metadata
                         // elsewhere in this list. Preserve that distinction.
                         if g.kind(dst) == Some(identity::REVISION_KIND)

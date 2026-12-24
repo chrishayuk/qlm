@@ -56,6 +56,39 @@ pub(crate) struct Current<'g> {
     pin: Option<NodeId>,
     choices: Vec<super::Candidate>,
 }
+/// A history observation for the current edit. Only the checked history
+/// and writer preflight can construct one. It says nothing about the
+/// eligibility of any candidate. Discard on a potentially relevant write.
+#[derive(Clone, Copy)]
+pub(crate) struct ObservedHead {
+    pub(in crate::cycle) owner: NodeId,
+    pub(in crate::cycle) pin: Option<NodeId>,
+}
+
+impl ObservedHead {
+    pub(crate) fn owner(self) -> NodeId {
+        self.owner
+    }
+    pub(crate) fn revision(self) -> Option<NodeId> {
+        self.pin
+    }
+
+    pub(crate) fn history<E: From<IdentityReadError>>(
+        g: &Graph,
+        owner: NodeId,
+        visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<(Self, Vec<NodeId>), E> {
+        let chain = super::checked_history(g, owner, visit)?;
+        Ok((
+            Self {
+                owner,
+                pin: chain.first().copied(),
+            },
+            chain,
+        ))
+    }
+}
+
 pub(crate) fn current<'g>(
     g: &'g Graph,
     owner: NodeId,
@@ -66,8 +99,7 @@ pub(crate) fn current<'g>(
         EligibilityError::Identity(i) => Refusal::Identity(i),
         other => Refusal::Eligibility(other),
     };
-    let chain = super::checked_history(g, owner, visit).map_err(refused)?;
-    let pin = chain.first().copied();
+    let (head, chain) = ObservedHead::history(g, owner, visit).map_err(refused)?;
     if let Some(revision) = expected {
         if !chain.contains(&revision) {
             return Err(Refusal::Identity(IdentityReadError::ForeignRevision {
@@ -75,11 +107,23 @@ pub(crate) fn current<'g>(
                 revision,
             }));
         }
-        if pin != expected {
+        if head.pin != expected {
             return Err(Refusal::Ineligible(revision));
         }
     }
     drop(chain);
+    with_verified_pin(g, head, visit)
+}
+pub(crate) fn with_verified_pin<'g>(
+    g: &'g Graph,
+    head: ObservedHead,
+    visit: &mut selection::Visit<'_>,
+) -> Result<Current<'g>, Refusal> {
+    let refused = |e| match e {
+        EligibilityError::Identity(i) => Refusal::Identity(i),
+        other => Refusal::Eligibility(other),
+    };
+    let ObservedHead { owner, pin } = head;
     let choices = if let Some(r) = pin {
         super::checked_candidates(g, owner, r, visit).map_err(refused)?
     } else {
@@ -101,6 +145,12 @@ pub(crate) struct ValidEndpoint<'g> {
 }
 
 impl<'g> Current<'g> {
+    pub(crate) fn verified_owner(&self) -> ObservedHead {
+        ObservedHead {
+            owner: self.owner,
+            pin: self.pin,
+        }
+    }
     pub(crate) fn candidates(&self) -> &[super::Candidate] {
         &self.choices
     }

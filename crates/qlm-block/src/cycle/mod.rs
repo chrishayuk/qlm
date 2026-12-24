@@ -66,7 +66,9 @@ pub use types::{
     RefusalClass, RefusalReason, Rejection, Scope, Status, StepBounds, StepRecord, StepRefusal,
     Template, TemplateStep, Transform, Undecided, Verdict, Version,
 };
-pub(crate) use writes::{apply_edit, token_row_size, write_occurrence_lists, write_sequence};
+pub(crate) use writes::{
+    apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,
+};
 pub use writes::{
     apply_operator_writes as apply_writes, join_scoped, AppliedWrites, GraphWrite, Place,
     WriteRefusal, ENTITY_WORD,

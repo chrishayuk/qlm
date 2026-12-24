@@ -193,10 +193,16 @@ fn preflight_fields_match_fresh_reads_and_expire_on_a_peer_write() {
     let old = read(&g, &scratch.decoded, first);
     let revision = identity::checked_history(&g, t, &mut |_, _| Ok::<_, Error>(())).unwrap()[0];
     let writes = [edge(Place::Node(first), CHECK, Place::Node(revision))];
-    super::super::wake::invalidate_sources(&mut scratch.decoded, &writes);
+    let released = super::super::wake::invalidate_sources(&mut scratch.decoded, &writes);
+    assert_eq!(released, (old.0).0.fields() + 3);
+    scratch.held -= released;
+    assert_eq!(
+        super::super::wake::invalidate_sources(&mut scratch.decoded, &writes),
+        0
+    );
     apply_writes(&mut g, None, &writes).unwrap();
-    assert!(!scratch.decoded[0].valid);
-    assert!(scratch.decoded[1].valid);
+    assert!(matches!(scratch.decoded[0],Decoded::Invalidated(id) if id==first));
+    assert!(matches!(&scratch.decoded[1],Decoded::Live(r,_) if r.node==second));
     assert_ne!(old, read(&g, &[], first));
     for n in [first, second] {
         assert_eq!(read(&g, &scratch.decoded, n), read(&g, &[], n));

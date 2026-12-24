@@ -1485,3 +1485,53 @@ outside the cumulative read admission limit. Engine must remove redundant
 walks, charge the residual visits and bound simultaneous planning scratch
 while preserving admission and accurate refusal at unchanged ceilings.
 This change removes a replay cost and retires no decision policy.
+
+### Cumulative writer admission on mention edits (DB-75)
+
+The comparison base is #362 at `e88af46d`. Its reversible writer exposed
+dependency visits separately. The same visitor now reserves those reads
+from the remaining edit allowance before accessing the graph, including
+on attempts which roll back. `RepointWork.writer.nodes_read` is a subset
+of `admitted_reads`. Consumers summing the two must stop doing so. The
+committed step ledger still excludes an unsuccessful transaction. No model,
+checkpoint, language decision or production allowance changes.
+
+A wake already checks its trigger history. Keep that observation local
+to the edit, discard it on a potentially overlapping write and check the
+candidate set and endpoint eligibility afresh. A resolved owner and its
+revision can supply the ordinary writer's pin for that same plan. An
+event still requires its own classification, including the identity miss.
+Invalidating a decoded request drops the payload once, retaining its id
+and invalidation tag. Subsequent uses pay for a lookup and fresh decoding.
+No eligibility result crosses a mutation.
+
+For cycle admission, edges solely from fresh allocations to resident
+destinations cannot close a cycle. For a single resident pair, inspect
+the destination degree and relevant relation indexes before walking
+predecessors. A self-loop fails before this test. A possible return path
+still requires the normal reachability proof.
+
+| 12-holder case | Parent admission | Parent separate writer | New admission | Included writer | Parent journal and retained peak | New peak |
+|---|---:|---:|---:|---:|---:|---:|
+| Same destination | 514 | 124 | 499 | 25 | 195 | 170 |
+| Redirect | 576 | 142 | 553 | 25 | 257 | 225 |
+
+The measured peaks count logical values in the transaction, including
+retained requests. They do not bound allocator bytes. Keeping every
+unwritten request decoded would reduce the redirect to 511 reads but
+increase its peak to 348. The implementation keeps the parent retention
+policy. The redirect now succeeds at 575 and fails atomically at 552.
+The pinned-owner fixture admits at 71 reads and ten retained values,
+including its five earlier reads. Test all smaller read allowances and
+the original 73. The two-request cancellation sweep exercises 77 polls
+instead of 81. Each request saves five history visits and gains three
+event checks before the effect.
+
+Run `cargo test --locked -p qlm-block --features reconstruct-fault --lib --test compose_sections`.
+Check both directions, old and exact ceilings, one-short rollback,
+unchanged historical pins, graph identity, cancellation, replay and
+the four ordinary admission panels. DB-75 remains open for physical
+work outside the dependency visitor, simultaneous planning scratch,
+index movement, payload storage and log finalisation. Review these
+separately before claiming a complete resource bound. No whole policy
+has been retired.

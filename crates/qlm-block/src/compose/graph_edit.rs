@@ -598,7 +598,7 @@ pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Mentio
         &mut qlm_wgraph::TypedWrite::direct(g),
         n,
         to,
-        &mut |_| Ok(()),
+        &mut |_, _| Ok(()),
         &mut Default::default(),
     )
 }
@@ -606,7 +606,7 @@ pub(crate) fn repoint_charged(
     g: &mut qlm_wgraph::TypedWrite<'_>,
     n: NodeId,
     to: NodeId,
-    charge: &mut Charge<'_>,
+    charge: &mut dyn FnMut(u64, u64) -> Result<(), MentionEditError>,
     writer: &mut crate::cycle::Physical,
 ) -> Result<GraphEdit, MentionEditError> {
     if is_slot_mention(g, n) {
@@ -635,7 +635,7 @@ fn repoint_slot_mention(
     g: &mut qlm_wgraph::TypedWrite<'_>,
     n: NodeId,
     to: NodeId,
-    charge: &mut Charge<'_>,
+    charge: &mut dyn FnMut(u64, u64) -> Result<(), MentionEditError>,
     writer: &mut crate::cycle::Physical,
 ) -> Result<GraphEdit, MentionEditError> {
     if let Some(h) = held_by_open_read(g, n) {
@@ -658,10 +658,11 @@ fn replace_identity(
     g: &mut qlm_wgraph::TypedWrite<'_>,
     n: NodeId,
     to: NodeId,
-    charge: &mut Charge<'_>,
+    charge: &mut dyn FnMut(u64, u64) -> Result<(), MentionEditError>,
     writer: &mut crate::cycle::Physical,
 ) -> Result<GraphEdit, MentionEditError> {
-    protect_commitment(g, n, charge)?;
+    let prior = g.scratch().0;
+    protect_commitment(g, n, &mut |extra| charge(1, prior + extra))?;
     let set = crate::cycle::identity::candidates(g, n)
         .map_err(|e| MentionEditError::Refused(e.to_string()))?;
     let from = match set.as_slice() {
@@ -676,8 +677,15 @@ fn replace_identity(
             crate::cycle::IdentityReason::Intervention,
         )],
     };
-    crate::cycle::apply_edit(g, &[write], writer)
-        .map_err(|e| MentionEditError::Refused(e.to_string()))?;
+    crate::cycle::apply_edit(g, &[write], writer, &[], &mut |reads, extra| {
+        charge(reads, extra).map_err(|_| crate::cycle::selection::EligibilityError::Budget)
+    })
+    .map_err(|e| match e {
+        crate::cycle::WriteRefusal::Traversal(
+            crate::cycle::selection::EligibilityError::Budget,
+        ) => MentionEditError::Budget,
+        _ => MentionEditError::Refused(e.to_string()),
+    })?;
     Ok(GraphEdit::Repoint {
         mention: n,
         from,

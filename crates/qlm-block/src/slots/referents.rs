@@ -30,8 +30,9 @@ pub(super) fn recorded<'g>(
     g: &'g Graph,
     mention: NodeId,
     prior: &mut Option<reference::ValidEndpoint<'g>>,
+    verified: Option<reference::ObservedHead>,
     visit: &mut Visit<'_>,
-) -> Result<Option<Referred>, SlotWriteError> {
+) -> Result<Option<(Referred, reference::ObservedHead)>, SlotWriteError> {
     let refused = |e| match e {
         reference::Refusal::Eligibility(EligibilityError::Cancelled) => SlotWriteError::Cancelled,
         reference::Refusal::Eligibility(EligibilityError::Budget) => {
@@ -40,7 +41,13 @@ pub(super) fn recorded<'g>(
         reference::Refusal::Identity(e) => SlotWriteError::IdentityRead(e),
         _ => SlotWriteError::Dependency,
     };
-    let current = reference::current(g, mention, None, visit).map_err(refused)?;
+    let current = if let Some(head) = verified.filter(|x| x.owner() == mention) {
+        reference::with_verified_pin(g, head, visit)
+    } else {
+        reference::current(g, mention, None, visit)
+    }
+    .map_err(refused)?;
+    let head = current.verified_owner();
     let set = current.candidates();
     if let Some(c) = set
         .iter()
@@ -55,9 +62,9 @@ pub(super) fn recorded<'g>(
         },
         1 => {
             let entity = current.target(prior, visit).map_err(refused)?;
-            Ok(Some(Referred::One(Place::Node(entity))))
+            Ok(Some((Referred::One(Place::Node(entity)), head)))
         }
-        _ => Ok(Some(Referred::Several)),
+        _ => Ok(Some((Referred::Several, head))),
     }
 }
 
@@ -97,7 +104,7 @@ impl<'a> Referents<'a> {
             return Ok(r.clone());
         }
         if let Some(Place::Node(n)) = &mention {
-            if let Some(found) = recorded(self.g, *n, &mut None, &mut |_, _| Ok(()))? {
+            if let Some((found, _)) = recorded(self.g, *n, &mut None, None, &mut |_, _| Ok(()))? {
                 return Ok(found);
             }
         }

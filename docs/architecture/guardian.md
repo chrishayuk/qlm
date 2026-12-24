@@ -99,6 +99,25 @@ declaration or survive a switch to another source. Use the
    independent parity evidence. Keep an inventory entry open while a dependency
    can still execute independently. Block unexplained effects and silent fallback.
 
+#### Reuse and execution compatibility
+
+For a change to reuse, layout or import, identify the exact contract under which
+two executions can share work. Include the graph and revision, each owner's
+dependencies, source data and encoding, arithmetic backend, reduction order and
+row grouping where applicable. Record whether a visibility limit counts the
+current row. Test both sides of the boundary with a distinguishable first row.
+Check graph capacity separately from checkpoint admission. Remove a required
+execution declaration and confirm that validation rejects the incomplete
+artifact before publishing any state.
+
+Compare fresh execution with unchanged replay and a no-op substitution. Where
+supported, vary batch size, final-row demand and the alignment of the resumed
+suffix. Compare each output coordinate and each historical use under declared
+equivalence. Repeat with relevant and irrelevant edits, pairs of edits and
+restorations. An unchanged winner alone cannot qualify reuse. Record the first
+differing operation and the input layout if equivalence fails. Measure peak
+storage for retained and temporary representations together.
+
 ### Measuring relationship dependence
 
 Delivery freezes a held-out population before evaluation. Pin its digest, document
