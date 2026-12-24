@@ -2,7 +2,7 @@
 //! persist the exact memory, its mixture and mask terms, the slot memory, the span copy channel
 //! and the open vocabulary, and the order in which they compose.
 //!
-//! Every section is a `config.<name>` object with `"version": 1`, its arrays named
+//! Every section is a versioned `config.<name>` object, its arrays named
 //! `<name>_...`, and a feature in `config.requires`; a section and its feature come together
 //! (either without the other is refused), so an engine without the section refuses the
 //! checkpoint instead of ignoring it. Reals are decimal strings (hashed manifests hold no
@@ -16,7 +16,7 @@
 //! | `mixture` | `mixture/1` | [`crate::ExactMix`] and [`crate::MaskTerm`]s ([`mixture`]) |
 //! | `slots` | `slots/1` | [`crate::SlotConfig`] data and the read ([`slots`]) |
 //! | `spell` | `spell/1` | [`crate::SpellVocab`], [`crate::CharNgram`], [`crate::SpellParams`] ([`spell`]) |
-//! | `numeric_read` | `numeric-read/1` | the computation reads above the open vocabulary ([`numeric`]) |
+//! | `numeric_read` | `numeric-read/2` | the computation reads above the open vocabulary ([`numeric`]) |
 //! | `read_policy` | `read-policy/1` | a named derivation policy's parameters ([`policy`]) |
 //! | `read_templates` | `read-templates/1` | the read policy's feature templates, which the engine executes ([`read_templates`]) |
 //! | `capabilities` | `capabilities/1` | the model's capability library, by content id, and optionally the promotion provenance of its promoted capabilities ([`crate::ModelLibrary`]; `sections/capabilities.rs`) |
@@ -109,7 +109,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     (mixture::NAME, "mixture/1"),
     (slots::NAME, "slots/1"),
     (spell::NAME, "spell/1"),
-    (numeric::NAME, "numeric-read/1"),
+    (numeric::NAME, "numeric-read/2"),
     (policy::NAME, "read-policy/1"),
     (read_templates::NAME, "read-templates/1"),
     (capabilities::NAME, "capabilities/1"),
@@ -121,6 +121,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     (crate::selected_read::NAME, crate::selected_read::FEATURE),
 ];
 
+pub(crate) const LEGACY_NUMERIC: &str = "numeric-read/1";
 pub(crate) const COMPOSITION: &str = "composition";
 
 /// Format 3 admits an exact memory with log-linear mixture, an occurrence read, and

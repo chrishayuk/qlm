@@ -169,6 +169,7 @@ fn data(m: &Model, numeric: bool) -> ComposeData {
         numeric: numeric.then(|| NumericData {
             address: None,
             lexicon: Arc::new(lexicon()),
+            end_prior: qlm_block::compose::EndPrior::new(1., 3.).unwrap(),
             value_gate: gate(&w),
             boolean: None,
         }),

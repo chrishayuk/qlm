@@ -77,8 +77,8 @@ pub use document::Document;
 pub use evidence::{evidence_config, mask_term, MaskEvidence, MASK_EVIDENCE_SEMANTICS};
 pub use generate::Stop;
 pub use numeric::{
-    kept_per_read, offered_nodes, BooleanData, NumericData, NumericReadConfig, QuestionKey,
-    ReadPolicy, ReadTerms, NUMERIC_KEPT,
+    kept_per_read, offered_nodes, BooleanData, EndPrior, NumericData, NumericReadConfig,
+    QuestionKey, ReadPolicy, ReadTerms, NUMERIC_KEPT,
 };
 pub use numeric_config::{numeric_read_max_work, NumericConfigError, NUMERIC_READ_MAX_EXPANSIONS};
 pub use numeric_step::author;

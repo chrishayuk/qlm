@@ -137,6 +137,13 @@ fn termination_prior_needs_post_evidence_even_after_removing_the_counts() {
             p.b = b;
             data.numeric.as_mut().unwrap().value_gate =
                 Arc::new(CountedGate::from_counts(&words(&m), std::iter::empty(), p).unwrap());
+            // Changing the old gate alone only changes the historical ID.
+            let isolated = observe(&m, &data, &cfg).unwrap();
+            assert_ne!(base.id, isolated.id);
+            assert_eq!(base.answer, isolated.answer);
+            assert_eq!(base.after, isolated.after);
+            // Reproduce the v1 edit which changed both fields together.
+            data.numeric.as_mut().unwrap().end_prior = EndPrior::new(a, b).unwrap();
             let changed = observe(&m, &data, &cfg).unwrap();
             assert_ne!(base.id, changed.id);
             assert_eq!(base.answer, changed.answer);
@@ -148,6 +155,30 @@ fn termination_prior_needs_post_evidence_even_after_removing_the_counts() {
                 assert_eq!(end(&changed) > end(&base), a > 1.);
             }
             assert_eq!(base, observe(&m, graph.data(), &cfg).unwrap());
+        }
+    }
+}
+
+#[test]
+fn only_the_explicit_end_prior_can_change_the_post_answer_rate() {
+    let m = model();
+    let (word, graph) = compositions(&m);
+    for c in [word, graph] {
+        for post in [0., 2.] {
+            let mut cfg = config(&m);
+            let TopStageConfig::Numeric(n) = &mut cfg.top[0];
+            n.post_n = post;
+            let base = observe(&m, c.data(), &cfg).unwrap();
+            for (a, b) in [(0., 8.), (2., 0.), (4., 3.)] {
+                let mut d = c.data().clone();
+                d.numeric.as_mut().unwrap().end_prior = EndPrior::new(a, b).unwrap();
+                let edited = observe(&m, &d, &cfg).unwrap();
+                assert_eq!(base.answer, edited.answer);
+                assert_ne!(base.id, edited.id);
+                assert_eq!(base.after == edited.after, post == 0.);
+                assert_eq!(edited, observe(&m, &d, &cfg).unwrap());
+                assert_eq!(base, observe(&m, c.data(), &cfg).unwrap());
+            }
         }
     }
 }

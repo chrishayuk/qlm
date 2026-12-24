@@ -188,6 +188,11 @@ fn compositions(m: &Model) -> (Composition, Composition) {
         numeric: Some(NumericData {
             address,
             lexicon: Arc::new(lexicon()),
+            end_prior: qlm_block::compose::EndPrior::new(
+                word_gate.params().a,
+                word_gate.params().b,
+            )
+            .unwrap(),
             value_gate: word_gate.clone(),
             boolean: None,
         }),

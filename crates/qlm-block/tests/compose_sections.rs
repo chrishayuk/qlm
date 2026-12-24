@@ -207,6 +207,7 @@ fn data(m: &Model) -> ComposeData {
         numeric: Some(NumericData {
             address: None,
             lexicon: Arc::new(lexicon),
+            end_prior: qlm_block::compose::EndPrior::new(gate.params().a, gate.params().b).unwrap(),
             value_gate: Arc::new(gate),
             boolean: None,
         }),
