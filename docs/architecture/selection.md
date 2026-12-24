@@ -37,7 +37,7 @@ code for bit-identical parity with the delivered models are listed by family at 
 
 ## Counted weights and the slot decision
 
-The proposed retirement is B1.2 in the [decision inventory](remediation-322.md#b1-decision-policies).
+B1.2 remains open in the [decision inventory](remediation-322.md#b1-decision-policies).
 The question is how much weight to give a read given an address. The
 composition resolves that address from the current graph. A compiled
 table is a projection of immutable model data and holds no document
@@ -96,11 +96,12 @@ uses the gate and the existing occurrence witness without projecting
 a second proposal. These changes remove repeated work. All eight
 mixture policies and five copy or reuse mechanisms remain counted.
 
-Independent review should check the sparse support combinations,
-missing prefixes and overflow, frozen slot round-trip, re-pointed
-identities, copy threshold equality, calibrated outcomes and replay
-before moving B1.2. If override resolution at model construction
-still counts as a separate policy, keep the count at 13.
+[Independent review](https://github.com/chrishayuk/qlm/pull/341#issuecomment-8015117019)
+keeps all 13 decisions. Only the slot columns can supply a fitted
+override. Resolving it at construction still leaves that policy in place.
+DB-76 records the duplicate index and exit test. Preserve sparse support,
+missing prefixes, overflow, round-trip, re-pointed identities, threshold
+equality, calibrated outcomes and replay during migration.
 
 ## Declared debt
 
