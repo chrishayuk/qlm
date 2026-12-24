@@ -70,6 +70,10 @@ pub(super) struct Wake {
     pub(super) ids: Vec<NodeId>,
     pub(super) decoded: Vec<Decoded>,
     pub(super) held: u64,
+    // Test a real additional effect in the first binding plan. Ordinary
+    // slot writes cannot by themselves replace a mention's identity.
+    #[cfg(test)]
+    pub(super) first_effects: Vec<GraphWrite>,
 }
 pub(super) enum Decoded {
     Live(BindingRequest, NodeId),

@@ -597,6 +597,8 @@ fn resume_edit(
         covered = peers::Coverage::default();
         checked_holder = None;
         drop(b);
+        #[cfg(test)]
+        writes.append(&mut requests.first_effects);
         if !settle(
             &mut requests.decoded,
             &mut held,

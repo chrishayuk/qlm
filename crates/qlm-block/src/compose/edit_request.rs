@@ -43,7 +43,8 @@ use qlm_wgraph::Graph;
 /// are separate. Neither changes committed costs on failure.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RepointWork {
-    /// Successful node reservations within the edit, including wake.
+    /// Successful node reservations for the entire edit, including wake and
+    /// writer dependency visits. Adding `writer.nodes_read` would count them twice.
     pub admitted_reads: u64,
     /// Writer dependency visits and peak scratch including prior undo.
     pub writer: crate::cycle::Physical,

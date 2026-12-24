@@ -205,6 +205,9 @@ pub(crate) struct State {
 impl Graph {
     /// Local write detector for a single request, including temporary regions.
     /// Type interning is append-only, so each new type contributes one tick.
+    /// A refused typed transaction restores the previous counter. A later
+    /// write can reuse a number observed before rollback for different data.
+    /// Discard observations from the abandoned branch, including cached reads.
     /// This is not a semantic version and is excluded from replay equality.
     pub fn mutation_revision(&self) -> u64 {
         self.state.revision.wrapping_add(self.types.len() as u64)

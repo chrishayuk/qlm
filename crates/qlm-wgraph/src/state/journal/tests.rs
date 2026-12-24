@@ -222,3 +222,25 @@ fn callback_unwind_undoes_before_propagating() {
     assert_eq!(work.restored, work.changes);
     same(&g, &base);
 }
+
+#[test]
+fn a_revision_seen_inside_a_refused_edit_can_recur_with_different_contents() {
+    let mut g = sample();
+    let base = g.clone();
+    let mut work = WriteWork::default();
+    let a = g.types.get("a").unwrap();
+    let mut observed = None;
+    let result = g.try_typed(128, &mut work, |mut tx| {
+        tx.set_attr(0, a, Exact::int(7))?;
+        observed = Some((*tx).clone());
+        Err::<(), _>(StateError::Budget("late refusal"))
+    });
+    assert_eq!(result, Err(StateError::Budget("late refusal")));
+    same(&g, &base);
+    let abandoned = observed.unwrap();
+    assert_ne!(abandoned.mutation_revision(), base.mutation_revision());
+    g.try_typed(128, &mut work, |mut tx| tx.set_attr(0, a, Exact::int(8)))
+        .unwrap();
+    assert_eq!(g.mutation_revision(), abandoned.mutation_revision());
+    assert!(g.first_difference(&abandoned, &|_| false).is_some());
+}
