@@ -42,6 +42,21 @@ Assess predictions, graph structure and execution independently. Check the answe
 the directed relationships and versions, and which operations ran when their own
 dependencies became ready. Report missing effects even when prediction is bit-identical.
 
+## Evidence and output eligibility
+
+**24 December 2026.** Under rules 2, 4 and 8, **evidence eligibility and output
+eligibility are independent properties**. Decide which occurrences inform a
+computation and which outcomes can receive probability separately. A word with
+zero output probability can still change a match length, the order of competing
+forms or the relative odds of other words. Conversely, an eligible outcome does
+not make each occurrence of that word a valid source.
+
+Preserve the occurrence and its dependencies through the last computation that
+uses them. Check the effect of withdrawing the evidence with the recipient set
+fixed, then change the recipient set with the evidence fixed. Compare intermediate
+reads, the full distribution and replay. Only discard information once all
+remaining consumers are independent of it.
+
 ## DEL4 architectural reset
 
 **Owner decision, 19 December 2026.** This supersedes conflicting compatibility and delivery

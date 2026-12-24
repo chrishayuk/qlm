@@ -665,3 +665,103 @@ fn crossing_and_shifted_crossing_choose_opposite_followers() {
         }
     }
 }
+
+#[test]
+fn a_masked_form_can_supply_run_evidence_without_receiving_mass() {
+    let ids = [0, 1, END, 0];
+    let d = document(&ids);
+    let order = d.graph().token_sequence().unwrap();
+    let row = [0.1, 0.0, 0.25, 0.25, 0.3, 0.1_f64].map(f64::ln);
+    let control = runs(16);
+    let mut active = runs(16);
+    active.gate[1].weight = 1.0; // LongestRun. The shifted path still has zero weight.
+    let observe = |g: &Graph| {
+        let read = active.read(g, &row).unwrap();
+        assert_eq!(read.candidates.len(), 1);
+        let member = &read.candidates[0];
+        assert_eq!(member.word, 0);
+        assert_eq!(member.witnesses, [order[0], order[3]]);
+        let outcome = active.predict(g, &row).unwrap();
+        assert_eq!(outcome[1], f64::NEG_INFINITY);
+        let neutral = control.predict(g, &row).unwrap();
+        (read, bits(&outcome), bits(&neutral))
+    };
+    let before = observe(&d.graph());
+    assert_eq!(before.0.distinct_words, 2);
+    assert_eq!(before.0.gate.as_ref().unwrap()[1], 1f64.ln_1p());
+    assert_eq!(before.0.candidates[0].values[2], 1f64.ln_1p());
+
+    link_form(&mut d.graph_mut(), order[1], false).unwrap();
+    prepare(&mut d.graph_mut());
+    let after = observe(&d.graph());
+    assert_eq!(after.0.distinct_words, 1);
+    assert_eq!(after.0.unresolved, [order[1]]);
+    assert_eq!(after.0.gate.as_ref().unwrap()[1], 0.0);
+    assert_eq!(after.0.candidates[0].values[2], 0.0);
+    assert!(f64::from_bits(before.1[0]) > f64::from_bits(after.1[0]));
+    assert_eq!(before.2, after.2);
+
+    link_form(&mut d.graph_mut(), order[1], true).unwrap();
+    prepare(&mut d.graph_mut());
+    assert_eq!(observe(&d.graph()), before);
+    assert_eq!(observe(&document(&ids).graph()), before);
+}
+
+#[test]
+fn masked_evidence_can_move_the_split_at_fixed_reuse_mass() {
+    let ids = [0, 1, END, 2, END, 0];
+    let d = document(&ids);
+    let order = d.graph().token_sequence().unwrap();
+    let row = [0.2, 0.0, 0.2, 0.2, 0.3, 0.1_f64].map(f64::ln);
+    let neutral = runs(16);
+    let mut shifted = neutral.clone();
+    shifted.paths[2].weight = 1.0;
+    // The longest-run coefficient stays zero. Only the shifted path
+    // assigns the masked form's match to the previous form in use order.
+    let observe = |g: &Graph| {
+        let read = shifted.read(g, &row).unwrap();
+        let [left, right] = read.candidates.as_slice() else {
+            panic!("expected two eligible forms");
+        };
+        assert_eq!((left.word, right.word), (0, 2));
+        assert_eq!(left.witnesses, [order[0], order[5]]);
+        assert_eq!(right.witnesses, [order[3]]);
+        assert_eq!((left.run.length, right.run.length), (0, 0));
+        assert_eq!(right.values[2], 0.0);
+        let output = shifted.predict(g, &row).unwrap();
+        assert_eq!(output[1], f64::NEG_INFINITY);
+        assert!((output[0].exp() + output[2].exp() - 0.4).abs() < 1e-15);
+        let control = neutral.predict(g, &row).unwrap();
+        (read, bits(&output), bits(&control))
+    };
+    let before = observe(&d.graph());
+    assert_eq!(before.0.candidates[0].values[2], 1f64.ln_1p());
+    // Let 1 receive mass from the complement without editing the graph.
+    // Both continuing candidates must still read exactly the same evidence.
+    let open = [0.2, 0.1, 0.2, 0.1, 0.3, 0.1_f64].map(f64::ln);
+    let visible = shifted.read(&d.graph(), &open).unwrap();
+    assert_eq!(visible.distinct_words, before.0.distinct_words);
+    assert_eq!(visible.candidates.len(), 3);
+    assert_eq!(visible.candidates[0], before.0.candidates[0]);
+    assert_eq!(visible.candidates[2], before.0.candidates[1]);
+    assert_eq!(visible.candidates[1].run.witness, Some(order[1]));
+    assert!(shifted.predict(&d.graph(), &open).unwrap()[1].is_finite());
+    assert_eq!(observe(&d.graph()), before);
+
+    let odds = f64::from_bits(before.1[0]) - f64::from_bits(before.1[2]);
+    assert!((odds - std::f64::consts::LN_2).abs() < 1e-15);
+
+    link_form(&mut d.graph_mut(), order[1], false).unwrap();
+    prepare(&mut d.graph_mut());
+    let after = observe(&d.graph());
+    assert_eq!(after.0.candidates[0].values[2], 0.0);
+    assert_eq!(after.1[0], after.1[2]);
+    assert_eq!(after.1, after.2);
+    assert_eq!(before.2, after.2);
+    assert_eq!(before.1[3..], after.1[3..]);
+
+    link_form(&mut d.graph_mut(), order[1], true).unwrap();
+    prepare(&mut d.graph_mut());
+    assert_eq!(observe(&d.graph()), before);
+    assert_eq!(observe(&document(&ids).graph()), before);
+}

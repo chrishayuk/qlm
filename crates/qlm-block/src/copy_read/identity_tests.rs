@@ -239,3 +239,73 @@ fn inspection_refuses_missing_and_malformed_preparation_without_a_write() {
     prepare(&mut g);
     check(&g, Some("incorrect evidence or running row width"));
 }
+
+/// Cross the follower's provenance and its form link on the very same
+/// prepared graph. The two edits affect different uses of this occurrence.
+#[test]
+fn successor_admission_and_form_evidence_vary_independently() {
+    use crate::compose::form_edit::link_form;
+    use crate::occurrence::gate::Input;
+    use crate::occurrence::reuse::{Path, Reuse, Weighted, VERSION};
+    let reuse = Reuse {
+        version: VERSION,
+        text: crate::spell::SENTENCES_1.into(),
+        width: WORDS,
+        unknown: Some(UNK),
+        max_tokens: 16,
+        rarity_floor: 0.01,
+        gate: vec![Weighted {
+            evidence: Input::NativeOdds,
+            weight: 1.0,
+            scale: 1.0,
+        }],
+        fitted_words: 2,
+        paths: vec![Weighted {
+            evidence: Path::CopyRun,
+            weight: 1.0,
+            scale: 1.0,
+        }],
+        run_limit: Some(2),
+        rarity: vec![1.0; WORDS],
+        rows: crate::lexical::closed_rows(["cat", "ran", "<unk>", "."].map(String::from).to_vec()),
+    };
+    reuse.check(WORDS).unwrap();
+    let words = ["cat", "ran", "ran", "cat", "ran"];
+    let (mut g, tokens, at) = document(&words, 0);
+    let follower = tokens[2];
+    let base = [-(WORDS as f64).ln(); WORDS];
+    let observe = |g: &Graph, at| {
+        let row = reuse.predict(g, &base).unwrap();
+        let bits = row.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        (reading(g, at), reuse.read(g, &base).unwrap(), bits)
+    };
+    let before = observe(&g, at);
+    assert_eq!(before.0.places, [1, 2, 3]);
+    assert_eq!(before.1.candidates[1].run.witness, Some(follower));
+    let mut edited = said("word");
+    edited.mode = Mode::Intervention;
+    g.set_provenance(follower, edited).unwrap();
+    let origin = observe(&g, at);
+    assert_eq!(origin.0.places, [2, 3]);
+    assert_eq!(origin.1, before.1);
+    assert_eq!(origin.2, before.2);
+
+    link_form(&mut g, follower, false).unwrap();
+    prepare(&mut g);
+    let both = observe(&g, at);
+    assert_eq!(addressed(&both.0), addressed(&origin.0));
+    assert_eq!(both.1.unresolved, [follower]);
+    assert_eq!(both.1.candidates[1].witnesses, [tokens[1], tokens[4]]);
+    assert!(f64::from_bits(both.2[1]) < f64::from_bits(before.2[1]));
+
+    g.set_provenance(follower, said("word")).unwrap();
+    let detached = observe(&g, at);
+    assert_eq!(addressed(&detached.0), addressed(&before.0));
+    assert_eq!(detached.1, both.1);
+    assert_eq!(detached.2, both.2);
+    link_form(&mut g, follower, true).unwrap();
+    prepare(&mut g);
+    assert_eq!(observe(&g, at), before);
+    let (cold, _, position) = document(&words, 0);
+    assert_eq!(observe(&cold, position), before);
+}
