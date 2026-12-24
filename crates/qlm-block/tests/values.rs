@@ -865,3 +865,90 @@ fn dependency_decoder() {
         run,
     );
 }
+
+#[test]
+fn cache_threshold_changes_products_only_for_repeated_consumer_evaluations() {
+    let (m, seqs) = f1();
+    let g = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
+    let initial = table(&m);
+    let row = (0..g.rows).max_by_key(|&j| g.consumers(j).0.len()).unwrap();
+    let n = g.consumers(row).0.len();
+    assert!(n > 4);
+    for method in [Method::Newton, Method::Lbfgs { memory: 4 }] {
+        let run = |max_cached| {
+            let mut work = Work::default();
+            let mut values = initial.clone();
+            let opts = RowOpts {
+                method,
+                max_cached,
+                max_steps: 4,
+                tol: 1e-7,
+                lambda: 0.05,
+            };
+            let r = g.row_apply(row, &mut values, &initial, &opts, &mut work);
+            (
+                (
+                    dependency_panel::bits(&values),
+                    r.decrease.to_bits(),
+                    r.grad_norm.to_bits(),
+                    r.steps,
+                    r.evals,
+                    r.status,
+                ),
+                work,
+            )
+        };
+        let (estimate, cached) = run(n);
+        let (other, mut uncached) = run(n - 1);
+        assert_eq!(estimate, other);
+        let evaluations = cached.positions / n as u64;
+        assert!(evaluations > 1);
+        assert_eq!(
+            uncached.products - cached.products,
+            2 * (evaluations - 1) * n as u64
+        );
+        uncached.products = cached.products;
+        assert_eq!(uncached, cached);
+        assert_eq!(run(n), run(usize::MAX));
+    }
+}
+
+#[test]
+fn decoder_chunk_boundaries_are_part_of_exact_replay() {
+    use qlm_wgraph::decoder::{Dataset, Feature, FitOptions, Position, Registry};
+    use std::sync::atomic::AtomicBool;
+    // At weight zero the four gradients are 2^54, 1, -2^54, 1.
+    // The second unit survives a left fold and disappears in paired sums.
+    let large = 2f64.powi(55);
+    let d = Dataset {
+        v1: 2,
+        reg: Registry::default(),
+        positions: [large, 2., -large, 2.]
+            .into_iter()
+            .map(|x| Position {
+                feats: vec![Feature {
+                    dense: Some(vec![x, 0.]),
+                    ..Default::default()
+                }],
+                y: 0,
+                bucket: 0,
+            })
+            .collect(),
+    };
+    let run = |chunk| {
+        let st = d.stats(&[0.], Some(0), chunk);
+        let o = FitOptions {
+            chunk,
+            max_iters: 1,
+            ..Default::default()
+        };
+        let (w, _) = d.fit_bucket(0, &[0.], &o, &AtomicBool::new(false), |_| {});
+        (st.grad[0], w[0].to_bits())
+    };
+    let left = run(1);
+    let paired = run(2);
+    assert_eq!((left.0, paired.0), (1., 0.));
+    assert_ne!(left.1, paired.1);
+    assert_eq!(left, run(4));
+    assert_eq!(left, run(1));
+}

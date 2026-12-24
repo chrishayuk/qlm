@@ -736,3 +736,6 @@ fn graph_session_and_replay_release_the_inactive_word_table() {
     assert!(s.replay_difference().unwrap().is_none());
     assert_eq!(s.traces().last().unwrap().value, "7");
 }
+
+#[path = "dependencies/context.rs"]
+mod context;

@@ -413,4 +413,27 @@ fn dependency_slot() {
         ),
         ["same"; 3]
     );
+
+    // An explicit override, including zero, must mask the counts only
+    // until it is removed. Rebuilding the same table restores both rows.
+    for weight in [0., 0.8] {
+        let mut with_override = t.clone();
+        with_override.lam.insert(k.clone(), weight);
+        let fixed = run(&with_override).unwrap();
+        for hits in [0., 5.1, 9.] {
+            let mut altered = with_override.clone();
+            *altered.hit.get_mut(&k).unwrap() = hits;
+            assert_eq!(fixed, run(&altered).unwrap());
+            altered.lam.remove(&k);
+            let (rate, row) = run(&altered).unwrap();
+            let actual = f64::from_bits(rate[0]);
+            assert_eq!(
+                actual.to_bits(),
+                ((hits + t.a) / (10. + t.a + t.b)).to_bits()
+            );
+            assert_ne!(row, run(&t).unwrap().1);
+            altered.lam.insert(k.clone(), weight);
+            assert_eq!(fixed, run(&altered).unwrap());
+        }
+    }
 }
