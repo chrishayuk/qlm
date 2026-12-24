@@ -218,10 +218,7 @@ fn validate_revision(g: &Graph, mention: NodeId, r: NodeId) -> Result<(), Identi
 
 /// The current revision's candidates, in written order.
 pub fn candidates(g: &Graph, mention: NodeId) -> Result<Vec<Candidate>, IdentityReadError> {
-    match revision(g, mention)? {
-        Some(r) => read_candidates(g, mention, r),
-        None => Ok(vec![]),
-    }
+    super::current_candidates(g, mention, &mut |_, _| Ok(()))
 }
 
 /// The identity set held by revision `r` of `mention` (current or superseded), in written order.

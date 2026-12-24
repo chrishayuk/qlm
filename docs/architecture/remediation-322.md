@@ -1160,3 +1160,21 @@ The release occurrence_space one-position control against 5cd4f92d
 matched every occurrence checksum at 1,024, 4,096 and 16,384 tokens.
 At 16,384, process peak RSS in one macOS run increased from 28,655,616
 to 31,145,984 bytes. This is a storage tradeoff. No timing claim follows.
+
+#### Holder edit resource correction (#349)
+
+A clear of three supplied holders on 16 Tokens previously succeeded
+with a two-read ceiling. The open-offer scan, old list and identity
+resolution consumed work before admission. The edit now visits the
+mention and identity history, all examined offer and supporting edges,
+the position guard, old holders, proposed Token occurrences and their
+candidate and pending rows. Pay for the simultaneous normalization
+buffers and keep the old and proposed lists live during validation.
+No graph mutation precedes the final successful reservation.
+
+The sixteen-Token session control checks the original two-read failure,
+cancellation, unchanged history and retry under ordinary limits. The
+seven-entity control checks exact read and scratch admission, each
+one short, and every cancellation cut. These are dependency limits.
+General transition logging, graph writer validation and allocator bytes
+remain separate. No limit increase or inventory deduction.
