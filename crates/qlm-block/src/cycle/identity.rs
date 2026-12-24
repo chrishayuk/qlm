@@ -459,7 +459,7 @@ pub(crate) fn shares(weights: &[f64]) -> Option<Vec<f64>> {
 /// Removes `node`'s pending edges of `role`, keeping its other roles in order; returns how many were removed. The
 /// caller has checked that `node` is writable.
 pub(crate) fn retire_pending(
-    g: &mut Graph,
+    g: &mut qlm_wgraph::TypedWrite<'_>,
     node: NodeId,
     role: PendingRole,
 ) -> Result<usize, qlm_wgraph::StateError> {

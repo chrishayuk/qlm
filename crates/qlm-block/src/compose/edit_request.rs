@@ -38,6 +38,19 @@ use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 
+/// Work inside a mention re-point, reported even after refusal. The
+/// admission meter, dependency preflight and inverse mutations count
+/// different operations. None are added to committed costs on failure.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RepointWork {
+    /// Successful node reservations within the edit, including wake.
+    pub admitted_reads: u64,
+    /// Writer dependency visits and peak scratch including prior undo.
+    pub writer: crate::cycle::Physical,
+    /// Reversible changes to the live graph. Excludes later log marking.
+    pub writes: qlm_wgraph::WriteWork,
+}
+
 /// A graph edit, as a caller asks for it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphEditRequest {
@@ -457,11 +470,23 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         edit: impl Into<EditAt>,
         cancel: &dyn Fn() -> bool,
     ) -> Result<(), GraphEditError> {
+        self.apply_graph_edit_observed(edit, cancel, &mut None)
+    }
+
+    /// The same transition, optionally reporting observed work before
+    /// rollback. Only mention re-points currently supply a report.
+    pub fn apply_graph_edit_observed(
+        &mut self,
+        edit: impl Into<EditAt>,
+        cancel: &dyn Fn() -> bool,
+        attempt: &mut Option<RepointWork>,
+    ) -> Result<(), GraphEditError> {
+        *attempt = None;
         if cancel() {
             return Err(GraphEditError::Cancelled);
         }
         let edit = self.resolve_epoch(edit.into())?;
-        self.transition(|s| s.apply_request(edit, cancel))
+        self.transition(|s| s.apply_request(edit, cancel, attempt))
     }
 
     /// Applies `edit`, one request ([`super::ComposedSession::transition`]: a refusal after the graph was changed is
@@ -471,6 +496,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         &mut self,
         edit: GraphEditRequest,
         cancel: &dyn Fn() -> bool,
+        attempt: &mut Option<RepointWork>,
     ) -> Result<(), GraphEditError> {
         use GraphEditError::{Control, Form, Mention, Slot};
         // the logical keys of the nodes it names, taken before anything is written: a node without one is refused
@@ -538,24 +564,41 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             GraphEditRequest::MentionRepoint { mention, to } => {
                 let limits = limits()?;
                 let max = self.slot_step().map(|step| step.max_versions());
-                // No distribution row is held by an identity edit.
-
+                let before = costs.nodes_read_bound;
                 self.edit_graph(|g| {
-                    let Some(max) = max else {
-                        return repoint_charged(g, mention, to, &mut |held| {
-                            charge(limits, &mut costs, held)
-                        })
-                        .map_err(Mention);
-                    };
-                    crate::slots::deferred::repoint(
-                        g,
-                        (mention, to),
-                        max as usize,
-                        limits,
-                        &mut costs,
-                        cancel,
-                        |costs, held| charge(limits, costs, held),
-                    )
+                    // Scope undo to the exclusive graph mutation. Nothing
+                    // else in the session has changed until it succeeds.
+                    let work = attempt.insert(RepointWork::default());
+                    let result = g.try_typed(limits.max_held, &mut work.writes, |mut graph| {
+                        if let Some(max) = max {
+                            crate::slots::deferred::repoint(
+                                &mut graph,
+                                &mut work.writer,
+                                &mut work.admitted_reads,
+                                (mention, to),
+                                max as usize,
+                                limits,
+                                &mut costs,
+                                cancel,
+                                |costs, held| charge(limits, costs, held),
+                            )
+                        } else {
+                            repoint_charged(
+                                &mut graph,
+                                mention,
+                                to,
+                                &mut |held| charge(limits, &mut costs, held),
+                                &mut work.writer,
+                            )
+                            .map_err(Mention)
+                        }
+                    });
+                    work.admitted_reads = work.admitted_reads.max(costs.nodes_read_bound - before);
+                    costs.held_bound_peak = costs
+                        .held_bound_peak
+                        .max(work.writes.peak_values)
+                        .max(work.writer.held);
+                    result
                 })?;
                 self.record_costs(costs);
                 Ok(())

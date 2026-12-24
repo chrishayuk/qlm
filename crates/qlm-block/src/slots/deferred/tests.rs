@@ -11,7 +11,7 @@ fn affected(
     costs: &mut StepCosts,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<NodeId>, Error> {
-    super::affected(g, mention, None, limits, costs, cancel).map(|wake| wake.ids)
+    super::affected(g, mention, None, limits, costs, cancel, &mut 0).map(|wake| wake.ids)
 }
 
 fn identify(mention: NodeId, to: NodeId) -> GraphWrite {

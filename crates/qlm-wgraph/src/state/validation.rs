@@ -74,15 +74,17 @@ impl Graph {
         // typed index probe. Even a custom marker cannot manufacture a
         // through edge, change its weight or hide duplicates.
         let nodes = &self.nodes;
-        let index = self.state.validation.get_or_insert_with(|| Validation {
-            tag,
-            prefix,
-            mapping: mapping.clone(),
-            roots: Default::default(),
-            inputs: Default::default(),
-            edges,
-            reverse,
-        });
+        let index = std::sync::Arc::make_mut(self.state.validation.get_or_insert_with(|| {
+            std::sync::Arc::new(Validation {
+                tag,
+                prefix,
+                mapping: mapping.clone(),
+                roots: Default::default(),
+                inputs: Default::default(),
+                edges,
+                reverse,
+            })
+        }));
         if index.tag == tag && index.edges == edges && index.reverse == reverse {
             index.prefix = prefix;
             index.mapping = mapping;
