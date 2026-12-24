@@ -398,7 +398,7 @@ impl NumericStep {
             .spelled_values(o.cont.as_ref().unwrap_or(&o.given))?;
         Ok(ValueReadState {
             cont: o.cont.clone(),
-            spell: Some(self.spell.text(g, goal)),
+            spell: Some(self.spell.text(g, goal)?),
             num: one(g, goal, NUMERIC_POSTERIOR)
                 .filter(|w| *w >= 0.0)
                 .map(|w| (w, vals)),
@@ -448,7 +448,10 @@ impl NumericStep {
         let mut out = Advance::default();
         if let Some(word) = self.spell.open(g) {
             let state = self.in_word(g, word, &o)?;
-            let pre = self.spell.text(g, word);
+            let pre = state
+                .spell
+                .clone()
+                .ok_or("missing numeric spelling prefix")?;
             let s = self.kernel.advance(state, tok, below, None, &o.given)?;
             if tok != v.eow_id() {
                 if (g.types.get(NUMERIC_POSTERIOR)).is_some_and(|t| g.dense(word, t).is_some()) {
