@@ -151,7 +151,7 @@ fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
     let view = SlotView::of(&g);
     let mut recorded = vec![];
     let rows = view
-        .assignment_offers(&scope, &cfg, Some(3), |_, row, pins| {
+        .assignment_offers(&scope, &cfg, Some(3), &mut |_, _| Ok(()), |_, row, pins| {
             assert_eq!(row.len(), 1);
             recorded.extend(pins.0);
         })
@@ -172,9 +172,15 @@ fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
     };
     let mut witnesses = vec![];
     let per = view
-        .assignment_offers(&overlapping, &cfg, Some(3), |a, _, pins| {
-            witnesses.push((a.starts[0], pins.0.into_iter().collect::<Vec<_>>()));
-        })
+        .assignment_offers(
+            &overlapping,
+            &cfg,
+            Some(3),
+            &mut |_, _| Ok(()),
+            |a, _, pins| {
+                witnesses.push((a.starts[0], pins.0.into_iter().collect::<Vec<_>>()));
+            },
+        )
         .unwrap();
     assert_eq!(
         witnesses,
@@ -193,7 +199,9 @@ fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
     assert_eq!((rows[0][0].node, rows[0][0].weight), (3, 1.));
     for word in [None, Some(1)] {
         let control = view
-            .assignment_offers(&scope, &cfg, word, |_, _, _| panic!("no eligible demand"))
+            .assignment_offers(&scope, &cfg, word, &mut |_, _| Ok(()), |_, _, _| {
+                panic!("no eligible demand")
+            })
             .unwrap();
         assert_eq!(control[0][0].weight.to_bits(), rows[0][0].weight.to_bits());
     }
@@ -201,16 +209,26 @@ fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
     let value = g.types.get(versions::names::VALUE_OF).unwrap();
     g.remove_edges(versions[3], value).unwrap();
     assert!(SlotView::of(&g)
-        .assignment_offers(&overlapping, &cfg, Some(3), |_, _, _| panic!(
-            "malformed first walk"
-        ))
+        .assignment_offers(
+            &overlapping,
+            &cfg,
+            Some(3),
+            &mut |_, _| Ok(()),
+            |_, _, _| panic!("malformed first walk")
+        )
         .is_err());
     g.add_edge(versions[3], value, 3, 1.).unwrap();
     let mut restored = vec![];
     SlotView::of(&g)
-        .assignment_offers(&overlapping, &cfg, Some(3), |a, _, pins| {
-            restored.push((a.starts[0], pins.0.into_iter().collect::<Vec<_>>()));
-        })
+        .assignment_offers(
+            &overlapping,
+            &cfg,
+            Some(3),
+            &mut |_, _| Ok(()),
+            |a, _, pins| {
+                restored.push((a.starts[0], pins.0.into_iter().collect::<Vec<_>>()));
+            },
+        )
         .unwrap();
     assert_eq!(restored, witnesses);
 
@@ -246,7 +264,7 @@ fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
         };
         let mut pins = std::collections::BTreeMap::new();
         let rows = SlotView::of(&g)
-            .assignment_offers(&scope, &cfg, Some(3), |a, _, p| {
+            .assignment_offers(&scope, &cfg, Some(3), &mut |_, _| Ok(()), |a, _, p| {
                 pins.insert(a.starts[0], p.0.into_iter().collect::<Vec<_>>());
             })
             .unwrap();

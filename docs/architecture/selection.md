@@ -178,3 +178,32 @@ prior retain their respective historical non-finite behaviour.
 This removes a duplicate estimator and scorer. B1.8 still chooses a
 capability. It does not establish execution or choose the answer for a
 comparison status (B1.9). No change to the strict inventory is requested.
+
+### Independent END prior
+
+Numeric section version 1 assigned the same prior counts to the word
+gate and the probability of END following an answer. A class-addressed
+model ignored the former gate's counts but still used its prior for END.
+Version 2 requires `numeric-read/2` and an explicit `end_prior` object
+with decimal strings `a` and `b`. A declaration cannot require both
+versions. Version 1 continues to load using its historical meaning. A
+v1 field edit is a joint intervention on two v2 fields. No archive is
+rewritten. Newly saved sections require a v2 reader.
+
+The Rust `NumericData` literal now needs an `EndPrior`. For the old
+meaning, construct it from the original gate parameters before changing
+the address or the gate. The low-level Python constructor converts the
+old arguments at the Rust boundary. Composition lowers the declared
+prior with the same shared observation estimator and the same order
+of floating-point operations. A nonpositive post count still disables
+the END term. An explicit distinct prior changes operator identity even
+when the term is disabled. Equal priors retain the historical hash.
+The historical gate parameters remain hash inputs. Its inactive counts
+stay in the checkpoint to support an explicit switch back.
+
+The original 630-arm register follows the v1 field mapping. Compare the
+additional independent interventions in `tests/dependencies/context.rs`.
+On class addresses, perturb the old gate alone, both fields together
+and the termination prior alone. Compare answer and post-answer rows,
+with the observation enabled and disabled, and restore the original.
+This removes a hidden parameter dependency, without retiring a policy.

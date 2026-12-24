@@ -191,7 +191,7 @@ fn irrelevant_edges_consume_reads_without_becoming_dependencies() {
 }
 
 #[test]
-fn an_effect_requires_a_unique_holder_and_charges_misses_before_admission() {
+fn an_effect_requires_a_unique_indexed_holder_before_admission() {
     let (mut g, [h, _, end], holder) = waiting();
     let limits = StepLimits {
         max_nodes_read: 512,
@@ -226,9 +226,11 @@ fn an_effect_requires_a_unique_holder_and_charges_misses_before_admission() {
     for _ in 0..16 {
         g.add_edge(v, noise, end, 1.).unwrap();
     }
-    let mut full = base;
-    full.nodes_read_bound += 16;
-    assert_eq!(inspect_cost(&g), full);
+    // The effect acquired 16 unrelated links. No typed owner visit
+    // can consume any of them, even on a full admission scan.
+    assert_eq!(g.out_degree(v), 7 + 16);
+    let full = inspect_cost(&g);
+    assert_eq!(full, base);
     assert_eq!(binding(&g, op).unwrap(), Some(request));
     let before = g.mutation_revision();
     let mut blank = StepCosts::default();
@@ -321,7 +323,7 @@ fn a_restatement_must_name_the_actual_head_even_at_the_same_tick() {
 }
 
 #[test]
-fn reading_a_slot_version_checks_both_roles_in_one_scan() {
+fn reading_a_slot_version_checks_both_roles_without_other_edges() {
     use crate::slots::SlotWriteError;
     let (mut g, [h, _, end], holder) = waiting();
     let limits = StepLimits {
@@ -348,8 +350,10 @@ fn reading_a_slot_version_checks_both_roles_in_one_scan() {
             g.add_edge(v, noise, end, 1.).unwrap();
         }
         let revision = g.mutation_revision();
-        let reads = original + extra;
-        for permit in 0..=reads {
+        let old_reads = original + extra;
+        assert_eq!(g.out_degree(v), old_reads);
+        let reads = 2;
+        for permit in 0..=old_reads {
             let mut seen = 0;
             let result = SlotView::of(&g).held_charged(v, || {
                 if seen == permit {
@@ -358,8 +362,8 @@ fn reading_a_slot_version_checks_both_roles_in_one_scan() {
                 seen += 1;
                 Ok(())
             });
-            assert_eq!(seen, permit);
-            if permit == reads {
+            assert_eq!(seen, permit.min(reads));
+            if permit >= reads {
                 assert_eq!(result, Ok(Some(before)));
             } else {
                 assert_eq!(result, Err(SlotWriteError::Cancelled));

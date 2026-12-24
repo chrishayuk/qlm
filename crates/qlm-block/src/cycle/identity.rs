@@ -16,7 +16,7 @@ mod revisions;
 pub use revisions::{
     candidates, history, is_revision, read_under_identity, revision, revision_candidates,
 };
-pub(super) use revisions::{check_use, validate_dependency};
+pub(super) use revisions::{check_use, validate_dependency, Memberships};
 use revisions::{checked_candidates, owner};
 pub(crate) use revisions::{checked_history, pin_owner};
 

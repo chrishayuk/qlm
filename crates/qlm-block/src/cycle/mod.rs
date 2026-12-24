@@ -24,6 +24,7 @@ pub mod construct;
 mod contract_error;
 mod dense;
 mod distribution;
+pub(crate) use distribution::Traversal;
 mod driver;
 mod effect;
 mod error;

@@ -285,6 +285,14 @@ impl NumericStep {
         for x in bound.identity {
             h.f64(x);
         }
+        // Preserve old identities exactly when the two priors coincide.
+        let (a, b) = bound.end.counts();
+        if a.to_bits() != bound.identity[0].to_bits() || b.to_bits() != bound.identity[1].to_bits()
+        {
+            h.text("end_prior");
+            h.f64(a);
+            h.f64(b);
+        }
         h.n(end as u64);
         h.n(u64::from(memory));
         // hashed only when present: a step without an address table keeps its id

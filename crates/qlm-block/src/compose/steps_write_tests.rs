@@ -251,6 +251,7 @@ fn settlement_admits_each_writer_before_preparation_and_debits_only_success() {
                         max_held,
                     },
                     costs,
+                    &|| false,
                 ),
             )
         };
@@ -393,6 +394,7 @@ fn preparation_includes_read_only_demand_without_running_its_settlement() {
                         max_held: 100,
                     },
                     &mut costs,
+                    &|| false,
                 ),
             );
             if limit == 5 && reads == 5 {
