@@ -14,6 +14,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=PWD");
     let manifest =
         std::env::var_os("CARGO_MANIFEST_DIR").expect("Cargo supplies the manifest directory");
+    watch_checkout(Path::new(&manifest));
     let root = Path::new(&manifest).join("../..");
     let git = |args: &[&str]| git(&root, args);
     println!("cargo:rustc-env=QLM_ENGINE_REVISION={}", revision(&root));
@@ -45,5 +46,30 @@ fn main() {
     // a path that does not exist would rerun the script on every build
     for f in watch.into_iter().filter(|f| Path::new(f).exists()) {
         println!("cargo:rerun-if-changed={f}");
+    }
+}
+/// Cargo can reuse an external target across checkouts even when all
+/// watched mtimes and the invoking PWD are unchanged. Watch a target-local
+/// marker relative to the active package. A different checkout cannot
+/// supply that marker, even with an identically named local target.
+/// Outside the checkout there is no such relative path. Ask Cargo to
+/// refresh the revision on each invocation in that case.
+fn watch_checkout(manifest: &Path) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    let root = manifest.ancestors().nth(2).expect("crates/qlm-format");
+    if let Ok(local) = out.strip_prefix(root) {
+        let mut id = DefaultHasher::new();
+        out.hash(&mut id);
+        let name = format!("target-{:016x}", id.finish());
+        let marker = out.join(&name);
+        if !marker.exists() {
+            std::fs::write(marker, []).expect("record target in OUT_DIR");
+        }
+        let watch = Path::new("../..").join(local).join(name);
+        println!("cargo:rerun-if-changed={}", watch.display());
+    } else {
+        // This file is deliberately absent.
+        println!("cargo:rerun-if-changed={}/refresh-revision", out.display());
     }
 }
