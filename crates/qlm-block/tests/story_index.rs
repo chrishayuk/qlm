@@ -30,7 +30,7 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
 
 /// Readout rows with a lookup term and a term of a lookup and the decayed means of a table over the tokens at least
 /// 2 back (the decayed-mean sums a Token edit must restart).
-fn decay_rows(m: &Model) -> ReadoutRows {
+fn decay_rows(m: &Model, filter: bool) -> ReadoutRows {
     let v1 = m.v1();
     let tables = vec![
         RowTable {
@@ -67,7 +67,8 @@ fn decay_rows(m: &Model) -> ReadoutRows {
                     table: 0,
                     min_offset: 2,
                     decays,
-                    origins: None,
+                    origins: filter
+                        .then(|| readout::rows::OriginWeights::only(&["observed"]).unwrap()),
                 },
             ],
             w: rand((2 + 3 * 3 + 1) * v1, 0.5, 35),
@@ -83,6 +84,9 @@ fn decay_rows(m: &Model) -> ReadoutRows {
 /// A model with a distance-aware story read over two sentences, story memory, an opening term and readout rows with
 /// decayed means: every store a story keeps beside its nodes.
 fn model() -> Model {
+    model_with_filter(false)
+}
+fn model_with_filter(filter: bool) -> Model {
     let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     let (rows, d, din, window, rank) = (m.embed.rows(), m.d(), m.first_pass_width(), 2, 2);
     let read = StoryRead::new(StoryReadParts {
@@ -110,7 +114,7 @@ fn model() -> Model {
             .with_opening(Some(opening))
             .unwrap(),
     );
-    let rr = decay_rows(&m);
+    let rr = decay_rows(&m, filter);
     m.with_readout_rows(Some(rr)).unwrap()
 }
 
@@ -330,4 +334,79 @@ fn the_story_split_adds_up_to_the_base_logits() {
     let kinds: Vec<TermKind> = split.terms.iter().map(|t| t.kind).collect();
     assert_eq!(kinds, [TermKind::Lookup, TermKind::Decayed]);
     assert_eq!(bits(split.corrected), bits(s.next_log_probs().unwrap()));
+}
+
+#[test]
+fn a_reset_graph_cannot_inherit_a_matching_length_decay_prefix() {
+    let m = model();
+    let start = || StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
+    let score = |s: &StorySession<&Model>| {
+        s.next_log_probs()
+            .into_iter()
+            .map(f64::to_bits)
+            .collect::<Vec<_>>()
+    };
+    let feed = |s: &mut StorySession<&Model>, first| {
+        for t in [first, 2, 3, 4] {
+            s.push_unscored_from(t, Observed).unwrap();
+        }
+    };
+    let mut reused = start();
+    feed(&mut reused, 1);
+    let before = score(&reused);
+    let old = reused.token_graph_ref().unwrap().graph();
+    reused.reset().unwrap();
+    let mut fresh = start();
+    feed(&mut reused, 5);
+    feed(&mut fresh, 5);
+    let new = reused.token_graph_ref().unwrap().graph();
+    assert_eq!(old.borrow().token_nodes(), new.borrow().token_nodes());
+    assert_eq!(old.borrow().token_revision(), new.borrow().token_revision());
+    assert_ne!(before, score(&fresh));
+    assert_eq!(score(&reused), score(&fresh));
+    assert_eq!(reused.first_store_difference(&fresh), None);
+    reused.reset().unwrap();
+    feed(&mut reused, 1);
+    assert_eq!(score(&reused), before);
+}
+
+#[test]
+fn an_origin_edit_reweights_only_filtered_decay_even_when_token_revision_stays_put() {
+    for filter in [true, false] {
+        let m = model_with_filter(filter);
+        let fresh = |origin| {
+            let mut s = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
+            for t in [1, 2, 3, 4] {
+                s.push_unscored_from(t, if t == 1 { origin } else { Observed })
+                    .unwrap();
+            }
+            s
+        };
+        let score = |s: &StorySession<&Model>| {
+            s.next_log_probs()
+                .into_iter()
+                .map(f64::to_bits)
+                .collect::<Vec<_>>()
+        };
+        let s = fresh(Observed);
+        let before = score(&s);
+        let expected = fresh(Statistical);
+        let after = score(&expected);
+        assert_eq!(before != after, filter);
+        let g = s.token_graph_ref().unwrap().graph();
+        let first = g.borrow().token_sequence().unwrap()[0];
+        let rev = g.borrow().token_revision();
+        let change = |mode| {
+            let mut p = g.borrow().provenance(first).unwrap().clone();
+            p.mode = mode;
+            g.borrow_mut().set_provenance(first, p).unwrap();
+            assert_eq!(g.borrow().token_revision(), rev);
+        };
+        change(Statistical);
+        assert_eq!(score(&s), after);
+        assert_eq!(s.first_store_difference(&expected), None);
+        change(Observed);
+        assert_eq!(score(&s), before);
+        assert_eq!(s.check_indexes(), Ok(()));
+    }
 }
