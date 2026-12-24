@@ -99,6 +99,39 @@ declaration or survive a switch to another source. Use the
    independent parity evidence. Keep an inventory entry open while a dependency
    can still execute independently. Block unexplained effects and silent fallback.
 
+### Execution compatibility and migration
+
+Apply these checks when changing checkpoint admission, graph execution,
+capture reuse, or the numerical backend. Record which cases the engine
+supports. Experimental comparators provide stress cases only.
+
+* Separate what the graph can store from what an importer can validate
+  and what the runtime can execute. Test shape, encoding, byte length,
+  aggregate storage and peak working memory independently. Exercise the
+  exact and one-over boundary for each limit. A wider row fitting a total
+  storage budget does not establish execution support.
+* Identify the required execution contract and its version at the format
+  boundary. Remove a required field, add an unsupported one, and reseal
+  an otherwise valid fixture. Require explicit refusal before publishing
+  an executable checkpoint. Test a complete round trip with an independent
+  reader. A checksum alone cannot detect a dropped declaration after resealing.
+* Specify visibility per read, including whether the current item counts
+  towards the window, which edges cross a boundary and which rows are
+  padding. Place a sentinel at each side of the cutoff. Check the first
+  excluded row, the final included row, ties and empty support. Reject
+  unsupported visibility instead of silently widening it.
+* Record source tensor identity and layout, derived constants, arithmetic,
+  packing, reduction order, fusion and row grouping where they influence
+  execution. Compare full outputs for a row alone, in a batch, and at
+  aligned and unaligned replay boundaries. Check an unchanged replacement
+  and paired interventions against uncached execution. Record the first
+  differing row and intermediate, even if the final choice agrees.
+* A cache hit needs the same logical inputs and a compatible execution
+  contract. Vary one dependency at a time and verify exact reuse or a miss
+  followed by correct recomputation. Charge validation, invalidation,
+  reconstruction and any temporary copies. Keep distinct occurrences
+  independently editable after sharing.
+
 ### Measuring relationship dependence
 
 Delivery freezes a held-out population before evaluation. Pin its digest, document
@@ -150,6 +183,7 @@ pretraining and mid-training. Trace every checkpoint input to a Rust producer or
 external data. References are verification only. Require the Rust CLI reproduction without
 Python, graph evidence before observation, a replay control and the [debt delta](python-debt.md).
 Include the [hidden dependency review](#hidden-computational-dependencies) and [resource controls](#resource-correctness) for every changed path.
+For execution, storage and migration changes include the [compatibility checks](#execution-compatibility-and-migration).
 A passing component test alone cannot qualify an end-to-end workflow.
 
 1. **What did we unify?** Identify the shared state, addressing, execution or settlement

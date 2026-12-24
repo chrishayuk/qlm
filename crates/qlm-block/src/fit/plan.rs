@@ -307,7 +307,13 @@ impl ReadPlan {
             let (s, off) = (&self.sentences[i], offs[i]);
             for t in 0..s.seq.len() {
                 let gt = &g[(off + t) * d..(off + t + 1) * d];
-                out.scatter_with(m, &s.seq, &s.routes[t], &s.aggs[t], gt);
+                out.scatter_with(
+                    m,
+                    |pos| crate::route::node_token(&s.seq, pos, m.start()),
+                    &s.routes[t],
+                    &s.aggs[t],
+                    gt,
+                );
             }
             Ok(())
         })

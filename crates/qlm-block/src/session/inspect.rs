@@ -5,7 +5,7 @@
 use super::Session;
 use crate::model::Model;
 use crate::read_parts::{ReadParts, ReadSource};
-use crate::route::{node_token, START_NODE};
+use crate::route::START_NODE;
 use qlm_wgraph::basics::NodeId;
 use std::ops::Deref;
 
@@ -50,9 +50,12 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// scores are still the fitted addressing's, which set the slot weights. Story candidates
     /// carry no node here: [`crate::StorySession::inspect`] fills them.
     pub fn inspect(&self) -> Inspection {
-        let seq = self.tokens();
-        let (m, seq) = (&*self.model, &seq[..]);
-        let t = seq.len();
+        self.with_reads(|prefix| self.inspect_prefix(prefix))
+    }
+
+    fn inspect_prefix(&self, prefix: crate::token_graph::Reads<'_>) -> Inspection {
+        let m = &*self.model;
+        let t = prefix.len();
         let mut reads = ReadParts::default();
         let super::Position { x, first, .. } = self.position_state(&self.route(), Some(&mut reads));
         let mut addressed = Vec::new();
@@ -81,12 +84,13 @@ impl<M: Deref<Target = Model>> Session<M> {
             };
             let scored: Vec<(usize, Option<NodeId>, f64)> = match &self.prefix {
                 #[cfg(feature = "reconstruct-fault")]
-                super::Prefix::Array { .. } => (m.candidates_with(seq, t, rel, cfg).into_iter())
-                    .map(|(p, s)| (p, None, s))
-                    .collect(),
+                super::Prefix::Array { tokens, .. } => {
+                    (m.candidates_with(tokens, t, rel, cfg).into_iter())
+                        .map(|(p, s)| (p, None, s))
+                        .collect()
+                }
                 super::Prefix::Graph(tg) => {
-                    let g = tg.graph();
-                    let g = g.borrow();
+                    let g = tg.graph_ref();
                     let at = m.graph_attention(tg, rel, cfg.candidates);
                     let c = (at.scored(&g, tg.query())).expect("a session's graph is well formed");
                     let pos = tg.positions_of(&g, c.iter().map(|x| x.0));
@@ -98,7 +102,7 @@ impl<M: Deref<Target = Model>> Session<M> {
             let candidates = (scored.into_iter())
                 .map(|(index, node, score)| InspectedCandidate {
                     index,
-                    token: node_token(seq, index, m.start()),
+                    token: prefix.word(index, m.start()),
                     node,
                     score,
                 })
