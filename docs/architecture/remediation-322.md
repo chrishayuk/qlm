@@ -1179,3 +1179,24 @@ The release occurrence_space one-position control against 5cd4f92d
 matched every occurrence checksum at 1,024, 4,096 and 16,384 tokens.
 At 16,384, process peak RSS in one macOS run increased from 28,655,616
 to 31,145,984 bytes. This is a storage tradeoff. No timing claim follows.
+
+### Decoder acceptance and pivot register (B4.5)
+
+The unconstrained reference at 345a495e accepts its fifteenth trial
+at 1/16384 even when likelihood falls. With binary rows 1, 1, −1 and
+initial weight 25 the trial loses more than the allowed slack. The
+test decoder_last_damped_trial_matches_main_even_when_likelihood_falls
+pins both weights and all callback fields to that revision. Cancellation
+after acceptance keeps the accepted point. This records a historical
+rule. Changing the objective or this rule would need separate review.
+
+The pivot guard in #340 changed malformed-system behaviour. It uses
+total comparison of absolute values and keeps the last maximum for
+finite ties. Nonfinite inputs, zero or nonfinite pivots and nonfinite
+solutions refuse the direction. A malformed Newton matrix also ends
+the driver with Indefinite. No trial is installed on that failure.
+The decoder exposes the retained point and iteration log. It does not
+expose the driver's stop reason. Keep this distinct from a projected
+stall, a cancelled update and an exhausted trial budget. See
+a_pivot_must_leave_a_finite_solution and
+malformed_or_nonfinite_newton_system_never_installs_a_trial.

@@ -38,3 +38,16 @@ pub(super) fn solve(a: &[f64], b: &[f64], j: usize) -> Option<Vec<f64>> {
     }
     x.iter().all(|v| v.is_finite()).then_some(x)
 }
+
+#[test]
+fn a_pivot_must_leave_a_finite_solution() {
+    assert_eq!(solve(&[0., 2., 1., 1.], &[4., 3.], 2), Some(vec![1., 2.]));
+    assert_eq!(solve(&[1., 2., 2., 4.], &[1., 2.], 2), None);
+    for bad in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+        assert_eq!(solve(&[1., 0., bad, 1.], &[2., 1.], 2), None);
+        assert_eq!(solve(&[1.], &[bad], 1), None);
+    }
+    // All inputs finite, but elimination overflows the second pivot.
+    assert_eq!(solve(&[1., f64::MAX, -1., f64::MAX], &[1., 2.], 2), None);
+    assert_eq!(solve(&[f64::MIN_POSITIVE], &[f64::MAX], 1), None);
+}
