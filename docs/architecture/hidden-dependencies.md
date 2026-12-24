@@ -253,3 +253,76 @@ A second call, reassignment of a mode or movement to another function
 requires explicit review. A syntax check cannot prove that the input
 row came from the intended graph relationships. Keep the causal and
 replay controls. This change retires no mixture policy.
+
+### Counted queries at the numeric boundary (B1.10 and B5.1)
+
+The word gate and class address now describe inputs to one lookup.
+A word key takes the previous two surfaces and the declared question
+prefix. Keep missing components, a short prefix and an unknown word
+distinct. A declared address reads the ordered families on the frame.
+Value and Boolean tables can consume the same projection. Each encodes
+it in its own symbol pool. Without a declared second table, comparison
+keeps its own word query. Selection still uses the original estimator,
+smoothing, minimum and offer order.
+
+AddressTable::row, key and key_of_row now return Result. Propagate
+failures. Check family names, bins, vocabulary and gate widths on
+admission, even after a public field was edited. A recorded start needs
+the declared row and all expected masses, including zero. A transferred
+sign needs a single Goal and its posterior. Refuse a partial observation
+before estimation. The address_gate tests edit just the directed order,
+remove part of an observation, rewire a transfer and supply invalid
+model declarations. The stored mass is an observation, never recomputed
+from an edited key.
+
+This removes separate lookup code. It preserves two possible sources
+of key components, conditional comparison, transfer and provisional
+frames. Keep the decision count unchanged. Full retirement needs a
+single declared source for each feature and graph provenance through
+observation, refusal and replay. No learning or checkpoint rewrite.
+
+At the same boundary, refuse a count-bin edge that would change on
+conversion to the graph's dense number. A mass must occupy exactly
+one column. A start link carries unit weight. A transfer link carries
+the posterior and an explicit true continuation marker. Neither link
+accepts extra qualifiers. These checks reject data for which rounding,
+truncation or ignoring a field would select another computation.
+
+### Historical Python fixture boundary
+
+Qualification uses the four Rust section projections captured for
+the #340 review. Their IDs are pinned in scripts/qualify/run.py. A
+missing or failed writer, absent manifest, ID mismatch or incomplete
+parity verdict fails the affected suites. The qualification runner
+supplies its own Make variables for spelling and slot paths. Standalone
+Make invocations may still select exploratory paths. They cannot
+qualify the engine.
+
+The 62-document corpus has two supported originals and 60 documents
+containing the literal marker `<unk>`. Require exactly those 60
+alphabet refusals and compare the corresponding 60 supported controls
+with the research encoder. Compare all 62 original decodes, including
+partial words. The original unsupported strings have no claim of native
+encoding parity. Public CI runs the runner and output comparison tests.
+Historical model comparisons require the pinned private assets.
+
+### DB-74 work reconciliation
+
+The frozen TSV stays unchanged. In the single pending request for
+B1.2 resume.reads and resume.held, the reference charged five reads
+per history and two per candidate projection. The typed head, owner
+and candidate-presence checks cost three per history. The typed
+candidate row costs one. There is no predecessor relation in this
+fixture. Admission costs five, the trigger one history, the request
+three fields, the two sources one history plus candidate projection
+and eligibility each, and the effect three. That gives 32 before and
+24 after. Both use seven scratch values and deliver word 1 at time 1.
+Both arms at insufficient limits refuse binding readiness.
+
+The comparator independently frames these two rows from those
+counts. It verifies the old digest before applying the change and
+requires the new digest exactly, retaining the original refusal
+strings, observation classes and cold replay obligations. All 208
+other probes must match unchanged. The Rust fixture also asserts the
+new work count directly. This reconciles six arms, including the two
+successful perturbations. It is not a claim of 630 unchanged hashes.

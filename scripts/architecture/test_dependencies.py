@@ -27,3 +27,20 @@ class DependencyLog(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 audit.compare(audit.records(text), self.expected)
+
+    def test_index_reconciles_only_the_two_work_counts(self):
+        expected, changed = audit.indexed_expectations(self.expected)
+        self.assertEqual(changed, ["resume.held", "resume.reads"])
+        self.assertEqual(audit.indexed_expectations(expected), (expected, []))
+        self.assertEqual(sum(self.expected[k] != v for k, v in expected.items()), 2)
+        with self.assertRaises(ValueError):
+            audit.compare(self.expected, expected)
+        for field in changed:
+            key = "B1.2", field
+            self.assertEqual(self.expected[key][-1], audit.wake_digest(5, 2))
+            self.assertEqual(expected[key][:-1], self.expected[key][:-1])
+            for i, value in enumerate(["same", "both", "same", audit.wake_digest(4, 1)]):
+                row = expected[key].copy()
+                row[i] = value
+                with self.assertRaises(ValueError):
+                    audit.compare({**expected, key: row}, expected)

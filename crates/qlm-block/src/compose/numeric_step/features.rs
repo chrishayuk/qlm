@@ -59,36 +59,4 @@ impl NumericStep {
             w2: back(2),
         })
     }
-
-    /// The reads' weights and the key row at the word start after the newest Token, with an address table.
-    pub(super) fn address_lams(
-        &self,
-        a: &AddressTable,
-        g: &Graph,
-        words: &Stream,
-    ) -> Result<(f64, Option<f64>, Vec<f64>), String> {
-        self.address_lams_of(a, g, words, &self.frame_state(g, words, &words.nodes)?)
-    }
-
-    /// [`NumericStep::address_lams`] of the frame state `f`.
-    pub(super) fn address_lams_of(
-        &self,
-        a: &AddressTable,
-        g: &Graph,
-        words: &Stream,
-        f: &FrameState,
-    ) -> Result<(f64, Option<f64>, Vec<f64>), String> {
-        let row = a.row(&self.features_of(g, words, f)?);
-        let key = a.key_of_row(&row);
-        // Same address, independent symbol pools. Only the Boolean table
-        // can be absent. An absent value estimate cannot mean zero.
-        let words = key.iter().map(Option::as_deref);
-        let value = a.value.words(words.clone())?;
-        let boolean = a
-            .boolean
-            .as_ref()
-            .map(|gate| gate.words(words))
-            .transpose()?;
-        Ok((value, boolean, row))
-    }
 }

@@ -13,9 +13,13 @@ pub fn is_revision(g: &Graph, r: NodeId) -> bool {
 // A malformed owner still marks a revision. It must fail validation,
 // never fall through to the ordinary unexamined mention case.
 struct RevisionLinks {
+    sole: Option<NodeId>,
     owner: Option<NodeId>,
 }
 fn revision_links(g: &Graph, r: NodeId) -> Option<RevisionLinks> {
+    inspect_revision(g, r, false)
+}
+fn inspect_revision(g: &Graph, r: NodeId, observe: bool) -> Option<RevisionLinks> {
     let id = g.types.get(IDENTITY)?;
     let of = g.types.get(crate::effects::state::names::STATE_OF)?;
     if g.kind(r) != Some(REVISION_KIND)
@@ -23,17 +27,16 @@ fn revision_links(g: &Graph, r: NodeId) -> Option<RevisionLinks> {
     {
         return None;
     }
-    let mut candidate = false;
-    let mut seen = false;
-    let mut owner = None;
-    for e in g.relations(r, [id, of]) {
-        candidate |= e.rel == id;
-        if e.rel == of {
-            owner = (!seen && e.qualifier.is_none()).then_some(e.dst);
-            seen = true;
-        }
+    let mut candidates = g.relation_edges(r, id);
+    let mut owners = g.relation_edges(r, of);
+    if candidates.len() == 0 {
+        return None;
     }
-    (seen && candidate).then_some(RevisionLinks { owner })
+    let first = owners.next()?;
+    let owner = (first.qualifier.is_none() && owners.len() == 0).then_some(first.dst);
+    let sole = (observe && owner.is_some() && g.out_degree(r) == 2)
+        .then(|| candidates.next().expect("one identity").dst);
+    Some(RevisionLinks { owner, sole })
 }
 
 /// The current identity revision of `mention` (C2, S3 §3): the node its one `identity` edge heads to (None: no
@@ -47,16 +50,62 @@ pub fn revision(g: &Graph, mention: NodeId) -> Result<Option<NodeId>, IdentityRe
 /// A consumer that predates identification lacks the corresponding pin.
 /// A pin itself holds qualified candidates, not another mention head.
 pub fn read_under_identity(g: &Graph, c: NodeId, d: NodeId) -> Result<bool, IdentityReadError> {
-    check_use(g, c, d, false, &mut |_, _| Ok(()))
+    check_use(g, c, d, false, None, &mut |_, _| Ok(()))
 }
 
-// Meter a full list before opening a filter. A revision and its owner
-// are checked together in one pass.
-fn revision_cost(g: &Graph, n: NodeId) -> u64 {
-    if g.kind(n) == Some(REVISION_KIND) {
-        g.relation_visits(n, [g.types.get(IDENTITY)]).len() as u64
+// Identity and ownership are indexed per source. Independently of
+// duplicate counts, two exact slices establish presence and cardinality.
+pub(in crate::cycle) fn revision_cost(g: &Graph, n: NodeId) -> u64 {
+    if g.kind(n) != Some(REVISION_KIND) {
+        return 0;
+    }
+    let Some(id) = g.types.get(IDENTITY) else {
+        return 0;
+    };
+    if crate::slots::versions::relation(g, n) == Ok(crate::slots::versions::RelationKey(id)) {
+        2
     } else {
-        0
+        1
+    }
+}
+
+/// Membership proofs for an immutable group of roots. No consumer's
+/// use or eligibility is implied by another consumer's membership.
+#[derive(Default)]
+pub(in crate::cycle) struct Memberships {
+    sets: std::collections::BTreeMap<NodeId, std::collections::BTreeSet<NodeId>>,
+    owners: std::collections::BTreeMap<NodeId, NodeId>,
+    pub(in crate::cycle) held: u64,
+}
+
+impl Memberships {
+    pub(in crate::cycle) fn observed(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.sets.keys().chain(self.owners.keys()).copied()
+    }
+
+    fn get<E: From<IdentityReadError>>(
+        &mut self,
+        g: &Graph,
+        mention: NodeId,
+        visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<&std::collections::BTreeSet<NodeId>, E> {
+        use std::collections::btree_map::Entry;
+        match self.sets.entry(mention) {
+            Entry::Occupied(v) => {
+                visit(1, 0)?;
+                Ok(v.into_mut())
+            }
+            Entry::Vacant(v) => {
+                let chain = checked_history(g, mention, visit)?;
+                let count = chain.len() as u64;
+                visit(0, 1 + 3 * count)?;
+                for &r in &chain {
+                    self.owners.insert(r, mention);
+                }
+                self.held += 1 + 2 * count;
+                Ok(v.insert(chain.into_iter().collect()))
+            }
+        }
     }
 }
 
@@ -65,16 +114,31 @@ pub(in crate::cycle) fn check_use<E: From<IdentityReadError>>(
     c: NodeId,
     d: NodeId,
     require_head: bool,
+    shared: Option<(&mut Memberships, &super::super::selection::Uses)>,
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<bool, E> {
+    let (mut members, uses) = match shared {
+        Some((m, u)) => (Some(m), Some(u)),
+        None => (None, None),
+    };
     if !require_head {
+        if let Some((m, u)) = members.as_ref().zip(uses) {
+            if let Some(&mention) = m.owners.get(&d) {
+                return Ok(u.consumes(mention));
+            }
+        }
         visit(revision_cost(g, d), 0)?;
         if let Some(links) = revision_links(g, d) {
-            let mention = checked_owner(g, d, links, visit)?;
+            let before = members.as_ref().map_or(0, |m| m.held);
+            let mention = checked_owner(g, d, links, members.as_deref_mut(), visit)?;
+            if let Some(u) = uses {
+                return Ok(u.consumes(mention));
+            }
+            let extra = members.as_ref().map_or(0, |m| m.held) - before;
             for name in [DERIVED_FROM, IDENTITY_USE] {
                 if let Some(rel) = g.types.get(name) {
                     for e in g.relation_visits(c, [Some(rel)]) {
-                        visit(1, 0)?;
+                        visit(1, extra)?;
                         if e.is_some_and(|e| e.dst == mention) {
                             return Ok(true);
                         }
@@ -84,15 +148,27 @@ pub(in crate::cycle) fn check_use<E: From<IdentityReadError>>(
             return Ok(false);
         }
     }
-    let read = checked_history(g, d, visit)?;
-    if read.is_empty() {
+    let single;
+    let (pins, held) = if let Some(m) = members {
+        let known = m.sets.contains_key(&d);
+        let pins = m.get(g, d, visit)?;
+        (pins, if known { 0 } else { 1 + 2 * pins.len() as u64 })
+    } else {
+        let read = checked_history(g, d, visit)?;
+        if read.is_empty() {
+            return Ok(!require_head);
+        }
+        let held = 2 * read.len() as u64;
+        visit(0, held)?;
+        single = read.into_iter().collect::<std::collections::BTreeSet<_>>();
+        (&single, held)
+    };
+    if pins.is_empty() {
         return Ok(!require_head);
     }
-    // Keep the read order out of the membership test. Scanning the
-    // entire history for every consumer link would multiply two fan-outs.
-    let held = 2 * read.len() as u64;
-    visit(0, held)?;
-    let pins: std::collections::BTreeSet<_> = read.into_iter().collect();
+    if let Some(u) = uses {
+        return Ok(u.pinned(pins));
+    }
     if let Some(from) = g.types.get(DERIVED_FROM) {
         for e in g.relation_visits(c, [Some(from)]) {
             visit(1, held)?;
@@ -111,17 +187,22 @@ pub(super) fn owner(g: &Graph, r: NodeId) -> Option<NodeId> {
 /// A pin is metadata for a dependency on its owner. Validate both ends.
 pub(crate) fn pin_owner(g: &Graph, r: NodeId) -> Result<NodeId, IdentityReadError> {
     let links = revision_links(g, r).ok_or(IdentityReadError::Head { mention: r })?;
-    checked_owner(g, r, links, &mut |_, _| Ok(()))
+    checked_owner(g, r, links, None, &mut |_, _| Ok(()))
 }
 
 fn checked_owner<E: From<IdentityReadError>>(
     g: &Graph,
     r: NodeId,
     links: RevisionLinks,
+    members: Option<&mut Memberships>,
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<NodeId, E> {
     let mention = links.owner.ok_or(IdentityReadError::Head { mention: r })?;
-    if !checked_history(g, mention, visit)?.contains(&r) {
+    let present = match members {
+        Some(m) => m.get(g, mention, visit)?.contains(&r),
+        None => checked_history(g, mention, visit)?.contains(&r),
+    };
+    if !present {
         return Err(IdentityReadError::ForeignRevision {
             mention,
             revision: r,
@@ -134,11 +215,14 @@ fn checked_owner<E: From<IdentityReadError>>(
 pub(in crate::cycle) fn validate_dependency<E: From<IdentityReadError>>(
     g: &Graph,
     n: NodeId,
+    members: Option<&mut Memberships>,
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<(), E> {
     visit(revision_cost(g, n), 0)?;
     if let Some(links) = revision_links(g, n) {
-        checked_owner(g, n, links, visit).map(|_| ())
+        checked_owner(g, n, links, members, visit).map(|_| ())
+    } else if let Some(m) = members {
+        m.get(g, n, visit).map(|_| ())
     } else {
         checked_history(g, n, visit).map(|_| ())
     }
@@ -155,15 +239,34 @@ pub(crate) fn checked_history<E: From<IdentityReadError>>(
     mention: NodeId,
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<Vec<NodeId>, E> {
+    observed_history(g, mention, visit, None)
+}
+
+pub(crate) fn observed_history<E: From<IdentityReadError>>(
+    g: &Graph,
+    mention: NodeId,
+    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+    single: Option<&mut std::collections::BTreeMap<NodeId, NodeId>>,
+) -> Result<Vec<NodeId>, E> {
     use crate::slots::versions;
     let Some(rel) = g.types.get(IDENTITY) else {
         return Ok(vec![]);
     };
+    // A terminal node has no head. Its caller paid for the node visit.
+    if g.out_degree(mention) == 0 {
+        return Ok(vec![]);
+    }
     let belongs = |r| owner(g, r) == Some(mention);
     let mut head = None;
-    for e in g.relation_visits(mention, [Some(rel)]) {
+    let mut links = g.relation_edges(mention, rel);
+    // A miss also uses the index.
+    if links.len() == 0 {
         visit(1, 0)?;
-        if e.is_some_and(|e| e.qualifier.is_some() || head.replace(e.dst).is_some()) {
+    }
+    for _ in 0..links.len() {
+        visit(1, 0)?;
+        let edge = links.next().expect("exact identity length");
+        if edge.qualifier.is_some() || head.replace(edge.dst).is_some() {
             return Err(IdentityReadError::Head { mention }.into());
         }
     }
@@ -171,23 +274,31 @@ pub(crate) fn checked_history<E: From<IdentityReadError>>(
         return Ok(vec![]);
     };
     visit(revision_cost(g, head), 0)?;
-    if !belongs(head) {
+    let verified =
+        inspect_revision(g, head, single.is_some()).filter(|row| row.owner == Some(mention));
+    let Some(links) = verified else {
         return Err(IdentityReadError::Head { mention }.into());
-    }
+    };
     let malformed = |error| E::from(IdentityReadError::History { mention, error });
-    let chain = versions::history_checked(
-        g,
-        Some(head),
-        belongs,
-        |n, depth| {
-            let edges = g
-                .relation_visits(n, [g.types.get(crate::effects::state::names::VERSION_OF)])
-                .len() as u64;
-            let owner = if depth > 1 { revision_cost(g, n) } else { 0 };
-            visit(edges + owner, 2 * depth)
-        },
-        malformed,
-    )?;
+    // An owned identity necessarily has at least one identity link and
+    // its unique state_of. Two edges leave no room for a predecessor.
+    let chain = if links.sole.is_some() {
+        visit(0, 1)?;
+        vec![head]
+    } else {
+        versions::history_checked(
+            g,
+            Some(head),
+            belongs,
+            |n, depth| {
+                let rel = g.types.get(crate::effects::state::names::VERSION_OF);
+                let edges = rel.map_or(0, |t| g.relation_edges(n, t).len().max(1)) as u64;
+                let owner = if depth > 1 { revision_cost(g, n) } else { 0 };
+                visit(edges + owner, 2 * depth)
+            },
+            malformed,
+        )?
+    };
     let held = chain.len() as u64;
     // The complete walk already proved each adjacent version_of,
     // revision kind, identity relation and unique owner. A predecessor
@@ -201,6 +312,9 @@ pub(crate) fn checked_history<E: From<IdentityReadError>>(
         != Some(head)
     {
         return Err(IdentityReadError::Head { mention }.into());
+    }
+    if let (Some(index), Some(only)) = (single, links.sole) {
+        index.insert(head, only);
     }
     Ok(chain)
 }
@@ -250,15 +364,17 @@ pub(super) fn checked_candidates<E: From<IdentityReadError>>(
         .get(IDENTITY)
         .ok_or(IdentityReadError::Head { mention })?;
     let mut choices = vec![];
-    for link in g.relation_visits(r, [Some(rel)]) {
-        let held = (choices.len() + usize::from(link.is_some())) as u64;
+    let mut links = g.relation_edges(r, rel);
+    if links.len() == 0 {
+        visit(1, 0)?;
+    }
+    for _ in 0..links.len() {
+        let held = (choices.len() + 1) as u64;
         visit(
             1,
             held * std::mem::size_of::<Candidate>().div_ceil(std::mem::size_of::<f64>()) as u64,
         )?;
-        let Some(e) = link else {
-            continue;
-        };
+        let e = links.next().expect("exact candidate length");
         let reason = e
             .qualifier
             .and_then(|q| IdentityReason::from_qualifier(g.types.name(q)))

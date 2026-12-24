@@ -315,6 +315,31 @@ pub fn check(order: &[PlacedStep], bounds: &[usize]) -> Result<(), String> {
         order
             .iter()
             .map(|s| (s.from.as_str(), s.to.as_str(), s.reads.as_slice())),
+        |i, producer, alias| {
+            // The chain input must be the same distribution kept for a
+            // later unit. A placement boundary may change the domain.
+            if !order[i].rows || bounds.contains(&i) {
+                return false;
+            }
+            let made = if i == 0 {
+                BASE
+            } else {
+                if order[i - 1].rows {
+                    return false;
+                }
+                order[i - 1].to.as_str()
+            };
+            let end = bounds
+                .iter()
+                .copied()
+                .find(|&b| b > i)
+                .unwrap_or(order.len())
+                .min(order.len());
+            made == producer
+                && !order[i..unit(order, i, end)]
+                    .iter()
+                    .any(|s| s.reads.iter().any(|(_, name)| name == alias))
+        },
     )?;
     for s in order {
         if !s.rows && !s.reads.is_empty() {
@@ -577,11 +602,11 @@ pub(crate) fn run_recorded(
     rows: &[(String, Vec<f64>)],
     kept: &mut Kept,
     mut lp: Vec<f64>,
-    account: (StepLimits, &mut StepCosts),
+    account: (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
     reads: Option<&mut StepReads<'_>>,
     observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
-    let (limits, costs) = account;
+    let (limits, costs, cancel) = account;
     // address, select, write: the steps' reads of this word start, before any transform
     if let Some(r) = reads {
         make_reads(g, order, range.clone(), r)?;
@@ -615,7 +640,7 @@ pub(crate) fn run_recorded(
             i..j,
             unit_rows,
             lp,
-            (limits, &mut *costs),
+            (limits, &mut *costs, cancel),
             observe,
         )?;
         keep(order, kept, &order[j - 1].to, &lp);
@@ -632,13 +657,13 @@ fn run_chain(
     range: std::ops::Range<usize>,
     rows: &[(String, Vec<f64>)],
     lp: Vec<f64>,
-    account: (StepLimits, &mut StepCosts),
+    account: (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
     observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
     let unit = &steps[range.clone()];
     let chain = chain(unit);
 
-    let (limits, costs) = account;
+    let (limits, costs, cancel) = account;
     let (Some(first), Some(last)) = (chain.first().map(|s| s.from), chain.last().map(|s| s.to))
     else {
         return Ok(lp);
@@ -688,7 +713,9 @@ fn run_chain(
             g.set_dense(pos, ty(g, name), row).map_err(e)?;
         }
         g.set_dense(pos, ty(g, first), &lp).map_err(e)?;
-        let seq = DistributionSteps::new(&chain);
+        let meter = crate::cycle::Traversal::new(limits, *costs, cancel);
+        let mut seq = DistributionSteps::new(&chain);
+        seq.traversal = Some(&meter);
         let done = |g: &Graph, _: &CycleTypes, r: &[NodeId], _: &Partial| match r
             .first()
             .and_then(|&n| g.dense(n, last))
@@ -699,6 +726,7 @@ fn run_chain(
         let cfg = bounds(&chain, widest);
         let out = run_cycle(g, t, None, &[pos], &[], &[&seq], &done, &cfg, None)
             .map_err(|e| e.to_string())?; // E2 residue: this step's own error is a String (DB-2)
+        *costs = meter.costs();
         costs.applications += out.expansions_by_kind[Kind::Dense.index()];
         costs.work += out.work_by_kind[Kind::Dense.index()];
         let row = (out.chains.first())
@@ -792,7 +820,7 @@ pub fn settle(
     steps: &[&PlacedStep],
     rows: &[(String, Vec<f64>)],
     word: u32,
-    (limits, costs): (StepLimits, &mut StepCosts),
+    (limits, costs, cancel): (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
 ) -> Result<Vec<crate::cycle::Settlement>, String> {
     // Admit the entire group before preparing the first position.
     // A read-only operator can demand a deeper relation or a tighter
@@ -845,9 +873,11 @@ pub fn settle(
             g.set_dense(pos, t, row).map_err(e)?;
         }
         let mut out = Vec::new();
+        let meter = crate::cycle::Traversal::new(limits, staged, cancel);
         for s in &all {
-            out.extend(s.op.settle(g, pos, word)?);
+            out.extend(s.op.settle_metered(g, pos, word, &mut meter.visitor(s.op.physical(g)))?);
         }
+        staged = meter.costs();
         Ok(out)
     })();
     g.discard_region(&region).map_err(e)?;
@@ -863,10 +893,12 @@ mod write_tests;
 
 /// Writes settlements on Token node `token`: every settlement's rows (on the Token) and writes, in the settlements'
 /// order, as ONE list applied once by [`crate::cycle::apply_writes`], so a push's writes are all made or none is.
+/// A subsequent verification refusal aborts the enclosing push transaction.
 pub fn write(
     g: &mut Graph,
     token: NodeId,
     settlements: &[crate::cycle::Settlement],
+    charge: &mut crate::cycle::selection::Visit<'_>,
 ) -> Result<crate::cycle::AppliedWrites, String> {
     use crate::cycle::{GraphWrite, Place};
     // each settlement's list, rows first; its fresh-node references stay its own (`join_scoped`)
@@ -882,7 +914,7 @@ pub fn write(
         .collect();
     let list =
         crate::cycle::join_scoped(lists.iter().map(Vec::as_slice)).map_err(|e| e.to_string())?;
-    crate::cycle::apply_writes(g, Some(token), &list).map_err(|e| e.to_string())
+    crate::cycle::selection::apply_verified(g, token, &list, charge)
 }
 
 /// Declares a position row: a distribution (a type some step reads or writes: log-probabilities, which may be
@@ -1030,7 +1062,7 @@ mod tests {
                 &[],
                 &mut kept,
                 vec![0.],
-                (limits, &mut StepCosts::default()),
+                (limits, &mut StepCosts::default(), &|| false),
                 None,
                 Some(&|g, pos, index, _, _, _| {
                     assert_eq!(i, index);
@@ -1044,6 +1076,34 @@ mod tests {
             .unwrap();
         }
         assert_eq!(seen.get(), 2);
+    }
+
+    #[test]
+    fn retained_input_and_immediate_input_must_have_one_producer() {
+        let stage = PlacedStep {
+            rows: false,
+            ..step("stage")
+        };
+        let first = PlacedStep {
+            from: "retained".into(),
+            ..step("first")
+        };
+        let later = PlacedStep {
+            reads: vec![("stage".into(), "retained".into())],
+            ..step("later")
+        };
+        let mut order = [stage, first, later];
+        check(&order, &[2]).unwrap();
+        order[2].reads[0].0 = BASE.into();
+        assert!(check(&order, &[2]).is_err());
+        order[2].reads[0].0 = "stage".into();
+        order[2].from = "first".into();
+        assert!(check(&order, &[])
+            .unwrap_err()
+            .contains("shadows chain row"));
+        assert!(check(&order, &[1, 2]).is_err());
+        order[1].to = "retained".into();
+        assert!(check(&order, &[2]).is_err());
     }
 
     #[test]

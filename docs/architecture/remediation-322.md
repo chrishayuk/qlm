@@ -784,7 +784,26 @@ and relabelling of those fields refuse before mutation. Batched cycle writes
 reject reserved names during preflight. Unregistered field IDs also refuse
 because a future intern could otherwise give an earlier write a reserved
 name. Change the source links to intervene. Their checked pins invalidate
-the projection on demand. Inspection cannot repair it. The DB-67 review still requires cold parity and measured preparation costs.
+the projection on demand. Inspection cannot repair it.
+
+Ordinary `Graph::prepare_runs`, including every composed preparation,
+propagates detected corruption. An absent or stale projection can still
+be prepared. For recovery, `Graph::repair_runs` validates the source
+sequence first, rebuilds a malformed derived relation under the same
+limits and returns the fault it repaired. A sound, stale or absent
+projection is left unchanged with no fault returned. A failure is an
+error, including a damaged source path or insufficient graph budget.
+Repair is explicit maintenance of derived state, never a logged
+semantic edit or a fallback during prediction. This checks faults
+detected by the relation reader. It does not establish the integrity
+of arbitrary memory corruption or recompute every stored length.
+
+At 1,024 occurrences, inject a missing, duplicate or fractional pin
+and a missing or fractional match. Ordinary preparation refuses and
+preserves state and revision. A one-short repair also preserves both.
+Verify the reported error, exact restored spans and idempotent retry.
+A removed source link still produces the distinct preparation error.
+The DB-67 review still requires cold parity and measured preparation costs.
 
 During unscored settlement a read-only consumer can still require more
 history or a smaller token limit than a writer (S1). Restore the combined
@@ -1177,6 +1196,224 @@ matched every occurrence checksum at 1,024, 4,096 and 16,384 tokens.
 At 16,384, process peak RSS in one macOS run increased from 28,655,616
 to 31,145,984 bytes. This is a storage tradeoff. No timing claim follows.
 
+### Ordinary slot dependency visits (DB-75)
+
+The static step reservation covers the Token population, Entity
+population and distribution buffers. Slot prediction and settlement
+now debit nested visits against the rest of that operator's original
+limit. This includes reverse ownership checks on unexamined Tokens,
+numbered heads (including misses), eligibility, versions and pins.
+An exhausted check or cancellation fails the transaction. The same
+meter applies to direct settlement. Additions across successful steps
+contribute to StepCosts. An attempted step that rolls back cannot add
+them. The new Rust cancellable push methods accept the caller's poll.
+
+The first implementation charged a repeated raw scan of dependency
+edges. It refused an existing 18-token span control. The final control
+keeps its 56-read ceiling and original revision and retirement assertions.
+For a fixed graph, group outgoing edge ordinals by type, retaining
+insertion order and repetitions within each type. A consumer's ordered
+dependency rows preserve relation priority. Membership in a revision
+chain may be reused. Whether that consumer actually named the revision
+must be checked separately. Invalidate temporary proofs on error.
+
+Select each numbered source row once, including empty rows. Reserve
+one source plus four values per outgoing edge for the class map and
+ordered projection. Retain the winning ordinal and edge reference per class.
+Walk takes that exact selection, refuses foreign and missing rows and
+still ranks each assignment's witnesses separately. It uses a typed
+slice for a single through relation. Rejected versions stay excluded
+before recency scoring. A persistent outgoing ordinal index takes
+additional memory proportional to edges. All temporary rows die with
+the immutable read. There is no cross-revision cache.
+
+Controls include differential index checks over 256 operations, a
+duplicate on the same endpoint, discarded regions, graph replacement,
+identical local IDs, peer pins, direct and scored one-short admission,
+cancellation at early, middle and last polls, retry, cold replay and the
+existing shared-target edit panel. The separate edit path now needs 40
+fewer visits per measured edit. At eight holders restate costs 571,
+redirect 648. Redirect still exceeds 602. No allowance changed.
+
+Keep DB-75 open for review of the remaining bounds. Logical visits
+and reserved scratch are not measurements of allocation bytes. The
+rule's focus enumeration, the assignment product, ranking buffers and
+retained support still use structural bounds. General chained binding
+and independent metering of every operation remain separate work.
+
+### Decoder acceptance and pivot register (B4.5)
+
+The unconstrained reference at 345a495e accepts its fifteenth trial
+at 1/16384 even when likelihood falls. With binary rows 1, 1, −1 and
+initial weight 25 the trial loses more than the allowed slack. The
+test decoder_last_damped_trial_matches_main_even_when_likelihood_falls
+pins both weights and all callback fields to that revision. Cancellation
+after acceptance keeps the accepted point. This records a historical
+rule. Changing the objective or this rule would need separate review.
+
+The pivot guard in #340 changed malformed-system behaviour. It uses
+total comparison of absolute values and keeps the last maximum for
+finite ties. Nonfinite inputs, zero or nonfinite pivots and nonfinite
+solutions refuse the direction. A malformed Newton matrix also ends
+the driver with Indefinite. No trial is installed on that failure.
+The decoder exposes the retained point and iteration log. It does not
+expose the driver's stop reason. Keep this distinct from a projected
+stall, a cancelled update and an exhausted trial budget. See
+a_pivot_must_leave_a_finite_solution and
+malformed_or_nonfinite_newton_system_never_installs_a_trial.
+
+### DB-74 follow-up, one identity history walk
+
+Shared use proofs and direct wake checks read the same typed head,
+owner, candidate and predecessor slices. An outgoing degree of zero
+rules out a head without probing the index. Charge a lookup on an
+indexed miss and each visited link on a hit. Validate every revision,
+including the historical ones. Additional unrelated outgoing edges at a
+mention and both revisions leave the visit sequence and choices exact.
+An extra unqualified candidate on the old revision still refuses.
+
+For the two edit directions at one holder the read charges are 244
+and 307. At two, three, four and eight holders the observed charges
+are 18n + 298 and 18n + 360. At eight this is 442 and 504, previously
+571 and 648. All ten edits fit 602. All ten refuse at one short and
+preserve requests, pins, transition history and accounting. The two
+pending requests exercise 81 cancellation cuts, previously 116.
+No change to production allowances. This result covers that panel,
+not arbitrary fan-out or dependent wake chains. Retain the broader
+cost and chain requirements. No inventory deduction.
+
+### DB-75 follow-up, validated dependencies and replay limits
+
+Metering exposed a regression in four of six historical documents.
+For example, position 283 in the fourth document had 337 static
+reads and 1,894 nested visits against a limit of 998. An unmetered
+walk had hidden the work. Retain the same production limits.
+
+The derived index belongs to the working graph. During settlement,
+verify eligibility on newly allocated pinned Events
+using the existing per-operator limits. This is additional work on
+writes, charged in StepCosts. Abort on exhaustion or cancellation.
+Reuse only a complete positive result. Keep the roots, all consulted
+nodes and identity histories, including misses. Skip installation
+inside a region or if any input already has an incoming version link.
+Invalidate on an input attribute, dependency, owner, version link or
+type remapping. This is conservative across unrelated proof groups.
+It retains at most two membership sets over graph nodes and one
+shared marker per interned type. No answer, rank or weight is stored.
+A miss executes the ordinary check. The private marker separates
+validation rules. Unrelated type additions preserve prior mappings.
+
+The immutable walk expands a prepared source once per assignment.
+Every witness still contributes in traversal order with the original
+floating point grouping. Keep the exact head references from the paid
+scan and the clocks read during version inspection. The through edge
+still incurs a visit on expansion. Scratch includes the
+retained rows and temporary continuations. A caller lowering the
+step allowance must not prevent rollback of an earlier transition.
+Rust Committed records now carry that allowance. The pending edit
+and subsequent work retain the current limit. No checkpoint change.
+
+Engine owns the index. Delete it when ordinary eligibility over the
+authoritative graph meets the same bounds without retained proofs.
+Verify invalidation, cold replay, cancellation, one-short refusal
+and the six historical documents under their original allowances.
+The index supplies no independent selection or retention policy.
+
+
+#### Admission regression in #352 through #358
+
+On the prefix sweep the pre-change graph admitted 296/296, #352
+admitted 108 and 59249f7e admitted 200. On the four-span sweep the
+latter admitted only 8/512 at limit 18. The first different holder
+predicted the failed settlement at word 8, 12 or 16. Larger limits
+hid all 504 refusals. The ordinary verifier re-read the just-written
+consumer edges, rediscovered each pin and rechecked the same trigger.
+After eliminating that work, repeated row expansion and clock reads
+still left eight layouts at 58 visits against 56. Scoring can borrow
+the original edges directly from the charged immutable projection.
+
+Apply and verify under one exclusive graph borrow. Every identity
+use of an identified mention emits its pin in the writer. On fresh
+Events, accept that pairing only if every use was pinned, every other
+source is a fresh unidentified Event and every pin has a single
+revision in its history. Verify current state and recursively inspect
+distinct sources, pins and candidates. Subscribe to owners, sources,
+pins and all inspected dependencies before reuse. Other shapes require
+the complete walk. Before installation, check incoming versions on
+prior pins, or all inputs if the proof involved a nested history. New
+pins and sources derive currency from the receipt. All inputs stay
+subscribed to future revisions.
+
+The [CI panels](../../crates/qlm-block/tests/cases/admission_matrix.rs)
+require 296 admissions and 256 four-span orders in both scoring modes
+at 18, 28 and 48 tokens. A further 2,720 tight layouts and 1,152 mixed
+shapes cover shorter spans, repeated holders, intermediate reads and
+minimum capacities. Compare ordered candidate IDs, weights, probabilities,
+scores and replay with generous limits. On Apple Silicon the first two
+panels pin 79df591e and the additional two pin independent main 0a69a436
+digests. The intermediate de7939b1 restored the first two panels but
+refused 132 tight and 260 mixed cases.
+
+The settlement writer now shares validated histories and checks the
+reverse incidence of each resident source once. A dependency from a
+to b closes a cycle if b can reach a. Traverse backward from a, skipping
+only replaced identity edges. New allocations have no old predecessors.
+A 512-graph control compares the original forward test, including cycles
+already present. Reachability scratch can still revisit the same frontier
+for different sources. The receipt indexes owner assertions once, and
+a protected two-edge revision has exactly one holder and one candidate.
+Only that write transaction can reuse the observed candidate. Inspect it
+after applying the writes. A superseded revision still fails currency.
+
+A retained validation records at most one physical through-edge ordinal
+per root. The graph derives it from its own typed index and invalidates it
+even if removal of an unrelated edge could compact that row. A marker
+cannot supply a destination. Negative zero, occurrence identity, cloning,
+duplicate links and removal are tested. No model branch, ordering decision
+or distribution is cached here.
+
+For 7, 17, 27, 37 the ample final observation with read and scored push
+fell from 168 charged reads at 59249f7e to 75, including 13 in the writer
+and 8 in its subsequent proof. Historical chains rebuilt inside the proof
+fell from six to zero and reverse slices from 24 to two. On the independent
+ninth-token support fixture the read and settlement each cost 27. The
+additional 12 visits pay for three distinct writer inputs and the reverse
+cycle check. This changes reported work, without changing allowances.
+
+An edit now projects only requested logical keys when possible. Equal
+payloads retain their ordinal and epoch. Anchored and ambiguous requests
+still require complete matching. At 48 holders the measured graph kind
+lookups on a direct edit fell from 261,545 to 1,206, and on redirection
+from 261,630 to 1,283. Charged edit reads remain 244 and 307 at one
+holder and 298 + 18n and 360 + 18n at the tested sizes from two to 48.
+At 16 holders redirection needs 648 and must refuse at 602. This is a
+separate edit limit from the prefix admissions above. Counts of index
+probes, visits, fields accessed, scratch values and process bytes are
+different measurements. DB-75 stays open for edit and wake accounting,
+large fan-out and end-to-end scaling. No whole-policy deduction here.
+
+#### Same producer at two distribution placements
+
+Main 0a69a436 and #351 606afe5a refuse the preserved format-2 migration
+fixture df079e6c after #341. The immediate input of a row chain and a
+later retained input may name the same distribution. Prove the producer
+at both section validation and execution placement. Reject a different
+source, any second output under the alias, a retained input visible inside
+that chain, and a source across a vocabulary boundary. The five archived
+responses use digest
+`3a2791c64cc339b7235053c27d10f2477c65e0622bd9582f6a8cbe15c47bb5bd`.
+No model-specific exception or checkpoint rewrite. Historical fitting
+provenance still needs an explicit migration under DB-59.
+
+#### Numeric observations after #342
+
+The [consumer controls](../../crates/qlm-block/tests/cases/observation_integrity.rs)
+follow the original observation across a sign, corrupt its key or
+weight, verify atomic refusal and restore it before retrying. Separate
+controls check preflight before any preparation and substitute a valid
+recorded key without changing the words. Substituting zero, discarding
+the key, ignoring a failed preflight and reconstructing the row key
+from text each failed its corresponding test in an isolated export.
 #### Holder edit resource correction (#349)
 
 A clear of three supplied holders on 16 Tokens previously succeeded

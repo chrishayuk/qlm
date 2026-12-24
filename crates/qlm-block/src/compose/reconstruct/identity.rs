@@ -80,13 +80,6 @@ pub struct KeyMap {
 impl KeyMap {
     /// The keys of graph `g`'s nodes, made by the committed transitions `log` (each with the node ids it created).
     pub fn of(g: &Graph, log: &[Committed]) -> KeyMap {
-        let tokens = g.token_nodes();
-        let token_index = |n: NodeId| tokens.binary_search(&n).ok();
-        let (mentions, offset, word) = (
-            g.types.get(MENTIONS),
-            g.types.get(MENTION_OFFSET),
-            g.types.get(ENTITY_WORD),
-        );
         let mut anchor_of = vec![CONSTRUCTION; g.len()];
         for c in log {
             for n in c.nodes.clone().filter(|&n| n < g.len()) {
@@ -99,31 +92,11 @@ impl KeyMap {
             std::collections::HashMap::new();
         for n in 0..g.len() {
             let kind = g.kind(n).unwrap_or_default();
-            let mention = || {
-                let off = g.attr(n, offset?)?.to_string();
-                let from = g.incoming(n, mentions?).into_iter().find_map(token_index)?;
-                Some(LogicalKey::Mention {
-                    token: from,
-                    offset: off,
-                })
-            };
-            let key = match kind {
-                NodeKind::Token => token_index(n).map(LogicalKey::Token),
-                NodeKind::Capability => g.model_ref(n).map(LogicalKey::Capability),
-                NodeKind::Entity => (word.and_then(|t| g.attr(n, t))).map(|w| {
-                    let word = w.to_string();
-                    let ordinal = namesakes.entry(word.clone()).or_insert(0);
-                    *ordinal += 1;
-                    LogicalKey::Entity {
-                        word,
-                        ordinal: *ordinal,
-                    }
-                }),
-                NodeKind::Quantity => mention(),
-                // anchored: its read Token's settlement, ordered as written (by assignment, then value)
-                NodeKind::Support => None,
-                _ => None,
-            };
+            let key = Self::semantic(g, n, kind, |word| {
+                let ordinal = namesakes.entry(word.to_owned()).or_insert(0);
+                *ordinal += 1;
+                *ordinal
+            });
             let key = key.unwrap_or_else(|| {
                 let anchor = anchor_of[n];
                 let made = map.made.entry((anchor, kind)).or_default();
@@ -140,6 +113,59 @@ impl KeyMap {
             map.keys.push(key);
         }
         map
+    }
+
+    fn semantic(
+        g: &Graph,
+        n: NodeId,
+        kind: NodeKind,
+        ordinal: impl FnOnce(&str) -> usize,
+    ) -> Option<LogicalKey> {
+        let index = |n| g.token_nodes().binary_search(&n).ok();
+        match kind {
+            NodeKind::Token => index(n).map(LogicalKey::Token),
+            NodeKind::Capability => g.model_ref(n).map(LogicalKey::Capability),
+            NodeKind::Entity => {
+                let word = g.attr(n, g.types.get(ENTITY_WORD)?)?.to_string();
+                Some(LogicalKey::Entity {
+                    ordinal: ordinal(&word),
+                    word,
+                })
+            }
+            NodeKind::Quantity => {
+                let offset = g.attr(n, g.types.get(MENTION_OFFSET)?)?.to_string();
+                let token = g
+                    .incoming_sources(n, g.types.get(MENTIONS)?)
+                    .find_map(index)?;
+                Some(LogicalKey::Mention { token, offset })
+            }
+            _ => None,
+        }
+    }
+
+    /// Resolve just the endpoints of an intervention on the graph before
+    /// mutation. Only anchored nodes require the transition history. Cold
+    /// reconstruction still builds both complete maps to check ambiguity.
+    pub(in crate::compose) fn projection<'a>(
+        g: &'a Graph,
+        log: &'a [Committed],
+    ) -> impl FnMut(NodeId) -> Option<LogicalKey> + 'a {
+        let mut full = None;
+        move |n| {
+            let kind = g.kind(n)?;
+            Self::semantic(g, n, kind, |_| {
+                // Exact attributes use canonical, type-distinct text. Preserve
+                // the ordinal among earlier same-word Entities only.
+                let t = g.types.get(ENTITY_WORD).expect("semantic Entity");
+                let word = g.attr(n, t).expect("semantic Entity");
+                1 + g
+                    .matching_nodes(t, word)
+                    .take_while(|&other| other < n)
+                    .filter(|&other| g.kind(other) == Some(NodeKind::Entity))
+                    .count()
+            })
+            .or_else(|| full.get_or_insert_with(|| Self::of(g, log)).key(n).cloned())
+        }
     }
 
     /// Node `n`'s key.
@@ -252,6 +278,23 @@ impl Epochs {
 mod tests {
     use super::*;
     use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
+
+    #[test]
+    fn requested_keys_match_full_map_including_namesakes_and_anchors() {
+        let mut g = with_entities(&["5", "7", "5", "5"]);
+        let by = Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: String::new(),
+        };
+        g.add_node(NodeKind::Result, by.clone()).unwrap();
+        g.add_node(NodeKind::Result, by).unwrap();
+        let all = KeyMap::of(&g, &[]);
+        let mut requested = KeyMap::projection(&g, &[]);
+        for n in (0..=g.len()).rev() {
+            assert_eq!(requested(n).as_ref(), all.key(n));
+        }
+    }
 
     /// "0 1" and an Entity of word `w` per item of `words`.
     fn with_entities(words: &[&str]) -> Graph {

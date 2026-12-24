@@ -19,6 +19,34 @@
 mod features;
 pub(crate) use features::FeatureCounts;
 
+/// Resolve a categorical observation once in model order. Omitted
+/// outcomes retain the additive prior. An explicit zero row is still
+/// observable to the caller, even if no probability can be assigned.
+pub(crate) fn smoothed_outcomes(
+    width: usize,
+    prior: f64,
+    counts: impl Iterator<Item = (usize, f64)>,
+    order: qlm_wgraph::linalg::Total,
+) -> Result<Option<Vec<f64>>, String> {
+    finite_nonneg(prior, "smoothing")?;
+    let mut row = vec![prior; width];
+    for (index, count) in counts {
+        finite_nonneg(count, "outcome count")?;
+        *row.get_mut(index).ok_or("outcome outside support")? += count;
+    }
+    let z = order.sum(&row);
+    if !z.is_finite() {
+        return Err("nonfinite outcome mass".into());
+    }
+    if z == 0. {
+        return Ok(None);
+    }
+    for x in &mut row {
+        *x /= z;
+    }
+    Ok(Some(row))
+}
+
 /// (hits + a) / (n + a + b).
 #[inline]
 pub fn rate(hits: f64, n: f64, a: f64, b: f64) -> f64 {

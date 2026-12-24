@@ -15,6 +15,9 @@ pub(crate) struct Node {
     pub(crate) kind: crate::state::NodeKind,
     pub(crate) attrs: IndexMap<TypeId, qlm_alu::Value>,
     pub(crate) edges: Vec<crate::state::Edge>,
+    /// Sorted by relation then insertion order. Each item names one original
+    /// edge, including duplicates. Region remapping preserves its ordinal.
+    pub(crate) outgoing: Vec<(TypeId, usize)>,
     /// One entry per incident edge, in insertion order, including repeats.
     pub(crate) incoming: crate::incoming::Incoming,
     pub(crate) prov: Option<crate::state::Provenance>,
@@ -24,6 +27,13 @@ pub(crate) struct Node {
 }
 
 impl Node {
+    pub(crate) fn index_outgoing(&mut self) {
+        self.outgoing.clear();
+        self.outgoing
+            .extend(self.edges.iter().enumerate().map(|(i, e)| (e.rel, i)));
+        self.outgoing.sort_unstable();
+    }
+
     pub(crate) fn unindex_edge(&mut self, relation: TypeId, source: crate::basics::NodeId) {
         self.incoming.change(relation, source, None);
     }
@@ -53,6 +63,9 @@ impl Node {
 /// Feature-type names, interned.
 #[derive(Clone, Debug, Default)]
 pub struct Types {
+    // The mapping up to this id is shared by clones. A fresh suffix
+    // extends the mapping without changing the meaning of any older id.
+    pub(crate) prefixes: Vec<std::sync::Arc<()>>,
     names: Vec<String>,
     ids: HashMap<String, TypeId>,
 }
@@ -63,6 +76,7 @@ impl Types {
             return i;
         }
         let i = self.names.len() as TypeId;
+        self.prefixes.push(std::sync::Arc::new(()));
         self.names.push(name.to_string());
         self.ids.insert(name.to_string(), i);
         i

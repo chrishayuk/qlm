@@ -2,6 +2,8 @@
 
 import argparse
 import collections
+import hashlib
+import struct
 from pathlib import Path
 import re
 
@@ -35,6 +37,33 @@ def records(text):
     return found
 
 
+def wake_digest(history, candidates):
+    """Independent work count for the single pending request in dependency_resume."""
+    # Two incident links, three request fields, trigger history, three roles,
+    # two distinct endpoints (history, candidates and eligibility), one state
+    # lookup and both effect endpoints. No version_of is interned here.
+    reads = 2 + 3 + history + 3 + 2 * (history + candidates + 1) + 3
+    # One request, three roles and one 24-byte candidate. The only
+    # materialised answer is word 1 at time 1. Frame as in panel.rs.
+    peak = 1 + 3 + 3
+    success = bytes([1]) + struct.pack("<6Q", 2, reads, peak, 2, 1, 1)
+    error = b'Sequence(Budget("binding readiness"))'
+    refusal = bytes([0]) + struct.pack("<Q", len(error)) + error
+    return hashlib.sha256((success + refusal) * 2).hexdigest()
+
+
+def indexed_expectations(baseline):
+    """Transfer only the original 32-read expectation to the 24-read index."""
+    expected = baseline.copy()
+    changed = []
+    for field in ("resume.held", "resume.reads"):
+        key = ("B1.2", field)
+        if key in baseline and baseline[key][-1] == wake_digest(5, 2):
+            expected[key] = [*baseline[key][:-1], wake_digest(3, 1)]
+            changed.append(field)
+    return expected, changed
+
+
 def compare(actual, expected):
     changed = sorted(k for k in actual.keys() | expected.keys() if actual.get(k) != expected.get(k))
     if changed:
@@ -62,4 +91,7 @@ if __name__ == "__main__":
         if expected.keys() != baseline.keys():
             raise SystemExit("base probes differ from the registered population")
         expected = baseline
+    expected, changed = indexed_expectations(expected)
+    if changed:
+        print(f"B1.2 reconciled {changed} from 32 to 24 reads, peak 7")
     print(compare(checked(args.log.read_text()), expected))

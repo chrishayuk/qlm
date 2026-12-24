@@ -60,6 +60,8 @@ mod membership;
 pub use membership::Admission;
 pub(crate) use membership::Members;
 mod rank;
+mod uses;
+pub(super) use uses::Uses;
 mod reduction;
 pub(crate) use reduction::OutcomeMass;
 mod two_step;
@@ -387,15 +389,68 @@ pub fn ineligibility(g: &Graph, n: NodeId) -> Result<Option<Ineligible>, Eligibi
 /// Physical admission for the same walk. The callback cannot change
 /// dependency order, evidence or eligibility. Charge before following
 /// each link, even if the destination is already in the memo.
-pub(crate) type Visit<'a> = dyn FnMut(u64, u64) -> Result<(), EligibilityError> + 'a;
+pub type Visit<'a> = dyn FnMut(u64, u64) -> Result<(), EligibilityError> + 'a;
 
 pub(crate) fn ineligibility_charged(
     g: &Graph,
     n: NodeId,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
-    visit(1, 1)?;
-    ineligible(g, n, None, &mut std::collections::HashMap::new(), visit)
+    let mut one = Eligibility::new(g);
+    one.members = None;
+    one.inspect(n, visit)
+}
+
+/// A group of eligibility roots in a single immutable graph borrow.
+/// Consumers still check each directed use before consulting a completed
+/// verdict. Discard all scratch on error, including in-progress entries.
+pub(crate) struct Eligibility<'g> {
+    g: &'g Graph,
+    memo: std::collections::HashMap<NodeId, Walk>,
+    members: Option<super::identity::Memberships>,
+    rows: u64,
+}
+mod verified;
+#[cfg(test)]
+pub(super) use verified::verify_writes;
+pub(crate) use verified::{apply_verified, checked_value};
+
+impl<'g> Eligibility<'g> {
+    pub(crate) fn checked(
+        &mut self,
+        n: NodeId,
+        visit: &mut Visit<'_>,
+    ) -> Result<Option<Ineligible>, EligibilityError> {
+        visit(1, self.held() + 1)?;
+        if verified::checked(self.g, n) {
+            return Ok(None);
+        }
+        self.inspect(n, visit)
+    }
+    pub(crate) fn new(g: &'g Graph) -> Self {
+        Self {
+            g,
+            memo: Default::default(),
+            members: Some(Default::default()),
+            rows: 0,
+        }
+    }
+    pub(crate) fn held(&self) -> u64 {
+        self.rows + self.memo.len() as u64 + self.members.as_ref().map_or(0, |m| m.held)
+    }
+    pub(crate) fn inspect(
+        &mut self,
+        n: NodeId,
+        visit: &mut Visit<'_>,
+    ) -> Result<Option<Ineligible>, EligibilityError> {
+        let result =
+            visit(1, self.held() + 1).and_then(|()| ineligible(self.g, n, None, self, visit));
+        if result.is_err() {
+            self.memo.clear();
+            self.members = self.members.take().map(|_| Default::default());
+        }
+        result
+    }
 }
 
 /// A cause of ineligibility and the node that has it ([`ineligibility`]).
@@ -469,15 +524,15 @@ fn ineligible(
     g: &Graph,
     n: NodeId,
     via: Option<Requires>,
-    memo: &mut std::collections::HashMap<NodeId, Walk>,
+    memo: &mut Eligibility<'_>,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
-    match memo.get(&n) {
+    match memo.memo.get(&n) {
         Some(Walk::Decided(known)) => return Ok(*known),
         Some(Walk::InProgress) => return Err(EligibilityError::Cycle { node: n }),
         None => {}
     }
-    memo.insert(n, Walk::InProgress);
+    memo.memo.insert(n, Walk::InProgress);
     let result = g.kind(n) == Some(NodeKind::Result);
     let verdict = if result && is_true(g, n, names::COMMITTED) {
         None
@@ -486,9 +541,18 @@ fn ineligible(
     } else if result && is_true(g, n, super::REJECTED) {
         Some(Ineligible::Rejected { node: n })
     } else {
-        dependencies(g, n, via, memo, visit)?
+        let uses = memo
+            .members
+            .as_ref()
+            .map(|_| Uses::project(g, n, memo.held(), visit))
+            .transpose()?;
+        let held = uses.as_ref().map_or(0, |u| u.held);
+        memo.rows += held;
+        let result = dependencies(g, n, via, memo, uses.as_ref(), visit);
+        memo.rows -= held;
+        result?
     };
-    memo.insert(n, Walk::Decided(verdict));
+    memo.memo.insert(n, Walk::Decided(verdict));
     Ok(verdict)
 }
 
@@ -504,7 +568,8 @@ fn dependencies(
     g: &Graph,
     n: NodeId,
     via: Option<Requires>,
-    memo: &mut std::collections::HashMap<NodeId, Walk>,
+    memo: &mut Eligibility<'_>,
+    uses: Option<&Uses>,
     visit: &mut Visit<'_>,
 ) -> Result<Option<Ineligible>, EligibilityError> {
     // After a complete pass, the next priority can only start where a
@@ -517,20 +582,25 @@ fn dependencies(
         let mut tried = false;
         let mut later = None;
         let mut suffix = g.relation_visits_from(n, types, start);
-        for at in start..start + suffix.len() {
-            let saved = memo.len() as u64;
-            // Reserve before evaluating the typed filter, even on a miss.
-            visit(1, saved)?;
-            let Some(e) = suffix.next().expect("exact outbound length") else {
-                continue;
-            };
-            if e.rel != rel {
-                if later.is_none() && types[index + 1..].contains(&Some(e.rel)) {
-                    later = Some(at);
+        let row = uses.map(|u| u.row(index));
+        for at in start..start + row.map_or_else(|| suffix.len(), |r| r.len()) {
+            let saved = memo.held();
+            let d = if let Some(r) = row {
+                r[at]
+            } else {
+                // Reserve before evaluating the typed filter, even on a miss.
+                visit(1, saved)?;
+                let Some(e) = suffix.next().expect("exact outbound length") else {
+                    continue;
+                };
+                if e.rel != rel {
+                    if later.is_none() && types[index + 1..].contains(&Some(e.rel)) {
+                        later = Some(at);
+                    }
+                    continue;
                 }
-                continue;
-            }
-            let d = e.dst;
+                e.dst
+            };
             visit(1, saved + 1)?;
             let mut charge = |reads, held| visit(reads, saved + 1 + held);
             match rule {
@@ -539,7 +609,12 @@ fn dependencies(
                     // validated this very node's history on this graph.
                     // An entry point or an Any candidate has no such check.
                     if !tried && via != Some(Requires::Every) {
-                        super::identity::validate_dependency(g, n, &mut charge)?;
+                        super::identity::validate_dependency(
+                            g,
+                            n,
+                            memo.members.as_mut(),
+                            &mut charge,
+                        )?;
                     }
                     tried = true;
                     if ineligible(g, d, Some(rule), memo, visit)?.is_none() {
@@ -561,7 +636,14 @@ fn dependencies(
                             return Ok(Some(Ineligible::Source { node: d, cause }));
                         }
                     }
-                    if !super::identity::check_use(g, n, d, !full, &mut charge)? {
+                    if !super::identity::check_use(
+                        g,
+                        n,
+                        d,
+                        !full,
+                        memo.members.as_mut().zip(uses),
+                        &mut charge,
+                    )? {
                         return Ok(Some(Ineligible::Identity { node: d }));
                     }
                     if full {
@@ -574,6 +656,9 @@ fn dependencies(
         }
         if tried {
             return Ok(Some(Ineligible::NoCandidate { node: n }));
+        }
+        if row.is_some() {
+            continue;
         }
         let Some(next) = later else { break };
         start = next;

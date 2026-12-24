@@ -28,7 +28,7 @@ separate repository settings.
 
 **If the graph disappeared, which parts of this model would still work?**
 
-Repeat all four reviews on the combined tree at each major integration milestone, including
+Repeat all five reviews on the combined tree at each major integration milestone, including
 a stack entering main, a new native checkpoint composition and a model proposed for promotion.
 Review the interactions even when every component has approval. Record the base and integrated
 SHAs, checkpoint digest or fixture, policy sources, reviewer and reproducible commands.
@@ -41,6 +41,7 @@ separately. Revisit affected findings whenever the integrated path changes.
 | Information loss | At each reduction, name the distinctions the next operation requires. Follow equal labels, repeated values, competing witnesses and corrections through projection. Invalidate one dependency and verify the other remains usable. Record the first irreversible loss, owner and exit test in the register. |
 | Causal behaviour | Predict the direction of the change before testing. Hold words, parameters and budgets fixed. Redirect a relevant edge, remove its support, add an irrelevant edge, undo and replay. Check unaffected distributions bit for bit. Permute node identifiers consistently and compare witnesses under a one-to-one mapping, including multiplicity, weights, revisions, pins and provenance. |
 | Hidden computational dependencies | Trace every active parameter and implicit input to its last consumer, including defaults, identity, termination, retention and deferred work. Independently reproduce the [dependency checks](#hidden-computational-dependencies) before crediting a retirement. |
+| Resource correctness | Compare attempts, admissions and refusals against the base at identical limits. Verify physical traversal, peak scratch and retained state, including cache misses, cancellation and replay. Require the [resource controls](#resource-correctness) for changed paths. |
 
 For every active read, report the number of eligible examples, successful constructions,
 directional changes, invariant controls, refusals and incomplete runs. Separate supplied
@@ -49,10 +50,32 @@ that survives edge removal from a typed refusal or a read that never ran. Check 
 sequence-only control reproduces the intact computation. A crash on deleting graph storage
 does not demonstrate dependence on a relationship.
 
-Attach the four verdicts and evidence to the integration record. Mark missing evidence
+Attach the five verdicts and evidence to the integration record. Mark missing evidence
 untested and keep the corresponding claim open. Classify differences as consistent
 renumbering, a declared semantic effect or unexplained. Any unexplained difference blocks
 acceptance. Technical CI and component approvals cannot substitute for these verdicts.
+
+### Resource correctness
+
+An unchanged answer on successful executions can hide a loss of admission.
+Run the same populations at their original caller limits. Report the first
+divergent step, charged reads and peak scratch separately from elapsed time
+and resident bytes. Independently account for preparation, lookup, failure
+and invalidation. Check cold and warm runs, shared targets, repeated uses,
+permutations, irrelevant edits and restoration. Test exact and one-short
+bounds and cancellation at each phase. A failed attempt must leave history,
+published state and the next retry intact. An ample run checks arithmetic
+only. Raising a limit or dropping a charge cannot clear a regression.
+
+For slot traversal run all four [admission panels](../../crates/qlm-block/tests/cases/admission_matrix.rs)
+with `cargo test --release --locked -p qlm-block --test compose_sections admission_matrix`.
+Require 296 prefix admissions and 512 ordered layouts at the smallest tested
+limit, plus both larger controls. Also require 2,720 exact and one-spare
+token cases and 1,152 mixed shapes. A missing or ignored panel fails Rust CI.
+For changes to placed or retained rows, run the [copy and spelling
+fixture](../release/README.md#copy-with-spelling) against the archived
+digest as well as testing conflicting declarations. A refusal to load a
+previously supported declaration is a regression even if arrays match.
 
 ### Hidden computational dependencies
 
@@ -126,7 +149,7 @@ For production changes require independent review of the exact head across the e
 pretraining and mid-training. Trace every checkpoint input to a Rust producer or declared
 external data. References are verification only. Require the Rust CLI reproduction without
 Python, graph evidence before observation, a replay control and the [debt delta](python-debt.md).
-Include the [hidden dependency review](#hidden-computational-dependencies) for every changed path.
+Include the [hidden dependency review](#hidden-computational-dependencies) and [resource controls](#resource-correctness) for every changed path.
 A passing component test alone cannot qualify an end-to-end workflow.
 
 1. **What did we unify?** Identify the shared state, addressing, execution or settlement

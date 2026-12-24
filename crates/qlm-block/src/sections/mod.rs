@@ -414,6 +414,15 @@ impl Sections {
             self.steps
                 .iter()
                 .map(|s| (s.from.as_str(), s.to.as_str(), s.reads.as_slice())),
+            |i, producer, alias| {
+                // Only the first operator at this placement receives the
+                // stage output. Other operators consume their predecessor.
+                self.steps[i].after == *producer
+                    && !self.steps[..i].iter().any(|step| step.after == *producer)
+                    && !self.steps[i..].iter().any(|step| {
+                        step.after == *producer && step.reads.iter().any(|(_, name)| name == alias)
+                    })
+            },
         ) {
             return bad(why);
         }

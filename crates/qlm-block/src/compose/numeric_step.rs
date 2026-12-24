@@ -30,7 +30,7 @@
 //!
 //! Selection and normalisation are unchanged (the most probable derivation of the most probable said value).
 
-use super::numeric::{gate_key, offer_in_region, NumericData, NumericReadConfig, ReadPolicy};
+use super::numeric::{offer_in_region, NumericData, NumericReadConfig, ReadPolicy};
 use super::trace::{self, ReadRecord, ValueTrace};
 use super::SpellStep;
 use crate::counted_gate::CountedGate;
@@ -64,7 +64,7 @@ pub const NUMERIC_READ_KEY: &str = "numeric.read.key";
 
 mod bind;
 pub(super) use bind::BoundRead;
-use bind::ValueSource;
+mod key;
 
 /// Immutable computation reads. Each operation borrows its input from one graph.
 pub struct NumericStep {
@@ -188,13 +188,7 @@ fn flag(g: &Graph, n: NodeId, name: &str) -> bool {
     (g.types.get(name)).is_some_and(|t| g.attr(n, t) == Some(&Value::Bool(true)))
 }
 
-/// The continuation's posterior weight, if Token `n` is a read's sign word: the weight of its offer edge.
-fn continues(g: &Graph, n: NodeId) -> Option<f64> {
-    let offer = g.types.get(NUMERIC_OFFER)?;
-    let e = g.edges(n, offer);
-    (flag(g, n, NUMERIC_CONTINUES)).then(|| e.first().map(|e| e.weight))?
-}
-
+/// First component, also used to detect presence before validating a recorded row.
 fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     let t = g.types.get(name)?;
     g.dense(n, t).and_then(|r| r.first().copied())
@@ -202,8 +196,13 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
 
 /// An observation can have zero mass. Missing or invalid mass is never an abstention.
 fn recorded_weight(g: &Graph, n: NodeId, name: &str) -> Result<f64, String> {
-    one(g, n, name)
-        .filter(|w| (0.0..=1.0).contains(w))
+    g.types
+        .get(name)
+        .and_then(|t| g.dense(n, t))
+        .and_then(|row| match row {
+            [x] if (0.0..=1.0).contains(x) => Some(*x),
+            _ => None,
+        })
         .ok_or_else(|| format!("numeric offer has no valid recorded weight for {name}"))
 }
 
@@ -260,6 +259,9 @@ impl NumericStep {
         cfg.derive.check()?;
         cfg.expression.check()?;
         boolean_needs_memory(data.boolean.is_some(), memory)?;
+        if let Some(a) = &data.address {
+            a.check(words.len())?;
+        }
         let bound = Arc::new(BoundRead::new(words, base_words, &cfg, data)?);
         Self::from_bound(cfg, bound, spell, end, memory)
     }
@@ -297,7 +299,7 @@ impl NumericStep {
         h.n(end as u64);
         h.n(u64::from(memory));
         // hashed only when present: a step without an address table keeps its id
-        if let Some(a) = bound.value.address() {
+        if let Some(a) = bound.value.columns.as_ref() {
             h.text("address");
             for (f, b) in a.families.iter().zip(&a.bins) {
                 h.text(f);

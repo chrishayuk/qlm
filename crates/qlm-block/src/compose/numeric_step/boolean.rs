@@ -22,21 +22,18 @@ impl NumericStep {
         let Some(b) = &self.bound.boolean else {
             return Ok(None);
         };
-        if let Some(gate) = &b.words {
-            let key = gate_key(words, &self.cfg.question, self.cfg.bool_key);
-            return Ok(Some(gate.lam(&key)?));
+        if let Some(query) = &b.separate {
+            return Ok(Some(self.query(g, words, query)?.lam));
         }
-        let a = self
-            .bound
-            .value
-            .address()
-            .ok_or("missing Boolean address")?;
         match words.nodes.last() {
             // A valid sign continuation carries the previous offer. No new
             // graph address was evaluated on the sign Token.
-            Some(&n) if continues(g, n).is_some() => Ok(None),
+            Some(&n) if flag(g, n, NUMERIC_CONTINUES) => Ok(None),
             Some(&n) => recorded_weight(g, n, NUMERIC_READ_BOOLEAN).map(Some),
-            None => Ok(self.address_lams(a, g, words)?.1),
+            None => Ok(self
+                .query(g, words, &self.bound.value)?
+                .address
+                .and_then(|(w, _)| w)),
         }
     }
 

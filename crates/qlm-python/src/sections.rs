@@ -190,12 +190,8 @@ impl PyCheckpointSections {
             .as_ref()
             .and_then(|x| x.exact.as_ref())
             .ok_or_else(|| absent("mixture.exact"))?;
-        let p = m.dist(&history).map_err(err)?;
         let lp = base_lp.as_slice().map_err(err)?;
-        Ok(mix
-            .apply(lp, &p, m, &history)
-            .map_err(err)?
-            .into_pyarray(py))
+        Ok(mix.apply(lp, m, &history).map_err(err)?.into_pyarray(py))
     }
 
     /// The mask terms applied in order to lp, given the tokens seen (`seen[t]`).

@@ -178,9 +178,12 @@ pub fn shared_graph(budgets: StateBudgets) -> SharedGraph {
     std::rc::Rc::new(std::cell::RefCell::new(g))
 }
 
+mod validation;
+
 /// Typed state of one graph: per-node data lives on the nodes; these are the indexes.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct State {
+    validation: Option<validation::Validation>,
     revision: u64,
     pub(crate) budgets: Option<StateBudgets>,
     pub(crate) entities: usize,
@@ -335,6 +338,7 @@ impl Graph {
                 }
             }
         }
+        self.changed_attr(n);
         if let Some(old) = self.nodes[n].attrs.insert(t, v.clone()) {
             if let Some(set) = self
                 .state
@@ -417,13 +421,17 @@ impl Graph {
         if self.nodes[src].edges.len() >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
-        self.nodes[src].edges.push(Edge {
+        let row = &mut self.nodes[src];
+        let i = row.outgoing.partition_point(|&(r, _)| r <= rel);
+        row.outgoing.insert(i, (rel, row.edges.len()));
+        row.edges.push(Edge {
             rel,
             dst,
             weight,
             qualifier,
         });
         self.nodes[dst].incoming.push((rel, src));
+        self.changed_edge(src, rel, dst);
         self.mark_write();
         Ok(())
     }
@@ -501,7 +509,12 @@ impl Graph {
                 self.nodes[after.dst].incoming.push((after.rel, src));
             }
         }
+        self.changed_edge(src, before.rel, before.dst);
+        self.changed_edge(src, after.rel, after.dst);
         self.nodes[src].edges[index] = after;
+        if before.rel != after.rel {
+            self.nodes[src].index_outgoing();
+        }
         self.mark_write();
         Ok(())
     }
@@ -548,7 +561,11 @@ impl Graph {
         let node = &mut self.nodes[src];
         let (gone, kept): (Vec<Edge>, Vec<Edge>) = node.edges.drain(..).partition(|e| e.rel == rel);
         node.edges = kept;
+        if !gone.is_empty() {
+            node.index_outgoing();
+        }
         for e in &gone {
+            self.changed_edge(src, rel, e.dst);
             self.nodes[e.dst].unindex_edge(rel, src);
         }
         if !gone.is_empty() {
@@ -564,8 +581,20 @@ impl Graph {
 
     /// Borrow only edges of the requested relation, in insertion order.
     /// Counting or inspecting the final entry requires no temporary row.
-    pub fn relation_edges(&self, n: NodeId, rel: TypeId) -> impl DoubleEndedIterator<Item = &Edge> {
-        self.relations(n, [rel])
+    pub fn relation_edges(
+        &self,
+        n: NodeId,
+        rel: TypeId,
+    ) -> impl DoubleEndedIterator<Item = &Edge> + ExactSizeIterator {
+        let index = self
+            .nodes
+            .get(n)
+            .map_or(&[][..], |node| node.outgoing.as_slice());
+        let start = index.partition_point(|&(r, _)| r < rel);
+        let end = index.partition_point(|&(r, _)| r <= rel);
+        index[start..end]
+            .iter()
+            .map(move |&(_, i)| &self.nodes[n].edges[i])
     }
 
     /// Borrow the requested relation types in their joint insertion order.
@@ -615,6 +644,12 @@ impl Graph {
         self.nodes.get(n).map(|x| x.edges.as_slice()).unwrap_or(&[])
     }
 
+    /// Outgoing occurrence count for scratch and traversal reservations.
+    /// Includes repeats. An unknown node has no outgoing occurrences.
+    pub fn out_degree(&self, n: NodeId) -> usize {
+        self.nodes.get(n).map_or(0, |x| x.edges.len())
+    }
+
     /// Sources of `rel` edges into `n`, in insertion order.
     pub fn incoming(&self, n: NodeId, rel: TypeId) -> Vec<NodeId> {
         self.incoming_sources(n, rel).collect()
@@ -628,6 +663,16 @@ impl Graph {
         types: [Option<TypeId>; N],
     ) -> impl ExactSizeIterator<Item = Option<NodeId>> + '_ {
         self.reverse(n).visits(types)
+    }
+
+    /// As incoming_visits, also returning the relation of each hit.
+    /// A reverse walk can then skip just the relations replaced by an edit.
+    pub fn incoming_typed_visits<const N: usize>(
+        &self,
+        n: NodeId,
+        types: [Option<TypeId>; N],
+    ) -> impl ExactSizeIterator<Item = Option<(TypeId, NodeId)>> + '_ {
+        self.reverse(n).typed_visits(types)
     }
 
     fn reverse(&self, n: NodeId) -> &crate::incoming::Incoming {
@@ -738,5 +783,83 @@ mod offset_tests {
             g.relation_visits_from(usize::MAX, [Some(noise)], 0).len(),
             0
         );
+    }
+
+    #[test]
+    fn ordered_relation_index_tracks_duplicate_removal_relabelling_and_remapping() {
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, crate::Predict::Final);
+        let limits = StateBudgets {
+            max_nodes: 20,
+            max_edges: 64,
+            max_dense_values: 0,
+        };
+        g.set_state_budgets(limits);
+        let rels = ["a", "b", "c", "d", "e", "empty"].map(|name| g.types.id(name));
+        let check = |doc: &Graph| {
+            for n in (0..=doc.len()).chain([usize::MAX]) {
+                assert_eq!(doc.out_degree(n), doc.out_edges(n).len());
+                for r in rels {
+                    let expected = doc.out_edges(n).iter().filter(|e| e.rel == r);
+                    let actual = doc.relation_edges(n, r);
+                    assert_eq!(actual.len(), expected.clone().count());
+                    assert!(actual.eq(expected.clone()));
+                    assert!(doc.relation_edges(n, r).rev().eq(expected.rev()));
+                }
+            }
+        };
+        let new = |g: &mut Graph| {
+            g.add_node(
+                NodeKind::Event,
+                Provenance {
+                    mode: Mode::Supplied,
+                    by: None,
+                    op: "test".into(),
+                },
+            )
+            .unwrap()
+        };
+        let a = new(&mut g);
+        let b = new(&mut g);
+        let mut x = 11u64;
+        for i in 0..256 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+            let rel = rels[(x >> 32) as usize % 5];
+            let target = if x & 8 == 0 { a } else { b };
+            match x & 3 {
+                0 => {
+                    g.remove_edges(a, rel).unwrap();
+                }
+                1 => {
+                    g.set_edge(a, rel, target, i as f64).unwrap();
+                }
+                2 => {
+                    let _ = g.revise_edge(a, rel, |e| e.rel = rels[0]);
+                }
+                _ => {
+                    g.add_edge(a, rel, target, i as f64).unwrap();
+                }
+            }
+            check(&g);
+        }
+        let before = g.clone();
+        let region = g.open_region(limits).unwrap();
+        let discarded = new(&mut g);
+        let source = new(&mut g);
+        let dest = new(&mut g);
+        for r in [rels[3], rels[1], rels[3]] {
+            g.add_edge(source, r, dest, 1.).unwrap();
+            g.add_edge(discarded, r, a, 1.).unwrap();
+        }
+        check(&g);
+        let remap = g.commit_region(&region, &[source]).unwrap();
+        check(&g);
+        assert_eq!(remap.get(source), Some(discarded));
+        assert_eq!(
+            g.relation_edges(discarded, rels[3])
+                .map(|e| e.dst)
+                .collect::<Vec<_>>(),
+            vec![source, source]
+        );
+        check(&before);
     }
 }

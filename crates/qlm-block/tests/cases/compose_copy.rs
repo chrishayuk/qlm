@@ -1052,3 +1052,30 @@ fn section_import_refuses_cross_step_conflicts_and_shadowed_inputs() {
         );
     }
 }
+
+#[test]
+fn an_earlier_unit_can_read_the_same_row_retained_for_a_later_unit() {
+    use qlm_block::sections::{StepPlace, StepRead};
+    let m = model();
+    let source = composition(&m, params(&m, 6.0));
+    let mut section = source.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let mut earlier = section.steps[0].clone();
+    earlier.name = "earlier".into();
+    earlier.after = earlier.reads[0].0;
+    assert_ne!(earlier.after, StepPlace::Base);
+    earlier.from = earlier.reads[0].1.clone();
+    earlier.to = "prediction/earlier".into();
+    earlier.reads = vec![(StepPlace::Base, "prediction/independent".into())];
+    let StepRead::Copy(p) = &mut earlier.read else {
+        unreachable!()
+    };
+    Arc::make_mut(p).evidence_row = earlier.reads[0].1.clone();
+    section.steps.insert(0, earlier);
+    section.check().unwrap();
+    section.steps[1].reads[0].0 = StepPlace::Base;
+    assert!(section
+        .check()
+        .unwrap_err()
+        .to_string()
+        .contains("shadows chain row"));
+}

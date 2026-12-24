@@ -544,8 +544,8 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
         let (pa, pb) = (a.dist(&h).unwrap(), b.dist(&h).unwrap());
         assert_eq!(pa, pb);
         assert_eq!(
-            mix.apply(&lp(h.len()), &pa, a, &h).unwrap(),
-            mix.apply(&lp(h.len()), &pb, b, &h).unwrap()
+            mix.apply(&lp(h.len()), a, &h).unwrap(),
+            mix.apply(&lp(h.len()), b, &h).unwrap()
         );
     }
     // Isolate the real composition stage. Exercise both the declared

@@ -1,6 +1,6 @@
 <!-- Every production PR answers these (AGENTS.md, the constitution). Docs-only and test-only PRs may answer "n/a". -->
 
-<!-- At every major integration milestone, link the independent four-part review
+<!-- At every major integration milestone, link the independent five-part review
 from docs/architecture/guardian.md#major-integration-review on the combined SHA.
 Record pending verdicts explicitly. Keep the seven headings. -->
 
@@ -29,6 +29,9 @@ signed bits lost, changed distributions and coverage per read and overall. -->
 <!-- Can changing only a relationship (words, values and parameters fixed) demonstrate the effect? Name the test. -->
 
 ## Missing, ambiguous or exhausted
+<!-- Resource correctness. Compare admission and work at unchanged limits against the base.
+Include worst cases, scratch, exact and one-short bounds, cancellation, rollback and replay.
+Which dependencies were checked once? Which repeated witnesses still contribute? -->
 <!-- Apply docs/architecture/guardian.md#evidence-integrity. Which typed outcome reaches the next
 consumer? What justifies commitment? For a reproduced defect, link the regression and its control. -->
 

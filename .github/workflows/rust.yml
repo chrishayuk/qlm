@@ -41,6 +41,15 @@ jobs:
         run: cargo build --workspace --release --locked --lib --bins
       - name: Test
         run: cargo test --workspace --release --locked
+      - name: Enforce all four slot admission panels at original caller limits
+        run: |
+          set -eo pipefail
+          prefix='slot_identity_sets::admission_matrix'
+          log="$RUNNER_TEMP/slot-admission.log"
+          cargo test --release --locked -p qlm-block --test compose_sections "$prefix" -- --format pretty | tee "$log"
+          for test in slot_admission_matrix slot_order_and_repeated_occurrences exact_and_one_spare_token mixed_slot_shapes; do
+            grep -Fx "test $prefix::${test} ... ok" "$log"
+          done
       - name: Compare all hidden dependency interventions with the frozen register
         run: |
           python3 -B -m unittest discover -s scripts/architecture -p test_dependencies.py
@@ -51,6 +60,8 @@ jobs:
             -- --show-output --test-threads=1 dependency_ supplied_veto_and_surviving \
             >target/dependencies.log
           python3 -B scripts/architecture/dependencies.py target/dependencies.log
+      - name: Replay the frozen retirement panel twice
+        run: bash tests/release/retirement/check.sh HEAD "$RUNNER_TEMP/retirement-${{ github.run_id }}-${{ github.run_attempt }}"
       - name: Graph dependence on the frozen development cases
         run: sh scripts/architecture/graph-dependence.sh target/graph-dependence-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4

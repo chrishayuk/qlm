@@ -16,9 +16,9 @@ mod revisions;
 pub use revisions::{
     candidates, history, is_revision, read_under_identity, revision, revision_candidates,
 };
-pub(super) use revisions::{check_use, validate_dependency};
+pub(super) use revisions::{check_use, revision_cost, validate_dependency, Memberships};
 use revisions::{checked_candidates, owner};
-pub(crate) use revisions::{checked_history, pin_owner};
+pub(crate) use revisions::{checked_history, observed_history, pin_owner};
 
 pub use super::selection::names::DEPENDENCY;
 use super::selection::names::{AWAITS, IDENTITY};
@@ -486,33 +486,6 @@ pub(crate) fn pending_count(g: &Graph, node: NodeId, role: PendingRole) -> usize
             .count(),
         _ => 0,
     }
-}
-
-/// Whether adding the `planned` dependency edges (source, target) closes a cycle, where `existing(s)` gives the
-/// targets `s` already depends on that the same list leaves in place. Each planned edge a -> b closes one when b
-/// already reaches a. Generic over the node handle, so a list's nodes not yet on the graph are covered.
-pub(crate) fn closes_cycle<S: Ord + Copy>(
-    planned: &[(S, S)],
-    existing: impl Fn(S) -> Vec<S>,
-) -> bool {
-    use std::collections::BTreeSet;
-    let next = |s: S| -> Vec<S> {
-        let mut v = existing(s);
-        v.extend(planned.iter().filter(|e| e.0 == s).map(|e| e.1));
-        v
-    };
-    planned.iter().any(|&(a, b)| {
-        let (mut seen, mut todo) = (BTreeSet::new(), vec![b]);
-        while let Some(s) = todo.pop() {
-            if s == a {
-                return true;
-            }
-            if seen.insert(s) {
-                todo.extend(next(s));
-            }
-        }
-        false
-    })
 }
 
 #[cfg(test)]

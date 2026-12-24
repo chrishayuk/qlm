@@ -200,7 +200,10 @@ impl RefusalReason {
         let write = |w: &crate::cycle::WriteRefusal| {
             use crate::cycle::WriteRefusal as W;
             match w {
-                W::Budget(_) => C::Budget,
+                W::Budget(_) | W::Traversal(super::selection::EligibilityError::Budget) => {
+                    C::Budget
+                }
+                W::Traversal(_) => C::Evaluated,
                 W::NoNode(_)
                 | W::NoToken
                 | W::ProtectedRelation(_)

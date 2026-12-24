@@ -14,15 +14,18 @@ const ALLOWED: [&str; 2] = [
 const CONSTANT: &str = "CONTROL_RELATION";
 /// The engine source files that read edges without naming a relation (`Graph::out_edges`), each reviewed (#241,
 /// guardian): every one filters by relation except the out-degree counts in `numeric_step/offer.rs` (offer room) and
-/// `cycle/writes.rs` (budgets), which a control edge does change, so a control comparison holds only while no budget
+/// `cycle/writes.rs` (budgets), which a control edge does change. The
+/// forward oracle in `cycle/writes/acyclic.rs` is test-only and explicitly
+/// filters by DEPENDENCY. A control comparison holds only while no budget
 /// binds. A new caller fails here until it is reviewed and added.
-const UNTYPED_EDGE_READERS: [&str; 7] = [
+const UNTYPED_EDGE_READERS: [&str; 8] = [
     "compose/edit_request.rs",
     "compose/graph_edit.rs",
     "compose/numeric_step/offer.rs",
     "compose/reconstruct/replay.rs",
     "compose/slot_step.rs",
     "cycle/writes.rs",
+    "cycle/writes/acyclic.rs",
     "slots/versions.rs",
 ];
 /// The untyped edge reader's call.

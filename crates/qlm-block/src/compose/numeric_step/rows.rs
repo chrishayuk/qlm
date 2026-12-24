@@ -238,13 +238,13 @@ impl NumericStep {
         };
         let (w1, w2) = (back(1), back(2));
         // with an address table: the key the reads' weights were looked up under (as the read wrote it)
-        let key = match (self.bound.value.address(), newest) {
+        let key = match (self.bound.value.columns.as_ref(), newest) {
             (None, _) => None,
             (Some(a), Some(n)) if o.cont.is_none() => {
                 Some(a.read_key(g, n).map_err(RowsRefusal::Session)?)
             }
             // No gate is run before the first Token or on a sign continuation.
-            (Some(a), _) => Some(a.key(&f)),
+            (Some(a), _) => Some(a.key(&f).map_err(RowsRefusal::Session)?),
         };
         // the value read: its candidates from the Goal's candidate edges, in derivation order
         let given = o.cont.clone().unwrap_or_else(|| o.given.clone());

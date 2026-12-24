@@ -325,6 +325,10 @@ pub enum Relations<'a> {
     Only(&'a [TypeId]),
     Numbered(&'a str),
     /// Filter reified edges before computing recency or expanding a hop.
+    /// Reuse the exact edges inspected before a walk. Reject an
+    /// unprepared source or a projection from another graph.
+    Prepared(&'a NumberedRows<'a>, &'a std::collections::BTreeSet<NodeId>),
+    /// As Numbered, excluding rejected targets.
     NumberedExcept(&'a str, &'a std::collections::BTreeSet<NodeId>),
 }
 
@@ -341,16 +345,27 @@ pub enum EdgeScore {
     },
 }
 
-/// Indexed view used both to enumerate facts and to follow them.
-pub fn numbered_edges<'a>(g: &'a Graph, n: NodeId, prefix: &str) -> BTreeMap<u32, &'a crate::Edge> {
+fn numbered<'g>(g: &'g Graph, n: NodeId, prefix: &str) -> BTreeMap<u32, (usize, &'g crate::Edge)> {
     g.out_edges(n)
         .iter()
-        .filter_map(|e| {
+        .enumerate()
+        .filter_map(|(i, e)| {
             let class = g.types.name(e.rel).strip_prefix(prefix)?.parse().ok()?;
-            Some((class, e))
+            Some((class, (i, e)))
         })
         .collect()
 }
+
+/// Indexed view used both to enumerate facts and to follow them.
+pub fn numbered_edges<'a>(g: &'a Graph, n: NodeId, prefix: &str) -> BTreeMap<u32, &'a crate::Edge> {
+    numbered(g, n, prefix)
+        .into_iter()
+        .map(|(c, (_, e))| (c, e))
+        .collect()
+}
+
+mod numbered;
+pub use numbered::NumberedRows;
 
 /// One hop, optionally followed by a second weighted hop. Exclusions
 /// apply to the output only, never prune intermediate paths.
@@ -405,8 +420,14 @@ impl WalkPath<'_> {
 }
 
 /// The edges of `n` a relation filter selects.
-fn select<'g>(g: &'g Graph, n: NodeId, relations: Relations<'_>) -> Vec<&'g crate::Edge> {
-    match relations {
+fn select<'g>(
+    g: &'g Graph,
+    n: NodeId,
+    relations: Relations<'_>,
+) -> Result<Vec<&'g crate::Edge>, StateError> {
+    Ok(match relations {
+        Relations::Prepared(rows,rejected)=>rows.selected(g,n)?.filter(|e| !rejected.contains(&e.dst)).collect(),
+        Relations::Only([rel]) => g.relation_edges(n, *rel).collect(),
         Relations::Only(ids) => g
             .out_edges(n)
             .iter()
@@ -414,7 +435,7 @@ fn select<'g>(g: &'g Graph, n: NodeId, relations: Relations<'_>) -> Vec<&'g crat
             .collect(),
         Relations::Numbered(prefix) | Relations::NumberedExcept(prefix,_) => numbered_edges(g,n,prefix)
             .into_values().filter(|e| !matches!(relations,Relations::NumberedExcept(_,rejected) if rejected.contains(&e.dst))).collect(),
-    }
+    })
 }
 
 /// The exact clock attribute `clock` of `n` (refused when absent, negative or not an integer).
@@ -429,13 +450,27 @@ fn clock_of(g: &Graph, n: NodeId, clock: TypeId) -> Result<u64, StateError> {
 
 impl Walk<'_> {
     /// The hops out of `n`, each with its score.
-    fn follow<'g>(&self, g: &'g Graph, n: NodeId) -> Result<Vec<(Hop<'g>, f64)>, StateError> {
-        let edges = select(g, n, self.relations);
+    fn follow<'g>(
+        &self,
+        g: &'g Graph,
+        n: NodeId,
+        prepared: Option<&NumberedRows<'g>>,
+    ) -> Result<Vec<(Hop<'g>, f64)>, StateError> {
+        let edges = match (prepared, self.relations) {
+            (Some(rows), Relations::Prepared(_, skip)) => rows
+                .borrowed(g, n)?
+                .filter(|e| !skip.contains(&e.dst))
+                .collect(),
+            _ => select(g, n, self.relations)?,
+        };
         let scored: Vec<(&crate::Edge, f64)> = match self.scoring {
             EdgeScore::Weight => edges.into_iter().map(|e| (e, e.weight)).collect(),
             EdgeScore::Recency { decay, clock } => {
                 let clocks = (edges.iter())
-                    .map(|e| clock_of(g, e.dst, clock))
+                    .map(|e| match self.relations {
+                        Relations::Prepared(rows, _) => rows.clock(g, e.dst, clock),
+                        _ => clock_of(g, e.dst, clock),
+                    })
                     .collect::<Result<Vec<_>, _>>()?;
                 let newest = clocks.iter().copied().max().unwrap_or(0);
                 (edges.into_iter().zip(clocks))
@@ -445,6 +480,22 @@ impl Walk<'_> {
         };
         let mut out = Vec::with_capacity(scored.len());
         for (edge, w) in scored {
+            // A prepared walk may already have validated a functional
+            // through edge. Reuse the original reference for every witness.
+            if let (Some(rows), Some(Relations::Only([rel]))) = (prepared, self.through) {
+                if let Some(link) = rows.projected(edge.dst, *rel) {
+                    if let Some(t) = link {
+                        out.push((
+                            Hop {
+                                edge,
+                                through: Some(t),
+                            },
+                            w,
+                        ));
+                    }
+                    continue;
+                }
+            }
             match self.through {
                 None => out.push((
                     Hop {
@@ -453,7 +504,7 @@ impl Walk<'_> {
                     },
                     w,
                 )),
-                Some(through) => out.extend((select(g, edge.dst, through).into_iter()).map(|t| {
+                Some(through) => out.extend((select(g, edge.dst, through)?.into_iter()).map(|t| {
                     (
                         Hop {
                             edge,
@@ -471,6 +522,7 @@ impl Walk<'_> {
     fn visit<'g>(
         &self,
         g: &'g Graph,
+        prepared: Option<&NumberedRows<'g>>,
         mut emit: impl FnMut(WalkPath<'g>) -> Result<(), StateError>,
     ) -> Result<(), StateError> {
         if let EdgeScore::Recency { decay, .. } = self.scoring {
@@ -488,11 +540,26 @@ impl Walk<'_> {
             }
             emit(path)
         };
+        // Prepared rows belong to one borrowed graph. Reuse the scored
+        // hops within this walk only. Emit every witness in original order.
+        let mut rows = BTreeMap::new();
+        let mut follow = |n| -> Result<std::rc::Rc<[(Hop<'g>, f64)]>, StateError> {
+            if !matches!(self.relations, Relations::Prepared(..)) {
+                return self.follow(g, n, prepared).map(Into::into);
+            }
+            let row = match rows.entry(n) {
+                std::collections::btree_map::Entry::Occupied(s) => s.into_mut(),
+                std::collections::btree_map::Entry::Vacant(s) => {
+                    s.insert(self.follow(g, n, prepared)?.into())
+                }
+            };
+            Ok(std::rc::Rc::clone(row))
+        };
         for &start in self.starts {
             if start >= g.len() {
                 return Err(StateError::Malformed("unknown walk start"));
             }
-            for (first, a) in self.follow(g, start)? {
+            for &(first, a) in follow(start)?.iter() {
                 put(WalkPath {
                     start,
                     first,
@@ -500,7 +567,7 @@ impl Walk<'_> {
                     weight: a,
                 })?;
                 if let Some(rho) = self.second {
-                    for (second, b) in self.follow(g, first.dst())? {
+                    for &(second, b) in follow(first.dst())?.iter() {
                         put(WalkPath {
                             start,
                             first,
@@ -520,9 +587,17 @@ impl Walk<'_> {
     pub fn visit_paths<'g>(
         &self,
         g: &'g Graph,
+        emit: impl FnMut(WalkPath<'g>) -> Result<(), StateError>,
+    ) -> Result<(), StateError> {
+        self.eligible(g, None, emit)
+    }
+    fn eligible<'g>(
+        &self,
+        g: &'g Graph,
+        prepared: Option<&NumberedRows<'g>>,
         mut emit: impl FnMut(WalkPath<'g>) -> Result<(), StateError>,
     ) -> Result<(), StateError> {
-        self.visit(g, |path| {
+        self.visit(g, prepared, |path| {
             if self.exclude.contains(&path.destination()) {
                 Ok(())
             } else {
@@ -540,7 +615,7 @@ impl Walk<'_> {
         mut budget: usize,
     ) -> Result<Vec<WalkPath<'g>>, StateError> {
         let mut paths = vec![];
-        self.visit(g, |path| {
+        self.visit(g, None, |path| {
             budget = budget
                 .checked_sub(1)
                 .ok_or(StateError::Budget("walk paths"))?;
@@ -558,11 +633,20 @@ impl Walk<'_> {
     pub fn scores_with<'g, T>(
         &self,
         g: &'g Graph,
+        support: T,
+        observe: impl FnMut(&mut T, WalkPath<'g>) -> Result<(), StateError>,
+    ) -> Result<(Scores, T), StateError> {
+        self.score_rows(g, None, support, observe)
+    }
+    fn score_rows<'g, T>(
+        &self,
+        g: &'g Graph,
+        prepared: Option<&NumberedRows<'g>>,
         mut support: T,
         mut observe: impl FnMut(&mut T, WalkPath<'g>) -> Result<(), StateError>,
     ) -> Result<(Scores, T), StateError> {
         let weights = self.combine.destinations(g.len(), |emit| {
-            self.visit_paths(g, |path| {
+            self.eligible(g, prepared, |path| {
                 observe(&mut support, path)?;
                 emit(path.destination(), path.weight)
             })

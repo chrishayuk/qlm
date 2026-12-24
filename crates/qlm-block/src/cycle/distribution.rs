@@ -13,6 +13,8 @@
 //! These are steps of the existing Dense kind ([`super::DenseTransform`] is the special case whose operator is a
 //! matrix): the step vocabulary shared with acquisition is unchanged.
 
+mod traversal;
+use super::selection::Visit;
 use super::template::Hasher;
 use super::types::*;
 use super::{
@@ -21,6 +23,7 @@ use super::{
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
+pub(crate) use traversal::Traversal;
 
 /// The version of what a distribution step's identity means. Part of every step id.
 pub const DISTRIBUTION_STEP_SEMANTICS: &str = "qlm-cycle/distribution-step/1";
@@ -75,6 +78,19 @@ pub trait Operator {
         newest: NodeId,
         row: &[f64],
     ) -> Result<Output, String>;
+    /// Charge dependency walks above the operator's admitted static
+    /// reservation. Operators without nested visits use only that reservation.
+    fn apply_metered(
+        &self,
+        g: &Graph,
+        position: NodeId,
+        newest: NodeId,
+        row: &[f64],
+        _visit: &mut Visit<'_>,
+    ) -> Result<Output, String> {
+        self.apply(g, position, newest, row)
+    }
+
     /// The width of the output row for an input row of `width` values (the same, unless the operator maps one
     /// vocabulary to another).
     fn out_width(&self, width: usize) -> usize {
@@ -117,6 +133,17 @@ pub trait Operator {
     ) -> Result<Option<Settlement>, String> {
         Ok(None)
     }
+    /// The same physical contract for a settlement without a prediction.
+    fn settle_metered(
+        &self,
+        g: &Graph,
+        position: NodeId,
+        word: u32,
+        _visit: &mut Visit<'_>,
+    ) -> Result<Option<Settlement>, String> {
+        self.settle(g, position, word)
+    }
+
     /// The room one Token node needs for what [`Operator::prepare`] and [`Operator::settle`] write on it:
     /// (dense values, edges).
     fn token_room(&self) -> (usize, usize) {
@@ -221,6 +248,7 @@ pub struct DistributionSteps<'a> {
     /// Why a step of this sequence was last refused by its operator or for a broken cost contract. The cycle's
     /// outcome counts refusals; this keeps the reason, so the caller can report the fault and not only a count.
     fault: std::cell::RefCell<Option<String>>,
+    pub(crate) traversal: Option<&'a Traversal<'a>>,
 }
 
 impl<'a> DistributionSteps<'a> {
@@ -229,6 +257,7 @@ impl<'a> DistributionSteps<'a> {
             steps,
             ids: steps.iter().map(DistributionStep::id).collect(),
             fault: Default::default(),
+            traversal: None,
         }
     }
 
@@ -392,7 +421,13 @@ impl Transform for DistributionSteps<'_> {
             row: out,
             work,
             counted,
-        } = (step.op.apply(g, position, src, row)).map_err(|e| invalid(&e))?;
+        } = match self.traversal {
+            Some(t) => step
+                .op
+                .apply_metered(g, position, src, row, &mut t.visitor(bound)),
+            None => step.op.apply(g, position, src, row),
+        }
+        .map_err(|e| invalid(&e))?;
         // a broken cost contract is an error, never an adjusted figure: nothing has been written yet
         if work > step.op.work() || work > allowance {
             return Err(invalid(&format!(

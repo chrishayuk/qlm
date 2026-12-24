@@ -10,8 +10,14 @@ revision. The output includes a complete source export and its build.
 
 ```sh
 perl -e 'alarm 900; exec @ARGV' bash tests/release/retirement/check.sh \
-  12f372ef0cbddec394643d252998c39e1cd2cc04 /tmp/qlm-policy-before
+  HEAD /tmp/qlm-policy-before
 ```
+
+Run from the matching checkout on each side of the numeric address API change.
+For example, use the harness on `6f612b76` for that parent. For
+`59249f7e` use this corrected harness with `59249f7e` as the revision.
+The key decoder now returns a Result. A decoding error fails the test
+before checking the key and the gate. The frozen hashes are unchanged.
 
 Repeat with the candidate commit and a different destination. The runner only
 appends test code in the exported tree. It checks the Engine lexical edit test once, invokes seven Rust tests twice,

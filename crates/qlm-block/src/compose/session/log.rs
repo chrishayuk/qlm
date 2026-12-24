@@ -118,6 +118,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub(in crate::compose) fn commit(&mut self, transition: Transition, start: (usize, usize)) {
         let end = self.doc.graph().len().max(start.0);
         self.log.push(crate::compose::reconstruct::Committed {
+            allowance: self.allowance(),
             transition,
             nodes: start.0..end,
             tokens_before: start.1,

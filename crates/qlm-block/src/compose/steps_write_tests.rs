@@ -46,7 +46,7 @@ fn a_refused_settlement_leaves_nothing_of_an_earlier_one() {
         }],
     };
     let len = g.len();
-    assert!(write(&mut g, t, &[first(), dangling]).is_err());
+    assert!(write(&mut g, t, &[first(), dangling], &mut |_, _| Ok(())).is_err());
     assert_eq!(g.len(), len);
     assert!(
         g.types.get(MARK).is_none(),
@@ -66,7 +66,7 @@ fn settlements_are_written_in_order_and_recorded() {
         rows: vec![(ROW.into(), vec![2.0])],
         writes: Vec::new(),
     };
-    let w = write(&mut g, t, &[first(), second]).expect("written");
+    let w = write(&mut g, t, &[first(), second], &mut |_, _| Ok(())).expect("written");
     assert_eq!(w.rows, vec![(t, ROW.to_string()), (t, ROW.to_string())]);
     assert_eq!(w.attrs, vec![(t, MARK.to_string(), Value::Bool(true))]);
     let row = g.types.get(ROW).expect("declared");
@@ -120,7 +120,13 @@ fn fresh_nodes_are_scoped_to_the_settlement_that_adds_them() {
     for order in [["a", "b"], ["b", "a"]] {
         let (mut g, t) = graph();
         let first_new = g.len();
-        let w = write(&mut g, t, &[adds_one(order[0]), adds_one(order[1])]).expect("written");
+        let w = write(
+            &mut g,
+            t,
+            &[adds_one(order[0]), adds_one(order[1])],
+            &mut |_, _| Ok(()),
+        )
+        .expect("written");
         let ids: Vec<_> = w.nodes.iter().map(|n| n.1).collect();
         assert_eq!(
             ids,
@@ -166,7 +172,7 @@ fn an_invalid_local_reference_is_refused_and_leaves_nothing() {
             value: Value::Bool(true),
         }],
     };
-    let e = write(&mut g, t, &[adds_one("a"), stray]).unwrap_err();
+    let e = write(&mut g, t, &[adds_one("a"), stray], &mut |_, _| Ok(())).unwrap_err();
     assert!(e.contains("settlement 1 names its new node 0"), "{e}");
     assert_eq!(g.len(), len, "the first settlement's node is not added");
     assert!(g.types.get(MARK).is_none() && g.types.get(LINK).is_none());
@@ -180,7 +186,7 @@ fn a_late_budget_refusal_leaves_nothing() {
     let len = g.len();
     let spare = 8 - len; // the node budget is 8 (graph())
     let lists: Vec<Settlement> = (0..=spare).map(|_| adds_one("a")).collect();
-    let e = write(&mut g, t, &lists).unwrap_err();
+    let e = write(&mut g, t, &lists, &mut |_, _| Ok(())).unwrap_err();
     assert!(e.contains("budget"), "{e}");
     assert_eq!(g.len(), len);
     assert!(
@@ -251,6 +257,7 @@ fn settlement_admits_each_writer_before_preparation_and_debits_only_success() {
                         max_held,
                     },
                     costs,
+                    &|| false,
                 ),
             )
         };
@@ -303,7 +310,7 @@ fn derived_occurrence_fields_refuse_before_any_settlement_writes() {
                 rows: vec![],
                 writes: vec![forged],
             };
-            assert!(write(&mut g, t, &[first(), bad]).is_err());
+            assert!(write(&mut g, t, &[first(), bad], &mut |_, _| Ok(())).is_err());
             assert_eq!(before.first_difference(&g, &|_| false), None);
             assert_eq!(before.mutation_revision(), g.mutation_revision());
         }
@@ -393,6 +400,7 @@ fn preparation_includes_read_only_demand_without_running_its_settlement() {
                         max_held: 100,
                     },
                     &mut costs,
+                    &|| false,
                 ),
             );
             if limit == 5 && reads == 5 {

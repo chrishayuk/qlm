@@ -763,7 +763,8 @@ fn cancellation_at_every_wake_cut_preserves_both_pending_requests() {
     // every cut of the shorter path including both writes and finalisation.
     // The count is a work pin only. Independently compare the complete
     // committed graph to the ordinary uncancelled transaction.
-    assert_eq!(cut, 116);
+    assert!(cut < 116);
+    assert_eq!(cut, 81);
     let (mut fresh, fresh_roles) = pending_pair();
     assert_eq!(fresh_roles, roles);
     for i in [0, 2, 1] {
@@ -1419,7 +1420,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
     let end = m.end() as u32;
     // Keep the original ceilings. Each additional shadowed holder
     // adds incident, event, peer and owner work without revalidating
-    // the unchanged target. The four-holder redirect has six reads
+    // the unchanged target. The eight-holder redirect has 98 reads
     // of headroom under the standard 200-token allowance.
     for (n, prior) in [
         (1, [698, 828]),
@@ -1428,7 +1429,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
         (4, [1004, 1136]),
         (8, [1148, 1288]),
     ] {
-        let expected = if n == 1 {
+        let prior_index = if n == 1 {
             [360, 441]
         } else {
             [427, 504].map(|base| base + 23 * n as u64)
@@ -1454,8 +1455,10 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                     al.nodes_per_token = 1;
                     s = s.with_allowance(al);
                 }
-                for &w in &words {
-                    s.push(w).unwrap();
+                for (at, &w) in words.iter().enumerate() {
+                    s.push(w).unwrap_or_else(|e| {
+                        panic!("holder count {n}, position {at}, allowance {limit}: {e}")
+                    });
                 }
                 let (key, to) = {
                     let g = s.document().graph();
@@ -1498,7 +1501,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                     mention: target.owner,
                     to: destination,
                 };
-                if limit == 602 && n <= 4 {
+                if limit == 602 {
                     let last = polls.get();
                     for stop in [1, last / 4, last / 2, 3 * last / 4, last] {
                         let visits = std::cell::Cell::new(0);
@@ -1550,9 +1553,16 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                 s.step_costs().nodes_read_bound - before_cost.nodes_read_bound
             };
             let paid = run(before, false);
-            assert_eq!(paid, expected[redirect]);
+            let exact = if n == 1 {
+                [244, 307]
+            } else {
+                [298, 360].map(|base| base + 18 * n as u64)
+            };
+            assert_eq!(paid, exact[redirect]);
+            assert!(paid < prior_index[redirect] - 40);
             assert!(paid < before);
-            assert_eq!(run(602, paid > 602), if paid > 602 { 0 } else { paid });
+            assert!(paid <= 602);
+            assert_eq!(run(602, false), paid);
             assert_eq!(run(paid, false), paid);
             assert_eq!(run(paid - 1, true), 0);
         }
@@ -1703,6 +1713,15 @@ fn immediate_and_resumed_bindings_pin_the_same_roles() {
     }
 }
 
+// The ninth observation in text() writes three supports for the same
+// witnessed value. All three preflight the same directed dependencies.
+// Pay the new Token and absent identity head once, the identified mention
+// (node, head, identity/owner, predecessor, reverse currency) once, and
+// the Event (node, revision classification, absent head) once. The
+// cycle check visits the Token's single incoming position. These are
+// writer costs in addition to the independent SlotStep traversal.
+const SUPPORT_WRITES: u64 = (1 + 1) + (1 + 1 + 2 + 1 + 1) + (1 + 1 + 1) + 1;
+
 #[test]
 fn direct_settlement_checks_the_same_allowance_even_without_prediction() {
     let m = model();
@@ -1711,6 +1730,13 @@ fn direct_settlement_checks_the_same_allowance_even_without_prediction() {
     let mut inputs = data(&m);
     inputs.numeric = None;
     inputs.words = None;
+    use qlm_block::cycle::Operator;
+    let StageConfig::Slots(stage) = &cfg.stages[2] else {
+        unreachable!()
+    };
+    let d = inputs.slots.as_ref().unwrap();
+    let independent =
+        SlotStep::new(d.slots.clone(), d.tables.clone(), stage, m.end() as u32).unwrap();
     let c = Composition::new(cfg, inputs, m.v1()).unwrap();
     let words = text(&m);
     let start = |calls: usize| {
@@ -1755,9 +1781,17 @@ fn direct_settlement_checks_the_same_allowance_even_without_prediction() {
         s.push_unscored(words[8]).unwrap();
         let after = s.step_costs();
         let expected_reads = graph.token_nodes().len() + graph.entity_count();
+        let mut nested = 0;
+        independent
+            .settle_metered(&graph, graph.token_nodes()[7], words[8], &mut |n, _| {
+                nested += n;
+                Ok(())
+            })
+            .unwrap();
+        assert!(nested > 0);
         assert_eq!(
             after.nodes_read_bound - before.nodes_read_bound,
-            expected_reads as u64
+            expected_reads as u64 + nested + SUPPORT_WRITES
         );
         assert_eq!(after.work, before.work);
         assert_eq!(after.applications, before.applications);
@@ -1811,3 +1845,117 @@ fn changing_only_the_target_reverses_the_read_with_either_edit_order() {
     assert_eq!(a, run([1, 0], 0));
     assert_eq!(b, run([1, 0], 2));
 }
+
+#[test]
+fn nested_slot_walk_rejects_one_short_and_interruptions_on_both_pushes() {
+    let m = model();
+    let mut cfg = slot_config(&m, BESIDE);
+    cfg.top.clear();
+    cfg.spell = None;
+    cfg.unk = None;
+    cfg.stages.drain(..2);
+    let mut inputs = data(&m);
+    inputs.numeric = None;
+    inputs.words = None;
+    inputs.char_ngram = None;
+    inputs.exact = None;
+    inputs.evidence_mask = None;
+    let c = Composition::new(cfg, inputs, m.v1()).unwrap();
+    let words = text(&m);
+    let start = |bound| {
+        let mut s = c.session(m.clone(), Policy::Threshold, bound).unwrap();
+        for &w in &words[..8] {
+            s.push_unscored(w).unwrap();
+        }
+        s
+    };
+    let mut reference = start(200);
+    let old = reference.step_costs();
+    let row = reference.next_log_probs().unwrap();
+    let read = reference.step_costs();
+    let static_reads = {
+        let graph = reference.document().graph();
+        (graph.token_nodes().len() + graph.entity_count()) as u64
+    };
+    let needed = read.nodes_read_bound - old.nodes_read_bound;
+    assert!(needed > static_reads);
+    reference.push_unscored(words[8]).unwrap();
+    let done = reference.step_costs();
+    assert_eq!(reference.last_writes().pins.len(), 6);
+    assert_eq!(reference.last_writes().revisions.len(), 1);
+    assert_eq!(
+        done.nodes_read_bound - read.nodes_read_bound,
+        needed + SUPPORT_WRITES
+    );
+    let expected = reference.next_log_probs().unwrap();
+    for scored in [false, true] {
+        let run = |s: &mut Session, cancel: &dyn Fn() -> bool| {
+            if scored {
+                s.push_cancellable(words[8], None, cancel)
+                    .map(|x| assert_eq!(x.to_bits(), row[words[8] as usize].to_bits()))
+            } else {
+                s.push_unscored_cancellable(words[8], None, cancel)
+            }
+        };
+        for short in [true, false] {
+            let mut s = start((needed - 2 - u64::from(short)) as usize);
+            let orig = s.allowance();
+            let mut budget = orig;
+            budget.nodes_per_token = 1;
+            let costs = s.step_costs();
+            let log = s.transitions().count();
+            let graph = s.document().graph().clone();
+            let intact = |s: &Session| {
+                assert!(!s.broken());
+                assert_eq!(s.transitions().count(), log);
+                assert_eq!(s.allowance(), budget);
+                assert!(s.replay_difference().unwrap().is_none());
+                assert_eq!(s.pushed(), 8);
+                assert_eq!(s.step_costs(), costs);
+                let after = s.document().graph();
+                assert_eq!(graph.first_difference(&after, &|_| false), None);
+                assert_eq!(after.mutation_revision(), graph.mutation_revision());
+            };
+            s = s.with_allowance(budget);
+            if short {
+                let e = run(&mut s, &|| false).unwrap_err();
+                assert!(e.contains("eligibility dependency budget"), "{e}");
+                intact(&s);
+                s = s.with_allowance(orig);
+            } else {
+                // Count on an independent transaction. Include the last
+                // walk callback, after a scored read has already finished.
+                let polls = std::cell::Cell::new(0);
+                let mut count = start((needed - 2) as usize).with_allowance(budget);
+                run(&mut count, &|| {
+                    polls.set(polls.get() + 1);
+                    false
+                })
+                .unwrap();
+                let end = polls.get();
+                assert!(end > 3);
+                for cut in [1, 2, end / 2, end] {
+                    let i = std::cell::Cell::new(0);
+                    let e = run(&mut s, &|| {
+                        i.set(i.get() + 1);
+                        i.get() == cut
+                    })
+                    .unwrap_err();
+                    assert!(e.contains("cancelled"), "{e}");
+                    intact(&s);
+                }
+            }
+            run(&mut s, &|| false).unwrap();
+            assert_eq!(
+                s.step_costs().nodes_read_bound - costs.nodes_read_bound,
+                needed * (1 + u64::from(scored)) + SUPPORT_WRITES
+            );
+            s = s.with_allowance(orig);
+            assert_eq!(s.next_log_probs().unwrap(), expected);
+            assert!(s.replay_difference().unwrap().is_none());
+        }
+    }
+}
+
+#[path = "admission_matrix.rs"]
+mod admission_matrix;

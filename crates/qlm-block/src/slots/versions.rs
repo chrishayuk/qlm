@@ -132,22 +132,18 @@ fn inspect<const N: usize, E>(
     if types.iter().all(Option::is_none) {
         return Ok(result);
     }
-    let mut links = g.relation_visits(n, types);
-    for _ in 0..links.len() {
-        visit()?;
-        let Some(link) = links.next().expect("exact outbound length") else {
-            continue;
-        };
-        for (id, field) in types.iter().zip(&mut result) {
-            if *id == Some(link.rel) {
-                *field = match *field {
-                    Target::Absent => Target::One(link.dst),
-                    _ => Target::Several,
-                };
-            }
-        }
-        if result.iter().all(|t| matches!(t, Target::Several)) {
-            break;
+    for (rel, field) in types.into_iter().zip(&mut result) {
+        let Some(rel) = rel else { continue };
+        let mut links = g.relation_edges(n, rel);
+        // A missing field still costs a lookup. Two occurrences prove
+        // ambiguity even if both edges have the same endpoint.
+        for _ in 0..links.len().clamp(1, 2) {
+            visit()?;
+            let Some(link) = links.next() else { break };
+            *field = match *field {
+                Target::Absent => Target::One(link.dst),
+                _ => Target::Several,
+            };
         }
     }
     Ok(result)
@@ -304,7 +300,7 @@ fn same_relation<E>(
 }
 
 /// Whether `n` carries a `retired` attribute.
-fn is_retired(g: &Graph, n: NodeId) -> bool {
+pub(crate) fn is_retired(g: &Graph, n: NodeId) -> bool {
     (g.types.get(RETIRED)).is_some_and(|t| g.attr(n, t).is_some())
 }
 
@@ -575,13 +571,51 @@ impl SlotView<'_> {
         v: NodeId,
         visit: impl FnMut() -> Result<(), SlotWriteError>,
     ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
+        self.held_projected(v, None, None, visit)
+    }
+
+    pub(super) fn held_projected(
+        &self,
+        v: NodeId,
+        mut rows: Option<&mut qlm_wgraph::policies::NumberedRows<'_>>,
+        proved: Option<NodeId>,
+        mut visit: impl FnMut() -> Result<(), SlotWriteError>,
+    ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
         if !slot_type(self.g, v) {
             return Err(SlotWriteError::Incomplete);
         }
-        let [Target::One(_), nodes] = inspect(self.g, v, [STATE_OF, VALUE_OF], visit)? else {
-            return Err(SlotWriteError::Incomplete);
+        let nodes = if let Some(dst) = proved {
+            Target::One(dst)
+        } else {
+            let [owner] = inspect(self.g, v, [STATE_OF], &mut visit)?;
+            let nodes = match (&mut rows, self.g.types.get(VALUE_OF)) {
+                (Some(rows), Some(rel)) => {
+                    visit()?;
+                    // Preserve clock and retirement error precedence. This node
+                    // was checked above and the rows belong to this graph.
+                    match rows.functional(self.g, v, rel) {
+                        Ok(Some(edge)) => Target::One(edge.dst),
+                        Ok(None) => Target::Absent,
+                        Err(_) => Target::Several,
+                    }
+                }
+                _ => inspect(self.g, v, [VALUE_OF], visit)?[0],
+            };
+            if !matches!(owner, Target::One(_)) {
+                return Err(SlotWriteError::Incomplete);
+            }
+            nodes
         };
-        let revision = int(self.g, v, REVISION).ok_or(SlotWriteError::Clock)?;
+        let revision = match rows {
+            Some(rows) => rows
+                .clock(
+                    self.g,
+                    v,
+                    self.g.types.get(REVISION).ok_or(SlotWriteError::Clock)?,
+                )
+                .map_err(|_| SlotWriteError::Clock)?,
+            None => int(self.g, v, REVISION).ok_or(SlotWriteError::Clock)?,
+        };
         match value_from(self.g, v, nodes) {
             Ok(None) => Ok(None),
             Ok(Some(VersionValue::Node(t))) => Ok(Some((t, revision))),

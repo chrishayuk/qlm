@@ -112,14 +112,14 @@ impl ExactMixStep {
             context.push(word.ok_or_else(|| format!("exact context: Token {n} has no word"))?);
         }
         Ok(ExactReading {
-            memory: self.mem.dist_recorded(&context, record)?,
+            memory: self.mem.dist_recorded(&context, |_| {}, record)?,
             nodes,
             context,
         })
     }
 
     /// The input row with a reading mixed in.
-    pub fn mix(&self, row: &[f64], reading: &ExactReading) -> Result<Vec<f64>, String> {
+    pub(crate) fn mix(&self, row: &[f64], reading: &ExactReading) -> Result<Vec<f64>, String> {
         self.mix_recorded(row, reading, |_, _| {})
     }
 

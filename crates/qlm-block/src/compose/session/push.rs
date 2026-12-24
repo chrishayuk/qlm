@@ -24,13 +24,27 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// A scored push: the read of the distribution and the push, one request (a failure of the push takes the read
     /// with it).
     pub(super) fn scored(&mut self, tok: u32, origin: Option<Mode>) -> Result<f64, String> {
+        self.push_cancellable(tok, origin, &|| false)
+    }
+
+    /// A scored push with cancellation at entry and during dependency walks.
+    /// Interrupted reads and settlements roll back together.
+    pub fn push_cancellable(
+        &mut self,
+        tok: u32,
+        origin: Option<Mode>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<f64, String> {
+        if cancel() {
+            return Err("push cancelled".into());
+        }
         self.admissible(tok, origin)?;
         self.transition(|s| {
-            let lp = s.next_log_probs()?;
+            let lp = s.next_observed(None, cancel)?;
             let x = *lp
                 .get(tok as usize)
                 .ok_or_else(|| format!("token {tok} outside the vocabulary 0..{}", lp.len()))?;
-            s.append(tok, origin)?;
+            s.append_checked(tok, origin, cancel)?;
             Ok(x)
         })
     }
@@ -82,9 +96,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
     }
 
-    /// A caller can lower the allowance below that of an already
-    /// committed prefix. Refuse a graph-only settlement before the push
-    /// would need to replay that prefix under the smaller allowance.
+    /// Refuse a graph-only settlement whose declared cost exceeds
+    /// the current allowance before a push would require rollback.
+    /// Replay uses each committed transition’s recorded allowance.
     /// This probe charges nothing. Settlement admits the live graph.
     fn check_graph_settlement(&self) -> Result<(), String> {
         let g = self.doc.graph();
@@ -120,18 +134,45 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     pub(super) fn append(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
+        self.push_unscored_cancellable(tok, origin, &|| false)
+    }
+
+    /// Direct settlement with the same cancellation and rollback contract.
+    pub fn push_unscored_cancellable(
+        &mut self,
+        tok: u32,
+        origin: Option<Mode>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
+        if cancel() {
+            return Err("push cancelled".into());
+        }
+        self.append_checked(tok, origin, cancel)
+    }
+
+    fn append_checked(
+        &mut self,
+        tok: u32,
+        origin: Option<Mode>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
         self.admissible(tok, origin)?;
-        self.transition(|s| s.append_admitted(tok, origin))
+        self.transition(|s| s.append_admitted(tok, origin, cancel))
     }
 
     /// [`Self::append`] once its checks passed.
-    pub(super) fn append_admitted(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
+    pub(super) fn append_admitted(
+        &mut self,
+        tok: u32,
+        origin: Option<Mode>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
         let start = self.transition_start();
         let advanced = self.advance_steps(tok, origin)?;
         self.extended = None;
         let base_tok = match self.spell.is_some() {
             false => Some(tok),
-            true => self.push_spell(tok, origin)?,
+            true => self.push_spell(tok, origin, cancel)?,
         };
         // the steps' rows for the spelled word: written on its Goal (in the word's region), through the one routine
         let word_rows: Vec<(String, Vec<f64>)> = (advanced.iter())
@@ -185,7 +226,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 .filter(with_rows)
                 .any(crate::compose::steps::settles);
             if needs_rows {
-                self.stack_log_probs()?;
+                self.stack_recorded(None, cancel)?;
             }
             let mut costs = self.step_costs();
             let width = self.base.model().v1() as u64;
@@ -201,7 +242,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     &steps,
                     &rows,
                     b,
-                    (limits, &mut costs),
+                    (limits, &mut costs, cancel),
                 )?;
             }
             let limits = self.position_limits(0, width)?;
@@ -213,7 +254,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                         &[step],
                         &[],
                         b,
-                        (limits, &mut costs),
+                        (limits, &mut costs, cancel),
                     )?);
                 }
             }
@@ -227,7 +268,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     .token_nodes()
                     .last()
                     .ok_or("a pushed word has no Token node")?;
-                self.written = crate::compose::steps::write(&mut g, token, &settled)?;
+                let meter = crate::cycle::Traversal::new(limits, costs, cancel);
+                self.written = crate::compose::steps::write(
+                    &mut g,
+                    token,
+                    &settled,
+                    &mut meter.visitor(crate::cycle::Physical {
+                        nodes_read: 0,
+                        held: 0,
+                    }),
+                )?;
+                costs = meter.costs();
             }
             self.record_costs(costs);
             self.forget_position();
@@ -318,10 +369,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &mut self,
         tok: u32,
         origin: Option<Mode>,
+        cancel: &dyn Fn() -> bool,
     ) -> Result<Option<u32>, String> {
         let s = self.spell.clone().expect("spell");
         let start = if self.spelling.is_none() && tok == s.vocab().spell_id() {
-            let lp = self.stack_log_probs()?;
+            let lp = self.stack_recorded(None, cancel)?;
             let room = self
                 .base
                 .check_push(s.vocab().unk as usize)

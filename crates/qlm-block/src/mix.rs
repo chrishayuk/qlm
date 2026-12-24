@@ -243,26 +243,27 @@ impl ExactMix {
         Ok(())
     }
 
-    /// The composition of `base_lp` with the memory's distribution `other_p` after `history`.
+    /// Read one context for both the memory probabilities and gate.
+    /// There is no separate caller-supplied row to pair with another history.
     pub fn apply(
         &self,
         base_lp: &[f64],
-        other_p: &[f64],
         memory: &crate::ExactMemory,
         history: &[u32],
     ) -> Result<Vec<f64>, String> {
         match self {
             ExactMix::LogLinear { k_base, w, floor } => {
-                log_linear(base_lp, other_p, *k_base, *w, *floor)
+                log_linear(base_lp, &memory.dist(history)?, *k_base, *w, *floor)
             }
             ExactMix::Linear {
                 floor,
                 gate,
                 features,
             } => {
-                let ev = memory.evidence(history);
+                let mut ev = Vec::new();
+                let row = memory.dist_recorded(history, |e| ev.push(e), |_, _, _, _| {})?;
                 let x: Vec<f64> = features.iter().map(|f| f.value(&ev)).collect();
-                linear(base_lp, other_p, gate.weight(&x)?, *floor)
+                linear(base_lp, &row, gate.weight(&x)?, *floor)
             }
         }
     }

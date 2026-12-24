@@ -364,7 +364,7 @@ fn every_family_keys_from_the_graph() {
         w1: Some(Some(id("3"))),
         w2: None,
     };
-    let key = table.key(&f);
+    let key = table.key(&f).unwrap();
     assert_eq!(
         key,
         [
@@ -376,16 +376,16 @@ fn every_family_keys_from_the_graph() {
             None
         ]
     );
-    assert_eq!(table.key_of_row(&table.row(&f)), key);
+    assert_eq!(table.key_of_row(&table.row(&f).unwrap()).unwrap(), key);
     let f = Features {
         question: Some(3),
         w1: Some(None),
         w2: Some(Some(id("and"))),
         ..f
     };
-    assert_eq!(table.key(&f)[1], Some("1".into()));
-    assert_eq!(table.key(&f)[4], Some(String::new()));
-    assert_eq!(table.key(&f)[5], Some(String::new()));
+    assert_eq!(table.key(&f).unwrap()[1], Some("1".into()));
+    assert_eq!(table.key(&f).unwrap()[4], Some(String::new()));
+    assert_eq!(table.key(&f).unwrap()[5], Some(String::new()));
     let _ = w;
 }
 
@@ -406,6 +406,10 @@ fn a_malformed_table_is_refused() {
         )
     };
     assert!(t(&["R"], vec![vec![0, 1]], classes.clone(), 1).is_ok());
+    assert!(t(&["R"], vec![vec![0, 1 << 53, 1 << 54]], classes.clone(), 1).is_ok());
+    for bad in [(1 << 53) + 1, u64::MAX] {
+        assert!(t(&["R"], vec![vec![0, bad]], classes.clone(), 1).is_err());
+    }
     assert!(t(&["X"], vec![vec![]], classes.clone(), 1).is_err());
     assert!(t(&["R", "R"], vec![vec![0], vec![0]], classes.clone(), 2).is_err());
     assert!(t(&["R"], vec![vec![1, 2]], classes.clone(), 1).is_err());
@@ -579,7 +583,9 @@ fn lexical_kind_follows_the_graph_token_including_after_the_frame() {
                 .collect::<Vec<_>>();
             let g = s.document().graph();
             let n = *g.token_nodes().last().unwrap();
-            let key = table.key_of_row(g.dense(n, g.types.get(NUMERIC_READ_KEY).unwrap()).unwrap());
+            let key = table
+                .key_of_row(g.dense(n, g.types.get(NUMERIC_READ_KEY).unwrap()).unwrap())
+                .unwrap();
             assert_eq!(key, vec![Some(expected.into())]);
             let weight = g.dense(n, g.types.get(NUMERIC_READ).unwrap()).unwrap()[0];
             assert_eq!(
@@ -677,7 +683,9 @@ fn lexical_kind_follows_the_graph_token_including_after_the_frame() {
             let g = s.document().graph();
             let n = g.token_nodes()[1];
             (
-                table.key_of_row(g.dense(n, g.types.get(NUMERIC_READ_KEY).unwrap()).unwrap()),
+                table
+                    .key_of_row(g.dense(n, g.types.get(NUMERIC_READ_KEY).unwrap()).unwrap())
+                    .unwrap(),
                 g.dense(n, g.types.get(NUMERIC_READ).unwrap()).unwrap()[0].to_bits(),
             )
         };
@@ -808,3 +816,175 @@ fn successor_order_controls_both_numeric_addresses() {
         assert_eq!(observe(false, true, true), original);
     }
 }
+
+#[test]
+fn invalid_declarations_and_partial_observations_cannot_choose_another_key() {
+    let m = model();
+    let (_, c) = compositions(&m);
+    let table = c.data().numeric.as_ref().unwrap().address.as_ref().unwrap();
+    let features = Features {
+        w1: Some(Some(id("3"))),
+        w2: None,
+        records: 0,
+        question: None,
+        said: 0,
+        kind: "number",
+    };
+    let row = table.row(&features).unwrap();
+    assert_eq!(row, [-1., f64::from(id("3") + 1)]);
+    assert!(table.key_of_row(&row[..1]).is_err());
+    for bad in [f64::NAN, f64::INFINITY, 0.5, -2., f64::from(u32::MAX) + 1.] {
+        assert!(table.key_of_row(&[0., bad]).is_err());
+    }
+    for field in 0..4 {
+        // Mutate valid data *after* initial construction to check admission.
+        let mut edited = table.clone();
+        match field {
+            0 => edited.families[0] = "typo".into(),
+            1 => edited.families[0] = edited.families[1].clone(),
+            2 => edited.bins.clear(),
+            _ => {
+                Arc::make_mut(&mut edited.classes).pop();
+            }
+        }
+        assert!(c.with_address(Some(edited)).is_err(), "{field}");
+    }
+    assert!(table
+        .key(&Features {
+            w1: Some(Some(m.v1() as u32)),
+            ..features
+        })
+        .is_err());
+    for key in [None, Some([0.5, 1.]), Some([-1., f64::from(id("3") + 1)])] {
+        let mut s = c
+            .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+            .unwrap();
+        s.push_unscored(id("3")).unwrap();
+        {
+            let mut g = s.document().graph_mut();
+            let n = g.token_sequence().unwrap()[0];
+            let read = g.declare_dense(NUMERIC_READ, 1).unwrap();
+            g.set_dense(n, read, &[0.25]).unwrap();
+            if let Some(x) = key {
+                let t = g.declare_dense(NUMERIC_READ_KEY, 2).unwrap();
+                g.set_dense(n, t, &x).unwrap();
+            }
+        }
+        let rev = s.document().graph().mutation_revision();
+        let got = s.next_log_probs();
+        if key == Some([-1., f64::from(id("3") + 1)]) {
+            got.unwrap();
+        } else {
+            assert!(got.unwrap_err().to_string().contains("address key"));
+            assert_eq!(rev, s.document().graph().mutation_revision());
+        }
+    }
+}
+
+#[test]
+fn absent_prefix_cannot_allocate_an_unbounded_key() {
+    let m = model();
+    let (old, graph) = compositions(&m);
+    let mut cfg = config(&m);
+    let TopStageConfig::Numeric(n) = &mut cfg.top[0];
+    n.value_key.question_words = usize::MAX;
+    for (c, active) in [(&old, true), (&graph, false)] {
+        let mut s = match Composition::new(cfg.clone(), c.data().clone(), m.v1()) {
+            Ok(c) => c
+                .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+                .unwrap(),
+            Err(e) => panic!("unexpected configuration error {e}"),
+        };
+        if active {
+            assert!(s
+                .next_log_probs()
+                .unwrap_err()
+                .to_string()
+                .contains("width overflow"));
+        } else {
+            s.next_log_probs().unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_transfer_needs_one_goal_even_if_the_sign_is_unchanged() {
+    let m = model();
+    let (lexical, address) = compositions(&m);
+    for c in [lexical, address] {
+        for fault in 0..6 {
+            let mut s = c
+                .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+                .unwrap();
+            for t in document(&m).into_iter().take(9).chain([id("-")]) {
+                s.push(t).unwrap();
+            }
+            {
+                let mut g = s.document().graph_mut();
+                let n = g.token_sequence().unwrap()[9];
+                let offer = g.types.get(NUMERIC_OFFER).unwrap();
+                let e = g.edges(n, offer)[0];
+                if fault != 1 {
+                    g.remove_edges(n, offer).unwrap();
+                }
+                match fault {
+                    0 => {}
+                    1 => g.add_edge(n, offer, e.dst, e.weight).unwrap(),
+                    2 => g.add_edge(n, offer, n, e.weight).unwrap(),
+                    3 => g.add_edge(n, offer, e.dst, e.weight).unwrap(),
+                    4 => g
+                        .add_qualified_edge(n, offer, e.dst, e.weight, Some(offer))
+                        .unwrap(),
+                    _ => {
+                        g.add_edge(n, offer, e.dst, e.weight).unwrap();
+                        let marker = g.types.get(NUMERIC_CONTINUES).unwrap();
+                        g.set_attr(n, marker, Value::Bool(false)).unwrap();
+                    }
+                }
+            }
+            let before = s.document().graph().mutation_revision();
+            let got = s.next_log_probs();
+            if fault == 3 {
+                got.unwrap();
+            } else {
+                assert!(got.unwrap_err().to_string().contains("numeric"));
+                assert_eq!(s.document().graph().mutation_revision(), before);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_recorded_offer_cannot_silently_drop_trailing_mass_or_edge_weight() {
+    let m = model();
+    let (c, _) = compositions(&m);
+    for fault in [0, 1] {
+        let mut s = c
+            .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+            .unwrap();
+        if fault == 0 {
+            s.push_unscored(id("3")).unwrap();
+            let mut g = s.document().graph_mut();
+            let token = g.token_sequence().unwrap()[0];
+            let read = g.declare_dense(NUMERIC_READ, 2).unwrap();
+            g.set_dense(token, read, &[0.25, 0.75]).unwrap();
+        } else {
+            for token in document(&m).into_iter().take(9) {
+                s.push(token).unwrap();
+            }
+            s.next_log_probs().unwrap();
+            let mut g = s.document().graph_mut();
+            let token = g.token_sequence().unwrap()[8];
+            let offer = g.types.get(NUMERIC_OFFER).unwrap();
+            let goal = g.edges(token, offer)[0].dst;
+            g.set_edge(token, offer, goal, 0.5).unwrap();
+        }
+        let rev = s.document().graph().mutation_revision();
+        let err = s.next_log_probs().unwrap_err().to_string();
+        assert!(err.contains("numeric"), "{err}");
+        assert_eq!(rev, s.document().graph().mutation_revision());
+    }
+}
+
+#[path = "cases/observation_integrity.rs"]
+mod observation_integrity;

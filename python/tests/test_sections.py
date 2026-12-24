@@ -5,7 +5,8 @@ checkpoint bench/compose/section_fixtures.rs writes for the frozen candidate ov-
    before (same ids, no sections); their encode/decode is the closed-vocabulary text layer, equal to the research
    CandidateBackend's (unknown words <unk>);
 2. open-vocabulary text: Model.encode/decode against the research text layer (v6/openvocab.py over
-   v6/engine_candidate.py) on the 62 documents of test_spell.py: identical ids, identical decoded text;
+   v6/engine_candidate.py) on the frozen 62 documents of test_spell.py. Compare supported ids and all decoded text.
+   Require the 60 literal <unk> cases to refuse and compare their supported controls;
 3. distributions: the base model of the checkpoint (its model sections: refitted readout, story read, interaction
    block) against the research CandidateBackend(dv3-ro100k-engine) at every position of documents; then the candidate
    composed from the checkpoint alone (that base -> exact memory -> mask term -> slots -> spell; all transitions
@@ -95,7 +96,12 @@ invented = ["Zorblat met Ezra at 7. Zorblat smiled at Ezra. Then Zorblat and Ezr
             "In 1999, Ezra paid 3 dollars for 12 eggs. Ezra gave the eggs to Mirabel. Mirabel thanked Ezra."]
 texts = invented + with_oov
 ids_eq = dec_eq = rejected = spelled = controls = 0
-for t in texts:
+for index, t in enumerate(texts):
+    # Frozen held-out documents contain a literal marker outside the
+    # alphabet. The two invented documents must encode unchanged.
+    literal = index >= len(invented)
+    if ("<unk>" in t) != literal:
+        raise AssertionError(f"literal marker membership at document {index}")
     a = ov.encode(t)
     spelled += a.count(ov.SPELL)
     try:
@@ -103,7 +109,7 @@ for t in texts:
     except qlm.block.UnsupportedCharacter as error:
         # Only the legacy literal unknown marker is intentionally outside
         # the alphabet. Keep its original ids for both decode comparisons.
-        if "<unk>" not in t or "character '<'" not in str(error):
+        if not literal or str(error) != "character '<' outside spelling alphabet":
             raise
         rejected += 1
         clean = t.replace("<unk>", "zorblat")
@@ -112,7 +118,7 @@ for t in texts:
         ids_eq += a == b
         check("<unk>" not in t, "the native codec must refuse literal <unk>")
     dec_eq += ov.decode(a) == model.decode(a) and ov.decode(a[:-3]) == model.decode(a[:-3])
-check(ids_eq + rejected == dec_eq == len(texts) == 62 and ids_eq > 0 and controls == rejected,
+check(ids_eq == 2 and controls == rejected == 60 and dec_eq == len(texts) == 62 and spelled == 136,
       f"{len(texts)} documents ({spelled} spelled words): ids equal {ids_eq}, literal <unk> refused {rejected}, "
       f"supported controls equal {controls}, decoded text equal {dec_eq} (whole and cut inside the last word)")
 report["text"] = {"documents": len(texts), "spelled_words": spelled, "ids_equal": ids_eq,

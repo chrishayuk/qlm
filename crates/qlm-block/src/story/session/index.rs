@@ -8,7 +8,7 @@
 //! - the sentence terms, from the memory;
 //! - the open sentence's story-read candidates, from the admitted or kept sentences;
 //! - the readout rows' decayed-mean sums, by the one fold ([`crate::readout::rows::ReadoutRows::advance`]) over the
-//!   (node, token) pairs they were brought up to (they restart when a pair changes: [`crate::token_graph::TokenGraph::sync_tokens`]).
+//!   ordered node, token and policy-dependent origin inputs. A changed prefix restarts the fold.
 
 use super::{terms_of, StorySession};
 use crate::model::Model;
@@ -145,16 +145,17 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     /// The decayed-mean sums equal the one fold, from empty, over the tokens (and origins) they were brought up to,
-    /// bit for bit. Their (node, token) pairs need not be the graph's: when not, the next read restarts them
-    /// ([`crate::token_graph::TokenGraph::sync_tokens`]).
+    /// bit for bit. The next read checks the full input prefix before reusing them.
     fn check_decay(&self) -> Result<(), IndexMismatch> {
         let (Some(d), Some(rr)) = (&self.decay, self.model.readout_rows.as_ref()) else {
             return Ok(());
         };
         let d = d.borrow();
         let mut fresh = rr.decay_state();
-        let origins = rr.has_origin_policy().then_some(d.origins.as_slice());
-        if origins.is_some_and(|o| o.len() != d.tokens.len()) {
+        let origins = d.origins.as_deref();
+        if origins.is_some() != rr.has_origin_policy()
+            || origins.is_some_and(|o| o.len() != d.tokens.len())
+        {
             return Err(IndexMismatch::Decay);
         }
         rr.advance(&mut fresh, &d.tokens, origins);
@@ -184,7 +185,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let decay = |s: &Self| {
             (s.decay.as_ref()).map(|d| {
                 let d = d.borrow();
-                (d.tokens.clone(), d.state.clone())
+                (d.tokens.clone(), d.origins.clone(), d.state.clone())
             })
         };
         (decay(self) != decay(other)).then_some(IndexMismatch::Decay)
