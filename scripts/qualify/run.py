@@ -343,13 +343,21 @@ def suites_of(cmd):
     return re.findall(r"python/(?:tests|bin)/(\S+\.py)", cmd)
 
 
-def g_parity_and_suites(built):
-    unbuilt = None if built else "the Python extension did not build"
-    fixtures = nr7_fixtures() if built else None
-    nr7 = NR7_NATIVE if fixtures else None
+# Frozen Rust projections from the #340 review. A writer failure must
+# invalidate even its already complete outputs, and no environment
+# override may substitute another directory for this run's products.
+SECTION_IDS = {
+    "learned_consume": "d012c48b50de188db71af83c3e465ad7b4a56a1a087bbfbb24d6135bbf72ba78",
+    "learned_em": "af9a09ea27d3d6503ebd079b245140018a11b243c7c5ac9abaeea2a82a8cc34e",
+    "ov-engine": "0a1e809602cca944055db240000b37e8b6dae0d2116f34527646b55583c18f51",
+    "ov-st-mix4em": "78009ed99a4f1a9951c78245978e118b6f279cb0db74b7046bfc0aa3bd2b5882"
+}
+
+
+def historical_sections(fixtures):
     sections = os.path.join(fixtures or OUT, "section-parity")
-    slots = env_path("QLM_SLOT_CHECKPOINTS", sections)
-    spell = env_path("QLM_SPELL_CHECKPOINT", os.path.join(sections, "ov-engine"))
+    slots = sections
+    spell = os.path.join(sections, "ov-engine")
     extra = [f"SECTIONS_OUT={os.path.join(sections, 'ov-st-mix4em')}",
              f"QLM_SLOT_CHECKPOINTS={slots}", f"QLM_SPELL_CHECKPOINT={spell}", f"SECTION_FIXTURES={sections}",
              f"QLM_HOME_TEST={CACHE}", f"NR7_OUT={fixtures or NR7_CKPT}", f"RESEARCH={R}", f"ARCH={A}"]
@@ -358,8 +366,32 @@ def g_parity_and_suites(built):
         # QLM_NR7_NATIVE from another worktree.
         extra.extend([f"QLM_NR7_NATIVE={NR7_NATIVE}",
                       f"QLM_NR7_REFERENCE={os.path.join(fixtures, 'reference')}"])
-        for command in make_commands("sections", extra):
-            check("Rust projections of pinned historical sections", "parity", command, timeout=3600)
+        commands = make_commands("sections", extra)
+        if not commands:
+            return extra, "missing Rust section writer"
+        for command in commands:
+            record = check("Rust projections of pinned historical sections", "parity", command, timeout=3600)
+            if record["status"] != "pass":
+                return extra, "Rust section writer did not succeed"
+        for name, expected in SECTION_IDS.items():
+            path = os.path.join(sections, name, "manifest.json")
+            try:
+                with open(path, encoding="utf-8") as file:
+                    manifest = json.load(file)
+            except (OSError, ValueError) as error:
+                return extra, f"invalid section manifest {path}: {error}"
+            if not isinstance(manifest, dict) or manifest.get("checkpoint_id") != expected:
+                return extra, f"wrong historical section id for {name}"
+        return extra, None
+    return extra, "no verified Rust nr7-em parity fixtures"
+
+
+def g_parity_and_suites(built):
+    unbuilt = None if built else "the Python extension did not build"
+    fixtures = nr7_fixtures() if built else None
+    nr7 = NR7_NATIVE if fixtures else None
+    extra, section_error = historical_sections(fixtures)
+    sections = os.path.join(fixtures or OUT, "section-parity")
     covered = set()
     for target in PARITY_TARGETS:
         reason = unbuilt
@@ -375,27 +407,30 @@ def g_parity_and_suites(built):
             covered.update(suites)
             name = ("parity-checkpoint: native nr7-em vs frozen reference" if target == "parity-checkpoint"
                     else f"{target}: {' + '.join(suites)}")
+            prerequisite = reason
+            if any(s in HISTORICAL for s in suites):
+                prerequisite = prerequisite or section_error
             needs = [n for x in suites for n in NEEDS.get(x, [])] + needs_extra
             env = suite_env()
             if "test_graph_view.py" in suites:
                 if fixtures:
                     env.update(QLM_BASE_CK=NR7_NATIVE, QLM_NUMERIC_CK=NR7_NATIVE)
                 else:
-                    reason = reason or "numeric probe requires verified Rust nr7-em fixtures"
+                    prerequisite = prerequisite or "numeric probe requires verified Rust nr7-em fixtures"
             if "test_slot_state.py" in suites:
-                needs.extend((slots, os.path.join(k, "manifest.json")) for k in ("learned_em", "learned_consume"))
+                needs.extend((sections, os.path.join(k, "manifest.json")) for k in ("learned_em", "learned_consume"))
             if "test_compute.py" in suites:
                 needs.append((sections, "ov-st-mix4em/manifest.json"))
             if "test_spell.py" in suites:
-                needs.append((spell, "manifest.json"))
+                needs.append((sections, "ov-engine/manifest.json"))
             if {"test_compute.py", "test_compose_nr7.py", "test_compose_checkpoint.py"}.intersection(suites):
                 if fixtures:
                     env["QLM_NR7_NATIVE"] = NR7_NATIVE
                     env["QLM_NR7_REFERENCE"] = os.path.join(fixtures, "reference")
                 else:
-                    reason = reason or "no verified Rust nr7-em parity fixtures"
+                    prerequisite = prerequisite or "no verified Rust nr7-em parity fixtures"
             r = check(name, "python" if target.startswith("test-py") else "parity", c, env=env, needs=needs,
-                      after_fail=reason, parse=parse_suite)
+                      after_fail=prerequisite, parse=parse_suite)
             if target == "parity-checkpoint" and r["status"] == "pass" and r["numbers"].get("failures") != 0:
                 r["status"], r["reason"] = "fail", "no 'PASS 0 failures' verdict"
     # every other suite under python/tests, run directly
