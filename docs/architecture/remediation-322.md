@@ -611,6 +611,22 @@ extended input, distinct unresolved forms and detached edges.
 | 5 | Decoder Newton | The decoder’s iteration and backtracking loops are gone. The shared driver retains active-set projection, the pivoted damped solve and the projected gradient fallback. The 345a495e controls are `decoder_backtracking_exhaustion_and_cancellation_match_main` and `decoder_projected_fallback_and_stall_match_main`. They pin the returned weights, every callback and the iteration log. |
 | 6 | Occurrence search | Ordered trial selection now uses the native minimum. Discrete growth, trial accounting and stopping remain distinct. A continuous gradient cannot replace this search. |
 
+### Numeric application and the directed Token order
+
+The value read needs the offer at the last occurrence. Fold the shared
+directed chain, checking all Token surfaces and refusing malformed chains.
+Count both the membership pass and the ordered visit. The projection
+retains no vector for a value-only application or an open spelling.
+A Boolean status query needs the question words. Reserve the node IDs,
+String headers and UTF-8 bytes in addition to the kernel rows. Compare
+the reservation with the capacities actually retained during application.
+
+The 256-Token control in `tests/cases/numeric_offer.rs` checks both
+modes and a broken link. The existing width limit applies unchanged.
+A Boolean application whose text alone exhausts that limit must refuse.
+The word-start derivation and push transition still use complete
+frames. Their scratch and allocator overhead are separate obligations.
+
 ## B5. Transitional state
 
 | ID | Source | Required exit |

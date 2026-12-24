@@ -181,3 +181,33 @@ the cost and edit limitations. Any future reuse must preserve the edit and
 cold reconstruction controls, including equal symbols on different paths.
 Rust still initiates and closes a spelling. The intervention demonstrates
 dependence of one distribution on its path, with no scheduling credit.
+
+### Numeric reads follow occurrence order
+
+A numeric operator can be shared across graphs whose node numbers and
+local Token revision counters coincide. Those counters cannot identify
+a document. Do not retain decoded words in the operator. Each read
+takes its occurrences from the directed Token sequence. The same
+projection supplies surfaces, question and sign context, lexical and
+class keys, mention anchors, saying endpoints and the settlement's
+previous Token. A closed spelling has to supply a complete, integral
+symbol row of the stated width. An invalid chain or row is an error.
+
+In `address_gate::successor_order_controls_both_numeric_addresses` the
+same question mark follows two alternative operand orders. Change only
+the successor relationships before its first read. The word and class
+keys must each give the weight of a fresh document in the edited order.
+Restore the edges, reverse storage order relative to reading order,
+and cut the chain. Compare the whole word sequence and the persisted
+key where present. These are supplied fault-injection controls. A raw
+relationship edit does not re-execute already settled offers. Ordinary
+edits still require the composed transition and reconstruction contract.
+
+`NumericStep::words` and `ComposedSession::words` now return
+`Result<Vec<String>, String>`. Remove calls to `words_rebuilt` and
+share the immutable step instead of calling `fresh`. Rust callers of
+`SpellStep::token_word` must propagate the outer Result. A successful
+Python read still returns a list. Checkpoints are unchanged. Reading
+all Token surfaces afresh costs linear temporary space in the number
+of Tokens and decoded symbols. Repeated prefix reads can be quadratic.
+There is no policy retirement or evidence of learned ordering here.

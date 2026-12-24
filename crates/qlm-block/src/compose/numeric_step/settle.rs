@@ -11,7 +11,7 @@ impl NumericStep {
     pub(super) fn trace(
         &self,
         g: &Graph,
-        words: &[String],
+        words: &Stream,
         at: usize,
         said: String,
         tokens: usize,
@@ -25,9 +25,10 @@ impl NumericStep {
         if !posterior.iter().any(|(v, _)| *v == said) {
             return Ok(None);
         }
-        let words = &words[..at.min(words.len())];
+        let anchors = &words.nodes[..at.min(words.len())];
+        let words = &words[..anchors.len()];
         // the read's frame, addressed as the read took it (its mentions were written by the read)
-        let f = self.frame_state(g, words)?;
+        let f = self.frame_state(g, words, anchors)?;
         let state = &f.state;
         let caps: Vec<(Id, String)> = (self.cfg.derive.capabilities.iter())
             .map(|c| (c.id, c.name.clone()))
@@ -64,7 +65,7 @@ impl NumericStep {
         // including before a sign or an open spelling.
         let n = *at
             .checked_sub(1)
-            .and_then(|i| g.token_nodes().get(i))
+            .and_then(|i| anchors.get(i))
             .ok_or("numeric offer has no preceding Token")?;
         let lam = recorded_weight(g, n, NUMERIC_READ)?;
         let key = self
@@ -99,6 +100,7 @@ impl NumericStep {
     pub(super) fn settlement(
         &self,
         g: &Graph,
+        nodes: &[NodeId],
         ends: Ends,
         author: Option<Mode>,
     ) -> Result<Settlement, String> {
@@ -129,11 +131,6 @@ impl NumericStep {
             to,
             weight,
         };
-        // the Token `back` words before the word's own (0: its own)
-        let token = |back: usize| match back {
-            0 => Place::Token,
-            k => Place::Earlier(k),
-        };
         if let Some(a) = author {
             // who wrote the word, on its Token: a later saying over it is produced only if every word was
             w.push(attr(
@@ -151,7 +148,15 @@ impl NumericStep {
             .map_or_else(Vec::new, |s| s.results.clone());
         if let Some(s) = ends.said {
             let back = (s.tokens.checked_sub(1)).ok_or("a said value over no Token node")?;
-            let first = token(back);
+            let first = if back == 0 {
+                Place::Token
+            } else {
+                let pos = nodes
+                    .len()
+                    .checked_sub(back)
+                    .ok_or("a saying extends beyond the prefix")?;
+                Place::Node(nodes[pos])
+            };
             let said = crate::quantity::graph::said_writes(
                 g,
                 first.clone(),
@@ -162,7 +167,6 @@ impl NumericStep {
             );
             w.extend(said.map_err(|e| format!("{e:?}"))?);
             // who wrote the span: its earlier words' authors on their Tokens, and this word's
-            let nodes = g.token_nodes();
             let earlier = (nodes.len() + 1)
                 .checked_sub(s.tokens)
                 .ok_or("a said value spans more Token nodes than the document holds")?;
@@ -184,9 +188,9 @@ impl NumericStep {
         }
         if let Some((weight, goal)) = ends.continues {
             // the offer moves to the sign word's Token
-            if !g.token_nodes().is_empty() {
+            if let Some(&previous) = nodes.last() {
                 w.push(GraphWrite::RemoveEdges {
-                    from: Place::Earlier(1),
+                    from: Place::Node(previous),
                     relation: NUMERIC_OFFER.into(),
                 });
             }

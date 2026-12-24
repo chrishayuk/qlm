@@ -156,7 +156,7 @@ fn lazy_and_eager_reads_leave_the_same_graph() {
                 .collect::<Vec<_>>()
         };
         assert_eq!(said(&pushed), said(&read), "document {k}");
-        assert_eq!(pushed.words(), read.words());
+        assert_eq!(pushed.words().unwrap(), read.words().unwrap());
         assert_eq!(
             bits(&pushed.next_log_probs().unwrap()),
             bits(&read.next_log_probs().unwrap()),
@@ -205,7 +205,7 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
             .map(|e| e.dst)
             .collect::<Vec<_>>()
     };
-    let at = s.words().len();
+    let at = s.words().unwrap().len();
     let offers = active(&s);
     assert_eq!(offers.len(), 1);
     let (holder, goal) = offers[0];
@@ -666,11 +666,9 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
     );
 }
 
-/// The numeric read's word index is derived: at every position of documents with a word, a sign word and a
-/// spelled value open across positions, the indexed word stream equals the one read afresh from every Token node,
-/// before and after each read, after a refused push, and in a session that reads only now and then.
+/// Compare every position with the literal input, including an open spelling.
 #[test]
-fn the_word_index_is_the_token_nodes_words_at_every_position() {
+fn only_completed_words_enter_the_stream() {
     let m = model();
     let spell = m.v1() as u32;
     let mut lead: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
@@ -693,17 +691,189 @@ fn the_word_index_is_the_token_nodes_words_at_every_position() {
     for tail in &tails {
         for every in [1, 3] {
             let (mut s, _, _) = session(None);
+            let mut expected = Vec::<String>::new();
+            let mut open = String::new();
             for (i, &t) in lead.iter().chain(tail).enumerate() {
                 if i % every == 0 {
                     s.next_log_probs().unwrap();
-                    assert_eq!(s.words(), s.words_rebuilt());
+                    assert_eq!(s.words().unwrap(), expected);
                 }
                 s.push_unscored(t).unwrap();
-                assert_eq!(s.words(), s.words_rebuilt());
-                // a refused id changes nothing, the index included
+                if t == m.end() as u32 {
+                    expected.push("\n".into())
+                } else if t < spell {
+                    expected.push(W.iter().find(|x| x.0 == t).unwrap().1.into());
+                } else if t == spell + 1 {
+                    expected.push(std::mem::take(&mut open));
+                } else if t > spell + 1 {
+                    open.push(char::from(DIGITS.as_bytes()[(t - spell - 2) as usize]));
+                }
+                assert_eq!(s.words().unwrap(), expected);
+                // a refused id changes nothing
                 assert!(s.push_unscored(u32::MAX).is_err());
-                assert_eq!(s.words(), s.words_rebuilt());
+                assert_eq!(s.words().unwrap(), expected);
             }
         }
+    }
+}
+
+#[test]
+fn identical_local_revisions_cannot_cross_documents_or_hide_bad_symbols() {
+    use qlm_block::cycle::Operator;
+    let (mut a, _, m) = session(None);
+    let (mut b, _, _) = session(None);
+    for (s, first) in [(&mut a, "3"), (&mut b, "4")] {
+        s.push_unscored(id(first)).unwrap();
+        s.push_unscored(id("?")).unwrap();
+    }
+    let step = application(false);
+    {
+        let ga = a.document().graph();
+        let gb = b.document().graph();
+        assert_eq!(ga.token_nodes(), gb.token_nodes());
+        assert_eq!(ga.token_revision(), gb.token_revision());
+        for (g, w) in [(&ga, "3"), (&gb, "4"), (&ga, "3")] {
+            assert_eq!(step.words(g).unwrap(), [w, "?"]);
+        }
+    }
+    let start = m.v1() as u32;
+    for t in [start, start + 5, start + 1] {
+        a.push_unscored(t).unwrap();
+    }
+    let mut g = a.document().graph_mut();
+    let last = *g.token_nodes().last().unwrap();
+    let row = g.types.get(&spell_word(1)).unwrap();
+    let len = g.types.get(SPELL_LENGTH).unwrap();
+    for v in [0.5, -1., 11.] {
+        g.set_dense(last, row, &[v]).unwrap();
+        assert!(step.words(&g).is_err());
+        assert!(step.apply(&g, 0, 0, &[]).unwrap_err().contains("spelling"));
+    }
+    g.set_dense(last, row, &[4.]).unwrap();
+    assert_eq!(step.words(&g).unwrap(), ["3", "?", "4"]);
+    for v in [0., 0.5, 2.] {
+        g.set_dense(last, len, &[v]).unwrap();
+        assert!(step.words(&g).is_err());
+        assert!(step.apply(&g, 0, 0, &[]).unwrap_err().contains("spelling"));
+    }
+    g.set_dense(last, len, &[1.]).unwrap();
+    assert_eq!(step.words(&g).unwrap(), ["3", "?", "4"]);
+}
+
+fn application(boolean: bool) -> NumericStep {
+    let m = model();
+    let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(100.))]);
+    let spell_cfg = cfg.spell.clone().unwrap();
+    let c = Composition::new(cfg, data(&m, true), m.v1()).unwrap();
+    let spell = Arc::new(
+        SpellStep::new(
+            c.vocab().unwrap().clone(),
+            Arc::new(ngram()),
+            spell_cfg.params,
+            None,
+        )
+        .unwrap(),
+    );
+    let w = Arc::new(words(&m));
+    let base = Arc::new(
+        w.iter()
+            .enumerate()
+            .map(|(i, x)| (x.clone(), i as u32))
+            .collect(),
+    );
+    let mut data = data(&m, true).numeric.unwrap();
+    if boolean {
+        data.boolean = Some(BooleanData {
+            gate: gate(&w),
+            comparison: Arc::new(
+                Comparison::new(vec![1.0; m.v1()], 1, false, vec![true; m.v1()], 0.4).unwrap(),
+            ),
+            table: Arc::new(AnswerTable::new(Default::default(), 0.5).unwrap()),
+        });
+    }
+    NumericStep::new(
+        Arc::new(numeric_cfg(100.)),
+        data,
+        spell,
+        base,
+        w,
+        m.end() as u32,
+        boolean,
+    )
+    .unwrap()
+}
+
+#[test]
+fn numeric_application_only_retains_requested_text() {
+    use qlm_block::cycle::Operator;
+    let m = model();
+    let c = Composition::new(
+        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(100.))]),
+        data(&m, true),
+        m.v1(),
+    )
+    .unwrap();
+    let mut s = c
+        .session_with(
+            m.clone(),
+            Policy::Threshold,
+            540,
+            Some(Box::new(Counting(Rc::new(Cell::new(0))))),
+        )
+        .unwrap();
+    let value = application(false);
+    let boolean = application(true);
+    let empty = value.physical(&s.document().graph());
+    for _ in 0..512 {
+        s.push_unscored(id("and")).unwrap();
+    }
+    let row = s.next_log_probs().unwrap();
+    let g = s.document().graph();
+    let count = g.token_nodes().len();
+    assert_eq!(count, 512);
+    let order = g.token_sequence().unwrap();
+    assert_eq!(
+        g.fold_tokens(None, |tail, n| *tail = Some(n)).unwrap(),
+        order.last().copied()
+    );
+    let direct = value.apply(&g, 0, 0, &row).unwrap();
+    assert_eq!(direct.counted, value.physical(&g));
+    assert_eq!(direct.counted.held, empty.held);
+    assert_eq!(direct.counted.nodes_read, 1026);
+    let text = boolean.apply(&g, 0, 0, &row).unwrap();
+    assert_eq!(text.counted, boolean.physical(&g));
+    let bytes = count * (size_of::<usize>() + size_of::<String>() + "and".len());
+    assert_eq!(
+        text.counted.held,
+        empty.held + bytes.div_ceil(size_of::<f64>()) as u64
+    );
+    assert_eq!(bits(&text.row), bits(&direct.row));
+    drop(g);
+    // A mark makes all 512 known words comparison inputs. The question
+    // must borrow the stream, with no second projection of question IDs.
+    s.push_unscored(id("?")).unwrap();
+    let row = s.next_log_probs().unwrap();
+    let g = s.document().graph();
+    let marked = boolean.apply(&g, 0, 0, &row).unwrap();
+    assert_eq!(marked.counted, boolean.physical(&g));
+    let mark_bytes = size_of::<usize>() + size_of::<String>() + 1;
+    assert_eq!(
+        marked.counted.held,
+        empty.held + (bytes + mark_bytes).div_ceil(size_of::<f64>()) as u64
+    );
+    assert_eq!(
+        bits(&marked.row),
+        bits(&value.apply(&g, 0, 0, &row).unwrap().row)
+    );
+    drop(g);
+    let mut broken = s.document().graph_mut();
+    let rel = broken.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
+    broken.remove_edges(order[254], rel).unwrap();
+    assert!(broken.fold_tokens(0, |n, _| *n += 1).is_err());
+    for step in [value, boolean] {
+        assert!(step
+            .apply(&broken, 0, 0, &row)
+            .unwrap_err()
+            .contains("numeric Token order"));
     }
 }

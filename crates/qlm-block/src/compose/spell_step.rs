@@ -176,11 +176,7 @@ impl SpellStep {
             let Some([k]) = g.dense(at, sym) else {
                 return Err("missing spelling symbol".into());
             };
-            let symbol = *k as u16;
-            if f64::from(symbol) != *k || symbol as usize >= self.vocab.symbols.len() {
-                return Err("invalid spelling symbol".into());
-            }
-            word.push(symbol);
+            word.push(self.symbol(*k)?);
         }
         Err("cyclic spelling prefix".into())
     }
@@ -211,12 +207,66 @@ impl SpellStep {
         Ok(w.iter().map(|&k| self.vocab.symbols[k as usize]).collect())
     }
 
-    /// The spelled word Token `n` stands for, if it is one.
-    pub fn token_word(&self, g: &Graph, n: NodeId) -> Option<String> {
-        let len = g.types.get(SPELL_LENGTH)?;
-        let &[l] = <&[f64; 1]>::try_from(g.dense(n, len)?).ok()?;
-        let row = g.dense(n, g.types.get(&spell_word(l as usize))?)?;
-        Some((row.iter().map(|&k| self.vocab.symbols[k as usize])).collect())
+    fn symbol(&self, k: f64) -> Result<u16, String> {
+        let symbol = k as u16;
+        if f64::from(symbol) != k || symbol as usize >= self.vocab.symbols.len() {
+            return Err("invalid spelling symbol".into());
+        }
+        Ok(symbol)
+    }
+
+    fn written_row<'g>(&self, g: &'g Graph, n: NodeId) -> Result<Option<&'g [f64]>, String> {
+        let Some(length) = g.types.get(SPELL_LENGTH).and_then(|t| g.dense(n, t)) else {
+            return Ok(None);
+        };
+        let [l] = length else {
+            return Err("invalid spelling length".into());
+        };
+        let width = *l as usize;
+        if width == 0 || width as f64 != *l {
+            return Err("invalid spelling length".into());
+        }
+        let row = g
+            .types
+            .get(&spell_word(width))
+            .and_then(|t| g.dense(n, t))
+            .filter(|r| r.len() == width)
+            .ok_or("missing spelling sequence")?;
+        Ok(Some(row))
+    }
+
+    fn written(&self, g: &Graph, n: NodeId) -> Result<Option<Vec<u16>>, String> {
+        let Some(row) = self.written_row(g, n)? else {
+            return Ok(None);
+        };
+        row.iter()
+            .map(|&k| self.symbol(k))
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
+    }
+
+    /// Validate a closed spelling even when a consumer only needs its occurrence.
+    pub(super) fn written_bytes(&self, g: &Graph, n: NodeId) -> Result<Option<usize>, String> {
+        let Some(row) = self.written_row(g, n)? else {
+            return Ok(None);
+        };
+        let mut bytes = 0;
+        for &k in row {
+            bytes += self.vocab.symbols[self.symbol(k)? as usize].len_utf8();
+        }
+        Ok(Some(bytes))
+    }
+
+    /// A spelled Token's text. Missing or invalid declared symbols refuse.
+    pub fn token_word(&self, g: &Graph, n: NodeId) -> Result<Option<String>, String> {
+        let Some(bytes) = self.written_bytes(g, n)? else {
+            return Ok(None);
+        };
+        let mut word = String::with_capacity(bytes);
+        for &k in self.written_row(g, n)?.ok_or("missing spelling length")? {
+            word.push(self.vocab.symbols[self.symbol(k)? as usize]);
+        }
+        Ok(Some(word))
     }
 
     fn candidates(g: &Graph) -> Option<qlm_wgraph::policies::TypedNodes<'static>> {
@@ -238,14 +288,7 @@ impl SpellStep {
             .into_iter()
             .map(|group| {
                 let n = group[0].1;
-                let len = g.types.get(SPELL_LENGTH).ok_or("missing length")?;
-                let width = g.dense(n, len).ok_or("missing length row")?[0] as usize;
-                let row = g
-                    .types
-                    .get(&spell_word(width))
-                    .and_then(|t| g.dense(n, t))
-                    .ok_or("missing sequence")?;
-                let word = row.iter().map(|&s| s as u16).collect();
+                let word = self.written(g, n)?.ok_or("missing spelling length")?;
                 Ok(Remembered { word, at: group })
             })
             .collect()

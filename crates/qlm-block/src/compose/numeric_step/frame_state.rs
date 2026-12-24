@@ -274,7 +274,12 @@ impl FrameState {
 impl NumericStep {
     /// The frame of `words` (the document's, to the word start read) and its records, addressed on `g` where its
     /// segments' mentions are written. Reads the graph only.
-    pub(crate) fn frame_state(&self, g: &Graph, words: &[String]) -> Result<FrameState, String> {
+    pub(super) fn frame_state(
+        &self,
+        g: &Graph,
+        words: &[String],
+        anchors: &[NodeId],
+    ) -> Result<FrameState, String> {
         let lex: &QuantityLexicon = &self.bound.lexicon;
         let range = frame(words, lex);
         let text = frame_text(&words[range.clone()], &self.cfg.end_word);
@@ -289,11 +294,11 @@ impl NumericStep {
             let closed = lex.sentence_end.contains(&tokens[s.end - 1])
                 && (s.start > 0 || self.starts_segment(words, range.start));
             let written =
-                closed && types.is_some() && self.segment_written(g, tokens_at[s.end - 1]);
+                closed && types.is_some() && self.segment_written(g, anchors, tokens_at[s.end - 1]);
             let seg = match (closed, written) {
                 (true, true) => {
                     let t = types.expect("looked up");
-                    let found = self.mentions_of(g, &t, &tokens_at, s.clone())?;
+                    let found = self.mentions_of(g, anchors, &t, &tokens_at, s.clone())?;
                     let (mentions, nodes) = found.into_iter().unzip();
                     Segment {
                         range: s,
@@ -357,14 +362,18 @@ impl NumericStep {
     /// Writes the mentions of the frame's closed segments that are not yet written (once: each segment's last Token
     /// is then marked), and gives their records those nodes. A segment the graph has no room for stays parsed for
     /// this read (nothing of it is written). Outside any region: the caller has checked that none is open.
-    pub(crate) fn write_mentions(&self, g: &mut Graph, f: &mut FrameState) -> Result<(), String> {
+    pub(super) fn write_mentions(
+        &self,
+        g: &mut Graph,
+        nodes: &[NodeId],
+        f: &mut FrameState,
+    ) -> Result<(), String> {
         if !f.segments.iter().any(|s| s.source == Source::Pending) {
             return Ok(());
         }
         let qt = QuantityTypes::intern(g);
         let mt = MentionTypes::intern(g);
         let seg_t = g.types.id(SEGMENT);
-        let nodes = g.token_nodes().to_vec();
         for si in 0..f.segments.len() {
             if f.segments[si].source != Source::Pending {
                 continue;
@@ -381,7 +390,7 @@ impl NumericStep {
             let mut used: Vec<NodeId> = Vec::new();
             let mut identities: Vec<Vec<(NodeId, f64)>> = Vec::with_capacity(anchors.len());
             for (m, a) in s.mentions.iter().zip(&anchors) {
-                let held = self.said_results(g, &qt, a.word, &m.value, &used)?;
+                let held = self.said_results(g, nodes, &qt, a.word, &m.value, &used)?;
                 used.extend(held.iter().map(|r| r.0));
                 identities.push(held);
             }
@@ -445,8 +454,8 @@ impl NumericStep {
     }
 
     /// Whether the segment ending at token `last` has its mentions written (its last Token's mark has its bit).
-    fn segment_written(&self, g: &Graph, last: At) -> bool {
-        let (Some(t), Some(&n)) = (g.types.get(SEGMENT), g.token_nodes().get(last.word)) else {
+    fn segment_written(&self, g: &Graph, nodes: &[NodeId], last: At) -> bool {
+        let (Some(t), Some(&n)) = (g.types.get(SEGMENT), nodes.get(last.word)) else {
             return false;
         };
         has_bit(g.attr(n, t), last.offset)
@@ -457,12 +466,12 @@ impl NumericStep {
     fn mentions_of(
         &self,
         g: &Graph,
+        nodes: &[NodeId],
         t: &MentionTypes,
         tokens_at: &[At],
         s: Range<usize>,
     ) -> Result<Vec<(Mention, Option<Binding>)>, String> {
         let qt = QuantityTypes::lookup(g).ok_or("mentions without quantity types")?;
-        let nodes = g.token_nodes();
         let (first, last) = (tokens_at[s.start].word, tokens_at[s.end - 1].word);
         let mut out: Vec<(usize, Mention, Option<Binding>)> = Vec::new();
         for w in first..=last {
@@ -519,12 +528,12 @@ impl NumericStep {
     fn said_results(
         &self,
         g: &Graph,
+        nodes: &[NodeId],
         t: &QuantityTypes,
         word: usize,
         value: &Value,
         used: &[NodeId],
     ) -> Result<Vec<(NodeId, f64)>, FrameRefusal> {
-        let nodes = g.token_nodes();
         let yes = Some(&Value::Bool(true));
         let Some(author) = g.types.get(super::author::SAID_AUTHOR) else {
             return Ok(vec![]);

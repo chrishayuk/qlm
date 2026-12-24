@@ -8,7 +8,7 @@ impl NumericStep {
     /// Perf note: the distribution is now read at every word start of a composition with a Boolean read, even where
     /// its gate is closed (one slot-memory view and one status lookup); intended, so that one site decides. Measured
     /// in the perf run; if it matters, the step asks the selection's gate test (`Selection::opens`) before it.
-    pub(super) fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
+    pub(super) fn answer(&self, g: &Graph, words: &Stream) -> Result<Option<AnswerRead>, String> {
         let Some(lam) = self.answer_lam(g, words)? else {
             return Ok(None);
         };
@@ -18,7 +18,7 @@ impl NumericStep {
     }
 
     /// The Boolean read's gate weight at this word start (None: the composition has no Boolean read).
-    pub(super) fn answer_lam(&self, g: &Graph, words: &[String]) -> Result<Option<f64>, String> {
+    pub(super) fn answer_lam(&self, g: &Graph, words: &Stream) -> Result<Option<f64>, String> {
         let Some(b) = &self.bound.boolean else {
             return Ok(None);
         };
@@ -31,7 +31,7 @@ impl NumericStep {
             .value
             .address()
             .ok_or("missing Boolean address")?;
-        match g.token_nodes().last() {
+        match words.nodes.last() {
             // A valid sign continuation carries the previous offer. No new
             // graph address was evaluated on the sign Token.
             Some(&n) if continues(g, n).is_some() => Ok(None),
@@ -45,7 +45,7 @@ impl NumericStep {
     pub(super) fn answer_dist(
         &self,
         g: &Graph,
-        words: &[String],
+        words: &Stream,
     ) -> Result<Option<Vec<(String, f64)>>, String> {
         let Some(b) = &self.bound.boolean else {
             return Ok(None);
@@ -56,10 +56,13 @@ impl NumericStep {
         }
         let mem = SlotView::of(g);
         let index = &self.kernel.config().base_words;
-        let q: Vec<u32> = (self.cfg.question.words(words).iter())
-            .filter_map(|w| index.get(w).copied())
-            .collect();
-        let status = (b.comparison.status_in(&q, &mem)).map_err(String::from)?;
+        let q = self
+            .cfg
+            .question
+            .words(words)
+            .iter()
+            .filter_map(|w| index.get(w).copied());
+        let status = (b.comparison.status_words(q, &mem)).map_err(String::from)?;
         Ok(status.and_then(|s| b.table.distribution(s)))
     }
 }

@@ -97,17 +97,17 @@ impl NumericStep {
     /// the read's probabilities on the graph, bit for bit.
     /// Supply the graph as of the read. Probabilities cannot detect a common score shift,
     /// a singleton score change or differences lost to softmax underflow.
-    pub(crate) fn read_terms(
+    fn read_terms(
         &self,
         g: &Graph,
-        words: &[String],
+        words: &Stream,
         goal: NodeId,
         policy: &dyn ReadPolicy,
         max_candidates: usize,
     ) -> Result<CandidateEvidence, RowsRefusal> {
         let t = QuantityTypes::lookup(g).ok_or(RowsRefusal::Read(ReadBack::NoQuantityTypes))?;
         let f = self
-            .frame_state(g, words)
+            .frame_state(g, words, &words.nodes)
             .map_err(|_| RowsRefusal::Read(ReadBack::Frame))?;
         let caps: Vec<(Id, String)> = (self.cfg.derive.capabilities.iter())
             .map(|c| (c.id, c.name.clone()))
@@ -176,8 +176,11 @@ impl NumericStep {
         g: &Graph,
         policy: &dyn ReadPolicy,
     ) -> Result<Option<(NodeId, CandidateEvidence)>, RowsRefusal> {
-        let words = self.words(g);
-        let Some(offer) = self.offer(g, &words).map_err(RowsRefusal::Session)? else {
+        let words = self.stream(g).map_err(RowsRefusal::Session)?;
+        let Some(offer) = self
+            .offer(g, words.nodes.last().copied())
+            .map_err(RowsRefusal::Session)?
+        else {
             return Ok(None);
         };
         let Some(goal) = offer.goal.filter(|_| offer.cont.is_none()) else {
@@ -218,11 +221,14 @@ impl NumericStep {
         if self.spell.open(g).is_some() {
             return Ok(None);
         }
-        let words = self.words(g);
-        let o = (self.offer(g, &words).map_err(RowsRefusal::Session)?).ok_or_else(|| {
+        let words = self.stream(g).map_err(RowsRefusal::Session)?;
+        let o = (self
+            .offer(g, words.nodes.last().copied())
+            .map_err(RowsRefusal::Session)?)
+        .ok_or_else(|| {
             RowsRefusal::Session("the numeric read of this word start has not been made".into())
         })?;
-        let newest = g.token_nodes().last().copied();
+        let newest = words.nodes.last().copied();
         // the features of this word start: the one function an address table keys the reads' weights by
         let f = self.features(g, &words).map_err(RowsRefusal::Session)?;
         let back = |k: usize| words.len().checked_sub(k).map(|i| words[i].clone());

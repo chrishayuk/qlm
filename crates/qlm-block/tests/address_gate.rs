@@ -739,3 +739,67 @@ fn graph_session_and_replay_release_the_inactive_word_table() {
 
 #[path = "dependencies/context.rs"]
 mod context;
+
+/// Intervene before the first read on '?' so no earlier offer is invalidated.
+/// A different allocation of the same text supplies the reference result.
+#[test]
+fn successor_order_controls_both_numeric_addresses() {
+    use qlm_wgraph::sequence::PRECEDES;
+    let m = model();
+    let (word, graph) = compositions(&m);
+    for c in [word, graph] {
+        let observe = |reversed: bool, edit: bool, restore: bool| {
+            let mut s = c
+                .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+                .unwrap();
+            let mut ids = document(&m)[..6].to_vec();
+            if reversed {
+                ids.swap(2, 4);
+            }
+            for &t in &ids {
+                s.push_unscored(t).unwrap();
+            }
+            let nodes = s.document().graph().token_nodes().to_vec();
+            let set_order = |s: &ComposedSession<Arc<Model>>, order: &[usize]| {
+                let mut g = s.document().graph_mut();
+                let p = g.types.get(PRECEDES).unwrap();
+                for &n in &nodes {
+                    g.remove_edges(n, p).unwrap();
+                }
+                for w in order.windows(2).rev() {
+                    g.add_edge(nodes[w[0]], p, nodes[w[1]], 1.).unwrap();
+                }
+                assert_eq!(g.token_nodes(), nodes);
+            };
+            assert_eq!(s.words().unwrap()[2], if reversed { "4" } else { "3" });
+            if edit {
+                set_order(&s, &[0, 1, 4, 3, 2]);
+                assert!(s.words().is_err());
+                set_order(&s, &[0, 1, 4, 3, 2, 5]);
+                assert_eq!(s.words().unwrap()[2], if reversed { "3" } else { "4" });
+                if restore {
+                    set_order(&s, &[0, 1, 2, 3, 4, 5]);
+                }
+            }
+            s.next_log_probs().unwrap();
+            let g = s.document().graph();
+            let row = |name| {
+                g.types
+                    .get(name)
+                    .and_then(|t| g.dense(nodes[5], t))
+                    .map(|r| r.iter().map(|x| x.to_bits()).collect::<Vec<_>>())
+            };
+            (
+                s.words().unwrap(),
+                row(NUMERIC_READ).unwrap(),
+                row(NUMERIC_READ_KEY),
+            )
+        };
+        let original = observe(false, false, false);
+        let alternate = observe(true, false, false);
+        assert_ne!(original.1, alternate.1);
+        assert_eq!(observe(false, true, false), alternate);
+        assert_eq!(observe(true, true, false), original);
+        assert_eq!(observe(false, true, true), original);
+    }
+}

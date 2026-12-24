@@ -746,7 +746,7 @@ fn distinct_unfamiliar_forms_keep_all_occurrences_on_the_live_graph() {
         let spell = s.spell().unwrap();
         let forms: Vec<_> = nodes
             .iter()
-            .map(|&n| spell.token_word(&g, n).unwrap())
+            .map(|&n| spell.token_word(&g, n).unwrap().unwrap())
             .collect();
         assert_eq!(forms, ["123", "124", "123"]);
     }

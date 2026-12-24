@@ -93,11 +93,11 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
             .with_sources(self.sources.clone()))
     }
 
-    /// The numeric read for a reconstruction: a new step (no derived index yet) and the policy's initial state.
+    /// The numeric read for a reconstruction: the immutable step and the policy's initial state.
     fn numeric_again(&self) -> Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)> {
         self.numeric
             .as_ref()
-            .map(|(step, initial)| (Arc::new(step.fresh()), initial.initial()))
+            .map(|(step, initial)| (step.clone(), initial.initial()))
     }
 }
 
