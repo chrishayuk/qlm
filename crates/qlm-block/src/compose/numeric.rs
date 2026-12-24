@@ -14,8 +14,8 @@
 //!   into tokens ([`NumeralTokens`]), read as a [`QuantityState`], its derivations enumerated
 //!   and executed by the ALU and scored by a pluggable [`ReadPolicy`], and the said values'
 //!   distribution ([`Expression`]) is mixed in.
-//! - After a read's answer word, the END mixture μ = (post_n + a) / (post_n + a + b) (the value
-//!   gate's a, b).
+//! - After a read's answer word, the END mixture μ = (post_n + a) / (post_n + a + b) with the explicit
+//!   termination prior, when post_n is positive.
 //!
 //! Reference: `q-lm-arch/v6/numread.py` (`_NS`, `qtype`, `frame`, `NumReadBackend.lam`,
 //! `lam_bool`) and `v6/boolread.py` (`status`, `question_ids`).
@@ -128,11 +128,43 @@ pub struct BooleanData {
     pub table: Arc<AnswerTable>,
 }
 
+/// Beta prior for the END observation. Version 1 checkpoint conversion
+/// copies the value gate's prior once. Future edits are independent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EndPrior(f64, f64);
+
+impl EndPrior {
+    pub fn new(a: f64, b: f64) -> Result<Self, String> {
+        if a >= 0. && b >= 0. && a + b > 0. && (a + b).is_finite() {
+            Ok(Self(a, b))
+        } else {
+            Err("END needs finite nonnegative prior counts with finite positive sum".into())
+        }
+    }
+
+    /// Check the denominator in the same addition order as select::rate.
+    /// The post count and prior can each be valid while their sum overflows.
+    pub(crate) fn check_total(self, post_n: f64) -> Result<(), String> {
+        let (a, b) = self.counts();
+        if post_n < 0. || !(post_n + a + b).is_finite() {
+            return Err(
+                "numeric_read: END requires nonnegative post_n and a finite post_n + a + b".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub fn counts(self) -> (f64, f64) {
+        (self.0, self.1)
+    }
+}
+
 /// The computation reads' data.
 #[derive(Clone, Debug)]
 pub struct NumericData {
     pub lexicon: Arc<QuantityLexicon>,
     pub value_gate: Arc<CountedGate>,
+    pub end_prior: EndPrior,
     pub boolean: Option<BooleanData>,
     /// The minimal native E3 selection (opt-in model data): the reads' weights keyed by graph features
     /// ([`super::AddressTable`]) in place of the word-keyed gates. None: today's gates.

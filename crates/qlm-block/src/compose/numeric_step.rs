@@ -260,7 +260,7 @@ impl NumericStep {
         cfg.derive.check()?;
         cfg.expression.check()?;
         boolean_needs_memory(data.boolean.is_some(), memory)?;
-        let bound = Arc::new(BoundRead::new(words, base_words, &cfg, data));
+        let bound = Arc::new(BoundRead::new(words, base_words, &cfg, data)?);
         Self::from_bound(cfg, bound, spell, end, memory)
     }
 
@@ -285,6 +285,14 @@ impl NumericStep {
         h.text(&cfg.to_json().to_string());
         for x in bound.identity {
             h.f64(x);
+        }
+        // Preserve old identities exactly when the two priors coincide.
+        let (a, b) = bound.end.counts();
+        if a.to_bits() != bound.identity[0].to_bits() || b.to_bits() != bound.identity[1].to_bits()
+        {
+            h.text("end_prior");
+            h.f64(a);
+            h.f64(b);
         }
         h.n(end as u64);
         h.n(u64::from(memory));

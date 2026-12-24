@@ -440,6 +440,7 @@ fn numeric() -> NumericSection {
         data: compose::NumericData {
             address: None,
             lexicon: Arc::new(lexicon),
+            end_prior: qlm_block::compose::EndPrior::new(gate.params().a, gate.params().b).unwrap(),
             value_gate: Arc::new(gate.clone()),
             boolean: Some(compose::BooleanData {
                 gate: Arc::new(gate),
@@ -706,6 +707,46 @@ fn malformed_sections_are_refused() {
         })
     };
     let cases: Vec<(&str, Edit, &str)> = vec![
+        (
+            "no_end",
+            Box::new(|m| {
+                m["config"]["numeric_read"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("end_prior");
+            }),
+            "lacks end_prior",
+        ),
+        (
+            "extra_end",
+            Box::new(|m| m["config"]["numeric_read"]["end_prior"]["new"] = json!(0)),
+            "unknown field",
+        ),
+        (
+            "null_end",
+            Box::new(|m| m["config"]["numeric_read"]["end_prior"] = Value::Null),
+            "must be an object",
+        ),
+        (
+            "nan_end",
+            Box::new(|m| m["config"]["numeric_read"]["end_prior"]["a"] = json!("NaN")),
+            "END needs",
+        ),
+        (
+            "two_gates",
+            Box::new(|m| {
+                m["config"]["requires"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!("numeric-read/1"))
+            }),
+            "numeric-read/1 requires",
+        ),
+        (
+            "wrong_gate",
+            Box::new(|m| m["config"]["numeric_read"]["version"] = json!(1)),
+            "requires version 2",
+        ),
         ("nofeature", drop_req("slots/1"), "without slots/1"),
         (
             "nosection",
@@ -1416,4 +1457,101 @@ fn program_provenance_is_bound_to_program_and_claim() {
     assert_eq!(model.provenance(id), Some(&record));
     record["acquisition"]["claim"] = json!("other");
     assert!(model.with_provenance([(id, record)].into()).is_err());
+}
+
+#[test]
+fn end_total_is_checked_before_writing_and_when_reloading() {
+    let t = tmp("end_total");
+    let mut section = all(false);
+    let n = section.numeric.as_mut().unwrap();
+    n.config.post_n = f64::MAX;
+    n.data.end_prior = compose::EndPrior::new(0., f64::MAX).unwrap();
+    let out = t.0.join("invalid");
+    let message = "finite post_n + a + b";
+    let err = sections::write(
+        &base(&t),
+        &out,
+        &section,
+        &provenance(&section),
+        &[],
+        EntryPoint::PythonBinding,
+        "now",
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains(message), "{err}");
+    assert!(!out.exists());
+
+    section.numeric.as_mut().unwrap().config.post_n = f64::MAX / 4.;
+    section.numeric.as_mut().unwrap().data.end_prior =
+        compose::EndPrior::new(0., f64::MAX / 4.).unwrap();
+    let (p, _) = write_all(&t, "finite", &section, "now");
+    assert_eq!(
+        Sections::from_checkpoint(&Checkpoint::open(&p).unwrap()).unwrap(),
+        section
+    );
+    edit(&p, |m| {
+        m["config"]["numeric_read"]["read"]["post_n"] = json!(format!("{:?}", f64::MAX));
+    });
+    refused(&p, message);
+}
+
+#[test]
+fn numeric_end_prior_is_explicit_even_when_the_gate_is_replaced() {
+    use compose::EndPrior;
+    for (a, b) in [
+        (0., 0.),
+        (-1., 2.),
+        (1., -1.),
+        (0., f64::INFINITY),
+        (f64::MAX, f64::MAX),
+        (f64::NAN, 1.),
+    ] {
+        assert!(EndPrior::new(a, b).is_err());
+    }
+    let t = tmp("end_prior");
+    let mut section = all(false);
+    let gate = section.numeric.as_ref().unwrap().data.value_gate.params();
+    let explicit = EndPrior::new(0., 123.).unwrap();
+    section.numeric.as_mut().unwrap().data.end_prior = explicit;
+    let (p, _) = write_all(&t, "prior", &section, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    assert_eq!(Sections::from_checkpoint(&ck).unwrap(), section);
+    assert!(ck
+        .requires()
+        .unwrap()
+        .contains(&"numeric-read/2".to_string()));
+    assert!(ck
+        .check_requires(
+            &qlm_block::model::SUPPORTED
+                .iter()
+                .copied()
+                .filter(|s| *s != "numeric-read/2")
+                .collect::<Vec<_>>()
+        )
+        .is_err());
+    edit(&p, |m| {
+        let cfg = &mut m["config"];
+        for f in cfg["requires"].as_array_mut().unwrap() {
+            if *f == "numeric-read/2" {
+                *f = json!("numeric-read/1");
+            }
+        }
+        cfg["numeric_read"]["version"] = json!(1);
+    });
+    refused(&p, "requires version 2");
+    edit(&p, |m| {
+        m["config"]["numeric_read"]
+            .as_object_mut()
+            .unwrap()
+            .remove("end_prior");
+    });
+    let ck = Checkpoint::open(&p).unwrap();
+    let old = Sections::from_checkpoint(&ck).unwrap();
+    section.numeric.as_mut().unwrap().data.end_prior = EndPrior::new(gate.a, gate.b).unwrap();
+    assert_eq!(old, section);
+    let (up, _) = write_all(&t, "upgraded", &old, "now");
+    assert_eq!(
+        Sections::from_checkpoint(&Checkpoint::open(&up).unwrap()).unwrap(),
+        old
+    );
 }
