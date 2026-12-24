@@ -372,3 +372,104 @@ fn a_contract_allows_base_plus_per_unit_times_magnitudes_up_to_its_max() {
         "saturating"
     );
 }
+
+// UNIVERSE-002 negative control for native programs. Keep instructions, node
+// indices and the executor fixed. Change only successor cells. A different
+// physical layout with the same edges is an irrelevant intervention.
+#[test]
+fn authority_control_edges_determine_order_and_replay() {
+    let graph = |reverse: bool, shuffled: bool| {
+        let mut nodes = vec![
+            GraphNode {
+                action: apply(AluOp::Add, 0, 0, 3),
+                control: Control::Always(None),
+            },
+            GraphNode {
+                action: apply(AluOp::Add, 0, 0, 1),
+                control: Control::Always(None),
+            },
+            GraphNode {
+                action: apply(AluOp::Mul, 0, 0, 2),
+                control: Control::Always(None),
+            },
+        ];
+        if shuffled {
+            nodes.swap(1, 2);
+        }
+        let (first, second) = if reverse ^ shuffled { (2, 1) } else { (1, 2) };
+        nodes[0].control = Control::Always(Some(Next::Node(first)));
+        nodes[first].control = Control::Always(Some(Next::Node(second)));
+        nodes[second].control = Control::Always(Some(Next::Halt));
+        ProgramGraph::new(nodes)
+    };
+    let mut changed = 0;
+    for x in 0..14 {
+        for delta in 1..=16 {
+            for scale in [1, 2] {
+                let run = |g: &ProgramGraph| {
+                    let mut m = machine(&[x, delta, scale, 0], &[1, 2, 3], 4);
+                    let mut work = Work::new(4);
+                    exec::run(&mut m, g, &mut work).unwrap();
+                    assert_eq!(work.used, 3);
+                    assert_eq!(m.steps_used(), 4);
+                    m
+                };
+                let base = run(&graph(false, false));
+                let reverse = run(&graph(true, false));
+                let result = |m: &Machine| m.store().reg(Reg(0)).unwrap().clone();
+                assert_eq!(result(&base), int((x + delta) * scale));
+                assert_eq!(result(&reverse), int(x * scale + delta));
+                changed += usize::from(result(&base) != result(&reverse));
+                for (rev, m) in [(false, &base), (true, &reverse)] {
+                    let replay = run(&graph(rev, false));
+                    assert_eq!(replay.trace(), m.trace());
+                    assert_eq!(
+                        replay.store().register_values(),
+                        m.store().register_values()
+                    );
+                    assert_eq!(result(&run(&graph(rev, true))), result(m));
+                }
+            }
+        }
+    }
+    assert_eq!(changed, 224);
+    let mut missing = graph(false, false);
+    missing.nodes[1].control = Control::Always(None);
+    let mut m = machine(&[1, 2, 3, 0], &[1, 2, 3], 4);
+    assert_eq!(
+        exec::run(&mut m, &missing, &mut Work::new(4)),
+        Err(ExecError::NoRule { node: 1 })
+    );
+    assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(3));
+}
+
+#[test]
+fn authority_one_intermediate_two_consumers_and_a_substitution() {
+    let run = |left, right| {
+        let nodes = [
+            apply(AluOp::Add, 3, 0, 1),
+            apply(AluOp::Mul, 4, left, 2),
+            apply(AluOp::Sub, 5, right, 2),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, action)| GraphNode {
+            action,
+            control: Control::Always(Some(if i == 2 {
+                Next::Halt
+            } else {
+                Next::Node(i + 1)
+            })),
+        })
+        .collect();
+        let mut m = machine(&[4, 5, 2, 0, 0, 0], &[0, 1, 2], 4);
+        let mut work = Work::new(4);
+        exec::run(&mut m, &ProgramGraph::new(nodes), &mut work).unwrap();
+        assert_eq!(work.used, 3);
+        assert_eq!(m.steps_used(), 4); // one producer, two consumers and HALT
+        [3, 4, 5].map(|i| m.store().reg(Reg(i)).unwrap().clone())
+    };
+    assert_eq!(run(3, 3), [9, 18, 7].map(int));
+    assert_eq!(run(1, 3), [9, 10, 7].map(int));
+    assert_eq!(run(3, 0), [9, 18, 2].map(int));
+}

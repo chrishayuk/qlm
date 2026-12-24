@@ -308,7 +308,28 @@ fn unit(order: &[PlacedStep], i: usize, end: usize) -> usize {
 /// by name is the base's or made by a unit before it. `bounds` are where the order is cut (a sequence does not
 /// run across the open vocabulary's place).
 pub fn check(order: &[PlacedStep], bounds: &[usize]) -> Result<(), String> {
-    let mut made = vec![BASE];
+    use crate::sections::steps::check_inputs;
+    use std::collections::BTreeMap;
+    let mut made = BTreeMap::from([(BASE, 1usize)]);
+    let aliases = crate::sections::steps::bindings(
+        order
+            .iter()
+            .map(|s| (s.from.as_str(), s.to.as_str(), s.reads.as_slice())),
+    )?;
+    for s in order {
+        if !s.rows && !s.reads.is_empty() {
+            return Err(format!("step {:?} cannot read position rows", s.name));
+        }
+        match &s.op {
+            StepOperator::CopyRead(r) => {
+                check_inputs(&s.name, &s.reads, r.params().position_inputs())?
+            }
+            StepOperator::EvidenceRead(r) => {
+                check_inputs(&s.name, &s.reads, r.params().position_inputs())?
+            }
+            _ => {}
+        }
+    }
     let mut i = 0;
     while i < order.len() {
         let cut = (bounds.iter().copied())
@@ -316,7 +337,7 @@ pub fn check(order: &[PlacedStep], bounds: &[usize]) -> Result<(), String> {
             .unwrap_or(order.len());
         let j = unit(order, i, cut.min(order.len()));
         for s in &order[i..j] {
-            if let Some(r) = s.reads.iter().find(|r| !made.contains(&r.0.as_str())) {
+            if let Some(r) = s.reads.iter().find(|r| !made.contains_key(r.0.as_str())) {
                 return Err(format!(
                     "step '{}' reads the distribution {} as {}: no step before it makes it",
                     s.name, r.0, r.1
@@ -326,7 +347,12 @@ pub fn check(order: &[PlacedStep], bounds: &[usize]) -> Result<(), String> {
         DistributionSteps::new(&chain(&order[i..j]))
             .check()
             .map_err(|e| e.to_string())?; // DB-2: this caller's own error is a String
-        made.push(&order[j - 1].to);
+        let output = order[j - 1].to.as_str();
+        let count = made.entry(output).or_default();
+        *count += 1;
+        if *count > 1 && aliases.values().any(|&s| s == output) {
+            return Err(format!("multiple producers for retained row {output:?}"));
+        }
         i = j;
     }
     Ok(())
@@ -513,13 +539,19 @@ fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
 }
 
 /// The distributions of a position that a later step reads by name, as they stood when they were made.
-pub type Kept = Vec<(String, Vec<f64>)>;
+pub type Kept = Vec<(String, Arc<[f64]>)>;
 
 /// Keeps `lp` under each name a step of `order` reads distribution `made` by.
 pub fn keep(order: &[PlacedStep], kept: &mut Kept, made: &str, lp: &[f64]) {
+    // One retained payload for this producer. Two equal rows made by
+    // different producers still have distinct allocations and witnesses.
+    let mut shared = None;
     for r in order.iter().flat_map(|s| &s.reads) {
         if r.0 == made && !kept.iter().any(|k| k.0 == r.1) {
-            kept.push((r.1.clone(), lp.to_vec()));
+            kept.push((
+                r.1.clone(),
+                Arc::clone(shared.get_or_insert_with(|| Arc::from(lp))),
+            ));
         }
     }
 }
@@ -561,7 +593,15 @@ pub(crate) fn run_recorded(
                 (false, _) => &[],
                 (true, false) => rows,
                 (true, true) => {
-                    with_kept = [rows, kept.as_slice()].concat();
+                    // Earlier units may retain rows for later consumers.
+                    // Only publish aliases requested by the current chain.
+                    let mut inputs = rows.to_vec();
+                    for (name, row) in kept.iter() {
+                        if steps.iter().any(|s| s.reads.iter().any(|r| r.1 == *name)) {
+                            inputs.push((name.clone(), row.to_vec()));
+                        }
+                    }
+                    with_kept = inputs;
                     &with_kept
                 }
             };
@@ -953,6 +993,87 @@ mod tests {
             let e = check_order(&bad, 2).unwrap_err();
             assert!(e.contains(why), "{e}");
         }
+    }
+
+    #[test]
+    fn retained_aliases_are_visible_only_in_the_requesting_chain() {
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 8,
+            max_edges: 8,
+            max_dense_values: 16,
+        });
+        let types = CycleTypes::intern(&mut g, 0);
+        let names = ["first", "second"];
+        let order = names.map(|name| PlacedStep {
+            reads: vec![(BASE.into(), name.into())],
+            ..step(&format!("{name}/result"))
+        });
+        check(&order, &[1]).unwrap();
+        let mut kept = Kept::new();
+        keep(&order, &mut kept, BASE, &[0.]);
+        assert_eq!(kept.len(), 2);
+        let limits = StepLimits {
+            max_nodes_read: 64,
+            max_held: 64,
+        };
+        let seen = std::cell::Cell::new(0);
+        for i in 0..2 {
+            run_recorded(
+                &mut g,
+                &types,
+                &order,
+                i..i + 1,
+                &[],
+                &mut kept,
+                vec![0.],
+                (limits, &mut StepCosts::default()),
+                None,
+                Some(&|g, pos, index, _, _, _| {
+                    assert_eq!(i, index);
+                    let row = |name| g.types.get(name).and_then(|ty| g.dense(pos, ty));
+                    assert_eq!(row(names[i]), Some(&[0.][..]));
+                    assert_eq!(row(names[1 - i]), None);
+                    seen.set(seen.get() + 1);
+                    Ok(())
+                }),
+            )
+            .unwrap();
+        }
+        assert_eq!(seen.get(), 2);
+    }
+
+    #[test]
+    fn authority_aliases_share_payload_only_with_the_same_source() {
+        let mut consumer = step("end");
+        consumer.reads = vec![
+            (BASE.into(), "left".into()),
+            (BASE.into(), "right".into()),
+            ("s".into(), "other".into()),
+        ];
+        let producer = PlacedStep {
+            rows: false,
+            ..step("s")
+        };
+        let order = [producer, consumer];
+        check(&order, &[1]).unwrap();
+        let mut kept = Kept::new();
+        keep(&order, &mut kept, BASE, &[1.0]);
+        keep(&order, &mut kept, "s", &[1.0]);
+        assert_eq!(kept.len(), 3);
+        assert!(Arc::ptr_eq(&kept[0].1, &kept[1].1));
+        assert!(!Arc::ptr_eq(&kept[0].1, &kept[2].1));
+        let mut conflict = order.clone();
+        conflict[1].reads[2].1 = "left".into();
+        assert!(check(&conflict, &[1]).is_err());
+        let mut ignored = order.clone();
+        ignored[1].rows = false;
+        assert!(check(&ignored, &[1]).is_err());
+        assert!(check(
+            &[order[0].clone(), order[0].clone(), order[1].clone()],
+            &[2]
+        )
+        .is_err());
     }
 
     /// A step reads by name only a distribution made before it; consecutive row-reading steps are one chain.

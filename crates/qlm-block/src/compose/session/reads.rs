@@ -330,7 +330,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
         let rows = self.position_rows();
         let mut kept = self.kept.clone();
-        let held: u64 = (rows.iter().chain(&kept)).map(|r| r.1.len() as u64).sum();
+        let held: u64 = rows
+            .iter()
+            .map(|r| r.1.len() as u64)
+            .chain(kept.iter().map(|r| r.1.len() as u64))
+            .sum();
         let limits = self.position_limits(held, lp.len() as u64)?;
         let mut costs = self.step_costs.get();
         let g = &mut self.doc.graph_mut();
@@ -375,7 +379,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// kept distributions.
     pub(super) fn pending_rows(&self) -> Vec<(String, Vec<f64>)> {
         let mut rows = self.position_rows();
-        rows.extend(self.kept.iter().cloned());
+        rows.extend(
+            self.kept
+                .iter()
+                .map(|(name, row)| (name.clone(), row.to_vec())),
+        );
         rows
     }
 }

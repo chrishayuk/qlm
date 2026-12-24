@@ -14,8 +14,8 @@
 
 use crate::cache::Calls;
 use qlm_alu::{AluOp, Value};
-use qlm_program::exec::Work;
-use qlm_program::graph::{Action, Call, Control, Memory, Next, Operation, ProgramGraph};
+use qlm_program::exec::{traverse_program, ExecError, Work};
+use qlm_program::graph::{Action, Call, Memory, Operation, ProgramGraph};
 use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
 
@@ -329,46 +329,32 @@ fn call_in(op: &Operation, args: &[i64], memory: &Mem, work: &mut Work) -> Optio
         Memory::None => &none,
         Memory::ReadOnly | Memory::Window => memory,
     };
-    run(&op.graph, op.data, &mut regs, memory, allowance, work)?;
-    op.outputs.iter().map(|r| regs.get(r.0).copied()).collect()
-}
-
-/// Runs a complete graph (on `memory`, read only; registers from `data` on are read-only, as on the machine) until it halts within `allowance` steps (`HALT` included).
-fn run(
-    g: &ProgramGraph,
-    data: usize,
-    regs: &mut [i64],
-    memory: &Mem,
-    allowance: u64,
-    work: &mut Work,
-) -> Option<()> {
-    let (mut at, mut steps) = (0, 0u64);
-    loop {
-        let node = g.nodes.get(at)?;
-        steps = steps.saturating_add(node.action.steps());
-        if steps > allowance {
-            return None;
-        }
-        if written(&node.action).is_none_or(|w| w.iter().any(|r| r.0 >= data)) {
-            return None;
-        }
-        perform_in(
-            &node.action,
-            regs,
-            memory,
-            &g.operations,
-            work,
-            &mut Calls::new(0),
-        )?;
-        let c = match &node.control {
-            Control::Always(_) => 0,
-            Control::Compare { a, b, .. } => cell(*regs.get(a.0)?, *regs.get(b.0)?),
-        };
-        match node.cell(c)? {
-            Next::Halt => {
-                return (steps < allowance).then_some(());
+    // Same control cells, action accounting and halt rule as exact
+    // acceptance. Only the conservative machine-integer operations differ.
+    traverse_program(
+        &op.graph,
+        0,
+        allowance,
+        regs.as_mut_slice(),
+        |regs, _, action| {
+            if written(action).is_none_or(|w| w.iter().any(|r| r.0 >= op.data)) {
+                return Err(ExecError::Operation);
             }
-            Next::Node(j) => at = j,
-        }
-    }
+            perform_in(
+                action,
+                regs,
+                memory,
+                &op.graph.operations,
+                work,
+                &mut Calls::new(0),
+            )
+            .ok_or(ExecError::Operation)
+        },
+        |regs, node, a, b| {
+            let read = |r: Reg| regs.get(r.0).ok_or(ExecError::Compare { node });
+            Ok(read(a)?.cmp(read(b)?))
+        },
+    )
+    .ok()?;
+    op.outputs.iter().map(|r| regs.get(r.0).copied()).collect()
 }

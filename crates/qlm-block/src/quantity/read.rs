@@ -67,11 +67,13 @@ const IN_WORD: Selection = Opens::Always.selection(Empty::Scale);
 
 /// The mass per outcome, summed per outcome in the order given, the outcomes in increasing order.
 fn merged(mass: impl IntoIterator<Item = (usize, f64)>) -> Vec<(usize, f64)> {
-    let mut m = std::collections::BTreeMap::new();
+    let mut m = crate::cycle::selection::OutcomeMass::new();
     for (i, x) in mass {
-        *m.entry(i).or_insert(0.0) += x;
+        m.add(i, x);
     }
-    m.into_iter().collect()
+    let mut terms = m.into_terms();
+    terms.sort_unstable_by_key(|&(id, _)| id);
+    terms
 }
 
 fn proposal(

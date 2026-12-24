@@ -24,6 +24,10 @@ governs how QLM addresses, extends, selects, commits and retains graph occurrenc
 The execution cycle above describes how work is performed. The five decisions describe
 what controls that work and what survives it.
 
+Use [computational authority](computational-authority.md) as the consolidation
+acceptance test. Rewire a dependency with the binary fixed and verify the
+first changed computation, its consumers and replay.
+
 Start with the [ten rules](../../AGENTS.md#architectural-constitution) and the
 [guardian review](guardian.md) and [architectural reset](principles.md#del4-architectural-reset). For a concrete test, leave the words, values and parameters fixed
 and change one directed edge. Trace which prediction or later computation changes, which witnesses

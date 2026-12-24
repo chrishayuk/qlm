@@ -251,15 +251,12 @@ impl Operator for CopyRead {
             rows: vec![(p.row(RUNNING), running)],
             writes: Vec::new(),
         };
-        let sel = super::compute::selection(p);
-        let opened = match x.reading {
-            Some((r, runs)) => {
-                let proposed = super::compute::proposal(&r).map_err(|e| e.to_string())?;
-                sel.applies(&proposed).then_some((r, runs))
+        if let Some((r, runs)) = x.reading {
+            // Copy scales even an empty offer. Only the gate is needed
+            // to settle its witness, never a second projection to words.
+            if !super::compute::selection(p).admits(r.gate, || r.copy.is_empty()) {
+                return Ok(Some(out));
             }
-            None => None,
-        };
-        if let Some((r, runs)) = opened {
             let (place, weight) = r.best();
             out.rows.push((p.row(GATE), vec![r.gate]));
             out.writes.push(GraphWrite::Edge {

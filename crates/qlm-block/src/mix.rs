@@ -145,18 +145,7 @@ pub struct Gate {
 impl Gate {
     /// λ for features x (as many as coefficients).
     pub fn weight(&self, x: &[f64]) -> Result<f64, String> {
-        if x.len() != self.coef.len() {
-            return Err(format!(
-                "{} features for {} coefficients",
-                x.len(),
-                self.coef.len()
-            ));
-        }
-        let z = self.bias + self.coef.iter().zip(x).map(|(c, v)| c * v).sum::<f64>();
-        if !z.is_finite() {
-            return Err(format!("gate logit {z} is not finite"));
-        }
-        Ok(1.0 / (1.0 + (-z).exp()))
+        crate::select::logistic(x, self.bias, &self.coef, None, None)
     }
 }
 

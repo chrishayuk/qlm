@@ -223,6 +223,16 @@ fn obj<'a>(v: &'a Value, what: &str) -> Result<&'a Map<String, Value>, String> {
         .ok_or_else(|| format!("{what} must be an object"))
 }
 
+/// Source declarations must be understood before model construction.
+/// A caller can omit an optional field, but cannot add a computation
+/// that would disappear when the configuration is written again.
+pub(super) fn fields(o: &Map<String, Value>, what: &str, allowed: &[&str]) -> Result<(), String> {
+    if let Some(key) = o.keys().find(|k| !allowed.contains(&k.as_str())) {
+        return Err(format!("{what}: unknown field {key:?}"));
+    }
+    Ok(())
+}
+
 impl ComposeConfig {
     /// The JSON form (floats as decimal strings that read back exactly).
     pub fn to_json(&self) -> Value {
@@ -274,6 +284,11 @@ impl ComposeConfig {
                 "configuration version {version}, expected {VERSION}"
             ));
         }
+        fields(
+            o,
+            "composition",
+            &["version", "end", "unk", "stages", "spell", "top"],
+        )?;
         let mut stages = Vec::new();
         for s in get(o, "stages")?
             .as_array()
@@ -284,39 +299,64 @@ impl ComposeConfig {
                 .as_str()
                 .ok_or("\"kind\" must be a string")?;
             stages.push(match kind {
-                "exact_log_linear" => StageConfig::Exact(ExactMixConfig {
-                    k_base: f(s, "k_base")?,
-                    w: f(s, "w")?,
-                    floor: f(s, "floor")?,
-                    prefix: ids(s, "prefix")?,
-                }),
-                "mask_evidence" => StageConfig::Evidence(MaskEvidenceConfig {
-                    g_new: f(s, "g_new")?,
-                    g_old: f(s, "g_old")?,
-                    after_segments: u(s, "after_segments")? as usize,
-                }),
-                "slots" => StageConfig::Slots(SlotStageConfig {
-                    recency: f(s, "recency")?,
-                    rho: f(s, "rho")?,
-                    carry: b(s, "carry")?,
-                    consume: b(s, "consume")?,
-                    rules: SlotRulesConfig {
-                        max_versions: s
-                            .get("max_versions")
-                            .ok_or(MISSING_MAX_VERSIONS)?
-                            .as_u64()
-                            .and_then(|n| u32::try_from(n).ok())
-                            .filter(|&n| n > 0)
-                            .ok_or(NONPOSITIVE_MAX_VERSIONS)?,
-                        identity: identity_from_json(
-                            s.get(identity_keys::IDENTITY).ok_or(MISSING_IDENTITY)?,
-                        )?,
-                        topic: b(s, "topic")?,
-                        pronouns: ids(s, "pronouns")?,
-                        label: opt_id(s, "label")?,
-                        question: opt_id(s, "question")?,
-                    },
-                }),
+                "exact_log_linear" => {
+                    fields(s, kind, &["kind", "k_base", "w", "floor", "prefix"])?;
+                    StageConfig::Exact(ExactMixConfig {
+                        k_base: f(s, "k_base")?,
+                        w: f(s, "w")?,
+                        floor: f(s, "floor")?,
+                        prefix: ids(s, "prefix")?,
+                    })
+                }
+                "mask_evidence" => {
+                    fields(s, kind, &["kind", "g_new", "g_old", "after_segments"])?;
+                    StageConfig::Evidence(MaskEvidenceConfig {
+                        g_new: f(s, "g_new")?,
+                        g_old: f(s, "g_old")?,
+                        after_segments: u(s, "after_segments")? as usize,
+                    })
+                }
+                "slots" => {
+                    fields(
+                        s,
+                        kind,
+                        &[
+                            "kind",
+                            "recency",
+                            "rho",
+                            "carry",
+                            "consume",
+                            "topic",
+                            "pronouns",
+                            "label",
+                            "question",
+                            "max_versions",
+                            identity_keys::IDENTITY,
+                        ],
+                    )?;
+                    StageConfig::Slots(SlotStageConfig {
+                        recency: f(s, "recency")?,
+                        rho: f(s, "rho")?,
+                        carry: b(s, "carry")?,
+                        consume: b(s, "consume")?,
+                        rules: SlotRulesConfig {
+                            max_versions: s
+                                .get("max_versions")
+                                .ok_or(MISSING_MAX_VERSIONS)?
+                                .as_u64()
+                                .and_then(|n| u32::try_from(n).ok())
+                                .filter(|&n| n > 0)
+                                .ok_or(NONPOSITIVE_MAX_VERSIONS)?,
+                            identity: identity_from_json(
+                                s.get(identity_keys::IDENTITY).ok_or(MISSING_IDENTITY)?,
+                            )?,
+                            topic: b(s, "topic")?,
+                            pronouns: ids(s, "pronouns")?,
+                            label: opt_id(s, "label")?,
+                            question: opt_id(s, "question")?,
+                        },
+                    })
+                }
                 k => return Err(format!("unknown stage kind {k:?}")),
             });
         }
@@ -324,6 +364,19 @@ impl ComposeConfig {
             Value::Null => None,
             v => {
                 let s = obj(v, "\"spell\"")?;
+                fields(
+                    s,
+                    "spell",
+                    &[
+                        "symbols",
+                        "fallback",
+                        "lam",
+                        "half",
+                        "beta",
+                        "max_len",
+                        "max_words",
+                    ],
+                )?;
                 Some(SpellStageConfig {
                     symbols: get(s, "symbols")?
                         .as_str()
@@ -345,12 +398,12 @@ impl ComposeConfig {
             }
         };
         let mut top = Vec::new();
-        for t in o
-            .get("top")
-            .and_then(|t| t.as_array())
-            .into_iter()
-            .flatten()
-        {
+        let listed = match o.get("top") {
+            None => &[][..],
+            Some(Value::Array(top)) => top.as_slice(),
+            Some(_) => return Err("top must be a list".into()),
+        };
+        for t in listed {
             match obj(t, "a top stage")?.get("kind").and_then(|k| k.as_str()) {
                 Some("numeric_read") => {
                     top.push(TopStageConfig::Numeric(NumericReadConfig::from_json(t)?))

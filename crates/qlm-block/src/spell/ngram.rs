@@ -148,7 +148,7 @@ impl CharNgram {
             let n = pairwise_sum(c);
             let t = c.iter().filter(|&&x| x > 0.0).count() as f64;
             for (pi, &ci) in p.iter_mut().zip(c) {
-                *pi = (ci + t * *pi) / (n + t);
+                *pi = crate::select::backoff(ci, n, t, *pi);
             }
         }
         p

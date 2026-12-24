@@ -398,3 +398,89 @@ fn question_frame_and_latest_question_are_different_functions() {
     assert_eq!(span.find(&w), None);
     assert!(span.words(&w).is_empty());
 }
+
+#[test]
+fn compiled_prefix_rates_preserve_backoff_rounding_and_coarse_overflow() {
+    let p = GateParams {
+        a: 0.17,
+        b: 2.03,
+        s: 1.9,
+        width: 2,
+        coarse_len: 1,
+        min_lam: 0.,
+    };
+    let cells = [
+        (vec![Some("a"), Some("b")], 7, 4),
+        (vec![Some("a"), None], 2, 1),
+    ];
+    let g = CountedGate::from_counts(&[], cells, p).unwrap();
+    let (keys, n, hits) = g.fine_counts();
+    let decoded =
+        CountedGate::from_packed(g.pool(), keys.to_vec(), n.to_vec(), hits.to_vec(), p).unwrap();
+    let mut differs = false;
+    for a in [Some("a"), Some("b"), Some("missing"), None] {
+        for b in [Some("a"), Some("b"), Some("missing"), None] {
+            let (n, h) = if a == Some("a") { (9., 5.) } else { (0., 0.) };
+            let primary = (h + p.a) / (n + p.a + p.b);
+            let (n, h) = match (a, b) {
+                (Some("a"), Some("b")) => (7., 4.),
+                (Some("a"), None) => (2., 1.),
+                _ => (0., 0.),
+            };
+            let expected = (h + p.s * primary) / (n + p.s);
+            differs |= n == 0. && primary.to_bits() != expected.to_bits();
+            for t in [&g, &decoded] {
+                assert_eq!(t.lam(&[a, b]).unwrap().to_bits(), expected.to_bits());
+            }
+        }
+    }
+    assert!(differs);
+    let bad = CountedGate::from_counts(
+        &[],
+        [
+            (vec![None, None], u32::MAX as u64, 1),
+            (vec![None, Some("b")], 1, 0),
+        ],
+        p,
+    );
+    assert_eq!(bad.unwrap_err(), "count 4294967296 exceeds u32");
+    assert_eq!(
+        CountedGate::from_packed(g.pool(), keys.to_vec(), vec![u32::MAX, 1], vec![0, 0], p)
+            .unwrap_err(),
+        "count 4294967296 exceeds u32"
+    );
+}
+
+#[test]
+fn unknown_inside_a_coarse_key_never_matches_a_short_padded_prefix() {
+    let params = GateParams {
+        a: 1.,
+        b: 1.,
+        s: 2.,
+        width: 3,
+        coarse_len: 2,
+        min_lam: 0.,
+    };
+    let prefix = Some("known");
+    let gate = CountedGate::from_counts(
+        &[],
+        [(vec![prefix], 6, 6), (vec![prefix, None], 6, 0)],
+        params,
+    )
+    .unwrap();
+    let (keys, n, hits) = gate.fine_counts();
+    let decoded = CountedGate::from_packed(
+        gate.pool(),
+        keys.to_vec(),
+        n.to_vec(),
+        hits.to_vec(),
+        params,
+    )
+    .unwrap();
+    for table in [&gate, &decoded] {
+        // Distinguish physical padding, an explicit NO_WORD, and an unseen symbol.
+        assert_eq!(table.lam(&[prefix]).unwrap(), 7.75 / 8.);
+        assert_eq!(table.lam(&[prefix, None]).unwrap(), 0.25 / 8.);
+        assert_eq!(table.lam(&[prefix, Some("unknown")]).unwrap(), 0.5);
+    }
+}

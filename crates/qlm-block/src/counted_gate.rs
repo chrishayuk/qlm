@@ -13,11 +13,12 @@
 //! of words is data in the table: it starts with the caller's base vocabulary in id order (word
 //! id i is symbol i + 2), then every other word the counts mention (spelled words, numbers).
 //! A key packs its symbols into one u64 (`64 / width` bits each, first component highest), so
-//! the fine and coarse tables are sorted parallel arrays (key, n, hits) searched by bisection,
+//! the fine counts (key, n, hits) and compiled primary rates (prefix, rate) use bisection,
 //! 16 bytes an entry. Counts are integers below 2^32.
 //!
 //! Reference: `q-lm-arch/v6/numread.py` (`NumReadBackend.lam`, `lam_bool`).
 
+use crate::select::{backoff, Observation, Rates};
 use std::collections::HashMap;
 
 /// Symbol of "no word" in a key component.
@@ -87,7 +88,7 @@ pub struct CountedGate {
     words: Vec<String>,
     index: HashMap<String, u32>,
     fine: Counts,
-    coarse: Counts,
+    coarse: Rates<u64>,
 }
 
 impl CountedGate {
@@ -112,7 +113,7 @@ impl CountedGate {
             let ids = (k.iter())
                 .map(|w| w.map_or(Ok(NO_WORD), |w| g.intern(w)))
                 .collect::<Result<Vec<u32>, String>>()?;
-            let key = g.pack(&ids)?;
+            let key = g.pack(ids.into_iter())?;
             let c = coarse.entry(g.coarse_of(key)).or_default();
             c.0 += n;
             c.1 += h;
@@ -121,7 +122,7 @@ impl CountedGate {
             f.1 += h;
         }
         g.fine = Counts::from_map(fine)?;
-        g.coarse = Counts::from_map(coarse)?;
+        g.set_coarse(coarse)?;
         Ok(g)
     }
 
@@ -140,7 +141,7 @@ impl CountedGate {
             words: Vec::new(),
             index: HashMap::new(),
             fine: Counts::default(),
-            coarse: Counts::default(),
+            coarse: Rates::empty((p.a, p.b)),
         })
     }
 
@@ -196,7 +197,7 @@ impl CountedGate {
             c.0 += n[i] as u64;
             c.1 += hit[i] as u64;
         }
-        g.coarse = Counts::from_map(coarse)?;
+        g.set_coarse(coarse)?;
         g.fine = Counts { keys, n, hit };
         Ok(g)
     }
@@ -229,20 +230,48 @@ impl CountedGate {
     }
 
     /// Pack symbol ids, padded to the width with [`PAD`].
-    fn pack(&self, ids: &[u32]) -> Result<u64, String> {
+    fn pack(&self, ids: impl ExactSizeIterator<Item = u32>) -> Result<u64, String> {
         let (w, b) = (self.params.width, self.bits);
         if ids.len() > w {
             return Err(format!("a key of {} components for width {w}", ids.len()));
         }
+        let mut ids = ids.fuse();
         let mut k = 0u64;
-        for c in 0..w {
-            let s = ids.get(c).copied().unwrap_or(PAD) as u64;
+        for _ in 0..w {
+            let s = ids.next().unwrap_or(PAD) as u64;
             if b < 64 && s >> b != 0 {
                 return Err(format!("symbol {s} does not fit {b} bits"));
             }
             k = if b == 64 { s } else { (k << b) | s };
         }
         Ok(k)
+    }
+
+    fn set_coarse(&mut self, coarse: HashMap<u64, (u64, u64)>) -> Result<(), String> {
+        // Coarse totals still obey the persisted count bounds even though
+        // only their calibrated weights survive construction.
+        // A rejected model reports the first overflow in sorted key order.
+        if let Some((_, &(n, _))) = coarse
+            .iter()
+            .filter(|(_, (n, _))| *n > u64::from(u32::MAX))
+            .min_by_key(|(key, _)| *key)
+        {
+            return Err(format!("count {n} exceeds u32"));
+        }
+        self.coarse = Rates::compile(
+            (self.params.a, self.params.b),
+            coarse.into_iter().map(|(k, (n, h))| {
+                (
+                    [k],
+                    Observation {
+                        total: n as f64,
+                        hits: h as f64,
+                        fitted: None,
+                    },
+                )
+            }),
+        )?;
+        Ok(())
     }
 
     fn coarse_of(&self, key: u64) -> u64 {
@@ -266,31 +295,42 @@ impl CountedGate {
         }
     }
 
-    fn lam_packed(&self, key: Option<u64>, coarse: Option<u64>) -> f64 {
-        let p = &self.params;
-        let (nc, hc) = coarse.map_or((0.0, 0.0), |c| self.coarse.get(c));
-        let lc = crate::select::rate(hc, nc, p.a, p.b);
-        let (n, h) = key.map_or((0.0, 0.0), |k| self.fine.get(k));
-        crate::select::backoff(h, n, p.s, lc)
+    // A missing symbol invalidates every prefix containing it. Distinguish
+    // that from a known NO_WORD and from the padding of a short input.
+    fn estimate(&self, symbols: impl ExactSizeIterator<Item = Option<u32>>) -> Result<f64, String> {
+        let width = self.params.width;
+        let mut known = width;
+        let packed = self.pack(symbols.enumerate().map(|(i, id)| {
+            id.unwrap_or_else(|| {
+                known = known.min(i);
+                PAD
+            })
+        }))?;
+        let key = (known == width).then_some(packed);
+        let coarse = (known >= self.params.coarse_len).then(|| self.coarse_of(packed));
+        let primary = self.coarse.at(coarse.as_ref().map(std::slice::from_ref));
+        let (n, hits) = key.map_or((0., 0.), |k| self.fine.get(k));
+        // Even a missing fine address must execute the original arithmetic.
+        Ok(backoff(hits, n, self.params.s, primary))
     }
 
     /// λ of a key given as symbol ids (unseen keys back off to their coarse key, then to
     /// a / (a + b)). Errors only for a malformed key.
     pub fn lam_ids(&self, ids: &[u32]) -> Result<f64, String> {
-        let k = self.pack(ids)?;
-        Ok(self.lam_packed(Some(k), Some(self.coarse_of(k))))
+        self.estimate(ids.iter().copied().map(Some))
     }
 
     /// λ of a key given as words. A word outside the pool is in no counted key: the key is
     /// unseen, and so is its coarse key if the word is among the first `coarse_len`.
     pub fn lam(&self, key: &[Word<'_>]) -> Result<f64, String> {
-        let ids: Vec<Option<u32>> = key.iter().map(|w| self.symbol(*w)).collect();
-        let packed = self.pack(&ids.iter().map(|x| x.unwrap_or(PAD)).collect::<Vec<_>>())?;
-        let known = |c: &[Option<u32>]| c.iter().all(|x| x.is_some());
-        let fine = known(&ids).then_some(packed);
-        let head = &ids[..ids.len().min(self.params.coarse_len)];
-        let coarse = known(head).then(|| self.coarse_of(packed));
-        Ok(self.lam_packed(fine, coarse))
+        self.words(key.iter().copied())
+    }
+
+    pub(crate) fn words<'a>(
+        &self,
+        key: impl ExactSizeIterator<Item = Word<'a>>,
+    ) -> Result<f64, String> {
+        self.estimate(key.map(|w| self.symbol(w)))
     }
 
     /// Fine keys.
@@ -307,6 +347,6 @@ impl CountedGate {
     /// Bytes of the tables and the word pool (the pool's strings and index estimated).
     pub fn nbytes(&self) -> usize {
         let pool: usize = self.words.iter().map(|w| 2 * (24 + w.len()) + 12).sum();
-        self.fine.nbytes() + self.coarse.nbytes() + pool
+        self.fine.nbytes() + self.coarse.bytes() + pool
     }
 }

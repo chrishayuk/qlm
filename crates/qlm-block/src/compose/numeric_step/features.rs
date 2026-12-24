@@ -80,7 +80,15 @@ impl NumericStep {
     ) -> Result<(f64, Option<f64>, Vec<f64>), String> {
         let row = a.row(&self.features_of(g, words, f)?);
         let key = a.key_of_row(&row);
-        let v = a.lam(&key, false)?.unwrap_or(0.0);
-        Ok((v, a.lam(&key, true)?, row))
+        // Same address, independent symbol pools. Only the Boolean table
+        // can be absent. An absent value estimate cannot mean zero.
+        let words = key.iter().map(Option::as_deref);
+        let value = a.value.words(words.clone())?;
+        let boolean = a
+            .boolean
+            .as_ref()
+            .map(|gate| gate.words(words))
+            .transpose()?;
+        Ok((value, boolean, row))
     }
 }

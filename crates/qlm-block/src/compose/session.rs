@@ -61,7 +61,7 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     cache: Option<Vec<f64>>,
     /// The earlier distributions of the pending position that steps read by name ([`PlacedStep::reads`]);
     /// they belong to `cache` and are dropped with it.
-    kept: Vec<(String, Vec<f64>)>,
+    kept: super::steps::Kept,
     /// The graph writes applied when the last word was accepted (for traces and replay).
     written: crate::cycle::AppliedWrites,
     /// The graph writes the last read phase applied through the one write routine (the selector's choice, the offer
