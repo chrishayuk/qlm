@@ -4,8 +4,15 @@
 use super::*;
 
 enum Observation {
-    Start { lam: f64, goal: Option<NodeId> },
-    Transfer { weight: f64, goal: NodeId },
+    Start {
+        lam: f64,
+        boolean: Option<f64>,
+        goal: Option<NodeId>,
+    },
+    Transfer {
+        weight: f64,
+        goal: NodeId,
+    },
 }
 
 impl NumericStep {
@@ -99,13 +106,16 @@ impl NumericStep {
         } else if key.is_some() {
             return Err("unexpected numeric address key".into());
         }
-        if self.bound.value.has_second() {
-            recorded_weight(g, n, NUMERIC_READ_BOOLEAN)?;
+        let boolean = if self.bound.value.has_second() {
+            Some(recorded_weight(g, n, NUMERIC_READ_BOOLEAN)?)
         } else if boolean.is_some() {
             return Err("unexpected numeric Boolean weight".into());
-        }
+        } else {
+            None
+        };
         Ok(Some(Observation::Start {
             lam,
+            boolean,
             goal: link.map(|e| e.dst),
         }))
     }
@@ -113,10 +123,11 @@ impl NumericStep {
     pub(super) fn offer(&self, g: &Graph, newest: Option<NodeId>) -> Result<Option<Offer>, String> {
         let Some(newest) = newest else {
             // before the first word: no frame, so no value; nothing to keep
-            let lam = self.query(g, &Stream::default(), &self.bound.value)?.lam;
+            let estimate = self.query(g, &Stream::default(), &self.bound.value)?;
             return Ok(Some(Offer {
+                boolean: estimate.address.and_then(|(weight, _)| weight),
                 given: ValueRead {
-                    lam,
+                    lam: estimate.lam,
                     values: Vec::new(),
                 },
                 cont: None,
@@ -133,6 +144,7 @@ impl NumericStep {
                 let (_, values, _) = self.kernel.magnitudes(&all)?;
                 Ok(Some(Offer {
                     given: ValueRead::default(),
+                    boolean: None,
                     cont: Some(ValueRead {
                         lam: weight,
                         values,
@@ -140,7 +152,8 @@ impl NumericStep {
                     goal: Some(goal),
                 }))
             }
-            Some(Observation::Start { lam, goal }) => Ok(Some(Offer {
+            Some(Observation::Start { lam, boolean, goal }) => Ok(Some(Offer {
+                boolean,
                 given: ValueRead {
                     lam,
                     values: goal.map_or(Vec::new(), |n| self.values(g, n)),

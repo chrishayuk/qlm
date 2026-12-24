@@ -324,7 +324,10 @@ impl NumericStep {
             terms,
         };
         // the Boolean read, whatever its gate weight
-        let boolean = match self.answer_lam(g, &words).map_err(RowsRefusal::Session)? {
+        let boolean = match self
+            .answer_lam(g, &words, &o)
+            .map_err(RowsRefusal::Session)?
+        {
             None => None,
             Some(lam) => {
                 let answers = if self.memory {

@@ -179,6 +179,9 @@ struct Said {
 struct Offer {
     /// What the arithmetic is given: the read (λ, said values), or nothing after the sign word.
     given: ValueRead,
+    /// Second weight from the same address as the value. A sign transfer
+    /// carries the magnitude only. Independent lexical queries have no column.
+    boolean: Option<f64>,
     /// After the read's sign word: the magnitudes' read.
     cont: Option<ValueRead>,
     goal: Option<NodeId>,
@@ -500,7 +503,7 @@ impl NumericStep {
             out.settlement = Some(self.settlement(g, &words.nodes, ends, at.author)?);
             return Ok(out);
         }
-        let answer = self.answer(g, &words)?;
+        let answer = self.answer(g, &words, &o)?;
         let state = ValueReadState {
             cont: o.cont.clone(),
             ..Default::default()
@@ -691,7 +694,7 @@ impl NumericStep {
             }
             None => {
                 let answer = match &words {
-                    Some(w) => self.answer(g, w)?,
+                    Some(w) => self.answer(g, w, &o)?,
                     None => None,
                 };
                 let answered = newest.is_some_and(|t| flag(g, t, NUMERIC_ANSWERED));

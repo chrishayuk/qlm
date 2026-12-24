@@ -8,8 +8,13 @@ impl NumericStep {
     /// Perf note: the distribution is now read at every word start of a composition with a Boolean read, even where
     /// its gate is closed (one slot-memory view and one status lookup); intended, so that one site decides. Measured
     /// in the perf run; if it matters, the step asks the selection's gate test (`Selection::opens`) before it.
-    pub(super) fn answer(&self, g: &Graph, words: &Stream) -> Result<Option<AnswerRead>, String> {
-        let Some(lam) = self.answer_lam(g, words)? else {
+    pub(super) fn answer(
+        &self,
+        g: &Graph,
+        words: &Stream,
+        offer: &Offer,
+    ) -> Result<Option<AnswerRead>, String> {
+        let Some(lam) = self.answer_lam(g, words, offer)? else {
             return Ok(None);
         };
         Ok(self
@@ -17,23 +22,21 @@ impl NumericStep {
             .map(|answers| AnswerRead { lam, answers }))
     }
 
-    /// The Boolean read's gate weight at this word start (None: the composition has no Boolean read).
-    pub(super) fn answer_lam(&self, g: &Graph, words: &Stream) -> Result<Option<f64>, String> {
-        let Some(b) = &self.bound.boolean else {
-            return Ok(None);
-        };
-        if let Some(query) = &b.separate {
-            return Ok(Some(self.query(g, words, query)?.lam));
-        }
-        match words.nodes.last() {
-            // A valid sign continuation carries the previous offer. No new
-            // graph address was evaluated on the sign Token.
-            Some(&n) if flag(g, n, NUMERIC_CONTINUES) => Ok(None),
-            Some(&n) => recorded_weight(g, n, NUMERIC_READ_BOOLEAN).map(Some),
-            None => Ok(self
-                .query(g, words, &self.bound.value)?
-                .address
-                .and_then(|(w, _)| w)),
+    /// Only a separately keyed lexical read needs another query. The
+    /// address-table weight was checked together with the value, including
+    /// the distinction between a missing observation and a sign transfer.
+    pub(super) fn answer_lam(
+        &self,
+        g: &Graph,
+        words: &Stream,
+        offer: &Offer,
+    ) -> Result<Option<f64>, String> {
+        match &self.bound.boolean {
+            None => Ok(None),
+            Some(b) => match &b.separate {
+                Some(query) => Ok(Some(self.query(g, words, query)?.lam)),
+                None => Ok(offer.boolean),
+            },
         }
     }
 
