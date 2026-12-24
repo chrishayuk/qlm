@@ -38,7 +38,9 @@ fn delivery_kind() {
             {
                 let g = s.document().graph();
                 let n = *g.token_nodes().last().unwrap();
-                let key = a.key_of_row(g.dense(n, g.types.get(NUMERIC_READ_KEY).unwrap()).unwrap());
+                let key = a
+                    .key_of_row(g.dense(n, g.types.get(NUMERIC_READ_KEY).unwrap()).unwrap())
+                    .expect("the graph must contain a complete numeric address");
                 let kind = if t == m.end() as u32 {
                     "end"
                 } else if ["3", "4", "7"].iter().any(|w| id(w) == t) {

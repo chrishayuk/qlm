@@ -51,6 +51,8 @@ jobs:
             -- --show-output --test-threads=1 dependency_ supplied_veto_and_surviving \
             >target/dependencies.log
           python3 -B scripts/architecture/dependencies.py target/dependencies.log
+      - name: Replay the frozen retirement panel twice
+        run: bash tests/release/retirement/check.sh HEAD "$RUNNER_TEMP/retirement-${{ github.run_id }}-${{ github.run_attempt }}"
       - name: Graph dependence on the frozen development cases
         run: sh scripts/architecture/graph-dependence.sh target/graph-dependence-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
