@@ -11,7 +11,7 @@ fn affected(
     costs: &mut StepCosts,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Vec<NodeId>, Error> {
-    super::affected(g, mention, None, limits, costs, cancel)
+    super::affected(g, mention, None, limits, costs, cancel).map(|wake| wake.ids)
 }
 
 fn identify(mention: NodeId, to: NodeId) -> GraphWrite {
@@ -150,14 +150,16 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         &|| false,
     )
     .unwrap();
-    // Six reads validate the trigger. The 107 remaining visits include
-    // each use, version, owner check and the actual effect reservation.
-    // Relative to 59e594ba remove the second validation of the pin
-    // (25 visits) and its repeated three-link owner scan.
-    // Five more visits disappear when there is no remaining lower-priority edge.
-    // Every short budget, including the former 64, must refuse atomically.
-    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 113);
-    assert_eq!((exact.nodes_read_bound, exact.held_bound_peak), (118, 10));
+    // Previously 113 reads per wake, 118 including admission.
+    // Charge one lookup even on a miss. The trigger takes six reads,
+    // the request three, holder and target 56 and 18, and the state
+    // reservation one lookup plus its two endpoints.
+    const WAKE: u64 = 6 + 3 + 56 + 18 + 3;
+    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, WAKE);
+    assert_eq!(
+        (exact.nodes_read_bound, exact.held_bound_peak),
+        (5 + WAKE, 10)
+    );
     let mut at_limit = costs;
     resume(
         &mut g.clone(),
@@ -165,7 +167,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         ids.clone(),
         4,
         StepLimits {
-            max_nodes_read: 118,
+            max_nodes_read: 5 + WAKE,
             max_held: 10,
         },
         &mut at_limit,
@@ -174,7 +176,7 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
     .unwrap();
     assert_eq!(at_limit, exact);
     let before = g.mutation_revision();
-    for i in 0..113 {
+    for i in 0..WAKE {
         let mut scratch = costs;
         let value = resume(
             &mut g,

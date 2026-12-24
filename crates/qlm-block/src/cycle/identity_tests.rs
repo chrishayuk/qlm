@@ -1161,3 +1161,38 @@ fn an_endpoint_check_shares_only_the_last_walk_on_the_same_immutable_graph() {
         assert_eq!(graph.mutation_revision(), original.mutation_revision());
     }
 }
+
+#[test]
+fn validated_successors_match_general_currency_for_every_rejection_pattern() {
+    let (mut g, [mention, a, b, _, _]) = graph(128);
+    for endpoint in [a, b, b, a, b] {
+        apply_writes(
+            &mut g,
+            None,
+            &[set(
+                mention,
+                &[(Place::Node(endpoint), 1., IdentityReason::Asserted)],
+            )],
+        )
+        .unwrap();
+    }
+    let chain = history(&g, mention).unwrap();
+    assert_eq!(chain.len(), 5);
+    let reject = g.types.id(crate::cycle::REJECTED);
+    for mask in 0..1 << chain.len() {
+        let mut edited = g.clone();
+        for (i, &v) in chain.iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                edited
+                    .set_attr(v, reject, qlm_alu::Value::Bool(true))
+                    .unwrap();
+            }
+        }
+        let exact = match crate::slots::versions::current_of(&edited, &chain) {
+            Ok(Some(v)) if v == chain[0] => Ok(chain.clone()),
+            Ok(_) => Err(IdentityReadError::Head { mention }),
+            Err(error) => Err(IdentityReadError::History { mention, error }),
+        };
+        assert_eq!(history(&edited, mention), exact, "mask {mask}");
+    }
+}

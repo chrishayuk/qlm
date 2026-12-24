@@ -538,7 +538,7 @@ fn derives_from(
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
     repoint_charged(g, n, to, &mut |_| Ok(()))
 }
-pub(super) fn repoint_charged(
+pub(crate) fn repoint_charged(
     g: &mut Graph,
     n: NodeId,
     to: NodeId,

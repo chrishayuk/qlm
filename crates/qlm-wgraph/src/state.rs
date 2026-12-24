@@ -493,14 +493,11 @@ impl Graph {
         }
         if before.dst != after.dst || before.rel != after.rel {
             let reverse = &mut self.nodes[before.dst].incoming;
-            let at = reverse
-                .iter()
-                .position(|x| *x == (old, src))
-                .ok_or(missing)?;
-            if before.dst == after.dst {
-                reverse[at].0 = after.rel;
-            } else {
-                reverse.remove(at);
+            let rel = (before.dst == after.dst).then_some(after.rel);
+            if !reverse.change(old, src, rel) {
+                return Err(missing);
+            }
+            if before.dst != after.dst {
                 self.nodes[after.dst].incoming.push((after.rel, src));
             }
         }
@@ -630,18 +627,21 @@ impl Graph {
         n: NodeId,
         types: [Option<TypeId>; N],
     ) -> impl ExactSizeIterator<Item = Option<NodeId>> + '_ {
-        let entries = self
-            .nodes
-            .get(n)
-            .map_or(&[][..], |node| node.incoming.as_slice());
-        entries
-            .iter()
-            .map(move |&(r, s)| types.contains(&Some(r)).then_some(s))
+        self.reverse(n).visits(types)
     }
 
-    /// Sources for one relation. This filter examines unrelated entries too.
-    pub fn incoming_sources(&self, n: NodeId, rel: TypeId) -> impl Iterator<Item = NodeId> + '_ {
-        self.incoming_visits(n, [Some(rel)]).flatten()
+    fn reverse(&self, n: NodeId) -> &crate::incoming::Incoming {
+        static EMPTY: crate::incoming::Incoming = crate::incoming::Incoming::EMPTY;
+        self.nodes.get(n).map_or(&EMPTY, |node| &node.incoming)
+    }
+
+    /// Sources for one relation. The reverse index skips unrelated entries.
+    pub fn incoming_sources(
+        &self,
+        n: NodeId,
+        rel: TypeId,
+    ) -> impl ExactSizeIterator<Item = NodeId> + '_ {
+        self.reverse(n).sources(rel)
     }
 
     /// The shared identity of node `n` as the computation crates see it (`Value::Ref`).

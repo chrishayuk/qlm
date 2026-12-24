@@ -497,47 +497,15 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                         })
                         .map_err(Mention);
                     };
-                    let refused = |e| {
-                        if matches!(e, crate::slots::SlotWriteError::Cancelled) {
-                            return GraphEditError::Cancelled;
-                        }
-                        Slot(match e {
-                            crate::slots::SlotWriteError::Sequence(cause) => {
-                                SlotEditError::State(cause)
-                            }
-                            crate::slots::SlotWriteError::Write(cause) => {
-                                SlotEditError::Write(cause)
-                            }
-                            other => SlotEditError::Version(other),
-                        })
-                    };
-                    let requests = crate::slots::deferred::affected(
+                    crate::slots::deferred::repoint(
                         g,
-                        mention,
-                        Some(to),
-                        limits,
-                        &mut costs,
-                        cancel,
-                    )
-                    .map_err(refused)?;
-                    let edit = repoint_charged(g, mention, to, &mut |held| {
-                        charge(limits, &mut costs, held + requests.len() as u64)
-                    })
-                    .map_err(Mention)?;
-                    let GraphEdit::Repoint { from, .. } = edit else {
-                        return Err(refused(crate::slots::SlotWriteError::Incomplete));
-                    };
-                    crate::slots::deferred::resume(
-                        g,
-                        (mention, from),
-                        requests,
+                        (mention, to),
                         max as usize,
                         limits,
                         &mut costs,
                         cancel,
+                        |costs, held| charge(limits, costs, held),
                     )
-                    .map_err(refused)?;
-                    Ok(edit)
                 })?;
                 self.record_costs(costs);
                 Ok(())

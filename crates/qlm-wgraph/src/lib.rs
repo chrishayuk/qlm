@@ -33,6 +33,7 @@ pub mod dense_address;
 pub mod descent;
 pub mod factorise;
 pub mod graph;
+mod incoming;
 pub mod lift;
 pub mod linalg;
 pub mod node;
