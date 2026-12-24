@@ -453,3 +453,73 @@ fn spelling_successor_edit_recomputes_mass_and_rejects_cycles() {
     assert!(capped.work < step.work());
     assert!(step.push_symbol(&mut g, q, b, None).is_err());
 }
+
+/// A fork must never choose a character by insertion order. Each branch
+/// is a valid prefix on its own, so only the extra edge causes refusal.
+#[test]
+fn spelling_fork_refuses_both_orders_before_read_write_or_settlement() {
+    let v = small();
+    let ng = CharNgram::count(&[], 2, v.n_sym()).unwrap();
+    let step = SpellStep::new(
+        v.clone(),
+        ng.into(),
+        SpellParams {
+            lam: 0.5,
+            half: 1.0,
+            beta: 0.0,
+            max_len: 8,
+        },
+        None,
+    )
+    .unwrap();
+    let lp = base_lp(0, 5);
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 16,
+        max_edges: 2,
+        max_dense_values: 512,
+    });
+    // begin limits ordinary prefixes to one edge per node. Use its
+    // actual query in a raw graph where a malformed fork can exist.
+    let (region, original, _) = step.begin(&mut g, &lp, None, 8).unwrap();
+    let query = g.types.get(qlm_block::compose::SPELL_QUERY).unwrap();
+    let key = g.dense(original, query).unwrap().to_vec();
+    g.discard_region(&region).unwrap();
+    let goal = g
+        .add_node(
+            qlm_wgraph::NodeKind::Goal,
+            qlm_wgraph::Provenance {
+                mode: qlm_wgraph::Mode::Observed,
+                by: None,
+                op: "spelling fork".into(),
+            },
+        )
+        .unwrap();
+    g.set_dense(goal, query, &key).unwrap();
+    let a = v.first_char_id();
+    for id in [a, a + 1] {
+        step.push_symbol(&mut g, goal, id, None).unwrap();
+    }
+    let next = g.types.get(qlm_block::compose::SPELL_NEXT).unwrap();
+    let first = g.edges(goal, next)[0].dst;
+    let last = g.edges(first, next)[0].dst;
+    let intact = step.prefix(&g, goal).unwrap();
+    for (left, right) in [(first, last), (last, first)] {
+        g.set_edge(goal, next, left, 1.).unwrap();
+        assert_eq!(
+            step.text(&g, goal).unwrap(),
+            if left == first { "ab" } else { "b" }
+        );
+        g.add_edge(goal, next, right, 1.).unwrap();
+        let before = g.clone();
+        let why = "ambiguous spelling successor";
+        assert_eq!(step.prefix(&g, goal).unwrap_err(), why);
+        assert!(step.apply(&g, goal, goal, &lp).is_err());
+        assert_eq!(step.push_symbol(&mut g, goal, a, None).unwrap_err(), why);
+        assert!(step.settle(&g, goal, v.unk).is_err());
+        assert_eq!(before.mutation_revision(), g.mutation_revision());
+        assert_eq!(before.first_difference(&g, &|_| false), None);
+        g.set_edge(goal, next, first, 1.).unwrap();
+        assert_eq!(step.prefix(&g, goal).unwrap(), intact);
+    }
+}

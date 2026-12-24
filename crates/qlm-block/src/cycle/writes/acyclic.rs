@@ -28,11 +28,19 @@ pub(super) fn closes_cycle(
             held += 4;
         }
     }
+    // When all additions point to one destination, every reverse walk
+    // asks the same reachability question. A completed scan of an old
+    // predecessor then covers that node for all subsequent sources.
+    // Capture this before the map also indexes retained graph edges.
+    let one_end = incoming.len() == 1;
     let mut loaded = BTreeSet::new();
     let types = DEPENDENCY.map(|name| g.types.get(name));
     let identity = g.types.get(IDENTITY);
     for (root, ends) in &targets {
         if matches!(root, Source::Fresh(_)) && !incoming.contains_key(root) {
+            continue;
+        }
+        if one_end && matches!(root, Source::Old(n) if loaded.contains(n)) {
             continue;
         }
         visit(0, held + 2)?;
@@ -69,6 +77,9 @@ pub(super) fn closes_cycle(
             for &prior in incoming.get(&node).into_iter().flatten() {
                 if ends.contains(&prior) {
                     return Ok(true);
+                }
+                if one_end && matches!(prior, Source::Old(n) if loaded.contains(&n)) {
+                    continue;
                 }
                 if !seen.contains(&prior) {
                     visit(0, held + 2 * (seen.len() as u64 + 1))?;
@@ -180,5 +191,62 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn shared_predecessors_are_walked_once_only_for_the_same_destination() {
+        use qlm_wgraph::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+        const N: usize = 64;
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let sink = N * 2;
+        g.set_state_budgets(StateBudgets {
+            max_nodes: sink + 1,
+            max_edges: N,
+            max_dense_values: 0,
+        });
+        for _ in 0..=sink {
+            g.add_node(
+                NodeKind::Event,
+                Provenance {
+                    mode: Mode::Supplied,
+                    by: None,
+                    op: "shared sources".into(),
+                },
+            )
+            .unwrap();
+        }
+        let name = crate::cycle::selection::names::DERIVED_FROM;
+        let rel = g.types.id(name);
+        // N sources have a common chain of N predecessors. All planned
+        // edges initially point to the same node outside this chain.
+        for root in 0..N {
+            g.add_edge(N, rel, root, 1.).unwrap();
+        }
+        for n in N + 1..sink {
+            g.add_edge(n, rel, n - 1, 1.).unwrap();
+        }
+        let mut planned: Vec<_> = (0..N)
+            .map(|root| (Source::Old(root), name, Source::Old(sink)))
+            .collect();
+        let mut reads = 0;
+        let mut reservations = 0;
+        assert!(!closes_cycle(&g, &planned, &BTreeSet::new(), &mut |n, _| {
+            reads += n;
+            reservations += 1;
+            Ok(())
+        })
+        .unwrap());
+        // Physical graph visits alone miss a quadratic in-memory walk.
+        // Each new frontier entry also requires a scratch reservation.
+        assert_eq!(reads, 2 * N as u64);
+        assert!(reservations <= 8 * N);
+
+        // A different destination on the final edge requires a new
+        // proof. It reaches that source through the same predecessors.
+        planned[N - 1].2 = Source::Old(sink - 1);
+        assert!(closes_cycle(&g, &planned, &BTreeSet::new(), &mut |_, _| Ok(())).unwrap());
+        planned[N - 1].2 = Source::Old(sink);
+        g.add_edge(sink, rel, sink - 1, 1.).unwrap();
+        assert!(closes_cycle(&g, &planned, &BTreeSet::new(), &mut |_, _| Ok(())).unwrap());
     }
 }

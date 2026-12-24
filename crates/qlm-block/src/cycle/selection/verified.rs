@@ -312,3 +312,113 @@ fn projected(
         .map(|(n, count)| (n, rel.filter(|_| count == 1)))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cycle::{
+        apply_writes, identity::IDENTITY_USE, AppliedWrites, GraphWrite, IdentityReason, Place,
+    };
+    use qlm_alu::Value;
+    use qlm_wgraph::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+
+    // Ask the receipt verifier directly. Full eligibility can mask a
+    // fallback, and a normal writer won't emit an unpaired identity use.
+    fn accepts(g: &Graph, receipt: &AppliedWrites) -> bool {
+        let root = receipt.nodes[0].1;
+        from_receipt(
+            receipt,
+            &BTreeSet::from([root]),
+            &mut BTreeSet::new(),
+            &BTreeMap::new(),
+            &mut Eligibility::new(g),
+            &mut |_, _| Ok(()),
+        )
+        .unwrap()
+        .is_some()
+    }
+
+    fn receipt(status: Option<&str>) -> (Graph, AppliedWrites) {
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 12,
+            max_edges: 8,
+            max_dense_values: 0,
+        });
+        g.add(1);
+        let owner = g.token_nodes()[0];
+        let node = |kind| GraphWrite::Node {
+            kind,
+            provenance: Provenance {
+                mode: Mode::Observed,
+                by: None,
+                op: "receipt".into(),
+            },
+        };
+        apply_writes(
+            &mut g,
+            None,
+            &[
+                node(NodeKind::Entity),
+                GraphWrite::Identity {
+                    mention: Place::Node(owner),
+                    candidates: vec![(Place::New(0), 1., IdentityReason::Said)],
+                },
+            ],
+        )
+        .unwrap();
+        let edge = |rel: &str, to| GraphWrite::Edge {
+            from: Place::New(0),
+            relation: rel.into(),
+            to,
+            weight: 1.,
+        };
+        let mut writes = vec![
+            node(NodeKind::Event),
+            node(NodeKind::Event),
+            edge(IDENTITY_USE, Place::Node(owner)),
+            edge(names::DERIVED_FROM, Place::New(1)),
+        ];
+        if let Some(name) = status {
+            writes.push(GraphWrite::Attr {
+                at: Place::New(1),
+                name: name.into(),
+                value: Value::Bool(true),
+            });
+        }
+        let applied = apply_writes(&mut g, None, &writes).unwrap();
+        assert_eq!(applied.pins.len(), 1);
+        (g, applied)
+    }
+
+    #[test]
+    fn receipt_requires_a_pin_for_every_identity_use() {
+        let (g, mut w) = receipt(None);
+        assert!(accepts(&g, &w));
+        // Keep one pin so the outer verifier would also process this root.
+        let usage = w
+            .edges
+            .iter()
+            .find(|e| e.1 == IDENTITY_USE)
+            .unwrap()
+            .clone();
+        w.edges.push(usage);
+        assert!(!accepts(&g, &w));
+        w.edges.pop();
+        w.pins.clear();
+        assert!(!accepts(&g, &w));
+    }
+
+    #[test]
+    fn receipt_refuses_rejected_or_retired_source_events() {
+        let (g, good) = receipt(None);
+        assert!(accepts(&g, &good));
+        for status in [
+            crate::cycle::REJECTED,
+            crate::slots::versions::names::RETIRED,
+        ] {
+            let (g, dirty) = receipt(Some(status));
+            assert!(!accepts(&g, &dirty), "{status}");
+        }
+    }
+}

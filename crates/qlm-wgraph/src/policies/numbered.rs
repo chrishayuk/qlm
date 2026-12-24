@@ -265,3 +265,31 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
     assert!(select(&g, 2, read).is_err());
     assert!(select(&g, usize::MAX, read).is_err());
 }
+
+#[test]
+fn valid_clock_rejects_another_graph_before_and_after_cache_fill() {
+    use crate::{Predict, StateBudgets};
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 2,
+        max_edges: 1,
+        max_dense_values: 0,
+    });
+    g.add(1);
+    let node = g.token_nodes()[0];
+    let attr = g.types.id("clock");
+    g.set_attr(node, attr, qlm_alu::Value::int(17)).unwrap();
+    let other = g.clone();
+    let rows = NumberedRows::new(&g, "q");
+    assert_eq!(
+        NumberedRows::new(&other, "q").clock(&other, node, attr),
+        Ok(17)
+    );
+    let foreign = Err(StateError::Malformed("foreign walk graph"));
+    assert_eq!(rows.clock(&other, node, attr), foreign);
+    assert_eq!(rows.held(), 0);
+    assert_eq!(rows.clock(&g, node, attr), Ok(17));
+    assert_eq!(rows.clock(&other, node, attr), foreign);
+    assert_eq!(rows.clock(&g, node, attr), Ok(17));
+    assert_eq!(rows.held(), 3);
+}

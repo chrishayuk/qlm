@@ -218,6 +218,10 @@ mod run_tests {
 
     #[test]
     fn gap_uses_matching_tokens_only() {
+        let empty = crate::metrics::Sums::default();
+        assert_eq!(empty.mean(), None);
+        assert_eq!(empty.ref_mean(), None);
+        assert_eq!(empty.gap(), None);
         let mut m = Metrics::new();
         m.add_token(&TokenObs {
             bits: 10.0,
@@ -227,6 +231,10 @@ mod run_tests {
             is_end: false,
             seen_before: false,
         });
+        let unmatched = m.groups[&("all".to_string(), "all".to_string())];
+        assert_eq!(unmatched.mean(), Some(10.0));
+        assert_eq!(unmatched.ref_mean(), None);
+        assert_eq!(unmatched.gap(), None);
         m.add_token(&TokenObs {
             bits: 2.0,
             ref_bits: Some(1.0),
@@ -238,6 +246,7 @@ mod run_tests {
         let s = m.groups[&("all".to_string(), "all".to_string())];
         assert_eq!(s.gap(), Some(1.0));
         assert_eq!(s.mean(), Some(6.0));
+        assert_eq!(s.ref_mean(), Some(1.0));
     }
 
     #[test]
