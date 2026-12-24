@@ -71,7 +71,8 @@ impl NumericStep {
         let key = self
             .bound
             .value
-            .address()
+            .columns
+            .as_ref()
             .map(|a| a.read_key(g, n))
             .transpose()?;
         traces.push(ValueTrace {

@@ -31,7 +31,7 @@ impl QuestionSpan {
     /// mark when the question is shorter), or None without a question.
     pub fn qtype<'w>(&self, words: &'w [String], n: usize) -> Option<&'w [String]> {
         let (s, _) = self.find(words)?;
-        Some(&words[s..(s + n).min(words.len())])
+        Some(&words[s..s.saturating_add(n).min(words.len())])
     }
 
     /// The question's words (the mark excluded).

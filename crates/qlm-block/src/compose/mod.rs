@@ -265,6 +265,9 @@ impl Composition {
         capabilities: Option<Arc<ModelLibrary>>,
     ) -> Result<Self, String> {
         config.check()?;
+        if let Some(a) = data.numeric.as_ref().and_then(|d| d.address.as_ref()) {
+            a.check(v1)?;
+        }
         for TopStageConfig::Numeric(c) in &config.top {
             for cap in &c.derive.capabilities {
                 if capabilities.as_ref().and_then(|l| l.get(cap.id)).is_none() {

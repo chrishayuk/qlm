@@ -115,10 +115,31 @@ impl AddressTable {
         boolean: Option<Arc<CountedGate>>,
         v1: usize,
     ) -> Result<Self, String> {
+        let table = AddressTable {
+            families,
+            bins,
+            classes,
+            value,
+            boolean,
+        };
+        table.check(v1)?;
+        Ok(table)
+    }
+
+    /// Check again at model admission. Public checkpoint fields may
+    /// have changed since construction, including the vocabulary.
+    pub(in crate::compose) fn check(&self, v1: usize) -> Result<(), String> {
+        let Self {
+            families,
+            bins,
+            classes,
+            value,
+            boolean,
+        } = self;
         if families.is_empty() || bins.len() != families.len() {
             return Err("an address table needs its families, each with its bins".into());
         }
-        for (i, (f, b)) in families.iter().zip(&bins).enumerate() {
+        for (i, (f, b)) in families.iter().zip(bins).enumerate() {
             if !ADDRESS_FAMILIES.contains(&f.as_str()) {
                 return Err(format!("unknown address family {f:?}"));
             }
@@ -141,7 +162,7 @@ impl AddressTable {
                 classes.len()
             ));
         }
-        for (what, g) in [("value", Some(&value)), ("boolean", boolean.as_ref())] {
+        for (what, g) in [("value", Some(value)), ("boolean", boolean.as_ref())] {
             if let Some(g) = g {
                 if g.params().width != families.len() {
                     return Err(format!(
@@ -152,18 +173,24 @@ impl AddressTable {
                 }
             }
         }
-        Ok(AddressTable {
-            families,
-            bins,
-            classes,
-            value,
-            boolean,
-        })
+        Ok(())
     }
 
     /// The key of `f` as a row of numbers, the form the read writes on the graph (one per family): a count's bin
     /// edge, Q unplaced -2, a kind's index in [`KINDS`], a class k + 1 (0: a word without a class), no word -1.
-    pub fn row(&self, f: &Features) -> Vec<f64> {
+    pub fn row(&self, f: &Features) -> Result<Vec<f64>, String> {
+        self.check(self.classes.len())?;
+        let class = |w: Option<Option<u32>>| -> Result<f64, String> {
+            match w {
+                None => Ok(-1.),
+                Some(None) => Ok(0.),
+                Some(Some(id)) => self
+                    .classes
+                    .get(id as usize)
+                    .map(|&x| f64::from(x))
+                    .ok_or_else(|| format!("numeric class id {id} outside vocabulary")),
+            }
+        };
         let bin = |v: usize, b: &[u64]| {
             b.iter()
                 .rev()
@@ -171,20 +198,20 @@ impl AddressTable {
                 .copied()
                 .unwrap_or(0) as f64
         };
-        let class = |w: Option<Option<u32>>| match w {
-            None => -1.0,
-            Some(id) => id
-                .and_then(|i| self.classes.get(i as usize).copied())
-                .unwrap_or(0) as f64,
-        };
         (self.families.iter().zip(&self.bins))
-            .map(|(name, b)| match name.as_str() {
-                "R" => bin(f.records, b),
-                "P" => bin(f.said, b),
-                "Q" => f.question.map_or(-2.0, |q| bin(q, b)),
-                "K" => KINDS.iter().position(|&k| k == f.kind).unwrap_or(0) as f64,
-                "c1" => class(f.w1),
-                _ => class(f.w2),
+            .map(|(name, b)| {
+                Ok(match name.as_str() {
+                    "R" => bin(f.records, b),
+                    "P" => bin(f.said, b),
+                    "Q" => f.question.map_or(-2.0, |q| bin(q, b)),
+                    "K" => KINDS
+                        .iter()
+                        .position(|&k| k == f.kind)
+                        .ok_or("unknown numeric kind")? as f64,
+                    "c1" => class(f.w1)?,
+                    "c2" => class(f.w2)?,
+                    _ => return Err(format!("unknown address family {name:?}")),
+                })
             })
             .collect()
     }
@@ -199,6 +226,12 @@ impl AddressTable {
             .get(super::NUMERIC_READ_KEY)
             .and_then(|t| g.dense(n, t))
             .ok_or("numeric offer is missing its address key")?;
+        self.key_of_row(row)
+    }
+
+    /// Decode a complete, validated address. Unknown and absent remain distinct.
+    pub fn key_of_row(&self, row: &[f64]) -> Result<Vec<Option<String>>, String> {
+        self.check(self.classes.len())?;
         if row.len() != self.families.len()
             || !self
                 .families
@@ -214,26 +247,21 @@ impl AddressTable {
         {
             return Err("invalid recorded numeric address key".into());
         }
-        Ok(self.key_of_row(row))
-    }
-
-    /// The key a row stands for, one component per family (None: no word there).
-    pub fn key_of_row(&self, row: &[f64]) -> Vec<Option<String>> {
-        (self.families.iter().zip(row))
+        Ok((self.families.iter().zip(row))
             .map(|(name, &x)| match (name.as_str(), x) {
                 (_, -1.0) => None,
                 ("Q", -2.0) => Some("N".to_string()),
-                ("K", x) => Some(KINDS.get(x as usize).copied().unwrap_or("word").to_string()),
+                ("K", x) => Some(KINDS[x as usize].to_string()),
                 ("c1" | "c2", 0.0) => Some(String::new()),
                 ("c1" | "c2", x) => Some(format!("c{}", x as u64 - 1)),
                 (_, x) => Some((x as u64).to_string()),
             })
-            .collect()
+            .collect())
     }
 
     /// The key of `f`, one component per family (None: no word there).
-    pub fn key(&self, f: &Features) -> Vec<Option<String>> {
-        self.key_of_row(&self.row(f))
+    pub fn key(&self, f: &Features) -> Result<Vec<Option<String>>, String> {
+        self.key_of_row(&self.row(f)?)
     }
 
     /// A read's weight under `key`: the value read's, or the Boolean read's (None: the table has no Boolean read).

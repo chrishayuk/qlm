@@ -139,26 +139,6 @@ pub struct NumericData {
     pub address: Option<super::AddressTable>,
 }
 
-pub(super) fn gate_key<'w>(
-    words: &'w [String],
-    span: &QuestionSpan,
-    k: QuestionKey,
-) -> Vec<Option<&'w str>> {
-    let n = words.len();
-    let mut key = vec![
-        (n > 1).then(|| words[n - 2].as_str()),
-        words.last().map(|w| w.as_str()),
-    ];
-    match span.qtype(words, k.question_words) {
-        None => key.extend(std::iter::repeat_n(None, k.question_words)),
-        Some(q) if q.is_empty() && k.empty_as_none => {
-            key.extend(std::iter::repeat_n(None, k.question_words))
-        }
-        Some(q) => key.extend(q.iter().map(|w| Some(w.as_str()))),
-    }
-    key
-}
-
 /// Dense type of a read's Goal: the nodes the read kept on the document graph (one value).
 pub const NUMERIC_KEPT: &str = "numeric.kept";
 

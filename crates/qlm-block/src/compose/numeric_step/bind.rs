@@ -1,26 +1,11 @@
 //! Lower checkpoint inputs once per composition. No document state.
 use super::*;
 
-/// One active value estimator. Only the checkpoint retains the inactive
-/// counts for an explicit change of address. Replay shares the bound model.
-#[derive(Debug)]
-pub(super) enum ValueSource {
-    Words(Arc<CountedGate>),
-    Graph(AddressTable),
-}
-
-impl ValueSource {
-    pub(super) fn address(&self) -> Option<&AddressTable> {
-        match self {
-            Self::Words(_) => None,
-            Self::Graph(table) => Some(table),
-        }
-    }
-}
+use super::key::Query;
 
 #[derive(Debug)]
 pub(super) struct BooleanRead {
-    pub(super) words: Option<Arc<CountedGate>>,
+    pub(super) separate: Option<Query>,
     pub(super) comparison: Arc<crate::compare::Comparison>,
     pub(super) table: Arc<crate::compare::AnswerTable>,
 }
@@ -29,7 +14,7 @@ pub(super) struct BooleanRead {
 pub(in crate::compose) struct BoundRead {
     pub(super) vocabulary: Vocabulary,
     pub(super) lexicon: Arc<crate::quantity::QuantityLexicon>,
-    pub(super) value: ValueSource,
+    pub(super) value: Query,
     pub(super) boolean: Option<BooleanRead>,
     pub(super) post_mu: f64,
     /// Frozen hash order includes historical selection settings even
@@ -59,15 +44,11 @@ impl BoundRead {
             0.0
         };
         let value = match data.address {
-            Some(a) => ValueSource::Graph(a),
-            None => ValueSource::Words(data.value_gate),
+            Some(a) => Query::declared(a),
+            None => Query::lexical(data.value_gate, cfg.value_key),
         };
         let boolean = data.boolean.map(|b| BooleanRead {
-            words: if value.address().is_some_and(|a| a.boolean.is_some()) {
-                None
-            } else {
-                Some(b.gate)
-            },
+            separate: (!value.has_second()).then(|| Query::lexical(b.gate, cfg.bool_key)),
             comparison: b.comparison,
             table: b.table,
         });
