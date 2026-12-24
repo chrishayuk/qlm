@@ -4,6 +4,7 @@
 use crate::roles::RoleStats;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Level {
@@ -36,13 +37,13 @@ impl Sums {
     }
     /// Mean gap (model minus reference) over the tokens both scored.
     pub fn gap(&self) -> Option<f64> {
-        (self.n_ref > 0).then(|| (self.bits_on_ref - self.ref_bits) / self.n_ref as f64)
+        NonZeroU64::new(self.n_ref).map(|n| (self.bits_on_ref - self.ref_bits) / n.get() as f64)
     }
     pub fn mean(&self) -> Option<f64> {
-        (self.n > 0).then(|| self.bits / self.n as f64)
+        NonZeroU64::new(self.n).map(|n| self.bits / n.get() as f64)
     }
     pub fn ref_mean(&self) -> Option<f64> {
-        (self.n_ref > 0).then(|| self.ref_bits / self.n_ref as f64)
+        NonZeroU64::new(self.n_ref).map(|n| self.ref_bits / n.get() as f64)
     }
 }
 

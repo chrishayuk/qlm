@@ -309,7 +309,11 @@ impl Selection {
             return None;
         }
         let mix = (1.0 - gate) * p_tok + gate * mass;
-        (mix > 0.0).then(|| gate * mass / mix)
+        if mix > 0.0 {
+            Some(gate * mass / mix)
+        } else {
+            None
+        }
     }
 
     /// The row after `p`: (1 − g) p_row + the additions, floored and logged; `row` as it is when there is no
