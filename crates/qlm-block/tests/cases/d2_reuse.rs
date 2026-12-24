@@ -315,46 +315,26 @@ const TOM: u32 = 22;
 const LILY: u32 = 23;
 const SAM: u32 = 24;
 
-fn supplied() -> qlm_wgraph::Provenance {
-    qlm_wgraph::Provenance {
-        mode: Mode::Supplied,
-        by: None,
-        op: "d2-fixture".into(),
+/// Supply the identity at precisely its first use. Every edit must
+/// survive a fresh reconstruction before the posterior is inspected.
+fn hold(s: &mut Session, names: &[(NodeId, u32)], held: &[(NodeId, &[NodeId])]) {
+    use qlm_block::compose::holder_edit::HolderRef::{Existing, Fresh};
+    let mut names = names
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for &(mention, tokens) in held {
+        let holders = tokens
+            .iter()
+            .map(|&token| match names.remove(&token) {
+                None => Existing(token),
+                Some(word) => Fresh { token, word },
+            })
+            .collect();
+        s.apply_graph_edit(R::Holders { mention, holders }).unwrap();
+        assert_eq!(s.replay_difference(), Ok(None));
     }
-}
-
-/// Writes, through C1 with supplied provenance, each name Token's identity (its Entity) and each mention's holder edges.
-fn hold(s: &Session, names: &[(NodeId, u32)], held: &[(NodeId, &[NodeId])]) {
-    use qlm_block::cycle::{apply_writes, GraphWrite, Place};
-    let mut w = Vec::new();
-    for (index, &(token, word)) in names.iter().enumerate() {
-        w.push(GraphWrite::Node {
-            kind: qlm_wgraph::NodeKind::Entity,
-            provenance: supplied(),
-        });
-        w.push(GraphWrite::Attr {
-            at: Place::New(index),
-            name: qlm_block::cycle::ENTITY_WORD.into(),
-            value: Value::int(word as i64),
-        });
-        w.push(GraphWrite::Identity {
-            mention: Place::Node(token),
-            candidates: vec![(Place::New(index), 1.0, IdentityReason::Asserted)],
-        });
-    }
-    for &(m, tokens) in held {
-        w.push(GraphWrite::RemoveEdges {
-            from: Place::Node(m),
-            relation: qlm_block::quantity::graph::names::HOLDER.into(),
-        });
-        w.extend(tokens.iter().map(|&t| GraphWrite::Edge {
-            from: Place::Node(m),
-            relation: qlm_block::quantity::graph::names::HOLDER.into(),
-            to: Place::Node(t),
-            weight: 1.0,
-        }));
-    }
-    apply_writes(&mut s.document().graph_mut(), None, &w).unwrap();
+    assert!(names.is_empty());
 }
 
 /// The posterior identity of `mention` under its holders' evidence: the one rule (cycle::identity::posterior) with
@@ -407,7 +387,7 @@ fn supplied_holder_evidence_reverses_the_weaker_witness_of_a_said_value_and_noth
     };
     // Tom holds the 3, Lily the first two 4s, Sam the third
     hold(
-        &s,
+        &mut s,
         &names,
         &[
             (three, &[tom][..]),
@@ -441,7 +421,7 @@ fn supplied_holder_evidence_reverses_the_weaker_witness_of_a_said_value_and_noth
     // the weaker reading: Tom's 3 with Sam's 4 (a third of the prior)
     assert!(mass(&prior, true) < 0.5, "{prior:?}");
     // "Tom and Sam have 7": the weaker reading reverses
-    hold(&s, &[], &[(seven, &[tom, sam][..])]);
+    hold(&mut s, &[], &[(seven, &[tom, sam][..])]);
     let post = by_holders(&s, seven, 1e-3).unwrap();
     assert!(mass(&post, true) >= 0.99, "{post:?}");
     assert_eq!(
@@ -452,26 +432,26 @@ fn supplied_holder_evidence_reverses_the_weaker_witness_of_a_said_value_and_noth
     assert_eq!(by_holders(&s, seven, 1e-3).unwrap(), post);
     assert_eq!(s.document().graph().len(), len);
     // the edit pair: "Tom and Lily have 7" leaves the stronger reading where it was, and stronger
-    hold(&s, &[], &[(seven, &[tom, lily][..])]);
+    hold(&mut s, &[], &[(seven, &[tom, lily][..])]);
     let other = by_holders(&s, seven, 1e-3).unwrap();
     assert!(
         mass(&other, false) >= 0.99 && mass(&other, true) <= 0.01,
         "{other:?}"
     );
     // a sham: evidence consistent with every witness moves nothing
-    hold(&s, &[], &[(seven, &[tom, lily, sam][..])]);
+    hold(&mut s, &[], &[(seven, &[tom, lily, sam][..])]);
     assert_eq!(by_holders(&s, seven, 1e-3).unwrap(), prior);
     // value-only evidence ("they have 7", no holder): nothing moves
-    hold(&s, &[], &[(seven, &[][..])]);
+    hold(&mut s, &[], &[(seven, &[][..])]);
     assert_eq!(by_holders(&s, seven, 1e-3).unwrap(), prior);
     // a floor of zero: inconsistent witnesses keep share zero in place; evidence no witness meets is Unsupported
-    hold(&s, &[], &[(seven, &[tom, sam][..])]);
+    hold(&mut s, &[], &[(seven, &[tom, sam][..])]);
     let hard = by_holders(&s, seven, 0.0).unwrap();
     assert!(
         (hard.iter().zip(&by_sam)).all(|(x, &b)| (x.1 > 0.0) == b),
         "{hard:?}"
     );
-    hold(&s, &[], &[(seven, &[lily][..])]);
+    hold(&mut s, &[], &[(seven, &[lily][..])]);
     assert_eq!(
         by_holders(&s, seven, 0.0),
         Err(qlm_block::cycle::identity::PosteriorError::Unsupported(
@@ -540,3 +520,6 @@ fn graph_dependence_001_reuse() {
         Expect::Directions(&[true]),
     );
 }
+
+#[path = "holder_evidence.rs"]
+mod holder_evidence;

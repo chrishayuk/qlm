@@ -55,6 +55,11 @@ pub enum GraphEditRequest {
     SlotMove { key: u32, class: u32, to_key: u32 },
     /// Slot `class` of entity `key` is emptied ([`clear_slot`]).
     SlotClear { key: u32, class: u32 },
+    /// Replace the joint supplied holder list in order. Empty removes all holder edges.
+    Holders {
+        mention: NodeId,
+        holders: Vec<super::holder_edit::HolderRef>,
+    },
     /// The control edge `from --control.unused--> to` between two Token nodes, a relation no read addresses
     /// ([`add_control_edge`]): the control arm of a graph-dependence comparison.
     ControlEdge { from: NodeId, to: NodeId },
@@ -137,7 +142,10 @@ pub enum GraphEditError {
     /// [`GraphEditRequest::SlotClear`]).
     Slot(SlotEditError),
     Occurrence(crate::occurrence::Refusal),
-    /// A control edit's refusal ([`GraphEditRequest::ControlEdge`]).
+
+    /// Invalid supplied quantity holder or refused atomic write.
+    Holder(super::holder_edit::HolderError),
+    /// A control edge was refused.
     Control(ControlEditError),
     /// A selects edit's refusal ([`GraphEditRequest::Selects`]).
     Selects(super::selects_edit::SelectsEditError),
@@ -202,6 +210,7 @@ impl std::fmt::Display for GraphEditError {
             GraphEditError::Mention(e) => e.fmt(f),
             GraphEditError::Slot(e) => e.fmt(f),
             GraphEditError::Occurrence(e) => write!(f, "occurrence edit {e:?}"),
+            GraphEditError::Holder(e)=> write!(f,"quantity holders {e:?}"),
             GraphEditError::Control(e) => e.fmt(f),
             GraphEditError::Selects(e) => e.fmt(f),
             GraphEditError::Form(e) => e.fmt(f),
@@ -280,6 +289,15 @@ fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), Graph
     let nodes: &[NodeId] = match edit {
         GraphEditRequest::MentionValue { mention, .. } => &[*mention],
         GraphEditRequest::MentionRepoint { mention, to } => &[*mention, *to],
+        GraphEditRequest::Holders { mention, holders } => {
+            for h in holders {
+                let node = *h.token();
+                if node < len && keys.key(node).is_none() {
+                    return Err(GraphEditError::Unkeyed { node });
+                }
+            }
+            &[*mention]
+        }
         GraphEditRequest::ControlEdge { from, to } => &[*from, *to],
         GraphEditRequest::FormLink { token, .. } => &[*token],
         GraphEditRequest::Selects { token, to } => {
@@ -342,6 +360,15 @@ fn logged(record: &GraphEdit, keys: &KeyMap, at: u64) -> Result<LoggedEdit, Grap
             changes: changes
                 .iter()
                 .map(|c| c.by(|&n| key(n)))
+                .collect::<Result<_, _>>()?,
+        },
+        GraphEdit::Holders {
+            mention, holders, ..
+        } => LoggedEdit::Holders {
+            mention: key(*mention)?,
+            holders: holders
+                .iter()
+                .map(|h| h.by(|&n| key(n)))
                 .collect::<Result<_, _>>()?,
         },
         &GraphEdit::ControlEdge { from, to } => LoggedEdit::ControlEdge {
@@ -448,7 +475,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         );
         let at = super::slot_edit::clock(&self.document().graph()).map_err(GraphEditError::Slot)?;
         let mut costs = self.step_costs();
-        // Only mention edits use the cumulative read ceiling. Reject an
+        // Mention edits including supplied holder lists use the cumulative read ceiling. Reject an
         // unrepresentable ceiling before entering the graph transaction.
         let limits = || {
             let mut limits = self
@@ -539,6 +566,34 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                     Ok(GraphEdit::OccurrenceLinks { distance, changes })
                 })
             }
+            GraphEditRequest::Holders { mention, holders } => {
+                let limits = limits()?;
+                let bounds = self
+                    .token_edit_bounds()
+                    .ok_or(Mention(MentionEditError::Refused("no token graph".into())))?;
+                let slot_model = self.slot_step().is_some();
+                self.edit_graph(|g| {
+                    use crate::cycle::selection::EligibilityError;
+                    super::holder_edit::replace(
+                        g,
+                        mention,
+                        holders,
+                        bounds,
+                        slot_model,
+                        &mut |nodes_read, held| {
+                            if cancel() {
+                                return Err(EligibilityError::Cancelled);
+                            }
+                            costs
+                                .reserve_within(limits, crate::cycle::Physical { nodes_read, held })
+                                .then_some(())
+                                .ok_or(EligibilityError::Budget)
+                        },
+                    )
+                })?;
+                self.record_costs(costs);
+                Ok(())
+            }
             GraphEditRequest::ControlEdge { from, to } => {
                 self.edit_graph(|g| add_control_edge(g, from, to).map_err(Control))
             }
@@ -603,6 +658,13 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                         .collect::<Result<_, _>>()?,
                 }
             }
+            GraphEditRequest::Holders { mention, holders } => GraphEditRequest::Holders {
+                mention: resolve(mention, s.node)?,
+                holders: holders
+                    .iter()
+                    .map(|h| h.by(|&t| resolve(t, s.to)))
+                    .collect::<Result<_, _>>()?,
+            },
             GraphEditRequest::ControlEdge { from, to } => GraphEditRequest::ControlEdge {
                 from: resolve(from, s.node)?,
                 to: resolve(to, s.to)?,
