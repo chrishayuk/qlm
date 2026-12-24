@@ -351,9 +351,9 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
     let initial = (g.mutation_revision(), costs);
     wake(&mut g, &mut costs);
     let (revision, mut inspected) = initial;
-    // Even a duplicate notification inspects the seven effect arcs to
-    // validate the holder before returning without executing.
-    inspected.nodes_read_bound += 5 + 5 + 7;
+    // The single indexed owner link replaces seven physical arcs.
+    assert_eq!(g.out_degree(first.effect.unwrap()), 7);
+    inspected.nodes_read_bound += 5 + 5 + 1;
     assert_eq!((g.mutation_revision(), costs), (revision, inspected));
     assert_eq!(binding(&g, op).unwrap().unwrap(), first);
     assert_eq!(SlotView::of(&g).timed_values(0).unwrap(), vec![(1, 1)]);
@@ -460,18 +460,13 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
     }
     let original = g.mutation_revision();
     let mut audit = StepCosts::default();
-    for (max_nodes_read, max_held) in [
-        (16, 256),
-        (128, 16),
-        (128, 87),
-        (70, 256),
-        (87, 256),
-        (120, 256),
-        (121, 91),
-        (121, 92),
-        (142, 256),
-        (143, 93),
-    ] {
+    // The earlier walk cost 143. Three holder checks read 7, 8 and
+    // 7 arcs. They now inspect one link each. Check every shorter limit.
+    let reads = 143 - (7 + 8 + 7) + 3;
+    for (max_nodes_read, max_held) in (0..reads)
+        .map(|r| (r, 256))
+        .chain((0..94).map(|h| (143, h)))
+    {
         let tight = StepLimits {
             max_nodes_read,
             max_held,
@@ -483,7 +478,7 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
         assert_eq!(audit, StepCosts::default());
     }
     let ample = StepLimits {
-        max_nodes_read: 143,
+        max_nodes_read: reads,
         max_held: 94,
     };
     assert!(affected(&g, h, ample, &mut audit, &|| false)
@@ -491,10 +486,25 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
         .is_empty());
     // 17 incident edges plus 7 original and 16*4 historical fields.
     // Another 33 visits include the successor and its holder links.
-    // The first request checks both historical and current holder
-    // (7 + 8), then a second event checks its own last effect (7).
-    // Memoise the version, holder and status for each distinct head.
-    assert_eq!((audit.nodes_read_bound, audit.held_bound_peak), (143, 94));
+    // Three distinct owner queries, including both effects of the
+    // original operation. No historical request becomes a new effect.
+    assert_eq!((audit.nodes_read_bound, audit.held_bound_peak), (reads, 94));
+    for extra in reads..=143 {
+        let mut check = StepCosts::default();
+        assert!(affected(
+            &g,
+            h,
+            StepLimits {
+                max_nodes_read: extra,
+                ..ample
+            },
+            &mut check,
+            &|| false
+        )
+        .unwrap()
+        .is_empty());
+        assert_eq!(check, audit);
+    }
     assert_eq!((audit.work, audit.applications), (0, 0));
     assert_eq!(g.mutation_revision(), original);
 }

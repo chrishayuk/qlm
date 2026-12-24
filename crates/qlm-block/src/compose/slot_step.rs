@@ -29,6 +29,7 @@
 
 use super::config::SlotStageConfig;
 use super::rules::SlotRules;
+use crate::cycle::selection::Visit;
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::slots::{Pins, ReadTables, SlotConfig, SlotView, SlotWriteError};
 use qlm_program::capability::Id;
@@ -316,6 +317,15 @@ impl SlotStep {
         &self,
         g: &Graph,
         lp: &[f64],
+        record: impl FnMut(&str, &crate::cycle::selection::ReadProposal),
+    ) -> Result<Vec<f64>, String> {
+        self.measured_read(g, lp, &mut |_, _| Ok(()), record)
+    }
+    fn measured_read(
+        &self,
+        g: &Graph,
+        lp: &[f64],
+        charge: &mut Visit<'_>,
         mut record: impl FnMut(&str, &crate::cycle::selection::ReadProposal),
     ) -> Result<Vec<f64>, String> {
         let at = self.position(g)?;
@@ -326,6 +336,7 @@ impl SlotStep {
             &self.cfg,
             exclude,
             self.rules.cfg.identity.max_assignments,
+            charge,
         )?);
         let t = &self.tables;
         let apply = |lp: &[f64], p: &crate::cycle::selection::ReadProposal| {
@@ -362,6 +373,14 @@ impl SlotStep {
 
     /// Typed settlement planning. The cycle currently renders errors as strings.
     pub fn checked_writes(&self, g: &Graph, word: u32) -> Result<Vec<GraphWrite>, SlotWriteError> {
+        self.plan_charged(g, word, &mut |_, _| Ok(()))
+    }
+    fn plan_charged(
+        &self,
+        g: &Graph,
+        word: u32,
+        charge: &mut Visit<'_>,
+    ) -> Result<Vec<GraphWrite>, SlotWriteError> {
         if word as usize >= self.cfg.slot_of.len() {
             return Err(format!("token {word} outside the vocabulary").into());
         }
@@ -392,13 +411,17 @@ impl SlotStep {
             )?;
         }
         let (focus, exclude) = self.read_scope(&view, &at);
-        let scope = view.read_scope(&focus, exclude, identity.max_assignments)?;
+        let scope = view.read_scope(&focus, exclude, identity.max_assignments, charge)?;
         let mut pins = Pins::default();
         // Number support nodes after any identities already planned.
         let start = read.len();
         let mut support = Ok(());
-        let per = view
-            .assignment_offers(&scope, &self.cfg, Some(word), |a, offers, mut own| {
+        let per = view.assignment_offers(
+            &scope,
+            &self.cfg,
+            Some(word),
+            charge,
+            |a, offers, mut own| {
                 if scope.marginalises() && support.is_ok() {
                     support = offers.iter().filter(|o| o.word == word).try_for_each(|o| {
                         let used = own.take_destination(o.node)?;
@@ -407,8 +430,8 @@ impl SlotStep {
                     });
                 }
                 pins.0.extend(own.0);
-            })
-            .map_err(SlotWriteError::from)?;
+            },
+        )?;
         support?;
         let support_len = read.len() - start;
         for offer in crate::slots::marginal(&scope, per)
@@ -560,6 +583,16 @@ impl Operator for SlotStep {
         _newest: NodeId,
         row: &[f64],
     ) -> Result<Output, String> {
+        self.apply_metered(g, _position, _newest, row, &mut |_, _| Ok(()))
+    }
+    fn apply_metered(
+        &self,
+        g: &Graph,
+        _position: NodeId,
+        _newest: NodeId,
+        row: &[f64],
+        charge: &mut Visit<'_>,
+    ) -> Result<Output, String> {
         if row.len() != self.cfg.slot_of.len() {
             return Err(format!(
                 "slot step: a row of {} for a vocabulary of {}",
@@ -569,8 +602,8 @@ impl Operator for SlotStep {
         }
         let bound = self.physical(g);
         Ok(Output {
-            row: self.read(g, row)?,
-            // charged at its declared bounds: the read does not count its own operations
+            row: self.measured_read(g, row, charge, |_, _| {})?,
+            // Base reservation. The visitor debits nested reads before use.
             work: self.work(),
             counted: bound,
         })
@@ -598,7 +631,16 @@ impl Operator for SlotStep {
         _position: NodeId,
         word: u32,
     ) -> Result<Option<Settlement>, String> {
-        let writes = self.writes(g, word)?;
+        self.settle_metered(g, _position, word, &mut |_, _| Ok(()))
+    }
+    fn settle_metered(
+        &self,
+        g: &Graph,
+        _position: NodeId,
+        word: u32,
+        charge: &mut Visit<'_>,
+    ) -> Result<Option<Settlement>, String> {
+        let writes = self.plan_charged(g, word, charge)?;
         Ok((!writes.is_empty()).then_some(Settlement {
             rows: Vec::new(),
             writes,

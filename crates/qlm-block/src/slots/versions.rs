@@ -132,22 +132,18 @@ fn inspect<const N: usize, E>(
     if types.iter().all(Option::is_none) {
         return Ok(result);
     }
-    let mut links = g.relation_visits(n, types);
-    for _ in 0..links.len() {
-        visit()?;
-        let Some(link) = links.next().expect("exact outbound length") else {
-            continue;
-        };
-        for (id, field) in types.iter().zip(&mut result) {
-            if *id == Some(link.rel) {
-                *field = match *field {
-                    Target::Absent => Target::One(link.dst),
-                    _ => Target::Several,
-                };
-            }
-        }
-        if result.iter().all(|t| matches!(t, Target::Several)) {
-            break;
+    for (rel, field) in types.into_iter().zip(&mut result) {
+        let Some(rel) = rel else { continue };
+        let mut links = g.relation_edges(n, rel);
+        // A missing field still costs a lookup. Two occurrences prove
+        // ambiguity even if both edges have the same endpoint.
+        for _ in 0..links.len().clamp(1, 2) {
+            visit()?;
+            let Some(link) = links.next() else { break };
+            *field = match *field {
+                Target::Absent => Target::One(link.dst),
+                _ => Target::Several,
+            };
         }
     }
     Ok(result)

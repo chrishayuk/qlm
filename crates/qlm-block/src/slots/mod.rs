@@ -42,6 +42,7 @@ pub use read::ReadTables;
 
 use crate::cycle::construct::{labelled, IdentityPolicy};
 use crate::cycle::identity::PendingRole;
+use crate::cycle::selection::{Eligibility, Visit};
 use crate::cycle::{GraphWrite, Place, ENTITY_WORD};
 use crate::select::{finite_nonneg, hop_weight, Decay};
 use qlm_alu::Value;
@@ -157,10 +158,22 @@ pub struct SlotView<'a> {
 // Scratch for one immutable read. Only a version's validity and endpoint
 // are invariant across assignments. Starts, paths, exclusions and support
 // must still be evaluated for each assignment, in their original order.
-#[derive(Default)]
-struct CheckedHeads {
+struct CheckedHeads<'g> {
+    rows: qlm_wgraph::policies::NumberedRows<'g>,
+    eligibility: Eligibility<'g>,
     targets: BTreeMap<NodeId, Option<NodeId>>,
     stale: std::collections::BTreeSet<NodeId>,
+}
+
+impl<'g> CheckedHeads<'g> {
+    fn new(g: &'g Graph) -> Self {
+        Self {
+            rows: qlm_wgraph::policies::NumberedRows::new(g, SLOT_PREFIX),
+            eligibility: Eligibility::new(g),
+            targets: Default::default(),
+            stale: Default::default(),
+        }
+    }
 }
 
 impl<'a> SlotView<'a> {
@@ -179,11 +192,17 @@ impl<'a> SlotView<'a> {
         &self,
         v: NodeId,
         stale: Option<&mut std::collections::BTreeSet<NodeId>>,
+        eligibility: &mut Eligibility<'a>,
+        charge: &mut Visit<'_>,
     ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
-        let held = self.held(v)?;
+        let held = self.held_charged(v, || {
+            charge(1, eligibility.held()).map_err(SlotWriteError::Eligibility)
+        })?;
         if held.is_some()
-            && !crate::cycle::selection::is_eligible(self.g, v)
+            && eligibility
+                .inspect(v, charge)
                 .map_err(SlotWriteError::Eligibility)?
+                .is_some()
         {
             if let Some(skipped) = stale {
                 skipped.insert(v);
@@ -199,7 +218,11 @@ impl<'a> SlotView<'a> {
     fn slots_of(&self, n: NodeId) -> Result<BTreeMap<u32, Fact>, SlotWriteError> {
         let mut out = BTreeMap::new();
         for (class, e) in qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX) {
-            if let Some((target, time)) = self.live_value(e.dst, None)? {
+            if let Some((target, time)) =
+                self.live_value(e.dst, None, &mut Eligibility::new(self.g), &mut |_, _| {
+                    Ok(())
+                })?
+            {
                 let value = self.word(target).ok_or(SlotWriteError::NotEntity(target))?;
                 out.insert(class, Fact { value, time });
             }
@@ -243,7 +266,11 @@ impl<'a> SlotView<'a> {
         // the newest revision per value node, over the start's current slots
         let mut newest: BTreeMap<NodeId, u64> = BTreeMap::new();
         for (_, e) in qlm_wgraph::policies::numbered_edges(self.g, start, SLOT_PREFIX) {
-            if let Some((target, t)) = self.live_value(e.dst, None)? {
+            if let Some((target, t)) =
+                self.live_value(e.dst, None, &mut Eligibility::new(self.g), &mut |_, _| {
+                    Ok(())
+                })?
+            {
                 let at = newest.entry(target).or_insert(t);
                 *at = (*at).max(t);
             }
@@ -261,31 +288,66 @@ impl<'a> SlotView<'a> {
         &self,
         starts: &[NodeId],
         cfg: &SlotConfig,
-        checked: &mut CheckedHeads,
-    ) -> Result<(), String> {
+        checked: &mut CheckedHeads<'a>,
+        charge: &mut Visit<'_>,
+    ) -> Result<(), SlotWriteError> {
         use std::collections::btree_map::Entry;
-        let mut heads =
-            |n: NodeId, mut visit: Option<&mut Vec<NodeId>>| -> Result<(), SlotWriteError> {
-                for (_, e) in qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX) {
-                    let target = match checked.targets.entry(e.dst) {
-                        Entry::Occupied(entry) => *entry.get(),
-                        Entry::Vacant(entry) => *entry.insert(
-                            self.live_value(e.dst, Some(&mut checked.stale))?
-                                .map(|(node, _)| node),
-                        ),
-                    };
-                    if let (Some(out), Some(node)) = (&mut visit, target) {
-                        out.push(node);
-                    }
+        let mut heads = |n: NodeId,
+                         mut visit: Option<&mut Vec<NodeId>>,
+                         pending: u64|
+         -> Result<(), SlotWriteError> {
+            let saved = 2 * checked.targets.len() as u64 + checked.stale.len() as u64;
+            checked
+                .rows
+                .prepare(n, |reads, scratch| {
+                    charge(
+                        reads,
+                        saved + checked.eligibility.held() + pending + scratch,
+                    )
+                })
+                .map_err(SlotWriteError::Eligibility)?;
+            let edges = checked
+                .rows
+                .selected(self.g, n)
+                .map_err(|e| format!("slot projection: {e:?}"))?;
+            for e in edges {
+                let stored = 2 * checked.targets.len() as u64
+                    + checked.stale.len() as u64
+                    + checked.rows.held();
+                let queued = visit.as_ref().map_or(pending, |v| v.len() as u64);
+                // Reserve the head check (including hits), Walk clock and
+                // single-relation target lookup. A stale edge can skip
+                // both latter operations. Reserve continuation space too.
+                charge(
+                    3,
+                    stored + queued + checked.eligibility.held() + u64::from(visit.is_some()),
+                )
+                .map_err(SlotWriteError::Eligibility)?;
+                let target = match checked.targets.entry(e.dst) {
+                    Entry::Occupied(entry) => *entry.get(),
+                    Entry::Vacant(entry) => *entry.insert(
+                        self.live_value(
+                            e.dst,
+                            Some(&mut checked.stale),
+                            &mut checked.eligibility,
+                            &mut |n, h| charge(n, h + stored + queued + 3),
+                        )?
+                        .map(|(node, _)| node),
+                    ),
+                };
+                if let (Some(out), Some(node)) = (&mut visit, target) {
+                    out.push(node);
                 }
-                Ok(())
-            };
+            }
+            Ok(())
+        };
         let mut values = Vec::new();
         for &s in starts {
-            heads(s, (cfg.rho > 0.).then_some(&mut values)).map_err(String::from)?;
-            for v in values.drain(..) {
-                heads(v, None).map_err(String::from)?;
+            heads(s, (cfg.rho > 0.).then_some(&mut values), 0)?;
+            for &v in &values {
+                heads(v, None, values.len() as u64)?;
             }
+            values.clear();
         }
         Ok(())
     }
@@ -532,13 +594,13 @@ impl<'a> SlotView<'a> {
 
     /// The slot read's walk: each hop follows a slot edge to its version and on to the value, scored by the
     /// version's revision. `through`: [`SlotView::through`]. Refused when versions exist without a revision type.
-    pub(crate) fn walk<'b>(
+    fn walk<'b>(
         &self,
         starts: &'b [NodeId],
         excluded: &'b [NodeId],
         cfg: &SlotConfig,
         types: &'b [qlm_wgraph::basics::TypeId; 2],
-        stale: &'b std::collections::BTreeSet<NodeId>,
+        checked: &'b CheckedHeads<'a>,
     ) -> qlm_wgraph::policies::Walk<'b> {
         use qlm_wgraph::policies::{Combine, EdgeScore, Relations, Walk};
         let [value_of, clock] = types;
@@ -547,7 +609,7 @@ impl<'a> SlotView<'a> {
             exclude: excluded,
             second: (cfg.rho > 0.).then(|| hop_weight(cfg.rho, 1)),
             combine: Combine::Max,
-            relations: Relations::NumberedExcept(SLOT_PREFIX, stale),
+            relations: Relations::Prepared(&checked.rows, &checked.stale),
             through: Some(Relations::Only(std::slice::from_ref(value_of))),
             scoring: EdgeScore::Recency {
                 decay: cfg.decay(),
@@ -573,12 +635,12 @@ impl<'a> SlotView<'a> {
         cfg.check()?;
         let mut excluded = vec![source];
         excluded.extend_from_slice(exclude);
-        let mut checked = CheckedHeads::default();
-        self.check_heads(&[source], cfg, &mut checked)?;
+        let mut checked = CheckedHeads::new(self.g);
+        self.check_heads(&[source], cfg, &mut checked, &mut |_, _| Ok(()))?;
         let Some(types) = self.version_types()? else {
             return Ok(Vec::new());
         };
-        self.walk(&[source], &excluded, cfg, &types, &checked.stale)
+        self.walk(&[source], &excluded, cfg, &types, &checked)
             .paths(self.g, budget)
             .map_err(|e| format!("slot address: {e:?}"))
     }
@@ -592,19 +654,20 @@ impl<'a> SlotView<'a> {
         exclude: &[u32],
         max_assignments: usize,
     ) -> Result<Vec<(u32, f64)>, String> {
-        self.offers(focus, cfg, exclude, max_assignments)
+        self.offers(focus, cfg, exclude, max_assignments, &mut |_, _| Ok(()))
             .map(project)
     }
 
-    /// The scope of a read of `focus` excluding `exclude` ([`support::read_scope`]): its identity assignments, at most
+    /// The scope of a read of `focus` excluding `exclude` ([`support::read_scope_charged`]): its identity assignments, at most
     /// `max_assignments`.
     pub(crate) fn read_scope(
         &self,
         focus: &[u32],
         exclude: &[u32],
         max_assignments: usize,
+        charge: &mut Visit<'_>,
     ) -> Result<support::ReadScope, SlotWriteError> {
-        support::read_scope(self.g, focus, exclude, max_assignments)
+        support::read_scope_charged(self.g, focus, exclude, max_assignments, charge)
     }
 
     /// Common address step for word prediction and settlement: the marginal over the read's identity assignments,
@@ -616,9 +679,10 @@ impl<'a> SlotView<'a> {
         cfg: &SlotConfig,
         exclude: &[u32],
         max_assignments: usize,
+        charge: &mut Visit<'_>,
     ) -> Result<Vec<Offer>, String> {
-        let scope = self.read_scope(focus, exclude, max_assignments)?;
-        let per = self.assignment_offers(&scope, cfg, None, |_, _, _| {})?;
+        let scope = self.read_scope(focus, exclude, max_assignments, charge)?;
+        let per = self.assignment_offers(&scope, cfg, None, charge, |_, _, _| {})?;
         Ok(marginal(&scope, per))
     }
 
@@ -630,23 +694,24 @@ impl<'a> SlotView<'a> {
         scope: &support::ReadScope,
         cfg: &SlotConfig,
         word: Option<u32>,
+        charge: &mut Visit<'_>,
         mut record: impl FnMut(&support::Assignment, &[Offer], Pins),
-    ) -> Result<Vec<Vec<Offer>>, String> {
+    ) -> Result<Vec<Vec<Offer>>, SlotWriteError> {
         let mut rows = Vec::with_capacity(scope.assignments.len());
         let mut failure = None;
-        let mut checked = CheckedHeads::default();
+        let mut checked = CheckedHeads::new(self.g);
         for a in &scope.assignments {
             if a.starts.is_empty() {
                 rows.push(vec![]);
                 continue;
             }
-            self.check_heads(&a.starts, cfg, &mut checked)?;
+            self.check_heads(&a.starts, cfg, &mut checked, charge)?;
             let Some(types) = self.version_types()? else {
                 rows.push(vec![]);
                 continue;
             };
             let excluded = scope.excluded(a);
-            let walk = self.walk(&a.starts, &excluded, cfg, &types, &checked.stale);
+            let walk = self.walk(&a.starts, &excluded, cfg, &types, &checked);
             let (ranked, pins) = walk
                 .scores_with(self.g, Pins::default(), |pins, path| {
                     if let Some(word) = word {
@@ -666,7 +731,7 @@ impl<'a> SlotView<'a> {
             rows.push(row);
         }
         match failure {
-            Some(e) => Err(format!("slot dependency paths: {e:?}")),
+            Some(e) => Err(format!("slot dependency paths: {e:?}").into()),
             None => Ok(rows),
         }
     }
