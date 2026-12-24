@@ -110,12 +110,46 @@ def references():
     return baseline
 
 
+def check_batch(eng, ids):
+    seq = list(ids[:6])
+    routes = eng.run(seq)["routes"]
+    valid = ("explicit", routes)
+    check(eng.run(seq, valid)["logits"].tobytes() == eng.run(seq)["logits"].tobytes(),
+          "supplied graph routes replay the full distribution")
+    for node in (-1, 0, 1):
+        supplied = list(routes)
+        supplied[2] = [(node, 0.75)]
+        row = eng.run(seq, ("explicit", supplied))
+        edited = seq[:2] + list(reversed(seq[2:]))
+        check(row["routes"][2] == supplied[2] and row["logits"][:3].tobytes()
+              == eng.run(edited, ("explicit", supplied))["logits"][:3].tobytes(),
+              f"visible slot {node} is independent of the suffix")
+    for node, weight in [(2, 1.0), (4, 0.0), (-2, 0.1), (0, float("nan")), (0, -0.5)]:
+        bad = list(routes)
+        bad[2] = [(node, weight)]
+        policy = ("explicit", bad)
+        raises(lambda: eng.run(seq, policy), "invalid supplied slot")
+        raises(lambda: eng.replay(seq, [("route", 2, bad[2])]), "invalid route edit")
+        for f in (eng.role_inputs, eng.role_features):
+            raises(lambda: f(seq, policy), "invalid role route")
+        for f in (eng.states, eng.evaluate, eng.slot_sweep):
+            raises(lambda: f([seq, seq], [valid, policy]), "invalid second sentence")
+    replace = ("route", 2, [(0, 0.25)])
+    edit = ("weight", 2, 0, 0.5)
+    combined = eng.replay(seq, [replace, edit])
+    direct = eng.replay(seq, [("route", 2, [(0, 0.5)])])
+    check(combined["logp"].tobytes() == direct["logp"].tobytes(), "edit the replacement slot")
+    raises(lambda: eng.replay(seq, [replace, ("route", 2, []), edit]), "removed slot")
+    raises(lambda: eng.run(seq, ("explicit", routes[:-1])), "a missing supplied row")
+
+
 def main():
     reference = references()
     for name in ("bc", "fr"):
         m = qlm.load(name, offline=True)
         eng = m.engine
         ids = [i for i in m.encode("the dog wanted to play with the cat , so the dog ran to the park .")]
+        check_batch(eng, ids)
         expected_trace, expected_generation = reference[name]
         g = trace(eng, ids, read_path="graph", max_tokens=len(ids))
         rows, history = g

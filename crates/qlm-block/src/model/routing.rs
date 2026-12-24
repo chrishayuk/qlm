@@ -75,6 +75,9 @@ impl Model {
     /// The route at one position (it depends only on `seq[..t]`). `Explicit` policies hold
     /// their routes; use [`Model::routes`] for them.
     pub fn route_at(&self, seq: &[usize], t: usize, policy: &Policy) -> Route {
+        if let Policy::Explicit(rows) = policy {
+            crate::route::validate_route(t, &rows[t]).expect("invalid explicit route");
+        }
         if !self.arm.attention {
             return Vec::new();
         }
@@ -95,11 +98,12 @@ impl Model {
 
     /// Address and route every position under a policy.
     pub fn routes(&self, seq: &[usize], policy: &Policy) -> Vec<Route> {
-        if let Policy::Explicit(r) = policy {
-            assert_eq!(r.len(), seq.len(), "one route per position");
-        }
-        (0..seq.len())
-            .map(|t| self.route_at(seq, t, policy))
-            .collect()
+        let mut rows = Vec::with_capacity(seq.len());
+        self.walk_prefix(seq, seq.len(), policy, false, |_, _, route| {
+            rows.push(route.clone());
+            Ok(None)
+        })
+        .expect("invalid sentence or policy");
+        rows
     }
 }

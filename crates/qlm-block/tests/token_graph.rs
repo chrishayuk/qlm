@@ -687,3 +687,40 @@ fn sentence_constructor_binds_graph_and_preserves_state_at_the_exact_limit() {
         assert_eq!(s.into_token_graph().unwrap().sentence_tokens(), tokens);
     }
 }
+
+#[test]
+fn batch_modes_keep_prefix_causality_and_match_the_frozen_array_reader() {
+    let mut cases = models();
+    cases.push(("context".into(), context_model()));
+    for (name, m) in cases {
+        for seq in sentences(m.v) {
+            for policy in [Policy::Threshold, matched(&m)] {
+                let mut oracle = Session::on_path(&m, policy.clone(), ReadPath::Array).unwrap();
+                let tr = m.try_run(&seq, &policy).unwrap();
+                for (t, &tok) in seq.iter().enumerate() {
+                    let (z, r) = oracle.next_logits();
+                    assert_eq!(
+                        bits(&z),
+                        bits(&tr.z[t * m.v1()..(t + 1) * m.v1()]),
+                        "{name} {t}"
+                    );
+                    assert_eq!(r, tr.routes[t]);
+                    assert_eq!(oracle.push(tok).to_bits(), tr.logp[t].to_bits());
+                }
+                let supplied = Policy::Explicit(tr.routes.clone());
+                for mode in [Mode::Fast, Mode::Inspect, Mode::Full] {
+                    let cold = m.try_execute(&seq, &supplied, mode).unwrap();
+                    assert_eq!(bits(&cold.logp), bits(&tr.logp));
+                }
+                let mut edited = seq.clone();
+                edited[3] = (edited[3] + 1) % m.v;
+                let rerun = m.try_run(&edited, &supplied).unwrap();
+                assert_eq!(bits(&tr.z[..4 * m.v1()]), bits(&rerun.z[..4 * m.v1()]));
+                assert_eq!(
+                    bits(&tr.logp),
+                    bits(&m.try_run(&seq, &policy).unwrap().logp)
+                );
+            }
+        }
+    }
+}

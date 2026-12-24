@@ -101,43 +101,32 @@ impl Model {
     /// the filters read `seq[t - 1]` before position t, from a sentence start, and attended
     /// blocks read the position's route under `policy`. Empty rows without role blocks.
     pub fn role_features(&self, seq: &[usize], n: usize, policy: &Policy) -> Vec<Vec<f64>> {
-        let mut fs = self.role_filters();
-        (0..n)
-            .map(|t| {
-                if t > 0 {
-                    self.advance_roles(&mut fs, seq[t - 1]);
-                }
-                let route = if self.roles_read_route() {
-                    self.route_at(seq, t, policy)
-                } else {
-                    Route::new()
-                };
-                self.role_columns(&fs, seq, t, &route)
-            })
-            .collect()
+        let mut out = Vec::with_capacity(n);
+        self.walk_prefix(seq, n, policy, false, |t, s, r| {
+            out.push(self.role_columns(&s.filters(), &s.tokens(), t, r));
+            Ok(None)
+        })
+        .expect("invalid role feature request");
+        out
     }
 
     /// The role blocks' inputs u (before projection) at positions 0..n of `seq`: per position,
     /// one K-vector per block, computed exactly as [`Model::role_features`] computes them.
     pub fn role_inputs(&self, seq: &[usize], n: usize, policy: &Policy) -> Vec<Vec<Vec<f64>>> {
-        let mut fs = self.role_filters();
-        (0..n)
-            .map(|t| {
-                if t > 0 {
-                    self.advance_roles(&mut fs, seq[t - 1]);
-                }
-                let route = if self.roles_read_route() {
-                    self.route_at(seq, t, policy)
-                } else {
-                    Route::new()
-                };
+        let mut out = Vec::with_capacity(n);
+        self.walk_prefix(seq, n, policy, false, |t, s, r| {
+            let tokens = s.tokens();
+            out.push(
                 self.roles
                     .iter()
-                    .zip(&fs)
-                    .map(|(r, f)| r.input(f, seq, t, self.start(), &route))
-                    .collect()
-            })
-            .collect()
+                    .zip(s.filters().iter())
+                    .map(|(role, f)| role.input(f, &tokens, t, self.start(), r))
+                    .collect(),
+            );
+            Ok(None)
+        })
+        .expect("invalid role input request");
+        out
     }
 
     /// The role filters at a sentence start, one per block.
@@ -309,17 +298,6 @@ impl Model {
     /// `first`, read only then) is added to the read columns, then the interaction block (if any) adds its
     /// output to its columns. Shared by every execution mode and by sessions. Read plans and
     /// first-pass states hold the state before both.
-    pub(crate) fn finish_state(
-        &self,
-        x: &mut [f64],
-        first: &[f64],
-        story: Option<&crate::story::StoryContext>,
-    ) {
-        self.finish_recorded(x, first, story, None);
-    }
-
-    /// [`Model::finish_state`], the story read and the state before the interaction block also
-    /// recorded in `parts` ([`crate::read_parts`]); the state is the same.
     pub(crate) fn finish_recorded(
         &self,
         x: &mut [f64],
@@ -356,30 +334,6 @@ impl Model {
         }
     }
 
-    /// A position's first-pass state after [`Model::position`] has run for it: kept in `first`
-    /// by second-pass models, otherwise formed from the position's read `rt` and state row `x`
-    /// (models with a story read have no memory stage, so the role columns follow the read).
-    pub(crate) fn first_pass_at(
-        &self,
-        seq: &[usize],
-        t: usize,
-        route: &Route,
-        rt: &[f64],
-        x: &[f64],
-        first: &[Vec<f64>],
-    ) -> Vec<f64> {
-        self.first_pass_at_from(
-            crate::token_graph::Reads::Array,
-            seq,
-            t,
-            route,
-            rt,
-            x,
-            first,
-        )
-    }
-
-    /// [`Model::first_pass_at`] with its reads taken from `reads`.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn first_pass_at_from<F: crate::heads::FirstPassRows + ?Sized>(
         &self,

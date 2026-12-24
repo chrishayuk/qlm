@@ -5,7 +5,7 @@
 //!
 //! ```text
 //!  represent      address          route           read            transform        decode
-//!  embed.rs   ->  address.rs   ->  route.rs   ->   read.rs    ->   memory.rs   ->   readout/
+//!  embed.rs   ->  address.rs   ->  route.rs   -> token_graph/read.rs ->   memory.rs   ->   readout/
 //!  Embeddings     Addressing       Slot/Route      r = Σ w e(j)     Memory           Readout
 //!  e(cur)         + Relevance      Policy                          f([e_cur; r])    softmax(x W)
 //!
@@ -118,7 +118,8 @@ pub mod model_library;
 pub mod occurrence;
 pub mod provenance;
 pub mod quantity;
-pub mod read;
+#[cfg(feature = "reconstruct-fault")]
+mod read;
 pub mod read_parts;
 pub mod readout;
 pub mod role;

@@ -3,12 +3,57 @@
 use super::Model;
 use crate::memory::Memory;
 use crate::provenance::{Counterfactual, Intervention, Provenance, Stage};
-use crate::read;
 use crate::readout::Readout;
 use crate::route::Route;
+use crate::token_graph::{Table, TokenGraph};
+
+impl Intervention {
+    /// Check route edits independently of a run, before scoring a base for replay.
+    pub fn validate_route(&self, len: usize) -> Result<(), String> {
+        match self {
+            Self::SetRoute { pos, route } if *pos < len => {
+                crate::route::validate_route(*pos, route)
+            }
+            Self::SetSlotWeight { pos, weight, .. }
+                if *pos < len && weight.is_finite() && *weight >= 0.0 =>
+            {
+                Ok(())
+            }
+            Self::ReplaceSlot { pos, node, .. } if *pos < len && *node < pos.saturating_sub(1) => {
+                Ok(())
+            }
+            Self::SetRoute { .. } | Self::SetSlotWeight { .. } | Self::ReplaceSlot { .. } => {
+                Err("invalid route edit position, weight or earlier node".into())
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl Provenance {
+    /// Check each slot against the route in force at that edit, including
+    /// rows shortened or extended by earlier SetRoute interventions.
+    pub fn validate_route_edits(&self, edits: &[Intervention]) -> Result<(), String> {
+        let mut counts: Vec<_> = self.routes.iter().map(Vec::len).collect();
+        for edit in edits {
+            edit.validate_route(counts.len())?;
+            match edit {
+                Intervention::SetRoute { pos, route } => counts[*pos] = route.len(),
+                Intervention::ReplaceSlot { pos, slot, .. }
+                | Intervention::SetSlotWeight { pos, slot, .. }
+                    if *slot >= counts[*pos] =>
+                {
+                    return Err(format!("no slot {slot} at position {pos}"))
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+}
 
 impl Model {
-    /// earlier node not occupying another slot (the current occupant included), at the slot's
+    /// Try each earlier node not occupying another slot (the current occupant included), at the slot's
     /// weight. Returns (nodes, log-probabilities). Recomputes read, transform, decode at t.
     pub fn slot_alternatives(
         &self,
@@ -35,17 +80,27 @@ impl Model {
         let nodes: Vec<usize> = (0..t.saturating_sub(1))
             .filter(|j| !others.contains(j))
             .collect();
+        let mut tg = TokenGraph::new(self, t).expect("prefix budget");
+        tg.extend_prefix(self, &tr.seq[..t])
+            .expect("recorded prefix");
+        let g = tg.graph_ref();
+        // Resolve the ordered witnesses once for the whole sweep.
+        let order = g.sentence_order(tg.sentence()).expect("recorded prefix");
+        let occupant = tg.node_at(&g, occ.node).expect("visible slot");
+        let rows = g.dense_rows(tg.value()).expect("value rows");
         let reads: Vec<Vec<f64>> = nodes
             .iter()
             .map(|&j| {
-                read::substitute(
-                    self.value_table(),
-                    &tr.seq,
-                    &tr.r[t],
-                    occ.weight,
-                    occ.node,
-                    j,
-                )
+                let mut out = tr.r[t].clone();
+                if j != occ.node {
+                    for (node, w) in [(order[j], occ.weight), (occupant, -occ.weight)] {
+                        let v = rows.row(rows.row_of(node).expect("value of token"));
+                        for (o, x) in out.iter_mut().zip(v) {
+                            *o += w * x;
+                        }
+                    }
+                }
+                out
             })
             .collect();
         let routes: Vec<Route> = nodes
@@ -112,6 +167,7 @@ impl Model {
             "intervention needs a Full-mode provenance (with logits)"
         );
         let l = tr.seq.len();
+        tr.validate_route_edits(ivs).expect("invalid intervention");
         let mut routes = tr.routes.clone();
         let mut from: Vec<Option<Stage>> = vec![None; l];
         let mut mem = None::<Memory>;
@@ -122,10 +178,6 @@ impl Model {
         for iv in ivs {
             match iv {
                 Intervention::ReplaceSlot { pos, slot, node } => {
-                    assert!(
-                        *node + 1 < (*pos).max(1),
-                        "node {node} is not earlier than the current node at {pos}"
-                    );
                     routes[*pos][*slot].node = *node;
                     mark(&mut from, *pos, Stage::Read);
                 }
@@ -171,13 +223,24 @@ impl Model {
             recomputed: [0; 5],
             positions: Vec::new(),
         };
+        let mut prefix = from
+            .iter()
+            .rposition(|s| s.is_some_and(|stage| stage <= Stage::Read))
+            .map(|t| TokenGraph::new(self, t).expect("recorded prefix budget"));
         for t in 0..l {
             let Some(s) = from[t] else { continue };
             out.positions.push(t);
             let ce = &tr.x[t * self.width()..t * self.width() + self.d()];
             let rt = if s <= Stage::Read {
                 out.recomputed[Stage::Read as usize] += 1;
-                read::read(self.value_table(), &tr.seq, &routes[t])
+                {
+                    let tg = prefix.as_mut().expect("changed read");
+                    tg.extend_prefix(self, &tr.seq[..t])
+                        .expect("recorded prefix");
+                    let g = tg.graph_ref();
+                    tg.read(&g, Table::Values, &routes[t])
+                        .expect("checked route")
+                }
             } else {
                 tr.r[t].clone()
             };

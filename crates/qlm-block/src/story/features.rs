@@ -63,7 +63,8 @@ pub fn story_features(
                 reads,
             })
         };
-        m.states_in_story(seq, policy, ctx.as_ref(), Some(&mut each));
+        m.states_in_story(seq, policy, ctx.as_ref(), &mut each)
+            .map_err(StoryError::Graph)?;
         for &t in seq {
             st.push(t)?;
         }

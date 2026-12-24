@@ -65,38 +65,55 @@ pub(crate) fn parse_policy(p: Option<&Bound<'_, PyAny>>, q1: usize) -> PyResult<
             }))
         }
         "explicit" => {
-            let r: Vec<Vec<(usize, f64)>> = t.get_item(1)?.extract()?;
+            let rows: Vec<Vec<(i128, f64)>> = t.get_item(1)?.extract()?;
             Ok(b::Policy::Explicit(
-                r.into_iter()
-                    .map(|x| {
-                        x.into_iter()
-                            .map(|(node, weight)| b::Slot { node, weight })
-                            .collect()
-                    })
-                    .collect(),
+                rows.into_iter().map(route).collect::<PyResult<_>>()?,
             ))
         }
         x => Err(PyValueError::new_err(format!("unknown policy {x:?}"))),
     }
 }
 
+// BlockModel.run reports START as -1. Round trip it without casting
+// arbitrary negative indices to unsigned positions.
+fn route(slots: Vec<(i128, f64)>) -> PyResult<b::Route> {
+    slots
+        .into_iter()
+        .map(|(id, weight)| {
+            let node = if id == -1 {
+                b::START_NODE
+            } else {
+                usize::try_from(id).map_err(|_| PyValueError::new_err("invalid route index"))?
+            };
+            Ok(b::Slot { node, weight })
+        })
+        .collect()
+}
+
 /// One policy for every sequence, or a list with one per sequence.
 pub(crate) fn parse_policies(
     p: Option<&Bound<'_, PyAny>>,
     q1: usize,
-    n: usize,
+    seqs: &[Vec<usize>],
 ) -> PyResult<Vec<b::Policy>> {
-    if let Some(l) = p.and_then(|p| p.cast::<PyList>().ok()) {
+    let n = seqs.len();
+    let policies = if let Some(l) = p.and_then(|p| p.cast::<PyList>().ok()) {
         if l.len() != n {
             return Err(PyValueError::new_err(format!(
                 "{} policies for {n} sequences",
                 l.len()
             )));
         }
-        return l.iter().map(|x| parse_policy(Some(&x), q1)).collect();
+        l.iter()
+            .map(|x| parse_policy(Some(&x), q1))
+            .collect::<PyResult<Vec<_>>>()?
+    } else {
+        vec![parse_policy(p, q1)?; n]
+    };
+    for (policy, seq) in policies.iter().zip(seqs) {
+        policy.validate_positions(seq.len()).map_err(err)?;
     }
-    let one = parse_policy(p, q1)?;
-    Ok(vec![one; n])
+    Ok(policies)
 }
 
 pub(crate) fn parse_iv(o: &Bound<'_, PyAny>) -> PyResult<b::Intervention> {
@@ -108,8 +125,7 @@ pub(crate) fn parse_iv(o: &Bound<'_, PyAny>) -> PyResult<b::Intervention> {
         "slot" => b::Intervention::ReplaceSlot { pos: t.get_item(1)?.extract()?, slot: t.get_item(2)?.extract()?, node: t.get_item(3)?.extract()? },
         "weight" => b::Intervention::SetSlotWeight { pos: t.get_item(1)?.extract()?, slot: t.get_item(2)?.extract()?, weight: t.get_item(3)?.extract()? },
         "route" => {
-            let r: Vec<(usize, f64)> = t.get_item(2)?.extract()?;
-            b::Intervention::SetRoute { pos: t.get_item(1)?.extract()?, route: r.into_iter().map(|(node, weight)| b::Slot { node, weight }).collect() }
+            b::Intervention::SetRoute { pos: t.get_item(1)?.extract()?, route: route(t.get_item(2)?.extract()?)? }
         }
         "memory_value" => b::Intervention::MemoryValue { key: t.get_item(1)?.extract()?, value: t.get_item(2)?.extract()? },
         "memory_key" => b::Intervention::MemoryKey { key: t.get_item(1)?.extract()?, value: t.get_item(2)?.extract()? },

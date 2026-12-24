@@ -352,21 +352,15 @@ impl Model {
         let per: Vec<Vec<f64>> = seqs
             .par_iter()
             .map(|seq| {
-                let mut fs = self.role_filters();
-                let (mut first, mut x) = (Vec::new(), Vec::new());
                 let mut out = Vec::with_capacity(seq.len() * self.first_pass_width());
-                for t in 0..seq.len() {
-                    if t > 0 {
-                        self.advance_roles(&mut fs, seq[t - 1]);
-                    }
-                    let route = self.route_at(seq, t, &Policy::Threshold);
-                    x.clear();
-                    let (rt, _, _) = self.position(seq, t, &route, &fs, &mut first, &mut x);
-                    out.extend(self.first_pass_at(seq, t, &route, &rt, &x, &first));
-                }
-                out
+                self.walk_prefix(seq, seq.len(), &Policy::Threshold, true, |_, s, route| {
+                    let p = s.position(route, true, None);
+                    out.extend_from_slice(&p.first);
+                    Ok(Some(p.first))
+                })?;
+                Ok(out)
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
         Ok(per.concat())
     }
 }

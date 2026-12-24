@@ -134,29 +134,25 @@ impl ReadGraph {
                 (r.to_vec(), k)
             }
         };
-        let vt = m.value_table();
+        for seq in seqs {
+            policy.validate_positions(seq.len())?;
+        }
         let mut fixed_read = Vec::new();
         let (mut fwd_ptr, mut fwd_tok, mut fwd_val, mut y, mut cur) =
             (vec![0], Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for s in seqs {
-            let routes = m.routes(s, policy);
-            for t in 0..s.len() {
+            m.walk_prefix(s, s.len(), policy, false, |t, session, route| {
                 let mut acc: Vec<(u32, f64)> = Vec::new();
                 if fixed {
-                    let mut r = vec![0.0; d];
-                    for sl in &routes[t] {
-                        for (o, v) in r.iter_mut().zip(vt.row(crate::route::node_token(
-                            s,
-                            sl.node,
-                            m.start(),
-                        ))) {
-                            *o += sl.weight * v;
-                        }
-                    }
-                    fixed_read.extend(r);
+                    let tg = session.token_graph().expect("batch graph");
+                    fixed_read.extend(
+                        tg.read(&tg.graph_ref(), crate::token_graph::Table::Values, route)
+                            .map_err(|e| format!("fixed value: {e:?}"))?,
+                    );
                 }
-                for sl in &routes[t] {
-                    let tok = map[crate::route::node_token(s, sl.node, m.start())] as u32;
+                let prefix = session.tokens();
+                for sl in route {
+                    let tok = map[crate::route::node_token(&prefix, sl.node, m.start())] as u32;
                     match acc.iter_mut().find(|(k, _)| *k == tok) {
                         Some(e) => e.1 += sl.weight,
                         None => acc.push((tok, sl.weight)),
@@ -169,8 +165,9 @@ impl ReadGraph {
                 }
                 fwd_ptr.push(fwd_tok.len());
                 y.push(s[t] as u32);
-                cur.push(if t == 0 { m.start() } else { s[t - 1] } as u32);
-            }
+                cur.push(prefix.last().copied().unwrap_or_else(|| m.start()) as u32);
+                Ok(None)
+            })?;
         }
         let n = y.len();
         // reverse index (counting sort by token; positions stay in increasing order)

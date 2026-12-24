@@ -17,32 +17,7 @@ use rayon::prelude::*;
 const DECODE_CHUNK: usize = 64;
 
 impl Model {
-    /// One position's computation, the single code path shared by every execution mode and by
-    /// incremental sessions: read, transform, and the state row x_t (appended to `x`).
-    /// It reads only `seq[..t]` (the current node is `seq[t - 1]`, or START at t = 0); `roles`
-    /// holds the role blocks' filters advanced over the same prefix (empty without role
-    /// blocks). The role columns are formed here, from the filters and the route the read
-    /// uses (the attended block reads through it).
-    ///
-    /// `first` holds the first-pass states of positions 0..t ([`crate::heads`]); for a model
-    /// with further heads or a contextual value this position's is appended to it, otherwise
-    /// it is left untouched (and may stay empty).
-    pub(crate) fn position(
-        &self,
-        seq: &[usize],
-        t: usize,
-        route: &Route,
-        roles: &[RoleFilter],
-        first: &mut Vec<Vec<f64>>,
-        x: &mut Vec<f64>,
-    ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
-        self.position_from(Reads::Array, seq, t, route, roles, first, x, None)
-    }
-
-    /// [`Model::position`] with its reads (and further heads' routes) taken from `reads`: the
-    /// token array, or the rows and nodes of a session's token graph ([`crate::token_graph`]),
-    /// which must hold `seq`'s current sentence. Both give the same state bit for bit. Given
-    /// `parts`, each read is also recorded there ([`crate::read_parts`]); the state is the same.
+    /// The position read shared by batch, generation and graph inspection.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn position_from<F: FirstPassStore + ?Sized>(
         &self,
@@ -146,12 +121,18 @@ impl Model {
     }
 
     /// Execute a sentence in a mode. Every mode computes identical predictions.
+    ///
+    /// # Panics
+    /// Invalid input or graph refusal. Use [`Model::try_execute`] for checked execution.
     pub fn execute(&self, seq: &[usize], policy: &Policy, mode: Mode) -> Execution {
         self.execute_in_story(seq, policy, mode, None)
     }
 
     /// As [`Model::execute`], for a sentence inside a story: `story` holds the story read's
     /// candidates ([`Model::story_context`]; `None` is a sentence on its own).
+    ///
+    /// # Panics
+    /// Invalid input or graph refusal. Use [`Model::try_execute_in_story`] for checked execution.
     pub fn execute_in_story(
         &self,
         seq: &[usize],
@@ -159,59 +140,74 @@ impl Model {
         mode: Mode,
         story: Option<&StoryContext>,
     ) -> Execution {
-        if mode == Mode::Fast {
-            let x = self.states_in_story(seq, policy, story, None);
-            let (logp, _, _) = self.decode_logp(&x, seq, false);
-            return Execution {
-                logp,
-                provenance: None,
-            };
-        }
-        let tr = self.provenance(seq, policy, mode == Mode::Full, story);
-        Execution {
-            logp: tr.logp.clone(),
-            provenance: Some(tr),
-        }
+        self.try_execute_in_story(seq, policy, mode, story)
+            .expect("invalid batch execution")
     }
 
-    /// The finished states of a sentence's positions (positions x D), nothing decoded: the state
-    /// before each token of `seq`, which need not end in END (a prefix's states are the same).
-    /// With `each`, every position's reads are recorded and handed over with its finished state.
+    /// Check untrusted routes before scoring or returning any rows.
+    pub fn try_execute(
+        &self,
+        seq: &[usize],
+        policy: &Policy,
+        mode: Mode,
+    ) -> Result<Execution, String> {
+        self.try_execute_in_story(seq, policy, mode, None)
+    }
+
+    /// Checked sentence execution with an optional story context.
+    pub fn try_execute_in_story(
+        &self,
+        seq: &[usize],
+        policy: &Policy,
+        mode: Mode,
+        story: Option<&StoryContext>,
+    ) -> Result<Execution, String> {
+        let mut routes = Vec::new();
+        let mut r = Vec::new();
+        let mut f = Vec::new();
+        let mut act = Vec::new();
+        let mut x = Vec::with_capacity(seq.len() * self.width());
+        self.walk_prefix(seq, seq.len(), policy, false, |_, s, route| {
+            let p = s.finished_position(route, story, self.second_pass(), None);
+            x.extend(p.x);
+            if mode != Mode::Fast {
+                routes.push(route.clone());
+                r.push(p.read);
+                f.push(p.output);
+                act.push(p.activation);
+            }
+            Ok(Some(p.first))
+        })?;
+        let (logp, lse, z) = self.decode_logp(&x, seq, mode == Mode::Full);
+        let provenance = (mode != Mode::Fast).then(|| Provenance {
+            seq: seq.to_vec(),
+            cur: self.cur(seq),
+            routes,
+            r,
+            act,
+            f,
+            x,
+            z,
+            lse,
+            logp: logp.clone(),
+        });
+        Ok(Execution { logp, provenance })
+    }
+
+    /// Stream the same positions with their constituent reads, without decoding.
     pub(crate) fn states_in_story(
         &self,
         seq: &[usize],
         policy: &Policy,
         story: Option<&StoryContext>,
-        mut each: Option<&mut dyn FnMut(usize, &[f64], &ReadParts)>,
-    ) -> Vec<f64> {
-        let w = self.width();
-        let mut x = Vec::with_capacity(seq.len() * w);
-        let mut fs = self.role_filters();
-        let mut first = Vec::new();
-        for t in 0..seq.len() {
-            if t > 0 {
-                self.advance_roles(&mut fs, seq[t - 1]);
-            }
-            let route = self.route_at(seq, t, policy);
-            let mut parts = each.as_ref().map(|_| ReadParts::default());
-            let (rt, _, _) = self.position_from(
-                Reads::Array,
-                seq,
-                t,
-                &route,
-                &fs,
-                &mut first,
-                &mut x,
-                parts.as_mut(),
-            );
-            let row = &mut x[t * w..];
-            let s1 = self.first_pass_of(seq, t, &route, &rt, row, &first, story);
-            self.finish_recorded(row, &s1, story, parts.as_mut());
-            if let (Some(f), Some(p)) = (each.as_mut(), &parts) {
-                f(t, row, p);
-            }
-        }
-        x
+        each: &mut dyn FnMut(usize, &[f64], &ReadParts),
+    ) -> Result<(), String> {
+        self.walk_prefix(seq, seq.len(), policy, false, |t, s, route| {
+            let mut parts = ReadParts::default();
+            let p = s.finished_position(route, story, self.second_pass(), Some(&mut parts));
+            each(t, &p.x, &parts);
+            Ok(Some(p.first))
+        })
     }
 
     pub(super) fn transform(
@@ -247,100 +243,67 @@ impl Model {
         x
     }
 
+    /// Full provenance with recoverable route and graph errors.
+    pub fn try_run(&self, seq: &[usize], policy: &Policy) -> Result<Provenance, String> {
+        Ok(self
+            .try_execute(seq, policy, Mode::Full)?
+            .provenance
+            .expect("Full mode records provenance"))
+    }
+
     /// Run a sentence (token ids, END last), recording every stage (the `Full` mode).
+    ///
+    /// # Panics
+    /// Invalid input or graph refusal. Use [`Model::try_run`] for checked execution.
     pub fn run(&self, seq: &[usize], policy: &Policy) -> Provenance {
-        self.provenance(seq, policy, true, None)
+        self.try_run(seq, policy)
+            .expect("invalid sentence or policy")
     }
 
     /// As [`Model::run`], for a sentence inside a story (`story`: the story read's candidates).
     /// The recorded states `x` are the finished ones (what the readout decodes); the recorded
     /// reads `r` are the sentence's own.
+    ///
+    /// # Panics
+    /// Invalid input or graph refusal. Use [`Model::try_execute_in_story`] for checked execution.
     pub fn run_in_story(
         &self,
         seq: &[usize],
         policy: &Policy,
         story: Option<&StoryContext>,
     ) -> Provenance {
-        self.provenance(seq, policy, true, story)
-    }
-
-    /// The first-pass state `finish_state` needs, only when there is a story read to make.
-    #[allow(clippy::too_many_arguments)]
-    fn first_pass_of(
-        &self,
-        seq: &[usize],
-        t: usize,
-        route: &Route,
-        rt: &[f64],
-        row: &[f64],
-        first: &[Vec<f64>],
-        story: Option<&StoryContext>,
-    ) -> Vec<f64> {
-        if story.is_some() && self.story_read.is_some() {
-            self.first_pass_at(seq, t, route, rt, row, first)
-        } else {
-            Vec::new()
-        }
-    }
-
-    /// The provenance of a sentence. With `logits` false (the `Inspect` mode) the per-position
-    /// logits are not kept, so interventions cannot be applied to it.
-    pub(super) fn provenance(
-        &self,
-        seq: &[usize],
-        policy: &Policy,
-        logits: bool,
-        story: Option<&StoryContext>,
-    ) -> Provenance {
-        let l = seq.len();
-        let cur = self.cur(seq);
-        let routes = self.routes(seq, policy);
-        let (mut r, mut f, mut act) = (
-            Vec::with_capacity(l),
-            Vec::with_capacity(l),
-            Vec::with_capacity(l),
-        );
-        let mut x = Vec::with_capacity(l * self.width());
-        let mut fs = self.role_filters();
-        let mut first = Vec::new();
-        for t in 0..l {
-            if t > 0 {
-                self.advance_roles(&mut fs, seq[t - 1]);
-            }
-            let (rt, a, ft) = self.position(seq, t, &routes[t], &fs, &mut first, &mut x);
-            let row = &mut x[t * self.width()..];
-            let s1 = self.first_pass_of(seq, t, &routes[t], &rt, row, &first, story);
-            self.finish_state(row, &s1, story);
-            r.push(rt);
-            f.push(ft);
-            act.push(a);
-        }
-        let (logp, lse, z) = self.decode_logp(&x, seq, logits);
-        Provenance {
-            seq: seq.to_vec(),
-            cur,
-            routes,
-            r,
-            act,
-            f,
-            x,
-            z,
-            lse,
-            logp,
-        }
+        self.execute_in_story(seq, policy, Mode::Full, story)
+            .provenance
+            .expect("Full mode records provenance")
     }
 
     /// Summed statistics over sentences (parallel; summed in sentence order: deterministic).
+    ///
+    /// # Panics
+    /// Invalid input or graph refusal. Use [`Model::try_evaluate`] for checked execution.
     pub fn evaluate(&self, seqs: &[Vec<usize>], policy: &Policy) -> Eval {
-        let per: Vec<Eval> = seqs
+        self.try_evaluate(seqs, policy).expect("invalid evaluation")
+    }
+
+    /// Validate the complete batch before dispatching any sentence.
+    pub fn try_evaluate(&self, seqs: &[Vec<usize>], policy: &Policy) -> Result<Eval, String> {
+        for s in seqs {
+            policy.validate_positions(s.len())?;
+            if s.iter().any(|&tok| tok > self.v) {
+                return Err("token out of range".into());
+            }
+        }
+        let per = seqs
             .par_iter()
             .map(|s| {
-                // routes are needed for the route statistics; logits are not kept
-                Eval::of(&self.provenance(s, policy, false, None))
+                let result = self.try_execute(s, policy, Mode::Inspect)?;
+                Ok(Eval::of(
+                    &result.provenance.expect("Inspect records provenance"),
+                ))
             })
-            .collect();
+            .collect::<Result<Vec<_>, String>>()?;
         let mut e = Eval::default();
         per.iter().for_each(|p| e.add(p));
-        e
+        Ok(e)
     }
 }

@@ -138,6 +138,15 @@ impl Model {
     /// addressed on the graph ([`BlockAttention`]) instead of the token array. Equal to it bit
     /// for bit. Refused: an `Explicit` policy (a session never holds one) or a malformed graph.
     pub fn route_on_graph(&self, tg: &TokenGraph, policy: &Policy) -> Result<Route, StateError> {
+        self.route_recorded(tg, policy, None)
+    }
+
+    pub(crate) fn route_recorded(
+        &self,
+        tg: &TokenGraph,
+        policy: &Policy,
+        mut record: Option<&mut Vec<(usize, f64)>>,
+    ) -> Result<Route, StateError> {
         if !self.arm.attention {
             return Ok(Vec::new());
         }
@@ -145,10 +154,13 @@ impl Model {
         let g = g.borrow();
         let from = tg.query_in(&g)?;
         let at = self.graph_attention(tg, &self.relevance, self.attention.candidates);
-        let fitted = || -> Result<Route, StateError> {
+        let mut fitted = || -> Result<Route, StateError> {
             let cand = at.scored(&g, from)?;
             let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
             let pos = tg.positions_of(&g, cand.iter().map(|c| c.0));
+            if let Some(out) = record.as_deref_mut() {
+                out.extend(pos.iter().copied().zip(scores.iter().copied()));
+            }
             Ok(slots(self.attention.weigh(&scores), |i| pos[i]))
         };
         match policy {

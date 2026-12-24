@@ -451,7 +451,7 @@ impl PyBlockModel {
         for s in &seqs {
             check_seq(&self.inner, s)?;
         }
-        let pols = parse_policies(policy, self.inner.address.q1, seqs.len())?;
+        let pols = parse_policies(policy, self.inner.address.q1, &seqs)?;
         let m = &self.inner;
         let dd = m.width();
         let xs: Vec<Vec<f64>> = py.detach(|| {
@@ -490,6 +490,7 @@ impl PyBlockModel {
     ) -> PyResult<Bound<'py, PyList>> {
         check_seq(&self.inner, &seq)?;
         let pol = parse_policy(policy, self.inner.address.q1)?;
+        pol.validate_positions(seq.len()).map_err(err)?;
         crate::state::role_inputs(py, &self.inner, &seq, &pol)
     }
 
@@ -504,6 +505,7 @@ impl PyBlockModel {
     ) -> PyResult<Bound<'py, PyArray2<f64>>> {
         check_seq(&self.inner, &seq)?;
         let pol = parse_policy(policy, self.inner.address.q1)?;
+        pol.validate_positions(seq.len()).map_err(err)?;
         crate::state::role_features(py, &self.inner, &seq, &pol)
     }
 
@@ -656,7 +658,7 @@ impl PyBlockModel {
     ) -> PyResult<Bound<'py, PyDict>> {
         check_seq(&self.inner, &seq)?;
         let pol = parse_policy(policy, self.inner.address.q1)?;
-        let tr = py.detach(|| self.inner.run(&seq, &pol));
+        let tr = py.detach(|| self.inner.try_run(&seq, &pol)).map_err(err)?;
         let l = seq.len();
         let o = PyDict::new(py);
         let routes = PyList::empty(py);
@@ -720,7 +722,7 @@ impl PyBlockModel {
         for s in &seqs {
             check_seq(&self.inner, s)?;
         }
-        let pols = parse_policies(policy, self.inner.address.q1, seqs.len())?;
+        let pols = parse_policies(policy, self.inner.address.q1, &seqs)?;
         let m = &self.inner;
         let e = py.detach(|| {
             let per: Vec<b::Eval> = seqs
@@ -757,7 +759,7 @@ impl PyBlockModel {
         for s in &seqs {
             check_seq(&self.inner, s)?;
         }
-        let pols = parse_policies(policy, self.inner.address.q1, seqs.len())?;
+        let pols = parse_policies(policy, self.inner.address.q1, &seqs)?;
         let m = &self.inner;
         type Row = SweepRow;
         let rows: Vec<Vec<Row>> = py.detach(|| {
@@ -796,31 +798,16 @@ impl PyBlockModel {
     ) -> PyResult<Bound<'py, PyDict>> {
         check_seq(&self.inner, &seq)?;
         let pol = parse_policy(policy, self.inner.address.q1)?;
+        pol.validate_positions(seq.len()).map_err(err)?;
         let ivs: Vec<b::Intervention> = interventions
             .iter()
             .map(|o| parse_iv(&o))
             .collect::<PyResult<_>>()?;
-        let tr = self.inner.run(&seq, &pol);
         for iv in &ivs {
-            match iv {
-                b::Intervention::ReplaceSlot { pos, slot, node } => {
-                    if *pos >= seq.len()
-                        || *slot >= tr.routes[*pos].len()
-                        || *node + 1 >= (*pos).max(1)
-                    {
-                        return Err(PyValueError::new_err(format!("no slot {slot} at position {pos}, or node {node} is not an earlier node")));
-                    }
-                }
-                b::Intervention::SetSlotWeight { pos, slot, .. }
-                    if *pos >= seq.len() || *slot >= tr.routes[*pos].len() =>
-                {
-                    return Err(PyValueError::new_err(format!(
-                        "no slot {slot} at position {pos}"
-                    )));
-                }
-                _ => {}
-            }
+            iv.validate_route(seq.len()).map_err(err)?;
         }
+        let tr = self.inner.try_run(&seq, &pol).map_err(err)?;
+        tr.validate_route_edits(&ivs).map_err(err)?;
         let rp = py.detach(|| self.inner.intervene(&tr, &ivs));
         let o = PyDict::new(py);
         o.set_item("base", tr.logp.clone().into_pyarray(py))?;

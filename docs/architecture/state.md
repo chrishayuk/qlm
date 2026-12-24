@@ -106,14 +106,64 @@ written only between them. The document reads its token stream from the Token no
 `last_tokens`: the exact stage's context), keeping no token array on the graph path. A story on a document's graph
 cannot `reset` (the graph holds one story).
 
-### Incremental session migration
+### Sentence batches and migration
 
-Engine proposes B5.2 for independent review. The unit of retirement is
-the live `ReadPath::Array` sentence and story session. The evidence is
-bounded to incremental execution. Whole-sentence execution, fitting and
-explanation still use array kernels. Route slots still name positions.
-Story history and the derived sentence index require their own B5.5
-and B5.6 evidence. No claim of learned scheduling follows.
+The incremental B5.2 retirement covered sentence and story sessions. This
+change proposes removing the remaining production array reader for block
+batches. Guardian should assess it against DB-46 separately. Route slots
+still name positions. Story history and the derived sentence index require
+their own B5.5 and B5.6 evidence. The model still uses existing fitted
+policies and a Rust stage order. There is no new learning mechanism.
+
+For each position `t`, `Model::walk_prefix` visits the same graph session
+as generation. The graph contains exactly the first `t` tokens. Addressing
+uses the current sentence order and query. An explicit route supplies slot
+positions and weights instead. Both resolve positions to occurrence nodes,
+sum values in slot order, and preserve first-pass rows for contextual reads.
+Only after the consumer returns can the token become a witness for a later
+position. END may be a target. Fast, Inspect and Full still decode the
+same groups of up to 64 rows, with the previous reduction order.
+
+* A supplied sentence policy needs one route per prediction. Each slot
+  must use START or a visible position strictly below `t` and a finite,
+  non-negative weight. Even zero-weight slots must resolve. Duplicate
+  witnesses, self at `t-1`, empty routes and unnormalised mass are preserved.
+  Sessions continue to refuse a whole explicit policy.
+* Use `try_execute`, `try_execute_in_story`, `try_run` or `try_evaluate`
+  for untrusted inputs. The older infallible methods require valid inputs
+  and panic on refusal. Python reports invalid policies as `ValueError`.
+  START round-trips as `-1` in Python. Validate replay edits in order with
+  `Provenance::validate_route_edits`. An edit cannot address a removed slot.
+* The public Rust array helpers in `qlm_block::read` are removed. Use
+  `Model::read_values` on a visible prefix or a recorded intervention.
+  The array comparison is available only with the test feature
+  `reconstruct-fault`. Low-level score and candidate inspection on slices
+  remains available. No model format or Python debt IDs change.
+* Fitting takes routes from the graph and may freeze them in a read plan.
+  Re-evaluation projects current table rows onto the prefix without changing
+  those routes. Dense readout, optimisation, role and sufficient-statistic
+  kernels still operate on indexed data. Neither the fitted parameters
+  nor the plan are produced by the test reference.
+
+For `L` target rows, each active sentence adds one Sentence node and at
+most `L.saturating_sub(1)` Token nodes. Storage grows with prefix length
+times `token_graph::row_width`, plus graph indexes and provenance. Feature
+extraction needing separate embedding and value rows adds `d` values per
+node when the ordinary graph would omit the embedding. Prefix validation
+and ordered lookup can scan a prefix per read, so total traversal can be
+quadratic even for supplied routes. The graph adds work and memory over
+direct array indexing. No execution allowance or cancellation point changes.
+Batch work has no separate cancellation API.
+
+To compare two revisions, set `QLM_HOME` to the cache containing `bc` and
+`fr` and run `bash tests/release/batch/check.sh BASE HEAD NEW_DIRECTORY`.
+The script checks routes, read vectors, activations, states, logits, scores
+and evaluations on independent exports, then tests target and future slots
+on the candidate. It requires both checkpoints and cached Cargo dependencies.
+The ordinary Rust tests also edit one of two equal-valued occurrences and
+exercise cold replay and the preflight boundary without external files.
+
+### Incremental session migration
 
 | Caller | Change |
 |---|---|

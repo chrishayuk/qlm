@@ -187,7 +187,7 @@ pub(super) fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>
     }
     let need_node = || {
         let j = node.unwrap_or_else(|| fail(&format!("{arm} needs --node")));
-        if j + 1 >= prefix.len() {
+        if j >= prefix.len().saturating_sub(1) {
             fail("--node must be an earlier word (before the current word)");
         }
         j
@@ -205,14 +205,15 @@ pub(super) fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>
             let j = need_node();
             let mut e = m.explain(prefix).unwrap_or_else(|x| fail(&x));
             let read = match arm {
-                "A2" => qlm_block::read::read(
-                    m.value_table(),
-                    prefix,
-                    &vec![qlm_block::Slot {
-                        node: j,
-                        weight: 1.0,
-                    }],
-                ),
+                "A2" => m
+                    .read_values(
+                        prefix,
+                        &vec![qlm_block::Slot {
+                            node: j,
+                            weight: 1.0,
+                        }],
+                    )
+                    .unwrap_or_else(|e| fail(&format!("{e:?}"))),
                 "A3a" => m.value_table().row(prefix[j]),
                 _ => {
                     let tok = prefix[j];

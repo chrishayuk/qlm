@@ -44,21 +44,25 @@ pub(crate) fn part_ranges(n: usize) -> Vec<std::ops::Range<usize>> {
 }
 
 /// Sums `f(i, out)` over items `0..n` in PARTS fixed contiguous parts, in order.
-pub(crate) fn sum_parts<F>(m: &Model, n: usize, f: F) -> ReadGrads
+pub(crate) fn sum_parts<F>(m: &Model, n: usize, f: F) -> Result<ReadGrads, String>
 where
-    F: Fn(usize, &mut ReadGrads) + Sync,
+    F: Fn(usize, &mut ReadGrads) -> Result<(), String> + Sync,
 {
-    let parts: Vec<ReadGrads> = part_ranges(n)
+    let parts: Vec<Result<ReadGrads, String>> = part_ranges(n)
         .into_par_iter()
         .map(|range| {
             let mut out = ReadGrads::zeros(m);
-            range.for_each(|i| f(i, &mut out));
-            out
+            for i in range {
+                f(i, &mut out)?;
+            }
+            Ok(out)
         })
         .collect();
     let mut total = ReadGrads::zeros(m);
-    parts.iter().for_each(|p| total.add(p));
-    total
+    for part in parts {
+        total.add(&part?);
+    }
+    Ok(total)
 }
 
 impl ReadGrads {
@@ -173,17 +177,18 @@ impl Model {
     /// The first-pass states and primary routes of a sentence under the threshold policy, as
     /// execution computes them (empty first-pass states for single-read models).
     pub fn first_pass(&self, seq: &[usize]) -> (Vec<Route>, Vec<Vec<f64>>) {
-        let mut fs = self.role_filters();
-        let (mut routes, mut first, mut x) = (Vec::new(), Vec::new(), Vec::new());
-        for t in 0..seq.len() {
-            if t > 0 {
-                self.advance_roles(&mut fs, seq[t - 1]);
+        let mut routes = Vec::new();
+        let mut first = Vec::new();
+        self.walk_prefix(seq, seq.len(), &Policy::Threshold, false, |_, s, route| {
+            routes.push(route.clone());
+            if !self.second_pass() {
+                return Ok(None);
             }
-            let route = self.route_at(seq, t, &Policy::Threshold);
-            x.clear();
-            self.position(seq, t, &route, &fs, &mut first, &mut x);
-            routes.push(route);
-        }
+            let p = s.position(route, true, None);
+            first.push(p.first.clone());
+            Ok(Some(p.first))
+        })
+        .expect("invalid first pass");
         (routes, first)
     }
 
@@ -205,26 +210,29 @@ impl Model {
         if !self.arm.attention {
             return Err("a model without attention has no reads".into());
         }
+        if seqs.iter().flatten().any(|&tok| tok > self.v) {
+            return Err("token out of range".into());
+        }
         let mut offs = Vec::with_capacity(seqs.len());
         let mut o = 0;
         for s in seqs {
             offs.push(o);
             o += s.len();
         }
-        let total = sum_parts(self, seqs.len(), |i, out| {
+        sum_parts(self, seqs.len(), |i, out| {
             let (seq, off) = (&seqs[i], offs[i]);
-            let (routes, first) = if self.second_pass() {
-                self.first_pass(seq)
-            } else {
-                (self.routes(seq, &Policy::Threshold), Vec::new())
-            };
-            for (t, route) in routes.iter().enumerate() {
+            let mut first = Vec::new();
+            self.walk_prefix(seq, seq.len(), &Policy::Threshold, false, |t, s, route| {
                 let gt = &g[(off + t) * d..(off + t + 1) * d];
-                let mut rs = vec![route.clone()];
-                rs.extend(self.heads.iter().map(|h| self.head_route(h, seq, t)));
-                out.scatter(self, seq, &rs, &first, gt);
-            }
-        });
-        Ok(total)
+                if !self.second_pass() {
+                    out.scatter(self, &s.tokens(), std::slice::from_ref(route), &first, gt);
+                    return Ok(None);
+                }
+                let (rs, row) = s.fit_routes(route);
+                first.push(row.first.clone());
+                out.scatter(self, &s.tokens(), &rs, &first, gt);
+                Ok(Some(row.first))
+            })
+        })
     }
 }

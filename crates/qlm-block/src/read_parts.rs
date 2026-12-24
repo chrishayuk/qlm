@@ -6,7 +6,7 @@
 //!   x        = combined, then the interaction block  (what the readout decodes)
 //! ```
 //!
-//! The parts are recorded by the one per-position code path ([`crate::Model::position`]), from
+//! The parts are recorded by the one per-position code path (`Session::position`), from
 //! the values it already reads: nothing is recomputed by ablation, and the state is the same bit
 //! for bit with or without a record. `base + Σ contribution` equals `combined` up to the rounding
 //! of the summation order (the state adds each context map row by row into its running sum).

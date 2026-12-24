@@ -223,7 +223,10 @@ fn an_intervened_route_is_decoded_as_the_engine_decodes() {
                 e.candidates.iter().find(|c| c.node == j).unwrap().weight,
                 1.0
             );
-            let g = &m.role_features(&seq, t + 1, &Policy::Explicit(vec![route.clone(); t + 1]))[t];
+            // Apply the intervention only at t. Earlier prefixes cannot read its occupant.
+            let mut routes = m.routes(&seq[..=t], &Policy::Threshold);
+            routes[t] = route.clone();
+            let g = &m.role_features(&seq, t + 1, &Policy::Explicit(routes))[t];
             assert_eq!(&e.roles, g);
             let mut x = e.current.clone();
             x.extend_from_slice(&e.read);
