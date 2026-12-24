@@ -35,11 +35,47 @@ pub(crate) enum Table {
 #[derive(Clone, Copy)]
 pub(crate) enum Reads<'a> {
     #[cfg(feature = "reconstruct-fault")]
-    Array,
+    Array(&'a [usize]),
     Graph {
         tg: &'a TokenGraph,
         g: &'a Graph,
+        order: &'a [NodeId],
     },
+}
+
+impl Reads<'_> {
+    pub(crate) fn len(self) -> usize {
+        match self {
+            #[cfg(feature = "reconstruct-fault")]
+            Reads::Array(words) => words.len(),
+            Reads::Graph { order, .. } => order.len(),
+        }
+    }
+
+    /// Resolve one position. Equal token ids never replace the addressed nodes.
+    pub(crate) fn word(self, position: usize, start: usize) -> usize {
+        match self {
+            #[cfg(feature = "reconstruct-fault")]
+            Reads::Array(words) => crate::route::node_token(words, position, start),
+            Reads::Graph { .. } if position == START_NODE => start,
+            Reads::Graph { g, order, .. } => {
+                g.token(order[position]).expect("ordered token") as usize
+            }
+        }
+    }
+}
+
+impl TokenGraph {
+    /// Keep the verified order and token payloads under one immutable borrow.
+    pub(crate) fn with_reads<T>(&self, f: impl FnOnce(Reads<'_>) -> T) -> T {
+        let g = self.graph_ref();
+        let order = self.order(&g).expect("valid sentence");
+        f(Reads::Graph {
+            tg: self,
+            g: &g,
+            order: &order,
+        })
+    }
 }
 
 impl TokenGraph {
@@ -128,17 +164,11 @@ impl Model {
 
     /// The weighted read of `table` through `route`: from the token array `seq`, or from the
     /// rows on the token graph's nodes.
-    pub(crate) fn read_from(
-        &self,
-        reads: Reads<'_>,
-        table: Table,
-        _seq: &[usize],
-        route: &Route,
-    ) -> Vec<f64> {
+    pub(crate) fn read_from(&self, reads: Reads<'_>, table: Table, route: &Route) -> Vec<f64> {
         match reads {
             #[cfg(feature = "reconstruct-fault")]
-            Reads::Array => read::read(self.table(table), _seq, route),
-            Reads::Graph { tg, g } => (tg.read(g, table, route))
+            Reads::Array(words) => read::read(self.table(table), words, route),
+            Reads::Graph { tg, g, .. } => (tg.read(g, table, route))
                 .expect("a session's token graph holds the rows its routes address"),
         }
     }
@@ -146,17 +176,11 @@ impl Model {
     /// Further head `i`'s route at position `t`: addressed over the token array, or over the
     /// token graph's nodes (the same scores, [`super::BlockAttention`] under the head's relevance
     /// and candidates; equal bit for bit).
-    pub(crate) fn head_route_from(
-        &self,
-        reads: Reads<'_>,
-        h: &Head,
-        _seq: &[usize],
-        _t: usize,
-    ) -> Route {
+    pub(crate) fn head_route_from(&self, reads: Reads<'_>, h: &Head) -> Route {
         match reads {
             #[cfg(feature = "reconstruct-fault")]
-            Reads::Array => self.head_route(h, _seq, _t),
-            Reads::Graph { tg, g } => (self.head_route_on_graph(h, tg, g))
+            Reads::Array(words) => self.head_route(h, words, words.len()),
+            Reads::Graph { tg, g, .. } => (self.head_route_on_graph(h, tg, g))
                 .expect("a session's token graph is well formed"),
         }
     }

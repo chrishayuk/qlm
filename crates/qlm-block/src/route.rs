@@ -9,6 +9,11 @@ use crate::address::{top_k, Relevance};
 /// The node index of the START read slot (START is not a node of the sentence).
 pub const START_NODE: usize = usize::MAX;
 
+/// Node supplying the input to the next position of a prefix of length t.
+pub(crate) fn current_node(t: usize) -> usize {
+    t.checked_sub(1).unwrap_or(START_NODE)
+}
+
 /// The token a slot's node reads: `seq[node]`, or START (`start_tok`) for [`START_NODE`].
 pub fn node_token(seq: &[usize], node: usize, start_tok: usize) -> usize {
     if node == START_NODE {

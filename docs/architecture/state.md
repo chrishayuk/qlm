@@ -129,9 +129,14 @@ same groups of up to 64 rows, with the previous reduction order.
   non-negative weight. Even zero-weight slots must resolve. Duplicate
   witnesses, self at `t-1`, empty routes and unnormalised mass are preserved.
   Sessions continue to refuse a whole explicit policy.
-* Use `try_execute`, `try_execute_in_story`, `try_run` or `try_evaluate`
-  for untrusted inputs. The older infallible methods require valid inputs
-  and panic on refusal. Python reports invalid policies as `ValueError`.
+* Rust callers handling untrusted input should migrate the following
+  `Model` methods, which panic on an invalid route or graph refusal.
+  Use `try_execute` for `execute`, `try_execute_in_story` for
+  `execute_in_story`, `try_run` for `run`, and `try_evaluate` for
+  `evaluate`. For `run_in_story` use `try_execute_in_story` with
+  `Mode::Full` and take its provenance. The infallible `role_features`
+  and `role_inputs` helpers also require valid positions and a valid
+  policy. Python reports invalid policies as `ValueError`.
   START round-trips as `-1` in Python. Validate replay edits in order with
   `Provenance::validate_route_edits`. An edit cannot address a removed slot.
 * The public Rust array helpers in `qlm_block::read` are removed. Use
@@ -149,11 +154,27 @@ For `L` target rows, each active sentence adds one Sentence node and at
 most `L.saturating_sub(1)` Token nodes. Storage grows with prefix length
 times `token_graph::row_width`, plus graph indexes and provenance. Feature
 extraction needing separate embedding and value rows adds `d` values per
-node when the ordinary graph would omit the embedding. Prefix validation
-and ordered lookup can scan a prefix per read, so total traversal can be
-quadratic even for supplied routes. The graph adds work and memory over
-direct array indexing. No execution allowance or cancellation point changes.
-Batch work has no separate cancellation API.
+node when the ordinary graph would omit the embedding. No execution
+allowance or cancellation point changes. Batch work has no separate
+cancellation API.
+
+A fresh private graph begins with an empty verified sequence. Each
+append checks the actual membership, tail, predecessor, incoming and
+outgoing adjacency before extending the proof. The current sentence is
+a suffix of the graph's Token index. An immutable read can borrow that
+suffix only from the same allocation with the expected number of nodes.
+A failed check, external graph or shared writable handle requires the
+ordinary edge walk. Issuing a handle revokes the proof permanently,
+even after the handle is dropped. A foreign graph with equal node IDs
+and revision cannot supply this proof. Dense and role writes do not
+change adjacency. Prediction still checks the mutation revision below.
+
+In a 256-target control the private graph verified 255 appends. Full
+sentence-order member visits fell from 162,690 for a supplied single
+slot per target and 260,610 for fitted routes to zero for both.
+The reads still visited 256 and 993 addressed slots respectively.
+Candidate scoring and externally editable graphs can still require
+quadratic work. These counts measure traversal only.
 
 To compare two revisions, set `QLM_HOME` to the cache containing `bc` and
 `fr` and run `bash tests/release/batch/check.sh BASE HEAD NEW_DIRECTORY`.
@@ -174,7 +195,11 @@ exercise cold replay and the preflight boundary without external files.
 
 The caller's budget bounds graph rows and nodes. Moving a sentence from
 arrays to a graph increases storage by the rows described above. The
-session keeps an index of token IDs checked against graph order. The
+session reads token IDs and rows at addressed occurrences. Only a call
+to `Session::tokens()` materialises the borrowed word slice. A verified
+append can extend that projection. After sharing a writable handle the
+caller receives a fresh projection if the old slice differs from the
+graph. The projection never supplies prediction or fitting. The
 stored role filters and first-pass states live on nodes. At END the
 story records the origin and admission on the closing sentence, then
 starts a sentence in the same graph. This preserves the previous nodes,

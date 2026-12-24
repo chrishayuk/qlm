@@ -22,35 +22,34 @@ impl Model {
     pub(crate) fn position_from<F: FirstPassStore + ?Sized>(
         &self,
         reads: Reads<'_>,
-        seq: &[usize],
-        t: usize,
         route: &Route,
         roles: &[RoleFilter],
         first: &mut F,
         x: &mut Vec<f64>,
         mut parts: Option<&mut ReadParts>,
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
-        let cur = if t == 0 { self.start() } else { seq[t - 1] };
+        let t = reads.len();
+        let cur = reads.word(crate::route::current_node(t), self.start());
         let ce = self.embed.row(cur);
-        let mut rt = self.read_from(reads, Table::Values, seq, route);
+        let mut rt = self.read_from(reads, Table::Values, route);
         if let Some(p) = parts.as_deref_mut() {
             p.add(ReadSource::Primary, route, rt.clone(), rt.clone());
         }
-        let g = self.role_columns(roles, seq, t, route);
+        let g = self.role_columns(roles, reads, route);
         if self.second_pass() {
             debug_assert_eq!(
                 first.count(),
                 t,
                 "first-pass states of every earlier position"
             );
-            first.push_state(self.first_pass_state(reads, seq, route, &g, &rt));
+            first.push_state(self.first_pass_state(reads, route, &g, &rt));
             if let Some(c) = &self.context {
                 let p = parts.as_deref_mut();
                 c.add_recorded(ReadSource::PrimaryContext, route, &*first, &mut rt, p);
             }
             for (i, h) in self.heads.iter().enumerate() {
-                let hr = self.head_route_from(reads, h, seq, t);
-                let r2 = self.read_from(reads, Table::Head(i), seq, &hr);
+                let hr = self.head_route_from(reads, h);
+                let r2 = self.read_from(reads, Table::Head(i), &hr);
                 rt.iter_mut().zip(&r2).for_each(|(a, b)| *a += b);
                 if let Some(p) = parts.as_deref_mut() {
                     p.add(ReadSource::Head(i), &hr, r2.clone(), r2);
@@ -75,13 +74,12 @@ impl Model {
     pub(crate) fn first_pass_state(
         &self,
         reads: Reads<'_>,
-        seq: &[usize],
         route: &Route,
         g: &[f64],
         primary: &[f64],
     ) -> Vec<f64> {
         let mut s = if self.values.is_some() {
-            self.read_from(reads, Table::Embed, seq, route)
+            self.read_from(reads, Table::Embed, route)
         } else {
             primary.to_vec()
         };

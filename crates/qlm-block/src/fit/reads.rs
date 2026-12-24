@@ -103,7 +103,7 @@ impl ReadGrads {
     pub(crate) fn scatter(
         &mut self,
         m: &Model,
-        seq: &[usize],
+        word: impl Fn(usize) -> usize,
         routes: &[Route],
         first: &[Vec<f64>],
         g: &[f64],
@@ -118,7 +118,7 @@ impl ReadGrads {
             } else {
                 vec![None; routes.len()]
             };
-        self.scatter_with(m, seq, routes, &aggs, g);
+        self.scatter_with(m, word, routes, &aggs, g);
     }
 
     /// As `scatter`, with each route's first-pass read already computed (`aggs[k]` for
@@ -126,18 +126,18 @@ impl ReadGrads {
     pub(crate) fn scatter_with(
         &mut self,
         m: &Model,
-        seq: &[usize],
+        word: impl Fn(usize) -> usize,
         routes: &[Route],
         aggs: &[Option<Vec<f64>>],
         g: &[f64],
     ) {
-        let (d, start) = (m.d(), m.start());
-        scatter_values(seq, &routes[0], start, g, d, &mut self.values);
+        let d = m.d();
+        scatter_values(&word, &routes[0], g, d, &mut self.values);
         if let (Some(c), Some(acc)) = (&mut self.context, &aggs[0]) {
             outer(acc, g, d, c);
         }
         for (((hv, hc), hr), acc) in self.heads.iter_mut().zip(&routes[1..]).zip(&aggs[1..]) {
-            scatter_values(seq, hr, start, g, d, hv);
+            scatter_values(&word, hr, g, d, hv);
             if let (Some(c), Some(acc)) = (hc, acc) {
                 outer(acc, g, d, c);
             }
@@ -146,15 +146,14 @@ impl ReadGrads {
 }
 
 fn scatter_values(
-    seq: &[usize],
+    word: impl Fn(usize) -> usize,
     route: &Route,
-    start: usize,
     g: &[f64],
     d: usize,
     out: &mut [f64],
 ) {
     for s in route {
-        let tok = crate::route::node_token(seq, s.node, start);
+        let tok = word(s.node);
         out[tok * d..(tok + 1) * d]
             .iter_mut()
             .zip(g)
@@ -225,12 +224,22 @@ impl Model {
             self.walk_prefix(seq, seq.len(), &Policy::Threshold, false, |t, s, route| {
                 let gt = &g[(off + t) * d..(off + t + 1) * d];
                 if !self.second_pass() {
-                    out.scatter(self, &s.tokens(), std::slice::from_ref(route), &first, gt);
+                    s.with_reads(|reads| {
+                        out.scatter(
+                            self,
+                            |i| reads.word(i, self.start()),
+                            std::slice::from_ref(route),
+                            &first,
+                            gt,
+                        )
+                    });
                     return Ok(None);
                 }
                 let (rs, row) = s.fit_routes(route);
                 first.push(row.first.clone());
-                out.scatter(self, &s.tokens(), &rs, &first, gt);
+                s.with_reads(|reads| {
+                    out.scatter(self, |i| reads.word(i, self.start()), &rs, &first, gt)
+                });
                 Ok(Some(row.first))
             })
         })

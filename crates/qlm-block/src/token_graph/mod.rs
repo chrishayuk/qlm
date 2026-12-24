@@ -132,6 +132,9 @@ pub struct TokenGraph {
     // Inductive proof, only for a fresh graph. Issuing a writable
     // handle permanently revokes it. No extra token or edge store.
     private_order: std::cell::Cell<bool>,
+    // Only for the API returning a borrowed slice of word ids. Prediction,
+    // fitting and inspection address Token nodes without initialising it.
+    projected_words: std::cell::OnceCell<Vec<usize>>,
     graph: SharedGraph,
     rows: RowTypes,
     position: TypeId,
@@ -281,6 +284,7 @@ impl TokenGraph {
         };
         let mut tg = TokenGraph {
             private_order: std::cell::Cell::new(private),
+            projected_words: Default::default(),
             graph,
             rows,
             position,
@@ -465,12 +469,23 @@ impl TokenGraph {
         })
     }
 
+    pub(crate) fn projected_words(&self) -> std::borrow::Cow<'_, [usize]> {
+        // A writable handle might have changed the order since projection.
+        // Outstanding borrows keep the original slice alive across that edit.
+        if let Some(words) = self.projected_words.get() {
+            if !self.private_order.get() && !self.sentence_matches(words) {
+                return std::borrow::Cow::Owned(self.sentence_tokens());
+            }
+        }
+        std::borrow::Cow::Borrowed(self.projected_words.get_or_init(|| self.sentence_tokens()))
+    }
+
     pub fn sentence_tokens(&self) -> Vec<usize> {
         let g = self.graph.borrow();
-        g.sentence_order(self.sentence)
+        self.order(&g)
             .expect("valid sentence")
-            .into_iter()
-            .map(|n| g.token(n).expect("a token node") as usize)
+            .iter()
+            .map(|&n| g.token(n).expect("a token node") as usize)
             .collect()
     }
 
@@ -622,6 +637,7 @@ impl TokenGraph {
         self.write_rows(&mut g, m, n, m.start());
         self.sentence = n;
         self.len = 0;
+        self.projected_words.take();
         Ok(n)
     }
 
@@ -641,6 +657,11 @@ impl TokenGraph {
         });
         if proven && self.follows(&self.graph.borrow(), node.node(), previous) {
             self.private_order.set(true);
+            if let Some(words) = self.projected_words.get_mut() {
+                words.push(tok);
+            }
+        } else {
+            self.projected_words.take();
         }
         self.len += 1;
         self.tokens += 1;

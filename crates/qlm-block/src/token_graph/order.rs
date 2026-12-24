@@ -23,10 +23,6 @@ impl TokenGraph {
         g.sentence_order(self.sentence).map(std::borrow::Cow::Owned)
     }
 
-    pub(crate) fn private_prefix(&self, len: usize) -> bool {
-        self.private_order.get() && self.len == len
-    }
-
     // Extend only from the verified tail of this graph, after the
     // actual writer installed membership and directed adjacency.
     pub(super) fn follows(&self, g: &Graph, n: NodeId, previous: Option<NodeId>) -> bool {
@@ -117,8 +113,8 @@ mod tests {
                 b.try_push(token).unwrap().to_bits()
             );
             let tg = a.token_graph().unwrap();
-            assert!(tg.private_prefix(tg.len()));
-            assert!(!b.token_graph().unwrap().private_prefix(tg.len()));
+            assert!(tg.private_order.get());
+            assert!(!b.token_graph().unwrap().private_order.get());
             assert_eq!(
                 tg.graph_ref()
                     .first_difference(&handle.borrow(), &|_| false),
@@ -132,5 +128,100 @@ mod tests {
         let mut graph = a.into_token_graph().unwrap();
         graph.begin_sentence(&m).unwrap();
         assert!(graph.order(&graph.graph_ref()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn words_and_dense_reads_follow_the_same_edited_occurrences() {
+        let m = model(Sizes::SMALL, false, 21);
+        let mut session = Session::new(&m, Policy::Threshold, 5).unwrap();
+        for token in [3, 3, 8, 2, 5] {
+            session.try_push_unscored(token).unwrap();
+        }
+        let tg = session.token_graph().unwrap();
+        let handle = tg.graph();
+        let ids = handle.borrow().token_nodes().to_vec();
+        let route = vec![crate::Slot {
+            node: 1,
+            weight: 1.0,
+        }];
+        let observe = || {
+            let words = session.with_reads(|reads| {
+                assert_eq!(reads.word(crate::START_NODE, m.start()), m.start());
+                (0..reads.len())
+                    .map(|pos| reads.word(pos, m.start()))
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(session.tokens().as_ref(), &words);
+            let feature = session.position(&route, false, None);
+            (
+                words,
+                feature.read,
+                tg.node_at(&handle.borrow(), 1).unwrap(),
+            )
+        };
+        let reorder = |order: &[usize]| {
+            let mut g = handle.borrow_mut();
+            let next = g.types.get(PRECEDES).unwrap();
+            for &id in &ids {
+                g.remove_edges(id, next).unwrap();
+            }
+            for pair in order.windows(2).rev() {
+                g.add_edge(ids[pair[0]], next, ids[pair[1]], 1.).unwrap();
+            }
+        };
+        let before = observe();
+        assert_eq!(before.0, [3, 3, 8, 2, 5]);
+        assert_eq!(before.2, ids[1]);
+        reorder(&[1, 0, 2, 3, 4]);
+        let equal = observe();
+        assert_eq!(before.0, equal.0);
+        assert_eq!(before.1, equal.1);
+        assert_eq!(equal.2, ids[0]);
+        reorder(&[0, 2, 1, 3, 4]);
+        let changed = observe();
+        assert_eq!(changed.0, [3, 8, 3, 2, 5]);
+        assert_ne!(before.1, changed.1);
+        assert_eq!(changed.2, ids[2]);
+        reorder(&[0, 1, 2, 3, 4]);
+        assert_eq!(before, observe());
+    }
+
+    #[test]
+    fn projection_is_only_built_for_the_borrowing_api() {
+        let m = model(Sizes::SMALL, false, 21);
+        let mut s = Session::new(&m, Policy::Threshold, 8).unwrap();
+        for token in [1, 1, 2, 3] {
+            s.try_push(token).unwrap();
+            s.inspect();
+            assert!(s.token_graph().unwrap().projected_words.get().is_none());
+        }
+        let words = s.tokens();
+        assert!(matches!(words, Cow::Borrowed(_)));
+        assert_eq!(&*words, &[1, 1, 2, 3]);
+        s.try_push(4).unwrap();
+        assert_eq!(
+            s.token_graph().unwrap().projected_words.get().unwrap(),
+            &[1, 1, 2, 3, 4]
+        );
+        s.begin_sentence();
+        assert!(s.token_graph().unwrap().projected_words.get().is_none());
+        assert!(s.tokens().is_empty());
+        m.walk_prefix(
+            &[1, 2, 3, 4],
+            4,
+            &Policy::Threshold,
+            true,
+            |_, session, route| {
+                let p = session.position(route, true, None);
+                assert!(session
+                    .token_graph()
+                    .unwrap()
+                    .projected_words
+                    .get()
+                    .is_none());
+                Ok(Some(p.first))
+            },
+        )
+        .unwrap();
     }
 }

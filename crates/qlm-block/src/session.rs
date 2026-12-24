@@ -37,8 +37,6 @@ use std::ops::Deref;
 pub struct Session<M: Deref<Target = Model>> {
     model: M,
     policy: Policy,
-    /// Derived index of the sentence’s Token nodes. See [`Session::tokens`].
-    tokens: Vec<usize>,
     /// Per appended position: its route and the log-probability of the token appended there,
     /// or `None` where the token was appended unscored ([`Session::push_unscored`]).
     history: Vec<Option<(Route, f64)>>,
@@ -61,6 +59,7 @@ enum Prefix {
     Graph(TokenGraph),
     #[cfg(feature = "reconstruct-fault")]
     Array {
+        tokens: Vec<usize>,
         roles: Vec<RoleFilter>,
         first: std::cell::RefCell<Vec<Vec<f64>>>,
     },
@@ -77,6 +76,7 @@ impl<M: Deref<Target = Model>> Session<M> {
         let prefix = match path {
             #[cfg(feature = "reconstruct-fault")]
             ReadPath::Array => Prefix::Array {
+                tokens: Vec::new(),
                 roles: model.role_filters(),
                 first: Default::default(),
             },
@@ -99,7 +99,6 @@ impl<M: Deref<Target = Model>> Session<M> {
         Ok(Self {
             model,
             policy,
-            tokens: Vec::new(),
             history: Vec::new(),
             pending: Default::default(),
             story: None,
@@ -152,7 +151,12 @@ impl<M: Deref<Target = Model>> Session<M> {
     pub(crate) fn begin_sentence(&mut self) {
         match &mut self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { roles, first } => {
+            Prefix::Array {
+                tokens,
+                roles,
+                first,
+            } => {
+                tokens.clear();
                 *roles = self.model.role_filters();
                 first.get_mut().clear();
             }
@@ -161,7 +165,6 @@ impl<M: Deref<Target = Model>> Session<M> {
                     .expect("within the story's limit");
             }
         }
-        self.tokens.clear();
         self.history.clear();
         self.pending.get_mut().take();
         self.story = None;
@@ -176,10 +179,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     fn route(&self) -> Route {
         match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { .. } => {
-                self.model
-                    .route_at(&self.tokens, self.tokens.len(), &self.policy)
-            }
+            Prefix::Array { tokens, .. } => self.model.route_at(tokens, tokens.len(), &self.policy),
             Prefix::Graph(g) => (self.model.route_on_graph(g, &self.policy))
                 .expect("a session's token graph is well formed"),
         }
@@ -188,7 +188,10 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// The same (empty) session for a sentence inside a story: every position also reads the
     /// story read's candidates `story` ([`Model::story_context`]).
     pub fn in_story(mut self, story: Option<crate::story::StoryContext>) -> Self {
-        assert!(self.tokens().is_empty(), "set before the sentence begins");
+        assert!(
+            self.with_reads(|reads| reads.len() == 0),
+            "set before the sentence begins"
+        );
         self.pending.get_mut().take();
         self.story = story;
         self
@@ -222,25 +225,20 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
     }
 
-    /// The appended tokens. On the graph path the sentence's Token nodes are authoritative: the session's own list
-    /// is a derived index of their ids (extended on push), used only while every word matches the directed order,
-    /// else rebuilt by walking the nodes; debug builds check it against the full walk on every call.
+    /// Materialise the current sentence only when the caller needs all words.
     pub fn tokens(&self) -> std::borrow::Cow<'_, [usize]> {
         match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { .. } => std::borrow::Cow::Borrowed(&self.tokens),
-            Prefix::Graph(tg) if tg.private_prefix(self.tokens.len()) => {
-                std::borrow::Cow::Borrowed(&self.tokens)
-            }
-            Prefix::Graph(tg) if tg.sentence_matches(&self.tokens) => {
-                debug_assert_eq!(
-                    self.tokens,
-                    tg.sentence_tokens(),
-                    "the derived token index equals the Token nodes"
-                );
-                std::borrow::Cow::Borrowed(&self.tokens)
-            }
-            Prefix::Graph(tg) => std::borrow::Cow::Owned(tg.sentence_tokens()),
+            Prefix::Array { tokens, .. } => std::borrow::Cow::Borrowed(tokens),
+            Prefix::Graph(tg) => tg.projected_words(),
+        }
+    }
+
+    pub(crate) fn with_reads<T>(&self, f: impl FnOnce(Reads<'_>) -> T) -> T {
+        match &self.prefix {
+            #[cfg(feature = "reconstruct-fault")]
+            Prefix::Array { tokens, .. } => f(Reads::Array(tokens)),
+            Prefix::Graph(tg) => tg.with_reads(f),
         }
     }
 
@@ -324,24 +322,14 @@ impl<M: Deref<Target = Model>> Session<M> {
         want_first: bool,
         mut parts: Option<&mut ReadParts>,
     ) -> Position {
-        let seq = self.tokens();
-        let t = seq.len();
         let m = &self.model;
         let filters = self.filters();
-        let mut position = |reads, first: &mut dyn crate::heads::FirstPassStore| {
+        let mut position = |reads: Reads<'_>, first: &mut dyn crate::heads::FirstPassStore| {
             let mut x = Vec::with_capacity(m.width());
-            let (read, activation, output) = m.position_from(
-                reads,
-                &seq,
-                t,
-                route,
-                &filters,
-                first,
-                &mut x,
-                parts.as_deref_mut(),
-            );
+            let (read, activation, output) =
+                m.position_from(reads, route, &filters, first, &mut x, parts.as_deref_mut());
             let first = if want_first || (parts.is_some() && m.second_pass()) {
-                m.first_pass_at_from(reads, &seq, t, route, &read, &x, first)
+                m.first_pass_at_from(reads, route, &read, &x, first)
             } else {
                 Vec::new()
             };
@@ -355,15 +343,14 @@ impl<M: Deref<Target = Model>> Session<M> {
         };
         match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { first, .. } => {
+            Prefix::Array { first, tokens, .. } => {
                 let mut first = first.borrow_mut();
-                let p = position(Reads::Array, &mut *first);
-                first.truncate(t);
+                let p = position(Reads::Array(tokens), &mut *first);
+                first.truncate(tokens.len());
                 p
             }
             Prefix::Graph(tg) => {
-                let g = tg.graph_ref();
-                position(Reads::Graph { tg, g: &g }, &mut tg.first_rows(&g))
+                tg.with_reads(|reads| position(reads, &mut tg.first_rows(&tg.graph_ref())))
             }
         }
     }
@@ -455,14 +442,13 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
     }
 
-    /// Records a taken token: the role filters, the token array and, on the graph path, its
-    /// Token node.
+    /// Advance the role filters and append the occurrence.
     fn take(&mut self, tok: usize) -> Option<Appended> {
         match &mut self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { roles, .. } => {
+            Prefix::Array { tokens, roles, .. } => {
                 self.model.advance_roles(roles, tok);
-                self.tokens.push(tok);
+                tokens.push(tok);
                 None
             }
             // the filters advance from the last node's rows and are written on the new one
@@ -471,8 +457,6 @@ impl<M: Deref<Target = Model>> Session<M> {
                 self.model.advance_roles(&mut fs, tok);
                 let n = g.append(&self.model, tok).expect("room checked");
                 g.set_role_filters(n.node(), &fs).expect("room checked");
-                // the derived index of the Token nodes' ids ([`Session::tokens`])
-                self.tokens.push(tok);
                 Some(n)
             }
         }
@@ -483,24 +467,16 @@ impl<M: Deref<Target = Model>> Session<M> {
         if !self.model.second_pass() {
             return;
         }
-        let seq = self.tokens();
-        let t = seq.len();
         let m = &self.model;
-        let cols = m.role_columns(&self.filters(), &seq, t, route);
-        let state = |reads| {
-            let primary = m.read_from(reads, Table::Values, &seq, route);
-            m.first_pass_state(reads, &seq, route, &cols, &primary)
-        };
+        let state = self.with_reads(|reads| {
+            let cols = m.role_columns(&self.filters(), reads, route);
+            let primary = m.read_from(reads, Table::Values, route);
+            m.first_pass_state(reads, route, &cols, &primary)
+        });
         match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { first, .. } => first.borrow_mut().push(state(Reads::Array)),
-            Prefix::Graph(tg) => {
-                let s = state(Reads::Graph {
-                    tg,
-                    g: &tg.graph_ref(),
-                });
-                tg.set_first(&s).expect("room checked");
-            }
+            Prefix::Array { first, .. } => first.borrow_mut().push(state),
+            Prefix::Graph(tg) => tg.set_first(&state).expect("room checked"),
         }
     }
 
