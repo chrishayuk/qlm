@@ -4,6 +4,10 @@
 """
 import hashlib
 import json
+import os
+from pathlib import Path
+import platform
+import subprocess
 import sys
 
 import numpy as np
@@ -66,12 +70,53 @@ def greedy(eng, prompt, steps, **path):
     return out
 
 
+REVISION = "5cd4f92d035c6fe7a940428cdc7b5d0e39f0eeb3"
+
+
+def array_digests():
+    """Run only in a child process importing the frozen engine."""
+    root = Path(os.environ["QLM_ARRAY_REFERENCE"]).resolve()
+    if qlm.ENGINE_REVISION != REVISION or not Path(qlm.ENGINE_BINARY).resolve().is_relative_to(root):
+        raise RuntimeError(f"expected isolated {REVISION}, got {qlm.ENGINE_REVISION}")
+    results = {}
+    for name in ARRAY_REFERENCE:
+        model = qlm.load(name, offline=True)
+        ids = list(model.encode("the dog wanted to play with the cat , so the dog ran to the park ."))
+        prompt = model.encode("once upon a time")[:4]
+        rows, history = trace(model.engine, ids, read_path="array")
+        results[name] = [
+            digest([[(row.hex(), route) for row, route in rows], history]),
+            digest(greedy(model.engine, prompt, 200, read_path="array")),
+        ]
+    return results
+
+
+def references():
+    source = os.environ.get("QLM_ARRAY_REFERENCE")
+    pinned = (sys.platform, platform.machine()) == ("darwin", "arm64")
+    if not source:
+        if pinned:
+            return ARRAY_REFERENCE
+        raise RuntimeError("set QLM_ARRAY_REFERENCE to the frozen array build (docs/architecture/state.md)")
+    env = dict(os.environ, PYTHONPATH=str(Path(source).resolve()), QLM_OFFLINE="1")
+    response = subprocess.check_output(
+        [sys.executable, "-B", str(Path(__file__).resolve()), "--array-reference"],
+        env=env, timeout=240, text=True,
+    )
+    baseline = {k: tuple(v) for k, v in json.loads(response).items()}
+    print("array reference", REVISION, platform.system(), platform.machine(), baseline)
+    if set(baseline) != set(ARRAY_REFERENCE) or (pinned and baseline != ARRAY_REFERENCE):
+        raise RuntimeError("missing or changed frozen array reference")
+    return baseline
+
+
 def main():
+    reference = references()
     for name in ("bc", "fr"):
         m = qlm.load(name, offline=True)
         eng = m.engine
         ids = [i for i in m.encode("the dog wanted to play with the cat , so the dog ran to the park .")]
-        expected_trace, expected_generation = ARRAY_REFERENCE[name]
+        expected_trace, expected_generation = reference[name]
         g = trace(eng, ids, read_path="graph", max_tokens=len(ids))
         rows, history = g
         actual = digest([[(row.hex(), route) for row, route in rows], history])
@@ -81,6 +126,7 @@ def main():
         check(s.read_path == "graph" and s.graph_tokens == 0, f"{name}: graph from the start")
         prompt = m.encode("once upon a time")[:4]
         gg = greedy(eng, prompt, 200)
+        print(name, "graph digests", actual, digest(gg))
         check(digest(gg) == expected_generation, f"{name}: 200 greedy tokens and scores match array reference")
         check(gg == greedy(eng, prompt, 200, read_path="graph"), f"{name}: story cold replay")
     raises(lambda: eng.session(), "the default session needs max_tokens")
@@ -101,4 +147,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--array-reference"]:
+        print(json.dumps(array_digests()))
+    else:
+        main()

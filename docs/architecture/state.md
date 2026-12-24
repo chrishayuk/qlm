@@ -146,6 +146,25 @@ entry, greedy choice and score with frozen array results from `5cd4f92d`
 on macOS arm64. Reproducing those digests requires the same cached
 checkpoints and numerical environment. No checkpoint format changes.
 
+The arm64 macOS pins remain mandatory on that platform. Linux CI also
+builds the pre-migration release from an isolated checkout and compares
+every trace and greedy score exactly on the same runner. A cross-platform
+hash discrepancy by itself cannot separate a graph change from numerical
+differences between hosts. Never use the candidate to supply an oracle.
+A missing oracle outside the pinned platform, mismatched binary path or
+wrong source revision fails the test. To repeat on Linux, from the root
+of a full clone with the published checkpoints cached, use a fresh directory.
+
+```sh
+ref=$(mktemp -d)
+git clone --local --no-checkout . "$ref/src"
+git -C "$ref/src" checkout --detach 5cd4f92d035c6fe7a940428cdc7b5d0e39f0eeb3
+(cd "$ref/src" && cargo build --release --locked -p qlm-python)
+cp -R "$ref/src/crates/qlm-python/python/qlm" "$ref/qlm"
+cp "$ref/src/target/release/libqlm.so" "$ref/qlm/_engine.so"
+QLM_ARRAY_REFERENCE="$ref" make test-py
+```
+
 ## Dense node features (`qlm-wgraph`: `dense.rs`, `dense_address.rs`, `linalg.rs`)
 
 Fixed-width `f64` vectors on nodes, beside the sparse features (engine requirement 6). They are part of the graph's

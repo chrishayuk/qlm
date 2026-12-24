@@ -33,5 +33,21 @@ jobs:
         with:
           path: target/qlm-home
           key: qlm-home-${{ hashFiles('checkpoints.json') }}
+      # Compare to the pre-migration array path on this runner. Exact
+      # floating-point traces can differ between arm64 macOS and x86 Linux.
+      - uses: actions/checkout@v4
+        with:
+          ref: 5cd4f92d035c6fe7a940428cdc7b5d0e39f0eeb3
+          path: target/array-reference
+          persist-credentials: false
+      - name: Build pinned array reference in isolation
+        working-directory: target/array-reference
+        run: |
+          cargo build --release --locked -p qlm-python
+          mkdir "$RUNNER_TEMP/array-oracle"
+          cp -R crates/qlm-python/python/qlm "$RUNNER_TEMP/array-oracle/"
+          cp target/release/libqlm.so "$RUNNER_TEMP/array-oracle/qlm/_engine.so"
       - name: Build the extension and run the self-contained Python tests
+        env:
+          QLM_ARRAY_REFERENCE: ${{ runner.temp }}/array-oracle
         run: make test-py
