@@ -5,6 +5,7 @@ import time
 
 CASES = {
     "ARCH-01": [
+        ("qlm_block", "fit::occurrence::tests::occurrence_v1_cannot_address_the_first_subject_from_the_final_question"),
         ("spell", "spelling_copy_uses_directed_occurrence_order_for_groups_and_age"),
         ("token_graph", "token_sequence::allocation_permutation_and_relationship_controls"),
         ("token_graph", "token_sequence::malformed_sequence_and_edge_exhaustion_are_refused"),

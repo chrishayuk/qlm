@@ -7,6 +7,10 @@ A row written to a graph proves storage. A changed answer after editing that
 row proves a dependency. Neither demonstrates that the graph chose the next
 operation. Test those claims separately.
 
+Use the [MIGRATE-026 control](completion.md#addressing-expressiveness) to check
+whether an address can reach a preserved distinction. Track the origin of the
+next query, eligible occurrence roles and the declared continuation.
+
 ## How to challenge a claim
 
 Freeze the binary, inputs, budgets and learned coefficients. Name the producer,

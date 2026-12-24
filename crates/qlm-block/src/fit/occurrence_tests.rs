@@ -336,3 +336,102 @@ fn dependency_discrete_search() {
     )*}}
     field!(documents, tokens, paths, trials, rules, positions, symbols);
 }
+
+/// MIGRATE-026. Freeze the diagnostic boundary of the single version-one
+/// read. No search, acquired checkpoint or external corpus is required.
+#[test]
+fn occurrence_v1_cannot_address_the_first_subject_from_the_final_question() {
+    let counts = ". A B C D F G H direct final holds"
+        .split_whitespace()
+        .chain([""])
+        .map(|word| (word.to_owned(), 1))
+        .collect();
+    let prior = base(&counts, json!({})).unwrap();
+    let m = Arc::new(
+        Model::from_checkpoint_base_only(&prior.parts(Default::default(), policies())).unwrap(),
+    );
+    let word = |w: &str| prior.vocab.iter().position(|v| v == w).unwrap();
+    assert_eq!((ADDRESSES, SIDE, CONTEXT), (64, 8, 3));
+
+    let run = |first: &str, question: &str, address| {
+        let read = Read {
+            version: 1,
+            text: crate::TextLayer::DOCUMENT_1.into(),
+            weights: WEIGHTS,
+            policy: Policy {
+                rules: vec![Rule {
+                    address,
+                    weight: 3,
+                    when: None,
+                }],
+                veto: None,
+            },
+            max_tokens: TOKEN_LIMIT,
+            max_paths: PATH_LIMIT,
+            width: prior.vocab.len() + 1,
+        };
+        let parts = sections(read);
+        let layer = crate::TextLayer::for_sections(prior.vocab.clone(), &parts).unwrap();
+        let composition = Composition::from_sections(parts, &prior.vocab).unwrap();
+        let mut s = composition
+            .session(m.clone(), crate::Policy::Threshold, TOKEN_LIMIT)
+            .unwrap();
+        let text =
+            format!("{first} holds D . A holds B . F holds C . G holds H . {question} holds");
+        let mut tokens = layer.encode_document(&text).unwrap();
+        assert_eq!(tokens.pop(), Some(prior.vocab.len() as u32));
+        for t in tokens {
+            s.push_unscored_from(t, qlm_wgraph::Mode::Observed).unwrap();
+        }
+        let (row, evidence) = s.next_with_evidence().unwrap();
+        assert!(s.replay_difference().unwrap().is_none());
+        let g = s.document().graph();
+        let words: Vec<_> = g
+            .token_sequence()
+            .unwrap()
+            .iter()
+            .map(|&n| g.token(n).unwrap())
+            .collect();
+        assert_eq!(words.len(), 19);
+        assert_eq!(words[0], word(first) as i64);
+        let evidence = evidence.to_json();
+        let paths = evidence["decisions"][0]["terms"]["paths"]
+            .as_array()
+            .unwrap()
+            .len();
+        (
+            words,
+            row.into_iter().map(f64::to_bits).collect::<Vec<_>>(),
+            paths,
+            evidence,
+        )
+    };
+
+    // A leads to B in both. Only the first document has a B subject
+    // leading to D. The input difference survives on the graph.
+    let mut active = 0;
+    let mut witnesses = 0;
+    for address in 0..ADDRESSES {
+        let (left, lrow, lp, le) = run("B", "final A", address);
+        let (right, rrow, rp, re) = run("C", "final A", address);
+        assert_ne!(left[0], right[0]);
+        assert_eq!(left[1..], right[1..]);
+        assert_ne!(le, re, "lost evidence at address {address}");
+        assert_eq!(lp, rp);
+        witnesses += lp;
+        assert_eq!(lrow, rrow, "unexpected distinction at address {address}");
+        if lp > 0 {
+            active += 1;
+        }
+    }
+    // Counted from matching pairs strictly before each of the last eight queries.
+    assert_eq!((active, witnesses), (39, 82));
+    // Expose the pivot by hand. Two steps forward from the B subject
+    // reaches D. From the B payload it reaches F in both documents.
+    let (_, left, lp, _) = run("B", "direct B", 9);
+    let (_, right, rp, _) = run("C", "direct B", 9);
+    assert_eq!((lp, rp), (2, 1));
+    assert!(f64::from_bits(left[word("D")]) > f64::from_bits(right[word("D")]));
+    assert!(f64::from_bits(left[word("F")]) < f64::from_bits(right[word("F")]));
+    assert_eq!(run("B", "direct B", 9).1, left);
+}
