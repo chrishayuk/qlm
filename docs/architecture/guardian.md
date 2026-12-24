@@ -218,6 +218,7 @@ preserves legitimate behaviour. Check typed outcomes and graph effects alongside
 
 | Case | Required distinction | Control |
 |---|---|---|
+| Evidence and output eligibility | Change a witness that cannot receive mass. Check effects on other outcomes, including the split at fixed total mass. | Hold the graph fixed and change only the output mask. Disable the relevant weight, restore the link and compare the full row after reconstruction. |
 | Required provenance missing at the root or in a dependency | Report unsupported evidence. A valid sibling cannot supply the missing proof. | An absent optional observation leaves existing weights unchanged. |
 | Repeated operand or reference | Count one computation once. Preserve ordered operand positions. | Distinct witnesses for equal values remain independently editable. |
 | Search cut by a budget, pruning, cancellation or a refused resource write | Record incomplete search and its cause, or return a typed refusal. | A fully evaluated and rejected alternative need not make search incomplete. |
