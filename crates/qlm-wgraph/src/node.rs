@@ -90,6 +90,13 @@ impl Types {
     pub fn len(&self) -> usize {
         self.names.len()
     }
+    pub(crate) fn truncate(&mut self, len: usize) {
+        for name in self.names.drain(len..) {
+            self.ids.remove(&name);
+        }
+        self.prefixes.truncate(len);
+    }
+
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }

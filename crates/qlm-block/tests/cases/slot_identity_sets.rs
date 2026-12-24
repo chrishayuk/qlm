@@ -801,10 +801,14 @@ fn a_refused_wake_undoes_the_identity_edit_and_its_work() {
     let revisions = history(&s.document().graph(), mention).unwrap();
     let costs = s.step_costs();
     let edit = || R::MentionRepoint { mention, to };
+    let mut attempt = None;
     assert!(matches!(
-        s.apply_graph_edit(edit()),
+        s.apply_graph_edit_observed(edit(), &|| false, &mut attempt),
         Err(GraphEditError::Slot(_))
     ));
+    let work = attempt.unwrap();
+    assert_eq!(work.admitted_reads, 2);
+    assert_eq!(work.writes.changes, 0);
     assert_eq!(history(&s.document().graph(), mention).unwrap(), revisions);
     assert_eq!(before, requests(&s));
     assert_eq!(costs, s.step_costs());
@@ -1428,6 +1432,9 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
         (3, [968, 1098]),
         (4, [1004, 1136]),
         (8, [1148, 1288]),
+        // Keep the same generous control and exercise the previously
+        // expensive 575-read refusal below the exact 576-read case.
+        (12, [1148, 1288]),
     ] {
         let prior_index = if n == 1 {
             [360, 441]
@@ -1495,6 +1502,11 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                 let holders = earlier.iter().map(|b| b.holder).collect::<Vec<_>>();
                 assert_eq!(holders, s.document().graph().token_nodes()[7..7 + n]);
                 let snapshot = s.document().graph().clone();
+                // Holding the original graph alive during replay guarantees
+                // a reconstructed graph cannot occupy this address.
+                let allocation = std::ptr::from_ref(&*s.document().graph());
+                #[cfg(feature = "reconstruct-fault")]
+                let replays = s.replays_run();
                 let before_cost = s.step_costs();
                 let log = s.transitions().count();
                 let edit = || MentionRepoint {
@@ -1505,10 +1517,21 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                     let last = polls.get();
                     for stop in [1, last / 4, last / 2, 3 * last / 4, last] {
                         let visits = std::cell::Cell::new(0);
-                        let result = s.apply_graph_edit_cancellable(edit(), &|| {
-                            visits.set(visits.get() + 1);
-                            visits.get() == stop
-                        });
+                        let mut attempted = None;
+                        let result = s.apply_graph_edit_observed(
+                            edit(),
+                            &|| {
+                                visits.set(visits.get() + 1);
+                                visits.get() == stop
+                            },
+                            &mut attempted,
+                        );
+                        if let Some(work) = attempted {
+                            assert_eq!(work.writes.changes, work.writes.restored);
+                        }
+                        assert_eq!(allocation, std::ptr::from_ref(&*s.document().graph()));
+                        #[cfg(feature = "reconstruct-fault")]
+                        assert_eq!(s.replays_run(), replays);
                         assert_eq!(result, Err(GraphEditError::Cancelled));
                         assert_eq!(s.transitions().count(), log);
                         assert_eq!(s.step_costs(), before_cost);
@@ -1518,11 +1541,28 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                     }
                 }
                 polls.set(0);
-                let result = s.apply_graph_edit_cancellable(edit(), &|| {
-                    polls.set(polls.get() + 1);
-                    false
-                });
+                let mut report = None;
+                let result = s.apply_graph_edit_observed(
+                    edit(),
+                    &|| {
+                        polls.set(polls.get() + 1);
+                        false
+                    },
+                    &mut report,
+                );
+                let work = report.unwrap();
+                assert_eq!(allocation, std::ptr::from_ref(&*s.document().graph()));
+                #[cfg(feature = "reconstruct-fault")]
+                assert_eq!(s.replays_run(), replays);
+                assert!(work.writes.changes > 0);
+                assert!(work.writes.undo_values >= work.writes.changes);
+                // Directly metered in the parent. The failed arm stops
+                // before its last effect. No replay enters these figures.
+                let full = 40 + n as u64 + [72, 90][redirect];
+                assert_eq!(work.writer.nodes_read, full - if short { 18 } else { 0 });
                 if short {
+                    assert!(work.admitted_reads <= limit);
+                    assert_eq!(work.writes.restored, work.writes.changes);
                     assert!(matches!(result, Err(GraphEditError::Slot(_))));
                     assert_eq!(s.transitions().count(), log);
                     assert_eq!(s.step_costs(), before_cost);
@@ -1531,6 +1571,11 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                     assert_eq!(snapshot.mutation_revision(), g.mutation_revision());
                 } else {
                     result.unwrap();
+                    assert_eq!(work.writes.restored, 0);
+                    assert_eq!(
+                        work.admitted_reads,
+                        s.step_costs().nodes_read_bound - before_cost.nodes_read_bound
+                    );
                     let live = version(&s, 3);
                     let fresh = pins(&s, live);
                     assert_eq!(fresh[0], source[0]);

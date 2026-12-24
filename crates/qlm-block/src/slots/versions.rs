@@ -323,21 +323,30 @@ pub enum Declared {
 /// Interns the relations `declared` (the one place a relation enters the type table): called when a stage, session
 /// or reconstruction is built. Idempotent.
 pub fn declare_relations(g: &mut Graph, declared: &[Declared]) {
+    declare_in(&mut qlm_wgraph::TypedWrite::direct(g), declared)
+        .expect("untracked type declaration");
+}
+
+pub(crate) fn declare_in(
+    g: &mut qlm_wgraph::TypedWrite<'_>,
+    declared: &[Declared],
+) -> Result<(), qlm_wgraph::StateError> {
     for d in declared {
         match *d {
             Declared::SlotClasses(n) => {
                 for c in 0..n {
-                    g.types.id(&slot_relation_name(c));
+                    g.intern(&slot_relation_name(c))?;
                 }
             }
             Declared::Identity => {
-                g.types.id(crate::cycle::selection::names::IDENTITY);
+                g.intern(crate::cycle::selection::names::IDENTITY)?;
             }
             Declared::EntityState => {
-                g.types.id(names::ENTITY_STATE);
+                g.intern(names::ENTITY_STATE)?;
             }
         }
     }
+    Ok(())
 }
 
 /// The key of slot `class`, if the stage declared it.

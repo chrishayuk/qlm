@@ -7,7 +7,7 @@ use super::{
     Pins, SlotView, SlotWriteError as Error, TRANSITION,
 };
 use crate::cycle::{
-    apply_writes,
+    apply_edit,
     identity::{self, PendingRole},
     selection::names::DERIVED_FROM,
     GraphWrite, Place,
@@ -199,6 +199,7 @@ fn affected(
     limits: crate::compose::StepLimits,
     costs: &mut crate::compose::StepCosts,
     cancel: &dyn Fn() -> bool,
+    admitted: &mut u64,
 ) -> Result<Wake, Error> {
     let mut wake = Wake::default();
     let limit = g.scope_budgets().map_err(Error::Sequence)?.max_edges;
@@ -208,11 +209,15 @@ fn affected(
     }
     let budget = || Error::Sequence(StateError::Budget("binding readiness"));
     let mut charged = *costs;
-    let reserve = |costs: &mut crate::compose::StepCosts, nodes_read, held| {
-        costs
-            .reserve_within(limits, crate::cycle::Physical { nodes_read, held })
-            .then_some(())
-            .ok_or_else(budget)
+    // On refusal the step costs stay untouched. Report the successful
+    // reservations up to the refusal separately to the caller.
+    let before = costs.nodes_read_bound;
+    let mut reserve = |costs: &mut crate::compose::StepCosts, nodes_read, held| {
+        if !costs.reserve_within(limits, crate::cycle::Physical { nodes_read, held }) {
+            return Err(budget());
+        }
+        *admitted = costs.nodes_read_bound - before;
+        Ok(())
     };
     let mut requests = Vec::new();
     // A single scan for both roles. Charge even a miss. Only the
@@ -315,6 +320,10 @@ impl From<identity::IdentityReadError> for Error {
     }
 }
 
+#[cfg(test)]
+use crate::cycle::apply_writes;
+
+#[cfg(test)]
 fn resume(
     g: &mut Graph,
     (mention, from_identity): (NodeId, Option<NodeId>),
@@ -323,6 +332,29 @@ fn resume(
     limits: crate::compose::StepLimits,
     costs: &mut crate::compose::StepCosts,
     cancel: &dyn Fn() -> bool,
+) -> Result<(), Error> {
+    resume_edit(
+        &mut qlm_wgraph::TypedWrite::direct(g),
+        (mention, from_identity),
+        requests,
+        max,
+        limits,
+        costs,
+        cancel,
+        &mut Default::default(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resume_edit(
+    g: &mut qlm_wgraph::TypedWrite<'_>,
+    (mention, from_identity): (NodeId, Option<NodeId>),
+    requests: impl Into<Wake>,
+    max: usize,
+    limits: crate::compose::StepLimits,
+    costs: &mut crate::compose::StepCosts,
+    cancel: &dyn Fn() -> bool,
+    writer: &mut crate::cycle::Physical,
 ) -> Result<(), Error> {
     if cancel() {
         return Err(Error::Cancelled);
@@ -342,7 +374,7 @@ fn resume(
                 limits,
                 crate::cycle::Physical {
                     nodes_read,
-                    held: held + extra,
+                    held: held + g.retained() + extra,
                 },
             )
             .then_some(())
@@ -364,7 +396,7 @@ fn resume(
             limits,
             costs,
             cancel,
-            retained: held + covered.held() + u64::from(checked_holder.is_some()),
+            retained: held + g.retained() + covered.held() + u64::from(checked_holder.is_some()),
         };
         let (b, previous) = scan.event(n, None, &mut None)?;
         if b.checks.contains(&rev) {
@@ -404,7 +436,7 @@ fn resume(
                 checked_holder = None;
                 let writes = [check];
                 wake::invalidate_sources(&mut requests.decoded, &writes);
-                apply_writes(g, None, &writes)?;
+                apply_edit(g, &writes, writer)?;
                 costs.applications += 1;
                 costs.work += 1;
                 continue;
@@ -506,7 +538,7 @@ fn resume(
         covered = peers::Coverage::default();
         checked_holder = None;
         wake::invalidate_sources(&mut requests.decoded, &writes);
-        apply_writes(g, None, &writes)?;
+        apply_edit(g, &writes, writer)?;
         costs.applications += 1 + effects;
         costs.work += 1 + effects;
     }

@@ -161,8 +161,16 @@ fn preflight_fields_match_fresh_reads_and_expire_on_a_peer_write() {
     let first = affected(&g, h, LIMITS, &mut costs, &|| false).unwrap()[0];
     let second = add_request(&mut g, [h, t, end], 0);
     wake(&mut g, t, &[first, second], &mut costs).unwrap();
-    let mut scratch =
-        super::super::affected(&g, t, Some(holder + 1), LIMITS, &mut costs, &|| false).unwrap();
+    let mut scratch = super::super::affected(
+        &g,
+        t,
+        Some(holder + 1),
+        LIMITS,
+        &mut costs,
+        &|| false,
+        &mut 0,
+    )
+    .unwrap();
     assert_eq!(scratch.ids, [first, second]);
     assert_eq!(scratch.decoded.len(), 2);
     let read = |g: &Graph, decoded: &[Decoded], n| {
@@ -213,7 +221,7 @@ fn decoded_requests_are_charged_before_the_identity_change() {
     wake(&mut g, t, &[first, second], &mut StepCosts::default()).unwrap();
     let initial = g.clone();
     let run = |limits, costs: &mut StepCosts| {
-        super::super::affected(&g, t, Some(holder + 1), limits, costs, &|| false)
+        super::super::affected(&g, t, Some(holder + 1), limits, costs, &|| false, &mut 0)
             .map(|w| (w.ids.clone(), w.held()))
     };
     let mut full = StepCosts::default();

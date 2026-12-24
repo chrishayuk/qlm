@@ -1,0 +1,224 @@
+//! Differential checks for typed edit failure, including physical order.
+use super::*;
+use crate::{Mode, Predict, StateBudgets};
+
+struct Proof;
+
+fn event() -> Provenance {
+    Provenance {
+        mode: Mode::Observed,
+        by: None,
+        op: "observation".into(),
+    }
+}
+
+fn sample() -> Graph {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 256,
+        max_edges: 256,
+        max_dense_values: 0,
+    });
+    for _ in 0..6 {
+        g.add_node(NodeKind::Event, event()).unwrap();
+    }
+    let a = g.types.id("a");
+    let b = g.types.id("b");
+    let c = g.types.id("c");
+    for (src, r, to) in [
+        (0, a, 1),
+        (3, b, 1),
+        (0, b, 1),
+        (4, a, 1),
+        (0, a, 1),
+        (0, a, 0),
+        (0, c, 4),
+        (5, b, 1),
+    ] {
+        g.add_qualified_edge(src, r, to, -0., Some(c)).unwrap();
+    }
+    g.set_attr(0, a, Exact::int(1)).unwrap();
+    g.set_attr(0, b, Exact::int(2)).unwrap();
+    g.set_attr(1, b, Exact::int(2)).unwrap();
+    g.remember_checked(
+        Proof,
+        &[(0, None)].into(),
+        &[1].into(),
+        &["a", "b"],
+        "c",
+        &[].into(),
+    );
+    assert!(g.checked(Proof, 0));
+    g
+}
+
+fn same(a: &Graph, b: &Graph) {
+    assert_eq!(a.first_difference(b, &|_| false), None);
+    assert_eq!(a.mutation_revision(), b.mutation_revision());
+    assert_eq!(a.entity_count(), b.entity_count());
+    assert_eq!(a.state.attr_index, b.state.attr_index);
+    assert_eq!(a.types.len(), b.types.len());
+    assert_eq!(a.checked(Proof, 0), b.checked(Proof, 0));
+    let rels = ["a", "b", "c", "fresh"].map(|name| a.types.get(name));
+    for n in 0..a.len() {
+        assert_eq!(a.nodes[n].outgoing, b.nodes[n].outgoing);
+        assert!(a.nodes[n].attrs.iter().eq(b.nodes[n].attrs.iter()));
+        assert!(a
+            .incoming_typed_visits(n, rels)
+            .eq(b.incoming_typed_visits(n, rels)));
+    }
+}
+
+fn mutations(mut g: TypedWrite<'_>) -> Result<(), StateError> {
+    let [a, b, c] = ["a", "b", "c"].map(|k| g.types.get(k).unwrap());
+    let fresh = g.intern("fresh")?;
+    assert_eq!(fresh, g.intern("fresh")?);
+    g.add_qualified_edge(0, a, 1, 0.25, Some(c))?;
+    assert!(!g.checked(Proof, 0));
+    g.set_attr(0, a, Exact::int(2))?;
+    g.set_attr(0, b, Exact::int(1))?;
+    g.set_attr(0, a, Exact::int(3))?;
+    let n = g.add_node(NodeKind::Entity, event())?;
+    g.set_attr(n, fresh, Exact::int(3))?;
+    assert_eq!(g.remove_edges(0, a)?, 4);
+    g.add_edge(0, a, 1, 0.1)?;
+    g.add_edge(n, b, n, 0.5)?;
+    g.add_edge(n, b, 1, 1.)?;
+    g.add_edge(0, c, n, 1.)?;
+    g.remove_edges(0, c)?;
+    g.remove_edges(n, b)?;
+    Ok(())
+}
+
+#[test]
+fn every_short_journal_refuses_atomically_and_exact_capacity_agrees_with_direct_writes() {
+    let base = sample();
+    let mut control = base.clone();
+    mutations(TypedWrite::direct(&mut control)).unwrap();
+    let mut work = WriteWork::default();
+    let mut g = base.clone();
+    g.try_typed(128, &mut work, mutations).unwrap();
+    same(&g, &control);
+    assert_eq!(work.restored, 0);
+    let exact = work.undo_values;
+    assert!(exact > 0);
+    let mut g = base.clone();
+    for limit in 0..exact {
+        assert_eq!(
+            g.try_typed(limit, &mut work, mutations),
+            Err(StateError::Budget("typed undo values"))
+        );
+        assert!(work.undo_values <= limit);
+        assert_eq!(work.restored, work.changes);
+        assert!(g.types.get("fresh").is_none());
+        same(&g, &base);
+    }
+    g.try_typed(exact, &mut work, mutations).unwrap();
+    same(&g, &control);
+}
+
+#[test]
+fn no_escape_after_a_late_error_and_unrelated_edits_keep_their_proof() {
+    let mut g = sample();
+    let base = g.clone();
+    let mut work = WriteWork::default();
+    for error in [
+        StateError::NoNode(500),
+        StateError::Weight,
+        StateError::Malformed("operation outside typed transaction"),
+    ] {
+        let result = g.try_typed(128, &mut work, |mut w| {
+            let a = w.types.get("a").unwrap();
+            let c = w.types.get("c").unwrap();
+            w.remove_edges(0, a)?;
+            assert!(!w.checked(Proof, 0));
+            match error {
+                StateError::NoNode(n) => w.add_edge(0, c, n, 1.),
+                StateError::Weight => w.add_edge(0, c, 1, f64::NAN),
+                _ => w.direct_graph().map(drop),
+            }
+        });
+        assert_eq!(result, Err(error));
+        assert_eq!(work.restored, 3);
+        same(&g, &base);
+    }
+    g.try_typed(1, &mut work, |mut w| {
+        let c = w.types.get("c").unwrap();
+        w.add_edge(4, c, 2, 1.)
+    })
+    .unwrap();
+    assert!(g.checked(Proof, 0));
+}
+
+#[test]
+fn interleaved_writes_restore_reverse_ordinals_and_every_witness() {
+    let base = sample();
+    let mut graph = base.clone();
+    let mut work = WriteWork::default();
+    let mut seed = 37u64;
+    for _ in 0..128 {
+        let result = graph.try_typed(4096, &mut work, |mut g| {
+            let names = ["a", "b", "c"].map(|k| g.types.get(k).unwrap());
+            for _ in 0..96 {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                let n = (seed >> 16) as usize % 6;
+                let dst = (seed >> 25) as usize % 6;
+                let t = names[(seed >> 37) as usize % 3];
+                match seed >> 62 {
+                    0 => {
+                        g.remove_edges(n, t)?;
+                    }
+                    1 => g.set_attr(n, t, Exact::int(seed % 4))?,
+                    _ => g.add_qualified_edge(n, t, dst, (seed % 3) as f64, Some(names[0]))?,
+                }
+            }
+            Err::<(), _>(StateError::Malformed("test refusal"))
+        });
+        assert_eq!(result, Err(StateError::Malformed("test refusal")));
+        assert_eq!(work.changes, work.restored);
+        same(&graph, &base);
+    }
+}
+
+#[test]
+fn scratch_and_inverse_records_share_one_limit() {
+    let base = sample();
+    let mut g = base.clone();
+    let mut work = WriteWork::default();
+    let result = g.try_typed(6, &mut work, |mut w| {
+        let a = w.types.get("a").unwrap();
+        assert_eq!(w.scratch(), (0, 6));
+        w.reserve_scratch(5)?;
+        w.add_edge(0, a, 2, 1.)?;
+        assert_eq!(w.scratch(), (6, 0));
+        assert!(w.reserve_scratch(u64::MAX).is_err());
+        assert_eq!(w.scratch(), (6, 0));
+        w.reserve_scratch(1)?;
+        w.set_attr(0, a, Exact::int(3))?;
+        assert_eq!(w.scratch(), (6, 0));
+        w.add_edge(1, a, 3, 1.)
+    });
+    assert_eq!(result, Err(StateError::Budget("typed undo values")));
+    assert_eq!(
+        (work.peak_values, work.undo_values, work.restored),
+        (6, 5, 2)
+    );
+    same(&g, &base);
+}
+
+#[test]
+fn callback_unwind_undoes_before_propagating() {
+    let mut g = sample();
+    let base = g.clone();
+    let mut work = WriteWork::default();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        g.try_typed(128, &mut work, |w| -> Result<(), StateError> {
+            mutations(w)?;
+            panic!("failure after changes")
+        })
+    }));
+    assert!(result.is_err());
+    assert!(work.restored > 0);
+    assert_eq!(work.restored, work.changes);
+    same(&g, &base);
+}

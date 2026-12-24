@@ -1431,3 +1431,57 @@ seven-entity control checks exact read and scratch admission, each
 one short, and every cancellation cut. These are dependency limits.
 General transition logging, graph writer validation and allocator bytes
 remain separate. No limit increase or inventory deduction.
+
+### Bounded undo for mention edits (DB-75)
+
+A refused repoint can follow changes to a mention, its identity revisions
+and several pending requests. On 186977db the enclosing session detected
+the changed graph revision and rebuilt its entire committed history.
+An instrumented release build counted the dependency visits inside
+the ordinary writer between entry and return of `roll_back`.
+
+The graph now retains inverse records while the existing typed writer
+applies the identity change and wakes its dependent requests. A failed
+edit restores both adjacency orders, overwritten attributes, type names,
+validation proof and revision before control returns to the session.
+Appending a new node or type needs only the original length and a debit.
+The graph stays exclusively borrowed throughout. A successful edit still
+logs the original transition and cold replay executes that request again.
+Other transitions retain the session's reconstruction fallback.
+
+The shared-target test in `tests/cases/slot_identity_sets.rs` checks
+the following redirect cases. A short edit has a ceiling one below
+the successful reservation total. The final reservation would take
+eight reads and refuses before running. The writer column counts
+dependency visits during that short attempt, before rollback.
+
+| Holders | Exact reads | Short ceiling | Reserved | Writer visits | Base writer visits during rollback | New replay visits | Inverse changes |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 307 | 306 | 299 | 113 | 3,072 | 0 | 85 |
+| 4 | 432 | 431 | 424 | 116 | 6,640 | 0 | 85 |
+| 8 | 504 | 503 | 496 | 120 | 14,608 | 0 | 85 |
+| 12 | 576 | 575 | 568 | 124 | 27,184 | 0 | 85 |
+
+For a same-target refusal the inverse has 54 changes at each size.
+Both destinations admit at 602. The 12-holder redirect uses 160 undo
+values at refusal and 187 at success. The journal and retained requests
+together peak at 230 and 257 values respectively. The existing held
+limit applies throughout. These are logical values. The size of old
+attribute payloads, index movement, preflight collections and allocator
+capacity still matter. Removing a relation rebuilds its source's outgoing
+index once on undo. Restoring incoming ordinals can still shift multiple
+entries per edge.
+
+Run the shared-target test with `--features reconstruct-fault` to check
+the replay counter in addition to graph allocation, historical pins,
+transition count, revision, step costs, cancellation and cold equality.
+The public Rust method `apply_graph_edit_observed` exposes the successful
+reservations, writer visitor and inverse work even for refused repoints.
+An early rejection before the transaction returns no measurement.
+Its output lives with the caller and never feeds subsequent prediction.
+
+DB-75 stays open. The writer visits are measured separately and remain
+outside the cumulative read admission limit. Engine must remove redundant
+walks, charge the residual visits and bound simultaneous planning scratch
+while preserving admission and accurate refusal at unchanged ceilings.
+This change removes a replay cost and retires no decision policy.

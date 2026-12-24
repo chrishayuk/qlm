@@ -56,11 +56,20 @@ impl Incoming {
     // A changed relation keeps its incoming position. Moving destinations
     // removes the old incident edge and appends at the new destination.
     pub fn change(&mut self, old: TypeId, source: NodeId, new: Option<TypeId>) -> bool {
-        let Ok(i) = self.find(old) else { return false };
+        self.revise(old, source, new).is_some()
+    }
+
+    // Return the prior position in the merged incoming order, including
+    // duplicate sources and edges of other types.
+    pub(crate) fn revise(
+        &mut self,
+        old: TypeId,
+        source: NodeId,
+        new: Option<TypeId>,
+    ) -> Option<usize> {
+        let i = self.find(old).ok()?;
         let entries = &mut self.groups[i].entries;
-        let Some(at) = entries.iter().position(|&(_, n)| n == source) else {
-            return false;
-        };
+        let at = entries.iter().position(|&(_, n)| n == source)?;
         let entry = entries.remove(at);
         if entries.is_empty() {
             self.groups.remove(i);
@@ -78,7 +87,31 @@ impl Incoming {
                 }
             }
         }
-        true
+        Some(entry.0)
+    }
+
+    pub(crate) fn restore(&mut self, rel: TypeId, src: NodeId, rank: usize) {
+        for group in &mut self.groups {
+            let at = group.entries.partition_point(|&(i, _)| i < rank);
+            for (i, _) in &mut group.entries[at..] {
+                *i += 1;
+            }
+        }
+        let group = self.group(rel);
+        let at = group.partition_point(|&(i, _)| i < rank);
+        group.insert(at, (rank, src));
+        self.len += 1;
+    }
+
+    // Inverse of an append, not a removal of the first equal use.
+    pub(crate) fn undo_append(&mut self, rel: TypeId, src: NodeId) {
+        let i = self.find(rel).expect("recorded relation");
+        let group = &mut self.groups[i].entries;
+        self.len -= 1;
+        assert_eq!(group.pop(), Some((self.len, src)));
+        if group.is_empty() {
+            self.groups.remove(i);
+        }
     }
 
     pub fn sources(&self, rel: TypeId) -> impl ExactSizeIterator<Item = NodeId> + '_ {

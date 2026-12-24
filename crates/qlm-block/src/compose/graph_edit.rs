@@ -594,16 +594,23 @@ fn derives_from(
 /// or is not held; a Result written after the mention (a
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
-    repoint_charged(g, n, to, &mut |_| Ok(()))
+    repoint_charged(
+        &mut qlm_wgraph::TypedWrite::direct(g),
+        n,
+        to,
+        &mut |_| Ok(()),
+        &mut Default::default(),
+    )
 }
 pub(crate) fn repoint_charged(
-    g: &mut Graph,
+    g: &mut qlm_wgraph::TypedWrite<'_>,
     n: NodeId,
     to: NodeId,
     charge: &mut Charge<'_>,
+    writer: &mut crate::cycle::Physical,
 ) -> Result<GraphEdit, MentionEditError> {
     if is_slot_mention(g, n) {
-        return repoint_slot_mention(g, n, to, charge);
+        return repoint_slot_mention(g, n, to, charge, writer);
     }
     editable_mention(g, n)?;
     // a held Result that is history (computed from a version an edit has since superseded) is never a mention's identity;
@@ -617,7 +624,7 @@ pub(crate) fn repoint_charged(
         )));
     }
     validate_result_target(g, n, to)?;
-    replace_identity(g, n, to, charge)
+    replace_identity(g, n, to, charge, writer)
 }
 
 /// Identifies the slot mention `n` (a Token whose identity set holds Entities) with the Entity `to` alone, an
@@ -625,10 +632,11 @@ pub(crate) fn repoint_charged(
 /// as its target. The enclosing session rechecks affected bindings before committing the edit.
 /// Refused while a read holds the mention, and for a target that is not an Entity; nothing is written then.
 fn repoint_slot_mention(
-    g: &mut Graph,
+    g: &mut qlm_wgraph::TypedWrite<'_>,
     n: NodeId,
     to: NodeId,
     charge: &mut Charge<'_>,
+    writer: &mut crate::cycle::Physical,
 ) -> Result<GraphEdit, MentionEditError> {
     if let Some(h) = held_by_open_read(g, n) {
         return Err(MentionEditError::Held(h));
@@ -641,16 +649,17 @@ fn repoint_slot_mention(
         )))
         }
     }
-    replace_identity(g, n, to, charge)
+    replace_identity(g, n, to, charge, writer)
 }
 
 // Slot and quantity edits validate their own target type first. Both
 // protect the same dependency closure before making an identity write.
 fn replace_identity(
-    g: &mut Graph,
+    g: &mut qlm_wgraph::TypedWrite<'_>,
     n: NodeId,
     to: NodeId,
     charge: &mut Charge<'_>,
+    writer: &mut crate::cycle::Physical,
 ) -> Result<GraphEdit, MentionEditError> {
     protect_commitment(g, n, charge)?;
     let set = crate::cycle::identity::candidates(g, n)
@@ -667,7 +676,7 @@ fn replace_identity(
             crate::cycle::IdentityReason::Intervention,
         )],
     };
-    crate::cycle::apply_writes(g, None, &[write])
+    crate::cycle::apply_edit(g, &[write], writer)
         .map_err(|e| MentionEditError::Refused(e.to_string()))?;
     Ok(GraphEdit::Repoint {
         mention: n,

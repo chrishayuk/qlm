@@ -9,8 +9,11 @@ use crate::compose::{
     StepCosts, StepLimits,
 };
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn repoint(
-    g: &mut Graph,
+    g: &mut qlm_wgraph::TypedWrite<'_>,
+    writer: &mut crate::cycle::Physical,
+    admitted: &mut u64,
     (mention, to): (NodeId, NodeId),
     max: usize,
     limits: StepLimits,
@@ -28,15 +31,34 @@ pub(crate) fn repoint(
             other => SlotEditError::Version(other),
         })
     };
-    let requests = affected(g, mention, Some(to), limits, costs, cancel).map_err(refused)?;
-    let edit = repoint_charged(g, mention, to, &mut |held| {
-        charge(costs, held + requests.held())
-    })
+    let requests =
+        affected(g, mention, Some(to), limits, costs, cancel, admitted).map_err(refused)?;
+    // The decoded request set stays live through both the identity change
+    // and wake. Bound it alongside the inverse records of each writer.
+    g.reserve_scratch(requests.held())
+        .map_err(|e| refused(Error::Sequence(e)))?;
+    let edit = repoint_charged(
+        g,
+        mention,
+        to,
+        &mut |held| charge(costs, held + requests.held()),
+        writer,
+    )
     .map_err(Mention)?;
     let GraphEdit::Repoint { from, .. } = edit else {
         return Err(refused(crate::slots::SlotWriteError::Incomplete));
     };
-    resume(g, (mention, from), requests, max, limits, costs, cancel).map_err(refused)?;
+    resume_edit(
+        g,
+        (mention, from),
+        requests,
+        max,
+        limits,
+        costs,
+        cancel,
+        writer,
+    )
+    .map_err(refused)?;
     Ok(edit)
 }
 

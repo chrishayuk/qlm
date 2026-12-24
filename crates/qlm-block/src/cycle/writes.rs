@@ -44,7 +44,7 @@ use crate::slots::versions::{
 use identity::REVISION_EXTRA_EDGES;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError, TypedWrite};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The attribute an Entity node carries its word in.
@@ -415,6 +415,41 @@ pub(super) fn apply_checked(
     charge: &mut super::selection::Visit<'_>,
     single: Option<&mut BTreeMap<NodeId, NodeId>>,
 ) -> Result<AppliedWrites, WriteRefusal> {
+    apply_typed(&mut TypedWrite::direct(g), token, writes, charge, single)
+}
+
+// A reversible edit uses the ordinary writer, including its preflight,
+// pins and cycle checks. Keep these observations separate from the
+// reservations already made for address and wake planning.
+pub(crate) fn apply_edit(
+    g: &mut TypedWrite<'_>,
+    writes: &[GraphWrite],
+    work: &mut super::Physical,
+) -> Result<AppliedWrites, WriteRefusal> {
+    let (prior, remaining) = g.scratch();
+    apply_typed(
+        g,
+        None,
+        writes,
+        &mut |reads, extra| {
+            if extra > remaining {
+                return Err(super::selection::EligibilityError::Budget);
+            }
+            work.nodes_read += reads;
+            work.held = work.held.max(prior + extra);
+            Ok(())
+        },
+        None,
+    )
+}
+
+fn apply_typed(
+    g: &mut TypedWrite<'_>,
+    token: Option<NodeId>,
+    writes: &[GraphWrite],
+    charge: &mut super::selection::Visit<'_>,
+    single: Option<&mut BTreeMap<NodeId, NodeId>>,
+) -> Result<AppliedWrites, WriteRefusal> {
     for write in writes {
         if let GraphWrite::Edge { relation, .. } | GraphWrite::RemoveEdges { relation, .. } = write
         {
@@ -468,7 +503,13 @@ pub(crate) fn write_sequence(
             weight: 1.0,
         });
     }
-    apply_writes(g, Some(n), &writes, &mut |_, _| Ok(()), None)
+    apply_writes(
+        &mut TypedWrite::direct(g),
+        Some(n),
+        &writes,
+        &mut |_, _| Ok(()),
+        None,
+    )
 }
 
 /// Applies, as one list, what the engine's own writers plan for an occurrence beside its sequence: one list per
@@ -479,14 +520,20 @@ pub(crate) fn write_occurrence_lists(
     lists: &[Vec<GraphWrite>],
 ) -> Result<AppliedWrites, WriteRefusal> {
     let joined = join_scoped(lists.iter().map(Vec::as_slice))?;
-    apply_writes(g, None, &joined, &mut |_, _| Ok(()), None)
+    apply_writes(
+        &mut TypedWrite::direct(g),
+        None,
+        &joined,
+        &mut |_, _| Ok(()),
+        None,
+    )
 }
 
 // A detach or reattachment changes only the label of one witness.
 // Removing and appending it would reorder the graph on undo. Keep the
 // same two entries in the write record and the same preflight checks.
 fn move_form_link(
-    g: &mut Graph,
+    g: &mut TypedWrite<'_>,
     src: NodeId,
     old: &str,
     next: &GraphWrite,
@@ -515,8 +562,11 @@ fn move_form_link(
     {
         return Ok(false);
     }
-    let label = g.types.id(new);
-    g.relabel_edge(src, rel, label).map_err(state)?;
+    let label = g.intern(new).map_err(state)?;
+    g.direct_graph()
+        .map_err(state)?
+        .relabel_edge(src, rel, label)
+        .map_err(state)?;
     out.removed.push((src, old.into()));
     out.edges.push((src, new.clone(), *dst, *weight));
     Ok(true)
@@ -562,7 +612,7 @@ pub(crate) fn token_row_size(
 }
 
 fn apply_writes(
-    g: &mut Graph,
+    g: &mut TypedWrite<'_>,
     token: Option<NodeId>,
     writes: &[GraphWrite],
     charge: &mut super::selection::Visit<'_>,
@@ -910,7 +960,8 @@ fn apply_writes(
     g.room_for_dense(dense).map_err(state)?;
     // The cycle owns one fixed identity relation, independent of the candidate data.
     if revisions > 0 {
-        crate::slots::declare_relations(g, &[crate::slots::Declared::Identity]);
+        crate::slots::versions::declare_in(g, &[crate::slots::Declared::Identity])
+            .map_err(state)?;
     }
     // write
     let mut out = AppliedWrites::default();
@@ -949,9 +1000,15 @@ fn apply_writes(
                 let n = g
                     .add_node(NodeKind::Form, crate::lexical::provenance())
                     .map_err(state)?;
-                g.set_model_ref(n, identity.name()).map_err(state)?;
+                g.direct_graph()
+                    .map_err(state)?
+                    .set_model_ref(n, identity.name())
+                    .map_err(state)?;
                 if let Some(surface) = identity.surface() {
-                    g.set_surface(n, surface).map_err(state)?;
+                    g.direct_graph()
+                        .map_err(state)?
+                        .set_surface(n, surface)
+                        .map_err(state)?;
                 }
                 out.nodes.push((NodeKind::Form, n));
             }
@@ -962,7 +1019,7 @@ fn apply_writes(
                 weight,
             } => {
                 let (src, dst) = (node(g, &out, from), node(g, &out, to));
-                let r = g.types.id(relation);
+                let r = g.intern(relation).map_err(state)?;
                 g.add_edge(src, r, dst, *weight).map_err(state)?;
                 out.edges.push((src, relation.clone(), dst, *weight));
                 if relation == DERIVED_FROM || relation == identity::IDENTITY_USE {
@@ -976,7 +1033,7 @@ fn apply_writes(
                         {
                             continue;
                         }
-                        let pin = g.types.id(DERIVED_FROM);
+                        let pin = g.intern(DERIVED_FROM).map_err(state)?;
                         g.add_edge(src, pin, rev, 1.0).map_err(state)?;
                         out.pins.push((src, rev));
                     }
@@ -986,10 +1043,10 @@ fn apply_writes(
                 let (at, reason) = retirement.parts();
                 let version = node(g, &out, at);
                 let value = Value::Int(reason.code().into());
-                let attr = g.types.id(RETIRED);
+                let attr = g.intern(RETIRED).map_err(state)?;
                 g.set_attr(version, attr, value.clone()).map_err(state)?;
                 out.attrs.push((version, RETIRED.into(), value));
-                let relation = g.types.id(VALUE_OF);
+                let relation = g.intern(VALUE_OF).map_err(state)?;
                 g.remove_edges(version, relation).map_err(state)?;
                 out.removed.push((version, VALUE_OF.into()));
             }
@@ -1002,14 +1059,21 @@ fn apply_writes(
             }
             GraphWrite::Attr { at, name, value } => {
                 let n = node(g, &out, at);
-                let t = g.types.id(name);
+                let t = g.intern(name).map_err(state)?;
                 g.set_attr(n, t, value.clone()).map_err(state)?;
                 out.attrs.push((n, name.clone(), value.clone()));
             }
             GraphWrite::Row { at, name, values } => {
                 let n = node(g, &out, at);
-                let t = g.declare_dense(name, values.len()).map_err(state)?;
-                g.set_dense(n, t, values).map_err(state)?;
+                let t = g
+                    .direct_graph()
+                    .map_err(state)?
+                    .declare_dense(name, values.len())
+                    .map_err(state)?;
+                g.direct_graph()
+                    .map_err(state)?
+                    .set_dense(n, t, values)
+                    .map_err(state)?;
                 out.rows.push((n, name.clone()));
             }
             GraphWrite::Identity {
@@ -1039,23 +1103,25 @@ fn apply_writes(
                 let rev = g
                     .add_node(identity::REVISION_KIND, provenance)
                     .map_err(state)?;
-                let key = g.types.id(crate::slots::versions::names::RELATION);
+                let key = g
+                    .intern(crate::slots::versions::names::RELATION)
+                    .map_err(state)?;
                 g.set_attr(rev, key, Value::Int(rel.into()))
                     .map_err(state)?;
                 g.remove_edges(m, rel).map_err(state)?;
                 g.add_edge(m, rel, rev, 1.0).map_err(state)?;
-                let state_of = g.types.id(STATE_OF);
+                let state_of = g.intern(STATE_OF).map_err(state)?;
                 g.add_edge(rev, state_of, m, 1.0).map_err(state)?;
                 let mut set = Vec::with_capacity(candidates.len());
                 for (c, w, r) in candidates {
-                    let (c, q) = (node(g, &out, c), g.types.id(r.qualifier()));
+                    let (c, q) = (node(g, &out, c), g.intern(r.qualifier()).map_err(state)?);
                     g.add_qualified_edge(rev, rel, c, *w, Some(q))
                         .map_err(state)?;
                     set.push((c, *w, *r));
                 }
                 if let Some(p) = previous {
                     {
-                        let version_of = g.types.id(VERSION_OF);
+                        let version_of = g.intern(VERSION_OF).map_err(state)?;
                         g.add_edge(rev, version_of, p, 1.0)
                     }
                     .map_err(state)?;
@@ -1066,7 +1132,10 @@ fn apply_writes(
             }
             GraphWrite::Pending { at, scope, role } => {
                 let (n, sc) = (node(g, &out, at), node(g, &out, scope));
-                let (rel, q) = (g.types.id(AWAITS), g.types.id(role.qualifier()));
+                let (rel, q) = (
+                    g.intern(AWAITS).map_err(state)?,
+                    g.intern(role.qualifier()).map_err(state)?,
+                );
                 g.add_qualified_edge(n, rel, sc, 1.0, Some(q))
                     .map_err(state)?;
                 out.pending.push((n, sc, *role));

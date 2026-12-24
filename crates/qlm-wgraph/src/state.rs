@@ -178,12 +178,14 @@ pub fn shared_graph(budgets: StateBudgets) -> SharedGraph {
     std::rc::Rc::new(std::cell::RefCell::new(g))
 }
 
+mod journal;
 mod validation;
+pub use journal::{TypedWrite, WriteWork};
 
 /// Typed state of one graph: per-node data lives on the nodes; these are the indexes.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct State {
-    validation: Option<validation::Validation>,
+    validation: Option<std::sync::Arc<validation::Validation>>,
     revision: u64,
     pub(crate) budgets: Option<StateBudgets>,
     pub(crate) entities: usize,
@@ -326,6 +328,15 @@ impl Graph {
     }
 
     pub(crate) fn put_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
+        self.exchange_attr(n, t, v).map(drop)
+    }
+
+    fn exchange_attr(
+        &mut self,
+        n: NodeId,
+        t: TypeId,
+        v: Exact,
+    ) -> Result<Option<Exact>, StateError> {
         self.scope()?;
         self.writable(n)?;
         if let Exact::Ref(r) = &v {
@@ -339,12 +350,13 @@ impl Graph {
             }
         }
         self.changed_attr(n);
-        if let Some(old) = self.nodes[n].attrs.insert(t, v.clone()) {
+        let prior = self.nodes[n].attrs.insert(t, v.clone());
+        if let Some(old) = &prior {
             if let Some(set) = self
                 .state
                 .attr_index
                 .get_mut(&t)
-                .and_then(|m| m.get_mut(&old))
+                .and_then(|m| m.get_mut(old))
             {
                 set.remove(&n);
             }
@@ -357,7 +369,7 @@ impl Graph {
             .or_default()
             .insert(n);
         self.mark_write();
-        Ok(())
+        Ok(prior)
     }
 
     pub fn attr(&self, n: NodeId, t: TypeId) -> Option<&Exact> {
@@ -554,24 +566,48 @@ impl Graph {
     }
 
     pub(crate) fn erase_edges(&mut self, src: NodeId, rel: TypeId) -> Result<usize, StateError> {
+        self.erase_recording(src, rel).map(|removed| removed.len())
+    }
+
+    fn erase_recording(
+        &mut self,
+        src: NodeId,
+        rel: TypeId,
+    ) -> Result<Vec<journal::Removed>, StateError> {
         if src >= self.nodes.len() {
-            return Ok(0);
+            return Ok(vec![]);
         }
         self.writable(src)?;
         let node = &mut self.nodes[src];
-        let (gone, kept): (Vec<Edge>, Vec<Edge>) = node.edges.drain(..).partition(|e| e.rel == rel);
-        node.edges = kept;
+        let mut gone = Vec::new();
+        let mut at = 0;
+        node.edges.retain(|&edge| {
+            if edge.rel == rel {
+                gone.push(journal::Removed {
+                    slot: at,
+                    edge,
+                    rank: 0,
+                });
+                false
+            } else {
+                at += 1;
+                true
+            }
+        });
         if !gone.is_empty() {
             node.index_outgoing();
         }
-        for e in &gone {
-            self.changed_edge(src, rel, e.dst);
-            self.nodes[e.dst].unindex_edge(rel, src);
+        for entry in &mut gone {
+            self.changed_edge(src, rel, entry.edge.dst);
+            entry.rank = self.nodes[entry.edge.dst]
+                .incoming
+                .revise(rel, src, None)
+                .expect("paired incidence");
         }
         if !gone.is_empty() {
             self.mark_write();
         }
-        Ok(gone.len())
+        Ok(gone)
     }
 
     /// Edges out of `n` with relation `rel`, in insertion order.
