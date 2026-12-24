@@ -169,3 +169,38 @@ These counts compare each arm to its own intact run. The five intermediate-only
 effects involved capability smoothing, copy clipping, decoder KKT tolerance and
 two copy provenance cases. The panel does not test each cell of every table or
 all reachability conditions. The strict count remains 13/8/5/5/8 pending review.
+
+## Following up unchanged observations
+
+The original three-arm fixtures stay fixed. Of 136 unchanged arms, 36
+belong to probes with an observed effect in another arm. A further 31
+share a probe with a refusal and no effect. The other 69 belong to 23
+probes unchanged in all three arms. These probes include explicit
+overrides, identity fields, resource limits and statistical parameters.
+
+Two additional controls expose effects in eight of those 23 probe
+contexts. They run outside the 630-arm register.
+
+- [Reuse](../../crates/qlm-block/src/occurrence/reuse_tests.rs),
+  `crossing_and_shifted_crossing_choose_opposite_followers`. The original
+  document leaves both crossing weights inactive. In `0 END 1 0 END`,
+  the matching suffix precedes 1. Increasing its crossing weight favours
+  1. Increasing the shifted crossing weight favours 0 instead. Zeroing
+  each weight reverses its effect. All six edits preserve the gate and
+  every other outcome. Each control restores exactly.
+- [Numeric](../../crates/qlm-block/tests/dependencies/numeric.rs),
+  `beam_needs_a_second_level_and_window_needs_an_unlabelled_frame`.
+  The driver truncates the parents used by the next level. A one-level
+  search has no such consumer. With three operands, changing the beam
+  from 20 to zero changes the answer row at depth two for both address
+  sources. A question label and separator determine frame start when
+  present. Removing the label and separator exposes the effect of the
+  window for both address sources with END evidence enabled and disabled.
+  Every comparison changes one setting on the same input.
+
+These tests exercise the existing prediction paths. They do not add
+training data or change checkpoint semantics. The remaining 15 quiet
+contexts are the slot override (1), inactive word counts (2), disabled
+END priors (2), estimator minimums (6), the word key under graph
+addressing (1), and fitting resource settings (3). Check identity,
+switching, refusal and cost before considering any of these removable.

@@ -16,6 +16,9 @@
 //! - [`hop_weight`]: the weight ρ^h of read h of a successive read (slot read, span copy);
 //! - [`finite_nonneg`]: the check of a non-negative weight parameter.
 
+mod features;
+pub(crate) use features::FeatureCounts;
+
 /// (hits + a) / (n + a + b).
 #[inline]
 pub fn rate(hits: f64, n: f64, a: f64, b: f64) -> f64 {

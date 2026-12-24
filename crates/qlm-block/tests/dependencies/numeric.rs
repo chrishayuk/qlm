@@ -311,3 +311,45 @@ fn dependency_numeric() {
 fn gate_table(m: &Model) -> Arc<CountedGate> {
     Arc::new(CountedGate::from_counts(&words(m), std::iter::empty(), params(2)).unwrap())
 }
+
+/// Leave the 630 registered arms intact. Activate the missing conditions
+/// for the beam and window probes one at a time, with the same class map.
+#[test]
+fn beam_needs_a_second_level_and_window_needs_an_unlabelled_frame() {
+    let m = model();
+    let (word, graph) = compositions(&m);
+    for source in [&word, &graph] {
+        let row = |depth, beam, labelled: bool, window, post_n| {
+            let mut data = source.data().clone();
+            Arc::make_mut(&mut data.numeric.as_mut().unwrap().lexicon).frame_window = window;
+            let mut cfg = config(&m);
+            let TopStageConfig::Numeric(ref mut num) = cfg.top[0];
+            num.derive.depth = depth;
+            num.derive.beam = beam;
+            num.post_n = post_n;
+            let c = Composition::new(cfg, data, m.v1()).unwrap();
+            let mut session = c
+                .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+                .unwrap();
+            let mut tokens = document(&m);
+            tokens.truncate(tokens.len() - 2);
+            // A third operand makes a second level possible at either beam width.
+            tokens.splice(5..5, [id("and"), id("3")]);
+            for &token in &tokens[if labelled { 0 } else { 2 }..] {
+                session.push(token).unwrap();
+            }
+            panel::bits(&session.next_log_probs().unwrap())
+        };
+        for post in [0., 2.] {
+            let anchor = row(1, 20, true, 200, post);
+            assert_eq!(anchor, row(1, 20, true, 0, post));
+            let unlabelled = row(1, 20, false, 200, post);
+            assert_ne!(unlabelled, row(1, 20, false, 0, post));
+            assert_eq!(unlabelled, row(1, 20, false, 200, post));
+        }
+        assert_eq!(row(1, 20, true, 200, 2.), row(1, 0, true, 200, 2.));
+        let deep = row(2, 20, true, 200, 2.);
+        assert_ne!(deep, row(2, 0, true, 200, 2.));
+        assert_eq!(deep, row(2, 20, true, 200, 2.));
+    }
+}
