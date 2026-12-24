@@ -85,8 +85,7 @@ impl<M: Deref<Target = Model>> Session<M> {
                     .map(|(p, s)| (p, None, s))
                     .collect(),
                 super::Prefix::Graph(tg) => {
-                    let g = tg.graph();
-                    let g = g.borrow();
+                    let g = tg.graph_ref();
                     let at = m.graph_attention(tg, rel, cfg.candidates);
                     let c = (at.scored(&g, tg.query())).expect("a session's graph is well formed");
                     let pos = tg.positions_of(&g, c.iter().map(|x| x.0));

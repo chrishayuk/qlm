@@ -51,6 +51,15 @@ impl BlockAttention<'_> {
     /// Refused: an undeclared key type or one whose width is not q1, a query that is neither the
     /// sentence node nor one of its token nodes, a candidate without a row.
     pub fn scored(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
+        self.score_with_order(g, from, None)
+    }
+
+    fn score_with_order(
+        &self,
+        g: &Graph,
+        from: NodeId,
+        tg: Option<&TokenGraph>,
+    ) -> Result<Vec<(NodeId, f64)>, StateError> {
         let rows =
             (g.dense_rows(self.key)).ok_or(StateError::Malformed("an undeclared dense type"))?;
         let a = self.addressing;
@@ -62,13 +71,19 @@ impl BlockAttention<'_> {
         if from == self.sentence {
             return Ok(Vec::new());
         }
-        let toks = g.sentence_order(self.sentence)?;
-        let oq = toks
-            .iter()
-            .position(|&n| n == from)
-            .ok_or(StateError::Malformed(
-                "a query that is not a token node of the sentence",
-            ))?;
+        let toks = match tg {
+            Some(tg) => tg.order(g)?,
+            None => std::borrow::Cow::Owned(g.sentence_order(self.sentence)?),
+        };
+        let oq = if toks.last() == Some(&from) {
+            toks.len() - 1
+        } else {
+            toks.iter()
+                .position(|&n| n == from)
+                .ok_or(StateError::Malformed(
+                    "a query that is not a token node of the sentence",
+                ))?
+        };
         let q = row(&rows, from)?;
         // the prediction's position t: the query is the token at sentence position t - 1
         let t = oq + 1;
@@ -150,12 +165,11 @@ impl Model {
         if !self.arm.attention {
             return Ok(Vec::new());
         }
-        let g = tg.graph();
-        let g = g.borrow();
+        let g = tg.graph_ref();
         let from = tg.query_in(&g)?;
         let at = self.graph_attention(tg, &self.relevance, self.attention.candidates);
         let mut fitted = || -> Result<Route, StateError> {
-            let cand = at.scored(&g, from)?;
+            let cand = at.score_with_order(&g, from, Some(tg))?;
             let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
             let pos = tg.positions_of(&g, cand.iter().map(|c| c.0));
             if let Some(out) = record.as_deref_mut() {
@@ -175,7 +189,11 @@ impl Model {
                 }
                 // every earlier word, in position order (index = position)
                 let words = self.graph_attention(tg, rank, Candidates::default());
-                let rank: Vec<f64> = words.scored(&g, from)?.iter().map(|x| x.1).collect();
+                let rank: Vec<f64> = words
+                    .score_with_order(&g, from, Some(tg))?
+                    .iter()
+                    .map(|x| x.1)
+                    .collect();
                 Ok(matched_route(&tpl, &rank))
             }
         }
@@ -193,7 +211,7 @@ impl Model {
         g: &Graph,
     ) -> Result<Route, StateError> {
         let at = self.graph_attention(tg, &h.relevance, h.attention.candidates);
-        let cand = at.scored(g, tg.query_in(g)?)?;
+        let cand = at.score_with_order(g, tg.query_in(g)?, Some(tg))?;
         let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
         let pos = tg.positions_of(g, cand.iter().map(|c| c.0));
         Ok(slots(h.attention.weigh(&scores), |i| pos[i]))

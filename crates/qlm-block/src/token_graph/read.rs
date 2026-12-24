@@ -70,13 +70,13 @@ impl TokenGraph {
         if pos == START_NODE {
             return Ok(self.sentence);
         }
-        let toks = g.sentence_order(self.sentence)?;
+        let toks = self.order(g)?;
         (toks.get(pos).copied()).ok_or(StateError::Malformed("a route position past the sentence"))
     }
 
     /// The route's slots as (node, weight) pairs, in slot order.
     pub fn route_nodes(&self, g: &Graph, route: &Route) -> Result<Vec<(NodeId, f64)>, StateError> {
-        let toks = g.sentence_order(self.sentence)?;
+        let toks = self.order(g)?;
         let at = |p: usize| match p {
             START_NODE => Ok(self.sentence),
             p => (toks.get(p).copied())

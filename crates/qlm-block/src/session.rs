@@ -229,6 +229,9 @@ impl<M: Deref<Target = Model>> Session<M> {
         match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
             Prefix::Array { .. } => std::borrow::Cow::Borrowed(&self.tokens),
+            Prefix::Graph(tg) if tg.private_prefix(self.tokens.len()) => {
+                std::borrow::Cow::Borrowed(&self.tokens)
+            }
             Prefix::Graph(tg) if tg.sentence_matches(&self.tokens) => {
                 debug_assert_eq!(
                     self.tokens,
@@ -494,7 +497,7 @@ impl<M: Deref<Target = Model>> Session<M> {
             Prefix::Graph(tg) => {
                 let s = state(Reads::Graph {
                     tg,
-                    g: &tg.graph().borrow(),
+                    g: &tg.graph_ref(),
                 });
                 tg.set_first(&s).expect("room checked");
             }
