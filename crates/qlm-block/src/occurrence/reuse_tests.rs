@@ -624,3 +624,44 @@ fn dependency_reuse() {
         run,
     );
 }
+
+/// Both crossing weights were silent in all three arms of the B1.11/B2.6/B3.4
+/// panel. Keep its original control and supply a witness that crosses END.
+#[test]
+fn crossing_and_shifted_crossing_choose_opposite_followers() {
+    let mut policy = runs(16);
+    for path in &mut policy.paths {
+        path.weight = 0.6;
+    }
+    policy.gate[1].weight = 0.5;
+    let control = document(&[0, 1, END, 2, 0, 1, 2, 0]);
+    let crossing = document(&[0, END, 1, 0, END]);
+    let score = |r: &Reuse, d: &Document| {
+        let g = d.graph();
+        let read = r.read(&g, &base()).unwrap();
+        let row = r.predict(&g, &base()).unwrap();
+        (bits(read.gate.as_deref().unwrap()), row)
+    };
+    let quiet = score(&policy, &control);
+    let (gate, row) = score(&policy, &crossing);
+    // The matching suffix "0 END" precedes 1. The shifted control
+    // assigns its crossing flag to 0, the other eligible word.
+    for (index, beneficiary) in [(1, 1), (3, 0)] {
+        for weight in [0., 0.61, 2.] {
+            let mut edited = policy.clone();
+            edited.paths[index].weight = weight;
+            let (control_gate, control_row) = score(&edited, &control);
+            assert_eq!(control_gate, quiet.0);
+            assert_eq!(bits(&control_row), bits(&quiet.1));
+            let (same_gate, moved) = score(&edited, &crossing);
+            assert_eq!(same_gate, gate);
+            for i in [0, 1] {
+                let increase = (weight > 0.6) == (i == beneficiary);
+                assert_ne!(moved[i], row[i]);
+                assert_eq!(moved[i] > row[i], increase);
+            }
+            assert_eq!(bits(&moved[2..]), bits(&row[2..]));
+            assert_eq!(bits(&score(&policy, &crossing).1), bits(&row));
+        }
+    }
+}
