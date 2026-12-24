@@ -996,6 +996,54 @@ mod tests {
     }
 
     #[test]
+    fn retained_aliases_are_visible_only_in_the_requesting_chain() {
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 8,
+            max_edges: 8,
+            max_dense_values: 16,
+        });
+        let types = CycleTypes::intern(&mut g, 0);
+        let names = ["first", "second"];
+        let order = names.map(|name| PlacedStep {
+            reads: vec![(BASE.into(), name.into())],
+            ..step(&format!("{name}/result"))
+        });
+        check(&order, &[1]).unwrap();
+        let mut kept = Kept::new();
+        keep(&order, &mut kept, BASE, &[0.]);
+        assert_eq!(kept.len(), 2);
+        let limits = StepLimits {
+            max_nodes_read: 64,
+            max_held: 64,
+        };
+        let seen = std::cell::Cell::new(0);
+        for i in 0..2 {
+            run_recorded(
+                &mut g,
+                &types,
+                &order,
+                i..i + 1,
+                &[],
+                &mut kept,
+                vec![0.],
+                (limits, &mut StepCosts::default()),
+                None,
+                Some(&|g, pos, index, _, _, _| {
+                    assert_eq!(i, index);
+                    let row = |name| g.types.get(name).and_then(|ty| g.dense(pos, ty));
+                    assert_eq!(row(names[i]), Some(&[0.][..]));
+                    assert_eq!(row(names[1 - i]), None);
+                    seen.set(seen.get() + 1);
+                    Ok(())
+                }),
+            )
+            .unwrap();
+        }
+        assert_eq!(seen.get(), 2);
+    }
+
+    #[test]
     fn authority_aliases_share_payload_only_with_the_same_source() {
         let mut consumer = step("end");
         consumer.reads = vec![
