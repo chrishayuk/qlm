@@ -158,10 +158,18 @@ impl Comparison {
         values: impl Fn(u32) -> Vec<(u32, u64)>,
     ) -> Option<QuestionStatus> {
         let e = *question.iter().find(|&&t| has_state(t))?;
-        let vals = values(e);
+        Some(self.compare_words(question.iter().copied(), e, &values(e)))
+    }
+
+    fn compare_words(
+        &self,
+        question: impl Iterator<Item = u32>,
+        e: u32,
+        vals: &[(u32, u64)],
+    ) -> QuestionStatus {
         let rows = self.n_rows();
         let mut res = QuestionStatus::Unknown;
-        for &w in question {
+        for w in question {
             if w == e
                 || !self.content.get(w as usize).copied().unwrap_or(false)
                 || w as usize >= rows
@@ -174,11 +182,11 @@ impl Comparison {
                 .max_by_key(|&&(v, t)| (t, v));
             let Some(&(v, _)) = best else { continue };
             if v == w {
-                return Some(QuestionStatus::Match);
+                return QuestionStatus::Match;
             }
             res = QuestionStatus::Mismatch;
         }
-        Some(res)
+        res
     }
 
     /// [`Comparison::status`] against a slot memory on a graph (an entity is a key with slots); refused for a
@@ -188,14 +196,25 @@ impl Comparison {
         question: &[u32],
         mem: &SlotView<'_>,
     ) -> Result<Option<QuestionStatus>, crate::slots::SlotWriteError> {
-        // every question token's state, read (and checked) once before the comparison
-        let mut state = std::collections::BTreeMap::new();
-        for &t in question {
-            state.insert(t, (mem.contains(t)?, mem.timed_values(t)?));
+        self.status_words(question.iter().copied(), mem)
+    }
+
+    /// Replay the borrowed word iterator for comparison. Even after finding
+    /// the first entity, validate the entire question before returning an
+    /// answer. Only the selected entity needs a materialised value list.
+    pub(crate) fn status_words(
+        &self,
+        question: impl Iterator<Item = u32> + Clone,
+        mem: &SlotView<'_>,
+    ) -> Result<Option<QuestionStatus>, crate::slots::SlotWriteError> {
+        let mut first = None;
+        for t in question.clone() {
+            if mem.contains(t)? && first.is_none() {
+                first = Some(t);
+            }
         }
-        let has = |t: u32| state.get(&t).is_some_and(|s| s.0);
-        let values = |e: u32| state.get(&e).map(|s| s.1.clone()).unwrap_or_default();
-        Ok(self.status(question, has, values))
+        let Some(e) = first else { return Ok(None) };
+        Ok(Some(self.compare_words(question, e, &mem.timed_values(e)?)))
     }
 }
 
