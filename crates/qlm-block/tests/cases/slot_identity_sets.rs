@@ -759,8 +759,28 @@ fn cancellation_at_every_wake_cut_preserves_both_pending_requests() {
         cut += 1;
         assert!(cut <= 247);
     }
-    // The walk no longer polls eight discarded prefix revisits.
-    assert_eq!(cut, 247);
+    // Physical traversal changed. Keep the old ceiling above, and check
+    // every cut of the shorter path including both writes and finalisation.
+    // The count is a work pin only. Independently compare the complete
+    // committed graph to the ordinary uncancelled transaction.
+    assert_eq!(cut, 116);
+    let (mut fresh, fresh_roles) = pending_pair();
+    assert_eq!(fresh_roles, roles);
+    for i in [0, 2, 1] {
+        fresh.apply_graph_edit(edit(i)).unwrap();
+    }
+    assert_eq!(fresh.step_costs(), s.step_costs());
+    assert_eq!(
+        fresh
+            .document()
+            .graph()
+            .first_difference(&s.document().graph(), &|_| false),
+        None
+    );
+    assert_eq!(
+        fresh.document().graph().mutation_revision(),
+        s.document().graph().mutation_revision()
+    );
     assert!(requests(&s).iter().all(|r| r.effects.len() == 1));
     assert_eq!(s.transitions().count(), log + 1);
     assert!(s.replay_difference().unwrap().is_none());
@@ -1397,26 +1417,43 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let end = m.end() as u32;
-    // Previous scan-sharing head and this head, respectively. Every
-    // owner's revision remains checked even if two endpoints coincide.
-    for (n, prior, expected) in [
-        (1, [698, 828], [698, 828]),
-        (4, [1036, 1170], [1004, 1136]),
-        (8, [1268, 1414], [1148, 1288]),
+    // Keep the original ceilings. Each additional shadowed holder
+    // adds incident, event, peer and owner work without revalidating
+    // the unchanged target. The four-holder redirect has six reads
+    // of headroom under the standard 200-token allowance.
+    for (n, prior) in [
+        (1, [698, 828]),
+        (2, [932, 1060]),
+        (3, [968, 1098]),
+        (4, [1004, 1136]),
+        (8, [1148, 1288]),
     ] {
+        let expected = if n == 1 {
+            [360, 441]
+        } else {
+            [427, 504].map(|base| base + 23 * n as u64)
+        };
         let mut words = vec![20, 7, 17, 9, end, 20, 7];
         words.extend(vec![17; n]);
         words.extend([end, 20, 37, 17, end]);
         for (redirect, before) in prior.into_iter().enumerate() {
+            let polls = std::cell::Cell::new(0usize);
             let run = |limit: u64, short: bool| {
                 let scorer =
                     (!c.config().top.is_empty()).then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
+                let bound = if limit == 602 {
+                    200
+                } else {
+                    (limit - 2) as usize
+                };
                 let mut s = c
-                    .session_with(m.clone(), Policy::Threshold, (limit - 2) as usize, scorer)
+                    .session_with(m.clone(), Policy::Threshold, bound, scorer)
                     .unwrap();
-                let mut al = s.allowance();
-                al.nodes_per_token = 1;
-                s = s.with_allowance(al);
+                if limit != 602 {
+                    let mut al = s.allowance();
+                    al.nodes_per_token = 1;
+                    s = s.with_allowance(al);
+                }
                 for &w in &words {
                     s.push(w).unwrap();
                 }
@@ -1442,12 +1479,45 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                 } else {
                     to
                 };
+                // Every equal word still has an independent owner. The earlier
+                // observation is superseded, so editing its shared target must
+                // preserve each request exactly, even the shadowed ones.
+                let prior_requests = |s: &Session| {
+                    requests(s)
+                        .into_iter()
+                        .filter(|b| b.tick == 2 && b.target == target.owner && b.class == 1)
+                        .collect::<Vec<_>>()
+                };
+                let earlier = prior_requests(&s);
+                let holders = earlier.iter().map(|b| b.holder).collect::<Vec<_>>();
+                assert_eq!(holders, s.document().graph().token_nodes()[7..7 + n]);
                 let snapshot = s.document().graph().clone();
                 let before_cost = s.step_costs();
                 let log = s.transitions().count();
-                let result = s.apply_graph_edit(MentionRepoint {
+                let edit = || MentionRepoint {
                     mention: target.owner,
                     to: destination,
+                };
+                if limit == 602 && n <= 4 {
+                    let last = polls.get();
+                    for stop in [1, last / 4, last / 2, 3 * last / 4, last] {
+                        let visits = std::cell::Cell::new(0);
+                        let result = s.apply_graph_edit_cancellable(edit(), &|| {
+                            visits.set(visits.get() + 1);
+                            visits.get() == stop
+                        });
+                        assert_eq!(result, Err(GraphEditError::Cancelled));
+                        assert_eq!(s.transitions().count(), log);
+                        assert_eq!(s.step_costs(), before_cost);
+                        let g = s.document().graph();
+                        assert_eq!(snapshot.first_difference(&g, &|_| false), None);
+                        assert_eq!(snapshot.mutation_revision(), g.mutation_revision());
+                    }
+                }
+                polls.set(0);
+                let result = s.apply_graph_edit_cancellable(edit(), &|| {
+                    polls.set(polls.get() + 1);
+                    false
                 });
                 if short {
                     assert!(matches!(result, Err(GraphEditError::Slot(_))));
@@ -1473,6 +1543,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                         (if redirect == 0 { 7 } else { 9 }, 3)
                     );
                 }
+                assert_eq!(prior_requests(&s), earlier);
                 assert_eq!(pins(&s, old), history);
                 assert_eq!(pins(&s, head), source);
                 assert_eq!(s.replay_difference().unwrap(), None);
@@ -1480,9 +1551,8 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
             };
             let paid = run(before, false);
             assert_eq!(paid, expected[redirect]);
-            if n > 1 {
-                assert!(paid < before);
-            }
+            assert!(paid < before);
+            assert_eq!(run(602, paid > 602), if paid > 602 { 0 } else { paid });
             assert_eq!(run(paid, false), paid);
             assert_eq!(run(paid - 1, true), 0);
         }

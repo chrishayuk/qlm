@@ -86,6 +86,7 @@ fn shared_covering_is_exactly_the_single_request_walk() {
         let mut coverage = peers::Coverage::default();
         let mut costs = StepCosts::default();
         let mut scan = peers::Scan {
+            decoded: &[],
             g: &g,
             limits: LIMITS,
             costs: &mut costs,
@@ -113,6 +114,7 @@ fn shared_covering_is_exactly_the_single_request_walk() {
         let expected = pending
             .iter()
             .try_for_each(|&n| wake(&mut exact, t, &[n], &mut single_cost));
+        let initial = g.clone();
         let mut batch_cost = StepCosts::default();
         let actual = wake(&mut g, t, &pending, &mut batch_cost);
         assert_eq!(actual, expected, "{case:?}");
@@ -132,9 +134,116 @@ fn shared_covering_is_exactly_the_single_request_walk() {
                 assert!(binding(&g, pending[1]).unwrap().unwrap().effect.is_some());
                 // The independent write need not change the outcome. The
                 // final request must still pay for its fresh inspection.
-                assert_eq!(batch_cost.nodes_read_bound, 272);
+                // Compare two independent wakes separated at the write.
+                // The batch can share only the initial trigger lookup.
+                let mut split = initial;
+                let mut paid = StepCosts::default();
+                wake(&mut split, t, &pending[..2], &mut paid).unwrap();
+                let mut trigger = 0;
+                identity::checked_history(&split, t, &mut |cost, _| {
+                    trigger += cost;
+                    Ok::<_, Error>(())
+                })
+                .unwrap();
+                wake(&mut split, t, &pending[2..], &mut paid).unwrap();
+                assert_eq!(paid.nodes_read_bound - trigger, batch_cost.nodes_read_bound);
+                assert!(batch_cost.nodes_read_bound < 272);
             }
             SecondWriter | SameHolder => assert_eq!(batch_cost.applications, 0),
         }
     }
+}
+
+#[test]
+fn preflight_fields_match_fresh_reads_and_expire_on_a_peer_write() {
+    let (mut g, [h, t, end], holder) = waiting();
+    let mut costs = StepCosts::default();
+    let first = affected(&g, h, LIMITS, &mut costs, &|| false).unwrap()[0];
+    let second = add_request(&mut g, [h, t, end], 0);
+    wake(&mut g, t, &[first, second], &mut costs).unwrap();
+    let mut scratch =
+        super::super::affected(&g, t, Some(holder + 1), LIMITS, &mut costs, &|| false).unwrap();
+    assert_eq!(scratch.ids, [first, second]);
+    assert_eq!(scratch.decoded.len(), 2);
+    let read = |g: &Graph, decoded: &[Decoded], n| {
+        let mut costs = StepCosts::default();
+        let mut scan = peers::Scan {
+            decoded,
+            g,
+            limits: LIMITS,
+            costs: &mut costs,
+            cancel: &|| false,
+            retained: 0,
+        };
+        let mut seen = None;
+        let event = scan.event(n, Some(holder), &mut seen).unwrap();
+        (event, seen)
+    };
+    for n in [first, second] {
+        assert_eq!(read(&g, &scratch.decoded, n), read(&g, &[], n));
+    }
+    let old = read(&g, &scratch.decoded, first);
+    let revision = identity::checked_history(&g, t, &mut |_, _| Ok::<_, Error>(())).unwrap()[0];
+    let writes = [edge(Place::Node(first), CHECK, Place::Node(revision))];
+    super::super::wake::invalidate_sources(&mut scratch.decoded, &writes);
+    apply_writes(&mut g, None, &writes).unwrap();
+    assert!(!scratch.decoded[0].valid);
+    assert!(scratch.decoded[1].valid);
+    assert_ne!(old, read(&g, &[], first));
+    for n in [first, second] {
+        assert_eq!(read(&g, &scratch.decoded, n), read(&g, &[], n));
+    }
+    // The normal wake may write to a previously decoded peer. Its outcome
+    // must match a walk that re-reads every request from the current graph.
+    let mut exact = g.clone();
+    let mut charged = StepCosts::default();
+    let expected = wake(&mut exact, t, &scratch.ids, &mut charged);
+    let actual = resume(&mut g, (t, None), scratch, 4, LIMITS, &mut costs, &|| false);
+    assert_eq!(actual, expected);
+    actual.unwrap();
+    assert_eq!(g.first_difference(&exact, &|_| false), None);
+    assert_eq!(g.mutation_revision(), exact.mutation_revision());
+}
+
+#[test]
+fn decoded_requests_are_charged_before_the_identity_change() {
+    let (mut g, [h, t, end], holder) = waiting();
+    let first = affected(&g, t, LIMITS, &mut StepCosts::default(), &|| false).unwrap()[0];
+    let second = add_request(&mut g, [h, t, end], 0);
+    wake(&mut g, t, &[first, second], &mut StepCosts::default()).unwrap();
+    let initial = g.clone();
+    let run = |limits, costs: &mut StepCosts| {
+        super::super::affected(&g, t, Some(holder + 1), limits, costs, &|| false)
+            .map(|w| (w.ids.clone(), w.held()))
+    };
+    let mut full = StepCosts::default();
+    let (ids, retained) = run(LIMITS, &mut full).unwrap();
+    assert_eq!(ids, [first, second]);
+    assert!(full.held_bound_peak >= retained);
+    let exact = StepLimits {
+        max_nodes_read: full.nodes_read_bound,
+        max_held: full.held_bound_peak,
+    };
+    for limits in [
+        StepLimits {
+            max_held: exact.max_held - 1,
+            ..exact
+        },
+        StepLimits {
+            max_nodes_read: exact.max_nodes_read - 1,
+            ..exact
+        },
+    ] {
+        let mut paid = StepCosts::default();
+        assert_eq!(
+            run(limits, &mut paid),
+            Err(Error::Sequence(StateError::Budget("binding readiness")))
+        );
+        assert_eq!(paid, StepCosts::default());
+    }
+    let mut retry = StepCosts::default();
+    assert_eq!(run(exact, &mut retry), Ok((ids, retained)));
+    assert_eq!(retry, full);
+    assert_eq!(g.first_difference(&initial, &|_| false), None);
+    assert_eq!(g.mutation_revision(), initial.mutation_revision());
 }

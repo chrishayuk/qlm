@@ -16,7 +16,7 @@ pub(crate) struct Node {
     pub(crate) attrs: IndexMap<TypeId, qlm_alu::Value>,
     pub(crate) edges: Vec<crate::state::Edge>,
     /// One entry per incident edge, in insertion order, including repeats.
-    pub(crate) incoming: Vec<(TypeId, crate::basics::NodeId)>,
+    pub(crate) incoming: crate::incoming::Incoming,
     pub(crate) prov: Option<crate::state::Provenance>,
     pub(crate) model: Option<crate::state::ModelRef>,
     /// A Form's canonical text, where no model-graph object names its word.
@@ -25,13 +25,7 @@ pub(crate) struct Node {
 
 impl Node {
     pub(crate) fn unindex_edge(&mut self, relation: TypeId, source: crate::basics::NodeId) {
-        if let Some(i) = self
-            .incoming
-            .iter()
-            .position(|&pair| pair == (relation, source))
-        {
-            self.incoming.remove(i);
-        }
+        self.incoming.change(relation, source, None);
     }
 
     pub(crate) fn get(&self, t: TypeId) -> Option<&Features> {

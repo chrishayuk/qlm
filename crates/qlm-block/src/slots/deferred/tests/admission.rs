@@ -149,7 +149,21 @@ fn irrelevant_edges_consume_reads_without_becoming_dependencies() {
     let noisy = measure(&g, holder);
     assert_eq!((clean.0, noisy.0), (None, None));
     assert_eq!(clean.2, noisy.2);
-    assert!(noisy.1 >= clean.1 + 16);
+    // These edges still exist, but the reverse version lookup no
+    // longer reads them. A real successor candidate must be visited.
+    assert_eq!(noisy, clean);
+    assert_eq!(g.incoming_sources(pin, noise).count(), 16);
+    let version = g
+        .types
+        .get(crate::effects::state::names::VERSION_OF)
+        .unwrap();
+    let mut linked = g.clone();
+    for _ in 0..16 {
+        linked.add_edge(end, version, pin, 1.).unwrap();
+    }
+    let other_kind = measure(&linked, holder);
+    assert_eq!(other_kind.0, clean.0);
+    assert!(other_kind.1 >= clean.1 + 16);
     let rev = g.mutation_revision();
     let mut left = noisy.1 - 1;
     assert_eq!(

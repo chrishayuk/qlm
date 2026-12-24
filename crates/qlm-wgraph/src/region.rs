@@ -245,7 +245,7 @@ impl Graph {
             }
             // All old sources of an inner node were in the drained region.
             // Release their storage, including fan-in from discarded sources.
-            node.incoming = Vec::new();
+            node.incoming = Default::default();
             self.nodes.push(node);
         }
         // Install every destination before rebuilding even the first
@@ -284,7 +284,7 @@ impl Graph {
             if let Some(target) = self.nodes.get_mut(e.dst) {
                 target.unindex_edge(e.rel, n);
                 if target.incoming.is_empty() {
-                    target.incoming = Vec::new();
+                    target.incoming = Default::default();
                 }
             }
         }

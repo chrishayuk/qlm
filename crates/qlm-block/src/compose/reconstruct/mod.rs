@@ -104,6 +104,10 @@ pub enum LoggedEdit {
     SlotMove { key: u32, class: u32, to_key: u32 },
     /// Slot `class` of entity `key` was emptied.
     SlotClear { key: u32, class: u32 },
+    Holders {
+        mention: LogicalKey,
+        holders: Vec<super::holder_edit::HolderRef<LogicalKey>>,
+    },
     /// The control edge from Token `from` to Token `to` ([`super::control_edit`]).
     ControlEdge { from: LogicalKey, to: LogicalKey },
     /// The selects edges of Token `token` replaced ([`crate::compose::selects_edit`]).
@@ -131,6 +135,7 @@ impl LoggedEdit {
             LoggedEdit::SlotMove { .. } => k::SLOT_MOVE,
             LoggedEdit::SlotClear { .. } => k::SLOT_CLEAR,
             LoggedEdit::OccurrenceLinks { .. } => k::OCCURRENCE_LINKS,
+            LoggedEdit::Holders { .. } => k::HOLDERS,
             LoggedEdit::ControlEdge { .. } => k::CONTROL_EDGE,
             LoggedEdit::FormLink { .. } => k::FORM_LINK,
             LoggedEdit::Selects { .. } => k::SELECTS,
@@ -270,6 +275,13 @@ pub(super) fn request_of(
             changes: changes
                 .iter()
                 .map(|c| c.by(node))
+                .collect::<Result<_, _>>()?,
+        },
+        LoggedEdit::Holders { mention, holders } => GraphEditRequest::Holders {
+            mention: node(mention)?,
+            holders: holders
+                .iter()
+                .map(|h| h.by(node))
                 .collect::<Result<_, _>>()?,
         },
         LoggedEdit::ControlEdge { from, to } => GraphEditRequest::ControlEdge {

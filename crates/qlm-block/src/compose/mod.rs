@@ -50,6 +50,7 @@ mod evidence;
 pub mod form_edit;
 mod generate;
 pub mod graph_edit;
+pub mod holder_edit;
 mod numeric;
 mod numeric_config;
 mod numeric_step;
