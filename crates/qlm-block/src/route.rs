@@ -40,6 +40,42 @@ pub enum Policy {
     Explicit(Vec<Route>),
 }
 
+impl Policy {
+    /// Validate all supplied rows before executing any of them. At position t,
+    /// t-1 is visible, t is the prediction target and START is a separate node.
+    pub fn validate_positions(&self, positions: usize) -> Result<(), String> {
+        if let Self::Explicit(rows) = self {
+            if rows.len() != positions {
+                return Err(format!(
+                    "expected one route per position ({positions}), got {}",
+                    rows.len()
+                ));
+            }
+            for (t, row) in rows.iter().enumerate() {
+                validate_route(t, row)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn validate_route(t: usize, row: &Route) -> Result<(), String> {
+    for s in row {
+        if s.node != START_NODE && s.node >= t {
+            return Err(format!(
+                "route at position {t} reads node {} outside the visible prefix",
+                s.node
+            ));
+        }
+        if !s.weight.is_finite() || s.weight < 0.0 {
+            return Err(format!(
+                "route at position {t} requires finite non-negative weights"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// The fitting rule: the top `top` earlier nodes with s > 0, weights s / (Σ s + 1), in rank order.
 pub fn threshold_route(scores: &[f64], top: usize) -> Route {
     let js = top_k(scores, top, |_, s| s > 0.0);

@@ -54,7 +54,7 @@ impl<M: Deref<Target = Model>> Session<M> {
         let (m, seq) = (&*self.model, &seq[..]);
         let t = seq.len();
         let mut reads = ReadParts::default();
-        let (x, first) = self.position_state(&self.route(), Some(&mut reads));
+        let super::Position { x, first, .. } = self.position_state(&self.route(), Some(&mut reads));
         let mut addressed = Vec::new();
         for source in m.read_sources() {
             let (rel, cfg) = match source {

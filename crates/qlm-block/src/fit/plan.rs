@@ -34,8 +34,8 @@
 
 use super::reads::{sum_parts, ReadGrads};
 use crate::model::Model;
-use crate::read;
 use crate::route::{Policy, Route};
+use crate::token_graph::{Table, TokenGraph};
 use rayon::prelude::*;
 
 /// One sentence's compiled reads.
@@ -144,42 +144,31 @@ impl Model {
         let sentences = seqs
             .par_iter()
             .map(|seq| {
-                let mut fs = self.role_filters();
-                let (mut scratch, mut first, mut x) = (Vec::new(), Vec::new(), Vec::new());
-                let (mut routes, mut rest, mut aggs) = (Vec::new(), Vec::new(), Vec::new());
-                for t in 0..seq.len() {
-                    if t > 0 {
-                        self.advance_roles(&mut fs, seq[t - 1]);
-                    }
-                    let route = self.route_at(seq, t, &Policy::Threshold);
-                    x.clear();
-                    self.position(seq, t, &route, &fs, &mut scratch, &mut x);
-                    // the first-pass state, always (a plan compiled without context maps or
-                    // heads still serves a model that adds them): the embedding read, then g
-                    let mut s1 = read::read(&self.embed, seq, &route);
-                    s1.extend_from_slice(&x[2 * d..]);
-                    first.push(s1);
-                    let mut rs = vec![route];
-                    rs.extend(self.heads.iter().map(|h| self.head_route(h, seq, t)));
+                let (mut routes, mut first, mut rest, mut aggs) =
+                    (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+                self.walk_prefix(seq, seq.len(), &Policy::Threshold, true, |_, s, route| {
+                    let (rs, p) = s.fit_routes(route);
+                    first.push(p.first.clone());
                     let din = first[0].len();
                     aggs.push(
                         rs.iter()
-                            .map(|r| crate::heads::first_pass_read(r, &first[..=t], din))
+                            .map(|r| crate::heads::first_pass_read(r, &first, din))
                             .collect(),
                     );
                     routes.push(rs);
-                    let mut r = x[..d].to_vec();
-                    r.extend_from_slice(&x[2 * d..]);
+                    let mut r = p.x[..d].to_vec();
+                    r.extend_from_slice(&p.x[2 * d..]);
                     rest.push(r);
-                }
-                Sentence {
+                    Ok(Some(p.first))
+                })?;
+                Ok(Sentence {
                     seq: seq.clone(),
                     routes,
                     aggs,
                     rest,
-                }
+                })
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
         Ok(ReadPlan {
             fingerprint: self.plan_fingerprint(),
             sentences,
@@ -227,24 +216,36 @@ impl ReadPlan {
     }
 
     /// One position's read with `m`'s current tables: the same operations, in the same order, as
-    /// execution (`Model::position`).
-    fn read_at(&self, m: &Model, s: &Sentence, t: usize) -> Vec<f64> {
+    /// execution (`Session::position`).
+    fn read_at(
+        &self,
+        m: &Model,
+        s: &Sentence,
+        t: usize,
+        tg: &TokenGraph,
+    ) -> Result<Vec<f64>, String> {
         let routes = &s.routes[t];
-        let mut rt = read::read(m.value_table(), &s.seq, &routes[0]);
+        let g = tg.graph_ref();
+        let mut rt = tg
+            .read(&g, Table::Values, &routes[0])
+            .map_err(|e| format!("plan read: {e:?}"))?;
         if m.second_pass() {
             let aggs = &s.aggs[t];
             if let (Some(c), Some(acc)) = (&m.context, &aggs[0]) {
                 c.add_aggregated(acc, &mut rt);
             }
-            for ((h, hr), acc) in m.heads.iter().zip(&routes[1..]).zip(&aggs[1..]) {
-                let r2 = read::read(&h.values, &s.seq, hr);
+            for (i, ((h, hr), acc)) in m.heads.iter().zip(&routes[1..]).zip(&aggs[1..]).enumerate()
+            {
+                let r2 = tg
+                    .read(&g, Table::Head(i), hr)
+                    .map_err(|e| format!("plan head: {e:?}"))?;
                 rt.iter_mut().zip(&r2).for_each(|(a, b)| *a += b);
                 if let (Some(c), Some(acc)) = (&h.context, acc) {
                     c.add_aggregated(acc, &mut rt);
                 }
             }
         }
-        rt
+        Ok(rt)
     }
 
     /// States (positions x width, sentences in order) with `m`'s current value tables and
@@ -256,15 +257,19 @@ impl ReadPlan {
             .sentences
             .par_iter()
             .map(|s| {
+                let mut tg = TokenGraph::new(m, s.seq.len().saturating_sub(1))
+                    .map_err(|e| format!("plan graph: {e:?}"))?;
                 let mut x = Vec::with_capacity(s.seq.len() * self.width);
                 for t in 0..s.seq.len() {
                     x.extend_from_slice(&s.rest[t][..d]);
-                    x.extend(self.read_at(m, s, t));
+                    tg.extend_prefix(m, &s.seq[..t])
+                        .map_err(|e| format!("plan token: {e:?}"))?;
+                    x.extend(self.read_at(m, s, t, &tg)?);
                     x.extend_from_slice(&s.rest[t][d..]);
                 }
-                x
+                Ok(x)
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
         Ok(parts.concat())
     }
 
@@ -298,13 +303,13 @@ impl ReadPlan {
             offs.push(o);
             o += s.seq.len();
         }
-        let total = sum_parts(m, self.sentences.len(), |i, out| {
+        sum_parts(m, self.sentences.len(), |i, out| {
             let (s, off) = (&self.sentences[i], offs[i]);
             for t in 0..s.seq.len() {
                 let gt = &g[(off + t) * d..(off + t + 1) * d];
                 out.scatter_with(m, &s.seq, &s.routes[t], &s.aggs[t], gt);
             }
-        });
-        Ok(total)
+            Ok(())
+        })
     }
 }

@@ -193,7 +193,9 @@ fn read<'py>(
         .enumerate()
         .map(|(node, &weight)| b::Slot { node, weight })
         .collect();
-    Ok(b::read::read(m.value_table(), &tokens, &route).into_pyarray(py))
+    Ok(m.read_values(&tokens, &route)
+        .map_err(|e| err(format!("{e:?}")))?
+        .into_pyarray(py))
 }
 
 /// The readout's logits for one state (its width is the model's state width).

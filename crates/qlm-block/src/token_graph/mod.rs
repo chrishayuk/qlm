@@ -46,8 +46,8 @@
 //!   sentence's nodes before consuming the corresponding rows.
 //! - The transform and readout use temporary dense rows. The cached
 //!   prediction belongs to the graph revision that produced it.
-//! - Full-sentence execution ([`crate::Model::run`], fitting, explanation)
-//!   still reads token arrays. It supplies the reference and corpus kernel.
+//! - Sentence batches visit the graph before each target is appended. The
+//!   decoder keeps its row grouping. Only the test feature enables array reads.
 //!
 //! ## Bounds
 //!
@@ -131,7 +131,7 @@ pub struct TokenGraph {
     graph: SharedGraph,
     rows: RowTypes,
     position: TypeId,
-    /// Values per node over every row type ([`row_width`]).
+    /// Values per node, including any additional fitting embedding.
     width: usize,
     max_tokens: usize,
     /// Token nodes written by this token graph.
@@ -226,13 +226,35 @@ impl TokenGraph {
     /// model's END as its end token ([`model_graph`]). Refused: a graph without budgets, a
     /// region open, row types declared with other widths, or no room for the first sentence.
     pub fn on(m: &Model, graph: SharedGraph, max_tokens: usize) -> Result<Self, StateError> {
+        Self::with_rows(m, graph, max_tokens, needs_embed(m), row_width(m))
+    }
+
+    /// Compiling first-pass features may need the embedding even when the
+    /// current model has a separate value table and no contextual read yet.
+    pub(crate) fn for_features(m: &Model, n: usize) -> Result<Self, StateError> {
+        if m.values.is_none() || needs_embed(m) {
+            return Self::new(m, n);
+        }
+        let width = row_width(m)
+            .checked_add(m.d())
+            .ok_or(StateError::Malformed("feature width"))?;
+        Self::with_rows(m, model_graph(m, budgets(n, width)), n, true, width)
+    }
+
+    fn with_rows(
+        m: &Model,
+        graph: SharedGraph,
+        max_tokens: usize,
+        embedding: bool,
+        width: usize,
+    ) -> Result<Self, StateError> {
         let (rows, position) = {
             let mut g = graph.borrow_mut();
             let d = m.d();
             let rows = RowTypes {
                 key: g.declare_dense(KEY, m.address.q1)?,
                 value: g.declare_dense(VALUE, d)?,
-                embed: match needs_embed(m) {
+                embed: match embedding {
                     true => Some(g.declare_dense(EMBED, d)?),
                     false => None,
                 },
@@ -256,7 +278,7 @@ impl TokenGraph {
             graph,
             rows,
             position,
-            width: row_width(m),
+            width,
             max_tokens,
             tokens: 0,
             sentence: 0,
@@ -439,7 +461,7 @@ impl TokenGraph {
     /// The role blocks' filters after the current sentence's tokens: read from the last token's node, or the
     /// model's start filters at the sentence's start ([`ROLE`]).
     pub(crate) fn role_filters(&self, m: &Model) -> Vec<crate::role::RoleFilter> {
-        if self.len == 0 {
+        if self.len == 0 || self.rows.roles.iter().all(Option::is_none) {
             return m.role_filters();
         }
         let g = self.graph.borrow();
@@ -477,7 +499,11 @@ impl TokenGraph {
         GraphFirst {
             tg: self,
             g,
-            order: g.sentence_order(self.sentence).expect("valid sentence"),
+            order: if self.rows.first.is_some() {
+                g.sentence_order(self.sentence).expect("valid sentence")
+            } else {
+                Vec::new()
+            },
             current: None,
         }
     }

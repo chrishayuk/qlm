@@ -17,7 +17,9 @@
 //! first-pass rows and inspection use its Token nodes. Tests retain
 //! the pre-migration array store as an independent parity reference.
 
+mod batch;
 mod inspect;
+pub(crate) use batch::Position;
 
 pub use inspect::{Addressed, InspectedCandidate, Inspection};
 
@@ -212,7 +214,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     /// The role blocks' filters after the appended tokens: on the graph path read from the last Token node.
-    fn filters(&self) -> std::borrow::Cow<'_, [RoleFilter]> {
+    pub(crate) fn filters(&self) -> std::borrow::Cow<'_, [RoleFilter]> {
         match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
             Prefix::Array { roles, .. } => std::borrow::Cow::Borrowed(roles),
@@ -271,7 +273,7 @@ impl<M: Deref<Target = Model>> Session<M> {
             .is_none_or(|p| p.revision != revision)
         {
             let route = self.route();
-            let (input, _) = self.position_state(&route, None);
+            let input = self.position_state(&route, None).x;
             let logits = self.model.readout.logits(&input, 1);
             *self.pending.borrow_mut() = Some(Prediction {
                 revision,
@@ -291,54 +293,76 @@ impl<M: Deref<Target = Model>> Session<M> {
         (p.logits.clone(), p.route.clone())
     }
 
-    /// The next position's finished state through `route`, and its first-pass state (empty where
-    /// no story read needs it); its reads recorded in `parts` if given.
-    fn position_state(
+    fn position_state(&self, route: &Route, parts: Option<&mut ReadParts>) -> Position {
+        self.finished_position(route, self.story.as_ref(), false, parts)
+    }
+
+    pub(crate) fn finished_position(
         &self,
         route: &Route,
+        story: Option<&crate::story::StoryContext>,
+        keep_first: bool,
         mut parts: Option<&mut ReadParts>,
-    ) -> (Vec<f64>, Vec<f64>) {
+    ) -> Position {
+        let mut p = self.position(
+            route,
+            keep_first || (story.is_some() && self.model.story_read.is_some()),
+            parts.as_deref_mut(),
+        );
+        self.model.finish_recorded(&mut p.x, &p.first, story, parts);
+        p
+    }
+
+    /// Compute the position once, retaining the first pass when a consumer
+    /// (including the next graph append) needs it.
+    pub(crate) fn position(
+        &self,
+        route: &Route,
+        want_first: bool,
+        mut parts: Option<&mut ReadParts>,
+    ) -> Position {
         let seq = self.tokens();
         let t = seq.len();
-        let mut x = Vec::with_capacity(self.model.width());
-        let (m, story) = (&self.model, self.story.as_ref());
-        let wants_s1 =
-            (story.is_some() && m.story_read.is_some()) || (parts.is_some() && m.second_pass());
+        let m = &self.model;
         let filters = self.filters();
-        let (tokens, roles) = (&seq[..], &filters[..]);
         let mut position = |reads, first: &mut dyn crate::heads::FirstPassStore| {
-            let (rt, _, _) = m.position_from(
+            let mut x = Vec::with_capacity(m.width());
+            let (read, activation, output) = m.position_from(
                 reads,
-                tokens,
+                &seq,
                 t,
                 route,
-                roles,
+                &filters,
                 first,
                 &mut x,
                 parts.as_deref_mut(),
             );
-            if wants_s1 {
-                m.first_pass_at_from(reads, tokens, t, route, &rt, &x, first)
+            let first = if want_first || (parts.is_some() && m.second_pass()) {
+                m.first_pass_at_from(reads, &seq, t, route, &read, &x, first)
             } else {
                 Vec::new()
+            };
+            Position {
+                x,
+                first,
+                read,
+                activation,
+                output,
             }
         };
-        let s1 = match &self.prefix {
+        match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
             Prefix::Array { first, .. } => {
                 let mut first = first.borrow_mut();
-                let row = position(Reads::Array, &mut *first);
+                let p = position(Reads::Array, &mut *first);
                 first.truncate(t);
-                row
+                p
             }
             Prefix::Graph(tg) => {
-                let graph = tg.graph();
-                let g = &*graph.borrow();
-                position(Reads::Graph { tg, g }, &mut tg.first_rows(g))
+                let g = tg.graph_ref();
+                position(Reads::Graph { tg, g: &g }, &mut tg.first_rows(&g))
             }
-        };
-        m.finish_recorded(&mut x, &s1, story, parts);
-        (x, s1)
+        }
     }
 
     /// The readout input at the next position: the state the readout multiplies (the position's state row

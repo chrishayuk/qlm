@@ -12,8 +12,8 @@
 //!             reads nothing either (its input u = 0); route-independent role blocks are kept
 //! ```
 //!
-//! Everything is computed by the engine's own functions ([`Model::attention_at`],
-//! [`crate::read::read`], [`crate::Readout::logits`]), so an explanation always matches what the
+//! Everything is computed by the engine's own functions ([`Model::route_on_graph`],
+//! [`crate::Model::read_values`], [`crate::Readout::logits`]), so an explanation always matches what the
 //! model predicts (tested against [`crate::Session`]).
 //!
 //! Only checkpoints without the memory (F0, F1) are explained: with the memory the transform
@@ -89,7 +89,7 @@ impl Model {
     ) -> Result<Explanation, String> {
         let t = prefix.len();
         for s in route {
-            if s.node + 1 >= t {
+            if s.node >= t.saturating_sub(1) {
                 return Err(format!(
                     "an intervened route reads earlier words only: node {} is not before the \
                      current word (prefix of {t})",
@@ -131,10 +131,21 @@ impl Model {
         }
         let t = prefix.len();
         let query = if t == 0 { self.start() } else { prefix[t - 1] };
-        let mut det = self.attention_at(prefix, t);
-        if let Some(r) = route {
-            det = crate::attention::Detail::new(det.candidates, r.clone());
+        let mut session = crate::Session::new(self, crate::Policy::Threshold, t)?;
+        for &tok in prefix {
+            session
+                .try_push_unscored(tok)
+                .map_err(|e| format!("prefix: {e:?}"))?;
         }
+        let mut scored = Vec::new();
+        let fitted = self
+            .route_recorded(
+                session.token_graph().expect("graph session"),
+                &crate::Policy::Threshold,
+                Some(&mut scored),
+            )
+            .map_err(|e| format!("address: {e:?}"))?;
+        let det = crate::attention::Detail::new(scored, route.cloned().unwrap_or(fitted));
         let weight_of = |node: usize| {
             det.route
                 .iter()
@@ -144,7 +155,7 @@ impl Model {
         };
         let mut candidates = Vec::new();
         for &(node, score) in &det.candidates {
-            if node + 1 >= t {
+            if node >= t.saturating_sub(1) {
                 return Err(
                     "explain covers earlier-word candidates only (no self or START candidates)"
                         .into(),
@@ -168,15 +179,10 @@ impl Model {
         }
         candidates.sort_by_key(|c| c.node);
         let current = self.embed.row(query);
-        // the role filters after the prefix: the same steps as a session's
-        let mut fs = self.role_filters();
-        prefix.iter().for_each(|&y| self.advance_roles(&mut fs, y));
-        // the position as the engine computes it, with the route and with an empty one
         let decode = |route: &Route| {
-            let mut x = Vec::with_capacity(self.width());
-            let (r, _, _) = self.position(prefix, t, route, &fs, &mut Vec::new(), &mut x);
-            let g = x[x.len() - self.role_width()..].to_vec();
-            (r, self.readout.logits(&x, 1), g)
+            let p = session.position(route, false, None);
+            let roles = p.x[p.x.len() - self.role_width()..].to_vec();
+            (p.read, self.readout.logits(&p.x, 1), roles)
         };
         let (read, logits, roles) = decode(&det.route);
         let (_, logits_without_read, roles_without_read) = decode(&Route::new());

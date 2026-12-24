@@ -24,7 +24,7 @@
 //! The occurrence filter runs one step per token ([`Role::push`], which is
 //! [`Hmm::filter_step`]), so a session updates it incrementally and a full run uses the same
 //! steps. The attended block reads the route the position's read already uses (computed once,
-//! in `Model::position`). Either way the role at t depends only on `seq[..t]` (and, for
+//! in `Session::position`). Either way the role at t depends only on `seq[..t]` (and, for
 //! `Attended`, the route the policy gives).
 //! Reference: `q-lm/v6/ctx10k.py` (arms H1, K2 and K4; K4 is `comp(..., avg_after)`) and
 //! `q-lm/v6/gen_model.py` (H1 + K4).
