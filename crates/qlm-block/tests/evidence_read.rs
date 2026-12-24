@@ -565,3 +565,6 @@ fn admitted_score_terms_preserve_floor_order_and_unaddressed_outcomes() {
     }
     assert!(distinguishes_order);
 }
+
+#[path = "dependencies/evidence_read.rs"]
+mod dependencies;

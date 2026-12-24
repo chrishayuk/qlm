@@ -60,20 +60,19 @@ impl NumericStep {
                 .collect(),
             tokens,
         });
-        // with an address table: the weight and the key the read wrote on the Token before word `at`
-        let (lam, key) = match (
-            &self.data.address,
-            at.checked_sub(1)
-                .and_then(|i| g.token_nodes().get(i).copied()),
-        ) {
-            (Some(a), Some(n)) => (
-                one(g, n, NUMERIC_READ).unwrap_or(0.0),
-                (g.types.get(NUMERIC_READ_KEY))
-                    .and_then(|t| g.dense(n, t))
-                    .map(|r| a.key_of_row(r)),
-            ),
-            _ => (self.gate(words)?, None),
-        };
+        // Both address modes recorded the weight before the saying,
+        // including before a sign or an open spelling.
+        let n = *at
+            .checked_sub(1)
+            .and_then(|i| g.token_nodes().get(i))
+            .ok_or("numeric offer has no preceding Token")?;
+        let lam = recorded_weight(g, n, NUMERIC_READ)?;
+        let key = self
+            .bound
+            .value
+            .address()
+            .map(|a| a.read_key(g, n))
+            .transpose()?;
         traces.push(ValueTrace {
             position: at,
             value: said,

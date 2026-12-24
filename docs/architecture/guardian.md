@@ -28,7 +28,7 @@ separate repository settings.
 
 **If the graph disappeared, which parts of this model would still work?**
 
-Repeat all three reviews on the combined tree at each major integration milestone, including
+Repeat all four reviews on the combined tree at each major integration milestone, including
 a stack entering main, a new native checkpoint composition and a model proposed for promotion.
 Review the interactions even when every component has approval. Record the base and integrated
 SHAs, checkpoint digest or fixture, policy sources, reviewer and reproducible commands.
@@ -40,6 +40,7 @@ separately. Revisit affected findings whenever the integrated path changes.
 | Architecture | Trace ordinary input through acquisition, reload, prediction, edit and replay. Identify which graph nodes and directed edges choose candidates, which decisions consume them and which caches can be rebuilt. Identify any result still computable from words, positions or a private store alone. |
 | Information loss | At each reduction, name the distinctions the next operation requires. Follow equal labels, repeated values, competing witnesses and corrections through projection. Invalidate one dependency and verify the other remains usable. Record the first irreversible loss, owner and exit test in the register. |
 | Causal behaviour | Predict the direction of the change before testing. Hold words, parameters and budgets fixed. Redirect a relevant edge, remove its support, add an irrelevant edge, undo and replay. Check unaffected distributions bit for bit. Permute node identifiers consistently and compare witnesses under a one-to-one mapping, including multiplicity, weights, revisions, pins and provenance. |
+| Hidden computational dependencies | Trace every active parameter and implicit input to its last consumer, including defaults, identity, termination, retention and deferred work. Independently reproduce the [dependency checks](#hidden-computational-dependencies) before crediting a retirement. |
 
 For every active read, report the number of eligible examples, successful constructions,
 directional changes, invariant controls, refusals and incomplete runs. Separate supplied
@@ -48,10 +49,32 @@ that survives edge removal from a typed refusal or a read that never ran. Check 
 sequence-only control reproduces the intact computation. A crash on deleting graph storage
 does not demonstrate dependence on a relationship.
 
-Attach the three verdicts and evidence to the integration record. Mark missing evidence
+Attach the four verdicts and evidence to the integration record. Mark missing evidence
 untested and keep the corresponding claim open. Classify differences as consistent
 renumbering, a declared semantic effect or unexplained. Any unexplained difference blocks
 acceptance. Technical CI and component approvals cannot substitute for these verdicts.
+
+### Hidden computational dependencies
+
+For each changed mechanism record the source, version, units, defaults, binding
+point and readers. Include derived constants, address order, numerical reduction
+order, dimensions, budgets, cached state and compatibility inputs. Follow acquisition,
+save, reload and replay as well as the live read. List dependencies that bypass a
+declaration or survive a switch to another source. Use the
+[working inventory](hidden-dependencies.md) to find affected consumers.
+
+1. Predict an observable effect and an irrelevant control before the run. Hold the
+   executable and other inputs fixed. Remove, perturb and substitute one input at a
+   time. Distinguish structural removal, zeroing and unsupported declarations.
+2. Compare intermediate addresses, witnesses and weights, full distributions, work
+   and stop reason. Push the answer and continue through END. Where work can wait,
+   inspect missing requirements, wake, cancellation, refusal, expiry and retry.
+3. Restore each input and cold replay bit for bit. Give coverage, refusals and
+   untested branches. An unchanged winner or a quiet fixture cannot justify deletion.
+4. Name the shared consumer of each surviving effect. Demonstrate equivalence at
+   that boundary and through later reads. Link deleted code, callers, migration and
+   independent parity evidence. Keep an inventory entry open while a dependency
+   can still execute independently. Block unexplained effects and silent fallback.
 
 ### Measuring relationship dependence
 
@@ -103,6 +126,7 @@ For production changes require independent review of the exact head across the e
 pretraining and mid-training. Trace every checkpoint input to a Rust producer or declared
 external data. References are verification only. Require the Rust CLI reproduction without
 Python, graph evidence before observation, a replay control and the [debt delta](python-debt.md).
+Include the [hidden dependency review](#hidden-computational-dependencies) for every changed path.
 A passing component test alone cannot qualify an end-to-end workflow.
 
 1. **What did we unify?** Identify the shared state, addressing, execution or settlement

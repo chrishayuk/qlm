@@ -333,3 +333,6 @@ fn a_story_on_a_document_graph_refuses_what_the_graph_cannot_hold() {
     full.borrow_mut().add_node(NodeKind::Entity, other).unwrap();
     assert!(StorySession::on_graph(&m, Policy::Threshold, limits, full).is_err());
 }
+
+#[path = "dependencies/graph_reads.rs"]
+mod dependencies;

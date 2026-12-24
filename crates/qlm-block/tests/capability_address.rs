@@ -795,3 +795,6 @@ fn repointing_a_mention_excludes_only_its_consumer_from_both_paths() {
     assert!(live.iter().any(|o| o.node == independent));
     assert!(live.iter().all(|o| o.node != consumer));
 }
+
+#[path = "dependencies/capability_address.rs"]
+mod dependencies;

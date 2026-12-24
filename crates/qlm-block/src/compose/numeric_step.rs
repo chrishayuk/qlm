@@ -33,6 +33,7 @@
 use super::numeric::{gate_key, offer_in_region, NumericData, NumericReadConfig, ReadPolicy};
 use super::trace::{self, ReadRecord, ValueTrace};
 use super::SpellStep;
+use crate::counted_gate::CountedGate;
 use crate::cycle::{Advance, AdvanceAt, GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::quantity::graph::{answer_values, QuantityTypes};
 use crate::quantity::{
@@ -61,16 +62,19 @@ pub const NUMERIC_ANSWERED: &str = "numeric.answered";
 pub const NUMERIC_READ_BOOLEAN: &str = "numeric.read.boolean";
 pub const NUMERIC_READ_KEY: &str = "numeric.read.key";
 
+mod bind;
+pub(super) use bind::BoundRead;
+use bind::ValueSource;
+
 /// The computation reads of a composition: configuration and tables. Its one document-dependent field is a derived
 /// index of the word stream ([`WordIndex`]), rebuilt from the Token nodes whenever they disagree with it.
 pub struct NumericStep {
     cfg: Arc<NumericReadConfig>,
-    data: NumericData,
+    bound: Arc<BoundRead>,
     alu: Alu,
     /// The arithmetic, with no state (resumed from the graph at each id).
     kernel: ValueKernel,
     spell: Arc<SpellStep>,
-    vocabulary: Arc<Vocabulary>,
     end: u32,
     /// Whether the stack below keeps a slot memory (the Boolean read needs one).
     memory: bool,
@@ -193,6 +197,13 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     g.dense(n, t).and_then(|r| r.first().copied())
 }
 
+/// An observation can have zero mass. Missing or invalid mass is never an abstention.
+fn recorded_weight(g: &Graph, n: NodeId, name: &str) -> Result<f64, String> {
+    one(g, n, name)
+        .filter(|w| (0.0..=1.0).contains(w))
+        .ok_or_else(|| format!("numeric offer has no valid recorded weight for {name}"))
+}
+
 mod address;
 pub mod author;
 mod boolean;
@@ -246,46 +257,36 @@ impl NumericStep {
         cfg.derive.check()?;
         cfg.expression.check()?;
         boolean_needs_memory(data.boolean.is_some(), memory)?;
-        let vocabulary = Arc::new(Vocabulary::new(words, base_words, &cfg, &data.lexicon));
-        Self::from_vocabulary(cfg, data, spell, vocabulary, end, memory)
+        let bound = Arc::new(BoundRead::new(words, base_words, &cfg, data));
+        Self::from_bound(cfg, bound, spell, end, memory)
     }
 
-    /// The direct constructor and Composition::new both validate the
-    /// configuration and slot requirement before building this index.
-    /// A fresh replay reuses the same immutable inputs.
-    pub(super) fn from_vocabulary(
+    pub(super) fn from_bound(
         cfg: Arc<NumericReadConfig>,
-        data: NumericData,
+        bound: Arc<BoundRead>,
         spell: Arc<SpellStep>,
-        vocabulary: Arc<Vocabulary>,
         end: u32,
         memory: bool,
     ) -> Result<Self, String> {
-        let g = data.value_gate.params();
-        let post_mu = if cfg.post_n > 0.0 {
-            crate::select::rate(cfg.post_n, cfg.post_n, g.a, g.b)
-        } else {
-            0.0
-        };
         let kernel = ValueKernel::new(ValueReadConfig {
             vocab: spell.vocab().clone(),
-            base_words: vocabulary.ids.clone(),
+            base_words: bound.vocabulary.ids.clone(),
             end,
             sign: cfg.sign.clone(),
             min_lam: cfg.min_lam,
-            post_mu,
+            post_mu: bound.post_mu,
         })?;
         // every parameter that changes behaviour: the configuration (its JSON form names them all), the gates'
         // parameters, and the open vocabulary the read is said through. The tables are the checkpoint's sections.
         let mut h = ContentHasher::new(NUMERIC_STEP_SEMANTICS);
         h.text(&cfg.to_json().to_string());
-        for x in [g.a, g.b, g.s, g.min_lam, post_mu] {
+        for x in bound.identity {
             h.f64(x);
         }
         h.n(end as u64);
         h.n(u64::from(memory));
         // hashed only when present: a step without an address table keeps its id
-        if let Some(a) = &data.address {
+        if let Some(a) = bound.value.address() {
             h.text("address");
             for (f, b) in a.families.iter().zip(&a.bins) {
                 h.text(f);
@@ -303,10 +304,9 @@ impl NumericStep {
         Ok(NumericStep {
             alu: Alu::new(Limits::bounded(cfg.result_bits, cfg.work_bits)),
             cfg,
-            data,
+            bound,
             kernel,
             spell,
-            vocabulary,
             end,
             memory,
             id: h.finish(),
@@ -315,15 +315,18 @@ impl NumericStep {
     }
 
     /// The same step for a new document: its model data shared, its derived word index empty (a reconstruction's).
-    pub(crate) fn fresh(&self) -> Result<NumericStep, String> {
-        NumericStep::from_vocabulary(
-            self.cfg.clone(),
-            self.data.clone(),
-            self.spell.clone(),
-            self.vocabulary.clone(),
-            self.end,
-            self.memory,
-        )
+    pub(crate) fn fresh(&self) -> Self {
+        Self {
+            cfg: self.cfg.clone(),
+            bound: self.bound.clone(),
+            alu: self.alu,
+            kernel: self.kernel.clone(),
+            spell: self.spell.clone(),
+            end: self.end,
+            memory: self.memory,
+            id: self.id,
+            index: Mutex::default(),
+        }
     }
 
     pub fn config(&self) -> &NumericReadConfig {
@@ -340,7 +343,7 @@ impl NumericStep {
 
     /// The base vocabulary's words it reads tokens as (the end token included).
     pub fn base_words(&self) -> usize {
-        self.vocabulary.words.len()
+        self.bound.vocabulary.words.len()
     }
 
     /// The word stream of the document's Token nodes: a base word by its text, a spelled word assembled, the end
@@ -382,7 +385,7 @@ impl NumericStep {
             Some(w) => w,
             None => match g.token(n) {
                 Some(t) if t as u32 == self.end => self.cfg.end_word.clone(),
-                Some(t) => self.vocabulary.words[t as usize].clone(),
+                Some(t) => self.bound.vocabulary.words[t as usize].clone(),
                 None => String::new(),
             },
         }

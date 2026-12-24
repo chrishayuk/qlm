@@ -233,3 +233,6 @@ fn the_readout_input_is_the_same_whether_logits_were_asked_first() {
         b.push(t).unwrap();
     }
 }
+
+#[path = "dependencies/story_session.rs"]
+mod dependencies;

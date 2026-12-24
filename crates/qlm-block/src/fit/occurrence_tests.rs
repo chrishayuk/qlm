@@ -144,6 +144,46 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
         assert!(s.replay_difference().unwrap().is_none());
         (row, e.to_json()["decisions"][0]["terms"]["paths"].clone())
     };
+    use crate::dependency_panel::probe;
+    let eval = |r: &Read| {
+        r.check(r.width).map_err(|e| format!("{e:?}"))?;
+        let mut x = sections.clone();
+        x.occurrences = Some(r.clone().into());
+        let (row, paths) = run(x);
+        Ok((
+            paths.to_string().bytes().map(u64::from).collect(),
+            crate::dependency_panel::bits(&row),
+        ))
+    };
+    let ids = "B3.3,B5.10";
+    probe(
+        ids,
+        "rule.weight",
+        &acquired.read,
+        [0., 0.74, 0.25],
+        |r, v| r.weights[1] = v,
+        eval,
+    );
+    probe(
+        ids,
+        "rule.address",
+        &acquired.read,
+        [1, 2 * SIDE, SIDE + 1],
+        |r, v| r.policy.rules[1].address = v,
+        eval,
+    );
+    probe(
+        ids,
+        "rule.veto",
+        &acquired.read,
+        [
+            None,
+            Some((0, Condition { symbol: 1, back: 0 })),
+            Some((1, Condition { symbol: 0, back: 0 })),
+        ],
+        |r, v| r.policy.veto = v,
+        eval,
+    );
     let (row, paths) = run(sections.clone());
     assert_eq!(paths[0]["mass"], 0.);
     assert_eq!(paths[0]["before_veto"], 1.);
@@ -270,4 +310,29 @@ fn edited_destinations_beyond_one_machine_word_keep_all_paths() {
     policy.rules.push(policy.rules[0]);
     assert_eq!(row, obs.predict(&policy, &WEIGHTS, &base, |_| {}).unwrap());
     assert_eq!(rev, g.mutation_revision());
+}
+
+#[test]
+fn dependency_discrete_search() {
+    use crate::dependency_panel::{probe, Rows};
+    let run = |l: &Limits| -> std::result::Result<Rows, String> {
+        let mut mid = vec![];
+        let a = acquire("A x A x", *l, &|| false, &mut |t| {
+            mid.extend([t.loss.to_bits(), t.bits as u64]);
+            true
+        })
+        .map_err(|e| format!("{e:?}"))?;
+        Ok((
+            mid,
+            vec![
+                a.winner.ordinal as u64,
+                a.winner.loss.to_bits(),
+                a.winner.bits as u64,
+            ],
+        ))
+    };
+    macro_rules! field {($($k:ident),*)=>{$(
+        probe("B4.6",stringify!($k),&limits(),[0,limits().$k-1,1],|x,v|x.$k=v,run);
+    )*}}
+    field!(documents, tokens, paths, trials, rules, positions, symbols);
 }

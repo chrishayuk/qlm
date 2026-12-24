@@ -179,3 +179,7 @@ pub use story::{
     StoryLimits, StoryMemory, StoryParams, StoryRead, StoryReadParts, StorySession, StoryState,
 };
 pub use token_graph::{BlockAttention, ReadPath, TokenGraph};
+
+#[cfg(test)]
+#[path = "../tests/dependencies/panel.rs"]
+mod dependency_panel;

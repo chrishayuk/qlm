@@ -8,6 +8,9 @@ baseline is 14 decisions, 8 mixtures, 5 copy mechanisms, 6 fitting paths and
 10 transitional paths. The [independent recount](#independent-recount-at-the-334-review) records the later reviewed totals. The [earlier recount](recount-322.md) distinguishes
 policies from loop sites.
 
+The [hidden dependency audit](hidden-dependencies.md) follows the 39 entries
+remaining after #340. It records observations separately from retirement credit.
+
 Engine owns the changes below. Delivery owns the verification record.
 A proposed deletion needs both absence of the old entry point and positive
 evidence on the replacement. Sharing a reduction does not remove the policy

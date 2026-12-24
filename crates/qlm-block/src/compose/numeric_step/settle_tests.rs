@@ -157,3 +157,21 @@ fn a_boolean_read_without_a_slot_memory_is_refused() {
     assert_eq!(boolean_needs_memory(false, false), Ok(()));
     assert_eq!(boolean_needs_memory(false, true), Ok(()));
 }
+
+#[test]
+fn missing_or_invalid_weight_is_distinct_from_observed_zero() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 4,
+        max_edges: 4,
+        max_dense_values: 4,
+    });
+    g.add(1);
+    let n = g.current().unwrap();
+    let t = g.declare_dense(super::NUMERIC_READ, 1).unwrap();
+    assert!(super::recorded_weight(&g, n, super::NUMERIC_READ).is_err());
+    g.set_dense(n, t, &[1.1]).unwrap();
+    assert!(super::recorded_weight(&g, n, super::NUMERIC_READ).is_err());
+    g.set_dense(n, t, &[0.]).unwrap();
+    assert_eq!(super::recorded_weight(&g, n, super::NUMERIC_READ), Ok(0.));
+}

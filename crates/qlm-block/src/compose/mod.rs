@@ -166,9 +166,9 @@ pub struct Composition {
     vocab: Option<SpellVocab>,
     /// Size of the base vocabulary the data cover.
     v1: usize,
-    /// Built once and shared by the sessions: the base words' index (the end token is no word a
-    /// read can say), and the stages above the open vocabulary's settings.
-    word_index: Option<Arc<numeric_step::Vocabulary>>,
+    /// Built once and shared by the sessions: the active gates, END weight,
+    /// lexical index and configuration above the open vocabulary.
+    numeric_read: Option<Arc<numeric_step::BoundRead>>,
     top: Vec<Arc<NumericReadConfig>>,
     /// The mask evidence term (configuration and mask), built once.
     evidence: Option<Arc<MaskEvidence>>,
@@ -399,7 +399,7 @@ impl Composition {
         };
         let vocab = spell_step.as_ref().map(|s| s.vocab().clone());
         let end = config.end;
-        let word_index = config.top.first().map(|TopStageConfig::Numeric(cfg)| {
+        let numeric_read = config.top.first().map(|TopStageConfig::Numeric(cfg)| {
             let words = data.words.as_ref().expect("checked");
             let ids = words
                 .iter()
@@ -407,11 +407,11 @@ impl Composition {
                 .filter(|&(i, _)| i as u32 != end)
                 .map(|(i, w)| (w.clone(), i as u32))
                 .collect();
-            Arc::new(numeric_step::Vocabulary::new(
+            Arc::new(numeric_step::BoundRead::new(
                 words.clone(),
                 Arc::new(ids),
                 cfg,
-                &data.numeric.as_ref().expect("checked").lexicon,
+                data.numeric.clone().expect("checked"),
             ))
         });
         let top = (config.top.iter())
@@ -427,7 +427,7 @@ impl Composition {
             data,
             vocab,
             v1,
-            word_index,
+            numeric_read,
             top,
             evidence,
             exact_mix,

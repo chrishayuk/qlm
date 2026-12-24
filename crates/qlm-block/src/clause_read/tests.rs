@@ -930,3 +930,72 @@ fn membership_follows_each_token_before_equal_forms_are_pooled() {
 
 #[path = "tests/support.rs"]
 mod support;
+
+#[test]
+fn dependency_clause_selected() {
+    use crate::dependency_panel::{probe, Rows};
+    use crate::selected_read::{Contribution, SelectedRead};
+    let r = read(&[(Evidence::SharedOnce, 2.)], 0.5);
+    let mut s = selected(0.5);
+    s.contribution = Some(Contribution::additive(0.75));
+    let run = |(r, s): &(ClauseRead, SelectedRead)| -> Result<Rows, String> {
+        r.check(WIDTH).map_err(|e| format!("{e:?}"))?;
+        s.check(WIDTH).map_err(|e| format!("{e:?}"))?;
+        let d = document(&FACTS);
+        r.write_selection(&mut d.graph_mut())
+            .map_err(|e| format!("{e:?}"))?;
+        let g = d.graph();
+        let found = s.found(&g).map_err(|e| format!("{e:?}"))?;
+        let mut intermediate: Vec<_> = found
+            .iter()
+            .flat_map(|&(id, w)| [u64::from(id), w.to_bits()])
+            .collect();
+        let mut local = s.clone();
+        local.contribution = None;
+        intermediate.extend(bits(&local.predict(&g, &base()).unwrap()));
+        let out = s.predict(&g, &base()).map_err(|e| format!("{e:?}"))?;
+        Ok((intermediate, bits(&out)))
+    };
+    let b = (r, s);
+    probe(
+        "B1.12,B2.7,B3.5",
+        "clause.weight",
+        &b,
+        [0., 2.01, -1.],
+        |x, v| x.0.clause[0].weight = v,
+        run,
+    );
+    probe(
+        "B1.12,B2.7,B3.5",
+        "clause.scale",
+        &b,
+        [0., 1.01, 2.],
+        |x, v| x.0.clause[0].scale = v,
+        run,
+    );
+    probe(
+        "B1.13,B2.8,B3.5",
+        "member.weight",
+        &b,
+        [0., 0.51, 1.5],
+        |x, v| x.1.word.weight = v,
+        run,
+    );
+    probe(
+        "B1.13,B2.8,B3.5",
+        "member.scale",
+        &b,
+        [0., 1.01, 2.],
+        |x, v| x.1.word.scale = v,
+        run,
+    );
+    let e = probe(
+        "B1.14,B2.8",
+        "contribution",
+        &b,
+        [None, Some(0.76), Some(0.)],
+        |x, v| x.1.contribution = v.map(Contribution::additive),
+        run,
+    );
+    assert_eq!(e[0], "downstream");
+}

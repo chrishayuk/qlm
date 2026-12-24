@@ -1,0 +1,171 @@
+# Hidden computational dependencies
+
+A table can stop selecting answers and still decide when an answer ends.
+Before deleting a mechanism, find its last reader and reproduce every surviving
+effect. Apply the [Guardian review](guardian.md#hidden-computational-dependencies)
+to the combined revision, including its checkpoint boundary.
+
+## Numeric result
+
+The original checkpoint encodes two uses of the value prior. The graph address
+replaces the word estimator for selection. The prior still belongs to END.
+For positive `post_n` the shared primary estimate takes `post_n` hits in
+`post_n` trials with the original `a,b`. Zero disables this mixture. This
+coefficient and the final probability assigned to END are different quantities.
+
+With the supplied identity class map and `post_n = 2`, removing historical
+counts left the observed distributions unchanged. Changing only the old
+`b` from 3 to 15 lowered END probability after the answer from about 0.444
+to 0.156. Increasing `a` raised it. Neither intervention changed preceding
+rows or the active address weights. With `post_n = 0` neither moved the rows.
+Changing the active class for “answer” did move the offer. Word fallback still
+requires the original counts. The estimator's `min_lam` contributes to identity.
+The read configuration's `min_lam` actually controls admission.
+
+The [composition binding](../../crates/qlm-block/src/compose/numeric_step/bind.rs)
+now converts the prior into an END coefficient once. The document and its
+reconstruction share that binding. Only the active value estimator is reachable
+from the step. A missing graph Boolean table still selects the declared word
+Boolean estimator. The checkpoint retains its original data for round trips and
+an explicit address change. No format or hash migration is implied.
+
+The trace previously recomputed the word weight at settlement. On the test-only
+graph edit, changing the recorded observation to 0.625 left the trace at
+0.8901515151515151. Both address modes now report the observation. An offer
+without a valid weight or a required trace key is an error. A recorded zero is
+valid. With a graph Boolean table, the observed Boolean weight is also
+required and must lie in [0, 1], even when no status has an answer.
+A sign continuation carries the original offer without a new graph weight. Before the first word
+there is no Token to carry a read.
+
+The architectural element is selection over a working Token and its Goal.
+The existing address, derivation executor, primary estimate and value kernel
+supply it. This change adds no learner, persistent state, specialised operation
+or capability dispatch. The weight and END checks apply to arbitrary numeric
+offers. Engine owns the remaining compatibility dependency. Removing the old
+word table from checkpoint data requires an explicit source for the END prior,
+a versioned migration of identity and an answer for models that switch back to
+word addressing.
+
+## Reading the intervention panel
+
+The [reference observations](hidden-dependencies.tsv) come from the Rust tests
+overlaid on `86c05313`. Each of 210 named probes runs three independent arms
+from the same baseline. The 39 identifiers overlap. A probe shared by several
+entries counts once. A field tested in more than one mode counts once per mode.
+This is a supplied fixture audit. It cannot establish population coverage,
+capability acquisition, or the absence of other consumers.
+
+The [test helper](../../crates/qlm-block/tests/dependencies/panel.rs) rebuilds
+each arm twice and restores the baseline after each arm. It hashes length-framed
+intermediate and downstream observations in baseline and arm order, preserving
+binary64 bits. Errors have a separate tag and their full message. The three
+columns follow the values in the Rust test. Optional fields can be removed.
+A zeroed vector, a neutral scalar or an invalid required value exercises a
+different contract. For a series, the arms zero the field, perturb cell zero,
+then substitute a fixed same-shape series. Some categorical and bounded fields
+have only controls or alternative settings. A refusal can be an expected budget
+or validation outcome. The helper compares the visible outcomes, including
+refusals. Only tests that inspect state on failure establish atomicity.
+
+| Observation | Meaning |
+|---|---|
+| both | Both recorded outputs changed |
+| intermediate | Only the first changed, for example fitting provenance or solver events |
+| downstream | Only the second changed, for example the distribution after a gate |
+| same | Both observations matched on this fixture |
+| refused | No complete output pair was available |
+
+The first observation can be a control, such as the other status in the answer
+table, or an observed score alongside the full row. Downstream includes weights,
+winning indices and policy records in component tests. Counting all such changes
+as changed language predictions would overstate the result.
+
+## Inventory and remaining tests
+
+The numbering follows [issue 322](remediation-322.md). Each row names the
+inputs under review, the observed boundary and work that remains before
+retirement. Where the last column names a field, its independent effect remains
+open even if other fields in the same structure are covered. Engine owns these
+open tests. Guardian independently determines retirement.
+
+| Entry | Inputs and consumers | Remaining exit evidence |
+|---|---|---|
+| B1.1 | Fine keys, totals, hits, width, coarse prefix, a, b, s and minimum → value weight and END | Unknown symbols, padding and identity migration |
+| B1.2 | Slot n, hit, fitted weight, a, b and post_k → offer and post row. Read and held limits → binding wake | Context, class support, beta, post counts and chained wake under edits |
+| B1.3 | k_base, w, floor and prefix → exact mixture | Probability variant, equality and empty support across both units |
+| B1.4 | Copy gate, feature mean and scale, logit clip, threshold → application | Threshold equality and origin substitutions at unknown forms |
+| B1.5 | Self, START, window, selection, top-k and temperature → route and full row | Damped residual, tie order, address tables and head-specific routing |
+| B1.6 | Template theta, dense terms, word vectors and classes → derivation scores and mass | Template substitutions, hash buckets, earlier results and held-out invocations |
+| B1.8 | Training records, smoothing and feature families → capability scores and winner | Candidate order, unseen ids and downstream execution under limits |
+| B1.9 | Status counts and smoothing → answer distribution with other-status control | Comparison rows, content mask, dimension, threshold and missing bindings |
+| B1.10 | Feature order, classes and active count priors → offer and row | R, P and Q bin edges, K classes and the Boolean estimator independently |
+| B1.11 | Native odds and longest-run weights and scales → reuse group mass | Remaining gate inputs, clipping, protection and empty sets |
+| B1.12 | Clause evidence weight and scale → selected graph links and prediction | Cuts, common form mask, all evidence families and correction replay |
+| B1.13 | Member weight and scale → local redistribution before contribution | Per-member substitutions and exact mass outside the set |
+| B1.14 | Missing, zero and changed additive strength → final row | Conditional codes, predicates, limits, table and linear coefficients |
+| B2.1 | Exact interpolation and prefix → composed rows | Memory order, discount, token counts and memory floor independently |
+| B2.2 | Eligibility mask, g_new, g_old, segment boundary → observed scores and rows | Recent-word filter and attestation after repeated edits |
+| B2.3 | Spelling lam, half, beta and max_len → repeated word, character and END rows | Alphabet, fallback, n-gram counts, collision and partial-word correction |
+| B2.4 | Story cache_content, cache_stop, trigger, signed and in_sentence → full story rows | Class membership, sparse tables and decay at singleton classes |
+| B2.5 | Vectors, bias, recency, count, gate, state, match, context, topic, fades, scales, projections, trust, floor, window and clearing → evidence and row | Bucket edges, mode map, selected columns, row names, END and dimensions |
+| B2.6 | Gate and path coefficients → reused words and complement | Empty complement, rarity and complete witness edits |
+| B2.7 | Clause scale and coefficient → member weights and pooled row | Compare links before pooling under all boundary edits |
+| B2.8 | Local member and global additive strengths → intermediate and settled rows | Fitted cells over the same observed offers |
+| B3.1 | Mean, projection, address, sources, rates, clips, floors, tiny and gate → running evidence, copy weights and row | State and address dimensions, row names, unknown id, maximum length and witness multiplicity |
+| B3.2 | Story coefficients → later sentence scores and distributions | Delete history at fixed origins and transfer sentence membership |
+| B3.3 | Rule address, weight and veto → path evidence and final row | Rule removal, activation and destination edits at the document bound |
+| B3.4 | Run limit, copy length, boundary and shifted control coefficients → gate inputs and row | Exercise crossing winners, all recency, count, rarity, distance and base terms |
+| B3.5 | Clause and selected member coefficients → eligible words and distribution | Overlapping membership, competing sources and shared-form exclusion |
+| B4.1 | Golden section upper bound, iterations, objective and cancellation → trial sequence and estimate | Fit-specific endpoints, ties and tolerance |
+| B4.2 | Bisection upper bound, iterations, slope and cancellation → trial sequence and estimate | Flat endpoints and fitted cell minima |
+| B4.4 | Newton and L-BFGS lambda, tolerance, steps and consumer cache → solver records and weights | History size, damping, trial limits and frozen refits |
+| B4.5 | Initial weight, iterations, tolerances, penalty, chunk and cancellation → decoder trajectory and weights | Forced acceptance, pivots and reduction order with wider inputs |
+| B4.6 | Document, token, path, trial, rule, position and symbol limits → trial costs and winner | Change the population, prior, description costs and tie order independently |
+| B5.1 | Address omission, family reversal and substitution → recorded weights, rows and END | Irrelevant and missing features on non-identity maps |
+| B5.2 | Route switches applied to array and graph sessions → exact readout and row parity | Prove graph-only causal dependence before removing the array reference |
+| B5.3 | Lexical limit and frame window → quantities, offers and predictions | Open segment, label, separator, scaling, question, correction and text fallback |
+| B5.5 | Story coefficients → later session rows | Replace positional history and re-address each origin after edits |
+| B5.6 | Candidate window and weighting → graph versus array token state | Sentence boundaries, roles and edited first-pass state |
+| B5.7 | Stage removal and order, supplied rare likelihood → rows and surviving witnesses through END | Exercise retained consumers after region disposal and chained production deferral |
+| B5.9 | Absent, malformed and substituted fitted_under → decoded provenance, operator identity and copy outputs | Versioned migration including old checkpoint writer and loader |
+| B5.10 | Version 1 rules and version 3 run inputs → separate path and output observations | Same witness population across both interpreters and short versus long budgets |
+
+## Reproduction
+
+Run from the checkout root. Keep compiler, target, profile, numerical libraries
+and reduction order fixed. The captured reference used Apple Silicon and test
+optimisation level 1 for qlm-block and qlm-wgraph. The comparison script reads
+only the Rust test output. The macOS Rust workflow repeats the filtered
+comparison in release mode and checks the parser against malformed logs.
+A platform discrepancy requires investigation before changing any digest.
+
+```sh
+perl -e 'alarm 1800; exec @ARGV' cargo \
+  --config 'profile.test.package.qlm-block.opt-level=1' \
+  --config 'profile.test.package.qlm-wgraph.opt-level=1' \
+  test --locked -p qlm-block --lib --test address_gate --test compose \
+  --test capability_address --test copy_read --test deferred_session \
+  --test evidence_read --test graph_reads --test quantity_contracts \
+  --test quantity_scorer --test story_session --test values \
+  -- --show-output --test-threads=1 dependency_ supplied_veto_and_surviving \
+  >target/dependencies.log 2>&1 &&
+perl -e 'alarm 30; exec @ARGV' python3 -B scripts/architecture/dependencies.py target/dependencies.log
+```
+
+For a new platform, run the same command on the test-only revision
+`6f4d66fe` (the parent engine plus the probes) and keep its Rust output.
+Pass `--base-log PATH` to the candidate comparison. The separate
+settlement fault test intentionally fails on the parent. The filter above
+excludes it. The fixture hashes do not replace a frozen model evaluation,
+a logged graph intervention or independent Guardian review.
+
+## First comparison
+
+At `9b262bca` all 210 digests matched the parent across all 630 arms.
+342 arms changed both observations, 59 changed only the downstream observation,
+five changed only the intermediate observation, 136 matched and 88 refused.
+These counts compare each arm to its own intact run. The five intermediate-only
+effects involved capability smoothing, copy clipping, decoder KKT tolerance and
+two copy provenance cases. The panel does not test each cell of every table or
+all reachability conditions. The strict count remains 13/8/5/5/8 pending review.

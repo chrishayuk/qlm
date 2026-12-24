@@ -275,7 +275,7 @@ impl NumericStep {
     /// The frame of `words` (the document's, to the word start read) and its records, addressed on `g` where its
     /// segments' mentions are written. Reads the graph only.
     pub(crate) fn frame_state(&self, g: &Graph, words: &[String]) -> Result<FrameState, String> {
-        let lex: &QuantityLexicon = &self.data.lexicon;
+        let lex: &QuantityLexicon = &self.bound.lexicon;
         let range = frame(words, lex);
         let text = frame_text(&words[range.clone()], &self.cfg.end_word);
         let tokens = self.cfg.tokens.split(&text);
@@ -427,7 +427,7 @@ impl NumericStep {
     /// Whether the frame starting at word `start` starts a segment: at the document's start, after a frame label
     /// pair, or after a sentence end (the last token of the nearest earlier word that has tokens).
     fn starts_segment(&self, words: &[String], start: usize) -> bool {
-        let lex = &self.data.lexicon;
+        let lex = &self.bound.lexicon;
         if start == 0 {
             return true;
         }

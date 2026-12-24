@@ -162,4 +162,35 @@ mod tests {
             assert!(read("copy", &section(json!({"fitted_under": bad})), 0, &arrays).is_err());
         }
     }
+
+    #[test]
+    fn dependency_provenance() {
+        use crate::cycle::Operator;
+        use crate::dependency_panel::{probe, Rows};
+        let now = crate::copy_read::COPY_READ_SEMANTICS;
+        let run = |v: &Value| -> std::result::Result<Rows, String> {
+            let p = read("copy", &section(v.clone()), 0, &arrays).map_err(|e| format!("{e:?}"))?;
+            let source = p.fitted_under.bytes().map(u64::from).collect();
+            let op = crate::copy_read::CopyRead::new(p.into())?;
+            let id = format!("{:?}", op.content())
+                .bytes()
+                .map(u64::from)
+                .collect();
+            Ok((source, id))
+        };
+        let effects = probe(
+            "B5.9",
+            "section.fitted_under",
+            &json!({"fitted_under":now}),
+            [
+                json!({}),
+                json!({"fitted_under":1}),
+                json!({"fitted_under":"qlm-block/copy-read/1"}),
+            ],
+            |x, v| *x = v,
+            run,
+        );
+        assert_eq!(effects[0], effects[2]);
+        assert!(effects[1].starts_with("refused"));
+    }
 }

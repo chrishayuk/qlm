@@ -499,3 +499,39 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
 
 mod admission;
 mod coverage;
+
+#[test]
+fn dependency_resume() {
+    use crate::dependency_panel::{probe, Rows};
+    let run = |&(reads, held, cancel): &(u64, u64, bool)| -> std::result::Result<Rows, String> {
+        let (mut g, [h, _, _], _) = waiting();
+        let before = g.mutation_revision();
+        let mut costs = StepCosts::default();
+        let limits = StepLimits {
+            max_nodes_read: reads,
+            max_held: held,
+        };
+        let mut attempt = || {
+            let ids = affected(&g, h, limits, &mut costs, &|| cancel)?;
+            resume(&mut g, (h, None), ids, 4, limits, &mut costs, &|| cancel)
+        };
+        if let Err(e) = attempt() {
+            assert_eq!(before, g.mutation_revision());
+            assert!(SlotView::of(&g).timed_values(0).unwrap().is_empty());
+            return Err(format!("{e:?}"));
+        }
+        let values = SlotView::of(&g).timed_values(0).unwrap();
+        assert_eq!(values, vec![(1, 1)]);
+        Ok((
+            vec![costs.nodes_read_bound, costs.held_bound_peak],
+            values
+                .into_iter()
+                .flat_map(|(w, t)| [u64::from(w), t])
+                .collect(),
+        ))
+    };
+    let b = (256, 128, false);
+    probe("B1.2", "resume.reads", &b, [0, 255, 6], |x, v| x.0 = v, run);
+    probe("B1.2", "resume.held", &b, [0, 127, 1], |x, v| x.1 = v, run);
+    assert!(run(&(256, 128, true)).is_err());
+}
