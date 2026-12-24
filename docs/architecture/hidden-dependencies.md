@@ -234,3 +234,22 @@ an operator under its existing contract. It does not by itself identify
 all model payloads. For example, keep the checkpoint identity alongside
 it when comparing different sets of counts. The controls use supplied
 models and do not establish learned ordering.
+
+### Ordered reductions at the review boundary
+
+A literal log mode used to escape the probability guard without entering
+any other check. The syntax check now requires these live expressions,
+their enclosing functions and their multiplicity in addition to the
+single mass call. The removals-only site ledger does not change.
+
+| Caller | Reduction | Distinction to preserve |
+|---|---|---|
+| Evidence read | Running log score | Cleared outcomes, floor, running total and scaled base |
+| Mask evidence | Log score | An open empty mask normalises the parent |
+| Exact log interpolation | Log score | Two coefficients and the evidence recording hook |
+| Selected contribution | Log score | Empty or zero evidence leaves the parent alone |
+
+A second call, reassignment of a mode or movement to another function
+requires explicit review. A syntax check cannot prove that the input
+row came from the intended graph relationships. Keep the causal and
+replay controls. This change retires no mixture policy.
