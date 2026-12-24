@@ -182,3 +182,29 @@ fn only_the_explicit_end_prior_can_change_the_post_answer_rate() {
         }
     }
 }
+
+#[test]
+fn end_prior_and_post_count_are_admitted_together() {
+    let m = model();
+    let (word, graph) = compositions(&m);
+    for c in [word, graph] {
+        let probe = |post, a, b| {
+            let mut cfg = config(&m);
+            let TopStageConfig::Numeric(n) = &mut cfg.top[0];
+            n.post_n = post;
+            let mut d = c.data().clone();
+            d.numeric.as_mut().unwrap().end_prior = EndPrior::new(a, b).unwrap();
+            observe(&m, &d, &cfg)
+        };
+        let normal = probe(1., 0., 1.).unwrap();
+        let half_max = f64::MAX / 2.;
+        let boundary = probe(half_max, 0., half_max).unwrap();
+        assert_eq!(normal.answer, boundary.answer);
+        assert_eq!(normal.after, boundary.after);
+        assert_ne!(normal.after, probe(0., 0., f64::MAX).unwrap().after);
+        for (a, b) in [(0., f64::MAX), (f64::MAX, 0.), (half_max, half_max)] {
+            let err = probe(f64::MAX, a, b).unwrap_err();
+            assert!(err.contains("finite post_n + a + b"), "{err}");
+        }
+    }
+}

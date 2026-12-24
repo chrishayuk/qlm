@@ -34,23 +34,40 @@ impl Graph {
             return Ok(Vec::new());
         };
         let members = self.incoming(sentence, rel);
-        self.ordered(&members, Some(sentence))
+        let mut out = Vec::with_capacity(members.len());
+        self.ordered(&members, Some(sentence), |n| out.push(n))?;
+        Ok(out)
     }
 
     /// All Token occurrences in directed order. The token index provides the
     /// population only. No position or successor is inferred from it.
     pub fn token_sequence(&self) -> Result<Vec<NodeId>, StateError> {
-        self.ordered(self.token_nodes(), None)
+        let mut out = Vec::with_capacity(self.token_nodes().len());
+        self.fold_tokens((), |(), n| out.push(n))?;
+        Ok(out)
+    }
+
+    /// Reduce the directed Token sequence without retaining a document-sized
+    /// vector. The accumulator is returned only for a complete linear chain.
+    /// A malformed suffix may discard a visited prefix, so keep effects local.
+    pub fn fold_tokens<T>(
+        &self,
+        mut state: T,
+        mut visit: impl FnMut(&mut T, NodeId),
+    ) -> Result<T, StateError> {
+        self.ordered(self.token_nodes(), None, |n| visit(&mut state, n))?;
+        Ok(state)
     }
 
     fn ordered(
         &self,
         members: &[NodeId],
         sentence: Option<NodeId>,
-    ) -> Result<Vec<NodeId>, StateError> {
+        mut visit: impl FnMut(NodeId),
+    ) -> Result<(), StateError> {
         let bad = StateError::Malformed("expected one linear Token sequence");
         if members.is_empty() {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let rel = self.types.get(PRECEDES);
         let inside = |n| -> Result<bool, StateError> {
@@ -76,12 +93,13 @@ impl Graph {
                 return Err(bad);
             }
         }
-        let mut out = Vec::with_capacity(members.len());
+        let mut visited = 0;
         while let Some(n) = head {
-            if out.len() == members.len() {
+            if visited == members.len() {
                 return Err(bad);
             }
-            out.push(n);
+            visit(n);
+            visited += 1;
             let mut edges = self.nodes[n].edges.iter().filter(|e| Some(e.rel) == rel);
             head = match edges.next() {
                 Some(e) if inside(e.dst)? => Some(e.dst),
@@ -91,9 +109,9 @@ impl Graph {
                 return Err(bad);
             }
         }
-        if out.len() != members.len() {
+        if visited != members.len() {
             return Err(bad);
         }
-        Ok(out)
+        Ok(())
     }
 }

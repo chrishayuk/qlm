@@ -215,7 +215,7 @@ impl SpellStep {
         Ok(symbol)
     }
 
-    fn written(&self, g: &Graph, n: NodeId) -> Result<Option<Vec<u16>>, String> {
+    fn written_row<'g>(&self, g: &'g Graph, n: NodeId) -> Result<Option<&'g [f64]>, String> {
         let Some(length) = g.types.get(SPELL_LENGTH).and_then(|t| g.dense(n, t)) else {
             return Ok(None);
         };
@@ -232,19 +232,41 @@ impl SpellStep {
             .and_then(|t| g.dense(n, t))
             .filter(|r| r.len() == width)
             .ok_or("missing spelling sequence")?;
+        Ok(Some(row))
+    }
+
+    fn written(&self, g: &Graph, n: NodeId) -> Result<Option<Vec<u16>>, String> {
+        let Some(row) = self.written_row(g, n)? else {
+            return Ok(None);
+        };
         row.iter()
             .map(|&k| self.symbol(k))
             .collect::<Result<Vec<_>, _>>()
             .map(Some)
     }
 
+    /// Validate a closed spelling even when a consumer only needs its occurrence.
+    pub(super) fn written_bytes(&self, g: &Graph, n: NodeId) -> Result<Option<usize>, String> {
+        let Some(row) = self.written_row(g, n)? else {
+            return Ok(None);
+        };
+        let mut bytes = 0;
+        for &k in row {
+            bytes += self.vocab.symbols[self.symbol(k)? as usize].len_utf8();
+        }
+        Ok(Some(bytes))
+    }
+
     /// A spelled Token's text. Missing or invalid declared symbols refuse.
     pub fn token_word(&self, g: &Graph, n: NodeId) -> Result<Option<String>, String> {
-        Ok(self.written(g, n)?.map(|row| {
-            row.into_iter()
-                .map(|k| self.vocab.symbols[k as usize])
-                .collect()
-        }))
+        let Some(bytes) = self.written_bytes(g, n)? else {
+            return Ok(None);
+        };
+        let mut word = String::with_capacity(bytes);
+        for &k in self.written_row(g, n)?.ok_or("missing spelling length")? {
+            word.push(self.vocab.symbols[self.symbol(k)? as usize]);
+        }
+        Ok(Some(word))
     }
 
     fn candidates(g: &Graph) -> Option<qlm_wgraph::policies::TypedNodes<'static>> {

@@ -3,7 +3,7 @@
 //! holder still resolves the Token on demand. No holder extractor or policy.
 use super::{
     edit_request::{GraphEditError, TokenBounds},
-    graph_edit::{editable_mention, GraphEdit, MentionEditError},
+    graph_edit::{editable_checked, GraphEdit, MentionEditError},
 };
 use crate::cycle::{
     apply_writes, identity, GraphWrite, IdentityReason, Place, Resolution, WriteRefusal,
@@ -61,7 +61,7 @@ pub(super) fn replace(
     holders: Vec<HolderRef>,
     bounds: TokenBounds,
     slot_model: bool,
-    mut visit: impl FnMut(u64) -> Result<(), GraphEditError>,
+    visit: &mut crate::cycle::selection::Visit<'_>,
 ) -> Result<GraphEdit, GraphEditError> {
     use GraphEditError::{Holder, Mention};
     if g.open_regions() != 0 {
@@ -75,15 +75,31 @@ pub(super) fn replace(
     {
         return Err(Mention(MentionEditError::Budget));
     }
-    visit(0)?;
-    editable_mention(g, mention).map_err(Mention)?;
-    let old = g.types.get(HOLDER).map_or_else(Vec::new, |rel| {
-        g.edges(mention, rel)
-            .iter()
-            .map(|e| e.dst)
-            .collect::<Vec<_>>()
-    });
-    let held = (old.len() as u64).saturating_add(6 * (holders.len() as u64) + 1);
+    use crate::cycle::selection::EligibilityError;
+    let refuse = |e| match e {
+        EligibilityError::Identity(e) => Holder(HolderError::Identity(e)),
+        EligibilityError::Cancelled => GraphEditError::Cancelled,
+        EligibilityError::Budget => Mention(MentionEditError::Budget),
+        other => Mention(MentionEditError::Eligibility(other)),
+    };
+    editable_checked(g, mention, visit).map_err(|e| match e {
+        MentionEditError::Eligibility(EligibilityError::Cancelled) => GraphEditError::Cancelled,
+        other => Mention(other),
+    })?;
+    let mut old = Vec::new();
+    if let Some(t) = g.types.get(HOLDER) {
+        let mut edges = g.relation_visits(mention, [Some(t)]);
+        for _ in 0..edges.len().max(1) {
+            visit(1, old.len() as u64 + 1).map_err(refuse)?;
+            if let Some(Some(e)) = edges.next() {
+                old.push(e.dst);
+            }
+        }
+    }
+    // Keep the previous list and at most one membership, three
+    // assertions, one candidate and one link per supplied holder.
+    let held = old.len() as u64 + 6 * holders.len() as u64 + 1;
+    visit(0, held).map_err(refuse)?;
     let mut seen = BTreeSet::new();
     let mut writes = vec![GraphWrite::RemoveEdges {
         from: Place::Node(mention),
@@ -91,7 +107,7 @@ pub(super) fn replace(
     }];
     let mut fresh = 0;
     for spec in &holders {
-        visit(held)?;
+        visit(1, held).map_err(refuse)?;
         let token = *spec.token();
         if !seen.insert(token) {
             return Err(Holder(HolderError::Duplicate(token)));
@@ -101,14 +117,16 @@ pub(super) fn replace(
             .and_then(|w| u32::try_from(w).ok())
             .filter(|w| *w < bounds.end && Some(*w) != bounds.spelled)
             .ok_or(Holder(HolderError::InvalidToken(token)))?;
-        let state = identity::resolve(g, token).map_err(|e| Holder(HolderError::Identity(e)))?;
+        let state =
+            identity::resolve_checked(g, token, &mut |n, h| visit(n, held + h)).map_err(refuse)?;
         match spec {
             HolderRef::Existing(_) => {
                 let Resolution::Identified(set) = state else {
                     return Err(Holder(HolderError::NoEntity(token)));
                 };
+                let live = held + 2 * set.len() as u64;
                 for (n, _) in set {
-                    visit(held)?;
+                    visit(1, live).map_err(refuse)?;
                     if g.kind(n) != Some(NodeKind::Entity) {
                         return Err(Holder(HolderError::NoEntity(token)));
                     }
@@ -149,7 +167,7 @@ pub(super) fn replace(
             weight: 1.0,
         });
     }
-    visit(held)?;
+    visit(1, held).map_err(refuse)?;
     apply_writes(g, None, &writes).map_err(|e| Holder(HolderError::Write(e)))?;
     Ok(GraphEdit::Holders {
         mention,

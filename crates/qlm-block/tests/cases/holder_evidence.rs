@@ -162,3 +162,79 @@ fn logged_joint_holders_preserve_namesakes_and_reject_retargeting() {
         Err(E::UnstampedId { .. })
     ));
 }
+
+#[test]
+fn clearing_three_holders_cannot_scan_sixteen_tokens_for_two_reads() {
+    use qlm_block::compose::{
+        edit_request::GraphEditError as E, graph_edit::MentionEditError,
+        holder_edit::HolderRef::Fresh,
+    };
+    use qlm_block::quantity::holders::holders;
+    let (mut s, m) = bound_session(false);
+    for w in [TOM, TOM, LILY, SAM, m.end() as u32] {
+        s.push_unscored_from(w, Mode::Observed).unwrap();
+    }
+    push(&mut s, &["question", ":", "3", "and", "4", "?", "END"], &[]);
+    push(&mut s, &["answer", ":", "7", "END"], &[2]);
+    let q = mentions_of(&s, 3)[0];
+    let tokens = s.document().graph().token_nodes().to_vec();
+    let edit = |holders| R::Holders {
+        mention: q,
+        holders,
+    };
+    s.apply_graph_edit(edit(
+        [TOM, TOM, LILY]
+            .into_iter()
+            .enumerate()
+            .map(|(i, word)| Fresh {
+                token: tokens[i],
+                word,
+            })
+            .collect(),
+    ))
+    .unwrap();
+    let graph = s.document().graph().clone();
+    assert_eq!(tokens.len(), 16);
+    assert_eq!(holders(&graph, q).unwrap().len(), 3);
+    let offer = graph.types.get("numeric.offer").unwrap();
+    assert!(tokens.iter().all(|&n| graph.edges(n, offer).is_empty()));
+    let original = s.allowance();
+    let before = s.step_costs();
+    let log = s.transitions().count();
+    let check = |s: &Session| {
+        assert_eq!(s.step_costs(), before);
+        assert_eq!(s.transitions().count(), log);
+        assert_eq!(
+            s.document().graph().first_difference(&graph, &|_| false),
+            None
+        );
+        assert_eq!(
+            graph.mutation_revision(),
+            s.document().graph().mutation_revision()
+        );
+    };
+    let mut limited = original;
+    limited.nodes_per_token = 0;
+    s = s.with_allowance(limited);
+    assert_eq!(
+        s.apply_graph_edit(edit(vec![])),
+        Err(E::Mention(MentionEditError::Budget))
+    );
+    check(&s);
+    s = s.with_allowance(original);
+    for cut in [2, 8, 16] {
+        let count = std::cell::Cell::new(0);
+        assert_eq!(
+            s.apply_graph_edit_cancellable(edit(vec![]), &|| {
+                count.set(count.get() + 1);
+                count.get() == cut
+            }),
+            Err(E::Cancelled)
+        );
+        check(&s);
+    }
+    s.apply_graph_edit(edit(vec![])).unwrap();
+    assert!(s.step_costs().nodes_read_bound - before.nodes_read_bound >= 16 + 3);
+    assert!(holders(&s.document().graph(), q).unwrap().is_empty());
+    assert_eq!(s.replay_difference(), Ok(None));
+}

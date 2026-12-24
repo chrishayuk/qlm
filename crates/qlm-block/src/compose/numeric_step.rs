@@ -137,6 +137,7 @@ impl Vocabulary {
 
 /// A single read's surface forms and their exact Token occurrences.
 /// This projection is never retained by an operator or a session.
+#[derive(Default)]
 struct Stream {
     nodes: Vec<NodeId>,
     words: Vec<String>,
@@ -259,7 +260,7 @@ impl NumericStep {
         cfg.derive.check()?;
         cfg.expression.check()?;
         boolean_needs_memory(data.boolean.is_some(), memory)?;
-        let bound = Arc::new(BoundRead::new(words, base_words, &cfg, data));
+        let bound = Arc::new(BoundRead::new(words, base_words, &cfg, data)?);
         Self::from_bound(cfg, bound, spell, end, memory)
     }
 
@@ -350,28 +351,57 @@ impl NumericStep {
         self.read_nodes(g, nodes)
     }
     fn read_nodes(&self, g: &Graph, nodes: Vec<NodeId>) -> Result<Stream, String> {
-        let words = nodes
-            .iter()
-            .map(|&n| {
-                if let Some(word) = self.spell.token_word(g, n)? {
-                    return Ok(word);
-                }
-                let t = g
-                    .token(n)
-                    .and_then(|v| usize::try_from(v).ok())
-                    .ok_or("missing numeric Token word")?;
-                if t == self.end as usize {
-                    return Ok(self.cfg.end_word.clone());
-                }
-                self.bound
-                    .vocabulary
-                    .words
-                    .get(t)
-                    .cloned()
-                    .ok_or_else(|| format!("numeric Token word {t} outside vocabulary"))
-            })
-            .collect::<Result<Vec<String>, String>>()?;
+        let mut words = Vec::with_capacity(nodes.len());
+        for &n in &nodes {
+            words.push(match self.spell.token_word(g, n)? {
+                Some(word) => word,
+                None => self.base_word(g, n)?.to_owned(),
+            });
+        }
         Ok(Stream { nodes, words })
+    }
+
+    fn base_word(&self, g: &Graph, n: NodeId) -> Result<&str, String> {
+        let t = g
+            .token(n)
+            .and_then(|v| usize::try_from(v).ok())
+            .ok_or("missing numeric Token word")?;
+        if t == self.end as usize {
+            return Ok(&self.cfg.end_word);
+        }
+        self.bound
+            .vocabulary
+            .words
+            .get(t)
+            .map(String::as_str)
+            .ok_or_else(|| format!("numeric Token word {t} outside vocabulary"))
+    }
+
+    fn surface_bytes(&self, g: &Graph, n: NodeId) -> Result<usize, String> {
+        match self.spell.written_bytes(g, n)? {
+            Some(bytes) => Ok(bytes),
+            None => Ok(self.base_word(g, n)?.len()),
+        }
+    }
+
+    /// The Boolean status consumer needs question text. Other applications
+    /// only read the offer at the tail, but must still reject malformed words.
+    fn needs_text(&self, g: &Graph) -> bool {
+        self.bound.boolean.is_some() && self.spell.open(g).is_none()
+    }
+
+    fn projection_cost(&self, visited: u64, nodes: usize, text: usize, payload: usize) -> Physical {
+        let bytes = nodes
+            .saturating_mul(size_of::<NodeId>())
+            .saturating_add(text.saturating_mul(size_of::<String>()))
+            .saturating_add(payload);
+        Physical {
+            // Token membership and directed order, plus the offer and open Goal.
+            nodes_read: 2 * visited + 2,
+            // The kernel's four rows live alongside any retained question text.
+            held: (4 * self.kernel.config().vocab.len() as u64)
+                .saturating_add(bytes.div_ceil(size_of::<f64>()) as u64),
+        }
     }
 
     /// The arithmetic resumed inside the spelled word at `goal`, with the read in force at its start.
@@ -415,7 +445,7 @@ impl NumericStep {
         let n = words.len();
         let v = &self.kernel.config().vocab;
         let sign = self.kernel.config().base_words.get(&self.cfg.sign).copied();
-        let o = (self.offer(g, &words)?)
+        let o = (self.offer(g, words.nodes.last().copied())?)
             .ok_or("the numeric read of this word start has not been made")?;
         let newest = words.nodes.last().copied();
         // the newest word is the sign word, said where a read (not a continuation) stood
@@ -551,11 +581,11 @@ impl Operator for NumericStep {
     /// The distribution at the graph's position: the row below mixed with the reads in force there. Reads the
     /// graph alone; the read of the word start must have been made (the step chain's read phase).
     fn apply(&self, g: &Graph, _: NodeId, _: NodeId, row: &[f64]) -> Result<Output, String> {
-        let out = self.mix_recorded(g, row, |_, _, _| {})?;
+        let (out, counted) = self.mix_counted(g, row, |_, _, _| {})?;
         Ok(Output {
             row: out,
             work: self.work(),
-            counted: self.physical(g),
+            counted,
         })
     }
     /// Up to three mixtures over the extended vocabulary.
@@ -563,9 +593,14 @@ impl Operator for NumericStep {
         4 * self.kernel.config().vocab.len() as u64
     }
     fn physical(&self, g: &Graph) -> Physical {
-        Physical {
-            nodes_read: g.token_nodes().len() as u64 + 2,
-            held: 4 * self.kernel.config().vocab.len() as u64,
+        let tokens = g.token_nodes();
+        if self.needs_text(g) {
+            let bytes = tokens.iter().fold(0usize, |b, &n| {
+                b.saturating_add(self.surface_bytes(g, n).unwrap_or_default())
+            });
+            self.projection_cost(tokens.len() as u64, tokens.len(), tokens.len(), bytes)
+        } else {
+            self.projection_cost(tokens.len() as u64, 0, 0, 0)
         }
     }
     fn reads_word_start(&self) -> bool {
@@ -606,8 +641,45 @@ impl NumericStep {
             &crate::cycle::selection::ReadProposal,
         ),
     ) -> Result<Vec<f64>, String> {
-        let words = self.stream(g)?;
-        let o = (self.offer(g, &words)?)
+        self.mix_counted(g, row, record).map(|(row, _)| row)
+    }
+
+    fn mix_counted(
+        &self,
+        g: &Graph,
+        row: &[f64],
+        record: impl FnMut(
+            crate::quantity::ReadStage,
+            &crate::cycle::selection::Selection,
+            &crate::cycle::selection::ReadProposal,
+        ),
+    ) -> Result<(Vec<f64>, Physical), String> {
+        let mut visited = 0u64;
+        let (newest, words) = if self.needs_text(g) {
+            let words = self.stream(g)?;
+            visited = words.nodes.len() as u64;
+            (words.nodes.last().copied(), Some(words))
+        } else {
+            let newest = g
+                .fold_tokens(Ok(None), |last, n| {
+                    visited += 1;
+                    if last.is_ok() {
+                        *last = self.surface_bytes(g, n).map(|_| Some(n));
+                    }
+                })
+                .map_err(|e| format!("numeric Token order: {e:?}"))??;
+            (newest, None)
+        };
+        let counted = match &words {
+            Some(w) => self.projection_cost(
+                visited,
+                w.nodes.capacity(),
+                w.words.capacity(),
+                w.words.iter().map(String::capacity).sum(),
+            ),
+            None => self.projection_cost(visited, 0, 0, 0),
+        };
+        let o = (self.offer(g, newest)?)
             .ok_or("the numeric read of this word start has not been made")?;
         let out = match self.spell.open(g) {
             Some(word) => {
@@ -616,8 +688,11 @@ impl NumericStep {
                     .next_recorded(&state, row, None, &o.given, record)?
             }
             None => {
-                let answer = self.answer(g, &words)?;
-                let answered = (words.nodes.last()).is_some_and(|&t| flag(g, t, NUMERIC_ANSWERED));
+                let answer = match &words {
+                    Some(w) => self.answer(g, w)?,
+                    None => None,
+                };
+                let answered = newest.is_some_and(|t| flag(g, t, NUMERIC_ANSWERED));
                 let state = ValueReadState {
                     answered,
                     cont: o.cont.clone(),
@@ -627,6 +702,6 @@ impl NumericStep {
                     .next_recorded(&state, row, answer.as_ref(), &o.given, record)?
             }
         };
-        Ok(out)
+        Ok((out, counted))
     }
 }

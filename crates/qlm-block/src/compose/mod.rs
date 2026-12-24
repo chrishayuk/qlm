@@ -399,21 +399,26 @@ impl Composition {
         };
         let vocab = spell_step.as_ref().map(|s| s.vocab().clone());
         let end = config.end;
-        let numeric_read = config.top.first().map(|TopStageConfig::Numeric(cfg)| {
-            let words = data.words.as_ref().expect("checked");
-            let ids = words
-                .iter()
-                .enumerate()
-                .filter(|&(i, _)| i as u32 != end)
-                .map(|(i, w)| (w.clone(), i as u32))
-                .collect();
-            Arc::new(numeric_step::BoundRead::new(
-                words.clone(),
-                Arc::new(ids),
-                cfg,
-                data.numeric.clone().expect("checked"),
-            ))
-        });
+        let numeric_read = config
+            .top
+            .first()
+            .map(|TopStageConfig::Numeric(cfg)| {
+                let words = data.words.as_ref().expect("checked");
+                let ids = words
+                    .iter()
+                    .enumerate()
+                    .filter(|&(i, _)| i as u32 != end)
+                    .map(|(i, w)| (w.clone(), i as u32))
+                    .collect();
+                numeric_step::BoundRead::new(
+                    words.clone(),
+                    Arc::new(ids),
+                    cfg,
+                    data.numeric.clone().expect("checked"),
+                )
+                .map(Arc::new)
+            })
+            .transpose()?;
         let top = (config.top.iter())
             .map(|t| match t {
                 TopStageConfig::Numeric(c) => Arc::new(c.clone()),

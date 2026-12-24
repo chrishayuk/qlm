@@ -177,7 +177,10 @@ impl NumericStep {
         policy: &dyn ReadPolicy,
     ) -> Result<Option<(NodeId, CandidateEvidence)>, RowsRefusal> {
         let words = self.stream(g).map_err(RowsRefusal::Session)?;
-        let Some(offer) = self.offer(g, &words).map_err(RowsRefusal::Session)? else {
+        let Some(offer) = self
+            .offer(g, words.nodes.last().copied())
+            .map_err(RowsRefusal::Session)?
+        else {
             return Ok(None);
         };
         let Some(goal) = offer.goal.filter(|_| offer.cont.is_none()) else {
@@ -219,7 +222,10 @@ impl NumericStep {
             return Ok(None);
         }
         let words = self.stream(g).map_err(RowsRefusal::Session)?;
-        let o = (self.offer(g, &words).map_err(RowsRefusal::Session)?).ok_or_else(|| {
+        let o = (self
+            .offer(g, words.nodes.last().copied())
+            .map_err(RowsRefusal::Session)?)
+        .ok_or_else(|| {
             RowsRefusal::Session("the numeric read of this word start has not been made".into())
         })?;
         let newest = words.nodes.last().copied();

@@ -195,8 +195,10 @@ meaning, construct it from the original gate parameters before changing
 the address or the gate. The low-level Python constructor converts the
 old arguments at the Rust boundary. Composition lowers the declared
 prior with the same shared observation estimator and the same order
-of floating-point operations. A nonpositive post count still disables
-the END term. An explicit distinct prior changes operator identity even
+of floating-point operations. A zero post count disables the END term. Binding refuses
+negative counts and any nonfinite sum in the estimator's original
+order `(post_n + a) + b`. Even individually finite fields can otherwise
+overflow and silently remove the END contribution. An explicit distinct prior changes operator identity even
 when the term is disabled. Equal priors retain the historical hash.
 The historical gate parameters remain hash inputs. Its inactive counts
 stay in the checkpoint to support an explicit switch back.
