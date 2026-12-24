@@ -32,7 +32,10 @@ impl NumericStep {
             .address()
             .ok_or("missing Boolean address")?;
         match g.token_nodes().last() {
-            Some(&n) => Ok(one(g, n, NUMERIC_READ_BOOLEAN)),
+            // A valid sign continuation carries the previous offer. No new
+            // graph address was evaluated on the sign Token.
+            Some(&n) if continues(g, n).is_some() => Ok(None),
+            Some(&n) => recorded_weight(g, n, NUMERIC_READ_BOOLEAN).map(Some),
             None => Ok(self.address_lams(a, g, words)?.1),
         }
     }

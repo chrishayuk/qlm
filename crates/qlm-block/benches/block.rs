@@ -75,7 +75,7 @@ fn long_context(c: &mut Criterion) {
     g.sample_size(10);
     for n in [128usize, 1024, 10240, 102400] {
         let ctx = bench_data::sentence(n, m.v, 5);
-        let mut s = Session::new(&m, Policy::Threshold).unwrap();
+        let mut s = Session::on_path(&m, Policy::Threshold, qlm_block::ReadPath::Array).unwrap();
         for &t in &ctx[..n] {
             s.push_unscored(t);
         }
@@ -120,7 +120,7 @@ fn long_context_dense_read(c: &mut Criterion) {
     g.sample_size(10);
     for n in [128usize, 1024, 10240] {
         let ctx = bench_data::sentence(n, m.v, 5);
-        let mut s = Session::new(&m, Policy::Threshold).unwrap();
+        let mut s = Session::on_path(&m, Policy::Threshold, qlm_block::ReadPath::Array).unwrap();
         let mut sg =
             Session::on_path(&m, Policy::Threshold, ReadPath::Graph { max_tokens: n }).unwrap();
         for &t in &ctx[..n] {

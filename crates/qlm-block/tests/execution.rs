@@ -108,7 +108,7 @@ fn a_session_reproduces_full_prefix_execution_bit_for_bit() {
             for (k, n) in [5usize, 20, 60, 300].into_iter().enumerate() {
                 let seq = bench_data::sentence(n, m.v, 90 + k as u64);
                 let full = m.run(&seq, &pol);
-                let mut sess = Session::new(&m, pol.clone()).unwrap();
+                let mut sess = Session::new(&m, pol.clone(), seq.len()).unwrap();
                 for (t, &tok) in seq.iter().enumerate() {
                     // the next-token distribution equals the full run's row at t
                     let lp = sess.next_log_probs();
@@ -130,9 +130,9 @@ fn a_session_reproduces_full_prefix_execution_bit_for_bit() {
         }
     }
     let m = bench_data::model(bench_data::Sizes::SMALL, true, 1);
-    assert!(Session::new(&m, Policy::Explicit(vec![])).is_err());
+    assert!(Session::new(&m, Policy::Explicit(vec![]), 1).is_err());
     // a partially scored session never reports a loss
-    let mut s = Session::new(&m, Policy::Threshold).unwrap();
+    let mut s = Session::new(&m, Policy::Threshold, 3).unwrap();
     s.push(3);
     s.push_unscored(4);
     let lp = s.push(5);

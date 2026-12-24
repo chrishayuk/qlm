@@ -28,17 +28,25 @@ pub const SLOT_FLOOR: f64 = 1e-300;
 /// Context key: the last `context` tokens, -1 for positions before the start.
 pub type Key = Vec<i64>;
 
-/// The read's statistics tables and coefficients, all supplied by the caller.
+/// Sparse input statistics, before model construction.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct ReadTables {
-    /// Tokens in a context key.
-    pub context: usize,
+pub struct Columns {
     /// Positions where the memory had values to offer after the key.
     pub n: HashMap<Key, f64>,
     /// Of those, positions whose next token was one of the values.
     pub hit: HashMap<Key, f64>,
     /// Fitted λ per key; overrides the count ratio where present.
     pub lam: HashMap<Key, f64>,
+}
+
+/// Editable observations for constructing a read or inspecting a legacy file.
+pub type ReadTables = Tables<Columns>;
+
+/// Addressed evidence and the class and continuation statistics it governs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tables<G> {
+    pub context: usize,
+    pub gate: G,
     /// Pseudo-counts of the count ratio.
     pub a: f64,
     pub b: f64,
@@ -52,6 +60,45 @@ pub struct ReadTables {
     pub post_k: f64,
     /// Weight of the model's own log-probability in p_state; 0 turns it off.
     pub beta: f64,
+}
+
+impl std::ops::Deref for ReadTables {
+    type Target = Columns;
+    fn deref(&self) -> &Columns {
+        &self.gate
+    }
+}
+impl std::ops::DerefMut for ReadTables {
+    fn deref_mut(&mut self) -> &mut Columns {
+        &mut self.gate
+    }
+}
+
+impl<G> Tables<G> {
+    pub(crate) fn with_gate<T>(self, gate: T) -> Tables<T> {
+        let Self {
+            context,
+            a,
+            b,
+            classes,
+            n_classes,
+            post,
+            post_k,
+            beta,
+            gate: _,
+        } = self;
+        Tables {
+            context,
+            gate,
+            a,
+            b,
+            classes,
+            n_classes,
+            post,
+            post_k,
+            beta,
+        }
+    }
 }
 
 impl ReadTables {
@@ -97,7 +144,9 @@ impl ReadTables {
         }
         Ok(())
     }
+}
 
+impl<G> Tables<G> {
     /// The key of a history.
     pub fn key(&self, history: &[u32]) -> Key {
         let n = history.len();
@@ -112,7 +161,9 @@ impl ReadTables {
             })
             .collect()
     }
+}
 
+impl ReadTables {
     fn observation(&self, key: &Key) -> Observation {
         Observation {
             total: self.n.get(key).copied().unwrap_or(0.),
@@ -141,7 +192,9 @@ impl ReadTables {
     pub fn lam(&self, key: &Key) -> f64 {
         self.observation(key).weight((self.a, self.b))
     }
+}
 
+impl<G> Tables<G> {
     /// The class counts used at (key, condition), with the fallback to no condition.
     pub fn class_counts(&self, key: &Key, cond: Option<u32>) -> Option<&BTreeMap<u32, f64>> {
         let nonempty = |c: &&BTreeMap<u32, f64>| !c.is_empty();
@@ -237,7 +290,9 @@ impl ReadTables {
         let p = ReadProposal::new(mu, weights, Scale::ShareOfGated(kept))?;
         Ok(Some(p))
     }
+}
 
+impl ReadTables {
     /// Approximate bytes of the tables (keys, values and map overhead not counted).
     pub fn nbytes(&self) -> usize {
         let key = self.context * 8;

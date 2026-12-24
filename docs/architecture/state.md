@@ -74,8 +74,7 @@ does the same for capabilities proposed by addressing.
 
 ## Token nodes of the block (`qlm_block::token_graph`)
 
-On the graph read path (`ReadPath::Graph { max_tokens }`; the default for story sessions and composed sessions,
-explicit for sentence sessions) every token a session takes is written to its working graph:
+Sentence, story and composed sessions write each accepted token to the working graph.
 - a **Token node** through the token index (`Graph::add`: the token stream's order, with its statistical features),
   carrying the exact attribute `block.position` (its position in its sentence) and dense rows:
   - `block.address` (width q1): the token's addressing vector, what the attention reads as query and key;
@@ -91,8 +90,7 @@ is the current token node (or the Sentence node), distances are differences in t
 addressed the same way under their own relevance (`Model::head_route_on_graph`). **The reads are graph-addressed:**
 the primary read, a first-pass state's embedding read and the further heads' reads are `Graph::read_dense` over the
 route's nodes and weights, summing the rows stored on those nodes (a dense kernel over rows the graph supplies by
-node id). The array path (`ReadPath::Array`: tables indexed by the token array) stays as the parity reference; the
-two give the same routes, reads, readout inputs and logits bit for bit (`tests/token_graph.rs`,
+node id). The test-only array reference and the graph give the same routes, reads, readout inputs and logits bit for bit (`tests/token_graph.rs`,
 `tests/graph_reads.rs`; published bc and fr included).
 
 Budgets: at most `max_tokens` token nodes (caller-supplied; for a story session the story's own limit), one Sentence
@@ -101,21 +99,71 @@ node per token and one more (`max_nodes`), and every row on each (`max_dense_val
 `Graph::add`). A refused token changes nothing (`Session::try_push`; a story reports `StoryError::Graph`).
 
 **One graph per document.** A composed session's base story session writes its Token and Sentence nodes into the
-document's working graph (`StorySession::on_graph`; `Composition::session` does so by default,
-`Composition::session_on_path` chooses), beside the Capability nodes, the slot memory's entities and the numeric
+document's working graph through `StorySession::on_graph`, beside the Capability nodes, the slot memory's entities and the numeric
 read's kept results: one graph, one identity space. The document's budgets are the stages' plus the token graph's,
 stated by the caller's `max_tokens`. The numeric read's regions open and close inside a stage call, and tokens are
 written only between them. The document reads its token stream from the Token nodes (`Document::tokens`,
 `last_tokens`: the exact stage's context), keeping no token array on the graph path. A story on a document's graph
 cannot `reset` (the graph holds one story).
 
-**Still array-only.** The route's slots name sentence positions (the `Route` type is shared with full-sentence
-execution) and are mapped back to the sentence's nodes; the contextual value's read over earlier first-pass states,
-the story read's candidates (earlier sentences' first-pass states), the role blocks' filters, the transform and the
-readout's input row are formed in per-session arrays. The readout is a dense kernel over that row, whose identity is
-the query node's. Full-sentence execution (`Model::run`, fitting, explanation) reads token arrays: it is the corpus
-kernel and the parity reference. The document's `seen` set is an occurrence index kept beside the graph, updated on
-each token the graph holds; the word stream is still a vector.
+### Incremental session migration
+
+Engine proposes B5.2 for independent review. The unit of retirement is
+the live `ReadPath::Array` sentence and story session. The evidence is
+bounded to incremental execution. Whole-sentence execution, fitting and
+explanation still use array kernels. Route slots still name positions.
+Story history and the derived sentence index require their own B5.5
+and B5.6 evidence. No claim of learned scheduling follows.
+
+| Caller | Change |
+|---|---|
+| Rust sentence | Supply `Session::new(model, policy, max_tokens)` or the equivalent `ReadPath::Graph` to `on_path`. A zero limit permits START prediction only. |
+| Rust graph transfer | Use `into_token_graph(self)` to consume a sentence. The live graph cannot be detached or replaced. Start a document story with `StorySession::on_graph`. |
+| CLI | Prefix length bounds prediction. Generation uses the larger of prompt length and the requested total length. Session scoring uses input length including END. The existing benchmark cutoff is unchanged. |
+| Python | Supply `BlockModel.session(max_tokens=n)`. Explicit `read_path="array"` raises ValueError for sentences and stories. Composed `Model.session` keeps its interface. |
+
+The caller's budget bounds graph rows and nodes. Moving a sentence from
+arrays to a graph increases storage by the rows described above. The
+session keeps an index of token IDs checked against graph order. The
+stored role filters and first-pass states live on nodes. At END the
+story records the origin and admission on the closing sentence, then
+starts a sentence in the same graph. This preserves the previous nodes,
+clears sentence-local history and invalidates the previous prediction.
+
+A warm result also depends on graph writes that leave the prefix length
+unchanged. Under the test-only writable handle, changing only a successor
+left cached logits stale before this change. The prediction now checks
+`Graph::mutation_revision` for both logits and readout inputs. A temporary
+or unrelated write can force a recomputation. This local cache check
+does not add a replay version or grant public write access.
+
+`tests/cases/token_sequence.rs` exercises reordering, changed membership,
+restoration, unrelated edits and shuffled allocation. Compare both warm
+and fresh rows. `tests/token_graph.rs` retains the direct array reference
+under the existing development-only feature, including both published
+models when available. Python compares every logit byte, route, history
+entry, greedy choice and score with frozen array results from `5cd4f92d`
+on macOS arm64. Reproducing those digests requires the same cached
+checkpoints and numerical environment. No checkpoint format changes.
+
+The arm64 macOS pins remain mandatory on that platform. Linux CI also
+builds the pre-migration release from an isolated checkout and compares
+every trace and greedy score exactly on the same runner. A cross-platform
+hash discrepancy by itself cannot separate a graph change from numerical
+differences between hosts. Never use the candidate to supply an oracle.
+A missing oracle outside the pinned platform, mismatched binary path or
+wrong source revision fails the test. To repeat on Linux, from the root
+of a full clone with the published checkpoints cached, use a fresh directory.
+
+```sh
+ref=$(mktemp -d)
+git clone --local --no-checkout . "$ref/src"
+git -C "$ref/src" checkout --detach 5cd4f92d035c6fe7a940428cdc7b5d0e39f0eeb3
+(cd "$ref/src" && cargo build --release --locked -p qlm-python)
+cp -R "$ref/src/crates/qlm-python/python/qlm" "$ref/qlm"
+cp "$ref/src/target/release/libqlm.so" "$ref/qlm/_engine.so"
+QLM_ARRAY_REFERENCE="$ref" make test-py
+```
 
 ## Dense node features (`qlm-wgraph`: `dense.rs`, `dense_address.rs`, `linalg.rs`)
 

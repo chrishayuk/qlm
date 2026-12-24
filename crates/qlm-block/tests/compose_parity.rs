@@ -148,9 +148,11 @@ fn slot_data(f: &Value, c: &Value) -> SlotConfig {
 fn read_tables(f: &Value, t: &Value, beta: f64) -> ReadTables {
     ReadTables {
         context: 2,
-        n: keyed(&t["n"]),
-        hit: keyed(&t["hit"]),
-        lam: keyed(&t["lam"]),
+        gate: qlm_block::slots::Columns {
+            n: keyed(&t["n"]),
+            hit: keyed(&t["hit"]),
+            lam: keyed(&t["lam"]),
+        },
         a: f["lam_a"].as_f64().unwrap(),
         b: f["lam_b"].as_f64().unwrap(),
         classes: t["classes"]
@@ -289,7 +291,13 @@ fn the_slot_step_matches_the_reference() {
         let tab = read_tables(&f, &c["tables"], c["beta"].as_f64().unwrap());
         let mut worst = 0.0f64;
         for run in c["runs"].as_array().unwrap() {
-            let s = SlotStep::new(slot_data(&f, c), Arc::new(tab.clone()), &sc, end).unwrap();
+            let s = SlotStep::new(
+                slot_data(&f, c),
+                Arc::new(tab.clone().resolve().unwrap()),
+                &sc,
+                end,
+            )
+            .unwrap();
             let mut d = Document::new(qlm_wgraph::StateBudgets {
                 max_nodes: 64,
                 max_edges: 64,
@@ -347,7 +355,13 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
         let cfg = slot_data(&f, c);
         let tab = read_tables(&f, &c["tables"], c["beta"].as_f64().unwrap());
         for run in c["runs"].as_array().unwrap() {
-            let s = SlotStep::new(cfg.clone(), Arc::new(tab.clone()), &sc, end).unwrap();
+            let s = SlotStep::new(
+                cfg.clone(),
+                Arc::new(tab.clone().resolve().unwrap()),
+                &sc,
+                end,
+            )
+            .unwrap();
             let mut d = Document::new(qlm_wgraph::StateBudgets {
                 max_nodes: 64,
                 max_edges: 64,
@@ -482,7 +496,7 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
     cfg.addressable[1] = true;
     let step = SlotStep::new(
         cfg,
-        Arc::new(tab),
+        Arc::new(tab.resolve().unwrap()),
         &stage,
         f["end"].as_u64().unwrap() as u32,
     )
@@ -587,7 +601,7 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
     stage.rules.identity.max_candidates = width + 1;
     let step = SlotStep::new(
         cfg,
-        Arc::new(tab),
+        Arc::new(tab.resolve().unwrap()),
         &stage,
         f["end"].as_u64().unwrap() as u32,
     )

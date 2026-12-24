@@ -124,7 +124,7 @@ use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::quantity::scorer::{ScorerData, TemplateScorer};
 use crate::route::Policy;
-use crate::slots::{ReadTables, SlotConfig};
+use crate::slots::SlotConfig;
 use crate::spell::{CharNgram, SpellVocab};
 use crate::token_graph;
 use std::ops::Deref;
@@ -135,7 +135,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub struct SlotData {
     pub slots: SlotConfig,
-    pub tables: Arc<ReadTables>,
+    pub tables: Arc<crate::slots::ResolvedRead>,
 }
 
 /// The data the stages read, each present when its stage is configured.
@@ -364,7 +364,6 @@ impl Composition {
         }
         if let Some(d) = &data.slots {
             d.slots.check()?;
-            d.tables.check()?;
             if d.slots.slot_of.len() != v1 {
                 return Err(format!(
                     "the slot data cover {} ids, not {v1}",

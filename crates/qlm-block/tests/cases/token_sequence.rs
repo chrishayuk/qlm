@@ -51,10 +51,17 @@ fn allocation_permutation_and_relationship_controls() {
         swapped.swap(0, 1);
         chain(&mut graph.borrow_mut(), &swapped);
         assert_eq!(s.tokens().as_ref(), &[11, 3, 7, 3, 9]);
+        let after_edit = bits(&s.next_logits().0);
         let moved = bits(&s.next_logits_uncached());
+        assert!(after_edit == moved, "warm logits ignored a successor edit");
         assert_ne!(base, moved);
         chain(&mut graph.borrow_mut(), &order);
+        let restored = bits(&s.next_state());
         assert_eq!(base, bits(&s.next_logits_uncached()));
+        assert!(
+            restored == bits(&s.next_state()),
+            "warm readout input ignored restoration"
+        );
         let (other, member) = {
             let mut g = graph.borrow_mut();
             let other = g
@@ -73,7 +80,9 @@ fn allocation_permutation_and_relationship_controls() {
         };
         assert_eq!(graph.borrow().sentence_order(other).unwrap(), [order[0]]);
         assert_eq!(s.tokens().as_ref(), &text[1..]);
+        let live = bits(&s.next_logits().0);
         let shortened = bits(&s.next_logits_uncached());
+        assert!(live == shortened, "warm logits ignored sentence membership");
         if active {
             assert_ne!(base, shortened);
         } else {
