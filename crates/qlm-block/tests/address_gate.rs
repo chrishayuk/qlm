@@ -188,6 +188,11 @@ fn compositions(m: &Model) -> (Composition, Composition) {
         numeric: Some(NumericData {
             address,
             lexicon: Arc::new(lexicon()),
+            end_prior: qlm_block::compose::EndPrior::new(
+                word_gate.params().a,
+                word_gate.params().b,
+            )
+            .unwrap(),
             value_gate: word_gate.clone(),
             boolean: None,
         }),
@@ -401,6 +406,10 @@ fn a_malformed_table_is_refused() {
         )
     };
     assert!(t(&["R"], vec![vec![0, 1]], classes.clone(), 1).is_ok());
+    assert!(t(&["R"], vec![vec![0, 1 << 53, 1 << 54]], classes.clone(), 1).is_ok());
+    for bad in [(1 << 53) + 1, u64::MAX] {
+        assert!(t(&["R"], vec![vec![0, bad]], classes.clone(), 1).is_err());
+    }
     assert!(t(&["X"], vec![vec![]], classes.clone(), 1).is_err());
     assert!(t(&["R", "R"], vec![vec![0], vec![0]], classes.clone(), 2).is_err());
     assert!(t(&["R"], vec![vec![1, 2]], classes.clone(), 1).is_err());
@@ -903,7 +912,7 @@ fn a_transfer_needs_one_goal_even_if_the_sign_is_unchanged() {
     let m = model();
     let (lexical, address) = compositions(&m);
     for c in [lexical, address] {
-        for fault in 0..4 {
+        for fault in 0..6 {
             let mut s = c
                 .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
                 .unwrap();
@@ -922,7 +931,15 @@ fn a_transfer_needs_one_goal_even_if_the_sign_is_unchanged() {
                     0 => {}
                     1 => g.add_edge(n, offer, e.dst, e.weight).unwrap(),
                     2 => g.add_edge(n, offer, n, e.weight).unwrap(),
-                    _ => g.add_edge(n, offer, e.dst, e.weight).unwrap(),
+                    3 => g.add_edge(n, offer, e.dst, e.weight).unwrap(),
+                    4 => g
+                        .add_qualified_edge(n, offer, e.dst, e.weight, Some(offer))
+                        .unwrap(),
+                    _ => {
+                        g.add_edge(n, offer, e.dst, e.weight).unwrap();
+                        let marker = g.types.get(NUMERIC_CONTINUES).unwrap();
+                        g.set_attr(n, marker, Value::Bool(false)).unwrap();
+                    }
                 }
             }
             let before = s.document().graph().mutation_revision();
@@ -934,5 +951,37 @@ fn a_transfer_needs_one_goal_even_if_the_sign_is_unchanged() {
                 assert_eq!(s.document().graph().mutation_revision(), before);
             }
         }
+    }
+}
+
+#[test]
+fn a_recorded_offer_cannot_silently_drop_trailing_mass_or_edge_weight() {
+    let m = model();
+    let (c, _) = compositions(&m);
+    for fault in [0, 1] {
+        let mut s = c
+            .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+            .unwrap();
+        if fault == 0 {
+            s.push_unscored(id("3")).unwrap();
+            let mut g = s.document().graph_mut();
+            let token = g.token_sequence().unwrap()[0];
+            let read = g.declare_dense(NUMERIC_READ, 2).unwrap();
+            g.set_dense(token, read, &[0.25, 0.75]).unwrap();
+        } else {
+            for token in document(&m).into_iter().take(9) {
+                s.push(token).unwrap();
+            }
+            s.next_log_probs().unwrap();
+            let mut g = s.document().graph_mut();
+            let token = g.token_sequence().unwrap()[8];
+            let offer = g.types.get(NUMERIC_OFFER).unwrap();
+            let goal = g.edges(token, offer)[0].dst;
+            g.set_edge(token, offer, goal, 0.5).unwrap();
+        }
+        let rev = s.document().graph().mutation_revision();
+        let err = s.next_log_probs().unwrap_err().to_string();
+        assert!(err.contains("numeric"), "{err}");
+        assert_eq!(rev, s.document().graph().mutation_revision());
     }
 }

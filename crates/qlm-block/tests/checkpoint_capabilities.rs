@@ -183,6 +183,7 @@ fn data(m: &Model) -> ComposeData {
         numeric: Some(NumericData {
             address: None,
             lexicon: Arc::new(lexicon),
+            end_prior: qlm_block::compose::EndPrior::new(gate.a, gate.b).unwrap(),
             value_gate: Arc::new(
                 CountedGate::from_counts(&w[..w.len() - 1], std::iter::empty(), gate).unwrap(),
             ),

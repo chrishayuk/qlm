@@ -1,9 +1,9 @@
-//! `config.numeric_read` (version 1): the computation reads above the open vocabulary
+//! `config.numeric_read` (version 2): the computation reads above the open vocabulary
 //! ([`crate::compose::NumericStep`]): their settings, the quantity lexicon, the value read's
 //! counted gate and, optionally, the Boolean read's gate, comparison and answer table.
 //!
 //! ```text
-//! {"version": 1,
+//! {"version": 2, "end_prior":{"a":"1","b":"3"},
 //!  "read": {NumericReadConfig's JSON form, "kind": "numeric_read"},
 //!  "lexicon": {"number_words": {"one": "1", ...}, "max_chars": 400, "prefixes": ["$"],
 //!              "scale_after": {"%": "1/100"}, "sentence_end": [...], "question_end": [...],
@@ -31,7 +31,7 @@
 
 use super::fields::{bad, dec, floats, mask, u4, u8s, Out, Sec};
 use crate::compare::{AnswerTable, Comparison, QuestionStatus};
-use crate::compose::{AddressTable, BooleanData, NumericData, NumericReadConfig};
+use crate::compose::{AddressTable, BooleanData, EndPrior, NumericData, NumericReadConfig};
 use crate::counted_gate::{CountedGate, GateParams};
 use crate::model_library::ModelLibrary;
 use crate::quantity::QuantityLexicon;
@@ -64,6 +64,7 @@ impl PartialEq for NumericSection {
         self.config == o.config
             && lex(&a.lexicon) == lex(&b.lexicon)
             && a.value_gate == b.value_gate
+            && a.end_prior == b.end_prior
             && boolean
             && a.address == b.address
     }
@@ -143,7 +144,8 @@ pub(super) fn to_section(s: &NumericSection, vocab: &[String], out: &mut Out) ->
                 "statuses": statuses.iter().map(|x| x.name()).collect::<Vec<_>>(),
                 "smoothing": dec(t.smoothing())}})
     });
-    let mut v = json!({"version": 1, "read": s.config.to_json(), "lexicon": lexicon_json(&d.lexicon),
+    let (a, b) = d.end_prior.counts();
+    let mut v = json!({"version":2,"end_prior":{"a":dec(a),"b":dec(b)},"read":s.config.to_json(), "lexicon": lexicon_json(&d.lexicon),
         "value_gate": vg, "boolean": boolean});
     // written only when present: a section without it is byte for byte what it was
     if let Some(a) = &d.address {
@@ -367,7 +369,7 @@ pub(super) fn from_section(
     v1: usize,
     library: Option<&ModelLibrary>,
 ) -> Result<NumericSection> {
-    let s = Sec::versioned(
+    let s = Sec::new(
         &format!("config.{NAME}"),
         v,
         &[
@@ -375,20 +377,40 @@ pub(super) fn from_section(
             "read",
             "lexicon",
             "value_gate",
+            "end_prior",
             "boolean",
             "address",
         ],
     )?;
     let config = NumericReadConfig::from_json_with(s.get("read")?, library)
         .map_err(|e| Error::Format(format!("config.{NAME}.read: {e}")))?;
+    let version = s.uint("version")?;
+    let legacy = ck.requires()?.iter().any(|r| r == super::LEGACY_NUMERIC);
+    let expected = if legacy { 1 } else { 2 };
+    if version != expected || (legacy && v.get("end_prior").is_some()) {
+        return bad("config.numeric_read requires version 2 for an explicit end_prior and version 1 for legacy data");
+    }
+    let value_gate = Arc::new(gate(
+        ck,
+        s.get("value_gate")?,
+        &format!("config.{NAME}.value_gate"),
+        &format!("{NAME}_value_gate"),
+    )?);
+    let (a, b) = if version == 1 {
+        let p = value_gate.params();
+        (p.a, p.b)
+    } else {
+        let prior = Sec::new(
+            "config.numeric_read.end_prior",
+            s.get("end_prior")?,
+            &["a", "b"],
+        )?;
+        (prior.real("a")?, prior.real("b")?)
+    };
     let data = NumericData {
         lexicon: Arc::new(lexicon(s.get("lexicon")?)?),
-        value_gate: Arc::new(gate(
-            ck,
-            s.get("value_gate")?,
-            &format!("config.{NAME}.value_gate"),
-            &format!("{NAME}_value_gate"),
-        )?),
+        value_gate,
+        end_prior: EndPrior::new(a, b).map_err(Error::Format)?,
         boolean: s.opt("boolean").map(|b| boolean(ck, b, v1)).transpose()?,
         address: s.opt("address").map(|a| address(ck, a, v1)).transpose()?,
     };

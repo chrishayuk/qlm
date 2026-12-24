@@ -280,3 +280,10 @@ of key components, conditional comparison, transfer and provisional
 frames. Keep the decision count unchanged. Full retirement needs a
 single declared source for each feature and graph provenance through
 observation, refusal and replay. No learning or checkpoint rewrite.
+
+At the same boundary, refuse a count-bin edge that would change on
+conversion to the graph's dense number. A mass must occupy exactly
+one column. A start link carries unit weight. A transfer link carries
+the posterior and an explicit true continuation marker. Neither link
+accepts extra qualifiers. These checks reject data for which rounding,
+truncation or ignoring a field would select another computation.

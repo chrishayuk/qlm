@@ -254,12 +254,13 @@ fn superseded_charged<E>(
     mut visit: impl FnMut(u64) -> Result<(), E>,
 ) -> Result<bool, E> {
     if let Some(r) = g.types.get(VERSION_OF) {
-        let mut sources = g.incoming_visits(n, [Some(r)]);
+        // Charge the index lookup, including a miss. Every returned
+        // source then pays separately before we inspect its relation.
+        visit(0)?;
+        let mut sources = g.incoming_sources(n, r);
         for _ in 0..sources.len() {
             visit(0)?;
-            let Some(s) = sources.next().expect("exact incoming length") else {
-                continue;
-            };
+            let s = sources.next().expect("exact incoming length");
             if !crate::cycle::is_rejected(g, s) && same_relation(g, s, n, &mut visit)? {
                 return Ok(true);
             }
@@ -477,18 +478,18 @@ fn value_from(g: &Graph, v: NodeId, nodes: Target) -> Result<Option<VersionValue
 /// kept apart, never resolved here). A head edge, where a
 /// relation has one, is an address and must agree with this; it is never a second currency.
 pub fn current_of(g: &Graph, members: &[NodeId]) -> Result<Option<NodeId>, VersionError> {
-    current_of_checked(g, members, |_| Ok(()), |e| e)
+    current_of_checked(g, members.iter().copied(), |_| Ok(()), |e| e)
 }
 
 pub(crate) fn current_of_checked<E>(
     g: &Graph,
-    members: &[NodeId],
+    members: impl IntoIterator<Item = NodeId>,
     mut visit: impl FnMut(u64) -> Result<(), E>,
     error: impl Fn(VersionError) -> E,
 ) -> Result<Option<NodeId>, E> {
     let mut any = false;
     let mut head = None;
-    for &v in members {
+    for v in members {
         if crate::cycle::is_rejected(g, v) {
             continue;
         }

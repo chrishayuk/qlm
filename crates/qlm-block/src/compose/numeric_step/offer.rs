@@ -53,17 +53,22 @@ impl NumericStep {
             .types
             .get(NUMERIC_OFFER)
             .into_iter()
-            .flat_map(|t| g.relations(n, [t]));
+            .flat_map(|t| g.relation_edges(n, t));
         let link = links.next();
         if links.next().is_some()
-            || link.is_some_and(|e| g.kind(e.dst) != Some(qlm_wgraph::NodeKind::Goal))
+            || link.is_some_and(|e| {
+                e.qualifier.is_some() || g.kind(e.dst) != Some(qlm_wgraph::NodeKind::Goal)
+            })
         {
             return Err("numeric offer requires a unique Goal".into());
         }
         let read = one(g, n, NUMERIC_READ);
         let boolean = one(g, n, NUMERIC_READ_BOOLEAN);
         let key = one(g, n, NUMERIC_READ_KEY);
-        if flag(g, n, NUMERIC_CONTINUES) {
+        if let Some(marker) = g.types.get(NUMERIC_CONTINUES).and_then(|t| g.attr(n, t)) {
+            if marker != &Value::Bool(true) {
+                return Err("invalid numeric continuation marker".into());
+            }
             let Some(e) = link else {
                 return Err("numeric transfer needs its offer".into());
             };
@@ -81,6 +86,9 @@ impl NumericStep {
         }
         if read.is_none() && boolean.is_none() && key.is_none() && link.is_none() {
             return Ok(None);
+        }
+        if link.is_some_and(|e| e.weight != 1.) {
+            return Err("numeric start needs a unit Goal edge".into());
         }
         let lam = recorded_weight(g, n, NUMERIC_READ)?;
         if let Some(columns) = &self.bound.value.columns {

@@ -67,13 +67,10 @@ impl Graph {
             if !inside(n)? {
                 return Err(bad.clone());
             }
-            let mut incoming = self.nodes[n]
-                .incoming
-                .iter()
-                .filter(|(r, _)| Some(*r) == rel);
+            let mut incoming = rel.into_iter().flat_map(|r| self.incoming_sources(n, r));
             let starts = match incoming.next() {
                 None => true,
-                Some(&(_, p)) => !inside(p)?,
+                Some(p) => !inside(p)?,
             };
             if incoming.next().is_some() || (starts && head.replace(n).is_some()) {
                 return Err(bad);

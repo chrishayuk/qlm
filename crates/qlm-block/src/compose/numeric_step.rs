@@ -187,7 +187,7 @@ fn flag(g: &Graph, n: NodeId, name: &str) -> bool {
     (g.types.get(name)).is_some_and(|t| g.attr(n, t) == Some(&Value::Bool(true)))
 }
 
-/// The continuation's posterior weight, if Token `n` is a read's sign word: the weight of its offer edge.
+/// First component, also used to detect presence before validating a recorded row.
 fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     let t = g.types.get(name)?;
     g.dense(n, t).and_then(|r| r.first().copied())
@@ -195,8 +195,13 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
 
 /// An observation can have zero mass. Missing or invalid mass is never an abstention.
 fn recorded_weight(g: &Graph, n: NodeId, name: &str) -> Result<f64, String> {
-    one(g, n, name)
-        .filter(|w| (0.0..=1.0).contains(w))
+    g.types
+        .get(name)
+        .and_then(|t| g.dense(n, t))
+        .and_then(|row| match row {
+            [x] if (0.0..=1.0).contains(x) => Some(*x),
+            _ => None,
+        })
         .ok_or_else(|| format!("numeric offer has no valid recorded weight for {name}"))
 }
 
@@ -281,6 +286,14 @@ impl NumericStep {
         h.text(&cfg.to_json().to_string());
         for x in bound.identity {
             h.f64(x);
+        }
+        // Preserve old identities exactly when the two priors coincide.
+        let (a, b) = bound.end.counts();
+        if a.to_bits() != bound.identity[0].to_bits() || b.to_bits() != bound.identity[1].to_bits()
+        {
+            h.text("end_prior");
+            h.f64(a);
+            h.f64(b);
         }
         h.n(end as u64);
         h.n(u64::from(memory));

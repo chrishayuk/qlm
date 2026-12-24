@@ -152,6 +152,11 @@ impl AddressTable {
                         "address family {f:?}: bin edges strictly increasing from 0"
                     ))
                 }
+                true if b.iter().any(|&x| (x as f64) as u128 != u128::from(x)) => {
+                    return Err(format!(
+                        "address family {f:?}: bin edge loses precision on the graph"
+                    ))
+                }
                 false if !b.is_empty() => return Err(format!("address family {f:?} has no bins")),
                 _ => {}
             }

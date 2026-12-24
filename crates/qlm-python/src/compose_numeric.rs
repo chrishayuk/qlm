@@ -36,6 +36,8 @@ pub(crate) fn numeric_data(
         (Some(l), Some(g)) => Ok(Some(NumericData {
             address: None,
             lexicon: Arc::new(l.inner.clone()),
+            end_prior: b::compose::EndPrior::new(g.inner.params().a, g.inner.params().b)
+                .map_err(PyValueError::new_err)?,
             value_gate: Arc::new(g.inner.clone()),
             boolean,
         })),

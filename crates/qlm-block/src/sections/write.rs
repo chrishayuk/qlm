@@ -125,7 +125,12 @@ pub(super) fn replacement(
         cfg.remove(*n);
     }
     if let Some(Value::Array(r)) = cfg.get_mut("requires") {
-        r.retain(|f| !gone.iter().any(|(n, _)| f.as_str() == Some(feature_of(n))));
+        r.retain(|f| {
+            !gone.iter().any(|(n, _)| {
+                f.as_str() == Some(feature_of(n))
+                    || (*n == super::numeric::NAME && f.as_str() == Some(super::LEGACY_NUMERIC))
+            })
+        });
     }
     let kept: Vec<String> = cfg.keys().cloned().collect();
     if !sections.model.is_empty() {
