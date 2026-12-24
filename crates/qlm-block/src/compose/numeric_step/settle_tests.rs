@@ -169,9 +169,9 @@ fn missing_or_invalid_weight_is_distinct_from_observed_zero() {
     g.add(1);
     let n = g.current().unwrap();
     let t = g.declare_dense(super::NUMERIC_READ, 1).unwrap();
-    assert!(super::settle::recorded_weight(&g, n).is_err());
+    assert!(super::recorded_weight(&g, n, super::NUMERIC_READ).is_err());
     g.set_dense(n, t, &[1.1]).unwrap();
-    assert!(super::settle::recorded_weight(&g, n).is_err());
+    assert!(super::recorded_weight(&g, n, super::NUMERIC_READ).is_err());
     g.set_dense(n, t, &[0.]).unwrap();
-    assert_eq!(super::settle::recorded_weight(&g, n), Ok(0.));
+    assert_eq!(super::recorded_weight(&g, n, super::NUMERIC_READ), Ok(0.));
 }

@@ -4,12 +4,6 @@
 use super::*;
 use qlm_wgraph::Mode;
 
-pub(super) fn recorded_weight(g: &Graph, n: NodeId) -> Result<f64, String> {
-    one(g, n, NUMERIC_READ)
-        .filter(|w| (0.0..=1.0).contains(w))
-        .ok_or_else(|| "numeric offer has no valid recorded weight".into())
-}
-
 impl NumericStep {
     /// The account of a value said at word `at` (said form `said`), if the read of that word start offered it:
     /// built from the read's Goal on the graph. Returns the saying to write once the value's last Token exists.
@@ -72,7 +66,7 @@ impl NumericStep {
             .checked_sub(1)
             .and_then(|i| g.token_nodes().get(i))
             .ok_or("numeric offer has no preceding Token")?;
-        let lam = recorded_weight(g, n)?;
+        let lam = recorded_weight(g, n, NUMERIC_READ)?;
         let key = self
             .bound
             .value

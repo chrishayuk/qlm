@@ -197,7 +197,8 @@ pub fn main(args: &[String]) {
                 fail("give a prefix: qlm block predict CKPT \"once upon a\"")
             };
             let prefix = ids(&l, text);
-            let mut s = Session::new(&l.m, Policy::Threshold).unwrap();
+            let mut s =
+                Session::new(&l.m, Policy::Threshold, prefix.len()).unwrap_or_else(|e| fail(&e));
             prefix.iter().for_each(|&t| {
                 s.push(t);
             });
@@ -301,7 +302,9 @@ pub fn main(args: &[String]) {
                 .map(|p| ids(&l, &p))
                 .unwrap_or_default();
             for _ in 0..num("--samples", 5) {
-                let mut s = Session::new(&l.m, Policy::Threshold).unwrap();
+                let mut s =
+                    Session::new(&l.m, Policy::Threshold, prompt.len().max(num("--max", 40)))
+                        .unwrap_or_else(|e| fail(&e));
                 prompt.iter().for_each(|&t| {
                     s.push(t);
                 });
@@ -341,7 +344,8 @@ pub fn main(args: &[String]) {
                 let mut seq = ids(&l, line);
                 seq.push(l.m.end());
                 let lp = if args.iter().any(|a| a == "--session") {
-                    let mut s = Session::new(&l.m, Policy::Threshold).unwrap();
+                    let mut s = Session::new(&l.m, Policy::Threshold, seq.len())
+                        .unwrap_or_else(|e| fail(&e));
                     seq.iter().map(|&t| s.push(t)).collect()
                 } else {
                     l.m.execute(&seq, &Policy::Threshold, Mode::Fast).logp
@@ -373,7 +377,7 @@ pub fn main(args: &[String]) {
             let mut seqs = Vec::with_capacity(n);
             let mut steps = 0usize;
             for _ in 0..n {
-                let mut s = Session::new(&l.m, Policy::Threshold).unwrap();
+                let mut s = Session::new(&l.m, Policy::Threshold, 40).unwrap_or_else(|e| fail(&e));
                 loop {
                     let t = s.sample(rng.next());
                     steps += 1;

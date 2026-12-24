@@ -55,7 +55,7 @@ mod checked;
 mod control;
 use checked::Guard;
 pub use checked::{call_checked, call_checked_under, BitLimits, Receipt, Remembered};
-pub use control::follow;
+pub use control::traverse_program;
 
 /// Steps executed, those inside calls at every depth included, against a limit. A call's own
 /// allowance bounds that call alone; this bounds the whole computation, whatever is nested in it.
@@ -559,7 +559,7 @@ fn run_valid(
     mut marks: Option<&mut Vec<Mark>>,
     mut guard: Option<&mut Guard<'_>>,
 ) -> Result<(), ExecError> {
-    follow(
+    traverse_program(
         graph,
         machine.steps_used(),
         machine.budget().steps,

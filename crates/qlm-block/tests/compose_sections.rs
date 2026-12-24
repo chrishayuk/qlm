@@ -637,7 +637,7 @@ fn a_broken_base_checkpoint_is_refused_never_a_panic() {
         let r = std::panic::catch_unwind(|| match Model::from_checkpoint(ck) {
             Err(e) => Some(e.to_string()),
             Ok(m) => {
-                let mut s = Session::new(&m, Policy::Threshold).unwrap();
+                let mut s = Session::new(&m, Policy::Threshold, 3).unwrap();
                 for t in [1, 2, 1] {
                     let p: f64 = s.next_log_probs().iter().map(|l| l.exp()).sum();
                     assert!((p - 1.0).abs() < 1e-9, "{what}: probabilities sum to {p}");
@@ -858,4 +858,96 @@ fn authority_malformed_top_cannot_erase_arithmetic() {
     }
     edited.as_object_mut().unwrap().remove("top");
     assert!(ComposeConfig::from_json(&edited).unwrap().top.is_empty());
+}
+
+#[test]
+fn graph_boolean_observation_is_required_even_when_no_answer_is_offered() {
+    let m = model();
+    let mut d = data(&m);
+    let sign = 15;
+    Arc::make_mut(d.words.as_mut().unwrap())[sign as usize] = "-".into();
+    let numeric = d.numeric.as_mut().unwrap();
+    let gate = Arc::new(
+        CountedGate::from_counts(
+            &[],
+            [],
+            GateParams {
+                width: 1,
+                coarse_len: 1,
+                a: 1.,
+                b: 3.,
+                s: 2.,
+                min_lam: 0.,
+            },
+        )
+        .unwrap(),
+    );
+    numeric.address = Some(
+        AddressTable::new(
+            vec!["c1".into()],
+            vec![vec![]],
+            Arc::new(vec![0; m.v1()]),
+            gate.clone(),
+            Some(gate),
+            m.v1(),
+        )
+        .unwrap(),
+    );
+    numeric.boolean = Some(BooleanData {
+        gate: numeric.value_gate.clone(),
+        comparison: Arc::new(
+            Comparison::new(vec![1.; m.v1()], 1, false, vec![true; m.v1()], 0.4).unwrap(),
+        ),
+        table: Arc::new(AnswerTable::new(Default::default(), 0.5).unwrap()),
+    });
+    let c = Composition::new(config(&m), d, m.v1()).unwrap();
+    for observation in [None, Some(-0.1), Some(1.1), Some(0.), Some(1.)] {
+        let mut s = c
+            .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+            .unwrap();
+        s.next_log_probs().unwrap();
+        s.push_unscored(10).unwrap();
+        {
+            let mut g = s.document().graph_mut();
+            let token = *g.token_nodes().last().unwrap();
+            // Inject a partial read past the logged edit boundary.
+            let value = g.declare_dense(NUMERIC_READ, 1).unwrap();
+            g.set_dense(token, value, &[0.]).unwrap();
+            if let Some(w) = observation {
+                let boolean = g.declare_dense(NUMERIC_READ_BOOLEAN, 1).unwrap();
+                g.set_dense(token, boolean, &[w]).unwrap();
+            }
+        }
+        let got = s.next_log_probs();
+        if observation.is_some_and(|x| (0.0..=1.0).contains(&x)) {
+            got.unwrap();
+        } else {
+            let reason = got.unwrap_err().to_string();
+            assert!(reason.contains(NUMERIC_READ_BOOLEAN), "{reason}");
+        }
+    }
+
+    // An actual sign transfers the existing offer. No Boolean
+    // observation exists or is required on that Token.
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+        .unwrap();
+    for token in [10, 11, 12, 13, 14, m.end() as u32, 11, sign] {
+        s.next_log_probs().unwrap();
+        s.push(token).unwrap();
+    }
+    {
+        let g = s.document().graph();
+        let token = *g.token_nodes().last().unwrap();
+        assert_eq!(
+            g.attr(token, g.types.get(NUMERIC_CONTINUES).unwrap()),
+            Some(&qlm_alu::Value::Bool(true))
+        );
+        assert_eq!(
+            g.dense(token, g.types.get(NUMERIC_READ_BOOLEAN).unwrap()),
+            None
+        );
+    }
+    s.next_log_probs().unwrap();
+    assert!(s.replay_difference().unwrap().is_none());
 }

@@ -36,16 +36,18 @@
 //!   [`crate::compose::Composition::session`]), beside the stages' entities, quantities and
 //!   results; the document reads its tokens from them ([`crate::compose::Document`]).
 //!
-//! ## What is still array-only
+//! - **First-pass and role state.** Incremental reads recover first-pass states
+//!   from query nodes and role filters from the preceding token. Story reads
+//!   can cache projections for a given graph revision.
 //!
-//! - The route's slots name sentence positions ([`crate::Route`] is shared with the full-sentence
-//!   paths); the reads map them back to the sentence's nodes.
-//! - The contextual value's read over earlier first-pass states, the story read's candidates
-//!   (earlier sentences' first-pass states), the role blocks' filters, the transform and the
-//!   readout's input row are formed in per-session arrays. The readout is a dense kernel over
-//!   that row; the row's identity is the query node's.
-//! - Full-sentence execution ([`crate::Model::run`], fitting, explanation) reads token arrays:
-//!   it is the parity reference and the corpus kernel.
+//! ## Dense kernels and positional indexes
+//!
+//! - Routes name sentence positions. Incremental reads map them to the
+//!   sentence's nodes before consuming the corresponding rows.
+//! - The transform and readout use temporary dense rows. The cached
+//!   prediction belongs to the graph revision that produced it.
+//! - Full-sentence execution ([`crate::Model::run`], fitting, explanation)
+//!   still reads token arrays. It supplies the reference and corpus kernel.
 //!
 //! ## Bounds
 //!
@@ -100,12 +102,15 @@ pub const ROLE: &str = "block.role";
 /// the token node at p - 1), written when position p's token is taken.
 pub const FIRST: &str = "block.first";
 
-/// Where a session's attention is addressed: over token arrays (the parity reference) or over
-/// Token nodes of a working graph, which holds at most `max_tokens` tokens.
+/// Incremental reads address Token nodes under an explicit bound.
+/// The crate's parity tests also build an independent array reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadPath {
+    #[cfg(feature = "reconstruct-fault")]
     Array,
-    Graph { max_tokens: usize },
+    Graph {
+        max_tokens: usize,
+    },
 }
 
 /// The dense types a token graph writes on each of its nodes, with the table each row comes

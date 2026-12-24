@@ -146,3 +146,38 @@ stages. In the copy test the source is redirected from the slot output to
 the base. The source changes at all 18 positions. Predictions and running
 evidence change at 15 positions each. Three predictions survive the edit.
 Both tests require repeatability after the edit and restoration.
+
+## Spelling prefix intervention
+
+The open spelling path is derived from committed input during session replay.
+A Rust caller can also run the public spelling operator on a working graph.
+These are different surfaces. The composed session has no logged edit for
+`spell.next`. Do not expose an unlogged graph mutation to supply one.
+
+With the word "ba" remembered, start the next word with "ab". Redirect
+the Goal's first successor to the second symbol. The visible prefix is now
+"b". In the fixed table in
+`spelling_successor_edit_recomputes_mass_and_rejects_cycles`, its likelihood
+is 1/3. Using the former "ab" likelihood of 1/21 would change the next
+probability of "a" from 11/14 to 74/77. Compare every output bit with
+the one-character construction, then undo the edit and compare with the
+original. Removing the first edge gives an empty prefix. Settlement must
+refuse it. A cycle must refuse without adding a character.
+
+The operator now derives the likelihood along the current edges in order.
+A temporary `spell.symbol` row holds one symbol. Reconstruct the open region
+from input when migrating. The frozen table, vocabulary and model parameters
+have the same meaning. Rust callers of `SpellStep::prefix` and
+`SpellStep::text` must propagate the new error result. A missing symbol,
+invalid ID, fork or cycle cannot supply a partial word.
+
+This deletes a stored running probability and a second walk to find the tail
+on append. It increases work on reads. For a length below the cap each
+read evaluates the start conditional, then the observed symbol at each
+later position using the same Witten–Bell calculation. The bound includes
+these extra multiply-adds. Scoring every prefix of a long word has quadratic
+cost in the number of symbols for a fixed order and alphabet. Engine owns
+the cost and edit limitations. Any future reuse must preserve the edit and
+cold reconstruction controls, including equal symbols on different paths.
+Rust still initiates and closes a spelling. The intervention demonstrates
+dependence of one distribution on its path, with no scheduling credit.
