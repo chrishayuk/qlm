@@ -150,11 +150,9 @@ fn a_pin_and_owner_charge_the_same_history_before_use() {
         &|| false,
     )
     .unwrap();
-    // Previously 113 reads per wake, 118 including admission.
-    // Charge one lookup even on a miss. The trigger takes six reads,
-    // the request three, holder and target 56 and 18, and the state
-    // reservation one lookup plus its two endpoints.
-    const WAKE: u64 = 6 + 3 + 56 + 18 + 3;
+    // The indexed proof replaces 86 reads. Preserve the exact boundary
+    // and exercise every smaller allowance before either write.
+    const WAKE: u64 = 68;
     assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, WAKE);
     assert_eq!(
         (exact.nodes_read_bound, exact.held_bound_peak),
@@ -269,9 +267,9 @@ fn a_shared_dependency_charges_each_use_before_writing() {
     .unwrap();
     // Five trigger reads, three role links, both endpoint histories
     // and leaf inspections, then three visits for the effect.
-    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 31);
+    assert_eq!(exact.nodes_read_bound - costs.nodes_read_bound, 23);
     let before = g.mutation_revision();
-    for i in 0..31 {
+    for i in 0..23 {
         let short = StepLimits {
             max_nodes_read: costs.nodes_read_bound + i,
             ..limits
@@ -286,7 +284,7 @@ fn a_shared_dependency_charges_each_use_before_writing() {
             &mut scratch,
             &|| false,
         );
-        if (8..28).contains(&i) {
+        if (8..20).contains(&i) {
             assert_eq!(
                 error,
                 Err(Error::Sequence(StateError::Budget("binding dependencies")))
@@ -353,7 +351,7 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
     let (revision, mut inspected) = initial;
     // The single indexed owner link replaces seven physical arcs.
     assert_eq!(g.out_degree(first.effect.unwrap()), 7);
-    inspected.nodes_read_bound += 5 + 5 + 1;
+    inspected.nodes_read_bound += 3 + 5 + 1;
     assert_eq!((g.mutation_revision(), costs), (revision, inspected));
     assert_eq!(binding(&g, op).unwrap().unwrap(), first);
     assert_eq!(SlotView::of(&g).timed_values(0).unwrap(), vec![(1, 1)]);
@@ -534,6 +532,10 @@ fn dependency_resume() {
         }
         let values = SlotView::of(&g).timed_values(0).unwrap();
         assert_eq!(values, vec![(1, 1)]);
+        // Admission, trigger, fields, two independent endpoints, effect.
+        // Peak includes the request, three fields and one candidate.
+        assert_eq!(costs.nodes_read_bound, 5 + 3 + 3 + 2 * (3 + 1 + 1) + 3);
+        assert_eq!(costs.held_bound_peak, 1 + 3 + 3);
         Ok((
             vec![costs.nodes_read_bound, costs.held_bound_peak],
             values

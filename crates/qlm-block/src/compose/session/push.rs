@@ -96,9 +96,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
     }
 
-    /// A caller can lower the allowance below that of an already
-    /// committed prefix. Refuse a graph-only settlement before the push
-    /// would need to replay that prefix under the smaller allowance.
+    /// Refuse a graph-only settlement whose declared cost exceeds
+    /// the current allowance before a push would require rollback.
+    /// Replay uses each committed transition’s recorded allowance.
     /// This probe charges nothing. Settlement admits the live graph.
     fn check_graph_settlement(&self) -> Result<(), String> {
         let g = self.doc.graph();
@@ -269,6 +269,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     .last()
                     .ok_or("a pushed word has no Token node")?;
                 self.written = crate::compose::steps::write(&mut g, token, &settled)?;
+                let meter = crate::cycle::Traversal::new(limits, costs, cancel);
+                crate::cycle::selection::verify_writes(
+                    &mut g,
+                    &self.written,
+                    &mut meter.visitor(crate::cycle::Physical {
+                        nodes_read: 0,
+                        held: 0,
+                    }),
+                )
+                .map_err(|e| e.to_string())?;
+                costs = meter.costs();
             }
             self.record_costs(costs);
             self.forget_position();

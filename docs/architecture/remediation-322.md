@@ -1245,3 +1245,59 @@ expose the driver's stop reason. Keep this distinct from a projected
 stall, a cancelled update and an exhausted trial budget. See
 a_pivot_must_leave_a_finite_solution and
 malformed_or_nonfinite_newton_system_never_installs_a_trial.
+
+### DB-74 follow-up, one identity history walk
+
+Shared use proofs and direct wake checks read the same typed head,
+owner, candidate and predecessor slices. An outgoing degree of zero
+rules out a head without probing the index. Charge a lookup on an
+indexed miss and each visited link on a hit. Validate every revision,
+including the historical ones. Additional unrelated outgoing edges at a
+mention and both revisions leave the visit sequence and choices exact.
+An extra unqualified candidate on the old revision still refuses.
+
+For the two edit directions at one holder the read charges are 244
+and 307. At two, three, four and eight holders the observed charges
+are 18n + 298 and 18n + 360. At eight this is 442 and 504, previously
+571 and 648. All ten edits fit 602. All ten refuse at one short and
+preserve requests, pins, transition history and accounting. The two
+pending requests exercise 81 cancellation cuts, previously 116.
+No change to production allowances. This result covers that panel,
+not arbitrary fan-out or dependent wake chains. Retain the broader
+cost and chain requirements. No inventory deduction.
+
+### DB-75 follow-up, validated dependencies and replay limits
+
+Metering exposed a regression in four of six historical documents.
+For example, position 283 in the fourth document had 337 static
+reads and 1,894 nested visits against a limit of 998. An unmetered
+walk had hidden the work. Retain the same production limits.
+
+The derived index belongs to the working graph. During settlement,
+run the ordinary eligibility check on newly allocated pinned Events
+using the existing per-operator limits. This is additional work on
+writes, charged in StepCosts. Abort on exhaustion or cancellation.
+Reuse only a complete positive result. Keep the roots, all consulted
+nodes and identity histories, including misses. Skip installation
+inside a region or if any input already has an incoming version link.
+Invalidate on an input attribute, dependency, owner, version link or
+type remapping. This is conservative across unrelated proof groups.
+It retains at most two membership sets over graph nodes and one
+shared marker per interned type. No answer, rank or weight is stored.
+A miss executes the ordinary check. The private marker separates
+validation rules. Unrelated type additions preserve prior mappings.
+
+The immutable walk expands a prepared source once per assignment.
+Every witness still contributes in traversal order with the original
+floating point grouping. Inspect the head at each use. Consult the
+clock and destination once per expansion. Scratch includes the
+retained rows and temporary continuations. A caller lowering the
+step allowance must not prevent rollback of an earlier transition.
+Rust Committed records now carry that allowance. The pending edit
+and subsequent work retain the current limit. No checkpoint change.
+
+Engine owns the index. Delete it when ordinary eligibility over the
+authoritative graph meets the same bounds without retained proofs.
+Verify invalidation, cold replay, cancellation, one-short refusal
+and the six historical documents under their original allowances.
+The index supplies no independent selection or retention policy.

@@ -202,7 +202,7 @@ impl<'a> SlotView<'a> {
         })?;
         if held.is_some()
             && eligibility
-                .inspect(v, charge)
+                .checked(v, charge)
                 .map_err(SlotWriteError::Eligibility)?
                 .is_some()
         {
@@ -294,11 +294,15 @@ impl<'a> SlotView<'a> {
         charge: &mut Visit<'_>,
     ) -> Result<(), SlotWriteError> {
         use std::collections::btree_map::Entry;
+        let mut followed = std::collections::BTreeSet::new();
         let mut heads = |n: NodeId,
                          mut visit: Option<&mut Vec<NodeId>>,
                          pending: u64|
          -> Result<(), SlotWriteError> {
-            let saved = 2 * checked.targets.len() as u64 + checked.stale.len() as u64;
+            let saved = 2 * checked.targets.len() as u64
+                + checked.stale.len() as u64
+                + followed.len() as u64
+                + 1;
             checked
                 .rows
                 .prepare(n, |reads, scratch| {
@@ -308,6 +312,7 @@ impl<'a> SlotView<'a> {
                     )
                 })
                 .map_err(SlotWriteError::Eligibility)?;
+            let first = followed.insert(n);
             let edges = checked
                 .rows
                 .selected(self.g, n)
@@ -315,13 +320,13 @@ impl<'a> SlotView<'a> {
             for e in edges {
                 let stored = 2 * checked.targets.len() as u64
                     + checked.stale.len() as u64
-                    + checked.rows.held();
+                    + followed.len() as u64
+                    + 5 * checked.rows.held();
                 let queued = visit.as_ref().map_or(pending, |v| v.len() as u64);
-                // Reserve the head check (including hits), Walk clock and
-                // single-relation target lookup. A stale edge can skip
-                // both latter operations. Reserve continuation space too.
+                // Check every head. The immutable walk reads the clock
+                // and target only on the first expansion per assignment.
                 charge(
-                    3,
+                    if first { 3 } else { 1 },
                     stored + queued + checked.eligibility.held() + u64::from(visit.is_some()),
                 )
                 .map_err(SlotWriteError::Eligibility)?;

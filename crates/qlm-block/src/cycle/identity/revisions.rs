@@ -49,19 +49,7 @@ pub fn read_under_identity(g: &Graph, c: NodeId, d: NodeId) -> Result<bool, Iden
 
 // Identity and ownership are indexed per source. Independently of
 // duplicate counts, two exact slices establish presence and cardinality.
-// Outside the shared walk, retain the earlier conservative admission
-// envelope for historical replay. The read itself is always indexed.
 fn revision_cost(g: &Graph, n: NodeId) -> u64 {
-    if g.kind(n) == Some(REVISION_KIND) {
-        g.out_degree(n) as u64
-    } else {
-        0
-    }
-}
-fn projected_cost(g: &Graph, n: NodeId, indexed: bool) -> u64 {
-    if !indexed {
-        return revision_cost(g, n);
-    }
     if g.kind(n) != Some(REVISION_KIND) {
         return 0;
     }
@@ -85,6 +73,10 @@ pub(in crate::cycle) struct Memberships {
 }
 
 impl Memberships {
+    pub(in crate::cycle) fn observed(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.sets.keys().chain(self.owners.keys()).copied()
+    }
+
     fn get<E: From<IdentityReadError>>(
         &mut self,
         g: &Graph,
@@ -98,7 +90,7 @@ impl Memberships {
                 Ok(v.into_mut())
             }
             Entry::Vacant(v) => {
-                let chain = history_for(g, mention, true, visit)?;
+                let chain = checked_history(g, mention, visit)?;
                 let count = chain.len() as u64;
                 visit(0, 1 + 3 * count)?;
                 for &r in &chain {
@@ -129,7 +121,7 @@ pub(in crate::cycle) fn check_use<E: From<IdentityReadError>>(
                 return Ok(u.consumes(mention));
             }
         }
-        visit(projected_cost(g, d, members.is_some()), 0)?;
+        visit(revision_cost(g, d), 0)?;
         if let Some(links) = revision_links(g, d) {
             let before = members.as_ref().map_or(0, |m| m.held);
             let mention = checked_owner(g, d, links, members.as_deref_mut(), visit)?;
@@ -217,11 +209,14 @@ fn checked_owner<E: From<IdentityReadError>>(
 pub(in crate::cycle) fn validate_dependency<E: From<IdentityReadError>>(
     g: &Graph,
     n: NodeId,
+    members: Option<&mut Memberships>,
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<(), E> {
     visit(revision_cost(g, n), 0)?;
     if let Some(links) = revision_links(g, n) {
-        checked_owner(g, n, links, None, visit).map(|_| ())
+        checked_owner(g, n, links, members, visit).map(|_| ())
+    } else if let Some(m) = members {
+        m.get(g, n, visit).map(|_| ())
     } else {
         checked_history(g, n, visit).map(|_| ())
     }
@@ -238,39 +233,32 @@ pub(crate) fn checked_history<E: From<IdentityReadError>>(
     mention: NodeId,
     visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
 ) -> Result<Vec<NodeId>, E> {
-    history_for(g, mention, false, visit)
-}
-
-fn history_for<E: From<IdentityReadError>>(
-    g: &Graph,
-    mention: NodeId,
-    indexed: bool,
-    visit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
-) -> Result<Vec<NodeId>, E> {
     use crate::slots::versions;
     let Some(rel) = g.types.get(IDENTITY) else {
         return Ok(vec![]);
     };
+    // A terminal node has no head. Its caller paid for the node visit.
+    if g.out_degree(mention) == 0 {
+        return Ok(vec![]);
+    }
     let belongs = |r| owner(g, r) == Some(mention);
     let mut head = None;
-    let mut raw = g.relation_visits(mention, [Some(rel)]);
-    let mut typed = g.relation_edges(mention, rel);
-    let len = if indexed { typed.len() } else { raw.len() };
-    for _ in 0..len {
+    let mut links = g.relation_edges(mention, rel);
+    // A miss also uses the index.
+    if links.len() == 0 {
         visit(1, 0)?;
-        let e = if indexed {
-            typed.next()
-        } else {
-            raw.next().flatten()
-        };
-        if e.is_some_and(|e| e.qualifier.is_some() || head.replace(e.dst).is_some()) {
+    }
+    for _ in 0..links.len() {
+        visit(1, 0)?;
+        let edge = links.next().expect("exact identity length");
+        if edge.qualifier.is_some() || head.replace(edge.dst).is_some() {
             return Err(IdentityReadError::Head { mention }.into());
         }
     }
     let Some(head) = head else {
         return Ok(vec![]);
     };
-    visit(projected_cost(g, head, indexed), 0)?;
+    visit(revision_cost(g, head), 0)?;
     if !belongs(head) {
         return Err(IdentityReadError::Head { mention }.into());
     }
@@ -281,16 +269,8 @@ fn history_for<E: From<IdentityReadError>>(
         belongs,
         |n, depth| {
             let rel = g.types.get(crate::effects::state::names::VERSION_OF);
-            let edges = if indexed {
-                rel.map_or(0, |t| g.relation_edges(n, t).len())
-            } else {
-                g.relation_visits(n, [rel]).len()
-            } as u64;
-            let owner = if depth > 1 {
-                projected_cost(g, n, indexed)
-            } else {
-                0
-            };
+            let edges = rel.map_or(0, |t| g.relation_edges(n, t).len().max(1)) as u64;
+            let owner = if depth > 1 { revision_cost(g, n) } else { 0 };
             visit(edges + owner, 2 * depth)
         },
         malformed,
@@ -360,15 +340,17 @@ pub(super) fn checked_candidates<E: From<IdentityReadError>>(
         .get(IDENTITY)
         .ok_or(IdentityReadError::Head { mention })?;
     let mut choices = vec![];
-    for link in g.relation_visits(r, [Some(rel)]) {
-        let held = (choices.len() + usize::from(link.is_some())) as u64;
+    let mut links = g.relation_edges(r, rel);
+    if links.len() == 0 {
+        visit(1, 0)?;
+    }
+    for _ in 0..links.len() {
+        let held = (choices.len() + 1) as u64;
         visit(
             1,
             held * std::mem::size_of::<Candidate>().div_ceil(std::mem::size_of::<f64>()) as u64,
         )?;
-        let Some(e) = link else {
-            continue;
-        };
+        let e = links.next().expect("exact candidate length");
         let reason = e
             .qualifier
             .and_then(|q| IdentityReason::from_qualifier(g.types.name(q)))

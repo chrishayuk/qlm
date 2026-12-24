@@ -305,3 +305,24 @@ with the research encoder. Compare all 62 original decodes, including
 partial words. The original unsupported strings have no claim of native
 encoding parity. Public CI runs the runner and output comparison tests.
 Historical model comparisons require the pinned private assets.
+
+### DB-74 work reconciliation
+
+The frozen TSV stays unchanged. In the single pending request for
+B1.2 resume.reads and resume.held, the reference charged five reads
+per history and two per candidate projection. The typed head, owner
+and candidate-presence checks cost three per history. The typed
+candidate row costs one. There is no predecessor relation in this
+fixture. Admission costs five, the trigger one history, the request
+three fields, the two sources one history plus candidate projection
+and eligibility each, and the effect three. That gives 32 before and
+24 after. Both use seven scratch values and deliver word 1 at time 1.
+Both arms at insufficient limits refuse binding readiness.
+
+The comparator independently frames these two rows from those
+counts. It verifies the old digest before applying the change and
+requires the new digest exactly, retaining the original refusal
+strings, observation classes and cold replay obligations. All 208
+other probes must match unchanged. The Rust fixture also asserts the
+new work count directly. This reconciles six arms, including the two
+successful perturbations. It is not a claim of 630 unchanged hashes.

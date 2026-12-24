@@ -410,7 +410,21 @@ pub(crate) struct Eligibility<'g> {
     members: Option<super::identity::Memberships>,
     rows: u64,
 }
+mod verified;
+pub(crate) use verified::verify_writes;
+
 impl<'g> Eligibility<'g> {
+    pub(crate) fn checked(
+        &mut self,
+        n: NodeId,
+        visit: &mut Visit<'_>,
+    ) -> Result<Option<Ineligible>, EligibilityError> {
+        visit(1, self.held() + 1)?;
+        if verified::checked(self.g, n) {
+            return Ok(None);
+        }
+        self.inspect(n, visit)
+    }
     pub(crate) fn new(g: &'g Graph) -> Self {
         Self {
             g,
@@ -593,7 +607,12 @@ fn dependencies(
                     // validated this very node's history on this graph.
                     // An entry point or an Any candidate has no such check.
                     if !tried && via != Some(Requires::Every) {
-                        super::identity::validate_dependency(g, n, &mut charge)?;
+                        super::identity::validate_dependency(
+                            g,
+                            n,
+                            memo.members.as_mut(),
+                            &mut charge,
+                        )?;
                     }
                     tried = true;
                     if ineligible(g, d, Some(rule), memo, visit)?.is_none() {

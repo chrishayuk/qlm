@@ -147,6 +147,8 @@ impl LoggedEdit {
 /// before it (the anchor of the nodes it created: [`identity`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Committed {
+    /// Bound used on this transition. Later reductions must not prevent rollback.
+    pub allowance: super::StepAllowance,
     pub transition: Transition,
     pub nodes: std::ops::Range<NodeId>,
     pub tokens_before: usize,

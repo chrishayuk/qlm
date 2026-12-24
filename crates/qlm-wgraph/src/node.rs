@@ -63,6 +63,9 @@ impl Node {
 /// Feature-type names, interned.
 #[derive(Clone, Debug, Default)]
 pub struct Types {
+    // The mapping up to this id is shared by clones. A fresh suffix
+    // extends the mapping without changing the meaning of any older id.
+    pub(crate) prefixes: Vec<std::sync::Arc<()>>,
     names: Vec<String>,
     ids: HashMap<String, TypeId>,
 }
@@ -73,6 +76,7 @@ impl Types {
             return i;
         }
         let i = self.names.len() as TypeId;
+        self.prefixes.push(std::sync::Arc::new(()));
         self.names.push(name.to_string());
         self.ids.insert(name.to_string(), i);
         i

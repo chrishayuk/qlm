@@ -1271,3 +1271,155 @@ fn validated_successors_match_general_currency_for_every_rejection_pattern() {
         assert_eq!(history(&edited, mention), exact, "mask {mask}");
     }
 }
+
+#[test]
+fn indexed_history_and_choices_ignore_noise_but_refuse_an_unqualified_choice() {
+    let (mut g, [m, r1, r2, _, sentence]) = graph(128);
+    for choice in [r1, r2] {
+        apply_writes(
+            &mut g,
+            None,
+            &[set(m, &[(Place::Node(choice), 1., IdentityReason::Said)])],
+        )
+        .unwrap();
+    }
+    let read = |g: &Graph| {
+        let mut visits = Vec::new();
+        let mut charge = |reads, held| {
+            visits.push((reads, held));
+            Ok::<_, IdentityReadError>(())
+        };
+        let chain = checked_history(g, m, &mut charge).unwrap();
+        let rows = chain
+            .iter()
+            .map(|&v| checked_candidates(g, m, v, &mut charge))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok::<_, IdentityReadError>((chain, rows, visits))
+    };
+    let clean = read(&g).unwrap();
+    assert_eq!(clean.1[0][0].node, r2);
+    assert_eq!(clean.1[1][0].node, r1);
+    let noise = g.types.id("test.unrelated");
+    for &source in clean.0.iter().chain([&m]) {
+        for _ in 0..17 {
+            g.add_edge(source, noise, sentence, 1.).unwrap();
+        }
+    }
+    assert_eq!(read(&g).unwrap(), clean);
+    let rel = g.types.id(IDENTITY);
+    g.add_edge(clean.0[1], rel, r2, 1.).unwrap();
+    assert_eq!(
+        read(&g),
+        Err(IdentityReadError::Qualifier {
+            mention: m,
+            candidate: r2
+        })
+    );
+}
+
+#[test]
+fn settled_eligibility_expires_on_relationship_and_state_edits() {
+    use crate::cycle::selection::{ineligibility, verify_writes, Eligibility, EligibilityError};
+    let (mut g, [m, r, other, ..]) = graph(30);
+    let rejected = g.types.id(crate::cycle::REJECTED);
+    let prior = g.types.id(crate::effects::state::names::VERSION_OF);
+    let marker = g.types.id("test unrelated");
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r), 1., IdentityReason::Said)])],
+    )
+    .unwrap();
+    let written = apply_writes(
+        &mut g,
+        None,
+        &[
+            GraphWrite::Node {
+                kind: NodeKind::Event,
+                provenance: prov(),
+            },
+            GraphWrite::Edge {
+                from: Place::New(0),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.,
+            },
+        ],
+    )
+    .unwrap();
+    let c = written.nodes[0].1;
+    let revision = written.pins[0].1;
+    let measure = |g: &Graph, hit: bool| {
+        let mut reads = 0;
+        let checked = Eligibility::new(g).checked(c, &mut |r, _| {
+            reads += r;
+            Ok(())
+        });
+        assert_eq!(checked, ineligibility(g, c));
+        assert_eq!(reads == 1, hit);
+        checked
+    };
+    assert_eq!(measure(&g, false), Ok(None));
+    let mut polls = 0;
+    let mut good = g.clone();
+    verify_writes(&mut good, &written, &mut |_, _| {
+        polls += 1;
+        Ok(())
+    })
+    .unwrap();
+    assert!(polls > 4);
+    for cut in 1..=polls {
+        let mut calls = 0;
+        let mut trial = g.clone();
+        assert_eq!(
+            verify_writes(&mut trial, &written, &mut |_, _| {
+                calls += 1;
+                if calls == cut {
+                    Err(EligibilityError::Cancelled)
+                } else {
+                    Ok(())
+                }
+            }),
+            Err(EligibilityError::Cancelled)
+        );
+        assert_eq!(measure(&trial, false), Ok(None));
+    }
+    assert_eq!(measure(&good, true), Ok(None));
+    good.add_edge(other, marker, r, 1.).unwrap();
+    assert_eq!(measure(&good, true), Ok(None));
+    let mut changed = good.clone();
+    changed
+        .set_attr(r, rejected, qlm_alu::Value::Bool(true))
+        .unwrap();
+    assert!(measure(&changed, false).unwrap().is_some());
+    let mut changed = good.clone();
+    changed.add_edge(other, prior, m, 1.).unwrap();
+    assert_eq!(measure(&changed, false), Ok(None));
+    let mut changed = good.clone();
+    let use_rel = changed.types.get(DERIVED_FROM).unwrap();
+    changed.remove_edges(c, use_rel).unwrap();
+    assert_eq!(measure(&changed, false), Ok(None));
+    let mut changed = good.clone();
+    let identity = changed.types.get(IDENTITY).unwrap();
+    changed.add_edge(revision, identity, other, 1.).unwrap();
+    // Eligibility still has a live first alternative. Decoding the
+    // distribution must inspect and refuse the unqualified second one.
+    assert_eq!(measure(&changed, false), Ok(None));
+    assert!(candidates(&changed, m).is_err());
+    let mut changed = good.clone();
+    changed.add_edge(m, identity, revision, 1.).unwrap();
+    assert!(measure(&changed, false).is_err());
+    let mut changed = good.clone();
+    apply_writes(
+        &mut changed,
+        None,
+        &[set(
+            m,
+            &[(Place::Node(other), 1., IdentityReason::Intervention)],
+        )],
+    )
+    .unwrap();
+    assert!(measure(&changed, false).unwrap().is_some());
+    assert_eq!(measure(&good, true), Ok(None));
+    assert_eq!(measure(&g, false), Ok(None));
+}

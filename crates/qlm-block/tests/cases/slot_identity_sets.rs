@@ -763,7 +763,8 @@ fn cancellation_at_every_wake_cut_preserves_both_pending_requests() {
     // every cut of the shorter path including both writes and finalisation.
     // The count is a work pin only. Independently compare the complete
     // committed graph to the ordinary uncancelled transaction.
-    assert_eq!(cut, 116);
+    assert!(cut < 116);
+    assert_eq!(cut, 81);
     let (mut fresh, fresh_roles) = pending_pair();
     assert_eq!(fresh_roles, roles);
     for i in [0, 2, 1] {
@@ -1419,7 +1420,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
     let end = m.end() as u32;
     // Keep the original ceilings. Each additional shadowed holder
     // adds incident, event, peer and owner work without revalidating
-    // the unchanged target. The four-holder redirect has 46 reads
+    // the unchanged target. The eight-holder redirect has 98 reads
     // of headroom under the standard 200-token allowance.
     for (n, prior) in [
         (1, [698, 828]),
@@ -1500,7 +1501,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                     mention: target.owner,
                     to: destination,
                 };
-                if limit == 602 && n <= 4 {
+                if limit == 602 {
                     let last = polls.get();
                     for stop in [1, last / 4, last / 2, 3 * last / 4, last] {
                         let visits = std::cell::Cell::new(0);
@@ -1552,11 +1553,16 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                 s.step_costs().nodes_read_bound - before_cost.nodes_read_bound
             };
             let paid = run(before, false);
-            // Compare against the frozen charge before typed owner lookup.
-            // Forty unrelated effect arcs are no longer inspected.
-            assert_eq!(paid + 40, prior_index[redirect]);
+            let exact = if n == 1 {
+                [244, 307]
+            } else {
+                [298, 360].map(|base| base + 18 * n as u64)
+            };
+            assert_eq!(paid, exact[redirect]);
+            assert!(paid < prior_index[redirect] - 40);
             assert!(paid < before);
-            assert_eq!(run(602, paid > 602), if paid > 602 { 0 } else { paid });
+            assert!(paid <= 602);
+            assert_eq!(run(602, false), paid);
             assert_eq!(run(paid, false), paid);
             assert_eq!(run(paid - 1, true), 0);
         }
@@ -1888,6 +1894,8 @@ fn nested_slot_walk_rejects_one_short_and_interruptions_on_both_pushes() {
             let intact = |s: &Session| {
                 assert!(!s.broken());
                 assert_eq!(s.transitions().count(), log);
+                assert_eq!(s.allowance(), budget);
+                assert!(s.replay_difference().unwrap().is_none());
                 assert_eq!(s.pushed(), 8);
                 assert_eq!(s.step_costs(), costs);
                 let after = s.document().graph();

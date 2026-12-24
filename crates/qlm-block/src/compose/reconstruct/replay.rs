@@ -218,7 +218,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let mut side = recipe
             .assemble(numeric)
             .map_err(|message| ReconstructError::Replay { at: 0, message })?;
-        side = side.with_allowance(self.allowance());
+
         // A failed side reconstruction is discarded as a whole. Do not run
         // another rollback recursively while evaluating its transitions.
         side.depth = 1;
@@ -231,6 +231,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             .map(|c| Step::Committed(&c.transition)))
         .chain(pending.map(Step::Pending));
         for (at, step) in steps.enumerate() {
+            side = side.with_allowance(
+                self.log[..end]
+                    .get(at)
+                    .map_or(self.allowance(), |c| c.allowance),
+            );
             self.inject(at)?;
             let rep = |message: String| ReconstructError::Replay { at, message };
             match step {
@@ -278,6 +283,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             step.check_alignment(at, &entry.transition)?;
         }
         side.depth = 0;
+        side = side.with_allowance(self.allowance());
         self.inject(total)?;
         // history is never rewritten: the log keeps the transitions as they were committed (a push's original
         // word), with the node ids the replay gave them

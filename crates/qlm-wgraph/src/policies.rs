@@ -510,11 +510,26 @@ impl Walk<'_> {
             }
             emit(path)
         };
+        // Prepared rows belong to one borrowed graph. Reuse the scored
+        // hops within this walk only. Emit every witness in original order.
+        let mut rows = BTreeMap::new();
+        let mut follow = |n| -> Result<std::rc::Rc<[(Hop<'g>, f64)]>, StateError> {
+            if !matches!(self.relations, Relations::Prepared(..)) {
+                return self.follow(g, n).map(Into::into);
+            }
+            let row = match rows.entry(n) {
+                std::collections::btree_map::Entry::Occupied(s) => s.into_mut(),
+                std::collections::btree_map::Entry::Vacant(s) => {
+                    s.insert(self.follow(g, n)?.into())
+                }
+            };
+            Ok(std::rc::Rc::clone(row))
+        };
         for &start in self.starts {
             if start >= g.len() {
                 return Err(StateError::Malformed("unknown walk start"));
             }
-            for (first, a) in self.follow(g, start)? {
+            for &(first, a) in follow(start)?.iter() {
                 put(WalkPath {
                     start,
                     first,
@@ -522,7 +537,7 @@ impl Walk<'_> {
                     weight: a,
                 })?;
                 if let Some(rho) = self.second {
-                    for (second, b) in self.follow(g, first.dst())? {
+                    for &(second, b) in follow(first.dst())?.iter() {
                         put(WalkPath {
                             start,
                             first,

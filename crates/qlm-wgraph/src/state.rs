@@ -178,9 +178,12 @@ pub fn shared_graph(budgets: StateBudgets) -> SharedGraph {
     std::rc::Rc::new(std::cell::RefCell::new(g))
 }
 
+mod validation;
+
 /// Typed state of one graph: per-node data lives on the nodes; these are the indexes.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct State {
+    validation: Option<validation::Validation>,
     revision: u64,
     pub(crate) budgets: Option<StateBudgets>,
     pub(crate) entities: usize,
@@ -335,6 +338,7 @@ impl Graph {
                 }
             }
         }
+        self.changed_attr(n);
         if let Some(old) = self.nodes[n].attrs.insert(t, v.clone()) {
             if let Some(set) = self
                 .state
@@ -427,6 +431,7 @@ impl Graph {
             qualifier,
         });
         self.nodes[dst].incoming.push((rel, src));
+        self.changed_edge(src, rel, dst);
         self.mark_write();
         Ok(())
     }
@@ -504,6 +509,8 @@ impl Graph {
                 self.nodes[after.dst].incoming.push((after.rel, src));
             }
         }
+        self.changed_edge(src, before.rel, before.dst);
+        self.changed_edge(src, after.rel, after.dst);
         self.nodes[src].edges[index] = after;
         if before.rel != after.rel {
             self.nodes[src].index_outgoing();
@@ -558,6 +565,7 @@ impl Graph {
             node.index_outgoing();
         }
         for e in &gone {
+            self.changed_edge(src, rel, e.dst);
             self.nodes[e.dst].unindex_edge(rel, src);
         }
         if !gone.is_empty() {
