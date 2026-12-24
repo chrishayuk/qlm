@@ -106,28 +106,45 @@ impl Graph {
     /// This happens before the temporary distribution region is opened.
     pub fn prepare_runs(&mut self, relation: &str, d: Demand) -> Result<bool, Error> {
         let path = self.occurrences_in(relation, d.width, d.limit, d.input_width)?;
-        let Some(anchor) = path.order.last().map(|o| o.token) else {
+        let row = self.read_relation(path.order).map_err(Error::Graph)?;
+        if row.order.is_empty()
+            || (row.depth >= d.depth.min(row.order.len()) && row.spans.len() == row.order.len())
+        {
             return Ok(false);
-        };
-        let n = path.order.len();
-        let depth = d.depth.min(n);
-        // Only explicit preparation may discard a corrupt derived projection.
-        // Validate the source path first and preflight storage before any edit.
+        }
+        self.write_runs(row, d.depth)?;
+        Ok(true)
+    }
+
+    /// Explicit recovery only. Report the detected fault on success. A valid,
+    /// absent or stale projection needs no repair and is left alone. The
+    /// caller must still prepare the requested depth before reading it.
+    pub fn repair_runs(&mut self, relation: &str, d: Demand) -> Result<Option<StateError>, Error> {
+        let path = self.occurrences_in(relation, d.width, d.limit, d.input_width)?;
         let mut row = Row {
             order: path.order,
             ..Row::default()
         };
         match self.fill_relation(&mut row) {
-            Ok(()) => {}
-            Err(StateError::Malformed(_)) => {
+            Ok(()) => Ok(None),
+            Err(fault @ StateError::Malformed(_)) => {
                 row.depth = 0;
                 row.spans.clear();
+                self.write_runs(row, d.depth)?;
+                Ok(Some(fault))
             }
-            Err(e) => return Err(Error::Graph(e)),
+            Err(e) => Err(Error::Graph(e)),
         }
-        if row.depth >= depth && row.spans.len() == n {
-            return Ok(false);
-        }
+    }
+
+    fn write_runs(&mut self, mut row: Row, depth: usize) -> Result<(), Error> {
+        let Some(anchor) = row.order.last().map(|o| o.token) else {
+            return Err(Error::Graph(StateError::Malformed(
+                "missing occurrence anchor",
+            )));
+        };
+        let n = row.order.len();
+        let depth = depth.min(n);
         if row.spans.is_empty() {
             row.spans.resize(n, Span::default());
         }
@@ -141,8 +158,7 @@ impl Graph {
             }
             row.depth = depth;
         }
-        self.store_runs(anchor, row).map_err(Error::Graph)?;
-        Ok(true)
+        self.store_runs(anchor, row).map_err(Error::Graph)
     }
 
     fn store_runs(&mut self, anchor: usize, row: Row) -> Result<(), StateError> {
@@ -385,28 +401,70 @@ mod tests {
         duplicate
             .append_edge(g.token_nodes()[0], rel, form, 0., Some(link))
             .unwrap();
-        for mut broken in [incomplete, malformed, duplicate] {
+        let mut missing = g.clone();
+        missing.erase_edges(last, matched).unwrap();
+        let mut ambiguous = missing.clone();
+        ambiguous.add_edge(last, link, form, 1.).unwrap();
+        let revision = ambiguous.mutation_revision();
+        assert_eq!(
+            ambiguous.repair_runs("form", demand),
+            Err(Error::Malformed(last))
+        );
+        assert_eq!(
+            ambiguous.repair_runs(
+                "form",
+                Demand {
+                    limit: 1023,
+                    ..demand
+                }
+            ),
+            Err(Error::Limit)
+        );
+        assert_eq!(ambiguous.mutation_revision(), revision);
+        let mut fractional = missing.clone();
+        for e in g.relation_edges(last, matched) {
+            let weight = if e.dst == last { 0.5 } else { e.weight };
+            fractional
+                .append_edge(last, matched, e.dst, weight, e.qualifier)
+                .unwrap();
+        }
+        for mut broken in [incomplete, malformed, duplicate, fractional, missing] {
             let read = |g: &Graph| {
                 g.occurrences("form", 4, 1024)
                     .unwrap()
                     .runs(8)
                     .map(|r| r.row.spans)
             };
-            assert!(matches!(read(&broken), Err(StateError::Malformed(_))));
+            let fault = read(&broken).unwrap_err();
+            assert!(matches!(fault, StateError::Malformed(_)));
+            let untouched = broken.clone();
+            assert_eq!(
+                broken.prepare_runs("form", demand),
+                Err(Error::Graph(fault.clone()))
+            );
+            assert_eq!(broken.first_difference(&untouched, &|_| false), None);
+            assert_eq!(broken.mutation_revision(), untouched.mutation_revision());
+            assert_eq!(read(&broken), Err(fault.clone()));
             let mut tight = broken.clone();
             tight.set_state_budgets(limits);
+            let before = tight.clone();
             let rev = tight.mutation_revision();
             assert_eq!(
-                tight.prepare_runs("form", demand),
+                tight.repair_runs("form", demand),
                 Err(Error::Graph(StateError::Budget("max_edges")))
             );
             assert_eq!(tight.mutation_revision(), rev);
-            assert!(broken.prepare_runs("form", demand).unwrap());
+            assert_eq!(tight.first_difference(&before, &|_| false), None);
+            assert_eq!(broken.repair_runs("form", demand), Ok(Some(fault)));
+            let repaired = broken.mutation_revision();
+            assert_eq!(broken.repair_runs("form", demand), Ok(None));
+            assert_eq!(broken.mutation_revision(), repaired);
             assert_eq!(read(&broken), read(&g));
             assert!(!broken.prepare_runs("form", demand).unwrap());
         }
         g.remove_edges(last, link).unwrap();
         let revision = g.mutation_revision();
+        assert_eq!(g.repair_runs("form", demand), Ok(None));
         assert!(matches!(
             g.occurrences("form", 4, 1024).unwrap().runs(8),
             Err(StateError::OccurrenceNotPrepared)
