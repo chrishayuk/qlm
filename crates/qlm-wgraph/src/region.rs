@@ -127,6 +127,19 @@ impl Graph {
         Ok(Region { id, start })
     }
 
+    /// Open scratch space within the remaining allowance of the current scope.
+    /// Each new node gets the same per-node edge bound. Node and dense capacity
+    /// already used by the caller cannot be borrowed, even temporarily.
+    pub fn open_remaining_region(&mut self) -> Result<Region, StateError> {
+        let scope = self.scope()?;
+        scope.check_capacity(0, || 0)?;
+        self.open_region(StateBudgets {
+            max_nodes: scope.budgets.max_nodes - scope.used,
+            max_dense_values: scope.budgets.max_dense_values - scope.dense_used,
+            max_edges: scope.budgets.max_edges,
+        })
+    }
+
     /// How many regions are open.
     pub fn open_regions(&self) -> usize {
         self.state.regions.len()

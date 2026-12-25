@@ -666,3 +666,54 @@ fn append_reserves_only_surviving_rows_and_requires_the_whole_stack_in_order() {
     assert_eq!(g.room_for_token_after_discard(&[], 2), Ok(()));
     assert_eq!(g.room_for_dense(2), Ok(()));
 }
+
+#[test]
+fn scratch_capacity_respects_each_active_scope() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    assert_eq!(g.open_remaining_region(), Err(StateError::NoBudgets));
+    assert_eq!(g.open_regions(), 0);
+    g.set_state_budgets(StateBudgets {
+        max_dense_values: 4,
+        ..budgets(2, 3)
+    });
+    let root = g
+        .add_node(NodeKind::Entity, prov(Mode::Observed, "root"))
+        .unwrap();
+    let t = g.declare_dense("pair", 2).unwrap();
+    g.set_dense(root, t, &[1., 2.]).unwrap();
+    let parent = g.open_remaining_region().unwrap();
+    assert_eq!(
+        g.scope_budgets(),
+        Ok(StateBudgets {
+            max_dense_values: 2,
+            ..budgets(1, 3)
+        })
+    );
+    let n = g
+        .add_node(NodeKind::Quantity, prov(Mode::Observed, "n"))
+        .unwrap();
+    g.set_dense(n, t, &[3., 4.]).unwrap();
+    let child = g.open_remaining_region().unwrap();
+    assert_eq!(g.scope_budgets(), Ok(budgets(0, 3)));
+    assert_eq!(g.room_for(1, &[]), Err(StateError::Budget("max_nodes")));
+    assert_eq!(
+        g.room_for_dense(1),
+        Err(StateError::Budget("max_dense_values"))
+    );
+    g.discard_region(&child).unwrap();
+    g.commit_region(&parent, &[n]).unwrap();
+    assert_eq!(g.dense(n, t), Some(&[3., 4.][..]));
+
+    // A caller can lower the root allowance below existing use.
+    g.set_state_budgets(budgets(1, 3));
+    assert_eq!(
+        g.open_remaining_region(),
+        Err(StateError::Budget("max_nodes"))
+    );
+    g.set_state_budgets(budgets(2, 3));
+    assert_eq!(
+        g.open_remaining_region(),
+        Err(StateError::Budget("max_dense_values"))
+    );
+    assert_eq!(g.open_regions(), 0);
+}
