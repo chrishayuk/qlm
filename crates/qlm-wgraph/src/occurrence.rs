@@ -209,6 +209,10 @@ impl Runs<'_> {
 }
 
 impl<'g> Path<'g> {
+    pub(crate) fn graph(&self) -> &'g Graph {
+        self.graph
+    }
+
     pub fn sources(&self) -> &[Occurrence] {
         &self.order
     }
