@@ -644,30 +644,25 @@ impl Walk<'_> {
         mut follow: impl FnMut(NodeId) -> Result<Row, StateError>,
         mut put: impl FnMut(WalkPath<'g>) -> Result<(), StateError>,
     ) -> Result<(), StateError> {
-        for &start in self.starts {
-            if start >= width {
-                return Err(StateError::Malformed("unknown walk start"));
-            }
-            for &(first, a) in follow(start)?.as_ref() {
+        knotrail::visit(
+            self.starts,
+            self.second,
+            |id| {
+                if id >= width {
+                    return Err(StateError::Malformed("unknown walk start"));
+                }
+                follow(id)
+            },
+            |hop| hop.dst(),
+            |start, first, second, weight| {
                 put(WalkPath {
                     start,
                     first,
-                    second: None,
-                    weight: a,
-                })?;
-                if let Some(rho) = self.second {
-                    for &(second, b) in follow(first.dst())?.as_ref() {
-                        put(WalkPath {
-                            start,
-                            first,
-                            second: Some(second),
-                            weight: rho * a * b,
-                        })?;
-                    }
-                }
-            }
-        }
-        Ok(())
+                    second,
+                    weight,
+                })
+            },
+        )
     }
 
     /// Stream eligible witnesses in traversal order before aggregation.
