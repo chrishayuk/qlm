@@ -13,7 +13,8 @@
 //!   constants, not when it was applied.
 //! - A **template id** is SHA-256 over [`TEMPLATE_SEMANTICS`] and the SORTED list of its steps' content ids. Two
 //!   derivations that apply the same steps in different orders (independent steps swapped) have one template id;
-//!   different templates never collapse, whatever values they compute.
+//!   repeated steps with identical content also have the same step id. Their consumers can name different
+//!   occurrences without changing the template id. Retain the references for replay and editing.
 //! - Both are **relative to the constants**: `Ref::Constant(c)` is hashed by its index `c`, not by the value the
 //!   cycle's `c`-th constant holds. So `add(x, c0)` over constants `[1]` and over `[2]` is one template id; the
 //!   pair (template id, constant values) names what a derivation computes. A promotion records both
