@@ -718,6 +718,7 @@ dependencies = [
  "criterion",
  "matrixmultiply",
  "num-traits",
+ "proc-macro2",
  "qlm-alu",
  "qlm-block",
  "qlm-format",

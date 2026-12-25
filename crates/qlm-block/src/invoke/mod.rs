@@ -24,7 +24,7 @@ mod identity;
 pub(crate) use identity::{CHECKED, PRODUCER};
 mod keys;
 mod step;
-pub(crate) use step::{feature_operands, operand_nodes};
+pub(crate) use step::{feature_operands, operand_nodes, CheckedOffer};
 
 pub use bind::BindTable;
 pub use constant::{is_constant, write_constant, CONSTANT};

@@ -2,7 +2,7 @@
 //! contract must also establish the contract and the actual integer arguments
 //! and answer. Keep both separate from the program id in a learned template.
 use super::Invocable;
-use crate::cycle::{DefinitionError, GraphWrite, Place};
+use crate::cycle::{GraphWrite, Place};
 use qlm_alu::{BigInt, Value};
 use qlm_program::{capability::Id, template::ContentHasher};
 use qlm_wgraph::Graph;
@@ -22,14 +22,6 @@ impl Invocable {
             name: PRODUCER.into(),
             value: Value::Int(BigInt::from_signed_bytes_be(&offer.bytes())),
         }
-    }
-
-    pub(crate) fn checked_offer(&self) -> Result<Id, DefinitionError> {
-        self.check()?;
-        self.offer_id()
-            .ok_or_else(|| DefinitionError::CapabilityShape {
-                name: self.name.clone(),
-            })
     }
 
     /// The offered definition including execution limits and reporting name.

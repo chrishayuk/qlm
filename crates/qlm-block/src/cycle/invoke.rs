@@ -266,7 +266,7 @@ impl Transform for InvokeTransform<'_> {
         };
         let operands: Vec<Operand> = ops.iter().map(|(_, o, _)| o.clone()).collect();
         let values: Vec<Value> = ops.iter().map(|(_, _, v)| v.clone()).collect();
-        let found = candidates(self.caps, &address, bind, &operands, &values, &e, self.alu)?;
+        let found = candidates(&offers, &address, bind, &operands, &values, &e, self.alu)?;
         let refs = |n: NodeId| {
             (ops.iter())
                 .find(|(_, o, _)| o.node == n)
@@ -277,7 +277,7 @@ impl Transform for InvokeTransform<'_> {
             .map(|(c, log_prob)| Proposal {
                 kind: Kind::Invoke,
                 op: self.caps[c.cap].id,
-                offer: Some(offers[c.cap]),
+                offer: Some(offers[c.cap].id()),
                 operands: c.operands.iter().map(|&n| refs(n)).collect(),
                 log_prob,
             })
@@ -325,7 +325,7 @@ impl Transform for InvokeTransform<'_> {
             .iter()
             .find(|c| c.id == p.op && c.offer_id() == Some(offer))
             .ok_or_else(|| invalid("missing or changed capability offer"))?;
-        cap.check().map_err(|e| invalid(&e.to_string()))?;
+        let validated = cap.validated().map_err(|e| invalid(&e.to_string()))?;
         if p.kind != Kind::Invoke || p.operands.len() != cap.arity() {
             return Err(invalid("invalid invocation proposal"));
         }
@@ -385,7 +385,7 @@ impl Transform for InvokeTransform<'_> {
                 reused: true,
             });
         }
-        let applied = cap.run_validated(&args, self.alu, allowance);
+        let applied = validated.apply_outcome(&args, self.alu, allowance);
         let used = applied.steps;
         let refuse = |reason| StepRefusal { reason, work: used };
         // the one refusal rule (Invocable::classify), read as the driver's reasons
@@ -440,7 +440,7 @@ impl InvokeTransform<'_> {
         g: &Graph,
         t: &CycleTypes,
         at: &Partial,
-        offers: &[qlm_program::capability::Id],
+        offers: &[crate::invoke::CheckedOffer<'_>],
     ) -> Result<Proposed, TransformError> {
         let n = at.inputs.len();
         if let Some(&x) = at
@@ -459,7 +459,7 @@ impl InvokeTransform<'_> {
         let step = |operands: Vec<Ref>, i: usize| Proposal {
             kind: Kind::Invoke,
             op: self.caps[i].id,
-            offer: Some(offers[i]),
+            offer: Some(offers[i].id()),
             operands,
             log_prob: 0.0,
         };

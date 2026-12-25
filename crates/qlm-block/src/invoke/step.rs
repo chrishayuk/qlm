@@ -184,14 +184,29 @@ impl Invocable {
     ///   The declared `domain` is not consulted: the contract is the domain.
     /// - **Without:** the unchecked executor, guarded by `domain` (exactly what it did before contracts).
     pub fn apply_outcome(&self, args: &[Value], alu: &Alu, allowance: u64) -> Applied {
-        if self.check().is_err() {
+        let Ok(cap) = self.validated() else {
             return Applied {
                 outcome: Outcome::of_error(&qlm_program::exec::ExecError::Operation),
                 steps: 0,
                 contract: None,
             };
-        }
-        self.run_validated(args, alu, allowance)
+        };
+        cap.apply_outcome(args, alu, allowance)
+    }
+
+    pub(crate) fn validated(&self) -> Result<Validated<'_>, DefinitionError> {
+        self.check()?;
+        Ok(Validated(self))
+    }
+
+    pub(crate) fn checked_offer(&self) -> Result<CheckedOffer<'_>, DefinitionError> {
+        let capability = self.validated()?;
+        let id = self
+            .offer_id()
+            .ok_or_else(|| DefinitionError::CapabilityShape {
+                name: self.name.clone(),
+            })?;
+        Ok(CheckedOffer { capability, id })
     }
 
     /// A move or load can return a value without an arithmetic instruction.
@@ -207,22 +222,38 @@ impl Invocable {
                 .as_ref()
                 .is_some_and(|p| bits > p.contract.limits.result_bits)
     }
+}
 
-    /// The proposal and direct-step paths have checked each offered definition
-    /// before enumerating bindings. Avoid hashing it again for every tuple.
-    pub(crate) fn run_validated(&self, args: &[Value], alu: &Alu, allowance: u64) -> Applied {
-        let mut a = self.evaluate(args, alu, allowance);
-        if matches!(&a.outcome,Outcome::Success(out) if out.iter().any(|v| self.exceeds_result(alu,v)))
-        {
-            a.outcome = Outcome::Exhausted(Limit::ResultBits);
-        }
-        a
+/// An immutable borrow that has passed the shape, program and plan checks.
+/// Validate once per proposal, even when it admits many operand tuples.
+pub(crate) struct Validated<'a>(&'a Invocable);
+
+pub(crate) struct CheckedOffer<'a> {
+    capability: Validated<'a>,
+    id: Id,
+}
+
+impl CheckedOffer<'_> {
+    pub(super) fn capability(&self) -> &Validated<'_> {
+        &self.capability
     }
+    pub(crate) fn id(&self) -> Id {
+        self.id
+    }
+}
 
-    fn evaluate(&self, args: &[Value], alu: &Alu, allowance: u64) -> Applied {
+impl std::ops::Deref for Validated<'_> {
+    type Target = Invocable;
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
+}
+
+impl Validated<'_> {
+    pub(crate) fn apply_outcome(&self, args: &[Value], alu: &Alu, allowance: u64) -> Applied {
         let limit = self.work.min(allowance);
         let mut w = Work::new(limit);
-        if let Some(plan) = &self.contract {
+        let mut a = if let Some(plan) = &self.contract {
             let l = alu.limits();
             let caller = BitLimits {
                 result_bits: l.result_bits().unwrap_or(u64::MAX),
@@ -238,30 +269,37 @@ impl Invocable {
                 &mut Remembered::new(0),
                 &mut w,
             );
-            return Applied {
+            Applied {
                 outcome: r.outcome,
                 steps: r.logical_steps,
                 contract: Some(r.contract),
-            };
-        }
-        if let Some(argument) = args.iter().position(|a| !self.domain.admits(a)) {
+            }
+        } else if let Some(argument) = args.iter().position(|a| !self.domain.admits(a)) {
             return Applied {
                 outcome: Outcome::OutsideDomain { argument },
                 steps: 0,
                 contract: None,
             };
-        }
-        let outcome = match call_one(&self.op, args, alu, self.store_bits, None, &mut w) {
-            Ok(v) => Outcome::Success(vec![v]),
-            Err(e) => Outcome::of_error(&e),
+        } else {
+            let outcome = match call_one(&self.op, args, alu, self.store_bits, None, &mut w) {
+                Ok(v) => Outcome::Success(vec![v]),
+                Err(e) => Outcome::of_error(&e),
+            };
+            Applied {
+                outcome,
+                steps: w.used,
+                contract: None,
+            }
         };
-        Applied {
-            outcome,
-            steps: w.used,
-            contract: None,
+        if matches!(&a.outcome,Outcome::Success(out) if out.iter().any(|v| self.exceeds_result(alu,v)))
+        {
+            a.outcome = Outcome::Exhausted(Limit::ResultBits);
         }
+        a
     }
+}
 
+impl Invocable {
     /// The transformation a derivation records for it.
     pub fn transform(&self) -> Transform {
         Transform::Capability {
@@ -522,7 +560,7 @@ pub fn invoke_step(
         require: require.as_ref().map(|r| &r[..]),
         allowance: u64::MAX,
     };
-    let mut out: Vec<StepCandidate> = (candidates(caps, address, bind, ops, &values, &e, alu)
+    let mut out: Vec<StepCandidate> = (candidates(&offers, address, bind, ops, &values, &e, alu)
         .map_err(|e| e.to_string())?)
     .found
     .into_iter()
@@ -554,7 +592,7 @@ pub fn invoke_step(
                     &c.operands,
                     prov,
                 );
-                w.push(Invocable::producer(offers[c.cap]));
+                w.push(Invocable::producer(offers[c.cap].id));
                 if cap.contract.is_some() {
                     let args: Vec<_> = c
                         .operands
