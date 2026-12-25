@@ -652,3 +652,132 @@ fn successor_places_preserve_all_seven_token_orders() {
     }
     assert_eq!(cases, 20160);
 }
+
+#[test]
+fn repeated_walk_starts_preserve_order_charges_and_retry() {
+    let mut g = fixture();
+    let r = g.types.id("visit");
+    for (a, b) in [(0, 1), (0, 1), (1, 2)] {
+        g.add_edge(a, r, b, 0.5).unwrap();
+    }
+    let walk = Walk {
+        starts: &[0, 0],
+        exclude: &[1],
+        second: Some(0.5),
+        combine: Combine::Sum,
+        relations: Relations::Only(&[r]),
+        through: None,
+        scoring: EdgeScore::Weight,
+    };
+    assert!(matches!(
+        walk.paths(&g, 7),
+        Err(StateError::Budget("walk paths"))
+    ));
+    let paths = walk.paths(&g, 8).unwrap();
+    assert_eq!(paths.len(), 4);
+    let mut seen = 0;
+    let aborted = walk.scores_with(&g, vec![], |support, path| {
+        seen += 1;
+        support.push(path.weight);
+        if seen == 3 {
+            return Err(StateError::Budget("observer"));
+        }
+        Ok(())
+    });
+    assert!(matches!(aborted, Err(StateError::Budget("observer"))));
+    assert_eq!(seen, 3);
+    let (scores, support) = walk
+        .scores_with(&g, vec![], |support, p| {
+            support.push(p);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(scores, vec![(2, 0.5)]);
+    assert_eq!(support.len(), paths.len());
+    assert!(!std::ptr::eq(paths[0].first.edge, paths[1].first.edge));
+    let originals: Vec<_> = g.relation_edges(0, r).collect();
+    for (i, p) in support.iter().enumerate() {
+        assert!(std::ptr::eq(p.first.edge, originals[i % 2]));
+        assert!(std::ptr::eq(p.first.edge, paths[i % 2].first.edge));
+        assert!(std::ptr::eq(
+            p.second.unwrap().edge,
+            paths[0].second.unwrap().edge
+        ));
+        assert_eq!(p.weight.to_bits(), 0.125f64.to_bits());
+    }
+}
+
+#[test]
+fn observer_refusal_precedes_second_row_validation() {
+    let mut g = fixture();
+    let r = g.types.id("visit");
+    let clock = g.types.id("walk-time");
+    g.set_attr(1, clock, qlm_alu::Value::int(0)).unwrap();
+    g.add_edge(0, r, 1, 1.).unwrap();
+    g.add_edge(1, r, 2, 1.).unwrap();
+    let walk = Walk {
+        starts: &[0],
+        exclude: &[],
+        second: Some(1.),
+        combine: Combine::Max,
+        relations: Relations::Only(&[r]),
+        through: None,
+        scoring: EdgeScore::Recency {
+            decay: decay::Decay::PerStep(0.5),
+            clock,
+        },
+    };
+    assert!(matches!(
+        walk.visit_paths(&g, |_| Err(StateError::Budget("stop"))),
+        Err(StateError::Budget("stop"))
+    ));
+    assert!(matches!(
+        walk.paths(&g, 1),
+        Err(StateError::Malformed("walk clock"))
+    ));
+}
+
+#[test]
+fn a_repoint_changes_only_its_own_repeated_witness() {
+    let mut g = fixture();
+    let a = g.types.id("left");
+    let b = g.types.id("right");
+    g.add_edge(0, a, 1, 1.).unwrap();
+    g.add_edge(0, b, 1, 1.).unwrap();
+    let walk = Walk {
+        starts: &[0, 0],
+        exclude: &[],
+        second: None,
+        combine: Combine::Sum,
+        relations: Relations::Only(&[a, b]),
+        through: None,
+        scoring: EdgeScore::Weight,
+    };
+    let read = |graph: &Graph| {
+        walk.scores_with(graph, vec![], |seen, path| {
+            seen.push((
+                path.first.edge.rel,
+                path.destination(),
+                path.weight.to_bits(),
+            ));
+            Ok(())
+        })
+        .unwrap()
+    };
+    let before = read(&g);
+    assert_eq!(before.0, [(1, 4.)]);
+    g.set_edge(0, b, 2, 1.).unwrap();
+    let changed = read(&g);
+    assert_eq!(changed.0, [(1, 2.), (2, 2.)]);
+    for (i, w) in changed.1.iter().enumerate() {
+        if i % 2 == 0 {
+            assert_eq!(w, &before.1[i])
+        } else {
+            assert_eq!(*w, (b, 2, 1f64.to_bits()))
+        }
+    }
+    g.remove_edges(0, b).unwrap();
+    assert_eq!(read(&g).1.len(), 2);
+    g.add_edge(0, b, 1, 1.).unwrap();
+    assert_eq!(read(&g), before);
+}

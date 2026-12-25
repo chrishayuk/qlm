@@ -600,7 +600,7 @@ impl Walk<'_> {
         if self.second.is_some_and(|w| !w.is_finite()) {
             return Err(StateError::Weight);
         }
-        let mut put = |path: WalkPath<'g>| {
+        let put = |path: WalkPath<'g>| {
             if path.destination() >= g.len() {
                 return Err(StateError::Malformed("unknown walk target"));
             }
@@ -609,13 +609,21 @@ impl Walk<'_> {
             }
             emit(path)
         };
+        // An ordinary row is already owned by this expansion. Only
+        // prepared reads need to share one scored row across visits.
+        if !matches!(self.relations, Relations::Prepared(..)) {
+            // A sparse through projection can leave a large spare capacity.
+            // Release it before expanding another row, as the old Rc did.
+            return self.visit_rows(
+                g.len(),
+                |n| self.follow(g, n, prepared).map(Vec::into_boxed_slice),
+                put,
+            );
+        }
         // Prepared rows belong to one borrowed graph. Reuse the scored
         // hops within this walk only. Emit every witness in original order.
         let mut rows = BTreeMap::new();
-        let mut follow = |n| -> Result<std::rc::Rc<[(Hop<'g>, f64)]>, StateError> {
-            if !matches!(self.relations, Relations::Prepared(..)) {
-                return self.follow(g, n, prepared).map(Into::into);
-            }
+        let follow = |n| -> Result<std::rc::Rc<[(Hop<'g>, f64)]>, StateError> {
             let row = match rows.entry(n) {
                 std::collections::btree_map::Entry::Occupied(s) => s.into_mut(),
                 std::collections::btree_map::Entry::Vacant(s) => {
@@ -624,11 +632,23 @@ impl Walk<'_> {
             };
             Ok(std::rc::Rc::clone(row))
         };
+        self.visit_rows(g.len(), follow, put)
+    }
+
+    /// Borrow each scored row for its expansion. The provider is scoped to
+    /// this immutable graph. Read the next row only after the first path
+    /// was accepted, so cancellation and malformed rows retain their order.
+    fn visit_rows<'g, Row: AsRef<[(Hop<'g>, f64)]>>(
+        &self,
+        width: usize,
+        mut follow: impl FnMut(NodeId) -> Result<Row, StateError>,
+        mut put: impl FnMut(WalkPath<'g>) -> Result<(), StateError>,
+    ) -> Result<(), StateError> {
         for &start in self.starts {
-            if start >= g.len() {
+            if start >= width {
                 return Err(StateError::Malformed("unknown walk start"));
             }
-            for &(first, a) in follow(start)?.iter() {
+            for &(first, a) in follow(start)?.as_ref() {
                 put(WalkPath {
                     start,
                     first,
@@ -636,7 +656,7 @@ impl Walk<'_> {
                     weight: a,
                 })?;
                 if let Some(rho) = self.second {
-                    for &(second, b) in follow(first.dst())?.iter() {
+                    for &(second, b) in follow(first.dst())?.as_ref() {
                         put(WalkPath {
                             start,
                             first,
