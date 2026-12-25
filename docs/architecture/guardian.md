@@ -55,6 +55,11 @@ untested and keep the corresponding claim open. Classify differences as consiste
 renumbering, a declared semantic effect or unexplained. Any unexplained difference blocks
 acceptance. Technical CI and component approvals cannot substitute for these verdicts.
 
+For consolidation reviews, use the [completion register](completion.md). Report
+which execution routes disappeared, which semantic distinctions remain and
+which violations are open. For a claim of general addressing, require the
+[negative control and its positive counterpart](completion.md#addressing-expressiveness).
+
 ### Resource correctness
 
 An unchanged answer on successful executions can hide a loss of admission.

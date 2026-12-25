@@ -8,6 +8,9 @@ baseline is 14 decisions, 8 mixtures, 5 copy mechanisms, 6 fitting paths and
 10 transitional paths. The [independent recount](#independent-recount-at-the-334-review) records the later reviewed totals. The [earlier recount](recount-322.md) distinguishes
 policies from loop sites.
 
+The [completion register](completion.md) maps all 37 active IDs to Guardian’s
+classification and tracks independent execution boundaries separately.
+
 The [hidden dependency audit](hidden-dependencies.md) follows the 39 entries
 remaining after #340. It records observations separately from retirement credit.
 
