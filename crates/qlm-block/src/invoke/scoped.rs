@@ -47,7 +47,7 @@ mod feedback;
 pub mod language;
 mod node;
 mod observed;
-pub use evidence::invocations;
+pub use evidence::{bounded_invocations, invocations};
 mod opening;
 mod projection;
 mod state;

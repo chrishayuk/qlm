@@ -501,3 +501,58 @@ fn activated_and_inactive_results_are_both_inspectable() {
 
 #[path = "graph_calls/admission.rs"]
 mod admission;
+
+#[test]
+fn delivery_exhaustion_stops_inspection_without_touching_the_session() {
+    use qlm_block::invoke::scoped::bounded_invocations;
+    let (mut session, text) = prepare(&frozen(), 24);
+    for input in ["", OPEN, "D F", "F C"] {
+        if !input.is_empty() {
+            append(&mut session, &text, input);
+        }
+        let expected = receipts(&session);
+        let size = serde_json::to_vec(&expected).unwrap().len() as u64;
+        let mut prefix = expected.clone();
+        let calls = prefix["calls"].take();
+        prefix["calls"] = json!([]);
+        let mut cuts = vec![0, 1];
+        for entry in calls.as_array().unwrap() {
+            let cap = serde_json::to_vec(&prefix).unwrap().len() as u64;
+            cuts.extend([cap - 1, cap]);
+            prefix["calls"].as_array_mut().unwrap().push(entry.clone());
+        }
+        assert_eq!(prefix, expected);
+        cuts.push(size - 1);
+        let inspect = |cap| {
+            let mut trace = Vec::new();
+            let answer = bounded_invocations(&session, cap, &mut |n, h| {
+                trace.push((n, h));
+                Ok(())
+            });
+            (answer, trace)
+        };
+        let (result, trace) = inspect(size);
+        assert_eq!(result.unwrap(), (expected.clone(), size));
+        let mut ordinary = Vec::new();
+        qlm_block::invoke::scoped::invocations(&session, &mut |n, h| {
+            ordinary.push((n, h));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(trace, ordinary);
+        let mut previous = 0;
+        for cap in cuts {
+            let (failure, partial) = inspect(cap);
+            assert!(failure.unwrap_err().contains("exceeds byte limit"));
+            assert!(trace.starts_with(&partial));
+            assert!(partial.len() >= previous);
+            if cap <= 1 {
+                assert!(partial.len() < trace.len());
+            }
+            previous = partial.len();
+        }
+        assert_eq!(inspect(size + 1), inspect(size));
+        assert_eq!(receipts(&session), expected);
+        assert!(session.replay_difference().unwrap().is_none());
+    }
+}

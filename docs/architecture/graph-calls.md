@@ -93,9 +93,13 @@ dependencies at inspection time. It does not imply selection. Inspect the sink e
 Inspection has a separate caller account. `max_reads` limits charged
 lookups and edge visits. `max_scratch` limits logical temporary graph
 values. `max_evidence_bytes` limits the compact UTF-8 serialization of the
-evidence object, excluding the JSON-RPC envelope and the counters. It is
-checked before delivery. The engine builds the object first, so these are
-neither heap nor RSS limits. A refusal returns no partial report and cannot
+evidence object, excluding the JSON-RPC envelope and the counters. The engine
+counts the fixed fields and the empty calls array before traversing calls.
+It then counts each completed call and its separator before visiting the
+next call. Traversal stops at the first exhausted limit. If several limits
+are too small, a byte refusal can precede a later read or scratch refusal.
+The current call can still require more memory than its encoded size.
+These limits do not bound heap allocation or resident memory. A refusal returns no partial report and cannot
 change the session. The evidence cannot authenticate arbitrary external
 writers or stand in for a resumable session image.
 
