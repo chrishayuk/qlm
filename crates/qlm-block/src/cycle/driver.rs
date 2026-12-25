@@ -263,6 +263,8 @@ pub fn run_cycle(
             };
             let mut child = at.clone();
             child.steps.push(StepRecord {
+                application: chains.len(),
+                offer: c.p.offer,
                 step: TemplateStep {
                     kind: c.p.kind,
                     op: c.p.op,
@@ -303,6 +305,7 @@ pub fn run_cycle(
             }
             if verdict == Verdict::Reject || (verdict == Verdict::Continue && last_depth) {
                 let mut record = Rejection {
+                    offers: child.steps.iter().map(|s| s.offer).collect(),
                     template: Template {
                         steps: child.steps.iter().map(|s| s.step.clone()).collect(),
                     },
@@ -595,6 +598,7 @@ fn propose_for(
 fn chain(p: Partial, verdict: Verdict) -> Chain {
     let contents: Vec<Id> = p.steps.iter().map(|s| s.content).collect();
     Chain {
+        offers: p.steps.iter().map(|s| s.offer).collect(),
         template_id: template_id(&contents),
         results: p.steps.iter().map(|s| s.results.clone()).collect(),
         events: p.steps.iter().map(|s| s.event).collect(),

@@ -1588,3 +1588,124 @@ A mutation revision belongs to the current branch of a transaction. Rollback
 can reuse a discarded number. Discard any derived observations from that branch.
 Debug builds compare the borrowed token order with the directed walk, including
 a control that swaps equal-valued token occurrences behind the private handle.
+
+### Invocation identity and retained computation
+
+A program can be offered more than once. The offers can have different
+names, domains, step and store limits, or contracts. The counted binding
+policy can select just one of them. Resolving its proposal to the first
+program with the same content ID could run the other offer instead.
+Exhaustive binding could similarly lose a valid derivation.
+
+The two binding policies now carry the selected offer through application.
+A saved proposal requires the same offer even if the list was reordered.
+The graph records the selected name for an acquired result. The scoring
+hook and numeric read-back require that name and program together.
+The supplied ALU set keeps its existing primitive identity.
+
+| Identity | Scope and consumer |
+| --- | --- |
+| Canonical capability ID | Library, learned templates and program attribution. Existing bytes and normalization are unchanged. |
+| Execution ID | Ordered program frames, constants and callees as actually supplied. A remembered checked call needs this as well as the contract and arguments. |
+| Offer ID | Program and execution IDs, name, domain, work and store allowances and any checked contract. Used for live proposals and configurable numeric search reports. |
+| Checked result evidence | Checked contract, ordered integer arguments and answer. The retained graph node separately carries provenance, revision dependencies, ordered operand occurrences and any derivation level. |
+
+Checked execution validates a plan's entire correspondence with its
+program before consulting remembered results. Even an unused constant
+in a nested call can change frame size and the outcome under a finite
+store limit. A hit charges logical steps and respects caller bounds.
+A graph consumer instead uses an existing held value. It spends no
+new executor steps and checks eligibility, current operands, domain,
+contract evidence and result bounds. It does not reserve the resources
+that a new call would need. A checked call cannot claim a result from
+an unchecked one, even if both would have succeeded.
+
+The working graph is trusted. Use the versioned graph edits. A receipt
+does not authenticate arbitrary replacement of graph records. Existing
+unchecked results still rely on the operand revision contract. Duplicate
+eligible held witnesses that cannot be distinguished remain ambiguous.
+Invalid declarations are refused before proposal scoring. This change
+does not enable memory-reading capabilities.
+
+**Migration.** Rust clients constructing a cycle `Proposal` for another
+transform must set `offer: None`. Obtain invoke proposals from
+`InvokeTransform::propose` and preserve their offer field. Numeric
+derivation reports with configurable capabilities use
+`qlm.quantity.derivations/2`. Compare them within the same report version.
+Fixed ALU-only searches retain v1. Checked invocation writes a new
+`invoke.checked.v1` attribute to working state. Reconstruct that state
+from observations before expecting checked reuse. No persisted library,
+checkpoint, template or contract format changes.
+
+The [offer and retention tests](../../crates/qlm-block/tests/invoke_identity.rs),
+[quantity report tests](../../crates/qlm-block/tests/quantity_graph.rs)
+and [checked call tests](../../crates/qlm-program/tests/contract_exec.rs)
+exercise these distinct consumers. Revalidation and hashing are host work
+outside the executor step count. A future optimization needs immutable
+validated plans and the same refusal and reuse results under changed
+callers. No policy retirement is claimed. Engine owns the remaining
+invocation boundary until shared enumeration preserves each policy's
+support, spending, provenance and historical reuse on both paths.
+
+Each new invocation result records its producing offer in
+`invoke.producer.v1`. A later use can share an eligible value and still
+have a different offer. Preserve `StepRecord.offer` and the ordered
+`Chain.offers` and `Rejection.offers` when consuming traces or migrating
+Rust struct literals. These fields describe uses. Reuse leaves the
+producer intact. Both writers classify primitive provenance through
+the same supplied-operation check. The raw graph writer remains trusted.
+
+A direct application validates the offered body before execution.
+The result limit also applies to fresh outputs that required no ALU
+arithmetic, such as a copied operand. The
+[witness controls](../../crates/qlm-block/tests/cases/invoke_witness.rs)
+cover both boundaries and distinguish two offers of one shared result.
+
+A shared node also cannot identify a scored parent. With two offers of
+addition, three records (2, 3, 7) and a caller policy selecting the
+first derivation of 5, retaining six first-level answers changed the
+winner from 12 to 5. Live scoring used the last occurrence of a shared
+node. Reading the Goal back selected the first. `StepRecord.application`
+now identifies each successful application in cycle order. Keep this
+ordinal when constructing a partial derivation. It is local to one run.
+
+The Goal records only ambiguous operands in `candidate.parents.v1`.
+[Its index](../../crates/qlm-block/src/quantity/graph/uses.rs) uses
+one leading byte and 24 bytes per ambiguous operand before integer
+storage overhead. The read verifies the child, slot and parent against
+the ordered candidate and operand edges. Missing, trailing and malformed
+entries refuse. Retention follows these uses independently. Creating
+an Event per operand exceeded the original node allowance in the ordinary
+reference replay control. This index adds no nodes or edges. Its memory
+and lookup costs remain host work. They are bounded by the read's binary
+operand count. The two invocation attributes participate in committed
+Result reconstruction. The Goal index is derived during replay.
+
+A program contract bounds individual arithmetic operations. A checked
+move can transport and cache 17 under a three-bit arithmetic limit.
+The block also bounds the answer exposed to a consumer and refuses
+17 on that same offer. A result refusal on the last permitted step is
+still a result refusal. Only explicit shared step exhaustion cuts off
+the search. Otherwise a later zero-step reuse can still supply 5.
+
+A nested checked call can exhaust its own `total_steps` while its
+caller still has room. The block now checks both the typed limit
+and the logical steps the caller spent. In the two-step projection
+control a locally capped child stops after one step, two including a
+parent call. The later affordable bindings must still run at the original
+allowance. A tie with the caller's smaller allowance exhausts it.
+
+Supply a fresh Goal to `derive_on_graph` for every read. A populated or
+expired Goal refuses before scoring or writing. Appending another set
+of weighted candidates to the same Goal could otherwise double total
+mass and invalidate operand positions. The last holder's release
+also replaces any parent index with an inactive marker. Earlier releases
+keep the entire read available. Quantity records, committed results
+and history are unaffected by index retirement.
+
+The same ownership check applies to direct invocation writes. Appending
+a second independently normalized set of candidate edges to a numeric
+Goal could double its answer mass. Direct reads without writes still
+work, as does chaining direct calls on a separate Goal. The
+`direct_invocation_cannot_append_another_distribution_to_a_numeric_read`
+control exercises both orders.

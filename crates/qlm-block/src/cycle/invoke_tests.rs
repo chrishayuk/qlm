@@ -4,6 +4,16 @@ use crate::cycle::selection::names;
 use crate::quantity::graph::write_result;
 use qlm_wgraph::{Mode, ModelRef, NodeKind, Predict, Provenance, StateBudgets};
 
+fn equivalent(
+    g: &Graph,
+    t: &CycleTypes,
+    prov: &Provenance,
+    operands: &[NodeId],
+    level: Option<&Value>,
+) -> Result<Option<NodeId>, StepRefusal> {
+    equivalent_where(|_, _| true, g, t, prov, operands, level)
+}
+
 fn graph() -> (Graph, CycleTypes) {
     let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
     g.set_state_budgets(StateBudgets {

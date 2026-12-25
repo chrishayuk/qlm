@@ -16,6 +16,10 @@ pub use qlm_program::template::{Kind, Ref, Template, TemplateStep, Version};
 /// A transform's proposal for the next step of one derivation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Proposal {
+    /// The selected invocation offer, including its domain, contract, name
+    /// and execution limits. Other transforms supply None. The template
+    /// continues to identify the program by `op`.
+    pub offer: Option<Id>,
     pub kind: Kind,
     pub op: Id,
     pub operands: Vec<Ref>,
@@ -352,6 +356,11 @@ impl CycleTypes {
 /// One applied step of a derivation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StepRecord {
+    /// Ordinal of this application in the run's committed chain list.
+    /// Two applications may refer to exactly the same Result node.
+    pub application: usize,
+    /// Requested offer for this use, even if the Result was held already.
+    pub offer: Option<Id>,
     pub step: TemplateStep,
     pub results: Vec<NodeId>,
     /// The within-kind log-probability.
@@ -463,6 +472,8 @@ impl Partial {
 /// A finished or unfinished derivation, as reported.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chain {
+    /// Each step's selected offer. Templates abstract over these uses.
+    pub offers: Vec<Option<Id>>,
     pub template: Template,
     /// [`super::template_id`] of the template.
     pub template_id: Id,
@@ -493,6 +504,8 @@ pub struct Scope {
 /// The compact record every rejection keeps, whether or not its Results are still stored.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rejection {
+    /// Per-step offers, including the rejected step even if its nodes were released.
+    pub offers: Vec<Option<Id>>,
     /// The derivation's template, the rejected step included.
     pub template: Template,
     pub template_id: Id,

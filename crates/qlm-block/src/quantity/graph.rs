@@ -27,6 +27,17 @@
 //! Every write is bounded by the graph's [`StateBudgets`]; nothing here sets them.
 
 use super::{Derivations, QuantityState};
+pub(crate) mod uses;
+
+/// The record count marks a normalized read even when no operand
+/// repeats. Keep this ownership after expiry. Direct invocations
+/// may chain on their own Goals but cannot extend that distribution.
+pub(crate) fn has_numeric_read(g: &Graph, t: &QuantityTypes, goal: NodeId) -> bool {
+    g.attr(goal, t.records).is_some()
+        || g.types
+            .get(uses::PARENTS)
+            .is_some_and(|r| g.attr(goal, r).is_some())
+}
 use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
@@ -367,6 +378,7 @@ pub(crate) fn link_candidates(
         name: g.types.name(t.records).to_string(),
         value: int(records),
     });
+    uses::record(d, nodes, goal, &mut w);
     apply_writes(g, None, &w)?;
     Ok(())
 }

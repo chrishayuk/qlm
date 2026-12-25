@@ -11,7 +11,7 @@
 //!   `total_steps` is one budget shared by the whole computation ([`Work`]): a call may spend at most its
 //!   contract's `total_steps` of what remains. The bit limits bound single operations and one call's store.
 //! - **Results** must be of the declared type ([`ExecError::ResultType`]).
-//! - **Remembered results** ([`Remembered`]) are keyed by contract and arguments, never by program alone.
+//! - **Remembered results** ([`Remembered`]) are keyed by contract, actual execution tree and arguments.
 //!   Only successes are remembered ("exhausted" depends on the caller's limits). One is reused only if (a)
 //!   each bit limit it succeeded under was no larger than the one now in force (a looser limit cannot make a
 //!   deterministic success fail; otherwise the call is run again), and (b) the steps it took, nested calls
@@ -43,10 +43,10 @@ struct Entry {
     store_bits: u64,
 }
 
-/// Successful checked calls, by contract and arguments, at most `capacity` of them (the caller's bound: once
+/// Successful checked calls, by contract, execution tree and arguments, at most `capacity` of them (the caller's bound: once
 /// full, nothing more is remembered and every further call is run), and the count of steps actually executed.
 pub struct Remembered {
-    entries: HashMap<(ContractId, Vec<Value>), Entry>,
+    entries: HashMap<(ContractId, Id, Vec<Value>), Entry>,
     capacity: usize,
     /// Steps actually executed by checked calls made with this memory (the physical cost).
     pub executed: u64,
@@ -135,8 +135,18 @@ fn held(
         }
     }
     let force = in_force(&c.limits, caller, work);
-    let key = (contract, args.to_vec());
-    if let Some(e) = memory.entries.get(&key) {
+    // The canonical contract can cover two distinct physical frames.
+    // Even a difference deep inside a callee can exhaust the store.
+    let key = if memory.capacity == 0 {
+        None
+    } else {
+        Some((
+            contract,
+            crate::capability::execution_id(op).map_err(|_| ExecError::Operation)?,
+            args.to_vec(),
+        ))
+    };
+    if let Some(e) = key.as_ref().and_then(|k| memory.entries.get(k)) {
         let looser = e.result_bits <= force.result_bits
             && e.work_bits <= force.work_bits
             && e.store_bits <= force.store_bits;
@@ -172,7 +182,9 @@ fn held(
     if let Some(output) = results.iter().position(|v| !matches!(v, Value::Int(_))) {
         return Err(ExecError::ResultType { contract, output });
     }
-    if memory.entries.len() < memory.capacity || memory.entries.contains_key(&key) {
+    if let Some(key) =
+        key.filter(|key| memory.entries.len() < memory.capacity || memory.entries.contains_key(key))
+    {
         let entry = Entry {
             results: results.clone(),
             steps: own.used,
@@ -262,10 +274,8 @@ pub fn call_checked_under(
     let caller = (caller.result_bits, caller.work_bits, caller.store_bits);
     let limits = in_force(&c.limits, caller, work);
     let (logical, executed) = (work.used, memory.executed);
-    // the plan was made for this operation; an operation it was not made for is refused, not run
-    let fits =
-        op.is_valid() && op.inputs.len() == c.inputs.len() && op.outputs.len() == c.outputs.len();
-    let run = if fits {
+    // Validate before the first lookup, including a warm remembered result.
+    let run = if plan.matches(op) {
         held(plan, memory, op, args, caller, Seen::Nothing, work)
     } else {
         Err(ExecError::Operation)

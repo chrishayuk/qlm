@@ -207,6 +207,7 @@ impl Transform for EffectTransform<'_> {
             taken += 1;
             let each = scores[i] - (mine.len() as f64).ln();
             out.extend(mine.into_iter().map(|operands| Proposal {
+                offer: None,
                 kind: Kind::Effect,
                 op: cap.id,
                 operands,

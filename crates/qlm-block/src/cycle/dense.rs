@@ -143,6 +143,7 @@ impl Transform for DenseTransform<'_> {
             taken += 1;
             let each = scores[i] - (mine.len() as f64).ln();
             out.extend(mine.into_iter().map(|r| Proposal {
+                offer: None,
                 kind: Kind::Dense,
                 op: self.maps[i].id,
                 operands: vec![r],

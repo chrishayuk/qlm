@@ -96,9 +96,10 @@ pub struct Derivations {
     /// Applications the ALU refused for a caller bound (not counted: invalid ones such as a
     /// zero divisor, which are never derivations).
     pub refused: usize,
-    /// The search that made them: the cycle configuration (strategy and every bound), the operations offered (by entry
-    /// id, in order) and the result bound (`quantity::derive_cycle::DERIVATION_SEMANTICS`). Not the policy (below)
-    /// nor the inputs.
+    /// Identity of the search configuration, ordered operations and result bound.
+    /// Fixed ALU-only searches use v1. Searches with configurable capabilities
+    /// use v2, including each offer's name, domain, contract, frame and limits.
+    /// The policy and inputs remain separate.
     pub search: qlm_program::capability::Id,
     /// The policy that scored them ([`crate::cycle::DerivationPolicy::identity`]).
     pub policy: crate::cycle::PolicyIdentity,

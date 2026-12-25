@@ -29,7 +29,7 @@ pub const COMMITTED: &str = quantity::COMMITTED;
 
 /// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
 /// an intervention's mark and control edge, a committed Result's value, level and operands, and who holds a quantity.
-pub const AUTHORITATIVE_TYPES: [&str; 20] = [
+pub const AUTHORITATIVE_TYPES: [&str; 22] = [
     // Token links are editable through logged transactions.
     crate::occurrence::LINKS[0],
     crate::occurrence::LINKS[1],
@@ -51,13 +51,16 @@ pub const AUTHORITATIVE_TYPES: [&str; 20] = [
     COMMITTED,
     quantity::VALUE,
     quantity::LEVEL,
+    // The producing offer and evidence constrain future uses of a committed result.
+    crate::invoke::PRODUCER,
+    crate::invoke::CHECKED,
     quantity::DERIVED_FROM,
     // who holds a quantity (S3 §1): the relation the text states
     quantity::HOLDER,
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 53] = [
+pub const DERIVED_TYPES: [&str; 54] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -92,6 +95,7 @@ pub const DERIVED_TYPES: [&str; 53] = [
     effect::STATE_OF,
     effect::VERSION_OF,
     crate::invoke::CONSTANT,
+    crate::quantity::graph::uses::PARENTS,
     // the slot memory's Entity identity (crate::cycle::writes::ENTITY_WORD) and its reads (compose::slot_step)
     crate::cycle::ENTITY_WORD,
     crate::compose::slot_step::SLOT_READ,

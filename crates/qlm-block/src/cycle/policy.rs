@@ -18,7 +18,6 @@ use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::ops::Range;
 
 /// Scores derivations. The engine calls it once per level with every item so far and the range of the new level's
@@ -183,7 +182,6 @@ pub(crate) struct HookItems<'a> {
     pub(crate) scores: Vec<f64>,
     /// Each item's node, in item order (records: their own nodes).
     pub(crate) nodes: Vec<NodeId>,
-    pub(crate) item_of: HashMap<NodeId, usize>,
 }
 
 impl<'a> PolicyHook<'a> {
@@ -215,7 +213,6 @@ impl<'a> PolicyHook<'a> {
                 items: Vec::with_capacity(records.len()),
                 scores: Vec::new(),
                 nodes: records.to_vec(),
-                item_of: HashMap::new(),
             }),
         };
         let h = s.inner.get_mut();
@@ -230,7 +227,6 @@ impl<'a> PolicyHook<'a> {
                 used: vec![i],
                 last_sentence: sentence,
             });
-            h.item_of.insert(n, i);
         }
         let all = 0..h.items.len();
         score_new(h, state, all)?;
@@ -250,7 +246,7 @@ impl<'a> PolicyHook<'a> {
             .results
             .first()
             .ok_or(Inconsistency::StepWithoutResult)?;
-        let op = self.transform(&last.step.op)?;
+        let op = self.transform(&last.step.op, g.provenance(node).map(|p| p.op.as_str()))?;
         let mut operands = Vec::with_capacity(last.step.operands.len());
         let (mut used, mut last_sentence) = (Vec::new(), 0);
         for r in &last.step.operands {
@@ -266,10 +262,22 @@ impl<'a> PolicyHook<'a> {
                     Operand::Record(i)
                 }
                 Ref::Step { step, output } => {
-                    let n = (child.steps.get(step))
-                        .and_then(|s| s.results.get(output))
+                    let parent = child
+                        .steps
+                        .get(step)
                         .ok_or(Inconsistency::OperandStepMissing)?;
-                    let &ix = h.item_of.get(n).ok_or(Inconsistency::OperandNotItem(*n))?;
+                    let &n = parent
+                        .results
+                        .get(output)
+                        .ok_or(Inconsistency::OperandStepMissing)?;
+                    // Executed scoring receives every committed child in application
+                    // order. A Result can support more than one of those uses.
+                    let ix = self
+                        .sentences
+                        .len()
+                        .checked_add(parent.application)
+                        .filter(|&i| h.nodes.get(i) == Some(&n))
+                        .ok_or(Inconsistency::OperandNotItem(n))?;
                     used.extend_from_slice(&h.items[ix].used);
                     last_sentence = last_sentence.max(h.items[ix].last_sentence);
                     Operand::Derived(ix)
@@ -291,16 +299,20 @@ impl<'a> PolicyHook<'a> {
     }
 
     /// The transformation an op id names: a supplied operation by its ALU operation, an acquired one by its id.
-    fn transform(&self, id: &qlm_program::capability::Id) -> Result<Transform, PolicyError> {
-        let c = (self.ops.iter())
-            .find(|c| &c.id == id)
-            .ok_or(Inconsistency::OpOutsideRead)?;
+    fn transform(
+        &self,
+        id: &qlm_program::capability::Id,
+        label: Option<&str>,
+    ) -> Result<Transform, PolicyError> {
         let supplied =
             crate::quantity::supplied::set().map_err(|_| Inconsistency::SuppliedLibrary)?;
-        Ok(match supplied.op_of(&id.bytes()) {
-            Some(op) => Transform::Alu(op),
-            None => c.transform(),
-        })
+        let primitive = supplied.op_of(&id.bytes());
+        let c = self
+            .ops
+            .iter()
+            .find(|c| &c.id == id && (primitive.is_some() || label == Some(c.name.as_str())))
+            .ok_or(Inconsistency::OpOutsideRead)?;
+        Ok(primitive.map_or_else(|| c.transform(), Transform::Alu))
     }
 }
 
@@ -337,8 +349,6 @@ impl Scorer for PolicyHook<'_> {
         let start = h.items.len();
         for c in children {
             let (d, n) = self.item(&h, g, &t.quantity, c)?;
-            let ix = h.items.len();
-            h.item_of.insert(n, ix);
             h.items.push(d);
             h.nodes.push(n);
         }

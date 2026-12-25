@@ -364,6 +364,7 @@ impl Transform for DistributionSteps<'_> {
         });
         let mut proposals: Vec<Proposal> = (next.iter())
             .map(|&(_, &id)| Proposal {
+                offer: None,
                 kind: Kind::Dense,
                 op: id,
                 operands: vec![r],

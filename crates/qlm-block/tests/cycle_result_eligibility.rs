@@ -104,6 +104,8 @@ fn scoring_requires_live_step_outputs_and_reports_dependency_cycles() {
     };
     let independent = at.clone();
     at.steps.push(StepRecord {
+        application: 0,
+        offer: None,
         step: TemplateStep {
             kind: Kind::Invoke,
             op,

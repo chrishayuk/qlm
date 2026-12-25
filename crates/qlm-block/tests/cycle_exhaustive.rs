@@ -874,6 +874,7 @@ impl Transform for Refusing {
         Ok(Proposed::free(match at.depth() {
             0 => (0..n)
                 .map(|i| Proposal {
+                    offer: None,
                     kind: Kind::Invoke,
                     op: self.op,
                     operands: vec![Ref::Input(i)],

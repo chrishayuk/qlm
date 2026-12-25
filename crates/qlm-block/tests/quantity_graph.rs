@@ -412,3 +412,102 @@ fn expression_and_commitment_are_independent() {
     assert!(say(&mut g, chosen, &[]).is_err());
     assert_eq!(g.attr(said[2], t.said_value), None);
 }
+
+#[test]
+fn acquired_offer_changes_follow_the_search_and_the_reported_transform() {
+    let lex = lexicon(&fixture());
+    let st = qlm_block::transitional::quantity_state(&toks("7 and 12 ."), &lex, &alu()).unwrap();
+    let mut cfg = config(4, 1);
+    cfg.ops.clear();
+    let cap = add_capability();
+    cfg.capabilities = vec![cap.clone()];
+    let evaluate = |cfg: &_| derive(&st, &mut ByLevel, cfg, &alu()).unwrap();
+    let reference = evaluate(&cfg);
+    let mut altered = cap.clone();
+    altered.name = "renamed".into();
+    for variant in ["store", "work", "name", "domain", "layout"] {
+        let mut c = cap.clone();
+        match variant {
+            "name" => c = altered.clone(),
+            "work" => c.work = 0,
+            "store" => c.store_bits = 1,
+            "domain" => c.domain = Domain::Any,
+            "layout" => c.op.constants.push(Value::int(1)),
+            _ => unreachable!(),
+        }
+        c.check().unwrap();
+        cfg.capabilities = vec![c];
+        let changed = evaluate(&cfg);
+        if matches!(variant, "work" | "store") {
+            assert!(changed.items.len() < reference.items.len());
+        }
+        assert_ne!(reference.search, changed.search, "{variant}");
+    }
+    cfg.capabilities = vec![cap.clone(), altered];
+    let forward = evaluate(&cfg);
+    let names = |d: &qlm_block::Derivations| {
+        d.items
+            .iter()
+            .filter_map(|i| i.op.as_ref().map(Transform::name))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(&forward),
+        ["arithmetic.add", "renamed", "arithmetic.add", "renamed"]
+    );
+    cfg.capabilities.reverse();
+    let reverse = evaluate(&cfg);
+    assert_ne!(forward.search, reverse.search);
+    assert_eq!(
+        names(&reverse),
+        ["renamed", "arithmetic.add", "renamed", "arithmetic.add"]
+    );
+    cfg.capabilities = vec![cap];
+    assert_eq!(reference, evaluate(&cfg));
+}
+
+#[test]
+fn direct_invocation_cannot_append_another_distribution_to_a_numeric_read() {
+    use qlm_block::invoke::{invoke_step, operands, BindTable, Bindings, InvokeConfig};
+    let st =
+        qlm_block::transitional::quantity_state(&toks("7 and 12 ."), &lexicon(&fixture()), &alu())
+            .unwrap();
+    let mut g = graph();
+    let t = QuantityTypes::intern(&mut g);
+    let recs = write_records(&st, &mut g, &t).unwrap();
+    let ops = operands(&g, &t, &|_| vec![]).unwrap();
+    let q = goal(&mut g);
+    let mut cfg = config(4, 1);
+    cfg.ops.clear();
+    cfg.capabilities = vec![add_capability()];
+    let (d, _) = derive_on_graph(&st, &mut ByLevel, &cfg, &alu(), &mut g, &t, &recs, q).unwrap();
+    let invoke = |g: &mut Graph, node, write| {
+        let call = InvokeConfig {
+            top_caps: 1,
+            max_operands: 16,
+            max_bindings: 256,
+            bindings: Bindings::Distinct,
+            require: None,
+            write,
+        };
+        invoke_step(
+            g,
+            &t,
+            node,
+            &cfg.capabilities,
+            &[0.],
+            &BindTable::new(0.5).unwrap(),
+            &ops,
+            &call,
+            &alu(),
+        )
+    };
+    let before = (g.len(), g.edges(q, t.candidate).len());
+    assert_eq!(invoke(&mut g, q, false).unwrap().len(), 2);
+    assert!(invoke(&mut g, q, true).is_err());
+    assert_eq!((g.len(), g.edges(q, t.candidate).len()), before);
+    assert_eq!(answer_values(&g, q, &t), d.values());
+    let direct = goal(&mut g);
+    assert_eq!(invoke(&mut g, direct, true).unwrap().len(), 2);
+    assert!(derive_on_graph(&st, &mut ByLevel, &cfg, &alu(), &mut g, &t, &recs, direct).is_err());
+}

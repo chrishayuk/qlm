@@ -2,7 +2,7 @@
 //! implementation behind [`super::invoke_step`] and the cycle's invoke transform (`crate::cycle::InvokeTransform`).
 
 use super::bind::BindTable;
-use super::step::{Bindings, Invocable, Operand, StepCandidate};
+use super::step::{Bindings, CheckedOffer, Operand, StepCandidate};
 use crate::cycle::selection::{normalise_log, normalise_with_prior};
 use crate::cycle::LimitError;
 use qlm_alu::{Alu, Value};
@@ -95,7 +95,7 @@ pub(crate) struct Found {
 /// (−∞ masks it). The caller has checked the address, the operands and the capabilities. Every execution is
 /// charged against `e.allowance`; when it runs out, enumeration stops and the result says so.
 pub(crate) fn candidates(
-    caps: &[Invocable],
+    caps: &[CheckedOffer<'_>],
     address: &[f64],
     bind: &BindTable,
     ops: &[Operand],
@@ -112,7 +112,7 @@ pub(crate) fn candidates(
     let mut taken = 0;
     // a capability is eligible when its arity is met and the caller did not mask it (-inf, a declared exclusion)
     let eligible = |c: usize| {
-        let k = caps[c].arity();
+        let k = caps[c].capability().arity();
         let enough = match e.bindings {
             Bindings::Distinct => k <= ops.len(),
             Bindings::WithRepetition => !ops.is_empty(),
@@ -125,7 +125,7 @@ pub(crate) fn candidates(
             unexamined = order[pos..].iter().filter(|&&c| eligible(c)).count();
             break;
         }
-        let k = caps[c].arity();
+        let k = caps[c].capability().arity();
         if !eligible(c) {
             continue;
         }
@@ -140,9 +140,10 @@ pub(crate) fn candidates(
             }
             let args: Vec<Value> = p.iter().map(|&i| values[i].clone()).collect();
             let left = e.allowance - work;
-            let (v, bound, used) = caps[c].apply_within(&args, alu, left);
+            let cap = caps[c].capability();
+            let (v, bound, used) = cap.as_value(cap.apply_outcome(&args, alu, left), left);
             work += used.min(left);
-            if bound && left < caps[c].work {
+            if bound && left < cap.work {
                 spent = true;
                 break;
             }
