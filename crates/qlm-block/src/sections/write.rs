@@ -33,6 +33,9 @@ pub fn write(
     by: EntryPoint,
     created: &str,
 ) -> Result<String> {
+    if sections.graph_calls.is_some() {
+        return bad("graph calls require the source-bound composition writer");
+    }
     if sections.occurrences.is_some() || sections.clauses.is_some() || sections.selected.is_some() {
         return bad(NATIVE_ONLY);
     }
@@ -96,6 +99,9 @@ pub(super) fn replacement(
     provenance: &BTreeMap<String, Value>,
     label: Option<&str>,
 ) -> Result<Assembled> {
+    if sections.graph_calls.is_some() {
+        return bad("graph calls require the source-bound composition writer");
+    }
     if sections.occurrences.is_some() || sections.clauses.is_some() || sections.selected.is_some() {
         return bad(NATIVE_ONLY);
     }
@@ -103,6 +109,9 @@ pub(super) fn replacement(
         return bad("no sections to replace");
     }
     let mut merged = Sections::from_checkpoint(parent)?;
+    if merged.graph_calls.is_some() {
+        return bad("cannot replace an input of a bound graph composition");
+    }
     if merged.occurrences.is_some() || merged.clauses.is_some() || merged.selected.is_some() {
         return bad(NATIVE_ONLY);
     }

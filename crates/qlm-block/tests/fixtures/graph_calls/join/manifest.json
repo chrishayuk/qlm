@@ -1,0 +1,2078 @@
+{
+  "arrays": {
+    "bb": {
+      "dtype": "<f8",
+      "file": "arrays/bb.npy",
+      "sha256": "f6de3c44d9a68b92f177301b329900aa282b977016e2b09ddb298e62d86c6f8c",
+      "shape": [
+        4
+      ]
+    },
+    "ein": {
+      "dtype": "<f8",
+      "file": "arrays/ein.npy",
+      "sha256": "d922cd69b058d3eef461d3d0326c9a3898b6a3112aff3e628c50fa8da0054f4d",
+      "shape": [
+        14,
+        1
+      ]
+    },
+    "eq1": {
+      "dtype": "<f8",
+      "file": "arrays/eq1.npy",
+      "sha256": "d922cd69b058d3eef461d3d0326c9a3898b6a3112aff3e628c50fa8da0054f4d",
+      "shape": [
+        14,
+        1
+      ]
+    },
+    "m": {
+      "dtype": "<f8",
+      "file": "arrays/m.npy",
+      "sha256": "2cabcb9773848419128d4465abee37919bc98536ae2a4bf90135f88a885cc8a1",
+      "shape": [
+        1,
+        1
+      ]
+    },
+    "w": {
+      "dtype": "<f8",
+      "file": "arrays/w.npy",
+      "sha256": "9f81d471d4decfb1c23283680e502c703c67335766c712b66f4c70cc8f1b9a6b",
+      "shape": [
+        2,
+        13
+      ]
+    }
+  },
+  "checkpoint_id": "56faef62dd9c70557f94d6638030414a4fc71283af6a2df86f7da748b5a53a48",
+  "config": {
+    "arm": "F0",
+    "attention": {
+      "k": 1,
+      "selection": "positive_top_k",
+      "self": false,
+      "start": false,
+      "temp": null,
+      "weighting": "damped",
+      "window": null
+    },
+    "bands": [
+      1,
+      3,
+      7
+    ],
+    "capabilities": {
+      "capabilities": {
+        "006286976fc0291123816a43c63ab6f6f6f8422459bfb1d38ddb8a5babf2a1e2": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              0,
+              2,
+              1,
+              [
+                2,
+                0,
+                1
+              ]
+            ],
+            [
+              "SUB",
+              2,
+              2,
+              1,
+              2,
+              1,
+              [
+                2,
+                1,
+                1
+              ]
+            ]
+          ]
+        },
+        "02ed160807def1bcb696f4428bac81097bfc52416ddea0d05b0572929116c843": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 2
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "read_only",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              1,
+              1,
+              0,
+              0,
+              0,
+              [
+                1,
+                1,
+                1
+              ]
+            ]
+          ]
+        },
+        "03ec8e1a6263908923fb62777d58c829c7366a348b7ac2bb168cbbdb8d42f538": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 5
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1,
+              2
+            ],
+            "memory": "none",
+            "output": 3,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              3,
+              3,
+              0,
+              3,
+              1,
+              [
+                1,
+                2,
+                1
+              ]
+            ],
+            [
+              "ADD",
+              3,
+              2,
+              4,
+              0,
+              0,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "1b5636bf48461a0a260d6680fcd58139e491bbcc2cf843dfd02e7a4ef3020d3b": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 4
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "SUB",
+              2,
+              4,
+              2,
+              0,
+              3,
+              [
+                2,
+                2,
+                1
+              ]
+            ],
+            [
+              "ADD",
+              3,
+              1,
+              3,
+              0,
+              3,
+              [
+                0,
+                2,
+                1
+              ]
+            ]
+          ]
+        },
+        "267e8e1f5755947e98d459789be7b38edc7334319d859ad1d837b49068e48a41": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 5
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1,
+              2
+            ],
+            "memory": "none",
+            "output": 3,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              3,
+              3,
+              1,
+              3,
+              2,
+              [
+                1,
+                2,
+                null
+              ]
+            ],
+            [
+              "ADD",
+              1,
+              4,
+              5,
+              3,
+              0,
+              [
+                0,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 4
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              3,
+              1,
+              3,
+              0,
+              3,
+              [
+                2,
+                1,
+                1
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              4,
+              0,
+              3,
+              [
+                null,
+                2,
+                0
+              ]
+            ]
+          ]
+        },
+        "2efee529adc44cc734b2f8bf7132e82d89d3b23174824706ccc3cdf6458f4775": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 4
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1,
+              2
+            ],
+            "memory": "none",
+            "output": 3,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              0,
+              3,
+              0,
+              0,
+              2,
+              [
+                1,
+                1,
+                2
+              ]
+            ],
+            [
+              "SUB",
+              3,
+              4,
+              3,
+              0,
+              1,
+              [
+                0,
+                2,
+                0
+              ]
+            ]
+          ]
+        },
+        "3c724a92725d01ffd8da92534830d73fa6cfb50316a980609ff41b9d13db5399": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "read_only",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "LOAD",
+              2,
+              0,
+              0,
+              0,
+              0,
+              [
+                1,
+                1,
+                1
+              ]
+            ]
+          ]
+        },
+        "3e06a9f07fc2ec258ef649a21de8d44ea8197c2b8221e4bb42ffca94bcf681fb": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 2
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "none",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              1,
+              1,
+              2,
+              1,
+              0,
+              [
+                0,
+                0,
+                1
+              ]
+            ]
+          ]
+        },
+        "404740f911bbcc977c6a3472399edd7838ae0e3d69f5352c40b2b13c65469cad": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "none",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              1,
+              1,
+              0,
+              1,
+              2,
+              [
+                null,
+                2,
+                1
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              3,
+              0,
+              2,
+              [
+                null,
+                2,
+                0
+              ]
+            ]
+          ]
+        },
+        "4350cd39d448ae3671dbe6b42b054b5569eed3839f0bfab775df193825a21a85": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              2,
+              0,
+              1,
+              [
+                1,
+                2,
+                2
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              3,
+              3,
+              3,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "44781c6cb1ae79efd5cf74b33795b9df81984c246183e5b360d66ab00b978654": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 5
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1,
+              2,
+              3
+            ],
+            "memory": "read_only",
+            "output": 4,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              4,
+              4,
+              1,
+              0,
+              2,
+              [
+                1,
+                2,
+                1
+              ]
+            ],
+            [
+              "LOAD",
+              4,
+              2,
+              2,
+              0,
+              0,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "4caf7ffbcbfca3bcd45b1a8ca39731d9c562fd4d4065ac8393b5edc2936a8dfe": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 5
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1,
+              2
+            ],
+            "memory": "none",
+            "output": 3,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              3,
+              3,
+              1,
+              3,
+              2,
+              [
+                1,
+                2,
+                1
+              ]
+            ],
+            [
+              "SUB",
+              1,
+              2,
+              3,
+              0,
+              4,
+              [
+                null,
+                0,
+                2
+              ]
+            ]
+          ]
+        },
+        "576d44aa6704bdd520bd192a7e2e68116dc752d5b8246645e78dea4f2b93e785": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              2,
+              0,
+              1,
+              [
+                2,
+                2,
+                1
+              ]
+            ],
+            [
+              "SUB",
+              2,
+              0,
+              1,
+              0,
+              0,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "79de5d5a2e3bbf332d59ab5dfca3fe0c080ddcecf15fc5dce7b2b1e0c7cc950e": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "none",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              1,
+              1,
+              3,
+              0,
+              2,
+              [
+                1,
+                1,
+                2
+              ]
+            ],
+            [
+              "SUB",
+              1,
+              2,
+              1,
+              1,
+              0,
+              [
+                0,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "7c28f2f5e4255487a2a58bff72d189475808618688d3935268fd0e6270ee3ac6": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              0,
+              2,
+              1,
+              [
+                1,
+                2,
+                2
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              3,
+              2,
+              1,
+              [
+                1,
+                2,
+                null
+              ]
+            ]
+          ]
+        },
+        "7cc7e2ce4dfe938bb87295082772603bb01f36dc41aa4ff4de7d6f724b560089": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              0,
+              2,
+              1,
+              [
+                1,
+                2,
+                1
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              1,
+              0,
+              0,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "7def59da75b20960f6e7a645685a8c57ab8d0bed48b817d9691a3f7a100df6d9": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 4
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              0,
+              2,
+              1,
+              [
+                2,
+                2,
+                1
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              1,
+              3,
+              0,
+              0,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "8335ee1017af3cd926a20b89fcd813feb56dce47b090cb50e700ed53f0b9c416": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 4
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "SUB",
+              2,
+              0,
+              1,
+              2,
+              3,
+              [
+                1,
+                2,
+                2
+              ]
+            ],
+            [
+              "ADD",
+              1,
+              2,
+              0,
+              0,
+              0,
+              [
+                0,
+                0,
+                0
+              ]
+            ]
+          ]
+        },
+        "836e8138bbb2009f23e41a22324b659b6fb530b9a4da29c592cd65eb4d9bd3e1": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "SUB",
+              2,
+              0,
+              1,
+              0,
+              0,
+              [
+                1,
+                1,
+                1
+              ]
+            ]
+          ]
+        },
+        "9c868355b1e6b74e34bd3b6d4f58f6e75cc73fe6aeba016acd5b8d8ed564fe17": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 2
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "none",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "SUB",
+              1,
+              0,
+              2,
+              2,
+              2,
+              [
+                1,
+                1,
+                1
+              ]
+            ]
+          ]
+        },
+        "a291af2f3dba619be6f145231883bacc3459c446c5593beddce993c3bc09381d": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 2
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "none",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              1,
+              1,
+              1,
+              1,
+              0,
+              [
+                2,
+                1,
+                null
+              ]
+            ],
+            [
+              "ADD",
+              1,
+              1,
+              2,
+              2,
+              2,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "a6b2e772403272fced6ccdace7b0c1932b2e9f1971d04dffa8d63a43def6f9ce": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              0,
+              2,
+              1,
+              [
+                1,
+                1,
+                2
+              ]
+            ],
+            [
+              "SUB",
+              2,
+              3,
+              2,
+              3,
+              3,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "a86a3dafa19b0b5f52a04457a5ec14744c4be38be2b8a95752009cf3328d1b55": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              2,
+              0,
+              1,
+              [
+                1,
+                3,
+                2
+              ]
+            ],
+            [
+              "SUB",
+              2,
+              2,
+              3,
+              2,
+              3,
+              [
+                3,
+                3,
+                1
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              0,
+              2,
+              3,
+              [
+                null,
+                3,
+                1
+              ]
+            ]
+          ]
+        },
+        "ad40ffd1562df56f8f411f8a80d613d38331206a632b1ff9613263b4a6576749": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              2,
+              0,
+              1,
+              [
+                1,
+                1,
+                2
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              3,
+              3,
+              3,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "aec86a21694e492c3d677a7f83cc069cce1b0ee6108d2bde0172948052c159ae": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              0,
+              1,
+              0,
+              0,
+              [
+                1,
+                1,
+                1
+              ]
+            ]
+          ]
+        },
+        "b29ab228d2184d66f9ef3130a76e273c73c8ee95853e78463b00db2ab0d70b3f": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 2
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "none",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              1,
+              0,
+              0,
+              0,
+              0,
+              [
+                1,
+                1,
+                1
+              ]
+            ]
+          ]
+        },
+        "b5799851a79485671bcbf9f2e0f12bb4a34b246dce1196d51ecc54cbe4cd60c5": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 2
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "none",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "SUB",
+              1,
+              2,
+              1,
+              1,
+              0,
+              [
+                1,
+                0,
+                1
+              ]
+            ]
+          ]
+        },
+        "d2a4b9c8adc8985cc8094707566168b16bcaba16725ad86c02c131d364fe3a52": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 2
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "none",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              1,
+              1,
+              0,
+              0,
+              2,
+              [
+                2,
+                2,
+                1
+              ]
+            ],
+            [
+              "SUB",
+              0,
+              0,
+              2,
+              2,
+              2,
+              [
+                0,
+                0,
+                0
+              ]
+            ]
+          ]
+        },
+        "d51a4a9b7f8d4c4f1758b9e6ab8e69556eefded5a532c7e3888aa0150d974037": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              2,
+              0,
+              1,
+              [
+                1,
+                2,
+                1
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              3,
+              3,
+              3,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "d6e338ec640af24b15b54b9ba5348bc81bef6084ccf5967723e822d664fbeb8c": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              0
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "read_only",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              1,
+              2,
+              0,
+              2,
+              [
+                null,
+                2,
+                1
+              ]
+            ],
+            [
+              "LOAD",
+              1,
+              2,
+              2,
+              1,
+              3,
+              [
+                null,
+                2,
+                0
+              ]
+            ]
+          ]
+        },
+        "d72d428ebfb9d369b6a03bf7dc7d6b4d21fc8fa012e3523f8efc8d2f834aa10e": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 4
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1,
+              2
+            ],
+            "memory": "none",
+            "output": 3,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              3,
+              0,
+              1,
+              3,
+              2,
+              [
+                2,
+                1,
+                1
+              ]
+            ],
+            [
+              "SUB",
+              3,
+              3,
+              2,
+              3,
+              2,
+              [
+                2,
+                1,
+                1
+              ]
+            ]
+          ]
+        },
+        "def23853ac185266d859720c2a5dedcd757545d223c6e2326213696cffa2ca92": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "read_only",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "LOAD",
+              2,
+              0,
+              0,
+              2,
+              0,
+              [
+                1,
+                2,
+                1
+              ]
+            ],
+            [
+              "LOAD",
+              2,
+              2,
+              2,
+              0,
+              0,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        },
+        "e9cefbd0934cb1b536b389913053d8e2867f1c70e5ac4c0f9a5c713667321cbd": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 4
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              3,
+              3,
+              4,
+              0,
+              3,
+              [
+                2,
+                1,
+                1
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              1,
+              2,
+              3,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ]
+        },
+        "eb3da4404b6b83d2ede8a004ce77ef8b6039363eade20a90f87241989312aafc": {
+          "dependencies": [
+            "d72d428ebfb9d369b6a03bf7dc7d6b4d21fc8fa012e3523f8efc8d2f834aa10e"
+          ],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 4
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              3,
+              3,
+              4,
+              0,
+              4,
+              [
+                null,
+                2,
+                1
+              ]
+            ],
+            [
+              "L0",
+              2,
+              [
+                2,
+                1,
+                3
+              ],
+              null,
+              0,
+              3,
+              [
+                null,
+                2,
+                0
+              ]
+            ]
+          ]
+        },
+        "ec265d2add19a16b7e4ea7f105dc3653f5a4d78513fb8aabf7f91c63a0db0dd0": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "SUB",
+              2,
+              0,
+              2,
+              2,
+              1,
+              [
+                1,
+                1,
+                0
+              ]
+            ]
+          ]
+        },
+        "f1e90d9e80e3f5d391ca78eafd7202e9e678adbf841630a6e5ff696849e3565a": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0
+            ],
+            "memory": "read_only",
+            "output": 1,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "SUB",
+              0,
+              0,
+              3,
+              1,
+              0,
+              [
+                1,
+                1,
+                2
+              ]
+            ],
+            [
+              "LOAD",
+              1,
+              0,
+              0,
+              1,
+              2,
+              [
+                null,
+                0,
+                2
+              ]
+            ]
+          ]
+        },
+        "f4e358e43651b4058b717e393f6d3bd979ee05192a1e2230a4cc02474e36994c": {
+          "dependencies": [],
+          "frame": {
+            "constants": [],
+            "data": 4
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "read_only",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              0,
+              3,
+              0,
+              0,
+              [
+                1,
+                1,
+                1
+              ]
+            ],
+            [
+              "LOAD",
+              0,
+              2,
+              2,
+              2,
+              0,
+              [
+                0,
+                2,
+                0
+              ]
+            ]
+          ]
+        },
+        "f8b31f5da5460b6332af55ee2b1d024b627daeafc654d66caf4f194129aa27ae": {
+          "dependencies": [],
+          "frame": {
+            "constants": [
+              1
+            ],
+            "data": 3
+          },
+          "interface": {
+            "inputs": [
+              0,
+              1
+            ],
+            "memory": "none",
+            "output": 2,
+            "steps": {
+              "base": 6,
+              "max": 16384,
+              "per_unit": 4
+            }
+          },
+          "nodes": [
+            [
+              "ADD",
+              2,
+              2,
+              2,
+              0,
+              1,
+              [
+                2,
+                1,
+                2
+              ]
+            ],
+            [
+              "ADD",
+              2,
+              2,
+              3,
+              3,
+              3,
+              [
+                2,
+                2,
+                2
+              ]
+            ]
+          ]
+        }
+      },
+      "version": 1
+    },
+    "d": 1,
+    "dq": 0,
+    "graph_calls": {
+      "input": "observed-word-pairs-and-one-output/1",
+      "ordinal": {
+        "absent": "stop",
+        "delivery": "on_change",
+        "field": 1,
+        "opening": {
+          "query_after": 1,
+          "token": 9,
+          "trigger_after": 2
+        },
+        "scope": "current",
+        "stream": "key_value",
+        "value": 2
+      },
+      "text": "document/1",
+      "version": 1,
+      "views": [
+        "index",
+        "link",
+        "link",
+        "payload",
+        "payload",
+        "value"
+      ],
+      "vocabulary": "c2eef74904d794aad02b70c34eed46ea8165bfc5636e5ebf9655510ef3568c9b",
+      "wiring": {
+        "calls": [
+          {
+            "kind": "invoke",
+            "op": "f4e358e43651b4058b717e393f6d3bd979ee05192a1e2230a4cc02474e36994c",
+            "operands": [
+              {
+                "input": 0
+              },
+              {
+                "constant": 0
+              }
+            ]
+          },
+          {
+            "kind": "invoke",
+            "op": "3c724a92725d01ffd8da92534830d73fa6cfb50316a980609ff41b9d13db5399",
+            "operands": [
+              {
+                "output": 0,
+                "step": 0
+              },
+              {
+                "constant": 0
+              }
+            ]
+          },
+          {
+            "kind": "invoke",
+            "op": "3c724a92725d01ffd8da92534830d73fa6cfb50316a980609ff41b9d13db5399",
+            "operands": [
+              {
+                "output": 0,
+                "step": 1
+              },
+              {
+                "constant": 0
+              }
+            ]
+          },
+          {
+            "kind": "invoke",
+            "op": "3c724a92725d01ffd8da92534830d73fa6cfb50316a980609ff41b9d13db5399",
+            "operands": [
+              {
+                "output": 0,
+                "step": 2
+              },
+              {
+                "constant": 0
+              }
+            ]
+          },
+          {
+            "kind": "invoke",
+            "op": "3c724a92725d01ffd8da92534830d73fa6cfb50316a980609ff41b9d13db5399",
+            "operands": [
+              {
+                "output": 0,
+                "step": 1
+              },
+              {
+                "constant": 0
+              }
+            ]
+          },
+          {
+            "kind": "invoke",
+            "op": "aec86a21694e492c3d677a7f83cc069cce1b0ee6108d2bde0172948052c159ae",
+            "operands": [
+              {
+                "output": 0,
+                "step": 4
+              },
+              {
+                "output": 0,
+                "step": 3
+              }
+            ]
+          }
+        ],
+        "constants": [
+          0,
+          10,
+          1
+        ],
+        "gain_per_mille": 500,
+        "layout": {
+          "limit": 24,
+          "start": 10
+        },
+        "output": 5,
+        "policy": {
+          "domain": "integer-and-node/1",
+          "result_bits": 4096,
+          "trace_bits": 65536,
+          "work_bits": 8192
+        },
+        "store_bits": 65536,
+        "work": 8
+      }
+    },
+    "memory_semantics": 2,
+    "policies": {
+      "commit": null,
+      "identity": null,
+      "retention": null,
+      "reweight": null,
+      "search": null,
+      "versions": null,
+      "wake": null
+    },
+    "requires": [
+      "capabilities/1",
+      "graph-calls/1"
+    ],
+    "soft": 1,
+    "top": 1,
+    "use_att": false,
+    "use_memory": false
+  },
+  "created": "2026-12-25T12:25:00Z",
+  "data": {},
+  "format": "qlm-fblock-checkpoint",
+  "format_version": 1,
+  "provenance": {
+    "engine_revision": "d115e13592f2c6628db469087d8933674b4027b8+3baed505c92cd9aafda79eaeee4178ffc3c1fa3e021d07982e5f249eb1836d96",
+    "entry_point": "graph composition/1",
+    "model": {
+      "sources": [
+        {
+          "path": "44bf6e83bbffc88631d2b504ef1ba123c915a6b4761f23513868bf45c67d4e2e/manifest.json",
+          "sha256": "fb9e92af1c2b2740b8ab86353875ab6e048dba197cb412cac8d6e4c305916f51"
+        }
+      ],
+      "writer": "graph composition/1"
+    },
+    "sections": {
+      "capabilities": {
+        "engine_revision": "d115e13592f2c6628db469087d8933674b4027b8+3baed505c92cd9aafda79eaeee4178ffc3c1fa3e021d07982e5f249eb1836d96",
+        "sources": [
+          {
+            "path": "44bf6e83bbffc88631d2b504ef1ba123c915a6b4761f23513868bf45c67d4e2e/manifest.json",
+            "sha256": "fb9e92af1c2b2740b8ab86353875ab6e048dba197cb412cac8d6e4c305916f51"
+          }
+        ],
+        "writer": "graph composition/1"
+      },
+      "graph_calls": {
+        "engine_revision": "d115e13592f2c6628db469087d8933674b4027b8+3baed505c92cd9aafda79eaeee4178ffc3c1fa3e021d07982e5f249eb1836d96",
+        "sources": [
+          {
+            "path": "44bf6e83bbffc88631d2b504ef1ba123c915a6b4761f23513868bf45c67d4e2e/manifest.json",
+            "sha256": "fb9e92af1c2b2740b8ab86353875ab6e048dba197cb412cac8d6e4c305916f51"
+          }
+        ],
+        "writer": "graph composition/1"
+      }
+    },
+    "sections_base": "44bf6e83bbffc88631d2b504ef1ba123c915a6b4761f23513868bf45c67d4e2e"
+  },
+  "vocab": {
+    "file": "vocab.txt",
+    "sha256": "3b95cf0bff61f66882fe85b7f2841db62b54a954e7d2d5138cfb0d6df31aca9b",
+    "size": 12
+  }
+}

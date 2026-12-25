@@ -68,6 +68,9 @@ impl TextLayer {
         vocab: Vec<String>,
         sections: &crate::sections::Sections,
     ) -> Result<Self, String> {
+        if sections.graph_calls.is_some() {
+            return Self::closed_named(vocab, Self::DOCUMENT_1);
+        }
         match &sections.occurrences {
             Some(read) => {
                 if let Some(spell) = &sections.spell {

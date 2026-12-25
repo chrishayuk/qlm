@@ -31,3 +31,5 @@ pub use step::{
     invoke_step, operands, state_features, state_features_of, Applied, Bindings, Classified,
     Invocable, InvokeConfig, Operand, StepCandidate,
 };
+
+pub mod scoped;

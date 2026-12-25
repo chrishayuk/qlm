@@ -381,6 +381,19 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         .into();
         r["acquired_execution"] = s.acquired_execution.into();
         r["execution_contracts"] = s.contracts.clone().into();
+        if self.pending_relations().is_some() {
+            // These bounds describe execution. They do not confer evidence of
+            // acquisition or a checked capability execution contract.
+            let calls = self
+                .order
+                .iter()
+                .filter_map(|s| match &s.op {
+                    super::steps::StepOperator::Invocation(op) => Some(op.declaration()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            r["graph_calls"] = serde_json::json!({"contract":"graph-calls/1","uses":calls});
+        }
         if self.epoch() > super::reconstruct::Epoch::default() {
             r[RECORD_EPOCH] = self.epoch().0.into();
         }
@@ -559,6 +572,15 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// True inside a spelled word.
     pub fn spelling(&self) -> bool {
         self.spelling.is_some()
+    }
+    pub(crate) fn pending_relations(&self) -> Option<(usize, &[String])> {
+        let super::steps::StepOperator::Invocation(first) = &self.order.first()?.op else {
+            return None;
+        };
+        Some((self.max_tokens - self.pushed, first.frames()))
+    }
+    pub(crate) fn invocation_order(&self) -> &[PlacedStep] {
+        &self.order
     }
     /// Ids pushed so far.
     pub fn pushed(&self) -> usize {

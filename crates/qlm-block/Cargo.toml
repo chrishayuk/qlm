@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+qlm-store = { path = "../qlm-store" }
+qlm-step = { path = "../qlm-step" }
 qlm-format.workspace = true
 qlm-alu.workspace = true
 qlm-wgraph.workspace = true

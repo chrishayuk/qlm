@@ -20,6 +20,11 @@ const EDGES_PER_DERIVATION_LEVEL: usize = 1;
 const NUMERIC_VALUES_PER_TOKEN: usize = 5;
 
 impl Composition {
+    /// Total document limit declared by graph-calls/1, before a caller's tighter cap.
+    pub fn graph_call_limit(&self) -> Option<usize> {
+        self.graph_calls.as_ref().map(|graph| graph.limit)
+    }
+
     /// A document over `model` (its story session under `policy`), at most `max_tokens` ids.
     /// A numeric read requires a scorer declared by the composition.
     pub fn session<M: Deref<Target = Model> + Clone>(
@@ -65,6 +70,20 @@ impl Composition {
         max_tokens: usize,
         read_policy: Option<Box<dyn ReadPolicy>>,
     ) -> Result<ComposedSession<M>, NumericConfigError> {
+        let max_tokens = if let Some(graph) = &self.graph_calls {
+            if graph.declaration.origin() != Some(model.id.as_str())
+                || self.checkpoint.as_deref() != Some(model.id.as_str())
+                || model.id.is_empty()
+                || model.derivation.is_some()
+            {
+                return Err("graph calls require the declared model checkpoint"
+                    .to_string()
+                    .into());
+            }
+            max_tokens.min(graph.limit)
+        } else {
+            max_tokens
+        };
         if model.v1() != self.v1 {
             return Err(format!(
                 "the composition covers {} ids, the model {}",
@@ -83,6 +102,24 @@ impl Composition {
         }
         let end = self.config.end;
         let (stages, complete) = self.order();
+        let (stages, complete) = {
+            let (mut stages, mut complete) = (stages, complete);
+            for placed in stages.iter_mut().chain(&mut complete) {
+                match (&mut placed.op, self.graph_calls.is_some()) {
+                    (StepOperator::Invocation(op), true) => {
+                        std::sync::Arc::make_mut(op).bind_limit(max_tokens)
+                    }
+                    (StepOperator::Invocation(_), false) | (_, true) => {
+                        return Err("detached graph invocation".to_string().into())
+                    }
+                    (StepOperator::Other(op), false) if op.needs_declaration() => {
+                        return Err("detached graph invocation".to_string().into())
+                    }
+                    _ => {}
+                }
+            }
+            (stages, complete)
+        };
         let spell = self.spell_step.clone();
         let own_policy = (!self.top.is_empty()).then_some(read_policy.is_none());
         let mut read_policy = read_policy;

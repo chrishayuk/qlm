@@ -28,6 +28,9 @@ impl Composition {
     /// boost, more than one mask term), the slot stage without its decision rules, or the spell stage
     /// without its section. A composition without the open vocabulary has no unknown token.
     pub fn from_sections(s: Sections, vocab: &[String]) -> Result<Composition, String> {
+        if s.graph_calls.is_some() {
+            s.check().map_err(|e| e.to_string())?;
+        }
         if s.occurrences.is_some() || s.clauses.is_some() || s.selected.is_some() {
             s.check().map_err(|e| e.to_string())?;
             let expected = s.rows_for(vocab).map_err(|e| e.to_string())?;
@@ -67,7 +70,9 @@ impl Composition {
             steps,
             ..
         } = s;
-        if composition.is_empty() {
+        let graph_calls = s.graph_calls;
+        let declared = graph_calls.is_some();
+        if composition.is_empty() && !declared {
             return Err("the checkpoint has no composition section".into());
         }
         let mut stages: Vec<StageConfig> = Vec::new();
@@ -289,7 +294,16 @@ impl Composition {
             spell: cfg_spell,
             top,
         };
+        let graph_calls = graph_calls
+            .map(|body| {
+                let (graph, order) =
+                    crate::invoke::scoped::language::bind(&body, vocab, capabilities.as_ref())?;
+                data.order = order;
+                Ok::<_, String>(graph)
+            })
+            .transpose()?;
         let mut c = Composition::new_with(config, data, v1, capabilities.map(Arc::new))?;
+        c.graph_calls = graph_calls;
         c.lexicon = lexicon;
         match execution_contracts {
             Some(x) => c.with_execution_contracts(x),
@@ -388,6 +402,10 @@ impl Composition {
             StageConfig::Slots(_) => CompositionStage::Slots,
         };
         let mut here = crate::sections::StepPlace::Base;
+        if let Some(graph) = &self.graph_calls {
+            graph.check_vocabulary(vocab)?;
+            s.graph_calls = Some(graph.declaration.clone());
+        }
         for e in &d.order {
             use crate::sections::{StepPlace, StepRead};
             let st = match e {
@@ -401,6 +419,12 @@ impl Composition {
                 }
                 Entry::Step(st) => st,
             };
+            if self.graph_calls.is_some() {
+                if !matches!(&st.op, StepOperator::Invocation(_)) {
+                    return Err("unexpected mixed graph order".into());
+                }
+                continue;
+            }
             if let StepOperator::Occurrences(r) = &st.op {
                 r.check(self.v1)?;
                 s.occurrences = Some((**r).clone());
@@ -443,6 +467,7 @@ impl Composition {
                         StepRead::Evidence(Arc::new(r.params().clone()))
                     }
                     StepOperator::CopyRead(r) => StepRead::Copy(Arc::new(r.params().clone())),
+                    StepOperator::Invocation(_) => return Err("detached invocation".into()),
                     StepOperator::ExactMix(_)
                     | StepOperator::MaskEvidence(_)
                     | StepOperator::Slots(_)

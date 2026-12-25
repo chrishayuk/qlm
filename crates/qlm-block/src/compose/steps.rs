@@ -229,6 +229,8 @@ pub enum StepOperator {
     Slots(Arc<super::SlotStep>),
     Spell(Arc<super::SpellStep>),
     Numeric(Arc<super::NumericStep>),
+    /// A call in a checked, checkpoint-bound graph of program uses.
+    Invocation(Arc<crate::invoke::scoped::Bound>),
     /// Any other operator of the cycle (the order is open to operators the engine does not name).
     Other(Arc<dyn Operator + Send + Sync>),
 }
@@ -253,6 +255,7 @@ impl StepOperator {
             StepOperator::Occurrences(_) => crate::occurrence::NAME,
             StepOperator::Clauses(_) => crate::clause_read::NAME,
             StepOperator::Selected(_) => crate::selected_read::NAME,
+            StepOperator::Invocation(_) => "graph_call",
             StepOperator::Other(_) => "operator",
         }
     }
@@ -279,6 +282,7 @@ impl StepOperator {
             StepOperator::Occurrences(r) => r.operator(),
             StepOperator::Clauses(r) => &**r,
             StepOperator::Selected(r) => &**r,
+            StepOperator::Invocation(r) => &**r,
             StepOperator::Other(r) => &**r,
         }
     }
@@ -585,8 +589,16 @@ pub fn keep(order: &[PlacedStep], kept: &mut Kept, made: &str, lp: &[f64]) {
 }
 
 /// Invoked before the temporary position and the step's input and output rows expire.
-pub(crate) type Observer<'a> =
-    dyn Fn(&Graph, NodeId, usize, &PlacedStep, &[f64], &[f64]) -> Result<(), String> + 'a;
+pub(crate) type Observer<'a> = dyn Fn(
+        &Graph,
+        NodeId,
+        usize,
+        &PlacedStep,
+        &[f64],
+        &[f64],
+        &crate::cycle::Traversal<'_>,
+    ) -> Result<(), String>
+    + 'a;
 
 /// Runs `order[range]` on distribution `lp`, unit by unit. `rows` are the position's dense rows (type name,
 /// values), written on the position node for the steps that read them, with the distributions kept so far when
@@ -749,7 +761,11 @@ fn run_chain(
                         let output = g
                             .dense(next, ty(g, &step.to))
                             .ok_or("step without an output row")?;
-                        f(g, pos, index, step, input, output)?;
+                        // Explanations consume a separate bounded visit allowance.
+                        // The measured prediction stays comparable to the unobserved read.
+                        let inspection =
+                            crate::cycle::Traversal::new(limits, StepCosts::default(), cancel);
+                        f(g, pos, index, step, input, output, &inspection)?;
                         previous = next;
                     }
                 }
@@ -820,6 +836,7 @@ pub fn settle(
     steps: &[&PlacedStep],
     rows: &[(String, Vec<f64>)],
     word: u32,
+    (origin, width): (Option<Mode>, usize),
     (limits, costs, cancel): (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
 ) -> Result<Vec<crate::cycle::Settlement>, String> {
     // Admit the entire group before preparing the first position.
@@ -875,7 +892,11 @@ pub fn settle(
         let mut out = Vec::new();
         let meter = crate::cycle::Traversal::new(limits, staged, cancel);
         for s in &all {
-            out.extend(s.op.settle_metered(g, pos, word, &mut meter.visitor(s.op.physical(g)))?);
+            let mut visit = meter.visitor(s.op.physical(g));
+            if !s.op.accepts_evidence(g, origin, word, width, &mut visit)? {
+                continue;
+            }
+            out.extend(s.op.settle_metered(g, pos, word, &mut visit)?);
         }
         staged = meter.costs();
         Ok(out)
@@ -1064,7 +1085,7 @@ mod tests {
                 vec![0.],
                 (limits, &mut StepCosts::default(), &|| false),
                 None,
-                Some(&|g, pos, index, _, _, _| {
+                Some(&|g, pos, index, _, _, _, _| {
                     assert_eq!(i, index);
                     let row = |name| g.types.get(name).and_then(|ty| g.dense(pos, ty));
                     assert_eq!(row(names[i]), Some(&[0.][..]));

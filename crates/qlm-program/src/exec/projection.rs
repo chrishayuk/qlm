@@ -74,10 +74,39 @@ impl Projection {
         op: &Operation,
         args: &[Value],
         work: &mut Work,
+        read: impl FnMut(&Address) -> Option<Value>,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Attempt, ExecError> {
+        if op.memory != Memory::ReadOnly {
+            return Err(ExecError::Operation);
+        }
+        self.flat(op, args, work, read, cancel)
+    }
+
+    /// Apply the same typed result limit, trace and cancellation policy
+    /// to a flat operation without exposing any caller memory.
+    pub fn call_pure(
+        self,
+        op: &Operation,
+        args: &[Value],
+        work: &mut Work,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Attempt, ExecError> {
+        if op.memory != Memory::None {
+            return Err(ExecError::Operation);
+        }
+        self.flat(op, args, work, |_| None, cancel)
+    }
+
+    fn flat(
+        self,
+        op: &Operation,
+        args: &[Value],
+        work: &mut Work,
         mut read: impl FnMut(&Address) -> Option<Value>,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Attempt, ExecError> {
-        if op.memory != Memory::ReadOnly || !op.graph.operations.is_empty() {
+        if !op.graph.operations.is_empty() {
             return Err(ExecError::Operation);
         }
         validate_arguments(op, args)?;

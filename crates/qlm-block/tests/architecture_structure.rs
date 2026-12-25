@@ -13,6 +13,7 @@ struct Scan {
     shared_impl: bool,
     sites: BTreeMap<String, usize>,
     log_calls: Vec<(String, String, String)>,
+    projected: Vec<(String, String, String)>,
     probability_calls: Vec<(String, String, String)>,
     test_only: BTreeMap<std::path::PathBuf, bool>,
 }
@@ -56,6 +57,15 @@ impl Scan {
             }
             // Shared selection may normalise scores. An independent definition still trips entry.
             "softmax" if file.starts_with("qlm-block/src/cycle/selection/") => {}
+            // A graph projection and an exact traced invocation are
+            // execution boundaries even when no scalar helper is called.
+            "call" | "call_pure" | "call_traced" if file.starts_with("qlm-block/") => {
+                self.projected.push((
+                    self.file.clone(),
+                    self.scope.clone(),
+                    site.to_token_stream().to_string(),
+                ))
+            }
             "invoke_step"
             | "call_one"
             | "call_checked_under"
@@ -162,6 +172,36 @@ impl Scan {
             .collect();
         calls.sort();
         calls
+    }
+
+    // Require both typed entry points at their actual calls. Neither an
+    // additional invocation nor a deleted invocation meets this contract.
+    fn projection_contract(&self) -> bool {
+        let file = "qlm-block/src/invoke/scoped/contract.rs";
+        let read: syn::Expr =
+            syn::parse_quote!(self.policy.call(&self.cap.op, args, work, read, cancel));
+        let pure: syn::Expr =
+            syn::parse_quote!(self.policy.call_pure(&self.cap.op, args, &mut work, cancel));
+        let mut calls: Vec<_> = self
+            .projected
+            .iter()
+            .filter(|(f, _, _)| self.test_only.get(Path::new(f)) != Some(&true))
+            .cloned()
+            .collect();
+        calls.sort();
+        calls
+            == vec![
+                (
+                    file.into(),
+                    "call_read".into(),
+                    read.to_token_stream().to_string(),
+                ),
+                (
+                    file.into(),
+                    "call_value".into(),
+                    pure.to_token_stream().to_string(),
+                ),
+            ]
     }
 
     fn inventory(self) -> String {
@@ -275,6 +315,11 @@ impl<'ast> Visit<'ast> for Scan {
             .is_some_and(|s| s.ident == "apply_ordered")
         {
             self.record("decision", "apply_ordered", p);
+        }
+        if let Some(name) = p.path.segments.last().map(|s| s.ident.to_string()) {
+            if matches!(name.as_str(), "call" | "call_pure" | "call_traced") {
+                self.call(&name, p);
+            }
         }
         visit::visit_expr_path(self, p);
     }
@@ -402,6 +447,11 @@ fn inventory() -> String {
         scan.logged(),
         registered_log_calls(),
         "log reduction sites changed"
+    );
+    assert!(
+        scan.projection_contract(),
+        "projected invocation boundary changed: {:?}",
+        scan.projected
     );
     scan.inventory()
 }
@@ -535,4 +585,31 @@ fn log_sites_bind_the_exact_mode_and_scope_once() {
         };
         assert_ne!(scan(&scope, &source.replace(mode, "Mass")), expected);
     }
+}
+
+#[test]
+fn projected_and_traced_operations_require_both_exact_entry_points() {
+    let dispatch = |body: &str| {
+        let mut s = Scan {
+            file: "qlm-block/src/invoke/scoped/contract.rs".into(),
+            ..Default::default()
+        };
+        s.visit_file(&syn::parse_file(body).unwrap());
+        s.projection_contract()
+    };
+    let good = "fn call_read(){self.policy.call(&self.cap.op,args,work,read,cancel);}
+                fn call_value(){self.policy.call_pure(&self.cap.op,args,&mut work,cancel);}";
+    assert!(dispatch(good));
+    for injection in [
+        "fn extra(){self.policy.call(&self.cap.op,args,work,read,cancel);}",
+        "fn extra(){self.policy.call_pure(&self.cap.op,args,&mut work,cancel);}",
+        "fn extra(){exec::call_traced(op);}",
+        "fn extra(){let f=Projection::call;}",
+        "use qlm_program::exec::call_traced as other;",
+    ] {
+        assert!(!dispatch(&format!("{good}{injection}")));
+    }
+    assert!(!dispatch(&good.replace("cancel", "allow")));
+    assert!(!dispatch(&good.replace("call_value", "other")));
+    assert!(!dispatch(good.split("fn call_value").next().unwrap()));
 }

@@ -128,6 +128,39 @@ pub(crate) fn writes(nodes: &[NodeId], ds: impl Iterator<Item = usize>) -> Vec<G
     .collect()
 }
 
+pub(crate) fn directed(
+    g: &Graph,
+    source: NodeId,
+    rel: qlm_wgraph::basics::TypeId,
+    remaining: usize,
+) -> Result<Option<NodeId>, ReadError> {
+    // The writer and logged edits keep one destination per distance.
+    // This also bounds saved paths by addresses times tokens.
+    let mut outgoing = g.relation_edges(source, rel);
+    if outgoing.next().is_some_and(|e| e.qualifier.is_some()) || outgoing.next().is_some() {
+        return Err("ambiguous occurrence link".into());
+    }
+    let walk = Walk {
+        starts: &[source],
+        exclude: &[],
+        second: None,
+        combine: Combine::Max,
+        relations: Relations::Only(&[rel]),
+        through: None,
+        scoring: EdgeScore::Weight,
+    };
+    let found = walk.paths(g, remaining).map_err(ReadError::Graph)?;
+
+    if let Some(path) = found.first() {
+        if path.weight != 1.0 {
+            return Err("expected an unweighted occurrence link".into());
+        }
+
+        Ok(Some(path.destination()))
+    } else {
+        Ok(None)
+    }
+}
 impl Observation {
     pub(crate) fn gather(
         g: &Graph,
@@ -163,32 +196,11 @@ impl Observation {
                 if words[i] != words[q] {
                     continue;
                 }
-                // The writer and logged edits keep one destination per distance.
-                // This also bounds saved paths by addresses times tokens.
-                let mut outgoing = g.relation_edges(nodes[i], rel);
-                if outgoing.next().is_some_and(|e| e.qualifier.is_some())
-                    || outgoing.next().is_some()
-                {
-                    return Err("ambiguous occurrence link".into());
-                }
-                let walk = Walk {
-                    starts: &[nodes[i]],
-                    exclude: &[],
-                    second: None,
-                    combine: Combine::Max,
-                    relations: Relations::Only(&[rel]),
-                    through: None,
-                    scoring: EdgeScore::Weight,
-                };
-                let found = walk.paths(g, remaining).map_err(ReadError::Graph)?;
-                remaining -= found.len();
-                for path in found {
-                    if path.weight != 1.0 {
-                        return Err("expected an unweighted occurrence link".into());
-                    }
+                if let Some(dst) = directed(g, nodes[i], rel, remaining)? {
+                    remaining -= 1;
                     let j = nodes
                         .iter()
-                        .position(|&n| n == path.destination())
+                        .position(|&n| n == dst)
                         .ok_or("occurrence destination outside sequence")?;
                     if j < q {
                         paths[a].push((i, j));
