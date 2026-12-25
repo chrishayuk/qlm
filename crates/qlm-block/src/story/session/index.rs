@@ -4,7 +4,7 @@
 //! the stores are not patched: the session is reconstructed ([`crate::compose::reconstruct`]), and
 //! [`StorySession::first_store_difference`] compares a session's stores with its reconstruction's:
 //! - the counts, current sentence and kept sentences ([`StoryState`]);
-//! - under an admission policy, the story memory, from the folded sentences' nodes and the current words;
+//! - under an admission policy, the story memory, from currently eligible sentence nodes and the current words;
 //! - the sentence terms, from the memory;
 //! - the open sentence's story-read candidates, from the admitted or kept sentences;
 //! - the readout rows' decayed-mean sums, by the one fold ([`crate::readout::rows::ReadoutRows::advance`]) over the
@@ -33,6 +33,8 @@ pub enum IndexMismatch {
     StoryRead,
     /// The decayed-mean sums are not the fold over the tokens they were brought up to.
     Decay,
+    /// First occurrence whose role filter disagrees with its directed prefix.
+    RoleFilter { node: qlm_wgraph::basics::NodeId },
 }
 
 impl IndexMismatch {
@@ -44,6 +46,7 @@ impl IndexMismatch {
             IndexMismatch::Terms => STORE_TERMS,
             IndexMismatch::StoryRead => STORE_STORY_READ,
             IndexMismatch::Decay => STORE_DECAY,
+            IndexMismatch::RoleFilter { .. } => STORE_ROLE_FILTER,
         }
     }
 }
@@ -54,6 +57,7 @@ pub const STORE_MEMORY: &str = "admitted_memory";
 pub const STORE_TERMS: &str = "sentence_terms";
 pub const STORE_STORY_READ: &str = "story_read";
 pub const STORE_DECAY: &str = "decay";
+pub const STORE_ROLE_FILTER: &str = "role_filter";
 
 impl fmt::Display for IndexMismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -69,6 +73,9 @@ impl fmt::Display for IndexMismatch {
             IndexMismatch::Terms => f.write_str("the sentence terms are not the story memory's"),
             IndexMismatch::StoryRead => {
                 f.write_str("the story read's candidates are not the story's sentences'")
+            }
+            IndexMismatch::RoleFilter { node } => {
+                write!(f, "stale role filter at token node {node}")
             }
             IndexMismatch::Decay => {
                 f.write_str("the decayed-mean sums are not the fold over their tokens")
@@ -96,18 +103,19 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let (state, memory) = {
             let shared = tg.graph();
             let g = shared.borrow();
-            let toks = g
-                .token_sequence()
-                .map_err(|_| IndexMismatch::Counts)?
-                .into_iter()
-                .map(|n| g.token(n).expect("a token node") as usize);
+            let order = g.token_sequence().map_err(|_| IndexMismatch::Counts)?;
+            let toks = order
+                .iter()
+                .map(|&n| g.token(n).expect("a token node") as usize);
             let (limits, keep) = (self.state.limits(), self.state.kept());
             let state = StoryState::of_tokens(self.model.end(), limits, keep, toks)
                 .map_err(IndexMismatch::NotAStory)?;
+            if let Some(node) = tg.stale_role_row(&self.model, &g, &order) {
+                return Err(IndexMismatch::RoleFilter { node });
+            }
             let memory = (self.admitted.as_ref())
                 .map(|a| a.rebuilt_memory(&g, state.current()))
-                .transpose()
-                .map_err(IndexMismatch::MemoryNotAStory)?;
+                .transpose()?;
             (state, memory)
         };
         let terms = terms_of(&self.model, memory.as_ref().unwrap_or(&state));
@@ -172,7 +180,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             return Some(IndexMismatch::Counts);
         }
         if let (Some(a), Some(b)) = (&self.admitted, &other.admitted) {
-            if !a.memory().same_story(b.memory()) {
+            if !a.same_memory(b) {
                 return Some(IndexMismatch::Memory);
             }
         }

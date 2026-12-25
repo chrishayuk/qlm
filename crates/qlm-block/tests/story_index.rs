@@ -410,3 +410,6 @@ fn an_origin_edit_reweights_only_filtered_decay_even_when_token_revision_stays_p
         assert_eq!(s.check_indexes(), Ok(()));
     }
 }
+
+#[path = "story_index/provenance.rs"]
+mod provenance;
