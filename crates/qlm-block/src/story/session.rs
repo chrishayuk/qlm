@@ -38,7 +38,7 @@ pub use split::{StorySplit, TermKind, TermSplit, TERM_DECAYED, TERM_LOOKUP};
 /// The store names [`IndexMismatch::store`] reports.
 pub mod index_names {
     pub use super::index::{
-        STORE_COUNTS, STORE_DECAY, STORE_MEMORY, STORE_STORY_READ, STORE_TERMS,
+        STORE_COUNTS, STORE_DECAY, STORE_MEMORY, STORE_ROLE_FILTER, STORE_STORY_READ, STORE_TERMS,
     };
 }
 
@@ -127,6 +127,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// must cover them ([`crate::token_graph::budgets`] of `limits.max_tokens`). Refused: a graph
     /// without room for the first sentence, or with a region open. A token the graph refuses is
     /// refused by the story with nothing changed ([`StoryError::Graph`]).
+    ///
+    /// Rewriting origins or ordering through a retained graph handle does not replay
+    /// the story. Reconstruct before reading or appending after such changes.
+    /// [`Self::check_indexes`] checks memory admission and role filters without repairing them.
     pub fn on_graph(
         model: M,
         policy: Policy,

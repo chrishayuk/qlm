@@ -600,6 +600,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         names::STORE_TERMS,
         names::STORE_STORY_READ,
         names::STORE_DECAY,
+        names::STORE_ROLE_FILTER,
     ];
     m.add("STORY_INDEX_STORES", stores.to_vec())?;
     m.add("STORY_TERM_LOOKUP", b::story::TERM_LOOKUP)?;

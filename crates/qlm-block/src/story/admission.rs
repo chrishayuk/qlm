@@ -18,7 +18,7 @@
 //! node, its mode that node's provenance and its words the Token nodes after it, read when a reader
 //! needs them. The array path has no graph and keeps its own record.
 
-use super::{StoryError, StoryLimits, StoryState};
+use super::{IndexMismatch, StoryLimits, StoryState};
 use crate::token_graph::TokenGraph;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Admission, Admit, Graph, Mode};
@@ -155,6 +155,11 @@ impl AdmittedStory {
         &self.memory
     }
 
+    /// Equal counts do not establish that the same sentence positions supplied them.
+    pub(super) fn same_memory(&self, other: &Self) -> bool {
+        self.folded == other.folded && self.memory.same_story(&other.memory)
+    }
+
     fn eligible(&self, policy: &Option<Admission>, g: Option<&Graph>) -> Vec<usize> {
         match policy {
             None => (0..self.done.len()).collect(),
@@ -188,15 +193,19 @@ impl AdmittedStory {
         out
     }
 
-    /// The memory's state rebuilt from the graph: the sentences folded into it, each from its nodes with its END,
-    /// then `current`, the words of the sentence in progress.
+    /// Resolve admission again from sentence provenance before comparing counts.
+    /// Replaying the cached positions would let a stale fold certify itself.
     pub(super) fn rebuilt_memory(
         &self,
         g: &Graph,
         current: &[usize],
-    ) -> Result<StoryState, StoryError> {
+    ) -> Result<StoryState, IndexMismatch> {
+        let eligible = self.eligible(&self.policy.memory, Some(g));
+        if eligible != self.folded {
+            return Err(IndexMismatch::Memory);
+        }
         let (end, limits) = (self.memory.end(), self.memory.limits());
-        let folded = (self.folded.iter())
+        let folded = (eligible.iter())
             .flat_map(|&i| self.done[i].words(Some(g), end).into_iter().chain([end]));
         StoryState::of_tokens(
             end,
@@ -204,6 +213,7 @@ impl AdmittedStory {
             self.memory.kept(),
             folded.chain(current.iter().copied()),
         )
+        .map_err(IndexMismatch::MemoryNotAStory)
     }
 
     /// Takes a word of the sentence in progress, which the story has accepted.

@@ -28,6 +28,48 @@ impl TokenGraph {
         g.sentence_order(self.sentence).map(std::borrow::Cow::Owned)
     }
 
+    /// Audit stored occurrence filters against the directed, vocabulary-checked
+    /// story. The same word at another position can have a different posterior.
+    pub(crate) fn stale_role_row(
+        &self,
+        m: &crate::Model,
+        g: &Graph,
+        order: &[NodeId],
+    ) -> Option<NodeId> {
+        if self.rows.roles.iter().all(Option::is_none) {
+            return None;
+        }
+        let mut filters = m.role_filters();
+        for &node in order {
+            let tok = g.token(node).expect("checked story token") as usize;
+            if tok == m.end() {
+                // END closes the sentence without storing a filter row.
+                filters = m.role_filters();
+                continue;
+            }
+            if !m.roles_read(&filters, tok) {
+                return Some(node);
+            }
+            m.advance_roles(&mut filters, tok);
+            for (f, t) in filters.iter().zip(&self.rows.roles) {
+                if let Some(t) = t {
+                    let Some(actual) = g.dense(node, *t) else {
+                        return Some(node);
+                    };
+                    if !actual
+                        .iter()
+                        .copied()
+                        .map(f64::to_bits)
+                        .eq(f.to_row().into_iter().map(f64::to_bits))
+                    {
+                        return Some(node);
+                    }
+                }
+            }
+        }
+        None
+    }
+
     // Extend only from the verified tail of this graph, after the
     // actual writer installed membership and directed adjacency.
     pub(super) fn follows(&self, g: &Graph, n: NodeId, previous: Option<NodeId>) -> bool {
