@@ -220,11 +220,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                        index,
                        step: &crate::compose::steps::PlacedStep,
                        input: &[f64],
-                       output: &[f64]| {
+                       output: &[f64],
+                       inspection: &crate::cycle::Traversal<'_>| {
             steps::observe(
                 g,
                 pos,
-                (index, step),
+                (index, step, inspection),
                 input,
                 output,
                 &mut records.borrow_mut(),
@@ -338,11 +339,23 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
             let src = part.source;
             // F0 has no attention route. Its empty primary block cannot supply values.
-            if src == ReadSource::Primary
-                && !self.base.model().arm.attention
-                && self.occurrence_read().is_some()
-            {
-                continue;
+            if src == ReadSource::Primary && !self.base.model().arm.attention {
+                if self.occurrence_read().is_some() {
+                    continue;
+                }
+                if self
+                    .order
+                    .iter()
+                    .any(|s| s.op.operator().needs_declaration())
+                    && part.route.is_empty()
+                    && part
+                        .retrieved
+                        .iter()
+                        .chain(&part.contribution)
+                        .all(|x| x.to_bits() == 0)
+                {
+                    continue;
+                }
             }
             let missing = || EvidenceRefusal::MissingValue(src);
             let tg = self.base.token_graph_ref().ok_or_else(missing)?;

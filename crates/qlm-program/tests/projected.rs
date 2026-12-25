@@ -348,3 +348,52 @@ fn exact_setup_refusals_include_unwritten_registers_and_typed_arguments() {
         }
     }
 }
+
+#[test]
+fn flat_value_projection_shares_the_traversal_boundaries() {
+    let op = ops::quot_mod();
+    for x in [-17, 0, 1, 27] {
+        for y in [-3, 0, 2] {
+            for budget in 0..=4 {
+                for traces in [1, 64, 512, 65536] {
+                    let mut a = Work::new(budget);
+                    let mut b = Work::new(budget);
+                    let args = [int(x), int(y)];
+                    let expected = call_traced(
+                        &op,
+                        &args,
+                        &alu(),
+                        VIEW.limits.store_bits,
+                        traces,
+                        None,
+                        &mut a,
+                    )
+                    .unwrap();
+                    let p = Projection {
+                        trace_bits: traces,
+                        ..VIEW
+                    };
+                    let got = p.call_pure(&op, &args, &mut b, &|| false).unwrap();
+                    assert_eq!(a.used, b.used);
+                    assert_eq!(got.trace, expected.trace);
+                    assert_eq!(got.outcome, expected.outcome.map_err(Failure::Execution));
+                }
+            }
+        }
+    }
+    let mut w = Work::new(5);
+    assert!(matches!(
+        VIEW.call_pure(&get(Memory::ReadOnly), &[int(0)], &mut w, &|| false),
+        Err(ExecError::Operation)
+    ));
+    assert_eq!(w.used, 0);
+    let at = std::cell::Cell::new(0);
+    let x = VIEW
+        .call_pure(&op, &[int(17), int(3)], &mut w, &|| {
+            at.set(at.get() + 1);
+            at.get() >= 2
+        })
+        .unwrap();
+    assert_eq!(x.outcome, Err(Failure::Cancelled));
+    assert_eq!(w.used, 1);
+}

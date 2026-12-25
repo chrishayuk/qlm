@@ -242,6 +242,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     &steps,
                     &rows,
                     b,
+                    (origin, width as usize),
                     (limits, &mut costs, cancel),
                 )?;
             }
@@ -254,6 +255,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                         &[step],
                         &[],
                         b,
+                        (origin, width as usize),
                         (limits, &mut costs, cancel),
                     )?);
                 }
@@ -278,7 +280,46 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                         held: 0,
                     }),
                 )?;
-                costs = meter.costs();
+                if !self.written.is_empty()
+                    && self
+                        .order
+                        .iter()
+                        .any(|p| p.op.operator().needs_declaration())
+                {
+                    // Every downstream use sees the observation's revisions
+                    // and earlier results in this topological pass. A use
+                    // cannot consume a shared wake-up on a sibling's behalf.
+                    let zero = crate::cycle::Physical::default();
+                    let mut executed = 0_u64;
+                    let mut work = 0_u64;
+                    for step in &self.order {
+                        let op = step.op.operator();
+                        let mut visit = meter.visitor(zero);
+                        if let Some((writes, used)) =
+                            op.react(&g, token, &self.written, &mut visit, cancel)?
+                        {
+                            if used > op.work() {
+                                return Err("reaction exceeds declared work".into());
+                            }
+                            work = work.checked_add(used).ok_or("reaction work overflow")?;
+                            executed += 1;
+                            let delta =
+                                crate::compose::steps::write(&mut g, token, &[writes], &mut visit)?;
+                            self.written.extend(delta);
+                        }
+                    }
+                    costs = meter.costs();
+                    costs.work = costs
+                        .work
+                        .checked_add(work)
+                        .ok_or("reaction work overflow")?;
+                    costs.applications = costs
+                        .applications
+                        .checked_add(executed)
+                        .ok_or("reaction count overflow")?;
+                } else {
+                    costs = meter.costs();
+                }
             }
             self.record_costs(costs);
             self.forget_position();

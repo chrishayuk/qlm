@@ -1,0 +1,85 @@
+{
+  "input": "observed-word-pairs-and-one-output/1",
+  "ordinal": {
+    "absent": "stop",
+    "delivery": "on_change",
+    "field": 1,
+    "opening": {
+      "query_after": 1,
+      "token": 9,
+      "trigger_after": 2
+    },
+    "scope": "current",
+    "stream": "key_value",
+    "value": 2
+  },
+  "text": "document/1",
+  "version": 1,
+  "views": [
+    "index",
+    "link",
+    "payload"
+  ],
+  "vocabulary": "c2eef74904d794aad02b70c34eed46ea8165bfc5636e5ebf9655510ef3568c9b",
+  "wiring": {
+    "calls": [
+      {
+        "kind": "invoke",
+        "op": "f4e358e43651b4058b717e393f6d3bd979ee05192a1e2230a4cc02474e36994c",
+        "operands": [
+          {
+            "input": 0
+          },
+          {
+            "constant": 0
+          }
+        ]
+      },
+      {
+        "kind": "invoke",
+        "op": "3c724a92725d01ffd8da92534830d73fa6cfb50316a980609ff41b9d13db5399",
+        "operands": [
+          {
+            "output": 0,
+            "step": 0
+          },
+          {
+            "constant": 0
+          }
+        ]
+      },
+      {
+        "kind": "invoke",
+        "op": "3c724a92725d01ffd8da92534830d73fa6cfb50316a980609ff41b9d13db5399",
+        "operands": [
+          {
+            "output": 0,
+            "step": 1
+          },
+          {
+            "constant": 0
+          }
+        ]
+      }
+    ],
+    "constants": [
+      0,
+      10,
+      1
+    ],
+    "gain_per_mille": 500,
+    "layout": {
+      "limit": 24,
+      "start": 10
+    },
+    "output": 2,
+    "policy": {
+      "domain": "integer-and-node/1",
+      "result_bits": 4096,
+      "trace_bits": 65536,
+      "work_bits": 8192
+    },
+    "store_bits": 65536,
+    "work": 8
+  }
+}

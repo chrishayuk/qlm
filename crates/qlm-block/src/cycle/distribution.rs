@@ -59,8 +59,6 @@ pub trait Operator {
         (crate::compose::StepAllowance::STANDARD, 0)
     }
 
-    /// The shared occurrence projection this read consumes, if any.
-    /// The session prepares it under the operator's physical bound.
     fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
         None
     }
@@ -142,6 +140,36 @@ pub trait Operator {
         _visit: &mut Visit<'_>,
     ) -> Result<Option<Settlement>, String> {
         self.settle(g, position, word)
+    }
+
+    /// A generated word need not be eligible as a new observation.
+    fn accepts_evidence(
+        &self,
+        _g: &Graph,
+        _origin: Option<qlm_wgraph::Mode>,
+        _word: u32,
+        _width: usize,
+        _v: &mut Visit<'_>,
+    ) -> Result<bool, String> {
+        Ok(true)
+    }
+
+    /// An operator copied from model data may require its original graph.
+    fn needs_declaration(&self) -> bool {
+        false
+    }
+
+    /// React to this settlement's accepted graph writes in model order,
+    /// within the same rollback boundary. No second push or session.
+    fn react(
+        &self,
+        _g: &Graph,
+        _token: NodeId,
+        _writes: &super::AppliedWrites,
+        _charge: &mut Visit<'_>,
+        _cancel: &dyn Fn() -> bool,
+    ) -> Result<Option<(Settlement, u64)>, String> {
+        Ok(None)
     }
 
     /// The room one Token node needs for what [`Operator::prepare`] and [`Operator::settle`] write on it:

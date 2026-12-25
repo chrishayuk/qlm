@@ -377,27 +377,19 @@ pub(crate) fn write_sections(
             s
         }
         None => b::Sections {
-            occurrences: None,
-            clauses: None,
-            selected: None,
             exact: exact.map(|e| std::sync::Arc::clone(&e.inner)),
             mixture: mixture.map(self::mixture).transpose()?,
             slots,
             spell,
-            numeric: None,
             read_policy,
             read_templates,
-            capabilities: None,
-            execution_contracts: None,
-            capability_address: None,
             composition: composition
                 .iter()
                 .map(|x| stage(x))
                 .collect::<PyResult<_>>()?,
             exact_prefix,
-            slot_rules: None,
-            steps: Vec::new(),
             model,
+            ..Default::default()
         },
     };
     if let Some(d) = steps {

@@ -75,11 +75,18 @@ pub struct Applied {
 
 impl Invocable {
     pub fn check(&self) -> Result<(), DefinitionError> {
+        self.check_memory(qlm_program::graph::Memory::None)
+    }
+
+    pub(super) fn check_memory(
+        &self,
+        memory: qlm_program::graph::Memory,
+    ) -> Result<(), DefinitionError> {
         let name = || self.name.clone();
         if self.op.outputs.len() != 1 || self.op.inputs.is_empty() || !self.op.is_valid() {
             return Err(DefinitionError::CapabilityShape { name: name() });
         }
-        if self.op.memory != qlm_program::graph::Memory::None {
+        if self.op.memory != memory {
             return Err(DefinitionError::ReadsMemory { name: name() });
         }
         match qlm_program::capability::id(&self.op) {

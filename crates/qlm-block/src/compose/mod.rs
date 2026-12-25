@@ -162,6 +162,7 @@ pub struct ComposeData {
 /// Configuration and data of a composition; [`Composition::session`] runs documents over it.
 #[derive(Clone, Debug)]
 pub struct Composition {
+    graph_calls: Option<crate::invoke::scoped::language::GraphCalls>,
     config: ComposeConfig,
     data: ComposeData,
     vocab: Option<SpellVocab>,
@@ -215,6 +216,9 @@ impl Composition {
         mut self,
         contracts: ExecutionContracts,
     ) -> Result<Self, String> {
+        if self.graph_calls.is_some() {
+            return Err("graph calls do not support execution contracts".into());
+        }
         for TopStageConfig::Numeric(c) in &mut self.config.top {
             for cap in &mut c.derive.capabilities {
                 contracts.hold(cap)?;
@@ -237,6 +241,9 @@ impl Composition {
     /// How the capabilities its sessions offer are executed, for a session's record: `"none"` (it offers
     /// none), `"checked"` (each under its execution contract) or `"unchecked"`.
     pub fn acquired_execution(&self) -> &'static str {
+        if self.graph_calls.is_some() {
+            return "unchecked";
+        }
         let mut caps = (self.top.iter())
             .flat_map(|c| &c.derive.capabilities)
             .peekable();
@@ -431,6 +438,7 @@ impl Composition {
             unknown: config.unk,
         };
         let c = Composition {
+            graph_calls: None,
             config,
             data,
             vocab,

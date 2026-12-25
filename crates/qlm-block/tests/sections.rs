@@ -322,6 +322,7 @@ fn step() -> sections::StepSection {
 
 fn all(reverse: bool) -> Sections {
     Sections {
+        graph_calls: None,
         clauses: None,
         selected: None,
         occurrences: None,
@@ -524,13 +525,15 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
     let req = ck.requires().unwrap();
     assert_eq!(req[0], "story/1");
     for (_, f) in FEATURES {
-        // the occurrence and clause reads are admitted only by the format-3 writer
-        let native = [
+        // The native readers require format 3. Graph calls require an exclusive
+        // library and their own source receipt (see tests/graph_calls.rs).
+        let separate = [
+            "graph-calls/1",
             qlm_block::occurrence::FEATURE,
             qlm_block::clause_read::FEATURE,
             qlm_block::selected_read::FEATURE,
         ];
-        assert_eq!(req.iter().any(|r| r == f), !native.contains(f), "{f}");
+        assert_eq!(req.iter().any(|r| r == f), !separate.contains(f), "{f}");
     }
     assert_eq!(ck.provenance()["engine_revision"], "base");
     assert_eq!(ck.provenance()["sections_base"], base(&t).id);

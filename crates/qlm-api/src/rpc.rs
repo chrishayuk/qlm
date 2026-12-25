@@ -55,6 +55,28 @@ struct Request {
     params: Option<Map<String, Value>>,
 }
 
+/// Measure the wire payload without building a second serialized report.
+/// The graph visitor separately charges traversal and logical scratch.
+struct EvidenceSize {
+    limit: u64,
+    bytes: u64,
+}
+impl std::io::Write for EvidenceSize {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let len = bytes.len() as u64;
+        if len > self.limit - self.bytes {
+            return Err(std::io::Error::other(
+                "invocation evidence exceeds byte limit",
+            ));
+        }
+        self.bytes += len;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 impl Engine {
     pub fn open(path: &str, budget: usize) -> Result<Self, Refusal> {
         if budget == 0 {
@@ -82,6 +104,9 @@ impl Engine {
         info["max_edits"] = json!(MAX_EDITS);
         info["max_tokens"] = json!(self.model.max_tokens);
         info["capabilities"] = json!({"generation":true,"position_evidence":true,"occurrence_links":self.model.occurrences.as_ref().is_some_and(|f| f.rules().is_some()),"identity_links":self.model.clauses.is_some() || self.model.occurrences.as_ref().is_some_and(|f| f.rules().is_none())});
+        if self.model.composition.graph_call_limit().is_some() {
+            info["capabilities"]["invocations"] = json!("graph-calls/1");
+        }
         info
     }
     pub fn generate(&self, request: Generate) -> Result<Value, Refusal> {
@@ -134,6 +159,41 @@ impl Engine {
             .map(|e| e.to_json())
             .map_err(|e| Refusal::Engine(format!("{e:?}")))
     }
+    // Inspect the committed document only. Charge the inspection separately
+    // so a short report budget cannot affect generation or the next replay.
+    fn invocations(
+        &self,
+        id: u64,
+        max_reads: u64,
+        max_scratch: u64,
+        max_evidence_bytes: u64,
+    ) -> Result<Value, Refusal> {
+        use qlm_block::cycle::selection::EligibilityError::Budget;
+        let session = self.session(id)?;
+        if self.model.composition.graph_call_limit().is_none() {
+            return Err(Refusal::Unsupported);
+        }
+        let mut reads = 0u64;
+        let mut peak = 0;
+        let evidence = qlm_block::invoke::scoped::invocations(session, &mut |n, held| {
+            reads = reads.checked_add(n).ok_or(Budget)?;
+            peak = peak.max(held);
+            if reads > max_reads || peak > max_scratch {
+                return Err(Budget);
+            }
+            Ok(())
+        })
+        .map_err(Refusal::Engine)?;
+        let mut measured = EvidenceSize {
+            limit: max_evidence_bytes,
+            bytes: 0,
+        };
+        serde_json::to_writer(&mut measured, &evidence)
+            .map_err(|e| Refusal::Engine(e.to_string()))?;
+        let mut report = json!({"inspection":{"reads":reads,"peak_scratch":peak,"evidence_bytes":measured.bytes}});
+        report["evidence"] = evidence;
+        Ok(report)
+    }
     fn call(&mut self, r: Request) -> Result<Value, Refusal> {
         let params = r.params.unwrap_or_default();
         let count = params.len();
@@ -143,6 +203,12 @@ impl Engine {
             "model.info" if count == 0 => Ok(self.info()),
             "model.run" => self.run(&p),
             "session.open" => self.open_session(&p),
+            "graph.invocations" if count == 4 => self.invocations(
+                num("session")?,
+                num("max_reads")?,
+                num("max_scratch")?,
+                num("max_evidence_bytes")?,
+            ),
             "graph.explain" if count == 2 => self.explain(
                 num("session")?,
                 usize::try_from(num("position")?)
@@ -188,7 +254,11 @@ impl Engine {
         let result = self.call(req);
         let id = id?;
         Some(match result {
-            Ok(value) => json!({"jsonrpc":"2.0","id":id,"result":value}),
+            Ok(value) => {
+                let mut response = json!({"jsonrpc":"2.0","id":id});
+                response["result"] = value;
+                response
+            }
             Err(Refusal::Invalid(s)) => error(id, -32602, &s),
             Err(Refusal::Unsupported) => error(id, -32601, "Unsupported method or parameters"),
             Err(Refusal::StaleSession) => error(id, -32001, "Unknown or stale session"),

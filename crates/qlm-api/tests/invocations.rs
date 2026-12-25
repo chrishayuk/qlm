@@ -1,0 +1,72 @@
+//! Exercise the public request boundary with the same model as the Rust engine tests.
+use qlm_api::Engine;
+use serde_json::{json, Value};
+
+fn open(n: usize) -> Engine {
+    let ck = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../qlm-block/tests/fixtures/graph_calls/join"
+    );
+    Engine::open(ck, n).unwrap()
+}
+fn call(engine: &mut Engine, id: u64, reads: u64, scratch: u64, bytes: u64) -> Value {
+    let req = json!({"jsonrpc":"2.0","id":1,"method":"graph.invocations",
+                    "params":{"session":id,"max_reads":reads,"max_scratch":scratch,"max_evidence_bytes":bytes}});
+    engine.rpc(&req.to_string()).unwrap()
+}
+#[test]
+fn exposes_effective_document_capacity() {
+    for n in [13, 24, 128] {
+        let engine = open(n);
+        let info = engine.info();
+        assert_eq!(info["capabilities"]["invocations"], "graph-calls/1");
+        assert_eq!(info["max_tokens"], n.min(24));
+        assert!(engine
+            .run(&json!({"prompt":"B","max_tokens":n.min(24)+1}))
+            .is_err());
+    }
+}
+#[test]
+fn pending_and_completed_invocations_have_independent_inspection_budgets() {
+    let mut engine = open(128);
+    for (i, suffix) in ["", " D F F C"].iter().enumerate() {
+        let prompt = format!("B holds D . A holds B . final A holds{suffix}");
+        let answer = engine
+            .open_session(&json!({"prompt":prompt,"max_tokens":0}))
+            .unwrap();
+        let id = answer["session"].as_u64().unwrap();
+        let report = call(&mut engine, id, 1000000, 1000000, 1000000);
+        let row = &report["result"];
+        assert_eq!(row["evidence"]["model"], engine.id(), "{report}");
+        let demands = row["evidence"]["status"]["demands"].as_array().unwrap();
+        assert_eq!(demands.is_empty(), i != 0);
+        let calls = row["evidence"]["calls"].as_array().unwrap();
+        assert_eq!(calls.len(), 6);
+        assert!(calls[0]["attempts"][0]["lookups"].as_array().unwrap().len() >= 2);
+        assert!(!calls[1]["attempts"][0]["pins"].is_null());
+        let reads = row["inspection"]["reads"].as_u64().unwrap();
+        let scratch = row["inspection"]["peak_scratch"].as_u64().unwrap();
+        let bytes = row["inspection"]["evidence_bytes"].as_u64().unwrap();
+        assert_eq!(
+            serde_json::to_vec(&row["evidence"]).unwrap().len() as u64,
+            bytes
+        );
+        for (session, r, h, b) in [
+            (id, reads - 1, scratch, bytes),
+            (id, reads, scratch - 1, bytes),
+            (id, reads, scratch, bytes - 1),
+            (id - 1, reads, scratch, bytes),
+        ] {
+            let refused = call(&mut engine, session, r, h, b);
+            assert!(refused.get("error").is_some());
+            assert!(refused.get("result").is_none());
+        }
+        assert_eq!(call(&mut engine, id, reads, scratch, bytes), report);
+        assert!(engine
+            .session(id)
+            .unwrap()
+            .replay_difference()
+            .unwrap()
+            .is_none());
+    }
+}

@@ -73,6 +73,9 @@ pub fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
         "label": p["label"],
         "exposure": exposure,
     });
+    let max_tokens = composition
+        .graph_call_limit()
+        .map_or(max_tokens, |n| max_tokens.min(n));
     let l = Loaded {
         occurrences,
         clauses,

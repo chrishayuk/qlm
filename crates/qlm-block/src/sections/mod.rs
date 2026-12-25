@@ -115,6 +115,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     (capabilities::NAME, "capabilities/1"),
     (capability_address::NAME, "capability-address/1"),
     (execution_contracts::NAME, "execution-contracts/1"),
+    ("graph_calls", "graph-calls/1"),
     (steps::NAME, "steps/1"),
     (COMPOSITION, "composition/1"),
     (crate::clause_read::NAME, crate::clause_read::FEATURE),
@@ -221,12 +222,18 @@ pub struct Sections {
     pub exact_prefix: Vec<u32>,
     /// The slot stage's decision rules (part of the composition section).
     pub slot_rules: Option<SlotRulesConfig>,
+    /// Bounded anchored calls, including their ordered operand relationships.
+    pub graph_calls: Option<crate::invoke::scoped::language::Declaration>,
     /// Distribution steps and their places in the composition's order (section `steps`).
     pub steps: Vec<StepSection>,
     /// The model sections (parts of the base model, read by [`crate::Model`]).
     pub model: ModelSections,
 }
 
+pub(crate) fn library_identity(library: &ModelLibrary) -> Result<String> {
+    let bytes = qlm_format::canonical(&capabilities::to_section(library)?)?;
+    Ok(qlm_format::sha256_hex(bytes.as_bytes()))
+}
 impl Sections {
     pub fn is_empty(&self) -> bool {
         *self == Sections::default()
@@ -234,6 +241,28 @@ impl Sections {
 
     /// Each section's consistency with the others and with the composition.
     pub fn check(&self) -> Result<()> {
+        if let Some(body) = &self.graph_calls {
+            if !self.steps.is_empty()
+                || !self.composition.is_empty()
+                || self.capabilities.is_none()
+                || self.capability_address.is_some()
+                || self.execution_contracts.is_some()
+                || self.read_policy.is_some()
+                || self.read_templates.is_some()
+                || self.occurrences.is_some()
+                || self.clauses.is_some()
+                || self.selected.is_some()
+                || self.exact.is_some()
+                || self.mixture.is_some()
+                || self.slots.is_some()
+                || self.spell.is_some()
+                || self.numeric.is_some()
+                || !self.model.is_empty()
+                || !body.payload().is_object()
+            {
+                return bad("graph calls require only the declared capability library and base");
+            }
+        }
         // Spelling extends the result of the complete base-word chain.
         let stages = match self.composition.as_slice() {
             [words @ .., CompositionStage::Spell] => words,
@@ -531,6 +560,9 @@ impl Sections {
             composition: Vec::new(),
             exact_prefix: Vec::new(),
             slot_rules: None,
+            graph_calls: get("graph_calls")
+                .map(|payload| crate::invoke::scoped::language::Declaration::loaded(payload, ck))
+                .transpose()?,
             steps: get(steps::NAME)
                 .map(|v| steps::from_section(ck, v))
                 .transpose()?
@@ -630,6 +662,9 @@ impl Sections {
             model.story_params,
             model.readout_rows
         );
+        if new.graph_calls.is_some() {
+            old.graph_calls = std::mem::replace(&mut self.graph_calls, new.graph_calls.clone());
+        }
         if !new.steps.is_empty() {
             old.steps = std::mem::replace(&mut self.steps, new.steps.clone());
         }
@@ -651,6 +686,10 @@ impl Sections {
         vocab: &[String],
     ) -> Result<(Vec<(&'static str, Value)>, Out)> {
         let mut out = Out::default();
+        if let Some(body) = &self.graph_calls {
+            crate::invoke::scoped::language::bind(body, vocab, self.capabilities.as_ref())
+                .map_err(Error::Format)?;
+        }
         let mut secs = Vec::new();
         if let Some(r) = &self.occurrences {
             r.check_vocab(vocab)
@@ -718,6 +757,9 @@ impl Sections {
         }
         if !self.steps.is_empty() {
             secs.push((steps::NAME, steps::to_section(&self.steps, &mut out)));
+        }
+        if let Some(body) = &self.graph_calls {
+            secs.push(("graph_calls", body.payload().clone()));
         }
         if !self.composition.is_empty() {
             secs.push((COMPOSITION, composition::write(self)));

@@ -1,0 +1,12 @@
+.
+A
+B
+C
+D
+F
+G
+H
+direct
+final
+holds
+<other>

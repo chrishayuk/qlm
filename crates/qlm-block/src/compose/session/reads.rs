@@ -219,7 +219,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub(crate) fn occurrence_input(&mut self) -> Result<Vec<f64>, String> {
         use crate::compose::steps::{PlacedStep, StepOperator};
         let row = std::cell::RefCell::new(None);
-        let observe = |_: &qlm_wgraph::Graph, _, _, step: &PlacedStep, input: &[f64], _: &[f64]| {
+        let observe = |_: &qlm_wgraph::Graph,
+                       _,
+                       _,
+                       step: &PlacedStep,
+                       input: &[f64],
+                       _: &[f64],
+                       _: &crate::cycle::Traversal<'_>| {
             if matches!(step.op, StepOperator::Occurrences(_))
                 && row.replace(Some(input.to_vec())).is_some()
             {
@@ -239,21 +245,26 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub(crate) fn exact_inputs(&mut self) -> Result<(Vec<f64>, Vec<f64>), String> {
         use crate::compose::steps::{PlacedStep, StepOperator};
         let row = std::cell::RefCell::new(None);
-        let observe =
-            |g: &qlm_wgraph::Graph, at, _, step: &PlacedStep, input: &[f64], output: &[f64]| {
-                let StepOperator::ExactMix(x) = &step.op else {
-                    return Err("expected the exact step".into());
-                };
-                if row.borrow().is_some() {
-                    return Err("multiple exact steps".into());
-                }
-                let read = x.read(g, at)?;
-                if x.mix(input, &read)? != output {
-                    return Err("exact evidence differs from execution".into());
-                }
-                row.replace(Some((input.to_vec(), read.memory)));
-                Ok(())
+        let observe = |g: &qlm_wgraph::Graph,
+                       at,
+                       _,
+                       step: &PlacedStep,
+                       input: &[f64],
+                       output: &[f64],
+                       _: &crate::cycle::Traversal<'_>| {
+            let StepOperator::ExactMix(x) = &step.op else {
+                return Err("expected the exact step".into());
             };
+            if row.borrow().is_some() {
+                return Err("multiple exact steps".into());
+            }
+            let read = x.read(g, at)?;
+            if x.mix(input, &read)? != output {
+                return Err("exact evidence differs from execution".into());
+            }
+            row.replace(Some((input.to_vec(), read.memory)));
+            Ok(())
+        };
         self.usable()?;
         self.transition(|s| {
             s.next_observed(Some(&observe), &|| false)?;
