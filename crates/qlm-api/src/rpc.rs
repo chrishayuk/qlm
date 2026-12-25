@@ -55,28 +55,6 @@ struct Request {
     params: Option<Map<String, Value>>,
 }
 
-/// Measure the wire payload without building a second serialized report.
-/// The graph visitor separately charges traversal and logical scratch.
-struct EvidenceSize {
-    limit: u64,
-    bytes: u64,
-}
-impl std::io::Write for EvidenceSize {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        let len = bytes.len() as u64;
-        if len > self.limit - self.bytes {
-            return Err(std::io::Error::other(
-                "invocation evidence exceeds byte limit",
-            ));
-        }
-        self.bytes += len;
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 impl Engine {
     pub fn open(path: &str, budget: usize) -> Result<Self, Refusal> {
         if budget == 0 {
@@ -175,22 +153,21 @@ impl Engine {
         }
         let mut reads = 0u64;
         let mut peak = 0;
-        let evidence = qlm_block::invoke::scoped::invocations(session, &mut |n, held| {
-            reads = reads.checked_add(n).ok_or(Budget)?;
-            peak = peak.max(held);
-            if reads > max_reads || peak > max_scratch {
-                return Err(Budget);
-            }
-            Ok(())
-        })
+        let (evidence, bytes) = qlm_block::invoke::scoped::bounded_invocations(
+            session,
+            max_evidence_bytes,
+            &mut |n, held| {
+                reads = reads.checked_add(n).ok_or(Budget)?;
+                peak = peak.max(held);
+                if reads > max_reads || peak > max_scratch {
+                    return Err(Budget);
+                }
+                Ok(())
+            },
+        )
         .map_err(Refusal::Engine)?;
-        let mut measured = EvidenceSize {
-            limit: max_evidence_bytes,
-            bytes: 0,
-        };
-        serde_json::to_writer(&mut measured, &evidence)
-            .map_err(|e| Refusal::Engine(e.to_string()))?;
-        let mut report = json!({"inspection":{"reads":reads,"peak_scratch":peak,"evidence_bytes":measured.bytes}});
+        let mut report =
+            json!({"inspection":{"reads":reads,"peak_scratch":peak,"evidence_bytes":bytes}});
         report["evidence"] = evidence;
         Ok(report)
     }

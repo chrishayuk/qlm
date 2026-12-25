@@ -61,6 +61,17 @@ fn pending_and_completed_invocations_have_independent_inspection_budgets() {
             assert!(refused.get("error").is_some());
             assert!(refused.get("result").is_none());
         }
+        // The status must be read before sizing the envelope. Once that
+        // envelope cannot fit, no later graph budget is consumed.
+        let short = call(&mut engine, id, reads - 1, scratch, 1);
+        assert_eq!(
+            short["error"]["message"],
+            "invocation evidence exceeds byte limit"
+        );
+        assert!(short.get("result").is_none());
+        let first = call(&mut engine, id, 0, scratch, 1);
+        assert_eq!(first["error"]["message"], "Budget");
+        assert!(first.get("result").is_none());
         assert_eq!(call(&mut engine, id, reads, scratch, bytes), report);
         assert!(engine
             .session(id)
@@ -68,5 +79,46 @@ fn pending_and_completed_invocations_have_independent_inspection_budgets() {
             .replay_difference()
             .unwrap()
             .is_none());
+    }
+}
+
+#[test]
+fn delivery_and_graph_limits_report_the_first_exhausted_resource() {
+    let mut engine = open(24);
+    for prompt in ["", "B", "B holds D . A holds B . final A holds D F F C"] {
+        let answer = engine
+            .open_session(&json!({"prompt":prompt,"max_tokens":0}))
+            .unwrap();
+        let id = answer["session"].as_u64().unwrap();
+        let full = call(&mut engine, id, 100_000, 4096, 100_000);
+        let mut envelope = full["result"]["evidence"].clone();
+        assert!(!envelope["calls"].as_array().unwrap().is_empty());
+        envelope["calls"] = json!([]);
+        let bytes = serde_json::to_vec(&envelope).unwrap().len() as u64;
+        let mut status_reads = 0;
+        qlm_block::invoke::scoped::status::inspect(engine.session(id).unwrap(), &mut |n, _| {
+            status_reads += n;
+            Ok(())
+        })
+        .unwrap();
+        let zero = call(&mut engine, id, 0, 0, 0);
+        let before = call(&mut engine, id, status_reads, 4096, bytes - 1);
+        let exact = call(&mut engine, id, status_reads, 4096, bytes);
+        let too_large = "invocation evidence exceeds byte limit";
+        assert_eq!(
+            zero["error"]["message"],
+            if prompt.is_empty() {
+                too_large
+            } else {
+                "Budget"
+            }
+        );
+        assert_eq!(before["error"]["message"], too_large);
+        assert_eq!(exact["error"]["message"], "Budget");
+        for refusal in [zero, before, exact] {
+            assert!(refusal.get("result").is_none());
+            assert_eq!(refusal["error"]["code"], -32002);
+        }
+        assert_eq!(call(&mut engine, id, 100_000, 4096, 100_000), full);
     }
 }

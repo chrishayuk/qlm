@@ -1,5 +1,5 @@
 //! Reconstruct the current contribution and historical attempts from the same graph.
-//! No shadow trace and no authority to issue a entry or complete a dependency.
+//! No shadow trace and no authority to issue an entry or complete a dependency.
 use super::*;
 use qlm_program::template::Ref;
 use serde_json::{json, Value as Json};
@@ -187,6 +187,28 @@ impl Bound {
     }
 }
 
+/// Measure the wire payload without building a second serialized report.
+/// The graph visitor separately charges traversal and logical scratch.
+struct EvidenceSize {
+    limit: u64,
+    bytes: u64,
+}
+impl std::io::Write for EvidenceSize {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let len = bytes.len() as u64;
+        if len > self.limit - self.bytes {
+            return Err(std::io::Error::other(
+                "invocation evidence exceeds byte limit",
+            ));
+        }
+        self.bytes += len;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Inspect the session's retained invocation history. The visitor is separate
 /// from inference budgets and can cancel. It counts graph lookups and link
 /// destinations. The caller owns the returned report and its storage.
@@ -195,7 +217,51 @@ pub fn invocations(
     session: &ComposedSession<Arc<crate::Model>>,
     visit: &mut Visit<'_>,
 ) -> Result<Json, String> {
+    report(session, visit, None)
+}
+
+/// Inspect the same history with a limit on compact JSON bytes. Count the
+/// fixed fields and each complete call before visiting the next one. A
+/// refusal returns no partial report. The limit covers the delivered JSON
+/// and does not bound the storage required for the current call.
+pub fn bounded_invocations(
+    session: &ComposedSession<Arc<crate::Model>>,
+    max_bytes: u64,
+    visit: &mut Visit<'_>,
+) -> Result<(Json, u64), String> {
+    let mut size = EvidenceSize {
+        limit: max_bytes,
+        bytes: 0,
+    };
+    let value = report(session, visit, Some(&mut size))?;
+    Ok((value, size.bytes))
+}
+
+#[derive(serde::Serialize)]
+struct Envelope<'a> {
+    position: usize,
+    model: &'a str,
+    status: &'a status::Status,
+    calls: [Json; 0],
+}
+
+fn report(
+    session: &ComposedSession<Arc<crate::Model>>,
+    visit: &mut Visit<'_>,
+    mut measure: Option<&mut EvidenceSize>,
+) -> Result<Json, String> {
     let state = status::inspect(session, visit)?;
+    // Both array brackets belong to the envelope. Inserting complete calls
+    // adds their compact encodings and one comma after the first call.
+    let envelope = Envelope {
+        position: session.pushed(),
+        model: &session.base().model().id,
+        status: &state,
+        calls: [],
+    };
+    if let Some(size) = measure.as_deref_mut() {
+        serde_json::to_writer(size, &envelope).map_err(|e| e.to_string())?;
+    }
     let g = session.document().graph();
     let mut calls = vec![];
     for (i, step) in session.invocation_order().iter().enumerate() {
@@ -237,10 +303,16 @@ pub fn invocations(
         entry["dependencies_current"] = Json::Array(current);
         entry["declaration"] = op.declaration();
         entry["attempts"] = Json::Array(rows.into_iter().map(|r| r.1).collect());
+        if let Some(size) = measure.as_deref_mut() {
+            if !calls.is_empty() {
+                use std::io::Write;
+                size.write_all(b",").map_err(|e| e.to_string())?;
+            }
+            serde_json::to_writer(size, &entry).map_err(|e| e.to_string())?;
+        }
         calls.push(entry);
     }
-    let mut report =
-        json!({"position":session.pushed(),"model":session.base().model().id,"status":state});
+    let mut report = serde_json::to_value(envelope).map_err(|e| e.to_string())?;
     report["calls"] = Json::Array(calls);
     Ok(report)
 }
