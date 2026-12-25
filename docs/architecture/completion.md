@@ -31,6 +31,10 @@ of implementation work. It grants no owner decision, retirement or training clea
    Numerical methods, score units, parameter sets and unused test comparators
    do not by themselves establish independent execution.
 
+## Graph infrastructure consolidation
+
+Apply the proposed [Knotrail boundary and migration tests](knotrail.md) when reviewing each execution boundary. Track the deleted structural implementation separately from any semantic retirement.
+
 ## Guardian classification by original ID
 
 **Necessary** preserves the operation. **Share** preserves the distinction until

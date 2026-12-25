@@ -3,6 +3,13 @@
 State is what the model knows and what it is currently thinking about. QLM has **two graphs that share one identity
 and one set of semantics**, with different lifecycles.
 
+QLM currently stores both graphs. [Knotrail](knotrail.md) traverses rows
+borrowed from the working graph. A traversal ends with that borrow. Keeping
+a reference usable after a later edit requires QLM to check its dependencies
+and revision. The proposed [execution history contract](execution-history.md)
+requires preserving events needed for replay, including prediction requests
+that affect subsequent computation.
+
 | | model graph | working graph |
 |---|---|---|
 | holds | what was learned: representations, statistical transitions, address scorers, the readout, capabilities, semantic effects | what the current document is about: tokens, sentences, entities, quantities, collections, events, goals, results, capability occurrences, and their relations |

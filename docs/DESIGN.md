@@ -4,6 +4,10 @@
 > [`architecture/principles.md`](architecture/principles.md). This document records the engine's design decisions
 > and history. Where they differ, `architecture/` describes the target and `architecture/status.md` what is built.
 
+For current graph infrastructure, see the [Knotrail integration](architecture/knotrail.md).
+QLM delegates ordered path expansion to an embedded Rust library. The historical
+stocktake below predates this change.
+
 The engine runs Q-LM's learned computation natively. The research layer stays in Python
 (`chrishayuk/q-lm`) and decides *what* to compute. The engine implements the operations
 whose semantics have stabilised, and it must reproduce the Python reference exactly.

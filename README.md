@@ -26,6 +26,19 @@ interpretation and supporting evidence. Some reads still rely on word equality
 or allocation order. The [stabilisation plan](ROADMAP.md#stabilisation-first)
 covers those limits and the correctness findings from the latest review.
 
+### How QLM uses Knotrail
+
+[**Knotrail**](https://github.com/chrishayuk/knotrail) is an embedded Rust
+dependency of QLM. For ordinary occurrence and prepared slot reads using
+`Walk`, Knotrail visits the paths in order. QLM scores the edges,
+decides which evidence qualifies and keeps the identity of each occurrence.
+For example, a word excluded from the answer can still lead to useful evidence.
+
+The integration currently covers [ordered traversal](docs/architecture/walk-rows.md).
+QLM still owns the live graph, edits, replay and checkpoint format. The
+[migration register](docs/architecture/knotrail.md) tracks what can move next
+and the tests required before removing each local implementation.
+
 ## Native relational acquisition
 
 On 20 December 2026, QLM acquired nine rules and one veto from 64 raw stories,
@@ -217,6 +230,9 @@ share the formats, observability and interfaces: the **language model** and **co
  shared       qlm-format (immutable checkpoints) · qlm-metrics (metrics, run directories)
  interfaces   qlm-python (import qlm) · qlm-cli (the qlm command)
 ```
+
+`qlm-wgraph` supplies borrowed rows to `knotrail::visit`. The dependency runs
+in process. It requires no database server, extra Python package or checkpoint conversion.
 
 **Where code goes** (the rules for both tracks; see `AGENTS.md`):
 1. **Machinery in Rust, knowledge as data.** Qualified mechanisms live here; what a model learns
@@ -424,6 +440,13 @@ unrelated project):
 pip install qlm-engine
 python -c "import qlm; print(qlm.__version__)"
 ```
+
+**Building from source with Knotrail.** Cargo fetches the exact
+[Knotrail 0.2.0 commit](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009)
+pinned in [qlm-wgraph](crates/qlm-wgraph/Cargo.toml) and [Cargo.lock](Cargo.lock).
+For an offline build, run `cargo fetch --locked` from the checkout while
+connected, then `cargo test --locked --offline -p qlm-wgraph`. Optional
+Knotrail features are disabled.
 
 **From source.** Prerequisites:
 - Rust (stable, 2021 edition; tested with 1.98);
