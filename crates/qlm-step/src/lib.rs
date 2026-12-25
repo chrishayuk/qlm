@@ -25,6 +25,7 @@
 //!   [`Machine::take_trace`] frees the space.
 //! - **Deterministic:** the same initial state and instructions give the same trace, and the trace
 //!   has a canonical text form ([`StepRecord`]'s `Display`).
+//!   A projected READ additionally requires the same external memory view.
 //! - **Replayable:** [`replay`] re-executes a trace from its initial state and checks every
 //!   recorded read, write and outcome.
 //!
@@ -241,6 +242,19 @@ impl Machine {
 
     /// Executes one instruction atomically. Returns `Ok(())` on success (including `HALT`).
     pub fn step(&mut self, instr: &Instr) -> Result<(), StepError> {
+        self.step_with_read(instr, |store, addr| store.load(addr).cloned())
+    }
+
+    /// Execute one instruction with an explicit source for READ. The machine
+    /// resolves its address and retains the normal store, trace and step checks.
+    /// A projection must be stable for the call. The caller owns the cost of
+    /// inspecting it even if the trace is full and no record can be committed.
+    /// Replay with the original source via [`replay_with_read`].
+    pub fn step_with_read(
+        &mut self,
+        instr: &Instr,
+        load: impl FnOnce(&Store, &Address) -> Result<Value, StoreError>,
+    ) -> Result<(), StepError> {
         if self.halted {
             return Err(StepError::Halted);
         }
@@ -250,7 +264,7 @@ impl Machine {
             });
         }
         let mut reads = Vec::new();
-        let planned = self.plan(instr, &mut reads);
+        let planned = self.plan(instr, &mut reads, load);
         // The record's size is known before anything is committed: refuse if it would not fit.
         let need = record_bits(&reads, planned.as_deref().unwrap_or(&[]));
         if self.trace_used + need > self.budget.trace_bits {
@@ -302,12 +316,17 @@ impl Machine {
     }
 
     /// Reads and computes, returning the writes to commit. Touches nothing.
-    fn plan(&self, instr: &Instr, reads: &mut Vec<(Site, Value)>) -> Result<Vec<Write>, StepError> {
+    fn plan(
+        &self,
+        instr: &Instr,
+        reads: &mut Vec<(Site, Value)>,
+        load: impl FnOnce(&Store, &Address) -> Result<Value, StoreError>,
+    ) -> Result<Vec<Write>, StepError> {
         Ok(match instr {
             Instr::Halt => Vec::new(),
             Instr::Read { dst, addr } => {
                 let a = self.address(addr, reads)?;
-                let v = self.store.load(&a)?.clone();
+                let v = load(&self.store, &a)?;
                 reads.push((Site::Mem(a), v.clone()));
                 vec![Write {
                     to: Location::Reg(*dst),
@@ -353,6 +372,17 @@ pub struct ReplayMismatch {
 /// with `initial` the store when its first step began: indices are counted from the first record's,
 /// and must follow on from it.
 pub fn replay(initial: Store, alu: Alu, trace: &[StepRecord]) -> Result<Store, ReplayMismatch> {
+    replay_with_read(initial, alu, trace, |store, addr| store.load(addr).cloned())
+}
+
+/// [`replay`] with the same independent projection used by
+/// [`Machine::step_with_read`]. Never supply answers from the trace itself.
+pub fn replay_with_read(
+    initial: Store,
+    alu: Alu,
+    trace: &[StepRecord],
+    mut load: impl FnMut(&Store, &Address) -> Result<Value, StoreError>,
+) -> Result<Store, ReplayMismatch> {
     let first = trace.first().map_or(0, |r| r.index);
     let mut m = Machine::new(
         initial,
@@ -362,10 +392,25 @@ pub fn replay(initial: Store, alu: Alu, trace: &[StepRecord]) -> Result<Store, R
             trace_bits: u64::MAX,
         },
     );
-    for rec in trace {
-        let _ = m.step(&rec.instr);
-        let got = m.trace.last_mut().expect("a step was recorded");
-        got.index += first;
+    for (offset, rec) in trace.iter().enumerate() {
+        let mismatch = |why: &str| ReplayMismatch {
+            index: rec.index,
+            expected: rec.to_string(),
+            got: why.to_owned(),
+        };
+        // An index is the number of steps before this record. There
+        // must be room for the step itself in the original machine.
+        if first.checked_add(offset as u64) != Some(rec.index) || rec.index == u64::MAX {
+            return Err(mismatch("non-contiguous or exhausted step index"));
+        }
+        let _ = m.step_with_read(&rec.instr, &mut load);
+        // A refusal after HALT appends no record. Never compare an older
+        // record again, even when it has the requested instruction.
+        let got = m
+            .trace
+            .get_mut(offset)
+            .ok_or_else(|| mismatch("no step recorded"))?;
+        got.index = rec.index;
         if got != rec {
             return Err(ReplayMismatch {
                 index: rec.index,
