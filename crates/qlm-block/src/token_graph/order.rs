@@ -16,9 +16,14 @@ impl TokenGraph {
             && std::ptr::eq(g, self.graph.as_ptr())
             && g.token_nodes().len() == self.tokens
         {
-            return Ok(std::borrow::Cow::Borrowed(
-                &g.token_nodes()[self.tokens - self.len..],
-            ));
+            let order = &g.token_nodes()[self.tokens - self.len..];
+            // Audit the proof against the directed edges in debug builds.
+            debug_assert_eq!(
+                g.sentence_order(self.sentence).as_deref(),
+                Ok(order),
+                "private token order differs from directed order"
+            );
+            return Ok(std::borrow::Cow::Borrowed(order));
         }
         g.sentence_order(self.sentence).map(std::borrow::Cow::Owned)
     }
@@ -62,6 +67,29 @@ mod tests {
     };
     use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
     use std::borrow::Cow;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "private token order differs from directed order")]
+    fn debug_audit_detects_an_unrevoked_reorder() {
+        let m = model(Sizes::SMALL, false, 21);
+        let mut tg = TokenGraph::new(&m, 6).unwrap();
+        let mut ids = [1, 2, 2, 3].map(|t| tg.push(&m, t).unwrap());
+        // Deliberately bypass handle revocation and swap equal-valued occurrences.
+        {
+            let mut g = tg.graph.borrow_mut();
+            let next = g.types.get(PRECEDES).unwrap();
+            for &n in &ids {
+                g.remove_edges(n, next).unwrap();
+            }
+            ids.swap(1, 2);
+            for pair in ids.windows(2) {
+                g.add_edge(pair[0], next, pair[1], 1.).unwrap();
+            }
+            assert_eq!(g.sentence_order(tg.sentence()).unwrap(), ids);
+        }
+        let _ = tg.order(&tg.graph_ref());
+    }
 
     #[test]
     fn order_borrows_only_its_own_verified_chain() {

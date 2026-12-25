@@ -466,7 +466,8 @@ pub(crate) fn apply_edit(
     pay: &mut super::selection::Visit,
 ) -> Result<AppliedWrites, WriteRefusal> {
     let (prior, remaining) = g.scratch();
-    apply_typed(
+    let caller = prior - g.retained();
+    let result = apply_typed(
         g,
         None,
         writes,
@@ -481,7 +482,10 @@ pub(crate) fn apply_edit(
         },
         None,
         pins,
-    )
+    );
+    // Emission has dropped the head map. Keep only caller state and undo.
+    g.reserve_scratch(caller).map_err(state)?;
+    result
 }
 
 fn apply_typed(
@@ -678,11 +682,18 @@ fn apply_writes(
     // metadata and incoming version links are protected by writable().
     // Only Identity changes a head, and emission advances it in list order.
     let mut heads = BTreeMap::new();
-    let mut initial = |n| -> Result<Option<NodeId>, WriteRefusal> {
+    let mut initial = |n, replacing: bool| -> Result<Option<NodeId>, WriteRefusal> {
         if let Some(head) = heads.get(&n) {
             return Ok(*head);
         }
         if let Some(head) = pins(n) {
+            // Emission advances this map in plan order. Seed a replaced
+            // owner's first predecessor even when a pin saved the walk.
+            // Read-only pins stay borrowed and need no map entry.
+            if replacing {
+                charge(0, (heads.len() as u64 + 1) * 3).map_err(refusal)?;
+                heads.insert(n, head);
+            }
             return Ok(head);
         }
         let held =
@@ -812,7 +823,7 @@ fn apply_writes(
                 // depending on an identified mention depends on what it is now: the edge pins its current revision
                 if relation == DERIVED_FROM || relation == identity::IDENTITY_USE {
                     let identified_now = match dst {
-                        Source::Old(n) => initial(n)?.is_some(),
+                        Source::Old(n) => initial(n, false)?.is_some(),
                         _ => false,
                     };
                     let identified_now = *identified.entry(dst).or_insert(identified_now);
@@ -878,7 +889,7 @@ fn apply_writes(
                 }
                 let src = writable(fresh, mention)?;
                 if let Source::Old(n) = src {
-                    initial(n)?;
+                    initial(n, true)?;
                 }
                 let mut set: BTreeSet<Source> = BTreeSet::new();
                 for (c, w, _) in candidates {
@@ -990,6 +1001,23 @@ fn apply_writes(
     }
     g.room_for(fresh + revisions, &room).map_err(state)?;
     g.room_for_dense(dense).map_err(state)?;
+    // Planning tables have no consumer after admission. Only the head
+    // map crosses into emission, where the journal grows alongside it.
+    drop((
+        room,
+        planned,
+        cleared,
+        identified,
+        waiting,
+        held,
+        fresh_kinds,
+        new_rows,
+        widths,
+    ));
+    let caller = g.scratch().0 - g.retained();
+    let entries = (heads.len() as u64).saturating_add(new_heads as u64);
+    g.reserve_scratch(caller.saturating_add(entries.saturating_mul(3)))
+        .map_err(state)?;
     // The cycle owns one fixed identity relation, independent of the candidate data.
     if revisions > 0 {
         crate::slots::versions::declare_in(g, &[crate::slots::Declared::Identity])

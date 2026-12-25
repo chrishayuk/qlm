@@ -261,3 +261,152 @@ fn decoded_requests_are_charged_before_the_identity_change() {
     assert_eq!(g.first_difference(&initial, &|_| false), None);
     assert_eq!(g.mutation_revision(), initial.mutation_revision());
 }
+
+#[test]
+fn retiring_a_version_rechecks_history_before_the_next_request() {
+    for (depth, expected) in [(1, 5), (3, 11)] {
+        let (mut g, [h, t, end], holder) = waiting();
+        for _ in 1..depth {
+            apply_writes(&mut g, None, &[identify(h, holder)]).unwrap();
+        }
+        let initial = affected(&g, h, LIMITS, &mut StepCosts::default(), &|| false).unwrap();
+        wake(&mut g, h, &initial, &mut StepCosts::default()).unwrap();
+        let prior = SlotView::of(&g).chain(holder, 1).unwrap()[0].node;
+        let mut events = vec![];
+        for class in [1, 0] {
+            let mut writes = vec![];
+            events.push(g.len());
+            request(
+                &mut writes,
+                Place::Node(h),
+                Place::Node(t),
+                Place::Node(end),
+                class,
+                2,
+            );
+            apply_writes(&mut g, None, &writes).unwrap();
+        }
+        let run = |max, count| {
+            let mut graph = g.clone();
+            let mut costs = StepCosts::default();
+            resume(
+                &mut graph,
+                (h, None),
+                events[..count].to_vec(),
+                max,
+                LIMITS,
+                &mut costs,
+                &|| false,
+            )
+            .unwrap();
+            assert_eq!(versions::is_retired(&graph, prior), max == 1);
+            assert_eq!(
+                SlotView::of(&graph).chain(holder, 0).unwrap().len(),
+                count - 1
+            );
+            (graph, costs.nodes_read_bound)
+        };
+        // At limit one the first write retires the previous slot version.
+        // At two the same write preserves the proof. Subtract each prefix
+        // so only the cost of the second request is compared.
+        let (retired, prefix) = run(1, 1);
+        let (_, retained) = run(2, 1);
+        let mut reads = 0;
+        // The first write may itself introduce the version_of relation.
+        // Measure a fresh history on the graph the second request sees.
+        let chain = identity::checked_history(&retired, h, &mut |n, _| {
+            reads += n;
+            Ok::<_, Error>(())
+        })
+        .unwrap();
+        assert_eq!(chain.len(), depth);
+        assert_eq!(reads, expected);
+        let after_retirement = run(1, 2).1 - prefix;
+        let disjoint = run(2, 2).1 - retained;
+        assert_eq!(after_retirement, disjoint + reads);
+    }
+}
+
+#[test]
+fn a_new_trigger_revision_in_the_first_plan_invalidates_the_second_history() {
+    let (mut g, roles @ [h, _, _], holder) = waiting();
+    // Give both arms the same relation vocabulary before measuring.
+    apply_writes(&mut g, None, &[identify(h, holder)]).unwrap();
+    let first = affected(&g, h, LIMITS, &mut StepCosts::default(), &|| false).unwrap();
+    let second = add_request(&mut g, roles, 0);
+    assert_eq!(first.len(), 1);
+    let run = |replace, both| {
+        let mut graph = g.clone();
+        let mut costs = StepCosts::default();
+        let mut requests = Wake::from(first.clone());
+        if both {
+            requests.ids.push(second);
+        }
+        if replace {
+            // Same endpoint, new revision. An answer check alone misses stale reuse.
+            requests.first_effects.push(identify(h, holder));
+        }
+        resume(
+            &mut graph,
+            (h, None),
+            requests,
+            4,
+            LIMITS,
+            &mut costs,
+            &|| false,
+        )
+        .unwrap();
+        (graph, costs.nodes_read_bound)
+    };
+    let (prefix, changed) = run(true, false);
+    let mut reads = 0;
+    let chain = identity::checked_history(&prefix, h, &mut |n, _| {
+        reads += n;
+        Ok::<_, Error>(())
+    })
+    .unwrap();
+    assert_eq!(chain.len(), 3);
+    assert_eq!(reads, 11);
+    let (done, total) = run(true, true);
+    let ordinary = run(false, true).1 - run(false, false).1;
+    assert_eq!(total - changed, ordinary + reads);
+    assert_eq!(SlotView::of(&done).chain(holder, 0).unwrap().len(), 1);
+}
+
+#[test]
+fn a_pinned_replacement_holds_one_head_through_emission_and_releases_it() {
+    let (g, [h, _, _], holder) = waiting();
+    let (pin, _) = ObservedHead::history(&g, h, &mut |_, _| Ok::<_, Error>(())).unwrap();
+    let prior = identity::history(&g, h).unwrap();
+    let run = |limit| {
+        let mut graph = g.clone();
+        let mut journal = qlm_wgraph::WriteWork::default();
+        let mut physical = crate::cycle::Physical::default();
+        let result = graph.try_typed(limit, &mut journal, |mut tx| {
+            crate::cycle::apply_edit(
+                &mut tx,
+                &[identify(h, holder), identify(h, holder)],
+                &mut physical,
+                &[pin],
+                &mut |_, _| Ok(()),
+            )?;
+            assert_eq!(tx.scratch().0, tx.retained());
+            Ok::<_, crate::cycle::WriteRefusal>(())
+        });
+        (graph, journal, result)
+    };
+    let (after, full, result) = run(256);
+    result.unwrap();
+    assert_eq!(full.peak_values, full.undo_values + 3);
+    assert_eq!(identity::history(&after, h).unwrap()[2..], prior);
+    let (refused, short, result) = run(full.peak_values - 1);
+    assert!(result.is_err());
+    assert!(short.changes > 0);
+    assert_eq!(short.restored, short.changes);
+    assert_eq!(g.first_difference(&refused, &|_| false), None);
+    assert_eq!(g.mutation_revision(), refused.mutation_revision());
+    let (retry, exact, result) = run(full.peak_values);
+    result.unwrap();
+    assert_eq!(exact, full);
+    assert_eq!(after.first_difference(&retry, &|_| false), None);
+}

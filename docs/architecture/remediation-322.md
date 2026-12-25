@@ -1535,3 +1535,30 @@ work outside the dependency visitor, simultaneous planning scratch,
 index movement, payload storage and log finalisation. Review these
 separately before claiming a complete resource bound. No whole policy
 has been retired.
+
+### Pinned identity replacement and rollback (#362–364 follow-up)
+
+An observed head can supply the first predecessor of an identity write. A read-only
+pin stays borrowed. A replaced pin enters the same map as a walked head, so a
+second replacement links to the first. Previously the writer consulted the map
+during emission even when preflight had returned a borrowed pin without populating
+it. An injected identity write in a binding plan lost its predecessor in this case.
+The ordinary slot planner does not emit that combination.
+
+A supplied Rust control adds the identity effect to the first of two requests.
+Both arms start with the same relation vocabulary and the endpoint stays fixed.
+The revised trigger has three revisions. Checking its history costs eleven reads.
+Forcing the history proof to survive every write wrongly reduces the second
+request from 36 reads to 25. A separate ordinary slot retirement control checks
+that disjoint writes can keep the proof and retirement invalidates it.
+
+The head map remains live during emission and now shares the held-value ceiling
+with the growing undo journal. The two-replacement test checks a single map entry
+at three values, exact capacity, rollback one value short, and retry. The map is
+released before the next effect. DB-75 remains open for preflight collections,
+index movement, payloads and finalisation. No production allowance changed.
+
+A mutation revision belongs to the current branch of a transaction. Rollback
+can reuse a discarded number. Discard any derived observations from that branch.
+Debug builds compare the borrowed token order with the directed walk, including
+a control that swaps equal-valued token occurrences behind the private handle.
