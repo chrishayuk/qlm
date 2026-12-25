@@ -5,7 +5,7 @@
 
 use crate::call::{id_of, operation};
 use crate::graph::PyGraph;
-use crate::graph_state::write_err;
+use crate::graph_state::{state_err, write_err};
 use crate::quantity::{alu, derive_config, value_f64, PyDerivations, PyPolicy, PyQuantityState};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -74,7 +74,9 @@ impl PyCapability {
 /// before the next level reads it (`qlm_block::quantity::graph::derive_on_graph`, the one derivation path; Result
 /// nodes carry provenance "supplied" with the supplied operation's entry id, or "acquired" with the capability's id).
 /// The goal's `candidate` edges carry each derivation's probability. Arguments as `derive`. Returns (record nodes,
-/// goal node, the derivations, one node per derivation).
+/// goal node, the derivations, one node per derivation). On error the call releases
+/// all its nodes and links. As with any discarded region, type names can stay
+/// interned and the graph's mutation revision can advance.
 #[pyfunction]
 #[pyo3(signature = (graph, state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits, max_expansions, max_work, capabilities=Vec::new()))]
 #[allow(clippy::too_many_arguments)]
@@ -104,19 +106,32 @@ fn derive_on_graph(
         &capabilities,
     )?;
     let g = &mut graph.inner;
-    let t = QuantityTypes::intern(g);
-    let recs = qg::write_records(&state.inner, g, &t).map_err(write_err)?;
-    let question = [GraphWrite::Node {
-        kind: NodeKind::Goal,
-        provenance: QuantityOp::Question.observed(),
-    }];
-    let goal = (apply_writes(g, None, &question).map_err(write_err)?).nodes[0].1;
-    let mut p = PyPolicy::new(policy);
-    let alu = alu(result_bits, work_bits);
-    match qg::derive_on_graph(&state.inner, &mut p, &cfg, &alu, g, &t, &recs, goal) {
-        Ok((d, nodes)) => Ok((recs, goal, PyDerivations { inner: d }, nodes)),
-        Err(e) => Err(p.error.take().unwrap_or_else(|| PyValueError::new_err(e))),
+    let region = g.open_remaining_region().map_err(state_err)?;
+    let result = (|| {
+        let t = QuantityTypes::intern(g);
+        let recs = qg::write_records(&state.inner, g, &t).map_err(write_err)?;
+        let question = [GraphWrite::Node {
+            kind: NodeKind::Goal,
+            provenance: QuantityOp::Question.observed(),
+        }];
+        let goal = (apply_writes(g, None, &question).map_err(write_err)?).nodes[0].1;
+        let mut p = PyPolicy::new(policy);
+        let alu = alu(result_bits, work_bits);
+        match qg::derive_on_graph(&state.inner, &mut p, &cfg, &alu, g, &t, &recs, goal) {
+            Ok((d, nodes)) => {
+                // The caller can inspect every derivation, including unselected
+                // ones. Keeping the entire append preserves all returned IDs.
+                let keep: Vec<_> = (region.start()..g.len()).collect();
+                g.commit_region(&region, &keep).map_err(state_err)?;
+                Ok((recs, goal, PyDerivations { inner: d }, nodes))
+            }
+            Err(e) => Err(p.error.take().unwrap_or_else(|| PyValueError::new_err(e))),
+        }
+    })();
+    if result.is_err() {
+        g.discard_region(&region).map_err(state_err)?;
     }
+    result
 }
 
 /// The goal's answer distribution read from the graph: [(value text, value float, p)], candidate

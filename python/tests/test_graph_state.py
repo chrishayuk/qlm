@@ -376,5 +376,73 @@ def test_deriving_on_the_graph_respects_budgets():
         on_graph(Graph([], [], [], 0), st, [])
 
 
+@pytest.mark.parametrize("nodes", range(1, 8))
+def test_derivation_reserves_only_the_unused_nodes(nodes):
+    st, d = derived("tom has 3 apples and two pears . how many ?", [])
+    g = typed(n=nodes + 1, e=100)
+    prior = g.add_node("entity", mode="observed", op="prior")
+    ref = g.node_ref(prior)
+    for _ in range(2):
+        if nodes < 7:
+            error = StateError if nodes < 3 else ValueError
+            with pytest.raises(error, match="max_nodes" if nodes < 3 else "Full"):
+                on_graph(g, st, [])
+            assert len(g) == 1
+            assert not HasValue("value", 3).address(g, prior)
+        else:
+            recs, goal, on, items = on_graph(g, st, [])
+            assert recs == [1, 2] and goal == 3 and len(g) == 8
+            assert set(items) == {1, 2, 4, 5, 6, 7}
+            assert on.items == d.items and answer_values(g, goal) == d.values()
+            break
+    assert g.open_regions() == 0 and g.resolve(ref) == prior
+    assert g.provenance(prior)["op"] == "prior"
+
+
+def test_candidate_edges_and_results_are_published_together():
+    st, d = derived("tom has 3 apples and two pears . how many ?", [])
+    g = typed(n=7, e=5)
+    with pytest.raises(ValueError, match="max_edges"):
+        on_graph(g, st, [])
+    assert len(g) == 0 and g.open_regions() == 0
+    g.set_state_budgets(max_nodes=7, max_edges=6)
+    _, goal, _, _ = on_graph(g, st, [])
+    assert len(g.edges(goal, "candidate")) == 6
+    assert answer_values(g, goal) == d.values()
+
+
+def test_derivation_preserves_parent_region_and_retry_capacity():
+    st, d = derived("tom has 3 apples and two pears . how many ?", [])
+    g = typed(n=7, e=100)
+    _, first, _, _ = on_graph(g, st, [])
+    old = g.node_ref(first)
+    assert g.open_region(max_nodes=7, max_edges=100) == 7
+
+    def reject(level, items):
+        if level > 0:
+            raise RuntimeError("refused after operands")
+        return by_level(level, items)
+
+    for work, policy, error, message in [
+        (0, by_level, ValueError, "max_expansions"),
+        (1, by_level, ValueError, "Spent"),
+        (2, by_level, ValueError, "Spent"),
+        (3, by_level, ValueError, "Spent"),
+        (4, reject, RuntimeError, "refused after operands"),
+    ]:
+        with pytest.raises(error, match=message):
+            derive_on_graph(g, st, policy, depth=1, **dict(SEARCH, max_work=work))
+        assert len(g) == 7 and g.open_regions() == 1
+        assert g.resolve(old) == first and answer_values(g, first) == d.values()
+        assert [n for n, _ in HasValue("value", 3).address(g, first)] == [0]
+
+    recs, goal, on, _ = derive_on_graph(g, st, by_level, depth=1, **dict(SEARCH, max_work=4))
+    assert recs == [7, 8] and goal == 9 and len(g) == 14
+    assert on.probs == d.probs and answer_values(g, goal) == d.values()
+    g.discard_region()
+    assert len(g) == 7 and g.open_regions() == 0 and g.resolve(old) == first
+    assert answer_values(g, first) == d.values()
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

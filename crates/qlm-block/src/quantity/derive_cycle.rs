@@ -130,6 +130,10 @@ pub(crate) fn derivation_config(cfg: &DeriveConfig) -> CycleConfig {
     }
 }
 
+/// This low-level cycle writes incrementally. An error can leave intermediate
+/// results on the graph. Callers sharing a graph must scope the records, fresh
+/// goal and cycle together and discard that region on refusal.
+///
 /// Derivations over the quantity state held by the graph: the records' Quantity nodes are the cycle's inputs; each
 /// derived value is written as a Result node as it is applied, and later steps read it there; the goal is linked to
 /// every item (records included) by its probability (softmax over the policy's scores). Returns the derivation set
