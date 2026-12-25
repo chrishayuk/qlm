@@ -83,31 +83,49 @@ fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
     let st = crate::transitional::quantity_state(&toks, &lex, &alu).unwrap();
     let recs = write_records_bound(&st, &mut g, &t, &[]).unwrap();
     let add = set().unwrap().get(AluOp::Add).unwrap().id.bytes();
-    let resolve = |mode: Mode, by: Option<[u8; 32]>| {
-        let mut g = g.clone();
-        let prov = Provenance {
-            mode,
-            by: by.map(ModelRef),
-            op: "ADD".into(),
+    let read_with =
+        |mode: Mode, by: Option<[u8; 32]>, caps: &[(qlm_program::capability::Id, String)]| {
+            let mut g = g.clone();
+            let prov = Provenance {
+                mode,
+                by: by.map(ModelRef),
+                op: "ADD".into(),
+            };
+            let seven: Value = "7".parse().unwrap();
+            let r = write_result(&mut g, (t.value, t.derived_from), seven, &recs, prov).unwrap();
+            let goal = g.add_node(NodeKind::Goal, QuantityOpProv::goal()).unwrap();
+            for &n in recs.iter().chain([&r]) {
+                g.add_edge(goal, t.candidate, n, 1.0).unwrap();
+            }
+            let nodes: Vec<Option<_>> = recs.iter().map(|&n| Some(n)).collect();
+            derivations_of(
+                &g,
+                goal,
+                &t,
+                &st,
+                &nodes,
+                caps,
+                crate::cycle::Search::EXHAUSTIVE.content_id(),
+            )
+            .map(|(d, _)| d.items[2].op.clone())
         };
-        let seven: Value = "7".parse().unwrap();
-        let r = write_result(&mut g, (t.value, t.derived_from), seven, &recs, prov).unwrap();
-        let goal = g.add_node(NodeKind::Goal, QuantityOpProv::goal()).unwrap();
-        for &n in recs.iter().chain([&r]) {
-            g.add_edge(goal, t.candidate, n, 1.0).unwrap();
-        }
-        let nodes: Vec<Option<_>> = recs.iter().map(|&n| Some(n)).collect();
-        derivations_of(
-            &g,
-            goal,
-            &t,
-            &st,
-            &nodes,
-            &[],
-            crate::cycle::Search::EXHAUSTIVE.content_id(),
+    let resolve = |mode, by| read_with(mode, by, &[]);
+    let other = qlm_program::capability::Id::from_bytes([8; 32]);
+    let acquired = |label: &str| {
+        read_with(
+            Mode::Acquired,
+            Some(other.bytes()),
+            &[(other, label.into())],
         )
-        .map(|(d, _)| d.items[2].op.clone())
     };
+    assert!(acquired("another label").is_err());
+    assert_eq!(
+        acquired("ADD").unwrap(),
+        Some(Transform::Capability {
+            id: other,
+            name: "ADD".into()
+        })
+    );
     assert_eq!(
         resolve(Mode::Supplied, Some(add)).unwrap(),
         Some(Transform::Alu(AluOp::Add))
@@ -174,4 +192,168 @@ fn missing_or_invalid_weight_is_distinct_from_observed_zero() {
     assert!(super::recorded_weight(&g, n, super::NUMERIC_READ).is_err());
     g.set_dense(n, t, &[0.]).unwrap();
     assert_eq!(super::recorded_weight(&g, n, super::NUMERIC_READ), Ok(0.));
+}
+
+#[test]
+fn repeated_result_occurrences_recover_the_live_policy_parent() {
+    use crate::quantity::{
+        graph::{derive_on_graph, uses},
+        DeriveConfig, Operand,
+    };
+    use crate::{Derivation, DerivationPolicy, PolicyError, PolicyIdentity, QuantityState};
+    use qlm_alu::AluOp;
+    use qlm_wgraph::NodeKind;
+    struct Prefer(usize);
+    impl DerivationPolicy for Prefer {
+        fn identity(&self) -> PolicyIdentity {
+            PolicyIdentity::Caller
+        }
+        fn score(
+            &mut self,
+            _: &QuantityState,
+            _: &[Derivation],
+            new: std::ops::Range<usize>,
+        ) -> Result<Vec<f64>, PolicyError> {
+            Ok(new.map(|i| f64::from(i == self.0)).collect())
+        }
+    }
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 200,
+        max_edges: 128,
+        max_dense_values: 0,
+    });
+    let t = QuantityTypes::intern(&mut g);
+    let alu = Alu::new(Limits::bounded(256, 4096));
+    let tokens = ["2", "3", "7", "."].map(String::from);
+    let state = crate::transitional::quantity_state(
+        &tokens,
+        &QuantityLexicon {
+            max_chars: 40,
+            sentence_end: [".".to_string()].into(),
+            ..Default::default()
+        },
+        &alu,
+    )
+    .unwrap();
+    let records = write_records_bound(&state, &mut g, &t, &[]).unwrap();
+    assert_eq!(records.len(), 3);
+    let mut cfg = DeriveConfig {
+        ops: vec![AluOp::Add],
+        depth: 1,
+        beam: 1,
+        bound_from: 1,
+        max_abs: None,
+        capabilities: vec![],
+        max_expansions: 200,
+        max_work: 65536,
+    };
+    let original = g.add_node(NodeKind::Goal, QuantityOpProv::goal()).unwrap();
+    let (_, results) = derive_on_graph(
+        &state,
+        &mut Prefer(3),
+        &cfg,
+        &alu,
+        &mut g,
+        &t,
+        &records,
+        original,
+    )
+    .unwrap();
+    for &n in &results[3..] {
+        g.set_attr(n, t.committed, Value::Bool(true)).unwrap();
+    }
+    cfg.ops.push(AluOp::Add);
+    cfg.depth = 2;
+    for index in [3, 4] {
+        let mut g = g.clone();
+        let goal = g.add_node(NodeKind::Goal, QuantityOpProv::goal()).unwrap();
+        let (live, physical) = derive_on_graph(
+            &state,
+            &mut Prefer(index),
+            &cfg,
+            &alu,
+            &mut g,
+            &t,
+            &records,
+            goal,
+        )
+        .unwrap();
+        assert_eq!(physical[3], physical[4]);
+        let rebuilt = |g: &Graph| derivations_of(g, goal, &t, &state, &[None; 3], &[], live.search);
+        let (replay, nodes) = rebuilt(&g).unwrap();
+        assert_eq!(live.items, replay.items);
+        assert_eq!(physical, nodes);
+        assert_eq!(live.probs, replay.probs);
+        assert!(replay
+            .items
+            .iter()
+            .any(|d| d.operands.contains(&Operand::Derived(index))));
+        let role = g.types.get(uses::PARENTS).unwrap();
+        let Some(Value::Int(uses)) = g.attr(goal, role) else {
+            panic!("no witnesses")
+        };
+        let bytes = uses.to_signed_bytes_be();
+        for change in [0, 8, 16, 24, bytes.len()] {
+            let mut buf = bytes.clone();
+            if change == bytes.len() {
+                buf.extend_from_slice(&bytes[1..25]);
+            } else {
+                buf[change] = 255;
+            }
+            let mut invalid = g.clone();
+            invalid
+                .set_attr(
+                    goal,
+                    role,
+                    Value::Int(qlm_alu::BigInt::from_signed_bytes_be(&buf)),
+                )
+                .unwrap();
+            assert!(rebuilt(&invalid).is_err());
+        }
+        for v in [
+            Value::Bool(true),
+            Value::int(1),
+            Value::Int(qlm_alu::BigInt::from(1) << 16384usize),
+        ] {
+            let mut invalid = g.clone();
+            invalid.set_attr(goal, role, v).unwrap();
+            assert!(rebuilt(&invalid).is_err());
+        }
+
+        // Holds keep the index live until the final release. Neither a
+        // live nor an expired Goal may admit another read in its place.
+        let attempt = |g: &mut Graph| {
+            let before = g.mutation_revision();
+            let err = derive_on_graph(
+                &state,
+                &mut Prefer(index),
+                &cfg,
+                &alu,
+                g,
+                &t,
+                &records,
+                goal,
+            )
+            .unwrap_err();
+            assert!(err.contains("fresh Goal"));
+            assert_eq!(before, g.mutation_revision());
+        };
+        attempt(&mut g);
+        let rel = g.types.id("test.offer");
+        for &holder in &records[..2] {
+            g.add_edge(holder, rel, goal, 1.).unwrap();
+        }
+        for (i, &holder) in records[..2].iter().enumerate() {
+            let writes = crate::cycle::selection::expire(&g, goal, holder, "test.offer", &[]);
+            crate::cycle::apply_writes(&mut g, None, &writes).unwrap();
+            if i == 0 {
+                assert_eq!(rebuilt(&g).unwrap().0.items, live.items);
+            } else {
+                assert_eq!(g.attr(goal, role), Some(&Value::Bool(false)));
+                assert!(rebuilt(&g).is_err());
+            }
+            attempt(&mut g);
+        }
+    }
 }

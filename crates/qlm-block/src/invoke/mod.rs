@@ -20,6 +20,8 @@
 mod bind;
 mod constant;
 pub(crate) mod enumerate;
+mod identity;
+pub(crate) use identity::{CHECKED, PRODUCER};
 mod keys;
 mod step;
 pub(crate) use step::{feature_operands, operand_nodes};

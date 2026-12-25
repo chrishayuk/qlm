@@ -462,3 +462,102 @@ fn a_result_remembered_under_looser_limits_is_run_again_under_stricter_ones() {
     // remembered under 64, asked for under 256: reused
     assert_eq!(run(&strict, &loose), inner);
 }
+
+#[test]
+fn a_foreign_or_mutated_plan_refuses_before_a_remembered_call() {
+    let original = host(1);
+    let mut other = host(2);
+    other.outputs.swap(0, 1);
+    let p = plan(&original, &WIDE, LIMITS, Some((&WIDE[..], LIMITS)));
+    let args = [int(17), int(5)];
+    let mut work = Work::new(1000);
+    let mut memory = Remembered::new(8);
+    let warm = call_checked(&original, &p, &args, &mut memory, &mut work);
+    assert!(matches!(warm.outcome, Outcome::Success(_)));
+    assert_eq!(unchecked(&other, &args).0.unwrap(), [int(2), int(3)]);
+    assert_eq!(warm.outcome, Outcome::Success(vec![int(3), int(2)]));
+    let mut changed = p.clone();
+    changed.nested[0].contract.inputs[0].max = 0.into();
+    let mut missing = p.clone();
+    missing.nested.clear();
+    let mut stale = p.clone();
+    stale.contract.limits.total_steps = 0;
+    let before = (memory.len(), memory.reused, work.used);
+    for (op, plan) in [
+        (&other, &p),
+        (&original, &changed),
+        (&original, &missing),
+        (&original, &stale),
+    ] {
+        let got = call_checked(op, plan, &args, &mut memory, &mut work);
+        assert_eq!(got.outcome, Outcome::Failed(ExecError::Operation));
+        assert_eq!(
+            (got.logical_steps, got.executed_steps, got.remembered),
+            (0, 0, false)
+        );
+        assert_eq!((memory.len(), memory.reused, work.used), before);
+    }
+    let repeat = call_checked(&original, &p, &args, &mut memory, &mut work);
+    assert_eq!(repeat.outcome, warm.outcome);
+    assert!(repeat.remembered);
+}
+
+#[test]
+fn remembered_work_is_bound_to_the_actual_frame_at_every_depth() {
+    let mut padded = quot_mod();
+    padded.constants = vec![int(987654321); 200];
+    let mut outer = host(1);
+    outer.graph.operations[0] = padded.clone();
+    let args = [int(17), int(5)];
+    for (compact, raw, inner, capacity) in [
+        (quot_mod(), padded, None, 8),
+        (host(1), outer.clone(), Some((&WIDE[..], LIMITS)), 1),
+        (host(1), outer, Some((&WIDE[..], LIMITS)), 8),
+    ] {
+        let p = plan(&compact, &WIDE, LIMITS, inner);
+        assert_eq!(p, plan(&raw, &WIDE, LIMITS, inner));
+        assert!(p.matches(&raw));
+        use qlm_program::capability::{canonical, execution_id};
+        assert_ne!(execution_id(&compact), execution_id(&raw));
+        assert_eq!(execution_id(&canonical(&raw).unwrap()), id(&raw));
+        let call = |op, mut_memory: &mut Remembered| {
+            call_checked(op, &p, &args, mut_memory, &mut Work::new(1000))
+        };
+        let cold = call(&raw, &mut Remembered::new(0));
+        assert_eq!(cold.outcome, Outcome::Exhausted(Limit::StoreBits));
+        let mut m = Remembered::new(capacity);
+        let good = call(&compact, &mut m);
+        assert_eq!(good.outcome, Outcome::Success(vec![int(3), int(2)]));
+        let hit = call(&raw, &mut m);
+        assert_eq!(cold, hit);
+        assert_eq!(m.reused, 0);
+        let again = call(&compact, &mut m);
+        assert_eq!(again.outcome, good.outcome);
+        assert_eq!(again.logical_steps, good.logical_steps);
+        assert!(again.executed_steps < good.executed_steps);
+        let limits = Limits {
+            store_bits: 32768,
+            ..LIMITS
+        };
+        let more = plan(&raw, &WIDE, limits, inner.map(|(b, _)| (b, limits)));
+        assert_eq!(
+            call_checked(&raw, &more, &args, &mut m, &mut Work::new(1000)).outcome,
+            good.outcome
+        );
+    }
+}
+
+#[test]
+fn distinct_call_slots_can_share_a_contract_and_a_result() {
+    let mut op = host(2);
+    op.graph.operations.push(quot_mod());
+    op.graph.nodes[1].action = call(1, &[2, 3], &[0, 1], None);
+    let p = plan(&op, &WIDE, LIMITS, Some((&WIDE[..], LIMITS)));
+    assert_eq!((p.nested.len(), p.contract.calls.len()), (2, 1));
+    let mut m = Remembered::new(8);
+    for executed in [6, 0] {
+        let r = call_checked(&op, &p, &[int(17), int(5)], &mut m, &mut Work::new(1000));
+        assert_eq!(r.outcome, Outcome::Success(vec![int(3), int(2)]));
+        assert_eq!((r.logical_steps, r.executed_steps), (8, executed));
+    }
+}

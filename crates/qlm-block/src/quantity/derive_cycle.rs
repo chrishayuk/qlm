@@ -23,6 +23,10 @@ pub const DERIVATION_SEMANTICS: &str =
     "qlm.quantity.derivations/1: the cycle configuration's id; each operation's \
      entry id, in offer order; max_abs (its exact text, or none); bound_from";
 
+// Search reports with configurable offers need their own identity. Fixed
+// ALU-only reports retain the original representation within this engine.
+const OFFER_SEARCH: &str = "qlm.quantity.derivations/2: cycle, ordered offers, max_abs, bound_from";
+
 /// The operations a derivation is offered, in order: the supplied ALU operations (library entries), then the acquired
 /// capabilities. The one list the run, its id and its budgets are taken from.
 pub(crate) fn operations(cfg: &DeriveConfig) -> Result<Vec<Invocable>, String> {
@@ -42,13 +46,26 @@ pub(crate) fn operations(cfg: &DeriveConfig) -> Result<Vec<Invocable>, String> {
 }
 
 /// What a derivation set names as its search ([`Derivations::search`]): everything that decides which derivations
-/// exist, namely the cycle configuration (strategy and every bound), the operations offered (by entry id, in order)
+/// exist, namely the cycle configuration (strategy and every bound), the operations offered (including configurable limits, in order)
 /// and the result bound. Not the policy (named apart) nor the inputs.
 pub(crate) fn derivation_id(cfg: &DeriveConfig) -> Result<Id, String> {
-    let mut h = Hasher::new(DERIVATION_SEMANTICS);
+    let fixed = cfg.capabilities.is_empty();
+    let mut h = Hasher::new(if fixed {
+        DERIVATION_SEMANTICS
+    } else {
+        OFFER_SEARCH
+    });
     h.id(derivation_config(cfg).content_id());
-    for op in operations(cfg)? {
-        h.id(op.id);
+    let ops = operations(cfg)?;
+    if !fixed {
+        h.n(ops.len() as u64);
+    }
+    for op in ops {
+        h.id(if fixed {
+            op.id
+        } else {
+            op.offer_id().ok_or("invalid capability offer")?
+        });
     }
     match &cfg.max_abs {
         Some(v) => h.text(&v.to_string()),
@@ -116,7 +133,9 @@ pub(crate) fn derivation_config(cfg: &DeriveConfig) -> CycleConfig {
 /// Derivations over the quantity state held by the graph: the records' Quantity nodes are the cycle's inputs; each
 /// derived value is written as a Result node as it is applied, and later steps read it there; the goal is linked to
 /// every item (records included) by its probability (softmax over the policy's scores). Returns the derivation set
-/// (the policy's view) and each item's node.
+/// (the policy's view) and each item's node. Supply a fresh Goal for
+/// each read. Its ordered candidates and input count belong to that read
+/// even after its last holder has released it.
 #[allow(clippy::too_many_arguments)]
 pub fn derive_on_graph(
     state: &QuantityState,
@@ -129,6 +148,12 @@ pub fn derive_on_graph(
     goal: NodeId,
 ) -> Result<(Derivations, Vec<NodeId>), String> {
     cfg.check()?;
+    if g.kind(goal) != Some(qlm_wgraph::NodeKind::Goal)
+        || super::graph::has_numeric_read(g, t, goal)
+        || g.relation_edges(goal, t.candidate).next().is_some()
+    {
+        return Err("a derivation read requires a fresh Goal".into());
+    }
     let ops = operations(cfg)?;
     let hook = PolicyHook::new(state, policy, &ops, g, t, records)?;
     let mut refused = 0;

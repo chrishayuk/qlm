@@ -140,7 +140,7 @@ pub(crate) fn candidates(
             }
             let args: Vec<Value> = p.iter().map(|&i| values[i].clone()).collect();
             let left = e.allowance - work;
-            let (v, bound, used) = caps[c].apply_within(&args, alu, left);
+            let (v, bound, used) = caps[c].as_value(caps[c].run_validated(&args, alu, left), left);
             work += used.min(left);
             if bound && left < caps[c].work {
                 spent = true;

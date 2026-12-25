@@ -40,12 +40,14 @@ impl NumericStep {
         // what the saying holds (deferred commitment): every Result that produced the said value and what each
         // was derived from (records included). Nothing is selected: the alternatives stay weighted.
         let mut retained: Vec<(usize, NodeId)> = Vec::new();
-        let mut todo: Vec<NodeId> = support.iter().map(|&i| nodes[i]).collect();
-        while let Some(x) = todo.pop() {
-            if let Some(i) = nodes.iter().position(|&m| m == x) {
-                if !retained.iter().any(|r| r.0 == i) {
-                    retained.push((i, x));
-                    todo.extend(g.edges(x, t.derived_from).iter().map(|e| e.dst));
+        let mut todo = support.clone();
+        let mut seen = vec![false; nodes.len()];
+        while let Some(i) = todo.pop() {
+            if !std::mem::replace(&mut seen[i], true) {
+                retained.push((i, nodes[i]));
+                for op in &derivations.items[i].operands {
+                    let (Operand::Record(parent) | Operand::Derived(parent)) = *op;
+                    todo.push(parent);
                 }
             }
         }
@@ -258,6 +260,7 @@ pub(crate) fn derivations_of(
 ) -> Result<(Derivations, Vec<NodeId>), String> {
     let edges = g.edges(goal, t.candidate);
     let nodes: Vec<NodeId> = edges.iter().map(|e| e.dst).collect();
+    let mut uses = crate::quantity::graph::uses::Read::new(g, goal, &nodes)?;
     let mut items: Vec<Derivation> = Vec::with_capacity(nodes.len());
     // the first candidates are the records, in order (a mention, the Result a mention is, or a Quantity node written
     // for the read)
@@ -297,7 +300,7 @@ pub(crate) fn derivations_of(
                 .map(Transform::Alu)
                 .ok_or("a supplied Result whose operation is not in the supplied set")?,
             Mode::Acquired => (caps.iter())
-                .find(|c| c.0.bytes() == by.0)
+                .find(|c| c.0.bytes() == by.0 && c.1 == prov.op)
                 .map(|c| Transform::Capability {
                     id: c.0,
                     name: prov.op.clone(),
@@ -318,9 +321,9 @@ pub(crate) fn derivations_of(
         // its operands: what it was derived from, less the identity revisions C1 pinned beside them
         let operands: Vec<Operand> = (g.edges(n, t.derived_from).iter())
             .filter(|e| !crate::cycle::identity::is_revision(g, e.dst))
-            .map(|e| {
-                let i = (nodes.iter().position(|&m| m == e.dst))
-                    .ok_or("a derivation consumed a node outside its read")?;
+            .enumerate()
+            .map(|(slot, e)| {
+                let i = uses.parent(items.len(), slot, e.dst)?;
                 Ok(match items[i].op {
                     None => Operand::Record(items[i].used[0]),
                     Some(_) => Operand::Derived(i),
@@ -356,6 +359,7 @@ pub(crate) fn derivations_of(
             last_sentence: last,
         });
     }
+    uses.finish()?;
     let d = Derivations {
         items,
         scores: Vec::new(),

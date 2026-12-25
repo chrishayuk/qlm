@@ -5,7 +5,7 @@
 //! version of the execution semantics ([`SEMANTICS`]). Same id: the same program. That two different
 //! programs compute the same function is another claim, and nothing here makes it.
 //!
-//! **Canonical form** ([`canonical`]) removes only what cannot affect execution:
+//! **Canonical form** ([`canonical`]) normalises program structure:
 //! - nodes are numbered in the order execution can first reach them; unreachable nodes are dropped;
 //! - data registers are numbered: arguments first, in order, then by first mention; data registers
 //!   never mentioned are dropped. A constant register is known by its VALUE, so the order of the
@@ -25,8 +25,9 @@
 //! enter the hashed bytes only where they are used (see `capability/bytes.rs`), so an operation
 //! with one output whose calls have no window keeps the id it had under [`SEMANTICS`].
 //!
-//! The canonical operation is executed in place of the original: same results, same failures, same
-//! work (tested). A [`Library`] stores each distinct operation once, its calls as ids.
+//! A [`Library`] executes the canonical operation. A raw caller may have a larger
+//! frame or incur comparison costs elided by canonicalisation. Resource-sensitive
+//! reuse also requires the concrete [`execution_id`] at every call depth.
 
 mod bytes;
 mod form;
@@ -158,6 +159,17 @@ impl Capability {
 /// The identity of `op`.
 pub fn id(op: &Operation) -> Result<Id, CapabilityError> {
     Library::new().insert(op)
+}
+
+/// Identity of the exact executable representation, including physical frame
+/// layout and nested operations. For an already canonical operation it equals
+/// [`id`]. Use the canonical id for model references and this additional check
+/// for execution reuse. This does not change the stored capability format.
+pub fn execution_id(op: &Operation) -> Result<Id, CapabilityError> {
+    if !op.is_valid() {
+        return Err(CapabilityError::Invalid);
+    }
+    Ok(bytes::raw(op))
 }
 
 /// The canonical form of `op`, its dependencies included.

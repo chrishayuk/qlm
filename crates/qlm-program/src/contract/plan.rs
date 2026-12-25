@@ -1,6 +1,6 @@
 //! A contract resolved against its program: the contract of the program and, for each program it calls, the
-//! resolved contract its `calls` names, in the order of the program's operations. Built once, so that a checked
-//! execution looks nothing up and hashes nothing at a call.
+//! resolved contract its `calls` names, in the order of the program's operations. Resolved once. A checked execution validates
+//! this public structure before its first call. Nested calls address the validated slots by index.
 
 use super::{Contract, ContractError, ContractId, Contracts};
 use crate::capability::id;
@@ -15,6 +15,27 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Check the full binding of a public plan before using it, including
+    /// for a remembered result. A well-shaped program or a matching root
+    /// id alone cannot establish the identity of the actual nested calls.
+    pub fn matches(&self, op: &Operation) -> bool {
+        op.is_valid() && self.matches_valid(op)
+    }
+
+    fn matches_valid(&self, op: &Operation) -> bool {
+        self.contract.check(op).is_ok()
+            && self.id == self.contract.id()
+            && self.nested.len() == op.graph.operations.len()
+            && self
+                .nested
+                .iter()
+                .zip(&op.graph.operations)
+                .all(|(callee, child)| {
+                    self.contract.calls.get(&callee.contract.program) == Some(&callee.id)
+                        && callee.matches_valid(child)
+                })
+    }
+
     /// The plan of `contract` for `op`: `contract` is in `contracts` and is a contract for `op`
     /// ([`Contract::check`]), and so, at every depth, is the contract each caller names for each program it
     /// calls (never "whichever accepts").

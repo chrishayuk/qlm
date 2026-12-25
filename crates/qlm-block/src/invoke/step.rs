@@ -18,7 +18,9 @@ use qlm_program::contract::{ContractId, Limit, Outcome, Plan};
 use qlm_program::exec::{call_checked_under, call_one, BitLimits, Remembered, Work};
 use qlm_program::graph::Operation;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
+use qlm_wgraph::{Graph, NodeKind};
+#[cfg(test)]
+use qlm_wgraph::{Mode, Provenance};
 use std::sync::Arc;
 
 /// A capability offered to the cycle (and to the derivation enumeration, `crate::quantity::DeriveConfig`): its
@@ -90,7 +92,7 @@ impl Invocable {
             }
         }
         match &self.contract {
-            Some(p) if p.contract.program != self.id => {
+            Some(p) if !p.matches(&self.op) => {
                 Err(DefinitionError::ForeignContract { name: name() })
             }
             _ => Ok(()),
@@ -120,7 +122,10 @@ impl Invocable {
         alu: &Alu,
         allowance: u64,
     ) -> (Option<Value>, bool, u64) {
-        let applied = self.apply_outcome(args, alu, allowance);
+        self.as_value(self.apply_outcome(args, alu, allowance), allowance)
+    }
+
+    pub(super) fn as_value(&self, applied: Applied, allowance: u64) -> (Option<Value>, bool, u64) {
         let steps = applied.steps;
         match self.classify(applied, allowance) {
             Classified::Value(v) => (Some(v), false, steps),
@@ -131,8 +136,9 @@ impl Invocable {
 
     /// THE refusal rule of an application (every caller classifies through it: [`Self::apply_within`], the cycle's
     /// invoke transform). One value is a value. Otherwise, in this order:
-    /// - the step bound stopped it (unchecked: the steps reached `min(work, allowance)`, never outside the declared
-    ///   domain; checked: the outcome says the step budget) with `allowance < work`: the caller's account (`Spent`);
+    /// - a tighter checked contract (including a subcall) stopped execution before
+    ///   the shared limit (`ExecBound`);
+    /// - the shared step budget stopped execution with `allowance < work` (`Spent`);
     /// - the step bound otherwise: the program's own bound (`StepBound`);
     /// - any other declared limit (the ALU's result or work bits, the store's size or cells, a trace's budget, a
     ///   contract's per-call step allowance): an execution bound (`ExecBound`);
@@ -141,19 +147,17 @@ impl Invocable {
     ///
     /// The match names every outcome and every limit, so a new one must be classified before this compiles.
     pub fn classify(&self, applied: Applied, allowance: u64) -> Classified {
-        let steps = match (&applied.outcome, applied.contract) {
-            (Outcome::Success(_), _) | (Outcome::OutsideDomain { .. }, None) => false,
-            (_, None) => applied.steps >= self.work.min(allowance),
-            (o, Some(_)) => matches!(o, Outcome::Exhausted(Limit::TotalSteps)),
-        };
+        // A bit limit or a malformed call can coincide with the last
+        // permitted step. A checked subcall can also report TotalSteps
+        // while the enclosing account still has room. Only cut the search
+        // when the typed outcome AND consumed steps exhaust that account.
         match applied.outcome {
             Outcome::Success(mut v) if v.len() == 1 => {
                 Classified::Value(v.pop().expect("one value"))
             }
-            _ if steps && allowance < self.work => Classified::Spent,
-            _ if steps => Classified::StepBound,
-            // the shared step budget is what `steps` reads, so it is classified above; named here so the match
-            // stays exhaustive over the limits
+            Outcome::Exhausted(Limit::TotalSteps) if applied.steps < self.work.min(allowance) => {
+                Classified::ExecBound
+            }
             Outcome::Exhausted(Limit::TotalSteps) if allowance < self.work => Classified::Spent,
             Outcome::Exhausted(Limit::TotalSteps) => Classified::StepBound,
             Outcome::Exhausted(
@@ -180,6 +184,42 @@ impl Invocable {
     ///   The declared `domain` is not consulted: the contract is the domain.
     /// - **Without:** the unchecked executor, guarded by `domain` (exactly what it did before contracts).
     pub fn apply_outcome(&self, args: &[Value], alu: &Alu, allowance: u64) -> Applied {
+        if self.check().is_err() {
+            return Applied {
+                outcome: Outcome::of_error(&qlm_program::exec::ExecError::Operation),
+                steps: 0,
+                contract: None,
+            };
+        }
+        self.run_validated(args, alu, allowance)
+    }
+
+    /// A move or load can return a value without an arithmetic instruction.
+    /// Block admission bounds each fresh and retained answer. At the
+    /// program layer these bit limits constrain single ALU operations.
+    /// A checked subroutine can transport a larger operand without
+    /// arithmetic. It cannot publish it here as an admissible result.
+    pub(crate) fn exceeds_result(&self, alu: &Alu, value: &Value) -> bool {
+        let bits = value.bits();
+        alu.limits().result_bits().is_some_and(|max| bits > max)
+            || self
+                .contract
+                .as_ref()
+                .is_some_and(|p| bits > p.contract.limits.result_bits)
+    }
+
+    /// The proposal and direct-step paths have checked each offered definition
+    /// before enumerating bindings. Avoid hashing it again for every tuple.
+    pub(crate) fn run_validated(&self, args: &[Value], alu: &Alu, allowance: u64) -> Applied {
+        let mut a = self.evaluate(args, alu, allowance);
+        if matches!(&a.outcome,Outcome::Success(out) if out.iter().any(|v| self.exceeds_result(alu,v)))
+        {
+            a.outcome = Outcome::Exhausted(Limit::ResultBits);
+        }
+        a
+    }
+
+    fn evaluate(&self, args: &[Value], alu: &Alu, allowance: u64) -> Applied {
         let limit = self.work.min(allowance);
         let mut w = Work::new(limit);
         if let Some(plan) = &self.contract {
@@ -450,6 +490,9 @@ pub fn invoke_step(
     if cfg.write && g.kind(goal).is_none() {
         return Err(format!("goal {goal} is not a node"));
     }
+    if cfg.write && crate::quantity::graph::has_numeric_read(g, t, goal) {
+        return Err("a direct invocation cannot append to a numeric read".into());
+    }
     if ops.len() > cfg.max_operands {
         return Err(format!(
             "{} operands, at most {}",
@@ -457,9 +500,11 @@ pub fn invoke_step(
             cfg.max_operands
         ));
     }
-    for c in caps {
-        c.check().map_err(|e| e.to_string())?; // DB-2: this caller's own error is a String
-    }
+    let offers = caps
+        .iter()
+        .map(Invocable::checked_offer)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
     let values: Vec<Value> = (ops.iter())
         .map(|o| {
             // A caller may retain operands across expiry or an edit.
@@ -501,11 +546,7 @@ pub fn invoke_step(
         let lists: Vec<Vec<GraphWrite>> = (out.iter())
             .map(|c| {
                 let cap = &caps[c.cap];
-                let prov = Provenance {
-                    mode: Mode::Acquired,
-                    by: Some(ModelRef(cap.id.bytes())),
-                    op: cap.name.clone(),
-                };
+                let prov = crate::quantity::supplied::provenance(cap)?;
                 let mut w = result_writes(
                     g,
                     (t.value, t.derived_from),
@@ -513,15 +554,24 @@ pub fn invoke_step(
                     &c.operands,
                     prov,
                 );
+                w.push(Invocable::producer(offers[c.cap]));
+                if cap.contract.is_some() {
+                    let args: Vec<_> = c
+                        .operands
+                        .iter()
+                        .map(|&n| g.attr(n, t.value).expect("checked operand").clone())
+                        .collect();
+                    w.extend(cap.check_write(&args, &c.value));
+                }
                 w.push(GraphWrite::Edge {
                     from: Place::Node(goal),
                     relation: candidate.clone(),
                     to: Place::New(0),
                     weight: c.prob,
                 });
-                w
+                Ok::<_, String>(w)
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         let w = join_scoped(lists.iter().map(Vec::as_slice)).map_err(|x| x.to_string())?;
         let applied = apply_writes(g, None, &w).map_err(|x| x.to_string())?;
         for (c, n) in out.iter_mut().zip(&applied.nodes) {

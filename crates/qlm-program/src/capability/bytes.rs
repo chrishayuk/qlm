@@ -6,7 +6,7 @@
 //! output whose calls have one destination and no window has the bytes, and the id, it always had.
 
 use super::{Capability, Id, SEMANTICS};
-use crate::graph::{Action, Control, Memory, Next};
+use crate::graph::{Action, Control, GraphNode, Memory, Next, Operation, StepBound};
 use qlm_alu::Value;
 use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
@@ -129,32 +129,70 @@ impl Bytes {
 impl Capability {
     /// The identity of this content (any content: what is not well formed is refused elsewhere).
     pub fn id(&self) -> Id {
-        let mut b = Bytes(Sha256::new());
-        b.text(SEMANTICS);
-        b.n(self.nodes.len());
-        for n in &self.nodes {
-            b.action(&n.action);
-            b.control(&n.control);
-        }
-        b.n(self.dependencies.len());
-        for d in &self.dependencies {
-            b.0.update(d.0);
-        }
-        b.n(self.data);
-        b.n(self.constants.len());
-        self.constants.iter().for_each(|v| b.value(v));
-        b.n(self.inputs.len());
-        self.inputs.iter().for_each(|r| b.n(r.0));
-        b.first(&self.outputs);
-        for s in [self.steps.base, self.steps.per_unit, self.steps.max] {
-            b.0.update(s.to_le_bytes());
-        }
-        b.text(match self.memory {
-            Memory::None => "no memory",
-            Memory::ReadOnly => "reads memory",
-            Memory::Window => "reads a window",
-        });
-        b.further(&self.outputs);
-        Id(b.0.finalize().into())
+        encoded(
+            &self.nodes,
+            self.dependencies.iter().copied(),
+            self.data,
+            &self.constants,
+            &self.inputs,
+            &self.outputs,
+            self.steps,
+            self.memory,
+        )
     }
+}
+
+/// Caller has validated the operation tree. Preserve every slot in order,
+/// even repeated or unused ones. No cloning and no canonicalisation.
+pub(super) fn raw(op: &Operation) -> Id {
+    encoded(
+        &op.graph.nodes,
+        op.graph.operations.iter().map(raw),
+        op.data,
+        &op.constants,
+        &op.inputs,
+        &op.outputs,
+        op.steps,
+        op.memory,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encoded(
+    nodes: &[GraphNode],
+    dependencies: impl ExactSizeIterator<Item = Id>,
+    data: usize,
+    constants: &[Value],
+    inputs: &[Reg],
+    outputs: &[Reg],
+    steps: StepBound,
+    memory: Memory,
+) -> Id {
+    let mut b = Bytes(Sha256::new());
+    b.text(SEMANTICS);
+    b.n(nodes.len());
+    for n in nodes {
+        b.action(&n.action);
+        b.control(&n.control);
+    }
+    b.n(dependencies.len());
+    for d in dependencies {
+        b.0.update(d.0);
+    }
+    b.n(data);
+    b.n(constants.len());
+    constants.iter().for_each(|v| b.value(v));
+    b.n(inputs.len());
+    inputs.iter().for_each(|r| b.n(r.0));
+    b.first(outputs);
+    for s in [steps.base, steps.per_unit, steps.max] {
+        b.0.update(s.to_le_bytes());
+    }
+    b.text(match memory {
+        Memory::None => "no memory",
+        Memory::ReadOnly => "reads memory",
+        Memory::Window => "reads a window",
+    });
+    b.further(outputs);
+    Id(b.0.finalize().into())
 }

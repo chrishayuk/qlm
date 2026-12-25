@@ -754,6 +754,19 @@ pub fn expire(
             .map(|e| e.dst)
             .collect();
         let candidates = g.edges(goal, candidate);
+        // Position references belong to the complete ordered offer. Once
+        // the last holder releases it only the asked subset may survive.
+        let parents = crate::quantity::graph::uses::PARENTS;
+        if g.types
+            .get(parents)
+            .is_some_and(|r| g.attr(goal, r).is_some())
+        {
+            w.push(GraphWrite::Attr {
+                at: Place::Node(goal),
+                name: parents.into(),
+                value: Value::Bool(false),
+            });
+        }
         for n in lifetime::retiring(g, goal, candidate, &candidates, kept) {
             w.push(GraphWrite::Attr {
                 at: Place::Node(n),
