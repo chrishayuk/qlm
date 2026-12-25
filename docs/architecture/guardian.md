@@ -187,6 +187,8 @@ The [constitution workflow](../../.github/workflows/constitution.yml) checks for
 Documentation and test changes may use “n/a”. For production changes, explain any
 inapplicable item. Link the relevant code and executable checks.
 
+For graph infrastructure changes, apply the proposed [Knotrail review rule](knotrail.md). Identify the structural authority, justify each retained local implementation and show that Knotrail remains independent of QLM semantics. Record the mechanism removed separately from any policy retirement.
+
 For production changes require independent review of the exact head across the engine,
 pretraining and mid-training. Trace every checkpoint input to a Rust producer or declared
 external data. References are verification only. Require the Rust CLI reproduction without

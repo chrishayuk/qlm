@@ -6,6 +6,12 @@ The shared expansion order is start, first hop, then its second hops. Preserve t
 
 Ordinary rows use one boxed slice. Compact spare capacity before expanding an inner row. Prepared rows retain a shared slice per visited source for this visit. Neither representation owns the underlying edges. The graph borrow bounds the lifetime of both. The change removes the ordinary reference-counted conversion. Scoring, selection, mutation and budgets stay with their existing owners.
 
-The consumers are the occurrence reader and prepared slot reads. See [Walk](../../crates/qlm-wgraph/src/policies.rs) and [regression controls](../../crates/qlm-wgraph/tests/policies.rs). No change to acquisition, rejection policy, the model format or CLI. DB-75 remains open for physical work and scratch accounting. No lost-identity or debt entry is closed by this extraction. A future shared traversal primitive must replace the private expansion loop and preserve all these controls.
+The consumers are the occurrence reader and prepared slot reads. See [Walk](../../crates/qlm-wgraph/src/policies.rs) and [regression controls](../../crates/qlm-wgraph/tests/policies.rs). No change to acquisition, rejection policy, the model format or CLI. DB-75 remains open for physical work and scratch accounting. No lost-identity or debt entry is closed by this extraction. Both readers use [Knotrail’s visitor](https://github.com/chrishayuk/knotrail/blob/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009/src/lib.rs) for expansion. See [ownership and exit tests](knotrail.md).
+
+For a second hop, evaluate `(factor * first) * second` in that order.
+Regrouping can change floating-point results. The observer must be able to
+refuse the first path before the provider requests another row. A path
+budget bounds emission, while building a row may already have inspected
+edges and allocated memory before the first callback.
 
 Run the focused checks with `cargo test --locked -p qlm-wgraph`. For ordinary replay use the [bundled development checkpoint](../../apps/workbench/testmodel.md) and compare all output rows on the same inputs. Preserve the runtime revision separately when binaries differ.

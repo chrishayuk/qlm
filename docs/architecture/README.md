@@ -31,6 +31,12 @@ first changed computation, its consumers and replay.
 The [completion register](completion.md) separates necessary operations,
 independent execution routes and open findings for the 37 active obligations.
 
+[Knotrail](knotrail.md) is the preferred graph infrastructure. Its
+[ordered visitor](walk-rows.md) expands borrowed rows. QLM interprets their
+meaning and controls admission. See the [retirement register](knotrail.md#retirement-register)
+for the remaining boundaries and [execution history](execution-history.md)
+for what future reads and edits must be able to reconstruct.
+
 Start with the [ten rules](../../AGENTS.md#architectural-constitution) and the
 [guardian review](guardian.md) and [architectural reset](principles.md#del4-architectural-reset). For a concrete test, leave the words, values and parameters fixed
 and change one directed edge. Trace which prediction or later computation changes, which witnesses
