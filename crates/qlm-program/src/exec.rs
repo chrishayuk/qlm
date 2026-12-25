@@ -53,9 +53,12 @@ use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Wri
 
 mod checked;
 mod control;
+mod projection;
 use checked::Guard;
 pub use checked::{call_checked, call_checked_under, BitLimits, Receipt, Remembered};
 pub use control::traverse_program;
+use projection::Source;
+pub use projection::{Attempt, Failure, Projection};
 
 /// Steps executed, those inside calls at every depth included, against a limit. A call's own
 /// allowance bounds that call alone; this bounds the whole computation, whatever is nested in it.
@@ -207,6 +210,11 @@ pub fn call(
     caller: Option<&Store>,
     work: &mut Work,
 ) -> Result<Vec<Value>, ExecError> {
+    validate_arguments(op, args)?;
+    call_valid(op, args, alu, bits, seen(op, caller)?, work, None)
+}
+
+fn validate_arguments(op: &Operation, args: &[Value]) -> Result<(), ExecError> {
     if !op.is_valid() {
         return Err(ExecError::Operation);
     }
@@ -216,7 +224,7 @@ pub fn call(
             given: args.len(),
         });
     }
-    call_valid(op, args, alu, bits, seen(op, caller)?, work, None)
+    Ok(())
 }
 
 /// The memory a top-level call gives `op`: what `caller` sees, under the operation's declaration
@@ -304,7 +312,7 @@ fn call_valid(
     guard: Option<&mut Guard<'_>>,
 ) -> Result<Vec<Value>, ExecError> {
     let mut m = machine(op, args, alu, bits, seen, u64::MAX)?;
-    run_valid(&mut m, &op.graph, work, None, guard)?;
+    run_valid(&mut m, &op.graph, work, None, guard, None)?;
     results(&m, op)
 }
 
@@ -411,21 +419,13 @@ pub fn call_traced(
     caller: Option<&Store>,
     work: &mut Work,
 ) -> Result<Traced, ExecError> {
-    if !op.is_valid() {
-        return Err(ExecError::Operation);
-    }
-    if args.len() != op.inputs.len() {
-        return Err(ExecError::Arity {
-            expected: op.inputs.len(),
-            given: args.len(),
-        });
-    }
+    validate_arguments(op, args)?;
     let seen = seen(op, caller)?;
     let mut m = machine(op, args, alu, bits, seen, trace_bits)?;
     let initial = m.store().clone();
     let mut marks = Vec::new();
-    let outcome =
-        run_valid(&mut m, &op.graph, work, Some(&mut marks), None).and_then(|()| results(&m, op));
+    let outcome = run_valid(&mut m, &op.graph, work, Some(&mut marks), None, None)
+        .and_then(|()| results(&m, op));
     let ids = (op.graph.operations.iter())
         .map(id)
         .collect::<Result<Vec<_>, _>>()
@@ -504,6 +504,7 @@ fn perform(
     work: &mut Work,
     marks: Option<&mut Vec<Mark>>,
     guard: Option<&mut Guard<'_>>,
+    source: Option<&mut Source<'_>>,
 ) -> Result<(), ExecError> {
     let action = &g.nodes[node].action;
     if !work.steps(action.steps()) {
@@ -514,7 +515,11 @@ fn perform(
         g.executed(action.steps());
     }
     match action {
-        Action::Instr(i) => m.step(i).map_err(ExecError::Step),
+        Action::Instr(i) => match source {
+            None => m.step(i),
+            Some(view) => m.step_with_read(i, |_, a| view.load(a)),
+        }
+        .map_err(ExecError::Step),
         Action::Call(c) => {
             let op = &g.operations[c.operation];
             let values = (c.args.iter())
@@ -549,7 +554,7 @@ fn perform(
 /// Runs `graph` on `machine` from node 0 until `HALT` or an error, within `work`.
 pub fn run(machine: &mut Machine, graph: &ProgramGraph, work: &mut Work) -> Result<(), ExecError> {
     graph.validate().map_err(ExecError::Graph)?;
-    run_valid(machine, graph, work, None, None)
+    run_valid(machine, graph, work, None, None, None)
 }
 
 fn run_valid(
@@ -558,6 +563,7 @@ fn run_valid(
     work: &mut Work,
     mut marks: Option<&mut Vec<Mark>>,
     mut guard: Option<&mut Guard<'_>>,
+    mut source: Option<&mut Source<'_>>,
 ) -> Result<(), ExecError> {
     traverse_program(
         graph,
@@ -565,6 +571,9 @@ fn run_valid(
         machine.budget().steps,
         machine,
         |m, at, _| {
+            if source.as_deref_mut().is_some_and(Source::cancelled) {
+                return Err(ExecError::Work);
+            }
             perform(
                 m,
                 graph,
@@ -572,6 +581,7 @@ fn run_valid(
                 work,
                 marks.as_deref_mut(),
                 guard.as_deref_mut(),
+                source.as_deref_mut(),
             )
         },
         compare_registers,
