@@ -8,8 +8,8 @@
 //! calling the step's capability, taken from the library BY CONTENT ID, on the registers of the step's operands. The
 //! result is the last step's. The graph is built by the term stage's own lowering ([`crate::term::lower`]): a step
 //! is a term applying a call to earlier terms, so there is no second code generator. Steps are put in a canonical
-//! order first (repeatedly, the ready step with the smallest content id), so templates with one template id (the
-//! same steps in another order) give one program and one capability id. The program's own step allowance is
+//! order first (ready steps by content id, ties by first use from the result). Reordering independent
+//! steps with their references intact gives one program and one capability id. The program's own step allowance is
 //! structural: one step per call and its `HALT` (each callee runs under its own allowance and the caller's work
 //! bound).
 //!
@@ -35,7 +35,9 @@
 //! Provenance ([`Provenance`]: mode Acquired, composed from the step ids, the template id, the hash of the
 //! constant values ([`constants_id`]) and the [`VerificationRecord`]) is returned with the id. A template id is
 //! RELATIVE to its constants (`qlm_program::template` hashes `Ref::Constant(c)` by index), so `add(x, c0)` over
-//! constants `[1]` and `[2]` share a template id: the pair (template, constants) names a promoted capability. Like an import's names and sources ([`crate::import`]), it is
+//! constants `[1]` and `[2]` share a template id. Repeated steps can also share a content id while different
+//! consumers reference them. Retain the ordered operands for edits and use the emitted capability id for lookup.
+//! Like an import's names and sources ([`crate::import`]), provenance is
 //! kept BESIDE the library and is never part of an identity.
 //!
 //! Nothing here knows any capability or task: which template, constants and cases are the caller's data.
@@ -122,8 +124,8 @@ pub struct Provenance {
     pub composed_from: Vec<Id>,
     /// The template's id (as the cycle driver reports it). Relative to the constants: see `constants`.
     pub template: Id,
-    /// The hash of the constant VALUES the template's `Ref::Constant(c)` read ([`constants_id`]): with `template`,
-    /// it names what was promoted.
+    /// The hash of the ordered constant values ([`constants_id`]). The template and constants
+    /// describe the computation. Use [`Promotion::id`] to identify the emitted program.
     pub constants: Id,
     pub verification: VerificationRecord,
 }
@@ -268,11 +270,26 @@ impl fmt::Display for Refusal {
 }
 
 /// The steps in canonical order: repeatedly the ready step (every step it reads already placed) with the smallest
-/// content id. Returns the order (old indices).
+/// content id. Break ties by the first use in a breadth-first walk from the result in operand order.
+/// Validation requires each non-final step to feed a later step, so the final step
+/// reaches every producer. Physical indices are only used to follow references.
 fn canonical_order(t: &Template, ids: &[Id]) -> Vec<usize> {
     let n = t.steps.len();
-    let mut placed = vec![false; n];
+    let mut first_use = vec![usize::MAX; n];
     let mut order = Vec::with_capacity(n);
+    first_use[n - 1] = 0;
+    order.push(n - 1);
+    for pos in 0..n {
+        let step = &t.steps[order[pos]];
+        for producer in step.operands.iter().filter_map(Ref::step) {
+            if first_use[producer] == usize::MAX {
+                first_use[producer] = order.len();
+                order.push(producer);
+            }
+        }
+    }
+    order.clear();
+    let mut placed = vec![false; n];
     while order.len() < n {
         let next = (0..n)
             .filter(|&i| !placed[i])
@@ -281,7 +298,7 @@ fn canonical_order(t: &Template, ids: &[Id]) -> Vec<usize> {
                     .filter_map(Ref::step)
                     .all(|j| placed[j])
             })
-            .min_by_key(|&i| (ids[i], i))
+            .min_by_key(|&i| (ids[i], first_use[i]))
             .expect("references point backwards, so some step is ready");
         placed[next] = true;
         order.push(next);

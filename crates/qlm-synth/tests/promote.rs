@@ -15,6 +15,9 @@ use serde_json::json;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+#[path = "promote/uses.rs"]
+mod uses;
+
 fn library() -> (Library, Vec<(String, Id)>) {
     let v: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/curriculum001-library.json")).unwrap();

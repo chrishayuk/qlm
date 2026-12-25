@@ -414,6 +414,37 @@ starts from main at `345a495e`, including #336, #338, #337 and #339.
 The independent combined review and any count changes are pending.
 The public scorer hook in the earlier inventory was removed in 7493e987.
 
+### Ordered operand uses
+
+DB-77 concerns explicit invoke templates passed to the compiler. The cycle
+normally suppresses repeated step content within a derivation. The compiler
+also accepts supplied templates with repeated content. These are distinct uses
+even if the two calls have identical arguments. On `cc64c8f0`, exchanging two
+such producers and relinking their consumers changed the emitted capability
+ID. The ordering tie was resolved by physical step index.
+
+The compiler now follows ordered operand references from the sole result in
+breadth-first order to rank equal producers. It enqueues each step once.
+The pass visits each operand once and uses one extra machine word per step.
+It reuses the output vector as the queue. Readiness and primary content order
+stay unchanged. There is no additional execution step or persistent index.
+
+`cargo test -p qlm-synth --test promote uses::` checks all 14 live assignments
+of two producers to four operand positions, with both independent pairs
+permuted and an input edit. The control compares two equal calls with separate
+uses against two equal calls with crossed uses. Their template IDs agree.
+Both graphs also add the second input at the end, keeping both arguments live.
+After reloading the template, redirecting one producer and recompiling changes
+the answers from 27 and 27 to 47 and 37 at fixed inputs. Restoring the edge
+recovers the template bytes, program ID and answer. Each compiled operation
+passes through JSON before execution. No running program is mutated.
+
+Existing programs load unchanged. Recompiling a tied template can yield a
+different capability ID. Keep the original graph and provenance for historical
+replay. Never redirect a stored ID to a recompiled body. No template ID, format
+or runtime budget changes. This corrects deterministic compilation and earns
+no inventory retirement. General live reference continuity remains open.
+
 ## B1. Decision policies
 
 | ID | Source or decision | Disposition and evidence required |
