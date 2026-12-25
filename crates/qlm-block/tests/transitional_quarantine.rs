@@ -1,7 +1,7 @@
 //! The test-only constructor of a quantity state (qlm_block::transitional, T1.2c-b) is quarantined: no production code
 //! in qlm-block or qlm-cli names it. Test code is either a file named `tests.rs` or `*_tests.rs` (each declared under
 //! #[cfg(test)], as `mod name;` or through `#[path = "name.rs"]`; checked below), or the ONE item that follows a
-//! `#[cfg(test)]` attribute (its module block, by brace matching): code after that item is production code again.
+//! `#[cfg(test)]` attribute (its parsed syntax range): code after that item is production code again.
 //!
 //! A mention is the bare name, so a call, a turbofish, an alias (`use … as x`) and a function pointer are all found,
 //! or the module path. Comments and string and char literals are not code and are blanked before the scan.
@@ -163,68 +163,76 @@ fn close_of(s: &[char], at: usize, open: char, close: char) -> usize {
     s.len()
 }
 
-/// Code (already `code_only`) with each `#[cfg(test)]` item removed: the attribute, any further attributes, and the
-/// item, which ends at its first `;` outside braces or at the brace closing its first `{`.
-fn production(code: &str) -> String {
-    production_aligned(code, code).0.into_iter().collect()
-}
+/// A test-only field or parameter can end before a production sibling.
+/// Mask just the parsed node, leaving the byte offsets of other tokens intact.
+fn production(src: &str) -> String {
+    use proc_macro2::{Delimiter, TokenTree};
+    use quote::ToTokens;
+    use syn::{parse::Parser, visit::Visit};
 
-/// [`production`] decided on `code` (strings blanked, so a brace in a string decides nothing), applied to `code`
-/// and to `kept`, the same source char for char with its strings kept: the two outputs stay aligned.
-fn production_aligned(code: &str, kept: &str) -> (Vec<char>, Vec<char>) {
-    let s: Vec<char> = code.chars().collect();
-    let k: Vec<char> = kept.chars().collect();
-    assert_eq!(
-        s.len(),
-        k.len(),
-        "the two texts are one source, char for char"
-    );
-    let attr: Vec<char> = TEST_ATTR.chars().collect();
-    let (mut out, mut out_kept) = (Vec::new(), Vec::new());
-    let mut i = 0;
-    while i < s.len() {
-        if !s[i..].starts_with(&attr) {
-            out.push(s[i]);
-            out_kept.push(k[i]);
-            i += 1;
-            continue;
-        }
-        let mut j = i + attr.len();
-        loop {
-            while j < s.len() && s[j].is_whitespace() {
-                j += 1;
-            }
-            if s.get(j) == Some(&'#') && s.get(j + 1) == Some(&'[') {
-                j = close_of(&s, j + 1, '[', ']');
-            } else {
-                break;
-            }
-        }
-        let mut depth = 0usize;
-        while j < s.len() {
-            match s[j] {
-                '{' => depth += 1,
-                '}' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        j += 1;
-                        break;
-                    }
-                }
-                ';' if depth == 0 => {
-                    j += 1;
+    if !src.contains("cfg") || !src.contains("test") {
+        return src.to_owned();
+    }
+    struct Mask(Vec<u8>);
+    impl Mask {
+        fn skip(&mut self, node: &impl ToTokens) -> bool {
+            let mut tokens = node.to_token_stream().into_iter();
+            let Some(first) = tokens.next() else {
+                return false;
+            };
+            let mut token = first.clone();
+            while matches!(&token, TokenTree::Punct(p) if p.as_char() == '#') {
+                let Some(TokenTree::Group(attr)) = tokens.next() else {
+                    break;
+                };
+                if attr.delimiter() != Delimiter::Bracket {
                     break;
                 }
-                _ => {}
+                if attr.stream().to_string() == "cfg (test)" {
+                    let last = tokens.last().expect("attributed Rust node");
+                    let range = first.span().byte_range().start..last.span().byte_range().end;
+                    assert!(!range.is_empty());
+                    self.0[range].fill(b' ');
+                    return true;
+                }
+                let Some(next) = tokens.next() else {
+                    break;
+                };
+                token = next;
             }
-            j += 1;
+            false
         }
-        i = j;
     }
-    (out, out_kept)
+    macro_rules! inspect {
+        ($($visit:ident: $kind:ident),+ $(,)?) => {
+            $(fn $visit(&mut self, node: &'ast syn::$kind) {
+                if !self.skip(node) {
+                    syn::visit::$visit(self, node);
+                }
+            })+
+        };
+    }
+    impl<'ast> Visit<'ast> for Mask {
+        inspect!(
+            visit_item: Item, visit_impl_item: ImplItem, visit_trait_item: TraitItem,
+            visit_foreign_item: ForeignItem, visit_field: Field, visit_variant: Variant,
+            visit_generic_param: GenericParam, visit_fn_arg: FnArg, visit_bare_fn_arg: BareFnArg,
+            visit_stmt: Stmt, visit_field_value: FieldValue, visit_arm: Arm,
+            visit_expr: Expr, visit_pat: Pat, visit_field_pat: FieldPat,
+            visit_variadic: Variadic, visit_bare_variadic: BareVariadic,
+        );
+    }
+    let mut mask = Mask(src.as_bytes().to_vec());
+    if let Ok(file) = syn::parse_str::<syn::File>(src) {
+        mask.visit_file(&file);
+    } else if let Ok(stmts) = syn::Block::parse_within.parse_str(src) {
+        for stmt in &stmts {
+            mask.visit_stmt(stmt);
+        }
+    }
+    // Unknown syntax, including unparsed macro input, stays in the scan.
+    String::from_utf8(mask.0).expect("Rust token boundaries")
 }
-
-/// A `#[cfg(test)]` module declaration: its `#[path]` (if any) and its name.
 #[derive(Debug, PartialEq)]
 struct TestDecl {
     path: Option<String>,
@@ -314,7 +322,9 @@ fn declared(p: &Path, root: &Path) -> bool {
 /// code with its strings blanked, so `include!(` inside a string literal is not a call; its path is read from the
 /// same place with strings kept.
 fn includes(src: &str) -> Vec<String> {
-    let (code, kept) = production_aligned(&code_only(src), &blanked(src, false));
+    let p = production(src);
+    let code: Vec<_> = code_only(&p).chars().collect();
+    let kept: Vec<_> = blanked(&p, false).chars().collect();
     let pat: Vec<char> = "include!(".chars().collect();
     let mut out = Vec::new();
     for i in 0..code.len() {
@@ -335,7 +345,7 @@ fn includes(src: &str) -> Vec<String> {
 /// How many times production code in `src` names the test-only constructor (as `quantity_state`, or its module path
 /// alone).
 fn names_it(src: &str) -> usize {
-    let p = production(&code_only(src));
+    let p = code_only(&production(src));
     let by_name = count_mentions(&p, NAME);
     let by_path =
         count_mentions(&p, MODULE_PATH) - count_mentions(&p, &format!("{MODULE_PATH}{NAME}"));
@@ -563,4 +573,78 @@ fn the_scan_ignores_test_items_comments_strings_and_longer_names() {
     for (what, src) in clean {
         assert_eq!(names_it(src), 0, "false mention in {what}: {src}");
     }
+}
+
+#[test]
+fn a_test_field_cannot_hide_the_next_production_use_or_include() {
+    for src in [
+        // Last field of Wake in slots/deferred/wake.rs.
+        "struct Wake { #[cfg(test)] pub(super) first_effects: Vec<GraphWrite>, }",
+        "struct S { #[cfg(test)] f: ([usize; 2], usize) }",
+        "struct T(#[cfg(test)] (u8, u8));",
+        "enum E { #[cfg(test)] Gone, Live }",
+        "fn f() { S { #[cfg(test)] x: helper(1, 2), y: 0 } }",
+    ] {
+        let followed = format!("{src} fn live() {{ quantity_state(&t); }} include!(\"live.rs\");");
+        assert_eq!(names_it(&followed), 1, "{src}");
+        assert_eq!(includes(&followed), vec!["live.rs"], "{src}");
+    }
+    // Skipping to the end of the enclosing block masks a sibling as well.
+    let s = "S { #[cfg(test)] first: quantity_state(&t), next: quantity_state(&u) }";
+    assert_eq!(names_it(s), 1);
+    let s = "S { #[cfg(test)] first: include!(\"test.rs\"), next: include!(\"live.rs\") }";
+    assert_eq!(includes(s), vec!["live.rs"]);
+}
+
+#[test]
+fn commas_inside_test_code_do_not_expose_test_only_calls() {
+    for item in [
+        "fn test<T, U>() { quantity_state(); include!(\"test.rs\"); }",
+        "fn test<T>() where T: Copy, T: Eq { quantity_state(); include!(\"test.rs\"); }",
+        "impl<T, U> Pair<T, U> { fn test() { quantity_state(); include!(\"test.rs\"); } }",
+        "take::<u32, u64>(quantity_state(), include!(\"test.rs\"));",
+        "let _ = |_: i32, _: i32| { quantity_state(); include!(\"test.rs\"); };",
+    ] {
+        let src = format!("#[cfg(test)] {item} quantity_state(); include!(\"live.rs\");");
+        assert_eq!(names_it(&src), 1, "{item}");
+        assert_eq!(includes(&src), vec!["live.rs"], "{item}");
+    }
+}
+
+#[test]
+fn conditional_parameters_leave_production_signatures_and_bodies_visible() {
+    for sig in [
+        "fn f<#[cfg(test)] 'a, T>(_: T)",
+        "fn f<#[cfg(test)] const N: usize, T>(_: T)",
+        "fn f<#[cfg(test)] const N: usize>()",
+        "fn f(#[cfg(test)] mut n: i32)",
+        "fn f(#[cfg(test)] (x, y): (u8, u8))",
+    ] {
+        let src = format!("// naïve\n{sig} {{ quantity_state(); include!(\"live.rs\"); }}");
+        assert_eq!(names_it(&src), 1, "{sig}");
+        assert_eq!(includes(&src), vec!["live.rs"], "{sig}");
+    }
+    for src in [
+        "struct S<#[cfg(test)] const N: usize, const M: usize = {quantity_state()}>;",
+        "fn f(#[cfg(test)] mut n: i32, live: [u8; quantity_state()]) {}",
+        "fn f(#[cfg(test)] (x,y): (u8,u8), live: [u8; quantity_state()]) {}",
+        "fn f() { let _ = |#[cfg(test)] _: i32, live: [u8; quantity_state()]| {}; }",
+        "fn f() { match x { #[cfg(test)] 0 => quantity_state(), _ => quantity_state() } }",
+    ] {
+        assert_eq!(names_it(src), 1, "{src}");
+    }
+}
+
+#[test]
+fn a_conditional_pattern_binding_is_not_a_production_use() {
+    let src = r#"
+        struct Data { #[cfg(test)] field: usize, other: usize }
+        fn inspect(data: Data) {
+            let Data { #[cfg(test)] field: quantity_state, other } = data;
+            quantity_state();
+            let _ = include!("live.rs");
+        }
+    "#;
+    assert_eq!(names_it(src), 1);
+    assert_eq!(includes(src), vec!["live.rs"]);
 }
