@@ -151,6 +151,10 @@ impl Rows {
     pub fn checked(&self, width: usize) -> Option<&Self> {
         (self.width == width && width > 0).then_some(self)
     }
+    /// The row of the word written `surface`, as the text policy writes it.
+    pub(crate) fn of_word(&self, surface: &str) -> Option<u32> {
+        self.by_name.get(&word_name(surface)).copied()
+    }
     /// The row `form` names; none for a word outside the vocabulary.
     pub fn row(&self, g: &Graph, form: NodeId) -> Option<u32> {
         self.by_name.get(&g.model_ref(form)?).copied()

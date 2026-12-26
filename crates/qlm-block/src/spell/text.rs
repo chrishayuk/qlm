@@ -74,7 +74,7 @@ impl TextLayer {
         match &sections.occurrences {
             Some(read) => {
                 if let Some(spell) = &sections.spell {
-                    if read.rules().is_some() || spell.text != read.text() {
+                    if read.binds() || spell.text != read.text() {
                         return Err("invalid occurrence text layer".into());
                     }
                     read.check_vocab(&vocab)?;
@@ -82,8 +82,8 @@ impl TextLayer {
                 }
                 read.check_vocab(&vocab)?;
                 let mut layer = Self::closed_named(vocab, read.text())?;
-                // the rule form binds each new surface; the reuse form leaves one unresolved, on the unknown row
-                if read.rules().is_some() {
+                // a binding form gives each new surface a row; the reuse form leaves one unresolved, on the unknown row
+                if read.binds() {
                     layer.unk = None;
                 }
                 if layer.name == Self::DOCUMENT_1 {

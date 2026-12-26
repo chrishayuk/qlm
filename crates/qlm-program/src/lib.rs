@@ -37,6 +37,9 @@
 //! memory (`base + stride * i`, `0 <= i < len`, read-only): see [`graph::Call`], [`graph::Memory`]
 //! and [`exec`]. No operation writes its caller's memory.
 //!
+//! # Rules as an operation ([`lower`])
+//! The way back from rules to a graph, for a program held as rules: exact, or refused.
+//!
 //! # Labelled calls ([`modes`])
 //! Calls served by an allowed order of modes (supplied primitive, acquired program, verified or
 //! unverified native substitution) with every value labelled and every unserved call refused and
@@ -69,6 +72,7 @@ pub mod contract;
 pub mod effect;
 pub mod exec;
 pub mod graph;
+pub mod lower;
 pub mod modes;
 pub mod primitive;
 pub mod rules;
