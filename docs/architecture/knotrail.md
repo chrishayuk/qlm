@@ -30,8 +30,25 @@ Engine owns the QLM side. Knotrail owns reusable structural contracts. Delivery 
 | 7 | Reuse and substitution of computations | Research only | Prove provenance, admission, continuation, edit and rollback equivalence. Keep experimental execution and storage out of production until independently qualified. |
 
 The [implementation inventory](graph-implementations.md) starts after the Walk transfer.
-W09 and W08 left 69 implementations. W10 and W15 left 67. L16 leaves 66.
+W09 and W08 left 69 implementations. W10 and W15 left 67. L16 left 66. W07 leaves 65.
 The 37 historical obligations count behaviors and remain unchanged.
+
+### Dense row ownership
+
+[W07](../../crates/qlm-wgraph/src/dense.rs) uses one [Rows](https://github.com/chrishayuk/knotrail/blob/32e9cc0c66f5e178f0288dcacf815edda4108015/src/rows.rs)
+per dense type. Its owner order is first write, including after replacement.
+An absent row differs from an all-zero row. Node order for inspection and
+operand order for weighted reads remain separate QLM contracts.
+
+Region closure detaches the affected suffix before assigning any new IDs.
+This prevents a remapped owner from overwriting a later row. The QLM region
+map is already injective. The general `rename_from` uniqueness check raised
+cumulative allocation in 48 of 224 controls. Using `pop` and `set` preserves
+the prior suffix scratch bound. Each retained row incurs a position probe
+inside `set` before insertion. This migration claims no speedup.
+Engine owns the suffix adapter until a shared remap accepts proven unique
+owners with equal or lower peak and cumulative allocation and preserves
+first-write order, refusal and exact value bits.
 
 ### Reverse traversal counterexample
 
