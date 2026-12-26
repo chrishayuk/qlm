@@ -2210,3 +2210,104 @@ fn an_observation_under_an_edit_of_its_revision_is_kept_and_corrected() {
     }
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+/// LARQL CONVERGE-024: a binding between two words that are both uncertain. Nothing answers it early: not a change of
+/// what an earlier participant holds, not one word settled alone, and not a change of mind while the other is open.
+#[test]
+fn an_uncertain_binding_is_answered_only_by_its_own_words() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::identity::{reference, revision};
+    use qlm_block::cycle::selection::is_eligible;
+    use qlm_block::slots::{SlotView, Visibility};
+    let (mut s, roles) = pending_pair();
+    let open = |n| roles.iter().any(|r| r.0 == n);
+    let asked = (requests(&s).into_iter())
+        .find(|r| r.holder != r.target && open(r.holder) && open(r.target))
+        .unwrap();
+    let choices = |s: &Session, n| {
+        let set = candidates(&s.document().graph(), n).unwrap();
+        assert_eq!(set.len(), 2);
+        [set[0].node, set[1].node]
+    };
+    // the word's Entity of the first span, and the one introduced beside it
+    let [known, other] = choices(&s, asked.holder);
+    let [value, _] = choices(&s, asked.target);
+    let now = |s: &Session| {
+        let mut all = requests(s).into_iter();
+        all.find(|r| r.node == asked.node).unwrap()
+    };
+    let first_span = |s: &Session, e| {
+        let g = s.document().graph();
+        SlotView::of(&g).visibility_at(e, asked.class, 1).unwrap()
+    };
+    // what the earlier participant holds changes, through the word that said it
+    let old = {
+        let g = s.document().graph();
+        let mut all =
+            (0..g.len()).filter_map(|n| qlm_block::slots::deferred::binding(&g, n).unwrap());
+        let is_old = |r: &qlm_block::slots::deferred::BindingRequest| {
+            let of = |n| candidates(&g, n).unwrap()[0].node;
+            r.tick == 1 && r.class == asked.class && of(r.holder) == known
+        };
+        all.find(is_old).unwrap()
+    };
+    let before = first_span(&s, known);
+    let elsewhere = {
+        let g = s.document().graph();
+        let held = candidates(&g, old.target).unwrap()[0].node;
+        let mut all = g.nodes_of(NodeKind::Entity).into_iter();
+        all.find(|&e| e != held && e != known && e != other)
+            .unwrap()
+    };
+    s.apply_graph_edit(MentionRepoint {
+        mention: old.target,
+        to: elsewhere,
+    })
+    .unwrap();
+    let past = [first_span(&s, known), first_span(&s, other)];
+    assert_ne!(past[0], before);
+    assert!(matches!(past, [Visibility::Live(_), Visibility::Absent]));
+    let waits = |s: &Session, what: &str| {
+        assert_eq!(now(s).effect, None, "{what}");
+        assert_eq!([first_span(s, known), first_span(s, other)], past, "{what}");
+    };
+    waits(
+        &s,
+        "both words are open, and the earlier participant changed",
+    );
+
+    let point = |s: &mut Session, mention, to| {
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+    };
+    point(&mut s, asked.holder, known);
+    waits(&s, "the target is open");
+    point(&mut s, asked.holder, other);
+    waits(&s, "the holder changed while the target is open");
+
+    // the last word settles it, for the holder it now has
+    point(&mut s, asked.target, value);
+    let answer = now(&s).effect.unwrap();
+    {
+        let g = s.document().graph();
+        assert!(is_eligible(&g, answer).unwrap());
+        let read = SlotView::of(&g).binding_at(other, asked.class, u64::MAX);
+        let read = read.unwrap().unwrap();
+        assert_eq!((read.target, read.revision), (value, asked.tick));
+        let pins = reference::uses(&g, answer).unwrap();
+        for owner in [asked.holder, asked.target] {
+            let pin = pins.iter().find(|p| p.owner == owner).unwrap();
+            assert_eq!(Some(pin.revision), revision(&g, owner).unwrap());
+        }
+    }
+    // the same value again, under a new revision: the old answer is no longer eligible, the new one is
+    point(&mut s, asked.target, value);
+    let again = now(&s).effect.unwrap();
+    assert_ne!(answer, again);
+    {
+        let g = s.document().graph();
+        assert!(!is_eligible(&g, answer).unwrap());
+        assert!(is_eligible(&g, again).unwrap());
+    }
+    assert_eq!([first_span(&s, known), first_span(&s, other)], past);
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
