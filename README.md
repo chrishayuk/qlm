@@ -38,7 +38,10 @@ Alongside [ordered traversal](docs/architecture/walk-rows.md), Knotrail
 indexes outgoing relationships by source slot and incoming relationships by
 destination arrival order on each working-graph node. Repeated uses
 retain separate positions, even when the source and destination are identical.
-QLM still owns the live graph, edits, replay and checkpoint format. The
+Knotrail follows directed chains through those indexes and journals reversible
+typed writes. QLM defines sentence membership, which changes are legal and
+how to reverse each change. QLM owns the live graph, replay and checkpoint
+format. The
 [migration register](docs/architecture/knotrail.md) tracks what can move next
 and the tests required before removing each local implementation.
 
@@ -445,7 +448,7 @@ python -c "import qlm; print(qlm.__version__)"
 ```
 
 **Building from source with Knotrail.** Cargo fetches the exact
-[Knotrail 0.3.1 commit](https://github.com/chrishayuk/knotrail/commit/a32b36e0fd34e474e501d293a3ad8568565392aa)
+[Knotrail 0.4.1 commit](https://github.com/chrishayuk/knotrail/commit/67f1551ae412d2a85ef9a8062569ddcc93c18fbe)
 pinned in [qlm-wgraph](crates/qlm-wgraph/Cargo.toml) and [Cargo.lock](Cargo.lock).
 For an offline build, run `cargo fetch --locked` from the checkout while
 connected, then `cargo test --locked --offline -p qlm-wgraph`. Optional

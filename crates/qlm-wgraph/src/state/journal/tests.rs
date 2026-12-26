@@ -244,3 +244,49 @@ fn a_revision_seen_inside_a_refused_edit_can_recur_with_different_contents() {
     assert_eq!(g.mutation_revision(), abandoned.mutation_revision());
     assert!(g.first_difference(&abandoned, &|_| false).is_some());
 }
+
+#[test]
+fn repeated_names_and_empty_removals_need_no_undo_space() {
+    let mut g = sample();
+    let base = g.clone();
+    let a = g.types.get("a").unwrap();
+    let mut work = WriteWork::default();
+    let result = g.try_typed(0, &mut work, |mut w| {
+        assert_eq!(w.intern("a")?, a);
+        assert_eq!(w.remove_edges(2, a)?, 0);
+        assert_eq!(w.scratch(), (0, 0));
+        w.intern("unseen")
+    });
+    assert_eq!(result, Err(StateError::Budget("typed undo values")));
+    assert_eq!(work, WriteWork::default());
+    same(&g, &base);
+}
+
+#[test]
+fn unwinding_with_a_full_reservation_restores_interleaved_edges_and_names() {
+    let mut g = sample();
+    let base = g.clone();
+    let a = g.types.get("a").unwrap();
+    let mut work = WriteWork::default();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        g.try_typed(25, &mut work, |mut w| -> Result<(), StateError> {
+            w.reserve_scratch(3)?;
+            let t = w.intern("late")?;
+            assert_eq!(w.intern("late")?, t);
+            assert_eq!(w.remove_edges(0, a)?, 3);
+            assert_eq!(w.scratch(), (25, 0));
+            panic!("after a multi-edge removal")
+        })
+    }));
+    assert!(result.is_err());
+    assert_eq!(
+        work,
+        WriteWork {
+            changes: 4,
+            restored: 4,
+            undo_values: 22,
+            peak_values: 25
+        }
+    );
+    same(&g, &base);
+}

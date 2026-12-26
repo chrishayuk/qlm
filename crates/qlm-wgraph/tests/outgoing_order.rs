@@ -77,3 +77,32 @@ fn typed_rows_survive_ambiguous_uses_rollback_and_reordered_tokens() {
     g.add_edge(a, next, order[1], 1.).unwrap();
     check(&g);
 }
+
+#[test]
+fn a_fork_discards_the_local_prefix_even_when_all_words_are_equal() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 8,
+        max_edges: 4,
+        max_dense_values: 0,
+    });
+    for _ in 0..3 {
+        g.add(7);
+    }
+    let ids = g.token_nodes().to_vec();
+    let next = g.types.id(PRECEDES);
+    for &n in &ids[1..] {
+        g.add_edge(ids[0], next, n, 1.).unwrap();
+    }
+    // An observer may see the head before the second outgoing link.
+    // The fold cannot release its accumulator on this error.
+    let mut observed = vec![];
+    let result = g.fold_tokens(Vec::new(), |prefix, n| {
+        prefix.push(n);
+        observed.push(n)
+    });
+    assert_eq!(observed, [ids[0]]);
+    let error = StateError::Malformed("expected one linear Token sequence");
+    assert_eq!(result, Err(error.clone()));
+    assert_eq!(g.token_sequence(), Err(error));
+}
