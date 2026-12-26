@@ -460,8 +460,8 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "knotrail"
-version = "0.4.1"
-source = "git+https://github.com/chrishayuk/knotrail.git?rev=67f1551ae412d2a85ef9a8062569ddcc93c18fbe#67f1551ae412d2a85ef9a8062569ddcc93c18fbe"
+version = "0.5.4"
+source = "git+https://github.com/chrishayuk/knotrail.git?rev=2d8263b4b8c915c53081388d2020e82d054f71f1#2d8263b4b8c915c53081388d2020e82d054f71f1"
 
 [[package]]
 name = "libc"
@@ -721,6 +721,7 @@ name = "qlm-block"
 version = "0.2.2"
 dependencies = [
  "criterion",
+ "knotrail",
  "matrixmultiply",
  "num-traits",
  "proc-macro2",
