@@ -10,8 +10,10 @@ the ordered visitor already transferred by #378. Source links identify the
 The baseline has 71 rows including 44 structural or shared candidates.
 [W09](knotrail.md#w09-live-incoming-index) moved incoming indexing to Knotrail
 0.3.0 in [#379](https://github.com/chrishayuk/qlm/pull/379), leaving 70 rows.
-[W08](knotrail.md#w08-live-outgoing-index) moves outgoing indexing to 0.3.1,
-leaving 69 rows including 42 structural or shared candidates. Preserve IDs when rows
+[W08](knotrail.md#w08-live-outgoing-index) moved outgoing indexing to 0.3.1,
+leaving 69 rows. [W10 and W15](knotrail.md#directed-chains-and-typed-transactions)
+transfer structural chain traversal and the reversible log, leaving 67 rows
+including 40 structural or shared candidates. Preserve IDs when rows
 retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
@@ -29,24 +31,38 @@ not be added. A count of caches or ordered operations does not establish duplica
 
 | Measure | 3855113b | This tree | Scope |
 |---|---:|---:|---|
-| Graph implementations | 71 | 69 | Rows below plus W08 and W09 on the baseline |
+| Graph implementations | 71 | 67 | Rows below plus W08, W09, W10 and W15 on the baseline |
 | Index responsibilities | 15 | 13 | All Index rows, including acquisition |
 | Private outgoing indexes | 1 | 0 | W08 removed, one indexed row per source retained |
 | Private incident indexes | 1 | 0 | W09 implementation deleted, one row per destination retained |
 | Incoming production code lines | 124 | 0 | Nonblank, non-comment lines in incoming.rs before its test module. One import declaration was replaced by one type alias |
 | Cache responsibilities | 11 | 11 | Derived state requires a separate producer and lifetime audit |
-| Traversal responsibilities | 12 | 12 | No independent traversal or scheduling policy retired |
-| Mutation responsibilities | 5 | 5 | W01, W15, W16, L12 and L15. The W15 journal still handles rollback |
+| Traversal responsibilities | 12 | 11 | W10 chain algorithm removed. QLM decides which nodes belong |
+| Mutation responsibilities | 5 | 4 | W01, W16, L12 and L15. QLM still defines typed inverses |
 
 Track duplicate state by identifying both producers of the same logical fact,
 their invalidation events and the surviving read after disabling one producer.
 For independent execution paths, count separate dispatch and completion rules.
 For schedulers, identify who orders ready work and decides whether to resume.
 For transactions, identify each owner of publication and rollback. This
-migration changes none of those rules. The two transfers remove two index implementations
-without removing the live state required by callers.
+migration changes who manages a reversible write. Scheduling and the semantics
+of an inverse remain with QLM. The 37 historical obligations remain open.
 
-## Review against 0.3.1
+## Transferred structural responsibilities
+
+* **W10** [previous chain](https://github.com/chrishayuk/qlm/blob/a323f1ec7d7457c56d288bc7a9f23492bab0f0da/crates/qlm-wgraph/src/sequence.rs).
+  Knotrail finds the start, follows the links and checks coverage and
+  multiplicity. QLM supplies the complete population and checks token kinds
+  and unique membership. The original stronger goal of refusing malformed
+  links before **any** visitor runs remains open. Both implementations can
+  visit a prefix. A failed fold must discard it before using the result.
+* **W15** [previous journal](https://github.com/chrishayuk/qlm/blob/a323f1ec7d7457c56d288bc7a9f23492bab0f0da/crates/qlm-wgraph/src/state/journal.rs).
+  Knotrail owns the log, admission against reserved space, commit and
+  reverse iteration. QLM owns graph marks, typed inverses, eligibility,
+  charges and external receipts. The exit test remains atomic slot, rank
+  and proof restoration at every budget and cancellation cut.
+
+## Historical review against 0.3.1
 
 * **W10.** Both directions now use Knotrail indexes. QLM validates a unique
   sentence membership, a single in-scope head, endpoint kinds, successor
@@ -87,9 +103,11 @@ without removing the live state required by callers.
   Preserve independent order keys, revision lineage, demand history and
   [computational identity](execution-history.md) before migrating storage.
 
+## Remaining responsibilities at 0.4.1
+
 | Disposition | Count | Decision |
 |---|---:|---|
-| Extend | 12 | A reusable structural facility is missing or still needs qualification. |
+| Extend | 10 | A reusable structural facility is missing or still needs qualification. |
 | Shared | 30 | A structural portion could move. QLM retains semantic checks, numerical order or lifecycle rules. |
 | QLM | 27 | Model interpretation or execution owns the invariant. Review duplication within QLM separately. |
 
@@ -99,11 +117,11 @@ without removing the live state required by callers.
 | Dependencies | 16 |
 | Identity | 9 |
 | Index | 13 |
-| Mutation | 5 |
+| Mutation | 4 |
 | Persistence | 3 |
-| Traversal | 12 |
+| Traversal | 11 |
 
-## qlm-wgraph (15)
+## qlm-wgraph (13)
 
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
@@ -114,12 +132,10 @@ without removing the live state required by callers.
 | W05 | Index | Extend | Sparse typed postings · [typed_features.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/typed_features.rs) | Keep separate namespace and clear remapped postings exactly |
 | W06 | Index | Extend | Exact attribute index · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Replace and remove without stale reverse matches, including references |
 | W07 | Index | Extend | Dense row ownership and lookup · [dense.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/dense.rs) | Retain missing-row distinction, layout, bit identity and rollback |
-| W10 | Traversal | Extend | Directed membership and order validation · [sequence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/sequence.rs) | Refuse cycles, missing endpoints and ambiguous links before reading |
 | W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/occurrence.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
 | W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |
 | W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |
 | W14 | Traversal | Shared | Weighted frontier and trace · [path.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/path.rs) | QLM owns convergence and duplicate policy. Compare path order, witnesses and cuts |
-| W15 | Mutation | Extend | Typed write journal · [state/journal.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state/journal.rs) | Atomic slot, rank and proof restoration at all budget and cancellation cuts |
 | W16 | Mutation | Extend | Region closure, remap and reindex · [region.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/region.rs) | Preserve nested closure, outgoing slot order and incoming reconstruction on commit |
 | W17 | Dependencies | Extend | Subscribed graph proofs · [state/validation.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state/validation.rs) | Watch negative evidence, invalidate on matching new edges and restore on undo |
 

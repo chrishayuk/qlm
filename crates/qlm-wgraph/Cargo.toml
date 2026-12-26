@@ -6,7 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-knotrail = { git = "https://github.com/chrishayuk/knotrail.git", rev = "a32b36e0fd34e474e501d293a3ad8568565392aa", default-features = false }
+knotrail = { git = "https://github.com/chrishayuk/knotrail.git", rev = "67f1551ae412d2a85ef9a8062569ddcc93c18fbe", default-features = false }
 qlm-alu.workspace = true
 indexmap.workspace = true
 rayon.workspace = true

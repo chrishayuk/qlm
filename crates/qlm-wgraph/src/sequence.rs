@@ -1,6 +1,7 @@
 //! Directed occurrence order. Allocation order and edge insertion order carry no meaning.
-use crate::basics::NodeId;
+use crate::basics::{NodeId, TypeId};
 use crate::{Graph, NodeKind, StateError};
+use knotrail::chain::{self, Broken, Links};
 
 /// One outgoing edge per non-final Token, across sentence boundaries.
 pub const PRECEDES: &str = "sequence.precedes";
@@ -63,55 +64,59 @@ impl Graph {
         &self,
         members: &[NodeId],
         sentence: Option<NodeId>,
-        mut visit: impl FnMut(NodeId),
+        visit: impl FnMut(NodeId),
     ) -> Result<(), StateError> {
-        let bad = StateError::Malformed("expected one linear Token sequence");
         if members.is_empty() {
             return Ok(());
         }
-        let rel = self.types.get(PRECEDES);
-        let inside = |n| -> Result<bool, StateError> {
-            if self.kind(n) != Some(NodeKind::Token) {
-                return Err(bad.clone());
-            }
-            match sentence {
-                Some(s) => Ok(self.sentence_of(n)? == s),
-                None => Ok(true),
-            }
+        let links = Sequence {
+            graph: self,
+            sentence,
+            precedes: self.types.get(PRECEDES),
         };
-        let mut head = None;
-        for &n in members {
-            if !inside(n)? {
-                return Err(bad.clone());
-            }
-            let mut incoming = rel.into_iter().flat_map(|r| self.incoming_sources(n, r));
-            let starts = match incoming.next() {
-                None => true,
-                Some(p) => !inside(p)?,
-            };
-            if incoming.next().is_some() || (starts && head.replace(n).is_some()) {
-                return Err(bad);
-            }
+        chain::follow(&links, members, visit)
+    }
+}
+
+// The document token index and the incoming membership index supply the
+// population. Only the directed links give its order. A predecessor outside
+// the sentence is a boundary, but a non-token is malformed in either scope.
+struct Sequence<'a> {
+    graph: &'a Graph,
+    sentence: Option<NodeId>,
+    precedes: Option<TypeId>,
+}
+
+impl From<Broken> for StateError {
+    fn from(_: Broken) -> Self {
+        Self::Malformed("expected one linear Token sequence")
+    }
+}
+
+impl Links for Sequence<'_> {
+    type Node = NodeId;
+    type Error = StateError;
+
+    fn before(&self, n: NodeId) -> impl Iterator<Item = NodeId> {
+        self.precedes
+            .into_iter()
+            .flat_map(move |r| self.graph.incoming_sources(n, r))
+    }
+
+    fn after(&self, n: NodeId) -> impl Iterator<Item = NodeId> {
+        self.precedes
+            .into_iter()
+            .flat_map(move |r| self.graph.relation_edges(n, r))
+            .map(|e| e.dst)
+    }
+
+    fn is_inside(&self, n: NodeId) -> Result<bool, StateError> {
+        if self.graph.kind(n) != Some(NodeKind::Token) {
+            return Err(Broken::Outside.into());
         }
-        let mut visited = 0;
-        while let Some(n) = head {
-            if visited == members.len() {
-                return Err(bad);
-            }
-            visit(n);
-            visited += 1;
-            let mut edges = rel.into_iter().flat_map(|r| self.relation_edges(n, r));
-            head = match edges.next() {
-                Some(e) if inside(e.dst)? => Some(e.dst),
-                _ => None,
-            };
-            if edges.next().is_some() {
-                return Err(bad);
-            }
+        match self.sentence {
+            Some(s) => Ok(self.graph.sentence_of(n)? == s),
+            None => Ok(true),
         }
-        if visited != members.len() {
-            return Err(bad);
-        }
-        Ok(())
     }
 }
