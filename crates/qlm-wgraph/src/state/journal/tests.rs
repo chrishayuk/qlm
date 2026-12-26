@@ -290,3 +290,96 @@ fn unwinding_with_a_full_reservation_restores_interleaved_edges_and_names() {
     );
     same(&g, &base);
 }
+
+/// The exact attribute index against a scan of the nodes, through edits, refusals and regions: a value nobody holds
+/// leaves nothing behind, and owners come in node order.
+#[test]
+fn the_attribute_index_is_a_scan_of_the_nodes_after_every_edit() {
+    let mut g = sample();
+    let types = ["a", "b", "c"].map(|k| g.types.get(k).unwrap());
+    let scan = |g: &Graph| {
+        for t in types {
+            for v in (0..4).map(Exact::int) {
+                let held: Vec<_> = (0..g.len()).filter(|&n| g.attr(n, t) == Some(&v)).collect();
+                assert_eq!(g.with_attr(t, &v), held);
+            }
+        }
+        let mut fresh = knotrail::holders::Holders::new();
+        for n in 0..g.len() {
+            for (&t, v) in &g.nodes[n].attrs {
+                fresh.insert(t, v.clone(), n);
+            }
+        }
+        assert_eq!(g.state.attr_index, fresh);
+    };
+    scan(&g);
+    let (mut x, mut work) = (7u64, WriteWork::default());
+    let mut next = |below: usize| {
+        x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (x >> 40) as usize % below
+    };
+    for step in 0..400 {
+        let edits: Vec<_> = (0..1 + next(4))
+            .map(|_| (next(6), types[next(3)], Exact::int(next(4) as i64)))
+            .collect();
+        let before = g.clone();
+        // half of the transactions have no room for their last edit
+        let short = step % 2 == 0;
+        let room = 4 * edits.len() as u64 - u64::from(short);
+        let done: Result<(), StateError> = g.try_typed(room, &mut work, |mut w| {
+            for (n, t, v) in &edits {
+                w.set_attr(*n, *t, v.clone())?;
+            }
+            Ok(())
+        });
+        assert_eq!(done.is_err(), short);
+        if short {
+            same(&g, &before);
+        }
+        scan(&g);
+    }
+    let region = g.open_region(g.state_budgets().unwrap()).unwrap();
+    let nodes = [0, 1, 2].map(|_| g.add_node(NodeKind::Event, event()).unwrap());
+    for (i, n) in nodes.into_iter().enumerate() {
+        g.set_attr(n, types[0], Exact::int(i as i64)).unwrap();
+    }
+    scan(&g);
+    g.commit_region(&region, &[nodes[2], nodes[0]]).unwrap();
+    assert_eq!(g.len(), 8);
+    scan(&g);
+}
+
+/// Every id is given once. The name after the last is refused, in a direct write and in a transaction, and a rollback
+/// gives its ids back without giving an old proof a new meaning.
+#[test]
+fn the_name_after_the_last_id_is_refused() {
+    let mut g = sample();
+    let known = g.types.len();
+    let last = usize::from(TypeId::MAX);
+    for i in known..last {
+        assert_eq!(usize::from(g.types.id(&format!("t{i}"))), i);
+    }
+    let (base, mut work) = (g.clone(), WriteWork::default());
+    let full = Err(StateError::Budget("type names"));
+    // the first of the two fits, and is taken back with the second
+    let grouped = |mut w: TypedWrite<'_>| {
+        assert_eq!(w.intern("last")?, TypeId::MAX);
+        w.intern("a")?;
+        w.intern("one more")
+    };
+    assert_eq!(g.try_typed(8, &mut work, grouped), full);
+    assert_eq!((work.changes, work.restored), (1, 1));
+    same(&g, &base);
+    assert_eq!(g.types.get("last"), None);
+    g.types.id("last");
+    let stamp = g.types.stamp();
+    assert_eq!(TypedWrite::direct(&mut g).intern("one more"), full);
+    assert_eq!(g.types.try_id("a"), g.types.get("a"));
+    assert_eq!(g.types.len(), last + 1);
+    assert_eq!(g.types.name(0), base.types.name(0));
+    g.types.truncate(last);
+    assert_eq!(g.types.id("another"), TypeId::MAX);
+    assert!(!g.types.is_known(&stamp) && g.types.is_known(&base.types.stamp()));
+}

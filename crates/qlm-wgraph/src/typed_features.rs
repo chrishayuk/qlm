@@ -44,11 +44,9 @@ impl Graph {
             }
         }
         self.unindex_features(n, t);
-        for &v in f.keys() {
-            (self.state.typed_index.entry(t).or_default())
-                .entry(v)
-                .or_default()
-                .insert(n);
+        if !f.is_empty() {
+            let index = self.state.typed_index.entry(t).or_default();
+            index.insert_all(f.keys().copied(), n);
         }
         *self.nodes[n].slot(t) = f;
         self.mark_write();
@@ -62,12 +60,7 @@ impl Graph {
         };
         if let Some(idx) = self.state.typed_index.get_mut(&t) {
             for v in old.keys() {
-                if let Some(set) = idx.get_mut(v) {
-                    set.remove(&n);
-                    if set.is_empty() {
-                        idx.shift_remove(v);
-                    }
-                }
+                idx.remove_and_release(*v, n);
             }
         }
     }
@@ -80,10 +73,11 @@ impl Graph {
         for t in 0..self.nodes[n].feats.len() {
             let keys: Vec<Value> = self.nodes[n].feats[t].keys().copied().collect();
             for v in keys {
-                (self.state.typed_index.entry(t as TypeId).or_default())
-                    .entry(v)
+                self.state
+                    .typed_index
+                    .entry(t as TypeId)
                     .or_default()
-                    .insert(n);
+                    .insert(v, n);
             }
         }
     }

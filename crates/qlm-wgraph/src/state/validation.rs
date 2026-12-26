@@ -8,8 +8,8 @@ use std::{any::TypeId as Kind, collections::BTreeSet};
 #[derive(Clone, Debug)]
 pub(super) struct Validation {
     tag: Kind,
-    prefix: usize,
-    mapping: std::sync::Arc<()>,
+    /// The type ids it was made with.
+    types: knotrail::names::Stamp,
     roots: BTreeMap<NodeId, Option<usize>>,
     inputs: BTreeSet<NodeId>,
     edges: &'static [&'static str],
@@ -18,10 +18,7 @@ pub(super) struct Validation {
 
 impl Validation {
     fn same_types(&self, g: &Graph) -> bool {
-        g.types
-            .prefixes
-            .get(self.prefix)
-            .is_some_and(|id| std::sync::Arc::ptr_eq(id, &self.mapping))
+        g.types.is_known(&self.types)
     }
 }
 impl Graph {
@@ -57,10 +54,10 @@ impl Graph {
         {
             return;
         }
-        let Some(mapping) = self.types.prefixes.last().cloned() else {
+        if self.types.is_empty() {
             return;
-        };
-        let prefix = self.types.len() - 1;
+        }
+        let types = self.types.stamp();
         let tag = Kind::of::<T>();
         if self
             .state
@@ -77,8 +74,7 @@ impl Graph {
         let index = std::sync::Arc::make_mut(self.state.validation.get_or_insert_with(|| {
             std::sync::Arc::new(Validation {
                 tag,
-                prefix,
-                mapping: mapping.clone(),
+                types: types.clone(),
                 roots: Default::default(),
                 inputs: Default::default(),
                 edges,
@@ -86,8 +82,7 @@ impl Graph {
             })
         }));
         if index.tag == tag && index.edges == edges && index.reverse == reverse {
-            index.prefix = prefix;
-            index.mapping = mapping;
+            index.types = types;
             for (&n, &link) in roots {
                 let ordinal = link.and_then(|rel| {
                     let mut slots = nodes[n].edges.slots(rel);

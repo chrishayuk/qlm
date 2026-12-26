@@ -15,7 +15,9 @@ leaving 69 rows. [W10 and W15](knotrail.md#directed-chains-and-typed-transaction
 transferred structural chain traversal and the reversible log, leaving 67 rows.
 [L16](knotrail.md#cycle-checks) transfers cycle detection over planned and
 resident edges, leaving 66 rows. [W07](knotrail.md#dense-row-ownership) transfers dense row
-ownership and lookup, leaving 65 rows including 38 structural or shared candidates.
+ownership and lookup, leaving 65 rows. [W02, W04, W05 and W06](knotrail.md#names-attributes-and-postings)
+transfer type names, the exact attribute index and both feature postings,
+leaving 61 rows including 34 structural or shared candidates.
 Preserve IDs when rows retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
@@ -33,8 +35,8 @@ not be added. A count of caches or ordered operations does not establish duplica
 
 | Measure | 3855113b | This tree | Scope |
 |---|---:|---:|---|
-| Graph implementations | 71 | 65 | Rows below plus W07, W08, W09, W10, W15 and L16 on the baseline |
-| Index responsibilities | 15 | 12 | All Index rows, including acquisition |
+| Graph implementations | 71 | 61 | Rows below plus W02, W04, W05, W06, W07, W08, W09, W10, W15 and L16 on the baseline |
+| Index responsibilities | 15 | 9 | All Index rows, including acquisition |
 | Private outgoing indexes | 1 | 0 | W08 removed, one indexed row per source retained |
 | Private incident indexes | 1 | 0 | W09 implementation deleted, one row per destination retained |
 | Incoming production code lines | 124 | 0 | Nonblank, non-comment lines in incoming.rs before its test module. One import declaration was replaced by one type alias |
@@ -51,6 +53,19 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
 
 ## Transferred structural responsibilities
 
+* **W02** [previous interning](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-wgraph/src/node.rs).
+  Knotrail numbers names, takes the newest back and tells whether a number
+  still means the same name in a clone. QLM sets the width of an id and
+  refuses the name after the last one. The old code wrapped and gave that
+  name the first id again.
+* **W04 and W05** [previous postings](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-wgraph/src/graph.rs).
+  Knotrail owns values, owners and first-seen order. QLM owns the weights,
+  admission, pruning and the order of the sum. A pruned token value keeps
+  its place and a released typed value does not.
+* **W06** [previous attribute index](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-wgraph/src/state.rs).
+  Knotrail owns the reverse lookup and drops values that nobody holds.
+  QLM owns the attributes and reports each change, including undo and
+  region closure.
 * **W07** [previous dense store](https://github.com/chrishayuk/qlm/blob/b4923d566b6d63cb09cd57f2121c7fad7a0dc432/crates/qlm-wgraph/src/dense.rs).
   Knotrail owns both directions of lookup and row storage. QLM sets width,
   value range, region lifetime, admission limits and reduction order. Verify
@@ -90,7 +105,7 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
   changed the first malformed diagnostic in 4,484 of 13,824 pairs. Only
   the error text differed. Preserve the first detected fault for a given
   edit history when considering a shared validator.
-* **W01–W07 and W15–W17.** No enabled API supplies live typed identity, reversible
+* **W01–W07 and W15–W17.** At 0.3.1 no enabled API supplied live typed identity, reversible
   edits, region remapping or negative dependency proofs. Require rollback across
   reused IDs and invalidate when a previously absent relationship arrives.
 * **Deferred execution.** Experimental [waits](https://github.com/chrishayuk/knotrail/blob/a32b36e0fd34e474e501d293a3ad8568565392aa/src/compute/operation.rs)
@@ -116,19 +131,17 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
   Preserve independent order keys, revision lineage, demand history and
   [computational identity](execution-history.md) before migrating storage.
 
-## Remaining responsibilities at 0.6.0
+## Remaining responsibilities at 0.6.1
 
-The [0.6.0 qualification](knotrail.md#qualification-at-060) retains W04,
-W05 and L23. The names, rows, compact and watch modules are unchanged from 0.5.4.
-For **W02**, test grouped name declarations at ID exhaustion, including
-partial rollback. For **W16**, bound remapping scratch when a
+The [0.6.0 qualification](knotrail.md#qualification-at-060) retains L23.
+For **W16**, bound remapping scratch when a
 large refused suffix retains one owner. For **W17**, verify that newly
 present evidence invalidates a proof of absence across rollback and ID reuse.
 
 
 | Disposition | Count | Decision |
 |---|---:|---|
-| Extend | 8 | A reusable structural facility is missing or still needs qualification. |
+| Extend | 4 | A reusable structural facility is missing or still needs qualification. |
 | Shared | 30 | A structural portion could move. QLM retains semantic checks, numerical order or lifecycle rules. |
 | QLM | 27 | Model interpretation or execution owns the invariant. Review duplication within QLM separately. |
 
@@ -136,8 +149,8 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 |---|---:|
 | Cache | 11 |
 | Dependencies | 16 |
-| Identity | 9 |
-| Index | 12 |
+| Identity | 8 |
+| Index | 9 |
 | Mutation | 4 |
 | Persistence | 3 |
 | Traversal | 10 |
@@ -147,11 +160,7 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
 | W01 | Mutation | Extend | Typed node and edge storage, direct writes and local revision · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Atomic budgeted edits with stable handles, exact attributes and tracked write revisions |
-| W02 | Identity | Extend | Type interning and shared prefixes · [node.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/node.rs) | Preserve names across branches, failed writes and local ID reuse |
 | W03 | Index | Extend | Token sequence population and successor slots · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Keep token positions distinct from allocation and preserve sentence counters |
-| W04 | Index | Extend | Sparse token postings · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Preserve first-seen order, discarded mass and postings after reweight |
-| W05 | Index | Extend | Sparse typed postings · [typed_features.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/typed_features.rs) | Keep separate namespace and clear remapped postings exactly |
-| W06 | Index | Extend | Exact attribute index · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Replace and remove without stale reverse matches, including references |
 | W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/occurrence.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
 | W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |
 | W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |

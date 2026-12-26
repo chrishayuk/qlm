@@ -53,7 +53,6 @@ enum Undo {
         n: NodeId,
         t: TypeId,
         old: Option<Exact>,
-        known: bool,
     },
 }
 struct Mark {
@@ -135,23 +134,17 @@ impl Reversal for Typed {
                 }
                 return removed.len() as u64;
             }
-            Undo::Attr { n, t, old, known } => {
+            Undo::Attr { n, t, old } => {
                 let attrs = &mut g.nodes[n].attrs;
                 let changed = match old {
                     Some(value) => attrs.insert(t, value),
                     None => attrs.shift_remove(&t),
                 }
                 .expect("recorded attribute");
-                let index = g.state.attr_index.get_mut(&t).expect("indexed attribute");
-                index.get_mut(&changed).expect("indexed value").remove(&n);
-                if !known {
-                    index.remove(&changed);
-                }
+                let was_held = g.state.attr_index.remove(&t, &changed, n);
+                debug_assert!(was_held, "indexed attribute");
                 if let Some(v) = attrs.get(&t) {
-                    index.get_mut(v).expect("old attribute").insert(n);
-                }
-                if index.is_empty() {
-                    g.state.attr_index.remove(&t);
+                    g.state.attr_index.insert(t, v.clone(), n);
                 }
             }
         }
@@ -212,11 +205,12 @@ impl<'a> TypedWrite<'a> {
     }
 
     pub fn intern(&mut self, name: &str) -> Result<TypeId, StateError> {
+        let id = |g: &mut Graph| g.types.try_id(name).ok_or(StateError::Budget("type names"));
         match &mut self.0 {
-            Writer::Direct(g) => Ok(g.types.id(name)),
+            Writer::Direct(g) => id(g),
             Writer::Reversible(e) => match e.types.get(name) {
                 Some(t) => Ok(t),
-                None => e.apply(1, 1, |g| Ok((g.types.id(name), None))),
+                None => e.apply(1, 1, |g| Ok((id(g)?, None))),
             },
         }
     }
@@ -231,13 +225,8 @@ impl<'a> TypedWrite<'a> {
             Writer::Direct(g) => g.set_attr(n, t, v),
             Writer::Reversible(e) => e.apply(4, 1, |g| {
                 g.editable_field(t)?;
-                let known = g
-                    .state
-                    .attr_index
-                    .get(&t)
-                    .is_some_and(|m| m.contains_key(&v));
                 let old = g.exchange_attr(n, t, v)?;
-                Ok(((), Some(Undo::Attr { n, t, old, known })))
+                Ok(((), Some(Undo::Attr { n, t, old })))
             }),
         }
     }
