@@ -562,3 +562,46 @@ mod reuse;
 
 #[path = "graph_calls/expression.rs"]
 mod expression;
+
+/// The frozen composition with its calls' simultaneous store capacity replaced.
+fn with_store_bits(store_bits: u64) -> Checkpoint {
+    let mut graph = frozen().manifest["config"]["graph_calls"].clone();
+    graph["wiring"]["store_bits"] = json!(store_bits);
+    reissue(graph)
+}
+
+/// The receipts without the declared limits, which the cases below vary.
+fn undeclared(mut receipts: Value) -> Value {
+    for call in receipts["calls"].as_array_mut().unwrap() {
+        call["declaration"] = Value::Null;
+    }
+    receipts["model"] = Value::Null;
+    receipts
+}
+
+/// The store a retried link read needs: its frame after the read holds two references.
+const RETRY_STORE_BITS: u64 = 129;
+const RETRY_REFUSED: &str = "insufficient capacity for a node retry";
+
+#[test]
+fn a_demand_is_published_exactly_when_its_retry_fits_the_store() {
+    let (mut reference, t) = opening(&frozen(), 24);
+    append(&mut reference, &t, "D F");
+
+    let (mut exact, t) = opening(&with_store_bits(RETRY_STORE_BITS), 24);
+    assert_eq!(waits(&exact).demands.len(), 1);
+    append(&mut exact, &t, "D F");
+    assert_eq!(
+        undeclared(receipts(&exact)),
+        undeclared(receipts(&reference))
+    );
+    assert!(exact.replay_difference().unwrap().is_none());
+
+    // One bit short: the first attempt would still run, but its retry could not, so no demand is published.
+    let (mut short, t) = prepare(&with_store_bits(RETRY_STORE_BITS - 1), 24);
+    let refusal = (t.encode(OPEN).unwrap().into_iter())
+        .find_map(|w| short.push_unscored_from(w, Observed).err())
+        .map(|e| format!("{e:?}"));
+    assert!(refusal.is_some_and(|e| e.contains(RETRY_REFUSED)));
+    assert!(waits(&short).demands.is_empty());
+}
