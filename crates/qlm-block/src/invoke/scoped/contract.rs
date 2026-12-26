@@ -2,10 +2,13 @@
 //! and its retry. Store and trace are simultaneous, per-attempt capacities.
 use super::*;
 use qlm_program::{
-    exec::{self, BitLimits, ExecError, Failure, Projection},
+    exec::{BitLimits, ExecError, Failure, Projection},
     graph::{Action, Control, Next},
 };
 use qlm_step::{Instr, Operand, StepError};
+
+/// The refusal of a demand whose retry could not complete within the declared limits.
+const RETRY_REFUSED: &str = "insufficient capacity for a node retry";
 
 #[derive(Clone, Copy, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -152,44 +155,23 @@ impl Bound {
         ))
     }
 
-    pub(super) fn retry_fits(&self, args: &[Value], work: Work) -> Result<(), String> {
-        use qlm_step::{record_bits, Site};
-        use qlm_store::{Location, Write};
-        // All references have the same storage width. Account a successful
-        // read and its HALT without fetching the future target.
-        let op = &self.cap.op;
-        let Value::Ref(target) = args[0] else {
+    /// Whether a retry of this node read can complete once its target exists, decided before the
+    /// demand is published. The executor runs the retry on a stand-in for the target (every
+    /// reference has the same storage width), so the steps, work, trace and store a retry needs
+    /// are the executor's own figures and cannot drift from them. `work` is a copy: the trial
+    /// charges nothing.
+    pub(super) fn retry_fits(&self, args: &[Value], mut work: Work) -> Result<(), String> {
+        let Some(Value::Ref(target)) = args.first() else {
             return Err("missing role".into());
         };
-        let width = Value::Ref(target);
-        let read = record_bits(
-            &[
-                (Site::Reg(op.inputs[0]), width.clone()),
-                (Site::Mem(Address::Node(target)), width.clone()),
-            ],
-            &[Write {
-                to: Location::Reg(op.outputs[0]),
-                value: width.clone(),
-            }],
-        );
-        let trace = read + record_bits(&[], &[]);
-        let mut frame = vec![Value::int(0); op.data];
-        for (reg, x) in op.inputs.iter().zip(args) {
-            frame[reg.0] = x.clone();
+        let stand_in = Value::Ref(*target);
+        let trial = self.call_read(args, &mut work, |_| Some(stand_in.clone()), &|| false);
+        match trial {
+            Ok(Record {
+                result: Read::Complete(_),
+                ..
+            }) => Ok(()),
+            _ => Err(RETRY_REFUSED.into()),
         }
-        frame[op.outputs[0].0] = width;
-        let bits = frame
-            .iter()
-            .chain(&op.constants)
-            .map(qlm_store::size_bits)
-            .sum::<u64>();
-        if work.used >= work.limit
-            || exec::allowance(op, args) < 2
-            || trace > self.policy.trace_bits
-            || bits > self.policy.limits.store_bits
-        {
-            return Err("insufficient capacity for a node retry".into());
-        }
-        Ok(())
     }
 }
