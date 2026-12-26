@@ -48,7 +48,7 @@ impl Graph {
         let Some(rel) = relation else {
             return Ok(None);
         };
-        let mut edges = self.nodes[token].edges.iter().filter(|e| e.rel == rel);
+        let mut edges = self.relation_edges(token, rel);
         match (edges.next(), edges.next()) {
             (None, None) => Ok(None),
             (Some(e), None) if self.kind(e.dst) == Some(NodeKind::Form) => Ok(Some(e.dst)),

@@ -138,6 +138,15 @@ pub struct Edge {
     pub qualifier: Option<TypeId>,
 }
 
+impl knotrail::outgoing::Related for Edge {
+    type Kind = TypeId;
+    fn kind(&self) -> TypeId {
+        #[cfg(test)]
+        offset_tests::EVALUATIONS.with(|count| count.set(count.get() + 1));
+        self.rel
+    }
+}
+
 /// Bounds on typed state (caller-supplied; no defaults that hide limits).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StateBudgets {
@@ -245,7 +254,7 @@ impl Graph {
         }
         for &(n, k) in edges {
             self.writable(n)?;
-            if self.nodes[n].edges.len().saturating_add(k) > s.budgets.max_edges {
+            if self.out_degree(n).saturating_add(k) > s.budgets.max_edges {
                 return Err(StateError::Budget("max_edges"));
             }
         }
@@ -433,13 +442,10 @@ impl Graph {
         if !weight.is_finite() {
             return Err(StateError::Weight);
         }
-        if self.nodes[src].edges.len() >= s.budgets.max_edges {
+        if self.out_degree(src) >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
-        let row = &mut self.nodes[src];
-        let i = row.outgoing.partition_point(|&(r, _)| r <= rel);
-        row.outgoing.insert(i, (rel, row.edges.len()));
-        row.edges.push(Edge {
+        self.nodes[src].edges.push(Edge {
             rel,
             dst,
             weight,
@@ -494,16 +500,12 @@ impl Graph {
         self.writable(src)?;
         let missing = StateError::Malformed("expected one edge and a free relation");
         let (index, before) = {
-            let mut found = self.nodes[src]
-                .edges
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| e.rel == old);
-            let (i, e) = found.next().ok_or_else(|| missing.clone())?;
+            let mut found = self.nodes[src].edges.slots(old);
+            let i = found.next().ok_or_else(|| missing.clone())?;
             if found.next().is_some() {
                 return Err(missing);
             }
-            (i, *e)
+            (i, self.out_edges(src)[i])
         };
         let mut after = before;
         change(&mut after);
@@ -526,10 +528,8 @@ impl Graph {
         }
         self.changed_edge(src, before.rel, before.dst);
         self.changed_edge(src, after.rel, after.dst);
-        self.nodes[src].edges[index] = after;
-        if before.rel != after.rel {
-            self.nodes[src].index_outgoing();
-        }
+        let old = self.nodes[src].edges.replace(index, after);
+        debug_assert_eq!(old, Ok(before));
         self.mark_write();
         Ok(())
     }
@@ -549,11 +549,7 @@ impl Graph {
             return Err(StateError::Weight);
         }
         // Checked before the old edges go, so a refusal keeps the old value.
-        let others = self.nodes[src]
-            .edges
-            .iter()
-            .filter(|e| e.rel != rel)
-            .count();
+        let others = self.out_degree(src) - self.relation_edges(src, rel).len();
         if others >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
@@ -583,23 +579,13 @@ impl Graph {
         self.writable(src)?;
         let node = &mut self.nodes[src];
         let mut gone = Vec::new();
-        let mut at = 0;
-        node.edges.retain(|&edge| {
-            if edge.rel == rel {
-                gone.push(journal::Removed {
-                    slot: at,
-                    edge,
-                    rank: 0,
-                });
-                false
-            } else {
-                at += 1;
-                true
-            }
+        node.edges.remove(rel, |slot, edge| {
+            gone.push(journal::Removed {
+                slot,
+                edge,
+                rank: 0,
+            });
         });
-        if !gone.is_empty() {
-            node.index_outgoing();
-        }
         for entry in &mut gone {
             self.changed_edge(src, rel, entry.edge.dst);
             entry.rank = self.nodes[entry.edge.dst]
@@ -625,15 +611,7 @@ impl Graph {
         n: NodeId,
         rel: TypeId,
     ) -> impl DoubleEndedIterator<Item = &Edge> + ExactSizeIterator {
-        let index = self
-            .nodes
-            .get(n)
-            .map_or(&[][..], |node| node.outgoing.as_slice());
-        let start = index.partition_point(|&(r, _)| r < rel);
-        let end = index.partition_point(|&(r, _)| r <= rel);
-        index[start..end]
-            .iter()
-            .map(move |&(_, i)| &self.nodes[n].edges[i])
+        self.row(n).of(rel)
     }
 
     /// Borrow the requested relation types in their joint insertion order.
@@ -667,26 +645,23 @@ impl Graph {
         types: [Option<TypeId>; N],
         start: usize,
     ) -> impl DoubleEndedIterator<Item = Option<&Edge>> + ExactSizeIterator {
-        self.out_edges(n)
-            .get(start..)
-            .unwrap_or_default()
-            .iter()
-            .map(move |e| {
-                #[cfg(test)]
-                offset_tests::EVALUATIONS.with(|count| count.set(count.get() + 1));
-                types.contains(&Some(e.rel)).then_some(e)
-            })
+        self.row(n).visits(types, start)
     }
 
     /// Every edge out of `n`, in insertion order (empty for a node not in the graph).
     pub fn out_edges(&self, n: NodeId) -> &[Edge] {
-        self.nodes.get(n).map(|x| x.edges.as_slice()).unwrap_or(&[])
+        self.row(n).as_slice()
+    }
+
+    fn row(&self, n: NodeId) -> &knotrail::outgoing::Outgoing<Edge> {
+        static EMPTY: knotrail::outgoing::Outgoing<Edge> = knotrail::outgoing::Outgoing::EMPTY;
+        self.nodes.get(n).map_or(&EMPTY, |node| &node.edges)
     }
 
     /// Outgoing occurrence count for scratch and traversal reservations.
     /// Includes repeats. An unknown node has no outgoing occurrences.
     pub fn out_degree(&self, n: NodeId) -> usize {
-        self.nodes.get(n).map_or(0, |x| x.edges.len())
+        self.out_edges(n).len()
     }
 
     /// Sources of `rel` edges into `n`, in insertion order.

@@ -61,7 +61,7 @@ fn same(a: &Graph, b: &Graph) {
     assert_eq!(a.checked(Proof, 0), b.checked(Proof, 0));
     let rels = ["a", "b", "c", "fresh"].map(|name| a.types.get(name));
     for n in 0..a.len() {
-        assert_eq!(a.nodes[n].outgoing, b.nodes[n].outgoing);
+        assert_eq!(a.nodes[n].edges, b.nodes[n].edges);
         assert!(a.nodes[n].attrs.iter().eq(b.nodes[n].attrs.iter()));
         assert!(a
             .incoming_typed_visits(n, rels)

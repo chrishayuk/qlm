@@ -139,25 +139,13 @@ impl Journal {
         for u in self.undo.drain(..).rev() {
             match u {
                 Undo::Pop(src) => {
-                    let node = &mut g.nodes[src];
-                    let edge = node.edges.pop().expect("recorded append");
-                    let end = node.outgoing.partition_point(|&(t, _)| t <= edge.rel);
-                    assert_eq!(node.outgoing.remove(end - 1), (edge.rel, node.edges.len()));
+                    let edge = g.nodes[src].edges.pop().expect("recorded append");
                     g.nodes[edge.dst].incoming.undo_append(edge.rel, src);
                 }
                 Undo::Insert(src, removed) => {
-                    // Restore the whole outgoing list in place. Each survivor
-                    // moves once, even when the removed edges interleaved.
-                    let node = &mut g.nodes[src];
-                    let mut end = node.edges.len();
-                    node.edges.resize(end + removed.len(), removed[0].edge);
-                    for (i, e) in removed.iter().enumerate().rev() {
-                        let dst = e.slot + i;
-                        node.edges.copy_within(e.slot..end, dst + 1);
-                        node.edges[dst] = e.edge;
-                        end = e.slot;
-                    }
-                    node.index_outgoing();
+                    g.nodes[src]
+                        .edges
+                        .restore(removed.iter().map(|e| (e.slot, e.edge)));
                     for e in removed.iter().rev() {
                         g.nodes[e.edge.dst]
                             .incoming

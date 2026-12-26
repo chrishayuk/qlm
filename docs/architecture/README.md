@@ -32,8 +32,8 @@ The [completion register](completion.md) separates necessary operations,
 independent execution routes and open findings for the 37 active obligations.
 
 [Knotrail](knotrail.md) is the preferred graph infrastructure. Its
-[ordered visitor](walk-rows.md) expands borrowed rows and its incoming
-index preserves uses in arrival order. The [implementation inventory](graph-implementations.md)
+[ordered visitor](walk-rows.md) expands borrowed rows. Its indexes preserve outgoing
+slots and independent incoming arrival order. The [implementation inventory](graph-implementations.md)
 tracks which structural responsibilities remain. QLM interprets their
 meaning and controls admission. See the [retirement register](knotrail.md#retirement-register)
 for the remaining boundaries and [execution history](execution-history.md)

@@ -13,7 +13,7 @@ impl Graph {
         let bad = StateError::Malformed("expected a single Token to Sentence membership");
         let rel = self.types.get(IN_SENTENCE).ok_or(bad.clone())?;
         let node = self.nodes.get(token).ok_or(StateError::NoNode(token))?;
-        let mut members = node.edges.iter().filter(|e| e.rel == rel);
+        let mut members = node.edges.of(rel);
         let first = members.next().ok_or(bad.clone())?;
         if node.kind != NodeKind::Token
             || self.kind(first.dst) != Some(NodeKind::Sentence)
@@ -100,7 +100,7 @@ impl Graph {
             }
             visit(n);
             visited += 1;
-            let mut edges = self.nodes[n].edges.iter().filter(|e| Some(e.rel) == rel);
+            let mut edges = rel.into_iter().flat_map(|r| self.relation_edges(n, r));
             head = match edges.next() {
                 Some(e) if inside(e.dst)? => Some(e.dst),
                 _ => None,
