@@ -4,8 +4,8 @@ Status: a design for review by the engine owner and Guardian. No code implements
 paths, scoring features and gates" and "observations available without a gate", two items of a priority list the
 owner gave the engine sessions on 26 December 2026 (relayed between sessions, not posted on GitHub). It states what
 learned write proposals, programs over typed references and a generic checkpoint section need from it. It adds no
-register: the debts it answers are DB-81 to DB-90 and the rows named below. Revised after Guardian's design review of
-the first draft.
+register: the debts it answers are DB-81 to DB-90 and the rows named below. Revised after Guardian's design review and the
+engine owner's review of the mapping.
 
 ## The problem
 
@@ -45,7 +45,7 @@ A feature is model data. The engine has one evaluator for all of them, and no br
 | `path` | Relations to follow, in order | relation names, as `WeightedPath` takes them |
 | `where` | Which reached nodes count | node kind, origin modes, a relation's name |
 | `reduce` | How reached nodes become one result | `exists`, `count`, `sum`, `max`, `nearest` |
-| `shape` | A supplied transform of a number | identity, `ln(1 + x)`, signed square, bin edges with an explicit absent bin |
+| `shape` | A supplied transform of a number | identity, `ln(x)`, `ln(1 + x)`, signed square, bin edges with an explicit absent bin |
 
 Rules for the closed sets:
 
@@ -54,8 +54,9 @@ Rules for the closed sets:
 - **`max` and `nearest` return a reference as well as a number.** The chosen node is part of the result, so a later
   step can consume it (rule 2). The tie rule is declared; reuse today breaks a tie to the later occurrence.
 - **Two anchors.** A feature may compare what two anchors reach: `same` (the two walks reach one node) is the only
-  comparison. "The last word is this candidate's form" is the pending position's walk and the candidate's walk
-  reaching the same form node.
+  comparison. "This candidate's latest use is the Token just before the gap" is the candidate's walk to its latest
+  use and the pending position's walk one step back reaching the same Token. The comparison is between occurrences,
+  not forms: equal words can be different referents.
 - **Products.** A product is declared as a pair of named features. There is no expression language.
 - **No stacking.** A feature may not read a scorer's or a gate's output, except through a graph write that has been
   committed. Without this rule, gates feeding scorers feeding gates would be a learned affine and activation stack,
@@ -87,7 +88,10 @@ data must never read as absent.
 - A **gate** is a list of features and one of two fitted forms: logistic (bias and weights) or counted (bin key into a
   `CountedGate`). It decides whether and how strongly a proposal opens.
 
-Two reads that name the same feature share one evaluation at a position (rule 4).
+Two reads that name the same feature share one evaluation at a position (rule 4). Sharing must not change
+accounting or results: the first reader pays for the walk, every later reader pays for the lookup, and the value,
+support and outcome are the same whichever read ran first. A reader whose allowance cannot cover the walk is refused
+even if another reader has already paid for it.
 
 ### 4. Evaluation contract
 
@@ -104,18 +108,23 @@ Two reads that name the same feature share one evaluation at a position (rule 4)
 
 ### 5. What ingestion must provide
 
-A feature can only walk relations that are on the graph. Today some are written only when a gate opens (numeric
-mentions) and some are recomputed from tokens when read (sentence membership for the numeric scorer; the match runs
-that reuse and copy read, `qlm_wgraph::occurrence::Runs`).
+A feature can only walk relations that are on the graph. Much of what is needed is already written for every Token:
+order (`sequence::PRECEDES`, with position attributes), membership of exactly one Sentence node, and origin. Two
+things are not: numeric mentions are written only when a gate opens, and the numeric scorer recomputes sentence
+membership from tokens and ignores the Sentence nodes (LI-3), which is a reader's fault, not a missing write.
 
-- Ingestion writes, for every observed token and regardless of any gate: order, segment membership and origin.
-- **Forms stay plural.** Ingestion links a Token to each form it could be, as weighted alternatives. It does not
-  commit to one (rule 3). Commitment is a later, separate decision.
+- Ingestion keeps writing order, Sentence membership and origin for every observed token, regardless of any gate.
+  Every reader uses them; none recomputes them.
+- **Forms stay plural, later.** Ingestion should link a Token to each form it could be, as weighted alternatives,
+  and leave commitment to a separate decision (rule 3). Today `token_form` refuses more than one form edge. This
+  change comes after the reuse test, so that the comparison stays readable.
 - Ingestion does not interpret: no "question", "unit" or "subject". Those are relations for a learned write
   proposal to add.
-- **Match spans.** Either the match-span relation is written to the graph by a declared, general step (same form at
-  consecutive positions, for any pair of occurrences), or runs stay a computed value and are declared as an engine
-  input. It must not become a relation the engine writes only because one feature wants it. This is an open question.
+- **Match spans are already a relation.** `Graph::prepare_runs(relation, Demand)` writes `occurrence.match`, taking
+  the form relation's name as an argument; reading it unprepared is refused (`OccurrenceNotPrepared`). Copy and reuse
+  both use it. What is missing is a declaration in the model of who demands it and to what depth: today the operator
+  supplies the `Demand`. Its limit: it holds spans from the pending gap to each earlier Token, for the current
+  prefix. It is not a relation between any two occurrences, and no feature may be specified as if it were.
 
 ### 6. What the later steps need from this
 
@@ -165,21 +174,22 @@ First reading of the mapping, to be checked against each evaluator before code:
 
 | Today | As a declaration or input | Open |
 |---|---|---|
-| `SameSentence`, `Gap1`, `Gap2`, `Gap3To4` | candidate, path to its latest use, `nearest` along the segment relation, binned | needs segment membership on the graph |
+| `SameSentence`, `Gap1`, `Gap2`, `Gap3To4` | candidate, path to its latest use, `nearest` along Sentence membership, binned | |
 | `Uses2`, `Uses3To4`, `Uses5Up` | candidate, path to its uses, `count`, binned | |
-| `LogDistance` | candidate, latest use, `nearest` along the order relation, `ln(1 + x)` | |
-| `LastWord`, `PreviousWord` | two anchors, `same` | |
-| `CopyRun`, `RunCrossesEnd` | `max` over a match-span relation, or an engine input | see "Match spans" |
+| `LogDistance` | candidate, latest use, `nearest` along the order relation, `ln(x)` | the code is `ln(length - last)` with no `1 +`; `ln` and `ln(1 + x)` need not agree in the last bit, so the exact shape is used |
+| `LastWord`, `PreviousWord` | two anchors, `same`: the candidate's latest use is the Token one, or two, steps back | a same-form test is wrong: after "that that", the form two back matches but the latest use is one back |
+| `CopyRun`, `RunCrossesEnd` | pending position, path along `occurrence.match`, followers whose form is the candidate, `max` | the model must declare the demand |
 | `Rarity`, `BaseLogp` | engine inputs | |
-| `RaritySquared`, `RaritySameSentence`, `RarityGap1`, `BaseLogpSameSentence` | shape, or a declared pair | |
+| `RaritySquared`, `RaritySameSentence`, `RarityGap1`, `BaseLogpSameSentence` | declared pairs (`RaritySquared` is `Rarity` paired with itself) | `BaseLogp`'s support is the base row at this position; it is invalidated when that row is |
 | Gate: `Constant` | the gate's bias | |
 | Gate: `NativeOdds`, `NativeOddsSquared` | engine input, with the signed-square shape | |
-| Gate: `DistinctWords` | pending position, path to the document's forms in use, `count`, `ln(1 + x)` | needs that relation |
+| Gate: `DistinctWords` | pending position, path to the document's forms in use, `count`, `ln(1 + x)` | check which relation gives this |
 | Gate: `Position`, `SentenceStart` | pending position, `count` along the order relation within its segment; `exists` | |
-| Gate: `LongestRun` | a maximum over candidates of another feature | needs a declared reduction over candidates |
+| Gate: `LongestRun` | pending position, path along `occurrence.match`, followers whose form is a candidate, `max` | the filter must exclude END, the unknown row and unresolved Tokens |
 | `CopyRunShifted`, `RunCrossesEndShifted` | not features: controls | see below |
 
-- **The shifted controls** took part in frozen copy-run fits. Those fits are research records in no delivered model
+- **The shifted controls** take the next form in order of first active occurrence (the enum's comment says node
+  order and is out of date). They took part in frozen copy-run fits. Those fits are research records in no delivered model
   (DB-62). The proposal retires them as engine variants and keeps the control as a test-side reassignment. It does
   not claim to reproduce the frozen fits that used them; that is a stated loss.
 - **Existing checkpoints (rule 10).** Reuse is `occurrence_read` version 3, and its policy is hashed into the
@@ -193,14 +203,13 @@ held-out text, with abstention, origin filtering and causal interventions.
 
 ## Open questions
 
-1. **Match spans:** a general written relation, or an engine input (section 5).
-2. **A reduction over candidates** (`LongestRun`): allowed as one more declared reduction, or kept out.
+1. **Declaring a demand.** Where the model says which relation to prepare and to what depth (section 5).
+2. **Reductions over another feature** stay out. `LongestRun` does not need one.
 3. **Cost.** A declared walk may cost more than a hand-written loop. Measure time and peak heap before any deletion,
    and keep a justified fast path only with a parity test.
 4. **Fitted weights.** Weights fitted under hashed keys (numeric) cannot be ported. They need a refit, so the numeric
    read is not the first test.
-5. **Plural forms at ingestion** change what reuse's form matching reads. The reuse test must say whether it runs
-   before or after that change.
+5. **Plural forms at ingestion** come after the reuse test (section 5).
 
 ## Not proposed
 
