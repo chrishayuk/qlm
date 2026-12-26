@@ -1,120 +1,86 @@
-//! A new dependency a → b closes a cycle exactly when b can reach
-//! a through retained and planned edges. Start at the sources, in
-//! reverse. Existing dependencies cannot point to a fresh allocation.
-//! Share each resident node's incoming scan across the whole write.
-use super::{BTreeMap, BTreeSet, Graph, Source, DEPENDENCY, IDENTITY};
+//! QLM identifies live dependencies. Knotrail checks reachability over the
+//! same ordered uses and planned pairs, charging before each visit.
+use super::{BTreeSet, Graph, Source, DEPENDENCY, IDENTITY};
 use crate::cycle::selection::{EligibilityError, Visit};
+use knotrail::acyclic;
+use qlm_wgraph::basics::{NodeId, TypeId};
+use std::cell::OnceCell;
+
+struct Live<'a> {
+    graph: &'a Graph,
+    replaced: &'a BTreeSet<Source>,
+    roles: OnceCell<Roles>,
+}
+
+struct Roles {
+    types: [Option<TypeId>; DEPENDENCY.len()],
+    identity: Option<TypeId>,
+}
+
+impl Live<'_> {
+    // A plan containing only fresh sources and resident targets needs no graph reads.
+    fn roles(&self) -> &Roles {
+        self.roles.get_or_init(|| Roles {
+            types: DEPENDENCY.map(|name| self.graph.types.get(name)),
+            identity: self.graph.types.get(IDENTITY),
+        })
+    }
+}
+
+impl acyclic::Dependencies for Live<'_> {
+    type Node = NodeId;
+
+    fn is_planned(&self, node: NodeId) -> bool {
+        node >= self.graph.len()
+    }
+
+    fn dependents(&self, n: NodeId) -> impl ExactSizeIterator<Item = Option<NodeId>> {
+        let roles = self.roles();
+        self.graph
+            .incoming_typed_visits(n, roles.types)
+            .map(|entry| {
+                let (rel, src) = entry?;
+                (Some(rel) != roles.identity || !self.replaced.contains(&Source::Old(src)))
+                    .then_some(src)
+            })
+    }
+
+    fn is_leaf<S>(&self, n: NodeId, visit: &mut impl FnMut() -> Result<(), S>) -> Result<bool, S> {
+        visit()?;
+        if self.graph.out_degree(n) == 0 {
+            return Ok(true);
+        }
+        for rel in self.roles().types.into_iter().flatten() {
+            visit()?;
+            if self.graph.relation_edges(n, rel).len() != 0 {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
 
 pub(super) fn closes_cycle(
     g: &Graph,
     planned: &[(Source, &str, Source)],
     replaced: &BTreeSet<Source>,
-    visit: &mut Visit<'_>,
+    mut visit: &mut Visit<'_>,
 ) -> Result<bool, EligibilityError> {
-    // New allocations cannot be reached from any resident node.
-    if planned
-        .iter()
-        .all(|(a, _, b)| matches!((a, b), (Source::Fresh(_), Source::Old(_))))
-    {
-        return Ok(false);
-    }
-    let mut incoming = BTreeMap::<Source, BTreeSet<Source>>::new();
-    let mut targets = BTreeMap::<Source, BTreeSet<Source>>::new();
-    // Two source/destination index entries per distinct planned pair.
-    let mut held = 0;
-    for &(a, _, b) in planned {
-        if a == b {
-            return Ok(true);
-        }
-        visit(0, held + 4)?;
-        if targets.entry(a).or_default().insert(b) {
-            incoming.entry(b).or_default().insert(a);
-            held += 4;
-        }
-    }
-    // When all additions point to one destination, every reverse walk
-    // asks the same reachability question. A completed scan of an old
-    // predecessor then covers that node for all subsequent sources.
-    // Capture this before the map also indexes retained graph edges.
-    let one_end = incoming.len() == 1;
-    let mut loaded = BTreeSet::new();
-    let types = DEPENDENCY.map(|name| g.types.get(name));
-    let identity = g.types.get(IDENTITY);
-    // Single non-self pair. The only possible return path starts at
-    // the destination. A leaf has none, even after this addition.
-    if one_end && targets.len() == 1 && matches!(targets.keys().next(), Some(Source::Old(_))) {
-        if let Some(Source::Old(to)) = incoming.keys().next() {
-            visit(1, held)?;
-            if g.out_degree(*to) == 0 {
-                return Ok(false);
-            }
-            let mut any = false;
-            for rel in types.into_iter().flatten() {
-                visit(1, held)?;
-                if g.relation_edges(*to, rel).len() != 0 {
-                    any = true;
-                    break;
-                }
-            }
-            if !any {
-                return Ok(false);
-            }
-        }
-    }
-    for (root, ends) in &targets {
-        if matches!(root, Source::Fresh(_)) && !incoming.contains_key(root) {
-            continue;
-        }
-        if one_end && matches!(root, Source::Old(n) if loaded.contains(n)) {
-            continue;
-        }
-        visit(0, held + 2)?;
-        let mut seen = BTreeSet::from([*root]);
-        let mut todo = vec![*root];
-        while let Some(node) = todo.pop() {
-            let frontier = 2 * seen.len() as u64;
-            if let Source::Old(n) = node {
-                if !loaded.contains(&n) {
-                    // One visit for each incoming position, including
-                    // unrelated roles. A failed lookup still costs one.
-                    visit(1, held + frontier + 1)?;
-                    held += 1;
-                    loaded.insert(n);
-                    let mut links = g.incoming_typed_visits(n, types);
-                    for i in 0..links.len() {
-                        if i > 0 {
-                            visit(1, held + frontier)?;
-                        }
-                        let Some((rel, src)) = links.next().expect("incoming length") else {
-                            continue;
-                        };
-                        let prior = Source::Old(src);
-                        if Some(rel) == identity && replaced.contains(&prior) {
-                            continue;
-                        }
-                        visit(0, held + frontier + 2)?;
-                        if incoming.entry(node).or_default().insert(prior) {
-                            held += 2;
-                        }
-                    }
-                }
-            }
-            for &prior in incoming.get(&node).into_iter().flatten() {
-                if ends.contains(&prior) {
-                    return Ok(true);
-                }
-                if one_end && matches!(prior, Source::Old(n) if loaded.contains(&n)) {
-                    continue;
-                }
-                if !seen.contains(&prior) {
-                    visit(0, held + 2 * (seen.len() as u64 + 1))?;
-                    seen.insert(prior);
-                    todo.push(prior);
-                }
-            }
-        }
-    }
-    Ok(false)
+    let live = Live {
+        graph: g,
+        replaced,
+        roles: OnceCell::new(),
+    };
+    // Local ordinals preserve Source order (Old before Fresh). The caller
+    // validated both indices against live Vecs of nonzero-sized elements,
+    // so their lengths each fit isize and their sum fits usize. Never
+    // publish a fresh ordinal or use it to read the live graph.
+    let key = |s| match s {
+        Source::Old(n) => n,
+        Source::Fresh(i) => g.len() + i,
+    };
+    let pairs = planned.iter().map(|&(a, _, b)| (key(a), key(b)));
+    acyclic::closes_cycle(&live, pairs, &mut visit)
 }
 
 #[cfg(test)]
@@ -211,11 +177,59 @@ mod tests {
                     .map(|e| Source::Old(e.dst))
                     .collect()
             });
-            assert_eq!(
-                closes_cycle(&g, &planned, &replaced, &mut |_, _| Ok(())).unwrap(),
-                expected
-            );
+            let mut visits = Vec::new();
+            let decision = closes_cycle(&g, &planned, &replaced, &mut |reads, held| {
+                visits.push((reads, held));
+                Ok(())
+            });
+            assert_eq!(decision.unwrap(), expected);
+            // Cancellation must also stop zero-read reservations and skipped uses.
+            for stop in 0..visits.len() {
+                let mut seen = 0;
+                let refused = closes_cycle(&g, &planned, &replaced, &mut |reads, held| {
+                    assert_eq!(visits[seen], (reads, held));
+                    seen += 1;
+                    if seen == stop + 1 {
+                        return Err(EligibilityError::Cancelled);
+                    }
+                    Ok(())
+                });
+                assert!(matches!(refused, Err(EligibilityError::Cancelled)));
+                assert_eq!(seen, stop + 1);
+            }
         }
+    }
+
+    #[test]
+    fn local_ordinals_keep_fresh_and_resident_sources_distinct() {
+        use qlm_wgraph::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+        use Source::{Fresh, Old};
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 1,
+            max_edges: 0,
+            max_dense_values: 0,
+        });
+        g.add_node(
+            NodeKind::Event,
+            Provenance {
+                mode: Mode::Supplied,
+                by: None,
+                op: "resident".into(),
+            },
+        )
+        .unwrap();
+        let plan = [
+            (Old(0), IDENTITY, Fresh(0)),
+            (Fresh(0), IDENTITY, Fresh(1)),
+            (Fresh(1), IDENTITY, Old(0)),
+        ];
+        for len in 1..=plan.len() {
+            let cycle =
+                closes_cycle(&g, &plan[..len], &BTreeSet::new(), &mut |_, _| Ok(())).unwrap();
+            assert_eq!(cycle, len == plan.len());
+        }
+        assert_eq!(g.len(), 1);
     }
 
     #[test]

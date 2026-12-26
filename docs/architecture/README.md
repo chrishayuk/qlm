@@ -33,7 +33,9 @@ independent execution routes and open findings for the 37 active obligations.
 
 [Knotrail](knotrail.md) is the preferred graph infrastructure. Its
 [ordered visitor](walk-rows.md) expands borrowed rows. Its indexes preserve outgoing
-slots and independent incoming arrival order. The [implementation inventory](graph-implementations.md)
+slots and independent incoming arrival order. Its structural primitives follow
+directed chains, journal typed graph edits and [check cycles](knotrail.md#cycle-checks)
+before a write plan commits. The [implementation inventory](graph-implementations.md)
 tracks which structural responsibilities remain. QLM interprets their
 meaning and controls admission. See the [retirement register](knotrail.md#retirement-register)
 for the remaining boundaries and [execution history](execution-history.md)

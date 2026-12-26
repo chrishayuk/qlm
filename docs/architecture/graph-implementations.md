@@ -12,9 +12,10 @@ The baseline has 71 rows including 44 structural or shared candidates.
 0.3.0 in [#379](https://github.com/chrishayuk/qlm/pull/379), leaving 70 rows.
 [W08](knotrail.md#w08-live-outgoing-index) moved outgoing indexing to 0.3.1,
 leaving 69 rows. [W10 and W15](knotrail.md#directed-chains-and-typed-transactions)
-transfer structural chain traversal and the reversible log, leaving 67 rows
-including 40 structural or shared candidates. Preserve IDs when rows
-retire. Engine owns the remaining implementations and the exit tests below.
+transferred structural chain traversal and the reversible log, leaving 67 rows.
+[L16](knotrail.md#cycle-checks) transfers cycle detection over planned and
+resident edges, leaving 66 rows including 39 structural or shared candidates.
+Preserve IDs when rows retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
 
@@ -31,21 +32,20 @@ not be added. A count of caches or ordered operations does not establish duplica
 
 | Measure | 3855113b | This tree | Scope |
 |---|---:|---:|---|
-| Graph implementations | 71 | 67 | Rows below plus W08, W09, W10 and W15 on the baseline |
+| Graph implementations | 71 | 66 | Rows below plus W08, W09, W10, W15 and L16 on the baseline |
 | Index responsibilities | 15 | 13 | All Index rows, including acquisition |
 | Private outgoing indexes | 1 | 0 | W08 removed, one indexed row per source retained |
 | Private incident indexes | 1 | 0 | W09 implementation deleted, one row per destination retained |
 | Incoming production code lines | 124 | 0 | Nonblank, non-comment lines in incoming.rs before its test module. One import declaration was replaced by one type alias |
 | Cache responsibilities | 11 | 11 | Derived state requires a separate producer and lifetime audit |
-| Traversal responsibilities | 12 | 11 | W10 chain algorithm removed. QLM decides which nodes belong |
+| Traversal responsibilities | 12 | 10 | W10 and L16 removed. QLM decides membership and dependency roles |
 | Mutation responsibilities | 5 | 4 | W01, W16, L12 and L15. QLM still defines typed inverses |
 
 Track duplicate state by identifying both producers of the same logical fact,
 their invalidation events and the surviving read after disabling one producer.
 For independent execution paths, count separate dispatch and completion rules.
 For schedulers, identify who orders ready work and decides whether to resume.
-For transactions, identify each owner of publication and rollback. This
-migration changes who manages a reversible write. Scheduling and the semantics
+For transactions, identify each owner of publication and rollback. Scheduling and the semantics
 of an inverse remain with QLM. The 37 historical obligations remain open.
 
 ## Transferred structural responsibilities
@@ -61,6 +61,12 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
   reverse iteration. QLM owns graph marks, typed inverses, eligibility,
   charges and external receipts. The exit test remains atomic slot, rank
   and proof restoration at every budget and cancellation cut.
+* **L16** [previous reverse cycle check](https://github.com/chrishayuk/qlm/blob/6e0d89b22b77716bf50ffb3d495730657609653e/crates/qlm-block/src/cycle/writes/acyclic.rs).
+  Knotrail owns the reverse search, visited sets and common-target reuse.
+  QLM defines dependency roles, excludes superseded identity links and
+  charges each visit. The forward oracle remains test-only. Counting all
+  adapter code, the module drops from 103 to 69 nonblank, non-comment
+  production lines before the test module. No additional persistent index.
 
 ## Historical review against 0.3.1
 
@@ -103,11 +109,11 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
   Preserve independent order keys, revision lineage, demand history and
   [computational identity](execution-history.md) before migrating storage.
 
-## Remaining responsibilities at 0.4.1
+## Remaining responsibilities at 0.5.4
 
 | Disposition | Count | Decision |
 |---|---:|---|
-| Extend | 10 | A reusable structural facility is missing or still needs qualification. |
+| Extend | 9 | A reusable structural facility is missing or still needs qualification. |
 | Shared | 30 | A structural portion could move. QLM retains semantic checks, numerical order or lifecycle rules. |
 | QLM | 27 | Model interpretation or execution owns the invariant. Review duplication within QLM separately. |
 
@@ -119,7 +125,7 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
 | Index | 13 |
 | Mutation | 4 |
 | Persistence | 3 |
-| Traversal | 11 |
+| Traversal | 10 |
 
 ## qlm-wgraph (13)
 
@@ -139,7 +145,7 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
 | W16 | Mutation | Extend | Region closure, remap and reindex · [region.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/region.rs) | Preserve nested closure, outgoing slot order and incoming reconstruction on commit |
 | W17 | Dependencies | Extend | Subscribed graph proofs · [state/validation.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state/validation.rs) | Watch negative evidence, invalidate on matching new edges and restore on undo |
 
-## qlm-block (39)
+## qlm-block (38)
 
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
@@ -158,7 +164,6 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
 | L13 | Persistence | Shared | In-session replay, alignment and adoption · [compose/reconstruct/replay.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/reconstruct/replay.rs) | Rebuild at every cut, compare references, future behaviour and accounting |
 | L14 | Dependencies | QLM | Distribution producer order · [compose/steps.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/steps.rs) | Preserve named reads, aliases, missing producer and forward reference rules |
 | L15 | Mutation | Shared | Write plan and preflight · [cycle/writes.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/writes.rs) | Preserve pins, new references, admission and refusal atomicity |
-| L16 | Traversal | Extend | Planned and resident cycle detection · [cycle/writes/acyclic.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/writes/acyclic.rs) | Match mixed resident and proposed cycles, cancellation and charged visits |
 | L17 | Identity | Shared | Reference uses and revision membership · [cycle/identity/revisions.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/identity/revisions.rs) | Preserve distinct equal-valued references, pending uses and as-of queries |
 | L18 | Dependencies | Shared | Eligibility and memoized ordered use walk · [cycle/selection.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/selection.rs) | Do not merge distinct witnesses. Charge shared work once |
 | L19 | Traversal | Shared | Forward dependency expiry walk · [cycle/selection/lifetime.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/selection/lifetime.rs) | Preserve breadth-first tie order, transitive expiry and references |

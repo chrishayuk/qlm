@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+knotrail.workspace = true
 qlm-store = { path = "../qlm-store" }
 qlm-step = { path = "../qlm-step" }
 qlm-format.workspace = true
