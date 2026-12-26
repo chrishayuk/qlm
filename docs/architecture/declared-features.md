@@ -94,9 +94,10 @@ data must never read as absent.
   `CountedGate`). It decides whether and how strongly a proposal opens.
 
 Two reads that name the same feature share one evaluation at a position (rule 4). Sharing must not change
-accounting or results: the first reader pays for the walk, every later reader pays for the lookup, and the value,
-support and outcome are the same whichever read ran first. A reader whose allowance cannot cover the walk is refused
-even if another reader has already paid for it.
+accounting or results: every reader is charged the full walk, as if it had evaluated the feature alone, and the
+value, support and outcome are the same whichever read ran first. Sharing saves time, not allowance. So adding or
+removing an unrelated read cannot move another read across its refusal boundary, and the exact and one-short limit
+tests hold per read.
 
 ### 4. Evaluation contract
 
