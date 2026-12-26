@@ -261,48 +261,6 @@ impl AppliedWrites {
             && self.bound.is_empty()
     }
 
-    /// The record under new node ids (a region's commit renumbers its nodes): `id` maps each node, None for a node
-    /// the commit released, whose entries are dropped.
-    pub fn remapped(self, id: impl Fn(NodeId) -> Option<NodeId>) -> AppliedWrites {
-        AppliedWrites {
-            nodes: (self.nodes.into_iter())
-                .filter_map(|(k, n)| Some((k, id(n)?)))
-                .collect(),
-            edges: (self.edges.into_iter())
-                .filter_map(|(a, r, b, w)| Some((id(a)?, r, id(b)?, w)))
-                .collect(),
-            removed: (self.removed.into_iter())
-                .filter_map(|(a, r)| Some((id(a)?, r)))
-                .collect(),
-            attrs: (self.attrs.into_iter())
-                .filter_map(|(n, k, v)| Some((id(n)?, k, v)))
-                .collect(),
-            rows: (self.rows.into_iter())
-                .filter_map(|(n, k)| Some((id(n)?, k)))
-                .collect(),
-            identities: (self.identities.into_iter())
-                .filter_map(|(m, set)| {
-                    let set = (set.into_iter())
-                        .filter_map(|(c, w, r)| Some((id(c)?, w, r)))
-                        .collect();
-                    Some((id(m)?, set))
-                })
-                .collect(),
-            revisions: (self.revisions.into_iter())
-                .filter_map(|(m, r)| Some((id(m)?, id(r)?)))
-                .collect(),
-            pins: (self.pins.into_iter())
-                .filter_map(|(c, r)| Some((id(c)?, id(r)?)))
-                .collect(),
-            pending: (self.pending.into_iter())
-                .filter_map(|(n, sc, r)| Some((id(n)?, id(sc)?, r)))
-                .collect(),
-            bound: (self.bound.into_iter())
-                .filter_map(|(n, r)| Some((id(n)?, r)))
-                .collect(),
-        }
-    }
-
     /// Adds what another list wrote after this one's.
     pub fn extend(&mut self, other: AppliedWrites) {
         self.nodes.extend(other.nodes);
