@@ -162,3 +162,32 @@ fn lift_overflow_is_distinct_from_no_match() {
     g.set_features(r0, k, &[(5, -f64::MAX)]).unwrap();
     assert_eq!(address.address(&mut g, qn), Err(StateError::Weight));
 }
+
+#[test]
+fn vacated_token_keys_keep_their_place_but_typed_keys_reenter_last() {
+    let (mut g, q, [owner, ..], _, word, _) = setup();
+    let token = g.token_nodes()[0];
+    let key = g.types.id("posting-order");
+    let mut lift = LiftTable::default();
+    // With weight 1/8 these contribute 2^53, 1, and 1. The last two
+    // disappear if added separately after the first contribution.
+    let large = (1_u64 << 53) as f64;
+    lift.map.insert((3, 7), large * 8.);
+    lift.map.insert((3, 8), 9.);
+    lift.map.insert((3, 9), 9.);
+    let first = [(7, 0.125)];
+    let again = [(9, 0.125), (8, 0.125), (7, 0.125)];
+    let limit = g.budgets.max_feat;
+    g.budgets.max_feat = 0;
+    g.write(token, key, &first.into_iter().collect()).unwrap();
+    g.budgets.max_feat = limit;
+    g.set_features(owner, key, &first).unwrap();
+    g.set_features(owner, key, &[]).unwrap();
+    assert!(g.address_from(q, word, key, &lift).is_empty());
+    assert!(g.address_typed(q, word, key, &lift).is_empty());
+
+    g.write(token, key, &again.into_iter().collect()).unwrap();
+    g.set_features(owner, key, &again).unwrap();
+    assert_eq!(g.address_from(q, word, key, &lift), [(token, large)]);
+    assert_eq!(g.address_typed(q, word, key, &lift), [(owner, large + 2.)]);
+}

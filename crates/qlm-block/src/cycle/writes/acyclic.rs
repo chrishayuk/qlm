@@ -30,8 +30,10 @@ impl Live<'_> {
 impl acyclic::Dependencies for Live<'_> {
     type Node = NodeId;
 
-    fn is_planned(&self, node: NodeId) -> bool {
-        node >= self.graph.len()
+    type Resident = NodeId;
+
+    fn resident(&self, node: NodeId) -> Option<NodeId> {
+        (node < self.graph.len()).then_some(node)
     }
 
     fn dependents(&self, n: NodeId) -> impl ExactSizeIterator<Item = Option<NodeId>> {
