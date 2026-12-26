@@ -19,7 +19,7 @@ pub(crate) struct Node {
     /// edge, including duplicates. Region remapping preserves its ordinal.
     pub(crate) outgoing: Vec<(TypeId, usize)>,
     /// One entry per incident edge, in insertion order, including repeats.
-    pub(crate) incoming: crate::incoming::Incoming,
+    pub(crate) incoming: crate::Incoming,
     pub(crate) prov: Option<crate::state::Provenance>,
     pub(crate) model: Option<crate::state::ModelRef>,
     /// A Form's canonical text, where no model-graph object names its word.

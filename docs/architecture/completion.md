@@ -33,7 +33,7 @@ of implementation work. It grants no owner decision, retirement or training clea
 
 ## Graph infrastructure consolidation
 
-Apply the proposed [Knotrail boundary and migration tests](knotrail.md) when reviewing each execution boundary. Track the deleted structural implementation separately from any semantic retirement.
+Apply the [Knotrail boundary and migration tests](knotrail.md) when reviewing each execution boundary. Track the deleted structural implementation separately from any semantic retirement.
 
 ## Guardian classification by original ID
 

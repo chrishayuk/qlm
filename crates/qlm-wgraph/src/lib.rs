@@ -33,7 +33,7 @@ pub mod dense_address;
 pub mod descent;
 pub mod factorise;
 pub mod graph;
-mod incoming;
+type Incoming = knotrail::incident::Incoming<basics::TypeId, basics::NodeId>;
 pub mod lift;
 pub mod linalg;
 pub mod node;

@@ -410,3 +410,104 @@ fn a_pinned_replacement_holds_one_head_through_emission_and_releases_it() {
     assert_eq!(exact, full);
     assert_eq!(after.first_difference(&retry, &|_| false), None);
 }
+
+#[test]
+fn survivor_uses_incoming_order_at_every_read_and_retention_boundary() {
+    use std::cell::Cell;
+    let (mut g, [h, t, end], holder) = waiting();
+    let first = affected(&g, h, LIMITS, &mut StepCosts::default(), &|| false).unwrap()[0];
+    let mut events = vec![first];
+    for _ in 0..4 {
+        let other = g.len();
+        g.add(0);
+        apply_writes(&mut g, None, &[identify(other, holder)]).unwrap();
+        events.push(add_request(&mut g, [other, t, end], 1));
+    }
+    let rel = g.types.get(TARGET).unwrap();
+    let mut rows = 0;
+    let mut cancels = 0;
+    let mut readiness = 0;
+    let mut dependencies = 0;
+    let mut check_refusal = |result| match result {
+        Err(Error::Sequence(StateError::Budget("binding readiness"))) => readiness += 1,
+        Err(Error::Sequence(StateError::Budget("binding dependencies"))) => dependencies += 1,
+        other => panic!("unexpected result with a short budget {other:?}"),
+    };
+    // All five-event permutations. Reinsert just the target uses.
+    for i in 0..120 {
+        let mut rank = i;
+        let mut order = vec![];
+        let mut left = events.clone();
+        while !left.is_empty() {
+            let n = left.len();
+            order.push(left.remove(rank % n));
+            rank /= n;
+        }
+        let mut view = g.clone();
+        for &request in &order {
+            view.set_edge(request, rel, t, 1.).unwrap();
+        }
+        assert_eq!(view.incoming(t, rel), order);
+        for &request in &events {
+            let op = binding(&view, request).unwrap().unwrap();
+            // The previous request is the survivor of the same observation.
+            let idx = order.iter().position(|&e| e == request).unwrap();
+            let expected = idx.checked_sub(1).map(|j| order[j]);
+            let run = |limits, cut| {
+                let polls = Cell::new(0);
+                let mut costs = StepCosts::default();
+                let mut scan = peers::Scan {
+                    decoded: &[],
+                    g: &view,
+                    limits,
+                    costs: &mut costs,
+                    cancel: &|| {
+                        polls.set(polls.get() + 1);
+                        polls.get() == cut
+                    },
+                    retained: 0,
+                };
+                let result = scan
+                    .same_observation(&op, holder, peers::Role::Survivor)
+                    .map(|p| p.map(|(event, _)| event.node));
+                (result, costs, polls.get())
+            };
+            let (got, cost, polls) = run(LIMITS, 0);
+            assert_eq!(got, Ok(expected));
+            rows += 1;
+            for n in 0..cost.nodes_read_bound {
+                let (res, _, _) = run(
+                    StepLimits {
+                        max_nodes_read: n,
+                        ..LIMITS
+                    },
+                    0,
+                );
+                check_refusal(res);
+            }
+            for n in 0..cost.held_bound_peak {
+                let (res, _, _) = run(
+                    StepLimits {
+                        max_held: n,
+                        ..LIMITS
+                    },
+                    0,
+                );
+                check_refusal(res);
+            }
+            for n in 1..=polls {
+                assert_eq!(run(LIMITS, n).0, Err(Error::Cancelled));
+                cancels += 1;
+            }
+            let exact = StepLimits {
+                max_nodes_read: cost.nodes_read_bound,
+                max_held: cost.held_bound_peak,
+            };
+            assert_eq!(run(exact, 0), (got, cost, polls));
+        }
+    }
+    assert_eq!(
+        (rows, readiness, dependencies, cancels),
+        (600, 8640, 9600, 13200)
+    );
+}

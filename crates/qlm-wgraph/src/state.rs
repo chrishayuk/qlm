@@ -714,8 +714,8 @@ impl Graph {
         self.reverse(n).typed_visits(types)
     }
 
-    fn reverse(&self, n: NodeId) -> &crate::incoming::Incoming {
-        static EMPTY: crate::incoming::Incoming = crate::incoming::Incoming::EMPTY;
+    fn reverse(&self, n: NodeId) -> &crate::Incoming {
+        static EMPTY: crate::Incoming = crate::Incoming::EMPTY;
         self.nodes.get(n).map_or(&EMPTY, |node| &node.incoming)
     }
 

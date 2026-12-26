@@ -21,15 +21,18 @@ Engine owns the QLM side. Knotrail owns reusable structural contracts. Delivery 
 
 | Phase | QLM implementation under review | Knotrail boundary and status | Gate for retirement |
 |---|---|---|---|
-| 1 | Walk expansion in policies.rs | ScoredRow and visit, #377 and #378 in review | Delete the private expansion loop. Verify both row providers and exact path, refusal and numerical order on main. |
-| 2 | Incoming groups, relation and occurrence indexes | Reverse and forward adjacency, blocked for direct substitution | Preserve incident ordinals and stable edge identity, including equal edges. Require metered, interruptible typed reads. See the counterexample below. |
+| 1 | Walk expansion in policies.rs | ScoredRow and visit, merged in #377 and #378 | Delete the private expansion loop. Verify both row providers and exact path, refusal and numerical order on main. |
+| 2 | Incoming groups, relation and occurrence indexes | W09 uses incident::Incoming. Outgoing and occurrence indexes remain local | Preserve incident ordinals and stable edge identity, including equal edges. Require metered, interruptible typed reads. See the counterexample below. |
 | 3 | Node references and revision history | Structural identity and revision pins, open | Demonstrate independent edits to equal values and reject stale uses across rollback, branching and local ID reuse. |
 | 4 | Mutation journal and region undo | Private revision and atomic publication, open | No partial effects on cancellation, failure or restart. Charge unsuccessful work, index maintenance and rollback. |
 | 5 | Context, story and deferred-result reconstruction | Structural dependency lookup, open | Prove transitive invalidation including negative dependencies and later-only effects. Compare against cold replay before deleting any producer. |
 | 6 | Native graph storage and execution log | Storage primitives, open | QLM owns the [logical contract](execution-history.md). Verify migration, ordered event replay and unknown-feature refusal without a tensor requirement for acquired programs. |
 | 7 | Reuse and substitution of computations | Research only | Prove provenance, admission, continuation, edit and rollback equivalence. Keep experimental execution and storage out of production until independently qualified. |
 
-No structural transfer has earned main-branch retirement credit in this register yet.
+The [implementation inventory](graph-implementations.md) starts after the Walk transfer.
+W09 removes one QLM implementation, leaving 70 in this tree. The 37 historical
+obligations count behaviors and remain unchanged. Confirm the structural count
+on main after integration.
 
 ### Reverse traversal counterexample
 
@@ -48,7 +51,7 @@ Engine owns each QLM exception below. These are migration questions for existing
 | Existing implementation | Responsibility that stays in QLM | Evidence needed before removing the local structural mechanism |
 |---|---|---|
 | [Walk](../../crates/qlm-wgraph/src/policies.rs), B3.3 and shared readers | Score and admit evidence, select paths, enforce limits and pool outputs | One ordered expansion for ordinary and prepared rows. Prove repeated uses, through edges, excluded intermediates, cancellation order, arithmetic and retry. Remove the private loop. |
-| [Incoming index](../../crates/qlm-wgraph/src/incoming.rs), [sequence](../../crates/qlm-wgraph/src/sequence.rs), B5.5–6 | Define sentence scope, order, roles and origin eligibility | Compare both directions to a cold walk after substitution, removal, reorder, undo and storage permutation. A changed order must reach every semantic consumer. |
+| [Incoming index](https://github.com/chrishayuk/knotrail/blob/425c80aa6e76cff573b3e206a64563de882580fc/src/incident.rs), [sequence](../../crates/qlm-wgraph/src/sequence.rs), B5.5–6 | Define sentence scope, order, roles and origin eligibility | Compare both directions to a cold walk after substitution, removal, reorder, undo and storage permutation. A changed order must reach every semantic consumer. |
 | [Occurrence relation](../../crates/qlm-wgraph/src/occurrence.rs), [reuse](../../crates/qlm-block/src/occurrence/reuse.rs), B3.1–5 and B5.10 | Define form matching, lexical and structural depths, source competition and output eligibility | A shared occurrence index retains each directed witness. Vary an output-ineligible occurrence and measure effects on eligible outputs. Preserve separately editable equal values and refusal on stale support. |
 | [Node storage](../../crates/qlm-wgraph/src/node.rs), [identity](../../crates/qlm-block/src/compose/reconstruct/identity.rs), B5.7 | Map model, token, mention and derivation identities to semantic references | Resolve epoch-stamped uses across renumbering, reject stale derived references, and preserve independently inspectable versions for two deferred consumers. |
 | [Mutation journal](../../crates/qlm-wgraph/src/state/journal.rs), [regions](../../crates/qlm-wgraph/src/region.rs), [session log](../../crates/qlm-block/src/compose/session/log.rs), DB-75 | Decide what is valid, pending, retained or committed and what inputs reproduce it | A single structural transaction covers graph and index changes. Test every cancellation and budget cut, including rollback work. QLM must still reconstruct semantic state from observations and logged decisions. |
@@ -71,7 +74,8 @@ A relationship edit can invalidate a later query whose own occurrence never move
 [PR #377](https://github.com/chrishayuk/qlm/pull/377) separates row ownership from expansion.
 [PR #378](https://github.com/chrishayuk/qlm/pull/378) replaces the private expansion loop with
 [Knotrail 0.2.0](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009).
-The manifest pins the release commit and disables default features. Check
+QLM now pins [Knotrail 0.3.0](https://github.com/chrishayuk/knotrail/blob/425c80aa6e76cff573b3e206a64563de882580fc/Cargo.toml)
+at `425c80aa6e76cff573b3e206a64563de882580fc` with default features disabled. Check
 `cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail`
 when updating it. No optional feature or additional runtime crate is required.
 
@@ -80,6 +84,30 @@ A refused path can already have required a full scored row. Count construction,
 inspected edges, retained values and rollback separately from emitted paths.
 Verify ordinary occurrences, prepared slots and any scoped program calls using
 the same directed walk. Neither DB-75 nor B5.6 closes with a traversal change.
+
+### W09 live incoming index
+
+Each destination owns one [Incoming](https://github.com/chrishayuk/knotrail/blob/425c80aa6e76cff573b3e206a64563de882580fc/src/incident.rs)
+row. QLM keeps its typed node and relation IDs and calls the same Graph methods.
+No checkpoint or API conversion is required. The [incoming order tests](../../crates/qlm-wgraph/tests/incoming_order.rs)
+exercise interleaving, duplicate uses, failed transactions and closure. The
+[deferred consumer test](../../crates/qlm-block/src/slots/deferred/tests/coverage.rs)
+checks predecessor identity, cancellation and exact limits across 120 arrival orders.
+
+| Order | Authority and reconstruction |
+|---|---|
+| Physical layout | Knotrail may group by relation. Preserve rank across groups, including filtered misses that consume visits. |
+| Arrival | Append per destination. Retype at the same rank, redirect at the new tail and undo in reverse journal order. Preserve repeated equal uses. |
+| Observation | QLM follows graph sequence links and records origin and demand. Allocation order alone cannot recover these. |
+| Execution | QLM keeps its scheduling, first refusal and publication rules. [Region closure](../../crates/qlm-wgraph/tests/region.rs) removes region uses and reinserts survivors by source and outgoing slot. Replay that transition even if IDs stay fixed. |
+| Numerical reduction | Preserve term order and decoding method. Delta decoding and full decoding have separate rounding paths under the existing [intervention tests](../../crates/qlm-block/tests/contracts.rs). |
+
+Two graphs can compare equal under `first_difference` with different incoming
+orders. Verify reverse visits and their costs directly. Requiring original
+arrival order across region closure would change existing peer selection.
+Keep any such change separate. Interior removal and restoration still shift
+ranks. Repeated front removals can be quadratic. Journal limits bound undo
+values and do not measure these physical shifts. DB-75 remains open.
 
 ## Which debt can Knotrail help retire?
 
