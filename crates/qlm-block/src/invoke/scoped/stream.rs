@@ -80,13 +80,18 @@ impl Map {
             _ => i64::from(word),
         };
         charge(v, order.len() as u64 * 4 + 6, 128)?;
-        if g.token_sequence().map_err(|e| format!("{e:?}"))? != order {
+        if !super::verified_order(g)? {
             return Err("unverified occurrence order".into());
         }
         let marker = g.token(order[l.mention]).ok_or("missing predicate")?;
         let active = self.scope == Scope::Current;
-        // No more live roles than tokens in the admitted 24-token view.
-        let mut reachable = Vec::with_capacity(order.len());
+        // Each opening row needs both offsets inside the input. Each
+        // complete pair contributes at most one more role. The skipped
+        // tail, query and trigger leave space for the previous resolution
+        // inside the original one-word-per-token scratch bound.
+        let rows = l.input.saturating_sub(self.field.max(self.value));
+        let capacity = rows + after.len() / 2;
+        let mut reachable = Vec::with_capacity(capacity);
         let mut source = None;
         let mut offer = |n: usize, v: &mut Visit<'_>| -> Result<(), String> {
             charge(v, 1, 128)?;
@@ -122,6 +127,14 @@ impl Map {
                 offer(payload, v)?;
             }
         }
+        // Only this immutable arrival can share a resolution. The same parent
+        // may have a different revision on the very next push. Never reuse
+        // a fact's eligibility, even when both its words are repeated.
+        let mut last_resolution: Option<(usize, usize)> = None;
+        debug_assert!(
+            capacity * std::mem::size_of::<usize>() + std::mem::size_of_val(&last_resolution)
+                <= std::mem::size_of_val(order)
+        );
         for fact in after.as_chunks::<2>().0 {
             let value = fact[pair.object()];
             {
@@ -143,15 +156,24 @@ impl Map {
                     return Err("unavailable assertion source".into());
                 }
                 if active {
-                    match resolve_checked::<EligibilityError>(g, parent, &mut |r, h| v(r, 158 + h))
-                        .map_err(|e| format!("{e:?}"))?
-                    {
-                        Resolution::Identified(c) if c.len() == 1 => {
-                            if c[0].0 != value {
-                                continue;
-                            }
+                    let target = match last_resolution {
+                        Some((id, target)) if id == parent => target,
+                        _ => {
+                            let resolution =
+                                resolve_checked::<EligibilityError>(g, parent, &mut |r, h| {
+                                    v(r, 158 + h)
+                                })
+                                .map_err(|e| format!("{e:?}"))?;
+                            let target = match resolution {
+                                Resolution::Identified(c) if c.len() == 1 => c[0].0,
+                                _ => return Err("missing or ambiguous active assertion".into()),
+                            };
+                            last_resolution = Some((parent, target));
+                            target
                         }
-                        _ => return Err("missing or ambiguous active assertion".into()),
+                    };
+                    if target != value {
+                        continue;
                     }
                 }
                 reachable.push(role(g, value, v)?);

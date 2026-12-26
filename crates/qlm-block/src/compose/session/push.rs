@@ -157,7 +157,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         cancel: &dyn Fn() -> bool,
     ) -> Result<(), String> {
         self.admissible(tok, origin)?;
-        self.transition(|s| s.append_admitted(tok, origin, cancel))
+        // A projected load and its caller can both poll while unwinding.
+        // Once a push observes cancellation, never re-enter its caller.
+        let stopped = std::cell::Cell::new(false);
+        self.transition(|s| {
+            s.append_admitted(tok, origin, &|| {
+                if !stopped.get() {
+                    stopped.set(cancel());
+                }
+                stopped.get()
+            })
+        })
     }
 
     /// [`Self::append`] once its checks passed.

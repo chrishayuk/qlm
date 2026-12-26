@@ -159,7 +159,7 @@ impl Map {
         let held = 128 + n + 48;
         charge(v, if verify { 5 * n + 3 } else { n + 3 }, held)?;
         let order = g.token_nodes();
-        if verify && g.token_sequence().map_err(|e| format!("{e:?}"))? != order {
+        if verify && !super::verified_order(g)? {
             return Err("unverified occurrence order".into());
         }
         let marker = place(g, l.mention)?;

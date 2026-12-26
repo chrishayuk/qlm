@@ -556,3 +556,6 @@ fn delivery_exhaustion_stops_inspection_without_touching_the_session() {
         assert!(session.replay_difference().unwrap().is_none());
     }
 }
+
+#[path = "graph_calls/reuse.rs"]
+mod reuse;

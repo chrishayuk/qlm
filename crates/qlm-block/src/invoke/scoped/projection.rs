@@ -31,7 +31,7 @@ impl Bound {
                 let mut resolve = || -> Result<Value, String> {
                     if !verified {
                         charge(v, g.token_nodes().len() as u64 * 4 + 6, 160)?;
-                        if g.token_sequence().map_err(|e| format!("{e:?}"))? != g.token_nodes() {
+                        if !super::verified_order(g)? {
                             return Err("unverified prefix".into());
                         }
                         verified = true;

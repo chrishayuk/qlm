@@ -102,7 +102,7 @@ impl Bound {
             return Err("unavailable query span".into());
         }
         charge(v, 4 * n as u64 + 8, 48)?;
-        if g.token_sequence().map_err(|e| format!("{e:?}"))? != order {
+        if !super::verified_order(g)? {
             return Err("unverified anchor order".into());
         }
         ws.push(edge(Node(order[0]), ANCHOR, Token));
