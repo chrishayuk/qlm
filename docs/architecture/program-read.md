@@ -32,10 +32,12 @@ executor that scoped graph calls use.
 | Refusal | A demanded occurrence without identity, a sentence end, a cell outside the document, a spent budget or an arithmetic failure refuses the prediction. The base row never replaces it |
 | Evidence | Capability id, outcome, word, every occurrence with its symbol, the demands in order, steps and the instruction trace |
 | Replay | The session's own replay check covers it |
+| Memory | The trace a policy allows is charged as held memory, 64 bits to a value, before the session opens |
 | Cancellation | The caller is asked before every step through the reads' shared meter. A stopped run gives no row |
 | Identity | A policy cannot be edited once made. Its content id covers the declaration and the rows its symbols stand for |
 
-A library that no read uses stays refused in format 3. Section version 25, the research form with the program embedded
+A library is admitted only with a read of this form. It may hold operations that the read does not name, as any library
+may: they are data under their own ids, and nothing runs them. A library that no read uses stays refused in format 3. Section version 25, the research form with the program embedded
 as rules, stays refused.
 
 ## From rules to a capability
@@ -78,7 +80,9 @@ model for the giver or the recipient, by time and key.
 
 ## Limits
 
-- END does not say why. The research programs halt at one label both when they finish and when they give up.
+- END does not say why. The research programs halt at one label both when they finish and when they give up. A program
+  that gives up therefore ends the document with more than half the mass. No delivered model may use this form until a
+  third outcome refuses instead (DB-78).
 - A read has one flat program. It cannot call another capability.
 - The program runs again from its start for every word.
 - The engine admits at most 512 Tokens and 131,072 steps.

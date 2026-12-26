@@ -174,8 +174,9 @@ pub fn check_admitted(config: &Map<String, Value>) -> Result<()> {
     }
     // a library is admitted for the read that runs one of its programs, never on its own
     let library = crate::sections::NATIVE_READS[6];
-    let consumed = (config.get(crate::occurrence::NAME)).and_then(|r| r.get("version"))
-        == Some(&crate::occurrence::program::VERSION.into());
+    let consumed = (config.get(crate::occurrence::NAME))
+        .and_then(|r| crate::occurrence::Form::admitted(r, qlm_format::VERSION_NATIVE, None).ok())
+        .is_some_and(|form| form.runs_a_capability());
     if config.contains_key(library) && !consumed {
         return refuse(NativeRefusal::UnwiredRead(library));
     }

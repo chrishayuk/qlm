@@ -62,6 +62,10 @@ impl Form {
     pub(crate) fn binds(&self) -> bool {
         !matches!(self, Form::Reuse(_))
     }
+    /// Whether the form runs an operation of the checkpoint's capability library.
+    pub(crate) fn runs_a_capability(&self) -> bool {
+        matches!(self, Form::Program(_))
+    }
     pub(crate) fn width(&self) -> usize {
         match self {
             Form::Rules(r) => r.width,

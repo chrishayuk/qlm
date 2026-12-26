@@ -354,3 +354,17 @@ fn the_callers_cancellation_stops_the_run_at_every_step() {
     });
     assert!(refused.is_err());
 }
+
+#[test]
+fn the_whole_trace_a_policy_allows_is_charged_as_held_memory() {
+    let op = operation(FOLLOWER, STEPS);
+    let d = document(&[2, 1]);
+    let held = |trace_bits| {
+        let r = bound(&op, |p| p.limits.trace_bits = trace_bits).unwrap();
+        let (allowance, _) = r.requirements();
+        let held = r.physical(&d.graph()).held;
+        assert!(held <= 2 * allowance.held_per_token + WIDTH as u64 * allowance.held_per_width);
+        held
+    };
+    assert_eq!(held(64_001) - held(64), 1_000);
+}

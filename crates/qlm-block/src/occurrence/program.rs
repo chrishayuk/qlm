@@ -45,7 +45,8 @@ pub const FORM: &str = "program";
 pub const END: u32 = 0;
 pub const EMIT: u32 = 1;
 
-/// What the engine admits, whatever a policy declares.
+/// What the engine admits, whatever a policy declares. A read keeps the trace of one execution as its evidence, so its
+/// trace may be longer than a scoped call's: 4,096 bits for each of the most steps. It is charged as held memory.
 pub const MAX_TOKENS: usize = 512;
 pub const MAX_STEPS: u64 = 1 << 17;
 pub const MAX_FRAME: usize = 256;
@@ -392,7 +393,8 @@ impl Program {
             .ok_or(ReadError::Program(Refusal::Outweighed(word)))
     }
 
-    /// The row, with nothing to stop the execution but its own limits.
+    /// The row, with nothing to stop the execution but its own limits. A session does not use this: it passes its
+    /// caller's cancellation through [`Operator::apply_metered`].
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
         self.predict_metered(g, base, &mut |_, _| Ok(()))
     }
@@ -421,10 +423,12 @@ impl Program {
         Ok((row, terms))
     }
 
-    /// Values held for one execution whatever the document: the frame, and a record for each step.
+    /// Values held for one execution whatever the document: the frame, and the whole trace the policy allows, in
+    /// values of 64 bits. Every record of a step is at least one.
     fn held(&self) -> u64 {
         let op = self.bound().map(|(_, op)| op).ok();
-        op.map_or(0, |op| (op.data + op.constants.len()) as u64 + op.steps.max)
+        let trace = self.limits.trace_bits.div_ceil(64);
+        op.map_or(0, |op| (op.data + op.constants.len()) as u64 + trace)
     }
 }
 
