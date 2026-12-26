@@ -47,7 +47,7 @@ perl -e 'alarm 180; exec @ARGV' python3 -B tests/release/refits.py "$Q"
 perl -e 'alarm 49000; exec @ARGV' python3 -B tests/release/refits.py "$Q" target/release/qlm "$head" target/refits reuse clause mixed additive regulated linear table 2-full 7-control_b
 ```
 
-For B2Y, run the historical package's SHA256SUMS verification, qlm-chat info and the documented greedy opening in that package only. Require checkpoint 08a5777f and engine fcfcf2c. Workbench must use its normal load and request path against the actual release binary. Report the installed engine and candidate separately.
+For B2Y, run the archived package's SHA256SUMS verification, qlm-chat info and the documented greedy opening in that package only (source: tag `archive/model/del3-b2y`). Require checkpoint 08a5777f and engine fcfcf2c. Workbench must use its normal load and request path against the actual release binary. Report the installed engine and candidate separately.
 
 ## Copy with spelling
 

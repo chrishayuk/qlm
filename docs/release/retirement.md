@@ -106,7 +106,7 @@ the same head. Keep the source diff and outcome comparison together.
 | Transition | B5.1 and B5.3 | Optional E3 admission and text-derived open or truncated segments remain distinct from the K feature. | Check missing keys, pending segments, closure, truncation and repoints. A K change alone cannot retire either entry. |
 | Transition | B5.2, B5.5 and B5.6 | Block and story sessions and the Python argument parser still expose array state. | Migrate public callers, training inputs and sentence history to bounded graph reads with edit and reconstruction controls. |
 | Transition | B5.7 and B5.8 | Temporary distribution state remains. The removal of standalone prediction is pending review. | Verify downstream references survive region discard. Compare composed slots and numeric continuation with the frozen references at refusal boundaries. Require partial spelling replay and atomic EOW retry in the composed session. |
-| Transition | B5.9 | The section reader infers historical fitting provenance for missing metadata. | Keep the historical package immutable. Demonstrate explicit migration or typed refusal and verify `df079e6c` with its frozen engine. Never relabel old fitting semantics as current execution. |
+| Transition | B5.9 | The section reader infers historical fitting provenance for missing metadata. | Keep the archived model (its tag and stored artifacts) immutable. Demonstrate explicit migration or typed refusal and verify `df079e6c` with its frozen engine. Never relabel old fitting semantics as current execution. |
 
 ### Baseline limits
 
