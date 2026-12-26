@@ -197,22 +197,8 @@ pub fn apply(
 /// (the cycle's derivations, `crate::cycle`) reads and extends its own. The new state node supersedes
 /// `previous[i]`; `max_versions` bounds the length of that version's chain. `n` may be absent (a program that
 /// reads it is then refused, [`qlm_program::effect::Refusal::NoNumber`], and the Event carries no `number`).
-/// Also returns the steps the effect's programs used. [`apply`] is this with the current versions.
-pub fn apply_versions(
-    g: &mut Graph,
-    t: &EffectTypes,
-    cap: &EffectCapability,
-    bindings: &[NodeId],
-    previous: &[Option<NodeId>],
-    n: Option<i64>,
-    bounds: Bounds<'_>,
-) -> Result<(Applied, u64), Refusal> {
-    let mut used = 0;
-    apply_versions_counted(g, t, cap, bindings, previous, n, bounds, &mut used).map(|a| (a, used))
-}
-
-/// [`apply_versions`], setting `used` to the steps the programs used whether or not the application is refused
-/// (a caller charging work counts a refused evaluation too).
+/// [`apply`] is this with the current versions. Sets `used` to the steps the programs used whether or not the
+/// application is refused (a caller charging work counts a refused evaluation too).
 #[allow(clippy::too_many_arguments)]
 pub fn apply_versions_counted(
     g: &mut Graph,

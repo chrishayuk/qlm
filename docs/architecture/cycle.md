@@ -14,7 +14,7 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
   | kind | transform | op id | outputs (in order) |
   |---|---|---|---|
   | Invoke | `InvokeTransform`: `invoke_step`'s logic (address, arity / domain / definedness filter, counted binding, reuse, constants, exact execution) | the capability's content id | one Result node (`derived_from` the operands in slot order; provenance Acquired) |
-  | Effect | `EffectTransform`: `effects::apply_versions` | the effect's content id | an update: the new state nodes in role order, `Keep` roles omitted (the Event node is written, not an output); a query: its Result |
+  | Effect | `EffectTransform`: `effects::apply_versions_counted` | the effect's content id | an update: the new state nodes in role order, `Keep` roles omitted (the Event node is written, not an output); a query: its Result |
   | Dense | `DenseTransform`: a `DenseMap` (`linalg::Matrix`) from one dense type to another | the map's content id | one NEW Result node carrying `x · M` (never in place; `derived_from` the operand; provenance Statistical) |
 
 - **`run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel)`**: the driver owns the beam, budgets,
@@ -96,7 +96,7 @@ The driver's own refusals are typed (`SearchError`).
   order, above), `State { entity, version }` with `version` `Initial` (the state current when the cycle started) or
   `Step { step, output }`. An effect step records the version it read, so replay is defined.
 - **Effect state per derivation.** An effect reads the version its own derivation holds
-  (`effects::apply_versions`) and writes a new version superseding it. Two derivations that change one entity write
+  (`effects::apply_versions_counted`) and writes a new version superseding it. Two derivations that change one entity write
   sibling versions. **Unscoped** (`run_cycle`), they all stay in the graph, so that entity's global `current_node` is
   refused as branched (never resolved by a guess). **Scoped** (`run_cycle_scoped`), only the kept chains' versions
   are committed, so the entity has one current state again; a scoped cycle without an accept leaves the graph as it

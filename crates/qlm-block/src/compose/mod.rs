@@ -30,12 +30,11 @@
 //! [`Composition`] holds configuration and data (shared by its sessions); [`Composition::session`]
 //! starts a document over a model.
 //!
-//! **Transitional.** This module (a fixed list of stage kinds, each with its own per-mechanism
-//! session, composed in a configured order) is a transitional implementation. The graph-native
-//! convergence will replace it with the stages as steps of the engine's own cycle, qualified
-//! with parity against this module (bit-identical distributions on the frozen candidates); until
-//! then it is the native reference for them. Do not grow new stage kinds or Python wrapper
-//! layers on it; see DESIGN.md's status of the architecture (current, transitional, target).
+//! **Transitional.** Every stage is a step of the engine's cycle (`StepOperator`); the
+//! per-mechanism sessions are gone (docs/architecture/status.md, "Composed stages on the cycle").
+//! What remains transitional is the fixed list of stage kinds that a checkpoint's steps section
+//! names. Do not grow new stage kinds or Python wrapper layers on it; see DESIGN.md's status of
+//! the architecture (current, transitional, target).
 //!
 //! Reference: `q-lm-arch/v6/numread.py` (with `v6/boolread.py`) over `v6/openvocab.py` over `v6/state.py` over `v6/entcons.py` over
 //! `v6/ngram.py` over `v6/engine_candidate.py` (the frozen candidates `nr7-em` and `ov-st-mix4em`).
