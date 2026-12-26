@@ -390,6 +390,8 @@ fn reading_a_slot_version_checks_both_roles_without_other_edges() {
 }
 
 /// LI-14: which version makes room when a slot of two is full, for a write that says the head's observation again.
+/// Tested here because no session edit is known to reach the refusal: the read that pins a head is followed by a newer
+/// observation in the same slot.
 #[test]
 fn an_unchanged_write_never_retires_another_observation() {
     let (mut g, [_, _, end], holder) = waiting();

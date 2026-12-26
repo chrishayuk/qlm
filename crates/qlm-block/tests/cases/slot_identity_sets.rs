@@ -2171,3 +2171,42 @@ fn a_correction_of_a_retired_observation_is_refused_and_changes_nothing() {
     assert_eq!(held_by(&s, mentions[1]).effects.len(), held + 1);
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+/// LI-14: an experimenter's edit writes over an observation at the same revision. The observation's request still has
+/// that version as its last effect, so it is not a restated version: it stays, and can be corrected.
+#[test]
+fn an_observation_under_an_edit_of_its_revision_is_kept_and_corrected() {
+    use qlm_block::compose::edit_request::GraphEditRequest::{MentionRepoint, SlotSet};
+    use qlm_block::slots::{not_current, NotCurrentCause, SlotView};
+    let (mut s, mentions, [_, to]) = full_slot();
+    let under = held_by(&s, mentions[2]);
+    for retired in [mentions[0], mentions[1]] {
+        s.apply_graph_edit(SlotSet {
+            key: 13,
+            class: under.class,
+            value: 9,
+        })
+        .unwrap();
+        // room is made by the oldest other observation
+        let gone = held_by(&s, retired).effect.unwrap();
+        let g = s.document().graph();
+        assert_eq!(not_current(&g, gone), Some(NotCurrentCause::Retired));
+        assert_eq!(
+            not_current(&g, under.effect.unwrap()),
+            Some(NotCurrentCause::Superseded)
+        );
+    }
+    s.apply_graph_edit(MentionRepoint {
+        mention: mentions[2],
+        to,
+    })
+    .unwrap();
+    let moved = held_by(&s, mentions[2]);
+    assert_eq!(moved.effects.len(), under.effects.len() + 1);
+    {
+        let g = s.document().graph();
+        let read = SlotView::of(&g).binding_at(to, moved.class, u64::MAX);
+        assert_eq!(read.unwrap().unwrap().revision, moved.tick);
+    }
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
