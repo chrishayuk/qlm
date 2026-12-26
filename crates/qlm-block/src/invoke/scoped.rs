@@ -39,6 +39,17 @@ pub struct Bound {
     parent: Option<Id>,
     wire: wiring::Wire,
 }
+// Compare occurrence identities, including equal words. Complete the walk
+// even on a mismatch so a malformed suffix keeps its original error priority.
+// Callers reserve their existing whole-chain bound before reaching this check.
+fn verified_order(g: &Graph) -> Result<bool, String> {
+    let mut expected = g.token_nodes().iter();
+    let matches = g
+        .fold_tokens(true, |same, node| *same &= expected.next() == Some(&node))
+        .map_err(|e| format!("{e:?}"))?;
+    Ok(matches && expected.next().is_none())
+}
+
 mod choice;
 mod consumer;
 mod contract;
