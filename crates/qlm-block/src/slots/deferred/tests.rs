@@ -591,3 +591,29 @@ fn chain_invalidation_controls() {
         assert!(!keeps(edge(Place::Node(17), name, Place::New(0))));
     }
 }
+
+/// LI-15: a recorded refusal is read, held and paid for like any other field of its request, and an edit that adds
+/// one leaves the mention's own history as it was.
+#[test]
+fn a_recorded_refusal_is_a_field_of_its_request() {
+    let (mut g, [h, ..], holder) = waiting();
+    let limits = StepLimits {
+        max_nodes_read: 512,
+        max_held: 128,
+    };
+    let inspected = |g: &Graph| {
+        let mut costs = StepCosts::default();
+        let ids = affected(g, h, limits, &mut costs, &|| false).unwrap();
+        let b = binding(g, ids[0]).unwrap().unwrap();
+        (b.fields(), costs, b)
+    };
+    let (fields, costs, b) = inspected(&g);
+    let refusal = [refused_self(Place::Node(b.node), Place::Node(holder))];
+    assert!(wake::preserves_chain(&refusal, &[holder], h));
+    apply_writes(&mut g, None, &refusal).unwrap();
+    let (more, paid, b) = inspected(&g);
+    assert_eq!(b.self_bindings, [holder]);
+    assert_eq!(more, fields + 1);
+    assert_eq!(paid.nodes_read_bound, costs.nodes_read_bound + 1);
+    assert_eq!(paid.held_bound_peak, costs.held_bound_peak + 1);
+}
