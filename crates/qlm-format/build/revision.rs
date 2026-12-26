@@ -18,8 +18,13 @@ pub fn git(root: &Path, args: &[&str]) -> Option<String> {
 }
 
 /// `<commit>`, with `-dirty` when a tracked file differs from it or an untracked file that is not ignored lies under
-/// `crates/`, or `unknown` outside a checkout.
+/// `crates/`, or `unknown` unless the workspace is a checkout root.
 pub fn revision(root: &Path) -> String {
+    // Git searches parent directories. An exported workspace under another
+    // checkout has no revision of its own, even if the parent ignores it.
+    if git(root, &["rev-parse", "--show-prefix"]).as_deref() != Some("") {
+        return "unknown".into();
+    }
     let Some(head) = git(root, &["rev-parse", "HEAD"]) else {
         return "unknown".into();
     };

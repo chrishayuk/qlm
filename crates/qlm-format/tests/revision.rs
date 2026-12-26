@@ -164,3 +164,20 @@ fn shared_target_reports_the_active_checkout_in_both_directions() {
     write(&other, "crates/a/src/lib.rs", "// local");
     assert_eq!(build(&other), format!("{b}-dirty"));
 }
+
+#[test]
+fn an_export_under_another_checkout_cannot_claim_its_revision() {
+    let (dir, head) = checkout();
+    // Only the nested sources change. The enclosing checkout stays clean.
+    let export = dir.0.join("qualify").join("trial");
+    let source = "crates/a/src/lib.rs";
+    write(&export, source, "// exported");
+    assert_eq!(revision(&dir.0), head);
+    assert_eq!(revision(&export), "unknown");
+    // Ignoring the export can make the incorrect parent revision look clean.
+    write(&dir.0, ".git/info/exclude", "/qualify/\n");
+    assert_eq!(revision(&export), "unknown");
+    write(&export, source, "// modified after export");
+    assert_eq!(revision(&export), "unknown");
+    assert_eq!(revision(&dir.0), head);
+}
