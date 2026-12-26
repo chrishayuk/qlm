@@ -184,21 +184,28 @@ impl Graph {
                 .is_some_and(|node| !node.incoming.is_empty())
     }
 
-    /// The token that follows node `n` (`None` for the last token, a typed node, or an id not in the graph).
+    /// The word of the token that follows node `n` (`None` for the last token, a typed node, or an id not in the
+    /// graph), as it is now: an edit of that token's word changes it.
     pub fn successor(&self, n: NodeId) -> Option<Token> {
-        self.nodes.get(n).and_then(|node| node.succ)
+        if self.nodes.get(n)?.kind != NodeKind::Token {
+            return None;
+        }
+        let token = |&m: &NodeId| self.nodes.get(m).is_some_and(|x| x.kind == NodeKind::Token);
+        // Token ids rise in text order. Typed nodes may lie between two of them.
+        let next = Some(n + 1).filter(token).or_else(|| {
+            let after = self.token_nodes.partition_point(|&t| t <= n);
+            self.token_nodes.get(after).copied()
+        })?;
+        self.token(next)
     }
 
-    /// Append the next token as a new node (and record it as the previous node's successor).
+    /// Append the next token as a new node.
     /// Panics while a region is open (`crate::region`): a region holds typed nodes only.
     pub fn add(&mut self, tok: Token) {
         assert!(
             self.state.regions.is_empty(),
             "a token added while a working-graph region is open"
         );
-        if let Some(last) = self.current {
-            self.nodes[last].succ = Some(tok);
-        }
         let n = self.nodes.len();
         self.current = Some(n);
         self.token_nodes.push(n);
@@ -496,8 +503,7 @@ impl Graph {
                     ValueKind::Successor => {
                         let mut f = Features::new();
                         f.insert(
-                            self.nodes[n]
-                                .succ
+                            self.successor(n)
                                 .expect("an addressed node has a successor"),
                             1.0,
                         );
@@ -594,7 +600,7 @@ impl Graph {
         let mut e: IndexMap<Token, f64> = IndexMap::new();
         let mut tot = 0.0;
         for &(n, s) in &addr {
-            if let Some(y) = self.nodes[n].succ {
+            if let Some(y) = self.successor(n) {
                 *e.entry(y).or_insert(0.0) += s;
                 tot += s;
             }
