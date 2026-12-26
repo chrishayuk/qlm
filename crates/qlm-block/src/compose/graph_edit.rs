@@ -576,16 +576,20 @@ fn derives_from(
     target: NodeId,
     derived_from: qlm_wgraph::basics::TypeId,
 ) -> bool {
-    let (mut seen, mut todo) = (std::collections::HashSet::new(), vec![from]);
-    while let Some(x) = todo.pop() {
-        if x == target {
-            return true;
-        }
-        if seen.insert(x) {
-            todo.extend(g.edges(x, derived_from).iter().map(|e| e.dst));
-        }
-    }
-    false
+    use knotrail::walk::{walk, Order, Step};
+    let Ok(found) = walk(
+        Order::Depth,
+        [from],
+        |_| Ok::<_, std::convert::Infallible>(()),
+        |x| {
+            Ok(if x == target {
+                Step::Done(())
+            } else {
+                Step::Into(g.edges(x, derived_from).into_iter().map(|e| e.dst))
+            })
+        },
+    );
+    found.is_some()
 }
 
 /// Identifies mention `n` with the held Result `to` (committed, or held by a saying: [`crate::cycle::selection::is_held`];

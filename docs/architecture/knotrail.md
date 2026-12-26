@@ -30,7 +30,8 @@ Engine owns the QLM side. Knotrail owns reusable structural contracts. Delivery 
 | 7 | Reuse and substitution of computations | Research only | Prove provenance, admission, continuation, edit and rollback equivalence. Keep experimental execution and storage out of production until independently qualified. |
 
 The [implementation inventory](graph-implementations.md) starts after the Walk transfer.
-W09 and W08 left 69 implementations. W10 and W15 left 67. L16 left 66. W07 left 65. W02, W04, W05 and W06 leave 61.
+W09 and W08 left 69 implementations. W10 and W15 left 67. L16 left 66. W07 left 65. W02, W04, W05 and W06
+left 61. L19, L20, L28 and L29 leave 57.
 The 37 historical obligations count behaviors and remain unchanged.
 
 ### Dense row ownership
@@ -90,8 +91,8 @@ A relationship edit can invalidate a later query whose own occurrence never move
 [PR #377](https://github.com/chrishayuk/qlm/pull/377) separates row ownership from expansion.
 [PR #378](https://github.com/chrishayuk/qlm/pull/378) replaces the private expansion loop with
 [Knotrail 0.2.0](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009).
-QLM now pins [Knotrail 0.6.1](https://github.com/chrishayuk/knotrail/blob/2a79f020fad5986bb18e0bfc2fa99625d1c1c878/Cargo.toml)
-at `2a79f020fad5986bb18e0bfc2fa99625d1c1c878` with default features disabled. Check
+QLM now pins [Knotrail 0.7.0](https://github.com/chrishayuk/knotrail/blob/230456ddc0c02809c9145e7f70b69c3ad798450a/Cargo.toml)
+at `230456ddc0c02809c9145e7f70b69c3ad798450a` with default features disabled. Check
 `cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail`
 when updating it. No optional feature or additional runtime crate is required.
 
@@ -143,6 +144,18 @@ from 3 to 65,536 nodes had the same or a lower peak. A refused commit now
 reserves 16 bytes for each node of the region before the budget check. With one
 kept node of 65,536 that is 1,048,608 bytes where it was 168. A discard of the
 same region takes 23,068,672 in both.
+
+### Walks
+
+[Walk](https://github.com/chrishayuk/knotrail/blob/230456ddc0c02809c9145e7f70b69c3ad798450a/src/walk.rs) visits what some nodes reach, once each, in one of
+three orders. It now serves five QLM traversals: expiry, inverse protection,
+commitment, the repoint guard and what a settlement retains. QLM passes the
+relations to follow, where to stop and the charge for each step.
+
+The former loops stay as a test oracle in `cycle/selection/lifetime/walk_tests.rs`.
+On 4,000 random graphs with cycles and repeated edges, the expiry order, the
+commitment writes and the inverse walk agree with them. For the inverse walk that
+includes every charge, every visited node and the step at which a budget refuses.
 
 ### Qualification at 0.6.0
 
