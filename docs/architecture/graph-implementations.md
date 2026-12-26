@@ -139,7 +139,7 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
   Preserve independent order keys, revision lineage, demand history and
   [computational identity](execution-history.md) before migrating storage.
 
-## Remaining responsibilities at 0.7.0
+## Remaining responsibilities at 0.7.1
 
 The [0.6.0 qualification](knotrail.md#qualification-at-060) retains L23.
 For **W16**, [closure and renumbering](knotrail.md#region-closure) are transferred.

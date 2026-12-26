@@ -81,7 +81,7 @@ impl PyGraph {
         let (q, k) = (self.dense_type(q)?, self.dense_type(k)?);
         let (qmap, kmap) = (matrix(qmap)?, matrix(kmap)?);
         let beta = beta.map(vector).transpose()?;
-        let bias_attr = bias_attr.map(|a| self.tid(a));
+        let bias_attr = bias_attr.map(|a| self.tid(a)).transpose()?;
         let bias = match (bias_attr, &beta) {
             (Some(a), Some(b)) => Some((a, b.as_slice())),
             (None, None) => None,

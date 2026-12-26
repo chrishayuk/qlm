@@ -498,7 +498,7 @@ fn run_cycle<'py>(
         let carries = match d.get_item("carries")? {
             Some(c) if !c.is_none() => {
                 let name: String = c.extract()?;
-                Some(graph.inner.types.id(&name))
+                Some(graph.tid(&name)?)
             }
             _ => None,
         };

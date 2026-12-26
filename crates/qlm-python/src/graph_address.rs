@@ -36,7 +36,7 @@ impl PyLift {
         }
     }
     fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
-        let (q, k) = (graph.tid(&self.q), graph.tid(&self.k));
+        let (q, k) = (graph.tid(&self.q)?, graph.tid(&self.k)?);
         let a = g::Lift {
             q,
             k,
@@ -68,7 +68,7 @@ impl PyLiftTyped {
         }
     }
     fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
-        let (q, k) = (graph.tid(&self.q), graph.tid(&self.k));
+        let (q, k) = (graph.tid(&self.q)?, graph.tid(&self.k)?);
         let a = g::LiftTyped {
             q,
             k,

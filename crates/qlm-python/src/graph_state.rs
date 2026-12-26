@@ -181,9 +181,10 @@ pub(crate) fn to_py(py: Python<'_>, v: &Value) -> PyResult<Py<PyAny>> {
 }
 
 impl PyGraph {
-    /// The id of a type name, interning it (writes).
-    pub(crate) fn tid(&mut self, name: &str) -> TypeId {
-        self.inner.types.id(name)
+    /// The id of a type name, interning it (writes). Refused when the name is new and every id is taken.
+    pub(crate) fn tid(&mut self, name: &str) -> PyResult<TypeId> {
+        let id = self.inner.types.try_id(name);
+        id.ok_or_else(|| state_err(g::StateError::Budget("type names")))
     }
     /// The id of a type name if it was ever used (reads: an unknown name holds nothing).
     pub(crate) fn known(&self, name: &str) -> Option<TypeId> {
