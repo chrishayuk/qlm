@@ -306,6 +306,7 @@ fn a_restatement_must_name_the_actual_head_even_at_the_same_tick() {
                 max: 4,
                 pins: &Pins::default(),
                 restate: allowed,
+                again: false,
             },
             at(),
         )
@@ -386,4 +387,68 @@ fn reading_a_slot_version_checks_both_roles_without_other_edges() {
             Err(SlotWriteError::Incomplete)
         );
     }
+}
+
+/// LI-14: which version makes room when a slot of two is full, for a write that says the head's observation again.
+/// Tested here because no session edit is known to reach the refusal: the read that pins a head is followed by a newer
+/// observation in the same slot.
+#[test]
+fn an_unchanged_write_never_retires_another_observation() {
+    let (mut g, [_, _, end], holder) = waiting();
+    let bound = |target, revision| versions::Binding {
+        source: holder,
+        class: 1,
+        target,
+        revision,
+    };
+    versions::commit_binding(&mut g, bound(holder + 1, 1), 2).unwrap();
+    versions::commit_binding(&mut g, bound(holder + 1, 2), 2).unwrap();
+    let (head, other) = {
+        let chain = SlotView::of(&g).chain(holder, 1).unwrap();
+        (chain[0].node, chain[1].node)
+    };
+    let room = |g: &Graph, value: NodeId, again: bool| {
+        let writes = SlotView::of(g).plan_binding(
+            Place::Node(holder),
+            Some(holder),
+            1,
+            Place::Node(value),
+            Retain::Span {
+                max: 2,
+                pins: &Pins::default(),
+                restate: &[head],
+                again,
+            },
+            BindingWrite {
+                revision: 2,
+                new: 0,
+                observed_at: None,
+                provenance: Provenance {
+                    mode: Mode::Observed,
+                    by: None,
+                    op: TRANSITION.into(),
+                },
+            },
+        )?;
+        let gone = writes.iter().find_map(|w| match w {
+            GraphWrite::RetireSlot(r) => Some(r.parts().0.clone()),
+            _ => None,
+        });
+        Ok::<_, Error>(gone.unwrap())
+    };
+    let (same, corrected) = (holder + 1, end);
+    // the head's own request writes again: its last version makes room, whatever it now says
+    assert_eq!(room(&g, same, true), Ok(Place::Node(head)));
+    assert_eq!(room(&g, corrected, true), Ok(Place::Node(head)));
+    // an experimenter's write at the same revision leaves the head to be corrected later
+    assert_eq!(room(&g, same, false), Ok(Place::Node(other)));
+    // a consumer rests on the head: only a correction may cost the other observation
+    let derived = g.types.id(DERIVED_FROM);
+    let reader = g.nodes_of(NodeKind::Token)[0];
+    g.add_edge(reader, derived, head, 1.).unwrap();
+    assert!(matches!(
+        room(&g, same, true),
+        Err(Error::AllVersionsRequired { limit: 2, .. })
+    ));
+    assert_eq!(room(&g, corrected, true), Ok(Place::Node(other)));
 }

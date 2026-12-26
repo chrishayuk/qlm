@@ -207,6 +207,7 @@ fn version(
                 max: max_versions as usize,
                 pins: &pins,
                 restate: head.as_slice(),
+                again: false,
             },
             at,
         )

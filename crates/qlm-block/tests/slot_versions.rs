@@ -458,3 +458,38 @@ fn an_answer_restored_through_another_person_is_another_computation() {
     // the answer before the rename still depends on Emma alone
     assert_eq!(answer(&g, 10), original);
 }
+
+/// LARQL CONVERGE-024: the code of the selected person is absent. An earlier answer never stands in for it, a change
+/// to someone else cannot supply it, and an absence nobody selected blocks nothing.
+#[test]
+fn an_absent_dependency_blocks_only_the_answers_that_select_it() {
+    let [yellow, emma, john, k, r] = [0, 1, 2, 3, 4];
+    let edits = [
+        fact(yellow, emma, 1),
+        fact(emma, k, 1),
+        fact(yellow, john, 2),
+        fact(emma, r, 3),
+        fact(john, k, 4),
+        fact(yellow, emma, 5),
+    ];
+    // the person, and the person's code with the revision it was bound at
+    let expected = [
+        (1, emma, Some((k, 1))), // John has no code either, and nothing asks for it
+        (2, john, None),         // not Emma's K
+        (3, john, None),         // Emma's new code is not John's
+        (4, john, Some((k, 4))), // K again, through John
+        (5, emma, Some((r, 3))),
+    ];
+    let mut g = fixture(64);
+    for (i, &edit) in edits.iter().enumerate() {
+        commit_binding(&mut g, edit, 4).unwrap();
+        // every revision that is complete reads as it did, whatever was supplied later
+        let open = edits.get(i + 1).map_or(u64::MAX, |next| next.revision);
+        let view = SlotView::of(&g);
+        for (at, person, code) in expected.into_iter().filter(|e| e.0 < open) {
+            let who = view.binding_at(yellow, 0, at).unwrap().unwrap().target;
+            let read = view.binding_at(who, 0, at).unwrap();
+            assert_eq!((who, read.map(|b| (b.target, b.revision))), (person, code));
+        }
+    }
+}

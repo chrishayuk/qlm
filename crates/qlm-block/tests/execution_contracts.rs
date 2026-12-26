@@ -251,3 +251,51 @@ fn loadable_is_not_qualified_for_delivery() {
     // more evidence changes no contract id
     assert_eq!(w["contracts"], v["contracts"]);
 }
+
+/// A contract that only another contract calls is used, and one that nothing calls is not.
+#[test]
+fn a_contract_reached_only_through_a_call_is_used() {
+    use qlm_alu::BigInt;
+    use qlm_program::contract::{Contract, Contracts, Input, Limits, Type};
+    use qlm_program::graph::Operation;
+    use std::collections::BTreeMap;
+
+    let (lib, ids) = library(&["program.josephus"]);
+    let outer = lib.get(ids[0]).unwrap().clone();
+    let inner = outer.graph.operations[0].clone();
+    let contract = |op: &Operation, max: i64, calls: BTreeMap<_, _>| Contract {
+        program: qlm_program::capability::id(op).unwrap(),
+        inputs: vec![
+            Input {
+                kind: Type::Integer,
+                min: BigInt::from(0),
+                max: BigInt::from(max),
+            };
+            op.inputs.len()
+        ],
+        outputs: vec![Type::Integer; op.outputs.len()],
+        limits: Limits {
+            total_steps: 1000,
+            result_bits: 256,
+            work_bits: 1024,
+            store_bits: 4096,
+        },
+        calls,
+    };
+    let mut held = Contracts::new();
+    let called = held.insert(contract(&inner, 9, BTreeMap::new())).unwrap();
+    let calls = [(held.get(called).unwrap().program, called)].into();
+    let top = held.insert(contract(&outer, 9, calls)).unwrap();
+    let load = |held: &Contracts| {
+        let top = [(ids[0], top)].into();
+        ExecutionContracts::new(&lib, "test".into(), held.clone(), top, BTreeMap::new())
+    };
+    let loaded = load(&held).unwrap();
+    assert_eq!(loaded.contracts().len(), 2);
+    assert_eq!(loaded.plan(ids[0]).unwrap().nested[0].id, called);
+
+    // another contract for the called program, which no caller names
+    let stray = held.insert(contract(&inner, 8, BTreeMap::new())).unwrap();
+    let refusal = load(&held).unwrap_err();
+    assert!(refusal.contains("used by no program") && refusal.contains(&stray.to_string()));
+}

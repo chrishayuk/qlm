@@ -2021,3 +2021,293 @@ fn nested_slot_walk_rejects_one_short_and_interruptions_on_both_pushes() {
 
 #[path = "admission_matrix.rs"]
 mod admission_matrix;
+
+/// A slot of three versions at most that holds three observations, all unpinned: spans 2, 3 and 4 each say 7 has 9,
+/// and each mention of 7 is then moved to the Entity of 13. Returns those mentions and the Entities of 13 and 17.
+fn full_slot() -> (Session, Vec<usize>, [usize; 2]) {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    let m = model();
+    let mut cfg = config(&m);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.max_versions = 3;
+    let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    let mut words = vec![20, 7, 13, 17, end];
+    words.extend([20, 7, 9, end].repeat(3));
+    let mut s = pushed(&c, &m, &words);
+    let (mentions, to) = {
+        let g = s.document().graph();
+        let of = |w| {
+            let all = g.token_nodes().iter().copied();
+            all.filter(|&t| g.token(t) == Some(w)).collect::<Vec<_>>()
+        };
+        let entity = |w| candidates(&g, of(w)[0]).unwrap()[0].node;
+        (of(7)[1..].to_vec(), [entity(13), entity(17)])
+    };
+    assert_eq!(mentions.len(), 3);
+    for &mention in &mentions {
+        s.apply_graph_edit(MentionRepoint { mention, to: to[0] })
+            .unwrap();
+    }
+    (s, mentions, to)
+}
+
+fn held_by(s: &Session, mention: usize) -> qlm_block::slots::deferred::BindingRequest {
+    let mut all = requests(s).into_iter();
+    all.find(|r| r.holder == mention).unwrap()
+}
+
+/// LI-14: saying again what a word means must not decide whether another observation can still be corrected.
+#[test]
+fn a_restatement_does_not_retire_another_observation() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::identity::history;
+    use qlm_block::slots::{not_current, NotCurrentCause, SlotView};
+    for restated in 0..4 {
+        let (mut s, mentions, [own, to]) = full_slot();
+        let [first, _, last] = mentions[..] else {
+            unreachable!()
+        };
+        let written = held_by(&s, last).effects.len();
+        for n in 1..=restated {
+            let before = held_by(&s, last).effect.unwrap();
+            s.apply_graph_edit(MentionRepoint {
+                mention: last,
+                to: own,
+            })
+            .unwrap();
+            // the same value, yet a revision of its own: what rested on the old one is written again
+            let g = s.document().graph();
+            assert_eq!(history(&g, last).unwrap().len(), 2 + n);
+            let now = held_by(&s, last);
+            assert_eq!(now.effects.len(), written + n);
+            assert_ne!(now.effect, Some(before));
+            assert!(not_current(&g, before).is_some());
+        }
+        let old = held_by(&s, first);
+        assert_eq!(
+            not_current(&s.document().graph(), old.effect.unwrap()),
+            Some(NotCurrentCause::Superseded)
+        );
+        s.apply_graph_edit(MentionRepoint { mention: first, to })
+            .unwrap();
+        let moved = held_by(&s, first);
+        assert_eq!(moved.effects.len(), old.effects.len() + 1);
+        {
+            let g = s.document().graph();
+            let now = SlotView::of(&g)
+                .binding_at(to, moved.class, u64::MAX)
+                .unwrap()
+                .unwrap();
+            assert_eq!(now.revision, moved.tick);
+            assert_eq!(not_current(&g, moved.effect.unwrap()), None);
+        }
+        assert_eq!(s.replay_difference().unwrap(), None);
+    }
+}
+
+/// The edit is refused with `expected`, and the graph, the log and the costs stay as they were.
+fn refused_whole(
+    s: &mut Session,
+    (mention, to): (usize, usize),
+    expected: impl Fn(&qlm_block::slots::SlotWriteError) -> bool,
+) {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest::MentionRepoint};
+    use qlm_block::compose::slot_edit::SlotEditError;
+    let before = s.document().graph().clone();
+    let (log, costs, asked) = (s.transitions().count(), s.step_costs(), requests(s));
+    match s.apply_graph_edit(MentionRepoint { mention, to }) {
+        Err(GraphEditError::Slot(SlotEditError::Version(e))) if expected(&e) => {}
+        other => panic!("{other:?}"),
+    }
+    {
+        let g = s.document().graph();
+        assert_eq!(before.first_difference(&g, &|_| false), None);
+        assert_eq!(before.mutation_revision(), g.mutation_revision());
+    }
+    assert_eq!((s.transitions().count(), s.step_costs()), (log, costs));
+    assert_eq!(requests(s), asked);
+}
+
+/// LI-14: a correction whose observation the version budget did retire is refused whole, naming the revision.
+#[test]
+fn a_correction_of_a_retired_observation_is_refused_and_changes_nothing() {
+    use qlm_block::compose::edit_request::GraphEditRequest::{MentionRepoint, SlotSet};
+    use qlm_block::slots::{not_current, NotCurrentCause, SlotWriteError};
+    let (mut s, mentions, [own, to]) = full_slot();
+    let lost = held_by(&s, mentions[0]);
+    // a fourth distinct observation takes the oldest one's place
+    s.apply_graph_edit(SlotSet {
+        key: 13,
+        class: lost.class,
+        value: 9,
+    })
+    .unwrap();
+    assert_eq!(
+        not_current(&s.document().graph(), lost.effect.unwrap()),
+        Some(NotCurrentCause::Retired)
+    );
+    refused_whole(
+        &mut s,
+        (mentions[0], to),
+        |e| matches!(e, SlotWriteError::Retired { revision } if *revision == lost.tick),
+    );
+    // saying again what the word already means corrects nothing, so it is accepted
+    s.apply_graph_edit(MentionRepoint {
+        mention: mentions[0],
+        to: own,
+    })
+    .unwrap();
+    assert_eq!(held_by(&s, mentions[0]).effects, lost.effects);
+    // an observation still held is corrected
+    let held = held_by(&s, mentions[1]).effects.len();
+    s.apply_graph_edit(MentionRepoint {
+        mention: mentions[1],
+        to,
+    })
+    .unwrap();
+    assert_eq!(held_by(&s, mentions[1]).effects.len(), held + 1);
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+/// LI-14: an experimenter's edit writes over an observation at the same revision. The observation's request still has
+/// that version as its last effect, so it is not a restated version: it stays, and can be corrected.
+#[test]
+fn an_observation_under_an_edit_of_its_revision_is_kept_and_corrected() {
+    use qlm_block::compose::edit_request::GraphEditRequest::{MentionRepoint, SlotSet};
+    use qlm_block::slots::{not_current, NotCurrentCause, SlotView};
+    let (mut s, mentions, [_, to]) = full_slot();
+    let under = held_by(&s, mentions[2]);
+    for retired in [mentions[0], mentions[1]] {
+        s.apply_graph_edit(SlotSet {
+            key: 13,
+            class: under.class,
+            value: 9,
+        })
+        .unwrap();
+        // room is made by the oldest other observation
+        let gone = held_by(&s, retired).effect.unwrap();
+        let g = s.document().graph();
+        assert_eq!(not_current(&g, gone), Some(NotCurrentCause::Retired));
+        assert_eq!(
+            not_current(&g, under.effect.unwrap()),
+            Some(NotCurrentCause::Superseded)
+        );
+    }
+    s.apply_graph_edit(MentionRepoint {
+        mention: mentions[2],
+        to,
+    })
+    .unwrap();
+    let moved = held_by(&s, mentions[2]);
+    assert_eq!(moved.effects.len(), under.effects.len() + 1);
+    {
+        let g = s.document().graph();
+        let read = SlotView::of(&g).binding_at(to, moved.class, u64::MAX);
+        assert_eq!(read.unwrap().unwrap().revision, moved.tick);
+    }
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+/// LARQL CONVERGE-024: a binding between two words that are both uncertain. Nothing answers it early: not a change of
+/// what an earlier participant holds, not one word settled alone, and not a change of mind while the other is open.
+#[test]
+fn an_uncertain_binding_is_answered_only_by_its_own_words() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::cycle::identity::{reference, revision};
+    use qlm_block::cycle::selection::is_eligible;
+    use qlm_block::slots::{SlotView, Visibility};
+    let (mut s, roles) = pending_pair();
+    let open = |n| roles.iter().any(|r| r.0 == n);
+    let asked = (requests(&s).into_iter())
+        .find(|r| r.holder != r.target && open(r.holder) && open(r.target))
+        .unwrap();
+    let choices = |s: &Session, n| {
+        let set = candidates(&s.document().graph(), n).unwrap();
+        assert_eq!(set.len(), 2);
+        [set[0].node, set[1].node]
+    };
+    // the word's Entity of the first span, and the one introduced beside it
+    let [known, other] = choices(&s, asked.holder);
+    let [value, _] = choices(&s, asked.target);
+    let now = |s: &Session| {
+        let mut all = requests(s).into_iter();
+        all.find(|r| r.node == asked.node).unwrap()
+    };
+    let first_span = |s: &Session, e| {
+        let g = s.document().graph();
+        SlotView::of(&g).visibility_at(e, asked.class, 1).unwrap()
+    };
+    // what the earlier participant holds changes, through the word that said it
+    let old = {
+        let g = s.document().graph();
+        let mut all =
+            (0..g.len()).filter_map(|n| qlm_block::slots::deferred::binding(&g, n).unwrap());
+        let is_old = |r: &qlm_block::slots::deferred::BindingRequest| {
+            let of = |n| candidates(&g, n).unwrap()[0].node;
+            r.tick == 1 && r.class == asked.class && of(r.holder) == known
+        };
+        all.find(is_old).unwrap()
+    };
+    let before = first_span(&s, known);
+    let elsewhere = {
+        let g = s.document().graph();
+        let held = candidates(&g, old.target).unwrap()[0].node;
+        let mut all = g.nodes_of(NodeKind::Entity).into_iter();
+        all.find(|&e| e != held && e != known && e != other)
+            .unwrap()
+    };
+    s.apply_graph_edit(MentionRepoint {
+        mention: old.target,
+        to: elsewhere,
+    })
+    .unwrap();
+    let past = [first_span(&s, known), first_span(&s, other)];
+    assert_ne!(past[0], before);
+    assert!(matches!(past, [Visibility::Live(_), Visibility::Absent]));
+    let waits = |s: &Session, what: &str| {
+        assert_eq!(now(s).effect, None, "{what}");
+        assert_eq!([first_span(s, known), first_span(s, other)], past, "{what}");
+    };
+    waits(
+        &s,
+        "both words are open, and the earlier participant changed",
+    );
+
+    let point = |s: &mut Session, mention, to| {
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+    };
+    point(&mut s, asked.holder, known);
+    waits(&s, "the target is open");
+    point(&mut s, asked.holder, other);
+    waits(&s, "the holder changed while the target is open");
+
+    // the last word settles it, for the holder it now has
+    point(&mut s, asked.target, value);
+    let answer = now(&s).effect.unwrap();
+    {
+        let g = s.document().graph();
+        assert!(is_eligible(&g, answer).unwrap());
+        let read = SlotView::of(&g).binding_at(other, asked.class, u64::MAX);
+        let read = read.unwrap().unwrap();
+        assert_eq!((read.target, read.revision), (value, asked.tick));
+        let pins = reference::uses(&g, answer).unwrap();
+        for owner in [asked.holder, asked.target] {
+            let pin = pins.iter().find(|p| p.owner == owner).unwrap();
+            assert_eq!(Some(pin.revision), revision(&g, owner).unwrap());
+        }
+    }
+    // the same value again, under a new revision: the old answer is no longer eligible, the new one is
+    point(&mut s, asked.target, value);
+    let again = now(&s).effect.unwrap();
+    assert_ne!(answer, again);
+    {
+        let g = s.document().graph();
+        assert!(!is_eligible(&g, answer).unwrap());
+        assert!(is_eligible(&g, again).unwrap());
+    }
+    assert_eq!([first_span(&s, known), first_span(&s, other)], past);
+    assert_eq!(s.replay_difference().unwrap(), None);
+}

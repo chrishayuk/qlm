@@ -141,6 +141,15 @@ impl From<SlotWriteError> for String {
     }
 }
 
+/// What a request's next effect says at the slot whose head is its last one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Again {
+    /// The same value: a new revision of one observation.
+    Unchanged,
+    /// Another value: the observation is corrected.
+    Corrected,
+}
+
 /// Why a version is retired (it holds no value). Recorded on the version node as its code ([`RetirementReason::code`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetirementReason {
@@ -257,9 +266,26 @@ impl SlotView<'_> {
         (self.g.types.get(DERIVED_FROM)).is_some_and(|t| !self.g.incoming(v, t).is_empty())
     }
 
-    /// The version the span policy retires to make room: the oldest live version of the chain that neither a
-    /// consumer on the graph nor the observation being planned (`pending`) depends on. Only the span policy may
-    /// retire; an explicit binding keeps its hard bound. A dependency on a retired version is malformed.
+    /// How many binding requests have version `v` as their last effect: what a correction of their holder moves.
+    fn last_effect_of(&self, v: NodeId) -> usize {
+        let Some(done) = self.g.types.get(super::deferred::DONE) else {
+            return 0;
+        };
+        (self.g.incoming(v, done).iter())
+            .filter(|&&request| {
+                (self.g.relation_edges(request, done).next_back()).is_some_and(|e| e.dst == v)
+            })
+            .count()
+    }
+
+    /// The version the span policy retires to make room, among the live versions of the chain that neither a
+    /// consumer on the graph nor the observation being planned (`pending`) depends on. A version restated at its
+    /// own revision goes first when no request still has it as its last effect: an as-of read answers with the
+    /// newer one, and so does a correction, so no observation is lost. `again`: the request that wrote the head is
+    /// writing its next effect in this same list. If it says the same value and no restated version can go, the
+    /// write is refused: an edit that changes nothing never costs another observation. Otherwise the oldest.
+    /// Only the span policy may retire; an explicit binding keeps its hard bound. A dependency on a retired version
+    /// is malformed.
     pub(super) fn victim(
         &self,
         source: NodeId,
@@ -267,6 +293,7 @@ impl SlotView<'_> {
         chain: &[Version],
         limit: usize,
         pending: &Pins,
+        again: Option<Again>,
     ) -> Result<NodeId, SlotWriteError> {
         if chain
             .iter()
@@ -274,10 +301,23 @@ impl SlotView<'_> {
         {
             return Err(SlotWriteError::Dependency);
         }
-        (chain.iter().rev())
-            .filter(|v| v.target.is_some())
-            .find(|v| !self.pinned(v.node) && !pending.0.contains(&v.node))
-            .map(|v| v.node)
+        let free = |v: &Version| {
+            v.target.is_some() && !self.pinned(v.node) && !pending.0.contains(&v.node)
+        };
+        let restated = |i: usize| match i.checked_sub(1) {
+            Some(newer) => {
+                chain[newer].revision == chain[i].revision
+                    && self.last_effect_of(chain[i].node) == 0
+            }
+            None => again.is_some() && self.last_effect_of(chain[i].node) <= 1,
+        };
+        let oldest = || (0..chain.len()).rev().filter(|&i| free(&chain[i]));
+        (oldest().find(|&i| restated(i)))
+            .or_else(|| {
+                let costs_another = again != Some(Again::Unchanged);
+                oldest().next().filter(|_| costs_another)
+            })
+            .map(|i| chain[i].node)
             .ok_or(SlotWriteError::AllVersionsRequired {
                 source,
                 class,
