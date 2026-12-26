@@ -1,8 +1,11 @@
 # Declared features, scorers and gates (proposal)
 
-Status: a design for review by the engine owner and Guardian. No code implements it. It covers steps 3 and 4 of the
-owner's order of 26 December 2026 and states what steps 5 to 7 need from it. It adds no register: the debts it
-answers are DB-81 to DB-90 and the rows named below.
+Status: a design for review by the engine owner and Guardian. No code implements it. It covers "model-defined graph
+paths, scoring features and gates" and "observations available without a gate", two items of a priority list the
+owner gave the engine sessions on 26 December 2026 (relayed between sessions, not posted on GitHub). It states what
+learned write proposals, programs over typed references and a generic checkpoint section need from it. It adds no
+register: the debts it answers are DB-81 to DB-90 and the rows named below. Revised after Guardian's design review of
+the first draft.
 
 ## The problem
 
@@ -16,7 +19,7 @@ What a read may look at is a closed list in Rust, one list per read. Adding an i
 | Slots | Scoring formula and floor in code; writes follow fixed rules | `slots/read.rs`, `compose/rules.rs` |
 
 Several variants also encode language: "the sentence before the last", "the last two words", "three to four sentences
-back". Principle 1 of "Where code goes" puts such knowledge in model data.
+back". "Where code goes" puts such knowledge in model data.
 
 ## What already exists
 
@@ -34,22 +37,50 @@ back". Principle 1 of "Where code goes" puts such knowledge in model data.
 
 ### 1. A feature is a declaration
 
-A feature is model data with five parts. The engine has one evaluator for all of them.
+A feature is model data. The engine has one evaluator for all of them, and no branch in it serves one feature.
 
 | Part | Meaning | Values |
 |---|---|---|
-| `anchor` | Where the walk starts | the pending position, a candidate, operand *i* of a derivation |
+| `anchor` | Where the walk starts | the pending position, a candidate, operand *i* of a derivation, a candidate triple |
 | `path` | Relations to follow, in order | relation names, as `WeightedPath` takes them |
-| `where` | Which reached nodes count | node kind, origin modes, causal only |
-| `reduce` | How reached nodes become one number | `exists`, `count`, `sum`, `max`, `nearest` (order distance), `value` (a named attribute or dense column of the single node reached) |
-| `shape` | A supplied transform | identity, `ln(1 + x)`, signed square, bin edges |
+| `where` | Which reached nodes count | node kind, origin modes, a relation's name |
+| `reduce` | How reached nodes become one result | `exists`, `count`, `sum`, `max`, `nearest` |
+| `shape` | A supplied transform of a number | identity, `ln(1 + x)`, signed square, bin edges with an explicit absent bin |
 
-A feature that reaches nothing is **absent**, which is not zero. A consumer states what absence means for it.
+Rules for the closed sets:
 
-The reductions and shapes are a closed set in Rust. That is machinery, as the ALU's operations are. Which relations
-are walked, from where, and what is counted are data.
+- **No member names a linguistic unit or a task.** `nearest` measures distance along a relation named in the
+  declaration (an order relation, a membership relation). "In sentences" and "in tokens" are not engine options.
+- **`max` and `nearest` return a reference as well as a number.** The chosen node is part of the result, so a later
+  step can consume it (rule 2). The tie rule is declared; reuse today breaks a tie to the later occurrence.
+- **Two anchors.** A feature may compare what two anchors reach: `same` (the two walks reach one node) is the only
+  comparison. "The last word is this candidate's form" is the pending position's walk and the candidate's walk
+  reaching the same form node.
+- **Products.** A product is declared as a pair of named features. There is no expression language.
+- **No stacking.** A feature may not read a scorer's or a gate's output, except through a graph write that has been
+  committed. Without this rule, gates feeding scorers feeding gates would be a learned affine and activation stack,
+  which the architectural principles exclude.
 
-### 2. Scorers and gates name features
+**Engine inputs are separate.** A value read from a model row or from the base distribution (a word's rarity, the
+base log-probability, the base's odds) is a statistic, not a relation. It is declared as a typed engine input with a
+name and provenance. Its witness is the row. The note calls it an input, not a feature, wherever the difference
+matters.
+
+### 2. Four outcomes
+
+A feature evaluates to one of four outcomes, and a consumer declares what each means for it:
+
+| Outcome | When |
+|---|---|
+| value | the walk reached at least one counted node |
+| absent | every relation is declared, the walk completed, and nothing counted was reached |
+| waiting | the walk crossed something unresolved, such as a Token whose word is not yet known (rule 5) |
+| refused | the allowance was spent, or the walk met a malformed row |
+
+A relation name the graph's schema does not declare is refused **when the model loads**. A misspelt name in model
+data must never read as absent.
+
+### 3. Scorers and gates name features
 
 - A **scorer** is a list of (feature, scale, weight). It gives a log score to each candidate and enters selection as a
   `Reduction::LogScore` proposal.
@@ -58,72 +89,118 @@ are walked, from where, and what is counted are data.
 
 Two reads that name the same feature share one evaluation at a position (rule 4).
 
-### 3. Evaluation contract
+### 4. Evaluation contract
 
-- **Charged.** Every edge inspected debits the step allowance, with exact and one-short limits. A refusal is typed.
+- **Charged.** Every edge inspected debits the step allowance, with exact and one-short limits.
 - **Deterministic.** Candidates and reached nodes are visited in graph order; sums use the pairwise reduction.
-- **Witnessed.** A feature returns its support, so evidence shows which relationships produced a value, and an edit
-  to one of them invalidates the value.
-- **Causal.** No feature may reach an observation later than its anchor.
-- **Identity.** A declaration has a content id. A step's identity includes the ids of the features it reads.
+- **Witnessed, including what was not found.** A result records the relations it walked and from which nodes, not
+  only the edges it took. A write to any relation a feature names, at a node its walk visited, invalidates the
+  result. That covers a new edge the walk would now reach, which matters for absent, `count` and `max`.
+- **Causal as of a revision.** A feature reaches only observations that precede its anchor in document order, as of
+  the revision it is evaluated at. An edit to an earlier Token is a new revision: it invalidates, and the feature is
+  evaluated again. It is never read as "later".
+- **Identity.** A declaration has a content id. A step's identity includes the ids of the features and inputs it
+  reads.
 
-### 4. What ingestion must provide (step 3)
+### 5. What ingestion must provide
 
 A feature can only walk relations that are on the graph. Today some are written only when a gate opens (numeric
-mentions, `offer.rs`) and some are never written and are recomputed from tokens (sentence membership for the scorer,
-`quantity/scorer/document.rs`).
+mentions) and some are recomputed from tokens when read (sentence membership for the numeric scorer; the match runs
+that reuse and copy read, `qlm_wgraph::occurrence::Runs`).
 
-Ingestion should write, for every observed token and regardless of any gate: order, sentence or segment membership,
-resolved form, and origin. It must not interpret: no "question", "unit" or "subject" at ingestion. Those are
-relations for a learned write proposal to add (step 5).
+- Ingestion writes, for every observed token and regardless of any gate: order, segment membership and origin.
+- **Forms stay plural.** Ingestion links a Token to each form it could be, as weighted alternatives. It does not
+  commit to one (rule 3). Commitment is a later, separate decision.
+- Ingestion does not interpret: no "question", "unit" or "subject". Those are relations for a learned write
+  proposal to add.
+- **Match spans.** Either the match-span relation is written to the graph by a declared, general step (same form at
+  consecutive positions, for any pair of occurrences), or runs stay a computed value and are declared as an engine
+  input. It must not become a relation the engine writes only because one feature wants it. This is an open question.
 
-### 5. What steps 5 to 7 need from this
+### 6. What the later steps need from this
 
-- **Write proposals (step 5).** A proposal scores candidate triples (holder, relation, value) with a scorer and opens
-  them with a gate. So an anchor must be able to be a *candidate triple*, and `where` must be able to test a
-  relation's name. The result is a `GraphWrite`, settled by the existing write list.
-- **Programs over typed references (step 6).** A program's operands should be chosen by the same vocabulary: an
-  anchor and a path yield ordered node references. The `views` of `graph_calls` (index, link, payload, value) then
-  become paths, and a program's outputs become proposed triples.
-- **A generic section (step 7).** One section, admitted by format 3, holds features, scorers, gates, and what each
+- **Write proposals.** A proposal scores candidate triples (holder, relation, value) with a scorer and opens them
+  with a gate. That is why an anchor may be a candidate triple and `where` may test a relation's name. The result is
+  a `GraphWrite`, settled by the existing write list.
+- **Programs over typed references.** A program's operands are chosen by the same vocabulary: an anchor and a path
+  yield ordered node references. The `views` of `graph_calls` (index, link, payload, value) become paths, and a
+  program's outputs become proposed triples.
+- **A generic section.** One section, admitted by format 3, holds features, inputs, scorers, gates, and what each
   feeds. The existing null policy groups are where a read's use of search, versions, identity, commit, wake and
-  retention is declared. A read is admitted when every group it uses is read by the engine.
+  retention is declared. A read is admitted when the engine reads every group it uses.
 
-## First test: reuse, with no behaviour change
+## Place in the architecture
 
-Re-express the reuse read's 20 path types and 7 gate inputs as declarations, and delete both enums.
+| | Decision it performs |
+|---|---|
+| Feature | Address: it finds and measures what is relevant to an anchor |
+| Scorer | Select: it weighs alternatives that Extend produced |
+| Gate | Select: it decides whether a proposal opens. Commit stays the write list's; Retain stays the retention policy's |
 
-| Today | As a declaration | Needs |
+The five questions of the principles, section 5:
+
+1. **Element.** Addressing (features) and selection (scorers, gates).
+2. **Shared state.** Features read the working graph and model rows only. Results that later steps need are
+   written back as references. No private store, no private copy of the token stream.
+3. **Common contracts.** Walks are `WeightedPath`; scoring enters `Selection`; nothing executes outside
+   `qlm_program::exec`. No new gate family: the two gate forms are the ones that exist.
+4. **Learning.** One shared Rust fitter in the native fit path, from the first fit. It fits its own loss (penalised
+   likelihood of the gated proposal, as the reuse fit does today). No new credit through a frozen readout.
+5. **Generality.** No declaration names a benchmark, and the evaluator has no per-read branch.
+
+## First test: reuse
+
+Bit-identical re-expression shows the vocabulary is expressive enough. It does not show the list went away. The test
+therefore has four parts:
+
+1. **Re-express.** Reuse's path types and gate inputs become declarations and inputs, with bit-identical scores,
+   evidence and work charges, or a stated difference.
+2. **Travel in the checkpoint.** The declarations are in the model. No Rust table or default supplies them, and both
+   enums are deleted.
+3. **Add by data alone.** A feature that was never in the enum is added with no engine change, and removing its
+   relation moves the prediction in the predicted direction, with an irrelevant-edge control.
+4. **No special case.** Nothing in the evaluator exists for one reuse variant.
+
+First reading of the mapping, to be checked against each evaluator before code:
+
+| Today | As a declaration or input | Open |
 |---|---|---|
-| `SameSentence`, `Gap1`, `Gap2`, `Gap3To4` | candidate, path to its latest use, `nearest` in sentences, binned | sentence membership on the graph |
-| `Uses2`, `Uses3To4`, `Uses5Up` | candidate, path to its uses, `count`, binned | exists |
-| `LogDistance` | candidate, latest use, `nearest` in tokens, `ln(1 + x)` | exists |
-| `LastWord`, `PreviousWord` | pending position, one or two steps back, `exists` on the candidate's form | exists |
-| `CopyRun`, `RunCrossesEnd` | candidate, the match-span relation, `max` | exists (`Runs`) |
-| `Rarity`, `BaseLogp` | candidate, `value` of a model row or of the base distribution | a declared source for a row value |
-| `RaritySquared`, `RarityGap1`, ... | products of two features | a product shape, or a declared pair |
-| `CopyRunShifted`, `RunCrossesEndShifted` | not a feature: a control | stays a test-side control |
+| `SameSentence`, `Gap1`, `Gap2`, `Gap3To4` | candidate, path to its latest use, `nearest` along the segment relation, binned | needs segment membership on the graph |
+| `Uses2`, `Uses3To4`, `Uses5Up` | candidate, path to its uses, `count`, binned | |
+| `LogDistance` | candidate, latest use, `nearest` along the order relation, `ln(1 + x)` | |
+| `LastWord`, `PreviousWord` | two anchors, `same` | |
+| `CopyRun`, `RunCrossesEnd` | `max` over a match-span relation, or an engine input | see "Match spans" |
+| `Rarity`, `BaseLogp` | engine inputs | |
+| `RaritySquared`, `RaritySameSentence`, `RarityGap1`, `BaseLogpSameSentence` | shape, or a declared pair | |
+| Gate: `Constant` | the gate's bias | |
+| Gate: `NativeOdds`, `NativeOddsSquared` | engine input, with the signed-square shape | |
+| Gate: `DistinctWords` | pending position, path to the document's forms in use, `count`, `ln(1 + x)` | needs that relation |
+| Gate: `Position`, `SentenceStart` | pending position, `count` along the order relation within its segment; `exists` | |
+| Gate: `LongestRun` | a maximum over candidates of another feature | needs a declared reduction over candidates |
+| `CopyRunShifted`, `RunCrossesEndShifted` | not features: controls | see below |
 
-The "Needs" column is a first reading of the enum documentation, not yet checked against every evaluator.
+- **The shifted controls** took part in frozen copy-run fits. Those fits are research records in no delivered model
+  (DB-62). The proposal retires them as engine variants and keeps the control as a test-side reassignment. It does
+  not claim to reproduce the frozen fits that used them; that is a stated loss.
+- **Existing checkpoints (rule 10).** Reuse is `occurrence_read` version 3, and its policy is hashed into the
+  checkpoint id. No delivered model holds one (DB-62). After the change, a checkpoint with the old form is refused
+  with a typed reason, and an explicit command writes a new checkpoint with declarations and a new id, recording the
+  old id as its parent. Nothing is translated silently at load. Before code, list every format 3 checkpoint with a
+  reuse section and say which are migrated.
 
-Acceptance: bit-identical scores and evidence on the reuse tests and its frozen populations, identical work charges
-or a stated difference, exact replay, and an intervention that removes one relation and changes exactly the features
-that walk it.
-
-Then the copy experiment (step 8): a scored-occurrence read built only from declarations, compared with the copy read
-on held-out text, with abstention, origin filtering and causal interventions.
+Then the copy experiment: a scored-occurrence read built only from declarations, compared with the copy read on
+held-out text, with abstention, origin filtering and causal interventions.
 
 ## Open questions
 
-1. **Products of features.** Several reuse paths are products. A product shape keeps the set closed; a general
-   expression language does not. This proposal allows only a product of two named features.
-2. **Row values.** `Rarity` and `BaseLogp` read model rows and the base distribution, which are not graph
-   relations. They need a declared, typed source, or they stay engine inputs.
+1. **Match spans:** a general written relation, or an engine input (section 5).
+2. **A reduction over candidates** (`LongestRun`): allowed as one more declared reduction, or kept out.
 3. **Cost.** A declared walk may cost more than a hand-written loop. Measure time and peak heap before any deletion,
-   and keep a justified fast path with a parity test (owner ruling of 26 December).
+   and keep a justified fast path only with a parity test.
 4. **Fitted weights.** Weights fitted under hashed keys (numeric) cannot be ported. They need a refit, so the numeric
    read is not the first test.
-5. **Who fits a gate.** The copy gate has no Rust fitter today. A declared gate needs one shared fitter.
+5. **Plural forms at ingestion** change what reuse's form matching reads. The reuse test must say whether it runs
+   before or after that change.
 
 ## Not proposed
 
