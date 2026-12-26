@@ -11,7 +11,7 @@ policies from loop sites.
 The [completion register](completion.md) maps all 37 active IDs to Guardian’s
 classification and tracks independent execution boundaries separately.
 
-The proposed [Knotrail consolidation review](knotrail.md) links structural mechanisms to these obligations. It carries no retirement credit on its own.
+The [Knotrail consolidation review](knotrail.md) links structural mechanisms to these obligations. It carries no retirement credit on its own.
 
 The [hidden dependency audit](hidden-dependencies.md) follows the 39 entries
 remaining after #340. It records observations separately from retirement credit.

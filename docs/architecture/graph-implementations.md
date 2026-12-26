@@ -1,0 +1,191 @@
+# Graph implementation inventory
+
+The [historical register](completion.md) counts 37 overlapping behaviors.
+This separate census counts QLM-owned graph algorithms and stores. A row needs
+a distinct invariant, test and removal criterion. Group aliases and callers with
+their implementation. Exclude pure numerical decisions, transport, tests and
+the ordered visitor already transferred by #378. Source links identify the
+[baseline](https://github.com/chrishayuk/qlm/tree/3855113b5b3b1817ce901636aa3ae6a15f21b02d) across all 13 crates.
+
+The baseline has 71 rows. Of 44 structural or shared candidates, only
+[W09](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/incoming.rs)
+has an equivalent enabled primitive in Knotrail 0.3.0.
+[Replacing the incoming row](knotrail.md#w09-live-incoming-index) leaves
+70 rows, including 43 structural or shared candidates. Preserve IDs when rows
+retire. Engine owns the remaining implementations and the exit tests below.
+
+## What must stay in QLM?
+
+For each new or changed mechanism, explain why it needs knowledge of language,
+learning, reasoning or computational meaning. If the rule can be specified
+without that knowledge, take the contract to Knotrail. Record the missing
+primitive, its QLM owner and the differential test that permits deletion.
+A semantic policy may remain after its index, scheduling or rollback moves.
+
+## Simplification measurements
+
+Use the same boundaries on both revisions. The rows below overlap and must
+not be added. A count of caches or ordered operations does not establish duplication.
+
+| Measure | 3855113b | This tree | Scope |
+|---|---:|---:|---|
+| Graph implementations | 71 | 70 | Rows below plus W09 on the baseline |
+| Index responsibilities | 15 | 14 | All Index rows, including acquisition |
+| Private incident indexes | 1 | 0 | W09 implementation deleted, one row per destination retained |
+| Incoming production code lines | 124 | 0 | Nonblank, non-comment lines in incoming.rs before its test module. One import declaration was replaced by one type alias |
+| Cache responsibilities | 11 | 11 | Derived state requires a separate producer and lifetime audit |
+| Traversal responsibilities | 12 | 12 | No independent traversal or scheduling policy retired |
+| Mutation responsibilities | 5 | 5 | W01, W15, W16, L12 and L15. The W15 journal still handles rollback |
+
+Track duplicate state by identifying both producers of the same logical fact,
+their invalidation events and the surviving read after disabling one producer.
+For independent execution paths, count separate dispatch and completion rules.
+For schedulers, identify who orders ready work and decides whether to resume.
+For transactions, identify each owner of publication and rollback. This
+migration changes none of those rules. It removes one index implementation
+without removing the live state required by callers.
+
+## Review against 0.3.0
+
+* **W08 and W10.** Outgoing slots and directed membership need stable forward
+  positions, qualifiers, misses and metered order validation. Transposing an incoming
+  row loses independent ordering. Even a separate row per source lacks
+  the double-ended iterator promised by [relation_edges](../../crates/qlm-wgraph/src/state.rs).
+  Validation also reads contiguous ranges by partition point. The scored visitor
+  consumes prepared rows and supplies neither contract.
+* **W01–W07 and W15–W17.** No enabled API supplies live typed identity, reversible
+  edits, region remapping or negative dependency proofs. Require rollback across
+  reused IDs and invalidate when a previously absent relationship arrives.
+* **Deferred execution.** Experimental [waits](https://github.com/chrishayuk/knotrail/blob/425c80aa6e76cff573b3e206a64563de882580fc/src/compute/operation.rs)
+  can propagate pending inputs. [Evolution](https://github.com/chrishayuk/knotrail/blob/425c80aa6e76cff573b3e206a64563de882580fc/src/compute/evolution.rs)
+  applies proposals on the next tick. Test same-demand reactivation, evidence
+  withdrawal, occurrence eligibility and cold history against QLM. Its
+  [limits](https://github.com/chrishayuk/knotrail/blob/425c80aa6e76cff573b3e206a64563de882580fc/src/compute/refusal.rs) cannot substitute for QLM's
+  per-visit cancellation, first refusal and retained-value ceilings.
+* **Persistence.** Snapshot, ordered2, compute, query and SQLite remain disabled.
+  Preserve independent order keys, revision lineage, demand history and
+  [computational identity](execution-history.md) before migrating storage.
+
+| Disposition | Count | Decision |
+|---|---:|---|
+| Extend | 13 | A reusable structural facility is missing or still needs qualification. |
+| Shared | 30 | A structural portion could move. QLM retains semantic checks, numerical order or lifecycle rules. |
+| QLM | 27 | Model interpretation or execution owns the invariant. Review duplication within QLM separately. |
+
+| Review area | Count |
+|---|---:|
+| Cache | 11 |
+| Dependencies | 16 |
+| Identity | 9 |
+| Index | 14 |
+| Mutation | 5 |
+| Persistence | 3 |
+| Traversal | 12 |
+
+## qlm-wgraph (16)
+
+| ID | Area | Decision | Responsibility | Evidence required |
+|---|---|---|---|---|
+| W01 | Mutation | Extend | Typed node and edge storage, direct writes and local revision · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Atomic budgeted edits with stable handles, exact attributes and tracked write revisions |
+| W02 | Identity | Extend | Type interning and shared prefixes · [node.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/node.rs) | Preserve names across branches, failed writes and local ID reuse |
+| W03 | Index | Extend | Token sequence population and successor slots · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Keep token positions distinct from allocation and preserve sentence counters |
+| W04 | Index | Extend | Sparse token postings · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Preserve first-seen order, discarded mass and postings after reweight |
+| W05 | Index | Extend | Sparse typed postings · [typed_features.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/typed_features.rs) | Keep separate namespace and clear remapped postings exactly |
+| W06 | Index | Extend | Exact attribute index · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Replace and remove without stale reverse matches, including references |
+| W07 | Index | Extend | Dense row ownership and lookup · [dense.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/dense.rs) | Retain missing-row distinction, layout, bit identity and rollback |
+| W08 | Index | Extend | Outgoing slots by relation · [node.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/node.rs) | Preserve insertion order, qualifiers, repeats, suffix offsets and skipped visits |
+| W10 | Traversal | Extend | Directed membership and order validation · [sequence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/sequence.rs) | Refuse cycles, missing endpoints and ambiguous links before reading |
+| W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/occurrence.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
+| W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |
+| W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |
+| W14 | Traversal | Shared | Weighted frontier and trace · [path.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/path.rs) | QLM owns convergence and duplicate policy. Compare path order, witnesses and cuts |
+| W15 | Mutation | Extend | Typed write journal · [state/journal.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state/journal.rs) | Atomic slot, rank and proof restoration at all budget and cancellation cuts |
+| W16 | Mutation | Extend | Region closure, remap and reindex · [region.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/region.rs) | Preserve nested closure, outgoing slot order and incoming reconstruction on commit |
+| W17 | Dependencies | Extend | Subscribed graph proofs · [state/validation.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state/validation.rs) | Watch negative evidence, invalidate on matching new edges and restore on undo |
+
+## qlm-block (39)
+
+| ID | Area | Decision | Responsibility | Evidence required |
+|---|---|---|---|---|
+| L01 | Dependencies | Shared | Prefix order proof · [token_graph/order.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/token_graph/order.rs) | Prove each append and fall back to authoritative walk after external edits |
+| L02 | Cache | Shared | Projected word slice · [token_graph/mod.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/token_graph/mod.rs) | Borrow only while live sequence agrees, preserve older borrows |
+| L03 | Cache | QLM | Pending prediction · [session.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/session.rs) | Demand-sensitive distribution and invalidation before next push |
+| L04 | Cache | Shared | Story counts, history and recent window · [story/state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/state.rs) | Match exact counts, recency, distinct order and END effects after edits |
+| L05 | Traversal | Shared | Admitted story fold · [story/admission.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/admission.rs) | Keep position, origin and completion eligibility through revision |
+| L06 | Cache | QLM | Sentence terms · [story/mod.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/mod.rs) | Rebuild numeric terms on relevant history changes with identical arithmetic |
+| L07 | Cache | QLM | Story context · [story/read.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/read.rs) | Match held context and every future use after reorder |
+| L08 | Cache | QLM | Story decay · [story/session.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/session.rs) | Recompute origin-aware decay and preserve read order |
+| L09 | Cache | QLM | Occurrence role filter rows · [session.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/session.rs) | Preserve role-specific recurrence and reset semantics |
+| L10 | Cache | QLM | Composed distribution regions · [compose/session.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/session.rs) | Retain intermediate evidence through downstream demand and release |
+| L11 | Identity | Shared | Logical keys, stamped nodes and epochs · [compose/reconstruct/identity.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/reconstruct/identity.rs) | Reject stale and foreign handles across reassembly and local ID reuse |
+| L12 | Mutation | Shared | Session transitions and atomic edits · [compose/session/log.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/session/log.rs) | Preserve prediction demands, refusal effects and exact edit order |
+| L13 | Persistence | Shared | In-session replay, alignment and adoption · [compose/reconstruct/replay.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/reconstruct/replay.rs) | Rebuild at every cut, compare references, future behaviour and accounting |
+| L14 | Dependencies | QLM | Distribution producer order · [compose/steps.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/steps.rs) | Preserve named reads, aliases, missing producer and forward reference rules |
+| L15 | Mutation | Shared | Write plan and preflight · [cycle/writes.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/writes.rs) | Preserve pins, new references, admission and refusal atomicity |
+| L16 | Traversal | Extend | Planned and resident cycle detection · [cycle/writes/acyclic.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/writes/acyclic.rs) | Match mixed resident and proposed cycles, cancellation and charged visits |
+| L17 | Identity | Shared | Reference uses and revision membership · [cycle/identity/revisions.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/identity/revisions.rs) | Preserve distinct equal-valued references, pending uses and as-of queries |
+| L18 | Dependencies | Shared | Eligibility and memoized ordered use walk · [cycle/selection.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/selection.rs) | Do not merge distinct witnesses. Charge shared work once |
+| L19 | Traversal | Shared | Forward dependency expiry walk · [cycle/selection/lifetime.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/selection/lifetime.rs) | Preserve breadth-first tie order, transitive expiry and references |
+| L20 | Traversal | Shared | Inverse protection walk · [cycle/selection/lifetime.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/selection/lifetime.rs) | Verify live consumer protection and refusal before retirement |
+| L21 | Dependencies | QLM | Retained result validation · [cycle/invoke.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/invoke.rs) | Preserve domain checks, offers and applicability on later uses |
+| L22 | Identity | Shared | Slot as-of chains shared with effects and state · [slots/versions.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/slots/versions.rs) | Retain history and resolve at the right point in time |
+| L23 | Dependencies | Shared | Deferred wake and peer ordering · [slots/deferred/wake.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/slots/deferred/wake.rs) | Only valid captured dependencies wake. Preserve peer order and work on refusal |
+| L24 | Identity | QLM | Numeric operand uses · [quantity/graph/uses.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/quantity/graph/uses.rs) | Preserve ambiguous roles and ordered independent operand positions |
+| L25 | Dependencies | QLM | Scoped call dependency lowering · [invoke/scoped/wiring.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/invoke/scoped/wiring.rs) | Respect branch guards, operand order and dormant branches |
+| L26 | Dependencies | QLM | Pending consumers and attempts · [invoke/scoped/state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/invoke/scoped/state.rs) | Retain refusal reason, retry eligibility and precise reactivation |
+| L27 | Index | Shared | Fit read graph CSR and CSC · [fit/values/mod.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/fit/values/mod.rs) | Both directions must preserve original reduction order and objective inputs |
+| L28 | Traversal | Shared | Commit ancestry traversal · [cycle/selection.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/selection.rs) | Preserve derivation identity and visit order through competing branches |
+| L29 | Traversal | Shared | Repoint ancestry guard · [compose/graph_edit.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/compose/graph_edit.rs) | Refuse self-dependence and cycles with exact rollback |
+| L30 | Dependencies | Shared | Post-write receipt validation · [cycle/selection/verified.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/cycle/selection/verified.rs) | Match full proof after edits including negative dependencies |
+| L31 | Cache | Shared | Validated head reuse · [slots/mod.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/slots/mod.rs) | Prove same heads, ordinals and budget on every read and failed edit |
+| L32 | Dependencies | Shared | Pinned destination support · [slots/retention.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/slots/retention.rs) | Preserve distinct destinations and protection during settlement |
+| L33 | Identity | QLM | Model capability resolution · [model_library.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/model_library.rs) | Preserve content references, model scope and program provenance |
+| L34 | Dependencies | QLM | Top-level contract reachability · [execution_contracts.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/execution_contracts.rs) | Preserve evidence admission and closed executable set |
+| L35 | Cache | QLM | First pass rows and current position · [token_graph/mod.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/token_graph/mod.rs) | Preserve position mapping, transient current row and invalidation across prefixes |
+| L36 | Traversal | QLM | Scoped stream arrival validation · [invoke/scoped/stream.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/invoke/scoped/stream.rs) | Verify subject role and prior object before payload, including ambiguous requests and stale subject or basis between arrivals |
+| L37 | Index | Shared | Packed exact-memory order rows · [exact/mod.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/exact/mod.rs) | Ranges, left extensions, document limits and reconstruction must match |
+| L38 | Dependencies | QLM | Lexical links and retirement · [lexical.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/lexical.rs) | Keep detached evidence, shared form uses and last-use retirement distinct |
+| L39 | Index | Shared | Model reference to vocabulary rows · [lexical.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/lexical.rs) | Reject collisions and width drift. Unknowns give no row. Rebuild on vocabulary change |
+
+## qlm-program (9)
+
+| ID | Area | Decision | Responsibility | Evidence required |
+|---|---|---|---|---|
+| P01 | Index | Shared | Program graph storage and validation · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-program/src/graph.rs) | Preserve typed nodes, valid edges, entry and bounded execution |
+| P02 | Identity | QLM | Relabel registers and control references · [compose.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-program/src/compose.rs) | Preserve control transfers, call identities and operands |
+| P03 | Traversal | QLM | Complete program control traversal · [exec/control.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-program/src/exec/control.rs) | Preserve exact read, write, refusal and step order |
+| P04 | Traversal | QLM | Labelled transition execution and verification · [rules.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-program/src/rules.rs) | Match traces, ambiguity and missing rule semantics |
+| P05 | Identity | QLM | Canonical program identity · [capability.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-program/src/capability.rs) | Preserve reachability, renaming rules and raw identity |
+| P06 | Dependencies | Shared | Library DAG and closure · [capability.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-program/src/capability.rs) | Preserve content ID, expansion, dependency depth and merge refusal |
+| P07 | Persistence | QLM | Portable program codec · [capability/json.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-program/src/capability/json.rs) | Round-trip typed graph and explicitly reject unsupported declarations |
+| P08 | Dependencies | QLM | Per-call contract plans · [contract/plan.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-program/src/contract/plan.rs) | Preserve operation matching and admissible memory access |
+| P09 | Identity | QLM | Ordered template references · [template.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-program/src/template.rs) | Round-trip order, structural identity and operand multiplicity |
+
+## qlm-synth (5)
+
+| ID | Area | Decision | Responsibility | Evidence required |
+|---|---|---|---|---|
+| S01 | Dependencies | QLM | Unresolved control and resumption · [partial.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-synth/src/partial.rs) | Compare suspended search and bounded refinements |
+| S02 | Index | Shared | Term arena and reachable lowering · [term.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-synth/src/term.rs) | Preserve needed subgraph, witness identity and order |
+| S03 | Index | QLM | Per-example value classes · [observe.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-synth/src/observe.rs) | Preserve equivalence over declared examples without conflating uses |
+| S04 | Cache | QLM | Scoped call memo · [cache.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-synth/src/cache.rs) | Verify scope, logical work and invalidation on input change |
+| S05 | Traversal | QLM | Ready ordering of acquired templates · [compose.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-synth/src/compose.rs) | Content-ID ties and ordered first use must survive permutation |
+
+## qlm-format (1)
+
+| ID | Area | Decision | Responsibility | Evidence required |
+|---|---|---|---|---|
+| F01 | Persistence | Shared | Checkpoint manifest and native reconstruction · [native.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-format/src/native.rs) | Verify logical identity, named arrays where used, version and provenance rejection |
+
+## Crates with no independent graph mechanisms
+
+| Crate | Entry point | Boundary |
+|---|---|---|
+| qlm-alu | [value.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-alu/src/value.rs) | NodeId is a typed carrier. No independent graph lookup. |
+| qlm-api | [rpc.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-api/src/rpc.rs) | Request lifecycle and handles delegate graph execution to block. |
+| qlm-cli | [run.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-cli/src/run.rs) | Dispatch, input order and display use the existing session. |
+| qlm-metrics | [run.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-metrics/src/run.rs) | Reports and run files record results without controlling graph state. |
+| qlm-python | [stamped.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-python/src/stamped.rs) | Bindings guard handles against the shared epoch contract. No independent graph store. |
+| qlm-server | [lib.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-server/src/lib.rs) | Transport and request routing delegate to the API. |
+| qlm-step | [lib.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-step/src/lib.rs) | Machine trace and register replay concern instruction state, outside structural graph ownership. |
+| qlm-store | [lib.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-store/src/lib.rs) | Bounded registers and cells carry references without maintaining a graph index. |

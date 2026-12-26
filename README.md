@@ -34,7 +34,9 @@ dependency of QLM. For ordinary occurrence and prepared slot reads using
 decides which evidence qualifies and keeps the identity of each occurrence.
 For example, a word excluded from the answer can still lead to useful evidence.
 
-The integration currently covers [ordered traversal](docs/architecture/walk-rows.md).
+Alongside [ordered traversal](docs/architecture/walk-rows.md), Knotrail
+indexes incoming relationships on each working-graph node. Repeated uses
+retain separate positions, even when the source and destination are identical.
 QLM still owns the live graph, edits, replay and checkpoint format. The
 [migration register](docs/architecture/knotrail.md) tracks what can move next
 and the tests required before removing each local implementation.
@@ -442,7 +444,7 @@ python -c "import qlm; print(qlm.__version__)"
 ```
 
 **Building from source with Knotrail.** Cargo fetches the exact
-[Knotrail 0.2.0 commit](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009)
+[Knotrail 0.3.0 commit](https://github.com/chrishayuk/knotrail/commit/425c80aa6e76cff573b3e206a64563de882580fc)
 pinned in [qlm-wgraph](crates/qlm-wgraph/Cargo.toml) and [Cargo.lock](Cargo.lock).
 For an offline build, run `cargo fetch --locked` from the checkout while
 connected, then `cargo test --locked --offline -p qlm-wgraph`. Optional
