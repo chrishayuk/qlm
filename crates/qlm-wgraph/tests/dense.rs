@@ -636,3 +636,41 @@ fn successful_writes_advance_the_revision_and_refusals_preserve_it() {
     assert!(g.set_features(n, t, &[(3, f64::NAN)]).is_err());
     assert_eq!(g.mutation_revision(), before);
 }
+
+#[test]
+fn remapped_dense_owners_can_reuse_a_later_rows_old_id() {
+    for target in [1, 2] {
+        let mut g = typed(budgets(3, 6));
+        let t = g.declare_dense_log("mass", 2).unwrap();
+        let rel = g.types.id("source");
+        g.add_node(NodeKind::Event, prov("prefix")).unwrap();
+        g.set_dense(0, t, &[0.0, -0.0]).unwrap();
+        let region = g.open_region(budgets(3, 6)).unwrap();
+        for _ in 1..=3 {
+            g.add_node(NodeKind::Event, prov("row")).unwrap();
+        }
+        // Only the destination changes. Row 3 will become 2 before the
+        // old owner 2 has been visited in first-write order.
+        g.add_edge(3, rel, target, 1.0).unwrap();
+        for n in (1..=3).rev() {
+            g.set_dense(n, t, &[n as f64, f64::NEG_INFINITY]).unwrap();
+        }
+        let map = g.commit_region(&region, &[3]).unwrap();
+        assert_eq!(map.get(3), Some(2));
+        assert_eq!(map.get(target), Some(1));
+        assert_eq!(map.get(3 - target), None);
+        let rows = g.dense_rows(t).unwrap();
+        assert_eq!(rows.len(), 3);
+        for (i, n) in [0, 2, 1].into_iter().enumerate() {
+            assert_eq!(rows.owner(i), Some(n));
+            assert_eq!(rows.row_of(n), Some(i));
+        }
+        assert_eq!(rows.row(0)[1].to_bits(), (-0.0f64).to_bits());
+        assert_eq!(rows.row(1), &[3.0, f64::NEG_INFINITY]);
+        assert_eq!(rows.row(2), &[target as f64, f64::NEG_INFINITY]);
+        assert!(g.dense(3, t).is_none());
+        g.set_dense(1, t, &[0.0, 0.0]).unwrap();
+        assert_eq!(g.dense_values(), 6);
+        assert_eq!(g.dense_rows(t).unwrap().row(2), &[0.0, 0.0]);
+    }
+}

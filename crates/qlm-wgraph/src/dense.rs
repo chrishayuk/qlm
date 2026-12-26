@@ -6,7 +6,7 @@
 //! defines what a dense feature is.
 //!
 //! Concerns are separate:
-//! - **storage** (here): per type, one contiguous row-major `Vec<f64>` and a node → row map;
+//! - **storage** (here): one [Knotrail row store](knotrail::rows::Rows) per dense type;
 //! - **addressing**: [`crate::dense_address::DenseBilinear`], under the common [`crate::Address`] contract;
 //! - **reading**: [`Graph::read_dense`], a weighted sum of vectors (weights from [`crate::normalise`]);
 //! - **transformation**: [`crate::linalg::Matrix::apply`], with the write-back [`Graph::set_dense_transformed`].
@@ -39,36 +39,26 @@ use std::collections::HashMap;
 /// The dense rows of one type: contiguous, row-major, `width` values per row.
 #[derive(Clone, Debug)]
 pub(crate) struct DenseStore {
-    width: usize,
-    /// Log-values: −∞ is a value.
     log: bool,
-    data: Vec<f64>,
-    /// Row → the node that holds it.
-    owners: Vec<NodeId>,
-    /// Node → its row.
-    rows: HashMap<NodeId, usize>,
+    rows: knotrail::rows::Rows<NodeId, f64>,
 }
 
 impl DenseStore {
-    fn get(&self, n: NodeId) -> Option<&[f64]> {
-        let r = *self.rows.get(&n)?;
-        Some(&self.data[r * self.width..(r + 1) * self.width])
-    }
-
     /// The index of the first row of a node from `start` on: the rows of the nodes of a region opened at `start`
     /// are the last ones, since nothing before a region can be written while it is open and its nodes did not exist
     /// before it opened. Found from the end, so it visits the region's rows only.
     fn region_rows(&self, start: NodeId) -> usize {
-        let cut = self.owners.len()
+        let cut = self.rows.len()
             - self
-                .owners
+                .rows
+                .owners()
                 .iter()
                 .rev()
                 .take_while(|&&o| o >= start)
                 .count();
         debug_assert!(
-            self.owners[cut..].iter().all(|&o| o >= start)
-                && self.owners[..cut].iter().all(|&o| o < start),
+            self.rows.owners()[cut..].iter().all(|&o| o >= start)
+                && self.rows.owners()[..cut].iter().all(|&o| o < start),
             "a region's rows are the last ones"
         );
         cut
@@ -79,20 +69,22 @@ impl DenseStore {
     /// the rows from the first such row on are visited.
     fn close_region(&mut self, start: NodeId, remap: &Remap) {
         let cut = self.region_rows(start);
-        if cut == self.owners.len() {
+        if cut == self.rows.len() {
             return;
         }
-        let w = self.width;
-        let owners: Vec<NodeId> = self.owners.drain(cut..).collect();
-        let data: Vec<f64> = self.data.drain(cut * w..).collect();
-        for o in &owners {
-            self.rows.remove(o);
+        // Region remaps are injective. Detach the suffix before reusing any
+        // owner ID, even when rows were written in reverse node order.
+        // Retaining the two slices avoids a second uniqueness index.
+        let width = self.rows.width();
+        let owners = self.rows.owners()[cut..].to_vec();
+        let values = self.rows.values()[cut * width..].to_vec();
+        while self.rows.len() > cut {
+            self.rows.pop();
         }
-        for (i, &o) in owners.iter().enumerate() {
-            let Some(new) = remap.get(o) else { continue };
-            self.rows.insert(new, self.owners.len());
-            self.owners.push(new);
-            self.data.extend_from_slice(&data[i * w..(i + 1) * w]);
+        for (owner, row) in owners.into_iter().zip(values.chunks_exact(width)) {
+            if let Some(new) = remap.get(owner) {
+                self.rows.set(new, row).expect("original row width");
+            }
         }
     }
 }
@@ -107,27 +99,26 @@ pub struct DenseRows<'a> {
 impl<'a> DenseRows<'a> {
     /// Values per row.
     pub fn width(&self) -> usize {
-        self.store.width
+        self.store.rows.width()
     }
     /// Number of rows.
     pub fn len(&self) -> usize {
-        self.store.owners.len()
+        self.store.rows.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.store.owners.is_empty()
+        self.store.rows.is_empty()
     }
     /// Row `i`'s vector (panics when `i >= len()`).
     pub fn row(&self, i: usize) -> &'a [f64] {
-        let w = self.store.width;
-        &self.store.data[i * w..(i + 1) * w]
+        self.store.rows.row(i)
     }
     /// The node holding row `i`, if `i < len()`.
     pub fn owner(&self, i: usize) -> Option<NodeId> {
-        self.store.owners.get(i).copied()
+        self.store.rows.owners().get(i).copied()
     }
     /// The row of node `n`, if it carries the type.
     pub fn row_of(&self, n: NodeId) -> Option<usize> {
-        self.store.rows.get(&n).copied()
+        self.store.rows.position(&n)
     }
 }
 
@@ -142,10 +133,7 @@ pub(crate) struct DenseState {
 impl DenseState {
     /// Every stored row: (its type, its node, its values), in no particular order.
     pub(crate) fn rows_by_type(&self) -> impl Iterator<Item = (TypeId, NodeId, &[f64])> {
-        (self.stores.iter()).flat_map(|(&t, s)| {
-            (s.owners.iter().enumerate())
-                .map(move |(r, &n)| (t, n, &s.data[r * s.width..(r + 1) * s.width]))
-        })
+        (self.stores.iter()).flat_map(|(&t, s)| s.rows.iter().map(move |(n, row)| (t, n, row)))
     }
 
     /// Values stored on nodes `n` with `keep(n)`.
@@ -155,7 +143,7 @@ impl DenseState {
         (self.stores.values())
             .map(|s| {
                 let cut = s.region_rows(start);
-                s.owners[cut..].iter().filter(|&&o| keep(o)).count() * s.width
+                s.rows.owners()[cut..].iter().filter(|&&o| keep(o)).count() * s.rows.width()
             })
             .sum()
     }
@@ -165,7 +153,7 @@ impl DenseState {
         for s in self.stores.values_mut() {
             s.close_region(start, remap);
         }
-        self.values = self.stores.values().map(|s| s.data.len()).sum();
+        self.values = self.stores.values().map(|s| s.rows.values().len()).sum();
     }
 }
 
@@ -193,9 +181,9 @@ impl Graph {
         }
         if let Some(t) = self.types.get(name) {
             if let Some(s) = self.state.dense.stores.get(&t) {
-                return if s.width == width && s.log == log {
+                return if s.rows.width() == width && s.log == log {
                     Ok(t)
-                } else if s.width == width {
+                } else if s.rows.width() == width {
                     Err(StateError::Malformed(
                         "a dense type re-declared with another value range",
                     ))
@@ -211,11 +199,8 @@ impl Graph {
         self.state.dense.stores.insert(
             t,
             DenseStore {
-                width,
                 log,
-                data: Vec::new(),
-                owners: Vec::new(),
-                rows: HashMap::new(),
+                rows: knotrail::rows::Rows::new(width),
             },
         );
         Ok(t)
@@ -223,7 +208,7 @@ impl Graph {
 
     /// The width of dense type `t`, if it was declared.
     pub fn dense_width(&self, t: TypeId) -> Option<usize> {
-        self.state.dense.stores.get(&t).map(|s| s.width)
+        self.state.dense.stores.get(&t).map(|s| s.rows.width())
     }
 
     /// Sets node `n`'s vector of dense type `t` (replacing an earlier one). Any node kind, token nodes included.
@@ -235,7 +220,7 @@ impl Graph {
         self.writable(n)?;
         let s = (self.state.dense.stores.get(&t))
             .ok_or(StateError::Malformed("an undeclared dense type"))?;
-        if v.len() != s.width {
+        if v.len() != s.rows.width() {
             return Err(StateError::Malformed(
                 "a dense vector whose length is not its type's width",
             ));
@@ -243,20 +228,16 @@ impl Graph {
         if (v.iter()).any(|&x| !(x.is_finite() || (s.log && x == f64::NEG_INFINITY))) {
             return Err(StateError::Weight);
         }
-        let new_row = !s.rows.contains_key(&n);
-        if new_row && scope.dense_used.saturating_add(s.width) > scope.budgets.max_dense_values {
+        let new_row = s.rows.position(&n).is_none();
+        if new_row
+            && scope.dense_used.saturating_add(s.rows.width()) > scope.budgets.max_dense_values
+        {
             return Err(StateError::Budget("max_dense_values"));
         }
         self.mark_write();
         let s = self.state.dense.stores.get_mut(&t).expect("checked");
-        match s.rows.get(&n) {
-            Some(&r) => s.data[r * s.width..(r + 1) * s.width].copy_from_slice(v),
-            None => {
-                s.rows.insert(n, s.owners.len());
-                s.owners.push(n);
-                s.data.extend_from_slice(v);
-                self.state.dense.values += v.len();
-            }
+        if s.rows.set(n, v).expect("width checked") {
+            self.state.dense.values += v.len();
         }
         Ok(())
     }
@@ -273,12 +254,12 @@ impl Graph {
 
     /// Whether dense type `t` is declared as log-values (None: not declared).
     pub fn dense_declared(&self, t: TypeId) -> Option<(usize, bool)> {
-        (self.state.dense.stores.get(&t)).map(|s| (s.width, s.log))
+        (self.state.dense.stores.get(&t)).map(|s| (s.rows.width(), s.log))
     }
 
     /// Node `n`'s vector of dense type `t`, if it has one.
     pub fn dense(&self, n: NodeId, t: TypeId) -> Option<&[f64]> {
-        self.state.dense.stores.get(&t)?.get(n)
+        self.state.dense.stores.get(&t)?.rows.of(&n)
     }
 
     /// Read-only access to the rows of dense type `t` in the order they were first written (`None`: an undeclared
@@ -295,7 +276,7 @@ impl Graph {
     /// The nodes carrying dense type `t`, in id order.
     pub fn dense_nodes(&self, t: TypeId) -> Vec<NodeId> {
         let mut v = (self.state.dense.stores.get(&t))
-            .map(|s| s.owners.clone())
+            .map(|s| s.rows.owners().to_vec())
             .unwrap_or_default();
         v.sort_unstable();
         v
@@ -315,7 +296,7 @@ impl Graph {
         if s.log {
             return Err(StateError::Malformed("a weighted sum of log-values"));
         }
-        let width = s.width;
+        let width = s.rows.width();
         let mut out = vec![0.0; width];
         // nodes are often read in the order their rows were written (a sentence's tokens): the
         // row after the previous one is tried first, by its owner, before the node -> row map
@@ -324,13 +305,15 @@ impl Graph {
             if !w.is_finite() {
                 return Err(StateError::Weight);
             }
-            let r = match s.owners.get(next) {
+            let r = match s.rows.owners().get(next) {
                 Some(&o) if o == n => next,
-                _ => *(s.rows.get(&n))
+                _ => s
+                    .rows
+                    .position(&n)
                     .ok_or(StateError::Malformed("a read node without the dense type"))?,
             };
             next = r + 1;
-            for (o, &xi) in out.iter_mut().zip(&s.data[r * width..(r + 1) * width]) {
+            for (o, &xi) in out.iter_mut().zip(s.rows.row(r)) {
                 *o += w * xi;
             }
         }
