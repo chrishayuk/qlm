@@ -71,6 +71,7 @@ pub struct Program {
 
 impl Program {
     /// `cls[tok]` is the class of a token; tokens at or beyond `cls.len()` have class -1.
+    /// Trusted declarations only. Use [Self::try_new] for caller-supplied names.
     pub fn new(
         ops: &[Op],
         lifts: Vec<LiftTable>,
@@ -79,24 +80,41 @@ impl Program {
         frozen: bool,
         predict: Predict,
     ) -> Arc<Self> {
-        assert_eq!(ops.len(), lifts.len(), "one lift table per operation");
+        Self::try_new(ops, lifts, cls, end, frozen, predict).expect("valid static graph program")
+    }
+
+    /// Build in private so an exhausted type namespace cannot publish partial bindings.
+    pub fn try_new(
+        ops: &[Op],
+        lifts: Vec<LiftTable>,
+        cls: Vec<Value>,
+        end: Token,
+        frozen: bool,
+        predict: Predict,
+    ) -> Result<Arc<Self>, StateError> {
+        if ops.len() != lifts.len() {
+            return Err(StateError::Malformed("one lift table per operation"));
+        }
         let mut types = Types::default();
+        let mut id = |name: &str| types.try_id(name).ok_or(StateError::Budget("type names"));
         for t in crate::basics::ORIGINAL {
-            types.id(t);
+            id(t)?;
         }
         let resolved = ops
             .iter()
             .enumerate()
-            .map(|(i, o)| ResolvedOp {
-                q: types.id(&o.q),
-                k: types.id(&o.k),
-                v: o.v,
-                out: types.id(&format!("p{}", i + 1)),
-                back: types.id(&format!("p{}b", i + 1)),
+            .map(|(i, o)| {
+                Ok(ResolvedOp {
+                    q: id(&o.q)?,
+                    k: id(&o.k)?,
+                    v: o.v,
+                    out: id(&format!("p{}", i + 1))?,
+                    back: id(&format!("p{}b", i + 1))?,
+                })
             })
-            .collect();
+            .collect::<Result<_, StateError>>()?;
         let rows = lifts.iter().map(LiftRows::new).collect();
-        Arc::new(Program {
+        Ok(Arc::new(Program {
             budgets: Budgets::default(),
             ops: ops.to_vec(),
             lifts,
@@ -107,7 +125,7 @@ impl Program {
             types,
             resolved,
             rows,
-        })
+        }))
     }
 }
 

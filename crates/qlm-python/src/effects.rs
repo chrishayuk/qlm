@@ -376,8 +376,8 @@ impl PyEntityState {
     }
 }
 
-fn types(g: &mut PyGraph) -> EffectTypes {
-    EffectTypes::intern(&mut g.inner, MAX_ROLES)
+fn types(g: &mut PyGraph) -> PyResult<EffectTypes> {
+    crate::graph_state::declare(&mut g.inner, |w| EffectTypes::declare_in(w, MAX_ROLES))
 }
 
 /// Records a state stated or given for `entity` (an entity node): `value` a count, or None for unknown. A new
@@ -394,7 +394,7 @@ fn observe(
     max_versions: usize,
 ) -> PyResult<NodeId> {
     let prov = provenance(mode, op, None)?;
-    let t = types(graph);
+    let t = types(graph)?;
     let state = value.map_or(fx::State::Unknown, fx::State::Value);
     fx::observe(&mut graph.inner, &t, entity, state, prov, max_versions).map_err(state_err)
 }
@@ -403,7 +403,7 @@ fn observe(
 /// `StateError`.
 #[pyfunction]
 fn current_state(graph: &mut PyGraph, entity: NodeId) -> PyResult<PyEntityState> {
-    let t = types(graph);
+    let t = types(graph)?;
     let inner = fx::current_state(&graph.inner, &t, entity).map_err(state_err)?;
     Ok(PyEntityState { inner })
 }
@@ -411,7 +411,7 @@ fn current_state(graph: &mut PyGraph, entity: NodeId) -> PyResult<PyEntityState>
 /// Every state node of the entity, oldest first (`version_of` followed back from the current one).
 #[pyfunction]
 fn versions(graph: &mut PyGraph, entity: NodeId) -> PyResult<Vec<NodeId>> {
-    let t = types(graph);
+    let t = types(graph)?;
     fx::versions(&graph.inner, &t, entity).map_err(state_err)
 }
 
@@ -463,7 +463,7 @@ fn apply_effect(
         store_bits,
         work,
     };
-    let t = types(graph);
+    let t = types(graph)?;
     let out = fx::apply(&mut graph.inner, &t, &cap, &bindings, n, bounds).map_err(apply_refusal)?;
     let d = PyDict::new(py);
     match out {

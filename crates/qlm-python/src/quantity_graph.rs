@@ -108,7 +108,17 @@ fn derive_on_graph(
     let g = &mut graph.inner;
     let region = g.open_remaining_region().map_err(state_err)?;
     let result = (|| {
-        let t = QuantityTypes::intern(g);
+        let t = crate::graph_state::declare(g, |w| {
+            if cfg.depth > 0 && (!cfg.ops.is_empty() || !cfg.capabilities.is_empty()) {
+                Ok(qlm_block::cycle::CycleTypes::declare_in(
+                    w,
+                    qlm_block::compose::SESSION_EFFECT_ROLES,
+                )?
+                .quantity)
+            } else {
+                QuantityTypes::declare_in(w)
+            }
+        })?;
         let recs = qg::write_records(&state.inner, g, &t).map_err(write_err)?;
         let question = [GraphWrite::Node {
             kind: NodeKind::Goal,
@@ -137,12 +147,12 @@ fn derive_on_graph(
 /// The goal's answer distribution read from the graph: [(value text, value float, p)], candidate
 /// weights summed by value in link order (equal to `Derivations.values()` of what was written).
 #[pyfunction]
-fn answer_values(graph: &mut PyGraph, goal: NodeId) -> Vec<(String, f64, f64)> {
-    let t = QuantityTypes::intern(&mut graph.inner);
-    qg::answer_values(&graph.inner, goal, &t)
+fn answer_values(graph: &mut PyGraph, goal: NodeId) -> PyResult<Vec<(String, f64, f64)>> {
+    let t = crate::graph_state::declare(&mut graph.inner, QuantityTypes::declare_in)?;
+    Ok(qg::answer_values(&graph.inner, goal, &t)
         .iter()
         .map(|(v, p)| (v.to_string(), value_f64(v), *p))
-        .collect()
+        .collect())
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

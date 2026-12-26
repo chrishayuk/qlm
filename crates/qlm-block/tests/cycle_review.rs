@@ -567,3 +567,21 @@ fn a_full_graph_reports_its_search_cut() {
     };
     assert_eq!(cuts.last(), Some(&CutBy::Full), "{cuts:?}");
 }
+
+#[test]
+fn late_engine_name_refusal_restores_the_callers_namespace() {
+    use qlm_wgraph::{Predict, StateError, WriteWork};
+    let mut graph = Graph::try_new(&[], vec![], vec![], 0, false, Predict::Final).unwrap();
+    while graph.types.len() < u16::MAX as usize {
+        graph
+            .types
+            .try_id(&format!("private-{}", graph.types.len()))
+            .unwrap();
+    }
+    let mut work = WriteWork::default();
+    let result = graph.try_typed(64, &mut work, |mut w| CycleTypes::declare_in(&mut w, 8));
+    assert!(matches!(result, Err(StateError::Budget("type names"))));
+    assert_eq!(graph.types.len(), u16::MAX as usize);
+    assert_eq!(graph.types.try_id("last"), Some(u16::MAX));
+    assert_eq!(graph.types.try_id("last"), Some(u16::MAX));
+}

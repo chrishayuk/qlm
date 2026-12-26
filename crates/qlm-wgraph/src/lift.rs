@@ -55,20 +55,8 @@ pub fn count_lift(
     end: Token,
     frozen: bool,
 ) -> LiftTable {
-    let prog = Program::new(
-        ops,
-        lifts.to_vec(),
-        cls.to_vec(),
-        end,
-        frozen,
-        Predict::Final,
-    );
-    let mut hits: IndexMap<(Value, Value), f64> = IndexMap::new();
-    let mut trials: IndexMap<(Value, Value), f64> = IndexMap::new();
-    for story in stories {
-        count_story(&prog, story, q, k, &mut hits, &mut trials);
-    }
-    finish_lift(&hits, &trials)
+    try_count_lift(stories, ops, lifts, q, k, cls, end, frozen, false)
+        .expect("valid static graph program")
 }
 
 /// `count_lift` with stories counted in parallel (`threads` 0: all cores). Each story's
@@ -86,20 +74,50 @@ pub fn count_lift_parallel(
     end: Token,
     frozen: bool,
 ) -> LiftTable {
+    try_count_lift(stories, ops, lifts, q, k, cls, end, frozen, true)
+        .expect("valid static graph program")
+}
+
+/// Validate every operation and both query names before starting any story or worker.
+#[allow(clippy::too_many_arguments)]
+pub fn try_count_lift(
+    stories: &[Vec<Vec<Token>>],
+    ops: &[Op],
+    lifts: &[LiftTable],
+    q: &str,
+    k: &str,
+    cls: &[Value],
+    end: Token,
+    frozen: bool,
+    parallel: bool,
+) -> Result<LiftTable, StateError> {
     use rayon::prelude::*;
-    let prog = Program::new(
+    let mut prog = Program::try_new(
         ops,
         lifts.to_vec(),
         cls.to_vec(),
         end,
         frozen,
         Predict::Final,
-    );
+    )?;
+    let (qt, kt) = Arc::get_mut(&mut prog)
+        .expect("fresh program")
+        .types
+        .try_pair(q, k)?;
+    if !parallel {
+        let mut hits: IndexMap<(Value, Value), f64> = IndexMap::new();
+        let mut trials: IndexMap<(Value, Value), f64> = IndexMap::new();
+        for story in stories {
+            count_story(&prog, story, qt, kt, &mut hits, &mut trials);
+        }
+        return Ok(finish_lift(&hits, &trials));
+    }
+
     let parts: Vec<(IndexMap<(Value, Value), f64>, IndexMap<(Value, Value), f64>)> = stories
         .par_iter()
         .map(|story| {
             let (mut h, mut t) = (IndexMap::new(), IndexMap::new());
-            count_story(&prog, story, q, k, &mut h, &mut t);
+            count_story(&prog, story, qt, kt, &mut h, &mut t);
             (h, t)
         })
         .collect();
@@ -113,20 +131,20 @@ pub fn count_lift_parallel(
             *hits.entry(key).or_insert(0.0) += x;
         }
     }
-    finish_lift(&hits, &trials)
+    Ok(finish_lift(&hits, &trials))
 }
 
 fn count_story(
     prog: &Arc<Program>,
     story: &[Vec<Token>],
-    q: &str,
-    k: &str,
+    qt: crate::basics::TypeId,
+    kt: crate::basics::TypeId,
     hits: &mut IndexMap<(Value, Value), f64>,
     trials: &mut IndexMap<(Value, Value), f64>,
 ) {
     let end = prog.end;
     let mut g = Graph::from_program(Arc::clone(prog));
-    let (qt, kt) = (g.types.id(q), g.types.id(k));
+
     let toks: Vec<Token> = story
         .iter()
         .flat_map(|s| s.iter().copied().chain(std::iter::once(end)))

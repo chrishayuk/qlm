@@ -191,3 +191,40 @@ fn vacated_token_keys_keep_their_place_but_typed_keys_reenter_last() {
     assert_eq!(g.address_from(q, word, key, &lift), [(token, large)]);
     assert_eq!(g.address_typed(q, word, key, &lift), [(owner, large + 2.)]);
 }
+
+#[test]
+fn a_released_middle_value_leaves_the_order_of_the_others() {
+    let (mut g, q, [owner, other, _], _, word, _) = setup();
+    let key = g.types.id("posting-order");
+    let mut lift = LiftTable::default();
+    // Values 5, 7 and 8 contribute 1, 1 and 2^53. Their sum is exact only
+    // while 8 stays last: moving it into the place of 6 loses both ones.
+    let large = (1_u64 << 53) as f64;
+    for (value, l) in [(5, 9.), (6, 9.), (7, 9.), (8, large * 8.)] {
+        lift.map.insert((3, value), l);
+    }
+    let kept = [(5, 0.125), (7, 0.125), (8, 0.125)];
+    g.set_features(owner, key, &kept[..1]).unwrap();
+    g.set_features(other, key, &[(6, 0.125)]).unwrap();
+    g.set_features(owner, key, &kept).unwrap();
+    g.set_features(other, key, &[]).unwrap();
+    let exact = [(owner, large + 2.)];
+    assert_eq!(g.address_typed(q, word, key, &lift), exact);
+
+    // The same through a region that releases one node and renumbers another.
+    let region = g
+        .open_region(StateBudgets {
+            max_nodes: 2,
+            max_edges: 0,
+            max_dense_values: 0,
+        })
+        .unwrap();
+    let dropped = g.add_node(NodeKind::Result, prov("dropped")).unwrap();
+    let inner = g.add_node(NodeKind::Result, prov("kept")).unwrap();
+    g.set_features(dropped, key, &[(6, 0.125)]).unwrap();
+    g.set_features(inner, key, &kept).unwrap();
+    let moved = g.commit_region(&region, &[inner]).unwrap().get(inner);
+    assert_eq!(moved, Some(dropped));
+    let both = [exact[0], (dropped, large + 2.)];
+    assert_eq!(g.address_typed(q, word, key, &lift), both);
+}

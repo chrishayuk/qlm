@@ -71,6 +71,25 @@ impl Types {
         }
         Some(self.0.number(name) as TypeId)
     }
+    /// Intern query and key together, preserving the old namespace on refusal.
+    pub fn try_pair(&mut self, q: &str, k: &str) -> Result<(TypeId, TypeId), crate::StateError> {
+        self.try_names([q, k]).map(|[a, b]| (a, b))
+    }
+    pub(crate) fn try_names<const N: usize>(
+        &mut self,
+        names: [&str; N],
+    ) -> Result<[TypeId; N], crate::StateError> {
+        let mut ids = [0; N];
+        let start = self.len();
+        for (slot, name) in ids.iter_mut().zip(names) {
+            let Some(id) = self.try_id(name) else {
+                self.truncate(start);
+                return Err(crate::StateError::Budget("type names"));
+            };
+            *slot = id;
+        }
+        Ok(ids)
+    }
     pub fn get(&self, name: &str) -> Option<TypeId> {
         self.0.get(name).map(|i| i as TypeId)
     }

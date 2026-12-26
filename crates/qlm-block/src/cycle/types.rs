@@ -345,11 +345,20 @@ pub struct CycleTypes {
 impl CycleTypes {
     /// The types, with role relations for effects of up to `max_roles` roles.
     pub fn intern(g: &mut Graph, max_roles: usize) -> CycleTypes {
-        CycleTypes {
-            quantity: QuantityTypes::intern(g),
-            effect: EffectTypes::intern(g, max_roles),
-            rejected: g.types.id(super::REJECTED),
-        }
+        Self::declare_in(&mut qlm_wgraph::TypedWrite::direct(g), max_roles)
+            .expect("static type namespace")
+    }
+
+    /// Declare into the caller's transaction so a late name refusal rolls back earlier names.
+    pub fn declare_in(
+        g: &mut qlm_wgraph::TypedWrite<'_>,
+        max_roles: usize,
+    ) -> Result<Self, qlm_wgraph::StateError> {
+        Ok(CycleTypes {
+            quantity: QuantityTypes::declare_in(g)?,
+            effect: EffectTypes::declare_in(g, max_roles)?,
+            rejected: g.intern(super::REJECTED)?,
+        })
     }
 }
 

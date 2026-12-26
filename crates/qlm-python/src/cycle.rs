@@ -403,7 +403,7 @@ fn run_cycle<'py>(
         }
         None => None,
     };
-    let t = cy::CycleTypes::intern(&mut graph.inner, MAX_ROLES);
+
     let mut step = cy::StepBounds {
         region: budgets(region, "region")?,
         invoke: cy::InvokeBounds {
@@ -493,28 +493,39 @@ fn run_cycle<'py>(
             max_operands: get(d, "max_operands", w)?,
         };
     }
-    let test = if let Ok(d) = goal_test.cast::<PyDict>() {
+    let (kind, carries): (_, Option<String>) = if let Ok(d) = goal_test.cast::<PyDict>() {
         let kind = node_kind(&get::<String>(d, "kind", "goal_test")?)?;
-        let carries = match d.get_item("carries")? {
-            Some(c) if !c.is_none() => {
-                let name: String = c.extract()?;
-                Some(graph.inner.types.id(&name))
-            }
-            _ => None,
-        };
+        (
+            Some(kind),
+            d.get_item("carries")?
+                .map(|c| c.extract())
+                .transpose()?
+                .flatten(),
+        )
+    } else if goal_test.is_callable() {
+        (None, None)
+    } else {
+        return Err(err(r#"goal_test is a callable or {"kind", "carries"}"#));
+    };
+    let (t, carries) = crate::graph_state::declare(&mut graph.inner, |w| {
+        let t = cy::CycleTypes::declare_in(w, MAX_ROLES)?;
+        Ok((
+            t,
+            carries.as_deref().map(|name| w.intern(name)).transpose()?,
+        ))
+    })?;
+    let test = if let Some(kind) = kind {
         PyGoal {
             call: None,
             typed: Some(cy::TypeGoal { kind, carries }),
             error: RefCell::new(None),
         }
-    } else if goal_test.is_callable() {
+    } else {
         PyGoal {
             call: Some(goal_test.clone().unbind()),
             typed: None,
             error: RefCell::new(None),
         }
-    } else {
-        return Err(err("goal_test is a callable or {\"kind\", \"carries\"}"));
     };
     let cfg = cy::CycleConfig {
         search: cy::Search::PROPOSAL,

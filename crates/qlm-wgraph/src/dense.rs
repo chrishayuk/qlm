@@ -194,7 +194,7 @@ impl Graph {
                 };
             }
         }
-        let t = self.types.id(name);
+        let t = (self.types.try_id(name)).ok_or(StateError::Budget("type names"))?;
         self.mark_write();
         self.state.dense.stores.insert(
             t,

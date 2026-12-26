@@ -157,3 +157,47 @@ fn tracing_does_not_change_computation() {
         }
     }
 }
+
+#[test]
+fn operation_names_refuse_at_the_first_excess_distinct_type() {
+    use qlm_wgraph::{try_count_lift, LiftTable, StateError};
+    // Four original names and four new names per operation, including pN and pNb.
+    let mut ops: Vec<_> = (0..16_384)
+        .map(|i| Op::new(&format!("q{i}"), &format!("k{i}"), ValueKind::Word))
+        .collect();
+    let lifts = vec![LiftTable::default(); ops.len()];
+    let full = StateError::Budget("type names");
+    assert!(
+        matches!(Program::try_new(&ops,lifts.clone(),vec![],0,false,Predict::Final),Err(e) if e==full)
+    );
+    assert!(
+        matches!(Graph::try_new(&ops,lifts.clone(),vec![],0,false,Predict::Final),Err(e) if e==full)
+    );
+    assert!(matches!(
+        Program::try_new(&ops, vec![], vec![], 0, false, Predict::Final),
+        Err(StateError::Malformed(_))
+    ));
+    ops.pop();
+    let lifts = &lifts[..ops.len()];
+    for mode in [false, true] {
+        assert!(
+            matches!(try_count_lift(&[],&ops,lifts,"w","new",&[],0,false,mode),Err(e) if e==full)
+        );
+        assert!(try_count_lift(&[], &ops, lifts, "w", "k1", &[], 0, false, mode).is_ok());
+    }
+    ops[0].q = "w".into();
+    let mut graph = Graph::try_new(&ops, lifts.to_vec(), vec![], 0, false, Predict::Final).unwrap();
+    let before = graph.types.len();
+    assert_eq!(
+        graph.types.try_pair("fresh", "different"),
+        Err(full.clone())
+    );
+    assert_eq!(graph.types.len(), before);
+    assert_eq!(graph.types.get("fresh"), None);
+    assert_eq!(
+        graph.types.try_pair("fresh", "fresh"),
+        Ok((u16::MAX, u16::MAX))
+    );
+    assert_eq!(graph.types.try_pair("w", "fresh"), Ok((0, u16::MAX)));
+    assert_eq!(graph.types.try_pair("overflow", "fresh"), Err(full));
+}

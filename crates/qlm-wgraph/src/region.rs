@@ -171,11 +171,17 @@ impl Graph {
             _ => return Err(StateError::Malformed("a region that is not open")),
         };
         let (start, end) = (open.start, self.nodes.len());
-        // Nothing changes here, so every refusal below still leaves the region open.
-        let remap = knotrail::compact::keep(start..end, keep, |n, reach| self.reaches(n, reach))
-            .map_err(|_| StateError::Malformed("a kept node outside the region"))?;
-        // The kept nodes must fit the enclosing scope (checked before anything changes).
         let outer = self.scope_outside(self.state.regions.len() - 1)?;
+        // Nothing changes here, so every refusal below still leaves the region open. A closure the enclosing scope
+        // has no room for is refused before its table of new ids is made.
+        use knotrail::compact::{keep_at_most, NotKept};
+        let room = outer.budgets.max_nodes.saturating_sub(outer.used);
+        let remap = keep_at_most(room, start..end, keep, |n, reach| self.reaches(n, reach))
+            .map_err(|refused| match refused {
+                NotKept::TooMany => StateError::Budget("max_nodes"),
+                _ => StateError::Malformed("a kept node outside the region"),
+            })?;
+        // The kept nodes must fit the enclosing scope (checked before anything changes).
         outer.check_capacity(remap.kept(), || {
             (self.state.dense).values_of(start, |n| remap.get(n).is_some())
         })?;
