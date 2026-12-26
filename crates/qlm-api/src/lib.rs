@@ -157,12 +157,11 @@ impl Loaded {
         let bound = self
             .occurrences
             .as_ref()
-            .and_then(|form| form.rules())
             .map(|read| read.bind_prefix(&self.model, &self.text, &prompt))
             .transpose()?
             .flatten()
             .map(|b| Loaded {
-                occurrences: Some(b.read.into()),
+                occurrences: Some(b.read),
                 clauses: None,
                 model: Arc::new(b.model),
                 composition: b.composition,

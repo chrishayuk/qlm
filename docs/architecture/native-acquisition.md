@@ -73,7 +73,7 @@ a hand-built relationship alone leaves this test open.
   checkpoint with reloaded capabilities. Rust kernels exist for PPMI/SVD and relevance in
   `qlm-block/src/fit`, penalised readout in `readout/linear.rs`, synthesis in `qlm-synth`
   and native writing in `sections/native.rs`. Reuse them.
-* Format 3 admits `exact_memory`, `mixture`, `composition`, `occurrence_read`, `clause_read` and `selected_read` as sections
+* Format 3 admits `exact_memory`, `mixture`, `composition`, `occurrence_read`, `clause_read`, `selected_read` and, for a [program read](program-read.md), `capabilities` as sections
   (`sections/mod.rs::NATIVE_READS`). Its policy groups must be null. Enabling flags
   or relaxing the allow-list alone would violate the loader's contract.
 * `compose/session/reads.rs::stack_recorded` starts at the story distribution and

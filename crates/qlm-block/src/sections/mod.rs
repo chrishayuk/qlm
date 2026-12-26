@@ -126,16 +126,18 @@ pub(crate) const LEGACY_NUMERIC: &str = "numeric-read/1";
 pub(crate) const COMPOSITION: &str = "composition";
 
 /// Format 3 admits an exact memory with log-linear mixture, an occurrence read, and
-/// a clause read, and (experiment) a selected read over its edges.
+/// a clause read, and (experiment) a selected read over its edges. The capability library is admitted for an
+/// occurrence read that names a program in it, and only then.
 /// Checked by
 /// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.
-pub const NATIVE_READS: [&str; 6] = [
+pub const NATIVE_READS: [&str; 7] = [
     exact::NAME,
     mixture::NAME,
     COMPOSITION,
     crate::occurrence::NAME,
     crate::clause_read::NAME,
     crate::selected_read::NAME,
+    capabilities::NAME,
 ];
 
 /// A stage of the composition.
@@ -289,11 +291,8 @@ impl Sections {
                     | [CompositionStage::Occurrences]
                     | [CompositionStage::ExactMemory, CompositionStage::Occurrences]
             );
-            // the rule form rebinds its vocabulary for each prompt, which this read's tables do not follow
-            let rebound = self
-                .occurrences
-                .as_ref()
-                .is_some_and(|f| f.rules().is_some());
+            // a form that binds its vocabulary to each prompt changes the rows, which this read's tables do not follow
+            let rebound = self.occurrences.as_ref().is_some_and(|f| f.binds());
             if !admitted || rebound || !self.steps.is_empty() {
                 return Err(clauses::invalid());
             }
@@ -308,9 +307,12 @@ impl Sections {
                 }
                 _ => false,
             };
-            if !admitted || !self.steps.is_empty() || (self.spell.is_some() && r.rules().is_some())
-            {
+            if !admitted || !self.steps.is_empty() || (self.spell.is_some() && r.binds()) {
                 return Err(crate::occurrence::invalid_policy());
+            }
+            if let crate::occurrence::Form::Program(p) = r {
+                (p.operation(self.capabilities.as_ref()))
+                    .map_err(|e| Error::Format(e.to_string()))?;
             }
         }
         let has = |s: CompositionStage| match s {
@@ -613,13 +615,17 @@ impl Sections {
     }
 
     pub(crate) fn attach_rows(&mut self, vocab: &[String]) -> Result<()> {
-        let reuse = matches!(self.occurrences, Some(crate::occurrence::Form::Reuse(_)));
-        if !reuse && self.clauses.is_none() && self.selected.is_none() {
+        use crate::occurrence::Form;
+        let reads = matches!(self.occurrences, Some(Form::Reuse(_) | Form::Program(_)));
+        if !reads && self.clauses.is_none() && self.selected.is_none() {
             return Ok(());
         }
         let rows = self.rows_for(vocab)?;
-        if let Some(crate::occurrence::Form::Reuse(r)) = &mut self.occurrences {
-            r.rows = rows.clone();
+        match &mut self.occurrences {
+            Some(Form::Reuse(r)) => r.rows = rows.clone(),
+            Some(Form::Program(p)) => (p.bind(rows.clone(), self.capabilities.as_ref()))
+                .map_err(|e| Error::Format(e.to_string()))?,
+            Some(Form::Rules(_)) | None => {}
         }
         if let Some(r) = &mut self.clauses {
             r.rows = rows.clone();

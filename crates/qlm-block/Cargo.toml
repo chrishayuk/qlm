@@ -45,6 +45,10 @@ name = "compose_measure"
 path = "../../bench/compose/run.rs"
 
 [[example]]
+name = "program_read"
+path = "../../bench/compose/program_read.rs"
+
+[[example]]
 name = "reuse_report"
 path = "../../bench/compose/reuse_report.rs"
 

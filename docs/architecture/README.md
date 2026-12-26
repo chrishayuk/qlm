@@ -41,6 +41,9 @@ meaning and controls admission. See the [retirement register](knotrail.md#retire
 for the remaining boundaries and [execution history](execution-history.md)
 for what future reads and edits must be able to reconstruct.
 
+The [foundation scoreboard](foundation.md) says what must be finished before training resumes. A
+[supplied program](program-read.md) can already decide words through `qlm run`.
+
 Start with the [ten rules](../../AGENTS.md#architectural-constitution) and the
 [guardian review](guardian.md) and [architectural reset](principles.md#del4-architectural-reset). For a concrete test, leave the words, values and parameters fixed
 and change one directed edge. Trace which prediction or later computation changes, which witnesses

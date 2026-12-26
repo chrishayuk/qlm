@@ -172,6 +172,14 @@ pub fn check_admitted(config: &Map<String, Value>) -> Result<()> {
         check_admitted_name(k)?;
         check_read_content(k, v)?;
     }
+    // a library is admitted for the read that runs one of its programs, never on its own
+    let library = crate::sections::NATIVE_READS[6];
+    let consumed = (config.get(crate::occurrence::NAME))
+        .and_then(|r| crate::occurrence::Form::admitted(r, qlm_format::VERSION_NATIVE, None).ok())
+        .is_some_and(|form| form.runs_a_capability());
+    if config.contains_key(library) && !consumed {
+        return refuse(NativeRefusal::UnwiredRead(library));
+    }
     if config.get("use_memory").and_then(Value::as_bool) == Some(true) {
         return refuse(NativeRefusal::Unadmitted(UNADMITTED_MEMORY_STAGE));
     }
@@ -262,6 +270,7 @@ mod tests {
                 crate::occurrence::FEATURE,
                 "exact-memory/1",
                 "mixture/1",
+                "capabilities/1",
                 "composition/1",
                 crate::clause_read::FEATURE,
                 crate::selected_read::FEATURE,
@@ -363,6 +372,69 @@ mod tests {
             let mut c = admitted();
             c[POLICIES][*k] = json!({});
             assert_eq!(refusal(&c), NativeRefusal::UnreadPolicy(k), "{k}");
+        }
+    }
+
+    /// A library is admitted for the form that runs one of its programs, not for any occurrence read.
+    #[test]
+    fn a_library_beside_a_read_that_runs_no_program_is_refused() {
+        use crate::occurrence::{gate, program, reuse, Form, Policy, Program, Read, Reuse};
+        let text = crate::spell::SENTENCES_1;
+        let (width, max_tokens) = (6, 16);
+        let rules = Read {
+            text: text.into(),
+            weights: [0.5; 4],
+            version: 1,
+            policy: Policy::default(),
+            max_tokens,
+            max_paths: 1,
+            width,
+        };
+        let reuse = Reuse {
+            version: reuse::VERSION,
+            text: text.into(),
+            width,
+            unknown: None,
+            max_tokens,
+            rarity_floor: 0.01,
+            gate: vec![reuse::Weighted {
+                evidence: gate::Input::NativeOdds,
+                scale: 1.0,
+                weight: 1.0,
+            }],
+            fitted_words: 2,
+            paths: vec![reuse::Weighted {
+                evidence: reuse::Path::SameSentence,
+                scale: 1.0,
+                weight: 1.0,
+            }],
+            run_limit: None,
+            rarity: vec![],
+            rows: Default::default(),
+        };
+        let program = Program::new(program::Policy {
+            text: text.into(),
+            width,
+            max_tokens,
+            capability: "0".repeat(64).parse().unwrap(),
+            symbols: vec![],
+            weight: 0.75,
+            limits: program::MAX_LIMITS,
+        });
+        for (form, runs) in [
+            (Form::Rules(rules), false),
+            (Form::Reuse(reuse), false),
+            (Form::Program(program.unwrap()), true),
+        ] {
+            let mut c = admitted();
+            c.insert(crate::occurrence::NAME.into(), form.to_value().unwrap());
+            // the read itself is admitted, so only the library can be refused
+            assert!(check_admitted(&c).is_ok(), "{form:?}");
+            c.insert("capabilities".into(), json!({}));
+            match runs {
+                true => assert!(check_admitted(&c).is_ok()),
+                false => assert_eq!(refusal(&c), NativeRefusal::UnwiredRead("capabilities")),
+            }
         }
     }
 }

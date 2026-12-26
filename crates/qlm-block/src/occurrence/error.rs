@@ -13,6 +13,8 @@ pub enum ReadError {
     /// An occurrence's identity edge is malformed.
     Identity(crate::lexical::Unresolved),
     Graph(StateError),
+    /// The capability gave no admissible decision.
+    Program(super::program::Refusal),
     Selection(SelectionError),
     Invalid(&'static str),
     Composition(String),

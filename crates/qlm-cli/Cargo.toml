@@ -18,3 +18,8 @@ serde_json = "1"
 libc = "0.2"
 qlm-api = { path = "../qlm-api" }
 qlm-server = { path = "../qlm-server" }
+
+[dev-dependencies]
+qlm-program.workspace = true
+qlm-step = { path = "../qlm-step" }
+qlm-store = { path = "../qlm-store" }

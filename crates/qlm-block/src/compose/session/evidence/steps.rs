@@ -18,7 +18,7 @@ pub struct DecisionRecord {
 pub(super) fn observe(
     g: &Graph,
     position: NodeId,
-    (index, step, _inspection): (usize, &PlacedStep, &crate::cycle::Traversal<'_>),
+    (index, step, inspection): (usize, &PlacedStep, &crate::cycle::Traversal<'_>),
     input: &[f64],
     output: &[f64],
     records: &mut Vec<DecisionRecord>,
@@ -166,7 +166,8 @@ pub(super) fn observe(
         StepOperator::MaskEvidence(_) => add(Family::MaskEvidence, Value::Null, None),
         StepOperator::Spell(_) => add(Family::Spell, Value::Null, None),
         StepOperator::Occurrences(read) => {
-            let (row, terms) = read.evidence(g, input)?;
+            let mut visit = inspection.visitor(step.op.operator().physical(g));
+            let (row, terms) = read.evidence(g, input, &mut visit)?;
             check(Family::Other, row)?;
             add(Family::Other, terms, Some(crate::occurrence::NAME));
         }
@@ -200,7 +201,7 @@ pub(super) fn observe(
             add(Family::Other, evidence, Some(crate::selected_read::NAME));
         }
         StepOperator::Invocation(invocation) => {
-            let (row, terms) = invocation.explain(g, input, _inspection)?;
+            let (row, terms) = invocation.explain(g, input, inspection)?;
             check(Family::Other, row)?;
             add(Family::Other, terms, Some("graph_call"));
         }

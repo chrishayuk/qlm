@@ -38,6 +38,14 @@ impl Composition {
             if let Some(crate::occurrence::Form::Reuse(r)) = &s.occurrences {
                 indexes.push(&r.rows);
             }
+            if let Some(crate::occurrence::Form::Program(p)) = &s.occurrences {
+                let bound = p.bound.as_ref();
+                indexes.push(
+                    &bound
+                        .ok_or("the program read is not bound to its checkpoint")?
+                        .rows,
+                );
+            }
             if let Some(r) = &s.clauses {
                 indexes.push(&r.rows);
             }
