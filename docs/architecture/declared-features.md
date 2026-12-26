@@ -62,14 +62,14 @@ Rules for the closed sets:
   committed. Without this rule, gates feeding scorers feeding gates would be a learned affine and activation stack,
   which the architectural principles exclude.
 
-**Engine inputs are separate.** A value read from a model row or from the base distribution (a word's rarity, the
-base log-probability, the base's odds) is a statistic, not a relation. It is declared as a typed engine input with a
-name and provenance. Its witness is the row. The note calls it an input, not a feature, wherever the difference
-matters.
+**Engine inputs are separate.** An engine input is a lookup of a model array or of the base distribution, keyed by
+one node, with no computation over the graph (a word's rarity, the base log-probability, the base's odds). It is a
+statistic, not a relation. It is declared with a type, a name and provenance, and its witness is the row. Anything
+that computes over the graph fails this test and must be a written relation; match runs are one (section 5).
 
 ### 2. Four outcomes
 
-A feature evaluates to one of four outcomes, and a consumer declares what each means for it:
+A feature evaluates to one of four outcomes:
 
 | Outcome | When |
 |---|---|
@@ -77,6 +77,11 @@ A feature evaluates to one of four outcomes, and a consumer declares what each m
 | absent | every relation is declared, the walk completed, and nothing counted was reached |
 | waiting | the walk crossed something unresolved, such as a Token whose word is not yet known (rule 5) |
 | refused | the allowance was spent, or the walk met a malformed row |
+
+A consumer may assign a meaning only to absent (an explicit bin, or a declared default). On waiting or refused it
+may wait, refuse or visibly abstain; it may not substitute a number. Reuse today treats a Token whose word is not
+known as matching nothing. Under this contract that is waiting, not absent, so the reuse test must either show the
+two agree on its populations or report the difference.
 
 A relation name the graph's schema does not declare is refused **when the model loads**. A misspelt name in model
 data must never read as absent.
@@ -189,14 +194,19 @@ First reading of the mapping, to be checked against each evaluator before code:
 | `CopyRunShifted`, `RunCrossesEndShifted` | not features: controls | see below |
 
 - **The shifted controls** take the next form in order of first active occurrence (the enum's comment says node
-  order and is out of date). They took part in frozen copy-run fits. Those fits are research records in no delivered model
-  (DB-62). The proposal retires them as engine variants and keeps the control as a test-side reassignment. It does
-  not claim to reproduce the frozen fits that used them; that is a stated loss.
+  order and is out of date). They took part in frozen copy-run fits, and two of the nine pinned refits in
+  `tests/release/refits.py` (`2-full` and `7-control_b`) replay them. Retiring the controls as engine variants drops
+  those two from the release audit. **That is the owner's decision, and this note does not make it.** Until it is
+  made, the controls stay, expressed as declarations over a reassigned relation if that is possible, and otherwise as
+  the one named exception with an owner and an exit test.
 - **Existing checkpoints (rule 10).** Reuse is `occurrence_read` version 3, and its policy is hashed into the
-  checkpoint id. No delivered model holds one (DB-62). After the change, a checkpoint with the old form is refused
-  with a typed reason, and an explicit command writes a new checkpoint with declarations and a new id, recording the
-  old id as its parent. Nothing is translated silently at load. Before code, list every format 3 checkpoint with a
-  reuse section and say which are migrated.
+  checkpoint id. Rule 10 says `main` must load every format 3 checkpoint that is not historical. So before the old
+  form stops loading, each format 3 checkpoint with a reuse section is either made historical first (a verified
+  archive tag and artifacts stored outside the engine), or it still loads. No delivered model holds one (DB-62), so
+  the expected answer is to archive them, but the list must be made and the owner must agree it before code. Once a
+  checkpoint is historical, the old form is refused with a typed reason. An explicit command may write a new
+  checkpoint with declarations and a new id, recording the old id as its parent. Nothing is translated silently at
+  load.
 
 Then the copy experiment: a scored-occurrence read built only from declarations, compared with the copy read on
 held-out text, with abstention, origin filtering and causal interventions.
@@ -204,7 +214,9 @@ held-out text, with abstention, origin filtering and causal interventions.
 ## Open questions
 
 1. **Declaring a demand.** Where the model says which relation to prepare and to what depth (section 5).
-2. **Reductions over another feature** stay out. `LongestRun` does not need one.
+2. **Reductions over another feature.** Reuse does not need one (`LongestRun` is a `max` over the match relation).
+   The reviewers differ: the engine owner would keep them out; Guardian would allow one level over candidates that
+   returns the chosen candidate. This note keeps them out until a read needs one.
 3. **Cost.** A declared walk may cost more than a hand-written loop. Measure time and peak heap before any deletion,
    and keep a justified fast path only with a parity test.
 4. **Fitted weights.** Weights fitted under hashed keys (numeric) cannot be ported. They need a refit, so the numeric
