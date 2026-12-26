@@ -14,14 +14,14 @@ Each value can be an object or explicit null at the file layer. The [engine](../
 
 ## Accepted today, refused in format 3
 
-The native config requires explicit `attention`, `memory_semantics` and `use_memory`. It rejects legacy `role` and `use_ffn`, the enabled memory stage, unknown required features and unsupported read content. The [read allow-list](../../crates/qlm-block/src/sections/mod.rs) contains `exact_memory`, `mixture`, `composition`, `occurrence_read`, `clause_read` and `selected_read`. Listing a read does not admit arbitrary combinations. The [occurrence specification](occurrence-acquisition.md) describes the bounded research composition.
+The native config requires explicit `attention`, `memory_semantics` and `use_memory`. It rejects legacy `role` and `use_ffn`, the enabled memory stage, unknown required features and unsupported read content. The [read allow-list](../../crates/qlm-block/src/sections/mod.rs) contains `exact_memory`, `mixture`, `composition`, `occurrence_read`, `clause_read` and `selected_read`. It admits `capabilities` only for an occurrence read that names a [program](program-read.md) in it. Listing a read does not admit arbitrary combinations. The [occurrence specification](occurrence-acquisition.md) describes the bounded research composition.
 
 The shared checkpoint checker applies these rules only to version 3. Older loading paths still exist. Retiring those paths and demonstrating typed rejection at each native entry point remain engine work. Keep historical comparisons on frozen binaries. Identity and versioned slot admission require their own controls before native-0b.
 
 ## Which entry point wrote it
 
-`provenance.entry_point` is written by Rust: `qlm fit`, `qlm fit with a parent`, `qlm acquire` or
-`qlm.block.write_sections`. No caller supplies it. Every writer of sections stamps its own name, whatever wrote the
+`provenance.entry_point` is written by Rust: `qlm fit`, `qlm fit with a parent`, `qlm acquire`,
+`program_read example` or `qlm.block.write_sections`. No caller supplies it. Every writer of sections stamps its own name, whatever wrote the
 checkpoint it copies. A native copy keeps the parent's name in `provenance.parents`, under `recorded`. A checkpoint
 without a name was written before the name existed, or holds a base model that the plain format writer wrote without
 sections. Both load as before.

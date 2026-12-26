@@ -379,7 +379,7 @@ fn read_provenance() -> BTreeMap<String, Value> {
     NATIVE_READS
         .iter()
         .filter(|&&name| {
-            let absent = [qlm_block::occurrence::NAME, qlm_block::clause_read::NAME, qlm_block::selected_read::NAME];
+            let absent = ["capabilities", qlm_block::occurrence::NAME, qlm_block::clause_read::NAME, qlm_block::selected_read::NAME];
             !absent.contains(&name)
         })
         .map(|n| {

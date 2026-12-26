@@ -174,7 +174,7 @@ impl Scan {
         calls
     }
 
-    // Require both typed entry points at their actual calls. Neither an
+    // Require each typed entry point at its actual call. Neither an
     // additional invocation nor a deleted invocation meets this contract.
     fn projection_contract(&self) -> bool {
         let file = "qlm-block/src/invoke/scoped/contract.rs";
@@ -182,6 +182,14 @@ impl Scan {
             syn::parse_quote!(self.policy.call(&self.cap.op, args, work, read, cancel));
         let pure: syn::Expr =
             syn::parse_quote!(self.policy.call_pure(&self.cap.op, args, &mut work, cancel));
+        // The occurrence read's program runs over the document's ordered symbols, not over graph references.
+        let program: syn::Expr = syn::parse_quote!(Projection { limits, trace_bits }.call(
+            op,
+            &[Cell::int(order.len())],
+            &mut work,
+            view,
+            &|| false
+        ));
         let mut calls: Vec<_> = self
             .projected
             .iter()
@@ -200,6 +208,11 @@ impl Scan {
                     file.into(),
                     "call_value".into(),
                     pure.to_token_stream().to_string(),
+                ),
+                (
+                    "qlm-block/src/occurrence/program.rs".into(),
+                    "decide".into(),
+                    program.to_token_stream().to_string(),
                 ),
             ]
     }
@@ -589,14 +602,20 @@ fn log_sites_bind_the_exact_mode_and_scope_once() {
 
 #[test]
 fn projected_and_traced_operations_require_both_exact_entry_points() {
-    let dispatch = |body: &str| {
-        let mut s = Scan {
-            file: "qlm-block/src/invoke/scoped/contract.rs".into(),
-            ..Default::default()
-        };
-        s.visit_file(&syn::parse_file(body).unwrap());
+    let program = "fn decide(){Projection{limits,trace_bits}
+        .call(op,&[Cell::int(order.len())],&mut work,view,&||false);}";
+    let both = |body: &str, read: &str| {
+        let mut s = Scan::default();
+        for (file, code) in [
+            ("qlm-block/src/invoke/scoped/contract.rs", body),
+            ("qlm-block/src/occurrence/program.rs", read),
+        ] {
+            s.file = file.into();
+            s.visit_file(&syn::parse_file(code).unwrap());
+        }
         s.projection_contract()
     };
+    let dispatch = |body: &str| both(body, program);
     let good = "fn call_read(){self.policy.call(&self.cap.op,args,work,read,cancel);}
                 fn call_value(){self.policy.call_pure(&self.cap.op,args,&mut work,cancel);}";
     assert!(dispatch(good));
@@ -612,4 +631,14 @@ fn projected_and_traced_operations_require_both_exact_entry_points() {
     assert!(!dispatch(&good.replace("cancel", "allow")));
     assert!(!dispatch(&good.replace("call_value", "other")));
     assert!(!dispatch(good.split("fn call_value").next().unwrap()));
+    // the program read's one call, in its place, with its arguments
+    for read in [
+        String::new(),
+        program.repeat(2),
+        program.replace("decide", "other"),
+        program.replace("order.len()", "1"),
+        program.replace("trace_bits}", "trace_bits:0}"),
+    ] {
+        assert!(!both(good, &read), "{read}");
+    }
 }

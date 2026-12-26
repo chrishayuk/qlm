@@ -35,6 +35,8 @@ pub enum EntryPoint {
     /// The fit command over a finished checkpoint.
     RecountCommand,
     AcquireCommand,
+    /// The example that writes a supplied program as an occurrence read.
+    ProgramExample,
     PythonBinding,
 }
 
@@ -47,6 +49,7 @@ impl EntryPoint {
             Self::FitCommand => "qlm fit",
             Self::RecountCommand => "qlm fit with a parent",
             Self::AcquireCommand => "qlm acquire",
+            Self::ProgramExample => "program_read example",
             Self::PythonBinding => "qlm.block.write_sections",
         }
     }

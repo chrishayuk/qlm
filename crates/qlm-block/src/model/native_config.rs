@@ -172,6 +172,13 @@ pub fn check_admitted(config: &Map<String, Value>) -> Result<()> {
         check_admitted_name(k)?;
         check_read_content(k, v)?;
     }
+    // a library is admitted for the read that runs one of its programs, never on its own
+    let library = crate::sections::NATIVE_READS[6];
+    let consumed = (config.get(crate::occurrence::NAME)).and_then(|r| r.get("version"))
+        == Some(&crate::occurrence::program::VERSION.into());
+    if config.contains_key(library) && !consumed {
+        return refuse(NativeRefusal::UnwiredRead(library));
+    }
     if config.get("use_memory").and_then(Value::as_bool) == Some(true) {
         return refuse(NativeRefusal::Unadmitted(UNADMITTED_MEMORY_STAGE));
     }
@@ -262,6 +269,7 @@ mod tests {
                 crate::occurrence::FEATURE,
                 "exact-memory/1",
                 "mixture/1",
+                "capabilities/1",
                 "composition/1",
                 crate::clause_read::FEATURE,
                 crate::selected_read::FEATURE,
