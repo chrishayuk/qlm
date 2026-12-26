@@ -2,7 +2,7 @@
 //! straight to the version node it read: it never matches on destination word or on a revision number.
 use super::versions::Version;
 use super::SlotView;
-use crate::cycle::selection::names::DERIVED_FROM;
+use crate::cycle::selection::{names::DERIVED_FROM, EligibilityError, Visit};
 use crate::cycle::{GraphWrite, Place};
 use qlm_wgraph::{basics::NodeId, StateError};
 use std::collections::{BTreeMap, BTreeSet};
@@ -261,21 +261,47 @@ impl Pins {
 }
 
 impl SlotView<'_> {
-    /// Whether a consumer depends on version `v` (an incoming `derived_from`).
-    fn pinned(&self, v: NodeId) -> bool {
-        (self.g.types.get(DERIVED_FROM)).is_some_and(|t| !self.g.incoming(v, t).is_empty())
+    /// Whether a consumer depends on version `v` (an incoming `derived_from`). Stops at the first.
+    fn pinned(&self, v: NodeId, charge: &mut Visit<'_>) -> Result<bool, SlotWriteError> {
+        let mut links = (self.g).incoming_visits(v, [self.g.types.get(DERIVED_FROM)]);
+        for _ in 0..links.len() {
+            charge(1, 0).map_err(refused)?;
+            if links.next().flatten().is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
-    /// How many binding requests have version `v` as their last effect: what a correction of their holder moves.
-    fn last_effect_of(&self, v: NodeId) -> usize {
-        let Some(done) = self.g.types.get(super::deferred::DONE) else {
-            return 0;
-        };
-        (self.g.incoming(v, done).iter())
-            .filter(|&&request| {
-                (self.g.relation_edges(request, done).next_back()).is_some_and(|e| e.dst == v)
-            })
-            .count()
+    /// Whether more than `few` binding requests have version `v` as their last effect: what a correction of their
+    /// holder moves. Stops at the first past `few`.
+    fn last_effect_of_more_than(
+        &self,
+        few: usize,
+        v: NodeId,
+        charge: &mut Visit<'_>,
+    ) -> Result<bool, SlotWriteError> {
+        let done = [self.g.types.get(super::deferred::DONE)];
+        let mut found = 0;
+        let mut links = self.g.incoming_visits(v, done);
+        for _ in 0..links.len() {
+            charge(1, 0).map_err(refused)?;
+            let Some(request) = links.next().flatten() else {
+                continue;
+            };
+            let mut effects = self.g.relation_visits(request, done).rev();
+            for _ in 0..effects.len() {
+                charge(1, 0).map_err(refused)?;
+                if let Some(last) = effects.next().flatten() {
+                    found += usize::from(last.dst == v);
+                    break;
+                }
+            }
+            if found > few {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The version the span policy retires to make room, among the live versions of the chain that neither a
@@ -286,42 +312,51 @@ impl SlotView<'_> {
     /// write is refused: an edit that changes nothing never costs another observation. Otherwise the oldest.
     /// Only the span policy may retire; an explicit binding keeps its hard bound. A dependency on a retired version
     /// is malformed.
+    /// Every link read is debited before it is followed, so a refusal has chosen and written nothing.
     pub(super) fn victim(
         &self,
-        source: NodeId,
-        class: u32,
+        (source, class): (NodeId, u32),
         chain: &[Version],
         limit: usize,
         pending: &Pins,
         again: Option<Again>,
+        charge: &mut Visit<'_>,
     ) -> Result<NodeId, SlotWriteError> {
-        if chain
-            .iter()
-            .any(|v| v.target.is_none() && self.pinned(v.node))
-        {
-            return Err(SlotWriteError::Dependency);
-        }
-        let free = |v: &Version| {
-            v.target.is_some() && !self.pinned(v.node) && !pending.0.contains(&v.node)
-        };
-        let restated = |i: usize| match i.checked_sub(1) {
-            Some(newer) => {
-                chain[newer].revision == chain[i].revision
-                    && self.last_effect_of(chain[i].node) == 0
+        for v in chain.iter().filter(|v| v.target.is_none()) {
+            if self.pinned(v.node, charge)? {
+                return Err(SlotWriteError::Dependency);
             }
-            None => again.is_some() && self.last_effect_of(chain[i].node) <= 1,
-        };
-        let oldest = || (0..chain.len()).rev().filter(|&i| free(&chain[i]));
-        (oldest().find(|&i| restated(i)))
-            .or_else(|| {
-                let costs_another = again != Some(Again::Unchanged);
-                oldest().next().filter(|_| costs_another)
-            })
-            .map(|i| chain[i].node)
-            .ok_or(SlotWriteError::AllVersionsRequired {
+        }
+        let mut oldest = None;
+        for (i, v) in chain.iter().enumerate().rev() {
+            if v.target.is_none() || pending.0.contains(&v.node) || self.pinned(v.node, charge)? {
+                continue;
+            }
+            oldest = oldest.or(Some(v.node));
+            // the requests the write itself leaves without this version: the head's own, when it writes again
+            let own = match i.checked_sub(1) {
+                Some(newer) if chain[newer].revision == v.revision => 0,
+                None if again.is_some() => 1,
+                _ => continue,
+            };
+            if !self.last_effect_of_more_than(own, v.node, charge)? {
+                return Ok(v.node);
+            }
+        }
+        (oldest.filter(|_| again != Some(Again::Unchanged))).ok_or(
+            SlotWriteError::AllVersionsRequired {
                 source,
                 class,
                 limit,
-            })
+            },
+        )
+    }
+}
+
+/// A read the allowance refused, as the caller's own refusal.
+fn refused(cause: EligibilityError) -> SlotWriteError {
+    match cause {
+        EligibilityError::Cancelled => SlotWriteError::Cancelled,
+        other => SlotWriteError::Eligibility(other),
     }
 }

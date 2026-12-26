@@ -208,6 +208,8 @@ fn version(
                 pins: &pins,
                 restate: head.as_slice(),
                 again: false,
+                // An experimenter's edit by word has no step allowance.
+                charge: &mut |_, _| Ok(()),
             },
             at,
         )

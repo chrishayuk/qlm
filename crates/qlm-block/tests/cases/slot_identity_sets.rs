@@ -2025,13 +2025,18 @@ mod admission_matrix;
 /// A slot of three versions at most that holds three observations, all unpinned: spans 2, 3 and 4 each say 7 has 9,
 /// and each mention of 7 is then moved to the Entity of 13. Returns those mentions and the Entities of 13 and 17.
 fn full_slot() -> (Session, Vec<usize>, [usize; 2]) {
+    three_versions(3)
+}
+
+/// As [`full_slot`], under a budget of `max` versions.
+fn three_versions(max: u32) -> (Session, Vec<usize>, [usize; 2]) {
     use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
     let m = model();
     let mut cfg = config(&m);
     let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
         unreachable!()
     };
-    stage.rules.max_versions = 3;
+    stage.rules.max_versions = max;
     let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
     let end = m.end() as u32;
     let mut words = vec![20, 7, 13, 17, end];
@@ -2413,4 +2418,95 @@ fn an_edit_never_binds_an_entity_to_itself() {
         matches!(e, SlotWriteError::SelfBinding)
     });
     assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+/// DB-79: a push that makes room in a full slot pays for what it reads to choose the version that goes. A slot with
+/// room for one more reads none of it, so the two differ by exactly those links, and so does the least allowance
+/// that admits the push.
+#[test]
+fn a_push_pays_for_the_links_that_choose_a_version_to_retire() {
+    let m = model();
+    let end = m.end() as u32;
+    let mut words = vec![20, 7, 13, 17, end];
+    // a new value each time, so no sentence reads the version before it
+    words.extend([9, 21, 3, 15].into_iter().flat_map(|w| [20, 7, w, end]));
+    let composed = |max| {
+        let mut cfg = slot_config(&m, IDENTITY);
+        cfg.top.clear();
+        cfg.spell = None;
+        cfg.unk = None;
+        cfg.stages.drain(..2);
+        let StageConfig::Slots(stage) = &mut cfg.stages[0] else {
+            unreachable!()
+        };
+        stage.rules.max_versions = max;
+        let mut inputs = data(&m);
+        inputs.numeric = None;
+        inputs.words = None;
+        inputs.char_ngram = None;
+        inputs.exact = None;
+        inputs.evidence_mask = None;
+        Composition::new(cfg, inputs, m.v1()).unwrap()
+    };
+    let retired = |s: &Session| {
+        let g = s.document().graph();
+        let t = g.types.get("retired");
+        (0..g.len())
+            .filter(|&n| t.is_some_and(|t| g.attr(n, t).is_some()))
+            .count()
+    };
+    let last = words.len() - 1;
+    // the reads of the last push, and the smallest bound (one node per token) that admits it
+    let measured = |max| {
+        let c = composed(max);
+        let start = |bound| {
+            let mut s = c.session(m.clone(), Policy::Threshold, bound).unwrap();
+            for &w in &words[..last] {
+                s.push_unscored(w).unwrap();
+            }
+            let mut tight = s.allowance();
+            tight.nodes_per_token = 1;
+            s.with_allowance(tight)
+        };
+        let mut s = start(400);
+        let (before, gone) = (s.step_costs().nodes_read_bound, retired(&s));
+        s.push_unscored(words[last]).unwrap();
+        let reads = s.step_costs().nodes_read_bound - before;
+        assert!(s.replay_difference().unwrap().is_none());
+        let made_room = retired(&s) - gone;
+        let least = (words.len()..400)
+            .find(|&b| start(b).push_unscored(words[last]).is_ok())
+            .unwrap();
+        // one short: refused, nothing changed, and the session goes on
+        let mut s = start(least - 1);
+        let (graph, costs) = (s.document().graph().clone(), s.step_costs());
+        let e = s.push_unscored(words[last]).unwrap_err();
+        assert!(e.contains("budget"), "{e}");
+        assert!(!s.broken());
+        assert_eq!(s.step_costs(), costs);
+        let same = graph.first_difference(&s.document().graph(), &|_| false);
+        assert_eq!(same, None);
+        (reads, least as u64, made_room)
+    };
+    let full = measured(3);
+    let spare = measured(8);
+    assert_eq!((full.2, spare.2), (1, 0));
+    assert!(full.0 > spare.0, "{full:?} {spare:?}");
+    assert_eq!(full.0 - spare.0, full.1 - spare.1);
+}
+
+/// DB-79, for an edit: restating an observation in a full slot pays for choosing what goes.
+#[test]
+fn an_edit_pays_for_the_links_that_choose_a_version_to_retire() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    let reads = |max| {
+        let (mut s, mentions, to) = three_versions(max);
+        let before = s.step_costs().nodes_read_bound;
+        let mention = mentions[2];
+        s.apply_graph_edit(MentionRepoint { mention, to: to[0] })
+            .unwrap();
+        assert_eq!(s.replay_difference().unwrap(), None);
+        s.step_costs().nodes_read_bound - before
+    };
+    assert!(reads(3) > reads(8));
 }
