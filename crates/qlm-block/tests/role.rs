@@ -804,15 +804,6 @@ fn a_session_owning_its_model_matches_a_borrowing_one() {
     assert!(std::ptr::eq(b.model(), &*shared));
 }
 
-#[test]
-fn the_value_objective_refuses_a_model_with_role_blocks() {
-    // it would take the role columns' weights for the bias
-    let m = with_role(false, RoleKind::Static, 3);
-    let seqs = vec![bench_data::sentence(6, m.v, 1)];
-    let e = ReadGraph::build(&m, &seqs, &Policy::Threshold).err();
-    assert!(e.unwrap().contains("role blocks"));
-}
-
 /// Found by COMPRESSION-001's precision analysis (15 Dec): B2Y's role emissions rounded to f16 leave 1,229 words
 /// with zero emission in every state. Reading such a word made the filter's posterior 0/0: NaN logits on the
 /// array path, and a panic on the graph path when the token graph refused the non-finite weight. It is now refused

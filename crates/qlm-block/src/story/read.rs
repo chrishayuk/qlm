@@ -11,8 +11,8 @@
 //!
 //! `s1(t)` is the position's first-pass state ([`crate::heads`]: its embedding read and role
 //! columns), so the query is contextual; `e` is the embedding; `Q` (din x rank), `K` (d x rank)
-//! and the value table `VP` (the embedding's shape) are learned by local credit through the
-//! frozen readout ([`crate::fit::story_read`]). `Q = K = 0` is a uniform read of the candidates.
+//! and the value table `VP` (the embedding's shape) were learned by local credit through the
+//! frozen readout, by fitting code that has left the engine. `Q = K = 0` is a uniform read of the candidates.
 //! With no candidate (a story's first sentence, or only empty sentences) there is no read.
 //!
 //! The window is configuration, not a rule: how many sentences back a position can see.
@@ -184,24 +184,6 @@ impl StoryRead {
     pub fn add_value(&self, word: usize, distance: usize, weight: f64, out: &mut [f64]) {
         let v: Vec<f64> = self.table_row(word).iter().map(|x| weight * x).collect();
         self.add_mapped(&v, distance, out);
-    }
-
-    /// Read credit `g` (d) taken back through a value's distance map: `g (I + M_distance)ᵀ`, the
-    /// credit of the table row behind a value read `distance` sentences back.
-    pub(crate) fn credit_to_table(&self, g: &[f64], distance: usize) -> Vec<f64> {
-        let mut out = g.to_vec();
-        if let Some(dp) = &self.parts.distance {
-            let d = self.parts.d;
-            let m = &dp.value_maps[(distance - 1) * d * d..distance * d * d];
-            for (c, o) in out.iter_mut().enumerate() {
-                *o += m[c * d..(c + 1) * d]
-                    .iter()
-                    .zip(g)
-                    .map(|(w, x)| w * x)
-                    .sum::<f64>();
-            }
-        }
-        out
     }
 
     /// The addressing's preference for each distance at a position: `s1 · U[:, d] + beta[d]`
@@ -484,6 +466,5 @@ mod tests {
         let mut one = vec![0.0, 0.0];
         r.add_value(0, 2, 2.0, &mut one);
         assert_eq!(one, vec![6.0, 0.0]);
-        assert_eq!(r.credit_to_table(&[1.0, 10.0], 1), vec![11.0, 10.0]);
     }
 }

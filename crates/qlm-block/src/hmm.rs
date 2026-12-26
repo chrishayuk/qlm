@@ -8,8 +8,7 @@
 //! - P(y | prefix) = pred @ E[:, y].
 //!
 //! [`Hmm::filter_step`] is the one implementation of that forward filter. The role block
-//! ([`crate::role::Role`]), the per-sentence forward pass, the full next-token distribution and
-//! Baum-Welch's scaled forward pass ([`crate::fit::hmm`]) all run it.
+//! ([`crate::role::Role`]), the per-sentence forward pass and the full next-token distribution all run it.
 //!
 //! The Python reference uses numpy's matrix products, whose summation order is BLAS's, so
 //! parity with it is to a tolerance (1e-12 relative), not bit-identity.

@@ -14,16 +14,13 @@
 //! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
 //!   counterfactual replay) and `checkpoint_manifest`; [`args`] converts its arguments;
 //! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
-//! - [`attention`]: the attention step's forward pass and parameter gradient (`AttentionStep`,
-//!   `attn_queries`);
-//! - [`values`]: value learning by graph walk (`ReadGraph`);
-//! - [`interact`]: the interaction block (`Interaction`: outputs and credit);
+//! - [`interact`]: the interaction block (`Interaction`);
 //! - [`state`]: execution state: incremental sessions (`Session`) and role-block state;
 //! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
 //!   section (`story_section`);
 //! - [`features`]: every position's state and separate reads (`BlockModel.story_features`, streamed
 //!   in bounded batches; `StorySession.inspect`, one position with its addressing);
-//! - [`story_read`]: the story read (`StoryRead`, `StoryCandidates`: cross-sentence attention);
+//! - [`story_read`]: the story read (`StoryRead`: cross-sentence attention);
 //! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
 //! - [`slots`]: frozen slot parameters (`SlotData`, `SlotTables`).
@@ -55,7 +52,6 @@ use pyo3::prelude::*;
 mod acquire;
 mod address_table;
 mod args;
-mod attention;
 mod block;
 mod call;
 mod capability_address;
@@ -99,7 +95,6 @@ mod story;
 mod story_read;
 mod text;
 mod trace;
-mod values;
 
 fn to_py_json(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
     let json = py.import("json")?;
@@ -139,13 +134,10 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     block::register(m)?;
     readout::register(m)?;
     native_fit::register(m)?;
-    values::register(m)?;
-    attention::register(m)?;
     state::register(m)?;
     story::register(m)?;
     features::register(m)?;
     steps::register(m)?;
-    heads::register(m)?;
     interact::register(m)?;
     story_read::register(m)?;
     exact::register(m)?;

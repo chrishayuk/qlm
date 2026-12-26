@@ -11,7 +11,6 @@ return on a real role-block checkpoint (default: the 100k FR, occurrence H1 + at
   full-sentence execution (bit for bit); role_state() is the occurrence input; a seeded sample
   equals inverse-CDF sampling of next_log_probs;
 - linear_logits / linear_log_probs on the states give `run`'s logits and log-probabilities;
-- AttentionStep.weights: each position's weights sum to 1 and Σ α EMB[k] is the read;
 - error cases: out-of-range tokens, u outside [0, 1), explicit policies, bad shapes.
 
     QLM_RESEARCH=../esoteric/q-lm python python/tests/test_native_state.py [--ckpt DIR] [--sents 60]
@@ -138,33 +137,6 @@ check(exact["session_logits"], "Session.next_logits = run's logits at every posi
 check(exact["session_lp"], "Session.push log-probabilities = run's logp (identical); total_logp, tokens")
 check(exact["role_state"], "Session.role_state = the occurrence input of the next position (identical)")
 check(exact["sample"], "Session.sample(u) = inverse-CDF sampling of next_log_probs")
-
-# --- attention weights: the kernel the reads use -------------------------------------------------
-V, d, dq = 50, 6, 4
-emb = rng.standard_normal((V + 2, d))
-emb[V] = 0.0
-h = emb[:, :dq] / np.maximum(np.linalg.norm(emb[:, :dq], axis=1, keepdims=True), 1e-12)
-eq = np.hstack([h, np.ones((V + 2, 1))])
-lens = [1, 3, 9, 14, 2, 22]
-tok = np.concatenate([np.append(rng.integers(0, V, size=l - 1), V) for l in lens]).astype(np.int64)
-offsets = np.concatenate([[0], np.cumsum(lens)]).astype(np.int64)
-cur = qlm.attn_queries(tok, offsets, V + 1)
-st = qlm.AttentionStep(emb, eq, tok, offsets, cur)
-p = rng.standard_normal(st.n_params)
-al, starts = st.weights(p)
-check(len(al) == st.pairs and len(starts) == st.n + 1 and starts[-1] == len(al), "AttentionStep.weights: one weight per pair, n + 1 offsets")
-rd = st.read(p)
-worst_r, sums = 0.0, True
-for si in range(len(lens)):
-    o = offsets[si]
-    for t in range(lens[si]):
-        a, b = int(starts[o + t]), int(starts[o + t + 1])
-        assert b - a == max(t - 1, 0)
-        sums &= (a == b) or abs(al[a:b].sum() - 1.0) < 1e-12
-        r = al[a:b] @ emb[tok[o:o + (b - a)]] if b > a else np.zeros(d)
-        worst_r = max(worst_r, rel(r, rd[o + t]))
-check(sums, "AttentionStep.weights: each position's weights sum to 1")
-check(worst_r <= TOL, f"AttentionStep.weights: Σ α EMB[k] = read (worst {worst_r:.1e})")
 
 # --- refusals ---------------------------------------------------------------------------------
 ses = m.session()

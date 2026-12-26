@@ -353,27 +353,6 @@ impl PyBlockModel {
         self.derived(crate::heads::with_head(&self.inner, i, values, context)?)
     }
 
-    /// Gradients of every read parameter (value tables, context maps) from read credit g
-    /// (positions x d, sentences concatenated), under the threshold policy.
-    fn read_grads<'py>(
-        &self,
-        py: Python<'py>,
-        seqs: Vec<Vec<usize>>,
-        g: PyReadonlyArray2<'_, f64>,
-    ) -> PyResult<Bound<'py, PyDict>> {
-        crate::heads::read_grads(py, &self.inner, seqs, g)
-    }
-
-    /// Compile a read plan for sentences (threshold policy): routes, head routes and first-pass
-    /// states computed once, for fits of value tables, context maps and the readout.
-    fn read_plan(
-        &self,
-        py: Python<'_>,
-        seqs: Vec<Vec<usize>>,
-    ) -> PyResult<crate::heads::PyReadPlan> {
-        crate::heads::read_plan(py, &self.inner, seqs)
-    }
-
     /// The same model with an interaction block applied to every finished state before the
     /// readout (qlm.Interaction over the model's state width), or without one (None).
     #[pyo3(signature = (block=None))]
@@ -410,16 +389,6 @@ impl PyBlockModel {
             .with_readout_rows(rows)
             .map_err(PyValueError::new_err)?;
         self.derived(m)
-    }
-
-    /// Every position's first-pass state (positions x first-pass width; threshold policy): the
-    /// story read's queries.
-    fn first_pass_states<'py>(
-        &self,
-        py: Python<'py>,
-        seqs: Vec<Vec<usize>>,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        crate::story_read::first_pass_states(py, &self.inner, seqs)
     }
 
     /// The same model with another readout W ((D + 1) x V1, the current shape).

@@ -55,13 +55,10 @@
 //!                               against an entity's slot values), AnswerTable
 //!
 //!  learning (fit/, over a frozen model; inference never depends on it):
-//!                       fit/attention.rs: AttnStep (the attention step's forward pass and
-//!                                         parameter gradient, streamed; optional value
-//!                                         table separate from the keys: value_table.rs)
-//!                       fit/values.rs: ReadGraph (value representations by graph walk)
-//!                       fit/hmm.rs: Baum-Welch for Hmm
-//!                       fit/interact.rs: the interaction block's outputs and credit
-//!                       fit/story_read.rs: the story read over a corpus and its credit
+//!                       fit/base, fit/native: the base model with an exact memory (`qlm fit`)
+//!                       fit/occurrence, reuse, clauses, selected: the acquired reads
+//!                                         (`qlm acquire`)
+//!                       fit/embed.rs, fit/relevance.rs: embeddings and relevance
 //!                       readout/linear.rs: the readout's objective and gradients, with its
 //!                                          forward kernels
 //! ```
@@ -146,12 +143,6 @@ pub use cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
 pub use embed::Embeddings;
 pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};
 pub use explain::{softmax, Candidate, Explanation, NO_DISTRIBUTION};
-pub use fit::attention::{AttnStep, Bands, Sequences};
-pub use fit::interact::InteractionGrads;
-pub use fit::plan::ReadPlan;
-pub use fit::reads::ReadGrads;
-pub use fit::story_read::{StoryCandidates, StoryReadGrads};
-pub use fit::values::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
 pub use heads::{ContextValue, Head};
 pub use hmm::Hmm;
 pub use interact::{Interaction, InteractionParts};

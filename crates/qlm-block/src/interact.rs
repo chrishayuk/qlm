@@ -10,8 +10,8 @@
 //! The readout is additive in the state: no term lets one quantity change what another
 //! predicts. This block supplies those terms as products of two linear projections of the
 //! state, with no activation and no hidden stack ("explicit feature interactions and
-//! conjunctions"). `P`, `R` (din x m) and `O` (m x dout) are learned by local credit through the
-//! frozen readout ([`crate::fit::interact`]); `mu`, `sd` are fixed statistics of the states the
+//! conjunctions"). `P`, `R` (din x m) and `O` (m x dout) were learned by local credit through the
+//! frozen readout, by fitting code that has left the engine; `mu`, `sd` are fixed statistics of the states the
 //! block was fitted on. With `O = 0` the block is the identity.
 //!
 //! The block reads the state before its own addition (so it is not recursive), and a model
@@ -135,18 +135,6 @@ impl Interaction {
             r: self.r.clone(),
             o: self.o.clone(),
         }
-    }
-    pub(crate) fn sd(&self) -> &[f64] {
-        &self.sd
-    }
-    pub(crate) fn p(&self) -> &[f64] {
-        &self.p
-    }
-    pub(crate) fn r(&self) -> &[f64] {
-        &self.r
-    }
-    pub(crate) fn o(&self) -> &[f64] {
-        &self.o
     }
 
     /// The standardised state `s` and the two projections `s P`, `s R` of one state row.

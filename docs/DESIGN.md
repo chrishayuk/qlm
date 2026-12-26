@@ -109,8 +109,8 @@ another:
 | `qlm-wgraph` | working graph: typed sparse features (`node`), programs (`ops`), basic types (`basics`), lift tables and counting (`lift`), the working graph with addressing, bounded writes, read-outs and traces (`graph`); typed state (`state`), the `Address` contract (`address`), statistical features on typed nodes (`typed_features`), dense node features and their addressing (`dense`, `dense_address`, `linalg`), scoped regions (`region`); the signed log-linear decoder over structured evidence features with parallel Newton fitting (`decoder`) | implemented, parity-tested |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
-| `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction; parity-tested to 1e-12); learning over a frozen model in `fit`: the attention step's forward pass and parameter gradient (`fit::attention`), value learning by graph walk (`fit::values`), Baum-Welch (`fit::hmm`) | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest`, `AttentionStep` and `attn_queries` (the attention step's forward pass and parameter gradient, streamed) | implemented |
+| `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions; parity-tested to 1e-12); learning in `fit`: the base model and the acquired reads, as `qlm fit` and `qlm acquire` run them. The fits of the attention step, value tables, the interaction block, the story read and the HMM left the engine on 26 December 2026 | implemented, parity-tested |
+| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest` | implemented |
 | `qlm-alu`, `qlm-store`, `qlm-step` | exact values (including `Value::Ref(NodeId)`), bounded memory, bounded steps and rules | implemented, parity-tested |
 | `qlm-program` | program graphs, exact execution (with traced calls, `exec::call_traced`), promotion to operations, content-addressed capability library and its JSON store form (`capability`, `capability::json`), execution modes, effects (`effect`), derivation templates (`template`) | implemented |
 | `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, behaviour rows, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
@@ -230,8 +230,7 @@ The protocol comes first; dashboards of any kind read the same files.
    accumulated and identity read-outs, and frozen graphs.
 3. **Native training.** Parallel counting with deterministic reductions, and reusable
    training artefacts.
-   - Done: lift counting, and the HMM's Baum-Welch (16 times faster than Python on one
-     iteration).
+   - Done: lift counting. (The HMM's Baum-Welch was done and has since left the engine.)
    - Not done: the decoders (WG-002/003, and BLOCK-001's signed decoder), and the n-gram
      and class models.
 4. **Standalone inference.** Load a saved model and generate without Python or the
@@ -380,81 +379,6 @@ layer (SciPy's L-BFGS calls it).
 - Matrix products use `matrixmultiply` (pure Rust), one call per 256-row chunk inside a group.
 - One row on aarch64 (a generation step) walks the weights in place (`row.rs`), because the library first copies the whole weight
   matrix. Same bits as the library, checked by a test over 156 sizes; the library version is locked.
-
-## Learning attention (`qlm_block::fit::attention`)
-
-The attention step of the research layer's alternating fit (`q-lm/v6/lcurve.py`: `attend`,
-`states`, `attn_grad`, `loss_grad`), native. The optimiser (SciPy's L-BFGS) stays in Python;
-the engine supplies the objective's expensive parts.
-
-- **Mechanism.** For output position t, the query word is `cur[t]` and the candidates are every
-  earlier word `j < t - 1`. s = EQ[q]ᵀ M EQ[k] + bb[band] + EQ[q] · qb[band]; α = softmax;
-  r = Σ α EMB[k]; the state is [EMB[q]; r]. The gradient from the readout's credit g (n x d):
-  ds = α (g · EMB[k] - Σ α g · EMB[k]), dM = Σ ds EQ[q] EQ[k]ᵀ, dbb[band] += ds,
-  dqb[band] += ds EQ[q]. p = [M (q1 x q1), bb (nb), qb (nb x q1)].
-- **One code path for sentences and story chunks.** Sequences are a flat token array with
-  offsets, plus an explicit query word per position. `queries(seqs, START, reset)` builds it:
-  START at a sequence's start and, with `reset = END`, after an END inside a chunk
-  (STORY-CONTEXT-001); for sentences the two agree. Band edges are a list (`(1, 3, 7)` -> 4
-  bands; `(1, 3, 7, 15, 31, 63)` -> 7), so bb and qb have one row per band.
-- **Bounded memory.** No per-pair array: each position's scores, softmax and read are
-  computed in a per-group buffer as long as the longest sequence; the gradient recomputes the
-  scores instead of storing α; dM needs one q1-vector per position (Σ ds EQ[k]), whose outer
-  product with EQ[q] is formed once per position. Working memory is O(n · d) for the outputs
-  plus O(groups · max length). EQ[q]ᵀ M and bb + EQ[q] · qb are tabulated once per evaluation
-  for the distinct query words; against computing them per position this measured the same
-  within noise (about 0.02 s per sentence evaluation and 0.13-0.15 s per story evaluation
-  either way, under load), so the table stays for the cheaper arithmetic.
-- **Deterministic.** Sequences are split into at most 64 contiguous groups balanced by work
-  (positions + pairs), independent of the thread count; groups sum in position order and
-  merge in group order. Bit-identical across runs and across 1, 4, 7 (Rust test) and 1, 4, 16
-  (Python, `RAYON_NUM_THREADS`) threads, including the fused `loss_grad`.
-- **Fused objective.** `AttnStep::loss_grad` = `states`, then `linear::nll_grad_input` (the
-  readout's credit), then `grad`; it returns the mean NLL and the mean gradient, as the
-  reference's `loss_grad`. The pieces are exposed separately.
-
-Python: `cur = qlm.attn_queries(tok, offsets, start, end=None)`;
-`A = qlm.AttentionStep(EMB, EQ, tok, offsets, cur, edges=(1, 3, 7), values=None)`;
-`A.states(p)` (n x 2d), `A.read(p)` (n x dv), `A.grad(p, g)` (g n x dv, summed over
-positions), `A.loss(p, W)`, `A.loss_grad(p, W)` (mean); properties `n`, `d`, `dv`,
-`has_values`, `q1`, `n_params`, `n_bands`, `edges`, `pairs`.
-
-**Values separate from keys** (`AttnStep::with_values`, Python `values=`). An optional value
-table VAL (rows x dv, the same token rows as EMB, finite) replaces EMB as the read's value:
-`read` = Σ α VAL[k] and `grad` credits pair j with a = g · VAL[k] (g n x dv). Addressing is
-unchanged. This is the cooperative attention credit through a frozen readout when the state
-holds several reads with the same weights, e.g. VAL = [EMB; s T P] for an embedding read and an
-attended static-role read (q-lm `v6/coop_attn.py`; parity `tools/attn_values_parity.py`).
-`states` stays [EMB[q]; Σ α EMB[k]]; `loss` and `loss_grad` (the embedding readout's objective)
-refuse a VAL that differs from EMB. Without a value table, or with VAL = EMB, every result is
-bit-identical to the default.
-
-**Parity and speed** (`bench/attn_parity.py`, `bench/attn_story.py`, results in
-`bench/results/attn-*.json`). The reference is lcurve.py's own function source, executed on
-representations built as lcurve.py builds them. 16 cores shared with running experiments
-(load average 13-26), so times are pessimistic and noisy; each RSS figure is from a process
-running only that path.
-
-| workload | positions | pairs | states max rel diff | gradient max rel diff | numpy attend + attn_grad | native states + grad | peak RSS numpy / native |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 1k cell (d 32, 1,000 sentences) | 14,124 | 95,366 | 2.8e-16 | 2.2e-15 | 0.078 s | 0.003 s | 0.66 / 0.56 GB |
-| 100k (d 64, 15,000 sentences, BC-100k round 3) | 199,474 | 1,281,175 | 2.7e-16 | 1.3e-14 | 2.4 s | 0.017-0.032 s | 3.89 / 1.38 GB |
-
-The 1k cell used the 10k d-32 BC round-3 relevance and readout (`runs/lcurve/check-10k-d32`,
-the same shapes), as no 1k parameters were saved. At 100k the mean NLL is
-2.962393581152721 native against 2.9623935811527224 on the reference path (the value in
-`docs/tables/attngrad-bench-100k.json`), and the whole `loss_grad` agrees to 1.3e-14. The
-whole `loss_grad` is now dominated by the vocabulary part (`nll_grad_input`, the same code in
-both paths), so its end-to-end time moved only by the attention's 2.4 s (measured 7.5 -> 7.1 s
-and 10.3 -> 4.9 s in two runs under different load); the native peak RSS at 100k is mostly the
-vocabulary pass.
-
-**Story level** (synthetic, V = 30,000, d = 64, 1,000 chunks of 200 tokens with END -> START
-resets, 200,000 positions, 19,701,000 pairs): native states 0.07 s and gradient 0.12 s per
-evaluation (about 9 ns per pair, 16 threads under load), peak RSS 0.67 GB of which 0.2 GB is
-the data and 0.3 GB the n x 2d states and n x d credit; with 7 bands, 0.10 + 0.10 s and 0.67 GB.
-The numpy reference needs about 1.5 KB per pair (1.84 GB at 0.99M pairs, 6.16 GB at 3.94M
-pairs, 1.2-2.0 µs per pair), so about 30 GB at this size; it was not run there.
 
 ## Block benchmarks
 
@@ -617,47 +541,6 @@ representations). Those are research arms, in Python first.
 static input embeddings. Contextual representations, a node's computed state read by a later
 operation, would make the session hold per-node vectors, as a transformer's KV cache does. The
 session's cache and invalidation design (above) is where that cost would be accounted for.
-
-## Value learning by graph walk (`qlm_block::fit::values`)
-
-This is the infrastructure for QLM-REPRESENTATION-001. The learning policies (which rows, in what
-order, with what anchoring) stay in the research layer. This module provides exact, tested
-primitives.
-
-**F1 only.** With routes and the readout frozen, position t's logits are affine in the value
-table: z_t = b_t + (A V)_t W_R. So F(V) = Σ_t CE_t + λ‖V − V0‖² is jointly convex. F3's memory
-makes F non-convex, so `ReadGraph::build` refuses it.
-
-**The read graph.** A is stored forward (position to tokens, CSR) and in reverse (token to its
-consumers, CSC). Updating one row touches only its consumers.
-
-**Optimisers.** Each has a different role, and all report `Work` (positions, d×V products,
-V-length updates, d²×V Hessian contributions):
-
-| optimiser | role | cost per evaluation |
-|---|---|---|
-| `objective` | exact F and gradient (the joint reference) | O(N d V) |
-| `joint_lbfgs` | whole-table L-BFGS (the global reference) | O(N d V) |
-| `row_apply` with `Method::Newton` | one row by damped Newton (the local correctness reference) | O(C d V); Hessian O(C d² V) only at accepted points |
-| `row_apply` with `Method::Lbfgs` | one row by L-BFGS (the practical graph-walk step) | O(C d V), no Hessian |
-
-**Line searches** use Armijo backtracking with *strict* decrease. A step that finds no decrease
-within 40 halvings is rejected and the row keeps its best point (`Status::Stalled`). Near an
-optimum, that is how the floating-point floor shows: decreases below F's precision can't be
-verified, so a stall comes with a small `grad_norm`.
-
-**Consumer caching.** Consumer logits are cached for rows with at most `max_cached` consumers.
-Above that, they are recomputed in chunks. Every evaluation aggregates over all chunks, so chunking
-changes memory and work, never the iterate.
-
-**Qualified on synthetic fixtures:**
-- F equals the model's own loss with the value table swapped in;
-- the gradient matches finite differences;
-- row Newton sweeps, row L-BFGS sweeps and joint L-BFGS all reach an independent full-Hessian
-  Newton optimum (F within 1e-9 relative, V within 1e-5);
-- chunked and cached updates are identical;
-- Hessians are formed only at accepted points, and never by L-BFGS;
-- a search without decrease never moves the row.
 
 ## Attention configuration (`attention.rs`)
 

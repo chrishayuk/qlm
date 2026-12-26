@@ -164,8 +164,7 @@ The `qlm` command is a prebuilt binary on the [releases page](https://github.com
   read-outs. This is **not** the typed working graph of
   [`docs/architecture/state.md`](docs/architecture/state.md) (entities, quantities, results, regions, effects),
   which the composed session and the computation reads use.
-- **Statistical learning:** lift counting, and an HMM of contextual roles (forward pass,
-  parallel Baum-Welch).
+- **Statistical learning:** lift counting, and the forward pass of an HMM of contextual roles.
 - **The embedding-native block (FBLOCK):** embeddings, bilinear addressing with distance
   bands and optional query-dependent band offsets, a configurable attention (candidates,
   selection, weighting: damped, unit-sum, softmax or uniform), read routes (the fitted
@@ -228,7 +227,7 @@ share the formats, observability and interfaces: the **language model** and **co
               dense transforms; effects/: entity state         │              rule form and exact executor, traced calls,
               model_library, capability_address/: checkpoint   │              templates, the capability JSON store form
               capabilities and their counted addressing        │ qlm-step     atomic, budgeted, traced instructions; replay
-              fit/: attention credit, value tables, Baum-Welch │ qlm-store    registers and addressable memory, atomic writes
+              fit/: the base model and the acquired reads      │ qlm-store    registers and addressable memory, atomic writes
  qlm-wgraph   working graph: typed nodes, regions, sparse and  │ qlm-alu      exact values and operations, explicit errors
               dense features, addressing, writes, lifts;       │
               signed log-linear decoder                        │
@@ -417,7 +416,7 @@ crates/qlm-block    the embedding-native block: one module per stage (readout/ w
                     trace, replay, explain, the HMM of contextual roles; story/ and compose/ (sessions
                     over one working graph per document); token_graph/; cycle/, invoke/, effects/;
                     model_library.rs, capability_address/, sections/ (checkpoint sections); fit/
-                    (learning over a frozen model: attention, value tables, Baum-Welch) (+ bench_data, benches)
+                    (the fits `qlm fit` and `qlm acquire` run) (+ bench_data, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per bound area: import qlm
 crates/qlm-api      shared checkpoint execution and document inspection
@@ -503,7 +502,6 @@ g = prog.graph()                                                      # one stor
 g.add(tok); dist, rest = g.dist()
 
 hmm = qlm.Hmm(pi, A, E)                      # contextual roles (numpy arrays)
-lls = hmm.baum_welch(sentences, iters=10)    # parallel, deterministic
 post, probs = hmm.forward(token_ids)         # role posteriors (T x K), token probabilities
 
 # the embedding-native block, from a checkpoint written by q-lm/v6/fblock_ckpt.py
@@ -521,7 +519,6 @@ g = blk.role_features(seq)                         # (u P - mu) * scl, the state
 s = blk.session()                                  # incremental: equals run() bit for bit
 lp = s.push(tok); z, route = s.next_logits(); s.role_state(); s.sample(u01)
 Z = qlm.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
-alpha, starts = step.weights(p)                    # AttentionStep: per-pair attention weights
 qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
 
 # stories: the block per sentence, story memory across sentences (qlm-block::story)

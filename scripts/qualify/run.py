@@ -95,7 +95,6 @@ NEEDS = {
     "test_exact_memory.py": [(A, "data/ts/train.txt"), (A, "docs/tables/explore/candidates/kn5ll-w0.3.json"),
                              (A, "docs/tables/explore/port-fixtures-2026-12-07.json")],
     "test_hmm_parity.py": [(R, "data/ts/train.txt"), (R, "v5")],
-    "test_interaction.py": [CK_FR, (R, "runs/explore/blk001-INT.npy"), (R, "runs/explore/blk001-norm.npz")],
     "test_native_state.py": [CK_FR, (R, "data/ts/dev.txt"), (R, "v5")],
     "test_parity.py": [(R, "data/ts/train.txt"), (R, "v2"), (R, "v4")],
     "test_sections.py": [(A, "data/ts/dev.txt.story"), (A, "docs/tables/explore/candidates/ov-st-mix4em.json")],
@@ -103,7 +102,6 @@ NEEDS = {
                            (A, "runs/explore/arch035-stats.pkl"), (A, "runs/explore/arch038-stats-em.pkl")],
     "test_spell.py": [(A, "data/ts/train.txt"), (A, "data/ts/dev.txt.story"), (A, "docs/tables/explore/candidates/ov-engine.json")],
     "test_story.py": [CK_FR, (R, "v6/ckpt.py")],
-    "test_story_read.py": [CK_FR],
     # self-contained (the published checkpoints from the local cache, offline)
     "test_composed_load.py": [], "test_graph_state.py": [], "test_invoke.py": [], "test_package_layout.py": [], "test_array_layout.py": [], "test_session_ids.py": [],
     "test_text_layer.py": [(A, "v6/engine_candidate.py"), (A, "v6/openvocab.py")],
