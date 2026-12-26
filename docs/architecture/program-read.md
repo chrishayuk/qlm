@@ -88,3 +88,12 @@ model for the giver or the recipient, by time and key.
 - The engine admits at most 512 Tokens and 131,072 steps.
 - No search produces this form. [NATIVE-016's bound](https://github.com/chrishayuk/larql/tree/main/research/computational-structure/native-016)
   shows the copy learner cannot express these decisions.
+
+### Symbol lookup and memory
+
+Binding checks the immutable declaration and derives a row-to-symbol table from the ordered
+vocabulary rows. A zero entry leaves assignment to first occurrence. The two directions each
+charge one held value per pair of u32 entries, rounding each allocation up separately.
+Only the ordered rows affect content identity. Prediction checks the input width and uses a
+direct lookup per distinct form. The numeric trace stays in executor form until evidence
+is requested. Formatting evidence consumes those records in order.

@@ -107,6 +107,8 @@ pub(crate) struct Bound {
     pub(crate) rows: Arc<Rows>,
     /// The row of each declared symbol.
     symbols: Vec<u32>,
+    /// One-based symbol by vocabulary row. Zero means encounter order determines the symbol.
+    by_row: Box<[u32]>,
 }
 
 /// Made by [`Program::new`] or read from a section, and not editable: a changed symbol would keep the row it was bound to.
@@ -138,7 +140,7 @@ struct Decision {
     /// The places demanded, in the order demanded.
     reads: Vec<usize>,
     steps: u64,
-    trace: Vec<String>,
+    trace: Vec<qlm_step::StepRecord>,
 }
 
 /// What a caller declares of a program read: everything a [`Program`] saves but its version.
@@ -191,9 +193,8 @@ impl Program {
     }
 
     fn check_policy(&self) -> Result<(), ReadError> {
-        let distinct = |(i, s): (usize, &String)| {
-            !s.is_empty() && s != RESIDUAL && !self.symbols[..i].contains(s)
-        };
+        let mut seen = std::collections::BTreeSet::new();
+
         if self.version != VERSION
             || ![crate::TextLayer::DOCUMENT_1, crate::spell::SENTENCES_1].contains(&&*self.text)
             || self.width < 3
@@ -201,7 +202,11 @@ impl Program {
             || !(1..=MAX_TOKENS).contains(&self.max_tokens)
             || !(self.weight > 0.5 && self.weight < 1.0)
             || !self.limits.within(&MAX_LIMITS)
-            || !self.symbols.iter().enumerate().all(distinct)
+            || !self
+                .symbols
+                .iter()
+                .map(String::as_str)
+                .all(|s| !s.is_empty() && s != RESIDUAL && seen.insert(s))
             || self.id().is_none()
         {
             return Err("invalid program policy or limits".into());
@@ -251,12 +256,23 @@ impl Program {
     ) -> Result<(), ReadError> {
         self.operation(library)?;
         let library = library.ok_or("no capability library")?.clone();
-        let symbols = (self.symbols.iter())
-            .map(|s| rows.of_word(s).ok_or("a symbol outside the vocabulary"))
-            .collect::<Result<_, _>>()?;
+        self.check_policy()?;
+        rows.checked(self.width).ok_or("missing row index")?;
+        let mut by_row = vec![0; self.width].into_boxed_slice();
+        let mut symbols = Vec::with_capacity(self.symbols.len());
+        for s in &self.symbols {
+            let row = rows.of_word(s).ok_or("a symbol outside the vocabulary")?;
+            let slot = by_row.get_mut(row as usize).ok_or("invalid symbol row")?;
+            if *slot != 0 {
+                return Err("duplicate symbol row".into());
+            }
+            symbols.push(row);
+            *slot = symbols.len() as u32;
+        }
         self.bound = Some(Arc::new(Bound {
             library,
             rows,
+            by_row,
             symbols,
         }));
         Ok(())
@@ -284,7 +300,8 @@ impl Program {
             let symbol = o.form.filter(|_| !o.boundary).map(|form| {
                 *symbol_of.entry(form).or_insert_with(|| {
                     let row = rows.row(g, form);
-                    let declared = row.and_then(|r| bound.symbols.iter().position(|&s| s == r));
+                    let declared =
+                        row.and_then(|r| (bound.by_row[r as usize] as usize).checked_sub(1));
                     1 + declared.unwrap_or_else(|| {
                         met.push(form);
                         bound.symbols.len() + met.len() - 1
@@ -370,12 +387,15 @@ impl Program {
             order,
             reads,
             steps: work.used,
-            trace: done.trace.iter().map(ToString::to_string).collect(),
+            trace: done.trace,
         })
     }
 
     fn mix(&self, word: u32, base: &[f64]) -> Result<Vec<f64>, ReadError> {
-        self.check(base.len())?;
+        // Binding already validated the immutable policy. Only the caller's row can change.
+        if base.len() != self.width {
+            return Err("program read width".into());
+        }
         let decided = std::iter::once((word, 1.0));
         let proposal = crate::copy_read::compute::copy_proposal(self.weight, decided)
             .map_err(ReadError::Selection)?;
@@ -419,7 +439,7 @@ impl Program {
         let row = self.mix(d.word, base)?;
         let terms = json!({"form": FORM, "capability": self.capability, "outcome": d.outcome,
             "symbol": d.symbol, "word": d.word, "occurrences": d.order, "reads": d.reads,
-            "steps": d.steps, "trace": d.trace});
+            "steps": d.steps, "trace": Value::Array(d.trace.into_iter().map(|step| Value::String(step.to_string())).collect())});
         Ok((row, terms))
     }
 
@@ -428,7 +448,13 @@ impl Program {
     fn held(&self) -> u64 {
         let op = self.bound().map(|(_, op)| op).ok();
         let trace = self.limits.trace_bits.div_ceil(64);
-        op.map_or(0, |op| (op.data + op.constants.len()) as u64 + trace)
+        // The two packed u32 arrays have separate allocations. Round each to whole values.
+        let index = self.bound.as_ref().map_or(0, |b| {
+            b.by_row.len().div_ceil(2) + b.symbols.capacity().div_ceil(2)
+        });
+        op.map_or(0, |op| {
+            (op.data + op.constants.len() + index) as u64 + trace
+        })
     }
 }
 

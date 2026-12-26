@@ -368,3 +368,49 @@ fn the_whole_trace_a_policy_allows_is_charged_as_held_memory() {
     };
     assert_eq!(held(64_001) - held(64), 1_000);
 }
+
+#[test]
+fn declared_rows_are_indexed_once_in_policy_order_and_charged() {
+    let op = operation(FOLLOWER, STEPS);
+    let doc = document(&[0, 1, 2, 0]);
+    let g = doc.graph();
+    let mut empty = None;
+    for count in 0..=5 {
+        let read = bound(&op, |p| {
+            p.symbols = ["2", "0", "4", "3", "1"][..count]
+                .iter()
+                .map(|s| s.to_string())
+                .collect()
+        })
+        .unwrap();
+        let b = read.bound.as_ref().unwrap();
+        for (row, symbol) in b.by_row.iter().enumerate() {
+            let expected = b
+                .symbols
+                .iter()
+                .position(|r| *r as usize == row)
+                .map_or(0, |i| i + 1);
+            assert_eq!(*symbol as usize, expected);
+        }
+        assert_eq!(word(&read, &g), Ok(1));
+        let held = read.physical(&g).held;
+        assert_eq!(held - *empty.get_or_insert(held), count.div_ceil(2) as u64);
+        assert!(read.predict(&g, &base()[1..]).is_err());
+    }
+}
+
+#[test]
+fn both_symbol_allocations_round_up_independently() {
+    let op = operation(FOLLOWER, STEPS);
+    let (id, library) = library(&op);
+    let mut config = policy(id);
+    config.width = 5;
+    let mut read = Program::new(config).unwrap();
+    let rows = crate::lexical::closed_rows((0..4).map(|x| x.to_string()).collect());
+    read.bind(rows, Some(&library)).unwrap();
+    let frame = (op.data + op.constants.len()) as u64;
+    assert_eq!(
+        read.held(),
+        frame + MAX_LIMITS.trace_bits.div_ceil(64) + 3 + 1
+    );
+}
