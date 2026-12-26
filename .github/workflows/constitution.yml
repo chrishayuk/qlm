@@ -40,7 +40,7 @@ jobs:
           missing = {
               "What did we unify?", "What did we remove?", "Which principle does this advance?",
               "Where is semantic identity preserved?", "Relationship-only intervention",
-              "Missing, ambiguous or exhausted", "Behaviour against B2Y",
+              "Missing, ambiguous or exhausted", "Behaviour against the base",
           }
           current = None
           for line in body.splitlines():
