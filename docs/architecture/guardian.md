@@ -210,7 +210,7 @@ A passing component test alone cannot qualify an end-to-end workflow.
 6. **Missing, ambiguous or exhausted.** What stays unresolved, how can work resume and
    which dependencies must survive? Give the bounds, retirement reasons and atomic refusal
    when no candidate can safely retire.
-7. **Behaviour against B2Y.** Separate the equivalent refactor from intentional semantic
+7. **Behaviour against the base.** Separate the equivalent refactor from intentional semantic
    changes. Give the relevant parity, quality and cost evidence.
 
 For each temporary exception, record the affected rule, reason, scope, owner, tracking link
@@ -375,9 +375,10 @@ separately on the production path.
 
 ## B2Y and DEL4
 
-Pin the historical B2Y package, revision, checkpoint, evaluation settings and results.
-Run the comparator separately. Classify each claim before evaluating it. Exact parity with
-B2Y applies only to explicit claims of mathematical equivalence.
+B2Y is a benchmark, not a parity target. Its source is the tag `archive/model/del3-b2y`
+(`fcfcf2c`); its checkpoint, binary, evaluation settings and results are stored outside the
+engine. Run the comparator from that archive. `main` need not load its checkpoint format.
+Classify each claim before evaluating it. Exact parity applies against the PR base revision.
 
 | Change | Evidence required |
 |---|---|
@@ -391,7 +392,7 @@ unaffected positions and sessions without the trigger. An irrelevant-edge interv
 does not cover these controls. Investigate collateral changes before acceptance.
 
 DEL4 may refit affected parameters, change checkpoint formats and delete obsolete paths.
-Refuse incompatible inputs explicitly. Keep historical execution in the historical package.
+Refuse incompatible inputs explicitly. Historical execution lives at the archive tags, not on `main`.
 
 For each semantic replacement identify the new information, the directed relationship that
 controls the read, the deleted mechanism and the predicted effect. Hold words and parameters

@@ -35,10 +35,13 @@ a prediction made elsewhere cannot meet that goal.
    No reduction may destroy distinctions required by a subsequent computation.
 9. **Consolidate and delete.** Name the mechanism being replaced and the condition for removal.
    Record every temporary exception, its owner and its exit test.
-10. **DEL4 learns from its own graph.** Freeze B2Y in its historical package and revision.
-    Require exact parity for declared equivalence and all unaffected behaviour against
-    the PR base revision. Verify deterministic replay exactly. Never add paths to reproduce B2Y.
-    Measure semantic changes with causal controls, held-out quality, generalisation and cost.
+10. **DEL4 learns from its own graph.** A model becomes historical only once its engine revision
+    has a verified archive tag (`archive/model/*`) and its artifacts are stored outside the engine.
+    `main` need not load or reproduce a historical model. `main` must load every other model,
+    which today means every format 3 checkpoint, DEL4 native 1 (`d551bac5`) included. Require exact parity for declared equivalence and all unaffected
+    behaviour against the PR base revision. Verify deterministic replay exactly. Never add or
+    keep a path to reproduce a historical model. Measure semantic changes with causal controls,
+    held-out quality, generalisation and cost. B2Y remains the benchmark to beat, run from its archive.
 
 DEL4 acceptance includes packed alternatives, structural sharing, non-destructive updates,
 deferred commitment, incremental reweighting, marginal prediction, independent retention

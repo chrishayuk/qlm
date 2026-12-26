@@ -35,9 +35,10 @@ Which dependencies were checked once? Which repeated witnesses still contribute?
 <!-- Apply docs/architecture/guardian.md#evidence-integrity. Which typed outcome reaches the next
 consumer? What justifies commitment? For a reproduced defect, link the regression and its control. -->
 
-## Behaviour against B2Y
+## Behaviour against the base
 <!-- Declare the affected scope. Give exact parity evidence against the PR base for equivalent
 and unaffected behaviour, including deterministic replay. For semantic changes name the new
 information, controlling edge, deletion and expected direction. Report relevant and irrelevant
 interventions at fixed words and weights. Separate supplied fixtures from learned behaviour.
-Give held-out quality, generalisation, cost and regressions against frozen B2Y or list gaps. -->
+Give held-out quality, generalisation, cost and regressions, or list gaps. A comparison with
+B2Y is a benchmark run from its archive tag, never a parity requirement. -->

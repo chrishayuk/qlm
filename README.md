@@ -271,7 +271,7 @@ module with its own type, and the model is their composition:
 | inspection | `explain.rs` | `Explanation`, `Candidate` | one prediction, stage by stage, from the engine's own functions |
 | graph tokens | `token_graph/` | `TokenGraph`, `BlockAttention` | Token and Sentence nodes with their rows; the block's attention as an `Address` over them |
 | cycle | `cycle/` | `run_cycle`, `Transform`, `GoalTest` | address → transform → write → re-address over invoke, effect and dense transforms, with beams, budgets and regions |
-| effects | `effects/` | `current_state`, `apply_versions` | versioned entity state and Event nodes |
+| effects | `effects/` | `current_state`, `apply_versions_counted` | versioned entity state and Event nodes |
 | capabilities | `model_library.rs`, `invoke/`, `capability_address/` | `ModelLibrary`, `Invocable`, `CapabilityAddress` | capabilities from the checkpoint, invoked on graph operands, addressed by a counted table |
 
 Attention routing and memory lookup share one selection rule (`address::top_k`).

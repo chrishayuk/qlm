@@ -297,11 +297,6 @@ pub fn reject_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), 
     g.set_attr(n, t.rejected, Value::Bool(true))
 }
 
-/// Whether Result `n` is an expired offer.
-pub fn result_expired(g: &Graph, n: NodeId, t: &QuantityTypes) -> bool {
-    g.attr(n, t.expired) == Some(&Value::Bool(true))
-}
-
 /// The status of Result `n`: (committed, rejected). Neither: a candidate.
 pub fn result_status(g: &Graph, n: NodeId, t: &QuantityTypes) -> (bool, bool) {
     let is = |a| g.attr(n, a) == Some(&Value::Bool(true));
