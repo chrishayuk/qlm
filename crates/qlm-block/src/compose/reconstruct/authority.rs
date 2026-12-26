@@ -60,7 +60,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 22] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 54] = [
+pub const DERIVED_TYPES: [&str; 55] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -122,6 +122,7 @@ pub const DERIVED_TYPES: [&str; 54] = [
     crate::slots::deferred::TICK,
     crate::slots::deferred::CHECK,
     crate::slots::deferred::WITHDRAWN,
+    crate::slots::deferred::ITSELF,
     crate::slots::deferred::DONE,
     // the capability library's source (crate::model_library), written at construction from the model graph
     crate::model_library::NODE_SOURCE,

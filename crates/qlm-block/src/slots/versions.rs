@@ -811,9 +811,6 @@ pub fn commit_binding(
     let view = SlotView::of(g);
     view.endpoint(source)?;
     view.endpoint(target)?;
-    if source == target {
-        return Err(SlotWriteError::SelfBinding);
-    }
     let writes = view.plan_binding(
         Place::Node(source),
         Some(source),
@@ -891,6 +888,7 @@ impl SlotView<'_> {
     /// The writes of a new version of `from`'s slot `class` holding `to` at `at.revision`: room made under
     /// `retain` (refused before anything is written), the version node, its holder, value, predecessor and
     /// attributes, and the slot edge moved to it. `existing`: `from`'s node when it is on the graph already.
+    /// Every binding is planned here, so this is where one of an Entity to itself is refused.
     pub(crate) fn plan_binding(
         &self,
         from: Place,
@@ -900,6 +898,9 @@ impl SlotView<'_> {
         retain: Retain<'_>,
         at: BindingWrite,
     ) -> Result<Vec<GraphWrite>, SlotWriteError> {
+        if from == to {
+            return Err(SlotWriteError::SelfBinding);
+        }
         let revision = at.revision;
         let chain = match existing {
             Some(source) => self.chain(source, class)?,

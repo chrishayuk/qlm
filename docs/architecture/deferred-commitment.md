@@ -361,7 +361,8 @@ accounting and log.
 Inspect each Event through `slots::deferred::binding`. The `checks` list
 records triggering revisions. The `effects` and `withdrawals` lists name
 the versions written, in order within each list. The latest effect can
-itself be historical. Check eligibility before use. For this transition
+itself be historical. The `self_bindings` list names the Entity each time both
+mentions meant the same one, which binds nothing. Check eligibility before use. For this transition
 each readiness check and each version write costs one application and one
 work unit. Admission uses the session's physical allowances and the graph's
 node, edge and retention bounds. Failed edits do not commit work or advance

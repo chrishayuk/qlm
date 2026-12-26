@@ -502,6 +502,7 @@ impl<'a> SlotView<'a> {
         // settle to the final value in this span. Never equate two holder
         // mentions by label. Each has independent reverse dependencies.
         let mut final_use = BTreeMap::new();
+        let mut before = BTreeMap::new();
         for (i, &(holder, class, _)) in writes.iter().enumerate() {
             final_use.insert((holder, class), i);
         }
@@ -509,7 +510,14 @@ impl<'a> SlotView<'a> {
             // Entities in allocation order, even for non-final values: each mention's referent from its identity set
             let holder = referents.of(&mut list, key, mention(key_at), &observed_prov)?;
             let target = referents.of(&mut list, value, mention(value_at), &observed_prov)?;
-            if final_use[&((key, key_at), class)] != i {
+            let said = ((key, key_at), class);
+            if final_use[&said] != i {
+                // Superseded in this span, unless what follows turns out to bind nothing.
+                if let (Referred::One(h), Referred::One(t)) = (holder, target) {
+                    if h != t {
+                        before.insert(said, (i, h, t, mention(value_at)));
+                    }
+                }
                 continue;
             }
             let (holder, target) = match (holder, target) {
@@ -551,12 +559,32 @@ impl<'a> SlotView<'a> {
                     continue;
                 }
             };
+            // An Entity never holds itself (LI-15). Keep what was said, so an edit of either mention
+            // can still bind it, and leave the slot to what the span said before it.
+            if holder == target {
+                let (Some(h), Some(v), Some(at)) =
+                    (mention(key_at), mention(value_at), observed_at.clone())
+                else {
+                    return Err(SlotWriteError::Unscoped { word: value });
+                };
+                let request = deferred::request(&mut list, h, v, at, class, t);
+                list.push(deferred::refused_self(request, holder));
+                let Some((i, holder, target, v)) = before.remove(&said) else {
+                    continue;
+                };
+                // Only the subject's mention can be given two values of one class, and another holder that
+                // means the subject's Entity is given the subject, so nothing competes here today.
+                let at = last.entry((holder.clone(), class)).or_insert(i);
+                *at = i.max(*at);
+                resolved.push((i, holder, class, target, mention(key_at), v));
+                continue;
+            }
             // A word is not a holder. Keep every unresolved occurrence
             // above and settle only the final write per actual entity.
-            last.insert((holder.clone(), class), resolved.len());
-            resolved.push((holder, class, target, mention(key_at), mention(value_at)));
+            last.insert((holder.clone(), class), i);
+            resolved.push((i, holder, class, target, mention(key_at), mention(value_at)));
         }
-        for (i, (holder, class, target, h, v)) in resolved.into_iter().enumerate() {
+        for (i, holder, class, target, h, v) in resolved {
             // The last observation wins the slot, but every directed
             // occurrence must remain independently addressable. A later
             // repoint can separate two holders that share an Entity now.
