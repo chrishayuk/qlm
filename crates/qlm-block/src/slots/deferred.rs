@@ -287,8 +287,11 @@ fn affected(
             // A newer version ends the assertion at this holder. A
             // correction of the original holder can still establish
             // the same observation elsewhere, at its original tick.
-            let redirect = obsolete == Some(versions::NotCurrentCause::Superseded)
-                && b.holder == mention
+            // A retired version cannot: settlement refuses that edit.
+            let redirect = matches!(
+                obsolete,
+                Some(versions::NotCurrentCause::Superseded | versions::NotCurrentCause::Retired)
+            ) && b.holder == mention
                 && destination.is_some()
                 && destination != previous;
             // Only written events have a version walk to share. The
@@ -437,9 +440,16 @@ fn resume_edit(
         if b.checks.contains(&rev) {
             continue;
         }
+        let mut retired = false;
         let redirected = match inactive(g, &b, |scratch| scan.pay(false, scratch))? {
             None => false,
-            Some(versions::NotCurrentCause::Superseded) if b.holder == mention => true,
+            Some(cause) if b.holder == mention => {
+                retired = cause == versions::NotCurrentCause::Retired;
+                if !retired && cause != versions::NotCurrentCause::Superseded {
+                    continue;
+                }
+                true
+            }
             Some(_) => continue,
         };
         let from = Place::Node(n);
@@ -499,6 +509,11 @@ fn resume_edit(
             // became superseded after the pre-edit incident scan.
             continue;
         }
+        if retired {
+            // The budget removed what this observation said. Refuse the whole
+            // edit: the word must not move away from a binding left behind.
+            return Err(Error::Retired { revision: b.tick });
+        }
         if b.target != b.holder && verified.is_none_or(|p| p.owner() != b.target) {
             scan.pay(true, 0)?;
         }
@@ -535,6 +550,7 @@ fn resume_edit(
                     max,
                     pins: &Pins::default(),
                     restate,
+                    again: true,
                 },
                 at(new),
             )?);

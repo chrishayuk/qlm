@@ -29,8 +29,9 @@
 //! Every write is a write list applied by [`crate::cycle::apply_writes`] (all or nothing).
 
 use super::{
-    relation as slot_relation_name, retention::RetirementReason, SlotView, SlotWriteError,
-    Visibility,
+    relation as slot_relation_name,
+    retention::{Again, RetirementReason},
+    SlotView, SlotWriteError, Visibility,
 };
 use crate::cycle::{apply_writes, GraphWrite, Place};
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
@@ -88,13 +89,15 @@ pub(crate) struct Version {
 pub(crate) enum Retain<'p> {
     /// An explicit binding: at most `max` live versions, refused at the bound; revisions must increase.
     Hard(usize),
-    /// The span policy: at most `max` live versions; at the bound the oldest version no dependency pins is
-    /// retired for the budget. Revisions must increase. Equality requires the actual head to be among
-    /// the versions this operation can restate.
+    /// The span policy: at most `max` live versions; at the bound a version no dependency pins is retired for
+    /// the budget: the oldest restated one, else the oldest ([`SlotView::victim`]). Revisions must increase.
+    /// Equality requires the actual head to be among the versions this operation can restate.
     Span {
         max: usize,
         pins: &'p super::Pins,
         restate: &'p [NodeId],
+        /// The restated head is the writing request's own last effect, which this write replaces.
+        again: bool,
     },
 }
 
@@ -905,12 +908,18 @@ impl SlotView<'_> {
         let live = chain.iter().filter(|v| v.target.is_some()).count();
         let current = chain.first().map(|v| v.node);
         let newest = chain.first().map(|v| v.revision);
-        let (max, pins, restate) = match retain {
-            Retain::Hard(max) => (max, None, false),
-            Retain::Span { max, pins, restate } => (
+        let (max, pins, restate, again) = match retain {
+            Retain::Hard(max) => (max, None, false, false),
+            Retain::Span {
+                max,
+                pins,
+                restate,
+                again,
+            } => (
                 max,
                 Some(pins),
                 current.is_some_and(|v| restate.contains(&v)),
+                again,
             ),
         };
         let follows = |r: u64| if restate { revision >= r } else { revision > r };
@@ -925,7 +934,12 @@ impl SlotView<'_> {
             let (Some(source), Some(pins)) = (existing, pins) else {
                 return Err(SlotWriteError::Bound { limit: max });
             };
-            let victim = self.victim(source, class, &chain, max, pins)?;
+            let again = again && restate && newest == Some(revision);
+            let again = again.then(|| match &to {
+                Place::Node(t) if chain[0].target == Some(*t) => Again::Unchanged,
+                _ => Again::Corrected,
+            });
+            let victim = self.victim(source, class, &chain, max, pins, again)?;
             writes.push(GraphWrite::RetireSlot(SlotRetirement {
                 version: Place::Node(victim),
                 reason: RetirementReason::VersionBudget,

@@ -582,6 +582,7 @@ impl<'a> SlotView<'a> {
                         max: max as usize,
                         pins,
                         restate: &[],
+                        again: false,
                     },
                     versions::BindingWrite {
                         revision: t,
