@@ -448,7 +448,7 @@ python -c "import qlm; print(qlm.__version__)"
 ```
 
 **Building from source with Knotrail.** Cargo fetches the exact
-[Knotrail 0.5.4 commit](https://github.com/chrishayuk/knotrail/commit/2d8263b4b8c915c53081388d2020e82d054f71f1)
+[Knotrail 0.6.0 commit](https://github.com/chrishayuk/knotrail/commit/32e9cc0c66f5e178f0288dcacf815edda4108015)
 pinned in the [workspace manifest](Cargo.toml) and [Cargo.lock](Cargo.lock).
 For an offline build, run `cargo fetch --locked` from the checkout while
 connected, then `cargo test --locked --offline -p qlm-wgraph -p qlm-block`. Optional

@@ -6,7 +6,7 @@ The shared expansion order is start, first hop, then its second hops. Preserve t
 
 Ordinary rows use one boxed slice. Compact spare capacity before expanding an inner row. Prepared rows retain a shared slice per visited source for this visit. Neither representation owns the underlying edges. The graph borrow bounds the lifetime of both. The change removes the ordinary reference-counted conversion. Scoring, selection, mutation and budgets stay with their existing owners.
 
-The consumers are the occurrence reader and prepared slot reads. See [Walk](../../crates/qlm-wgraph/src/policies.rs) and [regression controls](../../crates/qlm-wgraph/tests/policies.rs). No change to acquisition, rejection policy, the model format or CLI. DB-75 remains open for physical work and scratch accounting. No lost-identity or debt entry is closed by this extraction. Both readers use [Knotrail’s visitor](https://github.com/chrishayuk/knotrail/blob/2d8263b4b8c915c53081388d2020e82d054f71f1/src/lib.rs) for expansion. See [ownership and exit tests](knotrail.md).
+The consumers are the occurrence reader and prepared slot reads. See [Walk](../../crates/qlm-wgraph/src/policies.rs) and [regression controls](../../crates/qlm-wgraph/tests/policies.rs). No change to acquisition, rejection policy, the model format or CLI. DB-75 remains open for physical work and scratch accounting. No lost-identity or debt entry is closed by this extraction. Both readers use [Knotrail’s visitor](https://github.com/chrishayuk/knotrail/blob/32e9cc0c66f5e178f0288dcacf815edda4108015/src/lib.rs) for expansion. See [ownership and exit tests](knotrail.md).
 
 For a second hop, evaluate `(factor * first) * second` in that order.
 Regrouping can change floating-point results. The observer must be able to

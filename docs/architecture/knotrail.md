@@ -50,7 +50,7 @@ Engine owns each QLM exception below. These are migration questions for existing
 | Existing implementation | Responsibility that stays in QLM | Evidence needed before removing the local structural mechanism |
 |---|---|---|
 | [Walk](../../crates/qlm-wgraph/src/policies.rs), B3.3 and shared readers | Score and admit evidence, select paths, enforce limits and pool outputs | One ordered expansion for ordinary and prepared rows. Prove repeated uses, through edges, excluded intermediates, cancellation order, arithmetic and retry. Remove the private loop. |
-| [Incoming index](https://github.com/chrishayuk/knotrail/blob/2d8263b4b8c915c53081388d2020e82d054f71f1/src/incident.rs), [sequence](../../crates/qlm-wgraph/src/sequence.rs), B5.5–6 | Define sentence scope, order, roles and origin eligibility | Compare both directions to a cold walk after substitution, removal, reorder, undo and storage permutation. A changed order must reach every semantic consumer. |
+| [Incoming index](https://github.com/chrishayuk/knotrail/blob/32e9cc0c66f5e178f0288dcacf815edda4108015/src/incident.rs), [sequence](../../crates/qlm-wgraph/src/sequence.rs), B5.5–6 | Define sentence scope, order, roles and origin eligibility | Compare both directions to a cold walk after substitution, removal, reorder, undo and storage permutation. A changed order must reach every semantic consumer. |
 | [Occurrence relation](../../crates/qlm-wgraph/src/occurrence.rs), [reuse](../../crates/qlm-block/src/occurrence/reuse.rs), B3.1–5 and B5.10 | Define form matching, lexical and structural depths, source competition and output eligibility | A shared occurrence index retains each directed witness. Vary an output-ineligible occurrence and measure effects on eligible outputs. Preserve separately editable equal values and refusal on stale support. |
 | [Node storage](../../crates/qlm-wgraph/src/node.rs), [identity](../../crates/qlm-block/src/compose/reconstruct/identity.rs), B5.7 | Map model, token, mention and derivation identities to semantic references | Resolve epoch-stamped uses across renumbering, reject stale derived references, and preserve independently inspectable versions for two deferred consumers. |
 | [Mutation journal](../../crates/qlm-wgraph/src/state/journal.rs), [regions](../../crates/qlm-wgraph/src/region.rs), [session log](../../crates/qlm-block/src/compose/session/log.rs), DB-75 | Decide what is valid, pending, retained or committed and what inputs reproduce it | A single structural transaction covers graph and index changes. Test every cancellation and budget cut, including rollback work. QLM must still reconstruct semantic state from observations and logged decisions. |
@@ -73,8 +73,8 @@ A relationship edit can invalidate a later query whose own occurrence never move
 [PR #377](https://github.com/chrishayuk/qlm/pull/377) separates row ownership from expansion.
 [PR #378](https://github.com/chrishayuk/qlm/pull/378) replaces the private expansion loop with
 [Knotrail 0.2.0](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009).
-QLM now pins [Knotrail 0.5.4](https://github.com/chrishayuk/knotrail/blob/2d8263b4b8c915c53081388d2020e82d054f71f1/Cargo.toml)
-at `2d8263b4b8c915c53081388d2020e82d054f71f1` with default features disabled. Check
+QLM now pins [Knotrail 0.6.0](https://github.com/chrishayuk/knotrail/blob/32e9cc0c66f5e178f0288dcacf815edda4108015/Cargo.toml)
+at `32e9cc0c66f5e178f0288dcacf815edda4108015` with default features disabled. Check
 `cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail`
 when updating it. No optional feature or additional runtime crate is required.
 
@@ -84,10 +84,46 @@ inspected edges, retained values and rollback separately from emitted paths.
 Verify ordinary occurrences, prepared slots and any scoped program calls using
 the same directed walk. Neither DB-75 nor B5.6 closes with a traversal change.
 
+### Qualification at 0.6.0
+
+The cycle adapter supplies the existing node ID as Knotrail’s resident key.
+A proposed node has no resident key. The ordinal space, traversal order and
+charges are unchanged. At 4,096 nodes both 0.5.4 and 0.6.0 used 4,098 reads
+and 846,368 bytes of peak live allocation in the direct scanner fixture.
+This measures the scanner alone.
+
+Two isolated trials explain why further responsibilities remain with QLM.
+
+* **W04 and W05**. Token pruning keeps the place of a vacated value. Typed
+  replacement releases it. Reintroduction at the wrong place changes the
+  floating-point sum. Run the [order control](../../crates/qlm-wgraph/tests/typed_features.rs)
+  and [region remapping control](../../crates/qlm-wgraph/tests/region_closure.rs)
+  before revisiting this transfer. Boxed per-type Postings matched scores
+  but exceeded the allocation baseline. With two typed nodes and thirteen
+  feature types, give the first node one key of weight 0.125 per type, then
+  do the same for the second. Peak live requested bytes rose from 17,004 to
+  17,644. Also test removal in ascending node order after assigning the same
+  257 values to 83 nodes in descending order. At nine owners dropping to
+  eight the update peak rose from 268,060 to 309,532 bytes.
+  Token postings also regressed in 214 of 9,141 measured update peaks.
+  For 45 tokens with 512 keys each, insert features in descending node
+  order, then prune in ascending order. At node 22 the update peak rose
+  from 1,130,858 to 1,216,714 bytes. Compare live
+  peaks, retained memory and allocation calls through deletion and reuse.
+* **L23**. In an isolated on-demand join of 128 independent operations,
+  fail each position and retry the same demand. One worker made exactly the expected
+  number of `Operations::run` calls through failure across 256 attempts.
+  With two and seven workers the reported node, tick and empty result
+  statuses agreed, but cumulative run counts could exceed the serial prefix.
+  Even with one worker, failing the first operation gave 128 `cost` calls
+  and one `run` call. Verify all callback phases for strict callers.
+  Before substitution also compare live wake order, captured evidence,
+  first refusal, rollback, physical work and retained results.
+
 ### Cycle checks
 
 L16 replaces the [private reverse search](https://github.com/chrishayuk/qlm/blob/6e0d89b22b77716bf50ffb3d495730657609653e/crates/qlm-block/src/cycle/writes/acyclic.rs)
-with Knotrail's [cycle check](https://github.com/chrishayuk/knotrail/blob/2d8263b4b8c915c53081388d2020e82d054f71f1/src/acyclic.rs). The [QLM adapter](../../crates/qlm-block/src/cycle/writes/acyclic.rs)
+with Knotrail's [cycle check](https://github.com/chrishayuk/knotrail/blob/32e9cc0c66f5e178f0288dcacf815edda4108015/src/acyclic.rs). The [QLM adapter](../../crates/qlm-block/src/cycle/writes/acyclic.rs)
 declares which relationships are dependencies and which identity links a
 proposal supersedes. A planned node and an existing node with the same
 number are distinct. Only existing nodes have incoming rows. Each inspected
@@ -135,7 +171,7 @@ historical persistence or reference lifetime.
 
 ### W08 live outgoing index
 
-Each source stores its edges once in [Outgoing](https://github.com/chrishayuk/knotrail/blob/2d8263b4b8c915c53081388d2020e82d054f71f1/src/outgoing.rs).
+Each source stores its edges once in [Outgoing](https://github.com/chrishayuk/knotrail/blob/32e9cc0c66f5e178f0288dcacf815edda4108015/src/outgoing.rs).
 This replaces the [separate QLM slot vector](https://github.com/chrishayuk/qlm/blob/fecc649bce6ca0378d833c0a1fe188cc1eb5d545/crates/qlm-wgraph/src/node.rs)
 and its insertion, reindexing and undo code. QLM provides the relationship type.
 A typed lookup preserves duplicates and supports either end. A metered visit
@@ -155,7 +191,7 @@ Removing a necessary successor must break the chain until restored.
 
 ### W09 live incoming index
 
-Each destination owns one [Incoming](https://github.com/chrishayuk/knotrail/blob/2d8263b4b8c915c53081388d2020e82d054f71f1/src/incident.rs)
+Each destination owns one [Incoming](https://github.com/chrishayuk/knotrail/blob/32e9cc0c66f5e178f0288dcacf815edda4108015/src/incident.rs)
 row. QLM keeps its typed node and relation IDs and calls the same Graph methods.
 No checkpoint or API conversion is required. The [incoming order tests](../../crates/qlm-wgraph/tests/incoming_order.rs)
 exercise interleaving, duplicate uses, failed transactions and closure. The

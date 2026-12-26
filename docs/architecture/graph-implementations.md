@@ -65,8 +65,8 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
   Knotrail owns the reverse search, visited sets and common-target reuse.
   QLM defines dependency roles, excludes superseded identity links and
   charges each visit. The forward oracle remains test-only. Counting all
-  adapter code, the module drops from 103 to 69 nonblank, non-comment
-  production lines before the test module. No additional persistent index.
+  adapter code, the module went from 103 to 69 nonblank, non-comment
+  production lines in #384. Declaring the resident type brings this to 70. No additional persistent index.
 
 ## Historical review against 0.3.1
 
@@ -94,22 +94,33 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
   withdrawal, occurrence eligibility and cold history against QLM. Its
   [limits](https://github.com/chrishayuk/knotrail/blob/a32b36e0fd34e474e501d293a3ad8568565392aa/src/compute/refusal.rs) cannot substitute for QLM's
   per-visit cancellation, first refusal and retained-value ceilings.
-* **Later budget prototype.** [Knotrail #12](https://github.com/chrishayuk/knotrail/pull/12)
-  is outside the production pin. In a separate QLM diagnostic adapting the [wake-chain fixture](https://github.com/chrishayuk/knotrail/blob/65fe399bd98996d1fc68c18bc9e6d5a198622587/tests/budget.rs),
+* **Historical budget prototype.** [Knotrail #12](https://github.com/chrishayuk/knotrail/pull/12)
+  was tested separately with compute enabled. In a separate QLM diagnostic adapting the [wake-chain fixture](https://github.com/chrishayuk/knotrail/blob/65fe399bd98996d1fc68c18bc9e6d5a198622587/tests/budget.rs),
   every smaller physical read limit refused atomically at lengths 2, 4, 8
   and 16. All 104 retries matched the unrestricted result and work. Logical
   reads were 1, 3, 7 and 15. Physical reads were 4, 12, 28 and 60.
   In a separate two-node control, both independent callbacks ran when the
   first returned an error, even with one worker. No tick committed. The
   [wave executor](https://github.com/chrishayuk/knotrail/blob/65fe399bd98996d1fc68c18bc9e6d5a198622587/src/compute/pass.rs)
-  reports the first failure but cannot replace a consumer that must stop
-  before the next callback. Preserve L23 until refusal order, work after
+  at that revision reported the first error after running the wave.
+  [Version 0.6.0](knotrail.md#qualification-at-060) stops at the failing
+  `run` call with one worker. Earlier cost calls still cover the wave.
+  Preserve L23 until refusal order, work after
   failure, peak retention and retry all match.
 * **Persistence.** Snapshot, ordered2, compute, query and SQLite remain disabled.
   Preserve independent order keys, revision lineage, demand history and
   [computational identity](execution-history.md) before migrating storage.
 
-## Remaining responsibilities at 0.5.4
+## Remaining responsibilities at 0.6.0
+
+The [0.6.0 qualification](knotrail.md#qualification-at-060) retains W04,
+W05 and L23. The names, rows, compact and watch modules are unchanged from 0.5.4.
+For **W02**, test grouped name declarations at ID exhaustion, including
+partial rollback. For **W07**, compare cumulative allocations as well as
+peak bytes for dense rows. For **W16**, bound remapping scratch when a
+large refused suffix retains one owner. For **W17**, verify that newly
+present evidence invalidates a proof of absence across rollback and ID reuse.
+
 
 | Disposition | Count | Decision |
 |---|---:|---|
