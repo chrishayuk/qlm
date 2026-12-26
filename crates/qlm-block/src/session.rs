@@ -225,12 +225,12 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
     }
 
-    /// Materialise the current sentence only when the caller needs all words.
-    pub fn tokens(&self) -> std::borrow::Cow<'_, [usize]> {
+    /// The current sentence's words, read from its Token nodes at each call.
+    pub fn tokens(&self) -> Vec<usize> {
         match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens, .. } => std::borrow::Cow::Borrowed(tokens),
-            Prefix::Graph(tg) => tg.projected_words(),
+            Prefix::Array { tokens, .. } => tokens.clone(),
+            Prefix::Graph(tg) => tg.sentence_tokens(),
         }
     }
 

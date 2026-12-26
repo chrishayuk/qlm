@@ -131,7 +131,7 @@ impl PySession {
     /// The appended tokens.
     #[getter]
     fn tokens(&self) -> Vec<usize> {
-        self.inner.tokens().to_vec()
+        self.inner.tokens()
     }
 
     /// Summed log-probability (nats) of the appended tokens; None if any was appended unscored.
