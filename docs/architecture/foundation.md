@@ -29,7 +29,7 @@ two checkpoints that share a base model and vocabulary and differ in their capab
 | Ordered occurrences, new words, declared programs, output choice, budgets, provenance, replay | met for the program read |
 | Nested invocation | open. The program read is flat, and scoped graph calls have their own bounded protocol |
 | Finished against gave up | open. Both give END |
-| Cancellation inside one prediction | open. Bounded by steps only |
+| Cancellation inside one prediction | met for the program read. Asked before every step |
 | Numerical policy separate from fidelity | open. No type states memory layout, accumulation order and accepted tolerance apart from the computation |
 
 ## Readiness for acquisition

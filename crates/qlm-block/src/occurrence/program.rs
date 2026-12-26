@@ -12,11 +12,16 @@
 //!   was never known, or was detached) and a sentence end have no symbol: demanding one refuses the read.
 //! - **Results:** an outcome ([`EMIT`] or [`END`]) and a symbol, which is 0 exactly when the document ends. Anything
 //!   else is refused. A program that stops and one that gives up both answer [`END`]: the read cannot tell them apart.
-//! - **Mixing:** the decided word takes `weight` of the mass through the shared proposal, over the row below.
+//! - **Mixing:** the decided word takes `weight` of the mass through the shared proposal, over the row below. The
+//!   weight is more than half, and a row in which another word is as likely is refused: a decision is the first word.
+//! - **Stopping:** the caller's cancellation is asked before every step, through the reads' shared meter.
+//! - **Identity:** a policy cannot change once made, so its content id covers what it decides with: its declaration and,
+//!   once bound, the rows its symbols stand for.
 use super::reuse::decimal;
 use super::witness::sequence;
 use super::{ReadError, NAME, RESIDUAL};
-use crate::cycle::{selection::Empty, Opens, Operator, Output, Physical, Selection};
+use crate::cycle::selection::{EligibilityError, Empty, Visit};
+use crate::cycle::{Opens, Operator, Output, Physical, Selection};
 use crate::lexical::Rows;
 use crate::mix::Floor;
 use crate::model_library::ModelLibrary;
@@ -29,6 +34,7 @@ use qlm_wgraph::{basics::NodeId, Graph};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::cell::{Cell as Slot, RefCell};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -87,6 +93,10 @@ pub enum Refusal {
     Undeclared { outcome: String, symbol: String },
     /// The word decided has no row in this vocabulary.
     NoRow(NodeId),
+    /// Another word is as likely as the decided one in the row that would result.
+    Outweighed(u32),
+    /// The caller's meter stopped the execution: cancelled, or out of budget.
+    Stopped(EligibilityError),
 }
 
 /// The policy with the frozen model's data it names: made when the sections are loaded, never saved.
@@ -98,20 +108,21 @@ pub(crate) struct Bound {
     symbols: Vec<u32>,
 }
 
+/// Made by [`Program::new`] or read from a section, and not editable: a changed symbol would keep the row it was bound to.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Program {
-    pub version: u32,
-    pub text: String,
-    pub width: usize,
-    pub max_tokens: usize,
+    version: u32,
+    pub(super) text: String,
+    pub(super) width: usize,
+    pub(super) max_tokens: usize,
     /// The content id of the operation, in the checkpoint's `capabilities` section.
-    pub capability: String,
+    capability: String,
     /// The words the program names, in the order of its symbols.
-    pub symbols: Vec<String>,
+    symbols: Vec<String>,
     #[serde(with = "decimal")]
-    pub weight: f64,
-    pub limits: Limits,
+    weight: f64,
+    limits: Limits,
     #[serde(skip)]
     pub(crate) bound: Option<Arc<Bound>>,
 }
@@ -174,7 +185,7 @@ impl Program {
             || self.width < 3
             || self.width > u32::MAX as usize
             || !(1..=MAX_TOKENS).contains(&self.max_tokens)
-            || !(self.weight > 0.0 && self.weight < 1.0)
+            || !(self.weight > 0.5 && self.weight < 1.0)
             || !self.limits.within(&MAX_LIMITS)
             || !self.symbols.iter().enumerate().all(distinct)
             || self.id().is_none()
@@ -247,7 +258,7 @@ impl Program {
         self.bound.as_ref().map(|b| &b.library)
     }
 
-    fn decide(&self, g: &Graph) -> Result<Decision, ReadError> {
+    fn decide(&self, g: &Graph, visit: &mut Visit<'_>) -> Result<Decision, ReadError> {
         let (bound, op) = self.bound()?;
         let rows = (bound.rows.checked(self.width)).ok_or("missing row index")?;
         let tokens = sequence(g, self.width, self.max_tokens)?;
@@ -294,10 +305,20 @@ impl Program {
             store_bits,
         };
         let mut work = Work::new(op.steps.max);
+        let (visit, stopped) = (RefCell::new(visit), Slot::new(None));
+        let stop = || {
+            if stopped.get().is_none() {
+                stopped.set((visit.borrow_mut())(0, 0).err());
+            }
+            stopped.get().is_some()
+        };
         let failed = |e: String| ReadError::Program(Refusal::Failed(e));
         let done = Projection { limits, trace_bits }
-            .call(op, &[Cell::int(order.len())], &mut work, view, &|| false)
+            .call(op, &[Cell::int(order.len())], &mut work, view, &stop)
             .map_err(|e| failed(format!("{e:?}")))?;
+        if let Some(why) = stopped.get() {
+            return Err(ReadError::Program(Refusal::Stopped(why)));
+        }
         if let Some(token) = unresolved {
             return Err(ReadError::Program(Refusal::Unresolved(token)));
         }
@@ -344,22 +365,42 @@ impl Program {
         let decided = std::iter::once((word, 1.0));
         let proposal = crate::copy_read::compute::copy_proposal(self.weight, decided)
             .map_err(ReadError::Selection)?;
-        Selection {
+        let row = Selection {
             opens: Opens::Always,
             floor: Floor::None,
             empty: Empty::Skip,
         }
         .apply(base, Some(&proposal))
-        .map_err(ReadError::Selection)
+        .map_err(ReadError::Selection)?;
+        let decided = row[word as usize];
+        let first = (row.iter().enumerate()).all(|(i, &p)| i == word as usize || p < decided);
+        first
+            .then_some(row)
+            .ok_or(ReadError::Program(Refusal::Outweighed(word)))
     }
 
+    /// The row, with nothing to stop the execution but its own limits.
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
-        self.mix(self.decide(g)?.word, base)
+        self.predict_metered(g, base, &mut |_, _| Ok(()))
+    }
+
+    fn predict_metered(
+        &self,
+        g: &Graph,
+        base: &[f64],
+        visit: &mut Visit<'_>,
+    ) -> Result<Vec<f64>, ReadError> {
+        self.mix(self.decide(g, visit)?.word, base)
     }
 
     /// The row, and the execution that decided it.
-    pub(crate) fn evidence(&self, g: &Graph, base: &[f64]) -> Result<(Vec<f64>, Value), ReadError> {
-        let d = self.decide(g)?;
+    pub(crate) fn evidence(
+        &self,
+        g: &Graph,
+        base: &[f64],
+        visit: &mut Visit<'_>,
+    ) -> Result<(Vec<f64>, Value), ReadError> {
+        let d = self.decide(g, visit)?;
         let row = self.mix(d.word, base)?;
         let terms = json!({"form": FORM, "capability": self.capability, "outcome": d.outcome,
             "symbol": d.symbol, "word": d.word, "occurrences": d.order, "reads": d.reads,
@@ -387,12 +428,23 @@ impl Operator for Program {
         (allowance, 0)
     }
     fn content(&self) -> Id {
-        let policy = serde_json::to_vec(&(NAME, self)).expect("a plain policy serialises");
+        let rows = self.bound.as_ref().map(|b| &b.symbols);
+        let policy = serde_json::to_vec(&(NAME, self, rows)).expect("a plain policy serialises");
         Id::from_bytes(Sha256::digest(policy).into())
     }
-    fn apply(&self, g: &Graph, _: NodeId, _: NodeId, row: &[f64]) -> Result<Output, String> {
+    fn apply(&self, g: &Graph, a: NodeId, b: NodeId, row: &[f64]) -> Result<Output, String> {
+        self.apply_metered(g, a, b, row, &mut |_, _| Ok(()))
+    }
+    fn apply_metered(
+        &self,
+        g: &Graph,
+        _: NodeId,
+        _: NodeId,
+        row: &[f64],
+        visit: &mut Visit<'_>,
+    ) -> Result<Output, String> {
         Ok(Output {
-            row: self.predict(g, row)?,
+            row: self.predict_metered(g, row, visit)?,
             work: self.work(),
             counted: self.physical(g),
         })

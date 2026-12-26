@@ -15,7 +15,7 @@ and no delivered model has this form.
 |---|---|
 | `capability` | content id of the operation in `config.capabilities` |
 | `symbols` | the words the program names, in the order of its symbols |
-| `weight` | share of the mass the decided word takes over the row below |
+| `weight` | share of the mass the decided word takes over the row below. More than one half |
 | `limits` | bits of a result, of one operation's work, of the frame and of the trace |
 | `text`, `width`, `max_tokens` | as in the other forms. At most 512 Tokens |
 
@@ -28,10 +28,12 @@ executor that scoped graph calls use.
 | Binding | Cell `i` is the symbol of the `i`th Token by the graph's order links. Positions never stand for node ids |
 | Identity | A symbol stands for a form node. Declared words take `1..=k`. Each other word takes the next number where it first occurs, whatever the allocation order |
 | New words | A prompt's own words get rows before the session opens, as for the rule form |
-| Commitment | Outcome 1 with a symbol commits its word. Outcome 0 with symbol 0 commits END. Any other pair is refused |
+| Commitment | Outcome 1 with a symbol commits its word. Outcome 0 with symbol 0 commits END. Any other pair is refused. The committed word is the most likely in the row, or the prediction is refused |
 | Refusal | A demanded occurrence without identity, a sentence end, a cell outside the document, a spent budget or an arithmetic failure refuses the prediction. The base row never replaces it |
 | Evidence | Capability id, outcome, word, every occurrence with its symbol, the demands in order, steps and the instruction trace |
 | Replay | The session's own replay check covers it |
+| Cancellation | The caller is asked before every step through the reads' shared meter. A stopped run gives no row |
+| Identity | A policy cannot be edited once made. Its content id covers the declaration and the rows its symbols stand for |
 
 A library that no read uses stays refused in format 3. Section version 25, the research form with the program embedded
 as rules, stays refused.
@@ -78,7 +80,6 @@ model for the giver or the recipient, by time and key.
 
 - END does not say why. The research programs halt at one label both when they finish and when they give up.
 - A read has one flat program. It cannot call another capability.
-- One prediction cannot be cancelled part way. Its steps are bounded by the operation's allowance.
 - The program runs again from its start for every word.
 - The engine admits at most 512 Tokens and 131,072 steps.
 - No search produces this form. [NATIVE-016's bound](https://github.com/chrishayuk/larql/tree/main/research/computational-structure/native-016)

@@ -87,8 +87,11 @@ fn document(ids: &[u32]) -> Document {
 fn base() -> Vec<f64> {
     [0.1, 0.2, 0.05, 0.25, 0.3, 0.1_f64].map(f64::ln).to_vec()
 }
+fn decide(r: &Program, g: &Graph) -> Result<Decision, ReadError> {
+    r.decide(g, &mut |_, _| Ok(()))
+}
 fn word(r: &Program, g: &Graph) -> Result<u32, ReadError> {
-    r.decide(g).map(|d| d.word)
+    decide(r, g).map(|d| d.word)
 }
 fn refusal(r: &Program, g: &Graph) -> Refusal {
     match word(r, g) {
@@ -115,7 +118,7 @@ fn the_decided_word_takes_its_weight_over_the_row_below() {
                 "{ids:?} {i}"
             );
         }
-        let (shown, terms) = r.evidence(&d.graph(), &base()).unwrap();
+        let (shown, terms) = (r.evidence(&d.graph(), &base(), &mut |_, _| Ok(()))).unwrap();
         assert_eq!(shown, row);
         assert_eq!(terms["word"], want);
         assert_eq!(terms["outcome"], if want == LAST { END } else { EMIT });
@@ -175,7 +178,7 @@ fn a_symbol_is_the_form_and_not_the_number() {
 fn a_run_that_cannot_answer_is_refused_and_never_the_base_row() {
     let d = document(&[2, 1, 0, 2]);
     let g = d.graph();
-    let steps = follower().decide(&g).unwrap().steps;
+    let steps = decide(&follower(), &g).unwrap().steps;
     // the rules' HALT is a step of the allowance and not of the work
     let within = |steps| bound(&operation(FOLLOWER, steps), |_| ()).unwrap();
     assert_eq!(word(&within(steps), &g), Ok(1));
@@ -226,12 +229,13 @@ fn a_run_that_cannot_answer_is_refused_and_never_the_base_row() {
 #[test]
 fn undeclared_policies_and_programs_are_refused() {
     let op = operation(FOLLOWER, STEPS);
-    let changes: [fn(&mut Policy); 9] = [
+    let changes: [fn(&mut Policy); 10] = [
         |p| p.text = "other/1".into(),
         |p| p.width = 2,
         |p| p.max_tokens = 0,
         |p| p.max_tokens = MAX_TOKENS + 1,
         |p| p.weight = 1.0,
+        |p| p.weight = 0.5,
         |p| p.weight = f64::NAN,
         |p| p.symbols.push("3".into()),
         |p| p.limits.trace_bits = 0,
@@ -259,8 +263,11 @@ fn undeclared_policies_and_programs_are_refused() {
 fn a_policy_reads_back_from_its_one_spelling() {
     let read = follower();
     let value = serde_json::to_value(&read).unwrap();
-    let back = Program::header(&value).unwrap();
+    let mut back = Program::header(&value).unwrap();
     assert_eq!(serde_json::to_value(&back).unwrap(), value);
+    let (_, library) = library(&operation(FOLLOWER, STEPS));
+    back.bind(read.bound.as_ref().unwrap().rows.clone(), Some(&library))
+        .unwrap();
     assert_eq!(back.content(), read.content());
     for (k, v) in [
         ("weight", json!("0.750")),
@@ -272,4 +279,78 @@ fn a_policy_reads_back_from_its_one_spelling() {
         other[k] = v;
         assert!(Program::header(&other).is_none(), "{k}");
     }
+}
+
+/// The same declaration over a vocabulary in another order decides with other rows, so it is another policy.
+#[test]
+fn one_content_id_never_covers_two_decisions() {
+    // the word after the first use is always the declared symbol
+    let named = FOLLOWER.replace("READ r1 r4 GOTO done", "WRITE r1 #1 GOTO done");
+    let op = operation(&named, STEPS);
+    let read = bound(&op, |_| ()).unwrap();
+    let mut other = Program::new(policy(library(&op).0)).unwrap();
+    let words = ["0", "1", "2", "4", "3"].map(String::from).to_vec();
+    let rows = crate::lexical::closed_rows(words);
+    other.bind(rows, Some(&library(&op).1)).unwrap();
+    let d = document(&[2, 1, 0, 2]);
+    assert_eq!(word(&read, &d.graph()), Ok(3));
+    assert_eq!(word(&other, &d.graph()), Ok(4));
+    assert_ne!(read.content(), other.content());
+    assert_eq!(read.content(), bound(&op, |_| ()).unwrap().content());
+}
+
+/// A decision, the end included, is the first word of the row whatever the row below says, or it is refused.
+#[test]
+fn a_decision_is_first_or_refused() {
+    let r = bound(&operation(FOLLOWER, STEPS), |p| p.weight = 0.51).unwrap();
+    let mut certain = vec![f64::NEG_INFINITY; WIDTH];
+    certain[0] = 0.0;
+    for (ids, want) in [(&[2, 1, 0, 2][..], 1), (&[0, 1, 2], LAST)] {
+        let d = document(ids);
+        let row = r.predict(&d.graph(), &certain).unwrap();
+        let best = (0..WIDTH).max_by(|&a, &b| row[a].total_cmp(&row[b]));
+        assert_eq!(best, Some(want as usize));
+        // a row below that is no distribution can still outweigh it
+        let mut heavy = certain.clone();
+        heavy[0] = 1.0;
+        assert_eq!(
+            r.predict(&d.graph(), &heavy),
+            Err(ReadError::Program(Refusal::Outweighed(want)))
+        );
+    }
+}
+
+#[test]
+fn the_callers_cancellation_stops_the_run_at_every_step() {
+    let r = follower();
+    let d = document(&[2, 1, 0, 2]);
+    let g = d.graph();
+    let mut asked = 0;
+    let whole = r
+        .predict_metered(&g, &base(), &mut |_, _| {
+            asked += 1;
+            Ok(())
+        })
+        .unwrap();
+    assert!(asked > decide(&r, &g).unwrap().steps);
+    for why in [EligibilityError::Cancelled, EligibilityError::Budget] {
+        for cut in 0..asked {
+            let mut seen = 0;
+            let mut meter = |_, _| {
+                seen += 1;
+                (seen <= cut).then_some(()).ok_or(why)
+            };
+            let stopped = Err(ReadError::Program(Refusal::Stopped(why)));
+            assert_eq!(r.predict_metered(&g, &base(), &mut meter), stopped, "{cut}");
+            // once stopped, the caller is not asked again
+            assert_eq!(seen, cut + 1);
+        }
+    }
+    assert_eq!(r.predict(&g, &base()).unwrap(), whole);
+    let refused = r.evidence(&g, &base(), &mut |_, _| Err(EligibilityError::Cancelled));
+    assert!(refused.is_err());
+    let refused = r.apply_metered(&g, 0, 0, &base(), &mut |_, _| {
+        Err(EligibilityError::Cancelled)
+    });
+    assert!(refused.is_err());
 }

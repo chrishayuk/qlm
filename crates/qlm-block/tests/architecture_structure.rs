@@ -188,7 +188,7 @@ impl Scan {
             &[Cell::int(order.len())],
             &mut work,
             view,
-            &|| false
+            &stop
         ));
         let mut calls: Vec<_> = self
             .projected
@@ -603,7 +603,7 @@ fn log_sites_bind_the_exact_mode_and_scope_once() {
 #[test]
 fn projected_and_traced_operations_require_both_exact_entry_points() {
     let program = "fn decide(){Projection{limits,trace_bits}
-        .call(op,&[Cell::int(order.len())],&mut work,view,&||false);}";
+        .call(op,&[Cell::int(order.len())],&mut work,view,&stop);}";
     let both = |body: &str, read: &str| {
         let mut s = Scan::default();
         for (file, code) in [
@@ -638,6 +638,7 @@ fn projected_and_traced_operations_require_both_exact_entry_points() {
         program.replace("decide", "other"),
         program.replace("order.len()", "1"),
         program.replace("trace_bits}", "trace_bits:0}"),
+        program.replace("&stop", "&||false"),
     ] {
         assert!(!both(good, &read), "{read}");
     }

@@ -94,9 +94,9 @@ pub fn lower(
     let mut lowering = Lowering {
         rules,
         labels,
-        data: frame
-            .registers
-            .checked_add(1)
+        // no frame is this large, and a constant's register can always be numbered
+        data: (frame.registers < isize::MAX as usize)
+            .then(|| frame.registers + 1)
             .ok_or(LowerError::Operation)?,
         constants: Vec::new(),
     };
@@ -172,6 +172,7 @@ impl Lowering<'_> {
                 return Ok(Control::Always(Some(Next::Node(place(only)))));
             }
         }
+        let at_first = at[0];
         let mut pair = None;
         let mut cells = [None; 3];
         for i in at {
@@ -192,15 +193,15 @@ impl Lowering<'_> {
             }
         }
         let (a, b) = pair.ok_or_else(bad)?;
-        let a = self.register(a).ok_or_else(bad)?;
-        let b = self.register(b).ok_or_else(bad)?;
+        let (a, b) = (self.register(a), self.register(b));
+        let (a, b) = a.zip(b).ok_or(LowerError::Register(at_first))?;
         Ok(Control::Compare { a, b, cells })
     }
 
     /// The register an operand of a comparison is read from: a literal is a constant of the frame.
     fn register(&mut self, operand: &Operand) -> Option<Reg> {
         match operand {
-            Operand::Reg(r) => (r.0 + 1 < self.data).then_some(*r),
+            Operand::Reg(r) => (r.0 < self.data - 1).then_some(*r),
             Operand::Lit(value) => Some(self.constant(value)),
         }
     }

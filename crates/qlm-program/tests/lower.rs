@@ -7,7 +7,7 @@ use qlm_program::exec::{BitLimits, Failure, Projection, Work};
 use qlm_program::graph::{Memory, Operation};
 use qlm_program::lower::{lower, Exit, Frame, LowerError};
 use qlm_program::{parse_rules, rules::run, Rule};
-use qlm_step::{Budget, Machine, ParseLimits};
+use qlm_step::{Budget, Instr, Machine, Operand, ParseLimits};
 use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 use serde_json::json;
 
@@ -199,4 +199,34 @@ fn rules_a_graph_cannot_state_are_refused() {
         lower(&rules(FOLLOWER), "start", frame(u64::MAX), &EXITS),
         Err(LowerError::Steps)
     );
+}
+
+/// Built by hand, a rule can name any register: it is refused, never computed with.
+#[test]
+fn registers_outside_the_frame_are_refused_at_the_largest_number() {
+    for outside in [7, 8, usize::MAX - 1, usize::MAX].map(Reg) {
+        let mut changed = rules(FOLLOWER);
+        let at = changed.iter().position(|r| !r.tests.is_empty()).unwrap();
+        let label = changed[at].label.clone();
+        for r in changed.iter_mut().filter(|r| r.label == label) {
+            r.tests[0].a = Operand::Reg(outside);
+        }
+        let refused = lower(&changed, "start", frame(9), &EXITS);
+        assert_eq!(refused, Err(LowerError::Register(at)), "{outside:?}");
+        let mut changed = rules(FOLLOWER);
+        changed[0].instr = Instr::Read {
+            dst: Reg(1),
+            addr: Operand::Reg(outside),
+        };
+        let refused = lower(&changed, "start", frame(9), &EXITS);
+        assert_eq!(refused, Err(LowerError::Register(0)), "{outside:?}");
+    }
+    for registers in [isize::MAX as usize, usize::MAX - 1, usize::MAX] {
+        let wide = Frame {
+            registers,
+            ..frame(9)
+        };
+        let refused = lower(&rules(FOLLOWER), "start", wide, &EXITS);
+        assert_eq!(refused, Err(LowerError::Operation));
+    }
 }

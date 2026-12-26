@@ -134,7 +134,12 @@ impl Form {
         let rules = self.rules().ok_or(Refusal::Undeclared)?;
         rules.edit(g, distance, changes)
     }
-    pub(crate) fn evidence(&self, g: &Graph, row: &[f64]) -> Result<(Vec<f64>, Value), ReadError> {
+    pub(crate) fn evidence(
+        &self,
+        g: &Graph,
+        row: &[f64],
+        visit: &mut crate::cycle::selection::Visit<'_>,
+    ) -> Result<(Vec<f64>, Value), ReadError> {
         match self {
             Form::Rules(r) => {
                 let mut paths = Vec::new();
@@ -142,7 +147,7 @@ impl Form {
                 Ok((out, json!({"form": RULES, "paths": paths})))
             }
             Form::Reuse(r) => r.evidence(g, row),
-            Form::Program(r) => r.evidence(g, row),
+            Form::Program(r) => r.evidence(g, row, visit),
         }
     }
     pub(crate) fn operator(&self) -> &dyn Operator {
