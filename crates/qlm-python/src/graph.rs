@@ -160,7 +160,8 @@ impl PyGraph {
         }
         let lifts = lifts.iter().map(|l| l.inner.clone()).collect();
         Ok(PyGraph {
-            inner: g::Graph::new(&ops, lifts, cls, end, frozen, parse_predict(predict)?),
+            inner: g::Graph::try_new(&ops, lifts, cls, end, frozen, parse_predict(predict)?)
+                .map_err(state_err)?,
             p_uni: std::sync::Arc::new(p_uni.unwrap_or_default()),
             regions: Vec::new(),
             epoch: None,
@@ -665,7 +666,8 @@ impl PyProgram {
             return Err(PyValueError::new_err("one lift table per op"));
         }
         let lifts = lifts.iter().map(|l| l.inner.clone()).collect();
-        let mut prog = g::Program::new(&ops, lifts, cls, end, frozen, parse_predict(predict)?);
+        let mut prog = g::Program::try_new(&ops, lifts, cls, end, frozen, parse_predict(predict)?)
+            .map_err(state_err)?;
         if let Some(m) = max_addr {
             prog = prog.with_budgets(qlm_wgraph::basics::Budgets {
                 max_addr: m,
@@ -729,13 +731,9 @@ fn count_lift(
     let (q, k) = (q.to_string(), k.to_string());
     // parallel: deterministic, the reference's key order, sums grouped by story (last-bit
     // differences from the sequential reference); sequential: bit-identical to the reference.
-    let inner = py.detach(|| {
-        if parallel {
-            g::count_lift_parallel(&stories, &ops, &lifts, &q, &k, &cls, end, frozen)
-        } else {
-            g::count_lift(&stories, &ops, &lifts, &q, &k, &cls, end, frozen)
-        }
-    });
+    let inner = py
+        .detach(|| g::try_count_lift(&stories, &ops, &lifts, &q, &k, &cls, end, frozen, parallel))
+        .map_err(state_err)?;
     Ok(PyLiftTable { inner })
 }
 

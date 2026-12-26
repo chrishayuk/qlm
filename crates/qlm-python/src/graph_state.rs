@@ -180,6 +180,21 @@ pub(crate) fn to_py(py: Python<'_>, v: &Value) -> PyResult<Py<PyAny>> {
     })
 }
 
+/// A namespace can be almost full even before the first engine-defined name.
+/// One journal entry at most per distinct id. Keep the declaration atomic.
+pub(crate) fn declare<T>(
+    graph: &mut g::Graph,
+    f: impl FnOnce(&mut g::TypedWrite<'_>) -> Result<T, g::StateError>,
+) -> PyResult<T> {
+    graph
+        .try_typed(
+            u64::from(TypeId::MAX) + 1,
+            &mut g::WriteWork::default(),
+            |mut writer| f(&mut writer),
+        )
+        .map_err(state_err)
+}
+
 impl PyGraph {
     /// The id of a type name, interning it (writes). Refused when the name is new and every id is taken.
     pub(crate) fn tid(&mut self, name: &str) -> PyResult<TypeId> {

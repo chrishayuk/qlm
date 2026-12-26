@@ -446,3 +446,33 @@ def test_derivation_preserves_parent_region_and_retry_capacity():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+def test_exhausted_program_names_are_typed_refusals():
+    from qlm.graph import Program
+    from qlm.learn import count_lift
+
+    ops = [[f"q{i}", f"k{i}"] for i in range(16384)]
+    lifts = [LiftTable()] * len(ops)
+    for constructor in (Graph, Program):
+        with pytest.raises(StateError, match="budget: type names"):
+            constructor(ops, lifts, [], 0)
+        constructor(ops[:-1], lifts[:-1], [], 0)
+    for parallel in (False, True):
+        with pytest.raises(StateError, match="budget: type names"):
+            count_lift([], ops[:-1], lifts[:-1], "w", "unseen", [], 0, parallel=parallel)
+
+
+def test_derivation_declares_all_names_before_writing_records():
+    ops = [[f"q{i}", f"k{i}"] for i in range(16379)]
+    g = Graph(ops, [LiftTable()] * len(ops), [], 0)
+    g.set_state_budgets(max_nodes=100, max_edges=100)
+    st = QuantityState("3 apples and two pears . how many ?".split(), lexicon(),
+                       result_bits=4096, work_bits=8192)
+    for _ in range(2):
+        with pytest.raises(StateError, match="budget: type names"):
+            on_graph(g, st, [])
+        assert len(g) == 0 and g.open_regions() == 0
+    # The 16 free names suffice for a records-only run after either refusal.
+    recs, _, _, _ = on_graph(g, st, [], depth=0)
+    assert len(recs) == 2

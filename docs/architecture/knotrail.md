@@ -303,3 +303,18 @@ The first removal is one private path expansion loop. B3.3 is a necessary operat
 The 37 historical entries include nine necessary operations and 28 shareable or
 transitional semantics. Independent review against each original exit test governs
 any future change to those counts.
+
+### Construction at type capacity
+
+Caller-supplied operations use checked construction. Each query, key, output and
+backward name consumes an id only on first use. A failed construction discards
+its private namespace. Lift counting resolves both additional names before
+starting any worker. The two-name lookup on an existing graph admits both or
+neither. Reusing known names is legal at capacity. Python reports the graph's
+type-name budget refusal. Rust callers with dynamic declarations use
+`Program::try_new`, `Graph::try_new` and `try_count_lift`. The infallible APIs
+remain for trusted static declarations.
+
+Python quantity, effect and cycle declarations use the existing typed journal.
+This includes the optional goal name. A graph supplied by a caller may have
+only one free id even when every name in the next declaration is built in.

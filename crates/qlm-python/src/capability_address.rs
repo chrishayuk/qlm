@@ -129,7 +129,7 @@ fn capability_records<'py>(
     let template = Template::from_json(&from_py_json(py, &item("template")?)?).map_err(err)?;
     let results: Vec<Vec<NodeId>> = item("results")?.extract()?;
     let families = ca::check_families(&families).map_err(err)?;
-    let t = QuantityTypes::intern(&mut graph.inner);
+    let t = crate::graph_state::declare(&mut graph.inner, QuantityTypes::declare_in)?;
     let rs = ca::records_from_steps(
         &graph.inner,
         &t,
@@ -157,7 +157,7 @@ fn capability_features(
     goal: Option<NodeId>,
 ) -> PyResult<Vec<String>> {
     let families = ca::check_families(&families).map_err(err)?;
-    let t = QuantityTypes::intern(&mut graph.inner);
+    let t = crate::graph_state::declare(&mut graph.inner, QuantityTypes::declare_in)?;
     let view = ca::StateView {
         inputs: &inputs,
         constants: &constants,

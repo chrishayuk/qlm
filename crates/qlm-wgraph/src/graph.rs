@@ -82,6 +82,7 @@ pub struct PassTrace {
 
 impl Graph {
     /// `cls[tok]` is the class of a token; tokens at or beyond `cls.len()` have class -1.
+    /// Trusted declarations only. Use [Self::try_new] for caller-supplied names.
     pub fn new(
         ops: &[Op],
         lifts: Vec<LiftTable>,
@@ -91,6 +92,18 @@ impl Graph {
         predict: Predict,
     ) -> Self {
         Graph::from_program(Program::new(ops, lifts, cls, end, frozen, predict))
+    }
+
+    /// Refuse invalid operation tables before constructing graph state.
+    pub fn try_new(
+        ops: &[Op],
+        lifts: Vec<LiftTable>,
+        cls: Vec<Value>,
+        end: Token,
+        frozen: bool,
+        predict: Predict,
+    ) -> Result<Self, StateError> {
+        Program::try_new(ops, lifts, cls, end, frozen, predict).map(Self::from_program)
     }
 
     /// A fresh graph for one story, sharing a program's tables.

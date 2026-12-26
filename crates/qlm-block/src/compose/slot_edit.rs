@@ -253,7 +253,7 @@ fn cleared(
 
 /// Slot class `class` is one of the memory's (`0..=max(slot_of)`).
 fn class_in(cfg: &SlotConfig, class: u32) -> Result<(), SlotEditError> {
-    let n = cfg.slot_of.iter().max().map_or(0, |m| m + 1);
+    let n = cfg.slot_of.iter().max().map_or(0, |m| m.saturating_add(1));
     match class < n {
         true => Ok(()),
         false => Err(SlotEditError::ClassOutside { class, classes: n }),

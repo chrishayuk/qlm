@@ -165,7 +165,13 @@ pub fn derive_on_graph(
     // nothing to offer: the records are the only items (no cycle runs, so its budgets are unused)
     if cfg.depth > 0 && !ops.is_empty() {
         // the types every composed session interned at its start: no new type name
-        let ct = CycleTypes::intern(g, crate::compose::SESSION_EFFECT_ROLES);
+        let ct = g
+            .try_typed(
+                u64::from(qlm_wgraph::basics::TypeId::MAX) + 1,
+                &mut qlm_wgraph::WriteWork::default(),
+                |mut w| CycleTypes::declare_in(&mut w, crate::compose::SESSION_EFFECT_ROLES),
+            )
+            .map_err(|e| format!("cycle declaration: {e:?}"))?;
         let tr = InvokeTransform {
             caps: &ops,
             binding: Binding::Exhaustive {

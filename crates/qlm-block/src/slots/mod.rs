@@ -75,10 +75,21 @@ pub struct SlotConfig {
 impl SlotConfig {
     /// The relations this configuration declares: one slot relation per class its tokens carry (model data).
     pub fn declared(&self) -> versions::Declared {
-        versions::Declared::SlotClasses(self.slot_of.iter().max().map_or(0, |&c| c + 1))
+        versions::Declared::SlotClasses(
+            self.slot_of
+                .iter()
+                .max()
+                .map_or(0, |&c| c.saturating_add(1)),
+        )
     }
 
     pub fn check(&self) -> Result<(), String> {
+        // Every class through the maximum needs a relation, in addition to the original types.
+        let room = u32::from(qlm_wgraph::basics::TypeId::MAX) + 1
+            - qlm_wgraph::basics::ORIGINAL.len() as u32;
+        if self.slot_of.iter().any(|&c| c >= room) {
+            return Err("slot classes exceed the type names budget".into());
+        }
         let n = self.slot_of.len();
         if n == 0 {
             return Err("an empty vocabulary".into());

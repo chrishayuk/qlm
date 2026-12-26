@@ -692,3 +692,12 @@ fn the_shared_refusal_cases_agree_byte_for_byte() {
     }
     assert_eq!(cases, 5);
 }
+
+#[test]
+fn unrepresentable_slot_names_refuse_before_session_construction() {
+    let mut config = cfg(3);
+    for class in [u32::from(u16::MAX), u32::MAX] {
+        config.slot_of[1] = class;
+        assert!(config.check().unwrap_err().contains("type names"));
+    }
+}

@@ -69,23 +69,32 @@ pub mod names {
 impl EffectTypes {
     /// The types, with role relations for effects of up to `max_roles` roles.
     pub fn intern(g: &mut Graph, max_roles: usize) -> EffectTypes {
-        crate::slots::declare_relations(g, &[crate::slots::Declared::EntityState]);
+        Self::declare_in(&mut qlm_wgraph::TypedWrite::direct(g), max_roles)
+            .expect("static type namespace")
+    }
+
+    /// Declare into the caller's transaction so a late name refusal rolls back earlier names.
+    pub fn declare_in(
+        g: &mut qlm_wgraph::TypedWrite<'_>,
+        max_roles: usize,
+    ) -> Result<Self, qlm_wgraph::StateError> {
+        versions::declare_in(g, &[crate::slots::Declared::EntityState])?;
         let relation = versions::entity_state_key(g).expect("declared above");
-        EffectTypes {
+        Ok(EffectTypes {
             relation,
-            relation_attr: g.types.id(versions::names::RELATION),
-            revision: g.types.id(versions::names::REVISION),
-            value: g.types.id(crate::quantity::graph::names::VALUE),
-            unknown: g.types.id(names::UNKNOWN),
-            state_of: g.types.id(names::STATE_OF),
-            version_of: g.types.id(names::VERSION_OF),
-            after: g.types.id(names::AFTER),
-            derived_from: g.types.id(crate::quantity::graph::names::DERIVED_FROM),
-            number: g.types.id(names::NUMBER),
+            relation_attr: g.intern(versions::names::RELATION)?,
+            revision: g.intern(versions::names::REVISION)?,
+            value: g.intern(crate::quantity::graph::names::VALUE)?,
+            unknown: g.intern(names::UNKNOWN)?,
+            state_of: g.intern(names::STATE_OF)?,
+            version_of: g.intern(names::VERSION_OF)?,
+            after: g.intern(names::AFTER)?,
+            derived_from: g.intern(crate::quantity::graph::names::DERIVED_FROM)?,
+            number: g.intern(names::NUMBER)?,
             roles: (0..max_roles)
-                .map(|i| g.types.id(&format!("{}{i}", names::ROLE_PREFIX)))
-                .collect(),
-        }
+                .map(|i| g.intern(&format!("{}{i}", names::ROLE_PREFIX)))
+                .collect::<Result<_, _>>()?,
+        })
     }
 }
 
