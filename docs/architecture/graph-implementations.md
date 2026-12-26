@@ -14,7 +14,8 @@ The baseline has 71 rows including 44 structural or shared candidates.
 leaving 69 rows. [W10 and W15](knotrail.md#directed-chains-and-typed-transactions)
 transferred structural chain traversal and the reversible log, leaving 67 rows.
 [L16](knotrail.md#cycle-checks) transfers cycle detection over planned and
-resident edges, leaving 66 rows including 39 structural or shared candidates.
+resident edges, leaving 66 rows. [W07](knotrail.md#dense-row-ownership) transfers dense row
+ownership and lookup, leaving 65 rows including 38 structural or shared candidates.
 Preserve IDs when rows retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
@@ -32,8 +33,8 @@ not be added. A count of caches or ordered operations does not establish duplica
 
 | Measure | 3855113b | This tree | Scope |
 |---|---:|---:|---|
-| Graph implementations | 71 | 66 | Rows below plus W08, W09, W10, W15 and L16 on the baseline |
-| Index responsibilities | 15 | 13 | All Index rows, including acquisition |
+| Graph implementations | 71 | 65 | Rows below plus W07, W08, W09, W10, W15 and L16 on the baseline |
+| Index responsibilities | 15 | 12 | All Index rows, including acquisition |
 | Private outgoing indexes | 1 | 0 | W08 removed, one indexed row per source retained |
 | Private incident indexes | 1 | 0 | W09 implementation deleted, one row per destination retained |
 | Incoming production code lines | 124 | 0 | Nonblank, non-comment lines in incoming.rs before its test module. One import declaration was replaced by one type alias |
@@ -50,6 +51,10 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
 
 ## Transferred structural responsibilities
 
+* **W07** [previous dense store](https://github.com/chrishayuk/qlm/blob/b4923d566b6d63cb09cd57f2121c7fad7a0dc432/crates/qlm-wgraph/src/dense.rs).
+  Knotrail owns both directions of lookup and row storage. QLM sets width,
+  value range, region lifetime, admission limits and reduction order. Verify
+  missing rows, layout, bit identity, rollback and allocation on region close.
 * **W10** [previous chain](https://github.com/chrishayuk/qlm/blob/a323f1ec7d7457c56d288bc7a9f23492bab0f0da/crates/qlm-wgraph/src/sequence.rs).
   Knotrail finds the start, follows the links and checks coverage and
   multiplicity. QLM supplies the complete population and checks token kinds
@@ -116,15 +121,14 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
 The [0.6.0 qualification](knotrail.md#qualification-at-060) retains W04,
 W05 and L23. The names, rows, compact and watch modules are unchanged from 0.5.4.
 For **W02**, test grouped name declarations at ID exhaustion, including
-partial rollback. For **W07**, compare cumulative allocations as well as
-peak bytes for dense rows. For **W16**, bound remapping scratch when a
+partial rollback. For **W16**, bound remapping scratch when a
 large refused suffix retains one owner. For **W17**, verify that newly
 present evidence invalidates a proof of absence across rollback and ID reuse.
 
 
 | Disposition | Count | Decision |
 |---|---:|---|
-| Extend | 9 | A reusable structural facility is missing or still needs qualification. |
+| Extend | 8 | A reusable structural facility is missing or still needs qualification. |
 | Shared | 30 | A structural portion could move. QLM retains semantic checks, numerical order or lifecycle rules. |
 | QLM | 27 | Model interpretation or execution owns the invariant. Review duplication within QLM separately. |
 
@@ -133,12 +137,12 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | Cache | 11 |
 | Dependencies | 16 |
 | Identity | 9 |
-| Index | 13 |
+| Index | 12 |
 | Mutation | 4 |
 | Persistence | 3 |
 | Traversal | 10 |
 
-## qlm-wgraph (13)
+## qlm-wgraph (12)
 
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
@@ -148,7 +152,6 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | W04 | Index | Extend | Sparse token postings · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Preserve first-seen order, discarded mass and postings after reweight |
 | W05 | Index | Extend | Sparse typed postings · [typed_features.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/typed_features.rs) | Keep separate namespace and clear remapped postings exactly |
 | W06 | Index | Extend | Exact attribute index · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Replace and remove without stale reverse matches, including references |
-| W07 | Index | Extend | Dense row ownership and lookup · [dense.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/dense.rs) | Retain missing-row distinction, layout, bit identity and rollback |
 | W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/occurrence.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
 | W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |
 | W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |
