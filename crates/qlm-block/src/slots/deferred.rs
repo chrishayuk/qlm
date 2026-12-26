@@ -26,6 +26,7 @@ pub(crate) const TICK: &str = "slot.binding.tick";
 pub(crate) const CHECK: &str = "slot.binding.checked";
 pub(crate) const WITHDRAWN: &str = "slot.binding.withdrawn";
 pub(crate) const DONE: &str = "slot.binding.effect";
+pub(crate) const ITSELF: &str = "slot.binding.self";
 
 fn edge(from: Place, relation: &str, to: Place) -> GraphWrite {
     GraphWrite::Edge {
@@ -66,6 +67,11 @@ pub(super) fn request(
     at
 }
 
+/// Records that `request` was refused because both its mentions mean `entity`.
+pub(super) fn refused_self(request: Place, entity: Place) -> GraphWrite {
+    edge(request, ITSELF, entity)
+}
+
 /// Every observed binding, whether ready immediately or woken later,
 /// records its directed request and both identity uses in one write list.
 /// The common edge writer adds the current pins, including for identities
@@ -94,6 +100,9 @@ pub struct BindingRequest {
     pub effects: Vec<NodeId>,
     /// Previous heads withdrawn by this request when its holder changed.
     pub withdrawals: Vec<NodeId>,
+    /// The Entity both mentions meant, once for each time that refused the
+    /// binding. History, as effects are: a later edit can still bind it.
+    pub self_bindings: Vec<NodeId>,
     /// Last execution, if any. Check eligibility before consuming it.
     pub effect: Option<NodeId>,
 }
@@ -120,8 +129,9 @@ fn inspect(
     };
     let mut roles = [None; 3];
     let mut previous = None;
-    let [mut checks, mut effects, mut withdrawals] = [vec![], vec![], vec![]];
-    let names = [HOLDER, TARGET, OBSERVED, CHECK, DONE, WITHDRAWN].map(|r| g.types.get(r));
+    let [mut checks, mut effects, mut withdrawals, mut self_bindings] =
+        [vec![], vec![], vec![], vec![]];
+    let names = [HOLDER, TARGET, OBSERVED, CHECK, DONE, WITHDRAWN, ITSELF].map(|r| g.types.get(r));
     let mut links = g.relation_visits(n, names);
     for _ in 0..links.len() {
         // Debit before the predicate, retain only its matches.
@@ -151,6 +161,7 @@ fn inspect(
                 effects.push(dst)
             }
             Some(5) => withdrawals.push(dst),
+            Some(6) => self_bindings.push(dst),
             Some(_) => return Err(Error::Incomplete),
             None => {}
         }
@@ -170,6 +181,7 @@ fn inspect(
             effect: effects.last().copied(),
             effects,
             withdrawals,
+            self_bindings,
         },
         previous,
     )))
@@ -478,28 +490,36 @@ fn resume_edit(
             scan.pay(true, 0)?;
         }
         let (end, t_pin) = scan.resolve(b.target, &mut None, verified)?;
+        // Nothing to bind yet: a mention is unresolved, or both mean one
+        // Entity and nothing was bound before (as when the span is read).
+        // A binding already made is planned below, which refuses that.
+        let itself = match (&resolved, &end) {
+            (Referred::One(h), Referred::One(t)) if previous.is_none() && h == t => Some(h.clone()),
+            _ => None,
+        };
+        if itself.is_some() || [&resolved, &end].contains(&&Referred::Several) {
+            covered = peers::Coverage::default();
+            checked_holder = None;
+            let mut writes = vec![check];
+            writes.extend(itself.map(|e| refused_self(Place::Node(b.node), e)));
+            drop(b);
+            if !settle(
+                &mut requests.decoded,
+                &mut held,
+                g,
+                &writes,
+                &[],
+                costs,
+                writer,
+            )? {
+                verified = None;
+            }
+            costs.applications += 1;
+            costs.work += 1;
+            continue;
+        }
         let (holder, target) = match (resolved, end) {
             (Referred::One(Place::Node(h)), Referred::One(Place::Node(t))) => (h, t),
-            (Referred::Several, _) | (_, Referred::Several) => {
-                covered = peers::Coverage::default();
-                checked_holder = None;
-                let writes = [check];
-                drop(b);
-                if !settle(
-                    &mut requests.decoded,
-                    &mut held,
-                    g,
-                    &writes,
-                    &[],
-                    costs,
-                    writer,
-                )? {
-                    verified = None;
-                }
-                costs.applications += 1;
-                costs.work += 1;
-                continue;
-            }
             _ => return Err(Error::Incomplete),
         };
         // Never withdraw a successor. Admission at the new endpoint

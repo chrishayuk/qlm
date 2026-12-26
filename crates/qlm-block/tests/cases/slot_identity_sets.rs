@@ -2311,3 +2311,106 @@ fn an_uncertain_binding_is_answered_only_by_its_own_words() {
     assert_eq!([first_span(&s, known), first_span(&s, other)], past);
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+/// Two sentences about 7, the second 7 then moved to the Entity of 13: it now says that 13 has 9. Returns that
+/// mention and the Entities of 13, 17 and 9.
+fn moved_subject() -> (Session, usize, [usize; 3]) {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    let m = model();
+    let c = Composition::new(slot_config(&m, IDENTITY), data(&m), m.v1()).unwrap();
+    let end = m.end() as u32;
+    let mut s = pushed(&c, &m, &[20, 7, 13, 17, end, 20, 7, 9, end]);
+    let (mention, to) = {
+        let g = s.document().graph();
+        let of = |w| {
+            let all = g.token_nodes().iter().copied();
+            all.filter(|&t| g.token(t) == Some(w)).collect::<Vec<_>>()
+        };
+        let entity = |w| candidates(&g, of(w)[0]).unwrap()[0].node;
+        (of(7)[1], [entity(13), entity(17), entity(9)])
+    };
+    s.apply_graph_edit(MentionRepoint { mention, to: to[0] })
+        .unwrap();
+    (s, mention, to)
+}
+
+/// LI-15: "13" said of the Entity of 13. The sentence is kept and binds nothing, every slot stays readable, and the
+/// same words bind as soon as the subject means someone else.
+#[test]
+fn a_sentence_never_binds_an_entity_to_itself() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::slots::{SlotView, SlotWriteError};
+    let (mut s, mention, [own, other, nine]) = moved_subject();
+    let end = model().end() as u32;
+    let slots = |s: &Session, entity| {
+        let g = s.document().graph();
+        (0..4)
+            .map(|class| {
+                match SlotView::of(&g).binding_at(entity, class, u64::MAX) {
+                    // no sentence has used this class yet
+                    Err(SlotWriteError::Undeclared { .. }) => None,
+                    b => b.unwrap().map(|b| (b.target, b.revision)),
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = [own, other, nine].map(|e| slots(&s, e));
+    assert!(before[0].iter().flatten().any(|b| b.0 == nine));
+    let asked = requests(&s).len();
+    for w in [20, 13, end] {
+        s.push(w).unwrap();
+    }
+    assert_eq!([own, other, nine].map(|e| slots(&s, e)), before);
+    let said: Vec<_> = requests(&s).split_off(asked);
+    assert!(!said.is_empty());
+    assert!(said.iter().all(|r| r.effects.is_empty()), "{said:?}");
+    assert!(said.iter().all(|r| r.self_bindings == [own]), "{said:?}");
+    // saying again what the subject means is accepted and still binds nothing
+    s.apply_graph_edit(MentionRepoint { mention, to: own })
+        .unwrap();
+    let again = requests(&s).split_off(asked);
+    assert!(again.iter().all(|r| r.effects.is_empty()));
+    assert!(again.iter().all(|r| r.self_bindings == [own, own]));
+    assert_eq!(s.replay_difference().unwrap(), None);
+    // the subject is someone else after all: the sentence binds, at its own revision
+    s.apply_graph_edit(MentionRepoint { mention, to: other })
+        .unwrap();
+    let now = requests(&s);
+    let r = now[asked..].iter().find(|r| r.holder == mention).unwrap();
+    assert!(r.effect.is_some());
+    assert!(slots(&s, other).contains(&Some((own, r.tick))));
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+/// LI-15: "19 13" said of the Entity of 13. The refused value does not take the valid one down with it.
+#[test]
+fn a_refused_self_binding_keeps_the_value_said_before_it() {
+    use qlm_block::slots::SlotView;
+    let (mut s, _, [own, ..]) = moved_subject();
+    let asked = requests(&s).len();
+    for w in [20, 19, 13, model().end() as u32] {
+        s.push(w).unwrap();
+    }
+    let said = requests(&s).split_off(asked);
+    let refused = said.iter().find(|r| !r.self_bindings.is_empty()).unwrap();
+    let g = s.document().graph();
+    let kept = SlotView::of(&g)
+        .binding_at(own, refused.class, u64::MAX)
+        .unwrap()
+        .unwrap();
+    assert_eq!(label(&g, kept.target), Some(19));
+    assert_eq!(kept.revision, refused.tick);
+    drop(g);
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+/// LI-15: an edit that would make a stored fact say an Entity has itself is refused, and nothing changes.
+#[test]
+fn an_edit_never_binds_an_entity_to_itself() {
+    use qlm_block::slots::SlotWriteError;
+    let (mut s, mention, [_, _, nine]) = moved_subject();
+    refused_whole(&mut s, (mention, nine), |e| {
+        matches!(e, SlotWriteError::SelfBinding)
+    });
+    assert_eq!(s.replay_difference().unwrap(), None);
+}

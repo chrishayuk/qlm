@@ -98,7 +98,10 @@ impl Wake {
 }
 impl BindingRequest {
     pub(super) fn fields(&self) -> u64 {
-        (3 + self.checks.len() + self.effects.len() + self.withdrawals.len()) as u64
+        (3 + self.checks.len()
+            + self.effects.len()
+            + self.withdrawals.len()
+            + self.self_bindings.len()) as u64
     }
 }
 #[cfg(test)]
@@ -166,7 +169,7 @@ pub(super) fn preserves_chain(writes: &[GraphWrite], chain: &[NodeId], mention: 
             from: Place::Node(_),
             relation,
             ..
-        } if matches!(relation.as_str(), DONE | CHECK | WITHDRAWN) => true,
+        } if matches!(relation.as_str(), DONE | CHECK | WITHDRAWN | ITSELF) => true,
         GraphWrite::RetireSlot(r) => matches!(r.parts().0, Place::New(_)),
         GraphWrite::Edge {
             from: Place::Node(n),
