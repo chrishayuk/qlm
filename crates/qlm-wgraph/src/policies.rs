@@ -5,6 +5,7 @@ use crate::basics::{NodeId, Token, TypeId};
 use crate::linalg::{dot, pairwise_sum};
 use crate::occurrence::Path;
 use crate::{Address, Graph, Matrix, Mode, NodeKind, StateError};
+use knotrail::postings::Postings;
 use std::collections::BTreeMap;
 
 type Scores = Vec<(NodeId, f64)>;
@@ -273,26 +274,21 @@ impl TypedNodes<'_> {
     pub fn groups(self, g: &Graph) -> Result<Vec<Vec<NodeId>>, StateError> {
         match self {
             Self::All(t) => Ok(g.dense_nodes(t).into_iter().map(|n| vec![n]).collect()),
-            Self::Sequences { .. } => self.sequence_groups(g, |_, n| n),
+            Self::Sequences { .. } => {
+                let nodes = |group: Vec<_>| group.into_iter().map(|(_, n)| n).collect();
+                Ok(self.occurrences(g)?.into_iter().map(nodes).collect())
+            }
         }
     }
 
     /// Keep each occurrence's zero-based position in the full directed Token
     /// sequence. Non-spelled words count towards age too.
     pub fn occurrences(self, g: &Graph) -> Result<Vec<Vec<(usize, NodeId)>>, StateError> {
-        self.sequence_groups(g, |i, n| (i, n))
-    }
-
-    fn sequence_groups<T>(
-        self,
-        g: &Graph,
-        item: impl Fn(usize, NodeId) -> T,
-    ) -> Result<Vec<Vec<T>>, StateError> {
         let Self::Sequences { length, rows } = self else {
             return Err(StateError::Malformed("expected sequence candidates"));
         };
-        let mut groups: Vec<Vec<T>> = Vec::new();
-        let mut at = BTreeMap::new();
+        // Knotrail keeps the rows in order of arrival and the occurrences of each in order.
+        let mut groups = Postings::new();
         for (i, n) in g.token_sequence()?.into_iter().enumerate() {
             let Some(row) = g.dense(n, length) else {
                 continue;
@@ -308,13 +304,9 @@ impl TypedNodes<'_> {
                 .filter(|r| r.len() == width && width as f64 == l)
                 .ok_or(StateError::Malformed("missing sequence row"))?;
             let key: Vec<_> = v.iter().map(|x| x.to_bits()).collect();
-            let group = *at.entry(key).or_insert_with(|| {
-                groups.push(vec![]);
-                groups.len() - 1
-            });
-            groups[group].push(item(i, n));
+            groups.insert(key, (i, n));
         }
-        Ok(groups)
+        Ok(groups.iter().map(|row| row.owners().collect()).collect())
     }
 }
 

@@ -31,7 +31,7 @@ Engine owns the QLM side. Knotrail owns reusable structural contracts. Delivery 
 
 The [implementation inventory](graph-implementations.md) starts after the Walk transfer.
 W09 and W08 left 69 implementations. W10 and W15 left 67. L16 left 66. W07 left 65. W02, W04, W05 and W06
-left 61. L19, L20, L28 and L29 leave 57.
+left 61. L19, L20, L28 and L29 leave 57. L02, L34 and W12 leave 54.
 The 37 historical obligations count behaviors and remain unchanged.
 
 ### Dense row ownership
@@ -91,8 +91,8 @@ A relationship edit can invalidate a later query whose own occurrence never move
 [PR #377](https://github.com/chrishayuk/qlm/pull/377) separates row ownership from expansion.
 [PR #378](https://github.com/chrishayuk/qlm/pull/378) replaces the private expansion loop with
 [Knotrail 0.2.0](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009).
-QLM now pins [Knotrail 0.7.1](https://github.com/chrishayuk/knotrail/blob/396bcbf9b4aefe7d244bc7ed1194d7a6c6ab9644/Cargo.toml)
-at `396bcbf9b4aefe7d244bc7ed1194d7a6c6ab9644` with default features disabled. Check
+QLM now pins [Knotrail 0.7.3](https://github.com/chrishayuk/knotrail/blob/ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af/Cargo.toml)
+at `ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af` with default features disabled. Check
 `cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail`
 when updating it. No optional feature or additional runtime crate is required.
 
@@ -131,6 +131,15 @@ transaction is admitted or refused differently. One of the four is no longer
 stored. The charge can drop to three with a test of admission at the exact limit. Run
 `cargo test --locked -p qlm-wgraph --lib state::journal` for the index against a
 scan of the nodes and for the name after the last id.
+
+### Sequence groups and contract reachability
+
+[Postings](https://github.com/chrishayuk/knotrail/blob/ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af/src/postings.rs) groups
+the occurrences that hold the same spelling row, and
+[walk](https://github.com/chrishayuk/knotrail/blob/ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af/src/walk.rs) finds the
+contracts that the programs of a checkpoint use. The modules that QLM uses are
+the same in 0.7.1 and 0.7.3. Run `cargo test --locked -p qlm-wgraph --test policies`
+and `cargo test --locked -p qlm-block --test execution_contracts`.
 
 ### Region closure
 
