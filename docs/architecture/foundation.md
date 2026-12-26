@@ -1,13 +1,13 @@
 # Foundation scoreboard
 
 Training stays frozen until every row below is met. This page is updated with each change that moves a row. Passing
-tests alone do not complete it. Assessed on 26 December 2026 against b4923d56 and the change that adds this page.
+tests alone do not complete it. Assessed on 26 December 2026 against 971b9946 and the change that adds this page.
 
 **The foundation is not complete.**
 
 | Measurement | Required | Now |
 |---|---:|---|
-| Unjustified independent graph implementations | 0 | Open. The [inventory](graph-implementations.md) lists 66 rows, 39 of them structural or shared candidates |
+| Unjustified independent graph implementations | 0 | Open. The [inventory](graph-implementations.md) lists 65 rows, 38 of them structural or shared candidates |
 | Unjustified specialised execution paths | 0 | Open. The [completion register](completion.md) holds 37 obligations |
 | Mandatory execution contract gaps | 0 | Open. See below |
 | Silent computational fallbacks | 0 | Not established. The new program read has none. No audit covers every read |

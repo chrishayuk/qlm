@@ -170,6 +170,19 @@ impl Program {
         Ok(read)
     }
 
+    /// What was declared. A changed policy is another read, made from it and bound anew.
+    pub fn policy(&self) -> Option<Policy> {
+        Some(Policy {
+            text: self.text.clone(),
+            width: self.width,
+            max_tokens: self.max_tokens,
+            capability: self.id()?,
+            symbols: self.symbols.clone(),
+            weight: self.weight,
+            limits: self.limits,
+        })
+    }
+
     pub(crate) fn header(value: &Value) -> Option<Self> {
         let read: Self = serde_json::from_value(value.clone()).ok()?;
         // one spelling of each policy: a hashed manifest has no second form

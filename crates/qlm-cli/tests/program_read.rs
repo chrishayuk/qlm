@@ -134,13 +134,9 @@ fn with_follower(out: &Path) -> Sections {
     let mut library = Library::new();
     let capability = library.insert(&op).unwrap();
     let read = Program::new(Policy {
-        text: old.text.clone(),
-        width: old.width,
-        max_tokens: old.max_tokens,
         capability,
-        symbols: old.symbols.clone(),
-        weight: old.weight,
         limits: MAX_LIMITS,
+        ..old.policy().unwrap()
     });
     sections.occurrences = Some(read.unwrap().into());
     sections.capabilities = Some(ModelLibrary::new(library).unwrap());
