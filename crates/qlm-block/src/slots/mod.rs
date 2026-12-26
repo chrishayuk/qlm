@@ -562,15 +562,18 @@ impl<'a> SlotView<'a> {
             // An Entity never holds itself (LI-15). Keep what was said, so an edit of either mention
             // can still bind it, and leave the slot to what the span said before it.
             if holder == target {
-                if let (Some(h), Some(v), Some(at)) =
+                let (Some(h), Some(v), Some(at)) =
                     (mention(key_at), mention(value_at), observed_at.clone())
-                {
-                    let request = deferred::request(&mut list, h, v, at, class, t);
-                    list.push(deferred::refused_self(request, holder));
-                }
+                else {
+                    return Err(SlotWriteError::Unscoped { word: value });
+                };
+                let request = deferred::request(&mut list, h, v, at, class, t);
+                list.push(deferred::refused_self(request, holder));
                 let Some((i, holder, target, v)) = before.remove(&said) else {
                     continue;
                 };
+                // Only the subject's mention can be given two values of one class, and another holder that
+                // means the subject's Entity is given the subject, so nothing competes here today.
                 let at = last.entry((holder.clone(), class)).or_insert(i);
                 *at = i.max(*at);
                 resolved.push((i, holder, class, target, mention(key_at), v));

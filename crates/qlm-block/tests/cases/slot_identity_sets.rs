@@ -2386,7 +2386,7 @@ fn a_sentence_never_binds_an_entity_to_itself() {
 #[test]
 fn a_refused_self_binding_keeps_the_value_said_before_it() {
     use qlm_block::slots::SlotView;
-    let (mut s, _, [own, ..]) = moved_subject();
+    let (mut s, _, [own, other, _]) = moved_subject();
     let asked = requests(&s).len();
     for w in [20, 19, 13, model().end() as u32] {
         s.push(w).unwrap();
@@ -2401,6 +2401,14 @@ fn a_refused_self_binding_keeps_the_value_said_before_it() {
     assert_eq!(label(&g, kept.target), Some(19));
     assert_eq!(kept.revision, refused.tick);
     drop(g);
+    assert_eq!(s.replay_difference().unwrap(), None);
+    // The limit LI-15 stays open for: both values would now bind at one revision, and neither yet yields, so a
+    // correction of either mention is refused, whole and by name.
+    for mention in [refused.holder, refused.target] {
+        refused_whole(&mut s, (mention, other), |e| {
+            matches!(e, qlm_block::slots::SlotWriteError::Revision)
+        });
+    }
     assert_eq!(s.replay_difference().unwrap(), None);
 }
 
