@@ -289,14 +289,7 @@ impl Graph {
 
     fn unindex(&mut self, n: NodeId, node: &crate::node::Node) {
         for (t, v) in &node.attrs {
-            if let Some(m) = self.state.attr_index.get_mut(t) {
-                if let Some(set) = m.get_mut(v) {
-                    set.remove(&n);
-                    if set.is_empty() {
-                        m.remove(v);
-                    }
-                }
-            }
+            self.state.attr_index.remove(t, v, n);
         }
         for e in node.edges.as_slice() {
             if let Some(target) = self.nodes.get_mut(e.dst) {
@@ -311,10 +304,7 @@ impl Graph {
     fn reindex(&mut self, n: NodeId) {
         let node = &self.nodes[n];
         for (t, v) in &node.attrs {
-            (self.state.attr_index.entry(*t).or_default())
-                .entry(v.clone())
-                .or_default()
-                .insert(n);
+            self.state.attr_index.insert(*t, v.clone(), n);
         }
         for i in 0..self.out_degree(n) {
             let e = self.out_edges(n)[i];

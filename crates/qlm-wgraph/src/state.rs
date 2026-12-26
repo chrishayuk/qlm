@@ -22,7 +22,7 @@
 use crate::basics::{NodeId, TypeId};
 use crate::Graph;
 use qlm_alu::Value as Exact;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 /// What a working-graph node stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -199,11 +199,11 @@ pub(crate) struct State {
     pub(crate) budgets: Option<StateBudgets>,
     pub(crate) entities: usize,
     /// (attribute type, exact value) → nodes holding it.
-    pub(crate) attr_index: HashMap<TypeId, HashMap<Exact, BTreeSet<NodeId>>>,
+    pub(crate) attr_index: knotrail::holders::Holders<TypeId, Exact, NodeId>,
     /// Statistical features written on typed nodes (`crate::typed_features`): type → value → nodes. Kept apart
     /// from the token index, so token prediction never reads them.
     pub(crate) typed_index:
-        HashMap<TypeId, indexmap::IndexMap<crate::basics::Value, BTreeSet<NodeId>>>,
+        HashMap<TypeId, knotrail::postings::Postings<crate::basics::Value, NodeId>>,
     /// Open regions, innermost last (`crate::region`).
     pub(crate) regions: Vec<crate::region::OpenRegion>,
     pub(crate) next_region: u64,
@@ -364,22 +364,9 @@ impl Graph {
         self.changed_attr(n);
         let prior = self.nodes[n].attrs.insert(t, v.clone());
         if let Some(old) = &prior {
-            if let Some(set) = self
-                .state
-                .attr_index
-                .get_mut(&t)
-                .and_then(|m| m.get_mut(old))
-            {
-                set.remove(&n);
-            }
+            self.state.attr_index.remove(&t, old, n);
         }
-        self.state
-            .attr_index
-            .entry(t)
-            .or_default()
-            .entry(v)
-            .or_default()
-            .insert(n);
+        self.state.attr_index.insert(t, v, n);
         self.mark_write();
         Ok(prior)
     }
@@ -395,13 +382,7 @@ impl Graph {
 
     /// Visit the exact attribute index lazily, in node order.
     pub fn matching_nodes(&self, t: TypeId, v: &Exact) -> impl Iterator<Item = NodeId> + '_ {
-        self.state
-            .attr_index
-            .get(&t)
-            .and_then(|m| m.get(v))
-            .into_iter()
-            .flatten()
-            .copied()
+        self.state.attr_index.of(&t, v)
     }
 
     /// Adds an edge `src --rel--> dst`.

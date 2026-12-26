@@ -30,7 +30,7 @@ Engine owns the QLM side. Knotrail owns reusable structural contracts. Delivery 
 | 7 | Reuse and substitution of computations | Research only | Prove provenance, admission, continuation, edit and rollback equivalence. Keep experimental execution and storage out of production until independently qualified. |
 
 The [implementation inventory](graph-implementations.md) starts after the Walk transfer.
-W09 and W08 left 69 implementations. W10 and W15 left 67. L16 left 66. W07 leaves 65.
+W09 and W08 left 69 implementations. W10 and W15 left 67. L16 left 66. W07 left 65. W02, W04, W05 and W06 leave 61.
 The 37 historical obligations count behaviors and remain unchanged.
 
 ### Dense row ownership
@@ -90,8 +90,8 @@ A relationship edit can invalidate a later query whose own occurrence never move
 [PR #377](https://github.com/chrishayuk/qlm/pull/377) separates row ownership from expansion.
 [PR #378](https://github.com/chrishayuk/qlm/pull/378) replaces the private expansion loop with
 [Knotrail 0.2.0](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009).
-QLM now pins [Knotrail 0.6.0](https://github.com/chrishayuk/knotrail/blob/32e9cc0c66f5e178f0288dcacf815edda4108015/Cargo.toml)
-at `32e9cc0c66f5e178f0288dcacf815edda4108015` with default features disabled. Check
+QLM now pins [Knotrail 0.6.1](https://github.com/chrishayuk/knotrail/blob/2a79f020fad5986bb18e0bfc2fa99625d1c1c878/Cargo.toml)
+at `2a79f020fad5986bb18e0bfc2fa99625d1c1c878` with default features disabled. Check
 `cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail`
 when updating it. No optional feature or additional runtime crate is required.
 
@@ -100,6 +100,35 @@ A refused path can already have required a full scored row. Count construction,
 inspected edges, retained values and rollback separately from emitted paths.
 Verify ordinary occurrences, prepared slots and any scoped program calls using
 the same directed walk. Neither DB-75 nor B5.6 closes with a traversal change.
+
+### Names, attributes and postings
+
+Version 0.6.1 closes the memory findings below that kept W04 and W05 in QLM.
+[Postings](https://github.com/chrishayuk/knotrail/blob/2a79f020fad5986bb18e0bfc2fa99625d1c1c878/src/postings.rs) now serves token and typed features,
+[Holders](https://github.com/chrishayuk/knotrail/blob/2a79f020fad5986bb18e0bfc2fa99625d1c1c878/src/holders.rs) the exact attributes and
+[Names](https://github.com/chrishayuk/knotrail/blob/2a79f020fad5986bb18e0bfc2fa99625d1c1c878/src/names.rs) the feature types.
+
+One probe ran on 971b9946 and on this change. Over 300 random edit histories
+every score bit and every lookup count agreed. The table gives the highest live
+heap in bytes while the state is built, counting a grown block beside the old one.
+
+| State | 971b9946 | This change |
+|---|---:|---:|
+| 257 typed values on 83 nodes, written in descending order | 1,705,444 | 1,625,892 |
+| 1,000 typed values on 12 nodes | 1,240,148 | 984,916 |
+| 512 token values on 45 tokens | 162,480 | 98,032 |
+| Three attributes on 2,000 nodes, 2,000 values | 3,034,710 | 2,475,056 |
+| 5,000 type names | 760,828 | 500,792 |
+
+No typed fill step had a higher total. A single update can still ask for more
+at once than before, when the owners of many values move into a longer list or
+a tree. In the first row that was at most 85,448 bytes. Replacing one attribute
+on 2,000 nodes with 40 values kept 82,392 bytes where it had kept 78,384.
+
+An undone attribute edit still costs four values of the undo allowance, so no
+transaction is admitted or refused differently. Run
+`cargo test --locked -p qlm-wgraph --lib state::journal` for the index against a
+scan of the nodes and for the name after the last id.
 
 ### Qualification at 0.6.0
 

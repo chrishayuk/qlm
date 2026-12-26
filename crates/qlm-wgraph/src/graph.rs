@@ -3,7 +3,7 @@
 use crate::basics::{smoothing, Budgets, NodeId, Token, TypeId, Value, PS_CAP, SS_CAP};
 use crate::*;
 use indexmap::IndexMap;
-use std::collections::BTreeSet;
+use knotrail::postings::Postings;
 use std::sync::Arc;
 
 /// A sparse next-token distribution: explicit probabilities, and `rest`, the weight on the
@@ -32,7 +32,7 @@ pub struct Graph {
     prog: Arc<Program>,
     end: Token,
     pub(crate) nodes: Vec<Node>,
-    index: Vec<IndexMap<Value, BTreeSet<NodeId>>>, // by TypeId
+    index: Vec<Postings<Value, NodeId>>, // by TypeId
     all_addr: IndexMap<NodeId, f64>,
     pub(crate) sent: i64,
     pub(crate) pos: i64,
@@ -130,10 +130,10 @@ impl Graph {
         self.nodes.is_empty()
     }
 
-    fn index_mut(&mut self, t: TypeId) -> &mut IndexMap<Value, BTreeSet<NodeId>> {
+    fn index_mut(&mut self, t: TypeId) -> &mut Postings<Value, NodeId> {
         let t = t as usize;
         if self.index.len() <= t {
-            self.index.resize_with(t + 1, IndexMap::new);
+            self.index.resize_with(t + 1, Postings::new);
         }
         &mut self.index[t]
     }
@@ -202,7 +202,7 @@ impl Graph {
         }
         self.nodes.push(node);
         for &(t, v) in &vals {
-            self.index_mut(t).entry(v).or_default().insert(n);
+            self.index_mut(t).insert(v, n);
         }
         if tok == self.end {
             self.sent += 1;
@@ -264,8 +264,8 @@ impl Graph {
                 }
             }
         }
-        for v in new_keys {
-            self.index_mut(t).entry(v).or_default().insert(n);
+        if !new_keys.is_empty() {
+            self.index_mut(t).insert_all(new_keys, n);
         }
         let disc = self.nodes[n].disc(t);
         let cur = &self.nodes[n].feats[t as usize];
@@ -289,9 +289,7 @@ impl Graph {
         }
         let dropped_mass = py_sum(dropped_w);
         for v in dropped {
-            if let Some(set) = self.index_mut(t).get_mut(&v) {
-                set.remove(&n);
-            }
+            self.index_mut(t).remove(&v, n);
         }
         self.nodes[n].set_disc(t, disc / z + dropped_mass);
         self.nodes[n].feats[t as usize] = kept;
@@ -376,28 +374,27 @@ impl Graph {
             Some(f) => f.clone(),
             None => return Vec::new(),
         };
-        let empty = IndexMap::new();
+        let empty = Postings::new();
         let idx = if typed {
             self.state.typed_index.get(&k).unwrap_or(&empty)
         } else {
             self.index.get(k as usize).unwrap_or(&empty)
         };
-        let mut hits: Vec<(usize, f64)> = Vec::new();
+        let mut hits = Vec::new();
         for (&qv, &qw) in &qf {
             let row = match lift.rows.get(&qv) {
                 Some(r) => r,
                 None => continue,
             };
             hits.clear();
-            for &(kv, l) in row {
-                if let Some(pos) = idx.get_index_of(&kv) {
-                    hits.push((pos, l));
+            for pair in row {
+                if let Some(posting) = idx.bucket(&pair.0) {
+                    hits.push((posting, pair));
                 }
             }
-            hits.sort_unstable_by_key(|h| h.0);
-            for &(pos, l) in &hits {
-                let (&kv, nodes) = idx.get_index(pos).expect("indexed");
-                for &n in nodes {
+            hits.sort_unstable_by_key(|h| h.0.place());
+            for &(posting, &(kv, l)) in &hits {
+                for n in posting.owners() {
                     let admit = if typed { n != qn } else { n < qn };
                     if (n as i64) >= lo && admit {
                         self.lookups += 1;
