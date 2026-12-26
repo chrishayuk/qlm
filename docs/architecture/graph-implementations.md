@@ -18,9 +18,9 @@ resident edges, leaving 66 rows. [W07](knotrail.md#dense-row-ownership) transfer
 ownership and lookup, leaving 65 rows. [W02, W04, W05 and W06](knotrail.md#names-attributes-and-postings)
 transfer type names, the exact attribute index and both feature postings,
 leaving 61 rows. [L19, L20, L28 and L29](knotrail.md#walks) transfer four
-traversals, leaving 57 rows. [W12 and L34](knotrail.md#sequence-groups-and-contract-reachability)
-transfer sequence grouping and contract reachability. L02 is deleted without a
-replacement. This leaves 54 rows including 28 structural or shared candidates.
+traversals, leaving 57 rows. [L34](knotrail.md#sequence-groups-and-contract-reachability)
+transfers contract reachability. L02 is deleted without a
+replacement. This leaves 55 rows including 29 structural or shared candidates.
 Preserve IDs when rows retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
@@ -38,8 +38,8 @@ not be added. A count of caches or ordered operations does not establish duplica
 
 | Measure | 3855113b | This tree | Scope |
 |---|---:|---:|---|
-| Graph implementations | 71 | 54 | Rows below plus L02, L34, W12, L19, L20, L28, L29, W02, W04, W05, W06, W07, W08, W09, W10, W15 and L16 on the baseline |
-| Index responsibilities | 15 | 8 | All Index rows, including acquisition |
+| Graph implementations | 71 | 55 | Rows below plus L02, L34, L19, L20, L28, L29, W02, W04, W05, W06, W07, W08, W09, W10, W15 and L16 on the baseline |
+| Index responsibilities | 15 | 9 | All Index rows, including acquisition |
 | Private outgoing indexes | 1 | 0 | W08 removed, one indexed row per source retained |
 | Private incident indexes | 1 | 0 | W09 implementation deleted, one row per destination retained |
 | Incoming production code lines | 124 | 0 | Nonblank, non-comment lines in incoming.rs before its test module. One import declaration was replaced by one type alias |
@@ -60,6 +60,11 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
   A session kept a second list of its words and compared it with the Token
   nodes after an edit. Each caller now reads the Token nodes. No prediction,
   fit or inspection used the list.
+  Rust callers of `Session::tokens` now receive an owned `Vec<usize>` on each call.
+  Store it once per observation when several reads need the same snapshot.
+  Materialisation takes linear time and space in sentence length.
+  Replace `graph.sentence_matches(ids)` with `graph.sentence_tokens().as_slice() == ids`.
+  The Python getter still returns a list.
 
 ## Measured and kept
 
@@ -76,9 +81,6 @@ tree that combines #388 and #392.
 
 ## Transferred structural responsibilities
 
-* **W12** [previous grouping](https://github.com/chrishayuk/qlm/blob/dd4b79a4795f2eb95195ea6fc86f8302d54f1009/crates/qlm-wgraph/src/policies.rs).
-  Knotrail owns the rows seen, their order of arrival and the occurrences of
-  each. QLM reads and checks the row, and compares it by its bits.
 * **L34** [previous contract walk](https://github.com/chrishayuk/qlm/blob/dd4b79a4795f2eb95195ea6fc86f8302d54f1009/crates/qlm-block/src/execution_contracts.rs).
   Knotrail owns the queue and the marks. QLM resolves every plan first and
   refuses a contract that no program uses. A contract shared by several
@@ -179,7 +181,7 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | Disposition | Count | Decision |
 |---|---:|---|
 | Extend | 4 | A reusable structural facility is missing or still needs qualification. |
-| Shared | 24 | A structural portion could move. QLM retains semantic checks, numerical order or lifecycle rules. |
+| Shared | 25 | A structural portion could move. QLM retains semantic checks, numerical order or lifecycle rules. |
 | QLM | 26 | Model interpretation or execution owns the invariant. Review duplication within QLM separately. |
 
 | Review area | Count |
@@ -187,18 +189,19 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | Cache | 10 |
 | Dependencies | 15 |
 | Identity | 8 |
-| Index | 8 |
+| Index | 9 |
 | Mutation | 4 |
 | Persistence | 3 |
 | Traversal | 6 |
 
-## qlm-wgraph (7)
+## qlm-wgraph (8)
 
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
 | W01 | Mutation | Extend | Typed node and edge storage, direct writes and local revision · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Atomic budgeted edits with stable handles, exact attributes and tracked write revisions |
 | W03 | Index | Extend | Token sequence population and successor slots · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Keep token positions distinct from allocation and preserve sentence counters |
 | W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/occurrence.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
+| W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |
 | W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |
 | W14 | Traversal | Shared | Weighted frontier and trace · [path.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/path.rs) | QLM owns convergence and duplicate policy. Compare path order, witnesses and cuts |
 | W16 | Mutation | Extend | Region reindex, budgets and nesting · [region.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/region.rs) | Preserve outgoing slot order and incoming reconstruction on commit |

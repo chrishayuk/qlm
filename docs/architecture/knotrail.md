@@ -134,9 +134,15 @@ scan of the nodes and for the name after the last id.
 
 ### Sequence groups and contract reachability
 
-[Postings](https://github.com/chrishayuk/knotrail/blob/ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af/src/postings.rs) groups
-the occurrences that hold the same spelling row, and
-[walk](https://github.com/chrishayuk/knotrail/blob/ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af/src/walk.rs) finds the
+QLM retains W12. Guardian measured identical groups but greater peak requested
+heap in the Knotrail postings trial at `a8a3e5c5`. For 4,096 repeated eight-symbol
+rows, the debug grouping probe went from 66,128 to 205,444 bytes. For 4,096
+distinct rows it went from 727,024 to 1,089,544 bytes. These figures exclude graph
+construction. Engine owns the retry once both grouping APIs preserve first
+appearance, occurrence positions and bitwise keys within the existing memory
+envelope, including the returned vectors.
+
+Knotrail [walk](https://github.com/chrishayuk/knotrail/blob/ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af/src/walk.rs) finds the
 contracts that the programs of a checkpoint use. The modules that QLM uses are
 the same in 0.7.1 and 0.7.3. Run `cargo test --locked -p qlm-wgraph --test policies`
 and `cargo test --locked -p qlm-block --test execution_contracts`.
