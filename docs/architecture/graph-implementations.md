@@ -134,8 +134,8 @@ of an inverse remain with QLM. The 37 historical obligations remain open.
 ## Remaining responsibilities at 0.6.1
 
 The [0.6.0 qualification](knotrail.md#qualification-at-060) retains L23.
-For **W16**, bound remapping scratch when a
-large refused suffix retains one owner. For **W17**, verify that newly
+For **W16**, [closure and renumbering](knotrail.md#region-closure) are transferred.
+Reindexing of edges and attributes remains. For **W17**, verify that newly
 present evidence invalidates a proof of absence across rollback and ID reuse.
 
 
@@ -165,7 +165,7 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |
 | W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |
 | W14 | Traversal | Shared | Weighted frontier and trace · [path.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/path.rs) | QLM owns convergence and duplicate policy. Compare path order, witnesses and cuts |
-| W16 | Mutation | Extend | Region closure, remap and reindex · [region.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/region.rs) | Preserve nested closure, outgoing slot order and incoming reconstruction on commit |
+| W16 | Mutation | Extend | Region reindex, budgets and nesting · [region.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/region.rs) | Preserve outgoing slot order and incoming reconstruction on commit |
 | W17 | Dependencies | Extend | Subscribed graph proofs · [state/validation.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state/validation.rs) | Watch negative evidence, invalidate on matching new edges and restore on undo |
 
 ## qlm-block (38)

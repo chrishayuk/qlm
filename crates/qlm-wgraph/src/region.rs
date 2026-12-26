@@ -31,7 +31,6 @@ use crate::basics::NodeId;
 use crate::state::{StateBudgets, StateError};
 use crate::Graph;
 use qlm_alu::Value;
-use std::collections::BTreeSet;
 
 /// An open region. Close it with [`Graph::commit_region`] or [`Graph::discard_region`]. A handle whose region
 /// was closed is refused.
@@ -48,34 +47,9 @@ impl Region {
     }
 }
 
-/// Where a closed region's nodes went: a kept node's new id, `None` for a released one. Ids before the region's
-/// start are unchanged.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Remap {
-    start: NodeId,
-    map: Vec<Option<NodeId>>,
-}
-
-impl Remap {
-    /// The id node `n` has after the close (`None` if it was released or never existed).
-    pub fn get(&self, n: NodeId) -> Option<NodeId> {
-        if n < self.start {
-            Some(n)
-        } else {
-            self.map.get(n - self.start).copied().flatten()
-        }
-    }
-
-    /// How many of the region's nodes were kept.
-    pub fn kept(&self) -> usize {
-        self.map.iter().filter(|m| m.is_some()).count()
-    }
-
-    /// How many were released.
-    pub fn released(&self) -> usize {
-        self.map.len() - self.kept()
-    }
-}
+/// Where a closed region's nodes went: a kept node's new id, `None` for a released one or one that never existed.
+/// Ids before the region's start are unchanged.
+pub type Remap = knotrail::compact::Renumbering;
 
 #[derive(Clone, Debug)]
 pub(crate) struct OpenRegion {
@@ -197,39 +171,20 @@ impl Graph {
             _ => return Err(StateError::Malformed("a region that is not open")),
         };
         let (start, end) = (open.start, self.nodes.len());
-        let mut kept: BTreeSet<NodeId> = BTreeSet::new();
-        let mut work: Vec<NodeId> = Vec::new();
-        for &n in keep {
-            if n < start || n >= end {
-                return Err(StateError::Malformed("a kept node outside the region"));
-            }
-            if kept.insert(n) {
-                work.push(n);
-            }
-        }
-        while let Some(n) = work.pop() {
-            for m in self.reaches(n) {
-                if m >= start && m < end && kept.insert(m) {
-                    work.push(m);
-                }
-            }
-        }
+        // Nothing changes here, so every refusal below still leaves the region open.
+        let remap = knotrail::compact::keep(start..end, keep, |n, reach| self.reaches(n, reach))
+            .map_err(|_| StateError::Malformed("a kept node outside the region"))?;
         // The kept nodes must fit the enclosing scope (checked before anything changes).
         let outer = self.scope_outside(self.state.regions.len() - 1)?;
-        outer.check_capacity(kept.len(), || {
-            (self.state.dense).values_of(start, |n| kept.contains(&n))
+        outer.check_capacity(remap.kept(), || {
+            (self.state.dense).values_of(start, |n| remap.get(n).is_some())
         })?;
-        if kept
-            .iter()
-            .any(|&n| self.out_degree(n) > outer.budgets.max_edges)
+        if remap
+            .moves()
+            .any(|(n, _)| self.out_degree(n) > outer.budgets.max_edges)
         {
             return Err(StateError::Budget("max_edges"));
         }
-        let mut map: Vec<Option<NodeId>> = vec![None; end - start];
-        for (i, &n) in kept.iter().enumerate() {
-            map[n - start] = Some(start + i);
-        }
-        let remap = Remap { start, map };
         self.state.dense.close_region(start, &remap);
         // Unindex every region node, then put the kept ones back under their new ids.
         for n in start..end {
@@ -240,7 +195,7 @@ impl Graph {
             self.unindex(start + i, node);
         }
         for (i, mut node) in region.into_iter().enumerate() {
-            if remap.map[i].is_none() {
+            if remap.get(start + i).is_none() {
                 self.state.entities -= usize::from(node.kind == crate::NodeKind::Entity);
                 continue;
             }
@@ -272,19 +227,19 @@ impl Graph {
         Ok(remap)
     }
 
-    /// The nodes `n` points at: edge targets and `Ref` attributes.
-    fn reaches(&self, n: NodeId) -> Vec<NodeId> {
+    /// Reports the nodes `n` points at: edge targets and `Ref` attributes.
+    fn reaches(&self, n: NodeId, reach: &mut dyn FnMut(NodeId)) {
         let node = &self.nodes[n];
-        let refs = node.attrs.values().filter_map(|v| match v {
-            Value::Ref(x) => x.index(),
-            _ => None,
-        });
-        node.edges
-            .as_slice()
-            .iter()
-            .map(|e| e.dst)
-            .chain(refs)
-            .collect()
+        for e in node.edges.as_slice() {
+            reach(e.dst);
+        }
+        for v in node.attrs.values() {
+            if let Value::Ref(x) = v {
+                if let Some(target) = x.index() {
+                    reach(target);
+                }
+            }
+        }
     }
 
     fn unindex(&mut self, n: NodeId, node: &crate::node::Node) {

@@ -130,6 +130,20 @@ transaction is admitted or refused differently. Run
 `cargo test --locked -p qlm-wgraph --lib state::journal` for the index against a
 scan of the nodes and for the name after the last id.
 
+### Region closure
+
+[Keep](https://github.com/chrishayuk/knotrail/blob/2a79f020fad5986bb18e0bfc2fa99625d1c1c878/src/compact.rs) finds what a kept
+node reaches inside a region and gives the kept nodes their new ids. QLM reports
+what each node refers to, checks the budgets of the enclosing scope and rebuilds
+its indexes. W16 stays open for that rebuilding.
+
+`region_closure.rs` compares all 512 graphs of three nodes and all eight choices
+of roots with a separate reachability oracle. Every completed commit measured
+from 3 to 65,536 nodes had the same or a lower peak. A refused commit now
+reserves 16 bytes for each node of the region before the budget check. With one
+kept node of 65,536 that is 1,048,608 bytes where it was 168. A discard of the
+same region takes 23,068,672 in both.
+
 ### Qualification at 0.6.0
 
 The cycle adapter supplies the existing node ID as Knotrail’s resident key.
