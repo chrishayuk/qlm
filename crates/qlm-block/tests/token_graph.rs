@@ -649,7 +649,6 @@ fn the_graph_paths_token_list_is_the_token_nodes_at_every_step() {
             for &t in &s {
                 let walked = g.token_graph().unwrap().sentence_tokens();
                 let got = g.tokens();
-                assert!(matches!(got, std::borrow::Cow::Borrowed(_)), "{name}");
                 assert_eq!(&got[..], &walked[..], "{name}");
                 assert_eq!(&got[..], &a.tokens()[..], "{name}");
                 a.push_unscored(t);
@@ -658,7 +657,7 @@ fn the_graph_paths_token_list_is_the_token_nodes_at_every_step() {
             assert_eq!(g.tokens().len(), s.len());
             let tg = g.into_token_graph().unwrap();
             assert_eq!(tg.sentence_tokens(), s);
-            assert_eq!(tg.sentence_tokens(), a.tokens().as_ref(), "{name}");
+            assert_eq!(tg.sentence_tokens(), a.tokens(), "{name}");
         }
     }
 }
@@ -678,7 +677,7 @@ fn sentence_constructor_binds_graph_and_preserves_state_at_the_exact_limit() {
             assert_eq!(s.try_push(i), reference.try_push(i));
         }
         let row = s.next_logits();
-        let tokens = s.tokens().into_owned();
+        let tokens = s.tokens();
         let history = s.history().to_vec();
         assert!(s.try_push(2).is_err());
         assert!(s.try_push_unscored(2).is_err());

@@ -38,11 +38,13 @@
 
 use crate::invoke::Invocable;
 use crate::model_library::ModelLibrary;
+use knotrail::walk::{walk, Order, Step};
 use qlm_program::capability::Id;
 use qlm_program::contract::json::{contract, contract_json};
 use qlm_program::contract::{ContractId, Contracts, Plan};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::sync::Arc;
 
 /// The format of an evidence record.
@@ -149,7 +151,7 @@ impl ExecutionContracts {
         if top.is_empty() {
             return Err("execution contracts: no program has a contract".into());
         }
-        let (mut plans, mut reached) = (BTreeMap::new(), BTreeSet::new());
+        let mut plans = BTreeMap::new();
         for (&program, &chosen) in &top {
             let op = (library.get(program)).ok_or_else(|| {
                 format!("execution contracts: program {program} is not in the capabilities section")
@@ -157,13 +159,23 @@ impl ExecutionContracts {
             let plan = Plan::new(&contracts, chosen, op).map_err(|e| {
                 format!("execution contracts: program {program}, contract {chosen}: {e:?}")
             })?;
-            let mut open = vec![&plan];
-            while let Some(p) = open.pop() {
-                reached.insert(p.id);
-                open.extend(&p.nested);
-            }
             plans.insert(program, plan);
         }
+        // Every plan above resolved, so each contract reached here is present and names exactly the
+        // contracts of the programs it calls.
+        let mut reached = BTreeSet::new();
+        let Ok(None::<()>) = walk(
+            Order::Breadth,
+            top.values().copied(),
+            |_| Ok::<_, Infallible>(()),
+            |id| {
+                reached.insert(id);
+                let calls = contracts.get(id).map(|c| c.calls.values().copied());
+                Ok(Step::Into(calls.into_iter().flatten()))
+            },
+        ) else {
+            unreachable!("nothing stops this walk")
+        };
         if let Some((id, _)) = contracts.entries().find(|(id, _)| !reached.contains(id)) {
             return Err(format!(
                 "execution contracts: contract {id} is used by no program"

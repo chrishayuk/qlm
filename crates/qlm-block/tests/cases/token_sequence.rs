@@ -39,7 +39,7 @@ fn allocation_permutation_and_relationship_controls() {
             assert_eq!(g.token_sequence().unwrap(), order);
             assert_eq!(g.sentence_order(tg.sentence()).unwrap(), order);
         }
-        assert_eq!(s.tokens().as_ref(), &text);
+        assert_eq!(s.tokens(), text);
         let base = bits(&s.next_logits_uncached());
         let uses_first = s
             .next_logits()
@@ -50,7 +50,7 @@ fn allocation_permutation_and_relationship_controls() {
         let mut swapped = order;
         swapped.swap(0, 1);
         chain(&mut graph.borrow_mut(), &swapped);
-        assert_eq!(s.tokens().as_ref(), &[11, 3, 7, 3, 9]);
+        assert_eq!(s.tokens(), [11, 3, 7, 3, 9]);
         let after_edit = bits(&s.next_logits().0);
         let moved = bits(&s.next_logits_uncached());
         assert!(after_edit == moved, "warm logits ignored a successor edit");
@@ -79,7 +79,7 @@ fn allocation_permutation_and_relationship_controls() {
             (other, member)
         };
         assert_eq!(graph.borrow().sentence_order(other).unwrap(), [order[0]]);
-        assert_eq!(s.tokens().as_ref(), &text[1..]);
+        assert_eq!(s.tokens(), text[1..]);
         let live = bits(&s.next_logits().0);
         let shortened = bits(&s.next_logits_uncached());
         assert!(live == shortened, "warm logits ignored sentence membership");
