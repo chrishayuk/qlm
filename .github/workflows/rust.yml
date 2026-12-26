@@ -56,7 +56,7 @@ jobs:
           cargo test --release --locked -p qlm-block --lib --test address_gate --test compose \
             --test capability_address --test copy_read --test deferred_session \
             --test evidence_read --test graph_reads --test quantity_contracts \
-            --test quantity_scorer --test story_session --test values \
+            --test quantity_scorer --test story_session --test decoder \
             -- --show-output --test-threads=1 dependency_ supplied_veto_and_surviving \
             >target/dependencies.log
           python3 -B scripts/architecture/dependencies.py target/dependencies.log

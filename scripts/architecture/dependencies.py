@@ -12,7 +12,7 @@ IDS = {
     f"B{group}.{number}"
     for group, size in enumerate([14, 8, 5, 6, 10], 1)
     for number in range(1, size + 1)
-} - {"B1.7", "B4.3", "B5.4", "B5.8"}
+} - {"B1.7", "B4.3", "B4.4", "B5.4", "B5.8"}
 
 
 def records(text):
