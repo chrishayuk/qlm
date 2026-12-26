@@ -137,7 +137,7 @@ impl Graph {
             }
             // edges in order: relation by name, target, weight
             let edges = |g: &Graph, x: &crate::node::Node| {
-                (x.edges.iter())
+                (x.edges.as_slice().iter())
                     .map(|e| {
                         let qualifier = e.qualifier.map(|q| g.types.name(q).to_string());
                         (

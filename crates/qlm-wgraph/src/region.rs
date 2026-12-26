@@ -172,7 +172,7 @@ impl Graph {
             None => self.scope()?,
         };
         if let Some(n) = self.current() {
-            if self.nodes[n].edges.len() >= root.budgets.max_edges {
+            if self.out_degree(n) >= root.budgets.max_edges {
                 return Err(StateError::Budget("max_edges"));
             }
         }
@@ -221,7 +221,7 @@ impl Graph {
         })?;
         if kept
             .iter()
-            .any(|&n| self.nodes[n].edges.len() > outer.budgets.max_edges)
+            .any(|&n| self.out_degree(n) > outer.budgets.max_edges)
         {
             return Err(StateError::Budget("max_edges"));
         }
@@ -244,11 +244,11 @@ impl Graph {
                 self.state.entities -= usize::from(node.kind == crate::NodeKind::Entity);
                 continue;
             }
-            for e in node.edges.iter_mut() {
+            node.edges.update(|e| {
                 e.dst = remap
                     .get(e.dst)
                     .expect("the closure keeps every edge target");
-            }
+            });
             for v in node.attrs.values_mut() {
                 if let Value::Ref(x) = v {
                     if let Some(new) = x.index().and_then(|j| remap.get(j)) {
@@ -279,7 +279,12 @@ impl Graph {
             Value::Ref(x) => x.index(),
             _ => None,
         });
-        node.edges.iter().map(|e| e.dst).chain(refs).collect()
+        node.edges
+            .as_slice()
+            .iter()
+            .map(|e| e.dst)
+            .chain(refs)
+            .collect()
     }
 
     fn unindex(&mut self, n: NodeId, node: &crate::node::Node) {
@@ -293,7 +298,7 @@ impl Graph {
                 }
             }
         }
-        for e in &node.edges {
+        for e in node.edges.as_slice() {
             if let Some(target) = self.nodes.get_mut(e.dst) {
                 target.unindex_edge(e.rel, n);
                 if target.incoming.is_empty() {
@@ -311,8 +316,8 @@ impl Graph {
                 .or_default()
                 .insert(n);
         }
-        for i in 0..node.edges.len() {
-            let e = self.nodes[n].edges[i];
+        for i in 0..self.out_degree(n) {
+            let e = self.out_edges(n)[i];
             self.nodes[e.dst].incoming.push((e.rel, n));
         }
     }

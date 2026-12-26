@@ -7,11 +7,11 @@ their implementation. Exclude pure numerical decisions, transport, tests and
 the ordered visitor already transferred by #378. Source links identify the
 [baseline](https://github.com/chrishayuk/qlm/tree/3855113b5b3b1817ce901636aa3ae6a15f21b02d) across all 13 crates.
 
-The baseline has 71 rows. Of 44 structural or shared candidates, only
-[W09](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/incoming.rs)
-has an equivalent enabled primitive in Knotrail 0.3.0.
-[Replacing the incoming row](knotrail.md#w09-live-incoming-index) leaves
-70 rows, including 43 structural or shared candidates. Preserve IDs when rows
+The baseline has 71 rows including 44 structural or shared candidates.
+[W09](knotrail.md#w09-live-incoming-index) moved incoming indexing to Knotrail
+0.3.0 in [#379](https://github.com/chrishayuk/qlm/pull/379), leaving 70 rows.
+[W08](knotrail.md#w08-live-outgoing-index) moves outgoing indexing to 0.3.1,
+leaving 69 rows including 42 structural or shared candidates. Preserve IDs when rows
 retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
@@ -29,8 +29,9 @@ not be added. A count of caches or ordered operations does not establish duplica
 
 | Measure | 3855113b | This tree | Scope |
 |---|---:|---:|---|
-| Graph implementations | 71 | 70 | Rows below plus W09 on the baseline |
-| Index responsibilities | 15 | 14 | All Index rows, including acquisition |
+| Graph implementations | 71 | 69 | Rows below plus W08 and W09 on the baseline |
+| Index responsibilities | 15 | 13 | All Index rows, including acquisition |
+| Private outgoing indexes | 1 | 0 | W08 removed, one indexed row per source retained |
 | Private incident indexes | 1 | 0 | W09 implementation deleted, one row per destination retained |
 | Incoming production code lines | 124 | 0 | Nonblank, non-comment lines in incoming.rs before its test module. One import declaration was replaced by one type alias |
 | Cache responsibilities | 11 | 11 | Derived state requires a separate producer and lifetime audit |
@@ -42,33 +43,53 @@ their invalidation events and the surviving read after disabling one producer.
 For independent execution paths, count separate dispatch and completion rules.
 For schedulers, identify who orders ready work and decides whether to resume.
 For transactions, identify each owner of publication and rollback. This
-migration changes none of those rules. It removes one index implementation
+migration changes none of those rules. The two transfers remove two index implementations
 without removing the live state required by callers.
 
-## Review against 0.3.0
+## Review against 0.3.1
 
-* **W08 and W10.** Outgoing slots and directed membership need stable forward
-  positions, qualifiers, misses and metered order validation. Transposing an incoming
-  row loses independent ordering. Even a separate row per source lacks
-  the double-ended iterator promised by [relation_edges](../../crates/qlm-wgraph/src/state.rs).
-  Validation also reads contiguous ranges by partition point. The scored visitor
-  consumes prepared rows and supplies neither contract.
+* **W10.** Both directions now use Knotrail indexes. QLM validates a unique
+  sentence membership, a single in-scope head, endpoint kinds, successor
+  multiplicity and coverage. A chain can cross a sentence boundary. A typed
+  iterator alone cannot decide where the sentence ends. Before transferring
+  structural validation, compare missing links, cycles, disconnected members,
+  duplicate endpoints and visited prefixes before refusal.
+
+  Against #379, a local differential check covered three equal tokens,
+  all 512 directed adjacency masks including self-links, 27 assignments
+  to two sentences or no sentence, and forward and reverse insertion.
+  All 27,648 records matched including visited prefixes, document and
+  sentence results and exact errors. Within either build, reversing insertion
+  changed the first malformed diagnostic in 4,484 of 13,824 pairs. Only
+  the error text differed. Preserve the first detected fault for a given
+  edit history when considering a shared validator.
 * **W01–W07 and W15–W17.** No enabled API supplies live typed identity, reversible
   edits, region remapping or negative dependency proofs. Require rollback across
   reused IDs and invalidate when a previously absent relationship arrives.
-* **Deferred execution.** Experimental [waits](https://github.com/chrishayuk/knotrail/blob/425c80aa6e76cff573b3e206a64563de882580fc/src/compute/operation.rs)
-  can propagate pending inputs. [Evolution](https://github.com/chrishayuk/knotrail/blob/425c80aa6e76cff573b3e206a64563de882580fc/src/compute/evolution.rs)
+* **Deferred execution.** Experimental [waits](https://github.com/chrishayuk/knotrail/blob/a32b36e0fd34e474e501d293a3ad8568565392aa/src/compute/operation.rs)
+  can propagate pending inputs. [Evolution](https://github.com/chrishayuk/knotrail/blob/a32b36e0fd34e474e501d293a3ad8568565392aa/src/compute/evolution.rs)
   applies proposals on the next tick. Test same-demand reactivation, evidence
   withdrawal, occurrence eligibility and cold history against QLM. Its
-  [limits](https://github.com/chrishayuk/knotrail/blob/425c80aa6e76cff573b3e206a64563de882580fc/src/compute/refusal.rs) cannot substitute for QLM's
+  [limits](https://github.com/chrishayuk/knotrail/blob/a32b36e0fd34e474e501d293a3ad8568565392aa/src/compute/refusal.rs) cannot substitute for QLM's
   per-visit cancellation, first refusal and retained-value ceilings.
+* **Later budget prototype.** [Knotrail #12](https://github.com/chrishayuk/knotrail/pull/12)
+  is outside the production pin. In a separate QLM diagnostic adapting the [wake-chain fixture](https://github.com/chrishayuk/knotrail/blob/65fe399bd98996d1fc68c18bc9e6d5a198622587/tests/budget.rs),
+  every smaller physical read limit refused atomically at lengths 2, 4, 8
+  and 16. All 104 retries matched the unrestricted result and work. Logical
+  reads were 1, 3, 7 and 15. Physical reads were 4, 12, 28 and 60.
+  In a separate two-node control, both independent callbacks ran when the
+  first returned an error, even with one worker. No tick committed. The
+  [wave executor](https://github.com/chrishayuk/knotrail/blob/65fe399bd98996d1fc68c18bc9e6d5a198622587/src/compute/pass.rs)
+  reports the first failure but cannot replace a consumer that must stop
+  before the next callback. Preserve L23 until refusal order, work after
+  failure, peak retention and retry all match.
 * **Persistence.** Snapshot, ordered2, compute, query and SQLite remain disabled.
   Preserve independent order keys, revision lineage, demand history and
   [computational identity](execution-history.md) before migrating storage.
 
 | Disposition | Count | Decision |
 |---|---:|---|
-| Extend | 13 | A reusable structural facility is missing or still needs qualification. |
+| Extend | 12 | A reusable structural facility is missing or still needs qualification. |
 | Shared | 30 | A structural portion could move. QLM retains semantic checks, numerical order or lifecycle rules. |
 | QLM | 27 | Model interpretation or execution owns the invariant. Review duplication within QLM separately. |
 
@@ -77,12 +98,12 @@ without removing the live state required by callers.
 | Cache | 11 |
 | Dependencies | 16 |
 | Identity | 9 |
-| Index | 14 |
+| Index | 13 |
 | Mutation | 5 |
 | Persistence | 3 |
 | Traversal | 12 |
 
-## qlm-wgraph (16)
+## qlm-wgraph (15)
 
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
@@ -93,7 +114,6 @@ without removing the live state required by callers.
 | W05 | Index | Extend | Sparse typed postings · [typed_features.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/typed_features.rs) | Keep separate namespace and clear remapped postings exactly |
 | W06 | Index | Extend | Exact attribute index · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Replace and remove without stale reverse matches, including references |
 | W07 | Index | Extend | Dense row ownership and lookup · [dense.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/dense.rs) | Retain missing-row distinction, layout, bit identity and rollback |
-| W08 | Index | Extend | Outgoing slots by relation · [node.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/node.rs) | Preserve insertion order, qualifiers, repeats, suffix offsets and skipped visits |
 | W10 | Traversal | Extend | Directed membership and order validation · [sequence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/sequence.rs) | Refuse cycles, missing endpoints and ambiguous links before reading |
 | W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/occurrence.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
 | W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |

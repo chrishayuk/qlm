@@ -90,10 +90,8 @@ impl Graph {
             index.mapping = mapping;
             for (&n, &link) in roots {
                 let ordinal = link.and_then(|rel| {
-                    let row = &nodes[n].outgoing;
-                    let start = row.partition_point(|&(r, _)| r < rel);
-                    let end = row.partition_point(|&(r, _)| r <= rel);
-                    (end - start == 1).then(|| row[start].1)
+                    let mut slots = nodes[n].edges.slots(rel);
+                    slots.next().filter(|_| slots.next().is_none())
                 });
                 index.roots.insert(n, ordinal);
             }
@@ -109,7 +107,7 @@ impl Graph {
         if v.tag != Kind::of::<T>() || !v.same_types(self) {
             return None;
         }
-        Some(v.roots.get(&n)?.map(|i| &self.nodes[n].edges[i]))
+        Some(v.roots.get(&n)?.map(|i| &self.nodes[n].edges.as_slice()[i]))
     }
     pub(super) fn changed_attr(&mut self, n: NodeId) {
         if self
