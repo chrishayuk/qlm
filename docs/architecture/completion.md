@@ -178,6 +178,55 @@ window may distinguish this pair. Use held-out lengths and permutations to
 test the general claim. Preserve the version-one control when adding a more
 expressive contract.
 
+## Identity and expression acceptance
+
+An occurrence, its lexical label, its role in one event, the participant
+it denotes and the requested expression are independently addressable.
+A participant can have several aliases and expressions. Resolution must
+leave a usable reference for another checked invocation. Require the same
+frozen model and executable to answer different requests over unchanged
+knowledge. Keep the observed mention and the binding revision available
+after expression, even when two labels have equal payloads.
+
+For a supplied control, Red denotes Bill, Blue denotes Faith, and their
+identifiers are K and M respectively. Red gives the key to Blue. Request the
+alias, person and identifier independently for each role. Record the selected
+event, occurrence, role, binding, next address, expression witness and
+terminal reason before inspecting the answer. Predict the first difference
+for each intervention.
+
+| Change | Required result |
+|---|---|
+| Switch only the request | Same participant and knowledge. The supplier can yield Red, Bill or K. The recipient can yield Blue, Faith or M. |
+| Rename Red consistently | Change the lexical witness and alias answer. Retain Bill and K. |
+| Exchange the alias bindings | Preserve event roles and observed aliases. Exchange people and identifiers. |
+| Exchange only the identifiers | Preserve the participant references. Only identifier answers switch. |
+| Reverse delivery or change voice | Reversal exchanges participants by role. Equivalent voice changes can move occurrences while preserving participants. |
+| Remove a required link | Expose the missing address or a declared refusal. Never substitute a direct alias-to-answer shortcut. Restore the link and check reactivation. |
+| Supply alternatives or conflicting assertions | Distinguish zero eligible links, an explicit choice between viable referents and incompatible simultaneous assertions under a unique binding. Repeated support for the same referent need not conflict. Preserve witnesses and reasons. |
+| Revise an earlier binding | Keep the historical answer inspectable. Recompute affected later uses, preserve unrelated uses and reverse the edit exactly. |
+
+Repeat through ordinary checked execution with distractors, repeated labels,
+different evidence order and a fresh process. Compare ordered receipts,
+refusals, subsequent predictions and work at the original limits. A choice
+permutation must not silently change the intended role or referent. Require
+independent review of the complete panel before closing this obligation.
+
+**Partial control.** Run `cargo test --locked -p qlm-block --test graph_calls expression::`.
+The [session tests](../../crates/qlm-block/tests/graph_calls/expression.rs)
+use existing programs with two supplied declarations. One expresses the
+binding and one uses its occurrence to request a further expression. Both
+receive identical observations. The tests compare fresh sessions and
+replay, including an ineligible key and a successful retry. A consistent alias
+rename preserves the requested endpoint. Breaking one end changes the first
+pending occurrence before the final expression changes. Switching the two
+bindings changes the downstream address. Changing only the expression value
+leaves the short answer intact. Changing the declaration changes the
+model. This leaves same-model request selection, natural language role
+resolution, distinct conflict reasons and the full historical panel open.
+A supplied uniqueness check outside the engine cannot discharge these
+requirements. No new primitive or acquisition is authorised.
+
 ## Completion decision
 
 A capability passes only when all the following are demonstrated together.
@@ -196,7 +245,7 @@ A capability passes only when all the following are demonstrated together.
   occurrences, competing witnesses, historical versions and independent
   evidence and output eligibility. Materialise a reference on demand. A
   shared calculation must not collapse referents.
-- **Causal authority.** Rewire dependencies, substitute an intermediate, share
+- **Causal authority.** Pass the [identity and expression controls](#identity-and-expression-acceptance). Rewire dependencies, substitute an intermediate, share
   work and remove required edges. Verify the predicted first change, downstream
   effects including END, explicit refusal or deferment, and absence of a hidden
   fallback. Shuffle storage order and restore the original graph.

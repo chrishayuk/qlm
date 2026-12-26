@@ -559,3 +559,6 @@ fn delivery_exhaustion_stops_inspection_without_touching_the_session() {
 
 #[path = "graph_calls/reuse.rs"]
 mod reuse;
+
+#[path = "graph_calls/expression.rs"]
+mod expression;
