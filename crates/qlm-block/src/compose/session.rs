@@ -209,8 +209,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 ));
             }
         }
-        let cycle_types =
-            crate::cycle::CycleTypes::intern(&mut doc.graph_mut(), SESSION_EFFECT_ROLES);
+        let cycle_types = crate::cycle::CycleTypes::declare_in(
+            &mut qlm_wgraph::TypedWrite::direct(&mut doc.graph_mut()),
+            SESSION_EFFECT_ROLES,
+        )
+        .map_err(|e| format!("cycle declaration: {e:?}"))?;
         let below = order.len();
         super::steps::check(&order, &[below])?;
         // a stage below the open vocabulary may read at a word start (the clause read writes its choice there); its

@@ -195,12 +195,12 @@ impl Graph {
             if !row.order.iter().any(|o| o.token == last) {
                 return Err(StateError::Malformed("occurrence anchor outside sequence"));
             }
-            self.erase_edges(
-                last,
-                prior.ok_or(StateError::Malformed("missing occurrence relation"))?,
-            )?;
+            prior.ok_or(StateError::Malformed("missing occurrence relation"))?;
         }
-        let [rel, active, depth, form, end] = FIELDS.map(|name| self.types.id(name));
+        let [rel, active, depth, form, end] = self.types.try_names(FIELDS)?;
+        if let Some(last) = old {
+            self.erase_edges(last, rel)?;
+        }
         self.put_attr(root, active, Value::Ref(Ref::from_index(anchor)))?;
         self.put_attr(root, depth, Value::int(row.depth))?;
         // Install all source pins first, including the anchor's. Otherwise
@@ -283,6 +283,20 @@ mod tests {
             limit: 6,
             depth: 3,
         };
+        let mut tight = g.clone();
+        while tight.types.len() < u16::MAX as usize {
+            tight
+                .types
+                .try_id(&format!("reserved-{}", tight.types.len()))
+                .unwrap();
+        }
+        let before = tight.clone();
+        assert_eq!(
+            tight.prepare_runs("form", d),
+            Err(Error::Graph(StateError::Budget("type names")))
+        );
+        assert_eq!(tight.first_difference(&before, &|_| false), None);
+        assert_eq!(tight.mutation_revision(), before.mutation_revision());
         assert!(g.prepare_runs("form", d).unwrap());
         let read = g.occurrences("form", 4, 6).unwrap().runs(3).unwrap();
         assert!(read.stored());

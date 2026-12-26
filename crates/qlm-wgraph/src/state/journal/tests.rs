@@ -376,6 +376,8 @@ fn the_name_after_the_last_id_is_refused() {
     g.types.id("last");
     let stamp = g.types.stamp();
     assert_eq!(TypedWrite::direct(&mut g).intern("one more"), full);
+    let row = g.declare_dense("one more", 1);
+    assert_eq!(row, Err(StateError::Budget("type names")));
     assert_eq!(g.types.try_id("a"), g.types.get("a"));
     assert_eq!(g.types.len(), last + 1);
     assert_eq!(g.types.name(0), base.types.name(0));

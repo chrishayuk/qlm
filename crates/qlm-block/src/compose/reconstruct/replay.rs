@@ -55,7 +55,11 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         // every reconstruction of it intern them in the same order
         for s in &self.stages {
             if let super::super::steps::StepOperator::Slots(step) = &s.op {
-                crate::slots::declare_relations(&mut graph.borrow_mut(), &[step.declared()]);
+                crate::slots::versions::declare_in(
+                    &mut qlm_wgraph::TypedWrite::direct(&mut graph.borrow_mut()),
+                    &[step.declared()],
+                )
+                .map_err(|e| format!("slot declaration: {e:?}"))?;
             }
         }
         if let Some(l) = &self.capabilities {

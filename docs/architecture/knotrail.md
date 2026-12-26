@@ -91,8 +91,8 @@ A relationship edit can invalidate a later query whose own occurrence never move
 [PR #377](https://github.com/chrishayuk/qlm/pull/377) separates row ownership from expansion.
 [PR #378](https://github.com/chrishayuk/qlm/pull/378) replaces the private expansion loop with
 [Knotrail 0.2.0](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009).
-QLM now pins [Knotrail 0.7.0](https://github.com/chrishayuk/knotrail/blob/230456ddc0c02809c9145e7f70b69c3ad798450a/Cargo.toml)
-at `230456ddc0c02809c9145e7f70b69c3ad798450a` with default features disabled. Check
+QLM now pins [Knotrail 0.7.1](https://github.com/chrishayuk/knotrail/blob/396bcbf9b4aefe7d244bc7ed1194d7a6c6ab9644/Cargo.toml)
+at `396bcbf9b4aefe7d244bc7ed1194d7a6c6ab9644` with default features disabled. Check
 `cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail`
 when updating it. No optional feature or additional runtime crate is required.
 
@@ -127,23 +127,26 @@ a tree. In the first row that was at most 85,448 bytes. Replacing one attribute
 on 2,000 nodes with 40 values kept 82,392 bytes where it had kept 78,384.
 
 An undone attribute edit still costs four values of the undo allowance, so no
-transaction is admitted or refused differently. Run
+transaction is admitted or refused differently. One of the four is no longer
+stored. The charge can drop to three with a test of admission at the exact limit. Run
 `cargo test --locked -p qlm-wgraph --lib state::journal` for the index against a
 scan of the nodes and for the name after the last id.
 
 ### Region closure
 
-[Keep](https://github.com/chrishayuk/knotrail/blob/2a79f020fad5986bb18e0bfc2fa99625d1c1c878/src/compact.rs) finds what a kept
+[Keep](https://github.com/chrishayuk/knotrail/blob/396bcbf9b4aefe7d244bc7ed1194d7a6c6ab9644/src/compact.rs) finds what a kept
 node reaches inside a region and gives the kept nodes their new ids. QLM reports
 what each node refers to, checks the budgets of the enclosing scope and rebuilds
 its indexes. W16 stays open for that rebuilding.
 
 `region_closure.rs` compares all 512 graphs of three nodes and all eight choices
 of roots with a separate reachability oracle. Every completed commit measured
-from 3 to 65,536 nodes had the same or a lower peak. A refused commit now
-reserves 16 bytes for each node of the region before the budget check. With one
-kept node of 65,536 that is 1,048,608 bytes where it was 168. A discard of the
-same region takes 23,068,672 in both.
+from 3 to 65,536 nodes had the same or a lower peak. A closure that
+the enclosing scope has no room for is refused after one bit for each node of the
+region: 8,224 bytes at 65,536 nodes, where a chain of all of them took 1,285,712
+before the transfer and a single kept node took 168. `Remap` is deliberately
+Knotrail's `Renumbering` under QLM's name. Callers use `get`, `kept` and
+`released`.
 
 ### Walks
 
@@ -300,3 +303,18 @@ The first removal is one private path expansion loop. B3.3 is a necessary operat
 The 37 historical entries include nine necessary operations and 28 shareable or
 transitional semantics. Independent review against each original exit test governs
 any future change to those counts.
+
+### Construction at type capacity
+
+Caller-supplied operations use checked construction. Each query, key, output and
+backward name consumes an id only on first use. A failed construction discards
+its private namespace. Lift counting resolves both additional names before
+starting any worker. The two-name lookup on an existing graph admits both or
+neither. Reusing known names is legal at capacity. Python reports the graph's
+type-name budget refusal. Rust callers with dynamic declarations use
+`Program::try_new`, `Graph::try_new` and `try_count_lift`. The infallible APIs
+remain for trusted static declarations.
+
+Python quantity, effect and cycle declarations use the existing typed journal.
+This includes the optional goal name. A graph supplied by a caller may have
+only one free id even when every name in the next declaration is built in.

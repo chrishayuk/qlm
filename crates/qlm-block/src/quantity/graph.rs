@@ -122,23 +122,28 @@ pub mod names {
 
 impl QuantityTypes {
     pub fn intern(g: &mut Graph) -> QuantityTypes {
-        QuantityTypes {
-            value: g.types.id(names::VALUE),
-            sentence: g.types.id(names::SENTENCE),
-            position: g.types.id(names::POSITION),
-            level: g.types.id(names::LEVEL),
-            derived_from: g.types.id(names::DERIVED_FROM),
-            candidate: g.types.id(names::CANDIDATE),
-            asked: g.types.id(names::ASKED),
-            committed: g.types.id(names::COMMITTED),
-            rejected: g.types.id(crate::cycle::REJECTED),
-            expired: g.types.id(names::EXPIRED),
-            responds_to: g.types.id(names::RESPONDS_TO),
-            expresses: g.types.id(names::EXPRESSES),
-            said_value: g.types.id(names::SAID_VALUE),
-            length: g.types.id(names::LENGTH),
-            records: g.types.id(names::RECORDS),
-        }
+        Self::declare_in(&mut qlm_wgraph::TypedWrite::direct(g)).expect("static type namespace")
+    }
+
+    /// Declare into the caller's transaction so a late name refusal rolls back earlier names.
+    pub fn declare_in(g: &mut qlm_wgraph::TypedWrite<'_>) -> Result<Self, qlm_wgraph::StateError> {
+        Ok(QuantityTypes {
+            value: g.intern(names::VALUE)?,
+            sentence: g.intern(names::SENTENCE)?,
+            position: g.intern(names::POSITION)?,
+            level: g.intern(names::LEVEL)?,
+            derived_from: g.intern(names::DERIVED_FROM)?,
+            candidate: g.intern(names::CANDIDATE)?,
+            asked: g.intern(names::ASKED)?,
+            committed: g.intern(names::COMMITTED)?,
+            rejected: g.intern(crate::cycle::REJECTED)?,
+            expired: g.intern(names::EXPIRED)?,
+            responds_to: g.intern(names::RESPONDS_TO)?,
+            expresses: g.intern(names::EXPRESSES)?,
+            said_value: g.intern(names::SAID_VALUE)?,
+            length: g.intern(names::LENGTH)?,
+            records: g.intern(names::RECORDS)?,
+        })
     }
 }
 

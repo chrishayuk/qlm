@@ -280,7 +280,12 @@ impl TokenGraph {
                     })
                     .collect::<Result<_, _>>()?,
             };
-            (rows, g.types.id(POSITION))
+            (
+                rows,
+                g.types
+                    .try_id(POSITION)
+                    .ok_or(StateError::Budget("type names"))?,
+            )
         };
         let mut tg = TokenGraph {
             private_order: std::cell::Cell::new(private),

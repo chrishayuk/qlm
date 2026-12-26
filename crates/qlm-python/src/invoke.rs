@@ -137,7 +137,7 @@ fn operands(
     graph: &mut PyGraph,
     extra: Option<HashMap<NodeId, Vec<String>>>,
 ) -> PyResult<Vec<(NodeId, Vec<String>)>> {
-    let t = QuantityTypes::intern(&mut graph.inner);
+    let t = crate::graph_state::declare(&mut graph.inner, QuantityTypes::declare_in)?;
     let ex = extra.unwrap_or_default();
     Ok(iv::operands(&graph.inner, &t, &|n| {
         ex.get(&n).cloned().unwrap_or_default()
@@ -153,7 +153,7 @@ fn operands(
 /// `constant:<value>`. The engine declares no constant itself.
 #[pyfunction]
 fn write_constant(graph: &mut PyGraph, value: &Bound<'_, PyAny>) -> PyResult<NodeId> {
-    let t = QuantityTypes::intern(&mut graph.inner);
+    let t = crate::graph_state::declare(&mut graph.inner, QuantityTypes::declare_in)?;
     let v = exact(value)?;
     iv::write_constant(&mut graph.inner, &t, v).map_err(write_err)
 }
@@ -167,7 +167,7 @@ fn is_constant(graph: &PyGraph, node: NodeId) -> bool {
 /// Features of the graph's typed state.
 #[pyfunction]
 fn state_features(graph: &mut PyGraph) -> PyResult<Vec<String>> {
-    let t = QuantityTypes::intern(&mut graph.inner);
+    let t = crate::graph_state::declare(&mut graph.inner, QuantityTypes::declare_in)?;
     iv::state_features(&graph.inner, &t).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
@@ -198,7 +198,7 @@ fn invoke_step<'py>(
     write: bool,
     bindings: &str,
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
-    let t = QuantityTypes::intern(&mut graph.inner);
+    let t = crate::graph_state::declare(&mut graph.inner, QuantityTypes::declare_in)?;
     let caps: Vec<iv::Invocable> = caps.iter().map(|c| c.inner.clone()).collect();
     let ops: Vec<iv::Operand> = (operands.into_iter())
         .map(|(node, feats)| iv::Operand { node, feats })
