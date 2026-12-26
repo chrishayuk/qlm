@@ -2,6 +2,7 @@
 //! offer is active), the settlement on the word's Token, and the expiry of an offer that ended.
 
 use super::*;
+use knotrail::walk::{walk, Order, Step};
 use qlm_wgraph::Mode;
 
 impl NumericStep {
@@ -40,17 +41,21 @@ impl NumericStep {
         // what the saying holds (deferred commitment): every Result that produced the said value and what each
         // was derived from (records included). Nothing is selected: the alternatives stay weighted.
         let mut retained: Vec<(usize, NodeId)> = Vec::new();
-        let mut todo = support.clone();
-        let mut seen = vec![false; nodes.len()];
-        while let Some(i) = todo.pop() {
-            if !std::mem::replace(&mut seen[i], true) {
+        let Ok(None::<()>) = walk(
+            Order::Depth,
+            support.iter().copied(),
+            |_| Ok::<_, std::convert::Infallible>(()),
+            |i| {
                 retained.push((i, nodes[i]));
-                for op in &derivations.items[i].operands {
+                let operands = derivations.items[i].operands.iter();
+                Ok(Step::Into(operands.map(|op| {
                     let (Operand::Record(parent) | Operand::Derived(parent)) = *op;
-                    todo.push(parent);
-                }
-            }
-        }
+                    parent
+                })))
+            },
+        ) else {
+            unreachable!("the walk is never told to stop")
+        };
         retained.sort();
         let saying = support.first().map(|&first| Said {
             goal,

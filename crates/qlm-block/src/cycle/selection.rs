@@ -675,37 +675,40 @@ fn dependencies(
 /// unmarked), in the order of a depth-first walk that takes a node's sources last first. A node already committed is
 /// passed over. Nothing but Results is marked.
 pub fn commit(g: &Graph, goal: NodeId, chosen: NodeId) -> Vec<GraphWrite> {
+    use knotrail::walk::{walk, Order, Step};
     let mut writes = vec![GraphWrite::Edge {
         from: Place::Node(goal),
         relation: names::ASKED.into(),
         to: Place::Node(chosen),
         weight: 1.0,
     }];
-    let mut seen = std::collections::HashSet::new();
     let from = g.types.get(names::DERIVED_FROM);
-    let mut todo = vec![chosen];
-    while let Some(n) = todo.pop() {
-        if g.kind(n) != Some(NodeKind::Result) || is_true(g, n, names::COMMITTED) || !seen.insert(n)
-        {
-            continue;
-        }
-        if is_true(g, n, super::REJECTED) {
-            writes.push(GraphWrite::Attr {
-                at: Place::Node(n),
-                name: super::REJECTED.into(),
-                value: Value::Bool(false),
-            });
-        }
-        writes.push(GraphWrite::Attr {
-            at: Place::Node(n),
-            name: names::COMMITTED.into(),
-            value: Value::Bool(true),
-        });
-        todo.extend(
-            from.into_iter()
-                .flat_map(|t| g.edges(n, t).into_iter().map(|e| e.dst)),
-        );
-    }
+    let Ok(None::<()>) = walk(
+        Order::Depth,
+        [chosen],
+        |_| Ok::<_, std::convert::Infallible>(()),
+        |n| {
+            if g.kind(n) != Some(NodeKind::Result) || is_true(g, n, names::COMMITTED) {
+                return Ok(Step::Past);
+            }
+            let mut mark = |name: &str, value| {
+                writes.push(GraphWrite::Attr {
+                    at: Place::Node(n),
+                    name: name.into(),
+                    value: Value::Bool(value),
+                });
+            };
+            if is_true(g, n, super::REJECTED) {
+                mark(super::REJECTED, false);
+            }
+            mark(names::COMMITTED, true);
+            Ok(Step::Into(from.into_iter().flat_map(move |t| {
+                g.edges(n, t).into_iter().map(|e| e.dst)
+            })))
+        },
+    ) else {
+        unreachable!("the walk is never told to stop")
+    };
     writes
 }
 

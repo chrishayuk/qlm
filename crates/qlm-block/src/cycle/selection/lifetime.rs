@@ -18,9 +18,14 @@
 //! Goal a holder that never lets go: [`super::commit`] asks and commits together
 //! (see the test `asked_result_of_a_closed_goal_is_committed`).
 use super::{is_true, names};
+use knotrail::walk::{walk, Order, Step};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Edge, Graph, NodeKind};
 use std::collections::HashSet;
+use std::convert::Infallible;
+
+#[cfg(test)]
+mod walk_tests;
 
 /// The interned [`names::DEPENDENCY`] relations of `g` (those it has), in order.
 fn dependency_types(g: &Graph) -> Vec<TypeId> {
@@ -37,80 +42,57 @@ fn dependency_types(g: &Graph) -> Vec<TypeId> {
 /// its identity candidates are followed on.
 fn dependencies(g: &Graph, roots: impl Iterator<Item = NodeId>, deps: &[TypeId]) -> Vec<NodeId> {
     let identity = g.types.get(names::IDENTITY);
-    let mut seen = HashSet::new();
     let mut ordered = Vec::new();
-    // discovery order: a queue of every node reached (Results and the mentions between them)
-    let mut queue: Vec<NodeId> = Vec::new();
-    let mut visit = |n: NodeId, queue: &mut Vec<NodeId>| {
-        if !seen.insert(n) {
-            return;
-        }
-        match g.kind(n) {
-            Some(NodeKind::Result) if !is_true(g, n, names::COMMITTED) => queue.push(n),
-            Some(NodeKind::Result) => {}
-            _ => queue.push(n),
-        }
+    let Ok(None::<()>) = walk(
+        Order::Breadth,
+        roots,
+        |_| Ok::<_, Infallible>(()),
+        |n| {
+            let result = g.kind(n) == Some(NodeKind::Result);
+            if result {
+                if is_true(g, n, names::COMMITTED) {
+                    return Ok(Step::Past);
+                }
+                ordered.push(n);
+            }
+            let followed = deps.iter().filter(move |&&r| result || Some(r) == identity);
+            Ok(Step::Into(followed.flat_map(move |&rel| {
+                g.edges(n, rel).into_iter().map(|e| e.dst)
+            })))
+        },
+    ) else {
+        unreachable!("the walk is never told to stop")
     };
-    for n in roots {
-        visit(n, &mut queue);
-    }
-    let mut i = 0;
-    while i < queue.len() {
-        let n = queue[i];
-        i += 1;
-        let result = g.kind(n) == Some(NodeKind::Result);
-        if result {
-            ordered.push(n);
-        }
-        for &rel in deps {
-            if !result && Some(rel) != identity {
-                continue;
-            }
-            for edge in g.edges(n, rel) {
-                visit(edge.dst, &mut queue);
-            }
-        }
-    }
     ordered
 }
 
 /// One reverse traversal for edit protection and lifetime. Each incoming
 /// edge is visited in graph order. An identity-only use depends on its
 /// revision pin, never on the owner's unrelated prediction inputs.
-fn inverse<E>(
+fn inverse<T, E>(
     g: &Graph,
     roots: &[NodeId],
     mut charge: impl FnMut(u64) -> Result<(), E>,
-    mut stop: impl FnMut(NodeId) -> bool,
-) -> Result<(), E> {
+    mut at: impl FnMut(NodeId) -> Step<(), T>,
+) -> Result<Option<T>, E> {
     let deps = dependency_types(g);
     let use_of = g.types.get(super::super::identity::IDENTITY_USE);
-    let mut seen = HashSet::new();
-    let mut todo = Vec::new();
-    let mut add = |n, todo: &mut Vec<NodeId>| {
-        charge((seen.len() as u64 + 1) * 2)?;
-        if seen.insert(n) {
-            todo.push(n);
-        }
-        Ok::<(), E>(())
-    };
-    for &root in roots {
-        add(root, &mut todo)?;
-    }
-    while let Some(n) = todo.pop() {
-        if stop(n) {
-            continue;
-        }
-        for &rel in &deps {
-            if Some(rel) == use_of {
-                continue;
-            }
-            for child in g.incoming_sources(n, rel) {
-                add(child, &mut todo)?;
-            }
-        }
-    }
-    Ok(())
+    walk(
+        Order::Newest,
+        roots.iter().copied(),
+        |held| charge((held.seen as u64 + 1) * 2),
+        |n| {
+            Ok(match at(n) {
+                Step::Past => Step::Past,
+                Step::Done(found) => Step::Done(found),
+                Step::Into(()) => Step::Into(
+                    deps.iter()
+                        .filter(|&&rel| Some(rel) != use_of)
+                        .flat_map(move |&rel| g.incoming_sources(n, rel)),
+                ),
+            })
+        },
+    )
 }
 
 pub(crate) fn committed_dependant<E>(
@@ -129,18 +111,16 @@ pub(crate) fn committed_dependant<E>(
     {
         return Ok(None);
     }
-    let mut found = None;
     inverse(g, &[root], charge, |n| {
-        if found.is_none()
-            && n != root
+        let protected = n != root
             && g.kind(n) == Some(NodeKind::Result)
-            && g.attr(n, committed) == Some(&qlm_alu::Value::Bool(true))
-        {
-            found = Some(n);
+            && g.attr(n, committed) == Some(&qlm_alu::Value::Bool(true));
+        if protected {
+            Step::Done(n)
+        } else {
+            Step::Into(())
         }
-        found.is_some()
-    })?;
-    Ok(found)
+    })
 }
 
 /// Follow inverse dependencies to discover any other Goal that still
@@ -157,13 +137,13 @@ pub(super) fn retiring(
     let deps = dependency_types(g);
     let mut retiring = dependencies(g, items.iter().map(|e| e.dst), &deps);
     let mut retained = Vec::new();
-    let Ok(()) = inverse(
+    let Ok(None::<()>) = inverse(
         g,
         &retiring,
-        |_| Ok::<_, std::convert::Infallible>(()),
+        |_| Ok::<_, Infallible>(()),
         |n| {
             if g.kind(n) != Some(NodeKind::Result) {
-                return false;
+                return Step::Into(());
             }
             let held = kept.contains(&n)
                 || super::is_held(g, n)
@@ -171,10 +151,13 @@ pub(super) fn retiring(
                     .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal));
             if held {
                 retained.push(n);
+                return Step::Past;
             }
-            held
+            Step::Into(())
         },
-    );
+    ) else {
+        unreachable!("the walk is never told to stop")
+    };
     if !retained.is_empty() {
         let live: HashSet<_> = dependencies(g, retained.into_iter(), &deps)
             .into_iter()
