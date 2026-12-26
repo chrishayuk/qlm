@@ -400,3 +400,61 @@ fn a_cyclic_dependency_is_preserved_as_the_cause_of_a_failed_current_read() {
     assert_eq!(view.version_at(4, 0, 1).unwrap(), Some(v));
     assert_eq!(g.mutation_revision(), before);
 }
+/// LARQL CONVERGE-020: Yellow names Emma, whose identifier is K. Renaming Yellow to John gives R. Moving K to
+/// John gives K again. The answer is the first one and the computation is not: only the path tells them apart.
+#[test]
+fn an_answer_restored_through_another_person_is_another_computation() {
+    const NAMES: [&str; 5] = ["Yellow", "Emma", "John", "K", "R"];
+    let [yellow, emma, john, k, r] = [0, 1, 2, 3, 4];
+    let edits = [
+        fact(yellow, emma, 1),
+        fact(emma, k, 1),
+        fact(john, r, 1),
+        fact(yellow, john, 11),
+        fact(john, k, 12),
+        fact(emma, r, 12),
+    ];
+    // two reads, the second at the address the first one returned: the nodes read and the revisions used
+    let answer = |g: &Graph, at: u64| {
+        let view = SlotView::of(g);
+        let person = view.binding_at(yellow, 0, at).unwrap().unwrap();
+        let code = view.binding_at(person.target, 0, at).unwrap().unwrap();
+        (
+            [person, code].map(|b| NAMES[b.target]),
+            [person, code].map(|b| b.revision),
+        )
+    };
+    let original = (["Emma", "K"], [1, 1]);
+    let renamed = (["John", "R"], [11, 1]);
+    let compensated = (["John", "K"], [11, 12]);
+
+    let mut g = fixture(64);
+    for (done, &edit) in edits.iter().enumerate() {
+        commit_binding(&mut g, edit, 4).unwrap();
+        // every earlier answer stays readable, with its own person, after each later edit
+        if done >= 2 {
+            assert_eq!(answer(&g, 10), original);
+        }
+        if done >= 3 {
+            assert_eq!(answer(&g, 11), renamed);
+        }
+    }
+    assert_eq!(answer(&g, 12), compensated);
+    assert_eq!(original.0[1], compensated.0[1]);
+    assert_ne!(original.0[0], compensated.0[0]);
+
+    // the same edits from an empty graph give the same state, bit for bit
+    let mut cold = fixture(64);
+    for edit in edits {
+        commit_binding(&mut cold, edit, 4).unwrap();
+    }
+    assert_eq!(g.first_difference(&cold, &|_| false), None);
+
+    // later edits tell the two apart: Emma's identifier no longer reaches Yellow and John's does
+    commit_binding(&mut g, fact(emma, k, 13), 4).unwrap();
+    assert_eq!(answer(&g, 13), compensated);
+    commit_binding(&mut g, fact(john, r, 14), 4).unwrap();
+    assert_eq!(answer(&g, 14), (["John", "R"], [11, 14]));
+    // the answer before the rename still depends on Emma alone
+    assert_eq!(answer(&g, 10), original);
+}

@@ -382,7 +382,7 @@ pub fn main(args: &[String]) {
                     let t = s.sample(rng.next());
                     steps += 1;
                     if t == l.m.end() || s.tokens().len() >= 40 {
-                        let mut q = s.tokens().to_vec();
+                        let mut q = s.tokens();
                         q.push(l.m.end());
                         seqs.push(q);
                         break;

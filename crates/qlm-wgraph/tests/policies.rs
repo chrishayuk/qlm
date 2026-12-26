@@ -48,6 +48,13 @@ fn typed_scores_preserve_candidate_identity_and_refuse_ambiguous_rows() {
         rows: "key.",
     };
     assert_eq!(candidates.groups(&g).unwrap(), vec![vec![1, 5], vec![4]]);
+    // Equal numbers with different bits are different rows.
+    g.set_dense(5, data, &[-0., 0.]).unwrap();
+    assert_eq!(
+        candidates.occurrences(&g).unwrap(),
+        vec![vec![(1, 1)], vec![(4, 4)], vec![(5, 5)]]
+    );
+    g.set_dense(5, data, &[0., 0.]).unwrap();
     let a = Typed { candidates, row: t };
     assert_eq!(a.address(&mut g, 1).unwrap(), vec![(1, 1.), (4, 1.)]);
     assert_eq!(a.scores(&g, 0).unwrap(), vec![(4, 1.), (1, 0.)]);

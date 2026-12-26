@@ -221,7 +221,7 @@ mod tests {
                     .map(|pos| reads.word(pos, m.start()))
                     .collect::<Vec<_>>()
             });
-            assert_eq!(session.tokens().as_ref(), &words);
+            assert_eq!(session.tokens(), words);
             let feature = session.position(&route, false, None);
             (
                 words,
@@ -254,44 +254,5 @@ mod tests {
         assert_eq!(changed.2, ids[2]);
         reorder(&[0, 1, 2, 3, 4]);
         assert_eq!(before, observe());
-    }
-
-    #[test]
-    fn projection_is_only_built_for_the_borrowing_api() {
-        let m = model(Sizes::SMALL, false, 21);
-        let mut s = Session::new(&m, Policy::Threshold, 8).unwrap();
-        for token in [1, 1, 2, 3] {
-            s.try_push(token).unwrap();
-            s.inspect();
-            assert!(s.token_graph().unwrap().projected_words.get().is_none());
-        }
-        let words = s.tokens();
-        assert!(matches!(words, Cow::Borrowed(_)));
-        assert_eq!(&*words, &[1, 1, 2, 3]);
-        s.try_push(4).unwrap();
-        assert_eq!(
-            s.token_graph().unwrap().projected_words.get().unwrap(),
-            &[1, 1, 2, 3, 4]
-        );
-        s.begin_sentence();
-        assert!(s.token_graph().unwrap().projected_words.get().is_none());
-        assert!(s.tokens().is_empty());
-        m.walk_prefix(
-            &[1, 2, 3, 4],
-            4,
-            &Policy::Threshold,
-            true,
-            |_, session, route| {
-                let p = session.position(route, true, None);
-                assert!(session
-                    .token_graph()
-                    .unwrap()
-                    .projected_words
-                    .get()
-                    .is_none());
-                Ok(Some(p.first))
-            },
-        )
-        .unwrap();
     }
 }
