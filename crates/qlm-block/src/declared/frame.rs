@@ -161,10 +161,11 @@ impl<'g> Frame<'g> {
             passing: vec![],
             runs,
         };
-        for keep in paths.iter().filter_map(|p| p.keep.as_ref()) {
-            if keep.fixed() && !frame.passing.iter().any(|(known, _)| known == keep) {
-                let mut budget = frame.budget(keep.steps.len() + keep.of.steps.len());
-                let passes = frame.passes(keep, &Subject::default(), None, &mut budget)?;
+        for keep in paths.iter().flat_map(|p| p.keep.iter()) {
+            let other = keep.of.as_deref().filter(|_| keep.fixed());
+            if let (Some(other), false) = (other, frame.passing.iter().any(|(k, _)| k == keep)) {
+                let mut budget = frame.budget(keep.size());
+                let passes = frame.passes(keep, other, &Subject::default(), None, &mut budget)?;
                 frame.passing.push((keep.clone(), passes));
             }
         }
@@ -248,14 +249,45 @@ impl<'g> Frame<'g> {
     fn passes(
         &self,
         keep: &Keep,
+        of: &Path,
         subject: &Subject,
         picked: Option<NodeId>,
         budget: &mut usize,
     ) -> Result<BTreeSet<NodeId>, ReadError> {
-        let from = self.start(keep.of.from, subject, picked)?;
-        let other = self.reach(from, &keep.of.steps, budget)?;
+        let from = self.start(of.from, subject, picked)?;
+        let other = self.reach(from, &of.steps, budget)?;
         let back: Vec<Step> = keep.steps.iter().rev().map(Step::reversed).collect();
         self.reach(other, &back, budget)
+    }
+
+    /// The nodes of `reached` that pass one test. A test with no other path walks its steps from each node in
+    /// turn: nothing says where they could lead, so there is no walk back to share.
+    fn kept(
+        &self,
+        reached: BTreeSet<NodeId>,
+        keep: &Keep,
+        subject: &Subject,
+        picked: Option<NodeId>,
+        budget: &mut usize,
+    ) -> Result<BTreeSet<NodeId>, ReadError> {
+        let meets = keep.when == When::Meets;
+        let Some(of) = keep.of.as_deref() else {
+            let mut kept = BTreeSet::new();
+            for node in reached {
+                let found = self.reach(BTreeSet::from([node]), &keep.steps, budget)?;
+                if found.is_empty() != meets {
+                    kept.insert(node);
+                }
+            }
+            return Ok(kept);
+        };
+        let known = self.passing.iter().find(|(known, _)| known == keep);
+        let passes = match known {
+            Some((_, passes)) => Cow::Borrowed(passes),
+            None => Cow::Owned(self.passes(keep, of, subject, picked, budget)?),
+        };
+        let pass = |node: &NodeId| passes.contains(node) == meets;
+        Ok(reached.into_iter().filter(pass).collect())
     }
 
     fn walk(
@@ -272,15 +304,8 @@ impl<'g> Frame<'g> {
         };
         let from = self.start(path.from, subject, picked)?;
         let mut reached = self.reach(from, &path.steps, budget)?;
-        if let Some(keep) = &path.keep {
-            let meets = keep.when == When::Meets;
-            match self.passing.iter().find(|(known, _)| known == keep) {
-                Some((_, passes)) => reached.retain(|node| passes.contains(node) == meets),
-                None => {
-                    let passes = self.passes(keep, subject, picked, budget)?;
-                    reached.retain(|node| passes.contains(node) == meets);
-                }
-            }
+        for keep in &path.keep {
+            reached = self.kept(reached, keep, subject, picked, budget)?;
         }
         Ok(reached)
     }
