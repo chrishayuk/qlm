@@ -95,6 +95,7 @@ pub mod copy_read;
 pub mod correct;
 pub mod counted_gate;
 pub mod cycle;
+pub mod declared;
 pub mod effects;
 pub mod embed;
 pub mod evidence_read;

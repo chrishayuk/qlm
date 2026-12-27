@@ -267,6 +267,7 @@ fn run_reader() -> crate::occurrence::Reuse {
             scale: 1.0,
         }],
         run_limit: Some(2),
+        declared: None,
         rarity: vec![1.0; WORDS],
         rows: crate::lexical::closed_rows(["cat", "ran", "<unk>", "."].map(String::from).to_vec()),
     };

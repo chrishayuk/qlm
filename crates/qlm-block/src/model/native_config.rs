@@ -409,6 +409,7 @@ mod tests {
                 weight: 1.0,
             }],
             run_limit: None,
+            declared: None,
             rarity: vec![],
             rows: Default::default(),
         };
