@@ -5,7 +5,7 @@ use qlm_block::compose::form_edit::FormEditError;
 use qlm_block::compose::{Composition, StepAllowance};
 use qlm_block::fit::base::{self, Split};
 use qlm_block::fit::native::{AtLimit, Limits};
-use qlm_block::fit::reuse::{fit, Kind, Parent, Refusal, Request, Scaled};
+use qlm_block::fit::reuse::{fit, Kind, Parent, Refusal, Request, Scaled, Select};
 use qlm_block::occurrence::gate::Input;
 use qlm_block::occurrence::reuse::Path as Use;
 use qlm_block::{lexical, Model, Policy, Sections};
@@ -496,6 +496,67 @@ fn the_fit_task_saves_what_the_direct_fit_saves() {
         json!("qlm fit, task reuse_read")
     );
     assert!(product.report().is_some());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A selection fits the words step once per type not yet admitted, judges each on a story the fit did not see, and
+/// keeps only what it admitted: the same request admits the same types, the saved read reopens with just those, and
+/// a penalty nothing can beat admits nothing, which is refused by name.
+#[test]
+fn the_selection_keeps_only_what_it_admitted() {
+    let dir = std::env::temp_dir().join(format!("qlm-reuse-select-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (parent, id, stories) = parent(&dir);
+    let mut r = request(parent, id, stories);
+    let pool = [Use::SameSentence, Use::LogDistance, Use::BaseLogp];
+    r.take = 2;
+    // every round admits its best, whatever it gains: the mechanics, not the data, are under test
+    let select = Select {
+        validate: 1,
+        penalty: f64::NEG_INFINITY,
+        admit: 2,
+        rotate: false,
+    };
+    r.select = Some(select);
+    let fitted = fit(r.clone(), &|| false, &|_, _| ()).unwrap();
+    let rounds = fitted.selection.clone().unwrap();
+    let fits: Vec<usize> = rounds.iter().map(|x| x.fits).collect();
+    assert_eq!(fits, [1, 3, 2], "none, then each type not yet admitted");
+    assert_eq!(rounds[0].admitted, None);
+    let mut admitted: Vec<Use> = rounds
+        .iter()
+        .filter_map(|x| x.admitted)
+        .map(|i| pool[i])
+        .collect();
+    let mut kept: Vec<Use> = fitted.read().paths.iter().map(|w| w.evidence).collect();
+    admitted.sort();
+    kept.sort();
+    assert_eq!(kept, admitted);
+    assert_eq!(kept.len(), 2);
+    assert!(rounds.iter().all(|x| x.loss.is_finite()));
+
+    let again = fit(r.clone(), &|| false, &|_, _| ()).unwrap();
+    assert_eq!(again.selection, fitted.selection);
+    assert_eq!(again.read(), fitted.read());
+
+    let out = dir.join("selected");
+    fitted.save(&out, "ab".repeat(32), CREATED).unwrap();
+    let ck = Checkpoint::open(&out).unwrap();
+    let sections = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(sections.occurrences, Some(fitted.read().clone().into()));
+    assert_eq!(
+        ck.manifest["provenance"]["sections"][qlm_block::occurrence::NAME]["settings"]["select"]
+            ["admit"],
+        json!(2)
+    );
+
+    r.select = Some(Select {
+        penalty: f64::INFINITY,
+        ..select
+    });
+    assert!(
+        matches!(fit(r, &|| false, &|_, _| ()), Err(Refusal::Session(e)) if e.contains("admitted no evidence"))
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
