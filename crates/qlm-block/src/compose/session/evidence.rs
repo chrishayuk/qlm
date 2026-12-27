@@ -184,7 +184,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         } else {
             // Replay may have cached a Next inside a spelled word. Keep the
             // lower stack frozen but observe the spelling step itself again.
-            side.extended = None;
+            side.forget_extended();
         }
         side.observed_read(position, epoch, end)
             .map(|(_, report)| report)

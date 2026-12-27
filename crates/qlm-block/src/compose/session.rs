@@ -14,7 +14,9 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Mode, StateBudgets};
 use std::ops::Deref;
 
+mod derived;
 mod evidence;
+pub use derived::{Derived, Key, Ledger, Use};
 pub use evidence::{
     DecisionRecord, EvidenceRefusal, Family, PositionEvidence, ReadEvidence, ValueTerm,
 };
@@ -84,6 +86,8 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     /// The cycle's types on the document's graph.
     cycle_types: crate::cycle::CycleTypes,
     step_costs: std::cell::Cell<super::steps::StepCosts>,
+    /// Which kept results were built, reused and dropped ([`Ledger`]): counts only.
+    derived: Ledger,
     /// For the record: where the composition and the numeric read's policy come from.
     sources: Sources,
     /// The caller's edits of the working graph, in order ([`super::graph_edit`]).
@@ -267,6 +271,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             derive_every: false,
             cycle_types,
             step_costs: Default::default(),
+            derived: Ledger::default(),
             sources: Sources {
                 composition: None,
                 own_policy: None,
@@ -300,6 +305,18 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// What the distribution steps have cost so far: logical work and physical cost, kept apart.
     pub fn step_costs(&self) -> super::steps::StepCosts {
         self.step_costs.get()
+    }
+
+    /// Which of the results the session keeps for its position were built, reused and dropped so far, and what
+    /// the ones kept now were built from. A count: it charges nothing and no admission reads it.
+    pub fn derived(&self) -> Ledger {
+        self.derived
+    }
+
+    /// The key of a result `steps` of the order make from the session as it stands.
+    pub(super) fn derived_key(&self, steps: std::ops::Range<usize>) -> Key {
+        let ids = self.order[steps].iter().map(|s| s.op.operator().content());
+        Key::of(ids, self.pushed, self.graph_edits.len())
     }
 
     /// The position's dense rows for the steps to read: the block's readout input, its state with empty read
@@ -619,7 +636,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub(super) fn forget_position(&mut self) {
         self.cache = None;
         self.kept.clear();
+        self.derived.dropped(Derived::Stack);
+        self.forget_extended();
+    }
+
+    /// Drops the open vocabulary's distribution alone: an id of a spelled word changes the prefix it was read at.
+    pub(super) fn forget_extended(&mut self) {
         self.extended = None;
+        self.derived.dropped(Derived::Extended);
     }
 }
 
@@ -634,5 +658,7 @@ struct Spelling {
     depth: usize,
 }
 
+#[cfg(test)]
+mod derived_tests;
 #[cfg(test)]
 mod integrity_tests;

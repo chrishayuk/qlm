@@ -72,8 +72,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// Restores the session to the committed transitions it had before the failed one began, keeping
     /// its records as they stood at `before`, in the same epoch: the replay makes the committed transitions' nodes
-    /// again, with the same ids (checked: the same number of nodes, each with the logical key it had), so every id
-    /// handed out still names its node. If the replay is refused, or makes other ids, the session ends
+    /// again, with the same ids, so every id handed out still names its node. What is checked here is that each
+    /// committed transition ends at the node it ended at ([`Self::same_ids`]); that the nodes between are the same
+    /// rests on the replay being deterministic, which the replay check tests and this does not. If the replay is refused, or makes other ids, the session ends
     /// ([`super::BROKEN`]): an engine fault, never a valid input's (the replay of committed transitions is checked
     /// at every gate request).
     fn roll_back(&mut self, before: &Before) {
@@ -179,6 +180,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         side.traces = std::mem::take(&mut self.traces);
         side.sources = std::mem::take(&mut self.sources);
         side.step_costs.set(self.step_costs.get());
+        side.derived = self.derived.carried_onto(&side.derived);
         #[cfg(feature = "reconstruct-fault")]
         side.replays.set(self.replays.get());
         *self = side;

@@ -1,7 +1,7 @@
 //! The session's reads: the stack's distribution at a position, the word start's read phase, and the reads a caller
 //! asks for (`next_log_probs`, `base_log_probs`'s stack, `position_row`).
 
-use super::ComposedSession;
+use super::{ComposedSession, Derived};
 use crate::compose::reconstruct::{ReadKind, Transition};
 use crate::model::Model;
 use std::ops::Deref;
@@ -49,6 +49,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             self.make_reads()?;
         }
         if let Some(c) = &self.cache {
+            self.derived.reused(Derived::Stack);
             return Ok(c.clone());
         }
         let mut lp = self.base.next_log_probs();
@@ -88,6 +89,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.step_costs.set(costs);
         self.kept = kept;
         self.cache = Some(lp.clone());
+        let key = self.derived_key(0..self.below);
+        self.derived.built(Derived::Stack, key);
         Ok(lp)
     }
 
@@ -102,6 +105,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         cancel: &dyn Fn() -> bool,
     ) -> Result<Vec<f64>, String> {
         if let Some(c) = &self.extended {
+            self.derived.reused(Derived::Extended);
             return Ok(c.clone());
         }
         // inside a spelled word the base distribution is the one cached at its SPELL (the step does not read it)
@@ -134,6 +138,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         )?;
         self.step_costs.set(costs);
         self.extended = Some(out.clone());
+        let key = self.derived_key(at..at + 1);
+        self.derived.built(Derived::Extended, key);
         Ok(out)
     }
 
