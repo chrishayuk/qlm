@@ -5,7 +5,7 @@
 //! - a session's reads (primary, first-pass, further heads with their graph-addressed routes)
 //!   take those rows from the graph and equal the array path bit for bit: log-probabilities,
 //!   readout inputs and 200 greedy tokens, on a model with every read (value table, a further
-//!   head, a contextual value, role blocks, the story read, the interaction block, story memory)
+//!   head, a contextual value, role blocks, the story read, story memory)
 //!   and with sparse tables;
 //! - tokens are never written inside an open region, and a story on a document's graph refuses
 //!   a token the graph has no room for, with nothing changed.
@@ -30,7 +30,7 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
 }
 
 /// A model with every read: role blocks, a value table, a contextual value, a further head, the
-/// story read, the interaction block and story memory.
+/// story read and story memory.
 fn every_read() -> Model {
     let mut m = with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4);
     let (rows, d) = (m.embed.rows(), m.d());
@@ -65,20 +65,6 @@ fn every_read() -> Model {
     })
     .unwrap();
     m = m.with_story_read(Some(read)).unwrap();
-    let w = m.width();
-    let block = Interaction::new(InteractionParts {
-        din: w,
-        rank: 3,
-        dout: 2 * d,
-        at: 0,
-        mu: rand(w, 0.3, 11),
-        sd: rand(w, 0.4, 12).iter().map(|x| 0.6 + x.abs()).collect(),
-        p: rand(w * 3, 0.4, 13),
-        r: rand(w * 3, 0.4, 14),
-        o: rand(3 * 2 * d, 0.4, 15),
-    })
-    .unwrap();
-    m = m.with_interaction(Some(block)).unwrap();
     m.story = Some(memory(m.v1(), PARAMS, 9));
     m
 }

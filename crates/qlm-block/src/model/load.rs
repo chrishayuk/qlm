@@ -57,7 +57,6 @@ pub const SUPPORTED: &[&str] = &[
     "composition/1",
     "readout-refit/1",
     "story-read/1",
-    "interaction/1",
     "story-params/1",
     "readout-rows/1",
 ];
@@ -317,7 +316,6 @@ impl Model {
             story: crate::story::StoryMemory::from_checkpoint(ck, v + 1)?,
             context: None,
             heads: Vec::new(),
-            interaction: None,
             derivation: None,
             story_read: None,
             readout_rows: None,

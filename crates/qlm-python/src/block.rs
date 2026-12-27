@@ -353,16 +353,6 @@ impl PyBlockModel {
         self.derived(crate::heads::with_head(&self.inner, i, values, context)?)
     }
 
-    /// The same model with an interaction block applied to every finished state before the
-    /// readout (qlm.Interaction over the model's state width), or without one (None).
-    #[pyo3(signature = (block=None))]
-    fn with_interaction(
-        &self,
-        block: Option<PyRef<'_, crate::interact::PyInteraction>>,
-    ) -> PyResult<Self> {
-        self.derived(crate::interact::with_interaction(&self.inner, block)?)
-    }
-
     /// The same model with a story read (qlm.StoryRead): in story execution every position also
     /// reads the story's recent sentences into the read columns; None removes it.
     #[pyo3(signature = (read=None))]
@@ -577,8 +567,7 @@ impl PyBlockModel {
     ///
     /// A row is the position before one token. `x` (n x D) is the readout input, equal to
     /// `StorySession.readout_input()`; `base` (n x D) the state with empty read columns;
-    /// `reads[name]` (n x d) what each read adds to columns d .. 2d; `interaction` (n x D; only with
-    /// a block) what the block adds last. base + reads + interaction = x up to rounding. Names:
+    /// `reads[name]` (n x d) what each read adds to columns d .. 2d. base + reads = x up to rounding. Names:
     /// `primary`, `primary.context`, `head0`, `head0.context`, ..., `story`, those the model has.
     /// Also `token` (the one predicted), `current` (the one before it; START = V + 1), `story`,
     /// `sentence` (in the story), `position` (in the sentence: it restarts at 0). Computed in float64, stored as `dtype`. Story memory acts on the

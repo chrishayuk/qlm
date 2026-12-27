@@ -11,7 +11,7 @@
 //! its dtype, shape and the sha256 of its `.npy` file (the hash a checkpoint's manifest gives).
 //!
 //! The parts are those a model can be given anew: the value table, attention, relevance, context
-//! map, further heads, interaction block, story read, readout terms over named rows, readout, and the story memory's
+//! map, further heads, story read, readout terms over named rows, readout, and the story memory's
 //! coefficients and sentence-opening operator. How a table is stored (sparse or dense) is no part.
 
 use super::Model;
@@ -109,7 +109,7 @@ fn num(x: f64) -> Value {
 
 type Read = for<'a> fn(&'a Model) -> Part<'a>;
 
-const PARTS: [(&str, Read); 10] = [
+const PARTS: [(&str, Read); 9] = [
     ("values", |m| {
         let mut p = Part::default();
         p.table("values", m.value_table());
@@ -138,18 +138,6 @@ const PARTS: [(&str, Read); 10] = [
             p.relevance(&format!("{i}_"), &h.relevance);
             p.table(&format!("{i}_values"), &h.values);
             p.context(&format!("{i}_context"), &h.context);
-        }
-        p
-    }),
-    ("interaction", |m| {
-        let mut p = Part::default();
-        if let Some(b) = m.interaction.as_ref().map(|b| b.parts()) {
-            p.settings = json!({"at": b.at});
-            p.add("mu", &[b.din], b.mu);
-            p.add("sd", &[b.din], b.sd);
-            p.add("p", &[b.din, b.rank], b.p);
-            p.add("r", &[b.din, b.rank], b.r);
-            p.add("o", &[b.rank, b.dout], b.o);
         }
         p
     }),

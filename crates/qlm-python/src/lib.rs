@@ -14,7 +14,6 @@
 //! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
 //!   counterfactual replay) and `checkpoint_manifest`; [`args`] converts its arguments;
 //! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
-//! - [`interact`]: the interaction block (`Interaction`);
 //! - [`state`]: execution state: incremental sessions (`Session`) and role-block state;
 //! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
 //!   section (`story_section`);
@@ -73,7 +72,6 @@ mod graph_dense;
 mod graph_state;
 mod heads;
 mod hmm;
-mod interact;
 mod invoke;
 mod metrics;
 mod modes;
@@ -138,7 +136,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     story::register(m)?;
     features::register(m)?;
     steps::register(m)?;
-    interact::register(m)?;
     story_read::register(m)?;
     exact::register(m)?;
     slots::register(m)?;

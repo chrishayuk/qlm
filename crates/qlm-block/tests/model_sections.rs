@@ -1,7 +1,7 @@
 //! The model sections (qlm_block::sections::model: `readout_refit`, `story_read`,
-//! `interaction`, `story_params`) and the dependency manifest:
+//! `story_params`) and the dependency manifest:
 //! - round trip: a checkpoint written with them loads as the base model composed in memory
-//!   (`with_readout` by assignment, `with_story_read`, `with_interaction`,
+//!   (`with_readout` by assignment, `with_story_read`,
 //!   `StoryMemory::with_params`), with identical parts and bit-identical story scores and
 //!   sessions; the base checkpoint still loads as the base model;
 //! - identity: the dependency manifest is part of the id (order-independent, content-dependent);
@@ -51,19 +51,6 @@ fn parts(m: &Model) -> ModelSections {
         }),
     })
     .unwrap();
-    let width = m.width();
-    let block = Interaction::new(InteractionParts {
-        din: width,
-        rank: 3,
-        dout: 2 * d,
-        at: 0,
-        mu: rand(width, 0.3, 9),
-        sd: rand(width, 0.4, 10).iter().map(|x| 0.6 + x.abs()).collect(),
-        p: rand(width * 3, 0.4, 11),
-        r: rand(width * 3, 0.4, 12),
-        o: rand(3 * 2 * d, 0.4, 13),
-    })
-    .unwrap();
     ModelSections {
         readout: Some(Readout {
             din: m.readout.din,
@@ -71,7 +58,6 @@ fn parts(m: &Model) -> ModelSections {
             w: rand(m.readout.w.len(), 0.7, 14),
         }),
         story_read: Some(read),
-        interaction: Some(block),
         story_params: Some(StoryParams {
             cache_content: 0.0,
             ..PARAMS
@@ -86,7 +72,6 @@ fn prov(ms: &ModelSections) -> BTreeMap<String, Value> {
     for (n, present) in [
         ("readout_refit", ms.readout.is_some()),
         ("story_read", ms.story_read.is_some()),
-        ("interaction", ms.interaction.is_some()),
         ("story_params", ms.story_params.is_some()),
         ("readout_rows", ms.readout_rows.is_some()),
     ] {
@@ -142,11 +127,7 @@ fn composed(m: &Model, ms: &ModelSections) -> Model {
     if let Some(r) = &ms.readout {
         c.readout = r.clone();
     }
-    let mut c = c
-        .with_story_read(ms.story_read.clone())
-        .unwrap()
-        .with_interaction(ms.interaction.clone())
-        .unwrap();
+    let mut c = c.with_story_read(ms.story_read.clone()).unwrap();
     if let Some(p) = ms.story_params {
         c.story = Some(c.story.as_ref().unwrap().with_params(p).unwrap());
     }
@@ -168,7 +149,6 @@ fn model_sections_round_trip_to_the_composed_model() {
     let want = composed(&Model::from_checkpoint(&base).unwrap(), &ms);
     assert_eq!(got.readout, want.readout);
     assert_eq!(got.story_read, want.story_read);
-    assert_eq!(got.interaction, want.interaction);
     assert_eq!(
         got.story.as_ref().unwrap().params,
         want.story.as_ref().unwrap().params
@@ -201,11 +181,11 @@ fn model_sections_round_trip_to_the_composed_model() {
         }
     }
     // the base checkpoint still loads as the base model
-    assert!(plain.story_read.is_none() && plain.interaction.is_none());
+    assert!(plain.story_read.is_none());
     assert_eq!(plain.readout, m.readout);
     assert!(ModelSections::from_checkpoint(&base).unwrap().is_empty());
     // each section alone
-    for (i, n) in ["readout_refit", "story_read", "interaction", "story_params"]
+    for (i, n) in ["readout_refit", "story_read", "story_params"]
         .iter()
         .enumerate()
     {
@@ -213,7 +193,6 @@ fn model_sections_round_trip_to_the_composed_model() {
         match i {
             0 => one.readout = ms.readout.clone(),
             1 => one.story_read = ms.story_read.clone(),
-            2 => one.interaction = ms.interaction.clone(),
             _ => one.story_params = ms.story_params,
         }
         let (p, _) = write(&dir, n, &base, one.clone(), &[]).unwrap();
@@ -536,7 +515,6 @@ fn malformed_model_sections_are_refused() {
     };
     let cases: Vec<(Edit, &str)> = vec![
         (drop_req("story-read/1"), "without story-read/1"),
-        (drop_req("interaction/1"), "without interaction/1"),
         (
             Box::new(|m| {
                 m["config"].as_object_mut().unwrap().remove("readout_refit");
@@ -558,14 +536,6 @@ fn malformed_model_sections_are_refused() {
         (
             Box::new(|m| m["config"]["story_read"]["rows"] = 3.into()),
             "embedding has",
-        ),
-        (
-            Box::new(|m| m["config"]["interaction"]["rank"] = 4.into()),
-            "interaction_p",
-        ),
-        (
-            Box::new(|m| m["config"]["interaction"]["at"] = 1000.into()),
-            "do not fit",
         ),
         (
             Box::new(|m| m["config"]["readout_refit"]["vocab"] = 3.into()),
@@ -602,32 +572,6 @@ fn malformed_model_sections_are_refused() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("non-finite"), "{e}");
-    let plain = Model::from_checkpoint(&base).unwrap();
-    let small = Interaction::new(InteractionParts {
-        din: plain.width() - 1,
-        rank: 1,
-        dout: 1,
-        at: 0,
-        mu: vec![0.0; plain.width() - 1],
-        sd: vec![1.0; plain.width() - 1],
-        p: vec![0.0; plain.width() - 1],
-        r: vec![0.0; plain.width() - 1],
-        o: vec![0.0],
-    })
-    .unwrap();
-    let e = write(
-        &dir,
-        "w3",
-        &base,
-        ModelSections {
-            interaction: Some(small),
-            ..Default::default()
-        },
-        &[],
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(e.contains("config.interaction"), "{e}");
     // story coefficients need story memory
     let mut nostory = m.clone();
     nostory.story = None;

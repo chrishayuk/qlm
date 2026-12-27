@@ -356,6 +356,11 @@ mod tests {
                 NativeRefusal::UnadmittedFeature((*feature).into())
             );
         }
+        for name in EXCLUDED {
+            let mut c = admitted();
+            c.insert((*name).into(), json!({}));
+            assert_eq!(refusal(&c), NativeRefusal::Excluded(name), "{name}");
+        }
         let mut c = admitted();
         c.insert("a_future_read".into(), json!({}));
         assert_eq!(

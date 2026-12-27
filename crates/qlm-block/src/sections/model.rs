@@ -6,17 +6,15 @@
 //! |---|---|---|
 //! | `readout_refit` | `readout-refit/1` | a refitted readout replacing the base's `w` ([`readout_refit`](super::readout_refit)) |
 //! | `story_read` | `story-read/1` | the story read ([`story_read`](super::story_read)) |
-//! | `interaction` | `interaction/1` | the interaction block ([`interaction`](super::interaction)) |
 //! | `story_params` | `story-params/1` | story-memory coefficients replacing `config.story.params` ([`story_params`](super::story_params)) |
 //! | `readout_rows` | `readout-rows/1` | readout terms over named rows ([`readout_rows`](super::readout_rows)) |
 //!
 //! Applied in that order: the model is the base model with each part replaced or added, exactly
-//! as `Model::with_story_read`, `Model::with_interaction` and `StoryMemory::with_params` do it in
+//! as `Model::with_story_read` and `StoryMemory::with_params` do it in
 //! memory. A checkpoint without them loads as before.
 
 use super::fields::bad;
-use super::{interaction, readout_refit, readout_rows, story_params, story_read};
-use crate::interact::Interaction;
+use super::{readout_refit, readout_rows, story_params, story_read};
 use crate::readout::Readout;
 use crate::story::{StoryParams, StoryRead};
 use crate::Model;
@@ -26,7 +24,6 @@ use qlm_format::{Checkpoint, Error, Result};
 pub const MODEL_FEATURES: &[(&str, &str)] = &[
     (readout_refit::NAME, "readout-refit/1"),
     (story_read::NAME, "story-read/1"),
-    (interaction::NAME, "interaction/1"),
     (story_params::NAME, "story-params/1"),
     (readout_rows::NAME, "readout-rows/1"),
 ];
@@ -36,7 +33,6 @@ pub const MODEL_FEATURES: &[(&str, &str)] = &[
 pub struct ModelSections {
     pub readout: Option<Readout>,
     pub story_read: Option<StoryRead>,
-    pub interaction: Option<Interaction>,
     pub story_params: Option<StoryParams>,
     pub readout_rows: Option<crate::readout::rows::ReadoutRows>,
 }
@@ -83,9 +79,6 @@ impl ModelSections {
             story_read: get(story_read::NAME)
                 .map(|v| story_read::from_section(ck, v, v1 + 1))
                 .transpose()?,
-            interaction: get(interaction::NAME)
-                .map(|v| interaction::from_section(ck, v))
-                .transpose()?,
             story_params: get(story_params::NAME)
                 .map(story_params::from_section)
                 .transpose()?,
@@ -95,8 +88,7 @@ impl ModelSections {
         })
     }
 
-    /// `m` with these parts: the readout replaced (same shape), the story read and the
-    /// interaction block added, the story coefficients replaced (the model needs story memory).
+    /// `m` with these parts: the readout replaced (same shape), the story read added, the story coefficients replaced (the model needs story memory).
     pub fn apply(self, mut m: Model) -> Result<Model> {
         fn e(name: &'static str) -> impl Fn(String) -> Error {
             move |s| Error::Format(format!("config.{name}: {s}"))
@@ -124,11 +116,6 @@ impl ModelSections {
             m = m
                 .with_story_read(self.story_read)
                 .map_err(e(story_read::NAME))?;
-        }
-        if self.interaction.is_some() {
-            m = m
-                .with_interaction(self.interaction)
-                .map_err(e(interaction::NAME))?;
         }
         if let Some(p) = self.story_params {
             let Some(story) = m.story.take() else {

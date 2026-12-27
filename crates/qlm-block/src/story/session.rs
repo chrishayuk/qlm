@@ -429,7 +429,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     /// The readout input at the next position (engine requirement 13): the vector the readout
     /// multiplies to give [`StorySession::base_logits`] (before any readout terms over named rows), i.e. the block state with this story's read
-    /// added and the interaction block applied. The story corrections (cache, opening prior) come
+    /// added. The story corrections (cache, opening prior) come
     /// after the readout and are not in it.
     pub fn readout_input(&self) -> Vec<f64> {
         self.sentence.next_state()

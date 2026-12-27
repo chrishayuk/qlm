@@ -7,8 +7,7 @@ checkpoint bench/compose/section_fixtures.rs writes for the frozen candidate ov-
 2. open-vocabulary text: Model.encode/decode against the research text layer (v6/openvocab.py over
    v6/engine_candidate.py) on the frozen 62 documents of test_spell.py. Compare supported ids and all decoded text.
    Require the 60 literal <unk> cases to refuse and compare their supported controls;
-3. distributions: the base model of the checkpoint (its model sections: refitted readout, story read, interaction
-   block) against the research CandidateBackend(dv3-ro100k-engine) at every position of documents; then the candidate
+3. distributions: the base model of the checkpoint (its model sections: refitted readout, story read) against the research CandidateBackend(dv3-ro100k-engine) at every position of documents; then the candidate
    composed from the checkpoint alone (that base -> exact memory -> mask term -> slots -> spell; all transitions
    on the engine document) against the research backend;
 4. load time and memory of the sections.
@@ -81,7 +80,7 @@ t_load = time.time() - t0
 sec = model.sections
 check(sec is not None and sec.composition == ["exact_memory", "mask_terms", "slots", "spell"], f"candidate checkpoint: {model!r}")
 check(model.engine.v == bm.engine.v and model.vocab == bm.vocab and
-      sec.model_sections == ["readout_refit", "story_read", "interaction"], f"model sections {sec.model_sections}")
+      sec.model_sections == ["readout_refit", "story_read"], f"model sections {sec.model_sections}")
 report["load_seconds"] = t_load
 report["maxrss_growth_mb"] = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - rss0) / 1e6  # bytes on macOS
 

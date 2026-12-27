@@ -121,7 +121,7 @@ def check_roundtrip(base, composed):
         kw = dict(provenance=prov["sections"], compose=c.composition, dependencies=prov.get("dependencies"))
         if "spell" in s.composition:
             kw["spell_text"] = man["config"]["spell"]["text"]
-        for k in ("readout_refit", "story_read", "interaction"):
+        for k in ("readout_refit", "story_read"):
             if k in s.model_sections:
                 kw[k] = getattr(s, k)()
         if s.story_params is not None:

@@ -1,7 +1,7 @@
 //! Per-read introspection ([`qlm_block::read_parts`], engine requirement 16):
 //! - every read's contribution equals what ablating it through a session takes away, the method
 //!   it replaces, on legacy, second-pass, further-head and distance-aware story-read models;
-//! - base + contributions is the state before the interaction block;
+//! - base + contributions is the state the readout decodes;
 //! - the one-pass story features and a session's inspection give the session's own readout
 //!   inputs bit for bit, on both read paths, and the same reads as each other;
 //! - inspecting changes nothing a session computes; candidates, scores and nodes are the
@@ -63,22 +63,6 @@ fn with_reads(mut m: Model, context: bool, heads: usize, window: usize) -> Model
         m = m.with_story_read(Some(read.unwrap())).unwrap();
     }
     m
-}
-
-fn block(m: &Model) -> Interaction {
-    let (din, rank, dout) = (m.width(), 3, 2 * m.d());
-    Interaction::new(InteractionParts {
-        din,
-        rank,
-        dout,
-        at: 0,
-        mu: rand(din, 0.3, 9),
-        sd: vec![0.8; din],
-        p: rand(din * rank, 0.4, 11),
-        r: rand(din * rank, 0.4, 12),
-        o: rand(rank * dout, 0.4, 13),
-    })
-    .unwrap()
 }
 
 /// Models making one read, every kind of read, and a story read on a single-read model.
@@ -177,7 +161,7 @@ fn contributions_equal_session_ablations() {
 #[test]
 fn features_and_inspection_equal_the_sessions_states() {
     for m in models() {
-        let mut m = m.clone().with_interaction(Some(block(&m))).unwrap();
+        let mut m = m.clone();
         m.story = Some(memory(m.v1(), PARAMS, 7));
         let (toks, d) = (story(&m), m.d());
         let rows = features(&m, &toks);
@@ -200,9 +184,7 @@ fn features_and_inspection_equal_the_sessions_states() {
                     (sum[d..2 * d].iter_mut().zip(&p.contribution)).for_each(|(a, b)| *a += b);
                 }
                 close(&sum, &i.reads.combined, "base + contributions");
-                let mut x = i.reads.combined.clone();
-                m.interaction.as_ref().unwrap().apply(&mut x);
-                assert_eq!(x, i.x);
+                assert_eq!(i.reads.combined, i.x);
                 s.push_unscored(tok).unwrap();
             }
         }

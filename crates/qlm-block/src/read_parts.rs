@@ -3,7 +3,7 @@
 //!
 //! ```text
 //!   combined = base + Σ_parts contribution          (the read columns d .. 2d; additive)
-//!   x        = combined, then the interaction block  (what the readout decodes)
+//!   x        = combined                             (what the readout decodes)
 //! ```
 //!
 //! The parts are recorded by the one per-position code path (`Session::position`), from
@@ -79,7 +79,7 @@ pub struct ReadParts {
     /// The state with empty read columns (D).
     pub base: Vec<f64>,
     pub parts: Vec<ReadPart>,
-    /// The state with every read added, before the interaction block (D).
+    /// The state with every read added (D).
     pub combined: Vec<f64>,
 }
 

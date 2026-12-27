@@ -142,7 +142,7 @@ class Model:
 
     def __init__(self, path, name=None):
         # One verified open gives the model, the sections and the text layer. The model sections (refitted readout,
-        # story read, interaction block, story coefficients) are part of ``self.engine``; the composition sections
+        # story read, story coefficients) are part of ``self.engine``; the composition sections
         # (exact memory, mixture, slots, span copy, spell) are not: ``sections`` exposes them and the mechanisms built
         # from them. The text layer (``qlm.block.TextLayer``, "sentences/1") holds the verified vocabulary; it is open
         # (unknown words spelled) when the checkpoint has a spell section.

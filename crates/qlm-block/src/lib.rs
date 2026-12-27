@@ -15,8 +15,6 @@
 //!                       explain.rs: Explanation (one prediction, stage by stage)
 //!                       hmm.rs: Hmm (the HMM of contextual roles: the one forward
 //!                               filter, used by role.rs)
-//!                       interact.rs: Interaction (explicit second-order interactions of the
-//!                                    state, added to the columns the readout decodes; optional)
 //!
 //!  story level (above the sentence block; the block itself is sentence-level):
 //!                       story/: StoryState (counts over the story's sentences), StoryMemory
@@ -105,7 +103,6 @@ pub mod explain;
 pub mod fit;
 pub mod heads;
 pub mod hmm;
-pub mod interact;
 pub mod invoke;
 pub mod labelled;
 pub mod lexical;
@@ -146,7 +143,6 @@ pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};
 pub use explain::{softmax, Candidate, Explanation, NO_DISTRIBUTION};
 pub use heads::{ContextValue, Head};
 pub use hmm::Hmm;
-pub use interact::{Interaction, InteractionParts};
 pub use memory::{Activation, Memory};
 pub use mix::{ExactMix, Gate, GateFeature, MaskTerm};
 pub use model::{Arm, Model};

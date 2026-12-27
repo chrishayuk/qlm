@@ -356,7 +356,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     /// The readout input at the next position: the state the readout multiplies (the position's state row
-    /// with the story read added and the interaction block applied), so that
+    /// with the story read added), so that
     /// `readout.logits(next_state())` equals [`Session::next_logits`]. It is computed with, and cached
     /// beside, the next position's logits.
     pub fn next_state(&self) -> Vec<f64> {

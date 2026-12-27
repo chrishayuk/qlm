@@ -9,11 +9,10 @@
 //! - format 3 admits the base model's language-only stages and the reads of `NATIVE_READS` (the exact memory, composed
 //!   log-linearly as the composition's only stage): a native checkpoint with them round-trips, and its composed
 //!   session is bit-identical to one built from the sections in memory, and differs from the base model alone;
-//! - every other section of `FEATURES` and `MODEL_FEATURES` (the interaction block as `Excluded`, the others as
-//!   `UnwiredRead`), an unadmitted feature in `requires`, an unknown key, an admitted read with content format 3 does
+//! - the excluded mechanism's key (`interaction`) as `Excluded`, every other section of `FEATURES` and
+//!   `MODEL_FEATURES` as `UnwiredRead`, an unadmitted feature in `requires`, an unknown key, an admitted read with content format 3 does
 //!   not admit, and a non-null policy group are refused by the writer and by both loaders (guardian review e6ff2578).
 
-use qlm_block::bench_data::lcg;
 use qlm_block::exact::{ExactConfig, ExactMemory};
 
 use qlm_block::mix::ExactMix;
@@ -21,8 +20,8 @@ use qlm_block::model::native_config::EXCLUDED;
 use qlm_block::model::native_config::UNADMITTED_GATED_MIXTURE;
 use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
 use qlm_block::sections::{
-    replace_native, write_native, CompositionStage, EntryPoint, Mixture, ModelSections,
-    NativeModel, Sections, ENTRY_POINT, FEATURES, MODEL_FEATURES, NATIVE_READS,
+    replace_native, write_native, CompositionStage, EntryPoint, Mixture, NativeModel, Sections,
+    ENTRY_POINT, FEATURES, MODEL_FEATURES, NATIVE_READS,
 };
 use qlm_block::*;
 use qlm_format::native::{
@@ -64,27 +63,6 @@ fn not_admitted(k: &'static str) -> NativeRefusal {
         true => NativeRefusal::Excluded(k),
         false => NativeRefusal::UnwiredRead(k),
     }
-}
-
-/// An interaction block shaped for `m` (the guardian's reproduction).
-fn excluded_interaction(m: &Model) -> Interaction {
-    let (din, rank, dout) = (m.width(), 3, 2 * m.d());
-    let rand = |n: usize, seed: u64| -> Vec<f64> {
-        let mut s = seed;
-        (0..n).map(|_| 0.4 * lcg(&mut s)).collect()
-    };
-    Interaction::new(InteractionParts {
-        din,
-        rank,
-        dout,
-        at: 0,
-        mu: rand(din, 9),
-        sd: vec![0.8; din],
-        p: rand(din * rank, 11),
-        r: rand(din * rank, 12),
-        o: rand(rank * dout, 13),
-    })
-    .unwrap()
 }
 
 fn tmp(tag: &str) -> PathBuf {
@@ -210,12 +188,9 @@ fn refusals_come_before_anything_is_written() {
         p.config.remove(*k);
         refused_native(write(&p, policies(), &out), NativeRefusal::UndeclaredKey(k));
     }
-    // every section of both feature lists but the admitted reads
-    for (k, _) in FEATURES
-        .iter()
-        .chain(MODEL_FEATURES)
-        .filter(|(k, _)| !NATIVE_READS.contains(k))
-    {
+    // every section of both feature lists but the admitted reads, and the excluded mechanism's key
+    let names = FEATURES.iter().chain(MODEL_FEATURES).map(|(k, _)| k);
+    for k in names.chain(EXCLUDED).filter(|k| !NATIVE_READS.contains(k)) {
         let mut p = parts(&m);
         p.config.insert((*k).into(), json!({}));
         refused_native(write(&p, policies(), &out), not_admitted(k));
@@ -234,28 +209,6 @@ fn refusals_come_before_anything_is_written() {
     refused_native(
         write(&parts(&m), pol, &out),
         NativeRefusal::UnreadPolicy("search"),
-    );
-    // guardian, e6ff2578: the interaction block given as a model section is refused, not written
-    let sections = Sections {
-        model: ModelSections {
-            interaction: Some(excluded_interaction(&m)),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
-    refused_native(
-        write_native(
-            &parts(&m),
-            &sections,
-            policies(),
-            &BTreeMap::new(),
-            &[],
-            &hashes(),
-            EntryPoint::FitCommand,
-            &out,
-            CREATED,
-        ),
-        NativeRefusal::Excluded("interaction"),
     );
     for k in ["requires", POLICIES] {
         let mut p = parts(&m);
@@ -333,6 +286,9 @@ fn the_loaders_refuse_a_read_section_in_format_3() {
             &|c| c["requires"] = json!([feature]),
             NativeRefusal::UnadmittedFeature((*feature).into()),
         );
+    }
+    for k in EXCLUDED {
+        loads(&|c| c[*k] = json!({}), not_admitted(k));
     }
     loads(
         &|c| c["a_future_read"] = json!({}),
@@ -593,14 +549,6 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
         symbols: 40,
     };
     let doc = "amber blue amber blue. amber blue amber blue amber blue";
-    let mut excluded = upstream.clone();
-    excluded.model.interaction = Some(excluded_interaction(&m));
-    assert!(
-        fit_on(&model, &excluded, doc, limits, &|| false, &mut |_| panic!(
-            "ignored model section"
-        ))
-        .is_err()
-    );
     let mut bad = model.clone();
     bad.config.insert("requires".into(), json!([]));
     assert!(

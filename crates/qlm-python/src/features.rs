@@ -154,12 +154,10 @@ fn batch<'py, T: Element + Copy + Default + Send>(
     let m = &*f.model;
     let (dd, d) = (m.width(), m.d());
     let sources = m.read_sources();
-    let block = m.interaction.is_some();
     let lens: Vec<usize> = stories.iter().map(Vec::len).collect();
     let n: usize = lens.iter().sum();
-    // x, base, the interaction block's addition (if any), then one array per read
+    // x, base, then one array per read
     let mut widths = vec![dd, dd];
-    widths.extend(block.then_some(dd));
     widths.extend(sources.iter().map(|_| d));
     let mut floats: Vec<Vec<T>> = widths.iter().map(|w| vec![T::default(); n * w]).collect();
     let mut ints: [Vec<i64>; 5] = std::array::from_fn(|_| vec![0; n]);
@@ -193,13 +191,7 @@ fn batch<'py, T: Element + Copy + Default + Send>(
                         let (i, p) = (r.index, r.reads);
                         put(out.floats[0], i, r.x);
                         put(out.floats[1], i, &p.base);
-                        if block {
-                            let o: Vec<f64> =
-                                r.x.iter().zip(&p.combined).map(|(a, b)| a - b).collect();
-                            put(out.floats[2], i, &o);
-                        }
-                        let at = 2 + usize::from(block);
-                        for (a, q) in out.floats[at..].iter_mut().zip(&p.parts) {
+                        for (a, q) in out.floats[2..].iter_mut().zip(&p.parts) {
                             put(a, i, &q.contribution);
                         }
                         let cur = match r.position {
@@ -217,7 +209,6 @@ fn batch<'py, T: Element + Copy + Default + Send>(
     let out = PyDict::new(py);
     let reads = PyDict::new(py);
     let mut names = vec!["x".to_string(), "base".to_string()];
-    names.extend(block.then(|| "interaction".to_string()));
     let states = names.len();
     names.extend(sources.iter().map(|s| s.to_string()));
     for (i, ((name, a), w)) in names.iter().zip(floats).zip(&widths).enumerate() {

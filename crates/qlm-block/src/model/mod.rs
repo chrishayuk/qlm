@@ -84,9 +84,6 @@ pub struct Model {
     pub context: Option<crate::heads::ContextValue>,
     /// Further attention heads ([`crate::heads`]): empty for every checkpoint without `heads/1`.
     pub heads: Vec<crate::heads::Head>,
-    /// The interaction block ([`crate::interact`]), applied to the finished state before the
-    /// readout: `None` for every checkpoint (set with [`Model::with_interaction`]).
-    pub interaction: Option<crate::interact::Interaction>,
     /// The story read ([`crate::story::StoryRead`]): cross-sentence attention over the story's
     /// recent sentences, added to the read columns in story execution. `None` for every
     /// checkpoint (set with [`Model::with_story_read`]).
@@ -203,29 +200,6 @@ impl Model {
         self
     }
 
-    /// The same model with an interaction block (or without one). The block reads the whole
-    /// state, so its width is the model's. Refused for models with the memory stage (its
-    /// transform is another function of [e; r]; the two are not composed).
-    pub fn with_interaction(
-        mut self,
-        block: Option<crate::interact::Interaction>,
-    ) -> Result<Self, String> {
-        if let Some(b) = &block {
-            if self.memory.is_some() {
-                return Err("an interaction block needs a model without the memory stage".into());
-            }
-            if b.din() != self.width() {
-                return Err(format!(
-                    "the interaction block reads states of width {}, the model's are {}",
-                    b.din(),
-                    self.width()
-                ));
-            }
-        }
-        self.interaction = block;
-        Ok(self)
-    }
-
     /// The same model with a story read (or without one). Its values have the embedding's
     /// shape and its query reads the first-pass state. Refused for models with the memory stage
     /// or without attention (as further heads are).
@@ -298,9 +272,8 @@ impl Model {
 
     /// The last steps of a position's state `x` (one state row), after the sentence's own
     /// reads: the story read (with candidates `story`; from the position's first-pass state
-    /// `first`, read only then) is added to the read columns, then the interaction block (if any) adds its
-    /// output to its columns. Shared by every execution mode and by sessions. Read plans and
-    /// first-pass states hold the state before both.
+    /// `first`, read only then) is added to the read columns. Shared by every execution mode and by sessions.
+    /// Read plans and first-pass states hold the state before it.
     pub(crate) fn finish_recorded(
         &self,
         x: &mut [f64],
@@ -332,9 +305,6 @@ impl Model {
             }
             p.combined = x.to_vec();
         }
-        if let Some(b) = &self.interaction {
-            b.apply(x);
-        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -354,12 +324,9 @@ impl Model {
     }
 
     /// Whether interventions and explanations cover this model: one read, decoded directly
-    /// (no further heads, contextual values, story read or interaction block).
+    /// (no further heads, contextual values or story read).
     pub(crate) fn single_read(&self) -> bool {
-        !self.second_pass()
-            && self.interaction.is_none()
-            && self.story_read.is_none()
-            && self.readout_rows.is_none()
+        !self.second_pass() && self.story_read.is_none() && self.readout_rows.is_none()
     }
 
     /// Whether reads go beyond one head over one value table (further heads or a contextual

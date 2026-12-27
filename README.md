@@ -430,7 +430,7 @@ crates/qlm-program  program graphs (graph.rs), their rule form and executor (rul
 crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
                     bottom up; effect/: effect acquisition; compose/: promotion of cycle templates; import.rs: library import
 python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace), qlm_run_checkpoint.py,
-                    qlm_trace_vocab.py, qlm_write_sections.py
+                    qlm_trace_vocab.py
 traces/             verified golden traces (see traces/README.md)
 python/tests        parity with the Python reference (graph, HMM, block)
 python/bench        engine against reference on real data (JSON results in bench/results/)

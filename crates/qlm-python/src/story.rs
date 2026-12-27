@@ -176,7 +176,7 @@ impl PyStorySession {
     }
 
     /// The readout input at the next position: the vector the readout multiplies to give
-    /// ``base_logits()`` (block state, story read added, interaction block applied). Call it before
+    /// ``base_logits()`` (block state, story read added). Call it before
     /// each ``push`` to collect a sentence's states.
     fn readout_input<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
         self.inner.readout_input().into_pyarray(py)

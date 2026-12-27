@@ -1,6 +1,6 @@
 """Streamed story features and the inspected position, from Python (engine requirement 16). The checks that need no
 particular model run on a small native model written here; then all of them run on the published checkpoints (bc,
-fr) with a synthetic story read and interaction block added, so that every kind of read acts:
+fr) with a synthetic story read added, so that every kind of read acts:
 - features equal a story session's own states exactly, and each read equals what ablating it takes away;
 - batches, thread counts and dtypes do not change a value; batches are bounded and stories are taken lazily;
 - under an admission policy (requirement 14) one session equals the two it replaces;
@@ -13,7 +13,7 @@ import tempfile
 
 import numpy as np
 import qlm
-from qlm.learn import Interaction, StoryRead
+from qlm.learn import StoryRead
 
 from test_native_write import written
 
@@ -52,12 +52,10 @@ def states(eng, toks):
 
 
 def built(eng, d, rng):
-    """The checkpoint's model with a story read and an interaction block; also the parts' ablations."""
-    rows, width = np.asarray(eng.value_table()).shape[0], np.asarray(eng.readout()).shape[0] - 1
+    """The checkpoint's model with a story read; also the parts' ablations."""
+    rows = np.asarray(eng.value_table()).shape[0]
     din = eng.heads()["first_pass_width"]
     sr = StoryRead(rng.normal(0, .1, (rows, d)), rng.normal(0, .3, (din, 2)), rng.normal(0, .3, (d, 2)), 2)
-    blk = Interaction(rng.normal(0, .1, (width, 3)), rng.normal(0, .1, (width, 3)), rng.normal(0, .1, (3, 2 * d)),
-                      np.zeros(width), np.ones(width))
     full = eng.with_story_read(sr)
     zero = np.zeros((rows, d))
     without = {"primary": full.with_values(zero), "story": eng}
@@ -65,21 +63,21 @@ def built(eng, d, rng):
         without["primary.context"] = full.with_context(None)
     for i, h in enumerate(eng.heads()["heads"]):
         without[f"head{i}"] = full.with_head(i, values=zero)
-    return full.with_interaction(blk), full, without
+    return full, full, without
 
 def features(name, eng, plain, without, d, stories, full):
     """The streamed features against a story session's own states, read by read, batch by batch. `full`: the model
-    has a story read and an interaction block, and their absence is a failure."""
+    has a story read, and its absence is a failure."""
     n = sum(map(len, stories))
     one = list(eng.story_features(iter(stories), max_rows=n, threads=1, dtype="float64"))
     check(len(one) == 1 and len(one[0]["x"]) == n, f"{name}: one batch of {n} rows")
     a = joined(one)
     check(np.array_equal(a["x"], np.concatenate([states(eng, s) for s in stories])),
           f"{name}: x equals the session's readout input exactly")
-    total = a["base"] + (a["interaction"] if full else a.get("interaction", 0))
+    total = a["base"].copy()
     for k, arr in one[0]["reads"].items():
         total[:, d:2 * d] += arr
-    check(np.abs(total - a["x"]).max() < 1e-12, f"{name}: base + reads + interaction = x")
+    check(np.abs(total - a["x"]).max() < 1e-12, f"{name}: base + reads = x")
     check(not a["base"][:, d:2 * d].any(), f"{name}: the base has empty read columns")
     whole = np.concatenate([states(plain, s) for s in stories])
     for k, eng2 in without.items():

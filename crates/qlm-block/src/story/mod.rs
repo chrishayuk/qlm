@@ -42,7 +42,7 @@
 //!
 //! Besides the corrections, which act on the distribution, a model may read the story's recent
 //! sentences into the block's state: cross-sentence attention, added to the read columns before
-//! the interaction block and the readout (see `read.rs`). It is a part of the model
+//! the readout (see `read.rs`). It is a part of the model
 //! ([`crate::Model::with_story_read`]), independent of [`StoryMemory`]; story execution supplies
 //! its candidates from the [`StoryState`].
 //!

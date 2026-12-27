@@ -20,8 +20,8 @@ owns both reads and resource enforcement. No acquisition ID changes.
 
 The section qualification target now uses the pinned Rust projection in
 `bench/compose/section_fixtures.rs`. It removes the qualification call to
-`python/bin/qlm_write_sections.py`. The old writer and Python parameter
-interfaces still exist. This does not close PY-07.
+`python/bin/qlm_write_sections.py`, which has since been deleted with the
+interaction block. The Python parameter interfaces still exist. This does not close PY-07.
 
 ## PY-07 after the drivers' deletion
 
@@ -127,7 +127,7 @@ until the deletion and acceptance checks above pass.
   scripts compare timings and labels. These are evaluation only. Use Rust generation for
   any production output. Model.state in qlm/model.py concatenates supplied inspection
   vectors and top ranks displayed values. Neither may construct fit rows or live decisions.
-* Legacy arch_candidate, arch_gates, arch_backend and python/bin/qlm_write_sections.py
+* Legacy arch_candidate, arch_gates and arch_backend
   import masks, counts, embeddings and policies for historical comparisons. Keep frozen
   records apart from new model assembly. The historical Python runtime registry is tracked under PY-08 until reassessment.
 * No mid-training branch was published in the inspected remote. In the local experiments

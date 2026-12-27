@@ -9,7 +9,6 @@ use crate::call::PyLibrary;
 use crate::capability_address::PyCapabilityAddress;
 use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
-use crate::interact::PyInteraction;
 use crate::slots::PySlotTables;
 use crate::spell::{PyCharNgram, PySpellVocab};
 use crate::story_read::PyStoryRead;
@@ -49,7 +48,7 @@ impl PyCheckpointSections {
     }
 
     /// Names of the model sections present (parts of the base model: readout_refit,
-    /// story_read, interaction, story_params), which `qlm.load`'s engine model already applies.
+    /// story_read, story_params), which `qlm.load`'s engine model already applies.
     #[getter]
     fn model_sections(&self) -> Vec<&'static str> {
         let m = &self.s.model;
@@ -59,7 +58,6 @@ impl PyCheckpointSections {
             .filter(|n| match *n {
                 "readout_refit" => m.readout.is_some(),
                 "story_read" => m.story_read.is_some(),
-                "interaction" => m.interaction.is_some(),
                 _ => m.story_params.is_some(),
             })
             .collect()
@@ -90,14 +88,6 @@ impl PyCheckpointSections {
         let r = self.s.model.story_read.clone();
         Ok(PyStoryRead {
             inner: r.ok_or_else(|| absent("story_read"))?,
-        })
-    }
-
-    /// The interaction block (a qlm.Interaction).
-    fn interaction(&self) -> PyResult<PyInteraction> {
-        let x = self.s.model.interaction.clone();
-        Ok(PyInteraction {
-            inner: x.ok_or_else(|| absent("interaction"))?,
         })
     }
 

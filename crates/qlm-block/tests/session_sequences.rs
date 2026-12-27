@@ -46,7 +46,7 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
 }
 
 /// A model with everything that reads back over a sentence or a story: a contextual value, a further
-/// head, a distance-aware story read over two sentences, the interaction block, and a story memory
+/// head, a distance-aware story read over two sentences, and a story memory
 /// with an opening term.
 fn model() -> Arc<Model> {
     let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
@@ -77,19 +77,6 @@ fn model() -> Arc<Model> {
         }),
     });
     let mut m = m.with_story_read(Some(read.unwrap())).unwrap();
-    let (din, dout) = (m.width(), 2 * m.d());
-    let block = Interaction::new(InteractionParts {
-        din,
-        rank,
-        dout,
-        at: 0,
-        mu: rand(din, 0.3, 9),
-        sd: vec![0.8; din],
-        p: rand(din * rank, 0.4, 11),
-        r: rand(din * rank, 0.4, 12),
-        o: rand(rank * dout, 0.4, 13),
-    });
-    m.interaction = Some(block.unwrap());
     let opening = Opening {
         weight: 0.7,
         delta: rand(m.v1(), 0.5, 10),
@@ -138,7 +125,6 @@ fn every_part_of_the_test_model_acts() {
         ("further head", without(&|m| m.heads.clear())),
         ("its context", without(&|m| m.heads[0].context = None)),
         ("story read", without(&|m| m.story_read = None)),
-        ("interaction", without(&|m| m.interaction = None)),
         ("opening", without(&|m| m.story = Some(plain.clone()))),
         ("admission", at_end(&full, true)),
     ];
