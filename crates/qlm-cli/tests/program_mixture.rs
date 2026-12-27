@@ -224,6 +224,7 @@ fn fitted_weights_mix_two_supplied_programs_through_qlm_run() {
         .save(&model, "0".repeat(64), "2026-12-27T00:00:00Z")
         .unwrap();
     let ck = Checkpoint::open(&model).unwrap();
+    assert_eq!(ck.provenance()["entry_point"], "qlm_block::fit::programs");
     let recorded = &ck.provenance()["sections"]["occurrence_read"];
     assert_eq!(
         (recorded["members"].as_str(), recorded["weights"].as_str()),

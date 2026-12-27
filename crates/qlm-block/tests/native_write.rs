@@ -755,6 +755,7 @@ fn a_checkpoint_names_the_entry_point_that_wrote_it() {
         EntryPoint::FitCommand,
         EntryPoint::RecountCommand,
         EntryPoint::AcquireCommand,
+        EntryPoint::ProgramFit,
         EntryPoint::PythonBinding,
     ];
     let names: BTreeSet<_> = every.iter().map(|by| by.name()).collect();

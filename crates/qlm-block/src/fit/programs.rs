@@ -347,7 +347,7 @@ impl Fitted<'_> {
             &provenance,
             &[],
             &hashes,
-            crate::sections::EntryPoint::ProgramExample,
+            crate::sections::EntryPoint::ProgramFit,
             out,
             created,
         )?)
