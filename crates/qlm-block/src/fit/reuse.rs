@@ -405,6 +405,14 @@ pub fn fit(
     if let Some(d) = &mut parent.read.declared {
         keep(&mut d.paths, declared);
     }
+    // what is left is spelled as a policy of its own: no empty declarations, no run budget nothing reads
+    let read = &mut parent.read;
+    if (read.declared.as_ref()).is_some_and(|d| d.gate.is_empty() && d.paths.is_empty()) {
+        (read.declared, read.version) = (None, VERSION);
+    }
+    if !read.reads_runs() {
+        read.run_limit = None;
+    }
     Ok(Fitted {
         parent,
         request,
