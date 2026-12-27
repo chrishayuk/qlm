@@ -2394,6 +2394,30 @@ fn a_sentence_never_binds_an_entity_to_itself() {
     assert!(r.effect.is_some());
     assert!(slots(&s, other).contains(&Some((own, r.tick))));
     assert_eq!(s.replay_difference().unwrap(), None);
+    // and back, twice: the binding is taken back each time and made again each time
+    for _ in 0..2 {
+        s.apply_graph_edit(MentionRepoint { mention, to: own })
+            .unwrap();
+        // the binding is gone: what other held before it is read again, or reported retired
+        let g = s.document().graph();
+        for (class, was) in before[1].iter().enumerate() {
+            match SlotView::of(&g).binding_at(other, class as u32, u64::MAX) {
+                Err(SlotWriteError::Retired { .. }) => {}
+                Err(SlotWriteError::Undeclared { .. }) => assert_eq!(*was, None),
+                b => assert_eq!(b.unwrap().map(|b| (b.target, b.revision)), *was),
+            }
+        }
+        drop(g);
+        assert_eq!(
+            [own, nine].map(|e| slots(&s, e)),
+            [before[0].clone(), before[2].clone()]
+        );
+        assert_eq!(s.replay_difference().unwrap(), None);
+        s.apply_graph_edit(MentionRepoint { mention, to: other })
+            .unwrap();
+        assert!(slots(&s, other).contains(&Some((own, r.tick))));
+        assert_eq!(s.replay_difference().unwrap(), None);
+    }
 }
 
 /// LI-15: "19 13" said of the Entity of 13. The refused value does not take the valid one down with it.
