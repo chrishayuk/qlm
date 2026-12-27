@@ -211,6 +211,24 @@ Differences from the proposal above, each a restriction of this step and not a d
   that is the same for every candidate, and once for each candidate there can be otherwise (the Token limit, or the vocabulary's width if smaller). The charge is per Token, as the session's allowance is. A path from a picked occurrence
   that follows the order to its end is therefore quadratic in the document where the deleted `GroupsAfter` table
   was linear (measured under **Cost**, on a small document only).
+- **Shared and stopped walks.** The declarations a read evaluates for one subject are evaluated together
+  (`declared::Shared`, `Frame::values`): each distinct quantity once (two declarations share one when they spell
+  it alike), and each read from it by its own shape. A count is walked only as far as its readers tell counts
+  apart, which the shapes say: a bin `within lo..=hi` tells apart counts up to `hi + 1`, one with no upper end up
+  to `lo`, and every other shape every count; a quantity read by several is walked as far as the furthest
+  (`Shape::enough`). The walk's last step then stops once it has reached that many nodes
+  (`qlm_wgraph::path::reached_enough`), within one node's edges as well as between nodes; a path with tests is
+  walked to its end, since which nodes it keeps is not known until each is tested, and the steps before the last
+  are walked to their end. Every value is the one the whole walk gives, bit for bit. Nothing is kept between
+  subjects or positions, so nothing needs invalidating. Reuse's seven sentence bins (`SameSentence`, `Gap1`,
+  `Gap2`, `Gap3To4` and the three products on `SameSentence` or `Gap1`) are one quantity: one walk per candidate,
+  of at most six edges where seven walks each went to the open sentence. **Refusal moves with it**: a walk is
+  refused when the edges it needs exceed its bound, so a bin whose whole walk would be refused, but whose answer
+  is decided within the bound, is now read (tested at the limit, exact and one more). Read together, a quantity
+  has the bound it has alone and is walked as far as its furthest reader, so a set of declarations is refused
+  exactly when one of them alone would be. **The charge is unchanged**: the read's work and physical cost are
+  bounds declared from the policy (Tokens, steps, candidates), not a meter of edges followed, so following fewer
+  edges does not lower them; `Frame::followed` counts the edges followed, as a measurement only.
 - **A boundary Token is not a use.** An edge of a `relation` at an END Token is not counted: END Tokens are no
   candidate's uses. This is silent, and it is the END convention again (DB-70). A path does count them: an
   END Token is reached like any other.

@@ -21,7 +21,7 @@ use super::witness::sequence;
 use super::{ReadError, NAME};
 use crate::cycle::selection::{Branches, Partition};
 use crate::cycle::{Operator, Output, Physical};
-use crate::declared::{Declarations, Feature, Frame, Longest, Named, Outcome, Subject};
+use crate::declared::{Declarations, Feature, Frame, Longest, Named, Outcome, Shared, Subject};
 use crate::lexical::Rows;
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};
@@ -154,12 +154,36 @@ struct Planned<'a> {
 
 impl Planned<'_> {
     /// Absent is zero: no path type of this read distinguishes "nothing reached" from a count of none.
-    fn value(&self, frame: &Frame<'_>, subject: &Subject) -> Result<f64, ReadError> {
-        Ok(match frame.value(&self.feature, subject)? {
+    fn scaled(&self, outcome: Outcome) -> f64 {
+        match outcome {
             Outcome::Value(v) => v / self.scale,
             Outcome::Absent => 0.0,
-        })
+        }
     }
+}
+
+/// The planned values read at one subject, and those read at another (the shifted controls'), each set evaluated
+/// together ([`Shared`]).
+fn shared<'a>(plan: &'a [Planned<'_>], control: bool) -> Shared<'a> {
+    Shared::of(
+        plan.iter()
+            .filter(|p| p.control == control)
+            .map(|p| &*p.feature),
+    )
+}
+
+/// The scaled values in plan order, from the outcomes of each set in its own order.
+fn in_plan(plan: &[Planned<'_>], own: Vec<Outcome>, controls: Vec<Outcome>) -> Vec<f64> {
+    let (mut own, mut controls) = (own.into_iter(), controls.into_iter());
+    let next = |p: &Planned<'_>| {
+        let outcome = if p.control {
+            controls.next()
+        } else {
+            own.next()
+        };
+        p.scaled(outcome.expect("one outcome for each planned value"))
+    };
+    plan.iter().map(next).collect()
 }
 
 fn planned(added: &[Weighted<Named>]) -> impl Iterator<Item = Planned<'_>> {
@@ -448,6 +472,8 @@ impl Reuse {
         let reads_runs = self.reads_runs();
         let depth = self.run_limit.filter(|_| reads_runs);
         let (plan, gate_plan) = (self.plan(), self.gate_plan());
+        let (own_values, control_values) = (shared(&plan, false), shared(&plan, true));
+        let gate_values = shared(&gate_plan, false);
         let (relations, walks) = (self.relations(), self.walks());
         let mut frame = Frame::read(g, &relations, &walks, self.width, self.max_tokens, depth)?;
         let mut unresolved = frame.take_unresolved();
@@ -488,9 +514,11 @@ impl Reuse {
                 node: Some(uses[(i + 1) % uses.len()].0),
                 ..own
             };
-            let value =
-                |p: &Planned<'_>| p.value(&frame, if p.control { &neighbour } else { &own });
-            let values = plan.iter().map(value).collect::<Result<_, _>>()?;
+            let controls = match control_values.is_empty() {
+                true => vec![],
+                false => frame.values(&control_values, &neighbour)?,
+            };
+            let values = in_plan(&plan, frame.values(&own_values, &own)?, controls);
             candidates.push(Candidate {
                 word,
                 form,
@@ -508,8 +536,8 @@ impl Reuse {
                 native_odds: Some(native_odds),
                 ..Subject::default()
             };
-            let value = |p: &Planned<'_>| p.value(&frame, &at);
-            gate_plan.iter().map(value).collect::<Result<Vec<_>, _>>()
+            let outcomes = frame.values(&gate_values, &at)?;
+            Ok::<_, ReadError>(in_plan(&gate_plan, outcomes, vec![]))
         };
         let support = crate::cycle::Selection::support(base, scores, Some(&self.kept()))
             .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))?;
@@ -631,6 +659,9 @@ mod declared_tests;
 #[cfg(test)]
 #[path = "reuse_path_tests.rs"]
 mod path_tests;
+#[cfg(test)]
+#[path = "reuse_shared_tests.rs"]
+mod shared_tests;
 #[cfg(test)]
 #[path = "reuse_tests.rs"]
 mod tests;
