@@ -360,3 +360,6 @@ fn refused(cause: EligibilityError) -> SlotWriteError {
         other => SlotWriteError::Eligibility(other),
     }
 }
+
+#[cfg(test)]
+mod tests;
