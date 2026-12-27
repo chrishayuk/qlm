@@ -60,8 +60,13 @@ impl Opened {
 
     /// A session given ids, read before each push (as generation reads), not after the last.
     fn pushed(&self, ids: &[u32]) -> Session {
+        let progress = std::env::var("QLM_CORRECTION_PROGRESS").is_ok();
+        let start = Instant::now();
         let mut s = self.session();
-        for &t in ids {
+        for (n, &t) in ids.iter().enumerate() {
+            if progress && n % 500 == 0 && n > 0 {
+                eprintln!("  pushed {n} in {:.1} s", start.elapsed().as_secs_f64());
+            }
             s.next_log_probs().unwrap();
             s.push_unscored_from(t, Mode::Statistical).unwrap();
         }
@@ -210,6 +215,13 @@ fn correction_cost_against_cold_rebuild() {
                 let mut cold = o.pushed(&edited);
                 let reference = cold.next_log_probs().unwrap();
                 colds.push(t.elapsed());
+                eprintln!(
+                    "  rep: build {:.1} ms, edit {:.1} ms, cold {:.1} ms, bits {}",
+                    builds.last().unwrap().as_secs_f64() * 1e3,
+                    edits.last().unwrap().as_secs_f64() * 1e3,
+                    colds.last().unwrap().as_secs_f64() * 1e3,
+                    bits(&after) == bits(&reference)
+                );
                 same_next &= bits(&after) == bits(&reference);
                 for &tok in later {
                     s.push_unscored_from(tok, Mode::Statistical).unwrap();
