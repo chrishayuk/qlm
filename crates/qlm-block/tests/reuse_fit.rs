@@ -284,6 +284,88 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A path the engine has no name for, declared in the request (27 Dec 2026): it is fitted with the named types, saved
+/// as the policy form that carries declarations, reopened from disk as the policy that was fitted, and applied by
+/// the session. The declaration is supplied here; only its weight is fitted.
+#[test]
+fn a_declared_path_is_fitted_saved_and_reopened() {
+    use qlm_block::declared::{Declarations, Feature, Named, Quantity, Reach, Shape};
+    use qlm_block::occurrence::reuse::VERSION_DECLARED;
+    const NAME: &str = "log_uses";
+    let dir = std::env::temp_dir().join(format!("qlm-reuse-declared-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (parent, id, stories) = parent(&dir);
+    let named = request(parent.clone(), id.clone(), stories.clone());
+    let mut r = named.clone();
+    let uses = Reach::Uses {
+        relation: lexical::FORM.to_string(),
+    };
+    r.declared = Some(Declarations {
+        gate: vec![],
+        paths: vec![Scaled {
+            evidence: Named {
+                name: NAME.into(),
+                feature: Feature::new(Quantity::Count(uses), Shape::Ln1p),
+            },
+            scale: 2.0,
+        }],
+    });
+    let fitted = fit(r.clone(), &|| false, &|_, _| ()).unwrap();
+    let without = fit(named, &|| false, &|_, _| ()).unwrap();
+    for step in [&fitted.gate, &fitted.words] {
+        assert!(step.criterion.converged());
+    }
+    // one more fitted weight than the named types alone, and it is used
+    assert_eq!(
+        fitted.words.parameters.len(),
+        without.words.parameters.len() + 1
+    );
+    let read = fitted.read();
+    assert_eq!(read.version, VERSION_DECLARED);
+    let own = &read.declared.as_ref().unwrap().paths;
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].evidence.name, NAME);
+    assert!(own[0].scale != 0.0);
+
+    // saved, and reopened from disk as the policy that was fitted
+    let out = dir.join("read");
+    let new = fitted.save(&out, "ab".repeat(32), CREATED).unwrap();
+    let ck = Checkpoint::open(&out).unwrap();
+    assert_eq!(ck.id, new);
+    assert_eq!(
+        ck.manifest["config"]["occurrence_read"]["version"],
+        json!(VERSION_DECLARED)
+    );
+    let sections = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(sections.occurrences, Some(read.clone().into()));
+
+    // each position: the live session with the reopened read against the fit's own arithmetic
+    let opened = Parent::open(&r).unwrap();
+    let docs = opened.stories(&stories, 0, 3, &|| false).unwrap();
+    let rows = opened.observe(&docs, r.limits.values).unwrap();
+    let weights = fitted.weights();
+    let model = Model::from_checkpoint_base_only(&ck).unwrap();
+    let allowance = sections.occurrences.as_ref().unwrap().allowance();
+    let composition = Composition::from_sections(sections, &ck.vocab).unwrap();
+    let end = model.end() as u32;
+    let mut at = rows.iter();
+    for doc in &docs {
+        let mut s = composition
+            .session(&model, Policy::Threshold, 64)
+            .unwrap()
+            .with_allowance(allowance);
+        for t in doc.iter().flat_map(|x| x.iter().copied().chain([end])) {
+            let p = at.next().unwrap();
+            let row = s.next_log_probs().unwrap();
+            assert!((row[t as usize] - p.log_prob(&weights)).abs() < 1e-9);
+            s.push_unscored_from(t, Mode::Observed).unwrap();
+        }
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+    assert!(at.next().is_none());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The copy-run terms (22 Dec 2026): fitted by the same fit, applied by the same session, held within the allowance
 /// the read declares, and refused without the caller's trace-back budget.
 #[test]
