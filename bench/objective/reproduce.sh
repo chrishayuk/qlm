@@ -23,4 +23,5 @@ python3 "$s/match_score.py" "$a/inputs" "$r/matched" "$CARGO_TARGET_DIR/release/
 python3 "$s/end.py" "$a/inputs/books" |tee "$r/end.jsonl"
 python3 "$s/prose.py" "$a/inputs" "$r/language" "$r/obj" "$CARGO_TARGET_DIR/release/qlm" "$r/fit" "$r/ngram" |tee "$r/prose.log"
 python3 "$s/exposure.py" "$a/inputs" "$r/sliding" "$r/obj" |tee "$r/exposure.log"
-python3 "$s/compare.py" "$a" "$r"
+python3 "$s/compare.py" "$a" "$r" final open language sliding
+python3 "$s/rebuilt.py" "$a" "$r" "$r/fit"
