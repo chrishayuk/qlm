@@ -33,8 +33,7 @@
 //! rules, [`crate::compose::SlotRules`]). With them the sections are a complete composition:
 //! [`crate::compose::Composition::from_sections`].
 //!
-//! The **model sections** ([`model`]: `readout_refit`,
-//! `story_params`) are parts of the base model itself: [`crate::Model::from_checkpoint`] reads
+//! The **model sections** ([`model`]: `story_params`) are parts of the base model itself: [`crate::Model::from_checkpoint`] reads
 //! them, so the checkpoint's model is the base model with them applied. They are not stages of
 //! the composition.
 //!
@@ -67,8 +66,6 @@ pub mod numeric;
 mod occurrences;
 pub mod policy;
 pub mod read_templates;
-pub mod readout_refit;
-pub mod readout_rows;
 pub(crate) mod selected;
 pub mod slots;
 pub mod spell;
@@ -660,9 +657,7 @@ impl Sections {
             capabilities,
             capability_address,
             execution_contracts,
-            model.readout,
-            model.story_params,
-            model.readout_rows
+            model.story_params
         );
         if new.graph_calls.is_some() {
             old.graph_calls = std::mem::replace(&mut self.graph_calls, new.graph_calls.clone());
@@ -709,14 +704,8 @@ impl Sections {
             secs.push((crate::selected_read::NAME, selected::to_section(r, vocab)?));
         }
         let ms = &self.model;
-        if let Some(r) = &ms.readout {
-            secs.push((readout_refit::NAME, readout_refit::to_section(r, &mut out)));
-        }
         if let Some(p) = &ms.story_params {
             secs.push((story_params::NAME, story_params::to_section(p)));
-        }
-        if let Some(r) = &ms.readout_rows {
-            secs.push((readout_rows::NAME, readout_rows::to_section(r, &mut out)));
         }
         if let Some(m) = &self.exact {
             secs.push((exact::NAME, exact::to_section(m, &mut out)));

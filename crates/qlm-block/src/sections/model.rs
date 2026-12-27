@@ -4,34 +4,24 @@
 //!
 //! | section | feature | content |
 //! |---|---|---|
-//! | `readout_refit` | `readout-refit/1` | a refitted readout replacing the base's `w` ([`readout_refit`](super::readout_refit)) |
 //! | `story_params` | `story-params/1` | story-memory coefficients replacing `config.story.params` ([`story_params`](super::story_params)) |
-//! | `readout_rows` | `readout-rows/1` | readout terms over named rows ([`readout_rows`](super::readout_rows)) |
 //!
-//! Applied in that order: the model is the base model with each part replaced or added, exactly
-//! as `StoryMemory::with_params` does it in
-//! memory. A checkpoint without them loads as before.
+//! The model is the base model with the coefficients replaced, exactly as `StoryMemory::with_params`
+//! does it in memory. A checkpoint without them loads as before.
 
 use super::fields::bad;
-use super::{readout_refit, readout_rows, story_params};
-use crate::readout::Readout;
+use super::story_params;
 use crate::story::StoryParams;
 use crate::Model;
 use qlm_format::{Checkpoint, Error, Result};
 
 /// (section name, feature) of every model section.
-pub const MODEL_FEATURES: &[(&str, &str)] = &[
-    (readout_refit::NAME, "readout-refit/1"),
-    (story_params::NAME, "story-params/1"),
-    (readout_rows::NAME, "readout-rows/1"),
-];
+pub const MODEL_FEATURES: &[(&str, &str)] = &[(story_params::NAME, "story-params/1")];
 
 /// The model sections of a checkpoint (all optional).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelSections {
-    pub readout: Option<Readout>,
     pub story_params: Option<StoryParams>,
-    pub readout_rows: Option<crate::readout::rows::ReadoutRows>,
 }
 
 /// A section and its feature in `config.requires` come together, for the `(name, feature)`s given.
@@ -67,44 +57,18 @@ impl ModelSections {
     /// The checkpoint's model sections; `ck.vocab.len() + 1` outcomes and `+ 2` embedding rows.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<ModelSections> {
         check_features(ck, MODEL_FEATURES)?;
-        let v1 = ck.vocab.len() + 1;
         let get = |n: &str| ck.config(n);
         Ok(ModelSections {
-            readout: get(readout_refit::NAME)
-                .map(|v| readout_refit::from_section(ck, v, v1))
-                .transpose()?,
             story_params: get(story_params::NAME)
                 .map(story_params::from_section)
-                .transpose()?,
-            readout_rows: get(readout_rows::NAME)
-                .map(|v| readout_rows::from_section(ck, v, v1))
                 .transpose()?,
         })
     }
 
-    /// `m` with these parts: the readout replaced (same shape), the story coefficients replaced (the model needs story memory).
+    /// `m` with these parts: the story coefficients replaced (the model needs story memory).
     pub fn apply(self, mut m: Model) -> Result<Model> {
         fn e(name: &'static str) -> impl Fn(String) -> Error {
             move |s| Error::Format(format!("config.{name}: {s}"))
-        }
-        if let Some(r) = self.readout {
-            if (r.din, r.v1) != (m.readout.din, m.readout.v1) {
-                return bad(format!(
-                    "config.{}: a readout of {} x {}; the model's is {} x {}",
-                    readout_refit::NAME,
-                    r.din + 1,
-                    r.v1,
-                    m.readout.din + 1,
-                    m.readout.v1
-                ));
-            }
-            if let Some(i) = r.w.iter().position(|x| !x.is_finite()) {
-                return bad(format!(
-                    "config.{}: a non-finite entry at {i}",
-                    readout_refit::NAME
-                ));
-            }
-            m.readout = r;
         }
         if let Some(p) = self.story_params {
             let Some(story) = m.story.take() else {
@@ -115,11 +79,6 @@ impl ModelSections {
             };
             // consumed, not copied (the model is returned only on success)
             m.story = Some(story.into_params(p).map_err(e(story_params::NAME))?);
-        }
-        if self.readout_rows.is_some() {
-            m = m
-                .with_readout_rows(self.readout_rows)
-                .map_err(e(readout_rows::NAME))?;
         }
         Ok(m)
     }

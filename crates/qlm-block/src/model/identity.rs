@@ -102,7 +102,7 @@ fn num(x: f64) -> Value {
 
 type Read = for<'a> fn(&'a Model) -> Part<'a>;
 
-const PARTS: [(&str, Read); 6] = [
+const PARTS: [(&str, Read); 5] = [
     ("values", |m| {
         let mut p = Part::default();
         p.table("values", m.value_table());
@@ -115,63 +115,6 @@ const PARTS: [(&str, Read); 6] = [
     ("relevance", |m| {
         let mut p = Part::default();
         p.relevance("", &m.relevance);
-        p
-    }),
-    ("readout_rows", |m| {
-        let mut p = Part::default();
-        if let Some(r) = &m.readout_rows {
-            use crate::readout::rows::RowPart;
-            let tables: Vec<_> = r.tables.iter().map(|t| t.name.clone()).collect();
-            // a lookup part as [name, offset] (as it always was); a decayed mean as an object, decays by bits
-            let terms: Vec<Vec<serde_json::Value>> = (r.terms.iter())
-                .map(|t| {
-                    (t.parts.iter())
-                        .map(|p| match p {
-                            RowPart::Lookup { table, offset } => {
-                                json!([r.tables[*table].name, offset])
-                            }
-                            RowPart::DecayedMean {
-                                table,
-                                min_offset,
-                                decays,
-                                origins,
-                            } => {
-                                let mut v = json!({
-                                    "decayed_mean": r.tables[*table].name,
-                                    "min_offset": min_offset,
-                                    "decays": decays.iter().map(|l| l.to_bits()).collect::<Vec<_>>(),
-                                });
-                                // an origin policy (requirement 33), every weight by bits; absent as before
-                                if let Some(o) = origins {
-                                    v["origin_weight"] = (o.named())
-                                        .map(|(n, x)| (n.to_string(), json!(x.to_bits())))
-                                        .collect::<serde_json::Map<_, _>>()
-                                        .into();
-                                }
-                                v
-                            }
-                        })
-                        .collect()
-                })
-                .collect();
-            p.settings = json!({"before": r.before, "tables": tables, "terms": terms});
-            // target filters (requirement 34), one per term (null: every outcome); absent as before
-            if r.has_target_filter() {
-                p.settings["target_filters"] =
-                    json!(r.terms.iter().map(|t| t.target.name()).collect::<Vec<_>>());
-            }
-            // the recency brake, one count per term (0: none); absent as before
-            if r.exclude_reach() > 0 {
-                p.settings["exclude_recent"] =
-                    json!(r.terms.iter().map(|t| t.exclude_recent).collect::<Vec<_>>());
-            }
-            for t in &r.tables {
-                p.add(&format!("table_{}", t.name), &[t.rows, t.width], &t.data);
-            }
-            for (i, t) in r.terms.iter().enumerate() {
-                p.add(&format!("term_{i}"), &[t.w.len() / r.v1(), r.v1()], &t.w);
-            }
-        }
         p
     }),
     ("readout", |m| {

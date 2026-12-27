@@ -130,6 +130,19 @@ impl std::fmt::Debug for TokenGraph {
     }
 }
 
+/// The refusal of a token pushed with origin [`Mode::Intervention`].
+pub const NOT_A_TOKEN_ORIGIN: &str =
+    "an intervention is not a token origin (it edits graph state between pushes and says no token)";
+
+/// `origin` can be a token's: refused for [`Mode::Intervention`] ([`NOT_A_TOKEN_ORIGIN`]), so nothing an
+/// intervention writes is counted as text.
+pub fn token_origin(origin: Option<Mode>) -> Result<(), &'static str> {
+    match origin {
+        Some(Mode::Intervention) => Err(NOT_A_TOKEN_ORIGIN),
+        _ => Ok(()),
+    }
+}
+
 /// Values a token graph of `m` stores per node (token or sentence): the addressing row (q1),
 /// and the value row (d).
 pub fn row_width(m: &Model) -> usize {

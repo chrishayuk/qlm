@@ -161,7 +161,6 @@ impl Composition {
             lexicon: self.lexicon.clone(),
             form_limits: self.form_limits(max_tokens),
             capabilities: self.capabilities.clone(),
-            exact: self.data.exact.clone(),
             stages,
             complete,
             spell,

@@ -5,9 +5,7 @@
 //! [`StorySession::first_store_difference`] compares a session's stores with its reconstruction's:
 //! - the counts, current sentence and kept sentences ([`StoryState`]);
 //! - under an admission policy, the story memory, from currently eligible sentence nodes and the current words;
-//! - the sentence terms, from the memory;
-//! - the readout rows' decayed-mean sums, by the one fold ([`crate::readout::rows::ReadoutRows::advance`]) over the
-//!   ordered node, token and policy-dependent origin inputs. A changed prefix restarts the fold.
+//! - the sentence terms, from the memory.
 
 use super::{terms_of, StorySession};
 use crate::model::Model;
@@ -28,8 +26,6 @@ pub enum IndexMismatch {
     Memory,
     /// The sentence terms are not the story memory's.
     Terms,
-    /// The decayed-mean sums are not the fold over the tokens they were brought up to.
-    Decay,
 }
 
 impl IndexMismatch {
@@ -39,7 +35,6 @@ impl IndexMismatch {
             IndexMismatch::NotAStory(_) | IndexMismatch::Counts => STORE_COUNTS,
             IndexMismatch::MemoryNotAStory(_) | IndexMismatch::Memory => STORE_MEMORY,
             IndexMismatch::Terms => STORE_TERMS,
-            IndexMismatch::Decay => STORE_DECAY,
         }
     }
 }
@@ -48,7 +43,6 @@ impl IndexMismatch {
 pub const STORE_COUNTS: &str = "story_state";
 pub const STORE_MEMORY: &str = "admitted_memory";
 pub const STORE_TERMS: &str = "sentence_terms";
-pub const STORE_DECAY: &str = "decay";
 
 impl fmt::Display for IndexMismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -62,9 +56,6 @@ impl fmt::Display for IndexMismatch {
                 f.write_str("the story memory is not its admitted sentences' nodes'")
             }
             IndexMismatch::Terms => f.write_str("the sentence terms are not the story memory's"),
-            IndexMismatch::Decay => {
-                f.write_str("the decayed-mean sums are not the fold over their tokens")
-            }
         }
     }
 }
@@ -108,8 +99,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     /// Checks that every store the story keeps beside its token graph is an index of it (graph path; on the array
-    /// path the arrays are the story and there is nothing to check): each rebuilt from the nodes and compared whole,
-    /// the decayed-mean sums bit for bit. The error names the first that differs.
+    /// path the arrays are the story and there is nothing to check): each rebuilt from the nodes and compared whole.
+    /// The error names the first that differs.
     pub fn check_indexes(&self) -> Result<(), IndexMismatch> {
         let Some(r) = self.rebuilt()? else {
             return Ok(());
@@ -125,32 +116,11 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         if r.terms != self.terms {
             return Err(IndexMismatch::Terms);
         }
-        self.check_decay()
+        Ok(())
     }
 
-    /// The decayed-mean sums equal the one fold, from empty, over the tokens (and origins) they were brought up to,
-    /// bit for bit. The next read checks the full input prefix before reusing them.
-    fn check_decay(&self) -> Result<(), IndexMismatch> {
-        let (Some(d), Some(rr)) = (&self.decay, self.model.readout_rows.as_ref()) else {
-            return Ok(());
-        };
-        let d = d.borrow();
-        let mut fresh = rr.decay_state();
-        let origins = d.origins.as_deref();
-        if origins.is_some() != rr.has_origin_policy()
-            || origins.is_some_and(|o| o.len() != d.tokens.len())
-        {
-            return Err(IndexMismatch::Decay);
-        }
-        rr.advance(&mut fresh, &d.tokens, origins);
-        match fresh == d.state {
-            true => Ok(()),
-            false => Err(IndexMismatch::Decay),
-        }
-    }
-
-    /// The first store in which this session differs from `other` (its reconstruction), compared whole, the
-    /// decayed-mean sums bit for bit; `None`: every store is equal.
+    /// The first store in which this session differs from `other` (its reconstruction), compared whole; `None`:
+    /// every store is equal.
     pub fn first_store_difference(&self, other: &Self) -> Option<IndexMismatch> {
         if self.state != other.state {
             return Some(IndexMismatch::Counts);
@@ -160,15 +130,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 return Some(IndexMismatch::Memory);
             }
         }
-        if self.terms != other.terms {
-            return Some(IndexMismatch::Terms);
-        }
-        let decay = |s: &Self| {
-            (s.decay.as_ref()).map(|d| {
-                let d = d.borrow();
-                (d.tokens.clone(), d.origins.clone(), d.state.clone())
-            })
-        };
-        (decay(self) != decay(other)).then_some(IndexMismatch::Decay)
+        (self.terms != other.terms).then_some(IndexMismatch::Terms)
     }
 }

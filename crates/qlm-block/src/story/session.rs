@@ -16,13 +16,11 @@
 use super::admission::AdmittedStory;
 use super::{SentenceTerms, StoryAdmission, StoryError, StoryLimits, StoryState};
 use crate::model::Model;
-use crate::readout::rows::DecayState;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
 use crate::token_graph::{Appended, ReadPath, TokenGraph};
 use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::{Mode, Provenance};
-use std::cell::RefCell;
 use std::ops::Deref;
 
 /// In a session's record: something the caller gave that has no identity here.
@@ -32,11 +30,11 @@ mod index;
 mod split;
 
 pub use index::IndexMismatch;
-pub use split::{StorySplit, TermKind, TermSplit, TERM_DECAYED, TERM_LOOKUP};
+pub use split::StorySplit;
 
 /// The store names [`IndexMismatch::store`] reports.
 pub mod index_names {
-    pub use super::index::{STORE_COUNTS, STORE_DECAY, STORE_MEMORY, STORE_TERMS};
+    pub use super::index::{STORE_COUNTS, STORE_MEMORY, STORE_TERMS};
 }
 
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
@@ -56,32 +54,6 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     /// The mode of the sentence in progress: of its last token that was not observed, else
     /// observed; unknown (`None`) if a token came without its origin and none was otherwise.
     mode: Option<Mode>,
-    /// The readout rows' decayed-mean sums over the story's Token nodes (derived, rebuilt when the nodes are
-    /// not an extension of those seen); `None` without decayed-mean parts.
-    decay: Option<RefCell<StoryDecay>>,
-    /// The composition's exact memory, for readout terms filtered to the ids unattested after the previous token
-    /// ([`crate::readout::rows::Target::UnattestedAfterPrev`]): the composition's own tables, shared, not a copy.
-    exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
-}
-
-/// Inputs to the incremental fold. Reuse requires an exact prefix, including any
-/// origin read by the model. Node ids and revision counters are local to a graph.
-struct StoryDecay {
-    nodes: Vec<qlm_wgraph::basics::NodeId>,
-    tokens: Vec<usize>,
-    origins: Option<Vec<Option<Mode>>>,
-    state: DecayState,
-}
-
-impl StoryDecay {
-    fn empty(rr: &crate::readout::rows::ReadoutRows) -> Self {
-        Self {
-            nodes: vec![],
-            tokens: vec![],
-            origins: rr.has_origin_policy().then(Vec::new),
-            state: rr.decay_state(),
-        }
-    }
 }
 
 fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
@@ -116,7 +88,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             _ => {}
         }
         let sentence = Session::on_path(model.clone(), policy.clone(), path)?;
-        Self::with_graph(model, policy, limits, sentence, false, None)
+        Self::with_graph(model, policy, limits, sentence, false)
     }
 
     /// As [`StorySession::new`], writing the story's Token and Sentence nodes and their rows into
@@ -127,28 +99,16 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     ///
     /// Rewriting origins or ordering through a retained graph handle does not replay
     /// the story. Reconstruct before reading or appending after such changes.
-    /// [`Self::check_indexes`] checks memory admission and role filters without repairing them.
+    /// [`Self::check_indexes`] checks memory admission without repairing them.
     pub fn on_graph(
         model: M,
         policy: Policy,
         limits: StoryLimits,
         graph: qlm_wgraph::SharedGraph,
     ) -> Result<Self, String> {
-        Self::on_graph_with(model, policy, limits, graph, None)
-    }
-
-    /// As [`StorySession::on_graph`], with a composition's exact memory for readout terms filtered by what it
-    /// attests ([`crate::readout::rows::Target::UnattestedAfterPrev`]; [`crate::compose::Composition::session`]).
-    pub fn on_graph_with(
-        model: M,
-        policy: Policy,
-        limits: StoryLimits,
-        graph: qlm_wgraph::SharedGraph,
-        exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
-    ) -> Result<Self, String> {
         let tg = TokenGraph::on(&model, graph, limits.max_tokens).map_err(|e| format!("{e:?}"))?;
         let sentence = Session::on_tokens(model.clone(), policy.clone(), tg)?;
-        Self::with_graph(model, policy, limits, sentence, true, exact)
+        Self::with_graph(model, policy, limits, sentence, true)
     }
 
     fn with_graph(
@@ -157,35 +117,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         limits: StoryLimits,
         sentence: Session<M>,
         shared: bool,
-        exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
     ) -> Result<Self, String> {
-        if model.readout_rows.is_some() && sentence.token_graph().is_none() {
-            return Err("readout terms over named rows read the story's Token nodes: they run on the token graph".into());
-        }
-        // a term filtered by exact memory's attestation reads a composition's exact memory: without one it is
-        // refused, never run unfiltered
-        let attests = (model.readout_rows.as_ref())
-            .is_some_and(|r| r.has_target(crate::readout::rows::Target::UnattestedAfterPrev));
-        match &exact {
-            None if attests => {
-                return Err("a readout term filtered to ids unattested after the previous token needs the composition's exact memory (a composed session)".into())
-            }
-            Some(e) if attests && e.vocab() != model.v1() => {
-                return Err(format!(
-                    "the exact memory covers {} ids, the model {}",
-                    e.vocab(),
-                    model.v1()
-                ))
-            }
-            _ => {}
-        }
-        let exact = exact.filter(|_| attests);
         let state = StoryState::new(model.end(), limits);
         let path = sentence.read_path();
         let terms = terms_of(&model, &state);
-        let decay = (model.readout_rows.as_ref())
-            .filter(|r| r.has_decay())
-            .map(|r| RefCell::new(StoryDecay::empty(r)));
         Ok(StorySession {
             model,
             policy,
@@ -197,8 +132,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             shared,
             admitted: None,
             mode: Some(Mode::Observed),
-            decay,
-            exact,
         })
     }
 
@@ -310,99 +243,13 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
     }
 
-    /// The block's own next-token logits (before the story corrections): the readout of the block state, plus
-    /// the model's readout terms over named rows if it has them ([`crate::readout::rows`]), read from the story's
-    /// last Token nodes.
+    /// The block's own next-token logits (before the story corrections): the readout of the block state.
     pub fn base_logits(&self) -> Vec<f64> {
-        let mut z = self.sentence.next_logits().0;
-        let v1 = z.len();
-        self.with_readout(v1, |rr, recent, decay, filters| {
-            rr.add_to(&mut z, recent, decay, filters)
-        });
-        z
-    }
-
-    /// The model's readout terms over named rows at the next position, in list order: each term's row and what it
-    /// adds to the logits ([`crate::readout::rows::ReadoutRows::readings`]). The block's readout plus these
-    /// contributions, added in order, is [`StorySession::base_logits`] bit for bit. Empty without readout terms.
-    pub fn readout_terms(&self) -> Vec<crate::readout::rows::TermReading> {
-        let v1 = self.model.v1();
-        (self.with_readout(v1, |rr, recent, decay, filters| {
-            rr.readings(recent, decay, filters)
-        }))
-        .unwrap_or_default()
-    }
-
-    /// Runs `f` on the model's readout terms with their inputs at the next position (the story's last Token nodes,
-    /// the decayed sums brought up to date, the filters), for logits of length `v1`; None without readout terms.
-    fn with_readout<R>(
-        &self,
-        v1: usize,
-        f: impl FnOnce(
-            &crate::readout::rows::ReadoutRows,
-            &[usize],
-            &crate::readout::rows::DecayState,
-            &crate::readout::rows::Filters,
-        ) -> R,
-    ) -> Option<R> {
-        let rr = self.model.readout_rows.as_ref()?;
-        {
-            let tg = (self.sentence.token_graph())
-                .expect("readout rows run on the token graph (checked at the start)");
-            let g = tg.graph_ref();
-            let nodes = g.token_sequence().expect("valid document sequence");
-            let tokens: Vec<_> = nodes
-                .iter()
-                .map(|&n| g.token(n).expect("a token node") as usize)
-                .collect();
-            let suffix = |n| tokens.iter().rev().take(n).copied().collect::<Vec<_>>();
-            let recent = suffix(rr.reach());
-            // the seen set, for terms filtered to the story's unseen outcomes (engine requirement 34)
-            let seen =
-                (rr.has_target(crate::readout::rows::Target::UnseenInStory)).then(|| tg.seen(v1));
-            // the ids attested after the previous pushed token (END included; none at the story's start)
-            let attested =
-                (self.exact.as_ref()).map(|e| e.attested_after(tokens.last().copied(), v1));
-            // the last pushed ids, for terms excluding recent ids (END included, no reset at sentence ends)
-            let last = suffix(rr.exclude_reach());
-            let filters = crate::readout::rows::Filters {
-                seen: seen.as_deref(),
-                attested: attested.as_deref(),
-                last: &last,
-                pushed: last.len(),
-            };
-            match &self.decay {
-                None => Some(f(rr, &recent, &rr.decay_state(), &filters)),
-                Some(d) => {
-                    let d = &mut *d.borrow_mut();
-                    let origins: Option<Vec<_>> = rr.has_origin_policy().then(|| {
-                        nodes
-                            .iter()
-                            .map(|&n| g.provenance(n).map(|p| p.mode))
-                            .collect()
-                    });
-                    if !nodes.starts_with(&d.nodes)
-                        || !tokens.starts_with(&d.tokens)
-                        || !origins
-                            .as_deref()
-                            .unwrap_or_default()
-                            .starts_with(d.origins.as_deref().unwrap_or_default())
-                    {
-                        d.state = rr.decay_state();
-                    }
-                    rr.advance(&mut d.state, &tokens, origins.as_deref());
-                    debug_assert!(decay_is_direct(rr, &d.state, &tokens, origins.as_deref()));
-                    d.nodes = nodes;
-                    d.tokens = tokens;
-                    d.origins = origins;
-                    Some(f(rr, &recent, &d.state, &filters))
-                }
-            }
-        }
+        self.sentence.next_logits().0
     }
 
     /// The readout input at the next position (engine requirement 13): the vector the readout
-    /// multiplies to give [`StorySession::base_logits`] (before any readout terms over named rows), i.e. the block state. The story corrections (cache, opening prior) come
+    /// multiplies to give [`StorySession::base_logits`], i.e. the block state. The story corrections (cache, opening prior) come
     /// after the readout and are not in it.
     pub fn readout_input(&self) -> Vec<f64> {
         self.sentence.next_state()
@@ -440,7 +287,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     fn append(&mut self, tok: usize, origin: Option<Mode>) -> Result<Option<Appended>, StoryError> {
-        crate::readout::rows::token_origin(origin).map_err(StoryError::Unsupported)?;
+        crate::token_graph::token_origin(origin).map_err(StoryError::Unsupported)?;
         if self.admitted.is_some() && origin.is_none() {
             return Err(StoryError::Unsupported(
                 "a token without its origin under an admission policy",
@@ -581,9 +428,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             ));
         }
         self.state.reset();
-        if let (Some(d), Some(rr)) = (&mut self.decay, &self.model.readout_rows) {
-            *d.get_mut() = StoryDecay::empty(rr);
-        }
         self.mode = Some(Mode::Observed);
         if let Some(a) = &mut self.admitted {
             a.reset();
@@ -596,52 +440,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 }
 
-/// Whether the sums give the direct sums' decayed means (within rounding): the debug check of the derived sums.
-fn decay_is_direct(
-    rr: &crate::readout::rows::ReadoutRows,
-    st: &DecayState,
-    story: &[usize],
-    origins: Option<&[Option<Mode>]>,
-) -> bool {
-    use crate::readout::rows::{decayed_means_direct, RowPart};
-    let rows = rr.rows(&vec![rr.before; rr.reach()], st);
-    let mut at = rows.iter().flatten();
-    for t in &rr.terms {
-        for p in &t.parts {
-            match p {
-                RowPart::Lookup { table, .. } => {
-                    at.by_ref().take(rr.tables[*table].width).for_each(drop);
-                }
-                RowPart::DecayedMean {
-                    table,
-                    min_offset,
-                    decays,
-                    origins: policy,
-                } => {
-                    let wts: Option<Vec<f64>> = policy.as_ref().map(|p| match origins {
-                        Some(o) => o.iter().map(|&m| p.of(m)).collect(),
-                        None => vec![p.of(Some(Mode::Observed)); story.len()],
-                    });
-                    let want = decayed_means_direct(
-                        &rr.tables[*table],
-                        *min_offset,
-                        decays,
-                        story,
-                        wts.as_deref(),
-                    );
-                    for b in want {
-                        let a = *at.next().expect("a row as wide as its parts");
-                        if (a - b).abs() > 1e-9 * (1.0 + b.abs()) {
-                            return false;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    true
-}
-
 /// Every token's log-probability (nats) in a story of sentences (each ending in END), by the
 /// full path: each sentence run whole, corrected from the story state before each token.
 pub fn score_story(
@@ -652,18 +450,6 @@ pub fn score_story(
 ) -> Result<Vec<f64>, StoryError> {
     let mut st = StoryState::new(m.end(), limits);
     let mut out = Vec::new();
-    // the story's tokens so far, for readout terms over named rows
-    let mut seen: Vec<usize> = Vec::new();
-    let mut decay = m.readout_rows.as_ref().map(|r| r.decay_state());
-    // the same tokens as flags over the outcomes, for terms filtered to the unseen ones (engine requirement 34)
-    use crate::readout::rows::Target;
-    if (m.readout_rows.as_ref()).is_some_and(|r| r.has_target(Target::UnattestedAfterPrev)) {
-        return Err(StoryError::Unsupported(
-            "a readout term filtered to ids unattested after the previous token reads a composition's exact memory: score through a composed session",
-        ));
-    }
-    let filtered = (m.readout_rows.as_ref()).is_some_and(|r| r.has_target(Target::UnseenInStory));
-    let mut seen_set = vec![false; if filtered { m.v1() } else { 0 }];
     // the story is checked whole first, so a refusal scores nothing
     for (k, s) in story.iter().enumerate() {
         if let Some(&y) = s.iter().find(|&&y| y > m.end()) {
@@ -687,30 +473,7 @@ pub fn score_story(
         let pv = m.run(s, policy);
         let v1 = m.v1();
         for (t, &y) in s.iter().enumerate() {
-            let mut z = pv.z[t * v1..(t + 1) * v1].to_vec();
-            if let Some(rr) = &m.readout_rows {
-                let recent: Vec<usize> = seen.iter().rev().take(rr.reach()).copied().collect();
-                let d = decay.as_mut().expect("made with the rows");
-                // token ids alone: observed text (an origin policy reads them as observed)
-                rr.advance(d, &seen, None);
-                let last: Vec<usize> = seen
-                    .iter()
-                    .rev()
-                    .take(rr.exclude_reach())
-                    .copied()
-                    .collect();
-                let f = crate::readout::rows::Filters {
-                    seen: filtered.then_some(seen_set.as_slice()),
-                    attested: None,
-                    last: &last,
-                    pushed: seen.len(),
-                };
-                rr.add_to(&mut z, &recent, d, &f);
-            }
-            seen.push(y);
-            if let Some(f) = seen_set.get_mut(y) {
-                *f = true;
-            }
+            let z = pv.z[t * v1..(t + 1) * v1].to_vec();
             let lp = match (&m.story, &terms) {
                 (Some(mem), Some(tm)) => mem.log_probs(z, tm, &st)[y],
                 _ => z[y] - logsumexp(&z),

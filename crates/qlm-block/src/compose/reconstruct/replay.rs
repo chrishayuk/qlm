@@ -10,7 +10,6 @@ use crate::compose::numeric_step::NumericStep;
 use crate::compose::session::Sources;
 use crate::compose::steps::PlacedStep;
 use crate::compose::{ComposedSession, Document, SpellStep};
-use crate::exact::ExactMemory;
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::route::Policy;
@@ -32,7 +31,6 @@ pub struct Recipe<M: Deref<Target = Model> + Clone> {
     pub(crate) lexicon: crate::lexical::Lexicon,
     pub(crate) form_limits: crate::lexical::FormLimits,
     pub(crate) capabilities: Option<Arc<ModelLibrary>>,
-    pub(crate) exact: Option<Arc<ExactMemory>>,
     pub(crate) stages: Vec<PlacedStep>,
     pub(crate) complete: Vec<PlacedStep>,
     pub(crate) spell: Option<Arc<SpellStep>>,
@@ -68,12 +66,11 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         let limits = StoryLimits {
             max_tokens: self.max_tokens,
         };
-        let base = StorySession::on_graph_with(
+        let base = StorySession::on_graph(
             self.model.clone(),
             self.policy.clone(),
             limits,
             graph.clone(),
-            self.exact.clone(),
         )?;
         let doc = Document::with_token_nodes(graph);
         let s = ComposedSession::with_order(

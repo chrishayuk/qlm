@@ -80,7 +80,7 @@ t_load = time.time() - t0
 sec = model.sections
 check(sec is not None and sec.composition == ["exact_memory", "mask_terms", "slots", "spell"], f"candidate checkpoint: {model!r}")
 check(model.engine.v == bm.engine.v and model.vocab == bm.vocab and
-      sec.model_sections == ["readout_refit", "story_read"], f"model sections {sec.model_sections}")
+      sec.model_sections == [], f"model sections {sec.model_sections}")
 report["load_seconds"] = t_load
 report["maxrss_growth_mb"] = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - rss0) / 1e6  # bytes on macOS
 

@@ -1,7 +1,7 @@
 //! The story's stores are indexes of its Token nodes (StoryState as an index, 17 Dec 2026):
 //! - a story whose completed sentence's word is edited on the graph reads, at every later position and bit for bit,
-//!   as a fresh story pushed with the edited text: the counts, the admitted memory, the sentence terms and
-//!   the readout rows' decayed-mean sums all follow the nodes;
+//!   as a fresh story pushed with the edited text: the counts, the admitted memory and the sentence terms all
+//!   follow the nodes;
 //! - every store stays an index of the nodes ([`StorySession::check_indexes`]) after every push and every edit;
 //! - random edit sequences, each undone by its inverse, leave the story as if never edited, bit for bit.
 
@@ -10,8 +10,7 @@ mod common;
 use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg};
 use qlm_block::compose::edit_request::GraphEditRequest;
-use qlm_block::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm, Target};
-use qlm_block::story::{StorySplit, TermKind};
+use qlm_block::story::StorySplit;
 use qlm_block::*;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Admission, Admit, Mode};
@@ -28,64 +27,8 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
     (0..n).map(|_| scale * lcg(&mut s)).collect()
 }
 
-/// Readout rows with a lookup term and a term of a lookup and the decayed means of a table over the tokens at least
-/// 2 back (the decayed-mean sums a Token edit must restart).
-fn decay_rows(m: &Model, filter: bool) -> ReadoutRows {
-    let v1 = m.v1();
-    let tables = vec![
-        RowTable {
-            name: "ew".into(),
-            rows: v1,
-            width: 3,
-            data: rand(v1 * 3, 0.8, 31),
-        },
-        RowTable {
-            name: "f2".into(),
-            rows: v1 + 1,
-            width: 2,
-            data: rand((v1 + 1) * 2, 0.8, 32),
-        },
-    ];
-    let decays = vec![0.7, 0.9, 0.97];
-    let terms = vec![
-        RowTerm {
-            parts: vec![RowPart::Lookup {
-                table: 0,
-                offset: 1,
-            }],
-            w: rand(3 * v1, 0.5, 33),
-            target: Target::All,
-            exclude_recent: 0,
-        },
-        RowTerm {
-            parts: vec![
-                RowPart::Lookup {
-                    table: 1,
-                    offset: 2,
-                },
-                RowPart::DecayedMean {
-                    table: 0,
-                    min_offset: 2,
-                    decays,
-                    origins: filter
-                        .then(|| readout::rows::OriginWeights::only(&["observed"]).unwrap()),
-                },
-            ],
-            w: rand((2 + 3 * 3 + 1) * v1, 0.5, 35),
-            target: Target::All,
-            exclude_recent: 0,
-        },
-    ];
-    let r = ReadoutRows::new(m.end(), tables, terms, v1).unwrap();
-    assert!(r.has_decay());
-    r
-}
-
-/// A model with story memory, an opening term and readout rows with decayed means: every store a story keeps beside its nodes.
+/// A model with story memory and an opening term: every store a story keeps beside its nodes.
 fn model() -> Model {
-    model_with_filter(false)
-}
-fn model_with_filter(filter: bool) -> Model {
     let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     let opening = Opening {
         weight: 0.7,
@@ -97,8 +40,7 @@ fn model_with_filter(filter: bool) -> Model {
             .with_opening(Some(opening))
             .unwrap(),
     );
-    let rr = decay_rows(&m, filter);
-    m.with_readout_rows(Some(rr)).unwrap()
+    m
 }
 
 /// Sentences of few words, END last, with their origins.
@@ -246,8 +188,7 @@ fn an_edited_story_reads_as_a_fresh_one_on_the_edited_text() {
 }
 
 /// Random edits of completed sentences' words, then each undone in reverse order: every store stays an index of
-/// the nodes throughout, and the story then reads as one never edited, bit for bit (the decayed-mean sums restarted
-/// by the one fold).
+/// the nodes throughout, and the story then reads as one never edited, bit for bit.
 #[test]
 fn random_edits_and_their_inverses_leave_the_story_as_never_edited() {
     let m = model();
@@ -290,101 +231,6 @@ fn random_edits_and_their_inverses_leave_the_story_as_never_edited() {
                 "{policy:?} round {round}, continued"
             );
         }
-    }
-}
-
-/// The split's identity: the block's logits plus each term's contribution, added in order, are the base logits bit
-/// for bit, and the decayed-mean term is named as such.
-#[test]
-fn the_story_split_adds_up_to_the_base_logits() {
-    let m = model();
-    let mut s = session(&m, &None);
-    push(&mut s, &flat(&story(&m))[..9]);
-    let split = s.base().story_split();
-    let mut z = split.block.clone();
-    for t in &split.terms {
-        for (a, b) in z.iter_mut().zip(&t.contribution) {
-            *a += b;
-        }
-    }
-    assert_eq!(bits(z), bits(split.base.clone()));
-    let kinds: Vec<TermKind> = split.terms.iter().map(|t| t.kind).collect();
-    assert_eq!(kinds, [TermKind::Lookup, TermKind::Decayed]);
-    assert_eq!(bits(split.corrected), bits(s.next_log_probs().unwrap()));
-}
-
-#[test]
-fn a_reset_graph_cannot_inherit_a_matching_length_decay_prefix() {
-    let m = model();
-    let start = || StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
-    let score = |s: &StorySession<&Model>| {
-        s.next_log_probs()
-            .into_iter()
-            .map(f64::to_bits)
-            .collect::<Vec<_>>()
-    };
-    let feed = |s: &mut StorySession<&Model>, first| {
-        for t in [first, 2, 3, 4] {
-            s.push_unscored_from(t, Observed).unwrap();
-        }
-    };
-    let mut reused = start();
-    feed(&mut reused, 1);
-    let before = score(&reused);
-    let old = reused.token_graph_ref().unwrap().graph();
-    reused.reset().unwrap();
-    let mut fresh = start();
-    feed(&mut reused, 5);
-    feed(&mut fresh, 5);
-    let new = reused.token_graph_ref().unwrap().graph();
-    assert_eq!(old.borrow().token_nodes(), new.borrow().token_nodes());
-    assert_eq!(old.borrow().token_revision(), new.borrow().token_revision());
-    assert_ne!(before, score(&fresh));
-    assert_eq!(score(&reused), score(&fresh));
-    assert_eq!(reused.first_store_difference(&fresh), None);
-    reused.reset().unwrap();
-    feed(&mut reused, 1);
-    assert_eq!(score(&reused), before);
-}
-
-#[test]
-fn an_origin_edit_reweights_only_filtered_decay_even_when_token_revision_stays_put() {
-    for filter in [true, false] {
-        let m = model_with_filter(filter);
-        let fresh = |origin| {
-            let mut s = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
-            for t in [1, 2, 3, 4] {
-                s.push_unscored_from(t, if t == 1 { origin } else { Observed })
-                    .unwrap();
-            }
-            s
-        };
-        let score = |s: &StorySession<&Model>| {
-            s.next_log_probs()
-                .into_iter()
-                .map(f64::to_bits)
-                .collect::<Vec<_>>()
-        };
-        let s = fresh(Observed);
-        let before = score(&s);
-        let expected = fresh(Statistical);
-        let after = score(&expected);
-        assert_eq!(before != after, filter);
-        let g = s.token_graph_ref().unwrap().graph();
-        let first = g.borrow().token_sequence().unwrap()[0];
-        let rev = g.borrow().token_revision();
-        let change = |mode| {
-            let mut p = g.borrow().provenance(first).unwrap().clone();
-            p.mode = mode;
-            g.borrow_mut().set_provenance(first, p).unwrap();
-            assert_eq!(g.borrow().token_revision(), rev);
-        };
-        change(Statistical);
-        assert_eq!(score(&s), after);
-        assert_eq!(s.first_store_difference(&expected), None);
-        change(Observed);
-        assert_eq!(score(&s), before);
-        assert_eq!(s.check_indexes(), Ok(()));
     }
 }
 

@@ -64,10 +64,6 @@ impl Model {
             tr.intervenable(),
             "slot alternatives need a Full-mode provenance (with logits)"
         );
-        assert!(
-            self.single_read(),
-            "interventions cover single-read models (no readout rows)"
-        );
         let route = &tr.routes[t];
         let occ = route[slot];
         let others: Vec<usize> = route
@@ -134,10 +130,6 @@ impl Model {
 
     /// Apply interventions to a recorded run and recompute only what they invalidate.
     pub fn intervene(&self, tr: &Provenance, ivs: &[Intervention]) -> Counterfactual {
-        assert!(
-            self.single_read(),
-            "interventions cover single-read models (no readout rows)"
-        );
         assert!(
             tr.intervenable(),
             "intervention needs a Full-mode provenance (with logits)"

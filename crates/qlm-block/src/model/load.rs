@@ -49,9 +49,7 @@ pub const SUPPORTED: &[&str] = &[
     "graph-calls/1",
     "steps/1",
     "composition/1",
-    "readout-refit/1",
     "story-params/1",
-    "readout-rows/1",
 ];
 
 /// The start of [`Model::from_checkpoint`]'s refusal of a checkpoint with composition sections.
@@ -316,7 +314,6 @@ impl Model {
             },
             story: crate::story::StoryMemory::from_checkpoint(ck, v + 1)?,
             derivation: None,
-            readout_rows: None,
         };
         let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);
         let model = match (ck.array("values"), wants_values) {

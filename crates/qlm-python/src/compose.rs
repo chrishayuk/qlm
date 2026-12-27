@@ -365,15 +365,6 @@ impl PyComposedSession {
         let s = story.story_split();
         let split = PyDict::new(py);
         split.set_item(k::BLOCK, s.block.into_pyarray(py))?;
-        let terms = (s.terms.into_iter())
-            .map(|t| {
-                let d = PyDict::new(py);
-                d.set_item(k::KIND, t.kind.name())?;
-                d.set_item(k::CONTRIBUTION, t.contribution.into_pyarray(py))?;
-                Ok(d)
-            })
-            .collect::<PyResult<Vec<_>>>()?;
-        split.set_item(k::TERMS, terms)?;
         split.set_item(k::BASE, s.base.into_pyarray(py))?;
         split.set_item(k::CORRECTED, s.corrected.into_pyarray(py))?;
         out.set_item(k::SPLIT, split)?;
@@ -592,17 +583,10 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add_class::<PyComposition>()?;
     m.add_class::<PyComposedSession>()?;
-    // the names story_diagnostics reports: the stores of check_indexes, the kinds of readout terms
+    // the names story_diagnostics reports: the stores of check_indexes
     use b::story::index_names as names;
-    let stores = [
-        names::STORE_COUNTS,
-        names::STORE_MEMORY,
-        names::STORE_TERMS,
-        names::STORE_DECAY,
-    ];
+    let stores = [names::STORE_COUNTS, names::STORE_MEMORY, names::STORE_TERMS];
     m.add("STORY_INDEX_STORES", stores.to_vec())?;
-    m.add("STORY_TERM_LOOKUP", b::story::TERM_LOOKUP)?;
-    m.add("STORY_TERM_DECAYED", b::story::TERM_DECAYED)?;
     let keys = PyDict::new(m.py());
     for (name, key) in diagnostics_keys::ALL {
         keys.set_item(name, key)?;
@@ -626,14 +610,11 @@ mod diagnostics_keys {
     pub const IN_STORE: &str = "store";
     pub const SPLIT: &str = "split";
     pub const BLOCK: &str = "block";
-    pub const TERMS: &str = "terms";
-    pub const KIND: &str = "kind";
-    pub const CONTRIBUTION: &str = "contribution";
     pub const BASE: &str = "base";
     pub const CORRECTED: &str = "corrected";
     pub const UNCLASSIFIED: &str = "unclassified";
     /// (name, key), for Python.
-    pub const ALL: [(&str, &str); 17] = [
+    pub const ALL: [(&str, &str); 14] = [
         ("indexes", INDEXES),
         ("store", STORE),
         ("error", ERROR),
@@ -645,9 +626,6 @@ mod diagnostics_keys {
         ("in_store", IN_STORE),
         ("split", SPLIT),
         ("block", BLOCK),
-        ("terms", TERMS),
-        ("kind", KIND),
-        ("contribution", CONTRIBUTION),
         ("base", BASE),
         ("corrected", CORRECTED),
         ("unclassified", UNCLASSIFIED),

@@ -70,9 +70,6 @@ pub struct Model {
     /// sentence-level models. Sentence execution (`run`, `Session`) gives the block's own
     /// distribution; story execution applies it.
     pub story: Option<crate::story::StoryMemory>,
-    /// Readout terms over named rows ([`crate::readout::rows`]), added to the logits in story execution: `None`
-    /// for every checkpoint without `readout-rows/1` (set with [`Model::with_readout_rows`]).
-    pub readout_rows: Option<crate::readout::rows::ReadoutRows>,
 }
 
 impl Model {
@@ -80,36 +77,6 @@ impl Model {
     pub fn with_sparse_embeddings(mut self) -> Self {
         self.embed = self.embed.to_sparse();
         self
-    }
-
-    /// The same model with readout terms over named rows ([`crate::readout::rows`]), or without (`None`).
-    /// Refused: terms over another number of outcomes, or a table without a row for every word and END.
-    pub fn with_readout_rows(
-        mut self,
-        rows: Option<crate::readout::rows::ReadoutRows>,
-    ) -> Result<Self, String> {
-        if let Some(r) = &rows {
-            if r.v1() != self.v1() {
-                return Err(format!(
-                    "readout rows over {} outcomes; the model has {}",
-                    r.v1(),
-                    self.v1()
-                ));
-            }
-            // every token a story can push (words and END, `0..=end`) and every outcome needs a row: with this,
-            // no row read can fall outside a table
-            let need = self.v1().max(self.end() + 1);
-            if let Some(t) = r.tables.iter().find(|t| t.rows < need) {
-                return Err(format!(
-                    "table {} has {} rows; a story's tokens (words and END, 0..={}) need {need}",
-                    t.name,
-                    t.rows,
-                    self.end()
-                ));
-            }
-        }
-        self.readout_rows = rows;
-        Ok(self)
     }
 
     /// The last step of a position's state `x` (one state row), after the sentence's own reads: the state the
@@ -122,12 +89,6 @@ impl Model {
         if let Some(p) = parts {
             p.combined = x.to_vec();
         }
-    }
-
-    /// Whether interventions and explanations cover this model: one read, decoded directly
-    /// (no readout rows).
-    pub(crate) fn single_read(&self) -> bool {
-        self.readout_rows.is_none()
     }
 
     /// The table reads take their vectors from.

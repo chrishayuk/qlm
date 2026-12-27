@@ -263,7 +263,7 @@ fn a_token_with_origin_intervention_is_refused_and_changes_nothing() {
         ] {
             assert!(
                 e.to_string()
-                    .contains(qlm_block::readout::rows::NOT_A_TOKEN_ORIGIN),
+                    .contains(qlm_block::token_graph::NOT_A_TOKEN_ORIGIN),
                 "{e}"
             );
         }

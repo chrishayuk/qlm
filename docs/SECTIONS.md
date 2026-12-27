@@ -109,17 +109,13 @@ Rules checked on load and on write:
 
 ### Model sections
 
-Four sections hold parts of the base model itself (`qlm_block::sections::model`). Unlike the
-composition sections, `Model::from_checkpoint` reads them: the checkpoint's model is the base
-model with them applied, in this order, exactly as `with_readout`, `with_story_read`,
-`with_interaction` and `with_story_params` compose it in memory. They are float64 only (a
-checkpoint with only model sections stays format version 1) and are not composition stages.
+One section holds a part of the base model itself (`qlm_block::sections::model`). Unlike the
+composition sections, `Model::from_checkpoint` reads it: the checkpoint's model is the base
+model with it applied, exactly as `with_story_params` composes it in memory. It is float64 only (a
+checkpoint with only model sections stays format version 1) and is not a composition stage.
 
 | section | feature | config | arrays |
 |---|---|---|---|
-| `readout_refit` | `readout-refit/1` | din, vocab (V1) | `readout_refit_w` [din + 1, V1]; replaces the base's `w`, which stays in the checkpoint |
-| `story_read` | `story-read/1` | window, d, din, rank, rows (V + 2), distance | `story_read_values` [rows, d], `_q` [din, rank], `_k` [d, rank]; with distance: `_value_maps` [window, d, d], `_query_bias` [din, window], `_bias` [window] |
-| `interaction` | `interaction/1` | din, rank, dout, at | `interaction_mu`, `_sd` [din], `_p`, `_r` [din, rank], `_o` [rank, dout] |
 | `story_params` | `story-params/1` | the five story coefficients (decimal strings) | none; replaces `config.story.params`, which stays |
 
 The writer refuses model sections that do not fit the base's model (it builds the model and
@@ -186,11 +182,9 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
   new checkpoint: the base plus the sections. The base model (`Model`) applies the model sections
   and accepts the other features without reading them.
 - **Python.**
-  - `qlm.write_sections(...)` writes sections (model sections: `readout_refit=`, `story_read=`,
-    `interaction=`, `story_params=`; `dependencies=[{"path", "sha256"}]`), and
+  - `qlm.write_sections(...)` writes sections (model sections: `story_params=`; `dependencies=[{"path", "sha256"}]`), and
     `qlm.CheckpointSections(path)` reads them and builds the mechanisms (`exact_memory`,
-    `exact_compose`, `mask_terms`,
-    `story_read`, `interaction`, `readout_refit`, ...; `model_sections`, `dependencies`).
+    `exact_compose`, `mask_terms`, ...; `model_sections`, `dependencies`).
   - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.open_checkpoint`): `model.engine`
     has the model sections applied, and `model.sections` is set when the checkpoint has any.
     `model.capabilities` is the checkpoint's capability library (a `qlm.capabilities.Library`, every id

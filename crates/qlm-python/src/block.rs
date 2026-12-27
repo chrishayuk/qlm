@@ -329,24 +329,6 @@ impl PyBlockModel {
         (t, a.candidates.window.map(|w| w as i64).unwrap_or(-1))
     }
 
-    /// The same model with readout terms over named rows (qlm_block::readout::rows), added to the logits in
-    /// story execution, or without them (None): {"before": token, "tables": {name: rows x width float64},
-    /// "terms": [{"parts": [(table, offset), ...], "w": width x V1 float64}]}. A part reads the table's row for
-    /// the story's token `offset` back (1: the last); before the story's first token, the row for `before`.
-    /// A term with `"target_filter": "unseen_in_story"` adds its logits only at outcomes not yet in the story (any
-    /// origin, the opening and END included; engine requirement 34).
-    #[pyo3(signature = (rows=None))]
-    fn with_readout_rows(&self, rows: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
-        let rows = rows
-            .map(|d| crate::readout::readout_rows(d, self.inner.v1()))
-            .transpose()?;
-        let m = (*self.inner)
-            .clone()
-            .with_readout_rows(rows)
-            .map_err(PyValueError::new_err)?;
-        self.derived(m)
-    }
-
     /// The same model with another readout W ((D + 1) x V1, the current shape).
     fn with_readout(&self, w: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
         let r = &self.inner.readout;

@@ -106,10 +106,6 @@ impl Model {
         prefix: &[usize],
         route: Option<&Route>,
     ) -> Result<Explanation, String> {
-        if !self.single_read() {
-            return Err("explain covers single-read models (no readout rows)".into());
-        }
-
         if self.arm.memory {
             return Err(
                 "explain covers models without the memory (F0, F1): with the memory, the \
