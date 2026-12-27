@@ -35,19 +35,22 @@ CREATED = "2026-12-19T00:00:00Z"
 SEQ = [0, 3, 1, 4, 2, V]  # END last (id V)
 
 
-def native(**change):
+def native(words=None, **change):
+    """The model's parts. WORDS: its vocabulary (w0 to w5 when not given); END's id is their number."""
+    words = [f"w{i}" for i in range(V)] if words is None else list(words)
+    v = len(words)
     rng = np.random.default_rng(7)
-    ein = rng.standard_normal((V + 2, D))
-    ein[V] = 0.0  # END's row
+    ein = rng.standard_normal((v + 2, D))
+    ein[v] = 0.0  # END's row
     eq1 = np.hstack([ein[:, :DQ] / np.linalg.norm(ein[:, :DQ], axis=1, keepdims=True).clip(1e-12),
-                     np.ones((V + 2, 1))])
+                     np.ones((v + 2, 1))])
     din = D * 2  # the current word's block and the attended block (no memory)
     arrays = {
         "ein": ein,
         "eq1": eq1,
         "m": 2.0 * rng.random((Q1, Q1)) + 0.3,
         "bb": rng.standard_normal(4),
-        "w": rng.standard_normal((din + 1, V + 1)),
+        "w": rng.standard_normal((din + 1, v + 1)),
     }
     config = {"arm": "F1", "d": D, "dq": DQ, "top": 4, "bands": [1, 3, 7], "soft": 4, "use_att": True,
               "use_memory": False, "memory_semantics": 2,
@@ -55,7 +58,7 @@ def native(**change):
               "attention": {"selection": "positive_top_k", "k": 4, "weighting": "damped", "temp": None,
                             "self": False, "start": False, "window": None}}
     n = {
-        "vocab": [f"w{i}" for i in range(V)],
+        "vocab": words,
         "arrays": arrays,
         "ints": {},
         "config": config,
@@ -63,8 +66,7 @@ def native(**change):
         "policies": {k: None for k in POLICY_KEYS},
         "hashes": {"engine": ENGINE, "population": POPULATION},
     }
-    for k, v in change.items():
-        n[k] = v
+    n.update(change)
     return n
 
 
@@ -90,6 +92,22 @@ def written(folder, name="model", **change):
     """Write the model into a new directory NAME of FOLDER, for another test that needs a model; its path."""
     out = os.path.join(folder, name)
     write_sections(None, out, CREATED, provenance={}, native=native(**change))
+    return out
+
+
+def composed(folder, words, name="composed"):
+    """Write the model over WORDS with an exact memory, mixed log-linearly, as its composition's only stage (the one
+    composition a native checkpoint written from Python admits), for another test of a composed session; its path.
+    The memory's counts are synthetic."""
+    v = len(words)
+    stream = np.array([(i * 7 + i // 3) % (v + 1) for i in range(600)], np.int64)
+    memory = ExactMemory(stream, v + 1, order=3, discount=0.75, floor=0.01)
+    mixture = {"exact": {"kind": "log_linear", "k_base": 0.65, "w": 0.35, "floor": 1e-30}, "mask_terms": []}
+    source = {"writer": "test_native_write", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]}
+    out = os.path.join(folder, name)
+    write_sections(None, out, CREATED, provenance={k: source for k in ("exact_memory", "mixture", "composition")},
+                   native=native(words), exact=memory, exact_prefix=[v], mixture=mixture,
+                   composition=["exact_memory"])
     return out
 
 
