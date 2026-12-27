@@ -1,18 +1,21 @@
 """The working graph from Python (R-PY-1/2/3/4): a read-only copy of a session's graph, its mentions, the per-read
 accounts, and typed interventions between pushes with the engine's refusals (names from qlm.observe: GRAPH_EDITS_KEY, GRAPH_EDIT_KEYS), each named in the record.
 
-Parts 1, 4 and 6 run twice: on a small native model the test writes (test_native_write.composed), which needs no checkpoint, and
-on the historical checkpoint bc (downloaded and verified into $QLM_HOME); part 3 runs on bc only. Part 1: a session without a numeric
-read has no mentions and no reads, its graph copy is readable, every intervention is refused by name, and an unedited
-record has no graph-edit key; a refused push leaves the session usable (`broken` is False). Part 3 (slots, also default) puts bc under a slot read: set, move and clear change
-the slot they name, are recorded and marked on the graph, refusals change nothing, and emptying the memory with the
-text held constant changes the read. Part 4 (default) edits a completed sentence's Token through apply_graph_edit:
-typed refusals change nothing, an accepted edit is recorded and marked, and the story's stores are indexes of the
-Token nodes before and after it (story_diagnostics). Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
-questions answered in one session give each answering read with its own operands; a value edit with the text held
+Parts 1, 3, 4 and 6 run on small native models the test writes (native_fixture), which need no checkpoint: parts 1, 4
+and 6 twice, under an exact memory composed in the checkpoint (native_fixture.composed) and under an open vocabulary
+composed in memory (native_fixture.spell_composition); part 3 under a slot read composed in memory. Part 1: a session
+without a numeric read has no mentions and no reads, its graph copy is readable, every intervention is refused by name,
+and an unedited record has no graph-edit key; a refused push leaves the session usable (`broken` is False). Part 3
+(slots) puts the model under a slot read: set, move and clear change the slot they name, are recorded and marked on
+the graph, refusals change nothing, and emptying the memory with the text held constant changes the read. Part 4 edits
+a completed sentence's Token through apply_graph_edit: typed refusals change nothing, an accepted edit is recorded and
+marked, and the story's stores are indexes of the Token nodes before and after it (story_diagnostics). Part 6: a
+control edge changes no later log-probability. Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read:
+two questions answered in one session give each answering read with its own operands; a value edit with the text held
 constant changes the next distribution and is recorded; refusals are named; reading the accounts changes nothing.
+Part 5 runs when QLM_BASE_CK names a delivered checkpoint.
 
-    QLM_HOME=... [QLM_NUMERIC_CK=<checkpoint>] python python/tests/test_graph_view.py
+    [QLM_NUMERIC_CK=<checkpoint>] [QLM_BASE_CK=<checkpoint>] python python/tests/test_graph_view.py
 """
 import os
 import shutil
@@ -23,10 +26,12 @@ import qlm
 from qlm import observe as E
 from qlm import transitional as T
 from qlm.session import Session
-from test_native_write import composed
+from native_fixture import composed, spell_composition, written
 
 # every word the general parts push
 WORDS = ["the", "dog", "ran", "to", "park", "cat", "and"]
+# part 3's: the slot read's classes and masks are by id (slots_session), so fillers give it room
+SLOT_WORDS = WORDS + ["saw", "big", ".", "<unk>"] + [f"x{i}" for i in range(37)]
 
 FAILS = []
 
@@ -47,33 +52,25 @@ def refused(f, want, what):
 
 
 def spell_composed(tmp):
-    """bc with an open vocabulary composed onto it (as test_composed_load.py builds it): a composed session without a
-    numeric read."""
-    bc = qlm.load("bc")
-    # Include every letter in the fixture, including non-ASCII vocabulary.
-    words = [w for w in bc.vocab if w.isalpha()]
-    alphabet = "abcdefghijklmnopqrstuvwxyz?"
-    alphabet += "".join(sorted(set("".join(words)) - set(alphabet)))
-    voc = qlm.SpellVocab(bc.engine.v + 1, bc.index["<unk>"], alphabet, alphabet.index("?"))
-    ng = qlm.CharNgram.count(words, 3, voc)
-    spell = qlm.block.SpellData(voc, ng, lam=0.5, half=2.0, beta=1.0, max_len=12)
-    out = os.path.join(tmp, "composed")
-    prov = {n: {"writer": "python/tests/test_graph_view.py", "sources": []} for n in ("spell", "composition")}
-    qlm.write_sections(bc.path, out, "test", provenance=prov, composition=["spell"], spell=spell,
-                       spell_text="sentences/1")
-    return out
+    """A small native model over WORDS and <unk> with an open vocabulary composed onto it in memory (a format 3
+    checkpoint holds no spell section yet): a composed session without a numeric read. The model and a new session."""
+    m = qlm.load(written(tmp, words=WORDS + ["<unk>"]))
+    comp, _ = spell_composition(m)
+    return m, lambda: Session(m, comp, 200)
 
 
 def native_composed(tmp):
-    """A small native model the test writes, with an exact memory composed onto it (test_native_write.composed): a composed
-    session without a numeric read, and no checkpoint to download."""
-    return composed(tmp, WORDS)
+    """A small native model the test writes, with an exact memory composed onto it (native_fixture.composed): a
+    composed session without a numeric read. The model and a new session."""
+    m = qlm.load(composed(tmp, WORDS))
+    return m, m.session
 
 
-def part1(make=spell_composed):
+def part1(make):
     tmp = tempfile.mkdtemp()
     try:
-        s = qlm.load(make(tmp)).session()
+        _, new = make(tmp)
+        s = new()
         s.push_text("the dog ran to the")
         part1_checks(s)
         # an intervention is not a token origin: a push with it is refused and changes nothing (N9)
@@ -114,10 +111,10 @@ def part1_checks(s):
     check(s.reads() == [] and s.mentions() == [], "the refusals changed nothing")
 
 
-def slots_session(bc):
-    """bc under a slot read (classes w % 3, odd ids as values, an empty learned read): a composed session with slots
-    and no numeric read."""
-    v = bc.engine.v
+def slots_session(m):
+    """The model under a slot read (classes w % 3, odd ids as values, an empty learned read): a composed session with
+    slots and no numeric read."""
+    v = m.engine.v
     v1 = v + 1
     slot_of = np.array([w % 3 for w in range(v1)], dtype=np.int64)
     value = np.array([w % 2 == 1 and w + 1 < v1 for w in range(v1)])
@@ -128,34 +125,38 @@ def slots_session(bc):
                        "pronouns": [], "label": None, "question": None, "max_versions": 4,
                        "identity": {"lexical": "1", "introduced": "1", "introduced_beside": "0", "max_candidates": 1, "max_assignments": 1}}]}
     comp = T.Composition(cfg, v1, slot_of=slot_of, slot_value=value, slot_addressable=addressable, slot_tables=tables)
-    return Session(bc, comp, 200)
+    return Session(m, comp, 200)
 
 
 def part3():
     """Slot edits (R-PY-4): set, move and clear change the slot they name, are recorded and marked on the graph;
     refusals are named and change nothing; emptying the memory with the text held constant changes the read."""
-    bc = qlm.load("bc")
+    tmp = tempfile.mkdtemp()
+    try:
+        m = qlm.load(written(tmp, words=SLOT_WORDS))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     K = E.GRAPH_EDIT_KEYS
 
     def first_span():
-        s = slots_session(bc)
+        s = slots_session(m)
         s.push_text("the dog saw the big cat .")
-        s.push(bc.engine.v)
+        s.push(m.engine.v)
         return s
 
     s = first_span()
     before = s.slot_state()
     key = next(iter(before))
     cls, (val, t) = next(iter(before[key].items()))
-    refused(lambda: s.apply_graph_edit(E.SlotSet(bc.engine.v + 1, cls, val)), "outside the vocabulary", "a slot edit outside the vocabulary")
+    refused(lambda: s.apply_graph_edit(E.SlotSet(m.engine.v + 1, cls, val)), "outside the vocabulary", "a slot edit outside the vocabulary")
     refused(lambda: s.apply_graph_edit(E.SlotSet(key, (cls + 1) % 3, val)), "belongs to slot class", "a value of another class")
     refused(lambda: s.apply_graph_edit(E.SlotSet(key, 3, val)), "outside 0..3", "a slot class outside the memory's")
     refused(lambda: s.apply_graph_edit(E.SlotSet(key, key % 3, key)), "as its own value", "an entity as its own value")
     refused(lambda: s.apply_graph_edit(E.SlotMove(key, cls, key)), "to itself", "a move to the same entity")
-    fresh = next(w for w in range(bc.engine.v) if w not in before and w != val)
+    fresh = next(w for w in range(m.engine.v) if w not in before and w != val)
     refused(lambda: s.apply_graph_edit(E.SlotClear(fresh, cls)), "has no slot", "clearing an empty slot")
     check(s.slot_state() == before and E.GRAPH_EDITS_KEY not in s.record(), "the refusals changed nothing")
-    other = next(w for w in range(cls, 100, 3) if w % 2 == 1 and w != val)
+    other = next(w for w in range(cls, m.engine.v, 3) if w % 2 == 1 and w != val)
     s.apply_graph_edit(E.SlotSet(key, cls, other))
     check(s.slot_state()[key][cls] == (other, t), "set: the new value at the memory's clock")
     s.apply_graph_edit(E.SlotMove(key, cls, fresh))
@@ -173,7 +174,7 @@ def part3():
     base = control.next_log_probs()
     st = control.slot_state()
     k2, (c2, (v2, _)) = next(iter(st.items()))[0], next(iter(next(iter(st.values())).items()))
-    new = next(w for w in range(c2, 200, 3) if w != v2 and w != k2 and np.isfinite(base[w]))
+    new = next(w for w in range(c2, m.engine.v, 3) if w != v2 and w != k2 and np.isfinite(base[w]))
     e = first_span()
     e.apply_graph_edit(E.SlotSet(k2, c2, new))
     p = e.next_log_probs()
@@ -187,12 +188,12 @@ def part3():
         for c in slots:
             b.apply_graph_edit(E.SlotClear(k, c))
     differ = 0
-    for w in bc.encode("the dog saw"):
+    for w in m.encode("the dog saw"):
         differ += not np.array_equal(a.next_log_probs(), b.next_log_probs())
         a.push(w)
         b.push(w)
     check(differ > 0 and a.ids == b.ids, f"emptying the memory changes the read ({differ} positions)")
-    refused(lambda: slots_session(bc).apply_graph_edit(E.SlotClear(key, cls)), "has no slot", "an empty memory has no slot")
+    refused(lambda: slots_session(m).apply_graph_edit(E.SlotClear(key, cls)), "has no slot", "an empty memory has no slot")
     refused(lambda: s.apply_graph_edit(E.MentionValue(10 ** 9, 1)), "no node", "a mention edit on a slot session")
 
 
@@ -284,13 +285,13 @@ def part2(ck):
           "reading the accounts changes nothing")
 
 
-def part4(make=spell_composed, spelled=True):
+def part4(make, spelled):
     """Token edits through apply_graph_edit: typed refusals change nothing; an accepted edit of a completed
     sentence's Token is recorded and marked. SPELLED: the model has an open vocabulary, whose stand-in is refused."""
     tmp = tempfile.mkdtemp()
     try:
-        m = qlm.load(make(tmp))
-        s = m.session()
+        m, new = make(tmp)
+        s = new()
         s.push_text("the dog ran to the park")
         end = m.engine.v
         s.push(end)
@@ -338,7 +339,7 @@ def part4(make=spell_composed, spelled=True):
         check(s.ids == ids, "the text is held constant")
         check(np.isfinite(s.next_log_probs()).any(), "the session reads on after the edit")
         # the edit is a reconstruction: the session is what one given the edited text from the start is
-        fresh = m.session()
+        fresh = new()
         for t in [word] + ids[1:]:
             fresh.push(t)
         check(np.array_equal(s.next_log_probs(), fresh.next_log_probs()),
@@ -457,14 +458,14 @@ def part5_mentions(m):
         check(e.node == before[0], "a mention id of epoch 0 is stale (StaleNodeId, .node its StampedNode)")
 
 
-def part6(make=spell_composed):
+def part6(make):
     """The control edit (ControlEdge, an edge of a relation no read addresses): every later log-probability is
     bit-identical to an unedited twin's, the edge is recorded, and a non-Token end is refused, typed, with nothing
     changed."""
     tmp = tempfile.mkdtemp()
     try:
-        m = qlm.load(make(tmp))
-        s, twin = m.session(), m.session()
+        m, new = make(tmp)
+        s, twin = new(), new()
         end = m.engine.v
         for t in (s, twin):
             t.push_text("the dog ran to the park")
@@ -498,17 +499,14 @@ def part6(make=spell_composed):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-# on a small native model the test writes: the general behaviour, with no checkpoint
-print("native model")
-part1(native_composed)
-part4(native_composed, spelled=False)
-part6(native_composed)
-# on the historical bc checkpoint with an open vocabulary: these leave with it (part 3's slot edits too)
-print("bc")
-part1()
+# on small native models the test writes: no checkpoint
+for name, make, spelled in (("exact memory", native_composed, False), ("open vocabulary", spell_composed, True)):
+    print("native model,", name)
+    part1(make)
+    part4(make, spelled)
+    part6(make)
+print("native model, slots")
 part3()
-part4()
-part6()
 base = os.environ.get("QLM_BASE_CK")
 if base:
     part5(base)

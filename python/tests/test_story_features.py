@@ -1,12 +1,11 @@
-"""Streamed story features and the inspected position, from Python (engine requirement 16). The checks that need no
-particular model run on a small native model written here; then all of them run on the published checkpoints (bc,
-fr), so that every kind of read they make acts:
-- features equal a story session's own states exactly, and each read equals what ablating it takes away;
+"""Streamed story features and the inspected position, from Python (engine requirement 16), on a small native model
+written here (native_fixture.written; no checkpoint):
+- features equal a story session's own states exactly, and the primary read equals what ablating it takes away;
 - batches, thread counts and dtypes do not change a value; batches are bounded and stories are taken lazily;
 - under an admission policy (requirement 14) one session equals the two it replaces;
 - an inspected position agrees with the features, explains its weights and changes nothing; refusals.
 
-    QLM_HOME=~/.cache/qlm QLM_OFFLINE=1 python python/tests/test_story_features.py
+    python python/tests/test_story_features.py
 """
 import sys
 import tempfile
@@ -14,7 +13,7 @@ import tempfile
 import numpy as np
 import qlm
 
-from test_native_write import written
+from native_fixture import written
 
 FAILS = []
 
@@ -50,17 +49,14 @@ def states(eng, toks):
     return np.array(out)
 
 
-def built(eng, d, rng):
-    """The checkpoint's model; also its reads' ablations."""
+def ablated(eng, d):
+    """The model's reads' ablations: the primary read with an empty value table."""
     rows = np.asarray(eng.value_table()).shape[0]
-    full = eng
-    zero = np.zeros((rows, d))
-    without = {"primary": full.with_values(zero)}
-    return full, full, without
+    return {"primary": eng.with_values(np.zeros((rows, d)))}
 
-def features(name, eng, plain, without, d, stories, full):
-    """The streamed features against a story session's own states, read by read, batch by batch. `full`: the model
-    is a published checkpoint."""
+
+def features(name, eng, without, d, stories):
+    """The streamed features against a story session's own states, read by read, batch by batch."""
     n = sum(map(len, stories))
     one = list(eng.story_features(iter(stories), max_rows=n, threads=1, dtype="float64"))
     check(len(one) == 1 and len(one[0]["x"]) == n, f"{name}: one batch of {n} rows")
@@ -72,7 +68,7 @@ def features(name, eng, plain, without, d, stories, full):
         total[:, d:2 * d] += arr
     check(np.abs(total - a["x"]).max() < 1e-12, f"{name}: base + reads = x")
     check(not a["base"][:, d:2 * d].any(), f"{name}: the base has empty read columns")
-    whole = np.concatenate([states(plain, s) for s in stories])
+    whole = np.concatenate([states(eng, s) for s in stories])
     for k, eng2 in without.items():
         gone = (whole - np.concatenate([states(eng2, s) for s in stories]))[:, d:2 * d]
         check(np.abs(gone - one[0]["reads"][k]).max() < 1e-12 and np.abs(gone).max() > 1e-6,
@@ -99,15 +95,15 @@ def admission(name, eng, enc, n):
     origin."""
     rules = {"memory": {"observed": "all"}}
     one, free = eng.story_session(n, admission=rules), eng.story_session(n)
-    ok = True
+    ok, seen = True, set()
     for sent, origin in [(enc[0], "observed"), (enc[1], "statistical"), (enc[2], "statistical"), (enc[0], "statistical")]:
         for t in sent:
             ok &= np.array_equal(one.next_log_probs(), free.next_log_probs())
             ok &= np.array_equal(one.base_logits(), free.base_logits())
+            seen |= {p for a in one.inspect()["addressing"].values() for p in a["provenance"]}
             one.push(t, origin)
             free.push_unscored(t)
     check(ok, f"{name}: under an admission policy the predictions are the session's without one")
-    seen = {p for a in one.inspect()["addressing"].values() for p in a["provenance"]}
     check(seen == {"observed", "statistical"}, f"{name}: candidates carry their origin")
     raises(lambda: one.push(0), f"{name}: a policy needs every token's origin")
 
@@ -159,30 +155,15 @@ def streams(eng, stories, end):
     raises(lambda: eng.story_session(9).push(0, "guess"), "an unknown origin is refused")
 
 
-def native(folder):
-    """The small native model, with three sentences over its six words: no heads."""
-    eng = qlm.load(written(folder)).engine
-    end = np.asarray(eng.readout()).shape[1] - 1
+def main():
+    with tempfile.TemporaryDirectory() as folder:
+        eng = qlm.load(written(folder)).engine
+    end = np.asarray(eng.readout()).shape[1] - 1  # words 0..V, then END
     enc = [[0, 1, 2, 3, end], [1, 4, 0, 2, 1, end], [5, 3, end]]
     stories = [enc[0] + enc[1] + enc[2], enc[2] + [end] + enc[0][:3], enc[1] * 3]
     d = np.asarray(eng.value_table()).shape[1]
-    features("native", eng, eng, {}, d, stories, full=False)
-    streams(eng, stories, end)
-
-
-def main():
-    with tempfile.TemporaryDirectory() as folder:
-        native(folder)
-    for name in ("bc", "fr"):
-        m = qlm.load(name, offline=True)
-        d = np.asarray(m.engine.value_table()).shape[1]
-        eng, plain, without = built(m.engine, d, np.random.default_rng(0))
-        end = np.asarray(m.engine.readout()).shape[1] - 1  # words 0..V, then END
-        sents = ["the dog wanted to play .", "the cat ran to the park .", "she was happy ."]
-        enc = [[t for t in m.encode(s) if t != end] + [end] for s in sents]
-        stories = [enc[0] + enc[1] + enc[2], enc[2] + [end] + enc[0][:3], enc[1] * 3]
-        features(name, eng, plain, without, d, stories, full=True)
-        admission(name, eng, enc, sum(map(len, stories)))
+    features("native", eng, ablated(eng, d), d, stories)
+    admission("native", eng, enc, sum(map(len, stories)))
     streams(eng, stories, end)
     print(f"{len(FAILS)} failed")
     sys.exit(1 if FAILS else 0)
