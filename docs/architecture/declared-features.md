@@ -164,10 +164,10 @@ The first step is `crates/qlm-block/src/declared`: the declaration types, their 
 
 Differences from the proposal above, each a restriction of this step and not a default:
 
-- **Three reaches are not paths yet.** `Uses`, `Linked` and `Segment` (and `Distinct`) are still read from the
+- **Two reaches are not paths yet.** `Uses` and `Linked` (and `Distinct`) are still read from the
   per-relation tables the frame builds once for a position, because the eighteen named types pick a longest match
   among them and must stay bit for bit what they were. `Uses` is the path `subject, in relation`; `Linked` and
-  `Distinct` are paths from every Token, an origin paths do not have yet; `Segment` waits for DB-70. Exit: each
+  `Distinct` are paths from every Token, an origin paths do not have yet. Exit: each
   is redeclared as a path with a proof that the values agree and a measurement of the cost, and the variant and
   its table are deleted. **No reach, quantity or measure is added meanwhile**: a need is met by a path (the
   guardian's condition on #419).
@@ -193,16 +193,13 @@ Differences from the proposal above, each a restriction of this step and not a d
   END Token is reached like any other.
 - **No `same` comparison.** "The candidate's latest use is the Token one step back" is declared as the distance
   from that use to the pending position along the order, binned at one. It compares occurrences, not forms.
-- **Boundaries are END Tokens** for `Segment` and `Boundaries`, as the reuse read counted them, and the named
-  types still use those two, so that they stay bit for bit what they were. They hide a structural unit in the
-  engine (DB-70). Paths along the sentence membership are the declared alternative, and they are **not the same quantity**: a
-  path starts from the latest Token, because the pending position has no node of its own to belong to anything.
-  Straight after an END Token the latest Token's sentence is the one just closed, where `Segment` is empty; and
-  the other sentences after an occurrence are one fewer than the END Tokens `Boundaries` counts when the latest
-  Token is the END of the occurrence's own sentence. Exit: the pending position is given a node that
-  belongs to the open sentence (the session already writes the Sentence node before its first Token), the named
-  types are redeclared along the membership with a proof that the values agree, and `Segment` and `Boundaries`
-  are deleted.
+- **The open sentence is an origin.** A path may start at the open sentence (`Origin::Open`): the last Sentence
+  in sentence order (`sequence.next_sentence`, from each Sentence to the one begun after it), which is where the
+  pending position is. The named types that counted END Tokens are paths along the sentences: the Tokens of the
+  open sentence (`open, in_sentence in`), and the sentences begun after an occurrence's own (`picked,
+  in_sentence out, next_sentence out any`). `Segment` and `Boundaries` are deleted (DB-70); before they were,
+  the two were equal bit for bit at every position of 300 generated documents. The pending position has no node:
+  one would renumber every later node.
 - **Two outcomes, not four.** A feature gives a value or absent. A walk that cannot be completed (an unread
   relation, an unprepared match, a missing engine input) is an error and never a number. `waiting` is not
   implemented: a Token whose word is not known still matches nothing, as before.
