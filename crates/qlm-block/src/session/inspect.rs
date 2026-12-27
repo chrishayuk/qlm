@@ -33,8 +33,6 @@ pub struct Addressed {
 /// The next position, inspected.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inspection {
-    /// Current first-pass state, before it is stored when the next token is accepted.
-    pub first: Vec<f64>,
     /// Its position in the sentence.
     pub position: usize,
     /// Per read with its own addressing, in reading order.
@@ -55,13 +53,11 @@ impl<M: Deref<Target = Model>> Session<M> {
         let m = &*self.model;
         let t = prefix.len();
         let mut reads = ReadParts::default();
-        let super::Position { x, first, .. } = self.position_state(&self.route(), Some(&mut reads));
+        let super::Position { x, .. } = self.position_state(&self.route(), Some(&mut reads));
         let mut addressed = Vec::new();
         for source in m.read_sources() {
             let (rel, cfg) = match source {
                 ReadSource::Primary => (&m.relevance, &m.attention),
-                ReadSource::Head(i) => (&m.heads[i].relevance, &m.heads[i].attention),
-                ReadSource::PrimaryContext | ReadSource::HeadContext(_) => continue,
             };
             let scored: Vec<(usize, Option<NodeId>, f64)> = match &self.prefix {
                 #[cfg(feature = "reconstruct-fault")]
@@ -92,7 +88,6 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
         Inspection {
             position: t,
-            first,
             addressed,
             reads,
             x,

@@ -78,7 +78,7 @@ impl PyCheckpointSections {
             .readout
             .as_ref()
             .ok_or_else(|| absent("readout_refit"))?;
-        crate::heads::arr(py, r.w.clone(), r.din + 1, r.v1)
+        crate::args::arr(py, r.w.clone(), r.din + 1, r.v1)
     }
 
     /// The replacing story coefficients (a dict), or None.

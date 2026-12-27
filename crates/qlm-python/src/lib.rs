@@ -69,7 +69,6 @@ mod graph;
 mod graph_address;
 mod graph_dense;
 mod graph_state;
-mod heads;
 mod hmm;
 mod invoke;
 mod metrics;

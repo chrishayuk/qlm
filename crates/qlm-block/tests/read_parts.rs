@@ -1,6 +1,6 @@
 //! Per-read introspection ([`qlm_block::read_parts`], engine requirement 16):
 //! - every read's contribution equals what ablating it through a session takes away, the method
-//!   it replaces, on legacy, second-pass and further-head models;
+//!   it replaces, on legacy and role models;
 //! - base + contributions is the state the readout decodes;
 //! - the one-pass story features and a session's inspection give the session's own readout
 //!   inputs bit for bit, on both read paths, and the same reads as each other;
@@ -12,50 +12,17 @@ mod common;
 
 use common::roles::with_roles;
 use common::{memory, PARAMS};
-use qlm_block::bench_data::{self, lcg};
+use qlm_block::bench_data;
 use qlm_block::story::StoryError;
 use qlm_block::*;
 
 const LIMITS: StoryLimits = StoryLimits { max_tokens: 400 };
 
-fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
-    let mut s = seed;
-    (0..n).map(|_| scale * lcg(&mut s)).collect()
-}
-
-fn embeddings(m: &Model, seed: u64) -> Embeddings {
-    Embeddings::dense(m.d(), rand(m.embed.rows() * m.d(), 0.7, seed))
-}
-
-fn with_reads(mut m: Model, context: bool, heads: usize) -> Model {
-    let (din, d) = (m.first_pass_width(), m.d());
-    let u = |seed| Some(ContextValue::new(din, d, rand(din * d, 0.2, seed)).unwrap());
-    if context {
-        m.context = u(5);
-    }
-    for i in 0..heads {
-        let mut h = Head {
-            relevance: m.relevance.clone(),
-            attention: m.attention,
-            values: embeddings(&m, 40 + i as u64),
-            // one head with a context map, one without
-            context: u(50).filter(|_| i == 0),
-        };
-        h.relevance.m = rand(h.relevance.m.len(), 0.8, 60 + i as u64);
-        m.heads.push(h);
-    }
-    m
-}
-
-/// Models making one read, and every kind of read.
+/// Models making one read, without and with role columns.
 fn models() -> Vec<Model> {
-    let small = || bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    let roles = || with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4);
-    vec![
-        small(),
-        with_reads(roles(), true, 2),
-        with_reads(roles(), false, 1),
-    ]
+    let small = bench_data::model(bench_data::Sizes::SMALL, false, 21);
+    let roles = with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4);
+    vec![small, roles]
 }
 
 /// A story with an END-only sentence and an unfinished last sentence.
@@ -98,9 +65,6 @@ fn without(m: &Model, s: ReadSource) -> Model {
     let zero = Embeddings::dense(m.d(), vec![0.0; m.embed.rows() * m.d()]);
     match s {
         ReadSource::Primary => m = m.with_values(zero),
-        ReadSource::PrimaryContext => m.context = None,
-        ReadSource::Head(i) => m.heads[i].values = zero,
-        ReadSource::HeadContext(i) => m.heads[i].context = None,
     }
     m
 }
@@ -200,7 +164,7 @@ fn candidates_name_their_tokens_and_nodes_and_explain_the_weights() {
 
 #[test]
 fn refusals_come_before_any_row() {
-    let m = models().remove(2);
+    let m = models().remove(1);
     let run = |m: &Model, toks: &[usize], p: &Policy, max_tokens| {
         let r = story_features(m, toks, p, StoryLimits { max_tokens }, |_| panic!("a row"));
         r.unwrap_err()

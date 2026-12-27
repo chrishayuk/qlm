@@ -4,7 +4,6 @@ use crate::memory::Activation;
 
 pub(crate) struct Position {
     pub x: Vec<f64>,
-    pub first: Vec<f64>,
     pub read: Vec<f64>,
     pub activation: Option<Activation>,
     pub output: Vec<f64>,
@@ -12,15 +11,13 @@ pub(crate) struct Position {
 
 impl Model {
     /// Visit row t before appending token t. A supplied route is an input to
-    /// the ordinary graph read. It cannot address the suffix. The callback
-    /// may return the first-pass row it computed, to avoid a second read.
+    /// the ordinary graph read. It cannot address the suffix.
     pub(crate) fn walk_prefix(
         &self,
         seq: &[usize],
         positions: usize,
         policy: &Policy,
-        embedding: bool,
-        mut visit: impl FnMut(usize, &Session<&Model>, &Route) -> Result<Option<Vec<f64>>, String>,
+        mut visit: impl FnMut(usize, &Session<&Model>, &Route) -> Result<(), String>,
     ) -> Result<(), String> {
         policy.validate_positions(positions)?;
         if positions > seq.len().saturating_add(1) {
@@ -30,12 +27,7 @@ impl Model {
         if seq.iter().take(positions).any(|&tok| tok > self.v) {
             return Err("token out of range".into());
         }
-        let graph = if embedding {
-            TokenGraph::for_features(self, n)
-        } else {
-            TokenGraph::new(self, n)
-        }
-        .map_err(|e| format!("sentence graph: {e:?}"))?;
+        let graph = TokenGraph::new(self, n).map_err(|e| format!("sentence graph: {e:?}"))?;
         // Borrow the caller's policy (a matched table can be large). The session
         // owns the graph. Only incremental sessions need to own a routing rule.
         let mut s = Session::on_tokens(self, Policy::Threshold, graph)?;
@@ -47,19 +39,11 @@ impl Model {
                     .route_on_graph(tg, policy)
                     .map_err(|e| format!("route {t}: {e:?}"))?,
             };
-            let first = visit(t, &s, &route)?;
+            visit(t, &s, &route)?;
             if t < n {
                 let tok = seq[t];
                 s.check_token(tok)
                     .map_err(|e| format!("token {t}: {e:?}"))?;
-                if self.second_pass() {
-                    if let Some(row) = first {
-                        tg.set_first(&row)
-                            .map_err(|e| format!("first pass {t}: {e:?}"))?;
-                    } else {
-                        s.keep_first_pass(&route);
-                    }
-                }
                 s.take(tok).expect("graph append").without_text();
             }
         }
@@ -92,7 +76,7 @@ mod tests {
             .validate_route(seq.len())
             .is_err());
             let policy = Policy::Explicit(routes);
-            let refused = m.walk_prefix(&seq, seq.len(), &policy, false, |_, _, _| {
+            let refused = m.walk_prefix(&seq, seq.len(), &policy, |_, _, _| {
                 panic!("scored before validation")
             });
             assert!(refused.unwrap_err().contains("position 2"));
@@ -140,7 +124,7 @@ mod tests {
         let seq = [1, 1, 2, 3];
         let route = |node| vec![Slot { node, weight: 0.75 }];
         let policy = Policy::Explicit(vec![route(START_NODE), route(0), route(1), route(0)]);
-        m.walk_prefix(&seq, seq.len(), &policy, false, |t, s, r| {
+        m.walk_prefix(&seq, seq.len(), &policy, |t, s, r| {
             let tg = s.token_graph().unwrap();
             assert_eq!(tg.len(), t);
             assert_eq!(tg.max_tokens(), seq.len() - 1);
@@ -149,18 +133,18 @@ mod tests {
                 let a = tg.node_at(&tg.graph_ref(), 0).unwrap();
                 let b = tg.node_at(&tg.graph_ref(), 1).unwrap();
                 assert_ne!(a, b);
-                let before = s.position(r, false, None).read;
-                assert_eq!(s.position(&route(0), false, None).read, before);
+                let before = s.position(r, None).read;
+                assert_eq!(s.position(&route(0), None).read, before);
                 let replace =
                     |n, v: &[f64]| tg.graph().borrow_mut().set_dense(n, tg.value(), v).unwrap();
                 replace(a, &vec![12.; m.d()]);
-                assert_eq!(s.position(r, false, None).read, before);
+                assert_eq!(s.position(r, None).read, before);
                 replace(b, &vec![10.; m.d()]);
-                assert_eq!(s.position(r, false, None).read, vec![7.5; m.d()]);
+                assert_eq!(s.position(r, None).read, vec![7.5; m.d()]);
                 replace(b, &m.value_table().row(1));
-                assert_eq!(s.position(r, false, None).read, before);
+                assert_eq!(s.position(r, None).read, before);
             }
-            Ok(None)
+            Ok(())
         })
         .unwrap();
     }

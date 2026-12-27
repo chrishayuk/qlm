@@ -16,9 +16,6 @@
 //!     block's attention reads as query and key (`eq1`, [`crate::Addressing::vector`]);
 //!   - the dense row [`VALUE`] (width d): the token's row of the value table
 //!     ([`Model::value_table`]), what the primary read sums;
-//!   - where the model reads them, the dense rows [`EMBED`] (the embedding, read by first-pass
-//!     states on a model with a value table) and `block.value.head{i}` ([`HEAD_VALUE`]: further
-//!     head `i`'s values).
 //! - **Sentence nodes** ([`NodeKind::Sentence`]). One per sentence, written before its first
 //!   token. It carries START's rows: it is START, the query at a sentence's first position and
 //!   the optional START read candidate. Tokens name their Sentence through
@@ -26,19 +23,15 @@
 //! - **Attention scoring and routing.** [`BlockAttention`] scores the sentence's token nodes
 //!   (and the self and START candidates) for the query node from their rows and their distances
 //!   in the token index; [`crate::Model::route_on_graph`] turns the scores into the route with the
-//!   same selection and weighting as the array path. Further heads are addressed the same way
-//!   under their own relevance and candidates ([`crate::Model::head_route_on_graph`]).
-//! - **The reads.** The primary read, a first-pass state's embedding read and the further heads'
-//!   reads sum `weight · row` over the route's nodes, with the rows taken from those nodes
-//!   (`read.rs`).
+//!   same selection and weighting as the array path.
+//! - **The reads.** The primary read sums `weight · row` over the route's nodes, with the rows
+//!   taken from those nodes (`read.rs`).
 //! - **One graph per document.** A composed session's base story writes these nodes into the
 //!   document's working graph ([`crate::StorySession::on_graph`], the default of
 //!   [`crate::compose::Composition::session`]), beside the stages' entities, quantities and
 //!   results; the document reads its tokens from them ([`crate::compose::Document`]).
 //!
-//! - **First-pass and role state.** Incremental reads recover first-pass states
-//!   from query nodes and role filters from the preceding token. Story reads
-//!   can cache projections for a given graph revision.
+//! - **Role state.** Incremental reads recover role filters from the preceding token.
 //!
 //! ## Dense kernels and positional indexes
 //!
@@ -86,21 +79,12 @@ pub const KEY: &str = "block.address";
 /// The dense type of the value rows the primary read sums: the model's value table
 /// ([`Model::value_table`]) row of the node's token (START's on a sentence node).
 pub const VALUE: &str = "block.value";
-/// The dense type of the embedding rows a first-pass state reads, on models whose value table
-/// is not the embedding and that keep first-pass states (further heads or a contextual value).
-pub const EMBED: &str = "block.embed";
-/// The prefix of the dense types of further heads' value rows: head `i`'s is `block.value.head{i}`.
-pub const HEAD_VALUE: &str = "block.value.head";
 /// The exact attribute holding a token node's position in its sentence.
 pub const POSITION: &str = "block.position";
 /// The prefix of the dense types of the role blocks' filter states: block `i`'s (an occurrence block, which
 /// keeps a filter) is `block.role{i}`, its prediction and its posterior after the node's token
 /// ([`crate::role::RoleFilter`]), on every token node; at a sentence start the filters are the model's start.
 pub const ROLE: &str = "block.role";
-/// The dense type of the first-pass states ([`crate::heads`]) of a model that keeps them
-/// ([`Model::second_pass`]): position p's state is a row on its query node (the sentence node for p = 0, else
-/// the token node at p - 1), written when position p's token is taken.
-pub const FIRST: &str = "block.first";
 
 /// Incremental reads address Token nodes under an explicit bound.
 /// The crate's parity tests also build an independent array reference.
@@ -119,9 +103,6 @@ pub enum ReadPath {
 struct RowTypes {
     key: TypeId,
     value: TypeId,
-    embed: Option<TypeId>,
-    heads: Vec<TypeId>,
-    first: Option<TypeId>,
     /// Per role block: its filter's row type (occurrence blocks), or none.
     roles: Vec<Option<TypeId>>,
 }
@@ -134,7 +115,7 @@ pub struct TokenGraph {
     graph: SharedGraph,
     rows: RowTypes,
     position: TypeId,
-    /// Values per node, including any additional fitting embedding.
+    /// Values per node ([`row_width`]).
     width: usize,
     max_tokens: usize,
     /// Token nodes written by this token graph.
@@ -156,22 +137,10 @@ impl std::fmt::Debug for TokenGraph {
     }
 }
 
-/// Whether `m`'s first-pass states read the embedding apart from the value table.
-fn needs_embed(m: &Model) -> bool {
-    m.values.is_some() && m.second_pass()
-}
-
 /// Values a token graph of `m` stores per node (token or sentence): the addressing row (q1),
-/// the value row (d), and the embedding row and each further head's value row where the model
-/// reads them (d each).
+/// the value row (d) and the role filters' rows.
 pub fn row_width(m: &Model) -> usize {
-    let tables = 1 + usize::from(needs_embed(m)) + m.heads.len();
-    let first = if m.second_pass() {
-        m.first_pass_width()
-    } else {
-        0
-    };
-    m.address.q1 + tables * m.d() + first + role_rows(m).iter().flatten().sum::<usize>()
+    m.address.q1 + m.d() + role_rows(m).iter().flatten().sum::<usize>()
 }
 
 /// Per role block, the width of its filter's row (twice its states, for an occurrence block), or none.
@@ -220,7 +189,7 @@ impl TokenGraph {
     /// sentence begun, on a new graph of its own ([`budgets`]).
     pub fn new(m: &Model, max_tokens: usize) -> Result<Self, StateError> {
         let graph = model_graph(m, budgets(max_tokens, row_width(m)));
-        Self::with_rows(m, graph, max_tokens, needs_embed(m), row_width(m), true)
+        Self::with_rows(m, graph, max_tokens, row_width(m), true)
     }
 
     /// As [`TokenGraph::new`], writing into an existing working graph (a composed session's
@@ -229,26 +198,13 @@ impl TokenGraph {
     /// model's END as its end token ([`model_graph`]). Refused: a graph without budgets, a
     /// region open, row types declared with other widths, or no room for the first sentence.
     pub fn on(m: &Model, graph: SharedGraph, max_tokens: usize) -> Result<Self, StateError> {
-        Self::with_rows(m, graph, max_tokens, needs_embed(m), row_width(m), false)
-    }
-
-    /// Compiling first-pass features may need the embedding even when the
-    /// current model has a separate value table and no contextual read yet.
-    pub(crate) fn for_features(m: &Model, n: usize) -> Result<Self, StateError> {
-        if m.values.is_none() || needs_embed(m) {
-            return Self::new(m, n);
-        }
-        let width = row_width(m)
-            .checked_add(m.d())
-            .ok_or(StateError::Malformed("feature width"))?;
-        Self::with_rows(m, model_graph(m, budgets(n, width)), n, true, width, true)
+        Self::with_rows(m, graph, max_tokens, row_width(m), false)
     }
 
     fn with_rows(
         m: &Model,
         graph: SharedGraph,
         max_tokens: usize,
-        embedding: bool,
         width: usize,
         private: bool,
     ) -> Result<Self, StateError> {
@@ -258,17 +214,6 @@ impl TokenGraph {
             let rows = RowTypes {
                 key: g.declare_dense(KEY, m.address.q1)?,
                 value: g.declare_dense(VALUE, d)?,
-                embed: match embedding {
-                    true => Some(g.declare_dense(EMBED, d)?),
-                    false => None,
-                },
-                heads: (0..m.heads.len())
-                    .map(|i| g.declare_dense(&format!("{HEAD_VALUE}{i}"), d))
-                    .collect::<Result<_, _>>()?,
-                first: match m.second_pass() {
-                    true => Some(g.declare_dense(FIRST, m.first_pass_width())?),
-                    false => None,
-                },
                 roles: (role_rows(m).into_iter().enumerate())
                     .map(|(i, w)| {
                         w.map(|w| g.declare_dense(&format!("{ROLE}{i}"), w))
@@ -430,17 +375,6 @@ impl TokenGraph {
             .collect()
     }
 
-    /// Writes the next position's first-pass state `s` on its query node ([`TokenGraph::query`]), when its token
-    /// is taken. Refused (nothing written) on a graph that keeps no first-pass states, inside an open region or
-    /// beyond the dense budget; the token's [`TokenGraph::check_token`] covers it ([`row_width`] counts the row).
-    pub(crate) fn set_first(&self, s: &[f64]) -> Result<(), StateError> {
-        let t = (self.rows.first).ok_or(StateError::Malformed(
-            "a token graph that keeps no first-pass states",
-        ))?;
-        let n = self.query();
-        self.graph.borrow_mut().set_dense(n, t, s)
-    }
-
     /// Which of the token ids `0..n` are on the graph's Token nodes (every sentence's, END included): the story's
     /// seen set ([`crate::mix::seen_tokens`]); an id outside `0..n` is left out.
     pub fn seen(&self, n: usize) -> Vec<bool> {
@@ -500,22 +434,6 @@ impl TokenGraph {
         Ok(())
     }
 
-    /// The first-pass states of the current sentence's positions so far, read from their nodes; a position's own
-    /// state, appended by [`crate::heads::FirstPassStore::push_state`] while it is read, is held until its token is
-    /// taken ([`TokenGraph::set_first`]).
-    pub(crate) fn first_rows<'a>(&'a self, g: &'a Graph) -> GraphFirst<'a> {
-        GraphFirst {
-            tg: self,
-            g,
-            order: if self.rows.first.is_some() {
-                self.order(g).expect("valid sentence")
-            } else {
-                std::borrow::Cow::Borrowed(&[])
-            },
-            current: None,
-        }
-    }
-
     /// Whether one more token fits, without writing anything.
     pub fn check_token(&self) -> Result<(), StateError> {
         if self.tokens >= self.max_tokens {
@@ -573,10 +491,9 @@ impl TokenGraph {
         }
     }
 
-    /// The rows of a node that are functions of its token alone (the model's tables: its address vector, value row,
-    /// embedding row and further heads' value rows), by dense type: what a node is given when its token is taken, and
-    /// what a Token edit writes for the new token (`crate::compose::edit_request`). The context's rows (roles,
-    /// first-pass states) are not among them.
+    /// The rows of a node that are functions of its token alone (the model's tables: its address vector and value
+    /// row), by dense type: what a node is given when its token is taken, and what a Token edit writes for the new
+    /// token (`crate::compose::edit_request`). The context's rows (roles) are not among them.
     pub(crate) fn token_rows(&self, m: &Model, tok: usize) -> Vec<(TypeId, Vec<f64>)> {
         let r = &self.rows;
         // START reads each table's last row, as the array read does ([`crate::read::read`])
@@ -584,17 +501,10 @@ impl TokenGraph {
             true => e.row(e.rows() - 1).to_vec(),
             false => e.row(tok).to_vec(),
         };
-        let mut out = vec![
+        vec![
             (r.key, m.address.vector(tok).to_vec()),
             (r.value, row(m.value_table())),
-        ];
-        if let Some(t) = r.embed {
-            out.push((t, row(&m.embed)));
-        }
-        for (h, &t) in m.heads.iter().zip(&r.heads) {
-            out.push((t, row(&h.values)));
-        }
-        out
+        ]
     }
 
     /// Begins a sentence: a Sentence node carrying START's rows. Refused (nothing written)
@@ -716,44 +626,5 @@ pub(crate) fn push(
     Appended {
         graph: graph.clone(),
         node,
-    }
-}
-
-/// The first-pass states of a sentence on its token graph ([`TokenGraph::first_rows`]): positions `0..count`
-/// from their nodes' [`FIRST`] rows, and the position being read (if appended) held here.
-pub(crate) struct GraphFirst<'a> {
-    tg: &'a TokenGraph,
-    g: &'a Graph,
-    order: std::borrow::Cow<'a, [NodeId]>,
-    current: Option<Vec<f64>>,
-}
-
-impl crate::heads::FirstPassRows for GraphFirst<'_> {
-    fn count(&self) -> usize {
-        self.order.len() + usize::from(self.current.is_some())
-    }
-    fn row(&self, pos: usize) -> &[f64] {
-        if pos == self.order.len() {
-            return self.current.as_deref().expect("the position's own state");
-        }
-        let t = self
-            .tg
-            .rows
-            .first
-            .expect("a graph keeping first-pass states");
-        let n = match pos {
-            0 => self.tg.sentence,
-            p => self.order[p - 1],
-        };
-        self.g
-            .dense(n, t)
-            .expect("a first-pass state on each earlier position's node")
-    }
-}
-
-impl crate::heads::FirstPassStore for GraphFirst<'_> {
-    fn push_state(&mut self, s: Vec<f64>) {
-        assert!(self.current.is_none(), "one state per position");
-        self.current = Some(s);
     }
 }

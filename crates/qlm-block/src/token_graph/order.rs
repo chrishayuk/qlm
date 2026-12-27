@@ -222,7 +222,7 @@ mod tests {
                     .collect::<Vec<_>>()
             });
             assert_eq!(session.tokens(), words);
-            let feature = session.position(&route, false, None);
+            let feature = session.position(&route, None);
             (
                 words,
                 feature.read,

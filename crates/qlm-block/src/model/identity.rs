@@ -10,14 +10,13 @@
 //! part's hash is the sha256 of its canonical JSON, with numbers as exact text and each array as
 //! its dtype, shape and the sha256 of its `.npy` file (the hash a checkpoint's manifest gives).
 //!
-//! The parts are those a model can be given anew: the value table, attention, relevance, context
-//! map, further heads, readout terms over named rows, readout, and the story memory's
-//! coefficients and sentence-opening operator. How a table is stored (sparse or dense) is no part.
+//! The parts are those a model can be given anew: the value table, attention, relevance, readout
+//! terms over named rows, readout, and the story memory's coefficients and sentence-opening
+//! operator. How a table is stored (sparse or dense) is no part.
 
 use super::Model;
 use crate::address::Relevance;
 use crate::embed::Embeddings;
-use crate::heads::ContextValue;
 use qlm_format::{canonical, npy_bytes, sha256_hex, Array};
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -63,12 +62,6 @@ impl<'a> Part<'a> {
         }
     }
 
-    fn context(&mut self, name: &str, c: &'a Option<ContextValue>) {
-        if let Some(c) = c {
-            self.add(name, &[c.din, c.d], &c.u);
-        }
-    }
-
     fn relevance(&mut self, name: &str, r: &'a Relevance) {
         self.add(&format!("{name}m"), &[r.m.len()], &r.m);
         self.add(&format!("{name}bb"), &[4], &r.bb[..]);
@@ -109,7 +102,7 @@ fn num(x: f64) -> Value {
 
 type Read = for<'a> fn(&'a Model) -> Part<'a>;
 
-const PARTS: [(&str, Read); 8] = [
+const PARTS: [(&str, Read); 6] = [
     ("values", |m| {
         let mut p = Part::default();
         p.table("values", m.value_table());
@@ -122,23 +115,6 @@ const PARTS: [(&str, Read); 8] = [
     ("relevance", |m| {
         let mut p = Part::default();
         p.relevance("", &m.relevance);
-        p
-    }),
-    ("context", |m| {
-        let mut p = Part::default();
-        p.context("u", &m.context);
-        p
-    }),
-    ("heads", |m| {
-        let mut p = Part {
-            settings: m.heads.iter().map(|h| h.attention.to_json()).collect(),
-            ..Default::default()
-        };
-        for (i, h) in m.heads.iter().enumerate() {
-            p.relevance(&format!("{i}_"), &h.relevance);
-            p.table(&format!("{i}_values"), &h.values);
-            p.context(&format!("{i}_context"), &h.context);
-        }
         p
     }),
     ("readout_rows", |m| {

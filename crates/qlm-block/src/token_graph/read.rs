@@ -11,7 +11,6 @@
 use super::TokenGraph;
 #[cfg(feature = "reconstruct-fault")]
 use crate::embed::Embeddings;
-use crate::heads::Head;
 use crate::model::Model;
 #[cfg(feature = "reconstruct-fault")]
 use crate::read;
@@ -24,13 +23,9 @@ use qlm_wgraph::{Graph, StateError};
 pub(crate) enum Table {
     /// The value table ([`Model::value_table`]): the primary read.
     Values,
-    /// The embedding (a first-pass state's read on a model with a value table).
-    Embed,
-    /// Further head `i`'s values.
-    Head(usize),
 }
 
-/// Where a position's reads take their rows (and its further heads their routes) from: the
+/// Where a position's reads take their rows from: the
 /// token array (the parity reference), or a token graph and its borrowed graph.
 #[derive(Clone, Copy)]
 pub(crate) enum Reads<'a> {
@@ -95,8 +90,6 @@ impl TokenGraph {
     pub(crate) fn table_type(&self, table: Table) -> Option<TypeId> {
         match table {
             Table::Values => Some(self.rows.value),
-            Table::Embed => self.rows.embed,
-            Table::Head(i) => self.rows.heads.get(i).copied(),
         }
     }
 
@@ -157,8 +150,6 @@ impl Model {
     fn table(&self, table: Table) -> &Embeddings {
         match table {
             Table::Values => self.value_table(),
-            Table::Embed => &self.embed,
-            Table::Head(i) => &self.heads[i].values,
         }
     }
 
@@ -170,18 +161,6 @@ impl Model {
             Reads::Array(words) => read::read(self.table(table), words, route),
             Reads::Graph { tg, g, .. } => (tg.read(g, table, route))
                 .expect("a session's token graph holds the rows its routes address"),
-        }
-    }
-
-    /// Further head `i`'s route at position `t`: addressed over the token array, or over the
-    /// token graph's nodes (the same scores, [`super::BlockAttention`] under the head's relevance
-    /// and candidates; equal bit for bit).
-    pub(crate) fn head_route_from(&self, reads: Reads<'_>, h: &Head) -> Route {
-        match reads {
-            #[cfg(feature = "reconstruct-fault")]
-            Reads::Array(words) => self.head_route(h, words, words.len()),
-            Reads::Graph { tg, g, .. } => (self.head_route_on_graph(h, tg, g))
-                .expect("a session's token graph is well formed"),
         }
     }
 }

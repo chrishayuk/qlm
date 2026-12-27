@@ -96,8 +96,6 @@ pub fn model(sz: Sizes, memory: bool, seed: u64) -> Model {
         roles: Vec::new(),
         readout: Readout { din, v1: v + 1, w },
         story: None,
-        context: None,
-        heads: Vec::new(),
         derivation: None,
         readout_rows: None,
     }

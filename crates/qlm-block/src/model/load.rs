@@ -39,8 +39,6 @@ pub const SUPPORTED: &[&str] = &[
     crate::story::FEATURE,
     crate::story::OPENING_FEATURE,
     VALUES_FEATURE,
-    super::load_heads::HEADS_FEATURE,
-    super::load_heads::CONTEXT_FEATURE,
     "exact-memory/1",
     "mixture/1",
     "slots/1",
@@ -192,7 +190,9 @@ impl Model {
         }
         for name in BASE_ARRAYS {
             if let Some(a) = ck.arrays.get(name) {
-                super::load_heads::finite(a, name)?;
+                if let Some(i) = a.data.iter().position(|x| !x.is_finite()) {
+                    return bad(format!("{name} has a non-finite entry at {i}"));
+                }
             }
         }
         let ein = ck.array("ein")?;
@@ -313,8 +313,6 @@ impl Model {
                 w: w.data.clone(),
             },
             story: crate::story::StoryMemory::from_checkpoint(ck, v + 1)?,
-            context: None,
-            heads: Vec::new(),
             derivation: None,
             readout_rows: None,
         };
@@ -344,7 +342,6 @@ impl Model {
             }
             (Err(_), false) => model,
         };
-        let model = model.with_heads_from(ck)?;
         let model = model_sections()?.apply(model)?;
         if let Some(a) = ck.config("arm").and_then(|x| x.as_str()) {
             if a != model.arm.name() {

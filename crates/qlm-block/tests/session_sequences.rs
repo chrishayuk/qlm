@@ -45,21 +45,9 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
     (0..n).map(|_| scale * lcg(&mut s)).collect()
 }
 
-/// A model with everything that reads back over a sentence or a story: a contextual value, a further
-/// head, and a story memory with an opening term.
+/// A model with everything that reads back over a story: a story memory with an opening term.
 fn model() -> Arc<Model> {
     let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    let (din, d, rows) = (m.first_pass_width(), m.d(), m.embed.rows());
-    let context = |seed| Some(ContextValue::new(din, d, rand(din * d, 0.2, seed)).unwrap());
-    m.context = context(5);
-    let mut head = Head {
-        relevance: m.relevance.clone(),
-        attention: m.attention,
-        values: Embeddings::dense(d, rand(rows * d, 0.7, 40)),
-        context: context(50),
-    };
-    head.relevance.m = rand(head.relevance.m.len(), 0.8, 60);
-    m.heads.push(head);
     let opening = Opening {
         weight: 0.7,
         delta: rand(m.v1(), 0.5, 10),
@@ -104,9 +92,6 @@ fn every_part_of_the_test_model_acts() {
     };
     let plain = common::memory(full.v1(), common::PARAMS, 7);
     let cases = [
-        ("contextual value", without(&|m| m.context = None)),
-        ("further head", without(&|m| m.heads.clear())),
-        ("its context", without(&|m| m.heads[0].context = None)),
         ("opening", without(&|m| m.story = Some(plain.clone()))),
         ("admission", at_end(&full, true)),
     ];

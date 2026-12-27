@@ -13,8 +13,8 @@
 //! role columns themselves are formed in the shared per-position code path (an attended block
 //! from the position's route), so they are identical too.
 //!
-//! Every prefix has a bounded token graph. The route, role filters,
-//! first-pass rows and inspection use its Token nodes. Tests retain
+//! Every prefix has a bounded token graph. The route, role filters
+//! and inspection use its Token nodes. Tests retain
 //! the pre-migration array store as an independent parity reference.
 
 mod batch;
@@ -27,7 +27,7 @@ use crate::model::Model;
 use crate::read_parts::ReadParts;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
-use crate::token_graph::{Appended, ReadPath, Reads, Table, TokenGraph};
+use crate::token_graph::{Appended, ReadPath, Reads, TokenGraph};
 use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::StateError;
 use std::ops::Deref;
@@ -58,7 +58,6 @@ enum Prefix {
     Array {
         tokens: Vec<usize>,
         roles: Vec<RoleFilter>,
-        first: std::cell::RefCell<Vec<Vec<f64>>>,
     },
 }
 
@@ -75,7 +74,6 @@ impl<M: Deref<Target = Model>> Session<M> {
             ReadPath::Array => Prefix::Array {
                 tokens: Vec::new(),
                 roles: model.role_filters(),
-                first: Default::default(),
             },
             ReadPath::Graph { max_tokens } => {
                 Prefix::Graph(TokenGraph::new(&model, max_tokens).map_err(|e| format!("{e:?}"))?)
@@ -147,14 +145,9 @@ impl<M: Deref<Target = Model>> Session<M> {
     pub(crate) fn begin_sentence(&mut self) {
         match &mut self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array {
-                tokens,
-                roles,
-                first,
-            } => {
+            Prefix::Array { tokens, roles } => {
                 tokens.clear();
                 *roles = self.model.role_filters();
-                first.get_mut().clear();
             }
             Prefix::Graph(g) => {
                 g.begin_sentence(&self.model)
@@ -268,42 +261,28 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     fn position_state(&self, route: &Route, parts: Option<&mut ReadParts>) -> Position {
-        self.finished_position(route, false, parts)
+        self.finished_position(route, parts)
     }
 
     pub(crate) fn finished_position(
         &self,
         route: &Route,
-        keep_first: bool,
         mut parts: Option<&mut ReadParts>,
     ) -> Position {
-        let p = self.position(route, keep_first, parts.as_deref_mut());
+        let p = self.position(route, parts.as_deref_mut());
         self.model.finish_recorded(&p.x, parts);
         p
     }
 
-    /// Compute the position once, retaining the first pass when a consumer
-    /// (including the next graph append) needs it.
-    pub(crate) fn position(
-        &self,
-        route: &Route,
-        want_first: bool,
-        mut parts: Option<&mut ReadParts>,
-    ) -> Position {
+    /// Compute the position once.
+    pub(crate) fn position(&self, route: &Route, parts: Option<&mut ReadParts>) -> Position {
         let m = &self.model;
         let filters = self.filters();
-        let mut position = |reads: Reads<'_>, first: &mut dyn crate::heads::FirstPassStore| {
+        let position = |reads: Reads<'_>| {
             let mut x = Vec::with_capacity(m.width());
-            let (read, activation, output) =
-                m.position_from(reads, route, &filters, first, &mut x, parts.as_deref_mut());
-            let first = if want_first || (parts.is_some() && m.second_pass()) {
-                m.first_pass_at_from(reads, route, &read, &x, first)
-            } else {
-                Vec::new()
-            };
+            let (read, activation, output) = m.position_from(reads, route, &filters, &mut x, parts);
             Position {
                 x,
-                first,
                 read,
                 activation,
                 output,
@@ -311,15 +290,8 @@ impl<M: Deref<Target = Model>> Session<M> {
         };
         match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { first, tokens, .. } => {
-                let mut first = first.borrow_mut();
-                let p = position(Reads::Array(tokens), &mut *first);
-                first.truncate(tokens.len());
-                p
-            }
-            Prefix::Graph(tg) => {
-                tg.with_reads(|reads| position(reads, &mut tg.first_rows(&tg.graph_ref())))
-            }
+            Prefix::Array { tokens, .. } => position(Reads::Array(tokens)),
+            Prefix::Graph(tg) => tg.with_reads(position),
         }
     }
 
@@ -354,7 +326,6 @@ impl<M: Deref<Target = Model>> Session<M> {
         let (z, route) = self.next_logits();
         let lp = z[tok] - logsumexp(&z);
         self.pending.borrow_mut().take();
-        self.keep_first_pass(&route);
         if let Some(node) = self.take(tok) {
             node.without_text();
         }
@@ -383,10 +354,6 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
         self.check_token(tok)?;
         self.pending.borrow_mut().take();
-        if self.model.second_pass() {
-            let route = self.route();
-            self.keep_first_pass(&route);
-        }
         let node = self.take(tok);
         self.history.push(None);
         Ok(node)
@@ -426,24 +393,6 @@ impl<M: Deref<Target = Model>> Session<M> {
                 g.set_role_filters(n.node(), &fs).expect("room checked");
                 Some(n)
             }
-        }
-    }
-
-    /// Records the current position's first-pass state (before its token is appended).
-    fn keep_first_pass(&mut self, route: &Route) {
-        if !self.model.second_pass() {
-            return;
-        }
-        let m = &self.model;
-        let state = self.with_reads(|reads| {
-            let cols = m.role_columns(&self.filters(), reads, route);
-            let primary = m.read_from(reads, Table::Values, route);
-            m.first_pass_state(reads, route, &cols, &primary)
-        });
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { first, .. } => first.borrow_mut().push(state),
-            Prefix::Graph(tg) => tg.set_first(&state).expect("room checked"),
         }
     }
 

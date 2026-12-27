@@ -329,30 +329,6 @@ impl PyBlockModel {
         (t, a.candidates.window.map(|w| w as i64).unwrap_or(-1))
     }
 
-    /// The read mechanism beyond one head: {"context", "heads": [{"values", "context"}],
-    /// "first_pass_width"} (see qlm_block::heads).
-    fn heads<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        crate::heads::heads(py, &self.inner)
-    }
-
-    /// The same model with the primary contextual value map (first-pass width x d) replaced,
-    /// or removed (None).
-    #[pyo3(signature = (u=None))]
-    fn with_context(&self, u: Option<PyReadonlyArray2<'_, f64>>) -> PyResult<Self> {
-        self.derived(crate::heads::with_context(&self.inner, u)?)
-    }
-
-    /// The same model with further head i's value table and/or context map replaced.
-    #[pyo3(signature = (i, values=None, context=None))]
-    fn with_head(
-        &self,
-        i: usize,
-        values: Option<PyReadonlyArray2<'_, f64>>,
-        context: Option<PyReadonlyArray2<'_, f64>>,
-    ) -> PyResult<Self> {
-        self.derived(crate::heads::with_head(&self.inner, i, values, context)?)
-    }
-
     /// The same model with readout terms over named rows (qlm_block::readout::rows), added to the logits in
     /// story execution, or without them (None): {"before": token, "tables": {name: rows x width float64},
     /// "terms": [{"parts": [(table, offset), ...], "w": width x V1 float64}]}. A part reads the table's row for

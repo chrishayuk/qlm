@@ -206,15 +206,7 @@ mod tests {
             (crate::cycle::identity::PENDING_ROLE_PREFIX, &roles),
             (
                 block::BLOCK_PREFIX,
-                &[
-                    block::KEY,
-                    block::VALUE,
-                    block::EMBED,
-                    block::HEAD_VALUE,
-                    block::POSITION,
-                    block::ROLE,
-                    block::FIRST,
-                ],
+                &[block::KEY, block::VALUE, block::POSITION, block::ROLE],
             ),
             (
                 spell::SPELL_PREFIX,

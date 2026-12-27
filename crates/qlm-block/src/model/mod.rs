@@ -12,7 +12,6 @@ mod execute;
 mod identity;
 mod intervene;
 mod load;
-mod load_heads;
 pub mod native_config;
 mod routing;
 
@@ -79,11 +78,6 @@ pub struct Model {
     /// sentence-level models. Sentence execution (`run`, `Session`) gives the block's own
     /// distribution; story execution applies it.
     pub story: Option<crate::story::StoryMemory>,
-    /// The primary head's contextual value ([`crate::heads`]): `None` for every checkpoint
-    /// without `context-value/1`.
-    pub context: Option<crate::heads::ContextValue>,
-    /// Further attention heads ([`crate::heads`]): empty for every checkpoint without `heads/1`.
-    pub heads: Vec<crate::heads::Head>,
     /// Readout terms over named rows ([`crate::readout::rows`]), added to the logits in story execution: `None`
     /// for every checkpoint without `readout-rows/1` (set with [`Model::with_readout_rows`]).
     pub readout_rows: Option<crate::readout::rows::ReadoutRows>,
@@ -95,9 +89,9 @@ impl Model {
     /// blocks read the position's route under `policy`. Empty rows without role blocks.
     pub fn role_features(&self, seq: &[usize], n: usize, policy: &Policy) -> Vec<Vec<f64>> {
         let mut out = Vec::with_capacity(n);
-        self.walk_prefix(seq, n, policy, false, |_, s, r| {
+        self.walk_prefix(seq, n, policy, |_, s, r| {
             out.push(s.with_reads(|reads| self.role_columns(&s.filters(), reads, r)));
-            Ok(None)
+            Ok(())
         })
         .expect("invalid role feature request");
         out
@@ -107,7 +101,7 @@ impl Model {
     /// one K-vector per block, computed exactly as [`Model::role_features`] computes them.
     pub fn role_inputs(&self, seq: &[usize], n: usize, policy: &Policy) -> Vec<Vec<Vec<f64>>> {
         let mut out = Vec::with_capacity(n);
-        self.walk_prefix(seq, n, policy, false, |t, s, r| {
+        self.walk_prefix(seq, n, policy, |t, s, r| {
             out.push(s.with_reads(|reads| {
                 self.roles
                     .iter()
@@ -118,7 +112,7 @@ impl Model {
                     })
                     .collect()
             }));
-            Ok(None)
+            Ok(())
         })
         .expect("invalid role input request");
         out
@@ -238,37 +232,10 @@ impl Model {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn first_pass_at_from<F: crate::heads::FirstPassRows + ?Sized>(
-        &self,
-        reads: crate::token_graph::Reads<'_>,
-        route: &Route,
-        rt: &[f64],
-        x: &[f64],
-        first: &F,
-    ) -> Vec<f64> {
-        if self.second_pass() {
-            first.row(reads.len()).to_vec()
-        } else {
-            self.first_pass_state(reads, route, &x[2 * self.d()..], rt)
-        }
-    }
-
     /// Whether interventions and explanations cover this model: one read, decoded directly
-    /// (no further heads or contextual values).
+    /// (no readout rows).
     pub(crate) fn single_read(&self) -> bool {
-        !self.second_pass() && self.readout_rows.is_none()
-    }
-
-    /// Whether reads go beyond one head over one value table (further heads or a contextual
-    /// value): such a model keeps first-pass states ([`crate::heads`]).
-    pub fn second_pass(&self) -> bool {
-        self.context.is_some() || !self.heads.is_empty()
-    }
-
-    /// Width of a first-pass state: the read and the role columns.
-    pub fn first_pass_width(&self) -> usize {
-        self.d() + self.role_width()
+        self.readout_rows.is_none()
     }
 
     /// The table reads take their vectors from.

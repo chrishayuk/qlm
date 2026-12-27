@@ -9,7 +9,7 @@
 //! The parts are recorded by the one per-position code path (`Session::position`), from
 //! the values it already reads: nothing is recomputed by ablation, and the state is the same bit
 //! for bit with or without a record. `base + Σ contribution` equals `combined` up to the rounding
-//! of the summation order (the state adds each context map row by row into its running sum).
+//! of the summation order.
 //!
 //! `base` is the state with empty read columns. On a model with the memory stage the memory
 //! columns in it are the stage's output for the full read (the stage is not additive in the
@@ -23,23 +23,12 @@ use crate::route::Route;
 pub enum ReadSource {
     /// The primary head's value read.
     Primary,
-    /// The primary head's contextual value.
-    PrimaryContext,
-    /// Further head `i`'s value read.
-    Head(usize),
-    /// Further head `i`'s contextual value.
-    HeadContext(usize),
 }
 
 impl ReadSource {
-    /// The read whose addressing supplies this one's route: a contextual value is read through
-    /// its head's route.
+    /// The read whose addressing supplies this one's route.
     pub fn addressed_by(self) -> ReadSource {
-        match self {
-            ReadSource::PrimaryContext => ReadSource::Primary,
-            ReadSource::HeadContext(i) => ReadSource::Head(i),
-            s => s,
-        }
+        self
     }
 }
 
@@ -47,9 +36,6 @@ impl std::fmt::Display for ReadSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ReadSource::Primary => write!(f, "primary"),
-            ReadSource::PrimaryContext => write!(f, "primary.context"),
-            ReadSource::Head(i) => write!(f, "head{i}"),
-            ReadSource::HeadContext(i) => write!(f, "head{i}.context"),
         }
     }
 }
@@ -61,8 +47,7 @@ pub struct ReadPart {
     /// The route read through. Nodes are positions of the sentence ([`crate::START_NODE`] for
     /// START).
     pub route: Route,
-    /// The weighted sum before projection: the values themselves (d) for a head; the first-pass
-    /// states (first-pass width) for a contextual value. Zeros where nothing was read.
+    /// The weighted sum before projection: the values themselves (d). Zeros where nothing was read.
     pub retrieved: Vec<f64>,
     /// What the read adds to the state's read columns (d).
     pub contribution: Vec<f64>,
@@ -102,12 +87,6 @@ impl Model {
         if !self.arm.attention {
             return Vec::new();
         }
-        let mut out = vec![ReadSource::Primary];
-        out.extend(self.context.as_ref().map(|_| ReadSource::PrimaryContext));
-        for (i, h) in self.heads.iter().enumerate() {
-            out.push(ReadSource::Head(i));
-            out.extend(h.context.as_ref().map(|_| ReadSource::HeadContext(i)));
-        }
-        out
+        vec![ReadSource::Primary]
     }
 }

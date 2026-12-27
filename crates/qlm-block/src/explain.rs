@@ -115,9 +115,7 @@ impl Model {
         route: Option<&Route>,
     ) -> Result<Explanation, String> {
         if !self.single_read() {
-            return Err(
-                "explain covers single-read models (no further heads or contextual values)".into(),
-            );
+            return Err("explain covers single-read models (no readout rows)".into());
         }
 
         if self.arm.memory {
@@ -178,7 +176,7 @@ impl Model {
         candidates.sort_by_key(|c| c.node);
         let current = self.embed.row(query);
         let decode = |route: &Route| {
-            let p = session.position(route, false, None);
+            let p = session.position(route, None);
             let roles = p.x[p.x.len() - self.role_width()..].to_vec();
             (p.read, self.readout.logits(&p.x, 1), roles)
         };

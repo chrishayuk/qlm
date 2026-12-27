@@ -56,10 +56,6 @@ def built(eng, d, rng):
     full = eng
     zero = np.zeros((rows, d))
     without = {"primary": full.with_values(zero)}
-    if eng.heads()["context"] is not None:
-        without["primary.context"] = full.with_context(None)
-    for i, h in enumerate(eng.heads()["heads"]):
-        without[f"head{i}"] = full.with_head(i, values=zero)
     return full, full, without
 
 def features(name, eng, plain, without, d, stories, full):

@@ -375,25 +375,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 };
                 let (value, offset) = match src {
                     ReadSource::Primary => (dense(Table::Values)?, 0),
-                    ReadSource::Head(i) => (dense(Table::Head(i))?, 0),
-                    ReadSource::PrimaryContext | ReadSource::HeadContext(_) => {
-                        if candidate.is_start() {
-                            candidates.push(ValueTerm {
-                                node,
-                                token: candidate.token,
-                                score: candidate.score,
-                                value: Vec::new(),
-                                offset: 0,
-                            });
-                            continue;
-                        }
-                        if candidate.index + 1 == inspection.position {
-                            (inspection.first.as_slice(), 0)
-                        } else {
-                            let t = g.types.get(crate::token_graph::FIRST).ok_or_else(missing)?;
-                            (g.dense(node, t).ok_or_else(missing)?, 0)
-                        }
-                    }
                 };
                 candidates.push(ValueTerm {
                     node,
@@ -411,8 +392,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let model = self.base.model();
             let policy = match src.addressed_by() {
                 ReadSource::Primary => model.attention.to_json(),
-                ReadSource::Head(i) => model.heads[i].attention.to_json(),
-                _ => return Err(missing()),
             };
             let ev = ReadEvidence {
                 source: src,

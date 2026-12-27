@@ -7,6 +7,18 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 use qlm_block as b;
 
+/// A rows x cols float64 array of row-major `data`.
+pub(crate) fn arr<'py>(
+    py: Python<'py>,
+    data: Vec<f64>,
+    rows: usize,
+    cols: usize,
+) -> PyResult<Bound<'py, numpy::PyArray2<f64>>> {
+    Ok(numpy::ndarray::Array2::from_shape_vec((rows, cols), data)
+        .map_err(err)?
+        .into_pyarray(py))
+}
+
 /// A 2-D float64 array's values in row-major order, refused unless it is C-contiguous. numpy also calls a
 /// Fortran-ordered array contiguous, and `as_slice` would hand back its memory in column order: read as rows, that
 /// silently scrambles it (a checkpoint written from it would hold other values). Refused, never reordered: the
