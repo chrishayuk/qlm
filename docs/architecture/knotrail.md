@@ -91,8 +91,8 @@ A relationship edit can invalidate a later query whose own occurrence never move
 [PR #377](https://github.com/chrishayuk/qlm/pull/377) separates row ownership from expansion.
 [PR #378](https://github.com/chrishayuk/qlm/pull/378) replaces the private expansion loop with
 [Knotrail 0.2.0](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009).
-QLM now pins [Knotrail 0.7.3](https://github.com/chrishayuk/knotrail/blob/ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af/Cargo.toml)
-at `ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af` with default features disabled. Check
+QLM now pins [Knotrail 0.7.7](https://github.com/chrishayuk/knotrail/blob/48b4537ee1825a1fa9531697b785ea0726e22099/Cargo.toml)
+at `48b4537ee1825a1fa9531697b785ea0726e22099` with default features disabled. Check
 `cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail`
 when updating it. No optional feature or additional runtime crate is required.
 
@@ -142,9 +142,10 @@ construction. Engine owns the retry once both grouping APIs preserve first
 appearance, occurrence positions and bitwise keys within the existing memory
 envelope, including the returned vectors.
 
-Knotrail [walk](https://github.com/chrishayuk/knotrail/blob/ac37f0aa8511b4bf7d5967a2915cb42c0cbd51af/src/walk.rs) finds the
-contracts that the programs of a checkpoint use. The modules that QLM uses are
-the same in 0.7.1 and 0.7.3. Run `cargo test --locked -p qlm-wgraph --test policies`
+Knotrail [walk](https://github.com/chrishayuk/knotrail/blob/48b4537ee1825a1fa9531697b785ea0726e22099/src/walk.rs) finds the
+contracts that the programs of a checkpoint use. Of the modules that QLM uses,
+`chain`, `compact`, `incident`, `outgoing` and `postings` changed between 0.7.3
+and 0.7.7. QLM needed no change for them. Run `cargo test --locked -p qlm-wgraph --test policies`
 and `cargo test --locked -p qlm-block --test execution_contracts`.
 
 ### Region closure

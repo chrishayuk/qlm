@@ -1,6 +1,6 @@
 //! Node storage: sparse weighted features by type, and interned feature-type names.
 
-use crate::basics::{Token, TypeId, Value};
+use crate::basics::{TypeId, Value};
 use indexmap::IndexMap;
 
 /// Sparse weighted features of one type, in insertion order.
@@ -9,7 +9,6 @@ pub type Features = IndexMap<Value, f64>;
 pub(crate) struct Node {
     pub(crate) feats: Vec<Features>, // by TypeId; an empty map is an absent type
     pub(crate) disc: Vec<f64>,       // discarded mass by TypeId
-    pub(crate) succ: Option<Token>,
     // Typed state (crate::state): kind, exact attributes, edges, provenance, model-graph object.
     pub(crate) kind: crate::state::NodeKind,
     pub(crate) attrs: IndexMap<TypeId, qlm_alu::Value>,
