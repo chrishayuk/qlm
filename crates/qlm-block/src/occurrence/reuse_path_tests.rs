@@ -235,6 +235,36 @@ fn the_order_and_the_way_of_the_steps_are_part_of_the_declaration() {
     }
 }
 
+/// A test is part of what a path is, and its steps are walked back from what the other path reaches in their own
+/// order reversed.
+#[test]
+fn a_test_is_part_of_the_path_and_its_steps_are_in_order() {
+    let mut r = declaring();
+    let d = grouped(&[0, 0, 0, 1, 1, 1], &[]);
+    let declared = r.declared.as_mut().unwrap();
+    let set = |w: &mut Weighted<Named>, path: Walk| w.evidence.feature.of = count(path);
+    // two paths that are the same for every candidate and differ only in their test: the three Tokens with the
+    // latest one, and those of them that are uses of what it is a use of (places 3 and 5)
+    let same_form = Walk::new(Origin::Latest, vec![Step::out(FORM)]);
+    set(&mut declared.paths[0], with_latest());
+    let tested = with_latest().keeping(vec![Step::out(FORM)], When::Meets, same_form.clone());
+    set(&mut declared.paths[1], tested);
+    set(
+        &mut declared.paths[2],
+        with_latest().keeping(vec![Step::out(FORM)], When::Misses, same_form),
+    );
+    // a test of two steps: a candidate's uses whose next Token is with the latest one (places 2, 3 and 4)
+    let next_part = vec![Step::out(PRECEDES), Step::out(PART)];
+    set(
+        &mut declared.paths[3],
+        uses().keeping(next_part, When::Meets, Walk::new(Origin::Latest, part())),
+    );
+    r.check(WIDTH).unwrap();
+    for (_, found) in values(&r, &d) {
+        assert_eq!(found, vec![3.0, 2.0, 1.0, 1.0]);
+    }
+}
+
 #[test]
 fn a_path_that_cannot_be_read_is_refused() {
     let r = declaring();
