@@ -200,7 +200,20 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
 /// the engine) and what it answers (without the engine revision and the checkpoint id it reports). A change to fitting
 /// or inference that moves either fails here; re-pin only with evidence that the change is intended.
 const PINNED_CONTENT: &str = "d43bdfc035e66446a83b15f91ef240b38ead47d7b59d07163d1e928b2057db4d";
-const PINNED_ANSWERS: &str = "dfc15921d26aa747f3a6495938e01883548ef7994a4b994450708602697f578a";
+const PINNED_ANSWERS: &str = "aeb9cb90da1ef8b009dace33cb412ba2500858aa60d521fe0afb19948750d8ed";
+
+/// Every `engine_revision` removed and the checkpoint's id replaced, at any depth.
+fn normalise(v: &mut Value, id: &str) {
+    match v {
+        Value::Object(m) => {
+            m.remove("engine_revision");
+            m.values_mut().for_each(|x| normalise(x, id));
+        }
+        Value::Array(a) => a.iter_mut().for_each(|x| normalise(x, id)),
+        Value::String(s) if s == id => *s = "checkpoint".into(),
+        _ => {}
+    }
+}
 
 #[test]
 fn a_fitted_checkpoint_and_its_answers_are_pinned() {
@@ -218,15 +231,12 @@ fn a_fitted_checkpoint_and_its_answers_are_pinned() {
         .map(|(k, v)| (k.clone(), v["sha256"].clone()))
         .collect();
     let content = json!({"config": m["config"], "vocab": m["vocab"]["sha256"], "arrays": arrays});
-    let mut rows = answer(dir, "model");
-    for r in &mut rows {
-        let record = r["record"].as_object_mut().unwrap();
-        record.remove("engine_revision");
-        record.remove("checkpoint_id");
-    }
+    let mut rows = json!(answer(dir, "model"));
+    // what names the build or this checkpoint (whose id covers the provenance) is not what the model answers
+    normalise(&mut rows, &ck.id);
     let got = (
         sha256_hex(content.to_string().as_bytes()),
-        sha256_hex(json!(rows).to_string().as_bytes()),
+        sha256_hex(rows.to_string().as_bytes()),
     );
     assert_eq!(
         (got.0.as_str(), got.1.as_str()),
