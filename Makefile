@@ -34,7 +34,7 @@ test-py: build    ## the self-contained Python tests (as CI runs them)
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_graph_view.py
 	$(PY) python/tests/test_native_write.py
 	QLM_BC=bc QLM_FR=fr QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py
-	QLM_BC=bc QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_identity.py
+	$(PY) python/tests/test_identity.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_token_graph.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_story_features.py
 	$(PY) python/tests/test_embed_fit.py
