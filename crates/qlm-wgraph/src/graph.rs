@@ -500,13 +500,8 @@ impl Graph {
                     ValueKind::Word => self.nodes[n].get(self.t_w).cloned().unwrap_or_default(),
                     ValueKind::Class => self.nodes[n].get(self.t_c).cloned().unwrap_or_default(),
                     ValueKind::Successor => {
-                        let mut f = Features::new();
-                        f.insert(
-                            self.successor(n)
-                                .expect("an addressed node has a successor"),
-                            1.0,
-                        );
-                        f
+                        // A next token whose word a write emptied leaves nothing to read, as for `Word`.
+                        self.successor(n).map(|y| (y, 1.0)).into_iter().collect()
                     }
                 };
                 for (x, w) in read {
