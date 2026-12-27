@@ -1,4 +1,5 @@
-target/
+# no slash: a symlink named target is ignored too
+target
 *.so
 __pycache__/
 .venv/
