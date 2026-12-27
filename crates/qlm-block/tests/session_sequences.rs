@@ -40,66 +40,8 @@ impl Rng {
     }
 }
 
-fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
-    let mut s = seed;
-    (0..n).map(|_| scale * lcg(&mut s)).collect()
-}
-
-/// A model with everything that reads back over a story: a story memory with an opening term.
 fn model() -> Arc<Model> {
-    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    let opening = Opening {
-        weight: 0.7,
-        delta: rand(m.v1(), 0.5, 10),
-        source: "synthetic".into(),
-    };
-    let memory = common::memory(m.v1(), common::PARAMS, 7);
-    m.story = Some(memory.with_opening(Some(opening)).unwrap());
-    Arc::new(m)
-}
-
-/// The sequences can only find a fault in a part that acts: each one changes the readout input or the
-/// distribution after the same story.
-#[test]
-fn every_part_of_the_test_model_acts() {
-    let full = model();
-    let at_end = |m: &Model, admit: bool| {
-        let m = Arc::new(m.clone());
-        let mut s = story(&m, ReadPath::Array, admit);
-        let end = m.end() as u32;
-        for (t, o) in [
-            (1, Mode::Observed),
-            (2, Mode::Statistical),
-            (1, Mode::Statistical),
-        ] {
-            for t in [t, t + 2, end] {
-                push_story(&mut s, (t, Some(o), false)).unwrap();
-            }
-        }
-        // the opening term acts before a sentence's first word; the reads need earlier words
-        let mut x = bits(&s.next_log_probs());
-        for t in [3, 1, 5, 2, 4, 6] {
-            push_story(&mut s, (t, Some(Mode::Observed), false)).unwrap();
-            x.extend(bits(&s.readout_input()));
-        }
-        x
-    };
-    let want = at_end(&full, false);
-    let without = |edit: &dyn Fn(&mut Model)| {
-        let mut m = (*full).clone();
-        edit(&mut m);
-        at_end(&m, false)
-    };
-    let plain = common::memory(full.v1(), common::PARAMS, 7);
-    let cases = [
-        ("opening", without(&|m| m.story = Some(plain.clone()))),
-        ("admission", at_end(&full, true)),
-    ];
-    let idle: Vec<&str> = (cases.iter())
-        .filter(|(_, x)| *x == want)
-        .map(|(what, _)| *what)
-        .collect();
-    assert!(idle.is_empty(), "no effect: {idle:?}");
+    Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21))
 }
 
 /// Observed sentences all admitted, sampled ones only the last.

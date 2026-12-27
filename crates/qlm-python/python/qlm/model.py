@@ -193,7 +193,7 @@ class Model:
     def __repr__(self):
         sec = ""
         if self.sections is not None:
-            parts = list(self.sections.model_sections) + list(self.sections.composition)
+            parts = list(self.sections.composition)
             sec = f", sections {'+'.join(parts)}"
         return f"qlm.Model({self.name or self.path!r}, id {self.id[:12]}…, arm {self.engine.arm}{sec})"
 

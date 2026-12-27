@@ -4,12 +4,11 @@
 //! the stores are not patched: the session is reconstructed ([`crate::compose::reconstruct`]), and
 //! [`StorySession::first_store_difference`] compares a session's stores with its reconstruction's:
 //! - the counts, current sentence and kept sentences ([`StoryState`]);
-//! - under an admission policy, the story memory, from currently eligible sentence nodes and the current words;
-//! - the sentence terms, from the memory.
+//! - under an admission policy, the admitted story, from currently eligible sentence nodes and the current words.
 
-use super::{terms_of, StorySession};
+use super::StorySession;
 use crate::model::Model;
-use crate::story::{SentenceTerms, StoryError, StoryState};
+use crate::story::{StoryError, StoryState};
 use std::fmt;
 use std::ops::Deref;
 
@@ -18,14 +17,12 @@ use std::ops::Deref;
 pub enum IndexMismatch {
     /// The Token nodes, read in order, are not a story the session's limits accept.
     NotAStory(StoryError),
-    /// The admitted sentences' nodes are not a story the memory's limits accept.
+    /// The admitted sentences' nodes are not a story the session's limits accept.
     MemoryNotAStory(StoryError),
     /// The counts, current sentence or kept sentences ([`StoryState`]) are not the nodes'.
     Counts,
-    /// The story memory is not its admitted sentences' nodes'.
+    /// The admitted story is not its admitted sentences' nodes'.
     Memory,
-    /// The sentence terms are not the story memory's.
-    Terms,
 }
 
 impl IndexMismatch {
@@ -34,7 +31,6 @@ impl IndexMismatch {
         match self {
             IndexMismatch::NotAStory(_) | IndexMismatch::Counts => STORE_COUNTS,
             IndexMismatch::MemoryNotAStory(_) | IndexMismatch::Memory => STORE_MEMORY,
-            IndexMismatch::Terms => STORE_TERMS,
         }
     }
 }
@@ -42,7 +38,6 @@ impl IndexMismatch {
 /// [`IndexMismatch::store`]'s names.
 pub const STORE_COUNTS: &str = "story_state";
 pub const STORE_MEMORY: &str = "admitted_memory";
-pub const STORE_TERMS: &str = "sentence_terms";
 
 impl fmt::Display for IndexMismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -53,9 +48,8 @@ impl fmt::Display for IndexMismatch {
             }
             IndexMismatch::Counts => f.write_str("the story's counts are not its Token nodes'"),
             IndexMismatch::Memory => {
-                f.write_str("the story memory is not its admitted sentences' nodes'")
+                f.write_str("the admitted story is not its admitted sentences' nodes'")
             }
-            IndexMismatch::Terms => f.write_str("the sentence terms are not the story memory's"),
         }
     }
 }
@@ -66,7 +60,6 @@ impl std::error::Error for IndexMismatch {}
 struct Rebuilt {
     state: StoryState,
     memory: Option<StoryState>,
-    terms: Option<SentenceTerms>,
 }
 
 impl<M: Deref<Target = Model> + Clone> StorySession<M> {
@@ -90,12 +83,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 .transpose()?;
             (state, memory)
         };
-        let terms = terms_of(&self.model, memory.as_ref().unwrap_or(&state));
-        Ok(Some(Rebuilt {
-            state,
-            memory,
-            terms,
-        }))
+        Ok(Some(Rebuilt { state, memory }))
     }
 
     /// Checks that every store the story keeps beside its token graph is an index of it (graph path; on the array
@@ -113,9 +101,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 return Err(IndexMismatch::Memory);
             }
         }
-        if r.terms != self.terms {
-            return Err(IndexMismatch::Terms);
-        }
         Ok(())
     }
 
@@ -130,6 +115,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 return Some(IndexMismatch::Memory);
             }
         }
-        (self.terms != other.terms).then_some(IndexMismatch::Terms)
+        None
     }
 }

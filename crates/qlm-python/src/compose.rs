@@ -314,8 +314,8 @@ impl PyComposedSession {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }
 
-    /// The story's stores at the current position, for diagnosis (one entry point: the index check, the replay check
-    /// and the split together), keyed by `STORY_DIAGNOSTICS_KEYS`:
+    /// The story's stores at the current position, for diagnosis (one entry point: the index check and the replay
+    /// check together), keyed by `STORY_DIAGNOSTICS_KEYS`:
     /// - "indexes": None when every store the story keeps beside its Token nodes is their index (check_indexes), else
     ///   {"store", "error"} for the first that is not;
     /// - "replay": None when the session is its own reconstruction (its committed transitions run again from
@@ -323,10 +323,7 @@ impl PyComposedSession {
     ///   stores); else {"refused": the reconstruction's refusal kind} or {"where": "graph" or "store", "difference":
     ///   the first difference}. It runs the whole log again: a check for the end of a story, not for every position;
     /// - "unclassified": the type names on the document graph in neither category (authoritative or derived): a store
-    ///   with hidden authority; empty for a compliant composition;
-    /// - "split": {"block": the block's own logits, "terms": [{"kind": "lookup" or "decayed", "contribution"}] in order
-    ///   (block plus the contributions, added in order, is base bit for bit), "base": the base logits, "corrected":
-    ///   the story corrections applied to base}.
+    ///   with hidden authority; empty for a compliant composition.
     ///
     /// Transitional: it folds into the unified observation surface (INTROSPECT) by 2026-12-23; until then the only new
     /// Python method of the unification branch.
@@ -362,12 +359,6 @@ impl PyComposedSession {
             }
         }
         out.set_item(k::UNCLASSIFIED, self.inner.unclassified_types())?;
-        let s = story.story_split();
-        let split = PyDict::new(py);
-        split.set_item(k::BLOCK, s.block.into_pyarray(py))?;
-        split.set_item(k::BASE, s.base.into_pyarray(py))?;
-        split.set_item(k::CORRECTED, s.corrected.into_pyarray(py))?;
-        out.set_item(k::SPLIT, split)?;
         Ok(out)
     }
 
@@ -585,7 +576,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyComposedSession>()?;
     // the names story_diagnostics reports: the stores of check_indexes
     use b::story::index_names as names;
-    let stores = [names::STORE_COUNTS, names::STORE_MEMORY, names::STORE_TERMS];
+    let stores = [names::STORE_COUNTS, names::STORE_MEMORY];
     m.add("STORY_INDEX_STORES", stores.to_vec())?;
     let keys = PyDict::new(m.py());
     for (name, key) in diagnostics_keys::ALL {
@@ -608,13 +599,9 @@ mod diagnostics_keys {
     pub const DIFFERENCE: &str = "difference";
     pub const IN_GRAPH: &str = "graph";
     pub const IN_STORE: &str = "store";
-    pub const SPLIT: &str = "split";
-    pub const BLOCK: &str = "block";
-    pub const BASE: &str = "base";
-    pub const CORRECTED: &str = "corrected";
     pub const UNCLASSIFIED: &str = "unclassified";
     /// (name, key), for Python.
-    pub const ALL: [(&str, &str); 14] = [
+    pub const ALL: [(&str, &str); 10] = [
         ("indexes", INDEXES),
         ("store", STORE),
         ("error", ERROR),
@@ -624,10 +611,6 @@ mod diagnostics_keys {
         ("difference", DIFFERENCE),
         ("in_graph", IN_GRAPH),
         ("in_store", IN_STORE),
-        ("split", SPLIT),
-        ("block", BLOCK),
-        ("base", BASE),
-        ("corrected", CORRECTED),
         ("unclassified", UNCLASSIFIED),
     ];
 }

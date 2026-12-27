@@ -1,46 +1,25 @@
 //! The story's stores are indexes of its Token nodes (StoryState as an index, 17 Dec 2026):
 //! - a story whose completed sentence's word is edited on the graph reads, at every later position and bit for bit,
-//!   as a fresh story pushed with the edited text: the counts, the admitted memory and the sentence terms all
-//!   follow the nodes;
+//!   as a fresh story pushed with the edited text: the counts and the admitted memory follow the nodes;
 //! - every store stays an index of the nodes ([`StorySession::check_indexes`]) after every push and every edit;
 //! - random edit sequences, each undone by its inverse, leave the story as if never edited, bit for bit.
 
-mod common;
-
-use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg};
 use qlm_block::compose::edit_request::GraphEditRequest;
-use qlm_block::story::StorySplit;
 use qlm_block::*;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Admission, Admit, Mode};
 use Mode::{Observed, Statistical};
 
 const LIMITS: StoryLimits = StoryLimits { max_tokens: 400 };
-/// The words the fixture's sentences use (few, so counts and story terms act).
+/// The words the fixture's sentences use (few, so counts act).
 const WORDS: usize = 7;
 
 type Session<'a> = ComposedSession<&'a Model>;
 
-fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
-    let mut s = seed;
-    (0..n).map(|_| scale * lcg(&mut s)).collect()
-}
-
-/// A model with story memory and an opening term: every store a story keeps beside its nodes.
+/// A small sentence model.
 fn model() -> Model {
-    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    let opening = Opening {
-        weight: 0.7,
-        delta: rand(m.v1(), 0.5, 10),
-        source: "synthetic".into(),
-    };
-    m.story = Some(
-        memory(m.v1(), PARAMS, 7)
-            .with_opening(Some(opening))
-            .unwrap(),
-    );
-    m
+    bench_data::model(bench_data::Sizes::SMALL, false, 21)
 }
 
 /// Sentences of few words, END last, with their origins.
@@ -117,18 +96,13 @@ fn bits(p: Vec<f64>) -> Vec<u64> {
     p.iter().map(|x| x.to_bits()).collect()
 }
 
-/// Everything a later read gives, bit for bit: the next distribution, the story's split of it by store, and the
+/// Everything a later read gives, bit for bit: the next distribution, and the
 /// story's and its memory's counts of tokens taken (the memory's counts discarded sentences' words, which a rebuild
 /// from the nodes keeps).
-fn reading(s: &mut Session) -> (Vec<u64>, StorySplit, usize, usize) {
+fn reading(s: &mut Session) -> (Vec<u64>, usize, usize) {
     let p = bits(s.next_log_probs().unwrap());
     let b = s.base();
-    (
-        p,
-        b.story_split(),
-        b.state().tokens(),
-        b.memory_state().tokens(),
-    )
+    (p, b.state().tokens(), b.memory_state().tokens())
 }
 
 fn token_set(s: &mut Session, node: NodeId, token: u32) {

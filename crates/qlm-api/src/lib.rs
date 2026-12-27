@@ -54,15 +54,12 @@ const KEYS: [&str; 9] = [
 /// The whole model and what the checkpoint says of itself.
 pub fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
     let ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
-    let mut sections = Sections::from_checkpoint(&ck).map_err(|e| e.to_string())?;
+    let sections = Sections::from_checkpoint(&ck).map_err(|e| e.to_string())?;
     let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
-    // the model sections, read once with the others, build the model (the composition does not read them)
     let occurrences = sections.occurrences.clone();
     let clauses = sections.clauses.clone();
-    let model_sections = std::mem::take(&mut sections.model);
     let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
-    let model =
-        Model::from_checkpoint_base_only_with(&ck, model_sections).map_err(|e| e.to_string())?;
+    let model = Model::from_checkpoint_base_only(&ck).map_err(|e| e.to_string())?;
     let p = ck.provenance();
     let exposure: Map<String, Value> = (p["sections"].as_object().into_iter().flatten())
         .map(|(k, v)| (k.clone(), v["exposure"].clone()))

@@ -9,7 +9,6 @@
 
 mod common;
 
-use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg, Sizes};
 use qlm_block::story::StoryError;
 use qlm_block::token_graph::{self, VALUE};
@@ -25,13 +24,11 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
     (0..n).map(|_| scale * lcg(&mut s)).collect()
 }
 
-/// A model with every read: a value table and story memory.
+/// A model with every read: a value table.
 fn every_read() -> Model {
-    let mut m = common::with_fresh_readout(false, 4);
+    let m = common::with_fresh_readout(false, 4);
     let (rows, d) = (m.embed.rows(), m.d());
-    m = m.with_values(Embeddings::dense(d, rand(rows * d, 0.5, 5)));
-    m.story = Some(memory(m.v1(), PARAMS, 9));
-    m
+    m.with_values(Embeddings::dense(d, rand(rows * d, 0.5, 5)))
 }
 
 /// The same model with every table in sparse storage.

@@ -10,7 +10,6 @@
 
 mod common;
 
-use common::{memory, PARAMS};
 use qlm_block::bench_data;
 use qlm_block::story::StoryError;
 use qlm_block::*;
@@ -103,8 +102,6 @@ fn contributions_equal_session_ablations() {
 #[test]
 fn features_and_inspection_equal_the_sessions_states() {
     for m in models() {
-        let mut m = m.clone();
-        m.story = Some(memory(m.v1(), PARAMS, 7));
         let (toks, d) = (story(&m), m.d());
         let rows = features(&m, &toks);
         for path in [ReadPath::Array, ReadPath::Graph { max_tokens: 400 }] {

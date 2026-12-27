@@ -1,9 +1,9 @@
 //! **Admission of a story's sentences to its readers** (engine requirement 14).
 //!
-//! A story session holds one reader of earlier sentences: the story memory ([`super::StoryMemory`]).
-//! Under a [`StoryAdmission`] it sees only the completed sentences its [`Admission`] admits, as if the
-//! others had never been in the story: the memory's counts, triggers, "previous sentence" and opening test
-//! are over the admitted sentences.
+//! A story session names one reader of earlier sentences, `memory` ([`StorySession::memory_state`]: the story as
+//! that reader sees it). Under a [`StoryAdmission`] it holds only the completed sentences its [`Admission`]
+//! admits, as if the others had never been in the story. No mechanism of the engine reads it since the story
+//! memory was deleted.
 //!
 //! The sentence in progress is always visible to it, whatever its origin. A sentence is
 //! admitted or not when its END is taken.

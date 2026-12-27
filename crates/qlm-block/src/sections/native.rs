@@ -128,11 +128,8 @@ pub fn write_native(
     check_parts(model, sections)?;
     let deps = Dependency::manifest(dependencies)?;
     let parts = model.parts(out.as_ref().into(), policies);
-    let m = Model::from_checkpoint_base_only(&parts)?;
+    Model::from_checkpoint_base_only(&parts)?;
     sections.check()?;
-    if !sections.model.is_empty() {
-        sections.model.clone().apply(m)?;
-    }
     let a = assemble(&parts, sections, provenance, |po: &mut Object, secs| {
         po.insert(MODEL_PROVENANCE.into(), model.provenance.clone());
         po.insert(ENTRY_POINT.into(), entry_point.name().into());

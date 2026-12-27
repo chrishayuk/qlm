@@ -4,7 +4,7 @@
 use crate::args::{
     check_seq, err, parse_iv, parse_policies, parse_policy, slice2, sweep_columns, SweepRow,
 };
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray2};
+use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -394,65 +394,12 @@ impl PyBlockModel {
         crate::state::PySession::new(self.inner.clone(), pol, path)
     }
 
-    /// The story memory (dict: params, status, classes, table sizes), or None for a
-    /// sentence-level model.
-    fn story<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
-        crate::story::info(py, &self.inner)
-    }
-
-    /// The same model with other story-memory coefficients (keyword arguments among
-    /// cache_content, cache_stop, trigger, signed, in_sentence, and opening: the sentence-opening
-    /// operator's weight, where 0 removes the operator; the others are kept), for calibration. The tables and the sentence model are
-    /// unchanged; the model has its own `id`.
-    #[pyo3(signature = (**kw))]
-    fn with_story_params(&self, kw: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        let Some(story) = self.inner.story.as_ref() else {
-            return Err(PyValueError::new_err("this checkpoint has no story memory"));
-        };
-        let mut p = story.params;
-        let mut opening = story.opening.clone();
-        if let Some(kw) = kw {
-            for (k, v) in kw.iter() {
-                let k: String = k.extract()?;
-                let v: f64 = v.extract()?;
-                match k.as_str() {
-                    "cache_content" => p.cache_content = v,
-                    "cache_stop" => p.cache_stop = v,
-                    "trigger" => p.trigger = v,
-                    "signed" => p.signed = v,
-                    "in_sentence" => p.in_sentence = v,
-                    "opening" if v == 0.0 => opening = None,
-                    "opening" => match opening.as_mut() {
-                        Some(o) => o.weight = v,
-                        None => {
-                            return Err(PyValueError::new_err(
-                                "this checkpoint has no sentence-opening operator to weight",
-                            ))
-                        }
-                    },
-                    _ => {
-                        return Err(PyValueError::new_err(format!(
-                            "unknown story coefficient {k:?}"
-                        )))
-                    }
-                }
-            }
-        }
-        let mut inner = (*self.inner).clone();
-        let story = (story.with_params(p))
-            .and_then(|s| s.with_opening(opening))
-            .map_err(PyValueError::new_err)?;
-        inner.story = Some(story);
-        self.derived(inner)
-    }
-
     /// A story run one token at a time (`qlm.StorySession`), at most `max_tokens` tokens (END
-    /// included), under the threshold rule or a matched policy. Without story memory each
-    /// sentence has the block's own distribution. Reads address the Token nodes
-    /// of the story's working graph under the caller's `max_tokens`.
-    /// `admission` (default none: the memory sees every sentence) says which completed sentences
-    /// the story memory sees, by origin, as if the others were not in the story:
-    /// `{"memory": {"observed": "all", "statistical": 1}}` lets the memory see the given text and the
+    /// included), under the threshold rule or a matched policy. Each sentence has the block's own
+    /// distribution. Reads address the Token nodes of the story's working graph under the caller's
+    /// `max_tokens`. `admission` (default none: every sentence) says which completed sentences the
+    /// `memory` reader sees, by origin, as if the others were not in the story:
+    /// `{"memory": {"observed": "all", "statistical": 1}}` admits the given text and the
     /// last generated sentence. A mode not named is not admitted; a reader not named admits everything. Every push then names
     /// its `origin`.
     #[pyo3(signature = (max_tokens, policy=None, read_path="graph", admission=None))]
@@ -480,8 +427,7 @@ impl PyBlockModel {
     /// `reads[name]` (n x d) what each read adds to columns d .. 2d. base + reads = x up to rounding. Names:
     /// `primary`, `primary.context`, `head0`, `head0.context`, ..., `story`, those the model has.
     /// Also `token` (the one predicted), `current` (the one before it; START = V + 1), `story`,
-    /// `sentence` (in the story), `position` (in the sentence: it restarts at 0). Computed in float64, stored as `dtype`. Story memory acts on the
-    /// distribution, not on these states.
+    /// `sentence` (in the story), `position` (in the sentence: it restarts at 0). Computed in float64, stored as `dtype`.
     #[pyo3(signature = (stories, max_rows, threads, dtype="float32", policy=None))]
     fn story_features(
         &self,
@@ -494,25 +440,6 @@ impl PyBlockModel {
         let pol = parse_policy(policy, self.inner.address.q1)?;
         let m = self.inner.clone();
         crate::features::PyStoryFeatures::new(m, stories, max_rows, threads, dtype, pol)
-    }
-
-    /// Per story (a list of sentences, each token ids ending in END), every token's
-    /// log-probability (nats) with story memory, by the full path; stories in parallel.
-    #[pyo3(signature = (stories, max_tokens, policy=None))]
-    fn score_stories<'py>(
-        &self,
-        py: Python<'py>,
-        stories: Vec<Vec<Vec<usize>>>,
-        max_tokens: usize,
-        policy: Option<&Bound<'py, PyAny>>,
-    ) -> PyResult<Vec<Bound<'py, PyArray1<f64>>>> {
-        let pol = parse_policy(policy, self.inner.address.q1)?;
-        if matches!(pol, b::Policy::Explicit(_)) {
-            return Err(PyValueError::new_err(
-                "explicit routes cover one sentence; stories need a threshold or matched policy",
-            ));
-        }
-        crate::story::score(py, &self.inner, &stories, &pol, max_tokens)
     }
 
     /// Run one sentence (token ids, END last): routes, reads, memory activations, states,

@@ -14,8 +14,7 @@
 //!   counterfactual replay) and `checkpoint_manifest`; [`args`] converts its arguments;
 //! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
 //! - [`state`]: execution state: incremental sessions (`Session`);
-//! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
-//!   section (`story_section`);
+//! - [`story`]: story execution (`StorySession`);
 //! - [`features`]: every position's state and separate reads (`BlockModel.story_features`, streamed
 //!   in bounded batches; `StorySession.inspect`, one position with its addressing);
 //! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures

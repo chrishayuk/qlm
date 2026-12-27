@@ -10,9 +10,8 @@
 //! part's hash is the sha256 of its canonical JSON, with numbers as exact text and each array as
 //! its dtype, shape and the sha256 of its `.npy` file (the hash a checkpoint's manifest gives).
 //!
-//! The parts are those a model can be given anew: the value table, attention, relevance, readout
-//! terms over named rows, readout, and the story memory's coefficients and sentence-opening
-//! operator. How a table is stored (sparse or dense) is no part.
+//! The parts are those a model can be given anew: the value table, attention, relevance and the
+//! readout. How a table is stored (sparse or dense) is no part.
 
 use super::Model;
 use crate::address::Relevance;
@@ -95,14 +94,9 @@ fn hash(v: &Value) -> String {
     sha256_hex(text.as_bytes())
 }
 
-/// A number's exact text.
-fn num(x: f64) -> Value {
-    format!("{x:?}").into()
-}
-
 type Read = for<'a> fn(&'a Model) -> Part<'a>;
 
-const PARTS: [(&str, Read); 5] = [
+const PARTS: [(&str, Read); 4] = [
     ("values", |m| {
         let mut p = Part::default();
         p.table("values", m.value_table());
@@ -120,18 +114,6 @@ const PARTS: [(&str, Read); 5] = [
     ("readout", |m| {
         let mut p = Part::default();
         p.add("w", &[m.readout.din + 1, m.readout.v1], &m.readout.w);
-        p
-    }),
-    ("story", |m| {
-        let mut p = Part::default();
-        if let Some(s) = &m.story {
-            let coefficients: Vec<Value> = s.params.as_array().map(num).to_vec();
-            let weight = s.opening.as_ref().map(|o| num(o.weight));
-            p.settings = json!({"coefficients": coefficients, "opening": weight});
-            if let Some(o) = &s.opening {
-                p.add("opening", &[o.delta.len()], &o.delta);
-            }
-        }
         p
     }),
 ];

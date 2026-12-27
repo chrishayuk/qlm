@@ -9,8 +9,8 @@
 //! - format 3 admits the base model's language-only stages and the reads of `NATIVE_READS` (the exact memory, composed
 //!   log-linearly as the composition's only stage): a native checkpoint with them round-trips, and its composed
 //!   session is bit-identical to one built from the sections in memory, and differs from the base model alone;
-//! - the excluded mechanism's key (`interaction`) as `Excluded`, every other section of `FEATURES` and
-//!   `MODEL_FEATURES` as `UnwiredRead`, an unadmitted feature in `requires`, an unknown key, an admitted read with content format 3 does
+//! - the excluded mechanism's key (`interaction`) as `Excluded`, every other section of `FEATURES` as
+//!   `UnwiredRead`, an unadmitted feature in `requires`, an unknown key, an admitted read with content format 3 does
 //!   not admit, and a non-null policy group are refused by the writer and by both loaders (guardian review e6ff2578).
 
 use qlm_block::exact::{ExactConfig, ExactMemory};
@@ -21,7 +21,7 @@ use qlm_block::model::native_config::UNADMITTED_GATED_MIXTURE;
 use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
 use qlm_block::sections::{
     replace_native, write_native, CompositionStage, EntryPoint, Mixture, NativeModel, Sections,
-    ENTRY_POINT, FEATURES, MODEL_FEATURES, NATIVE_READS,
+    ENTRY_POINT, FEATURES, NATIVE_READS,
 };
 use qlm_block::*;
 use qlm_format::native::{
@@ -187,8 +187,8 @@ fn refusals_come_before_anything_is_written() {
         p.config.remove(*k);
         refused_native(write(&p, policies(), &out), NativeRefusal::UndeclaredKey(k));
     }
-    // every section of both feature lists but the admitted reads, and the excluded mechanism's key
-    let names = FEATURES.iter().chain(MODEL_FEATURES).map(|(k, _)| k);
+    // every section of the feature list but the admitted reads, and the excluded mechanism's key
+    let names = FEATURES.iter().map(|(k, _)| k);
     for k in names.chain(EXCLUDED).filter(|k| !NATIVE_READS.contains(k)) {
         let mut p = parts(&m);
         p.config.insert((*k).into(), json!({}));
@@ -275,11 +275,7 @@ fn the_loaders_refuse_a_read_section_in_format_3() {
             other => panic!("{want:?}: {:?}", other.map(|_| ())),
         }
     };
-    for (k, feature) in FEATURES
-        .iter()
-        .chain(MODEL_FEATURES)
-        .filter(|(k, _)| !NATIVE_READS.contains(k))
-    {
+    for (k, feature) in FEATURES.iter().filter(|(k, _)| !NATIVE_READS.contains(k)) {
         loads(&|c| c[*k] = json!({}), not_admitted(k));
         loads(
             &|c| c["requires"] = json!([feature]),

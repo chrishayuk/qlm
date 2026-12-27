@@ -515,19 +515,15 @@ lp = s.push(tok); z, route = s.next_logits(); s.sample(u01)
 Z = qlm.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
 qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
 
-# stories: the block per sentence, story memory across sentences (qlm-block::story)
-blk.story()                                        # the story memory (params, status), or None
+# stories: the block per sentence, sentence by sentence (qlm-block::story)
 ss = blk.story_session(max_tokens=2000)            # a story token by token over Token nodes; END closes a sentence
 lp = ss.push(tok); ss.next_log_probs(); ss.sample(u01); ss.reset()
-x = ss.readout_input()                             # the vector the readout multiplies (state + story read)
+x = ss.readout_input()                             # the vector the readout multiplies
 i = ss.inspect()                                   # that position's reads: candidates, scores, routes, contributions
 for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same for a corpus, in bounded batches
     b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
-gen = blk.story_session(2000, admission={"story_read": {"observed": "all", "statistical": 1},  # what each reader sees
-                                         "memory": {"observed": "all"}})     # of earlier sentences, by origin
+gen = blk.story_session(2000, admission={"memory": {"observed": "all"}})  # earlier sentences kept, by origin
 gen.push_unscored(tok, "observed"); gen.push(tok, "statistical")             # given text; sampled text
-lps = blk.score_stories(stories, max_tokens=2000)  # full path, parallel; equals the session
-sec, arrays = qlm.story_section(params, stop, classes, 64, trigger_csr, signed_csr, "exploratory")
 
 m = qlm.Metrics()                            # sums only: merges exactly across workers
 m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)

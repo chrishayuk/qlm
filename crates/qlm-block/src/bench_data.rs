@@ -94,7 +94,6 @@ pub fn model(sz: Sizes, memory: bool, seed: u64) -> Model {
         attention: crate::attention::AttentionConfig::legacy(4),
         memory: mem,
         readout: Readout { din, v1: v + 1, w },
-        story: None,
         derivation: None,
     }
 }

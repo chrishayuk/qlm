@@ -155,10 +155,7 @@ fn c_free(m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
 fn admission_and_origins_reach_the_base_session() {
     use qlm_wgraph::{Admission, Admit, Mode};
     use Mode::{Observed, Statistical};
-    // with a story memory, so that what is admitted changes what is predicted
-    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    m.story = Some(common::memory(m.v1(), common::PARAMS, 7));
-    let m = Arc::new(m);
+    let m = Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21));
     let end = m.end() as u32;
     let mut free = c_free(&m);
     let mut differs = false;
@@ -200,10 +197,13 @@ fn admission_and_origins_reach_the_base_session() {
             base.push_unscored_from(t as usize, o).unwrap();
             assert_eq!(s.base().memory_state(), base.memory_state());
             assert_eq!(s.base_log_probs().unwrap(), base.next_log_probs());
-            differs |= s.base_log_probs().unwrap() != free.base_log_probs().unwrap();
+            differs |= s.base().memory_state() != free.base().memory_state();
         }
     }
-    assert!(differs, "the policy changes a prediction (not vacuous)");
+    assert!(
+        differs,
+        "the policy changes what its reader sees (not vacuous)"
+    );
     let seen = s.base().memory_state().story_words().to_vec();
     assert_eq!(
         seen,

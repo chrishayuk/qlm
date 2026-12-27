@@ -15,19 +15,12 @@ pub enum StoryError {
     Token { tok: usize, end: usize },
     /// The story already holds `max_tokens` tokens.
     Full { max_tokens: usize },
-    /// Caller-supplied logits of the wrong length (one per word and END, V1, is required).
-    Logits { len: usize, v1: usize },
-    /// Caller-supplied logits holding a value that is not finite.
-    NonFinite { index: usize },
     /// The working graph the story writes its tokens into refused a write (a budget, an open
     /// region), or the request needs a graph of the story's own ([`crate::StorySession::reset`]
     /// on a document's graph).
     Graph(String),
     /// A request this model or policy cannot serve over a story.
     Unsupported(&'static str),
-    /// A sentence given whole holds END before its last token: END closes a sentence, so the tokens after it
-    /// belong to another (a session would score them from a new sentence's start).
-    EndInside { sentence: usize, position: usize },
 }
 
 impl fmt::Display for StoryError {
@@ -39,18 +32,8 @@ impl fmt::Display for StoryError {
             StoryError::Full { max_tokens } => {
                 write!(f, "the story holds its limit of {max_tokens} tokens")
             }
-            StoryError::Logits { len, v1 } => {
-                write!(f, "{len} logits given, {v1} needed (one per word and END)")
-            }
-            StoryError::NonFinite { index } => {
-                write!(f, "logit {index} is not finite")
-            }
             StoryError::Graph(e) => write!(f, "the working graph refused the token: {e}"),
             StoryError::Unsupported(what) => write!(f, "not supported: {what}"),
-            StoryError::EndInside { sentence, position } => write!(
-                f,
-                "sentence {sentence} holds END at position {position}, before its last token: END closes a sentence"
-            ),
         }
     }
 }

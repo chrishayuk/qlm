@@ -1,37 +1,29 @@
 //! Admission of a story's sentences to its readers (engine requirement 14):
-//! - under any policy one session equals, bit for bit, the reference it replaces: the block's logits
-//!   corrected by a second session holding the sentences the memory admits, rebuilt at every sentence
-//!   and given the sentence in progress;
+//! - under any policy the story its `memory` reader sees equals the reference it replaces: a second session
+//!   holding the sentences the policy admits, rebuilt at every sentence and given the sentence in progress, while
+//!   the predictions are the block's own;
 //! - admitting everything is the session without a policy; on both read paths;
 //! - origins are recorded on the graph's nodes, and a continued prompt is not an observed sentence;
 //! - a token without its origin is refused under a policy, and a refusal changes nothing.
 
-mod common;
-
-use common::{memory, PARAMS};
-use qlm_block::bench_data::{self, lcg};
+use qlm_block::bench_data;
 use qlm_block::*;
 use qlm_wgraph::{Admission, Admit, Mode};
 use Mode::{Observed, Statistical};
 
 const LIMITS: StoryLimits = StoryLimits { max_tokens: 400 };
 
-fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
-    let mut s = seed;
-    (0..n).map(|_| scale * lcg(&mut s)).collect()
+fn model() -> Model {
+    bench_data::model(bench_data::Sizes::SMALL, false, 21)
 }
 
-/// A model with story memory and an opening term.
-fn model() -> Model {
-    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    let opening = Opening {
-        weight: 0.7,
-        delta: rand(m.v1(), 0.5, 10),
-        source: "synthetic".into(),
-    };
-    let mem = memory(m.v1(), PARAMS, 7);
-    m.story = Some(mem.with_opening(Some(opening)).unwrap());
-    m
+/// What a reader of earlier sentences sees of a story: its words, their counts and last sentences, the
+/// completed sentences and the sentence in progress.
+fn view(st: &StoryState) -> (Vec<(usize, u32, Option<usize>)>, usize, Vec<usize>) {
+    let words = (st.story_words().iter())
+        .map(|&w| (w, st.count(w), st.last_sentence(w)))
+        .collect();
+    (words, st.sentences(), st.current().to_vec())
 }
 
 /// Sentences (END last) of few words, so that counts and "previous sentence" terms act, with
@@ -116,10 +108,11 @@ fn one_session_equals_the_two_session_reference() {
                     let mut mem = holding(&m, &story[..i], &policy.memory);
                     for (j, &t) in toks.iter().enumerate() {
                         let what = format!("policy {k}, {path:?}, sentence {i}, position {j}");
-                        let want = mem.log_probs_from(read.base_logits()).unwrap();
+                        let want = read.next_log_probs();
                         assert_eq!(s.base_logits(), read.base_logits(), "{what}");
                         assert_eq!(s.next_log_probs(), want, "{what}");
-                        differs |= want != free.next_log_probs();
+                        assert_eq!(view(s.memory_state()), view(mem.state()), "{what}");
+                        differs |= view(mem.state()) != view(free.state());
                         if j % 2 == 0 {
                             assert_eq!(s.push_from(t, *mode).unwrap(), want[t], "{what}");
                         } else {
@@ -308,35 +301,8 @@ fn a_session_records_what_produced_its_results() {
     assert_eq!(r["admission"], want);
 }
 
-#[test]
-fn every_part_of_the_story_readers_counts_towards_a_changed_models_id() {
-    let m = model();
-    let changed = |f: &dyn Fn(&mut Model)| {
-        let mut c = m.clone();
-        f(&mut c);
-        c.derived_from(&m)
-    };
-    let made = [
-        changed(&|c| c.story = c.story.as_ref().map(|s| s.with_opening(None).unwrap())),
-        changed(&|c| {
-            let s = c.story.as_ref().unwrap();
-            let p = StoryParams {
-                trigger: s.params.trigger + 1.0,
-                ..s.params
-            };
-            c.story = Some(s.with_params(p).unwrap());
-        }),
-    ];
-    let mut ids: Vec<&String> = made.iter().map(|c| &c.id).chain([&m.id]).collect();
-    ids.sort();
-    ids.dedup();
-    assert_eq!(ids.len(), made.len() + 1);
-    assert_eq!(changed(&|_| ()).id, m.id);
-}
-
 /// On the graph path what a story keeps beside its graph is an index of it: after every push (and a reset, and
-/// a refused token) the counts, the admitted memory, and the sentence terms rebuilt
-/// from the Token and Sentence nodes equal the session's ([`StorySession::check_indexes`]).
+/// a refused token) the counts and the admitted memory rebuilt from the Token and Sentence nodes equal the session's ([`StorySession::check_indexes`]).
 #[test]
 fn a_storys_counts_and_memory_are_indexes_of_its_graph() {
     let m = model();

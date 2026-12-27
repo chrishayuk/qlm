@@ -1,11 +1,7 @@
 //! **Story execution.** A [`StorySession`] runs a story one token at a time: the sentence block
 //! through a sentence [`Session`] (restarted at START after every END, as the block is
-//! sentence-level), the story's [`StoryState`], and the model's [`StoryMemory`] corrections.
-//! [`score_story`] is the full path: each sentence run whole ([`Model::run`]) and corrected
-//! position by position from the same states; a session reproduces it bit for bit.
-//!
-//! A model without story memory runs the same way with no corrections: each sentence then has
-//! the block's own distribution, so the two can be compared on the same stories.
+//! sentence-level) and the story's [`StoryState`]. Each sentence has the block's own
+//! distribution.
 //!
 //! On [`ReadPath::Graph`] one token graph spans the story: every token, END included, becomes a
 //! Token node, every sentence begins with a Sentence node, and each sentence's attention is
@@ -14,12 +10,11 @@
 //! (a composed session's document graph: one graph per document).
 
 use super::admission::AdmittedStory;
-use super::{SentenceTerms, StoryAdmission, StoryError, StoryLimits, StoryState};
+use super::{StoryAdmission, StoryError, StoryLimits, StoryState};
 use crate::model::Model;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
 use crate::token_graph::{Appended, ReadPath, TokenGraph};
-use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::{Mode, Provenance};
 use std::ops::Deref;
 
@@ -27,14 +22,12 @@ use std::ops::Deref;
 pub const UNTRACKED: &str = "untracked";
 
 mod index;
-mod split;
 
 pub use index::IndexMismatch;
-pub use split::StorySplit;
 
 /// The store names [`IndexMismatch::store`] reports.
 pub mod index_names {
-    pub use super::index::{STORE_COUNTS, STORE_MEMORY, STORE_TERMS};
+    pub use super::index::{STORE_COUNTS, STORE_MEMORY};
 }
 
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
@@ -42,8 +35,6 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     policy: Policy,
     state: StoryState,
     sentence: Session<M>,
-    /// The current sentence's corrections (`None` without story memory).
-    terms: Option<SentenceTerms>,
     /// Log-probability (nats) of every scored token, `None` where appended unscored.
     history: Vec<Option<f64>>,
     path: ReadPath,
@@ -54,10 +45,6 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     /// The mode of the sentence in progress: of its last token that was not observed, else
     /// observed; unknown (`None`) if a token came without its origin and none was otherwise.
     mode: Option<Mode>,
-}
-
-fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
-    m.story.as_ref().map(|s| s.sentence_terms(st))
 }
 
 impl<M: Deref<Target = Model> + Clone> StorySession<M> {
@@ -120,13 +107,11 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     ) -> Result<Self, String> {
         let state = StoryState::new(model.end(), limits);
         let path = sentence.read_path();
-        let terms = terms_of(&model, &state);
         Ok(StorySession {
             model,
             policy,
             state,
             sentence,
-            terms,
             history: Vec::new(),
             path,
             shared,
@@ -209,48 +194,20 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         self.history.iter().copied().sum()
     }
 
-    /// The next token's log-probabilities over words and END, story corrections applied.
+    /// The next token's log-probabilities over words and END: the block's own distribution.
     pub fn next_log_probs(&self) -> Vec<f64> {
-        self.corrected(self.base_logits())
+        let mut z = self.base_logits();
+        crate::cycle::selection::normalise_log(&mut z);
+        z
     }
 
-    /// The story corrections applied to caller-supplied sentence logits `z` (one per word and
-    /// END, V1) at the current position: what [`StorySession::next_log_probs`] does with the
-    /// block's own logits, so `next_log_probs()` equals `log_probs_from(base_logits())`. For
-    /// research sentence models evaluated outside the engine. Refused (nothing changes): logits
-    /// over another vocabulary, or any value that is not finite (NaN or infinite; a masked
-    /// outcome is a large negative logit, not minus infinity).
-    pub fn log_probs_from(&self, z: Vec<f64>) -> Result<Vec<f64>, StoryError> {
-        if z.len() != self.model.v1() {
-            return Err(StoryError::Logits {
-                len: z.len(),
-                v1: self.model.v1(),
-            });
-        }
-        if let Some(index) = z.iter().position(|x| !x.is_finite()) {
-            return Err(StoryError::NonFinite { index });
-        }
-        Ok(self.corrected(z))
-    }
-
-    fn corrected(&self, mut z: Vec<f64>) -> Vec<f64> {
-        match (&self.model.story, &self.terms) {
-            (Some(mem), Some(t)) => mem.log_probs(z, t, self.memory_state()),
-            _ => {
-                crate::cycle::selection::normalise_log(&mut z);
-                z
-            }
-        }
-    }
-
-    /// The block's own next-token logits (before the story corrections): the readout of the block state.
+    /// The block's own next-token logits: the readout of the block state.
     pub fn base_logits(&self) -> Vec<f64> {
         self.sentence.next_logits().0
     }
 
     /// The readout input at the next position (engine requirement 13): the vector the readout
-    /// multiplies to give [`StorySession::base_logits`], i.e. the block state. The story corrections (cache, opening prior) come
-    /// after the readout and are not in it.
+    /// multiplies to give [`StorySession::base_logits`], i.e. the block state.
     pub fn readout_input(&self) -> Vec<f64> {
         self.sentence.next_state()
     }
@@ -322,14 +279,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let tg = self.sentence.token_graph();
         self.record_origin(tg, origin);
         let mode = self.mode.replace(Mode::Observed);
-        let refold = match (&mut self.admitted, mode) {
-            (Some(a), Some(mode)) => a.close(mode, tg),
-            _ => true,
-        };
-        self.sentence.begin_sentence();
-        if refold {
-            self.terms = terms_of(&self.model, self.memory_state());
+        if let (Some(a), Some(mode)) = (&mut self.admitted, mode) {
+            a.close(mode, tg);
         }
+        self.sentence.begin_sentence();
         debug_assert_eq!(
             self.check_indexes(),
             Ok(()),
@@ -434,53 +387,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
         self.sentence = Session::on_path(self.model.clone(), self.policy.clone(), self.path)
             .expect("accepted at the start");
-        self.terms = terms_of(&self.model, self.memory_state());
         self.history.clear();
         Ok(())
     }
-}
-
-/// Every token's log-probability (nats) in a story of sentences (each ending in END), by the
-/// full path: each sentence run whole, corrected from the story state before each token.
-pub fn score_story(
-    m: &Model,
-    story: &[Vec<usize>],
-    policy: &Policy,
-    limits: StoryLimits,
-) -> Result<Vec<f64>, StoryError> {
-    let mut st = StoryState::new(m.end(), limits);
-    let mut out = Vec::new();
-    // the story is checked whole first, so a refusal scores nothing
-    for (k, s) in story.iter().enumerate() {
-        if let Some(&y) = s.iter().find(|&&y| y > m.end()) {
-            return Err(StoryError::Token {
-                tok: y,
-                end: m.end(),
-            });
-        }
-        // END closes a sentence, as in a session and in story features: one inside a sentence is refused,
-        // not scored as a mid-sentence token
-        if let Some(position) = (s.iter().position(|&y| y == m.end())).filter(|&p| p + 1 < s.len())
-        {
-            return Err(StoryError::EndInside {
-                sentence: k,
-                position,
-            });
-        }
-    }
-    for s in story {
-        let terms = terms_of(m, &st);
-        let pv = m.run(s, policy);
-        let v1 = m.v1();
-        for (t, &y) in s.iter().enumerate() {
-            let z = pv.z[t * v1..(t + 1) * v1].to_vec();
-            let lp = match (&m.story, &terms) {
-                (Some(mem), Some(tm)) => mem.log_probs(z, tm, &st)[y],
-                _ => z[y] - logsumexp(&z),
-            };
-            st.push(y)?;
-            out.push(lp);
-        }
-    }
-    Ok(out)
 }

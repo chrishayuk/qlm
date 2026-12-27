@@ -55,8 +55,13 @@ fn memory_checks_its_sources_against_current_sentence_origins() {
                 }
             };
             let before = bits(warm.next_log_probs());
-            let after = bits(cold.next_log_probs());
-            assert_eq!(before != after, stale && sentences == 1);
+            assert_eq!(
+                before,
+                bits(cold.next_log_probs()),
+                "no reader of the memory predicts"
+            );
+            let differs = warm.memory_state() != cold.memory_state();
+            assert_eq!(differs, stale && sentences == 1);
             edit(Statistical, Observed);
             assert_eq!(
                 graph

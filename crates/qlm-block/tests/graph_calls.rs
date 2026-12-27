@@ -66,11 +66,10 @@ fn issue_config(base: &Checkpoint, cfg: Value) -> Checkpoint {
     ck
 }
 fn prepare(ck: &Checkpoint, n: usize) -> (Session, TextLayer) {
-    let mut parts = Sections::from_checkpoint(ck).unwrap();
+    let parts = Sections::from_checkpoint(ck).unwrap();
     assert!(Model::from_checkpoint(ck).is_err());
     let text = TextLayer::for_sections(ck.vocab.clone(), &parts).unwrap();
-    let model =
-        Model::from_checkpoint_base_only_with(ck, std::mem::take(&mut parts.model)).unwrap();
+    let model = Model::from_checkpoint_base_only(ck).unwrap();
     let graph = Composition::from_sections(parts.clone(), &ck.vocab)
         .unwrap()
         .of_checkpoint(&ck.id);

@@ -20,8 +20,7 @@ fn bad<T>(s: String) -> Result<T> {
 }
 
 /// The features (`config.requires`) this engine implements; a checkpoint requiring any other is
-/// refused ([`qlm_format::Checkpoint::check_requires`]). The model sections
-/// ([`crate::sections::MODEL_FEATURES`]) are applied by the model. The composition section
+/// refused ([`qlm_format::Checkpoint::check_requires`]). The composition section
 /// features ([`crate::sections::FEATURES`]) are run only by a composed session
 /// ([`crate::Sections::from_checkpoint`], [`crate::compose::Composition::from_sections`]):
 /// [`Model::from_checkpoint`] refuses a checkpoint that requires them (it would otherwise run
@@ -32,8 +31,6 @@ pub const SUPPORTED: &[&str] = &[
     crate::occurrence::FEATURE,
     crate::clause_read::FEATURE,
     crate::selected_read::FEATURE,
-    crate::story::FEATURE,
-    crate::story::OPENING_FEATURE,
     VALUES_FEATURE,
     "exact-memory/1",
     "mixture/1",
@@ -49,7 +46,6 @@ pub const SUPPORTED: &[&str] = &[
     "graph-calls/1",
     "steps/1",
     "composition/1",
-    "story-params/1",
 ];
 
 /// The start of [`Model::from_checkpoint`]'s refusal of a checkpoint with composition sections.
@@ -114,7 +110,7 @@ impl Model {
         Self::from_checkpoint(&Checkpoint::open(path)?)
     }
 
-    /// The checkpoint's model: the base model with its model sections applied. Refuses a
+    /// The checkpoint's model. Refuses a
     /// checkpoint with composition sections ([`composition_features`]): this model does not run
     /// them, and a checkpoint's parts are refused, not ignored. A composed session loads its
     /// base model with [`Model::from_checkpoint_base_only`].
@@ -133,30 +129,12 @@ impl Model {
         Self::from_checkpoint_base_only(ck)
     }
 
-    /// The base model of a checkpoint (its model sections applied) whether or not it carries
+    /// The base model of a checkpoint whether or not it carries
     /// composition sections, which this does not read: for a caller that runs the composition
     /// itself (a composed session over [`crate::Sections::from_checkpoint`]) or that explicitly
     /// wants the base model alone. Every other requirement is checked as by
     /// [`Model::from_checkpoint`].
     pub fn from_checkpoint_base_only(ck: &Checkpoint) -> Result<Self> {
-        Self::base_only(ck, || crate::sections::ModelSections::from_checkpoint(ck))
-    }
-
-    /// As [`Model::from_checkpoint_base_only`], with the checkpoint's model sections already read
-    /// ([`crate::sections::ModelSections::from_checkpoint`] of the same checkpoint, as
-    /// [`crate::Sections::from_checkpoint`] reads them): a caller that has read the sections moves them in, so
-    /// they are neither read nor held twice. The checks and their order are [`Model::from_checkpoint_base_only`]'s.
-    pub fn from_checkpoint_base_only_with(
-        ck: &Checkpoint,
-        sections: crate::sections::ModelSections,
-    ) -> Result<Self> {
-        Self::base_only(ck, || Ok(sections))
-    }
-
-    fn base_only(
-        ck: &Checkpoint,
-        model_sections: impl FnOnce() -> Result<crate::sections::ModelSections>,
-    ) -> Result<Self> {
         ck.check_requires(SUPPORTED)?;
         super::native_config::check_checkpoint(ck)?;
         let d = cfg_usize(ck, "d")?;
@@ -271,6 +249,14 @@ impl Model {
                 "config.{k}: role blocks are not supported by this engine"
             ));
         }
+        if let Some(k) = ["story", "story_params"]
+            .into_iter()
+            .find(|k| ck.config(k).is_some())
+        {
+            return bad(format!(
+                "config.{k}: story memory is not supported by this engine"
+            ));
+        }
         let w = ck.array("w")?;
         let din = d * arm.blocks();
         if w.shape != vec![din + 1, v + 1] {
@@ -312,7 +298,6 @@ impl Model {
                 v1: v + 1,
                 w: w.data.clone(),
             },
-            story: crate::story::StoryMemory::from_checkpoint(ck, v + 1)?,
             derivation: None,
         };
         let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);
@@ -341,7 +326,6 @@ impl Model {
             }
             (Err(_), false) => model,
         };
-        let model = model_sections()?.apply(model)?;
         if let Some(a) = ck.config("arm").and_then(|x| x.as_str()) {
             if a != model.arm.name() {
                 return bad(format!(

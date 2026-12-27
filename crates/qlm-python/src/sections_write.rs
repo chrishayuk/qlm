@@ -51,24 +51,6 @@ fn only(d: &Bound<'_, PyDict>, what: &str, keys: &[&str]) -> PyResult<()> {
 /// mixture = {"exact": None | {"kind": "log_linear", "k_base", "w", "floor"}
 ///                         | {"kind": "linear", "floor", "bias", "coef": [...], "features": [...]},
 ///            "mask_terms": [{"mask": bool array, "g_unseen", "g_seen", "after_end": id | None}]}
-fn story_params(d: &Bound<'_, PyDict>) -> PyResult<b::StoryParams> {
-    const KEYS: [&str; 5] = [
-        "cache_content",
-        "cache_stop",
-        "trigger",
-        "signed",
-        "in_sentence",
-    ];
-    only(d, "story_params", &KEYS)?;
-    Ok(b::StoryParams {
-        cache_content: item(d, "cache_content")?,
-        cache_stop: item(d, "cache_stop")?,
-        trigger: item(d, "trigger")?,
-        signed: item(d, "signed")?,
-        in_sentence: item(d, "in_sentence")?,
-    })
-}
-
 fn mixture(d: &Bound<'_, PyDict>) -> PyResult<sections::Mixture> {
     only(d, "mixture", &["exact", "mask_terms"])?;
     let exact = match d.get_item("exact")? {
@@ -215,8 +197,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// `spell_max_words` the most spelled words a document may remember (the checkpoint's declared budget).
 /// `composition` lists the stages innermost first; `provenance` maps each section written to
 /// {"writer": str, "sources": [{"path", "sha256"}], ...}. Returns the new checkpoint id.
-/// The model section: `story_params` a dict of the
-/// five story coefficients (replacing the base's). `dependencies` ([{"path", "sha256"}]) is
+/// `dependencies` ([{"path", "sha256"}]) is
 /// recorded as provenance.dependencies, the frozen manifest of the files the checkpoint was
 /// made from (part of its id).
 /// `numeric_read` (with replace=True) replaces config.numeric_read.read, resolving ids against the
@@ -239,7 +220,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, exact_prefix=Vec::new(), mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, story_params=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, exact_prefix=Vec::new(), mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -257,7 +238,6 @@ pub(crate) fn write_sections(
     spell: Option<PyRef<'_, PySpellData>>,
     spell_text: Option<String>,
     spell_max_words: Option<u64>,
-    story_params: Option<&Bound<'_, PyDict>>,
     dependencies: Option<Vec<Bound<'_, PyDict>>>,
     compose: Option<PyRef<'_, PyComposition>>,
     read_policy: Option<&Bound<'_, PyDict>>,
@@ -280,9 +260,6 @@ pub(crate) fn write_sections(
             )),
         };
     let vocab = target.vocab().to_vec();
-    let model = b::ModelSections {
-        story_params: story_params.map(self::story_params).transpose()?,
-    };
     let deps = dependencies
         .unwrap_or_default()
         .iter()
@@ -345,7 +322,6 @@ pub(crate) fn write_sections(
             }
             let text = spell_text.unwrap_or_else(|| "sentences/1".into());
             let mut s = c.inner.to_sections(&vocab, &text).map_err(err)?;
-            s.model = model;
             s.read_policy = read_policy;
             s.read_templates = read_templates;
             s
@@ -362,7 +338,6 @@ pub(crate) fn write_sections(
                 .map(|x| stage(x))
                 .collect::<PyResult<_>>()?,
             exact_prefix,
-            model,
             ..Default::default()
         },
     };

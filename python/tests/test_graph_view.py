@@ -8,7 +8,7 @@ record has no graph-edit key; a refused push leaves the session usable (`broken`
 the slot they name, are recorded and marked on the graph, refusals change nothing, and emptying the memory with the
 text held constant changes the read. Part 4 (default) edits a completed sentence's Token through apply_graph_edit:
 typed refusals change nothing, an accepted edit is recorded and marked, and the story's stores are indexes of the
-Token nodes before and after it (story_diagnostics, whose split adds up to the base logits). Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
+Token nodes before and after it (story_diagnostics). Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
 questions answered in one session give each answering read with its own operands; a value edit with the text held
 constant changes the next distribution and is recorded; refusals are named; reading the accounts changes nothing.
 
@@ -325,9 +325,7 @@ def part4(make=spell_composed, spelled=True):
         except TypeError:
             check(True, "a tuple is not an edit request")
         diag = s.story_diagnostics()
-        split = diag["split"]
         check(diag["indexes"] is None, "the story's stores are indexes of its Token nodes")
-        check(np.array_equal(split["block"], split["base"]), "the story split's block is the base logits")
         s.apply_graph_edit(E.TokenSet(toks[0], word))
         check(s.story_diagnostics()["indexes"] is None, "after a Token edit the stores are rebuilt indexes")
         K = E.GRAPH_EDIT_KEYS

@@ -9,7 +9,6 @@
 
 mod common;
 
-use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, Sizes};
 use qlm_block::token_graph::{KEY, POSITION};
 use qlm_block::*;
@@ -350,8 +349,7 @@ fn greedy_inputs(m: &Model, path: ReadPath, steps: usize, prompt: &[usize]) -> G
 
 #[test]
 fn greedy_generation_is_identical_for_200_steps() {
-    for (name, mut m) in models() {
-        m.story = Some(memory(m.v1(), PARAMS, 9));
+    for (name, m) in models() {
         let prompt = &bench_data::sentence(5, m.v, 1)[..5];
         let a = greedy(&m, ReadPath::Array, 200, prompt);
         let g = greedy(&m, graph_path(205), 200, prompt);
@@ -361,8 +359,7 @@ fn greedy_generation_is_identical_for_200_steps() {
 
 #[test]
 fn story_sessions_are_equal_on_both_paths_across_sentences() {
-    for (name, mut m) in models() {
-        m.story = Some(memory(m.v1(), PARAMS, 9));
+    for (name, m) in models() {
         let story: Vec<usize> = sentences(m.v).concat();
         let limits = StoryLimits {
             max_tokens: story.len(),

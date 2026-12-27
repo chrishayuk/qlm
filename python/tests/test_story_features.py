@@ -95,25 +95,18 @@ def features(name, eng, plain, without, d, stories, full):
 
 
 def admission(name, eng, enc, n):
-    """One session under an admission policy against the two sessions it replaces."""
+    """One session under an admission policy: its predictions are the session's without one, and it keeps every token's
+    origin."""
     rules = {"memory": {"observed": "all"}}
     one, free = eng.story_session(n, admission=rules), eng.story_session(n)
-    done, ok, differs = [], True, False
+    ok = True
     for sent, origin in [(enc[0], "observed"), (enc[1], "statistical"), (enc[2], "statistical"), (enc[0], "statistical")]:
-        read, mem = eng.story_session(n), eng.story_session(n)
-        given = [s for s, o in done if o == "observed"]
-        for s, keep in ((read, given + [s for s, o in done if o == "statistical"][-1:]), (mem, given)):
-            for t in sum(keep, []):
-                s.push_unscored(t)
         for t in sent:
-            lp = one.next_log_probs()
-            ok &= np.array_equal(lp, mem.log_probs_from(read.base_logits()))
-            differs |= not np.array_equal(lp, free.next_log_probs())
+            ok &= np.array_equal(one.next_log_probs(), free.next_log_probs())
+            ok &= np.array_equal(one.base_logits(), free.base_logits())
             one.push(t, origin)
-            for s in (read, mem, free):
-                s.push_unscored(t)
-        done.append((sent, origin))
-    check(ok and differs, f"{name}: an admission policy equals the two sessions it replaces")
+            free.push_unscored(t)
+    check(ok, f"{name}: under an admission policy the predictions are the session's without one")
     seen = {p for a in one.inspect()["addressing"].values() for p in a["provenance"]}
     check(seen == {"observed", "statistical"}, f"{name}: candidates carry their origin")
     raises(lambda: one.push(0), f"{name}: a policy needs every token's origin")

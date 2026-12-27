@@ -15,9 +15,8 @@
 //!                       explain.rs: Explanation (one prediction, stage by stage)
 //!
 //!  story level (above the sentence block; the block itself is sentence-level):
-//!                       story/: StoryState (counts over the story's sentences), StoryMemory
-//!                               (fixed tables, fitted coefficients) -> corrections,
-//!                               StorySession (a story token by token), score_story
+//!                       story/: StoryState (counts over the story's sentences),
+//!                               StorySession (a story token by token, sentence by sentence)
 //!                       correct.rs: the corrections: additive evidence on the logits, softmax,
 //!                                   class-preserving redistribution, in an explicit order
 //!
@@ -145,15 +144,14 @@ pub use read_parts::{ReadPart, ReadParts, ReadSource};
 pub use readout::Readout;
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use sections::{
-    CompositionStage, Dependency, Mixture, ModelSections, NumericSection, ReadPolicySection,
-    Sections, SlotRead, SlotSection, SpellSection,
+    CompositionStage, Dependency, Mixture, NumericSection, ReadPolicySection, Sections, SlotRead,
+    SlotSection, SpellSection,
 };
 pub use session::{Addressed, InspectedCandidate, Inspection, Session};
 pub use slots::{Fact, ReadTables, SlotConfig, SlotView};
 pub use spell::{CharNgram, Piece, SpellParams, SpellVocab, TextLayer, TextWord};
 pub use story::{
-    score_story, story_features, FeatureRow, Opening, StoryAdmission, StoryLimits, StoryMemory,
-    StoryParams, StorySession, StoryState,
+    story_features, FeatureRow, StoryAdmission, StoryLimits, StorySession, StoryState,
 };
 pub use token_graph::{BlockAttention, ReadPath, TokenGraph};
 

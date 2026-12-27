@@ -46,17 +46,6 @@ impl PyCheckpointSections {
         .map_err(err)
     }
 
-    /// Names of the model sections present (parts of the base model: story_params), which `qlm.load`'s engine model already applies.
-    #[getter]
-    fn model_sections(&self) -> Vec<&'static str> {
-        let m = &self.s.model;
-        sections::MODEL_FEATURES
-            .iter()
-            .map(|(n, _)| *n)
-            .filter(|_| m.story_params.is_some())
-            .collect()
-    }
-
     /// The frozen dependency manifest (`provenance.dependencies`: [{"path", "sha256"}]), or None.
     #[getter]
     fn dependencies(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
@@ -64,21 +53,6 @@ impl PyCheckpointSections {
             .get("dependencies")
             .map(|v| crate::to_py_json(py, v))
             .transpose()
-    }
-
-    /// The replacing story coefficients (a dict), or None.
-    #[getter]
-    fn story_params<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
-        let Some(p) = self.s.model.story_params else {
-            return Ok(None);
-        };
-        let d = PyDict::new(py);
-        d.set_item("cache_content", p.cache_content)?;
-        d.set_item("cache_stop", p.cache_stop)?;
-        d.set_item("trigger", p.trigger)?;
-        d.set_item("signed", p.signed)?;
-        d.set_item("in_sentence", p.in_sentence)?;
-        Ok(Some(d))
     }
 
     /// The model's capability library (section `capabilities`; every content id verified on load), as a
@@ -111,12 +85,7 @@ impl PyCheckpointSections {
     /// A section's config object, or None.
     fn config(&self, py: Python<'_>, name: &str) -> PyResult<Option<Py<PyAny>>> {
         match self.config.get(name) {
-            Some(v)
-                if sections::FEATURES
-                    .iter()
-                    .chain(sections::MODEL_FEATURES)
-                    .any(|(n, _)| *n == name) =>
-            {
+            Some(v) if sections::FEATURES.iter().any(|(n, _)| *n == name) => {
                 Ok(Some(crate::to_py_json(py, v)?))
             }
             _ => Ok(None),
@@ -355,7 +324,7 @@ fn open(py: Python<'_>, path: &str, sparse: bool, with_text: bool) -> PyResult<O
             let empty = secs.s.is_empty();
             // the composition sections are returned beside the model (`secs`), for the composed
             // session to run; the base model alone does not read them
-            let mut m = b::Model::from_checkpoint_base_only_with(&ck, secs.s.model.clone())?;
+            let mut m = b::Model::from_checkpoint_base_only(&ck)?;
             if sparse {
                 m = m.with_sparse_embeddings();
             }

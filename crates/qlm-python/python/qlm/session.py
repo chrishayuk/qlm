@@ -162,9 +162,7 @@ class Session:
 
     def story_diagnostics(self):
         """The story's stores at the current position, for diagnosis: {"indexes": None when every store the story keeps
-        beside its Token nodes is their index, else {"store", "error"}; "split": {"block", "terms": [{"kind":
-        "lookup" or "decayed", "contribution"}], "base", "corrected"}} (block plus the contributions, added in order,
-        is base bit for bit; corrected is the story corrections applied to base)."""
+        beside its Token nodes is their index, else {"store", "error"}; "replay"; "unclassified"}."""
         return self._s.story_diagnostics()
 
     def record(self):
