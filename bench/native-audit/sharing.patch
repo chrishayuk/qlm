@@ -1,0 +1,36 @@
+--- a/bench/native-learner/main.rs
++++ b/bench/native-learner/main.rs
+@@ -125,6 +125,7 @@
+ }
+ fn bank(paths: &[String], task: &Task) -> R<Vec<Entry>> {
+     let mut entries = vec![];
++    let mut admitted = Library::new();
+     for path in paths {
+         let ck = Checkpoint::open(path)?;
+         let sections = Sections::from_checkpoint(&ck)?;
+@@ -153,7 +154,16 @@
+             || !op.graph.operations.is_empty()
+         {
+             return Err("incompatible frame".into());
++        }
++        // Reach this point once per validated use. Only identical, flat, native
++        // operation IDs share a search block. Record every source in provenance.
++        let before = admitted.len();
++        if admitted.insert(op).map_err(|e| format!("{e:?}"))? != id {
++            return Err("unstable imported capability id".into());
+         }
++        if admitted.len() == before {
++            continue;
++        }
+         entries.push(Entry {
+             graph: op.graph.clone(),
+             frame,
+@@ -316,7 +326,7 @@
+         .iter()
+         .map(|p| Checkpoint::open(p).map(|c| c.id))
+         .collect::<Result<Vec<_>, _>>()?;
+-    let rec = json!({"writer":"experimental/native-fit/0.1","sources":[{"path":"experience.json","sha256":sha256_hex(&raw)}],"base":base.id,"rehearsal":teacher_id,"projection":instrument,"imports":origins,"limits":[tokens,steps,nodes,exp,work],"examples":examples.len(),"expansions":meter.expansions,"work":meter.work.used,"blocks":space.blocks.len(),"queries":format!("{:?}",a.queries)});
++    let rec = json!({"writer":"experimental/native-fit/0.1.1","sources":[{"path":"experience.json","sha256":sha256_hex(&raw)}],"base":base.id,"rehearsal":teacher_id,"projection":instrument,"imports":origins,"limits":[tokens,steps,nodes,exp,work],"examples":examples.len(),"expansions":meter.expansions,"work":meter.work.used,"blocks":space.blocks.len(),"queries":format!("{:?}",a.queries)});
+     let Some(graph) = a.program else {
+         println!("{}", json!({"fit":rec,"us":us,"checkpoint":null}));
+         return Ok(());
