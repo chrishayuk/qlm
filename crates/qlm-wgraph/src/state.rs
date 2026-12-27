@@ -146,7 +146,7 @@ impl knotrail::linked::Link for Edge {
         self.dst = target;
     }
 }
-impl knotrail::outgoing::Related for Edge {
+impl knotrail::linked::Related for Edge {
     type Kind = TypeId;
     fn kind(&self) -> TypeId {
         #[cfg(test)]
@@ -637,8 +637,8 @@ impl Graph {
         self.row(n).as_slice()
     }
 
-    fn row(&self, n: NodeId) -> &knotrail::outgoing::Outgoing<Edge> {
-        static EMPTY: knotrail::outgoing::Outgoing<Edge> = knotrail::outgoing::Outgoing::EMPTY;
+    fn row(&self, n: NodeId) -> &knotrail::linked::Outgoing<Edge> {
+        static EMPTY: knotrail::linked::Outgoing<Edge> = knotrail::linked::Outgoing::EMPTY;
         self.state.links.outgoing(n).unwrap_or(&EMPTY)
     }
 
