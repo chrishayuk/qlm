@@ -119,6 +119,30 @@ fn a_declared_feature_of_another_read_follows_the_clauses_this_read_wrote() {
     declared.paths[0].evidence.feature = holding(Step::out(MEMBER));
     assert!(held(&outward, &d).iter().all(|&(_, v)| v == 0.0));
 
+    // a sum through the same read: over the clauses that hold a use of the candidate, how many Tokens each holds
+    let mut summed = r.clone();
+    let clauses_of =
+        crate::declared::Path::new(Origin::Subject, vec![Step::back(FORM), Step::back(MEMBER)]);
+    let held_by = crate::declared::Path::new(Origin::Subject, vec![Step::out(MEMBER)]);
+    let size = Feature::new(Quantity::Count(Reach::Path(held_by)), Shape::Identity);
+    let of = Quantity::Sum {
+        over: clauses_of,
+        of: Box::new(size),
+    };
+    let declared = summed.declared.as_mut().unwrap();
+    declared.paths[0].evidence.feature = Feature::new(of, Shape::Identity);
+    summed.check(WIDTH).unwrap();
+    // the first clause now holds two Tokens and the second five
+    let sizes = vec![
+        (ANN, 2.0),
+        (BEN, 5.0),
+        (CUP, 7.0),
+        (HAS, 5.0),
+        (AND, 5.0),
+        (STOP, 5.0),
+    ];
+    assert_eq!(held(&summed, &d), sizes);
+
     // one spelling
     let spelled = serde_json::to_value(&r.declared.as_ref().unwrap().paths[0].evidence).unwrap();
     assert_eq!(
