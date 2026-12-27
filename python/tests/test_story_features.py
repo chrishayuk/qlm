@@ -106,8 +106,13 @@ def origins(name, eng, enc, n):
             one.push(t, origin)
             free.push_unscored(t)
     check(ok, f"{name}: origins change no prediction")
-    seen = {p for a in one.inspect()["addressing"].values() for p in a["provenance"]}
-    check(seen == {"observed", "statistical"}, f"{name}: candidates carry their origin")
+    # within a sentence (the block's reads address its own sentence), each candidate carries its token's origin
+    s, sent = eng.story_session(n), enc[1][:-1]
+    given = ["observed" if j % 2 == 0 else "statistical" for j in range(len(sent))]
+    for t, o in zip(sent, given):
+        s.push(t, o)
+    seen = [(int(i), p) for a in s.inspect()["addressing"].values() for i, p in zip(a["index"], a["provenance"]) if i >= 0]
+    check(seen and all(p == given[i] for i, p in seen), f"{name}: candidates carry their origin")
 
 
 def streams(eng, stories, end):
