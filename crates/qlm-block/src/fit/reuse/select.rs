@@ -1,5 +1,5 @@
-//! Acquiring which evidence the words step reads: forward selection over a pool of candidate types, each set judged
-//! by its loss on stories it was not fitted on.
+//! Acquiring which evidence each step of the read uses: forward selection over a pool of candidate types, each set
+//! judged by the step's loss on stories it was not fitted on.
 //!
 //! The pool is supplied: every named path type and declared feature of the request. What is acquired is which of them
 //! the read keeps. Each round fits the words step once per candidate not yet admitted, with the admitted ones, and
@@ -9,7 +9,7 @@ use super::loss::{weights, Position, Step};
 use crate::fit::native::{self, Limits, Progress};
 use serde::{Deserialize, Serialize};
 
-/// How the words step's evidence is acquired. Every bound is the caller's.
+/// How the read's evidence is acquired. Every bound is the caller's.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Select {
@@ -17,8 +17,10 @@ pub struct Select {
     pub validate: usize,
     /// The least fall in mean held-out words loss, in nats a position, that admits a type.
     pub penalty: f64,
-    /// The most types admitted.
+    /// The most types admitted, for each step selected.
     pub admit: usize,
+    /// Whether the gate's inputs are selected too. The words step's paths always are.
+    pub gate: bool,
     /// The control: each position's values are moved to other candidates (a fixed rotation) in both splits before
     /// the selection, so a type can only lower the held-out loss through how its values are spread, not through
     /// which candidate has them.
@@ -33,17 +35,26 @@ pub struct Round {
     pub fits: usize,
 }
 
-/// The mean words loss of `rows` under `words`, over the positions where the step had to choose.
-pub(super) fn held_out(rows: &[Position], words: &[f64]) -> f64 {
-    let losses: Vec<f64> = rows.iter().filter_map(|p| p.words_loss(words)).collect();
+/// What each selected step admitted, round by round.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Selection {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gate: Option<Vec<Round>>,
+    pub words: Vec<Round>,
+}
+
+/// The mean loss of `step` on `rows` under weights `x`, over the positions where the step had to choose.
+pub(super) fn held_out(rows: &[Position], step: Step, x: &[f64]) -> f64 {
+    let losses: Vec<f64> = rows.iter().filter_map(|p| p.loss(step, x)).collect();
     losses.iter().sum::<f64>() / losses.len().max(1) as f64
 }
 
-/// The types of the pool the words step keeps, and the rounds that chose them. The first round fits none.
+/// The types of the pool `step` keeps, and the rounds that chose them. The first round fits none.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn admit(
     fit: &[Position],
     judge: &[Position],
+    step: Step,
     pool: usize,
     select: Select,
     ridge: f64,
@@ -53,8 +64,8 @@ pub(super) fn admit(
 ) -> Result<(Vec<bool>, Vec<Round>), native::Refusal> {
     let mut used = vec![false; pool];
     let loss = |used: &[bool]| -> Result<f64, native::Refusal> {
-        let words = weights(fit, Step::Words, used, ridge, limits, cancel, report)?;
-        Ok(held_out(judge, &words.parameters))
+        let fitted = weights(fit, step, used, ridge, limits, cancel, report)?;
+        Ok(held_out(judge, step, &fitted.parameters))
     };
     let mut best = loss(&used)?;
     let mut rounds = vec![Round {

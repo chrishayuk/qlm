@@ -6,7 +6,7 @@ mod loss;
 mod select;
 
 pub use loss::{shuffle, weights, Choice, Kind, Position, Step, Weights};
-pub use select::{Round, Select};
+pub use select::{Round, Select, Selection};
 
 use super::base::Split;
 use super::corpus::{self, Documents};
@@ -318,8 +318,8 @@ pub struct Fitted {
     request: Request,
     pub gate: Estimate,
     pub words: Estimate,
-    /// The rounds of the words step's selection, when the request asked for one.
-    pub selection: Option<Vec<Round>>,
+    /// What the selection admitted, when the request asked for one.
+    pub selection: Option<Selection>,
 }
 
 pub fn fit(
@@ -330,58 +330,61 @@ pub fn fit(
     let mut parent = Parent::open(&request)?;
     let docs = parent.stories(&request.stories, 0, request.take, cancel)?;
     let mut rows = parent.observe(&docs, request.limits.values)?;
-    let solve = |step, types: usize| {
-        let (ridge, limits) = (request.ridge, request.limits);
-        let progress = |p| report(step, p);
-        weights(
-            &rows,
-            step,
-            &vec![true; types],
-            ridge,
-            limits,
-            cancel,
-            &progress,
-        )
-        .map_err(Refusal::Fit)
-    };
     let added =
         |of: fn(&Declarations<Scaled<Named>>) -> usize| request.declared.as_ref().map_or(0, of);
-    let gate = solve(Step::Gate, request.gate.len() + added(|d| d.gate.len()))?;
-    let pool = request.paths.len() + added(|d| d.paths.len());
-    let (used, selection) = match request.select {
-        None => (vec![true; pool], None),
-        Some(select) => {
-            let held = parent.stories(&request.stories, request.take, select.validate, cancel)?;
-            let mut judge = parent.observe(&held, request.limits.values)?;
-            if select.rotate {
-                shuffle(&mut rows);
-                shuffle(&mut judge);
+    // each step's types: its named ones, then its declarations, as the read's values are
+    let steps = [
+        (Step::Gate, request.gate.len(), added(|d| d.gate.len())),
+        (Step::Words, request.paths.len(), added(|d| d.paths.len())),
+    ];
+    let (ridge, limits) = (request.ridge, request.limits);
+    // which types each step keeps: all of them, or what the selection admits
+    let mut used = steps.map(|(_, named, declared)| vec![true; named + declared]);
+    let mut selection = None;
+    if let Some(select) = request.select {
+        let held = parent.stories(&request.stories, request.take, select.validate, cancel)?;
+        let mut judge = parent.observe(&held, limits.values)?;
+        if select.rotate {
+            shuffle(&mut rows);
+            shuffle(&mut judge);
+        }
+        let mut chosen = Selection {
+            gate: None,
+            words: Vec::new(),
+        };
+        for (i, (step, named, declared)) in steps.into_iter().enumerate() {
+            if step == Step::Gate && !select.gate {
+                continue;
             }
-            let progress = |p| report(Step::Words, p);
-            let (ridge, limits) = (request.ridge, request.limits);
-            let (used, rounds) = select::admit(
-                &rows, &judge, pool, select, ridge, limits, cancel, &progress,
+            let progress = |p| report(step, p);
+            let pool = named + declared;
+            let (kept, rounds) = select::admit(
+                &rows, &judge, step, pool, select, ridge, limits, cancel, &progress,
             )
             .map_err(Refusal::Fit)?;
-            (used, Some(rounds))
+            if !kept.contains(&true) {
+                return Err(Refusal::Session(format!(
+                    "the selection admitted no evidence for the {} (held-out loss {} with none)",
+                    step.name(),
+                    rounds[0].loss
+                )));
+            }
+            used[i] = kept;
+            match step {
+                Step::Gate => chosen.gate = Some(rounds),
+                Step::Words => chosen.words = rounds,
+            }
         }
+        selection = Some(chosen);
+    }
+    let solve = |i: usize, step: Step| {
+        let progress = |p| report(step, p);
+        weights(&rows, step, &used[i], ridge, limits, cancel, &progress).map_err(Refusal::Fit)
     };
-    let words = {
-        let progress = |p| report(Step::Words, p);
-        weights(
-            &rows,
-            Step::Words,
-            &used,
-            request.ridge,
-            request.limits,
-            cancel,
-            &progress,
-        )
-        .map_err(Refusal::Fit)?
-    };
+    let gate = solve(0, Step::Gate)?;
+    let words = solve(1, Step::Words)?;
     let acts = rows.iter().filter(|p| p.gate.is_some());
     parent.read.fitted_words = acts.map(|p| p.distinct_words).max().unwrap_or(0);
-    // each step's parameters are its named types, then its declarations, as the read's values are
     let (named, declared_gate) = gate.parameters.split_at(request.gate.len());
     fitted(&mut parent.read.gate, named);
     let (named, declared_paths) = words.parameters.split_at(request.paths.len());
@@ -391,16 +394,13 @@ pub fn fit(
         fitted(&mut d.paths, declared_paths);
     }
     // a type the selection did not admit leaves the read
-    if !used.contains(&true) {
-        let first = selection
-            .as_ref()
-            .and_then(|r| r.first())
-            .map_or(f64::NAN, |r| r.loss);
-        return Err(Refusal::Session(format!(
-            "the selection admitted no evidence (held-out words loss {first} with none)"
-        )));
+    let [gate_used, paths_used] = &used;
+    let (named, declared) = gate_used.split_at(request.gate.len());
+    keep(&mut parent.read.gate, named);
+    if let Some(d) = &mut parent.read.declared {
+        keep(&mut d.gate, declared);
     }
-    let (named, declared) = used.split_at(request.paths.len());
+    let (named, declared) = paths_used.split_at(request.paths.len());
     keep(&mut parent.read.paths, named);
     if let Some(d) = &mut parent.read.declared {
         keep(&mut d.paths, declared);
