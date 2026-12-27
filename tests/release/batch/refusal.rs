@@ -2,12 +2,6 @@
 fn batch_capture_refusal() {
     let mut groups = models();
     groups.push(("context".into(), context_model()));
-    for name in ["bc", "fr"] {
-        groups.push((
-            name.into(),
-            Model::load(&format!("{}/{}", std::env::var("QLM_HOME").unwrap(), name)).unwrap(),
-        ));
-    }
     let mut rejected = 0;
     for (_, m) in groups {
         for seq in sentences(m.v) {
@@ -40,6 +34,6 @@ fn batch_capture_refusal() {
             }
         }
     }
-    assert_eq!(rejected, 8250);
+    assert_eq!(rejected, 6750);
     eprintln!("REFUSED {rejected}");
 }

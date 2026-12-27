@@ -171,7 +171,7 @@ tree that combines #388 and #392.
   Preserve independent order keys, revision lineage, demand history and
   [computational identity](execution-history.md) before migrating storage.
 
-## Remaining responsibilities at 0.7.3
+## Remaining responsibilities at 0.7.7
 
 The [0.6.0 qualification](knotrail.md#qualification-at-060) retains L23.
 For **W16**, [closure and renumbering](knotrail.md#region-closure) are transferred.
@@ -200,7 +200,7 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
 | W01 | Mutation | Extend | Typed node and edge storage, direct writes and local revision · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Atomic budgeted edits with stable handles, exact attributes and tracked write revisions |
-| W03 | Index | Extend | Token sequence population and successor slots · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Keep token positions distinct from allocation and preserve sentence counters |
+| W03 | Index | Extend | Token sequence population. What follows a token is read from the next token · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Keep token positions distinct from allocation and preserve sentence counters |
 | W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/occurrence.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
 | W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |
 | W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |

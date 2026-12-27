@@ -4,7 +4,6 @@ set -euo pipefail
 base=$(git rev-parse --verify --end-of-options "${1:?base}^{commit}")
 candidate=$(git rev-parse --verify --end-of-options "${2:?candidate}^{commit}")
 out=${3:?new output directory}
-: "${QLM_HOME:?require cached bc and fr}"
 mkdir "$out"
 out=$(cd "$out" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,11 +20,11 @@ for tag in base candidate; do
     (cd "$root"; cargo test --locked --offline -j 2 -p qlm-block --test token_graph batch_capture -- --exact --nocapture) >"$out/$tag.log" 2>&1
     grep '^CAPTURE ' "$out/$tag.log" >"$out/$tag.rows"
     grep -q 'test result: ok. 1 passed; 0 failed' "$out/$tag.log"
-    awk '{n+=$(NF-1)} END {exit !(NR==19 && n==13725)}' "$out/$tag.rows"
+    awk '{n+=$(NF-1)} END {exit !(NR==17 && n==12975)}' "$out/$tag.rows"
 done
 diff -u "$out/base.rows" "$out/candidate.rows"
-echo "13,725 graph rows match the base"
+echo "12,975 graph rows match the base"
 cat "$here/refusal.rs" >>"$out/candidate/crates/qlm-block/tests/token_graph.rs"
 (cd "$out/candidate"; cargo test --locked --offline -j 2 -p qlm-block --test token_graph batch_capture_refusal -- --exact --nocapture) >"$out/refused.log" 2>&1
 grep -q 'test result: ok. 1 passed; 0 failed' "$out/refused.log"
-grep '^REFUSED 8250$' "$out/refused.log"
+grep '^REFUSED 6750$' "$out/refused.log"

@@ -185,3 +185,55 @@ fn nonfinite_token_writes_are_atomic() {
         assert_eq!(g.features(tok, "x"), before);
     }
 }
+
+/// W03: what follows a token is read from the next token, so an edit of its word is seen by a value read and by the
+/// prediction. A typed node between the two is not what follows.
+#[test]
+fn what_follows_a_token_is_the_next_tokens_word_after_an_edit() {
+    let built = |words: [i64; 3]| {
+        let mut lift = LiftTable::default();
+        lift.map.insert((1, 1), 3.0);
+        let ops = [Op::new("w", "w", ValueKind::Successor)];
+        let mut g = Graph::new(&ops, vec![lift], vec![0; 10], 9, true, Predict::Final);
+        g.set_state_budgets(budgets(8, 4, 0));
+        g.add(words[0]);
+        g.add_node(NodeKind::Entity, prov()).unwrap();
+        g.add(words[1]);
+        g.add(words[2]);
+        g
+    };
+    let mut g = built([1, 2, 1]);
+    let [first, second, last] = *g.token_nodes() else {
+        panic!()
+    };
+    assert_eq!(second, first + 2);
+    assert_eq!(g.successor(first), Some(2));
+    assert_eq!((g.successor(first + 1), g.successor(last)), (None, None));
+    let before = g.clone().dist(&[0.1; 10]);
+    // the word is now mostly 5: a feature write keeps the heavier one first
+    let w = g.types.get("w").unwrap();
+    g.write(second, w, &[(5, 9.0)].into_iter().collect())
+        .unwrap();
+    assert_eq!(g.token(second), Some(5));
+    assert_eq!(g.successor(first), Some(5));
+    let after = g.dist(&[0.1; 10]);
+    let p = |d: &qlm_wgraph::Dist, y| d.prob(y, &[0.1; 10]);
+    assert!(p(&before, 2) > p(&before, 5));
+    assert_eq!((p(&after, 5), p(&after, 2)), (p(&before, 2), p(&before, 5)));
+    // the same graph as one that was written with the word from the start
+    assert_eq!(built([1, 5, 1]).dist(&[0.1; 10]).explicit, after.explicit);
+    // a write can leave the next token without a word: it is still addressed, and there is nothing to read
+    let mut emptied = built([1, 2, 1]);
+    (emptied.write(second, w, &[(2, -1.0)].into_iter().collect())).unwrap();
+    assert_eq!(
+        (emptied.token(second), emptied.successor(first)),
+        (None, None)
+    );
+    let nothing = emptied.dist(&[0.1; 10]);
+    assert!(
+        nothing.explicit.is_empty() && nothing.rest == 1.0,
+        "{nothing:?}"
+    );
+    assert_eq!(emptied.run()[0].0, first);
+    assert!(emptied.features(last, "p1").is_empty());
+}

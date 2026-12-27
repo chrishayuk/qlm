@@ -101,7 +101,8 @@ impl BindingRequest {
         (3 + self.checks.len()
             + self.effects.len()
             + self.withdrawals.len()
-            + self.self_bindings.len()) as u64
+            + self.self_bindings.len()
+            + usize::from(self.alternative.is_some())) as u64
     }
 }
 #[cfg(test)]
@@ -182,4 +183,133 @@ pub(super) fn preserves_chain(writes: &[GraphWrite], chain: &[NodeId], mention: 
         } => *n != mention && !chain.contains(n) && relation.starts_with(super::super::SLOT_PREFIX),
         _ => false,
     })
+}
+
+/// The document edge allowance bounds one edit's fan-out. The ordinary
+/// version, node and edge limits apply to the resulting writes as well.
+pub(super) fn affected(
+    g: &Graph,
+    mention: NodeId,
+    destination: Option<NodeId>,
+    limits: crate::compose::StepLimits,
+    costs: &mut crate::compose::StepCosts,
+    cancel: &dyn Fn() -> bool,
+    admitted: &mut u64,
+) -> Result<Wake, Error> {
+    let mut wake = Wake::default();
+    let limit = g.scope_budgets().map_err(Error::Sequence)?.max_edges;
+    let roles = [HOLDER, TARGET].map(|name| g.types.get(name));
+    if roles == [None, None] {
+        return Ok(wake);
+    }
+    let budget = || Error::Sequence(StateError::Budget("binding readiness"));
+    let mut charged = *costs;
+    // On refusal the step costs stay untouched. Report the successful
+    // reservations up to the refusal separately to the caller.
+    let before = costs.nodes_read_bound;
+    let mut reserve = |costs: &mut crate::compose::StepCosts, nodes_read, held| {
+        if !costs.reserve_within(limits, crate::cycle::Physical { nodes_read, held }) {
+            return Err(budget());
+        }
+        *admitted = costs.nodes_read_bound - before;
+        Ok(())
+    };
+    let mut requests = Vec::new();
+    // A single scan for both roles. Charge even a miss. Only the
+    // matching incidence list enters scratch or the logical fan-out.
+    let mut links = g.incoming_visits(mention, roles);
+    for _ in 0..links.len() {
+        if cancel() {
+            return Err(Error::Cancelled);
+        }
+        reserve(&mut charged, 1, requests.len() as u64)?;
+        let source = links.next().expect("exact incoming length");
+        let keep = source.is_some();
+        let held = requests.len() + usize::from(keep);
+        if held > limit {
+            return Err(Error::Sequence(StateError::Budget("binding wake")));
+        }
+        reserve(&mut charged, 0, held as u64)?;
+        if let Some(source) = source {
+            requests.push(source);
+        }
+    }
+    let count = requests.len() as u64;
+    requests.sort_unstable();
+    requests.dedup();
+    // All queries here borrow one immutable graph. Share the status of
+    // a version, never its requests. Discard the memo before the edit.
+    let mut checked =
+        std::collections::BTreeMap::<NodeId, (NodeId, Option<versions::NotCurrentCause>)>::new();
+    let mut fields = 0;
+    let mut live = 0;
+    for i in 0..requests.len() {
+        let n = requests[i];
+
+        let (b, previous) = inspect(
+            g,
+            n,
+            |v| checked.get(&v).map(|x| x.0),
+            |_, _| {},
+            |keep| {
+                if !keep && cancel() {
+                    return Err(Error::Cancelled);
+                }
+                fields += u64::from(keep);
+                reserve(
+                    &mut charged,
+                    u64::from(!keep),
+                    count + fields + 3 * checked.len() as u64,
+                )
+            },
+        )?
+        .ok_or(Error::Incomplete)?;
+        if let Some(v) = b.effect {
+            let saved = checked.len() as u64;
+            let obsolete = if let Some(&(_, status)) = checked.get(&v) {
+                status
+            } else {
+                let status = inactive(g, &b, |scratch| {
+                    if cancel() {
+                        return Err(Error::Cancelled);
+                    }
+                    reserve(&mut charged, 1, count + fields + 3 * saved + scratch)
+                })?;
+                reserve(&mut charged, 0, count + fields + 3 * (saved + 1))?;
+                checked.insert(v, (previous.ok_or(Error::Incomplete)?, status));
+                status
+            };
+            // A newer version ends the assertion at this holder. A
+            // correction of the original holder can still establish
+            // the same observation elsewhere, at its original tick.
+            // A retired version cannot: settlement refuses that edit.
+            let redirect = matches!(
+                obsolete,
+                Some(versions::NotCurrentCause::Superseded | versions::NotCurrentCause::Retired)
+            ) && b.holder == mention
+                && destination.is_some()
+                && destination != previous;
+            // Only written events have a version walk to share. The
+            // event fields were charged while decoding. Add the event
+            // ID, class, tick, previous holder and reuse flag.
+            let waits = b.alternative.is_some() || b.is_withdrawn();
+            if destination.is_some() {
+                fields += 5;
+                reserve(&mut charged, 0, count + fields + 3 * checked.len() as u64)?;
+                wake.remember(b, previous.ok_or(Error::Incomplete)?);
+            }
+            // One that yielded or was withdrawn can bind again.
+            if obsolete.is_some() && !redirect && !waits {
+                continue;
+            }
+        }
+        requests[live] = n;
+        live += 1;
+    }
+    requests.truncate(live);
+    // Release space for ended requests. The reservation above already
+    // allows the original vector plus one id per request field.
+    *costs = charged;
+    wake.ids = requests.into_boxed_slice().into_vec();
+    Ok(wake)
 }

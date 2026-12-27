@@ -1,7 +1,8 @@
 """The working graph from Python (R-PY-1/2/3/4): a read-only copy of a session's graph, its mentions, the per-read
 accounts, and typed interventions between pushes with the engine's refusals (names from qlm.observe: GRAPH_EDITS_KEY, GRAPH_EDIT_KEYS), each named in the record.
 
-Part 1 needs only the published checkpoint bc (downloaded and verified into $QLM_HOME): a session without a numeric
+Parts 1, 4 and 6 run twice: on a small native model the test writes (test_native_write.composed), which needs no checkpoint, and
+on the historical checkpoint bc (downloaded and verified into $QLM_HOME); part 3 runs on bc only. Part 1: a session without a numeric
 read has no mentions and no reads, its graph copy is readable, every intervention is refused by name, and an unedited
 record has no graph-edit key; a refused push leaves the session usable (`broken` is False). Part 3 (slots, also default) puts bc under a slot read: set, move and clear change
 the slot they name, are recorded and marked on the graph, refusals change nothing, and emptying the memory with the
@@ -22,6 +23,10 @@ import qlm
 from qlm import observe as E
 from qlm import transitional as T
 from qlm.session import Session
+from test_native_write import composed
+
+# every word the general parts push
+WORDS = ["the", "dog", "ran", "to", "park", "cat", "and"]
 
 FAILS = []
 
@@ -59,10 +64,16 @@ def spell_composed(tmp):
     return out
 
 
-def part1():
+def native_composed(tmp):
+    """A small native model the test writes, with an exact memory composed onto it (test_native_write.composed): a composed
+    session without a numeric read, and no checkpoint to download."""
+    return composed(tmp, WORDS)
+
+
+def part1(make=spell_composed):
     tmp = tempfile.mkdtemp()
     try:
-        s = qlm.load(spell_composed(tmp)).session()
+        s = qlm.load(make(tmp)).session()
         s.push_text("the dog ran to the")
         part1_checks(s)
         # an intervention is not a token origin: a push with it is refused and changes nothing (N9)
@@ -273,12 +284,12 @@ def part2(ck):
           "reading the accounts changes nothing")
 
 
-def part4():
-    """Token edits through apply_graph_edit (bc with an open vocabulary): typed refusals change nothing; an accepted
-    edit of a completed sentence's Token is recorded and marked."""
+def part4(make=spell_composed, spelled=True):
+    """Token edits through apply_graph_edit: typed refusals change nothing; an accepted edit of a completed
+    sentence's Token is recorded and marked. SPELLED: the model has an open vocabulary, whose stand-in is refused."""
     tmp = tempfile.mkdtemp()
     try:
-        m = qlm.load(spell_composed(tmp))
+        m = qlm.load(make(tmp))
         s = m.session()
         s.push_text("the dog ran to the park")
         end = m.engine.v
@@ -303,8 +314,9 @@ def part4():
         typed(E.TokenSet(toks[0], end), E.EndTokenEdit, "END as the new word")
         typed(E.TokenSet(toks[0], end + 5), E.TokenOutsideVocabulary, "a token outside the vocabulary",
               token=end + 5)
-        unk = m.index["<unk>"]
-        typed(E.TokenSet(toks[0], unk), E.SpelledWordEdit, "the spelled-word stand-in", token=unk)
+        if spelled:
+            unk = m.index["<unk>"]
+            typed(E.TokenSet(toks[0], unk), E.SpelledWordEdit, "the spelled-word stand-in", token=unk)
         typed(E.TokenSet(10 ** 9, word), E.NotATokenNode, "a node that is not a Token",
               node=E.StampedNode(10 ** 9, 0))
         try:
@@ -452,13 +464,13 @@ def part5_mentions(m):
         check(e.node == before[0], "a mention id of epoch 0 is stale (StaleNodeId, .node its StampedNode)")
 
 
-def part6():
+def part6(make=spell_composed):
     """The control edit (ControlEdge, an edge of a relation no read addresses): every later log-probability is
     bit-identical to an unedited twin's, the edge is recorded, and a non-Token end is refused, typed, with nothing
     changed."""
     tmp = tempfile.mkdtemp()
     try:
-        m = qlm.load(spell_composed(tmp))
+        m = qlm.load(make(tmp))
         s, twin = m.session(), m.session()
         end = m.engine.v
         for t in (s, twin):
@@ -493,6 +505,13 @@ def part6():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# on a small native model the test writes: the general behaviour, with no checkpoint
+print("native model")
+part1(native_composed)
+part4(native_composed, spelled=False)
+part6(native_composed)
+# on the historical bc checkpoint with an open vocabulary: these leave with it (part 3's slot edits too)
+print("bc")
 part1()
 part3()
 part4()

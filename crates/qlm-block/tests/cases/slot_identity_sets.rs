@@ -12,9 +12,13 @@ use qlm_wgraph::NodeKind;
 type Session = ComposedSession<Arc<Model>>;
 
 fn pushed(c: &Composition, m: &Arc<Model>, words: &[u32]) -> Session {
+    pushed_within(c, m, words, 200)
+}
+
+fn pushed_within(c: &Composition, m: &Arc<Model>, words: &[u32], bound: usize) -> Session {
     let scorer = (!c.config().top.is_empty()).then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
     let mut s = c
-        .session_with(m.clone(), Policy::Threshold, 200, scorer)
+        .session_with(m.clone(), Policy::Threshold, bound, scorer)
         .unwrap();
     for &w in words {
         s.push(w).unwrap();
@@ -2030,6 +2034,11 @@ fn full_slot() -> (Session, Vec<usize>, [usize; 2]) {
 
 /// As [`full_slot`], under a budget of `max` versions.
 fn three_versions(max: u32) -> (Session, Vec<usize>, [usize; 2]) {
+    three_versions_within(max, 200)
+}
+
+/// As [`three_versions`], in a session of at most `bound` tokens.
+fn three_versions_within(max: u32, bound: usize) -> (Session, Vec<usize>, [usize; 2]) {
     use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
     let m = model();
     let mut cfg = config(&m);
@@ -2041,7 +2050,7 @@ fn three_versions(max: u32) -> (Session, Vec<usize>, [usize; 2]) {
     let end = m.end() as u32;
     let mut words = vec![20, 7, 13, 17, end];
     words.extend([20, 7, 9, end].repeat(3));
-    let mut s = pushed(&c, &m, &words);
+    let mut s = pushed_within(&c, &m, &words, bound);
     let (mentions, to) = {
         let g = s.document().graph();
         let of = |w| {
@@ -2385,13 +2394,37 @@ fn a_sentence_never_binds_an_entity_to_itself() {
     assert!(r.effect.is_some());
     assert!(slots(&s, other).contains(&Some((own, r.tick))));
     assert_eq!(s.replay_difference().unwrap(), None);
+    // and back, twice: the binding is taken back each time and made again each time
+    for _ in 0..2 {
+        s.apply_graph_edit(MentionRepoint { mention, to: own })
+            .unwrap();
+        // the binding is gone: what other held before it is read again, or reported retired
+        let g = s.document().graph();
+        for (class, was) in before[1].iter().enumerate() {
+            match SlotView::of(&g).binding_at(other, class as u32, u64::MAX) {
+                Err(SlotWriteError::Retired { .. }) => {}
+                Err(SlotWriteError::Undeclared { .. }) => assert_eq!(*was, None),
+                b => assert_eq!(b.unwrap().map(|b| (b.target, b.revision)), *was),
+            }
+        }
+        drop(g);
+        assert_eq!(
+            [own, nine].map(|e| slots(&s, e)),
+            [before[0].clone(), before[2].clone()]
+        );
+        assert_eq!(s.replay_difference().unwrap(), None);
+        s.apply_graph_edit(MentionRepoint { mention, to: other })
+            .unwrap();
+        assert!(slots(&s, other).contains(&Some((own, r.tick))));
+        assert_eq!(s.replay_difference().unwrap(), None);
+    }
 }
 
 /// LI-15: "19 13" said of the Entity of 13. The refused value does not take the valid one down with it.
 #[test]
 fn a_refused_self_binding_keeps_the_value_said_before_it() {
     use qlm_block::slots::SlotView;
-    let (mut s, _, [own, other, _]) = moved_subject();
+    let (mut s, _, [own, ..]) = moved_subject();
     let asked = requests(&s).len();
     for w in [20, 19, 13, model().end() as u32] {
         s.push(w).unwrap();
@@ -2407,14 +2440,107 @@ fn a_refused_self_binding_keeps_the_value_said_before_it() {
     assert_eq!(kept.revision, refused.tick);
     drop(g);
     assert_eq!(s.replay_difference().unwrap(), None);
-    // The limit LI-15 stays open for: both values would now bind at one revision, and neither yet yields, so a
-    // correction of either mention is refused, whole and by name.
-    for mention in [refused.holder, refused.target] {
-        refused_whole(&mut s, (mention, other), |e| {
-            matches!(e, qlm_block::slots::SlotWriteError::Revision)
-        });
+}
+
+/// LI-15, "19 13" said of the Entity of 13: the later value holds wherever it can, the earlier one only where the
+/// later would be of itself. Each correction moves one binding, and undoing it restores what was read before.
+#[test]
+fn the_later_of_two_values_holds_wherever_it_is_not_the_holder() {
+    use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
+    use qlm_block::slots::SlotView;
+    let start = || {
+        let (mut s, subject, to) = moved_subject();
+        let asked = requests(&s).len();
+        for w in [20, 19, 13, model().end() as u32] {
+            s.push(w).unwrap();
+        }
+        let said = requests(&s).split_off(asked);
+        let later = said
+            .iter()
+            .find(|r| r.holder == subject && r.effect.is_none());
+        let later = later.unwrap().clone();
+        let earlier = said.iter().find(|r| Some(r.node) == later.alternative);
+        let earlier = earlier.unwrap().clone();
+        assert_eq!(earlier.alternative, Some(later.node));
+        (s, to, earlier, later)
+    };
+    // the word a holder's slot reads at the sentence's own revision
+    let read = |s: &Session, holder, class, tick| {
+        let g = s.document().graph();
+        let v = SlotView::of(&g).visibility_at(holder, class, u64::MAX);
+        match v.unwrap() {
+            qlm_block::slots::Visibility::Live(b) if b.revision == tick => label(&g, b.target),
+            _ => None,
+        }
+    };
+    let edit = |s: &mut Session, mention, to| {
+        s.apply_graph_edit(MentionRepoint { mention, to }).unwrap();
+        assert_eq!(s.replay_difference().unwrap(), None);
+    };
+    // the subject means someone else, a third, and itself again, twice over
+    let (mut s, [own, other, nine], earlier, later) = start();
+    let (third, nineteen) = {
+        let g = s.document().graph();
+        let first = |w| {
+            g.token_nodes()
+                .iter()
+                .copied()
+                .find(|&t| g.token(t) == Some(w))
+        };
+        let entity = |w| candidates(&g, first(w).unwrap()).unwrap()[0].node;
+        (entity(7), entity(19))
+    };
+    let (class, tick) = (later.class, later.tick);
+    let at = |s: &Session| [own, other, third].map(|h| read(s, h, class, tick));
+    assert_eq!(at(&s), [Some(19), None, None]);
+    for _ in 0..2 {
+        edit(&mut s, later.holder, other);
+        assert_eq!(at(&s), [None, Some(13), None]);
+        edit(&mut s, later.holder, third);
+        assert_eq!(at(&s), [None, None, Some(13)]);
+        edit(&mut s, later.holder, own);
+        assert_eq!(at(&s), [Some(19), None, None]);
     }
-    assert_eq!(s.replay_difference().unwrap(), None);
+    // the later value means someone else, and then the holder again, twice over
+    let (mut s, _, _, _) = start();
+    // each time the later value yields it records why, and only then
+    let refusals = |s: &Session| {
+        let r = requests(s).into_iter().find(|r| r.node == later.node);
+        r.unwrap().self_bindings
+    };
+    let mut seen = refusals(&s).len();
+    for _ in 0..2 {
+        edit(&mut s, later.target, other);
+        assert_eq!(at(&s), [Some(17), None, None]);
+        assert_eq!(
+            refusals(&s).len(),
+            seen,
+            "a value that binds refuses nothing"
+        );
+        edit(&mut s, later.target, own);
+        assert_eq!(at(&s), [Some(19), None, None]);
+        let now = refusals(&s);
+        assert_eq!((now.len(), now.last()), (seen + 1, Some(&own)));
+        seen = now.len();
+    }
+    // both at once: the later value follows the subject, also back to where the earlier one was withdrawn
+    edit(&mut s, later.holder, other);
+    edit(&mut s, later.target, nine);
+    assert_eq!(at(&s), [None, Some(9), None]);
+    edit(&mut s, later.holder, own);
+    assert_eq!(at(&s), [Some(9), None, None]);
+    // the earlier value is corrected while it holds, and is what stands when it is needed
+    let (mut s, _, _, _) = start();
+    edit(&mut s, earlier.target, other);
+    assert_eq!(at(&s), [Some(17), None, None]);
+    edit(&mut s, later.holder, third);
+    edit(&mut s, earlier.target, nineteen);
+    edit(&mut s, later.holder, own);
+    assert_eq!(at(&s), [Some(19), None, None]);
+    // neither can hold: refused whole
+    refused_whole(&mut s, (earlier.target, own), |e| {
+        matches!(e, qlm_block::slots::SlotWriteError::SelfBinding)
+    });
 }
 
 /// LI-15: an edit that would make a stored fact say an Entity has itself is refused, and nothing changes.
@@ -2517,4 +2643,24 @@ fn an_edit_pays_for_the_links_that_choose_a_version_to_retire() {
         s.step_costs().nodes_read_bound - before
     };
     assert!(reads(3) > reads(8));
+    // the least bound that admits the edit at one read per token, and one read less
+    let edit = |bound| {
+        let (s, mentions, to) = three_versions_within(3, bound);
+        let (before, costs) = (s.document().graph().clone(), s.step_costs());
+        let mut allowance = s.allowance();
+        allowance.nodes_per_token = 1;
+        let mut s = s.with_allowance(allowance);
+        let mention = mentions[2];
+        let done = s.apply_graph_edit(MentionRepoint { mention, to: to[0] });
+        if done.is_err() {
+            assert_eq!(s.step_costs(), costs);
+            let same = before.first_difference(&s.document().graph(), &|_| false);
+            assert_eq!(same, None);
+        }
+        done.map(|_| ()).map_err(|e| e.to_string())
+    };
+    let least = (30..200).find(|&b| edit(b).is_ok()).unwrap();
+    assert!(least > 30);
+    let short = edit(least - 1).unwrap_err();
+    assert!(short.to_lowercase().contains("budget"), "{short}");
 }
