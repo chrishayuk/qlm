@@ -37,3 +37,5 @@ cp "$d/search/selection.json" "$d/search/grown.json" "$d/search/library.json" "$
 ```
 
 Every numeric winner is a zero-based index into native Library entries in sorted content ID order, or a content ID in grown.json. Questions use x = index − 16. held.json stores [correct, defined targets, operation refusals]. Null denotes no returned model. Outputs on missing models count as failures. Program graphs remain executable through qlm_program. The row index and question cache are disposable. No scorer or program from this research has been promoted.
+
+Strict same-binary replay uses `python3 bench/objective/compare.py ORIGINAL REPLAY`. A fresh fitter binary can change the producer stamp, checkpoint IDs and derived model IDs. For this reason reproduce.sh calls the separate rebuilt.py comparator for matched fits. It reports strict differences and checks the actual binary hashes, canonical IDs, mapped derivations and remaining content. A build with a different QLM source revision will still fail. Raw files remain unchanged.
