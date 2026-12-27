@@ -13,8 +13,6 @@
 //!                                      Counterfactual, Stage, Mode
 //!                       session.rs: Session (incremental append-token execution)
 //!                       explain.rs: Explanation (one prediction, stage by stage)
-//!                       hmm.rs: Hmm (the HMM of contextual roles: the one forward
-//!                               filter, used by role.rs)
 //!
 //!  story level (above the sentence block; the block itself is sentence-level):
 //!                       story/: StoryState (counts over the story's sentences), StoryMemory
@@ -68,10 +66,7 @@
 //!   rule, matched slots ranked by another relevance, or explicit routes;
 //! - **read:** r = Σ weight · e(node);
 //! - **transform** (F2/F3): the key-value memory on [e_cur; r];
-//! - **role** (optional, any number of blocks in order): g = (u P - mu) * scl, u the current
-//!   word's HMM occurrence role (the forward posterior given the prefix), its static average
-//!   role, or the average roles of the routed nodes, read through the route ([`role::Role`]);
-//! - **decode:** the linear-softmax readout on x = [e_cur; r; f; g_1; ...].
+//! - **decode:** the linear-softmax readout on x = [e_cur; r; f].
 //!
 //! The engine provides computation and counterfactual execution, and the expensive parts of
 //! learning (objectives, gradients, EM, graph-walk optimisers in [`fit`]). It does not decide
@@ -100,7 +95,6 @@ pub mod exact;
 pub mod execution_contracts;
 pub mod explain;
 pub mod fit;
-pub mod hmm;
 pub mod invoke;
 pub mod labelled;
 pub mod lexical;
@@ -115,7 +109,6 @@ pub mod quantity;
 mod read;
 pub mod read_parts;
 pub mod readout;
-pub mod role;
 pub mod route;
 pub mod sample;
 pub mod sections;
@@ -139,7 +132,6 @@ pub use cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
 pub use embed::Embeddings;
 pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};
 pub use explain::{softmax, Candidate, Explanation, NO_DISTRIBUTION};
-pub use hmm::Hmm;
 pub use memory::{Activation, Memory};
 pub use mix::{ExactMix, Gate, GateFeature, MaskTerm};
 pub use model::{Arm, Model};
@@ -151,7 +143,6 @@ pub use quantity::{
 };
 pub use read_parts::{ReadPart, ReadParts, ReadSource};
 pub use readout::Readout;
-pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use sections::{
     CompositionStage, Dependency, Mixture, ModelSections, NumericSection, ReadPolicySection,

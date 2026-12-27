@@ -137,15 +137,6 @@ pub fn main(args: &[String]) {
                 l.m.address.bands
             );
             println!("attention   {}", l.m.attention.to_json());
-            for r in &l.m.roles {
-                println!(
-                    "role        {} ({} HMM states projected to {} columns, scale {:.4e})",
-                    r.kind.name(),
-                    r.states(),
-                    r.dim,
-                    r.scl
-                );
-            }
             if let Some(s) = &l.m.story {
                 let p = s.params;
                 println!(

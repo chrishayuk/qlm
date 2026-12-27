@@ -8,13 +8,8 @@
 //! predictions equal full-prefix execution (checked bit for bit in the contract tests).
 //!
 //! A session predicts within one sentence (END ends it), as the model is sentence-level.
-//! With role blocks the session also carries their filters ([`crate::role::RoleFilter`]), started
-//! at the sentence start and advanced one token per append: the same steps as a full run. The
-//! role columns themselves are formed in the shared per-position code path (an attended block
-//! from the position's route), so they are identical too.
 //!
-//! Every prefix has a bounded token graph. The route, role filters
-//! and inspection use its Token nodes. Tests retain
+//! Every prefix has a bounded token graph. The route and inspection use its Token nodes. Tests retain
 //! the pre-migration array store as an independent parity reference.
 
 mod batch;
@@ -25,7 +20,6 @@ pub use inspect::{Addressed, InspectedCandidate, Inspection};
 
 use crate::model::Model;
 use crate::read_parts::ReadParts;
-use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
 use crate::token_graph::{Appended, ReadPath, Reads, TokenGraph};
 use qlm_wgraph::linalg::logsumexp;
@@ -57,7 +51,6 @@ enum Prefix {
     #[cfg(feature = "reconstruct-fault")]
     Array {
         tokens: Vec<usize>,
-        roles: Vec<RoleFilter>,
     },
 }
 
@@ -71,10 +64,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     pub fn on_path(model: M, policy: Policy, path: ReadPath) -> Result<Self, String> {
         let prefix = match path {
             #[cfg(feature = "reconstruct-fault")]
-            ReadPath::Array => Prefix::Array {
-                tokens: Vec::new(),
-                roles: model.role_filters(),
-            },
+            ReadPath::Array => Prefix::Array { tokens: Vec::new() },
             ReadPath::Graph { max_tokens } => {
                 Prefix::Graph(TokenGraph::new(&model, max_tokens).map_err(|e| format!("{e:?}"))?)
             }
@@ -145,10 +135,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     pub(crate) fn begin_sentence(&mut self) {
         match &mut self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens, roles } => {
-                tokens.clear();
-                *roles = self.model.role_filters();
-            }
+            Prefix::Array { tokens } => tokens.clear(),
             Prefix::Graph(g) => {
                 g.begin_sentence(&self.model)
                     .expect("within the story's limit");
@@ -170,25 +157,6 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     pub fn model(&self) -> &Model {
         &self.model
-    }
-
-    /// The role blocks' inputs u after the appended tokens, one vector per block: what the next
-    /// position's occurrence blocks read (static and attended blocks keep no filter state, so
-    /// theirs are empty).
-    pub fn role_state(&self) -> Vec<Vec<f64>> {
-        self.filters()
-            .iter()
-            .map(|f| f.posterior().to_vec())
-            .collect()
-    }
-
-    /// The role blocks' filters after the appended tokens: on the graph path read from the last Token node.
-    pub(crate) fn filters(&self) -> std::borrow::Cow<'_, [RoleFilter]> {
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { roles, .. } => std::borrow::Cow::Borrowed(roles),
-            Prefix::Graph(tg) => std::borrow::Cow::Owned(tg.role_filters(&self.model)),
-        }
     }
 
     /// The current sentence's words, read from its Token nodes at each call.
@@ -277,10 +245,9 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// Compute the position once.
     pub(crate) fn position(&self, route: &Route, parts: Option<&mut ReadParts>) -> Position {
         let m = &self.model;
-        let filters = self.filters();
         let position = |reads: Reads<'_>| {
             let mut x = Vec::with_capacity(m.width());
-            let (read, activation, output) = m.position_from(reads, route, &filters, &mut x, parts);
+            let (read, activation, output) = m.position_from(reads, route, &mut x, parts);
             Position {
                 x,
                 read,
@@ -322,7 +289,7 @@ impl<M: Deref<Target = Model>> Session<M> {
         if tok > self.model.v {
             return Err(StateError::Malformed("a token out of range"));
         }
-        self.check_token(tok)?;
+        self.check_token()?;
         let (z, route) = self.next_logits();
         let lp = z[tok] - logsumexp(&z);
         self.pending.borrow_mut().take();
@@ -352,47 +319,27 @@ impl<M: Deref<Target = Model>> Session<M> {
         if tok > self.model.v {
             return Err(StateError::Malformed("a token out of range"));
         }
-        self.check_token(tok)?;
+        self.check_token()?;
         self.pending.borrow_mut().take();
         let node = self.take(tok);
         self.history.push(None);
         Ok(node)
     }
 
-    fn check_room(&self) -> Result<(), StateError> {
+    /// Whether a token can be appended: room on the token graph (graph path).
+    pub(crate) fn check_token(&self) -> Result<(), StateError> {
         self.token_graph().map_or(Ok(()), TokenGraph::check_token)
     }
 
-    /// Whether `tok` can be appended: room on the token graph (graph path), and every role filter
-    /// can read it ([`crate::role::Role::reads`]). A token no predicted role state emits would make
-    /// the filter's posterior 0/0, so it is refused (`StateError::Weight`), with nothing changed.
-    pub(crate) fn check_token(&self, tok: usize) -> Result<(), StateError> {
-        self.check_room()?;
-        let read = self.model.roles_read(&self.filters(), tok);
-        if read {
-            Ok(())
-        } else {
-            Err(StateError::Weight)
-        }
-    }
-
-    /// Advance the role filters and append the occurrence.
+    /// Append the occurrence.
     fn take(&mut self, tok: usize) -> Option<Appended> {
         match &mut self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens, roles, .. } => {
-                self.model.advance_roles(roles, tok);
+            Prefix::Array { tokens } => {
                 tokens.push(tok);
                 None
             }
-            // the filters advance from the last node's rows and are written on the new one
-            Prefix::Graph(g) => {
-                let mut fs = g.role_filters(&self.model);
-                self.model.advance_roles(&mut fs, tok);
-                let n = g.append(&self.model, tok).expect("room checked");
-                g.set_role_filters(n.node(), &fs).expect("room checked");
-                Some(n)
-            }
+            Prefix::Graph(g) => Some(g.append(&self.model, tok).expect("room checked")),
         }
     }
 

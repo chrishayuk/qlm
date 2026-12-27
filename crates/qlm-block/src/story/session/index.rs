@@ -30,8 +30,6 @@ pub enum IndexMismatch {
     Terms,
     /// The decayed-mean sums are not the fold over the tokens they were brought up to.
     Decay,
-    /// First occurrence whose role filter disagrees with its directed prefix.
-    RoleFilter { node: qlm_wgraph::basics::NodeId },
 }
 
 impl IndexMismatch {
@@ -42,7 +40,6 @@ impl IndexMismatch {
             IndexMismatch::MemoryNotAStory(_) | IndexMismatch::Memory => STORE_MEMORY,
             IndexMismatch::Terms => STORE_TERMS,
             IndexMismatch::Decay => STORE_DECAY,
-            IndexMismatch::RoleFilter { .. } => STORE_ROLE_FILTER,
         }
     }
 }
@@ -52,7 +49,6 @@ pub const STORE_COUNTS: &str = "story_state";
 pub const STORE_MEMORY: &str = "admitted_memory";
 pub const STORE_TERMS: &str = "sentence_terms";
 pub const STORE_DECAY: &str = "decay";
-pub const STORE_ROLE_FILTER: &str = "role_filter";
 
 impl fmt::Display for IndexMismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -66,9 +62,6 @@ impl fmt::Display for IndexMismatch {
                 f.write_str("the story memory is not its admitted sentences' nodes'")
             }
             IndexMismatch::Terms => f.write_str("the sentence terms are not the story memory's"),
-            IndexMismatch::RoleFilter { node } => {
-                write!(f, "stale role filter at token node {node}")
-            }
             IndexMismatch::Decay => {
                 f.write_str("the decayed-mean sums are not the fold over their tokens")
             }
@@ -101,9 +94,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             let (limits, keep) = (self.state.limits(), self.state.kept());
             let state = StoryState::of_tokens(self.model.end(), limits, keep, toks)
                 .map_err(IndexMismatch::NotAStory)?;
-            if let Some(node) = tg.stale_role_row(&self.model, &g, &order) {
-                return Err(IndexMismatch::RoleFilter { node });
-            }
             let memory = (self.admitted.as_ref())
                 .map(|a| a.rebuilt_memory(&g, state.current()))
                 .transpose()?;

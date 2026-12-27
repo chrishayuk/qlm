@@ -164,7 +164,7 @@ The `qlm` command is a prebuilt binary on the [releases page](https://github.com
   read-outs. This is **not** the typed working graph of
   [`docs/architecture/state.md`](docs/architecture/state.md) (entities, quantities, results, regions, effects),
   which the composed session and the computation reads use.
-- **Statistical learning:** lift counting, and the forward pass of an HMM of contextual roles.
+- **Statistical learning:** lift counting.
 - **The embedding-native block (FBLOCK):** embeddings, bilinear addressing with distance
   bands and optional query-dependent band offsets, a configurable attention (candidates,
   selection, weighting: damped, unit-sum, softmax or uniform), read routes (the fitted
@@ -183,7 +183,7 @@ The `qlm` command is a prebuilt binary on the [releases page](https://github.com
 
 The research behind it lives in [`q-lm`](https://github.com/chrishayuk/q-lm). Its Python
 code is the engine's reference implementation: the working graph is bit-identical to it,
-the HMM matches it to 1e-12, and the embedding-native block matches it to 1e-12 (memory-
+and the embedding-native block matches it to 1e-12 (memory-
 dependent values to the reference's own measured floor) with identical routes and memory
 selections ([`docs/PARITY.md`](docs/PARITY.md)).
 - The reference revisions cited in the parity contract and the traces are published in
@@ -221,7 +221,7 @@ share the formats, observability and interfaces: the **language model** and **co
  ──────────────────────────────────────── import qlm (qlm-python) · qlm CLI ─────────────────────────────────────────────
  language model                                                │ computation
  qlm-block    represent → address → route → read → transform   │ qlm-synth    acquire programs from examples: exact-execution
-              → decode; trace + replay; contextual-role HMM    │              search, counterexample refinement, effect
+              → decode; trace + replay                         │              search, counterexample refinement, effect
               token_graph/: Token nodes; attention as Address  │              acquisition; promotion of cycle templates
               cycle/: bounded cycle over invoke, effect,       │ qlm-program  acquired programs as data: program graphs, their
               dense transforms; effects/: entity state         │              rule form and exact executor, traced calls,
@@ -413,7 +413,7 @@ crates/qlm-wgraph   working graph: basics.rs (ids, values, budgets, py_sum), nod
                     decoder.rs (signed log-linear decoder) (+ synthetic data, benches)
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
 crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
-                    trace, replay, explain, the HMM of contextual roles; story/ and compose/ (sessions
+                    trace, replay, explain; story/ and compose/ (sessions
                     over one working graph per document); token_graph/; cycle/, invoke/, effects/;
                     model_library.rs, capability_address/, sections/ (checkpoint sections); fit/
                     (the fits `qlm fit` and `qlm acquire` run) (+ bench_data, benches)
@@ -432,7 +432,7 @@ crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acqui
 python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace), qlm_run_checkpoint.py,
                     qlm_trace_vocab.py
 traces/             verified golden traces (see traces/README.md)
-python/tests        parity with the Python reference (graph, HMM, block)
+python/tests        parity with the Python reference (graph, block)
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
 
@@ -479,7 +479,7 @@ make bench        # criterion microbenchmarks on synthetic stories (no data need
 python3 -m venv --system-site-packages .venv
 make build        # maturin develop --release into .venv
 make test         # Rust contract tests
-make parity       # graph: bit-identity with q-lm/v4/wgraph.py; HMM: to 1e-12 with v5/hmm.py;
+make parity       # graph: bit-identity with q-lm/v4/wgraph.py;
                   # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
 make watch RUN=d  # watch a run directory from outside
 make bench        # criterion microbenchmarks on synthetic stories
@@ -501,9 +501,6 @@ probs = prog.story_probs(flat_stories)                                # all stor
 g = prog.graph()                                                      # one story, step by step
 g.add(tok); dist, rest = g.dist()
 
-hmm = qlm.Hmm(pi, A, E)                      # contextual roles (numpy arrays)
-post, probs = hmm.forward(token_ids)         # role posteriors (T x K), token probabilities
-
 # the embedding-native block, from a checkpoint written by q-lm/v6/fblock_ckpt.py
 blk = qlm.BlockModel("ckpt/fblock-F3-10k")         # verified: format, hashes, id
 o = blk.run(seq)                                   # routes, states, memory keys, logits, logp
@@ -512,12 +509,9 @@ e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by anoth
 sw = blk.slot_sweep(fit_seqs)                      # every slot x every alternative occupant
 rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the change invalidates
 
-# ask the engine for its state instead of rebuilding it (python/tests/test_native_state.py)
-blk.roles()                                        # role blocks: kind, P, mu, scl, table / HMM
-u = blk.role_inputs(seq)                           # per block: HMM posteriors / table reads (T x K)
-g = blk.role_features(seq)                         # (u P - mu) * scl, the states' role columns
+# ask the engine for its state instead of rebuilding it
 s = blk.session()                                  # incremental: equals run() bit for bit
-lp = s.push(tok); z, route = s.next_logits(); s.role_state(); s.sample(u01)
+lp = s.push(tok); z, route = s.next_logits(); s.sample(u01)
 Z = qlm.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
 qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
 

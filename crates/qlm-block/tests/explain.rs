@@ -140,64 +140,8 @@ fn nearest_to_read_is_ranked_cosine() {
 mod common;
 
 #[test]
-fn explanation_with_role_blocks_matches_the_engine() {
-    use common::roles::with_roles;
-    use qlm_block::RoleKind::{Attended, Occurrence, Static};
-    // FR's layout (occurrence then attended), and one of every kind; dense softmax as FR routes
-    for kinds in [
-        vec![Occurrence, Attended],
-        vec![Static, Occurrence, Attended],
-    ] {
-        for seed in [5u64, 17] {
-            let mut m = with_roles(false, &kinds, seed);
-            m.attention = model(true, seed).attention;
-            let seq = bench_data::sentence(12, m.v, seed + 3);
-            for t in 0..seq.len() {
-                let prefix = &seq[..t];
-                let e = m.explain(prefix).unwrap();
-                // the distribution is the session's, exactly
-                let lp = session_logp(&m, prefix);
-                for (a, b) in lp.iter().zip(e.probs().unwrap()) {
-                    assert!((a.exp() - b).abs() < 1e-14, "{kinds:?} seed {seed} t {t}");
-                }
-                // the role columns are the engine's
-                let g = &m.role_features(&seq, t + 1, &Policy::Threshold)[t];
-                assert_eq!(&e.roles, g);
-                // every part of a logit adds up
-                for cls in 0..m.v1() {
-                    let [a, b, c] = e.contributions(&m, cls);
-                    let r: f64 = e.role_contributions(&m, cls).iter().sum();
-                    assert!((a + b + r + c - e.logits[cls]).abs() < 1e-10);
-                }
-                // without the read: an empty route, so r = 0 and the attended block reads
-                // nothing (u = 0); the other blocks are unchanged
-                let mut at = 0;
-                for (r, kind) in m.roles.iter().zip(&kinds) {
-                    let (with, without) = (
-                        &e.roles[at..at + r.dim],
-                        &e.roles_without_read[at..at + r.dim],
-                    );
-                    if *kind == Attended {
-                        assert_eq!(without, r.project(&vec![0.0; r.states()]));
-                    } else {
-                        assert_eq!(with, without);
-                    }
-                    at += r.dim;
-                }
-                let mut x = e.current.clone();
-                x.extend(vec![0.0; m.d()]);
-                x.extend_from_slice(&e.roles_without_read);
-                assert_eq!(m.readout.logits(&x, 1), e.logits_without_read);
-            }
-        }
-    }
-}
-
-#[test]
 fn an_intervened_route_is_decoded_as_the_engine_decodes() {
-    use common::roles::with_roles;
-    use qlm_block::RoleKind::{Attended, Occurrence};
-    let mut m = with_roles(false, &[Occurrence, Attended], 9);
+    let mut m = common::with_fresh_readout(false, 9);
     m.attention = model(true, 9).attention;
     let seq = bench_data::sentence(12, m.v, 4);
     for t in 2..seq.len() {
@@ -207,9 +151,8 @@ fn an_intervened_route_is_decoded_as_the_engine_decodes() {
         let a = m.explain(prefix).unwrap();
         let b = m.explain_with_route(prefix, &own).unwrap();
         assert_eq!(a.logits, b.logits);
-        assert_eq!(a.roles, b.roles);
-        // weight 1 on one earlier word: the read is that word's value row, the attended block
-        // reads its table row, and the logits are the readout of that state
+        // weight 1 on one earlier word: the read is that word's value row, and the logits are
+        // the readout of that state
         for j in 0..t - 1 {
             let route = vec![Slot {
                 node: j,
@@ -223,14 +166,8 @@ fn an_intervened_route_is_decoded_as_the_engine_decodes() {
                 e.candidates.iter().find(|c| c.node == j).unwrap().weight,
                 1.0
             );
-            // Apply the intervention only at t. Earlier prefixes cannot read its occupant.
-            let mut routes = m.routes(&seq[..=t], &Policy::Threshold);
-            routes[t] = route.clone();
-            let g = &m.role_features(&seq, t + 1, &Policy::Explicit(routes))[t];
-            assert_eq!(&e.roles, g);
             let mut x = e.current.clone();
             x.extend_from_slice(&e.read);
-            x.extend_from_slice(&e.roles);
             assert_eq!(m.readout.logits(&x, 1), e.logits);
             // the ablation does not depend on the route
             assert_eq!(e.logits_without_read, a.logits_without_read);

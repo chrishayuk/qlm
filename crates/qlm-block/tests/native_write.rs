@@ -34,7 +34,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 mod common;
-use common::roles::with_roles;
 
 const CREATED: &str = "2026-12-19T00:00:00Z";
 const ENGINE: &str = "c9c09c733f57f02dce696c392d7676f105fc29096f1d6823d17314a47733fcd1";
@@ -131,7 +130,7 @@ fn predictions(m: &Model) -> Vec<u64> {
 
 #[test]
 fn a_language_only_checkpoint_round_trips_with_no_base() {
-    let m = with_roles(false, &[], 11);
+    let m = common::with_fresh_readout(false, 11);
     let dir = tmp("ok");
     let out = dir.join("n0a");
     let model = parts(&m);
@@ -175,7 +174,7 @@ fn refused_format(r: qlm_format::Result<String>, says: &str) {
 
 #[test]
 fn refusals_come_before_anything_is_written() {
-    let m = with_roles(false, &[], 12);
+    let m = common::with_fresh_readout(false, 12);
     let dir = tmp("refuse");
     let out = dir.join("n0a");
     for k in LEGACY_KEYS {
@@ -236,7 +235,7 @@ fn refusals_come_before_anything_is_written() {
 
 #[test]
 fn the_loader_refuses_a_legacy_key_in_format_3() {
-    let m = with_roles(false, &[], 13);
+    let m = common::with_fresh_readout(false, 13);
     let dir = tmp("load");
     let out = dir.join("n0a");
     write(&parts(&m), policies(), &out).unwrap();
@@ -259,7 +258,7 @@ fn the_loader_refuses_a_legacy_key_in_format_3() {
 /// parsed: neither the base model nor the composition sections can read a policy block that no read consumes.
 #[test]
 fn the_loaders_refuse_a_read_section_in_format_3() {
-    let m = with_roles(false, &[], 14);
+    let m = common::with_fresh_readout(false, 14);
     let dir = tmp("read");
     let out = dir.join("n0a");
     write(&parts(&m), policies(), &out).unwrap();
@@ -370,7 +369,7 @@ fn composed(m: &Model, sections: Sections, vocab: &[String]) -> Vec<u64> {
 
 #[test]
 fn the_exact_memory_composition_round_trips_and_is_read() {
-    let m = with_roles(false, &[], 15);
+    let m = common::with_fresh_readout(false, 15);
     let dir = tmp("exact");
     let out = dir.join("n0b");
     let model = parts(&m);
@@ -401,7 +400,7 @@ fn the_exact_memory_composition_round_trips_and_is_read() {
 
 #[test]
 fn an_admitted_read_with_unadmitted_content_is_refused_before_writing() {
-    let m = with_roles(false, &[], 16);
+    let m = common::with_fresh_readout(false, 16);
     let dir = tmp("exact-refuse");
     let out = dir.join("n0b");
     let mut sections = exact_sections(&m);
@@ -428,7 +427,7 @@ fn an_admitted_read_with_unadmitted_content_is_refused_before_writing() {
 /// No optimiser, private history or second implementation of the readout.
 #[test]
 fn graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries() {
-    let m = with_roles(false, &[], 17);
+    let m = common::with_fresh_readout(false, 17);
     let model = parts(&m);
     let c = Composition::from_sections(exact_sections(&m), &model.vocab).unwrap();
     let docs = [vec![1, 1, m.end(), 1, 2, m.end()], vec![1, 2, m.end()]];
@@ -472,7 +471,7 @@ fn graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries() {
 #[test]
 fn only_an_edit_of_a_named_token_changes_the_exact_memorys_read() {
     use qlm_block::compose::edit_request::GraphEditRequest;
-    let m = with_roles(false, &[], 19);
+    let m = common::with_fresh_readout(false, 19);
     let model = parts(&m);
     let c = Composition::from_sections(exact_sections(&m), &model.vocab).unwrap();
     let end = m.end() as u32;
@@ -532,7 +531,7 @@ fn only_an_edit_of_a_named_token_changes_the_exact_memorys_read() {
 #[test]
 fn acquired_read_composes_with_live_exact_mix_and_reloads() {
     use qlm_block::fit::occurrence::{fit_on, Limits};
-    let m = with_roles(false, &[], 15);
+    let m = common::with_fresh_readout(false, 15);
     let mut model = parts(&m);
     model.vocab[0] = "amber".into();
     model.vocab[1] = "blue".into();
@@ -680,7 +679,7 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
 /// The name comes from the entry point alone, and a copy names its own writer, never its parent's.
 #[test]
 fn a_checkpoint_names_the_entry_point_that_wrote_it() {
-    let m = with_roles(false, &[], 18);
+    let m = common::with_fresh_readout(false, 18);
     let dir = tmp("entry-point");
     let mut model = parts(&m);
     model.provenance[ENTRY_POINT] = json!(EntryPoint::FitCommand.name());

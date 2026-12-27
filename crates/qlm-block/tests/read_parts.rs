@@ -1,6 +1,6 @@
 //! Per-read introspection ([`qlm_block::read_parts`], engine requirement 16):
 //! - every read's contribution equals what ablating it through a session takes away, the method
-//!   it replaces, on legacy and role models;
+//!   it replaces;
 //! - base + contributions is the state the readout decodes;
 //! - the one-pass story features and a session's inspection give the session's own readout
 //!   inputs bit for bit, on both read paths, and the same reads as each other;
@@ -10,7 +10,6 @@
 
 mod common;
 
-use common::roles::with_roles;
 use common::{memory, PARAMS};
 use qlm_block::bench_data;
 use qlm_block::story::StoryError;
@@ -18,11 +17,10 @@ use qlm_block::*;
 
 const LIMITS: StoryLimits = StoryLimits { max_tokens: 400 };
 
-/// Models making one read, without and with role columns.
+/// Models making one read.
 fn models() -> Vec<Model> {
     let small = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    let roles = with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4);
-    vec![small, roles]
+    vec![small, common::with_fresh_readout(false, 4)]
 }
 
 /// A story with an END-only sentence and an unfinished last sentence.

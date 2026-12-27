@@ -3,12 +3,26 @@
 
 pub mod evidence;
 pub mod quantity;
-pub mod roles;
 pub mod story_ck;
 
-use qlm_block::bench_data::lcg;
+use qlm_block::bench_data::{self, lcg};
 use qlm_block::story::SparseRows;
-use qlm_block::{Classes, StoryMemory, StoryParams};
+use qlm_block::{Classes, Model, Readout, StoryMemory, StoryParams};
+
+/// A small synthetic model (`bench_data::model`) with a readout drawn afresh from `seed + 7`.
+pub fn with_fresh_readout(memory: bool, seed: u64) -> Model {
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, memory, seed);
+    let din = m.readout.din;
+    let mut s = seed + 7;
+    m.readout = Readout {
+        din,
+        v1: m.v + 1,
+        w: (0..(din + 1) * (m.v + 1))
+            .map(|_| bench_data::lcg(&mut s))
+            .collect(),
+    };
+    m
+}
 
 /// A random sparse V1 x V1 table: each row holds a few entries, `signed` allows negatives.
 pub fn random_table(v1: usize, seed: u64, signed: bool) -> SparseRows {

@@ -397,43 +397,6 @@ impl PyBlockModel {
         ))
     }
 
-    /// The role blocks, in state order (dicts: kind, dim, states, p, mu, scl, and table or the
-    /// HMM's pi, a, e as the kind has them). Empty for a model without role blocks.
-    fn roles<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        crate::state::roles(py, &self.inner)
-    }
-
-    /// Per role block, its inputs u (K role probabilities, before projection) at every position
-    /// of `seq` (len(seq) x K): the occurrence posterior, the static table row, or the attended
-    /// table read through the position's route under `policy`.
-    #[pyo3(signature = (seq, policy=None))]
-    fn role_inputs<'py>(
-        &self,
-        py: Python<'py>,
-        seq: Vec<usize>,
-        policy: Option<&Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, PyList>> {
-        check_seq(&self.inner, &seq)?;
-        let pol = parse_policy(policy, self.inner.address.q1)?;
-        pol.validate_positions(seq.len()).map_err(err)?;
-        crate::state::role_inputs(py, &self.inner, &seq, &pol)
-    }
-
-    /// The role columns g = (u P - mu) * scl of every block, at every position of `seq`
-    /// (len(seq) x the role width): the states' last columns.
-    #[pyo3(signature = (seq, policy=None))]
-    fn role_features<'py>(
-        &self,
-        py: Python<'py>,
-        seq: Vec<usize>,
-        policy: Option<&Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        check_seq(&self.inner, &seq)?;
-        let pol = parse_policy(policy, self.inner.address.q1)?;
-        pol.validate_positions(seq.len()).map_err(err)?;
-        crate::state::role_features(py, &self.inner, &seq, &pol)
-    }
-
     /// An incremental session over one sentence (`qlm.Session`), under the threshold rule or a
     /// matched policy (explicit routes cover a whole sentence and cannot be used).
     /// The caller supplies `max_tokens` for the sentence's Token nodes.

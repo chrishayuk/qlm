@@ -9,12 +9,11 @@
 //! - [`graph_dense`]: dense node features (`Graph.declare_dense` / `set_dense` / `address_dense` /
 //!   `read_dense` / `set_dense_transformed`, `apply_matrix`);
 //! - [`decoder`]: the working graph line's signed log-linear decoder (`Decoder`);
-//! - [`hmm`]: the HMM of contextual roles (`Hmm`);
 //! - [`metrics`]: metrics and watchable run directories;
 //! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
 //!   counterfactual replay) and `checkpoint_manifest`; [`args`] converts its arguments;
 //! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
-//! - [`state`]: execution state: incremental sessions (`Session`) and role-block state;
+//! - [`state`]: execution state: incremental sessions (`Session`);
 //! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
 //!   section (`story_section`);
 //! - [`features`]: every position's state and separate reads (`BlockModel.story_features`, streamed
@@ -69,7 +68,6 @@ mod graph;
 mod graph_address;
 mod graph_dense;
 mod graph_state;
-mod hmm;
 mod invoke;
 mod metrics;
 mod modes;
@@ -123,7 +121,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph_dense::register(m)?;
     embed_fit::register(m)?;
     relevance_fit::register(m)?;
-    hmm::register(m)?;
     metrics::register(m)?;
     decoder::register(m)?;
     block::register(m)?;

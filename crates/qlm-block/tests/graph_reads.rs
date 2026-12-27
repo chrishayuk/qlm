@@ -3,13 +3,12 @@
 //!   sentence nodes;
 //! - a session's reads take those rows from the graph and equal the array path bit for bit:
 //!   log-probabilities, readout inputs and 200 greedy tokens, on a model with every read (value
-//!   table, role blocks, story memory) and with sparse tables;
+//!   table, story memory) and with sparse tables;
 //! - tokens are never written inside an open region, and a story on a document's graph refuses
 //!   a token the graph has no room for, with nothing changed.
 
 mod common;
 
-use common::roles::with_roles;
 use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg, Sizes};
 use qlm_block::story::StoryError;
@@ -26,9 +25,9 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
     (0..n).map(|_| scale * lcg(&mut s)).collect()
 }
 
-/// A model with every read: role blocks, a value table and story memory.
+/// A model with every read: a value table and story memory.
 fn every_read() -> Model {
-    let mut m = with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4);
+    let mut m = common::with_fresh_readout(false, 4);
     let (rows, d) = (m.embed.rows(), m.d());
     m = m.with_values(Embeddings::dense(d, rand(rows * d, 0.5, 5)));
     m.story = Some(memory(m.v1(), PARAMS, 9));
@@ -82,14 +81,8 @@ fn nodes_carry_the_rows_the_reads_sum() {
         assert_eq!(g.dense(n, value).unwrap(), m.value_table().row(y));
     }
     let w = token_graph::row_width(&m);
-    // an occurrence role block's filter (its prediction and posterior) on each token node, also written by
-    // the session
-    let roles: usize = (m.roles.iter())
-        .filter(|r| r.kind == RoleKind::Occurrence && r.hmm.is_some())
-        .map(|r| 2 * r.states())
-        .sum();
-    assert_eq!(w, m.address.q1 + m.d() + roles);
-    assert_eq!(g.dense_values(), (seq.len() + 1) * (w - roles));
+    assert_eq!(w, m.address.q1 + m.d());
+    assert_eq!(g.dense_values(), (seq.len() + 1) * w);
     // route positions name the sentence's nodes; START is the sentence node
     assert_eq!(tg.node_at(&g, START_NODE), Ok(s));
     assert_eq!(tg.node_at(&g, 2), Ok(g.token_nodes()[2]));

@@ -36,9 +36,7 @@ pub use split::{StorySplit, TermKind, TermSplit, TERM_DECAYED, TERM_LOOKUP};
 
 /// The store names [`IndexMismatch::store`] reports.
 pub mod index_names {
-    pub use super::index::{
-        STORE_COUNTS, STORE_DECAY, STORE_MEMORY, STORE_ROLE_FILTER, STORE_TERMS,
-    };
+    pub use super::index::{STORE_COUNTS, STORE_DECAY, STORE_MEMORY, STORE_TERMS};
 }
 
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
@@ -437,14 +435,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 false => g.check_token(),
             };
             room.map_err(|e| StoryError::Graph(format!("{e:?}")))?;
-        }
-        // END closes the sentence and is not read by the sentence's role filters
-        if tok != self.model.end() {
-            self.sentence.check_token(tok).map_err(|_| {
-                StoryError::Graph(format!(
-                    "token {tok} cannot be read: no role state the filter predicts emits it"
-                ))
-            })?;
         }
         Ok(())
     }

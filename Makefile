@@ -17,9 +17,9 @@ test:             ## Rust unit tests
 # data, only the published checkpoints bc and fr (public release assets, about 49 MB, downloaded and
 # verified into QLM_HOME). Every other test in python/tests is excluded from CI, because it needs data
 # that is not in any public repository or release:
-#   test_parity, test_hmm_parity             q-lm research code and its TinyStories data (data/ts, not in git)
+#   test_parity                              q-lm research code and its TinyStories data (data/ts, not in git)
 #   test_block_parity                        q-lm research code, data/ts and its embeddings (fits a block)
-#   test_native_state, test_story            q-lm research code, data/ts and the research checkpoint
+#   test_story                               q-lm research code, data/ts and the research checkpoint
 #                                            ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR (and runs/explore fits)
 #   test_exact_memory, test_slot_state,      the q-lm-arch research repository (candidate specs, fixtures, data;
 #   test_spell, test_compose,                not public)
@@ -45,11 +45,9 @@ test-py-unit: build  ## the Python package's self-contained tests (layout, typed
 	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py python/tests/test_dense.py
 	$(PY) python/tests/test_api.py
 
-parity: build     ## engine against the Python reference (graph bit-identical; HMM to 1e-12)
+parity: build     ## engine against the Python reference (graph bit-identical)
 	$(PY) python/tests/test_parity.py
-	$(PY) python/tests/test_hmm_parity.py
 	$(PY) python/tests/test_block_parity.py
-	$(PY) python/tests/test_native_state.py
 	$(PY) python/tests/test_story.py
 
 parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and v6/t2r1.py (F1 and F3)

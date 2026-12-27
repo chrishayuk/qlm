@@ -31,7 +31,6 @@
 //!   [`crate::compose::Composition::session`]), beside the stages' entities, quantities and
 //!   results; the document reads its tokens from them ([`crate::compose::Document`]).
 //!
-//! - **Role state.** Incremental reads recover role filters from the preceding token.
 //!
 //! ## Dense kernels and positional indexes
 //!
@@ -81,10 +80,6 @@ pub const KEY: &str = "block.address";
 pub const VALUE: &str = "block.value";
 /// The exact attribute holding a token node's position in its sentence.
 pub const POSITION: &str = "block.position";
-/// The prefix of the dense types of the role blocks' filter states: block `i`'s (an occurrence block, which
-/// keeps a filter) is `block.role{i}`, its prediction and its posterior after the node's token
-/// ([`crate::role::RoleFilter`]), on every token node; at a sentence start the filters are the model's start.
-pub const ROLE: &str = "block.role";
 
 /// Incremental reads address Token nodes under an explicit bound.
 /// The crate's parity tests also build an independent array reference.
@@ -103,8 +98,6 @@ pub enum ReadPath {
 struct RowTypes {
     key: TypeId,
     value: TypeId,
-    /// Per role block: its filter's row type (occurrence blocks), or none.
-    roles: Vec<Option<TypeId>>,
 }
 
 /// The working graph of one session's tokens (see the module).
@@ -138,19 +131,9 @@ impl std::fmt::Debug for TokenGraph {
 }
 
 /// Values a token graph of `m` stores per node (token or sentence): the addressing row (q1),
-/// the value row (d) and the role filters' rows.
+/// and the value row (d).
 pub fn row_width(m: &Model) -> usize {
-    m.address.q1 + m.d() + role_rows(m).iter().flatten().sum::<usize>()
-}
-
-/// Per role block, the width of its filter's row (twice its states, for an occurrence block), or none.
-fn role_rows(m: &Model) -> Vec<Option<usize>> {
-    (m.roles.iter())
-        .map(|r| match (&r.hmm, r.kind) {
-            (Some(h), crate::role::RoleKind::Occurrence) => Some(2 * h.k),
-            _ => None,
-        })
-        .collect()
+    m.address.q1 + m.d()
 }
 
 /// Membership and at most one outgoing successor per Token.
@@ -214,12 +197,6 @@ impl TokenGraph {
             let rows = RowTypes {
                 key: g.declare_dense(KEY, m.address.q1)?,
                 value: g.declare_dense(VALUE, d)?,
-                roles: (role_rows(m).into_iter().enumerate())
-                    .map(|(i, w)| {
-                        w.map(|w| g.declare_dense(&format!("{ROLE}{i}"), w))
-                            .transpose()
-                    })
-                    .collect::<Result<_, _>>()?,
             };
             (
                 rows,
@@ -400,40 +377,6 @@ impl TokenGraph {
             .collect()
     }
 
-    /// The role blocks' filters after the current sentence's tokens: read from the last token's node, or the
-    /// model's start filters at the sentence's start ([`ROLE`]).
-    pub(crate) fn role_filters(&self, m: &Model) -> Vec<crate::role::RoleFilter> {
-        if self.len == 0 || self.rows.roles.iter().all(Option::is_none) {
-            return m.role_filters();
-        }
-        let g = self.graph.borrow();
-        let n = self.query();
-        (m.roles.iter().zip(&self.rows.roles))
-            .map(|(r, t)| match t {
-                Some(t) => crate::role::RoleFilter::from_row(
-                    g.dense(n, *t).expect("a filter row on every token node"),
-                ),
-                None => r.start(),
-            })
-            .collect()
-    }
-
-    /// Writes the role filters `fs` (after token node `n`'s token) on `n`. Refused (nothing written) inside an
-    /// open region or beyond the dense budget; the token's [`TokenGraph::check_token`] covers it.
-    pub(crate) fn set_role_filters(
-        &self,
-        n: NodeId,
-        fs: &[crate::role::RoleFilter],
-    ) -> Result<(), StateError> {
-        let mut g = self.graph.borrow_mut();
-        for (f, t) in fs.iter().zip(&self.rows.roles) {
-            if let Some(t) = t {
-                g.set_dense(n, *t, &f.to_row())?;
-            }
-        }
-        Ok(())
-    }
-
     /// Whether one more token fits, without writing anything.
     pub fn check_token(&self) -> Result<(), StateError> {
         if self.tokens >= self.max_tokens {
@@ -493,7 +436,7 @@ impl TokenGraph {
 
     /// The rows of a node that are functions of its token alone (the model's tables: its address vector and value
     /// row), by dense type: what a node is given when its token is taken, and what a Token edit writes for the new
-    /// token (`crate::compose::edit_request`). The context's rows (roles) are not among them.
+    /// token (`crate::compose::edit_request`).
     pub(crate) fn token_rows(&self, m: &Model, tok: usize) -> Vec<(TypeId, Vec<f64>)> {
         let r = &self.rows;
         // START reads each table's last row, as the array read does ([`crate::read::read`])

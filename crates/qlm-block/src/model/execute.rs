@@ -5,7 +5,6 @@ use super::Model;
 use crate::memory::{Activation, Memory};
 use crate::provenance::{Eval, Execution, Mode, Provenance};
 use crate::read_parts::{ReadParts, ReadSource};
-use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
 use crate::token_graph::{Reads, Table};
 use qlm_wgraph::linalg::logsumexp;
@@ -20,7 +19,6 @@ impl Model {
         &self,
         reads: Reads<'_>,
         route: &Route,
-        roles: &[RoleFilter],
         x: &mut Vec<f64>,
         mut parts: Option<&mut ReadParts>,
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
@@ -30,11 +28,10 @@ impl Model {
         if let Some(p) = parts.as_deref_mut() {
             p.add(ReadSource::Primary, route, rt.clone(), rt.clone());
         }
-        let g = self.role_columns(roles, reads, route);
         let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
-        x.extend(self.state(&ce, &rt, &ft, &g));
+        x.extend(self.state(&ce, &rt, &ft));
         if let Some(p) = parts {
-            p.base = self.state(&ce, &vec![0.0; rt.len()], &ft, &g);
+            p.base = self.state(&ce, &vec![0.0; rt.len()], &ft);
         }
         (rt, a, ft)
     }
@@ -154,7 +151,7 @@ impl Model {
         }
     }
 
-    pub(super) fn state(&self, ce: &[f64], r: &[f64], f: &[f64], g: &[f64]) -> Vec<f64> {
+    pub(super) fn state(&self, ce: &[f64], r: &[f64], f: &[f64]) -> Vec<f64> {
         let mut x = ce.to_vec();
         if self.arm.attention {
             x.extend_from_slice(r);
@@ -162,7 +159,6 @@ impl Model {
         if self.arm.memory {
             x.extend_from_slice(f);
         }
-        x.extend_from_slice(g);
         x
     }
 

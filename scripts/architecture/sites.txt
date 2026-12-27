@@ -40,7 +40,6 @@ loader qlm-block/src/compose/sections.rs from_sections default 898c94270fa2855d 
 loader qlm-block/src/compose/sections.rs from_sections unwrap_or e99d52503e96190f #1
 loader qlm-block/src/compose/sections.rs to_sections default 1b944e7e240fd0ea #1
 loader qlm-block/src/model/load.rs base_only unwrap_or_default 4f8d6e83a1f10060 #1
-loader qlm-block/src/model/load.rs prefixes_of unwrap_or_default b8459fd02e3a3243 #1
 loader qlm-block/src/quantity/scorer/templates.rs Template.role serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/quantity/scorer/templates.rs Template.words serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/sections/composition.rs read unwrap_or_default 284ba56c956b495b #1
@@ -100,7 +99,6 @@ mutation qlm-block/src/story/session.rs record_origin set_provenance 74744bd3af4
 mutation qlm-block/src/story/session.rs record_origin set_provenance 84e3c010baa8959c #1
 mutation qlm-block/src/token_graph/mod.rs begin_sentence add_node 659098c63a86232f #1
 mutation qlm-block/src/token_graph/mod.rs push add dec60e6e20739a02 #1
-mutation qlm-block/src/token_graph/mod.rs set_role_filters set_dense 244cde9488a61976 #1
 mutation qlm-block/src/token_graph/mod.rs write_rows set_dense 85774070b31ce438 #1
 mutation qlm-cli/src/main.rs trace add 19735f8c47c8e1b0 #1
 mutation qlm-python/src/graph.rs add_edge add_edge 2ca947cb5e2b3c4b #1

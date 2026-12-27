@@ -38,7 +38,7 @@ def raises(f, what):
 
 
 def written_out(model, text):
-    """The forward pass as the video writes it (BC: no role blocks; FR: its role blocks given)."""
+    """The forward pass as the video writes it."""
     ctx = model.context(text)
     q, K = model.query(ctx.current), model.keys(ctx.words)
     content = model.content_scores(q, K)
@@ -47,14 +47,13 @@ def written_out(model, text):
     scores = content + distance + by_query
     weights = model.attention_rule(scores)
     read = model.read(ctx.words, weights)
-    roles = model.role_columns(text) if model.engine.roles() else None
-    logits = model.readout(model.state(ctx.current, read, roles=roles))
+    logits = model.readout(model.state(ctx.current, read))
     return ctx, content, distance, by_query, scores, weights, read, logits
 
 
 def main():
     # research API compatibility: the engine's names are re-exported by the package
-    for n in ("BlockModel", "Session", "StorySession", "linear_logits", "checkpoint_manifest", "Hmm"):
+    for n in ("BlockModel", "Session", "StorySession", "linear_logits", "checkpoint_manifest"):
         check(hasattr(qlm, n), f"qlm.{n} is still exported")
     check(qlm.__version__ == qlm._engine.__version__, "version from the engine")
     check(qlm.tokenize("Lily's dog ran!") == ["lily", "'", "s", "dog", "ran", "!"], "tokenize (the CLI's tokenizer)")
@@ -88,7 +87,7 @@ def main():
         a = m.attention(PARK)
         check(close(a.weights, e["weights"]) and a.row(3)["word"] == "wanted", f"{name}: attention table and row by position")
         parts = m.logit_parts(PARK, ["park", "cat"])
-        check(all(abs(p["current"] + p["read"] + p["bias"] + sum(p["roles"]) - p["logit"]) < 1e-11 for p in parts),
+        check(all(abs(p["current"] + p["read"] + p["bias"] - p["logit"]) < 1e-11 for p in parts),
               f"{name}: logit parts sum to the logit")
 
     bc = qlm.load(BC)
@@ -119,7 +118,6 @@ def main():
           "fr: both occurrences of 'dog' give the same prediction (values are per word)")
     raises(lambda: fr.predict(PARK, attend=15), "attending the current word is refused")
     raises(lambda: fr.predict(PARK, attend="park"), "attending a word not in the context is refused")
-    raises(lambda: fr.state("the", np.zeros(64)), "fr: state() needs the role blocks given")
     import tempfile
     os.environ["QLM_HOME"] = tempfile.mkdtemp()
     raises(lambda: qlm.load("fr", offline=True), "offline load of an uncached published model is refused")

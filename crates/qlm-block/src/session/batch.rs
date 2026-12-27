@@ -42,8 +42,7 @@ impl Model {
             visit(t, &s, &route)?;
             if t < n {
                 let tok = seq[t];
-                s.check_token(tok)
-                    .map_err(|e| format!("token {t}: {e:?}"))?;
+                s.check_token().map_err(|e| format!("token {t}: {e:?}"))?;
                 s.take(tok).expect("graph append").without_text();
             }
         }
