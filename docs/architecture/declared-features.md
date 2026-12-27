@@ -158,7 +158,7 @@ The first step is `crates/qlm-block/src/declared`: the declaration types, their 
 | Declarations that travel in the checkpoint | implemented for additions: a policy may carry `declared` features for its gate and its candidates (version 4). A policy without them is spelled and hashed as before (version 3), so every existing checkpoint loads with its id unchanged |
 | A feature added by data alone | implemented and tested: a count over a relation the engine has no name for, with a relationship-only intervention and an unrelated-edge control. The declaration and its weight are supplied in the test; nothing is fitted or acquired there |
 | Fitting weights of declared features | implemented in the reuse fit (a request may supply declarations; each gets a weight). Not yet exercised on a corpus |
-| The two enums deleted | **no.** The names remain as the spelling of version 3 policies (rule 10). The table from name to declaration is supplied Rust data, not model data |
+| The two enums deleted | **no.** The names remain as the spelling of version 3 policies (rule 10). The table from name to declaration is a supplied default compiled into the engine, not model data: two sources for one thing. Exit (DB-62): when every checkpoint with a reuse policy carries its declarations (version 4), the enums and both tables are deleted and a policy without declarations is refused |
 | The shifted controls | the one exception: the same declaration read at the neighbouring candidate (`Path::control`). Exit: the owner's decision on the pinned refits (DB-62) |
 
 Differences from the proposal above, each a restriction of this step and not a default:
@@ -168,8 +168,10 @@ Differences from the proposal above, each a restriction of this step and not a d
   data: a declaration may name a relation the engine has never read.
 - **No `same` comparison.** "The candidate's latest use is the Token one step back" is declared as the distance
   from that use to the pending position along the order, binned at one. It compares occurrences, not forms.
-- **Boundaries are END Tokens**, as the reuse read counted them, not Sentence nodes. Declaring them along
-  `sequence.in_sentence` needs a proof that the two counts agree on every population.
+- **Boundaries are END Tokens**, as the reuse read counted them, not Sentence nodes. The `Segment` reach and the
+  `Boundaries` measure therefore hide a structural unit in the engine (DB-70). Exit: a declaration names the
+  membership relation (`sequence.in_sentence`) in its place, with a proof that the two counts agree on every
+  population.
 - **Two outcomes, not four.** A feature gives a value or absent. A walk that cannot be completed (an unread
   relation, an unprepared match, a missing engine input) is an error and never a number. `waiting` is not
   implemented: a Token whose word is not known still matches nothing, as before.
@@ -179,8 +181,10 @@ Differences from the proposal above, each a restriction of this step and not a d
   before; there is no separate declaration of a demand.
 - **No invalidation records.** The frame is rebuilt at every position, as the reuse read's scan was.
 - **Cost.** Work and physical bounds are those of the old read, plus one pass and one node per Token for each
-  relation a declaration adds, and one value per candidate for each declared feature. Time and heap against the old
-  read have not been measured.
+  relation a declaration adds, and one value per candidate for each declared feature. One measurement, not a
+  controlled one: replaying the pinned `reuse` refit (400 stories, 51,947 positions) took 195 s of CPU through the
+  declarations and 181 s with the old arithmetic, minutes apart on a heavily loaded machine, with the same peak
+  memory (4.9 GB). The named declarations are rebuilt at every position; building them once per policy is owed.
 
 ## Place in the architecture
 
