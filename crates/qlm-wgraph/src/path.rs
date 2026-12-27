@@ -53,6 +53,8 @@ pub struct PathTrace {
 type Support = (usize, NodeId, Edge);
 
 const LINKS: &str = "weighted path links";
+const REACHED: &str = "path links";
+const AGAINST: &str = "a weighted step against its edges";
 const UNBOUNDED: &str = "a repeated step needs a bound";
 const DUPLICATE: &str = "duplicate weighted edge";
 const CONFLICT: &str = "conflicting weights for one endpoint";
@@ -63,6 +65,8 @@ struct Walk<'w> {
     weighed: bool,
     /// The edges it may still follow, when bounded.
     links: Option<&'w mut usize>,
+    /// The name of that bound.
+    bound: &'static str,
     record: Option<&'w mut Vec<Support>>,
 }
 
@@ -70,7 +74,7 @@ impl Walk<'_> {
     fn spend(&mut self) -> Result<(), StateError> {
         match self.links.as_deref_mut() {
             Some(left) => {
-                *left = left.checked_sub(1).ok_or(StateError::Budget(LINKS))?;
+                *left = left.checked_sub(1).ok_or(StateError::Budget(self.bound))?;
                 Ok(())
             }
             None => Ok(()),
@@ -79,7 +83,8 @@ impl Walk<'_> {
 }
 
 /// Each edge of the relation at `node` in the step's way, as the node it leads to and the edge as written. An
-/// unweighted walk against the edges reads the reverse index alone, and the edge it reports weighs 1.
+/// unweighted walk against the edges reads the reverse index alone, and the edge it reports weighs 1. No weighted
+/// walk goes against its edges yet, so that is refused and not written.
 fn each_edge(
     g: &Graph,
     node: NodeId,
@@ -99,10 +104,7 @@ fn each_edge(
         Way::In if !weighed => g
             .incoming_sources(node, relation)
             .try_for_each(|source| visit(source, plain(node))),
-        Way::In => g.incoming_sources(node, relation).try_for_each(|source| {
-            let written = g.relation_edges(source, relation).filter(|e| e.dst == node);
-            written.copied().try_for_each(|e| visit(source, e))
-        }),
+        Way::In => Err(StateError::Malformed(AGAINST)),
     }
 }
 
@@ -126,7 +128,6 @@ fn advance(
     let mut expand = |node: NodeId, weight: f64, next: &mut BTreeMap<NodeId, f64>| {
         let (mut seen, mut found) = (BTreeSet::new(), vec![]);
         each_edge(g, node, relation, step.way, held.weighed, |to, edge| {
-            held.spend()?;
             if held.weighed && !seen.insert((to, edge.qualifier)) {
                 return Err(StateError::Malformed(DUPLICATE));
             }
@@ -136,6 +137,8 @@ fn advance(
             if by < 0. || !score.is_finite() {
                 return Err(StateError::Weight);
             }
+            // an edge that is refused is not charged: the refusal says what is wrong with the graph
+            held.spend()?;
             if let Some(links) = held.record.as_deref_mut() {
                 links.push((depth, node, edge));
             }
@@ -153,8 +156,9 @@ fn advance(
         Ok::<_, StateError>(found)
     };
     match step.times {
+        // heaviest first, then by node: the order the trace records its links in
         Times::Once => {
-            for (&node, &weight) in at {
+            for (node, weight) in ranked(at) {
                 expand(node, weight, &mut next)?;
             }
         }
@@ -184,6 +188,13 @@ fn advance(
     Ok(next)
 }
 
+/// The reached nodes from the heaviest down, equal weights by node.
+fn ranked(at: &BTreeMap<NodeId, f64>) -> Vec<(NodeId, f64)> {
+    let mut at: Vec<_> = at.iter().map(|(&node, &weight)| (node, weight)).collect();
+    at.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    at
+}
+
 /// The nodes the steps reach from `from`, each once, whatever the edges weigh. At most `links` edges are
 /// followed, and what is left of it is the caller's to spend again.
 pub fn reached<'a>(
@@ -195,6 +206,7 @@ pub fn reached<'a>(
     let mut held = Walk {
         weighed: false,
         links: Some(links),
+        bound: REACHED,
         record: None,
     };
     let mut at: BTreeMap<NodeId, f64> = from.into_iter().map(|node| (node, 1.0)).collect();
@@ -238,6 +250,7 @@ impl WeightedPath {
         let mut held = Walk {
             weighed: true,
             links,
+            bound: LINKS,
             record,
         };
         let mut at = BTreeMap::from([(from, 1.0)]);
@@ -249,9 +262,7 @@ impl WeightedPath {
             };
             at = advance(g, &at, depth, step, &mut held)?;
         }
-        let mut at: Vec<_> = at.into_iter().collect();
-        at.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        Ok(at)
+        Ok(ranked(&at))
     }
 }
 impl ReadAddress for WeightedPath {
@@ -407,7 +418,7 @@ mod tests {
         assert_eq!(walk(&g, n[0], Way::Out, 2).0, Ok(vec![n[1], n[2]]));
         assert_eq!(
             walk(&g, n[0], Way::Out, 1).0,
-            Err(StateError::Budget("weighted path links"))
+            Err(StateError::Budget("path links"))
         );
         // a cycle ends: each node is gone on from once, and the start is reached by going round
         g.add_edge(n[2], next, n[0], 0.5).unwrap();
@@ -415,6 +426,39 @@ mod tests {
         // a second route to a node is followed and reaches it no second time
         g.add_edge(n[0], next, n[2], 0.5).unwrap();
         assert_eq!(walk(&g, n[0], Way::Out, 8), (Ok(vec![n[0], n[1], n[2]]), 4));
+    }
+
+    /// What the walk before the shared step did, kept: nodes are gone on from heaviest first, which is the order
+    /// of the trace's links and of the scores; and an edge the walk refuses is refused before it is charged.
+    #[test]
+    fn the_trace_goes_on_from_the_heaviest_node_and_refuses_before_it_charges() {
+        let (mut g, n) = graph();
+        let (sel, mem) = (g.types.id("sel"), g.types.id("mem"));
+        for node in [n[2], n[3], n[4]] {
+            g.remove_edges(node, sel).unwrap();
+            g.remove_edges(node, mem).unwrap();
+        }
+        // the lighter arm has the lower node id
+        g.add_edge(n[2], sel, n[3], 0.25).unwrap();
+        g.add_edge(n[2], sel, n[4], 0.75).unwrap();
+        g.add_edge(n[3], mem, n[0], 1.0).unwrap();
+        g.add_edge(n[4], mem, n[1], 1.0).unwrap();
+        let path = WeightedPath::new(&["sel", "mem"]);
+        let trace = path.trace(&g, n[2], 4).unwrap();
+        assert_eq!(trace.scores, [(n[1], 0.75), (n[0], 0.25)]);
+        let second: Vec<_> = trace.links.iter().filter(|l| l.0 == 1).collect();
+        assert_eq!(
+            second.iter().map(|l| (l.1, l.2.dst)).collect::<Vec<_>>(),
+            [(n[4], n[1]), (n[3], n[0])]
+        );
+        assert_eq!(path.scores(&g, n[2]).unwrap(), trace.scores);
+        // the same edge written twice, with room for one link only: the graph is malformed, not over its bound
+        g.add_edge(n[2], sel, n[3], 0.25).unwrap();
+        let one = WeightedPath::new(&["sel"]);
+        assert_eq!(
+            one.trace(&g, n[2], 2),
+            Err(StateError::Malformed("duplicate weighted edge"))
+        );
     }
 
     #[test]
