@@ -7,8 +7,55 @@ use knotrail::chain::{self, Broken, Links};
 pub const PRECEDES: &str = "sequence.precedes";
 /// Each document Token belongs to exactly one Sentence, including END.
 pub const IN_SENTENCE: &str = "sequence.in_sentence";
+/// From each Sentence to the one begun after it. The last in this order is the open sentence:
+/// the one the pending position is in, which the next Token joins.
+pub const NEXT_SENTENCE: &str = "sequence.next_sentence";
 
 impl Graph {
+    /// The open sentence: the last Sentence in sentence order ([`NEXT_SENTENCE`]), the one the
+    /// pending position is in. None before the first sentence; a broken order (no last Sentence,
+    /// or several) is malformed.
+    pub fn open_sentence(&self) -> Result<Option<NodeId>, StateError> {
+        let sentences = self.nodes_of(NodeKind::Sentence);
+        if sentences.is_empty() {
+            return Ok(None);
+        }
+        let next = self.types.get(NEXT_SENTENCE);
+        let mut last = sentences
+            .into_iter()
+            .filter(|&s| next.is_none_or(|r| self.relation_edges(s, r).next().is_none()));
+        match (last.next(), last.next()) {
+            (Some(s), None) => Ok(Some(s)),
+            _ => Err(StateError::Malformed("expected one open sentence")),
+        }
+    }
+
+    /// Begins a sentence: a Sentence node (provenance `op`), ordered after the open one along
+    /// [`NEXT_SENTENCE`], so that it becomes the open sentence. The open sentence is read from the
+    /// graph, never kept beside it. Refused (nothing written) beyond the budgets or inside an open
+    /// region.
+    pub fn begin_sentence(&mut self, op: &str) -> Result<NodeId, StateError> {
+        if self.open_regions() > 0 {
+            return Err(StateError::Malformed(
+                "a sentence begun inside an open region",
+            ));
+        }
+        let next = (self.types.try_id(NEXT_SENTENCE)).ok_or(StateError::Budget("type names"))?;
+        let open = self.open_sentence()?;
+        let ordered: Vec<(NodeId, usize)> = open.iter().map(|&s| (s, 1)).collect();
+        self.room_for(1, &ordered)?;
+        let provenance = crate::Provenance {
+            mode: crate::Mode::Observed,
+            by: None,
+            op: op.into(),
+        };
+        let sentence = self.add_node(NodeKind::Sentence, provenance)?;
+        if let Some(s) = open {
+            self.add_edge(s, next, sentence, 1.0)?;
+        }
+        Ok(sentence)
+    }
+
     /// The sentence that owns this Token. A missing or ambiguous binding is malformed.
     pub fn sentence_of(&self, token: NodeId) -> Result<NodeId, StateError> {
         let bad = StateError::Malformed("expected a single Token to Sentence membership");

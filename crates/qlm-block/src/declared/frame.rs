@@ -49,10 +49,6 @@ pub struct Subject {
 pub struct Frame<'g> {
     /// How many Tokens precede the pending position.
     length: usize,
-    /// How many boundaries precede each place, and (last) the pending position.
-    boundaries: Vec<usize>,
-    /// Where the open segment begins.
-    begins: usize,
     /// The Tokens the first relation links to nothing.
     unresolved: Vec<NodeId>,
     relations: Vec<(String, Grouping)>,
@@ -75,6 +71,7 @@ const NO_INPUT: &str = "a feature reads an engine input that is not known here";
 const UNWRITTEN: &str = "a declared relation is not on the graph";
 const NO_SUBJECT: &str = "a path from the subject has no subject";
 const NO_PICK: &str = "a path from a picked occurrence has none";
+const NO_OPEN: &str = "a path from the open sentence on a graph that has no sentence";
 const OUTSIDE: &str = "an occurrence is picked among nodes that are not Tokens of the document";
 
 enum Raw {
@@ -100,22 +97,16 @@ impl<'g> Frame<'g> {
         let path = crate::occurrence::witness::sequence_of(g, first, width, limit)?;
         let sources = path.sources();
         let length = sources.len();
-        let mut boundaries = Vec::with_capacity(length + 1);
-        let (mut seen, mut begins) = (0, 0);
         let mut unresolved = vec![];
         let mut primary = Grouping::default();
         for (i, occurrence) in sources.iter().enumerate() {
-            boundaries.push(seen);
             match occurrence.form {
-                _ if occurrence.boundary => {
-                    seen += 1;
-                    begins = i + 1;
-                }
+                // an END Token is no candidate's use
+                _ if occurrence.boundary => {}
                 None => unresolved.push(occurrence.token),
                 Some(node) => primary.add(node, occurrence.token, i),
             }
         }
-        boundaries.push(seen);
         let tokens: Vec<NodeId> = sources.iter().map(|o| o.token).collect();
         let places = tokens.iter().enumerate().map(|(i, &t)| (t, i)).collect();
         // an unregistered name is a relation nothing has written: reading it as empty would hide a
@@ -153,8 +144,6 @@ impl<'g> Frame<'g> {
         }
         let mut frame = Frame {
             length,
-            boundaries,
-            begins,
             unresolved,
             relations: read,
             graph: g,
@@ -237,6 +226,11 @@ impl<'g> Frame<'g> {
             Origin::Subject => Some(subject.node.ok_or(NO_SUBJECT)?),
             Origin::Latest => self.tokens.last().copied(),
             Origin::Picked => Some(picked.ok_or(NO_PICK)?),
+            Origin::Open => Some(
+                (self.graph.open_sentence())
+                    .map_err(ReadError::Graph)?
+                    .ok_or(NO_OPEN)?,
+            ),
         };
         Ok(node.into_iter().collect())
     }
@@ -339,7 +333,6 @@ impl<'g> Frame<'g> {
         Ok(match reach {
             Reach::Uses { relation } => self.uses(relation, subject)?.map_or(0, |g| g.at.len()),
             Reach::Linked { relation } => self.grouping(relation)?.linked,
-            Reach::Segment => self.length - self.begins,
             Reach::Path(path) => self.reached(path, subject, None)?.len(),
         })
     }
@@ -372,12 +365,6 @@ impl<'g> Frame<'g> {
                 let all = groups.filter_map(|g| g.longest);
                 matched(crate::cycle::Selection::ranked(all, 1, |l| (l.length, l.at)).pop())
             }
-            (Reach::Segment, Pick::Latest) => {
-                latest((self.length > self.begins).then(|| self.length - 1))
-            }
-            (Reach::Segment, Pick::Longest { .. }) => {
-                matched(longest(self.row()?, self.begins..self.length))
-            }
             (Reach::Path(path), pick) => {
                 let reached = self.reached(path, subject, None)?;
                 let places = self.places_of(&reached)?;
@@ -405,7 +392,6 @@ impl<'g> Frame<'g> {
         };
         Ok(match measure {
             Measure::Steps => self.length - at,
-            Measure::Boundaries => self.boundaries[self.length] - self.boundaries[at],
             Measure::Match { .. } => matched()?.0,
             Measure::MatchCrossesBoundary { .. } => usize::from(matched()?.1),
             Measure::Reached { path } => self.reached(path, subject, Some(self.tokens[at]))?.len(),

@@ -75,7 +75,11 @@ fn a_declaration_is_checked_before_anything_reads_it() {
 fn what_a_declaration_reads_is_found_through_its_factors() {
     let odds = Feature::new(Quantity::Input(EngineInput::NativeOdds), Shape::Identity);
     let count = Feature::new(Quantity::Count(uses()), Shape::Identity);
-    let segment = Feature::new(Quantity::Count(Reach::Segment), Shape::Ln1p);
+    let open = Path::new(
+        Origin::Open,
+        vec![Step::back(qlm_wgraph::sequence::IN_SENTENCE)],
+    );
+    let segment = Feature::new(Quantity::Count(Reach::Path(open)), Shape::Ln1p);
     let run = Feature::new(
         Quantity::Measure {
             reach: Reach::Linked {
@@ -106,7 +110,7 @@ fn a_declaration_has_one_spelling() {
         Quantity::Measure {
             reach: uses(),
             pick: Pick::Latest,
-            measure: Measure::Boundaries,
+            measure: Measure::Steps,
         },
         Shape::Within { lo: 3, hi: Some(4) },
     );
@@ -114,7 +118,7 @@ fn a_declaration_has_one_spelling() {
     assert_eq!(
         spelled,
         serde_json::json!({
-            "of": {"measure": {"reach": {"uses": {"relation": "r"}}, "pick": "latest", "measure": "boundaries"}},
+            "of": {"measure": {"reach": {"uses": {"relation": "r"}}, "pick": "latest", "measure": "steps"}},
             "shape": {"within": {"lo": 3, "hi": 4}}
         })
     );
