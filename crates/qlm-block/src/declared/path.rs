@@ -129,7 +129,7 @@ impl Step {
 impl Keep {
     /// Whether the nodes it keeps are the same for every subject and every picked occurrence of one position.
     pub(super) fn fixed(&self) -> bool {
-        self.of.from == Origin::Latest
+        matches!(self.of.from, Origin::Latest | Origin::Open)
     }
 }
 

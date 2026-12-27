@@ -159,6 +159,7 @@ The first step is `crates/qlm-block/src/declared`: the declaration types, their 
 | A feature added by data alone | implemented and tested: a count over a relation the engine has no name for, with a relationship-only intervention and an unrelated-edge control. The declaration and its weight are supplied in the test; nothing is fitted or acquired there |
 | Fitting weights of declared features | implemented in the reuse fit (a request may supply declarations; each gets a weight). Not yet exercised on a corpus |
 | A path whose relations and their order are data | implemented: `Reach::Path` and `Measure::Reached` take a `Path`: where the walk starts (the subject, the latest Token, or inside a measure the picked occurrence), the relations it follows in order, each with the way its edges are followed (`out` or `in`) and how many times (`once` or `any`), and at most one test (`keep`) of what it reaches against what another path reaches. One walker serves every path. It **replaces** the four membership forms of the step before (`Together`, `Group`, `Groups`, `GroupsAfter`), which are deleted with their private per-Token tables: each is now a declaration, checked against a direct count on every layout of a small document. A new combination needs no engine change: the clause read's four order types (`LastClause`, `SecondLastClause`, `LogDistance`, `FirstClause`) equal supplied path declarations over the Clause nodes bit for bit on generated documents, and a count through two relations followed both ways (the Clause nodes that hold a use of a form this one holds) equals a direct count; none needed a variant. The document's sentence membership is one relation a path may name, and a reuse fit over it saves and reopens. The clause read's own writes are another: a declared reuse feature counts the Clause nodes that hold a candidate's uses, is refused until the clause read has written, and follows an edit of one `clause.member` edge (one read consuming what another wrote, rule 2). Tested with a relation the engine has no name for, a relationship-only intervention and an unrelated-edge control. Every declaration is supplied; no named type uses a path, the clause read does not use its declarations yet, and that read is still an experiment that no model carries |
+| A sum over what a path reaches | implemented: `Quantity::Sum { over, of }` adds one feature over the nodes a path reaches, each in turn its subject, and `Shape::Reciprocal` is `1 / x`. One reduction, with the path and the summed feature both data. Two of the clause read's five shared-word types are such sums from a Clause node: the count of shared words no other clause holds equals the read's bit for bit, and the sum of reciprocals within four ulps, on 565 clauses of generated documents in which every word links (on that population every bit agreed; the two add in different orders, so that is not promised). The clause read does not use the declarations, and no checkpoint carries a clause read |
 | The two enums deleted | **no.** The names remain as the spelling of version 3 policies (rule 10). The table from name to declaration is a supplied default compiled into the engine, not model data: two sources for one thing. Exit (DB-62): when every checkpoint with a reuse policy carries its declarations (version 5), the enums and both tables are deleted and a policy without declarations is refused |
 | The shifted controls | the one exception: the same declaration read at the neighbouring candidate (`Path::control`). Exit: the owner's decision on the pinned refits (DB-62) |
 
@@ -183,6 +184,19 @@ Differences from the proposal above, each a restriction of this step and not a d
   the read.
 - **One test, not an expression language.** A path has at most one `keep`, whose other path has none, and there
   is no union or difference of paths. `same` of the proposal is `keep` with `when: meets`.
+- **A sum is one level.** What a sum adds reads the graph alone: a sum, a product or an engine input inside it
+  is refused when the model loads, and so is a sum as a factor of a product. The terms are added in node order.
+  Nothing reached sums to zero, which is a value; a relation nothing wrote is still refused; and a reached node
+  for which the summed feature is absent makes the whole sum absent (one over zero is absent, never an
+  infinity). Every walk of one sum spends one bound: the Token limit times the steps of its path and of the
+  summed feature's paths together. That is tighter than a bound for each reached node, and it is what the
+  read's cost already charges for those paths.
+- **Three shared-word types are not declarations yet.** `SharedUncommon` and `SharedShare` need which words
+  link and which are common, which are arrays of the clause read's own data that no path can test: they are to
+  be written as relations on the Form nodes (DB-92), not passed as inputs keyed by node. `SharedLatest` needs
+  a test inside the summed feature against the sum's own subject, a second origin (DB-93). Until then the
+  equality above holds only where every word links, and all five types stay hand-written. Exit for the two
+  shown: the clause read takes its evidence from declarations, at which point their Rust is deleted.
 - **A bounded walk.** One evaluation may follow, for each step of the path, as many edges as the read's Token
   limit, and is refused beyond that. The bound is charged in the read's work and physical cost: once for a path
   that is the same for every candidate, and once for each candidate there can be otherwise (the Token limit, or the vocabulary's width if smaller). The charge is per Token, as the session's allowance is. A path from a picked occurrence
@@ -294,9 +308,9 @@ held-out text, with abstention, origin filtering and causal interventions.
 ## Open questions
 
 1. **Declaring a demand.** Where the model says which relation to prepare and to what depth (section 5).
-2. **Reductions over another feature.** Reuse does not need one (`LongestRun` is a `max` over the match relation).
-   The reviewers differ: the engine owner would keep them out; Guardian would allow one level over candidates that
-   returns the chosen candidate. This note keeps them out until a read needs one.
+2. **Reductions over another feature.** Closed on 27 December 2026: the clause read needs one, the engine owner
+   withdrew the objection, and one level is allowed (a sum over what a path reaches; see **A sum is one level**).
+   A reduction that returns the chosen node, which Guardian also proposed, is not built: nothing needs it yet.
 3. **Cost.** A declared walk may cost more than a hand-written loop. Measure time and peak heap before any deletion,
    and keep a justified fast path only with a parity test.
 4. **Fitted weights.** Weights fitted under hashed keys (numeric) cannot be ported. They need a refit, so the numeric
