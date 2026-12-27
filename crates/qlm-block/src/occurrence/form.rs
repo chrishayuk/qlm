@@ -32,7 +32,13 @@ impl Form {
     ) -> qlm_format::Result<Self> {
         let form = value.get("version").and_then(Value::as_u64);
         let found = match form {
-            Some(v) if v == u64::from(reuse::VERSION) => Reuse::header(value).map(Form::Reuse),
+            Some(v)
+                if [reuse::VERSION, reuse::VERSION_DECLARED]
+                    .map(u64::from)
+                    .contains(&v) =>
+            {
+                Reuse::header(value).map(Form::Reuse)
+            }
             Some(v) if v == u64::from(program::VERSION) => {
                 Program::header(value).map(Form::Program)
             }

@@ -33,7 +33,9 @@ use std::sync::Arc;
 
 pub const VERSION: u32 = 3;
 /// The version of a policy that carries declarations of its own. One without them is spelled, and hashed, as before.
-pub const VERSION_DECLARED: u32 = 4;
+/// A section's version says which form reads it ([`super::form::Form::admitted`]), so no two forms share a number:
+/// 4 is the program form's.
+pub const VERSION_DECLARED: u32 = 5;
 /// What evidence calls this policy form.
 pub const FORM: &str = "count_and_recency";
 

@@ -341,6 +341,33 @@ fn a_relation_the_graph_does_not_have_is_refused() {
     );
 }
 
+/// A section's version chooses the form that reads it, so a policy with declarations must reach the reuse form and
+/// come back as it was written: the path a saved checkpoint takes when it is opened.
+#[test]
+fn a_policy_with_declarations_is_admitted_from_its_section() {
+    use crate::occurrence::Form;
+    assert_ne!(VERSION_DECLARED, crate::occurrence::program::VERSION);
+    assert_ne!(VERSION_DECLARED, crate::occurrence::reuse::VERSION);
+    let r = declaring();
+    let section = serde_json::to_value(&r).unwrap();
+    let native = qlm_format::VERSION_NATIVE;
+    let admitted = Form::admitted(&section, native, Some(WIDTH)).unwrap();
+    assert_eq!(admitted.to_value().unwrap(), section);
+    // the rarity table is an array the caller reads; with it, this is the policy that was written
+    let Form::Reuse(mut read) = admitted else {
+        panic!("a policy with declarations is a reuse policy")
+    };
+    read.rarity = r.rarity.clone();
+    assert_eq!(read.content(), r.content());
+    // not in an earlier format, and not at another width
+    assert!(Form::admitted(&section, native - 1, Some(WIDTH)).is_err());
+    assert!(Form::admitted(&section, native, Some(WIDTH + 1)).is_err());
+    // the version alone does not admit it: the declarations must be there
+    let mut bare = section.clone();
+    bare.as_object_mut().unwrap().remove("declared");
+    assert!(Form::admitted(&bare, native, Some(WIDTH)).is_err());
+}
+
 #[test]
 fn a_policy_with_declarations_has_one_spelling_and_is_checked() {
     let r = declaring();
