@@ -1,5 +1,5 @@
 """A changed model has its own id and a session says what produced it (engine requirements 18 and 21), on a small
-native model written by the test (native_model.py): no published checkpoint is needed."""
+native model the test writes (test_native_write.written): no published checkpoint is needed."""
 import hashlib
 import json
 import shutil
@@ -7,7 +7,7 @@ import tempfile
 
 import numpy as np
 import qlm
-from native_model import written
+from test_native_write import written
 
 tmp = tempfile.mkdtemp(prefix="qlm-identity-")
 try:
