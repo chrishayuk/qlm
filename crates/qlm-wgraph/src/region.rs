@@ -30,7 +30,6 @@
 use crate::basics::NodeId;
 use crate::state::{StateBudgets, StateError};
 use crate::Graph;
-use qlm_alu::Value;
 
 /// An open region. Close it with [`Graph::commit_region`] or [`Graph::discard_region`]. A handle whose region
 /// was closed is refused.
@@ -191,41 +190,22 @@ impl Graph {
         {
             return Err(StateError::Budget("max_edges"));
         }
+        (self.state.links.close(&remap)).expect("a closed region that only it refers to");
+        (self.state.attrs.close(&remap)).expect("a closed region that only it refers to");
         self.state.dense.close_region(start, &remap);
         // Unindex every region node, then put the kept ones back under their new ids.
         for n in start..end {
             self.unindex_typed_features(n);
         }
         let region: Vec<crate::node::Node> = self.nodes.drain(start..).collect();
-        for (i, node) in region.iter().enumerate() {
-            self.unindex(start + i, node);
-        }
-        for (i, mut node) in region.into_iter().enumerate() {
+        for (i, node) in region.into_iter().enumerate() {
             if remap.get(start + i).is_none() {
                 self.state.entities -= usize::from(node.kind == crate::NodeKind::Entity);
                 continue;
             }
-            node.edges.update(|e| {
-                e.dst = remap
-                    .get(e.dst)
-                    .expect("the closure keeps every edge target");
-            });
-            for v in node.attrs.values_mut() {
-                if let Value::Ref(x) = v {
-                    if let Some(new) = x.index().and_then(|j| remap.get(j)) {
-                        *x = qlm_alu::NodeId::from_index(new);
-                    }
-                }
-            }
-            // All old sources of an inner node were in the drained region.
-            // Release their storage, including fan-in from discarded sources.
-            node.incoming = Default::default();
             self.nodes.push(node);
         }
-        // Install every destination before rebuilding even the first
-        // reverse edge. A retained source may reference a later node.
         for n in start..self.nodes.len() {
-            self.reindex(n);
             self.index_typed_features(n);
         }
         self.state.regions.pop();
@@ -235,42 +215,8 @@ impl Graph {
 
     /// Reports the nodes `n` points at: edge targets and `Ref` attributes.
     fn reaches(&self, n: NodeId, reach: &mut dyn FnMut(NodeId)) {
-        let node = &self.nodes[n];
-        for e in node.edges.as_slice() {
-            reach(e.dst);
-        }
-        for v in node.attrs.values() {
-            if let Value::Ref(x) = v {
-                if let Some(target) = x.index() {
-                    reach(target);
-                }
-            }
-        }
-    }
-
-    fn unindex(&mut self, n: NodeId, node: &crate::node::Node) {
-        for (t, v) in &node.attrs {
-            self.state.attr_index.remove(t, v, n);
-        }
-        for e in node.edges.as_slice() {
-            if let Some(target) = self.nodes.get_mut(e.dst) {
-                target.unindex_edge(e.rel, n);
-                if target.incoming.is_empty() {
-                    target.incoming = Default::default();
-                }
-            }
-        }
-    }
-
-    fn reindex(&mut self, n: NodeId) {
-        let node = &self.nodes[n];
-        for (t, v) in &node.attrs {
-            self.state.attr_index.insert(*t, v.clone(), n);
-        }
-        for i in 0..self.out_degree(n) {
-            let e = self.out_edges(n)[i];
-            self.nodes[e.dst].incoming.push((e.rel, n));
-        }
+        self.state.links.reaches(n, reach);
+        self.state.attrs.reaches(n, reach);
     }
 
     /// The scope typed writes are bounded by now.

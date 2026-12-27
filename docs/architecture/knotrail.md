@@ -148,12 +148,20 @@ contracts that the programs of a checkpoint use. Of the modules that QLM uses,
 and 0.7.7. QLM needed no change for them. Run `cargo test --locked -p qlm-wgraph --test policies`
 and `cargo test --locked -p qlm-block --test execution_contracts`.
 
+### Edges and attributes
+
+[Linked](https://github.com/chrishayuk/knotrail/blob/48b4537ee1825a1fa9531697b785ea0726e22099/src/linked.rs) holds the edges of every node in both directions and
+[Attributes](https://github.com/chrishayuk/knotrail/blob/48b4537ee1825a1fa9531697b785ea0726e22099/src/attributes.rs) the exact attributes with the index of who
+holds a value. Each write returns a change that the typed journal keeps and gives back
+to undo it, and each closes a region with its new ids. QLM decides which writes are
+admitted, what they cost and what a proof watches. This retires W16 and the storage of W01.
+
 ### Region closure
 
 [Keep](https://github.com/chrishayuk/knotrail/blob/396bcbf9b4aefe7d244bc7ed1194d7a6c6ab9644/src/compact.rs) finds what a kept
 node reaches inside a region and gives the kept nodes their new ids. QLM reports
-what each node refers to, checks the budgets of the enclosing scope and rebuilds
-its indexes. W16 stays open for that rebuilding.
+what each node refers to and checks the budgets of the enclosing scope. Edges and
+attributes [close themselves](#edges-and-attributes).
 
 `region_closure.rs` compares all 512 graphs of three nodes and all eight choices
 of roots with a separate reachability oracle. Every completed commit measured

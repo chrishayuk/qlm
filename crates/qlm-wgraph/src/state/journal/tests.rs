@@ -56,13 +56,12 @@ fn same(a: &Graph, b: &Graph) {
     assert_eq!(a.first_difference(b, &|_| false), None);
     assert_eq!(a.mutation_revision(), b.mutation_revision());
     assert_eq!(a.entity_count(), b.entity_count());
-    assert_eq!(a.state.attr_index, b.state.attr_index);
+    assert_eq!(a.state.attrs, b.state.attrs);
     assert_eq!(a.types.len(), b.types.len());
     assert_eq!(a.checked(Proof, 0), b.checked(Proof, 0));
     let rels = ["a", "b", "c", "fresh"].map(|name| a.types.get(name));
     for n in 0..a.len() {
-        assert_eq!(a.nodes[n].edges, b.nodes[n].edges);
-        assert!(a.nodes[n].attrs.iter().eq(b.nodes[n].attrs.iter()));
+        assert_eq!(a.state.links.outgoing(n), b.state.links.outgoing(n));
         assert!(a
             .incoming_typed_visits(n, rels)
             .eq(b.incoming_typed_visits(n, rels)));
@@ -304,13 +303,14 @@ fn the_attribute_index_is_a_scan_of_the_nodes_after_every_edit() {
                 assert_eq!(g.with_attr(t, &v), held);
             }
         }
-        let mut fresh = knotrail::holders::Holders::new();
+        let mut fresh = knotrail::attributes::Attributes::new();
+        (0..g.len()).for_each(|_| _ = fresh.add());
         for n in 0..g.len() {
-            for (&t, v) in &g.nodes[n].attrs {
-                fresh.insert(t, v.clone(), n);
+            for (t, v) in g.state.attrs.of(n) {
+                fresh.set(n, *t, v.clone()).unwrap();
             }
         }
-        assert_eq!(g.state.attr_index, fresh);
+        assert_eq!(g.state.attrs, fresh);
     };
     scan(&g);
     let (mut x, mut work) = (7u64, WriteWork::default());

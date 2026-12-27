@@ -219,7 +219,9 @@ impl Graph {
             };
             let weight = s.forms as f64;
             match previous {
-                None => self.append_edge(o.token, form, dst, weight, None)?,
+                None => self
+                    .append_edge(o.token, form, dst, weight, None)
+                    .map(drop)?,
                 Some(p) if p.dst != dst || p.weight != weight => {
                     self.revise_edge(o.token, form, |e| {
                         e.dst = dst;

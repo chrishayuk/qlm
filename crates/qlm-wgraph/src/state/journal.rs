@@ -39,21 +39,9 @@ impl Deref for TypedWrite<'_> {
     }
 }
 
-pub(super) struct Removed {
-    /// Number of surviving edges before this one.
-    pub slot: usize,
-    pub edge: Edge,
-    pub rank: usize,
-}
-
 enum Undo {
-    Pop(NodeId),
-    Insert(NodeId, Vec<Removed>),
-    Attr {
-        n: NodeId,
-        t: TypeId,
-        old: Option<Exact>,
-    },
+    Edges(knotrail::linked::Change<Edge>),
+    Attr(knotrail::attributes::Change<TypeId, Exact>),
 }
 struct Mark {
     nodes: usize,
@@ -119,40 +107,16 @@ impl Reversal for Typed {
     }
     fn undo(g: &mut Graph, u: Undo) -> u64 {
         match u {
-            Undo::Pop(src) => {
-                let edge = g.nodes[src].edges.pop().expect("recorded append");
-                g.nodes[edge.dst].incoming.undo_append(edge.rel, src);
-            }
-            Undo::Insert(src, removed) => {
-                g.nodes[src]
-                    .edges
-                    .restore(removed.iter().map(|e| (e.slot, e.edge)));
-                for e in removed.iter().rev() {
-                    g.nodes[e.edge.dst]
-                        .incoming
-                        .restore(e.edge.rel, src, e.rank);
-                }
-                return removed.len() as u64;
-            }
-            Undo::Attr { n, t, old } => {
-                let attrs = &mut g.nodes[n].attrs;
-                let changed = match old {
-                    Some(value) => attrs.insert(t, value),
-                    None => attrs.shift_remove(&t),
-                }
-                .expect("recorded attribute");
-                let was_held = g.state.attr_index.remove(&t, &changed, n);
-                debug_assert!(was_held, "indexed attribute");
-                if let Some(v) = attrs.get(&t) {
-                    g.state.attr_index.insert(t, v.clone(), n);
-                }
-            }
+            Undo::Edges(change) => return g.state.links.undo(change) as u64,
+            Undo::Attr(change) => g.state.attrs.undo(change),
         }
         1
     }
     fn reset(g: &mut Graph, m: Mark) -> u64 {
         let restored = (g.nodes.len() - m.nodes) as u64 + (g.types.len() - m.types) as u64;
         g.nodes.truncate(m.nodes);
+        g.state.links.truncate(m.nodes);
+        g.state.attrs.truncate(m.nodes);
         g.types.truncate(m.types);
         g.state.revision = m.revision;
         g.state.entities = m.entities;
@@ -225,8 +189,8 @@ impl<'a> TypedWrite<'a> {
             Writer::Direct(g) => g.set_attr(n, t, v),
             Writer::Reversible(e) => e.apply(4, 1, |g| {
                 g.editable_field(t)?;
-                let old = g.exchange_attr(n, t, v)?;
-                Ok(((), Some(Undo::Attr { n, t, old })))
+                let change = g.exchange_attr(n, t, v)?;
+                Ok(((), Some(Undo::Attr(change))))
             }),
         }
     }
@@ -250,8 +214,9 @@ impl<'a> TypedWrite<'a> {
         match &mut self.0 {
             Writer::Direct(g) => g.add_qualified_edge(src, rel, dst, w, q),
             Writer::Reversible(e) => e.apply(1, 1, |g| {
-                g.add_qualified_edge(src, rel, dst, w, q)?;
-                Ok(((), Some(Undo::Pop(src))))
+                g.editable_field(rel)?;
+                let change = g.append_edge(src, rel, dst, w, q)?;
+                Ok(((), Some(Undo::Edges(change))))
             }),
         }
     }
@@ -266,8 +231,7 @@ impl<'a> TypedWrite<'a> {
                     .ok_or(StateError::Budget("typed undo values"))?;
                 e.apply(values, count as u64, |g| {
                     let removed = g.erase_recording(src, rel)?;
-                    debug_assert_eq!(removed.len(), count);
-                    Ok((count, (count != 0).then_some(Undo::Insert(src, removed))))
+                    Ok((count, removed.map(Undo::Edges)))
                 })
             }
         }
