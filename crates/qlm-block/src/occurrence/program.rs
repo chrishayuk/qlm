@@ -1,102 +1,99 @@
-//! A capability as the occurrence read's policy: the third form.
+//! Capabilities as the occurrence read's policy: the third form.
 //!
-//! The policy names one operation of the checkpoint's capability library by content id. The operation reads the
-//! document's Tokens in the order the graph's links give them and decides the next word, or that the document ends.
-//! What it computes is model data: another program is another id, and nothing here changes.
+//! The policy holds one or more members. Each names one operation of the checkpoint's capability library by content
+//! id, with its own symbols and limits. Each operation reads the document's Tokens in the order the graph's links give
+//! them and decides the next word, that the document ends, or that it declines. What they compute is model data:
+//! another program is another id, and nothing here changes. The members are supplied; nothing here acquires a program.
+//! Only the weights that mix them can be fitted ([`crate::fit::programs`]).
 //!
+//! Three things are kept apart:
+//! - **A member's decision** ([`member`]): a pure function of its capability, symbols and limits and of the Tokens it
+//!   read, returning a decision or a typed abstention with every place it read. No member sees the row below or
+//!   another member's decision.
+//! - **The weights** ([`Weights`]): `lambda` in (0, 1), and a share `pi_i >= 0` for each member, summing to 1.
+//! - **The mixing** ([`mixture`]): `(1 - lambda S) base + lambda sum_i pi_i [w = d_i]` over the members that
+//!   decided, with `S` the sum of their shares, through the shared proposal and selection. An abstaining member's share
+//!   stays with the row below; when every member abstains the row is the row below.
+//!
+//! Per member:
 //! - **Argument:** the number of Tokens. **Memory:** cell `i` is the symbol of the `i`th Token's word, demanded
 //!   through the executor's checked projection. Nothing else of the graph is visible.
-//! - **Symbols:** `1..=k` are the policy's declared words, in its order. Each other word of the document takes the next
+//! - **Symbols:** `1..=k` are the member's declared words, in its order. Each other word of the document takes the next
 //!   number where it first occurs. A symbol stands for a form node, so two occurrences share one exactly when they
 //!   share the form. The order is the sequence's, never the allocation's. An occurrence without a form (its identity
-//!   was never known, or was detached) and a sentence end have no symbol: demanding one refuses the read.
-//! - **Results:** an outcome ([`EMIT`] or [`END`]) and a symbol, which is 0 exactly when the document ends. Anything
-//!   else is refused. A program that stops and one that gives up both answer [`END`]: the read cannot tell them apart.
-//! - **Mixing:** the decided word takes `weight` of the mass through the shared proposal, over the row below. The
-//!   weight is more than half, and a row in which another word is as likely is refused: a decision is the first word.
-//! - **Stopping:** the caller's cancellation is asked before every step, through the reads' shared meter.
-//! - **Identity:** a policy cannot change once made, so its content id covers what it decides with: its declaration and,
-//!   once bound, the rows its symbols stand for.
-use super::reuse::decimal;
+//!   was never known, or was detached) and a sentence end have no symbol: a member that demands one abstains.
+//! - **Results:** an outcome and a symbol: [`EMIT`] with a symbol, [`END`] with 0, or [`ABSTAIN`] with 0, the
+//!   program having run and declined. Any other pair refuses the row.
+//!
+//! The row is refused only for a fault: a spent limit or budget, the caller's cancellation (asked before every step
+//! through the reads' shared meter), a failed execution, an undeclared pair, or a decided word without a row. Two
+//! identical members (capability, symbols and limits) are one computation and are refused, so no program gains weight
+//! by being listed twice.
+//!
+//! **Identity:** a policy cannot change once made, so its content id covers what it decides with: its declaration,
+//! its weights and, once bound, the rows its members' symbols stand for.
+mod declaration;
+mod member;
+pub mod mixture;
+
+use declaration::Declared;
+pub use declaration::{Limits, Member, Weights, SHARE_TOLERANCE};
+
+pub use member::{Abstention, Decision, Outcome};
+use member::{Document, Symbols};
+pub use mixture::Mixed;
+
 use super::witness::sequence;
 use super::{ReadError, NAME, RESIDUAL};
-use crate::cycle::selection::{EligibilityError, Empty, Visit};
-use crate::cycle::{Opens, Operator, Output, Physical, Selection};
+use crate::cycle::selection::{EligibilityError, Visit};
+use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::Rows;
-use crate::mix::Floor;
 use crate::model_library::ModelLibrary;
-use qlm_alu::Value as Cell;
 use qlm_program::capability::Id;
-use qlm_program::exec::{BitLimits, Failure, Projection, Work};
 use qlm_program::graph::{Memory, Operation};
-use qlm_store::Address;
 use qlm_wgraph::{basics::NodeId, Graph};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::cell::{Cell as Slot, RefCell};
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
-pub const VERSION: u32 = 4;
+/// The section version of this form. 4 was the single-program form, which is refused; 1, 3 and 5 are the other forms'.
+pub const VERSION: u32 = 6;
 /// What evidence calls this policy form.
 pub const FORM: &str = "program";
 /// The outcomes a program may give.
 pub const END: u32 = 0;
 pub const EMIT: u32 = 1;
+pub const ABSTAIN: u32 = 2;
 
-/// What the engine admits, whatever a policy declares. A read keeps the trace of one execution as its evidence, so its
-/// trace may be longer than a scoped call's: 4,096 bits for each of the most steps. It is charged as held memory.
+/// What the engine admits, whatever a policy declares. A read keeps the trace of each member's execution as its
+/// evidence, so a trace may be longer than a scoped call's: 4,096 bits for each of the most steps. Every member's is
+/// charged as held memory.
 pub const MAX_TOKENS: usize = 512;
 pub const MAX_STEPS: u64 = 1 << 17;
 pub const MAX_FRAME: usize = 256;
+pub const MAX_MEMBERS: usize = 16;
 pub const MAX_LIMITS: Limits = Limits {
     result_bits: 1 << 12,
     work_bits: 1 << 13,
     store_bits: 1 << 20,
     trace_bits: 1 << 29,
 };
-/// Nodes read for one Token: the Token, its predecessor and its form.
+/// Nodes read for one Token: the Token, its predecessor and its form. Read once for every member.
 const NODES_PER_TOKEN: u64 = 3;
-/// Values held for one Token: its place in the order, its form, its symbol and the symbol's row.
+/// Values one member holds for one Token: its place in the order, its form, its symbol and the symbol's row.
 const HELD_PER_TOKEN: u64 = 8;
 
-/// The numerical limits of one execution, all declared by the policy.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Limits {
-    pub result_bits: u64,
-    pub work_bits: u64,
-    pub store_bits: u64,
-    pub trace_bits: u64,
-}
-
-impl Limits {
-    fn within(&self, most: &Limits) -> bool {
-        let pairs = [
-            (self.result_bits, most.result_bits),
-            (self.work_bits, most.work_bits),
-            (self.store_bits, most.store_bits),
-            (self.trace_bits, most.trace_bits),
-        ];
-        pairs.iter().all(|(x, most)| (1..=*most).contains(x))
-    }
-}
-
-/// Why a program's decision was refused. The row is never the base's in its place.
+/// Why the row was refused. The row is never the base's in its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The program demanded the word of an occurrence that has no identity.
-    Unresolved(NodeId),
-    /// The program failed: a spent budget, an unset cell, an arithmetic error.
+    /// A program failed: a spent budget, an unset cell, an arithmetic error.
     Failed(String),
     /// The outcome and the symbol are not a declared pair.
     Undeclared { outcome: String, symbol: String },
     /// The word decided has no row in this vocabulary.
     NoRow(NodeId),
-    /// Another word is as likely as the decided one in the row that would result.
-    Outweighed(u32),
-    /// The caller's meter stopped the execution: cancelled, or out of budget.
+    /// The caller's meter stopped an execution: cancelled, or out of budget.
     Stopped(EligibilityError),
 }
 
@@ -105,10 +102,8 @@ pub enum Refusal {
 pub(crate) struct Bound {
     library: ModelLibrary,
     pub(crate) rows: Arc<Rows>,
-    /// The row of each declared symbol.
-    symbols: Vec<u32>,
-    /// One-based symbol by vocabulary row. Zero means encounter order determines the symbol.
-    by_row: Box<[u32]>,
+    /// Each member's symbols, in member order.
+    members: Vec<Symbols>,
 }
 
 /// Made by [`Program::new`] or read from a section, and not editable: a changed symbol would keep the row it was bound to.
@@ -119,28 +114,10 @@ pub struct Program {
     pub(super) text: String,
     pub(super) width: usize,
     pub(super) max_tokens: usize,
-    /// The content id of the operation, in the checkpoint's `capabilities` section.
-    capability: String,
-    /// The words the program names, in the order of its symbols.
-    symbols: Vec<String>,
-    #[serde(with = "decimal")]
-    weight: f64,
-    limits: Limits,
+    members: Vec<Declared>,
+    weights: Weights,
     #[serde(skip)]
     pub(crate) bound: Option<Arc<Bound>>,
-}
-
-/// One execution, with what it read.
-struct Decision {
-    word: u32,
-    outcome: u32,
-    symbol: usize,
-    /// Every occurrence in order with its symbol, if it has one.
-    order: Vec<(NodeId, Option<usize>)>,
-    /// The places demanded, in the order demanded.
-    reads: Vec<usize>,
-    steps: u64,
-    trace: Vec<qlm_step::StepRecord>,
 }
 
 /// What a caller declares of a program read: everything a [`Program`] saves but its version.
@@ -149,24 +126,33 @@ pub struct Policy {
     pub text: String,
     pub width: usize,
     pub max_tokens: usize,
-    pub capability: Id,
-    pub symbols: Vec<String>,
-    pub weight: f64,
-    pub limits: Limits,
+    pub members: Vec<Member>,
+    pub weights: Weights,
+}
+
+/// The decisions at one position and the row they make.
+pub struct Reading {
+    pub decisions: Vec<Decision>,
+    pub mixed: Mixed,
 }
 
 impl Program {
-    /// The read a policy declares, if the engine admits it. Its capability is resolved with the sections it is in.
+    /// The read a policy declares, if the engine admits it. Its capabilities are resolved with the sections it is in.
     pub fn new(p: Policy) -> Result<Self, ReadError> {
+        let members = (p.members.into_iter())
+            .map(|m| Declared {
+                capability: m.capability.to_string(),
+                symbols: m.symbols,
+                limits: m.limits,
+            })
+            .collect();
         let read = Self {
             version: VERSION,
             text: p.text,
             width: p.width,
             max_tokens: p.max_tokens,
-            capability: p.capability.to_string(),
-            symbols: p.symbols,
-            weight: p.weight,
-            limits: p.limits,
+            members,
+            weights: p.weights,
             bound: None,
         };
         read.check_policy()?;
@@ -175,15 +161,32 @@ impl Program {
 
     /// What was declared. A changed policy is another read, made from it and bound anew.
     pub fn policy(&self) -> Option<Policy> {
+        let members = (self.members.iter())
+            .map(|m| {
+                Some(Member {
+                    capability: m.id()?,
+                    symbols: m.symbols.clone(),
+                    limits: m.limits,
+                })
+            })
+            .collect::<Option<_>>()?;
         Some(Policy {
             text: self.text.clone(),
             width: self.width,
             max_tokens: self.max_tokens,
-            capability: self.id()?,
-            symbols: self.symbols.clone(),
-            weight: self.weight,
-            limits: self.limits,
+            members,
+            weights: self.weights.clone(),
         })
+    }
+
+    /// The weights the read mixes with.
+    pub fn weights(&self) -> &Weights {
+        &self.weights
+    }
+
+    /// How many members the read holds.
+    pub fn members(&self) -> usize {
+        self.members.len()
     }
 
     pub(crate) fn header(value: &Value) -> Option<Self> {
@@ -193,23 +196,28 @@ impl Program {
     }
 
     fn check_policy(&self) -> Result<(), ReadError> {
-        let mut seen = std::collections::BTreeSet::new();
-
+        let symbols = |m: &Declared| {
+            let mut seen = std::collections::BTreeSet::new();
+            (m.symbols.iter().map(String::as_str))
+                .all(|s| !s.is_empty() && s != RESIDUAL && seen.insert(s))
+        };
+        let member = |m: &Declared| m.limits.within(&MAX_LIMITS) && symbols(m) && m.id().is_some();
         if self.version != VERSION
             || ![crate::TextLayer::DOCUMENT_1, crate::spell::SENTENCES_1].contains(&&*self.text)
             || self.width < 3
             || self.width > u32::MAX as usize
             || !(1..=MAX_TOKENS).contains(&self.max_tokens)
-            || !(self.weight > 0.5 && self.weight < 1.0)
-            || !self.limits.within(&MAX_LIMITS)
-            || !self
-                .symbols
-                .iter()
-                .map(String::as_str)
-                .all(|s| !s.is_empty() && s != RESIDUAL && seen.insert(s))
-            || self.id().is_none()
+            || !(1..=MAX_MEMBERS).contains(&self.members.len())
+            || !self.weights.valid(self.members.len())
+            || !self.members.iter().all(member)
         {
             return Err("invalid program policy or limits".into());
+        }
+        // one computation is one member: listing it twice would count one witness twice
+        for (i, m) in self.members.iter().enumerate() {
+            if self.members[..i].contains(m) {
+                return Err("two identical program read members".into());
+            }
         }
         Ok(())
     }
@@ -222,198 +230,103 @@ impl Program {
         Ok(())
     }
 
-    fn id(&self) -> Option<Id> {
-        // the canonical spelling only
-        let id: Id = self.capability.parse().ok()?;
-        (id.to_string() == self.capability).then_some(id)
-    }
-
-    /// The operation, if `library` has it and it is one this read can run.
-    pub(crate) fn operation<'a>(
+    /// The operation of every member, if `library` has each and each is one this read can run.
+    pub(crate) fn operations<'a>(
         &self,
         library: Option<&'a ModelLibrary>,
-    ) -> Result<&'a Operation, ReadError> {
-        let op = (self.id().zip(library))
-            .and_then(|(id, l)| l.get(id))
-            .ok_or("the program read names a capability that is not in the capabilities section")?;
-        if op.memory != Memory::ReadOnly
-            || !op.graph.operations.is_empty()
-            || op.inputs.len() != 1
-            || op.outputs.len() != 2
-            || op.data.saturating_add(op.constants.len()) > MAX_FRAME
-            || !(1..=MAX_STEPS).contains(&op.steps.max)
-        {
-            return Err("the capability is not a program of the occurrence read".into());
-        }
-        Ok(op)
+    ) -> Result<Vec<&'a Operation>, ReadError> {
+        (self.members.iter())
+            .map(|m| operation(m, library))
+            .collect()
     }
 
-    /// Resolve the capability and the symbols against the frozen model.
+    /// Resolve the capabilities and the symbols against the frozen model.
     pub(crate) fn bind(
         &mut self,
         rows: Arc<Rows>,
         library: Option<&ModelLibrary>,
     ) -> Result<(), ReadError> {
-        self.operation(library)?;
+        self.operations(library)?;
         let library = library.ok_or("no capability library")?.clone();
         self.check_policy()?;
         rows.checked(self.width).ok_or("missing row index")?;
-        let mut by_row = vec![0; self.width].into_boxed_slice();
-        let mut symbols = Vec::with_capacity(self.symbols.len());
-        for s in &self.symbols {
-            let row = rows.of_word(s).ok_or("a symbol outside the vocabulary")?;
-            let slot = by_row.get_mut(row as usize).ok_or("invalid symbol row")?;
-            if *slot != 0 {
-                return Err("duplicate symbol row".into());
+        let mut members = Vec::with_capacity(self.members.len());
+        for m in &self.members {
+            let mut by_row = vec![0; self.width].into_boxed_slice();
+            let mut symbols = Vec::with_capacity(m.symbols.len());
+            for s in &m.symbols {
+                let row = rows.of_word(s).ok_or("a symbol outside the vocabulary")?;
+                let slot = by_row.get_mut(row as usize).ok_or("invalid symbol row")?;
+                if *slot != 0 {
+                    return Err("duplicate symbol row".into());
+                }
+                symbols.push(row);
+                *slot = symbols.len() as u32;
             }
-            symbols.push(row);
-            *slot = symbols.len() as u32;
+            members.push(Symbols {
+                rows: symbols,
+                by_row,
+            });
         }
         self.bound = Some(Arc::new(Bound {
             library,
             rows,
-            by_row,
-            symbols,
+            members,
         }));
         Ok(())
     }
 
-    fn bound(&self) -> Result<(&Bound, &Operation), ReadError> {
+    fn bound(&self) -> Result<(&Bound, Vec<&Operation>), ReadError> {
         let bound = self.bound.as_deref();
         let bound = bound.ok_or("the program read is not bound to its checkpoint")?;
-        Ok((bound, self.operation(Some(&bound.library))?))
+        Ok((bound, self.operations(Some(&bound.library))?))
     }
 
     pub(crate) fn library(&self) -> Option<&ModelLibrary> {
         self.bound.as_ref().map(|b| &b.library)
     }
 
-    fn decide(&self, g: &Graph, visit: &mut Visit<'_>) -> Result<Decision, ReadError> {
-        let (bound, op) = self.bound()?;
+    /// Every member's decision over the document, in member order. Each reads the Tokens alone.
+    pub fn decisions(&self, g: &Graph, visit: &mut Visit<'_>) -> Result<Vec<Decision>, ReadError> {
+        let (bound, ops) = self.bound()?;
         let rows = (bound.rows.checked(self.width)).ok_or("missing row index")?;
         let tokens = sequence(g, self.width, self.max_tokens)?;
-        // symbols beyond the declared ones, in the order of first occurrence
-        let mut met: Vec<NodeId> = Vec::new();
-        let mut symbol_of: BTreeMap<NodeId, usize> = BTreeMap::new();
-        let mut order = Vec::with_capacity(tokens.sources().len());
-        for o in tokens.sources() {
-            let symbol = o.form.filter(|_| !o.boundary).map(|form| {
-                *symbol_of.entry(form).or_insert_with(|| {
-                    let row = rows.row(g, form);
-                    let declared =
-                        row.and_then(|r| (bound.by_row[r as usize] as usize).checked_sub(1));
-                    1 + declared.unwrap_or_else(|| {
-                        met.push(form);
-                        bound.symbols.len() + met.len() - 1
-                    })
-                })
-            });
-            order.push((o.token, symbol));
-        }
-        let mut reads = Vec::new();
-        let mut unresolved = None;
-        let view = |address: &Address| {
-            let Address::Index(i) = address else {
-                return None;
-            };
-            let place = usize::try_from(i).ok()?;
-            let &(token, symbol) = order.get(place)?;
-            reads.push(place);
-            if symbol.is_none() {
-                unresolved = Some(token);
-            }
-            symbol.map(Cell::int)
+        let document = Document {
+            g,
+            rows,
+            width: self.width,
+            tokens: tokens.sources(),
         };
-        let Limits {
-            result_bits,
-            work_bits,
-            store_bits,
-            trace_bits,
-        } = self.limits;
-        let limits = BitLimits {
-            result_bits,
-            work_bits,
-            store_bits,
-        };
-        let mut work = Work::new(op.steps.max);
-        let (visit, stopped) = (RefCell::new(visit), Slot::new(None));
-        let stop = || {
-            if stopped.get().is_none() {
-                stopped.set((visit.borrow_mut())(0, 0).err());
-            }
-            stopped.get().is_some()
-        };
-        let failed = |e: String| ReadError::Program(Refusal::Failed(e));
-        let done = Projection { limits, trace_bits }
-            .call(op, &[Cell::int(order.len())], &mut work, view, &stop)
-            .map_err(|e| failed(format!("{e:?}")))?;
-        if let Some(why) = stopped.get() {
-            return Err(ReadError::Program(Refusal::Stopped(why)));
-        }
-        if let Some(token) = unresolved {
-            return Err(ReadError::Program(Refusal::Unresolved(token)));
-        }
-        let values = done.outcome.map_err(|e| {
-            failed(match e {
-                Failure::Execution(e) => format!("{e:?}"),
-                e => format!("{e:?}"),
+        (self.members.iter().zip(ops).zip(&bound.members))
+            .map(|((m, op), symbols)| {
+                let member = member::Member {
+                    op,
+                    symbols,
+                    limits: m.limits,
+                };
+                member::decide(&member, &document, visit)
             })
-        })?;
-        let undeclared = || {
-            ReadError::Program(Refusal::Undeclared {
-                outcome: values[0].to_string(),
-                symbol: values[1].to_string(),
-            })
-        };
-        let number = |v: &Cell| v.to_string().parse::<usize>().ok();
-        let pair = number(&values[0]).zip(number(&values[1]));
-        let (outcome, symbol) = pair.ok_or_else(undeclared)?;
-        let known = bound.symbols.len();
-        let (outcome, word) = match (outcome as u64, symbol) {
-            (o, 0) if o == u64::from(END) => (END, self.width as u32 - 1),
-            (o, s) if o == u64::from(EMIT) && s > 0 && s <= known => (EMIT, bound.symbols[s - 1]),
-            (o, s) if o == u64::from(EMIT) && s > known => {
-                let form = *met.get(s - 1 - known).ok_or_else(undeclared)?;
-                let row = rows.row(g, form);
-                let row = row.ok_or(ReadError::Program(Refusal::NoRow(form)))?;
-                (EMIT, row)
-            }
-            _ => return Err(undeclared()),
-        };
-        Ok(Decision {
-            word,
-            outcome,
-            symbol,
-            order,
-            reads,
-            steps: work.used,
-            trace: done.trace,
-        })
+            .collect()
     }
 
-    fn mix(&self, word: u32, base: &[f64]) -> Result<Vec<f64>, ReadError> {
+    /// The decisions and the row they make over `base`.
+    pub fn read(
+        &self,
+        g: &Graph,
+        base: &[f64],
+        visit: &mut Visit<'_>,
+    ) -> Result<Reading, ReadError> {
         // Binding already validated the immutable policy. Only the caller's row can change.
         if base.len() != self.width {
             return Err("program read width".into());
         }
-        let decided = std::iter::once((word, 1.0));
-        let proposal = crate::copy_read::compute::copy_proposal(self.weight, decided)
-            .map_err(ReadError::Selection)?;
-        let row = Selection {
-            opens: Opens::Always,
-            floor: Floor::None,
-            empty: Empty::Skip,
-        }
-        .apply(base, Some(&proposal))
-        .map_err(ReadError::Selection)?;
-        let decided = row[word as usize];
-        let first = (row.iter().enumerate()).all(|(i, &p)| i == word as usize || p < decided);
-        first
-            .then_some(row)
-            .ok_or(ReadError::Program(Refusal::Outweighed(word)))
+        let decisions = self.decisions(g, visit)?;
+        let decided: Vec<Option<u32>> = decisions.iter().map(|d| d.outcome.decided()).collect();
+        let mixed = mixture::mix(&self.weights, &decided, base)?;
+        Ok(Reading { decisions, mixed })
     }
 
-    /// The row, with nothing to stop the execution but its own limits. A session does not use this: it passes its
+    /// The row, with nothing to stop the executions but their own limits. A session does not use this: it passes its
     /// caller's cancellation through [`Operator::apply_metered`].
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
         self.predict_metered(g, base, &mut |_, _| Ok(()))
@@ -425,53 +338,93 @@ impl Program {
         base: &[f64],
         visit: &mut Visit<'_>,
     ) -> Result<Vec<f64>, ReadError> {
-        self.mix(self.decide(g, visit)?.word, base)
+        Ok(self.read(g, base, visit)?.mixed.row)
     }
 
-    /// The row, and the execution that decided it.
+    /// The row, and every member's execution with the shares used.
     pub(crate) fn evidence(
         &self,
         g: &Graph,
         base: &[f64],
         visit: &mut Visit<'_>,
     ) -> Result<(Vec<f64>, Value), ReadError> {
-        let d = self.decide(g, visit)?;
-        let row = self.mix(d.word, base)?;
-        let terms = json!({"form": FORM, "capability": self.capability, "outcome": d.outcome,
-            "symbol": d.symbol, "word": d.word, "occurrences": d.order, "reads": d.reads,
-            "steps": d.steps, "trace": Value::Array(d.trace.into_iter().map(|step| Value::String(step.to_string())).collect())});
-        Ok((row, terms))
+        let Reading { decisions, mixed } = self.read(g, base, visit)?;
+        let members: Vec<Value> = (self.members.iter().zip(&self.weights.shares).zip(decisions))
+            .map(|((m, share), d)| {
+                let abstention = match &d.outcome {
+                    Outcome::Abstain(Abstention::Declined) => json!("declined"),
+                    Outcome::Abstain(Abstention::Unresolved(t)) => json!({"unresolved": t}),
+                    Outcome::Emit(_) | Outcome::End(_) => Value::Null,
+                };
+                let trace = d
+                    .trace
+                    .into_iter()
+                    .map(|step| Value::String(step.to_string()));
+                json!({"capability": m.capability, "share": share, "outcome": d.outcome.code(),
+                    "word": d.outcome.decided(), "abstention": abstention, "symbol": d.symbol,
+                    "occurrences": d.order, "reads": d.reads, "steps": d.steps,
+                    "trace": Value::Array(trace.collect())})
+            })
+            .collect();
+        let shares: Vec<Value> = (mixed.shares.iter())
+            .map(|(w, s)| json!({"word": w, "share": s}))
+            .collect();
+        let terms = json!({"form": FORM, "lambda": self.weights.lambda, "members": members,
+            "decided": mixed.decided, "shares": shares});
+        Ok((mixed.row, terms))
     }
 
-    /// Values held for one execution whatever the document: the frame, and the whole trace the policy allows, in
-    /// values of 64 bits. Every record of a step is at least one.
+    /// Values held for the executions whatever the document: each member's frame, its symbol index and the whole trace
+    /// its limits allow, in values of 64 bits. Every record of a step is at least one.
     fn held(&self) -> u64 {
-        let op = self.bound().map(|(_, op)| op).ok();
-        let trace = self.limits.trace_bits.div_ceil(64);
-        // The two packed u32 arrays have separate allocations. Round each to whole values.
-        let index = self.bound.as_ref().map_or(0, |b| {
-            b.by_row.len().div_ceil(2) + b.symbols.capacity().div_ceil(2)
+        let Ok((bound, ops)) = self.bound() else {
+            return 0;
+        };
+        let each = (self.members.iter().zip(ops).zip(&bound.members)).map(|((m, op), s)| {
+            // The two packed u32 arrays have separate allocations. Round each to whole values.
+            let index = s.by_row.len().div_ceil(2) + s.rows.capacity().div_ceil(2);
+            (op.data + op.constants.len() + index) as u64 + m.limits.trace_bits.div_ceil(64)
         });
-        op.map_or(0, |op| {
-            (op.data + op.constants.len() + index) as u64 + trace
-        })
+        each.sum()
     }
+}
+
+/// The operation a member names, if `library` has it and it is one this read can run.
+fn operation<'a>(
+    m: &Declared,
+    library: Option<&'a ModelLibrary>,
+) -> Result<&'a Operation, ReadError> {
+    let op = (m.id().zip(library))
+        .and_then(|(id, l)| l.get(id))
+        .ok_or("the program read names a capability that is not in the capabilities section")?;
+    if op.memory != Memory::ReadOnly
+        || !op.graph.operations.is_empty()
+        || op.inputs.len() != 1
+        || op.outputs.len() != 2
+        || op.data.saturating_add(op.constants.len()) > MAX_FRAME
+        || !(1..=MAX_STEPS).contains(&op.steps.max)
+    {
+        return Err("the capability is not a program of the occurrence read".into());
+    }
+    Ok(op)
 }
 
 impl Operator for Program {
     fn requirements(&self) -> (crate::compose::StepAllowance, u64) {
         let base = crate::compose::StepAllowance::STANDARD;
         let fixed = self.held().div_ceil(self.width as u64);
+        let members = self.members.len() as u64;
         let allowance = crate::compose::StepAllowance {
             nodes_per_token: base.nodes_per_token.max(NODES_PER_TOKEN),
-            held_per_token: base.held_per_token.max(HELD_PER_TOKEN),
+            held_per_token: base.held_per_token.max(HELD_PER_TOKEN * members),
             held_per_width: base.held_per_width.max(2 + fixed),
             ..base
         };
         (allowance, 0)
     }
     fn content(&self) -> Id {
-        let rows = self.bound.as_ref().map(|b| &b.symbols);
+        let rows: Option<Vec<&Vec<u32>>> =
+            (self.bound.as_ref()).map(|b| b.members.iter().map(|s| &s.rows).collect());
         let policy = serde_json::to_vec(&(NAME, self, rows)).expect("a plain policy serialises");
         Id::from_bytes(Sha256::digest(policy).into())
     }
@@ -493,14 +446,17 @@ impl Operator for Program {
         })
     }
     fn work(&self) -> u64 {
-        let steps = self.bound().map_or(0, |(_, op)| op.steps.max);
+        let steps = self
+            .bound()
+            .map_or(0, |(_, ops)| ops.iter().map(|op| op.steps.max).sum());
         steps + (self.max_tokens + 2 * self.width) as u64
     }
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;
+        let members = self.members.len() as u64;
         Physical {
             nodes_read: NODES_PER_TOKEN * n,
-            held: HELD_PER_TOKEN * n + 2 * self.width as u64 + self.held(),
+            held: HELD_PER_TOKEN * n * members + 2 * self.width as u64 + self.held(),
         }
     }
 }
@@ -508,3 +464,7 @@ impl Operator for Program {
 #[cfg(test)]
 #[path = "program_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "program_mixture_tests.rs"]
+mod mixture_tests;

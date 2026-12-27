@@ -1,7 +1,7 @@
 //! A supplied program in the checkpoint's capability library decides words through ordinary `qlm run`. The binary knows
 //! no program: another capability is another checkpoint (fixtures/program_read/README.md).
 use qlm_block::model_library::ModelLibrary;
-use qlm_block::occurrence::program::{Policy, Program, MAX_LIMITS};
+use qlm_block::occurrence::program::{Member, Policy, Program, MAX_LIMITS};
 use qlm_block::sections::{write_native, EntryPoint, NativeModel, Sections};
 use qlm_format::{Checkpoint, Error, NativeRefusal};
 use qlm_program::capability::Library;
@@ -133,10 +133,15 @@ fn with_follower(out: &Path) -> Sections {
     .unwrap();
     let mut library = Library::new();
     let capability = library.insert(&op).unwrap();
-    let read = Program::new(Policy {
+    let old = old.policy().unwrap();
+    let member = Member {
         capability,
         limits: MAX_LIMITS,
-        ..old.policy().unwrap()
+        ..old.members[0].clone()
+    };
+    let read = Program::new(Policy {
+        members: vec![member],
+        ..old
     });
     sections.occurrences = Some(read.unwrap().into());
     sections.capabilities = Some(ModelLibrary::new(library).unwrap());
@@ -199,7 +204,7 @@ fn another_capability_is_another_ability_of_the_same_binary() {
     assert_eq!(answers[0]["text"].as_str().unwrap().trim(), "saw Elmina.");
     let shown = &answers[0]["distribution"];
     assert_eq!(shown["replay_equal"], true);
-    let terms = &shown["evidence"]["decisions"][0]["terms"];
+    let terms = &shown["evidence"]["decisions"][0]["terms"]["members"][0];
     let vocab = shown["vocab"].as_array().unwrap();
     assert_eq!(vocab[terms["word"].as_u64().unwrap() as usize], "saw");
     // the last Token, then the first (the same word), then the one after it
@@ -214,7 +219,8 @@ fn another_capability_is_another_ability_of_the_same_binary() {
         "{refused:?}"
     );
 
-    // the identity edges decide: with the first use detached there is no earlier use, and the demand is refused
+    // the identity edges decide: with the first use detached there is no earlier use, and the member that demands it
+    // abstains, leaving the row below
     let tokens = shown["evidence"]["tokens"].as_array().unwrap();
     let edit =
         |place: usize, attached: bool| json!({"token": tokens[place][0], "attached": attached});
@@ -224,13 +230,14 @@ fn another_capability_is_another_ability_of_the_same_binary() {
         assert_eq!(v["log_probs"], shown["log_probs"]);
     }
     let demanded = run(&model, &[ask(json!([edit(0, false)]))]);
-    assert!(
-        demanded[0]["error"]
-            .as_str()
-            .unwrap()
-            .contains("Unresolved"),
-        "{demanded:?}"
+    let abstained = &demanded[0]["interventions"][0];
+    let terms = &abstained["evidence"]["decisions"][0]["terms"];
+    assert_eq!(terms["decided"], 0.0, "{demanded:?}");
+    assert_eq!(
+        terms["members"][0]["abstention"]["unresolved"],
+        tokens[0][0]
     );
+    assert_ne!(abstained["log_probs"], shown["log_probs"]);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -273,11 +280,17 @@ fn a_checkpoint_without_its_program_is_refused() {
         let entry = library.values_mut().next().unwrap();
         entry["interface"]["steps"]["max"] = json!(7);
     });
-    for (key, value) in [
-        ("version", json!(25)),
-        ("capability", json!("0".repeat(64))),
-    ] {
-        refused(&|c| c["occurrence_read"][key] = value.clone());
+    // the research version and the single-program form are refused: there is no compatibility path
+    for version in [25, 4] {
+        refused(&|c| c["occurrence_read"]["version"] = json!(version));
     }
+    refused(&|c| c["occurrence_read"]["members"][0]["capability"] = json!("0".repeat(64)));
+    // a member listed twice is one computation
+    refused(&|c| {
+        let read = &mut c["occurrence_read"];
+        let one = read["members"][0].clone();
+        read["members"] = json!([one.clone(), one]);
+        read["weights"]["shares"] = json!(["0.5", "0.5"]);
+    });
     refused(&|c| c["occurrence_read"]["program"] = json!({}));
 }

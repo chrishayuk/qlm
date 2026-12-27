@@ -4,10 +4,11 @@
 //!     cargo run --release -p qlm-block --example program_read -- SOURCE OUT CREATED
 //!
 //! The rules become one operation (`qlm_program::lower`) in the `capabilities` section, and the read names it by
-//! content id. The base model's arrays, vocabulary and config are copied. The source's id and manifest hash are
+//! content id as its one member. The source's weight is the member's `lambda`, with the whole share: supplied, not
+//! fitted (`qlm_block::fit::programs` fits the weights of a read). The base model's arrays, vocabulary and config are copied. The source's id and manifest hash are
 //! recorded as a dependency. The copy is another checkpoint with another id: it is qualified on its own.
 use qlm_block::model_library::ModelLibrary;
-use qlm_block::occurrence::program::{Policy, Program, MAX_LIMITS};
+use qlm_block::occurrence::program::{Member, Policy, Program, Weights, MAX_LIMITS};
 use qlm_block::sections::{
     write_native, CompositionStage, Dependency, EntryPoint, NativeModel, Sections,
 };
@@ -79,10 +80,15 @@ fn main() -> Fallible<()> {
         text: read["text"].as_str().ok_or("text")?.into(),
         width: number(&read["width"]).ok_or("width")?,
         max_tokens: number(&read["max_tokens"]).ok_or("max_tokens")?,
-        capability: id,
-        symbols,
-        weight: weight.parse()?,
-        limits: MAX_LIMITS,
+        members: vec![Member {
+            capability: id,
+            symbols,
+            limits: MAX_LIMITS,
+        }],
+        weights: Weights {
+            lambda: weight.parse()?,
+            shares: vec![1.0],
+        },
     })?;
     let sections = Sections {
         occurrences: Some(program.into()),
@@ -103,7 +109,7 @@ fn main() -> Fallible<()> {
     };
     let sha = sha256_hex(&manifest);
     let source_record = json!({"writer": EntryPoint::ProgramExample.name(), "source_checkpoint": ck.id,
-        "supplied": "rules", "sources": [{"path": "manifest.json", "sha256": sha}]});
+        "supplied": "rules", "weights": "supplied", "sources": [{"path": "manifest.json", "sha256": sha}]});
     let provenance: BTreeMap<String, Value> = ["occurrence_read", "capabilities", "composition"]
         .map(|k| (k.to_string(), source_record.clone()))
         .into();

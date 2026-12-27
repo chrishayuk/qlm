@@ -311,7 +311,7 @@ impl Sections {
                 return Err(crate::occurrence::invalid_policy());
             }
             if let crate::occurrence::Form::Program(p) = r {
-                (p.operation(self.capabilities.as_ref()))
+                (p.operations(self.capabilities.as_ref()))
                     .map_err(|e| Error::Format(e.to_string()))?;
             }
         }

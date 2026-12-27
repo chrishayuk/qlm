@@ -182,9 +182,9 @@ impl Scan {
             syn::parse_quote!(self.policy.call(&self.cap.op, args, work, read, cancel));
         let pure: syn::Expr =
             syn::parse_quote!(self.policy.call_pure(&self.cap.op, args, &mut work, cancel));
-        // The occurrence read's program runs over the document's ordered symbols, not over graph references.
+        // The occurrence read's members run over the document's ordered symbols, not over graph references.
         let program: syn::Expr = syn::parse_quote!(Projection { limits, trace_bits }.call(
-            op,
+            m.op,
             &[Cell::int(order.len())],
             &mut work,
             view,
@@ -210,7 +210,7 @@ impl Scan {
                     pure.to_token_stream().to_string(),
                 ),
                 (
-                    "qlm-block/src/occurrence/program.rs".into(),
+                    "qlm-block/src/occurrence/program/member.rs".into(),
                     "decide".into(),
                     program.to_token_stream().to_string(),
                 ),
@@ -603,12 +603,12 @@ fn log_sites_bind_the_exact_mode_and_scope_once() {
 #[test]
 fn projected_and_traced_operations_require_both_exact_entry_points() {
     let program = "fn decide(){Projection{limits,trace_bits}
-        .call(op,&[Cell::int(order.len())],&mut work,view,&stop);}";
+        .call(m.op,&[Cell::int(order.len())],&mut work,view,&stop);}";
     let both = |body: &str, read: &str| {
         let mut s = Scan::default();
         for (file, code) in [
             ("qlm-block/src/invoke/scoped/contract.rs", body),
-            ("qlm-block/src/occurrence/program.rs", read),
+            ("qlm-block/src/occurrence/program/member.rs", read),
         ] {
             s.file = file.into();
             s.visit_file(&syn::parse_file(code).unwrap());

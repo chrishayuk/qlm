@@ -417,10 +417,15 @@ mod tests {
             text: text.into(),
             width,
             max_tokens,
-            capability: "0".repeat(64).parse().unwrap(),
-            symbols: vec![],
-            weight: 0.75,
-            limits: program::MAX_LIMITS,
+            members: vec![program::Member {
+                capability: "0".repeat(64).parse().unwrap(),
+                symbols: vec![],
+                limits: program::MAX_LIMITS,
+            }],
+            weights: program::Weights {
+                lambda: 0.75,
+                shares: vec![1.0],
+            },
         });
         for (form, runs) in [
             (Form::Rules(rules), false),

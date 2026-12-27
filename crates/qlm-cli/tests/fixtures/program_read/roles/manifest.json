@@ -45,7 +45,7 @@
       ]
     }
   },
-  "checkpoint_id": "83714e4fe5e3513d9478166784c0832bd8c00517a82003f5e074ccfb50b5dd85",
+  "checkpoint_id": "5aca80d1a87c9a9cb77096cea56343a2237dc9d20ab8c1d4c580662849c1f1ec",
   "config": {
     "arm": "F0",
     "attention": {
@@ -13657,53 +13657,62 @@
     "dq": 0,
     "memory_semantics": 2,
     "occurrence_read": {
-      "capability": "536f8752978c0cdfe8617e4036ec794ffd2944eb0e6e38178bdbecfd520b82be",
-      "limits": {
-        "result_bits": 4096,
-        "store_bits": 1048576,
-        "trace_bits": 536870912,
-        "work_bits": 8192
-      },
       "max_tokens": 512,
-      "symbols": [
-        ".",
-        "|",
-        "past",
-        "now",
-        "they",
-        "passed",
-        "was",
-        "the",
-        "key",
-        "over",
-        "to",
-        "given",
-        "by",
-        "yes",
-        "no",
-        "maybe",
-        "giver",
-        "recipient",
-        "question",
-        "ask",
-        "active",
-        "passive",
-        "received",
-        "Who",
-        "gave",
-        "?",
-        "from",
-        "did",
-        "not",
-        "give",
-        "receive",
-        "may",
-        "have",
-        "been"
+      "members": [
+        {
+          "capability": "536f8752978c0cdfe8617e4036ec794ffd2944eb0e6e38178bdbecfd520b82be",
+          "limits": {
+            "result_bits": 4096,
+            "store_bits": 1048576,
+            "trace_bits": 536870912,
+            "work_bits": 8192
+          },
+          "symbols": [
+            ".",
+            "|",
+            "past",
+            "now",
+            "they",
+            "passed",
+            "was",
+            "the",
+            "key",
+            "over",
+            "to",
+            "given",
+            "by",
+            "yes",
+            "no",
+            "maybe",
+            "giver",
+            "recipient",
+            "question",
+            "ask",
+            "active",
+            "passive",
+            "received",
+            "Who",
+            "gave",
+            "?",
+            "from",
+            "did",
+            "not",
+            "give",
+            "receive",
+            "may",
+            "have",
+            "been"
+          ]
+        }
       ],
       "text": "document/1",
-      "version": 4,
-      "weight": "0.875",
+      "version": 6,
+      "weights": {
+        "lambda": "0.875",
+        "shares": [
+          "1.0"
+        ]
+      },
       "width": 36
     },
     "policies": {
@@ -13730,11 +13739,11 @@
   "format": "qlm-fblock-checkpoint",
   "format_version": 3,
   "provenance": {
-    "engine_revision": "b4923d566b6d63cb09cd57f2121c7fad7a0dc432-dirty",
+    "engine_revision": "79dde8aeec0799e7c5c63c2276f7cce494f1a266-dirty",
     "entry_point": "program_read example",
     "hashes": {
-      "config": "a1de7c48cc38a157028c8f6015deea5c908d74a6a0a21c8aeb05a092f0598947",
-      "engine": "26509fac92712dd9228ad44aadf2a019bb98674f50368eb025582f4446a3b574",
+      "config": "8cca16925999b4d5cf093e78e8bf58754bcf27ebb964f2764f5e4cd90dc866a8",
+      "engine": "e97fa2db7cc12e61f300071980a2b6be9126f294a38a8a3f8ab105404491400e",
       "population": "6211140a3bea3da3b395752b7173b4550571d443c6663827873b465595ad811b"
     },
     "model": {
@@ -13757,7 +13766,7 @@
     },
     "sections": {
       "capabilities": {
-        "engine_revision": "b4923d566b6d63cb09cd57f2121c7fad7a0dc432-dirty",
+        "engine_revision": "79dde8aeec0799e7c5c63c2276f7cce494f1a266-dirty",
         "source_checkpoint": "1a332488ed19d1dd23a78c40984130ef4152d096aef2767af61557c474c23cb0",
         "sources": [
           {
@@ -13766,10 +13775,11 @@
           }
         ],
         "supplied": "rules",
+        "weights": "supplied",
         "writer": "program_read example"
       },
       "composition": {
-        "engine_revision": "b4923d566b6d63cb09cd57f2121c7fad7a0dc432-dirty",
+        "engine_revision": "79dde8aeec0799e7c5c63c2276f7cce494f1a266-dirty",
         "source_checkpoint": "1a332488ed19d1dd23a78c40984130ef4152d096aef2767af61557c474c23cb0",
         "sources": [
           {
@@ -13778,10 +13788,11 @@
           }
         ],
         "supplied": "rules",
+        "weights": "supplied",
         "writer": "program_read example"
       },
       "occurrence_read": {
-        "engine_revision": "b4923d566b6d63cb09cd57f2121c7fad7a0dc432-dirty",
+        "engine_revision": "79dde8aeec0799e7c5c63c2276f7cce494f1a266-dirty",
         "source_checkpoint": "1a332488ed19d1dd23a78c40984130ef4152d096aef2767af61557c474c23cb0",
         "sources": [
           {
@@ -13790,6 +13801,7 @@
           }
         ],
         "supplied": "rules",
+        "weights": "supplied",
         "writer": "program_read example"
       }
     }
