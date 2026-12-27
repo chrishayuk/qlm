@@ -6,6 +6,8 @@
 includes typed alphabet refusals, the standalone [UTF-8 probe](source-occurrences.md)
 and [bounded relational acquisition](occurrence-acquisition.md). The latter is
 approved under a temporary rule 9 exception. It does not qualify native-0b.
+A consumer can acquire, save, open and replay through `qlm_api::acquisition` alone. Answers before saving are
+byte-identical to answers after a cold open ([route](occurrence-acquisition.md#reproduce-with-synthetic-data)).
 The [roadmap](../../ROADMAP.md) lists the next acceptance tests.
 
 The [earlier integrated review](integration-b18bc928.md) rated four conditions

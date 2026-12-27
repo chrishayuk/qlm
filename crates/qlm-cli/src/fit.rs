@@ -94,7 +94,7 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
     if out.exists() {
         return Err(format!("{} already exists", out.display()));
     }
-    let engine = super::engine_digest()?;
+    let engine = qlm_api::engine_digest()?;
     let log = RefCell::new(Log {
         file: fs::File::create_new(progress).map_err(|e| format!("{progress}: {e}"))?,
         began: Instant::now(),

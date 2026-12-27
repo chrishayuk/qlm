@@ -4,7 +4,7 @@
 //! [`qlm_format::write_native`] and the model config's by [`crate::model::native_config`].
 
 use super::fields::bad;
-use super::write::{assemble, replacement, Object, PARENTS};
+use super::write::{assemble, replacement, Assembled, Object, PARENTS};
 use super::{Dependency, Sections};
 use crate::model::native_config;
 use crate::Model;
@@ -38,6 +38,8 @@ pub enum EntryPoint {
     /// The example that writes a supplied program as an occurrence read.
     ProgramExample,
     PythonBinding,
+    /// `qlm_api::acquisition::save`, the supported library route: it passes the running program's digest itself.
+    AcquisitionApi,
 }
 
 impl EntryPoint {
@@ -51,6 +53,7 @@ impl EntryPoint {
             Self::AcquireCommand => "qlm acquire",
             Self::ProgramExample => "program_read example",
             Self::PythonBinding => "qlm.block.write_sections",
+            Self::AcquisitionApi => "qlm_api::acquisition::save",
         }
     }
 }
@@ -112,7 +115,7 @@ pub(crate) fn check_parts(model: &NativeModel, sections: &Sections) -> Result<()
 /// part that does not make a model is refused here, not by a later reader. Refuses the format's own refusals
 /// ([`qlm_format::NativeRefusal`]), the model config's ([`native_config::check`]), keys the writer sets, model
 /// provenance without its writer and sources, and everything [`super::write`] refuses of the sections. Returns the
-/// checkpoint id.
+/// checkpoint id. [`unwritten_native`] assembles the same checkpoint without writing it.
 #[allow(clippy::too_many_arguments)]
 pub fn write_native(
     model: &NativeModel,
@@ -125,31 +128,16 @@ pub fn write_native(
     out: impl AsRef<Path>,
     created: &str,
 ) -> Result<String> {
-    check_parts(model, sections)?;
-    let deps = Dependency::manifest(dependencies)?;
-    let parts = model.parts(out.as_ref().into(), policies);
-    let m = Model::from_checkpoint_base_only(&parts)?;
-    sections.check()?;
-    if !sections.model.is_empty() {
-        sections.model.clone().apply(m)?;
-    }
-    let a = assemble(&parts, sections, provenance, |po: &mut Object, secs| {
-        po.insert(MODEL_PROVENANCE.into(), model.provenance.clone());
-        po.insert(ENTRY_POINT.into(), entry_point.name().into());
-        po.insert("sections".into(), Value::Object(secs));
-        if let Some(d) = deps {
-            po.insert("dependencies".into(), d);
-        }
-        Ok(())
-    })?;
-    let Value::Object(prov) = a.provenance else {
-        return bad("the assembled provenance is not an object");
-    };
-    // the assembled config carries every section given: a read among them is refused before anything is written
-    match &a.config {
-        Value::Object(c) => native_config::check_admitted(c)?,
-        _ => return bad("the assembled config is not an object"),
-    }
+    let at = out.as_ref().to_path_buf();
+    let (a, prov) = native_parts(
+        model,
+        sections,
+        policies,
+        provenance,
+        dependencies,
+        entry_point,
+        at,
+    )?;
     qlm_format::write_native(
         out,
         &a.floats,
@@ -161,6 +149,81 @@ pub fn write_native(
         hashes,
         created,
     )
+}
+
+/// The checkpoint [`write_native`] would write from the same arguments and `created`, assembled by the same code and
+/// not written ([`qlm_format::unwritten_native`]): the same manifest and checkpoint id, with an empty `path`. Refuses
+/// what [`write_native`] refuses, except an existing output.
+#[allow(clippy::too_many_arguments)]
+pub fn unwritten_native(
+    model: &NativeModel,
+    sections: &Sections,
+    policies: Value,
+    provenance: &BTreeMap<String, Value>,
+    dependencies: &[Dependency],
+    hashes: &NativeHashes,
+    entry_point: EntryPoint,
+    created: &str,
+) -> Result<Checkpoint> {
+    let at = PathBuf::new();
+    let (a, prov) = native_parts(
+        model,
+        sections,
+        policies,
+        provenance,
+        dependencies,
+        entry_point,
+        at,
+    )?;
+    qlm_format::unwritten_native(
+        a.floats,
+        a.ints,
+        model.vocab.clone(),
+        a.config,
+        a.data,
+        prov,
+        hashes,
+        created,
+    )
+}
+
+/// The checked, assembled parts of [`write_native`] and [`unwritten_native`], and the provenance they record.
+/// `at` names the checkpoint in the model loader's refusals.
+fn native_parts(
+    model: &NativeModel,
+    sections: &Sections,
+    policies: Value,
+    provenance: &BTreeMap<String, Value>,
+    dependencies: &[Dependency],
+    entry_point: EntryPoint,
+    at: PathBuf,
+) -> Result<(Assembled, Map<String, Value>)> {
+    check_parts(model, sections)?;
+    let deps = Dependency::manifest(dependencies)?;
+    let parts = model.parts(at, policies);
+    let m = Model::from_checkpoint_base_only(&parts)?;
+    sections.check()?;
+    if !sections.model.is_empty() {
+        sections.model.clone().apply(m)?;
+    }
+    let mut a = assemble(&parts, sections, provenance, |po: &mut Object, secs| {
+        po.insert(MODEL_PROVENANCE.into(), model.provenance.clone());
+        po.insert(ENTRY_POINT.into(), entry_point.name().into());
+        po.insert("sections".into(), Value::Object(secs));
+        if let Some(d) = deps {
+            po.insert("dependencies".into(), d);
+        }
+        Ok(())
+    })?;
+    let Value::Object(prov) = std::mem::take(&mut a.provenance) else {
+        return bad("the assembled provenance is not an object");
+    };
+    // the assembled config carries every section given: a read among them is refused before anything is written
+    match &a.config {
+        Value::Object(c) => native_config::check_admitted(c)?,
+        _ => return bad("the assembled config is not an object"),
+    }
+    Ok((a, prov))
 }
 
 /// Write a native copy of the native checkpoint `parent` with `sections` in place of its own, as [`super::replace`]

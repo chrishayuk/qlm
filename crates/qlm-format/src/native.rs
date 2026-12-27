@@ -12,7 +12,7 @@
 //! version 2 does.
 
 use crate::canonical::canonical;
-use crate::checkpoint::write_versioned;
+use crate::checkpoint::{unwritten, write_versioned, Checkpoint};
 use crate::{sha256_hex, Array, Error, IntArray, Result};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -243,6 +243,23 @@ pub fn check(config: &Value, provenance: &Value) -> Result<()> {
     Ok(())
 }
 
+/// `provenance` with the identity hashes recorded and the manifest checked: what both [`write_native`] and
+/// [`unwritten_native`] record.
+fn hashed(config: &Value, provenance: Map<String, Value>, hashes: &NativeHashes) -> Result<Value> {
+    let mut provenance = provenance;
+    if provenance.contains_key(HASHES) {
+        return refuse(NativeRefusal::HashesGiven);
+    }
+    let mut h = Map::new();
+    h.insert(HASH_ENGINE.into(), hashes.engine.clone().into());
+    h.insert(HASH_CONFIG.into(), config_hash(config)?.into());
+    h.insert(HASH_POPULATION.into(), hashes.population.clone().into());
+    provenance.insert(HASHES.into(), Value::Object(h));
+    let provenance = Value::Object(provenance);
+    check(config, &provenance)?;
+    Ok(provenance)
+}
+
 /// Write a native (version 3) checkpoint from its parts: the arrays, the vocabulary, the config (with its policy
 /// block), data, provenance and the caller's [`NativeHashes`]. The config hash is computed and recorded with them in
 /// `provenance.hashes`. Refuses what [`check`] refuses, and everything [`crate::write_typed`] refuses (an existing
@@ -259,19 +276,36 @@ pub fn write_native(
     hashes: &NativeHashes,
     created: &str,
 ) -> Result<String> {
-    let mut provenance = provenance;
-    if provenance.contains_key(HASHES) {
-        return refuse(NativeRefusal::HashesGiven);
-    }
-    let mut h = Map::new();
-    h.insert(HASH_ENGINE.into(), hashes.engine.clone().into());
-    h.insert(HASH_CONFIG.into(), config_hash(&config)?.into());
-    h.insert(HASH_POPULATION.into(), hashes.population.clone().into());
-    provenance.insert(HASHES.into(), Value::Object(h));
-    let provenance = Value::Object(provenance);
-    check(&config, &provenance)?;
+    let provenance = hashed(&config, provenance, hashes)?;
     write_versioned(
         out,
+        arrays,
+        ints,
+        vocab,
+        config,
+        data,
+        provenance,
+        created,
+        VERSION_NATIVE,
+    )
+}
+
+/// The checkpoint [`write_native`] would write from the same parts with the same `created`, assembled by the same
+/// code and not written: the same manifest and the same checkpoint id, with an empty `path`. Refuses what
+/// [`write_native`] refuses of the parts.
+#[allow(clippy::too_many_arguments)]
+pub fn unwritten_native(
+    arrays: BTreeMap<String, Array>,
+    ints: BTreeMap<String, IntArray>,
+    vocab: Vec<String>,
+    config: Value,
+    data: Value,
+    provenance: Map<String, Value>,
+    hashes: &NativeHashes,
+    created: &str,
+) -> Result<Checkpoint> {
+    let provenance = hashed(&config, provenance, hashes)?;
+    unwritten(
         arrays,
         ints,
         vocab,
