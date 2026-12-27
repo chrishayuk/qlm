@@ -79,21 +79,18 @@ def loader(tmp):
     check(lp.shape == (v + 1,) and abs(float(np.logaddexp.reduce(lp))) < 1e-9,
           f"the session's next distribution covers the vocabulary and END ({v + 1} ids) and sums to 1")
     check(not np.array_equal(lp, np.asarray(alone.next_log_probs())), "the session runs the composition (not the base alone)")
-    # an admission policy passes through prompt, scored and generated text (this base model has no story reader, so
-    # no policy changes its predictions; test_story_features.py and the Rust tests check the effect)
+    # token origins pass through prompt, scored and generated text and change no prediction (test_story_features.py
+    # checks that the candidates carry them)
     text, more = "the dog ran to the park . she had a ball .", "the cat sat on the mat ."
-    every = {"observed": "all", "statistical": "all"}
-    free, full, given = m.session(200), m.session(200, admission={"memory": every}), \
-        m.session(200, admission={"memory": {"observed": "all"}})
-    for x in (free, full, given):
-        x.push_text(text)
-        x.push(m.END, "observed")
-    check(free.generate(8, stop_at_end=False) == full.generate(8, stop_at_end=False), "admitting everything generates the same")
-    for x in (free, full, given):
-        x.push_text(more, "statistical")
-        x.push(m.END, "statistical")
-    check(np.array_equal(free.next_log_probs(), full.next_log_probs()), "no restriction, no change")
-    refused(lambda: given.push(0), ["origin"], "a policy needs every id's origin")
+    seen, other = m.session(200), m.session(200)
+    for x, o in ((seen, "observed"), (other, "statistical")):
+        x.push_text(text, o)
+        x.push(m.END, o)
+    check(seen.generate(8, stop_at_end=False) == other.generate(8, stop_at_end=False), "origins change no generation")
+    for x, o in ((seen, "statistical"), (other, "observed")):
+        x.push_text(more, o)
+        x.push(m.END, o)
+    check(np.array_equal(seen.next_log_probs(), other.next_log_probs()), "origins change no prediction")
     check(plain.capabilities is None and m.capabilities is None and m.capability_address is None,
           "a checkpoint without a library has none, and no capability address")
     return plain
