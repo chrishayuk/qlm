@@ -98,7 +98,7 @@ addressed the same way under their own relevance (`Model::head_route_on_graph`).
 the primary read, a first-pass state's embedding read and the further heads' reads are `Graph::read_dense` over the
 route's nodes and weights, summing the rows stored on those nodes (a dense kernel over rows the graph supplies by
 node id). The test-only array reference and the graph give the same routes, reads, readout inputs and logits bit for bit (`tests/token_graph.rs`,
-`tests/graph_reads.rs`; published bc and fr included).
+`tests/graph_reads.rs`).
 
 Budgets: at most `max_tokens` token nodes (caller-supplied; for a story session the story's own limit), one Sentence
 node per token and one more (`max_nodes`), and every row on each (`max_dense_values`: `token_graph::budgets` of
@@ -183,11 +183,11 @@ The reads still visited 256 and 993 addressed slots respectively.
 Candidate scoring and externally editable graphs can still require
 quadratic work. These counts measure traversal only.
 
-To compare two revisions, set `QLM_HOME` to the cache containing `bc` and
-`fr` and run `bash tests/release/batch/check.sh BASE HEAD NEW_DIRECTORY`.
+To compare two revisions, run
+`bash tests/release/batch/check.sh BASE HEAD NEW_DIRECTORY`.
 The script checks routes, read vectors, activations, states, logits, scores
 and evaluations on independent exports, then tests target and future slots
-on the candidate. It requires both checkpoints and cached Cargo dependencies.
+on the candidate. It requires cached Cargo dependencies.
 The ordinary Rust tests also edit one of two equal-valued occurrences and
 exercise cold replay and the preflight boundary without external files.
 
