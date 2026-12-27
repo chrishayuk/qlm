@@ -158,30 +158,46 @@ The first step is `crates/qlm-block/src/declared`: the declaration types, their 
 | Declarations that travel in the checkpoint | implemented for additions: a policy may carry `declared` features for its gate and its candidates (version 5; version 4 is the program form's, and a section's version chooses the form that reads it). A policy without them is spelled and hashed as before (version 3), so every existing checkpoint loads with its id unchanged |
 | A feature added by data alone | implemented and tested: a count over a relation the engine has no name for, with a relationship-only intervention and an unrelated-edge control. The declaration and its weight are supplied in the test; nothing is fitted or acquired there |
 | Fitting weights of declared features | implemented in the reuse fit (a request may supply declarations; each gets a weight). Not yet exercised on a corpus |
+| A reach along a membership relation | implemented: `Reach::Together` (a candidate's uses that belong to the node the latest Token belongs to), `Reach::Group` (the Tokens of that node), `Quantity::Groups` (how many nodes a candidate's uses belong to) and `Measure::GroupsAfter` (how many other nodes later Tokens belong to). The relation is named by the declaration and its target is any node; the document's sentence membership (`sequence.in_sentence`) is one such name, and a reuse fit over it saves and reopens. Tested with a relation the engine has no name for, a relationship-only intervention and an unrelated-edge control. The declarations are supplied; no named type uses them |
 | The two enums deleted | **no.** The names remain as the spelling of version 3 policies (rule 10). The table from name to declaration is a supplied default compiled into the engine, not model data: two sources for one thing. Exit (DB-62): when every checkpoint with a reuse policy carries its declarations (version 5), the enums and both tables are deleted and a policy without declarations is refused |
 | The shifted controls | the one exception: the same declaration read at the neighbouring candidate (`Path::control`). Exit: the owner's decision on the pinned refits (DB-62) |
 
 Differences from the proposal above, each a restriction of this step and not a default:
 
-- **Reach, not a general path.** A feature reaches Tokens through one named relation to a Form node, or the open
-  segment. It does not yet follow several relations in order, so `WeightedPath` is not used. The relation's name is
-  data: a declaration may name a relation the engine has never read.
+- **Reach, not a general path.** A feature reaches Tokens through one named relation to a Form node, through the
+  open segment, or through that relation and one membership relation together. It does not follow an arbitrary
+  sequence of relations, so `WeightedPath` is not used. The relations' names are data: a declaration may name a
+  relation the engine has never read.
+- **Single-valued relations.** A Token has at most one target along a relation a feature reads, and at most one
+  along a membership. Two edges at one Token refuse the read; so does a target of a `relation` that is not a Form
+  node. A membership's target may be any node.
+- **A boundary Token is not a use.** An edge of a `relation` at an END Token is not counted: END Tokens are no
+  candidate's uses. This is silent, and it is the END convention again (DB-70). A membership does count them: an
+  END Token belongs to its group like any other.
 - **No `same` comparison.** "The candidate's latest use is the Token one step back" is declared as the distance
   from that use to the pending position along the order, binned at one. It compares occurrences, not forms.
-- **Boundaries are END Tokens**, as the reuse read counted them, not Sentence nodes. The `Segment` reach and the
-  `Boundaries` measure therefore hide a structural unit in the engine (DB-70). Exit: a declaration names the
-  membership relation (`sequence.in_sentence`) in its place, with a proof that the two counts agree on every
-  population.
+- **Boundaries are END Tokens** for `Segment` and `Boundaries`, as the reuse read counted them, and the named
+  types still use those two, so that they stay bit for bit what they were. They hide a structural unit in the
+  engine (DB-70). The membership reaches are the declared alternative, and they are **not the same quantity**: a
+  group is read from the latest Token, because the pending position has no node of its own to belong to anything.
+  Straight after an END Token the latest group is the sentence just closed, where `Segment` is empty; and
+  `GroupsAfter` counts the other groups after an occurrence, where `Boundaries` counts END Tokens (one more when
+  the latest Token is the END of the occurrence's own sentence). Exit: the pending position is given a node that
+  belongs to the open sentence (the session already writes the Sentence node before its first Token), the named
+  types are redeclared along the membership with a proof that the values agree, and `Segment` and `Boundaries`
+  are deleted.
 - **Two outcomes, not four.** A feature gives a value or absent. A walk that cannot be completed (an unread
   relation, an unprepared match, a missing engine input) is an error and never a number. `waiting` is not
   implemented: a Token whose word is not known still matches nothing, as before.
 - **An unregistered relation is refused when it is read**, not when the model loads: the working graph has no
-  schema to check a name against at load.
+  schema to check a name against at load. It is refused only where there are Tokens: before the first Token
+  nothing has written any relation, and there is nothing a misspelt name could hide.
 - **The demand is still the operator's.** A policy that reads a match gives the trace-back limit (`run_limit`), as
   before; there is no separate declaration of a demand.
 - **No invalidation records.** The frame is rebuilt at every position, as the reuse read's scan was.
 - **Cost.** Work and physical bounds are those of the old read, plus one pass and one node per Token for each
-  relation a declaration adds, and one value per candidate for each declared feature. One measurement, not a
+  relation or membership a declaration adds (a membership holds four values per Token), and one value per
+  candidate for each declared feature. One measurement, not a
   controlled one: replaying the pinned `reuse` refit (400 stories, 51,947 positions) took 195 s of CPU through the
   declarations and 181 s with the old arithmetic, minutes apart on a heavily loaded machine, with the same peak
   memory (4.9 GB). The named declarations are rebuilt at every position; building them once per policy is owed.

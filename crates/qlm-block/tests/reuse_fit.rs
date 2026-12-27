@@ -290,23 +290,43 @@ fn the_saved_read_is_the_fitted_one_and_the_session_applies_it() {
 /// the session. The declaration is supplied here; only its weight is fitted.
 #[test]
 fn a_declared_path_is_fitted_saved_and_reopened() {
-    use qlm_block::declared::{Declarations, Feature, Named, Quantity, Reach, Shape};
+    use qlm_block::declared::{Feature, Quantity, Reach, Shape};
+    let uses = Reach::Uses {
+        relation: lexical::FORM.to_string(),
+    };
+    declared_fit("log_uses", Feature::new(Quantity::Count(uses), Shape::Ln1p));
+}
+
+/// The same with a path that follows the document's own sentence membership, named by the declaration: the
+/// candidate's uses that belong to the sentence the latest Token belongs to. The composed session's document
+/// writes that relation; a document without it would refuse the fit.
+#[test]
+fn a_declared_path_follows_the_documents_sentence_membership() {
+    use qlm_block::declared::{Feature, Quantity, Reach, Shape};
+    let together = Reach::Together {
+        relation: lexical::FORM.to_string(),
+        member: qlm_wgraph::sequence::IN_SENTENCE.to_string(),
+    };
+    declared_fit(
+        "uses_with_latest",
+        Feature::new(Quantity::Count(together), Shape::Ln1p),
+    );
+}
+
+fn declared_fit(name: &str, feature: qlm_block::declared::Feature) {
+    use qlm_block::declared::{Declarations, Named};
     use qlm_block::occurrence::reuse::VERSION_DECLARED;
-    const NAME: &str = "log_uses";
-    let dir = std::env::temp_dir().join(format!("qlm-reuse-declared-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("qlm-reuse-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (parent, id, stories) = parent(&dir);
     let named = request(parent.clone(), id.clone(), stories.clone());
     let mut r = named.clone();
-    let uses = Reach::Uses {
-        relation: lexical::FORM.to_string(),
-    };
     r.declared = Some(Declarations {
         gate: vec![],
         paths: vec![Scaled {
             evidence: Named {
-                name: NAME.into(),
-                feature: Feature::new(Quantity::Count(uses), Shape::Ln1p),
+                name: name.into(),
+                feature,
             },
             scale: 2.0,
         }],
@@ -325,7 +345,7 @@ fn a_declared_path_is_fitted_saved_and_reopened() {
     assert_eq!(read.version, VERSION_DECLARED);
     let own = &read.declared.as_ref().unwrap().paths;
     assert_eq!(own.len(), 1);
-    assert_eq!(own[0].evidence.name, NAME);
+    assert_eq!(own[0].evidence.name, name);
     assert!(own[0].scale != 0.0);
 
     // saved, and reopened from disk as the policy that was fitted
