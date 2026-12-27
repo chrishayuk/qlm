@@ -11,23 +11,9 @@ fn memory_checks_its_sources_against_current_sentence_origins() {
     for sentences in [1, 2] {
         for (policy, stale) in [
             (None, false),
+            (Some(StoryAdmission { memory: observed() }), true),
             (
                 Some(StoryAdmission {
-                    story_read: observed(),
-                    memory: observed(),
-                }),
-                true,
-            ),
-            (
-                Some(StoryAdmission {
-                    story_read: None,
-                    memory: observed(),
-                }),
-                true,
-            ),
-            (
-                Some(StoryAdmission {
-                    story_read: None,
                     memory: rules(&[(Observed, Admit::All), (Statistical, Admit::Last(1))]),
                 }),
                 false,

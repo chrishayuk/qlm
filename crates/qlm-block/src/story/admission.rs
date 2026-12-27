@@ -1,13 +1,11 @@
 //! **Admission of a story's sentences to its readers** (engine requirement 14).
 //!
-//! A story session holds two readers of earlier sentences: the story read ([`super::StoryRead`])
-//! and the story memory ([`super::StoryMemory`]). Under a [`StoryAdmission`] each sees only the
-//! completed sentences its [`Admission`] admits, as if the others had never been in the story:
-//! - the story read takes its window, and numbers its distances, over the admitted sentences;
-//! - the memory's counts, triggers, "previous sentence" and opening test are over the admitted
-//!   sentences.
+//! A story session holds one reader of earlier sentences: the story memory ([`super::StoryMemory`]).
+//! Under a [`StoryAdmission`] it sees only the completed sentences its [`Admission`] admits, as if the
+//! others had never been in the story: the memory's counts, triggers, "previous sentence" and opening test
+//! are over the admitted sentences.
 //!
-//! The sentence in progress is always visible to both, whatever its origin. A sentence is
+//! The sentence in progress is always visible to it, whatever its origin. A sentence is
 //! admitted or not when its END is taken.
 //!
 //! **Origin.** Every token comes with the [`Mode`] that produced it. A sentence is of the mode of
@@ -27,7 +25,6 @@ use serde_json::{json, Map, Value};
 /// Per reader, what it admits (`None`: every sentence).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StoryAdmission {
-    pub story_read: Option<Admission>,
     pub memory: Option<Admission>,
 }
 
@@ -37,9 +34,8 @@ impl StoryAdmission {
         let mut out = StoryAdmission::default();
         for (reader, rules) in v.as_object().ok_or("an admission policy is an object")? {
             let slot = match reader.as_str() {
-                "story_read" => &mut out.story_read,
                 "memory" => &mut out.memory,
-                r => return Err(format!("unknown reader {r:?} (story_read, memory)")),
+                r => return Err(format!("unknown reader {r:?} (memory)")),
             };
             if rules.is_null() {
                 continue;
@@ -60,7 +56,7 @@ impl StoryAdmission {
         Ok(out)
     }
 
-    /// `{"story_read": RULES, "memory": RULES}`: per mode `"all"` or a count, `null` for a reader
+    /// `{"memory": RULES}`: per mode `"all"` or a count, `null` for a reader
     /// that admits every sentence.
     pub fn to_json(&self) -> Value {
         let rules = |a: &Option<Admission>| {
@@ -76,7 +72,7 @@ impl StoryAdmission {
                     .collect::<Map<_, _>>(),
             )
         };
-        json!({"story_read": rules(&self.story_read), "memory": rules(&self.memory)})
+        json!({"memory": rules(&self.memory)})
     }
 }
 
@@ -122,7 +118,6 @@ impl Completed {
 /// sentences take the story's token graph (`None` on the array path).
 pub(super) struct AdmittedStory {
     policy: StoryAdmission,
-    window: usize,
     /// The completed sentences, oldest first.
     done: Vec<Completed>,
     /// The story memory's state, and the sentences folded into it.
@@ -131,16 +126,10 @@ pub(super) struct AdmittedStory {
 }
 
 impl AdmittedStory {
-    /// An empty story whose story read reaches back `window` admitted sentences.
-    pub(super) fn new(
-        policy: StoryAdmission,
-        end: usize,
-        limits: StoryLimits,
-        window: usize,
-    ) -> Self {
+    /// An empty story.
+    pub(super) fn new(policy: StoryAdmission, end: usize, limits: StoryLimits) -> Self {
         AdmittedStory {
             policy,
-            window,
             done: Vec::new(),
             memory: StoryState::new(end, limits),
             folded: Vec::new(),
@@ -165,32 +154,6 @@ impl AdmittedStory {
             None => (0..self.done.len()).collect(),
             Some(p) => p.eligible(&self.done.iter().map(|s| s.mode(g)).collect::<Vec<_>>()),
         }
-    }
-
-    /// The sentences the story read may read, oldest first.
-    fn read(&self, g: Option<&Graph>) -> impl Iterator<Item = &Completed> {
-        let mut e = self.eligible(&self.policy.story_read, g);
-        e.drain(..e.len().saturating_sub(self.window));
-        e.into_iter().map(|i| &self.done[i])
-    }
-
-    /// Those sentences' words (END excluded).
-    pub(super) fn recent(&self, tg: Option<&TokenGraph>) -> Vec<Vec<usize>> {
-        let g = tg.map(TokenGraph::graph);
-        let g = g.as_ref().map(|g| g.borrow());
-        let (g, end) = (g.as_deref(), self.memory.end());
-        self.read(g).map(|s| s.words(g, end)).collect()
-    }
-
-    /// Those sentences' words as their Token nodes (none on the array path).
-    pub(super) fn nodes(&self, g: &Graph) -> Vec<NodeId> {
-        let mut out = Vec::new();
-        for s in self.read(Some(g)) {
-            if let Completed::Node(s) = s {
-                out.extend(word_nodes(g, *s, self.memory.end()));
-            }
-        }
-        out
     }
 
     /// Resolve admission again from sentence provenance before comparing counts.
@@ -256,6 +219,6 @@ impl AdmittedStory {
 
     pub(super) fn reset(&mut self) {
         let (end, limits) = (self.memory.end(), self.memory.limits());
-        *self = AdmittedStory::new(self.policy.clone(), end, limits, self.window);
+        *self = AdmittedStory::new(self.policy.clone(), end, limits);
     }
 }

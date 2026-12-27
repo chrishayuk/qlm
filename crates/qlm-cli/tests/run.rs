@@ -88,7 +88,7 @@ fn it_says_what_answers_and_answers_each_request_alone() {
                "sample": {"temperature": 0.7, "top": 5, "uniforms": [u, u, u]}})
     };
     let admitted = json!({"prompt": "wb wc .", "close": true, "max_tokens": 2, "ends": 0,
-        "admission": {"story_read": {"observed": "all", "statistical": 1}, "memory": null}});
+        "admission": {"memory": {"observed": "all", "statistical": 1}}});
     let (out, code) = run(
         &t,
         &ckpt,
@@ -113,10 +113,7 @@ fn it_says_what_answers_and_answers_each_request_alone() {
     // one draw for each number given
     assert_eq!(out[2]["ids"].as_array().unwrap().len(), 3);
     assert_ne!(out[2]["ids"], out[3]["ids"]);
-    assert_eq!(
-        out[4]["record"]["admission"]["story_read"]["statistical"],
-        1
-    );
+    assert_eq!(out[4]["record"]["admission"]["memory"]["statistical"], 1);
 }
 
 #[test]

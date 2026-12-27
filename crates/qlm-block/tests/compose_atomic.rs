@@ -167,7 +167,6 @@ fn admission_and_origins_reach_the_base_session() {
     let (a, eow) = (v.first_char_id(), v.eow_id());
     let prompt = Admission::new(vec![(Observed, Admit::All)]).unwrap();
     let policy = StoryAdmission {
-        story_read: Some(prompt.clone()),
         memory: Some(prompt),
     };
     let mut s = (c.session(m.clone(), Policy::Threshold, 50).unwrap())

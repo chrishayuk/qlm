@@ -1,10 +1,9 @@
 //! Admission of a story's sentences to its readers (engine requirement 14):
-//! - under any policy one session equals, bit for bit, the reference it replaces: one session
-//!   holding the sentences the story read admits, whose logits a second, holding the memory's,
-//!   corrects, both rebuilt at every sentence and both given the sentence in progress;
+//! - under any policy one session equals, bit for bit, the reference it replaces: the block's logits
+//!   corrected by a second session holding the sentences the memory admits, rebuilt at every sentence
+//!   and given the sentence in progress;
 //! - admitting everything is the session without a policy; on both read paths;
-//! - origins are recorded on the graph's nodes, a continued prompt is not an observed sentence,
-//!   and inspected story candidates are the admitted sentences' nodes;
+//! - origins are recorded on the graph's nodes, and a continued prompt is not an observed sentence;
 //! - a token without its origin is refused under a policy, and a refusal changes nothing.
 
 mod common;
@@ -22,25 +21,9 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
     (0..n).map(|_| scale * lcg(&mut s)).collect()
 }
 
-/// A model with a distance-aware story read over two sentences, story memory and an opening term.
+/// A model with story memory and an opening term.
 fn model() -> Model {
-    let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    let (rows, d, din, window, rank) = (m.embed.rows(), m.d(), m.first_pass_width(), 2, 2);
-    let read = StoryRead::new(StoryReadParts {
-        window,
-        d,
-        din,
-        rank,
-        values: rand(rows * d, 0.5, 3),
-        q: rand(din * rank, 0.6, 4),
-        k: rand(d * rank, 0.6, 5),
-        distance: Some(DistanceParts {
-            value_maps: rand(window * d * d, 0.4, 6),
-            query_bias: rand(din * window, 0.5, 7),
-            bias: rand(window, 0.8, 8),
-        }),
-    });
-    let mut m = m.with_story_read(Some(read.unwrap())).unwrap();
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     let opening = Opening {
         weight: 0.7,
         delta: rand(m.v1(), 0.5, 10),
@@ -84,33 +67,14 @@ fn policies() -> Vec<StoryAdmission> {
     let prompt = || rules(&[(Observed, Admit::All)]);
     let last = |n| rules(&[(Observed, Admit::All), (Statistical, Admit::Last(n))]);
     vec![
-        // D, A and P of the generation experiments
-        StoryAdmission {
-            story_read: last(1),
-            memory: prompt(),
-        },
-        StoryAdmission {
-            story_read: None,
-            memory: prompt(),
-        },
-        StoryAdmission {
-            story_read: prompt(),
-            memory: prompt(),
-        },
+        StoryAdmission { memory: prompt() },
         // the memory forgets sentences it once admitted
+        StoryAdmission { memory: last(1) },
         StoryAdmission {
-            story_read: last(2),
-            memory: last(1),
-        },
-        StoryAdmission {
-            story_read: rules(&[(Statistical, Admit::All)]),
             memory: rules(&[(Observed, Admit::Last(1)), (Statistical, Admit::Last(2))]),
         },
         // nothing admitted
-        StoryAdmission {
-            story_read: rules(&[]),
-            memory: rules(&[]),
-        },
+        StoryAdmission { memory: rules(&[]) },
     ]
 }
 
@@ -148,7 +112,7 @@ fn one_session_equals_the_two_session_reference() {
             // twice: the second story after a reset
             for _ in 0..2 {
                 for (i, (toks, mode)) in story.iter().enumerate() {
-                    let mut read = holding(&m, &story[..i], &policy.story_read);
+                    let mut read = holding(&m, &story[..i], &None);
                     let mut mem = holding(&m, &story[..i], &policy.memory);
                     for (j, &t) in toks.iter().enumerate() {
                         let what = format!("policy {k}, {path:?}, sentence {i}, position {j}");
@@ -179,13 +143,7 @@ fn one_session_equals_the_two_session_reference() {
 fn admitting_everything_is_the_session_without_a_policy() {
     let m = model();
     let all = || Some(Admission::all());
-    for policy in [
-        StoryAdmission::default(),
-        StoryAdmission {
-            story_read: all(),
-            memory: all(),
-        },
-    ] {
+    for policy in [StoryAdmission::default(), StoryAdmission { memory: all() }] {
         let (mut a, mut b) = (plain(&m).with_admission(policy), plain(&m));
         for (toks, mode) in story(&m) {
             for t in toks {
@@ -201,7 +159,7 @@ fn admitting_everything_is_the_session_without_a_policy() {
 fn origins_are_recorded_and_decide_a_mixed_sentence() {
     let m = model();
     let end = m.end();
-    let policy = policies().remove(2);
+    let policy = policies().remove(0);
     let mut s = plain(&m).with_admission(policy);
     // an observed sentence, then a prompt the model finished, then the current one
     for (t, o) in [
@@ -216,16 +174,10 @@ fn origins_are_recorded_and_decide_a_mixed_sentence() {
         s.push_unscored_from(t, o).unwrap();
     }
     assert_eq!(s.memory_state().story_words(), &[1, 2]);
-    let i = s.inspect();
     let tg = s.token_graph_ref().unwrap();
     let g = tg.graph();
     let g = g.borrow();
-    let story = i.addressed.iter().find(|a| a.source == ReadSource::Story);
-    let nodes: Vec<_> = (story.unwrap().candidates.iter())
-        .map(|c| (c.token, c.node.unwrap()))
-        .collect();
     let toks = g.token_nodes();
-    assert_eq!(nodes, vec![(1, toks[0]), (2, toks[1])]);
     let modes: Vec<Mode> = (toks.iter())
         .map(|&n| g.provenance(n).unwrap().mode)
         .collect();
@@ -324,10 +276,9 @@ fn a_token_with_origin_intervention_is_refused_and_changes_nothing() {
 fn a_session_records_what_produced_its_results() {
     let m = model();
     let policy = StoryAdmission {
-        story_read: Some(
+        memory: Some(
             Admission::new(vec![(Observed, Admit::All), (Statistical, Admit::Last(1))]).unwrap(),
         ),
-        memory: None,
     };
     assert_eq!(
         StoryAdmission::from_json(&policy.to_json()).unwrap(),
@@ -353,8 +304,7 @@ fn a_session_records_what_produced_its_results() {
     let given = StorySession::new(&m, matched, StoryLimits { max_tokens: 8 }).unwrap();
     assert_eq!(given.record()["routes"], "untracked");
     let r = plain(&m).with_admission(policy).record();
-    let want =
-        serde_json::json!({"story_read": {"observed": "all", "statistical": 1}, "memory": null});
+    let want = serde_json::json!({"memory": {"observed": "all", "statistical": 1}});
     assert_eq!(r["admission"], want);
 }
 
@@ -366,23 +316,7 @@ fn every_part_of_the_story_readers_counts_towards_a_changed_models_id() {
         f(&mut c);
         c.derived_from(&m)
     };
-    let parts = |m: &Model| m.story_read.as_ref().unwrap().parts().clone();
-    let read = |f: &dyn Fn(&mut StoryReadParts)| {
-        changed(&|c| {
-            let mut p = parts(c);
-            f(&mut p);
-            c.story_read = Some(StoryRead::new(p).unwrap());
-        })
-    };
     let made = [
-        changed(&|c| c.story_read = None),
-        read(&|p| p.values[0] += 1.0),
-        read(&|p| p.q[0] += 1.0),
-        read(&|p| p.k[0] += 1.0),
-        read(&|p| p.distance.as_mut().unwrap().value_maps[0] += 1.0),
-        read(&|p| p.distance.as_mut().unwrap().query_bias[0] += 1.0),
-        read(&|p| p.distance.as_mut().unwrap().bias[0] += 1.0),
-        read(&|p| p.distance = None),
         changed(&|c| c.story = c.story.as_ref().map(|s| s.with_opening(None).unwrap())),
         changed(&|c| {
             let s = c.story.as_ref().unwrap();
@@ -397,11 +331,11 @@ fn every_part_of_the_story_readers_counts_towards_a_changed_models_id() {
     ids.sort();
     ids.dedup();
     assert_eq!(ids.len(), made.len() + 1);
-    assert_eq!(read(&|_| ()).id, m.id);
+    assert_eq!(changed(&|_| ()).id, m.id);
 }
 
 /// On the graph path what a story keeps beside its graph is an index of it: after every push (and a reset, and
-/// a refused token) the counts, the admitted memory, the sentence terms and the story read's candidates rebuilt
+/// a refused token) the counts, the admitted memory, and the sentence terms rebuilt
 /// from the Token and Sentence nodes equal the session's ([`StorySession::check_indexes`]).
 #[test]
 fn a_storys_counts_and_memory_are_indexes_of_its_graph() {

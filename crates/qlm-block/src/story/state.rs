@@ -104,7 +104,7 @@ impl StoryState {
     }
 
     /// The same (empty) story keeping the words of its last `sentences` completed sentences,
-    /// for a cross-sentence read ([`crate::story::StoryRead`]); the bound is the caller's.
+    /// for a cross-sentence read; the bound is the caller's.
     pub fn keeping(mut self, sentences: usize) -> Self {
         assert_eq!(self.tokens, 0, "set before the story begins");
         self.keep = sentences;

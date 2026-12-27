@@ -84,10 +84,6 @@ pub struct Model {
     pub context: Option<crate::heads::ContextValue>,
     /// Further attention heads ([`crate::heads`]): empty for every checkpoint without `heads/1`.
     pub heads: Vec<crate::heads::Head>,
-    /// The story read ([`crate::story::StoryRead`]): cross-sentence attention over the story's
-    /// recent sentences, added to the read columns in story execution. `None` for every
-    /// checkpoint (set with [`Model::with_story_read`]).
-    pub story_read: Option<crate::story::StoryRead>,
     /// Readout terms over named rows ([`crate::readout::rows`]), added to the logits in story execution: `None`
     /// for every checkpoint without `readout-rows/1` (set with [`Model::with_readout_rows`]).
     pub readout_rows: Option<crate::readout::rows::ReadoutRows>,
@@ -200,35 +196,6 @@ impl Model {
         self
     }
 
-    /// The same model with a story read (or without one). Its values have the embedding's
-    /// shape and its query reads the first-pass state. Refused for models with the memory stage
-    /// or without attention (as further heads are).
-    pub fn with_story_read(
-        mut self,
-        read: Option<crate::story::StoryRead>,
-    ) -> Result<Self, String> {
-        if let Some(r) = &read {
-            if self.memory.is_some() || !self.arm.attention {
-                return Err("a story read needs attention and no memory stage".into());
-            }
-            let p = r.parts();
-            if (r.rows(), p.d, p.din) != (self.embed.rows(), self.d(), self.first_pass_width()) {
-                return Err(format!(
-                    "the story read has values {} x {} and queries of width {}; the model needs \
-                     {} x {} and {}",
-                    r.rows(),
-                    p.d,
-                    p.din,
-                    self.embed.rows(),
-                    self.d(),
-                    self.first_pass_width()
-                ));
-            }
-        }
-        self.story_read = read;
-        Ok(self)
-    }
-
     /// The same model with readout terms over named rows ([`crate::readout::rows`]), or without (`None`).
     /// Refused: terms over another number of outcomes, or a table without a row for every word and END.
     pub fn with_readout_rows(
@@ -259,50 +226,14 @@ impl Model {
         Ok(self)
     }
 
-    /// The story read's candidates for a sentence that follows `recent` (completed sentences,
-    /// oldest first, END excluded); `None` without a story read or without a word to read.
-    pub fn story_context<'a, I>(&self, recent: I) -> Option<crate::story::StoryContext>
-    where
-        I: ExactSizeIterator<Item = &'a [usize]>,
-    {
-        self.story_read
-            .as_ref()
-            .and_then(|r| r.context(&self.embed, recent))
-    }
-
-    /// The last steps of a position's state `x` (one state row), after the sentence's own
-    /// reads: the story read (with candidates `story`; from the position's first-pass state
-    /// `first`, read only then) is added to the read columns. Shared by every execution mode and by sessions.
-    /// Read plans and first-pass states hold the state before it.
+    /// The last step of a position's state `x` (one state row), after the sentence's own reads: the state the
+    /// readout decodes, recorded in `parts` when asked. Shared by every execution mode and by sessions.
     pub(crate) fn finish_recorded(
         &self,
-        x: &mut [f64],
-        first: &[f64],
-        story: Option<&crate::story::StoryContext>,
+        x: &[f64],
         parts: Option<&mut crate::read_parts::ReadParts>,
     ) {
-        let mut record = None;
-        if let Some(r) = &self.story_read {
-            let d = self.d();
-            if let Some(ctx) = story {
-                // the read is formed on its own and then added (as the corpus kernel forms it,
-                // so the two agree bit for bit)
-                let mut sr = vec![0.0; d];
-                let b = r.weights(first, ctx);
-                let acc = r.by_distance(&b, ctx);
-                r.add_distances(&acc, &mut sr);
-                x[d..2 * d].iter_mut().zip(&sr).for_each(|(a, b)| *a += b);
-                record = Some((b, acc, sr));
-            } else if parts.is_some() {
-                record = Some((Vec::new(), vec![0.0; r.window() * d], vec![0.0; d]));
-            }
-        }
         if let Some(p) = parts {
-            if let Some((b, acc, sr)) = record {
-                let slot = |(node, &weight)| crate::route::Slot { node, weight };
-                let route = b.iter().enumerate().map(slot).collect();
-                p.add(crate::read_parts::ReadSource::Story, &route, acc, sr);
-            }
             p.combined = x.to_vec();
         }
     }
@@ -324,9 +255,9 @@ impl Model {
     }
 
     /// Whether interventions and explanations cover this model: one read, decoded directly
-    /// (no further heads, contextual values or story read).
+    /// (no further heads or contextual values).
     pub(crate) fn single_read(&self) -> bool {
-        !self.second_pass() && self.story_read.is_none() && self.readout_rows.is_none()
+        !self.second_pass() && self.readout_rows.is_none()
     }
 
     /// Whether reads go beyond one head over one value table (further heads or a contextual

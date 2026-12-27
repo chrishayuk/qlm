@@ -142,7 +142,7 @@ class Model:
 
     def __init__(self, path, name=None):
         # One verified open gives the model, the sections and the text layer. The model sections (refitted readout,
-        # story read, story coefficients) are part of ``self.engine``; the composition sections
+        # story coefficients) are part of ``self.engine``; the composition sections
         # (exact memory, mixture, slots, span copy, spell) are not: ``sections`` exposes them and the mechanisms built
         # from them. The text layer (``qlm.block.TextLayer``, "sentences/1") holds the verified vocabulary; it is open
         # (unknown words spelled) when the checkpoint has a spell section.
@@ -190,7 +190,7 @@ class Model:
     def session(self, max_tokens=4096, *, admission=None, allowance=None):
         """A document over the checkpoint's whole composition (a ``qlm.session.Session``): ``push_text``, ``generate``,
         ``trace``. Numeric reads require the checkpoint's own Rust scorer and templates. ``admission`` (as
-        ``BlockModel.story_session``) says which earlier sentences the base model's story read and story memory see, by
+        ``BlockModel.story_session``) says which earlier sentences the base model's story memory sees, by
         origin: ``push_text`` is observed text, ``generate`` statistical. The other stages read the whole document.
         ``allowance`` is the step allowance, a dict of ``StepAllowance`` fields (``held_per_token`` and the rest); each
         field given replaces the standard one (3 and 2 nodes per token; 8 values per token, 4 per row value, 8 per

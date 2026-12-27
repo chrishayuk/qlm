@@ -12,8 +12,7 @@ use std::ops::Deref;
 /// A read candidate.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InspectedCandidate {
-    /// What a route's slot calls it: its position in the sentence ([`START_NODE`] for START), or
-    /// its index among the story's candidates.
+    /// What a route's slot calls it: its position in the sentence ([`START_NODE`] for START).
     pub index: usize,
     pub token: usize,
     /// Its node in the working graph, whose kind and provenance the graph holds (`None` on the
@@ -47,8 +46,7 @@ pub struct Inspection {
 
 impl<M: Deref<Target = Model>> Session<M> {
     /// The next position's addressing, reads and states. Under a matched policy the primary
-    /// scores are still the fitted addressing's, which set the slot weights. Story candidates
-    /// carry no node here: [`crate::StorySession::inspect`] fills them.
+    /// scores are still the fitted addressing's, which set the slot weights.
     pub fn inspect(&self) -> Inspection {
         self.with_reads(|prefix| self.inspect_prefix(prefix))
     }
@@ -64,23 +62,6 @@ impl<M: Deref<Target = Model>> Session<M> {
                 ReadSource::Primary => (&m.relevance, &m.attention),
                 ReadSource::Head(i) => (&m.heads[i].relevance, &m.heads[i].attention),
                 ReadSource::PrimaryContext | ReadSource::HeadContext(_) => continue,
-                ReadSource::Story => {
-                    let candidates = match (&m.story_read, &self.story) {
-                        (Some(r), Some(c)) => (r.scores(&first, c).into_iter())
-                            .zip(c.tokens())
-                            .enumerate()
-                            .map(|(index, (score, &token))| InspectedCandidate {
-                                index,
-                                token,
-                                node: None,
-                                score,
-                            })
-                            .collect(),
-                        _ => Vec::new(),
-                    };
-                    addressed.push(Addressed { source, candidates });
-                    continue;
-                }
             };
             let scored: Vec<(usize, Option<NodeId>, f64)> = match &self.prefix {
                 #[cfg(feature = "reconstruct-fault")]

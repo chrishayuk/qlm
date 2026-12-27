@@ -42,9 +42,6 @@ pub struct Session<M: Deref<Target = Model>> {
     history: Vec<Option<(Route, f64)>>,
     /// A projection of one revision, never a substitute for the current graph.
     pending: std::cell::RefCell<Option<Prediction>>,
-    /// The story read's candidates for this sentence ([`crate::story::StoryRead`]); `None` for a
-    /// sentence on its own.
-    story: Option<crate::story::StoryContext>,
     prefix: Prefix,
 }
 
@@ -101,7 +98,6 @@ impl<M: Deref<Target = Model>> Session<M> {
             policy,
             history: Vec::new(),
             pending: Default::default(),
-            story: None,
             prefix,
         })
     }
@@ -167,12 +163,6 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
         self.history.clear();
         self.pending.get_mut().take();
-        self.story = None;
-    }
-
-    pub(crate) fn set_story_context(&mut self, story: Option<crate::story::StoryContext>) {
-        self.pending.get_mut().take();
-        self.story = story;
     }
 
     /// The route at the next position, on the session's read path.
@@ -185,25 +175,8 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
     }
 
-    /// The same (empty) session for a sentence inside a story: every position also reads the
-    /// story read's candidates `story` ([`Model::story_context`]).
-    pub fn in_story(mut self, story: Option<crate::story::StoryContext>) -> Self {
-        assert!(
-            self.with_reads(|reads| reads.len() == 0),
-            "set before the sentence begins"
-        );
-        self.pending.get_mut().take();
-        self.story = story;
-        self
-    }
-
     pub fn model(&self) -> &Model {
         &self.model
-    }
-
-    /// The story read's candidates this sentence reads ([`Session::in_story`]).
-    pub(crate) fn story_context(&self) -> Option<&crate::story::StoryContext> {
-        self.story.as_ref()
     }
 
     /// The role blocks' inputs u after the appended tokens, one vector per block: what the next
@@ -295,22 +268,17 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     fn position_state(&self, route: &Route, parts: Option<&mut ReadParts>) -> Position {
-        self.finished_position(route, self.story.as_ref(), false, parts)
+        self.finished_position(route, false, parts)
     }
 
     pub(crate) fn finished_position(
         &self,
         route: &Route,
-        story: Option<&crate::story::StoryContext>,
         keep_first: bool,
         mut parts: Option<&mut ReadParts>,
     ) -> Position {
-        let mut p = self.position(
-            route,
-            keep_first || (story.is_some() && self.model.story_read.is_some()),
-            parts.as_deref_mut(),
-        );
-        self.model.finish_recorded(&mut p.x, &p.first, story, parts);
+        let p = self.position(route, keep_first, parts.as_deref_mut());
+        self.model.finish_recorded(&p.x, parts);
         p
     }
 
@@ -355,8 +323,7 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
     }
 
-    /// The readout input at the next position: the state the readout multiplies (the position's state row
-    /// with the story read added), so that
+    /// The readout input at the next position: the state the readout multiplies (the position's state row), so that
     /// `readout.logits(next_state())` equals [`Session::next_logits`]. It is computed with, and cached
     /// beside, the next position's logits.
     pub fn next_state(&self) -> Vec<f64> {

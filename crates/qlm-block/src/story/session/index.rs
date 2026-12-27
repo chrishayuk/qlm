@@ -6,13 +6,12 @@
 //! - the counts, current sentence and kept sentences ([`StoryState`]);
 //! - under an admission policy, the story memory, from currently eligible sentence nodes and the current words;
 //! - the sentence terms, from the memory;
-//! - the open sentence's story-read candidates, from the admitted or kept sentences;
 //! - the readout rows' decayed-mean sums, by the one fold ([`crate::readout::rows::ReadoutRows::advance`]) over the
 //!   ordered node, token and policy-dependent origin inputs. A changed prefix restarts the fold.
 
 use super::{terms_of, StorySession};
 use crate::model::Model;
-use crate::story::{SentenceTerms, StoryContext, StoryError, StoryState};
+use crate::story::{SentenceTerms, StoryError, StoryState};
 use std::fmt;
 use std::ops::Deref;
 
@@ -29,8 +28,6 @@ pub enum IndexMismatch {
     Memory,
     /// The sentence terms are not the story memory's.
     Terms,
-    /// The open sentence's story-read candidates are not the story's sentences'.
-    StoryRead,
     /// The decayed-mean sums are not the fold over the tokens they were brought up to.
     Decay,
     /// First occurrence whose role filter disagrees with its directed prefix.
@@ -44,7 +41,6 @@ impl IndexMismatch {
             IndexMismatch::NotAStory(_) | IndexMismatch::Counts => STORE_COUNTS,
             IndexMismatch::MemoryNotAStory(_) | IndexMismatch::Memory => STORE_MEMORY,
             IndexMismatch::Terms => STORE_TERMS,
-            IndexMismatch::StoryRead => STORE_STORY_READ,
             IndexMismatch::Decay => STORE_DECAY,
             IndexMismatch::RoleFilter { .. } => STORE_ROLE_FILTER,
         }
@@ -55,7 +51,6 @@ impl IndexMismatch {
 pub const STORE_COUNTS: &str = "story_state";
 pub const STORE_MEMORY: &str = "admitted_memory";
 pub const STORE_TERMS: &str = "sentence_terms";
-pub const STORE_STORY_READ: &str = "story_read";
 pub const STORE_DECAY: &str = "decay";
 pub const STORE_ROLE_FILTER: &str = "role_filter";
 
@@ -71,9 +66,6 @@ impl fmt::Display for IndexMismatch {
                 f.write_str("the story memory is not its admitted sentences' nodes'")
             }
             IndexMismatch::Terms => f.write_str("the sentence terms are not the story memory's"),
-            IndexMismatch::StoryRead => {
-                f.write_str("the story read's candidates are not the story's sentences'")
-            }
             IndexMismatch::RoleFilter { node } => {
                 write!(f, "stale role filter at token node {node}")
             }
@@ -91,7 +83,6 @@ struct Rebuilt {
     state: StoryState,
     memory: Option<StoryState>,
     terms: Option<SentenceTerms>,
-    context: Option<StoryContext>,
 }
 
 impl<M: Deref<Target = Model> + Clone> StorySession<M> {
@@ -119,12 +110,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             (state, memory)
         };
         let terms = terms_of(&self.model, memory.as_ref().unwrap_or(&state));
-        let context = self.story_context_of(&state, Some(tg));
         Ok(Some(Rebuilt {
             state,
             memory,
             terms,
-            context,
         }))
     }
 
@@ -145,9 +134,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
         if r.terms != self.terms {
             return Err(IndexMismatch::Terms);
-        }
-        if r.context.as_ref() != self.sentence.story_context() {
-            return Err(IndexMismatch::StoryRead);
         }
         self.check_decay()
     }
@@ -186,9 +172,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
         if self.terms != other.terms {
             return Some(IndexMismatch::Terms);
-        }
-        if self.sentence.story_context() != other.sentence.story_context() {
-            return Some(IndexMismatch::StoryRead);
         }
         let decay = |s: &Self| {
             (s.decay.as_ref()).map(|d| {

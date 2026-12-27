@@ -38,14 +38,6 @@
 //! 6. the sentence-opening operator ([`Opening`], optional): at the first token of sentence k >= 1,
 //!    `+ weight · delta`, renormalised.
 //!
-//! ## The story read ([`StoryRead`], optional)
-//!
-//! Besides the corrections, which act on the distribution, a model may read the story's recent
-//! sentences into the block's state: cross-sentence attention, added to the read columns before
-//! the readout (see `read.rs`). It is a part of the model
-//! ([`crate::Model::with_story_read`]), independent of [`StoryMemory`]; story execution supplies
-//! its candidates from the [`StoryState`].
-//!
 //! ## Checkpoint (`config.story`, requires `story/1`)
 //!
 //! `config.story`: `{"version": 1, "classes": C, "status": "...", "params": {"cache_content",
@@ -58,14 +50,12 @@
 mod admission;
 mod features;
 mod load;
-mod read;
 mod session;
 mod state;
 mod table;
 
 pub use admission::StoryAdmission;
 pub use features::{story_features, FeatureRow};
-pub use read::{DistanceParts, StoryContext, StoryRead, StoryReadParts};
 pub use session::{
     index_names, score_story, IndexMismatch, StorySession, StorySplit, TermKind, TermSplit,
     TERM_DECAYED, TERM_LOOKUP, UNTRACKED,

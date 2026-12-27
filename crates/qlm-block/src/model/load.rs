@@ -56,7 +56,6 @@ pub const SUPPORTED: &[&str] = &[
     "steps/1",
     "composition/1",
     "readout-refit/1",
-    "story-read/1",
     "story-params/1",
     "readout-rows/1",
 ];
@@ -317,7 +316,6 @@ impl Model {
             context: None,
             heads: Vec::new(),
             derivation: None,
-            story_read: None,
             readout_rows: None,
         };
         let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);

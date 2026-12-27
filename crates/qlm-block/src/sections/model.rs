@@ -5,25 +5,23 @@
 //! | section | feature | content |
 //! |---|---|---|
 //! | `readout_refit` | `readout-refit/1` | a refitted readout replacing the base's `w` ([`readout_refit`](super::readout_refit)) |
-//! | `story_read` | `story-read/1` | the story read ([`story_read`](super::story_read)) |
 //! | `story_params` | `story-params/1` | story-memory coefficients replacing `config.story.params` ([`story_params`](super::story_params)) |
 //! | `readout_rows` | `readout-rows/1` | readout terms over named rows ([`readout_rows`](super::readout_rows)) |
 //!
 //! Applied in that order: the model is the base model with each part replaced or added, exactly
-//! as `Model::with_story_read` and `StoryMemory::with_params` do it in
+//! as `StoryMemory::with_params` does it in
 //! memory. A checkpoint without them loads as before.
 
 use super::fields::bad;
-use super::{readout_refit, readout_rows, story_params, story_read};
+use super::{readout_refit, readout_rows, story_params};
 use crate::readout::Readout;
-use crate::story::{StoryParams, StoryRead};
+use crate::story::StoryParams;
 use crate::Model;
 use qlm_format::{Checkpoint, Error, Result};
 
 /// (section name, feature) of every model section.
 pub const MODEL_FEATURES: &[(&str, &str)] = &[
     (readout_refit::NAME, "readout-refit/1"),
-    (story_read::NAME, "story-read/1"),
     (story_params::NAME, "story-params/1"),
     (readout_rows::NAME, "readout-rows/1"),
 ];
@@ -32,7 +30,6 @@ pub const MODEL_FEATURES: &[(&str, &str)] = &[
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ModelSections {
     pub readout: Option<Readout>,
-    pub story_read: Option<StoryRead>,
     pub story_params: Option<StoryParams>,
     pub readout_rows: Option<crate::readout::rows::ReadoutRows>,
 }
@@ -76,9 +73,6 @@ impl ModelSections {
             readout: get(readout_refit::NAME)
                 .map(|v| readout_refit::from_section(ck, v, v1))
                 .transpose()?,
-            story_read: get(story_read::NAME)
-                .map(|v| story_read::from_section(ck, v, v1 + 1))
-                .transpose()?,
             story_params: get(story_params::NAME)
                 .map(story_params::from_section)
                 .transpose()?,
@@ -88,7 +82,7 @@ impl ModelSections {
         })
     }
 
-    /// `m` with these parts: the readout replaced (same shape), the story read added, the story coefficients replaced (the model needs story memory).
+    /// `m` with these parts: the readout replaced (same shape), the story coefficients replaced (the model needs story memory).
     pub fn apply(self, mut m: Model) -> Result<Model> {
         fn e(name: &'static str) -> impl Fn(String) -> Error {
             move |s| Error::Format(format!("config.{name}: {s}"))
@@ -111,11 +105,6 @@ impl ModelSections {
                 ));
             }
             m.readout = r;
-        }
-        if self.story_read.is_some() {
-            m = m
-                .with_story_read(self.story_read)
-                .map_err(e(story_read::NAME))?;
         }
         if let Some(p) = self.story_params {
             let Some(story) = m.story.take() else {

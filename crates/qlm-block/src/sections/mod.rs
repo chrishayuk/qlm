@@ -33,7 +33,7 @@
 //! rules, [`crate::compose::SlotRules`]). With them the sections are a complete composition:
 //! [`crate::compose::Composition::from_sections`].
 //!
-//! The **model sections** ([`model`]: `readout_refit`, `story_read`,
+//! The **model sections** ([`model`]: `readout_refit`,
 //! `story_params`) are parts of the base model itself: [`crate::Model::from_checkpoint`] reads
 //! them, so the checkpoint's model is the base model with them applied. They are not stages of
 //! the composition.
@@ -75,7 +75,6 @@ pub mod spell;
 pub mod steps;
 mod steps_copy;
 pub mod story_params;
-pub mod story_read;
 mod write;
 
 pub use dependency::Dependency;
@@ -662,7 +661,6 @@ impl Sections {
             capability_address,
             execution_contracts,
             model.readout,
-            model.story_read,
             model.story_params,
             model.readout_rows
         );
@@ -713,9 +711,6 @@ impl Sections {
         let ms = &self.model;
         if let Some(r) = &ms.readout {
             secs.push((readout_refit::NAME, readout_refit::to_section(r, &mut out)));
-        }
-        if let Some(r) = &ms.story_read {
-            secs.push((story_read::NAME, story_read::to_section(r, &mut out)));
         }
         if let Some(p) = &ms.story_params {
             secs.push((story_params::NAME, story_params::to_section(p)));

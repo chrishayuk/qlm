@@ -42,7 +42,7 @@ pub struct TermSplit {
 /// `corrected` is the story corrections applied to `base` ([`StorySession::next_log_probs`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StorySplit {
-    /// The block's own logits (the block state with the story read, through the readout).
+    /// The block's own logits (the block state, through the readout).
     pub block: Vec<f64>,
     pub terms: Vec<TermSplit>,
     /// [`StorySession::base_logits`].

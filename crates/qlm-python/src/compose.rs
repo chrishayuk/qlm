@@ -177,7 +177,7 @@ impl PyComposition {
     /// A document over `model`'s story session (policy as `BlockModel.story_session`), at most
     /// `max_tokens` ids. Numeric reads require the checkpoint's native templates.
     /// `admission` (as `BlockModel.story_session`) says which earlier sentences the base model's
-    /// story read and story memory see; the composed stages read the whole document.
+    /// story memory sees; the composed stages read the whole document.
     #[pyo3(signature = (model, max_tokens, policy=None, *, admission=None, allowance=None))]
     fn session(
         &self,
@@ -598,7 +598,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         names::STORE_COUNTS,
         names::STORE_MEMORY,
         names::STORE_TERMS,
-        names::STORE_STORY_READ,
         names::STORE_DECAY,
         names::STORE_ROLE_FILTER,
     ];

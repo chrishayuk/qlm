@@ -16,7 +16,7 @@ fn story_err(e: b::story::StoryError) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
-/// A story's admission policy from Python: `{"story_read": RULES, "memory": RULES}`, a missing or
+/// A story's admission policy from Python: `{"memory": RULES}`, a missing or
 /// None reader admitting everything; RULES maps provenance modes to "all" or a count (the most
 /// recent sentences of that mode), and a mode not named is not admitted.
 pub(crate) fn admission(o: Option<&Bound<'_, PyDict>>) -> PyResult<Option<b::StoryAdmission>> {
@@ -26,11 +26,10 @@ pub(crate) fn admission(o: Option<&Bound<'_, PyDict>>) -> PyResult<Option<b::Sto
     for (reader, rules) in o.iter() {
         let reader: String = reader.extract()?;
         let slot = match reader.as_str() {
-            "story_read" => &mut out.story_read,
             "memory" => &mut out.memory,
             r => {
                 return Err(PyValueError::new_err(format!(
-                    "unknown reader {r:?} (story_read, memory)"
+                    "unknown reader {r:?} (memory)"
                 )))
             }
         };
@@ -176,7 +175,7 @@ impl PyStorySession {
     }
 
     /// The readout input at the next position: the vector the readout multiplies to give
-    /// ``base_logits()`` (block state, story read added). Call it before
+    /// ``base_logits()`` (the block state). Call it before
     /// each ``push`` to collect a sentence's states.
     fn readout_input<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
         self.inner.readout_input().into_pyarray(py)

@@ -29,8 +29,6 @@ pub enum ReadSource {
     Head(usize),
     /// Further head `i`'s contextual value.
     HeadContext(usize),
-    /// The story read.
-    Story,
 }
 
 impl ReadSource {
@@ -52,7 +50,6 @@ impl std::fmt::Display for ReadSource {
             ReadSource::PrimaryContext => write!(f, "primary.context"),
             ReadSource::Head(i) => write!(f, "head{i}"),
             ReadSource::HeadContext(i) => write!(f, "head{i}.context"),
-            ReadSource::Story => write!(f, "story"),
         }
     }
 }
@@ -62,11 +59,10 @@ impl std::fmt::Display for ReadSource {
 pub struct ReadPart {
     pub source: ReadSource,
     /// The route read through. Nodes are positions of the sentence ([`crate::START_NODE`] for
-    /// START); for the story read they index the story's candidates ([`crate::story::StoryContext`]).
+    /// START).
     pub route: Route,
     /// The weighted sum before projection: the values themselves (d) for a head; the first-pass
-    /// states (first-pass width) for a contextual value; per distance, the table rows (window x d)
-    /// for the story read. Zeros where nothing was read.
+    /// states (first-pass width) for a contextual value. Zeros where nothing was read.
     pub retrieved: Vec<f64>,
     /// What the read adds to the state's read columns (d).
     pub contribution: Vec<f64>,
@@ -112,7 +108,6 @@ impl Model {
             out.push(ReadSource::Head(i));
             out.extend(h.context.as_ref().map(|_| ReadSource::HeadContext(i)));
         }
-        out.extend(self.story_read.as_ref().map(|_| ReadSource::Story));
         out
     }
 }

@@ -11,7 +11,6 @@ use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::slots::PySlotTables;
 use crate::spell::{PyCharNgram, PySpellVocab};
-use crate::story_read::PyStoryRead;
 use crate::text::PyTextLayer;
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
@@ -48,7 +47,7 @@ impl PyCheckpointSections {
     }
 
     /// Names of the model sections present (parts of the base model: readout_refit,
-    /// story_read, story_params), which `qlm.load`'s engine model already applies.
+    /// story_params), which `qlm.load`'s engine model already applies.
     #[getter]
     fn model_sections(&self) -> Vec<&'static str> {
         let m = &self.s.model;
@@ -57,7 +56,6 @@ impl PyCheckpointSections {
             .map(|(n, _)| *n)
             .filter(|n| match *n {
                 "readout_refit" => m.readout.is_some(),
-                "story_read" => m.story_read.is_some(),
                 _ => m.story_params.is_some(),
             })
             .collect()
@@ -81,14 +79,6 @@ impl PyCheckpointSections {
             .as_ref()
             .ok_or_else(|| absent("readout_refit"))?;
         crate::heads::arr(py, r.w.clone(), r.din + 1, r.v1)
-    }
-
-    /// The story read (a qlm.StoryRead).
-    fn story_read(&self) -> PyResult<PyStoryRead> {
-        let r = self.s.model.story_read.clone();
-        Ok(PyStoryRead {
-            inner: r.ok_or_else(|| absent("story_read"))?,
-        })
     }
 
     /// The replacing story coefficients (a dict), or None.

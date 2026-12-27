@@ -8,7 +8,6 @@ use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::slots::PySlotData;
 use crate::spell::PySpellData;
-use crate::story_read::PyStoryRead;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -217,7 +216,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// `composition` lists the stages innermost first; `provenance` maps each section written to
 /// {"writer": str, "sources": [{"path", "sha256"}], ...}. Returns the new checkpoint id.
 /// The model sections: `readout_refit` a refitted readout ((D + 1) x V1, replacing the base's),
-/// `story_read` a qlm.StoryRead, `story_params` a dict of the
+/// `story_params` a dict of the
 /// five story coefficients (replacing the base's), `readout_rows` readout terms over named rows as
 /// `BlockModel.with_readout_rows` takes them. `dependencies` ([{"path", "sha256"}]) is
 /// recorded as provenance.dependencies, the frozen manifest of the files the checkpoint was
@@ -242,7 +241,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, exact_prefix=Vec::new(), mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, exact_prefix=Vec::new(), mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -261,7 +260,6 @@ pub(crate) fn write_sections(
     spell_text: Option<String>,
     spell_max_words: Option<u64>,
     readout_refit: Option<PyReadonlyArray2<'_, f64>>,
-    story_read: Option<PyRef<'_, PyStoryRead>>,
     story_params: Option<&Bound<'_, PyDict>>,
     readout_rows: Option<&Bound<'_, PyDict>>,
     dependencies: Option<Vec<Bound<'_, PyDict>>>,
@@ -300,7 +298,6 @@ pub(crate) fn write_sections(
                 })
             })
             .transpose()?,
-        story_read: story_read.map(|r| r.inner.clone()),
         story_params: story_params.map(self::story_params).transpose()?,
         readout_rows: readout_rows
             .map(|d| crate::readout::readout_rows(d, vocab.len() + 1))

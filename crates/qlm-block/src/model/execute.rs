@@ -8,7 +8,6 @@ use crate::provenance::{Eval, Execution, Mode, Provenance};
 use crate::read_parts::{ReadParts, ReadSource};
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
-use crate::story::StoryContext;
 use crate::token_graph::{Reads, Table};
 use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
@@ -123,22 +122,7 @@ impl Model {
     /// # Panics
     /// Invalid input or graph refusal. Use [`Model::try_execute`] for checked execution.
     pub fn execute(&self, seq: &[usize], policy: &Policy, mode: Mode) -> Execution {
-        self.execute_in_story(seq, policy, mode, None)
-    }
-
-    /// As [`Model::execute`], for a sentence inside a story: `story` holds the story read's
-    /// candidates ([`Model::story_context`]; `None` is a sentence on its own).
-    ///
-    /// # Panics
-    /// Invalid input or graph refusal. Use [`Model::try_execute_in_story`] for checked execution.
-    pub fn execute_in_story(
-        &self,
-        seq: &[usize],
-        policy: &Policy,
-        mode: Mode,
-        story: Option<&StoryContext>,
-    ) -> Execution {
-        self.try_execute_in_story(seq, policy, mode, story)
+        self.try_execute(seq, policy, mode)
             .expect("invalid batch execution")
     }
 
@@ -149,24 +133,13 @@ impl Model {
         policy: &Policy,
         mode: Mode,
     ) -> Result<Execution, String> {
-        self.try_execute_in_story(seq, policy, mode, None)
-    }
-
-    /// Checked sentence execution with an optional story context.
-    pub fn try_execute_in_story(
-        &self,
-        seq: &[usize],
-        policy: &Policy,
-        mode: Mode,
-        story: Option<&StoryContext>,
-    ) -> Result<Execution, String> {
         let mut routes = Vec::new();
         let mut r = Vec::new();
         let mut f = Vec::new();
         let mut act = Vec::new();
         let mut x = Vec::with_capacity(seq.len() * self.width());
         self.walk_prefix(seq, seq.len(), policy, false, |_, s, route| {
-            let p = s.finished_position(route, story, self.second_pass(), None);
+            let p = s.finished_position(route, self.second_pass(), None);
             x.extend(p.x);
             if mode != Mode::Fast {
                 routes.push(route.clone());
@@ -193,16 +166,15 @@ impl Model {
     }
 
     /// Stream the same positions with their constituent reads, without decoding.
-    pub(crate) fn states_in_story(
+    pub(crate) fn sentence_states(
         &self,
         seq: &[usize],
         policy: &Policy,
-        story: Option<&StoryContext>,
         each: &mut dyn FnMut(usize, &[f64], &ReadParts),
     ) -> Result<(), String> {
         self.walk_prefix(seq, seq.len(), policy, false, |t, s, route| {
             let mut parts = ReadParts::default();
-            let p = s.finished_position(route, story, self.second_pass(), Some(&mut parts));
+            let p = s.finished_position(route, self.second_pass(), Some(&mut parts));
             each(t, &p.x, &parts);
             Ok(Some(p.first))
         })
@@ -256,23 +228,6 @@ impl Model {
     pub fn run(&self, seq: &[usize], policy: &Policy) -> Provenance {
         self.try_run(seq, policy)
             .expect("invalid sentence or policy")
-    }
-
-    /// As [`Model::run`], for a sentence inside a story (`story`: the story read's candidates).
-    /// The recorded states `x` are the finished ones (what the readout decodes); the recorded
-    /// reads `r` are the sentence's own.
-    ///
-    /// # Panics
-    /// Invalid input or graph refusal. Use [`Model::try_execute_in_story`] for checked execution.
-    pub fn run_in_story(
-        &self,
-        seq: &[usize],
-        policy: &Policy,
-        story: Option<&StoryContext>,
-    ) -> Provenance {
-        self.execute_in_story(seq, policy, Mode::Full, story)
-            .provenance
-            .expect("Full mode records provenance")
     }
 
     /// Summed statistics over sentences (parallel; summed in sentence order: deterministic).

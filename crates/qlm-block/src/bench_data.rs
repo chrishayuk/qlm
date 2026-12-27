@@ -99,7 +99,6 @@ pub fn model(sz: Sizes, memory: bool, seed: u64) -> Model {
         context: None,
         heads: Vec::new(),
         derivation: None,
-        story_read: None,
         readout_rows: None,
     }
 }

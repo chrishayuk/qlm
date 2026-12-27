@@ -19,7 +19,6 @@
 //!   section (`story_section`);
 //! - [`features`]: every position's state and separate reads (`BlockModel.story_features`, streamed
 //!   in bounded batches; `StorySession.inspect`, one position with its addressing);
-//! - [`story_read`]: the story read (`StoryRead`: cross-sentence attention);
 //! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
 //! - [`slots`]: frozen slot parameters (`SlotData`, `SlotTables`).
@@ -90,7 +89,6 @@ mod stamped;
 mod state;
 mod steps;
 mod story;
-mod story_read;
 mod text;
 mod trace;
 
@@ -136,7 +134,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     story::register(m)?;
     features::register(m)?;
     steps::register(m)?;
-    story_read::register(m)?;
     exact::register(m)?;
     slots::register(m)?;
     spell::register(m)?;

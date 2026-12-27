@@ -1,12 +1,12 @@
-//! The model sections (qlm_block::sections::model: `readout_refit`, `story_read`,
+//! The model sections (qlm_block::sections::model: `readout_refit`,
 //! `story_params`) and the dependency manifest:
 //! - round trip: a checkpoint written with them loads as the base model composed in memory
-//!   (`with_readout` by assignment, `with_story_read`,
+//!   (`with_readout` by assignment,
 //!   `StoryMemory::with_params`), with identical parts and bit-identical story scores and
 //!   sessions; the base checkpoint still loads as the base model;
 //! - identity: the dependency manifest is part of the id (order-independent, content-dependent);
-//! - refusals: a section without its feature and the reverse, unknown fields, shapes that do not
-//!   fit the model, distance arrays without the flag, non-finite readouts, story coefficients
+//! - refusals: a section without its feature and the reverse, shapes that do not
+//!   fit the model, non-finite readouts, story coefficients
 //!   on a model without story memory, malformed dependencies; an engine without the features
 //!   refuses the checkpoint.
 
@@ -35,29 +35,12 @@ fn base_model() -> Model {
 }
 
 fn parts(m: &Model) -> ModelSections {
-    let (rows, d, din, w) = (m.embed.rows(), m.d(), m.first_pass_width(), 3);
-    let read = StoryRead::new(StoryReadParts {
-        window: w,
-        d,
-        din,
-        rank: 2,
-        values: rand(rows * d, 0.5, 3),
-        q: rand(din * 2, 0.6, 4),
-        k: rand(d * 2, 0.6, 5),
-        distance: Some(DistanceParts {
-            value_maps: rand(w * d * d, 0.4, 6),
-            query_bias: rand(din * w, 0.5, 7),
-            bias: rand(w, 0.8, 8),
-        }),
-    })
-    .unwrap();
     ModelSections {
         readout: Some(Readout {
             din: m.readout.din,
             v1: m.readout.v1,
             w: rand(m.readout.w.len(), 0.7, 14),
         }),
-        story_read: Some(read),
         story_params: Some(StoryParams {
             cache_content: 0.0,
             ..PARAMS
@@ -71,7 +54,6 @@ fn prov(ms: &ModelSections) -> BTreeMap<String, Value> {
     let mut out = BTreeMap::new();
     for (n, present) in [
         ("readout_refit", ms.readout.is_some()),
-        ("story_read", ms.story_read.is_some()),
         ("story_params", ms.story_params.is_some()),
         ("readout_rows", ms.readout_rows.is_some()),
     ] {
@@ -127,7 +109,6 @@ fn composed(m: &Model, ms: &ModelSections) -> Model {
     if let Some(r) = &ms.readout {
         c.readout = r.clone();
     }
-    let mut c = c.with_story_read(ms.story_read.clone()).unwrap();
     if let Some(p) = ms.story_params {
         c.story = Some(c.story.as_ref().unwrap().with_params(p).unwrap());
     }
@@ -148,7 +129,6 @@ fn model_sections_round_trip_to_the_composed_model() {
     let got = Model::from_checkpoint(&ck).unwrap();
     let want = composed(&Model::from_checkpoint(&base).unwrap(), &ms);
     assert_eq!(got.readout, want.readout);
-    assert_eq!(got.story_read, want.story_read);
     assert_eq!(
         got.story.as_ref().unwrap().params,
         want.story.as_ref().unwrap().params
@@ -181,18 +161,13 @@ fn model_sections_round_trip_to_the_composed_model() {
         }
     }
     // the base checkpoint still loads as the base model
-    assert!(plain.story_read.is_none());
     assert_eq!(plain.readout, m.readout);
     assert!(ModelSections::from_checkpoint(&base).unwrap().is_empty());
     // each section alone
-    for (i, n) in ["readout_refit", "story_read", "story_params"]
-        .iter()
-        .enumerate()
-    {
+    for (i, n) in ["readout_refit", "story_params"].iter().enumerate() {
         let mut one = ModelSections::default();
         match i {
             0 => one.readout = ms.readout.clone(),
-            1 => one.story_read = ms.story_read.clone(),
             _ => one.story_params = ms.story_params,
         }
         let (p, _) = write(&dir, n, &base, one.clone(), &[]).unwrap();
@@ -514,28 +489,12 @@ fn malformed_model_sections_are_refused() {
         })
     };
     let cases: Vec<(Edit, &str)> = vec![
-        (drop_req("story-read/1"), "without story-read/1"),
+        (drop_req("readout-refit/1"), "without readout-refit/1"),
         (
             Box::new(|m| {
                 m["config"].as_object_mut().unwrap().remove("readout_refit");
             }),
             "lists readout-refit/1",
-        ),
-        (
-            Box::new(|m| m["config"]["story_read"]["extra"] = 1.into()),
-            "unknown field",
-        ),
-        (
-            Box::new(|m| m["config"]["story_read"]["version"] = 2.into()),
-            "version must be 1",
-        ),
-        (
-            Box::new(|m| m["config"]["story_read"]["distance"] = false.into()),
-            "without config.story_read.distance",
-        ),
-        (
-            Box::new(|m| m["config"]["story_read"]["rows"] = 3.into()),
-            "embedding has",
         ),
         (
             Box::new(|m| m["config"]["readout_refit"]["vocab"] = 3.into()),

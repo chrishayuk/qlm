@@ -1,6 +1,6 @@
 //! Per-read introspection ([`qlm_block::read_parts`], engine requirement 16):
 //! - every read's contribution equals what ablating it through a session takes away, the method
-//!   it replaces, on legacy, second-pass, further-head and distance-aware story-read models;
+//!   it replaces, on legacy, second-pass and further-head models;
 //! - base + contributions is the state the readout decodes;
 //! - the one-pass story features and a session's inspection give the session's own readout
 //!   inputs bit for bit, on both read paths, and the same reads as each other;
@@ -27,7 +27,7 @@ fn embeddings(m: &Model, seed: u64) -> Embeddings {
     Embeddings::dense(m.d(), rand(m.embed.rows() * m.d(), 0.7, seed))
 }
 
-fn with_reads(mut m: Model, context: bool, heads: usize, window: usize) -> Model {
+fn with_reads(mut m: Model, context: bool, heads: usize) -> Model {
     let (din, d) = (m.first_pass_width(), m.d());
     let u = |seed| Some(ContextValue::new(din, d, rand(din * d, 0.2, seed)).unwrap());
     if context {
@@ -44,36 +44,17 @@ fn with_reads(mut m: Model, context: bool, heads: usize, window: usize) -> Model
         h.relevance.m = rand(h.relevance.m.len(), 0.8, 60 + i as u64);
         m.heads.push(h);
     }
-    if window > 0 {
-        let (rows, rank) = (m.embed.rows(), 2);
-        let read = StoryRead::new(StoryReadParts {
-            window,
-            d,
-            din,
-            rank,
-            values: rand(rows * d, 0.5, 3),
-            q: rand(din * rank, 0.6, 4),
-            k: rand(d * rank, 0.6, 5),
-            distance: Some(DistanceParts {
-                value_maps: rand(window * d * d, 0.4, 6),
-                query_bias: rand(din * window, 0.5, 7),
-                bias: rand(window, 0.8, 8),
-            }),
-        });
-        m = m.with_story_read(Some(read.unwrap())).unwrap();
-    }
     m
 }
 
-/// Models making one read, every kind of read, and a story read on a single-read model.
+/// Models making one read, and every kind of read.
 fn models() -> Vec<Model> {
     let small = || bench_data::model(bench_data::Sizes::SMALL, false, 21);
     let roles = || with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4);
     vec![
         small(),
-        with_reads(roles(), true, 2, 2),
-        with_reads(small(), false, 0, 1),
-        with_reads(roles(), false, 1, 3),
+        with_reads(roles(), true, 2),
+        with_reads(roles(), false, 1),
     ]
 }
 
@@ -120,7 +101,6 @@ fn without(m: &Model, s: ReadSource) -> Model {
         ReadSource::PrimaryContext => m.context = None,
         ReadSource::Head(i) => m.heads[i].values = zero,
         ReadSource::HeadContext(i) => m.heads[i].context = None,
-        ReadSource::Story => m = m.with_story_read(None).unwrap(),
     }
     m
 }
@@ -196,7 +176,6 @@ fn candidates_name_their_tokens_and_nodes_and_explain_the_weights() {
     let m = models().remove(1);
     let toks = story(&m);
     let mut s = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
-    let mut seen = 0;
     for &tok in &toks {
         let i = s.inspect();
         let tg = s.token_graph_ref().unwrap();
@@ -213,23 +192,10 @@ fn candidates_name_their_tokens_and_nodes_and_explain_the_weights() {
                 let row = g.dense(c.node.unwrap(), tg.value()).unwrap();
                 assert_eq!(row.to_vec(), m.value_table().row(c.token).to_vec());
             }
-            if a.source == ReadSource::Story {
-                assert_eq!(route.len(), a.candidates.len());
-                let z: f64 = a.candidates.iter().map(|c| c.score.exp()).sum();
-                for (c, slot) in a.candidates.iter().zip(route) {
-                    assert!((c.score.exp() / z - slot.weight).abs() < 1e-12);
-                    seen += 1;
-                }
-                // distinct occurrences, in story order, before the current sentence
-                let n: Vec<_> = a.candidates.iter().map(|c| c.node.unwrap()).collect();
-                assert!(n.windows(2).all(|w| w[0] < w[1]));
-                assert!(n.iter().all(|&x| x < tg.sentence()));
-            }
         }
         drop(g);
         s.push_unscored(tok).unwrap();
     }
-    assert!(seen > 0);
 }
 
 #[test]

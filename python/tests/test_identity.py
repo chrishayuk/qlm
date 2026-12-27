@@ -36,9 +36,9 @@ try:
     assert e.with_values(V.copy()).id == e.id == a.with_values(V.copy()).id  # no change; a change undone
     assert e.with_reads(top=top).id == e.id and b.with_reads(top=top).id == e.id
 
-    s = a.story_session(8, admission={"story_read": {"observed": "all"}})
+    s = a.story_session(8, admission={"memory": {"observed": "all"}})
     assert s.record() == {"model_id": a.id, "derivation": a.derivation, "engine_revision": qlm.ENGINE_REVISION,
-                          "admission": {"story_read": {"observed": "all"}, "memory": None}, "routes": "model"}
+                          "admission": {"memory": {"observed": "all"}}, "routes": "model"}
     assert e.story_session(8).record() == {"model_id": e.id, "derivation": None,
                                            "engine_revision": qlm.ENGINE_REVISION, "admission": "off",
                                            "routes": "model"}

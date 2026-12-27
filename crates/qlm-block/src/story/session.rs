@@ -14,9 +14,8 @@
 //! (a composed session's document graph: one graph per document).
 
 use super::admission::AdmittedStory;
-use super::{SentenceTerms, StoryAdmission, StoryContext, StoryError, StoryLimits, StoryState};
+use super::{SentenceTerms, StoryAdmission, StoryError, StoryLimits, StoryState};
 use crate::model::Model;
-use crate::read_parts::ReadSource;
 use crate::readout::rows::DecayState;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
@@ -38,7 +37,7 @@ pub use split::{StorySplit, TermKind, TermSplit, TERM_DECAYED, TERM_LOOKUP};
 /// The store names [`IndexMismatch::store`] reports.
 pub mod index_names {
     pub use super::index::{
-        STORE_COUNTS, STORE_DECAY, STORE_MEMORY, STORE_ROLE_FILTER, STORE_STORY_READ, STORE_TERMS,
+        STORE_COUNTS, STORE_DECAY, STORE_MEMORY, STORE_ROLE_FILTER, STORE_TERMS,
     };
 }
 
@@ -183,10 +182,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             _ => {}
         }
         let exact = exact.filter(|_| attests);
-        let state = StoryState::new(model.end(), limits)
-            .keeping(model.story_read.as_ref().map_or(0, |r| r.window()));
+        let state = StoryState::new(model.end(), limits);
         let path = sentence.read_path();
-        let sentence = sentence.in_story(model.story_context(state.recent()));
         let terms = terms_of(&model, &state);
         let decay = (model.readout_rows.as_ref())
             .filter(|r| r.has_decay())
@@ -212,9 +209,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// [`StorySession::push_unscored_from`]): one without is refused, never assumed observed.
     pub fn with_admission(mut self, admission: StoryAdmission) -> Self {
         assert_eq!(self.state.tokens(), 0, "set before the story begins");
-        let window = self.model.story_read.as_ref().map_or(0, |r| r.window());
         let (end, limits) = (self.model.end(), self.state.limits());
-        self.admitted = Some(AdmittedStory::new(admission, end, limits, window));
+        self.admitted = Some(AdmittedStory::new(admission, end, limits));
         self
     }
 
@@ -249,26 +245,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// memory.
     pub fn memory_state(&self) -> &StoryState {
         (self.admitted.as_ref()).map_or(&self.state, AdmittedStory::memory)
-    }
-
-    /// The story read's candidates for the next sentence, on the token graph `tg` (graph path).
-    fn story_context(&self, tg: Option<&TokenGraph>) -> Option<StoryContext> {
-        self.story_context_of(&self.state, tg)
-    }
-
-    /// [`StorySession::story_context`] of the story `state` (the session's, or one rebuilt from its nodes).
-    fn story_context_of(
-        &self,
-        state: &StoryState,
-        tg: Option<&TokenGraph>,
-    ) -> Option<StoryContext> {
-        match &self.admitted {
-            None => self.model.story_context(state.recent()),
-            Some(a) => {
-                let recent = a.recent(tg);
-                self.model.story_context(recent.iter().map(Vec::as_slice))
-            }
-        }
     }
 
     /// The read path in use.
@@ -428,53 +404,16 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     /// The readout input at the next position (engine requirement 13): the vector the readout
-    /// multiplies to give [`StorySession::base_logits`] (before any readout terms over named rows), i.e. the block state with this story's read
-    /// added. The story corrections (cache, opening prior) come
+    /// multiplies to give [`StorySession::base_logits`] (before any readout terms over named rows), i.e. the block state. The story corrections (cache, opening prior) come
     /// after the readout and are not in it.
     pub fn readout_input(&self) -> Vec<f64> {
         self.sentence.next_state()
     }
 
-    pub(crate) fn story_distances(&self) -> &[usize] {
-        self.sentence.story_context().map_or(&[], |c| c.distances())
-    }
-
     /// The next position inspected ([`Session::inspect`]): every read's candidates, scores, route,
-    /// retrieved values and contribution. On the graph path the story read's candidates name
-    /// their Token nodes too.
+    /// retrieved values and contribution.
     pub fn inspect(&self) -> Inspection {
-        let mut out = self.sentence.inspect();
-        let Some(tg) = self.sentence.token_graph() else {
-            return out;
-        };
-        let g = tg.graph();
-        let g = g.borrow();
-        let toks = g.token_sequence().expect("valid story order");
-        let nodes: Vec<_> = match &self.admitted {
-            Some(a) => a.nodes(&g),
-            None => {
-                // the kept sentences' tokens (each followed by its END) stand just before the
-                // current sentence's
-                let kept: usize = self.state.recent().map(|s| s.len() + 1).sum();
-                let mut at = toks.len()
-                    - g.sentence_order(tg.sentence())
-                        .expect("current sentence")
-                        .len()
-                    - kept;
-                let mut nodes = Vec::new();
-                for s in self.state.recent() {
-                    nodes.extend_from_slice(&toks[at..at + s.len()]);
-                    at += s.len() + 1;
-                }
-                nodes
-            }
-        };
-        for a in &mut out.addressed {
-            if a.source == ReadSource::Story {
-                (a.candidates.iter_mut().zip(&nodes)).for_each(|(c, &n)| c.node = Some(n));
-            }
-        }
-        out
+        self.sentence.inspect()
     }
 
     /// Whether `tok` would be accepted now, without changing anything: in range, within the
@@ -551,8 +490,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             _ => true,
         };
         self.sentence.begin_sentence();
-        let context = self.story_context(self.sentence.token_graph());
-        self.sentence.set_story_context(context);
         if refold {
             self.terms = terms_of(&self.model, self.memory_state());
         }
@@ -661,10 +598,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         if let Some(a) = &mut self.admitted {
             a.reset();
         }
-        let sentence = Session::on_path(self.model.clone(), self.policy.clone(), self.path)
+        self.sentence = Session::on_path(self.model.clone(), self.policy.clone(), self.path)
             .expect("accepted at the start");
-        let context = self.story_context(sentence.token_graph());
-        self.sentence = sentence.in_story(context);
         self.terms = terms_of(&self.model, self.memory_state());
         self.history.clear();
         Ok(())
@@ -725,8 +660,7 @@ pub fn score_story(
     policy: &Policy,
     limits: StoryLimits,
 ) -> Result<Vec<f64>, StoryError> {
-    let mut st =
-        StoryState::new(m.end(), limits).keeping(m.story_read.as_ref().map_or(0, |r| r.window()));
+    let mut st = StoryState::new(m.end(), limits);
     let mut out = Vec::new();
     // the story's tokens so far, for readout terms over named rows
     let mut seen: Vec<usize> = Vec::new();
@@ -760,7 +694,7 @@ pub fn score_story(
     }
     for s in story {
         let terms = terms_of(m, &st);
-        let pv = m.run_in_story(s, policy, m.story_context(st.recent()).as_ref());
+        let pv = m.run(s, policy);
         let v1 = m.v1();
         for (t, &y) in s.iter().enumerate() {
             let mut z = pv.z[t * v1..(t + 1) * v1].to_vec();

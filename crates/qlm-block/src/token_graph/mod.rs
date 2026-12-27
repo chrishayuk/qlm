@@ -87,8 +87,7 @@ pub const KEY: &str = "block.address";
 /// ([`Model::value_table`]) row of the node's token (START's on a sentence node).
 pub const VALUE: &str = "block.value";
 /// The dense type of the embedding rows a first-pass state reads, on models whose value table
-/// is not the embedding and that keep first-pass states (further heads, a contextual value or a
-/// story read).
+/// is not the embedding and that keep first-pass states (further heads or a contextual value).
 pub const EMBED: &str = "block.embed";
 /// The prefix of the dense types of further heads' value rows: head `i`'s is `block.value.head{i}`.
 pub const HEAD_VALUE: &str = "block.value.head";
@@ -159,7 +158,7 @@ impl std::fmt::Debug for TokenGraph {
 
 /// Whether `m`'s first-pass states read the embedding apart from the value table.
 fn needs_embed(m: &Model) -> bool {
-    m.values.is_some() && (m.second_pass() || m.story_read.is_some())
+    m.values.is_some() && m.second_pass()
 }
 
 /// Values a token graph of `m` stores per node (token or sentence): the addressing row (q1),

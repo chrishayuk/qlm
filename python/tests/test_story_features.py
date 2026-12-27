@@ -1,6 +1,6 @@
 """Streamed story features and the inspected position, from Python (engine requirement 16). The checks that need no
 particular model run on a small native model written here; then all of them run on the published checkpoints (bc,
-fr) with a synthetic story read added, so that every kind of read acts:
+fr), so that every kind of read they make acts:
 - features equal a story session's own states exactly, and each read equals what ablating it takes away;
 - batches, thread counts and dtypes do not change a value; batches are bounded and stories are taken lazily;
 - under an admission policy (requirement 14) one session equals the two it replaces;
@@ -13,7 +13,6 @@ import tempfile
 
 import numpy as np
 import qlm
-from qlm.learn import StoryRead
 
 from test_native_write import written
 
@@ -52,13 +51,11 @@ def states(eng, toks):
 
 
 def built(eng, d, rng):
-    """The checkpoint's model with a story read; also the parts' ablations."""
+    """The checkpoint's model; also its reads' ablations."""
     rows = np.asarray(eng.value_table()).shape[0]
-    din = eng.heads()["first_pass_width"]
-    sr = StoryRead(rng.normal(0, .1, (rows, d)), rng.normal(0, .3, (din, 2)), rng.normal(0, .3, (d, 2)), 2)
-    full = eng.with_story_read(sr)
+    full = eng
     zero = np.zeros((rows, d))
-    without = {"primary": full.with_values(zero), "story": eng}
+    without = {"primary": full.with_values(zero)}
     if eng.heads()["context"] is not None:
         without["primary.context"] = full.with_context(None)
     for i, h in enumerate(eng.heads()["heads"]):
@@ -67,7 +64,7 @@ def built(eng, d, rng):
 
 def features(name, eng, plain, without, d, stories, full):
     """The streamed features against a story session's own states, read by read, batch by batch. `full`: the model
-    has a story read, and its absence is a failure."""
+    is a published checkpoint."""
     n = sum(map(len, stories))
     one = list(eng.story_features(iter(stories), max_rows=n, threads=1, dtype="float64"))
     check(len(one) == 1 and len(one[0]["x"]) == n, f"{name}: one batch of {n} rows")
@@ -97,20 +94,13 @@ def features(name, eng, plain, without, d, stories, full):
         i = s.inspect()
         ok &= np.array_equal(i["x"], a["x"][r]) and np.array_equal(s.readout_input(), a["x"][r])
         ok &= all(np.array_equal(p["contribution"], a["reads." + k][r]) for k, p in i["reads"].items())
-        if full:
-            st, w = i["addressing"]["story"], i["reads"]["story"]["weight"]
-        else:
-            st, w = i["addressing"].get("story"), i["reads"].get("story", {}).get("weight", ())
-        if len(w):
-            e = np.exp(st["score"] - st["score"].max())
-            ok &= np.allclose(e / e.sum(), w, atol=1e-12) and None not in st["node"]
         s.push(t)
     check(ok, f"{name}: the inspected position agrees with the features and changes nothing")
 
 
 def admission(name, eng, enc, n):
     """One session under an admission policy against the two sessions it replaces."""
-    rules = {"story_read": {"observed": "all", "statistical": 1}, "memory": {"observed": "all"}}
+    rules = {"memory": {"observed": "all"}}
     one, free = eng.story_session(n, admission=rules), eng.story_session(n)
     done, ok, differs = [], True, False
     for sent, origin in [(enc[0], "observed"), (enc[1], "statistical"), (enc[2], "statistical"), (enc[0], "statistical")]:
@@ -181,7 +171,7 @@ def streams(eng, stories, end):
 
 
 def native(folder):
-    """The small native model, with three sentences over its six words: no story read, heads or interaction."""
+    """The small native model, with three sentences over its six words: no heads."""
     eng = qlm.load(written(folder)).engine
     end = np.asarray(eng.readout()).shape[1] - 1
     enc = [[0, 1, 2, 3, end], [1, 4, 0, 2, 1, end], [5, 3, end]]

@@ -1,7 +1,7 @@
 //! **Story features**: every position's finished state and its separate reads, in one pass over a
 //! story ([`crate::read_parts`]), for acquisition on top of a frozen model.
 //!
-//! The states are story execution's own ([`crate::Model::run_in_story`]'s code path), so they
+//! The states are story execution's own ([`crate::Model::run`]'s code path), so they
 //! equal [`crate::StorySession::readout_input`] bit for bit; nothing is decoded over the
 //! vocabulary and no session is kept. Rows are handed to the caller one at a time: what is
 //! stored, and how much, is the caller's choice.
@@ -49,11 +49,9 @@ pub fn story_features(
             max_tokens: limits.max_tokens,
         });
     }
-    let window = m.story_read.as_ref().map_or(0, |r| r.window());
-    let mut st = StoryState::new(end, limits).keeping(window);
+    let mut st = StoryState::new(end, limits);
     let mut at = 0;
     for (sentence, seq) in story.split_inclusive(|&t| t == end).enumerate() {
-        let ctx = m.story_context(st.recent());
         let mut each = |position: usize, x: &[f64], reads: &ReadParts| {
             row(FeatureRow {
                 index: at + position,
@@ -63,7 +61,7 @@ pub fn story_features(
                 reads,
             })
         };
-        m.states_in_story(seq, policy, ctx.as_ref(), &mut each)
+        m.sentence_states(seq, policy, &mut each)
             .map_err(StoryError::Graph)?;
         for &t in seq {
             st.push(t)?;

@@ -46,8 +46,7 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
 }
 
 /// A model with everything that reads back over a sentence or a story: a contextual value, a further
-/// head, a distance-aware story read over two sentences, and a story memory
-/// with an opening term.
+/// head, and a story memory with an opening term.
 fn model() -> Arc<Model> {
     let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     let (din, d, rows) = (m.first_pass_width(), m.d(), m.embed.rows());
@@ -61,22 +60,6 @@ fn model() -> Arc<Model> {
     };
     head.relevance.m = rand(head.relevance.m.len(), 0.8, 60);
     m.heads.push(head);
-    let (window, rank) = (2, 2);
-    let read = StoryRead::new(StoryReadParts {
-        window,
-        d,
-        din,
-        rank,
-        values: rand(rows * d, 0.5, 3),
-        q: rand(din * rank, 0.6, 4),
-        k: rand(d * rank, 0.6, 5),
-        distance: Some(DistanceParts {
-            value_maps: rand(window * d * d, 0.4, 6),
-            query_bias: rand(din * window, 0.5, 7),
-            bias: rand(window, 0.8, 8),
-        }),
-    });
-    let mut m = m.with_story_read(Some(read.unwrap())).unwrap();
     let opening = Opening {
         weight: 0.7,
         delta: rand(m.v1(), 0.5, 10),
@@ -124,7 +107,6 @@ fn every_part_of_the_test_model_acts() {
         ("contextual value", without(&|m| m.context = None)),
         ("further head", without(&|m| m.heads.clear())),
         ("its context", without(&|m| m.heads[0].context = None)),
-        ("story read", without(&|m| m.story_read = None)),
         ("opening", without(&|m| m.story = Some(plain.clone()))),
         ("admission", at_end(&full, true)),
     ];
@@ -142,10 +124,7 @@ fn policy() -> StoryAdmission {
         (Mode::Statistical, Admit::Last(1)),
     ])
     .unwrap();
-    StoryAdmission {
-        story_read: Some(a.clone()),
-        memory: Some(a),
-    }
+    StoryAdmission { memory: Some(a) }
 }
 
 fn bits(x: &[f64]) -> Vec<u64> {

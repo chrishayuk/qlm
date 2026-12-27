@@ -353,16 +353,6 @@ impl PyBlockModel {
         self.derived(crate::heads::with_head(&self.inner, i, values, context)?)
     }
 
-    /// The same model with a story read (qlm.StoryRead): in story execution every position also
-    /// reads the story's recent sentences into the read columns; None removes it.
-    #[pyo3(signature = (read=None))]
-    fn with_story_read(
-        &self,
-        read: Option<PyRef<'_, crate::story_read::PyStoryRead>>,
-    ) -> PyResult<Self> {
-        self.derived(crate::story_read::with_story_read(&self.inner, read)?)
-    }
-
     /// The same model with readout terms over named rows (qlm_block::readout::rows), added to the logits in
     /// story execution, or without them (None): {"before": token, "tables": {name: rows x width float64},
     /// "terms": [{"parts": [(table, offset), ...], "w": width x V1 float64}]}. A part reads the table's row for
@@ -539,11 +529,10 @@ impl PyBlockModel {
     /// included), under the threshold rule or a matched policy. Without story memory each
     /// sentence has the block's own distribution. Reads address the Token nodes
     /// of the story's working graph under the caller's `max_tokens`.
-    /// `admission` (default none: every reader sees every sentence) says which completed sentences
-    /// the story read and the story memory see, by origin, as if the others were not in the story:
-    /// `{"story_read": {"observed": "all", "statistical": 1}, "memory": {"observed": "all"}}` lets the
-    /// read see the given text and the last generated sentence, the memory only the given text. A
-    /// mode not named is not admitted; a reader not named admits everything. Every push then names
+    /// `admission` (default none: the memory sees every sentence) says which completed sentences
+    /// the story memory sees, by origin, as if the others were not in the story:
+    /// `{"memory": {"observed": "all", "statistical": 1}}` lets the memory see the given text and the
+    /// last generated sentence. A mode not named is not admitted; a reader not named admits everything. Every push then names
     /// its `origin`.
     #[pyo3(signature = (max_tokens, policy=None, read_path="graph", admission=None))]
     fn story_session(

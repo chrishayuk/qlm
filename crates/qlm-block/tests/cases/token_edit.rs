@@ -363,24 +363,8 @@ fn a_word_written_outside_the_logged_route_is_refused_on_the_next_rebuild() {
 }
 
 #[test]
-fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
-    let m = (*model()).clone();
-    let d = m.d();
-    let din = m.first_pass_width();
-    let mut seed = 19;
-    let mut random = |n| (0..n).map(|_| bench_data::lcg(&mut seed)).collect();
-    let story = StoryRead::new(StoryReadParts {
-        window: 2,
-        d,
-        din,
-        rank: 2,
-        values: random(m.embed.rows() * d),
-        q: random(din * 2),
-        k: random(d * 2),
-        distance: None,
-    })
-    .unwrap();
-    let m = Arc::new(m.with_story_read(Some(story)).unwrap());
+fn historical_evidence_is_unchanged_after_an_edit() {
+    let m = model();
     let composition = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();
     let session = || {
         composition
@@ -388,12 +372,9 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
             .unwrap()
     };
     let mut s = session();
-    let mut control = session();
     for w in DONE.iter().chain(&OPEN) {
         let tok = if *w == "END" { m.end() as u32 } else { id(w) };
-        for run in [&mut s, &mut control] {
-            run.push_unscored(tok).unwrap();
-        }
+        s.push_unscored(tok).unwrap();
     }
     let p = DONE.len() + OPEN.len();
     let count = s.transitions().count();
@@ -419,25 +400,11 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
     let before = s.evidence(p).unwrap();
     assert_eq!(s.transitions().count(), count);
     assert_eq!(before.covered.len() + before.refused.len(), 15);
-    assert!(before.covered.contains(&Family::Story));
     assert!(matches!(
         s.evidence(p + 1),
         Err(EvidenceRefusal::Position { .. })
     ));
-    let mut corrupt = before
-        .reads
-        .iter()
-        .find(|r| r.source == ReadSource::Story)
-        .unwrap()
-        .clone();
-    corrupt.retrieved[0] = f64::from_bits(corrupt.retrieved[0].to_bits() ^ 1);
-    assert!(matches!(
-        corrupt.check(),
-        Err(EvidenceRefusal::Sum { column: 0, .. })
-    ));
-    for run in [&mut s, &mut control] {
-        run.push_unscored(id("answer")).unwrap();
-    }
+    s.push_unscored(id("answer")).unwrap();
     let node = token_node(&s, 0);
     s.apply_graph_edit(set(node, id("and"))).unwrap();
     let record = s.record();
@@ -446,30 +413,6 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
     let (_, live) = s.next_with_evidence().unwrap();
     assert_eq!(after, live);
     assert_eq!(live.epoch, 1);
-    let plain = control.evidence(p + 1).unwrap();
-    let story = |e: &PositionEvidence| {
-        e.reads
-            .iter()
-            .find(|r| r.source == ReadSource::Story)
-            .unwrap()
-            .clone()
-    };
-    let (a, b) = (story(&after), story(&plain));
-    assert_eq!(a.candidates[0].node, node);
-    assert_ne!(a.candidates[0].value, b.candidates[0].value);
-    // the same later candidates, bit for bit, naming the same Tokens. A node id belongs to its epoch (the edit
-    // changes which words have forms before them), so each is read as its Token's position in its own session
-    let later = |s: &Session, r: &ReadEvidence| {
-        let tokens = s.document().graph().token_nodes().to_vec();
-        let mut v = r.candidates[1..].to_vec();
-        for c in &mut v {
-            c.node =
-                (tokens.iter().position(|&n| n == c.node)).expect("a story candidate is a Token");
-        }
-        v
-    };
-    assert_eq!(later(&s, &a), later(&control, &b));
-    assert_ne!(a.retrieved, b.retrieved);
     assert_eq!(s.record(), record);
     assert_eq!(s.replay_difference().unwrap(), None);
 }

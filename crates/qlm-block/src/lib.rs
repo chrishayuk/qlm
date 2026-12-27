@@ -19,8 +19,7 @@
 //!  story level (above the sentence block; the block itself is sentence-level):
 //!                       story/: StoryState (counts over the story's sentences), StoryMemory
 //!                               (fixed tables, fitted coefficients) -> corrections,
-//!                               StorySession (a story token by token), score_story;
-//!                               StoryRead (cross-sentence attention into the read columns)
+//!                               StorySession (a story token by token), score_story
 //!                       correct.rs: the corrections: additive evidence on the logits, softmax,
 //!                                   class-preserving redistribution, in an explicit order
 //!
@@ -164,8 +163,8 @@ pub use session::{Addressed, InspectedCandidate, Inspection, Session};
 pub use slots::{Fact, ReadTables, SlotConfig, SlotView};
 pub use spell::{CharNgram, Piece, SpellParams, SpellVocab, TextLayer, TextWord};
 pub use story::{
-    score_story, story_features, DistanceParts, FeatureRow, Opening, StoryAdmission, StoryContext,
-    StoryLimits, StoryMemory, StoryParams, StoryRead, StoryReadParts, StorySession, StoryState,
+    score_story, story_features, FeatureRow, Opening, StoryAdmission, StoryLimits, StoryMemory,
+    StoryParams, StorySession, StoryState,
 };
 pub use token_graph::{BlockAttention, ReadPath, TokenGraph};
 

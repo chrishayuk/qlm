@@ -1,7 +1,7 @@
 //! The story's stores are indexes of its Token nodes (StoryState as an index, 17 Dec 2026):
 //! - a story whose completed sentence's word is edited on the graph reads, at every later position and bit for bit,
-//!   as a fresh story pushed with the edited text: the counts, the admitted memory, the sentence terms, the open
-//!   sentence's story-read candidates and the readout rows' decayed-mean sums all follow the nodes;
+//!   as a fresh story pushed with the edited text: the counts, the admitted memory, the sentence terms and
+//!   the readout rows' decayed-mean sums all follow the nodes;
 //! - every store stays an index of the nodes ([`StorySession::check_indexes`]) after every push and every edit;
 //! - random edit sequences, each undone by its inverse, leave the story as if never edited, bit for bit.
 
@@ -81,29 +81,12 @@ fn decay_rows(m: &Model, filter: bool) -> ReadoutRows {
     r
 }
 
-/// A model with a distance-aware story read over two sentences, story memory, an opening term and readout rows with
-/// decayed means: every store a story keeps beside its nodes.
+/// A model with story memory, an opening term and readout rows with decayed means: every store a story keeps beside its nodes.
 fn model() -> Model {
     model_with_filter(false)
 }
 fn model_with_filter(filter: bool) -> Model {
-    let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    let (rows, d, din, window, rank) = (m.embed.rows(), m.d(), m.first_pass_width(), 2, 2);
-    let read = StoryRead::new(StoryReadParts {
-        window,
-        d,
-        din,
-        rank,
-        values: rand(rows * d, 0.5, 3),
-        q: rand(din * rank, 0.6, 4),
-        k: rand(d * rank, 0.6, 5),
-        distance: Some(DistanceParts {
-            value_maps: rand(window * d * d, 0.4, 6),
-            query_bias: rand(din * window, 0.5, 7),
-            bias: rand(window, 0.8, 8),
-        }),
-    });
-    let mut m = m.with_story_read(Some(read.unwrap())).unwrap();
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     let opening = Opening {
         weight: 0.7,
         delta: rand(m.v1(), 0.5, 10),
@@ -142,20 +125,14 @@ fn rules(r: &[(Mode, Admit)]) -> Option<Admission> {
     Some(Admission::new(r.to_vec()).unwrap())
 }
 
-/// No policy, and two admission policies (the story read and the memory admitting different sentences).
+/// No policy, and two admission policies.
 fn policies() -> Vec<Option<StoryAdmission>> {
     let prompt = || rules(&[(Observed, Admit::All)]);
     let last = |n| rules(&[(Observed, Admit::All), (Statistical, Admit::Last(n))]);
     vec![
         None,
-        Some(StoryAdmission {
-            story_read: last(1),
-            memory: prompt(),
-        }),
-        Some(StoryAdmission {
-            story_read: last(2),
-            memory: last(1),
-        }),
+        Some(StoryAdmission { memory: prompt() }),
+        Some(StoryAdmission { memory: last(1) }),
     ]
 }
 

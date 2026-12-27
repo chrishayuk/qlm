@@ -336,7 +336,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.allowance
     }
 
-    /// The same (empty) session whose base model's story read and story memory see only the
+    /// The same (empty) session whose base model's story memory sees only the
     /// sentences `admission` admits ([`StorySession::with_admission`]). Every id must then come
     /// with its origin. The composed stages take no policy: they read the whole document. The policy is part of the
     /// session's recipe: every reconstruction of it is made with it.

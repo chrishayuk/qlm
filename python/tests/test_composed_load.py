@@ -78,8 +78,8 @@ def main():
         # no policy changes its predictions; test_story_features.py and the Rust tests check the effect)
         text, more = "the dog ran to the park . she had a ball .", "the cat sat on the mat ."
         every = {"observed": "all", "statistical": "all"}
-        free, full, given = m.session(200), m.session(200, admission={"story_read": every, "memory": every}), \
-            m.session(200, admission={"story_read": {"observed": "all"}, "memory": {"observed": "all"}})
+        free, full, given = m.session(200), m.session(200, admission={"memory": every}), \
+            m.session(200, admission={"memory": {"observed": "all"}})
         for x in (free, full, given):
             x.push_text(text)
             x.push(m.END, "observed")

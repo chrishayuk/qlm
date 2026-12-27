@@ -11,7 +11,7 @@
 //! its dtype, shape and the sha256 of its `.npy` file (the hash a checkpoint's manifest gives).
 //!
 //! The parts are those a model can be given anew: the value table, attention, relevance, context
-//! map, further heads, story read, readout terms over named rows, readout, and the story memory's
+//! map, further heads, readout terms over named rows, readout, and the story memory's
 //! coefficients and sentence-opening operator. How a table is stored (sparse or dense) is no part.
 
 use super::Model;
@@ -109,7 +109,7 @@ fn num(x: f64) -> Value {
 
 type Read = for<'a> fn(&'a Model) -> Part<'a>;
 
-const PARTS: [(&str, Read); 9] = [
+const PARTS: [(&str, Read); 8] = [
     ("values", |m| {
         let mut p = Part::default();
         p.table("values", m.value_table());
@@ -138,21 +138,6 @@ const PARTS: [(&str, Read); 9] = [
             p.relevance(&format!("{i}_"), &h.relevance);
             p.table(&format!("{i}_values"), &h.values);
             p.context(&format!("{i}_context"), &h.context);
-        }
-        p
-    }),
-    ("story_read", |m| {
-        let mut p = Part::default();
-        if let Some(r) = m.story_read.as_ref().map(|r| r.parts()) {
-            p.settings = json!({"window": r.window, "din": r.din, "d": r.d, "rank": r.rank});
-            p.add("values", &[r.values.len() / r.d, r.d], &r.values);
-            p.add("q", &[r.din, r.rank], &r.q);
-            p.add("k", &[r.d, r.rank], &r.k);
-            if let Some(d) = &r.distance {
-                p.add("value_maps", &[r.window, r.d, r.d], &d.value_maps);
-                p.add("query_bias", &[r.din, r.window], &d.query_bias);
-                p.add("bias", &[r.window], &d.bias);
-            }
         }
         p
     }),
