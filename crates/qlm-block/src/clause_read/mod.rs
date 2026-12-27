@@ -22,7 +22,7 @@ pub(crate) use write::{invalidate, INTERVENTION};
 
 pub use clauses::{own_clause, Clause, Member, Place, Reading, Shared};
 pub use evidence::Evidence;
-pub use write::{CUTS_SUPPLIED, MEMBER, READ_MADE, SELECTS};
+pub use write::{word_set, COMMON, CUTS_SUPPLIED, LINKS, LISTED, MEMBER, READ_MADE, SELECTS};
 
 use crate::compose::StepAllowance;
 use crate::cycle::selection::Reduction;
@@ -49,8 +49,9 @@ pub const VERSION: u32 = 1;
 
 /// Values held for one Token besides its clause's evidence: its clause, word, form and use.
 const PER_TOKEN: u64 = 8;
-/// Nodes read for one Token: itself, its form twice (as a member and as a cut), and once as a shared word's use.
-const NODES_PER_TOKEN: u64 = 4;
+/// Nodes read for one Token: itself, its form twice (as a member and as a cut), once as a shared word's use, and
+/// its form once more for the word sets it is in.
+const NODES_PER_TOKEN: u64 = 5;
 
 /// Where a piece of knowledge came from. Learning it is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

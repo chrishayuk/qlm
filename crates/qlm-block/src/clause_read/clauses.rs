@@ -61,7 +61,11 @@ pub fn own_clause(_: NodeId, clause: usize, _: usize) -> Option<usize> {
 
 impl ClauseRead {
     /// The word of `token`: its form and vocabulary row. None: unresolved, or a word that is no outcome.
-    fn word(&self, g: &Graph, token: NodeId) -> Result<Option<(NodeId, u32)>, ReadError> {
+    pub(super) fn word(
+        &self,
+        g: &Graph,
+        token: NodeId,
+    ) -> Result<Option<(NodeId, u32)>, ReadError> {
         self.rows.member(g, token, self.width)
     }
 
