@@ -275,11 +275,8 @@ impl TokenGraph {
                     })
                     .collect::<Result<_, _>>()?,
             };
-            let mut name = |n: &str| g.types.try_id(n).ok_or(StateError::Budget("type names"));
-            // the sentence order is named before any sentence, so a read of it on a document
-            // of one sentence finds the name
-            name(qlm_wgraph::sequence::NEXT_SENTENCE)?;
-            (rows, name(POSITION)?)
+            let position = g.types.try_id(POSITION);
+            (rows, position.ok_or(StateError::Budget("type names"))?)
         };
         let mut tg = TokenGraph {
             private_order: std::cell::Cell::new(private),

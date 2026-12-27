@@ -257,3 +257,27 @@ fn a_sentence_is_refused_when_the_open_sentence_has_no_room_for_the_order_edge()
     );
     assert_eq!(g.open_sentence(), Ok(Some(first)));
 }
+
+/// The open sentence is the one Sentence with no successor in sentence order. Sentences written without the order
+/// (two with no successor) or in a cycle (none without one) are malformed, and no sentence is begun on them.
+#[test]
+fn a_broken_sentence_order_is_refused() {
+    let malformed = StateError::Malformed("expected one open sentence");
+    // two sentences, neither ordered after the other
+    let mut g = typed(8, 2, 0);
+    g.add_node(NodeKind::Sentence, prov()).unwrap();
+    g.add_node(NodeKind::Sentence, prov()).unwrap();
+    assert_eq!(g.open_sentence(), Err(malformed.clone()));
+    assert_eq!(g.room_for_sentence(), Err(malformed.clone()));
+    assert_eq!(g.begin_sentence("t"), Err(malformed.clone()));
+    assert_eq!(g.nodes_of(NodeKind::Sentence).len(), 2);
+    // a cycle: each sentence has a successor, so none is open
+    let mut g = typed(8, 2, 0);
+    let a = g.begin_sentence("t").unwrap();
+    let b = g.begin_sentence("t").unwrap();
+    let next = g.types.id(sequence::NEXT_SENTENCE);
+    g.add_edge(b, next, a, 1.0).unwrap();
+    assert_eq!(g.open_sentence(), Err(malformed.clone()));
+    assert_eq!(g.begin_sentence("t"), Err(malformed));
+    assert_eq!(g.nodes_of(NodeKind::Sentence).len(), 2);
+}
