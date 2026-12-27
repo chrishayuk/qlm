@@ -21,7 +21,7 @@ use super::witness::sequence;
 use super::{ReadError, NAME};
 use crate::cycle::selection::{Branches, Partition};
 use crate::cycle::{Operator, Output, Physical};
-use crate::declared::{Declarations, Feature, Frame, Longest, Member, Named, Outcome, Subject};
+use crate::declared::{Declarations, Feature, Frame, Longest, Named, Outcome, Subject};
 use crate::lexical::Rows;
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};
@@ -41,9 +41,6 @@ pub const FORM: &str = "count_and_recency";
 
 /// Values held for one Token besides its path values: its place in the order and its use.
 const PER_TOKEN: usize = 8;
-/// Values held per Token for each membership relation a declaration follows: the Token, the node it belongs to,
-/// its place where it is in the latest group, and its count of later groups.
-const MEMBER_PER_TOKEN: usize = 4;
 /// Nodes the read traverses per Token: the Token, its form, its sentence and its predecessor.
 const NODES_PER_TOKEN: u64 = 4;
 /// Values held per Token only when the runs are read: its symbol in the sequence, its place among its form's
@@ -305,7 +302,7 @@ impl Reuse {
 
     fn nodes_per_token(&self) -> u64 {
         // a relation a declaration adds is one more edge read at every Token
-        let added = (self.relations().len() - 1 + self.members().len()) as u64;
+        let added = (self.relations().len() - 1) as u64 + self.path_links_per_token();
         NODES_PER_TOKEN + if self.reads_runs() { 3 } else { 0 } + added
     }
 
@@ -321,16 +318,30 @@ impl Reuse {
         all
     }
 
-    /// The membership relations its declarations follow.
-    fn members(&self) -> Vec<&Member> {
+    /// The paths its declarations follow, each once.
+    fn walks(&self) -> Vec<&crate::declared::Path> {
         let mut all = vec![];
         let declared = self.features().iter().chain(self.gate_features());
-        for member in declared.flat_map(|w| w.evidence.feature.members()) {
-            if !all.contains(&member) {
-                all.push(member);
+        for path in declared.flat_map(|w| w.evidence.feature.paths()) {
+            if !all.contains(&path) {
+                all.push(path);
             }
         }
         all
+    }
+
+    /// The most edges its paths follow at one position, for each Token of the document: each step up to one, once
+    /// where the path is the same for every candidate and else once for each candidate there can be.
+    fn path_links_per_token(&self) -> u64 {
+        let each = |p: &&crate::declared::Path| {
+            let times = if p.fixed() {
+                1
+            } else {
+                self.max_tokens.min(self.width)
+            };
+            (p.size() * times) as u64
+        };
+        self.walks().iter().map(each).sum()
     }
 
     /// What the policy adds to what says which used word it is, and to what its gate sees.
@@ -399,9 +410,8 @@ impl Reuse {
 
     fn held_per_token(&self) -> u64 {
         let runs = if self.reads_runs() { RUN_PER_TOKEN } else { 0 };
-        // each added relation holds a Token's node and its place; each membership its node, its place where it
-        // is in the latest group, and its count of later groups
-        let added = 2 * (self.relations().len() - 1) + MEMBER_PER_TOKEN * self.members().len();
+        // each added relation holds a Token's node and its place; each path the nodes it reaches
+        let added = 2 * (self.relations().len() - 1) + self.walks().len();
         (PER_TOKEN + self.types() + runs + added) as u64
     }
 
@@ -438,8 +448,8 @@ impl Reuse {
         let reads_runs = self.reads_runs();
         let depth = self.run_limit.filter(|_| reads_runs);
         let (plan, gate_plan) = (self.plan(), self.gate_plan());
-        let (relations, members) = (self.relations(), self.members());
-        let mut frame = Frame::read(g, &relations, &members, self.width, self.max_tokens, depth)?;
+        let (relations, walks) = (self.relations(), self.walks());
+        let mut frame = Frame::read(g, &relations, &walks, self.width, self.max_tokens, depth)?;
         let mut unresolved = frame.take_unresolved();
         let mut uses: Vec<_> = frame.groups().collect();
         let distinct_words = uses.len();
@@ -602,8 +612,9 @@ impl Operator for Reuse {
             _ => 0,
         };
         // one pass over the Tokens for the order and each added relation, and one per value
-        let passes = self.relations().len() + self.members().len() + self.types();
+        let passes = self.relations().len() + self.types();
         (self.max_tokens * passes + 2 * self.width + trace) as u64
+            + self.max_tokens as u64 * self.path_links_per_token()
     }
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;
@@ -618,8 +629,8 @@ impl Operator for Reuse {
 #[path = "reuse_declared_tests.rs"]
 mod declared_tests;
 #[cfg(test)]
-#[path = "reuse_member_tests.rs"]
-mod member_tests;
+#[path = "reuse_path_tests.rs"]
+mod path_tests;
 #[cfg(test)]
 #[path = "reuse_tests.rs"]
 mod tests;

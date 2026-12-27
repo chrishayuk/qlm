@@ -1,9 +1,13 @@
 //! The one evaluator of declared features: the document's occurrences as the named relations give them, read once
 //! for a position, and every feature evaluated against that reading.
-use super::{EngineInput, Feature, Measure, Member, Outcome, Pick, Quantity, Reach};
+use super::walk::{self, Budget};
+use super::{
+    EngineInput, Feature, Keep, Measure, Origin, Outcome, Path, Pick, Quantity, Reach, Step, When,
+};
 use crate::occurrence::ReadError;
 use qlm_wgraph::occurrence::Runs;
 use qlm_wgraph::{basics::NodeId, Graph};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The occurrences one relation links to one node, in document order.
@@ -32,16 +36,6 @@ struct Grouping {
     linked: usize,
 }
 
-/// What one membership relation links each Token of the document to, read once.
-struct Membership {
-    /// By place: the node the Token belongs to, when it has one.
-    of: Vec<Option<NodeId>>,
-    /// The places in the latest Token's group, in document order.
-    open: Vec<usize>,
-    /// By place: how many different nodes, other than its own, the later Tokens belong to.
-    after: Vec<usize>,
-}
-
 /// What a feature is evaluated for: a candidate (the node its uses are linked to) or, with no node, the pending
 /// position alone; and the engine inputs known for it.
 #[derive(Clone, Copy, Debug, Default)]
@@ -63,7 +57,16 @@ pub struct Frame<'g> {
     /// The Tokens the first relation links to nothing.
     unresolved: Vec<NodeId>,
     relations: Vec<(String, Grouping)>,
-    members: Vec<(Member, Membership)>,
+    graph: &'g Graph,
+    /// The document's Tokens by place, and each one's place.
+    tokens: Vec<NodeId>,
+    places: BTreeMap<NodeId, usize>,
+    /// How many edges a path may follow for each of its steps.
+    limit: usize,
+    /// What each path that is the same for every subject reaches, walked once.
+    fixed: Vec<(Path, BTreeSet<NodeId>)>,
+    /// The nodes each test passes that is the same for every subject, walked once.
+    passing: Vec<(Keep, BTreeSet<NodeId>)>,
     runs: Option<Runs<'g>>,
 }
 
@@ -71,7 +74,9 @@ const UNREAD: &str = "a feature reads a relation its read did not declare";
 const UNPREPARED: &str = "a feature reads a match its read did not demand";
 const NO_INPUT: &str = "a feature reads an engine input that is not known here";
 const UNWRITTEN: &str = "a declared relation is not on the graph";
-const SEVERAL: &str = "a Token belongs to several nodes along one membership relation";
+const NO_SUBJECT: &str = "a path from the subject has no subject";
+const NO_PICK: &str = "a path from a picked occurrence has none";
+const OUTSIDE: &str = "an occurrence is picked among nodes that are not Tokens of the document";
 
 enum Raw {
     Count(u64),
@@ -81,13 +86,13 @@ enum Raw {
 
 impl<'g> Frame<'g> {
     /// Read the document once. `relations` are the Token relations the features name; the first is the one the
-    /// candidates come from, and only its unlinked Tokens are reported. `members` are the membership relations
-    /// they name. `depth` is how far a match is traced back, and is given only when a feature reads the matches
-    /// (reading them unprepared is refused by the graph).
+    /// candidates come from, and only its unlinked Tokens are reported. `paths` are the paths they follow;
+    /// each may follow `limit` edges for each of its steps. `depth` is how far a match is traced back, and is
+    /// given only when a feature reads the matches (reading them unprepared is refused by the graph).
     pub fn read(
         g: &'g Graph,
         relations: &[&str],
-        members: &[&Member],
+        paths: &[&Path],
         width: usize,
         limit: usize,
         depth: Option<usize>,
@@ -113,11 +118,14 @@ impl<'g> Frame<'g> {
         }
         boundaries.push(seen);
         let tokens: Vec<NodeId> = sources.iter().map(|o| o.token).collect();
-        let belong = |m: &&Member| Ok(((*m).clone(), Membership::read(g, m, &tokens)?));
-        let members = members
-            .iter()
-            .map(belong)
-            .collect::<Result<_, ReadError>>()?;
+        let places = tokens.iter().enumerate().map(|(i, &t)| (t, i)).collect();
+        // an unregistered name is a relation nothing has written: reading it as empty would hide a
+        // misspelling. With no Tokens there is nothing a name could link, written or not.
+        let written = |name: &str| g.types.get(name).is_some() || length == 0;
+        let followed = paths.iter().flat_map(|p| p.all_steps());
+        if !followed.map(|s| s.relation.as_str()).all(written) {
+            return Err(UNWRITTEN.into());
+        }
         let runs = depth.map(|d| path.runs(d)).transpose();
         let runs = runs.map_err(ReadError::Graph)?;
         if let Some(row) = &runs {
@@ -127,9 +135,7 @@ impl<'g> Frame<'g> {
         }
         let mut read = vec![(first.to_string(), primary)];
         for name in others {
-            // an unregistered name is a relation nothing has written: reading it as empty would hide a
-            // misspelling. With no Tokens there is nothing a name could link, written or not.
-            if g.types.get(name).is_none() && length > 0 {
+            if !written(name) {
                 return Err(UNWRITTEN.into());
             }
             let mut grouping = Grouping::default();
@@ -146,15 +152,32 @@ impl<'g> Frame<'g> {
             }
             read.push((name.to_string(), grouping));
         }
-        Ok(Frame {
+        let mut frame = Frame {
             length,
             boundaries,
             begins,
             unresolved,
             relations: read,
-            members,
+            graph: g,
+            tokens,
+            places,
+            limit,
+            fixed: vec![],
+            passing: vec![],
             runs,
-        })
+        };
+        for keep in paths.iter().filter_map(|p| p.keep.as_ref()) {
+            if keep.fixed() && !frame.passing.iter().any(|(known, _)| known == keep) {
+                let mut budget = frame.budget(keep.steps.len() + keep.of.steps.len());
+                let passes = frame.passes(keep, &Subject::default(), None, &mut budget)?;
+                frame.passing.push((keep.clone(), passes));
+            }
+        }
+        for path in paths.iter().filter(|p| p.fixed()) {
+            let reached = frame.walk(path, &Subject::default(), None)?;
+            frame.fixed.push(((*path).clone(), reached));
+        }
+        Ok(frame)
     }
 
     pub fn length(&self) -> usize {
@@ -176,23 +199,83 @@ impl<'g> Frame<'g> {
         found.map(|(_, g)| g).ok_or(UNREAD.into())
     }
 
-    fn membership(&self, member: &Member) -> Result<&Membership, ReadError> {
-        let found = self.members.iter().find(|(read, _)| read == member);
-        found.map(|(_, m)| m).ok_or(UNREAD.into())
+    /// The nodes a path reaches for this subject and, inside a measure, from this picked occurrence.
+    fn reached(
+        &self,
+        path: &Path,
+        subject: &Subject,
+        picked: Option<NodeId>,
+    ) -> Result<Cow<'_, BTreeSet<NodeId>>, ReadError> {
+        match self.fixed.iter().find(|(known, _)| known == path) {
+            Some((_, reached)) => Ok(Cow::Borrowed(reached)),
+            None => self.walk(path, subject, picked).map(Cow::Owned),
+        }
     }
 
-    /// The places a reach along a membership relation reaches, in document order.
-    fn together(
+    fn budget(&self, steps: usize) -> Budget {
+        Budget(self.limit.saturating_mul(steps))
+    }
+
+    fn start(
         &self,
-        relation: &str,
-        member: &Member,
+        from: Origin,
         subject: &Subject,
-    ) -> Result<Vec<usize>, ReadError> {
-        let group = self.membership(member)?;
-        let latest = group.of.last().copied().flatten();
-        let uses = self.uses(relation, subject)?.map_or(&[][..], |g| &g.at);
-        let shared = |i: &&usize| latest.is_some() && group.of[**i] == latest;
-        Ok(uses.iter().filter(shared).copied().collect())
+        picked: Option<NodeId>,
+    ) -> Result<BTreeSet<NodeId>, ReadError> {
+        let node = match from {
+            Origin::Subject => Some(subject.node.ok_or(NO_SUBJECT)?),
+            Origin::Latest => self.tokens.last().copied(),
+            Origin::Picked => Some(picked.ok_or(NO_PICK)?),
+        };
+        Ok(node.into_iter().collect())
+    }
+
+    /// The nodes whose own steps reach something the test's other path reaches: that path walked forward, then
+    /// the test's steps walked back from what it reached. One walk serves every node tested.
+    fn passes(
+        &self,
+        keep: &Keep,
+        subject: &Subject,
+        picked: Option<NodeId>,
+        budget: &mut Budget,
+    ) -> Result<BTreeSet<NodeId>, ReadError> {
+        let from = self.start(keep.of.from, subject, picked)?;
+        let other = walk::reach(self.graph, from, &keep.of.steps, budget)?;
+        let back: Vec<Step> = keep.steps.iter().rev().map(Step::reversed).collect();
+        walk::reach(self.graph, other, &back, budget)
+    }
+
+    fn walk(
+        &self,
+        path: &Path,
+        subject: &Subject,
+        picked: Option<NodeId>,
+    ) -> Result<BTreeSet<NodeId>, ReadError> {
+        let mut budget = self.budget(path.size());
+        let from = self.start(path.from, subject, picked)?;
+        let mut reached = walk::reach(self.graph, from, &path.steps, &mut budget)?;
+        if let Some(keep) = &path.keep {
+            let meets = keep.when == When::Meets;
+            match self.passing.iter().find(|(known, _)| known == keep) {
+                Some((_, passes)) => reached.retain(|node| passes.contains(node) == meets),
+                None => {
+                    let passes = self.passes(keep, subject, picked, &mut budget)?;
+                    reached.retain(|node| passes.contains(node) == meets);
+                }
+            }
+        }
+        Ok(reached)
+    }
+
+    /// The places of the reached nodes, in document order: each must be a Token of the document.
+    fn places_of(&self, reached: &BTreeSet<NodeId>) -> Result<Vec<usize>, ReadError> {
+        let place = |node| self.places.get(node).copied().ok_or(OUTSIDE.into());
+        let mut places = reached
+            .iter()
+            .map(place)
+            .collect::<Result<Vec<_>, ReadError>>()?;
+        places.sort_unstable();
+        Ok(places)
     }
 
     fn row(&self) -> Result<&Runs<'g>, ReadError> {
@@ -218,28 +301,12 @@ impl<'g> Frame<'g> {
             Quantity::Distinct { relation } => {
                 Raw::Count(self.grouping(relation)?.groups.len() as u64)
             }
-            Quantity::Groups { reach, member } => {
-                let group = self.membership(member)?;
-                let places = match reach {
-                    Reach::Uses { relation } => self
-                        .uses(relation, subject)?
-                        .map_or(vec![], |g| g.at.clone()),
-                    Reach::Together { relation, member } => {
-                        self.together(relation, member, subject)?
-                    }
-                    // refused when the model loads (`Feature::check`)
-                    _ => return Err("a count of groups has no candidate".into()),
-                };
-                let reached: BTreeSet<NodeId> =
-                    places.iter().filter_map(|&i| group.of[i]).collect();
-                Raw::Count(reached.len() as u64)
-            }
             Quantity::Measure {
                 reach,
                 pick,
                 measure,
             } => match self.pick(reach, pick, subject)? {
-                Some(chosen) => Raw::Count(self.measure(measure, chosen)? as u64),
+                Some(chosen) => Raw::Count(self.measure(measure, chosen, subject)? as u64),
                 None => Raw::Absent,
             },
         };
@@ -262,8 +329,7 @@ impl<'g> Frame<'g> {
             Reach::Uses { relation } => self.uses(relation, subject)?.map_or(0, |g| g.at.len()),
             Reach::Linked { relation } => self.grouping(relation)?.linked,
             Reach::Segment => self.length - self.begins,
-            Reach::Together { relation, member } => self.together(relation, member, subject)?.len(),
-            Reach::Group { member } => self.membership(member)?.open.len(),
+            Reach::Path(path) => self.reached(path, subject, None)?.len(),
         })
     }
 
@@ -301,18 +367,12 @@ impl<'g> Frame<'g> {
             (Reach::Segment, Pick::Longest { .. }) => {
                 matched(longest(self.row()?, self.begins..self.length))
             }
-            (Reach::Together { relation, member }, pick) => {
-                let places = self.together(relation, member, subject)?;
+            (Reach::Path(path), pick) => {
+                let reached = self.reached(path, subject, None)?;
+                let places = self.places_of(&reached)?;
                 match pick {
                     Pick::Latest => latest(places.last().copied()),
                     Pick::Longest { .. } => matched(longest(self.row()?, places.into_iter())),
-                }
-            }
-            (Reach::Group { member }, pick) => {
-                let places = &self.membership(member)?.open;
-                match pick {
-                    Pick::Latest => latest(places.last().copied()),
-                    Pick::Longest { .. } => matched(longest(self.row()?, places.iter().copied())),
                 }
             }
         })
@@ -322,6 +382,7 @@ impl<'g> Frame<'g> {
         &self,
         measure: &Measure,
         (at, chosen): (usize, Option<Longest>),
+        subject: &Subject,
     ) -> Result<usize, ReadError> {
         // the match that chose the occurrence is the one measured; a latest pick reads its own match
         let matched = || match chosen {
@@ -336,52 +397,8 @@ impl<'g> Frame<'g> {
             Measure::Boundaries => self.boundaries[self.length] - self.boundaries[at],
             Measure::Match { .. } => matched()?.0,
             Measure::MatchCrossesBoundary { .. } => usize::from(matched()?.1),
-            Measure::GroupsAfter { member } => self.membership(member)?.after[at],
+            Measure::Reached { path } => self.reached(path, subject, Some(self.tokens[at]))?.len(),
         })
-    }
-}
-
-impl Membership {
-    /// An unregistered name is a relation nothing has written, and a Token that belongs to two nodes has no one
-    /// group: both are refused. A Token that belongs to nothing is in no group, which is absence and not an
-    /// error; and with no Tokens there is nothing a name could link, written or not.
-    fn read(g: &Graph, member: &Member, tokens: &[NodeId]) -> Result<Self, ReadError> {
-        let Some(relation) = g.types.get(member.relation()) else {
-            let empty = Membership {
-                of: vec![],
-                open: vec![],
-                after: vec![],
-            };
-            return tokens.is_empty().then_some(empty).ok_or(UNWRITTEN.into());
-        };
-        let target = |&token: &NodeId| {
-            let (first, second) = match member {
-                Member::Of(_) => {
-                    let mut edges = g.relation_edges(token, relation).map(|e| e.dst);
-                    (edges.next(), edges.next())
-                }
-                Member::Held(_) => {
-                    let mut holders = g.incoming_sources(token, relation);
-                    (holders.next(), holders.next())
-                }
-            };
-            match second {
-                None => Ok(first),
-                Some(_) => Err(ReadError::from(SEVERAL)),
-            }
-        };
-        let of = tokens.iter().map(target).collect::<Result<Vec<_>, _>>()?;
-        let latest = of.last().copied().flatten();
-        let shared = |i: &usize| latest.is_some() && of[*i] == latest;
-        let open = (0..of.len()).filter(shared).collect();
-        let mut later = BTreeSet::new();
-        let mut after = vec![0; of.len()];
-        for (i, own) in of.iter().enumerate().rev() {
-            let own_again = own.is_some_and(|node| later.contains(&node));
-            after[i] = later.len() - usize::from(own_again);
-            later.extend(*own);
-        }
-        Ok(Membership { of, open, after })
     }
 }
 

@@ -301,14 +301,16 @@ fn a_declared_path_is_fitted_saved_and_reopened() {
 /// writes that relation; a document without it would refuse the fit.
 #[test]
 fn a_declared_path_follows_the_documents_sentence_membership() {
-    use qlm_block::declared::{Feature, Quantity, Reach, Shape};
-    let together = Reach::Together {
-        relation: lexical::FORM.to_string(),
-        member: qlm_wgraph::sequence::IN_SENTENCE.into(),
-    };
+    use qlm_block::declared::{Feature, Origin, Path, Quantity, Reach, Shape, Step, When};
+    let sentence = || vec![Step::out(qlm_wgraph::sequence::IN_SENTENCE)];
+    let together = Path::new(Origin::Subject, vec![Step::back(lexical::FORM)]).keeping(
+        sentence(),
+        When::Meets,
+        Path::new(Origin::Latest, sentence()),
+    );
     declared_fit(
         "uses_with_latest",
-        Feature::new(Quantity::Count(together), Shape::Ln1p),
+        Feature::new(Quantity::Count(Reach::Path(together)), Shape::Ln1p),
     );
 }
 

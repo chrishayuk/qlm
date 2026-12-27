@@ -158,37 +158,47 @@ The first step is `crates/qlm-block/src/declared`: the declaration types, their 
 | Declarations that travel in the checkpoint | implemented for additions: a policy may carry `declared` features for its gate and its candidates (version 5; version 4 is the program form's, and a section's version chooses the form that reads it). A policy without them is spelled and hashed as before (version 3), so every existing checkpoint loads with its id unchanged |
 | A feature added by data alone | implemented and tested: a count over a relation the engine has no name for, with a relationship-only intervention and an unrelated-edge control. The declaration and its weight are supplied in the test; nothing is fitted or acquired there |
 | Fitting weights of declared features | implemented in the reuse fit (a request may supply declarations; each gets a weight). Not yet exercised on a corpus |
-| A reach along a membership relation | implemented: `Reach::Together` (a candidate's uses that belong to the node the latest Token belongs to), `Reach::Group` (the Tokens of that node), `Quantity::Groups` (how many nodes a candidate's uses belong to) and `Measure::GroupsAfter` (how many other nodes later Tokens belong to). The relation is named by the declaration, with the way its edge runs: from the Token to what it belongs to (`"member": "sequence.in_sentence"`), or to the Token from what holds it (`"member": {"held_by": "clause.member"}`). What it belongs to is any node. The document's sentence membership is one such name, and a reuse fit over it saves and reopens. The clause read's own writes are another: a declared reuse feature counts the Clause nodes that hold a candidate's uses, is refused until the clause read has written, and follows an edit of one `clause.member` edge (one read consuming what another wrote, rule 2; the declaration is supplied and the clause read is still an experiment that no model carries). Tested with a relation the engine has no name for, a relationship-only intervention and an unrelated-edge control. The declarations are supplied; no named type uses them |
+| A path whose relations and their order are data | implemented: `Reach::Path` and `Measure::Reached` take a `Path`: where the walk starts (the subject, the latest Token, or inside a measure the picked occurrence), the relations it follows in order, each with the way its edges are followed (`out` or `in`) and how many times (`once` or `any`), and at most one test (`keep`) of what it reaches against what another path reaches. One walker serves every path. It **replaces** the four membership forms of the step before (`Together`, `Group`, `Groups`, `GroupsAfter`), which are deleted with their private per-Token tables: each is now a declaration, checked against a direct count on every layout of a small document. A new combination needs no engine change: the clause read's four order types (`LastClause`, `SecondLastClause`, `LogDistance`, `FirstClause`) equal supplied path declarations over the Clause nodes bit for bit on generated documents, and a count through two relations followed both ways (the Clause nodes that hold a use of a form this one holds) equals a direct count; none needed a variant. The document's sentence membership is one relation a path may name, and a reuse fit over it saves and reopens. The clause read's own writes are another: a declared reuse feature counts the Clause nodes that hold a candidate's uses, is refused until the clause read has written, and follows an edit of one `clause.member` edge (one read consuming what another wrote, rule 2). Tested with a relation the engine has no name for, a relationship-only intervention and an unrelated-edge control. Every declaration is supplied; no named type uses a path, the clause read does not use its declarations yet, and that read is still an experiment that no model carries |
 | The two enums deleted | **no.** The names remain as the spelling of version 3 policies (rule 10). The table from name to declaration is a supplied default compiled into the engine, not model data: two sources for one thing. Exit (DB-62): when every checkpoint with a reuse policy carries its declarations (version 5), the enums and both tables are deleted and a policy without declarations is refused |
 | The shifted controls | the one exception: the same declaration read at the neighbouring candidate (`Path::control`). Exit: the owner's decision on the pinned refits (DB-62) |
 
 Differences from the proposal above, each a restriction of this step and not a default:
 
-- **Reach, not a general path.** A feature reaches Tokens through one named relation to a Form node, through the
-  open segment, or through that relation and one membership relation together. It does not follow an arbitrary
-  sequence of relations, so `WeightedPath` is not used. The relations' names are data: a declaration may name a
-  relation the engine has never read.
-- **The vocabulary is growing by variants, and that must stop.** The membership forms are two reaches
-  (`Together`, `Group`), one quantity (`Groups`) and one measure (`GroupsAfter`), each shaped like the feature
-  that needed it (the guardian's finding on #419). The next need is met by composing relations in order (a path:
-  Token to form, form to its other Tokens, Token to the node that holds it), with `WeightedPath` and the Knotrail
-  visitors, and these reaches become spellings of such paths or are deleted. No further reach, quantity or measure
-  is added before paths exist, unless the owner waives this.
-- **Single-valued relations.** A Token has at most one target along a relation a feature reads, and at most one
-  along a membership, in the direction the declaration gives. Two edges at one Token refuse the read; so does a target of a `relation` that is not a Form
-  node. A membership's target may be any node.
+- **Three reaches are not paths yet.** `Uses`, `Linked` and `Segment` (and `Distinct`) are still read from the
+  per-relation tables the frame builds once for a position, because the eighteen named types pick a longest match
+  among them and must stay bit for bit what they were. `Uses` is the path `subject, in relation`; `Linked` and
+  `Distinct` are paths from every Token, an origin paths do not have yet; `Segment` waits for DB-70. Exit: each
+  is redeclared as a path with a proof that the values agree and a measurement of the cost, and the variant and
+  its table are deleted. **No reach, quantity or measure is added meanwhile**: a need is met by a path (the
+  guardian's condition on #419).
+- **Its own walker, not `WeightedPath`.** `WeightedPath` follows edges one way only, once each, and multiplies
+  their weights, refusing routes that disagree; a declared path counts the nodes it reaches, both ways and
+  repeatedly, and ignores weights. They are two walkers over the same graph calls, which is one too many. Exit:
+  one of them serves both (direction and repetition on `WeightedPath`, or weights here), decided with the owner
+  of `qlm-wgraph`.
+- **A path reaches a set.** A node reached along several routes is reached once, and a Token with several targets
+  along a relation reaches all of them: that is no longer refused (rule 3). A target of a `relation` that is not
+  a Form node still is. An occurrence is picked only among Tokens of the document; any other node there refuses
+  the read.
+- **One test, not an expression language.** A path has at most one `keep`, whose other path has none, and there
+  is no union or difference of paths. `same` of the proposal is `keep` with `when: meets`.
+- **A bounded walk.** One evaluation may follow, for each step of the path, as many edges as the read's Token
+  limit, and is refused beyond that. The bound is charged in the read's work and physical cost: once for a path
+  that is the same for every candidate, and once for each candidate there can be otherwise (the Token limit, or the vocabulary's width if smaller). The charge is per Token, as the session's allowance is. A path from a picked occurrence
+  that follows the order to its end is therefore quadratic in the document where the deleted `GroupsAfter` table
+  was linear (measured under **Cost**, on a small document only).
 - **A boundary Token is not a use.** An edge of a `relation` at an END Token is not counted: END Tokens are no
-  candidate's uses. This is silent, and it is the END convention again (DB-70). A membership does count them: an
-  END Token belongs to its group like any other.
+  candidate's uses. This is silent, and it is the END convention again (DB-70). A path does count them: an
+  END Token is reached like any other.
 - **No `same` comparison.** "The candidate's latest use is the Token one step back" is declared as the distance
   from that use to the pending position along the order, binned at one. It compares occurrences, not forms.
 - **Boundaries are END Tokens** for `Segment` and `Boundaries`, as the reuse read counted them, and the named
   types still use those two, so that they stay bit for bit what they were. They hide a structural unit in the
-  engine (DB-70). The membership reaches are the declared alternative, and they are **not the same quantity**: a
-  group is read from the latest Token, because the pending position has no node of its own to belong to anything.
-  Straight after an END Token the latest group is the sentence just closed, where `Segment` is empty; and
-  `GroupsAfter` counts the other groups after an occurrence, where `Boundaries` counts END Tokens (one more when
-  the latest Token is the END of the occurrence's own sentence). Exit: the pending position is given a node that
+  engine (DB-70). Paths along the sentence membership are the declared alternative, and they are **not the same quantity**: a
+  path starts from the latest Token, because the pending position has no node of its own to belong to anything.
+  Straight after an END Token the latest Token's sentence is the one just closed, where `Segment` is empty; and
+  the other sentences after an occurrence are one fewer than the END Tokens `Boundaries` counts when the latest
+  Token is the END of the occurrence's own sentence. Exit: the pending position is given a node that
   belongs to the open sentence (the session already writes the Sentence node before its first Token), the named
   types are redeclared along the membership with a proof that the values agree, and `Segment` and `Boundaries`
   are deleted.
@@ -202,8 +212,12 @@ Differences from the proposal above, each a restriction of this step and not a d
   before; there is no separate declaration of a demand.
 - **No invalidation records.** The frame is rebuilt at every position, as the reuse read's scan was.
 - **Cost.** Work and physical bounds are those of the old read, plus one pass and one node per Token for each
-  relation or membership a declaration adds (a membership holds four values per Token), and one value per
-  candidate for each declared feature. One measurement, not a
+  relation a declaration adds, the edges its paths may follow (above), and one value per candidate for each
+  declared feature. Paths against the tables they replaced, one feature at a time on a generated document of 200
+  Tokens with four candidates (release build, best of five, one machine, not a controlled measurement): the read
+  without declarations took about 11 microseconds a position; the four deleted forms added 4 to 7; the same four
+  as paths add 4 to 12 (the candidate's uses kept by a test is the dearest, about twice what it was). A document
+  with many candidates is not measured, and a fit over a corpus through paths is not either. One measurement, not a
   controlled one: replaying the pinned `reuse` refit (400 stories, 51,947 positions) took 195 s of CPU through the
   declarations and 181 s with the old arithmetic, minutes apart on a heavily loaded machine, with the same peak
   memory (4.9 GB). A 30 s sample of that refit's process puts the evaluator (`Frame::read`, `Frame::value`, the
