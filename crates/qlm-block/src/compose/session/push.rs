@@ -179,7 +179,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     ) -> Result<(), String> {
         let start = self.transition_start();
         let advanced = self.advance_steps(tok, origin)?;
-        self.extended = None;
+        self.forget_extended();
         let base_tok = match self.spell.is_some() {
             false => Some(tok),
             true => self.push_spell(tok, origin, cancel)?,

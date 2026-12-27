@@ -1312,6 +1312,8 @@ mod graph_edit;
 #[path = "cases/d2_reuse.rs"]
 mod d2_reuse;
 
+#[path = "cases/derived.rs"]
+mod derived;
 #[path = "cases/token_edit.rs"]
 mod token_edit;
 
