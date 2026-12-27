@@ -160,6 +160,7 @@ The first step is `crates/qlm-block/src/declared`: the declaration types, their 
 | Fitting weights of declared features | implemented in the reuse fit (a request may supply declarations; each gets a weight). Not yet exercised on a corpus |
 | A path whose relations and their order are data | implemented: `Reach::Path` and `Measure::Reached` take a `Path`: where the walk starts (the subject, the latest Token, or inside a measure the picked occurrence), the relations it follows in order, each with the way its edges are followed (`out` or `in`) and how many times (`once` or `any`), and the tests (`keep`, a list) a reached node must all pass: each of what its own steps reach against what another path reaches, or, with no other path, whether they reach anything. One walker serves every path. It **replaces** the four membership forms of the step before (`Together`, `Group`, `Groups`, `GroupsAfter`), which are deleted with their private per-Token tables: each is now a declaration, checked against a direct count on every layout of a small document. A new combination needs no engine change: the clause read's four order types (`LastClause`, `SecondLastClause`, `LogDistance`, `FirstClause`) equal supplied path declarations over the Clause nodes bit for bit on generated documents, and a count through two relations followed both ways (the Clause nodes that hold a use of a form this one holds) equals a direct count; none needed a variant. The document's sentence membership is one relation a path may name, and a reuse fit over it saves and reopens. The clause read's own writes are another: a declared reuse feature counts the Clause nodes that hold a candidate's uses, is refused until the clause read has written, and follows an edit of one `clause.member` edge (one read consuming what another wrote, rule 2). Tested with a relation the engine has no name for, a relationship-only intervention and an unrelated-edge control. Every declaration is supplied; no named type uses a path, the clause read does not use its declarations yet, and that read is still an experiment that no model carries |
 | A sum over what a path reaches | implemented: `Quantity::Sum { over, of }` adds one feature over the nodes a path reaches, each in turn its subject, and `Shape::Reciprocal` is `1 / x`. One reduction, with the path and the summed feature both data. Two of the clause read's five shared-word types are such sums from a Clause node: the count of shared words no other clause holds equals the read's bit for bit, and the sum of reciprocals within four ulps, on 565 clauses of generated documents in which every word links (on that population every bit agreed; the two add in different orders, so that is not promised). The clause read does not use the declarations, and no checkpoint carries a clause read |
+| The clause read's word tables as graph relations | implemented: two `Collection` nodes and an edge from each Form in a table, written by the clause read; three more shared-word types are declarations over them (see below). The read still uses its arrays itself |
 | The two enums deleted | **no.** The names remain as the spelling of version 3 policies (rule 10). The table from name to declaration is a supplied default compiled into the engine, not model data: two sources for one thing. Exit (DB-62): when every checkpoint with a reuse policy carries its declarations (version 5), the enums and both tables are deleted and a policy without declarations is refused |
 | The shifted controls | the one exception: the same declaration read at the neighbouring candidate (`Path::control`). Exit: the owner's decision on the pinned refits (DB-62) |
 
@@ -200,12 +201,28 @@ Differences from the proposal above, each a restriction of this step and not a d
   infinity). Every walk of one sum spends one bound: the Token limit times the steps of its path and of the
   summed feature's paths together. That is tighter than a bound for each reached node, and it is what the
   read's cost already charges for those paths.
-- **Three shared-word types are not declarations yet.** `SharedUncommon` and `SharedShare` need which words
-  link and which are common, which are arrays of the clause read's own data that no path can test: they are to
-  be written as relations on the Form nodes (DB-92), not passed as inputs keyed by node. `SharedLatest` needs
-  a test inside the summed feature against the sum's own subject, a second origin (DB-93). Until then the
-  equality above holds only where every word links, and all five types stay hand-written. Exit for the two
-  shown: the clause read takes its evidence from declarations, at which point their Rust is deleted.
+- **The clause read's word tables are on the graph.** Which words link two clauses and which are common were
+  arrays read beside the graph. The clause read now writes each as one `Collection` node (a set the model
+  supplied; its provenance names the checkpoint array) with an edge from every Form of the document in it
+  (`clause.links`, `clause.common`), at each word start, with its clauses, in one list. A path asks whether a
+  Form is in a set with a test of existence. They are derived: a replay writes them again by running the read,
+  and an edit of an edge is lost on replay like any derived edit. The bound is what they are (two nodes a
+  session, one edge a Form to each set); nodes written outside a region have no allowance to be one short
+  of. Coverage is every Form the document has at the read; a Form made after it has no edge until the next
+  read, so between reads "no edge" does not mean "not in the table". The lexical writer knows nothing of this:
+  the tables are one read's data, not facts about a word.
+- **Four of the five shared-word types are declarations; none is deleted yet.** With the sets on the graph,
+  `SharedRarity`, `SharedOnce` and `SharedUncommon` equal the read's own arithmetic on 490 generated clauses
+  with the fixture's real tables (the count bit for bit, the two sums within four ulps, and every bit agreed
+  on that population). `SharedShare` is a product of a count and the reciprocal of a count, and agrees within
+  one ulp wherever the sentence shares a linking word; where it shares none, the read divides by one and
+  gives 0 and the declaration is **absent** (226 of the 490). That is a difference, not an equivalence: it
+  stays hand-written until an absent value has a declared meaning, which would be a general change of its
+  own. `SharedLatest` needs a test inside the summed feature against the sum's own subject, a second origin
+  (DB-93). The Rust for the three that agree is still there because the read computes its evidence before
+  it writes its Clause nodes, and a declaration from a Clause node needs the node. Exit (DB-92): the read
+  writes its clauses, then takes its evidence from supplied declarations; the three types' arithmetic and the
+  read's own use of the two tables are deleted in that PR.
 - **A bounded walk.** One evaluation may follow, for each step of the path, as many edges as the read's Token
   limit, and is refused beyond that. The bound is charged in the read's work and physical cost: once for a path
   that is the same for every candidate, and once for each candidate there can be otherwise (the Token limit, or the vocabulary's width if smaller). The charge is per Token, as the session's allowance is. A path from a picked occurrence

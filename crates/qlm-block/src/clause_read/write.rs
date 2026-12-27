@@ -5,6 +5,11 @@
 //!   from the supplied cut words.
 //! - The last Token gets one [`SELECTS`] edge to each earlier clause, weighted by p(clause): the read's choice for
 //!   the word after that Token, uncommitted. The edges stay on that Token as history.
+//! - Each of the read's word tables is one [`NodeKind::Collection`] node, written once: a set of words the model
+//!   supplied ([`LINKS`], [`COMMON`]). Its provenance's `op` is the name of the checkpoint array the table came
+//!   from. Every Form of the document whose word is in the table has one edge to it, so that a declared path can
+//!   ask whether a Form is in the set. Every Form the document has at the read is covered; a Form made later
+//!   has no edge until the next read. The tables themselves are still read by [`super::clauses`].
 //! - [`READ_MADE`] on the Token records that the read was made there (the number of edges), so
 //!   a word start is read once, and an edit of the edges is not written over.
 //!
@@ -14,6 +19,7 @@
 use super::ClauseRead;
 use crate::cycle::{apply_writes, GraphWrite, Place};
 use crate::occurrence::ReadError;
+use crate::sections::clauses::{COMMON as COMMON_ARRAY, LINKS as LINKS_ARRAY};
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError};
@@ -24,6 +30,9 @@ pub const MEMBER: &str = "clause.member";
 pub const SELECTS: &str = "clause.selects";
 /// On a Token: the number of selects edges the read wrote there.
 pub const READ_MADE: &str = "clause.read";
+/// From a Form to the set of the words that can link two clauses, and to the set of the common words.
+pub const LINKS: &str = "clause.links";
+pub const COMMON: &str = "clause.common";
 /// The provenance `op` of a clause whose boundaries came from the supplied cut words.
 pub const CUTS_SUPPLIED: &str = "clause.cuts.supplied";
 
@@ -85,9 +94,64 @@ pub(super) fn live(g: &Graph) -> Result<serde_json::Value, ReadError> {
 }
 
 /// The types the read writes, all derived.
-pub(super) const DERIVED: [&str; 3] = [MEMBER, SELECTS, READ_MADE];
+pub(super) const DERIVED: [&str; 5] = [MEMBER, SELECTS, READ_MADE, LINKS, COMMON];
+
+/// The node of the word set whose provenance names `array`.
+pub fn word_set(g: &Graph, array: &str) -> Option<NodeId> {
+    let sets = g.nodes_of(NodeKind::Collection);
+    let named = |n: &NodeId| g.provenance(*n).is_some_and(|p| p.op == array);
+    sets.into_iter().find(named)
+}
 
 impl ClauseRead {
+    /// The writes that put each word table on the graph: its node if it has none (the nodes this list adds
+    /// are counted in `fresh`), and an edge from every Form of the document whose word is in it and that has
+    /// none.
+    fn word_set_writes(&self, g: &Graph, fresh: &mut usize) -> Result<Vec<GraphWrite>, ReadError> {
+        let mut forms = std::collections::BTreeMap::new();
+        for token in g.token_sequence().map_err(ReadError::Graph)? {
+            if let Some((form, word)) = self.word(g, token)? {
+                forms.insert(form, word as usize);
+            }
+        }
+        let tables = [
+            (LINKS, LINKS_ARRAY, &self.data.links),
+            (COMMON, COMMON_ARRAY, &self.data.common),
+        ];
+        let mut writes = vec![];
+        for (relation, array, table) in tables {
+            let rel = g.types.get(relation);
+            let to = match word_set(g, array) {
+                Some(node) => Place::Node(node),
+                None => {
+                    writes.push(GraphWrite::Node {
+                        kind: NodeKind::Collection,
+                        provenance: Provenance {
+                            mode: Mode::Supplied,
+                            by: None,
+                            op: array.into(),
+                        },
+                    });
+                    *fresh += 1;
+                    Place::New(*fresh - 1)
+                }
+            };
+            // END and a spelled word have no entry in a table
+            let listed = |word: &usize| table.get(*word).copied().unwrap_or(false);
+            for (&form, _) in forms.iter().filter(|(_, word)| listed(word)) {
+                if rel.is_none_or(|rel| g.edges(form, rel).is_empty()) {
+                    writes.push(GraphWrite::Edge {
+                        from: Place::Node(form),
+                        relation: relation.into(),
+                        to: to.clone(),
+                        weight: 1.0,
+                    });
+                }
+            }
+        }
+        Ok(writes)
+    }
+
     /// The read at the current word start (see the module docs). False when there is no Token, or the read was
     /// already made at this one.
     pub(super) fn write_selection(&self, g: &mut Graph) -> Result<bool, ReadError> {
@@ -103,8 +167,8 @@ impl ClauseRead {
             false => self.choose(&found)?,
         };
         let member = g.types.get(MEMBER);
-        let mut writes = vec![];
         let mut fresh = 0;
+        let mut writes = vec![];
         let mut places = vec![];
         for c in &found.clauses {
             let held = member.and_then(|m| {
@@ -139,6 +203,8 @@ impl ClauseRead {
             places.push(Place::New(fresh));
             fresh += 1;
         }
+        // after the clauses: a first read numbers its Clause nodes as it did before the sets were written
+        writes.extend(self.word_set_writes(g, &mut fresh)?);
         for (to, lp) in places.into_iter().zip(&logp) {
             writes.push(GraphWrite::Edge {
                 from: Place::Node(last),
@@ -153,6 +219,11 @@ impl ClauseRead {
             value: Value::int(logp.len() as i64),
         });
         apply_writes(g, None, &writes).map_err(ReadError::Write)?;
+        // a table with no word of the document in it wrote no edge: its relation is named all the same, so that
+        // "no Form is in the set" is read from the graph and is not an unwritten relation
+        for relation in [LINKS, COMMON] {
+            g.types.id(relation);
+        }
         Ok(true)
     }
 }

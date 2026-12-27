@@ -152,3 +152,57 @@ Throughput missed the registered load limit. Ownership for native-0b remains unm
 No new fitting, quality run or checkpoint promotion is claimed.
 
 See the [Python debt register](python-debt.md) for authority and removal tests.
+
+## What a native acquired program needs (inventory, 27 December 2026)
+
+A read-only inventory at `cbb764f4`, made so that the engine owner could decide how a format 3 checkpoint carries
+an acquired program through ordinary execution. Four claims were checked against the source by hand (the admission
+condition, `NATIVE_READS`, `runs_a_capability`, the `sections_base` requirement); the rest is a reading with file
+and line, to be verified where the work cuts. `P` is `crates/qlm-program/src`, `B` is `crates/qlm-block/src`.
+
+**What exists.**
+
+- Program graphs: `ProgramGraph`, `Operation` (`P/graph.rs`). Identity: `capability::Id`, the SHA-256 of the
+  canonical form and the semantics name; `execution_id` covers the physical layout (`P/capability.rs`).
+- A library closed under dependency and validated on read (`P/capability.rs`); `library_identity` in
+  `B/sections/mod.rs`.
+- Entry points: `call`, `call_one`, `call_traced` (`P/exec.rs`); `call_checked`, `call_checked_under`
+  (`P/exec/checked.rs`); `Projection::call` and `call_pure`, flat operations only (`P/exec/projection.rs`).
+- Budgets: `Work`, `StepBound`, `BitLimits`, contract `Limits`. Records: `Receipt`, `Traced`, `provenance_id`.
+- The session route `scoped::Bound` (`B/invoke/scoped.rs`), used by `graph_calls`: a push settles, reacts per
+  step and writes each result as a Result node (mode Acquired, `by` the program id); a missing link writes a
+  pending Event node with what it needs and what it spent; a failed push rolls back by replay.
+
+**What format 3 admits.** `NATIVE_READS`: `exact_memory`, `mixture`, `composition`, `occurrence_read`,
+`clause_read`, `selected_read`, `capabilities`. A library is admitted only for the read that runs one of its
+programs (`B/model/native_config.rs`), which today means the occurrence read's program form. That form is a
+read policy, not a graph: a capability id, symbols, a weight, limits and text settings, over an operation that
+must be flat and read-only with one input (the Token count) and two outputs, run through `Projection`.
+
+**Why `graph_calls` is not native as written.** It is not in `NATIVE_READS`; its loader requires
+`provenance.sections_base`, which format 3 refuses; it excludes every section but `capabilities`; and its only
+writer is the typed writer of formats 1 and 2. Format 2 therefore stays as the container of the sections
+format 3 refuses until each has a replacement (owner, 27 December 2026).
+
+**What a checkpoint stores.** `capabilities` holds whole program graphs by id; `occurrence_read` (version 4),
+`numeric_read` and `graph_calls` refer to them by id. No checkpoint refers to a library outside itself.
+
+**Reconstruction.** Replay starts from the recipe and the log, not from the graph alone, and runs the programs
+again. Authoritative nodes are Tokens, Sentences, Capabilities and committed Results. Whether a scoped result is
+committed or derived is not stated anywhere it could be read; it has to be settled explicitly.
+`replay_difference` needs the same graph bit for bit at the same ids.
+
+**Documented bars.** `capabilities.md` (validated domains): the owner's requirement before a delivered model
+contains acquired programs, including domain checks at execution; format 3 does not admit
+`execution_contracts`, and the program read calls `Projection`, not `call_checked`. `program-read.md`: flat
+programs only, and END does not separate "finished" from "gave up" (DB-78).
+
+**Not found.** No search produces the program-read form. `capability_address` is loaded and no composed session
+reads it (from `status.md`, not verified in code). `cycle/invoke.rs` and the numeric read's settlement were not
+read in full.
+
+**The order decided** (engine owner, 27 December 2026): first checked execution with contracts admitted in
+format 3 on the existing occurrence-program route, which meets the validated-domains bar for the one acquired
+program already in ordinary execution; then a native session route for `scoped::Bound` with a native writer
+and no `sections_base`, so that a program reads Result and Quantity nodes and writes Result nodes or a pending
+Event.
