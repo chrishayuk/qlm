@@ -61,6 +61,15 @@ impl Types {
         }
         Some(self.0.number(name) as TypeId)
     }
+    /// Whether every name of `names` is interned already or still has an id left, without interning any: a
+    /// caller that names types only after a write it cannot undo checks first.
+    pub fn room_for(&self, names: &[&str]) -> bool {
+        let new: std::collections::BTreeSet<_> = names
+            .iter()
+            .filter(|name| self.get(name).is_none())
+            .collect();
+        self.len() + new.len() <= MAX_TYPES
+    }
     /// Intern query and key together, preserving the old namespace on refusal.
     pub fn try_pair(&mut self, q: &str, k: &str) -> Result<(TypeId, TypeId), crate::StateError> {
         self.try_names([q, k]).map(|[a, b]| (a, b))

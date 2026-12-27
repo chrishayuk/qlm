@@ -22,7 +22,7 @@ pub(crate) use write::{invalidate, INTERVENTION};
 
 pub use clauses::{own_clause, Clause, Member, Place, Reading, Shared};
 pub use evidence::Evidence;
-pub use write::{word_set, COMMON, CUTS_SUPPLIED, LINKS, MEMBER, READ_MADE, SELECTS};
+pub use write::{word_set, COMMON, CUTS_SUPPLIED, LINKS, LISTED, MEMBER, READ_MADE, SELECTS};
 
 use crate::compose::StepAllowance;
 use crate::cycle::selection::Reduction;

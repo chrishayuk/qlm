@@ -206,10 +206,16 @@ Differences from the proposal above, each a restriction of this step and not a d
   supplied; its provenance names the checkpoint array) with an edge from every Form of the document in it
   (`clause.links`, `clause.common`), at each word start, with its clauses, in one list. A path asks whether a
   Form is in a set with a test of existence. They are derived: a replay writes them again by running the read,
-  and an edit of an edge is lost on replay like any derived edit. The bound is what they are (two nodes a
-  session, one edge a Form to each set); nodes written outside a region have no allowance to be one short
-  of. Coverage is every Form the document has at the read; a Form made after it has no edge until the next
-  read, so between reads "no edge" does not mean "not in the table". The lexical writer knows nothing of this:
+  and an edit of an edge is lost on replay like any derived edit. Within a session an edit stays: a Form is
+  looked up once, when the read first sees it, and marked (`clause.listed`), and the read never writes a
+  marked Form's edges again. The two nodes are charged to the graph's node allowance and the edges to its
+  edge allowance, with the clauses: a read one short of either is refused and writes nothing. A read looks
+  only at the Tokens since the read before it (all of them at the first read, and after a Form edit), so the
+  sets cost one Token's lookup a read and not a scan of the document. Coverage is every Form the document
+  has at the read; a Form made after it has no edge until the next read, so between reads "no edge" does not
+  mean "not in the table". Making two nodes in the middle of a session numbers every later node two higher,
+  which the evidence of a response reports: the pinned digest of the composed checkpoint in
+  `tests/release/frozen.py` was re-pinned for that, with every probability and predicted word unchanged. The lexical writer knows nothing of this:
   the tables are one read's data, not facts about a word.
 - **Four of the five shared-word types are declarations; none is deleted yet.** With the sets on the graph,
   `SharedRarity`, `SharedOnce` and `SharedUncommon` equal the read's own arithmetic on 490 generated clauses

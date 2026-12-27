@@ -56,8 +56,13 @@ fn linking(types: &[(Evidence, f64)]) -> ClauseRead {
 
 /// [`document`] with its sentences written as a session writes them.
 pub(super) fn in_sentences(ids: &[u32], edges: usize) -> Document {
+    within(ids, 64, edges)
+}
+
+/// The same with room for `nodes` written nodes.
+pub(super) fn within(ids: &[u32], nodes: usize, edges: usize) -> Document {
     let mut d = Document::new(StateBudgets {
-        max_nodes: 64,
+        max_nodes: nodes,
         max_edges: edges,
         max_dense_values: 0,
     });

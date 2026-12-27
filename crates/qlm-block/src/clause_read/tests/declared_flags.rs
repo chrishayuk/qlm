@@ -2,7 +2,7 @@
 //! sets written as edges from the Form nodes, a path asks whether a Form links or is common, and the equality
 //! with the read's own arithmetic no longer needs every word to link. The declarations are supplied; the clause
 //! read does not use them, and still reads its tables itself.
-use super::declared_shared::{at, clause_nodes, holders, in_sentences, MOST, ORDER};
+use super::declared_shared::{at, clause_nodes, holders, in_sentences, within, MOST, ORDER};
 use super::*;
 use crate::declared::{Feature, Frame, Origin, Outcome, Path, Quantity, Reach, Shape, Step, When};
 use crate::lexical::FORM;
@@ -275,9 +275,8 @@ fn removing_a_form_from_a_word_set_moves_the_declared_values_only() {
     assert_eq!(again[1], [v(1.5), v(1.0), v(0.0), v(1.0)]);
 }
 
-/// What the read may write for its word sets is bounded by what they are, not by an allowance: two nodes for
-/// a session however many reads it makes, and for each Form at most one edge to each. They are written with the
-/// clauses in one list, so a read that is refused writes none of it.
+/// The word sets are two nodes for a session however many reads it makes, and for each Form at most one edge to
+/// each. They are written with the clauses in one list, so a read that is refused writes none of it.
 #[test]
 fn the_word_sets_are_two_nodes_and_an_edge_a_form_or_nothing() {
     let r = reader();
@@ -323,4 +322,95 @@ fn the_word_sets_are_two_nodes_and_an_edge_a_form_or_nothing() {
     assert_eq!(refused.graph().mutation_revision(), before);
     assert!(refused.graph().nodes_of(NodeKind::Collection).is_empty());
     assert!(refused.graph().types.get(LINKS).is_none());
+}
+
+/// The two set nodes are charged to the graph's node allowance with the Clause nodes, and their edges to its edge
+/// allowance: a read one short of either is refused and writes nothing.
+#[test]
+fn a_read_one_node_or_one_edge_short_writes_nothing() {
+    let r = reader();
+    // the document's own nodes take 10; the read adds two Clause nodes and the two sets
+    const NODES: usize = 14;
+    // the second clause holds five Tokens
+    const EDGES: usize = 5;
+    let exact = within(&FACTS, NODES, EDGES);
+    assert_eq!(r.write_selection(&mut exact.graph_mut()), Ok(true));
+    assert_eq!(exact.graph().nodes_of(NodeKind::Collection).len(), 2);
+    for (short, budget) in [
+        (within(&FACTS, NODES - 1, EDGES), "max_nodes"),
+        // room for the clauses alone is not room for the read
+        (within(&FACTS, NODES - 2, EDGES), "max_nodes"),
+        (within(&FACTS, NODES, EDGES - 1), "max_edges"),
+    ] {
+        let before = short.graph().mutation_revision();
+        let refused = r.write_selection(&mut short.graph_mut());
+        let Err(ReadError::Write(refusal)) = refused else {
+            panic!("{budget}: {refused:?}");
+        };
+        assert!(format!("{refusal:?}").contains(budget), "{refusal:?}");
+        let g = short.graph();
+        assert_eq!(g.mutation_revision(), before);
+        assert!(g.nodes_of(NodeKind::Collection).is_empty());
+        assert!(g.nodes_of(NodeKind::Clause).is_empty());
+        assert!(g.types.get(LINKS).is_none() && g.types.get(LISTED).is_none());
+    }
+}
+
+/// A Form is looked up in the tables once, when the read first sees it, and marked. An edit of its edges is
+/// not written over by a later read, whether the word comes again or not; and a read looks only at the Tokens
+/// since the one before it, so the sets cost what is new and not the length of the document.
+#[test]
+fn a_form_is_listed_once_and_an_edit_of_its_edges_stays() {
+    let r = reader();
+    let mut d = in_sentences(&FACTS, 20);
+    // the first read looks at every Token
+    assert_eq!(r.unlisted(&d.graph()).unwrap().len(), FACTS.len());
+    r.write_selection(&mut d.graph_mut()).unwrap();
+    let token = d.graph().token_sequence().unwrap()[4];
+    let ben = d.graph().token_form(token, FORM).unwrap().unwrap();
+    {
+        let g = d.graph();
+        let mark = g.types.get(LISTED).unwrap();
+        let forms = g.nodes_of(NodeKind::Form);
+        assert!(forms.iter().all(|&f| g.attr(f, mark).is_some()));
+    }
+    // "ben" is taken out of the linking set and "cup" is put in the common one
+    let cup = d.graph().token_sequence().unwrap()[2];
+    let cup = d.graph().token_form(cup, FORM).unwrap().unwrap();
+    {
+        let mut g = d.graph_mut();
+        let (links, common) = (g.types.get(LINKS).unwrap(), g.types.get(COMMON).unwrap());
+        g.remove_edges(ben, links).unwrap();
+        let set = word_set(&g, COMMON_ARRAY).unwrap();
+        g.add_edge(cup, common, set, 1.0).unwrap();
+    }
+    let mut looked = 0;
+    for t in [CUP, STOP, END, BEN, HAS] {
+        d.push(t).unwrap();
+        {
+            let mut g = d.graph_mut();
+            let token = g.current().unwrap();
+            let limits = FormLimits::for_document(FACTS.len() + 5, 16);
+            let identity = match t {
+                END => LexicalIdentity::end(),
+                _ => LexicalIdentity::word(&t.to_string()),
+            };
+            write_occurrence(&mut g, token, &identity, limits).unwrap();
+        }
+        if t == END {
+            d.begin_sentence().unwrap();
+        }
+        looked += r.unlisted(&d.graph()).unwrap().len();
+        assert_eq!(r.write_selection(&mut d.graph_mut()), Ok(true));
+    }
+    // one Token a read, not the document
+    assert_eq!(looked, 5);
+    let g = d.graph();
+    assert!(g.edges(ben, g.types.get(LINKS).unwrap()).is_empty());
+    assert_eq!(g.edges(cup, g.types.get(COMMON).unwrap()).len(), 1);
+    assert_eq!(listed(&g, &r, LINKS, LINKS_ARRAY).len(), 5);
+    assert_eq!(
+        listed(&g, &r, COMMON, COMMON_ARRAY),
+        BTreeSet::from([CUP, HAS])
+    );
 }

@@ -9,7 +9,8 @@
 //!   supplied ([`LINKS`], [`COMMON`]). Its provenance's `op` is the name of the checkpoint array the table came
 //!   from. Every Form of the document whose word is in the table has one edge to it, so that a declared path can
 //!   ask whether a Form is in the set. Every Form the document has at the read is covered; a Form made later
-//!   has no edge until the next read. The tables themselves are still read by [`super::clauses`].
+//!   has no edge until the next read. A Form is looked up once and marked ([`LISTED`]): an edit of its edges
+//!   is not written over. The tables themselves are still read by [`super::clauses`].
 //! - [`READ_MADE`] on the Token records that the read was made there (the number of edges), so
 //!   a word start is read once, and an edit of the edges is not written over.
 //!
@@ -94,7 +95,11 @@ pub(super) fn live(g: &Graph) -> Result<serde_json::Value, ReadError> {
 }
 
 /// The types the read writes, all derived.
-pub(super) const DERIVED: [&str; 5] = [MEMBER, SELECTS, READ_MADE, LINKS, COMMON];
+pub(super) const DERIVED: [&str; 6] = [MEMBER, SELECTS, READ_MADE, LINKS, COMMON, LISTED];
+
+/// On a Form the read has looked up in its word tables: its edges to the word sets were written then, once.
+/// The read does not write them again, so an edit of one stays.
+pub const LISTED: &str = "clause.listed";
 
 /// The node of the word set whose provenance names `array`.
 pub fn word_set(g: &Graph, array: &str) -> Option<NodeId> {
@@ -104,14 +109,34 @@ pub fn word_set(g: &Graph, array: &str) -> Option<NodeId> {
 }
 
 impl ClauseRead {
+    /// The Tokens whose Forms this read has to look at for the word sets: those since the read before it.
+    /// All of them when a set is not on the graph yet, or when a Form edit made this read stale (the edit may
+    /// have made a Form anywhere), so the cost follows what is new and not the length of the document.
+    pub(super) fn unlisted(&self, g: &Graph) -> Result<Vec<NodeId>, ReadError> {
+        let mut tokens = g.token_sequence().map_err(ReadError::Graph)?;
+        let Some(&last) = tokens.last() else {
+            return Ok(tokens);
+        };
+        let written = [LINKS_ARRAY, COMMON_ARRAY].map(|array| word_set(g, array));
+        if written.contains(&None) || marker(g, last).is_some() {
+            return Ok(tokens);
+        }
+        let read = |t: &NodeId| marker(g, *t).is_some();
+        let since = tokens.iter().rposition(read).map_or(0, |at| at + 1);
+        Ok(tokens.split_off(since))
+    }
+
     /// The writes that put each word table on the graph: its node if it has none (the nodes this list adds
-    /// are counted in `fresh`), and an edge from every Form of the document whose word is in it and that has
-    /// none.
+    /// are counted in `fresh`), and for every Form [`Self::unlisted`] gives that is not [`LISTED`] yet, an
+    /// edge to each set its word is in, and the mark.
     fn word_set_writes(&self, g: &Graph, fresh: &mut usize) -> Result<Vec<GraphWrite>, ReadError> {
+        let listed = g.types.get(LISTED);
         let mut forms = std::collections::BTreeMap::new();
-        for token in g.token_sequence().map_err(ReadError::Graph)? {
+        for token in self.unlisted(g)? {
             if let Some((form, word)) = self.word(g, token)? {
-                forms.insert(form, word as usize);
+                if listed.is_none_or(|mark| g.attr(form, mark).is_none()) {
+                    forms.insert(form, word as usize);
+                }
             }
         }
         let tables = [
@@ -120,7 +145,6 @@ impl ClauseRead {
         ];
         let mut writes = vec![];
         for (relation, array, table) in tables {
-            let rel = g.types.get(relation);
             let to = match word_set(g, array) {
                 Some(node) => Place::Node(node),
                 None => {
@@ -137,17 +161,22 @@ impl ClauseRead {
                 }
             };
             // END and a spelled word have no entry in a table
-            let listed = |word: &usize| table.get(*word).copied().unwrap_or(false);
-            for (&form, _) in forms.iter().filter(|(_, word)| listed(word)) {
-                if rel.is_none_or(|rel| g.edges(form, rel).is_empty()) {
-                    writes.push(GraphWrite::Edge {
-                        from: Place::Node(form),
-                        relation: relation.into(),
-                        to: to.clone(),
-                        weight: 1.0,
-                    });
-                }
+            let holds = |word: &usize| table.get(*word).copied().unwrap_or(false);
+            for (&form, _) in forms.iter().filter(|(_, word)| holds(word)) {
+                writes.push(GraphWrite::Edge {
+                    from: Place::Node(form),
+                    relation: relation.into(),
+                    to: to.clone(),
+                    weight: 1.0,
+                });
             }
+        }
+        for &form in forms.keys() {
+            writes.push(GraphWrite::Attr {
+                at: Place::Node(form),
+                name: LISTED.into(),
+                value: Value::int(1),
+            });
         }
         Ok(writes)
     }
@@ -160,6 +189,10 @@ impl ClauseRead {
         };
         if marker(g, last).is_some_and(|v| *v != Value::int(STALE)) {
             return Ok(false);
+        }
+        // the two relations are named after the write, which cannot be undone: refuse before it if they cannot be
+        if !g.types.room_for(&DERIVED) {
+            return Err(ReadError::Graph(StateError::Budget("type names")));
         }
         let found = self.read(g)?;
         let logp = match found.clauses.is_empty() {
