@@ -544,7 +544,8 @@ impl TokenGraph {
     pub fn check_token_then_sentence(&self) -> Result<(), StateError> {
         self.check_token()?;
         let g = self.graph.borrow();
-        g.room_for(1, &[])?;
+        // the new Sentence and the order edge out of the open one (Graph::begin_sentence)
+        g.room_for_sentence()?;
         self.check_row(&g, self.width)
     }
 

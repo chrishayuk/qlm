@@ -35,15 +35,8 @@ impl Graph {
     /// graph, never kept beside it. Refused (nothing written) beyond the budgets or inside an open
     /// region.
     pub fn begin_sentence(&mut self, op: &str) -> Result<NodeId, StateError> {
-        if self.open_regions() > 0 {
-            return Err(StateError::Malformed(
-                "a sentence begun inside an open region",
-            ));
-        }
+        let open = self.room_for_sentence()?;
         let next = (self.types.try_id(NEXT_SENTENCE)).ok_or(StateError::Budget("type names"))?;
-        let open = self.open_sentence()?;
-        let ordered: Vec<(NodeId, usize)> = open.iter().map(|&s| (s, 1)).collect();
-        self.room_for(1, &ordered)?;
         let provenance = crate::Provenance {
             mode: crate::Mode::Observed,
             by: None,
@@ -54,6 +47,21 @@ impl Graph {
             self.add_edge(s, next, sentence, 1.0)?;
         }
         Ok(sentence)
+    }
+
+    /// Whether a sentence can be begun now, writing nothing: outside any region, with room for its node and for the
+    /// order edge out of the open sentence. Returns the open sentence. [`Graph::begin_sentence`] makes this check, and
+    /// a caller that must refuse before writing something else first (a sentence's END Token) makes it too.
+    pub fn room_for_sentence(&self) -> Result<Option<NodeId>, StateError> {
+        if self.open_regions() > 0 {
+            return Err(StateError::Malformed(
+                "a sentence begun inside an open region",
+            ));
+        }
+        let open = self.open_sentence()?;
+        let ordered: Vec<(NodeId, usize)> = open.iter().map(|&s| (s, 1)).collect();
+        self.room_for(1, &ordered)?;
+        Ok(open)
     }
 
     /// The sentence that owns this Token. A missing or ambiguous binding is malformed.

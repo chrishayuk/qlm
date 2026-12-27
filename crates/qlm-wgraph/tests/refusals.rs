@@ -237,3 +237,23 @@ fn what_follows_a_token_is_the_next_tokens_word_after_an_edit() {
     assert_eq!(emptied.run()[0].0, first);
     assert!(emptied.features(last, "p1").is_empty());
 }
+
+/// A sentence needs room for its node and for the order edge out of the open sentence. With the open sentence's
+/// edges used up, the check and the writer refuse alike, with a typed budget, and nothing is written.
+#[test]
+fn a_sentence_is_refused_when_the_open_sentence_has_no_room_for_the_order_edge() {
+    let mut g = typed(8, 1, 0);
+    let first = g.begin_sentence("t").unwrap();
+    assert_eq!(g.room_for_sentence(), Ok(Some(first)));
+    let other = g.add_node(NodeKind::Entity, prov()).unwrap();
+    let r = g.types.id("r");
+    g.add_edge(first, r, other, 1.0).unwrap();
+    let before = (g.nodes_of(NodeKind::Sentence).len(), g.out_degree(first));
+    assert_eq!(g.room_for_sentence(), Err(StateError::Budget("max_edges")));
+    assert_eq!(g.begin_sentence("t"), Err(StateError::Budget("max_edges")));
+    assert_eq!(
+        (g.nodes_of(NodeKind::Sentence).len(), g.out_degree(first)),
+        before
+    );
+    assert_eq!(g.open_sentence(), Ok(Some(first)));
+}
