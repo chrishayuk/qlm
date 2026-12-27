@@ -15,6 +15,7 @@ use qlm_alu::Value;
 use qlm_wgraph::{basics::NodeId, Graph, Mode, NodeKind, Provenance, StateError};
 
 use crate::cycle::identity::reference::ObservedHead;
+mod alternatives;
 mod peers;
 
 const REQUEST: &str = "slot.binding.request";
@@ -27,6 +28,7 @@ pub(crate) const CHECK: &str = "slot.binding.checked";
 pub(crate) const WITHDRAWN: &str = "slot.binding.withdrawn";
 pub(crate) const DONE: &str = "slot.binding.effect";
 pub(crate) const ITSELF: &str = "slot.binding.self";
+pub(crate) const ALTERNATIVE: &str = "slot.binding.alternative";
 
 fn edge(from: Place, relation: &str, to: Place) -> GraphWrite {
     GraphWrite::Edge {
@@ -72,6 +74,15 @@ pub(super) fn refused_self(request: Place, entity: Place) -> GraphWrite {
     edge(request, ITSELF, entity)
 }
 
+/// Links two requests that give one holder mention two values: only one of them binds ([`alternatives`]).
+pub(super) fn alternatives(requests: [Place; 2]) -> [GraphWrite; 2] {
+    let [a, b] = requests;
+    [
+        edge(a.clone(), ALTERNATIVE, b.clone()),
+        edge(b, ALTERNATIVE, a),
+    ]
+}
+
 /// Every observed binding, whether ready immediately or woken later,
 /// records its directed request and both identity uses in one write list.
 /// The common edge writer adds the current pins, including for identities
@@ -103,8 +114,17 @@ pub struct BindingRequest {
     /// The Entity both mentions meant, once for each time that refused the
     /// binding. History, as effects are: a later edit can still bind it.
     pub self_bindings: Vec<NodeId>,
+    /// The request for the other value said of the same holder mention, if
+    /// two were kept. The later value binds unless it means the holder.
+    pub alternative: Option<NodeId>,
     /// Last execution, if any. Check eligibility before consuming it.
     pub effect: Option<NodeId>,
+}
+impl BindingRequest {
+    /// Whether its last binding was taken back without another in its place.
+    fn is_withdrawn(&self) -> bool {
+        self.withdrawals.last().copied() > self.effect
+    }
 }
 /// Inspect an event. Other nodes have no binding request.
 pub fn binding(g: &Graph, n: NodeId) -> Result<Option<BindingRequest>, Error> {
@@ -128,10 +148,20 @@ fn inspect(
         _ => Err(Error::Incomplete),
     };
     let mut roles = [None; 3];
-    let mut previous = None;
+    let (mut previous, mut alternative) = (None, None);
     let [mut checks, mut effects, mut withdrawals, mut self_bindings] =
         [vec![], vec![], vec![], vec![]];
-    let names = [HOLDER, TARGET, OBSERVED, CHECK, DONE, WITHDRAWN, ITSELF].map(|r| g.types.get(r));
+    let names = [
+        HOLDER,
+        TARGET,
+        OBSERVED,
+        CHECK,
+        DONE,
+        WITHDRAWN,
+        ITSELF,
+        ALTERNATIVE,
+    ]
+    .map(|r| g.types.get(r));
     let mut links = g.relation_visits(n, names);
     for _ in 0..links.len() {
         // Debit before the predicate, retain only its matches.
@@ -162,6 +192,7 @@ fn inspect(
             }
             Some(5) => withdrawals.push(dst),
             Some(6) => self_bindings.push(dst),
+            Some(7) if alternative.is_none() => alternative = Some(dst),
             Some(_) => return Err(Error::Incomplete),
             None => {}
         }
@@ -182,6 +213,7 @@ fn inspect(
             effects,
             withdrawals,
             self_bindings,
+            alternative,
         },
         previous,
     )))
@@ -199,135 +231,10 @@ fn inactive(
 }
 
 mod wake;
+#[cfg(test)]
+use wake::affected;
 pub(crate) use wake::repoint;
 use wake::{Decoded, Wake};
-
-/// The document edge allowance bounds one edit's fan-out. The ordinary
-/// version, node and edge limits apply to the resulting writes as well.
-fn affected(
-    g: &Graph,
-    mention: NodeId,
-    destination: Option<NodeId>,
-    limits: crate::compose::StepLimits,
-    costs: &mut crate::compose::StepCosts,
-    cancel: &dyn Fn() -> bool,
-    admitted: &mut u64,
-) -> Result<Wake, Error> {
-    let mut wake = Wake::default();
-    let limit = g.scope_budgets().map_err(Error::Sequence)?.max_edges;
-    let roles = [HOLDER, TARGET].map(|name| g.types.get(name));
-    if roles == [None, None] {
-        return Ok(wake);
-    }
-    let budget = || Error::Sequence(StateError::Budget("binding readiness"));
-    let mut charged = *costs;
-    // On refusal the step costs stay untouched. Report the successful
-    // reservations up to the refusal separately to the caller.
-    let before = costs.nodes_read_bound;
-    let mut reserve = |costs: &mut crate::compose::StepCosts, nodes_read, held| {
-        if !costs.reserve_within(limits, crate::cycle::Physical { nodes_read, held }) {
-            return Err(budget());
-        }
-        *admitted = costs.nodes_read_bound - before;
-        Ok(())
-    };
-    let mut requests = Vec::new();
-    // A single scan for both roles. Charge even a miss. Only the
-    // matching incidence list enters scratch or the logical fan-out.
-    let mut links = g.incoming_visits(mention, roles);
-    for _ in 0..links.len() {
-        if cancel() {
-            return Err(Error::Cancelled);
-        }
-        reserve(&mut charged, 1, requests.len() as u64)?;
-        let source = links.next().expect("exact incoming length");
-        let keep = source.is_some();
-        let held = requests.len() + usize::from(keep);
-        if held > limit {
-            return Err(Error::Sequence(StateError::Budget("binding wake")));
-        }
-        reserve(&mut charged, 0, held as u64)?;
-        if let Some(source) = source {
-            requests.push(source);
-        }
-    }
-    let count = requests.len() as u64;
-    requests.sort_unstable();
-    requests.dedup();
-    // All queries here borrow one immutable graph. Share the status of
-    // a version, never its requests. Discard the memo before the edit.
-    let mut checked =
-        std::collections::BTreeMap::<NodeId, (NodeId, Option<versions::NotCurrentCause>)>::new();
-    let mut fields = 0;
-    let mut live = 0;
-    for i in 0..requests.len() {
-        let n = requests[i];
-
-        let (b, previous) = inspect(
-            g,
-            n,
-            |v| checked.get(&v).map(|x| x.0),
-            |_, _| {},
-            |keep| {
-                if !keep && cancel() {
-                    return Err(Error::Cancelled);
-                }
-                fields += u64::from(keep);
-                reserve(
-                    &mut charged,
-                    u64::from(!keep),
-                    count + fields + 3 * checked.len() as u64,
-                )
-            },
-        )?
-        .ok_or(Error::Incomplete)?;
-        if let Some(v) = b.effect {
-            let saved = checked.len() as u64;
-            let obsolete = if let Some(&(_, status)) = checked.get(&v) {
-                status
-            } else {
-                let status = inactive(g, &b, |scratch| {
-                    if cancel() {
-                        return Err(Error::Cancelled);
-                    }
-                    reserve(&mut charged, 1, count + fields + 3 * saved + scratch)
-                })?;
-                reserve(&mut charged, 0, count + fields + 3 * (saved + 1))?;
-                checked.insert(v, (previous.ok_or(Error::Incomplete)?, status));
-                status
-            };
-            // A newer version ends the assertion at this holder. A
-            // correction of the original holder can still establish
-            // the same observation elsewhere, at its original tick.
-            // A retired version cannot: settlement refuses that edit.
-            let redirect = matches!(
-                obsolete,
-                Some(versions::NotCurrentCause::Superseded | versions::NotCurrentCause::Retired)
-            ) && b.holder == mention
-                && destination.is_some()
-                && destination != previous;
-            // Only written events have a version walk to share. The
-            // event fields were charged while decoding. Add the event
-            // ID, class, tick, previous holder and reuse flag.
-            if destination.is_some() {
-                fields += 5;
-                reserve(&mut charged, 0, count + fields + 3 * checked.len() as u64)?;
-                wake.remember(b, previous.ok_or(Error::Incomplete)?);
-            }
-            if obsolete.is_some() && !redirect {
-                continue;
-            }
-        }
-        requests[live] = n;
-        live += 1;
-    }
-    requests.truncate(live);
-    // Release space for ended requests. The reservation above already
-    // allows the original vector plus one id per request field.
-    *costs = charged;
-    wake.ids = requests.into_boxed_slice().into_vec();
-    Ok(wake)
-}
 
 impl From<identity::IdentityReadError> for Error {
     fn from(e: identity::IdentityReadError) -> Self {
@@ -452,8 +359,22 @@ fn resume_edit(
         if b.checks.contains(&rev) {
             continue;
         }
+        // Of two values said of one mention, decide first which binds.
+        let (mut b, previous, mut other) = scan.choose(b, previous)?;
+        // The request whose binding this one replaces: its own, or its alternative's.
+        let leaves = (other.as_ref())
+            .filter(|o| o.had_binding)
+            .map_or(&b, |o| &o.request);
+        let replaced = leaves.effect;
+        let withdrawn = leaves.is_withdrawn();
+        let previous = previous.filter(|_| !withdrawn);
         let mut retired = false;
-        let redirected = match inactive(g, &b, |scratch| scan.pay(false, scratch))? {
+        let cause = if withdrawn {
+            None
+        } else {
+            inactive(g, leaves, |scratch| scan.pay(false, scratch))?
+        };
+        let redirected = match cause {
             None => false,
             Some(cause) if b.holder == mention => {
                 retired = cause == versions::NotCurrentCause::Retired;
@@ -464,7 +385,7 @@ fn resume_edit(
             }
             Some(_) => continue,
         };
-        let from = Place::Node(n);
+        let from = Place::Node(b.node);
         let check = edge(from.clone(), CHECK, Place::Node(rev));
         use super::referents::Referred;
         // Only the endpoint walk can be shared. Different mentions
@@ -483,26 +404,42 @@ fn resume_edit(
         // The earlier scan validated this exact target and its sole
         // covering writer on the unchanged graph. A different holder,
         // observation or target must still go through ordinary planning.
-        if b.target == mention && b.holder != mention && covered.covers(&b, &resolved) {
+        if b.target == mention
+            && b.holder != mention
+            && other.is_none()
+            && covered.covers(&b, &resolved)
+        {
             continue;
         }
         if verified.is_none_or(|p| p.owner() != b.holder) {
             scan.pay(true, 0)?;
         }
         let (end, t_pin) = scan.resolve(b.target, &mut None, verified)?;
-        // Nothing to bind yet: a mention is unresolved, or both mean one
-        // Entity and nothing was bound before (as when the span is read).
-        // A binding already made is planned below, which refuses that.
+        // Both mentions mean one Entity. Nothing is bound, as when the span
+        // is read. A binding already made is taken back if this request was
+        // refused for this Entity before: the edit undoes a correction.
+        // Any other is planned below, which refuses the edit.
         let itself = match (&resolved, &end) {
-            (Referred::One(h), Referred::One(t)) if previous.is_none() && h == t => Some(h.clone()),
+            (Referred::One(h @ Place::Node(e)), Referred::One(t))
+                if h == t
+                    && other.is_none()
+                    && (previous.is_none() || b.self_bindings.contains(e)) =>
+            {
+                Some(h.clone())
+            }
             _ => None,
         };
-        if itself.is_some() || [&resolved, &end].contains(&&Referred::Several) {
+        // Nothing to bind yet, or nothing that this edit changes.
+        let idle = (other.as_ref()).filter(|o| o.leaves_unchanged(&b, mention));
+        if (itself.is_some() && previous.is_none())
+            || idle.is_some()
+            || [&resolved, &end].contains(&&Referred::Several)
+        {
             covered = peers::Coverage::default();
             checked_holder = None;
             let mut writes = vec![check];
-            writes.extend(itself.map(|e| refused_self(Place::Node(b.node), e)));
-            drop(b);
+            writes.extend(itself.map(|e| refused_self(from, e)));
+            writes.extend(idle.into_iter().flat_map(|o| o.record(rev)));
             if !settle(
                 &mut requests.decoded,
                 &mut held,
@@ -537,14 +474,14 @@ fn resume_edit(
         if b.target != b.holder && verified.is_none_or(|p| p.owner() != b.target) {
             scan.pay(true, 0)?;
         }
-        let event_pin = scan.event_head(n, writer)?;
+        let event_pin = scan.event_head(b.node, writer)?;
         let observed = [event_pin, h_pin, t_pin];
         let pins = if b.target == b.holder {
             &observed[..2]
         } else {
             &observed[..]
         };
-        let moved = previous.filter(|old| !redirected && *old != holder);
+        let moved = previous.filter(|old| !redirected && (itself.is_some() || *old != holder));
         let at = |new| BindingWrite {
             revision: b.tick,
             new,
@@ -562,7 +499,7 @@ fn resume_edit(
         let bind = |scan: &mut peers::Scan<'_, '_>,
                     writes: &mut Vec<GraphWrite>,
                     op: &BindingRequest,
-                    h,
+                    (h, target),
                     restate: &[NodeId]| {
             let new = versions::nodes_added(writes);
             writes.extend(view.plan_binding(
@@ -591,24 +528,59 @@ fn resume_edit(
         let mut effects = 0;
         if let Some(old) = moved {
             scan.reserve(old)?;
-            if let Some((peer, _)) = scan.same_observation(&b, old, peers::Role::Survivor)? {
-                bind(&mut scan, &mut writes, &peer, old, b.effect.as_slice())?;
+            // A peer says the value that leaves, which can be the alternative's.
+            let said = if leaves.node == b.node {
+                target
+            } else {
+                match scan.current(leaves.target)? {
+                    Referred::One(Place::Node(t)) => t,
+                    _ => return Err(Error::Incomplete),
+                }
+            };
+            let peer = if old == holder {
+                None
+            } else {
+                scan.same_observation(leaves, old, peers::Role::Survivor)?
+            };
+            if let Some((peer, _)) = peer {
+                bind(
+                    &mut scan,
+                    &mut writes,
+                    &peer,
+                    (old, said),
+                    replaced.as_slice(),
+                )?;
                 scan.costs.applications += 1;
                 scan.costs.work += 1;
             } else {
                 writes = view.plan_clear(old, b.class, at(0))?;
-                writes.push(edge(from.clone(), WITHDRAWN, Place::New(0)));
+                writes.push(edge(Place::Node(leaves.node), WITHDRAWN, Place::New(0)));
             }
             effects += 1;
         }
         scan.reserve(holder)?;
+        // Restate the binding this one replaces, or a withdrawal that this
+        // request or its alternative left here.
+        let mut left = std::mem::take(&mut b.withdrawals);
+        if let Some(o) = &mut other {
+            left.append(&mut o.request.withdrawals);
+        }
         let restate = match previous {
-            Some(old) if old == holder => b.effect.as_slice(),
-            Some(_) => b.withdrawals.as_slice(),
-            None => &[],
+            Some(old) if old == holder => replaced.as_slice(),
+            _ => &left,
         };
-        match bind(&mut scan, &mut writes, &b, holder, restate) {
-            Ok(()) => effects += 1,
+        let bound = match &itself {
+            Some(e) => {
+                writes.extend([check.clone(), refused_self(from, e.clone())]);
+                Ok(())
+            }
+            None => {
+                effects += 1;
+                bind(&mut scan, &mut writes, &b, (holder, target), restate)
+            }
+        };
+        match bound {
+            Ok(()) => writes.extend(other.iter().flat_map(|o| o.record(rev))),
             Err(Error::Revision) if previous.is_none() => {
                 // A restated, shadowed mention remains a distinct
                 // request. Never overwrite a later observation.
@@ -619,7 +591,10 @@ fn resume_edit(
                     holder,
                     peers::Role::Covering(share.then_some(&mut covered)),
                 )? {
-                    Some((_, None)) => writes.push(check),
+                    Some((_, None)) => {
+                        effects -= 1;
+                        writes.push(check)
+                    }
                     // The covering write has a successor. A notification
                     // about its old holder must leave both requests inert.
                     Some((_, Some(versions::NotCurrentCause::Superseded)))
@@ -637,7 +612,6 @@ fn resume_edit(
         }
         covered = peers::Coverage::default();
         checked_holder = None;
-        drop(b);
         #[cfg(test)]
         writes.append(&mut requests.first_effects);
         if !settle(

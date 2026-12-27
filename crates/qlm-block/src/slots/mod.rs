@@ -571,23 +571,25 @@ impl<'a> SlotView<'a> {
                     return Err(SlotWriteError::Unscoped { word: value });
                 };
                 let request = deferred::request(&mut list, h, v, at, class, t);
-                list.push(deferred::refused_self(request, holder));
+                list.push(deferred::refused_self(request.clone(), holder));
                 let Some((i, holder, target, v)) = before.remove(&said) else {
                     continue;
                 };
+                let alternative = Some(request);
                 // Only the subject's mention can be given two values of one class, and another holder that
                 // means the subject's Entity is given the subject, so nothing competes here today.
                 let at = last.entry((holder.clone(), class)).or_insert(i);
                 *at = i.max(*at);
-                resolved.push((i, holder, class, target, mention(key_at), v));
+                resolved.push((i, holder, class, target, [mention(key_at), v], alternative));
                 continue;
             }
             // A word is not a holder. Keep every unresolved occurrence
             // above and settle only the final write per actual entity.
             last.insert((holder.clone(), class), i);
-            resolved.push((i, holder, class, target, mention(key_at), mention(value_at)));
+            let mentions = [mention(key_at), mention(value_at)];
+            resolved.push((i, holder, class, target, mentions, None));
         }
-        for (i, holder, class, target, h, v) in resolved {
+        for (i, holder, class, target, [h, v], alternative) in resolved {
             // The last observation wins the slot, but every directed
             // occurrence must remain independently addressable. A later
             // repoint can separate two holders that share an Entity now.
@@ -598,6 +600,9 @@ impl<'a> SlotView<'a> {
                 )),
                 _ => None,
             };
+            if let (Some((op, _)), Some(other)) = (&request, alternative) {
+                list.extend(deferred::alternatives([other, op.clone()]));
+            }
             if last[&(holder.clone(), class)] == i {
                 let new = versions::nodes_added(&list);
                 let existing = match holder {
