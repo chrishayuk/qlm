@@ -41,6 +41,9 @@ pub const FORM: &str = "count_and_recency";
 
 /// Values held for one Token besides its path values: its place in the order and its use.
 const PER_TOKEN: usize = 8;
+/// Values held per Token for each membership relation a declaration follows: the Token, the node it belongs to,
+/// its place where it is in the latest group, and its count of later groups.
+const MEMBER_PER_TOKEN: usize = 4;
 /// Nodes the read traverses per Token: the Token, its form, its sentence and its predecessor.
 const NODES_PER_TOKEN: u64 = 4;
 /// Values held per Token only when the runs are read: its symbol in the sequence, its place among its form's
@@ -302,7 +305,7 @@ impl Reuse {
 
     fn nodes_per_token(&self) -> u64 {
         // a relation a declaration adds is one more edge read at every Token
-        let added = self.relations().len() as u64 - 1;
+        let added = (self.relations().len() - 1 + self.members().len()) as u64;
         NODES_PER_TOKEN + if self.reads_runs() { 3 } else { 0 } + added
     }
 
@@ -313,6 +316,18 @@ impl Reuse {
         for relation in declared.flat_map(|w| w.evidence.feature.relations()) {
             if !all.contains(&relation) {
                 all.push(relation);
+            }
+        }
+        all
+    }
+
+    /// The membership relations its declarations follow.
+    fn members(&self) -> Vec<&str> {
+        let mut all = vec![];
+        let declared = self.features().iter().chain(self.gate_features());
+        for member in declared.flat_map(|w| w.evidence.feature.members()) {
+            if !all.contains(&member) {
+                all.push(member);
             }
         }
         all
@@ -384,8 +399,9 @@ impl Reuse {
 
     fn held_per_token(&self) -> u64 {
         let runs = if self.reads_runs() { RUN_PER_TOKEN } else { 0 };
-        // each added relation holds a Token's node and its place
-        let added = 2 * (self.relations().len() - 1);
+        // each added relation holds a Token's node and its place; each membership its node, its place where it
+        // is in the latest group, and its count of later groups
+        let added = 2 * (self.relations().len() - 1) + MEMBER_PER_TOKEN * self.members().len();
         (PER_TOKEN + self.types() + runs + added) as u64
     }
 
@@ -422,7 +438,8 @@ impl Reuse {
         let reads_runs = self.reads_runs();
         let depth = self.run_limit.filter(|_| reads_runs);
         let (plan, gate_plan) = (self.plan(), self.gate_plan());
-        let mut frame = Frame::read(g, &self.relations(), self.width, self.max_tokens, depth)?;
+        let (relations, members) = (self.relations(), self.members());
+        let mut frame = Frame::read(g, &relations, &members, self.width, self.max_tokens, depth)?;
         let mut unresolved = frame.take_unresolved();
         let mut uses: Vec<_> = frame.groups().collect();
         let distinct_words = uses.len();
@@ -585,7 +602,7 @@ impl Operator for Reuse {
             _ => 0,
         };
         // one pass over the Tokens for the order and each added relation, and one per value
-        let passes = self.relations().len() + self.types();
+        let passes = self.relations().len() + self.members().len() + self.types();
         (self.max_tokens * passes + 2 * self.width + trace) as u64
     }
     fn physical(&self, g: &Graph) -> Physical {
@@ -600,6 +617,9 @@ impl Operator for Reuse {
 #[cfg(test)]
 #[path = "reuse_declared_tests.rs"]
 mod declared_tests;
+#[cfg(test)]
+#[path = "reuse_member_tests.rs"]
+mod member_tests;
 #[cfg(test)]
 #[path = "reuse_tests.rs"]
 mod tests;
