@@ -477,3 +477,28 @@ fn batch_modes_keep_prefix_causality_and_match_the_frozen_array_reader() {
         }
     }
 }
+
+/// A sentence's END is refused before it is written when the open sentence has no room for the order edge out of
+/// it: the check before the END counts that edge, as Graph::begin_sentence does, so nothing is written.
+#[test]
+fn an_end_is_refused_when_the_next_sentence_could_not_be_ordered() {
+    let m = bench_data::model(Sizes::SMALL, false, 3);
+    let tg = TokenGraph::new(&m, 8).unwrap();
+    tg.check_token_then_sentence().unwrap();
+    let g = tg.graph();
+    {
+        let mut g = g.borrow_mut();
+        let open = g.open_sentence().unwrap().unwrap();
+        let r = g.types.id("test.fill");
+        while g.add_edge(open, r, open, 1.0).is_ok() {}
+    }
+    let before = (g.borrow().len(), g.borrow().dense_values(), tg.len());
+    assert_eq!(
+        tg.check_token_then_sentence(),
+        Err(StateError::Budget("max_edges"))
+    );
+    assert_eq!(
+        (g.borrow().len(), g.borrow().dense_values(), tg.len()),
+        before
+    );
+}

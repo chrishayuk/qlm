@@ -65,9 +65,7 @@ pub(crate) use read::{Reads, Table};
 use crate::model::Model;
 
 use qlm_wgraph::basics::{NodeId, Token, TypeId};
-use qlm_wgraph::{
-    Graph, Mode, NodeKind, Predict, Provenance, SharedGraph, StateBudgets, StateError,
-};
+use qlm_wgraph::{Graph, Mode, Predict, SharedGraph, StateBudgets, StateError};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -211,12 +209,8 @@ impl TokenGraph {
                 key: g.declare_dense(KEY, m.address.q1)?,
                 value: g.declare_dense(VALUE, d)?,
             };
-            (
-                rows,
-                g.types
-                    .try_id(POSITION)
-                    .ok_or(StateError::Budget("type names"))?,
-            )
+            let position = g.types.try_id(POSITION);
+            (rows, position.ok_or(StateError::Budget("type names"))?)
         };
         let mut tg = TokenGraph {
             private_order: std::cell::Cell::new(private),
@@ -420,7 +414,8 @@ impl TokenGraph {
     pub fn check_token_then_sentence(&self) -> Result<(), StateError> {
         self.check_token()?;
         let g = self.graph.borrow();
-        g.room_for(1, &[])?;
+        // the new Sentence and the order edge out of the open one (Graph::begin_sentence)
+        g.room_for_sentence()?;
         self.check_row(&g, self.width)
     }
 
@@ -463,20 +458,13 @@ impl TokenGraph {
         ]
     }
 
-    /// Begins a sentence: a Sentence node carrying START's rows. Refused (nothing written)
-    /// beyond the budgets or inside an open region.
+    /// Begins a sentence ([`Graph::begin_sentence`]: the Sentence node and its order after the
+    /// previous one), carrying START's rows. Refused (nothing
+    /// written) beyond the budgets or inside an open region.
     pub fn begin_sentence(&mut self, m: &Model) -> Result<NodeId, StateError> {
         let mut g = self.graph.borrow_mut();
-        g.room_for(1, &[])?;
         self.check_row(&g, 0)?;
-        let n = g.add_node(
-            NodeKind::Sentence,
-            Provenance {
-                mode: Mode::Observed,
-                by: None,
-                op: "block.sentence".into(),
-            },
-        )?;
+        let n = g.begin_sentence("block.sentence")?;
         self.write_rows(&mut g, m, n, m.start());
         self.sentence = n;
         self.len = 0;
