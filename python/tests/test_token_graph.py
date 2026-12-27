@@ -1,17 +1,24 @@
-"""Bounded Token graph reads against the pre-migration array implementation.
+"""Bounded Token graph reads through the bindings.
 
     QLM_HOME=~/.cache/qlm QLM_OFFLINE=1 python python/tests/test_token_graph.py
+
+Two parts. general(): the behaviour of the reads on a small native model the test writes (test_native_write.written); it needs
+no checkpoint. historical(): the same reads against the pre-migration array implementation on the historical bc and
+fr checkpoints; it leaves with them.
 """
 import hashlib
 import json
 import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
+import tempfile
 
 import numpy as np
 import qlm
+from test_native_write import V, written
 
 # 5cd4f92d, macOS arm64. Each trace includes the raw logits, routes and
 # scored/unscored history. Each continuation includes every token and score.
@@ -143,7 +150,49 @@ def check_batch(eng, ids):
     raises(lambda: eng.run(seq, ("explicit", routes[:-1])), "a missing supplied row")
 
 
-def main():
+def general():
+    """On a small native model: routes, replay, refusals and budgets."""
+    tmp = tempfile.mkdtemp(prefix="qlm-token-graph-")
+    try:
+        eng = qlm.load(written(tmp)).engine
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    ids = [(i * 5 + i // 4) % V for i in range(17)]
+    check(len(set(ids)) == V, "native: every word of the model is used")
+    check_batch(eng, ids)
+    g = trace(eng, ids, read_path="graph", max_tokens=len(ids))
+    check(g == trace(eng, ids, read_path="graph", max_tokens=len(ids)), "native: cold replay is identical")
+    check(g == trace(eng, ids, max_tokens=len(ids)), "native: the default path is the graph")
+    rows, _ = g
+    check(all(np.all(np.isfinite(np.frombuffer(z))) for z, _ in rows), "native: finite logits")
+    check(len({z for z, _ in rows}) > 1 and any(route for _, route in rows),
+          "native: the rows differ and something is read")
+    batch = eng.run(ids)
+    check(all(z == batch["logits"][t].tobytes() and r == batch["routes"][t] for t, (z, r) in enumerate(rows)),
+          "native: the session's logits and routes are the batch run's")
+    s = eng.session(max_tokens=len(ids))
+    check(s.read_path == "graph" and s.graph_tokens == 0, "native: graph from the start")
+    prompt = ids[:4]
+    gg = greedy(eng, prompt, 40)
+    check(gg == greedy(eng, prompt, 40, read_path="graph"), "native: story cold replay")
+    check(all(np.isfinite(lp) for _, lp in gg), "native: finite generation scores")
+    raises(lambda: eng.session(), "the default session needs max_tokens")
+    raises(lambda: eng.session(read_path="graph"), "the graph path needs max_tokens")
+    raises(lambda: eng.session(read_path="array"), "a budget cannot be bypassed with array")
+    raises(lambda: eng.session(read_path="array", max_tokens=4), "the retired path is refused")
+    raises(lambda: eng.story_session(4, read_path="array"), "no story array path")
+    raises(lambda: eng.session(read_path="tree", max_tokens=4), "an unknown read path is refused")
+    s = eng.session(read_path="graph", max_tokens=2)
+    s.push(5)
+    s.push_unscored(4)
+    z = s.next_logits()[0]
+    raises(lambda: s.push(3), "a full token graph refuses a token")
+    check(s.tokens == [5, 4] and s.graph_tokens == 2 and np.array_equal(s.next_logits()[0], z),
+          "the refusal changes nothing")
+
+
+def historical():
+    """On bc and fr: every logit, route, history entry, greedy choice and score against the frozen array build."""
     reference = references()
     for name in ("bc", "fr"):
         m = qlm.load(name, offline=True)
@@ -163,19 +212,11 @@ def main():
         print(name, "graph digests", actual, digest(gg))
         check(digest(gg) == expected_generation, f"{name}: 200 greedy tokens and scores match array reference")
         check(gg == greedy(eng, prompt, 200, read_path="graph"), f"{name}: story cold replay")
-    raises(lambda: eng.session(), "the default session needs max_tokens")
-    raises(lambda: eng.session(read_path="graph"), "the graph path needs max_tokens")
-    raises(lambda: eng.session(read_path="array"), "a budget cannot be bypassed with array")
-    raises(lambda: eng.session(read_path="array", max_tokens=4), "the retired path is refused")
-    raises(lambda: eng.story_session(4, read_path="array"), "no story array path")
-    raises(lambda: eng.session(read_path="tree", max_tokens=4), "an unknown read path is refused")
-    s = eng.session(read_path="graph", max_tokens=2)
-    s.push(5)
-    s.push_unscored(6)
-    z = s.next_logits()[0]
-    raises(lambda: s.push(7), "a full token graph refuses a token")
-    check(s.tokens == [5, 6] and s.graph_tokens == 2 and np.array_equal(s.next_logits()[0], z),
-          "the refusal changes nothing")
+
+
+def main():
+    general()
+    historical()
     print(f"{len(FAILS)} failed")
     sys.exit(1 if FAILS else 0)
 
