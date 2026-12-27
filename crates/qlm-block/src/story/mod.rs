@@ -11,7 +11,7 @@
 //!   The current sentence is then empty. Story-level quantities change only here.
 //! - **Story boundary.** [`StoryState::reset`] empties everything (the caller decides where
 //!   stories, or evaluation chunks, begin).
-//! - **Bounds.** A state holds three V1-length arrays and at most `max_tokens` appended tokens
+//! - **Bounds.** A state holds two V1-length arrays and at most `max_tokens` appended tokens
 //!   ([`StoryLimits`], caller-supplied, no default); appending past it is an error, not a
 //!   truncation.
 

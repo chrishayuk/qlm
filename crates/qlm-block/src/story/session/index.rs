@@ -52,8 +52,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let toks = order
             .iter()
             .map(|&n| g.token(n).expect("a token node") as usize);
-        let (limits, keep) = (self.state.limits(), self.state.kept());
-        let state = StoryState::of_tokens(self.model.end(), limits, keep, toks)
+        let state = StoryState::of_tokens(self.model.end(), self.state.limits(), toks)
             .map_err(IndexMismatch::NotAStory)?;
         Ok(Some(state))
     }

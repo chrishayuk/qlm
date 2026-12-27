@@ -6,7 +6,7 @@
 //! vocabulary and no session is kept. Rows are handed to the caller one at a time: what is
 //! stored, and how much, is the caller's choice.
 
-use super::{StoryError, StoryLimits, StoryState};
+use super::{StoryError, StoryLimits};
 use crate::model::Model;
 use crate::read_parts::ReadParts;
 use crate::route::Policy;
@@ -49,7 +49,6 @@ pub fn story_features(
             max_tokens: limits.max_tokens,
         });
     }
-    let mut st = StoryState::new(end, limits);
     let mut at = 0;
     for (sentence, seq) in story.split_inclusive(|&t| t == end).enumerate() {
         let mut each = |position: usize, x: &[f64], reads: &ReadParts| {
@@ -63,9 +62,6 @@ pub fn story_features(
         };
         m.sentence_states(seq, policy, &mut each)
             .map_err(StoryError::Graph)?;
-        for &t in seq {
-            st.push(t)?;
-        }
         at += seq.len();
     }
     Ok(())
