@@ -222,4 +222,18 @@ fn what_follows_a_token_is_the_next_tokens_word_after_an_edit() {
     assert_eq!((p(&after, 5), p(&after, 2)), (p(&before, 2), p(&before, 5)));
     // the same graph as one that was written with the word from the start
     assert_eq!(built([1, 5, 1]).dist(&[0.1; 10]).explicit, after.explicit);
+    // a write can leave the next token without a word: it is still addressed, and there is nothing to read
+    let mut emptied = built([1, 2, 1]);
+    (emptied.write(second, w, &[(2, -1.0)].into_iter().collect())).unwrap();
+    assert_eq!(
+        (emptied.token(second), emptied.successor(first)),
+        (None, None)
+    );
+    let nothing = emptied.dist(&[0.1; 10]);
+    assert!(
+        nothing.explicit.is_empty() && nothing.rest == 1.0,
+        "{nothing:?}"
+    );
+    assert_eq!(emptied.run()[0].0, first);
+    assert!(emptied.features(last, "p1").is_empty());
 }
