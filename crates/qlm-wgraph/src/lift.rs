@@ -155,7 +155,7 @@ fn count_story(
             let qn = g.current().expect("a token was added");
             let qf = g.nodes[qn].get(qt).cloned().unwrap_or_default();
             for n in 0..qn {
-                let succ = g.nodes[n].succ;
+                let succ = g.successor(n);
                 if let Some(kf) = g.nodes[n].get(kt) {
                     for (&kv, &kw) in kf {
                         for (&qv, &qw) in &qf {

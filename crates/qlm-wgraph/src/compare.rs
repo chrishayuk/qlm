@@ -95,9 +95,6 @@ impl Graph {
             if a.surface != b.surface {
                 return node("surface");
             }
-            if a.succ != b.succ {
-                return node("successor token");
-            }
             let state = |part, name: &str| {
                 Some(D::State {
                     node: n,
