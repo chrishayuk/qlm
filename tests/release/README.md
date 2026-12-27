@@ -25,6 +25,8 @@ perl -e 'alarm 1800; exec @ARGV' sh scripts/architecture/graph-dependence.sh tar
 
 Run the base revision's architecture review and Python boundary checks in CI, including the Rust-only job. The story scorer compares 320 observed-prefix costs (55,336 words), including internal sentence boundaries with no extra final END. The Native 1 panel uses 200 greedy openings. COMPOSE-005 uses 600 spent factual requests with distributions and evidence plus 200 openings. For each panel compare the ordered SHA-256 digests of every raw response after substituting only engine_revision fields. Repeat in a fresh process and require identical raw bytes including the header. The original response references are 3964c6f4 and 138059bf respectively. A declared semantic change requires separate causal review and results, never silently changing a baseline.
 
+`frozen.py` pins a digest of whole responses, and a response's evidence reports node numbers. A change that makes a node in the middle of a session (as the clause read's two word-set nodes do, at the first read that finds a clause) numbers every later node higher and so changes the digest with no prediction changed. Expect it: compare the two revisions' responses field by field, show that only node numbers moved, by one constant amount, and that no probability or predicted id did, then re-pin with that evidence after the guardian's assessment.
+
 ## Causal intervention
 
 ```sh

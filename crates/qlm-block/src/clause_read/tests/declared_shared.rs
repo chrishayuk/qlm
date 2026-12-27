@@ -10,9 +10,9 @@ use crate::declared::{
 use crate::lexical::FORM;
 use qlm_wgraph::sequence::IN_SENTENCE;
 
-const MOST: usize = 16;
+pub(super) const MOST: usize = 16;
 /// The largest relative difference allowed between the two orders of summation.
-const ORDER: f64 = 4.0 * f64::EPSILON;
+pub(super) const ORDER: f64 = 4.0 * f64::EPSILON;
 
 /// The forms the Clause node holds a use of that the open sentence also uses.
 fn shared_forms() -> Path {
@@ -25,7 +25,7 @@ fn shared_forms() -> Path {
 }
 
 /// From a form: how many Clause nodes hold a use of it.
-fn holders(shape: Shape) -> Feature {
+pub(super) fn holders(shape: Shape) -> Feature {
     let path = Path::new(Origin::Subject, vec![Step::back(FORM), Step::back(MEMBER)]);
     Feature::new(Quantity::Count(Reach::Path(path)), shape)
 }
@@ -55,9 +55,14 @@ fn linking(types: &[(Evidence, f64)]) -> ClauseRead {
 }
 
 /// [`document`] with its sentences written as a session writes them.
-fn in_sentences(ids: &[u32], edges: usize) -> Document {
+pub(super) fn in_sentences(ids: &[u32], edges: usize) -> Document {
+    within(ids, 64, edges)
+}
+
+/// The same with room for `nodes` written nodes.
+pub(super) fn within(ids: &[u32], nodes: usize, edges: usize) -> Document {
     let mut d = Document::new(StateBudgets {
-        max_nodes: 64,
+        max_nodes: nodes,
         max_edges: edges,
         max_dense_values: 0,
     });
@@ -101,7 +106,7 @@ fn documents(n: usize) -> Vec<Vec<u32>> {
         .collect()
 }
 
-fn clause_nodes(g: &Graph, clauses: &[Clause]) -> Vec<NodeId> {
+pub(super) fn clause_nodes(g: &Graph, clauses: &[Clause]) -> Vec<NodeId> {
     let member = g.types.get(MEMBER).unwrap();
     let nodes = g.nodes_of(qlm_wgraph::NodeKind::Clause);
     let of = |c: &Clause| {
@@ -111,7 +116,7 @@ fn clause_nodes(g: &Graph, clauses: &[Clause]) -> Vec<NodeId> {
     clauses.iter().map(of).collect()
 }
 
-fn at(node: NodeId) -> Subject {
+pub(super) fn at(node: NodeId) -> Subject {
     Subject {
         node: Some(node),
         ..Subject::default()
