@@ -67,15 +67,16 @@ def built(eng, d, rng):
         without[f"head{i}"] = full.with_head(i, values=zero)
     return full.with_interaction(blk), full, without
 
-def features(name, eng, plain, without, d, stories):
-    """The streamed features against a story session's own states, read by read, batch by batch."""
+def features(name, eng, plain, without, d, stories, full):
+    """The streamed features against a story session's own states, read by read, batch by batch. `full`: the model
+    has a story read and an interaction block, and their absence is a failure."""
     n = sum(map(len, stories))
     one = list(eng.story_features(iter(stories), max_rows=n, threads=1, dtype="float64"))
     check(len(one) == 1 and len(one[0]["x"]) == n, f"{name}: one batch of {n} rows")
     a = joined(one)
     check(np.array_equal(a["x"], np.concatenate([states(eng, s) for s in stories])),
           f"{name}: x equals the session's readout input exactly")
-    total = a["base"] + a.get("interaction", 0)
+    total = a["base"] + (a["interaction"] if full else a.get("interaction", 0))
     for k, arr in one[0]["reads"].items():
         total[:, d:2 * d] += arr
     check(np.abs(total - a["x"]).max() < 1e-12, f"{name}: base + reads + interaction = x")
@@ -98,7 +99,10 @@ def features(name, eng, plain, without, d, stories):
         i = s.inspect()
         ok &= np.array_equal(i["x"], a["x"][r]) and np.array_equal(s.readout_input(), a["x"][r])
         ok &= all(np.array_equal(p["contribution"], a["reads." + k][r]) for k, p in i["reads"].items())
-        st, w = i["addressing"].get("story"), i["reads"].get("story", {}).get("weight", ())
+        if full:
+            st, w = i["addressing"]["story"], i["reads"]["story"]["weight"]
+        else:
+            st, w = i["addressing"].get("story"), i["reads"].get("story", {}).get("weight", ())
         if len(w):
             e = np.exp(st["score"] - st["score"].max())
             ok &= np.allclose(e / e.sum(), w, atol=1e-12) and None not in st["node"]
@@ -185,7 +189,7 @@ def native(folder):
     enc = [[0, 1, 2, 3, end], [1, 4, 0, 2, 1, end], [5, 3, end]]
     stories = [enc[0] + enc[1] + enc[2], enc[2] + [end] + enc[0][:3], enc[1] * 3]
     d = np.asarray(eng.value_table()).shape[1]
-    features("native", eng, eng, {}, d, stories)
+    features("native", eng, eng, {}, d, stories, full=False)
     streams(eng, stories, end)
 
 
@@ -200,7 +204,7 @@ def main():
         sents = ["the dog wanted to play .", "the cat ran to the park .", "she was happy ."]
         enc = [[t for t in m.encode(s) if t != end] + [end] for s in sents]
         stories = [enc[0] + enc[1] + enc[2], enc[2] + [end] + enc[0][:3], enc[1] * 3]
-        features(name, eng, plain, without, d, stories)
+        features(name, eng, plain, without, d, stories, full=True)
         admission(name, eng, enc, sum(map(len, stories)))
     streams(eng, stories, end)
     print(f"{len(FAILS)} failed")
