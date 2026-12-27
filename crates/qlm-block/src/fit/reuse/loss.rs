@@ -122,6 +122,13 @@ impl Position {
         self.branches.observed(dot(&w.gate, x), self.target, member)
     }
 
+    /// This position's words loss under `words`, where the words step had to choose.
+    pub(super) fn words_loss(&self, words: &[f64]) -> Option<f64> {
+        let h = self.hit.filter(|_| self.counts(Step::Words))?;
+        let (raised, total) = self.masses(words);
+        Some(-(raised[h] / total).ln())
+    }
+
     /// Adds the gradient of this position's loss in `step` to `g`, and returns the loss.
     fn credit(&self, step: Step, x: &[f64], g: &mut [f64]) -> f64 {
         let (Some(inputs), hit) = (self.decided(), self.hit) else {

@@ -93,6 +93,7 @@ fn request(parent: PathBuf, parent_id: String, stories: Split) -> Request {
         paths: scaled(&[Use::SameSentence, Use::LogDistance, Use::BaseLogp]),
         run_limit: None,
         declared: None,
+        select: None,
         ridge: 1e-3,
         limits: Limits {
             positions: 1000,

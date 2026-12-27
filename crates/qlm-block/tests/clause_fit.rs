@@ -398,6 +398,7 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
         paths: scaled(&[Use::SameSentence, Use::LogDistance]),
         run_limit: None,
         declared: None,
+        select: None,
         ridge: 1e-3,
         limits: limits(),
     };

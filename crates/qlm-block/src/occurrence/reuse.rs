@@ -267,7 +267,8 @@ impl Reuse {
             || self.max_tokens == 0
             || !(self.rarity_floor > 0.0 && self.rarity_floor < 1.0)
             || !declared(&self.gate)
-            || !declared(&self.paths)
+            // a policy may read declared paths only, but never nothing
+            || !(declared(&self.paths) || (self.paths.is_empty() && !self.features().is_empty()))
             || self.unknown.is_some_and(|u| u as usize >= self.width - 1)
             // the trace-back bound is the caller's, and only where something reads the runs
             || self.reads_runs() != self.run_limit.is_some_and(|l| l > 0)
