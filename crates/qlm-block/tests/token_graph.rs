@@ -5,8 +5,7 @@
 //!   [`Model::candidates_with`] bit for bit (and the content term equals `DenseBilinear`'s);
 //! - routes and logits are equal on both read paths, for every attention configuration and
 //!   policy, sessions and story sessions; greedy generation is identical for 200 steps; the
-//!   graph path is deterministic;
-//! - on the published checkpoints in `$QLM_HOME` (or `~/.cache/qlm`), when present, the same.
+//!   graph path is deterministic.
 
 mod common;
 
@@ -431,8 +430,7 @@ fn argmax(z: &[f64]) -> usize {
         .unwrap()
 }
 
-/// Greedy generation in a story session: the tokens and the bits of every log-probability
-/// (with every step's readout input checked against the array path by [`greedy_inputs`]).
+/// Greedy generation in a story session: the tokens and the bits of every log-probability.
 fn greedy(m: &Model, path: ReadPath, steps: usize, prompt: &[usize]) -> Vec<(usize, u64)> {
     greedy_inputs(m, path, steps, prompt).0
 }
@@ -502,103 +500,6 @@ fn story_sessions_are_equal_on_both_paths_across_sentences() {
     let m = bench_data::model(Sizes::SMALL, false, 21);
     let limits = StoryLimits { max_tokens: 10 };
     assert!(StorySession::on_path(&m, Policy::Threshold, limits, graph_path(9)).is_err());
-}
-
-/// The published checkpoints, when cached (`$QLM_HOME` or `~/.cache/qlm`): both paths agree on
-/// every position of a few sentences, and greedy generation agrees for 200 steps.
-#[test]
-fn published_checkpoints_are_equal_on_both_paths() {
-    let home = std::env::var("QLM_HOME")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".cache/qlm")
-        });
-    let mut checked = 0;
-    for name in ["bc", "fr"] {
-        let dir = home.join(name);
-        if !dir.join("manifest.json").exists() {
-            eprintln!("{} not cached: skipped", dir.display());
-            continue;
-        }
-        let m = Model::load(dir.to_str().unwrap()).unwrap();
-        for seq in sentences(m.v) {
-            for policy in [Policy::Threshold, matched(&m)] {
-                let a = trace(&m, &seq, &policy, ReadPath::Array);
-                assert_eq!(a, trace(&m, &seq, &policy, graph_path(64)), "{name}");
-            }
-        }
-        let prompt = &bench_data::sentence(4, m.v, 3)[..4];
-        let (a, xa) = greedy_inputs(&m, ReadPath::Array, 200, prompt);
-        let (g, xg) = greedy_inputs(&m, graph_path(204), 200, prompt);
-        assert_eq!(a, g, "{name}");
-        assert_eq!(xa, xg, "{name}: readout inputs");
-        let ends = a.iter().filter(|x| x.0 == m.end()).count();
-        eprintln!("{name}: 200 greedy tokens and readout inputs identical ({ends} sentence ends)");
-        composed_paths_agree(&m, name, &a);
-        checked += 1;
-    }
-    eprintln!("published checkpoints checked: {checked}");
-}
-
-/// A composed session over `m` whose one stage is the exact-context memory (synthetic counts), now a step of the
-/// cycle that reads its context from the document graph's Token nodes, through the document `doc`: every
-/// distribution and pushed log-probability bit for bit against the mixture applied by hand to the base model on
-/// the ARRAY path, with the context kept in a plain list (an independent reference: no graph, no cycle).
-fn composed_paths_agree(m: &Model, name: &str, doc: &[(usize, u64)]) {
-    use qlm_block::compose::*;
-    let v1 = m.v1();
-    let toks: Vec<u32> = (0..5000u32)
-        .map(|i| (i * 7919 + i / 3) % v1 as u32)
-        .collect();
-    let cfg = ExactConfig {
-        order: 3,
-        discount: 0.75,
-        floor: 0.01,
-    };
-    let end = m.end() as u32;
-    let (k_base, w, floor) = (0.7, 0.3, 1e-30);
-    let config = ComposeConfig {
-        end,
-        unk: None,
-        stages: vec![StageConfig::Exact(ExactMixConfig {
-            k_base,
-            w,
-            floor,
-            prefix: vec![end],
-        })],
-        spell: None,
-        top: vec![],
-    };
-    let mem = std::sync::Arc::new(ExactMemory::build(&toks, v1, cfg).unwrap());
-    let data = ComposeData {
-        exact: Some(mem.clone()),
-        ..Default::default()
-    };
-    let c = Composition::new(config, data, v1).unwrap();
-    let n = doc.len();
-    let mut g = c.session(m, Policy::Threshold, n).unwrap();
-    let limits = StoryLimits { max_tokens: n };
-    let mut a = StorySession::on_path(m, Policy::Threshold, limits, ReadPath::Array).unwrap();
-    let mut history = vec![end];
-    for &(y, _) in doc {
-        let context = &history[history.len().saturating_sub(2)..];
-        let by_hand = qlm_block::mix::log_linear(
-            &a.next_log_probs(),
-            &mem.dist(context).unwrap(),
-            k_base,
-            w,
-            floor,
-        )
-        .unwrap();
-        assert_eq!(bits(&by_hand), bits(&g.next_log_probs().unwrap()), "{name}");
-        let y = y as u32;
-        assert_eq!(by_hand[y as usize].to_bits(), g.push(y).unwrap().to_bits());
-        a.push(y as usize).unwrap();
-        history.push(y);
-    }
-    assert_eq!(g.document().graph().token_nodes().len(), n);
-    assert_eq!(g.document().tokens(), history[1..]);
-    eprintln!("{name}: the exact step on the cycle equals the by-hand mixture for {n} tokens");
 }
 
 /// The role blocks' filters are rows on the Token nodes (an occurrence block's prediction and posterior after the

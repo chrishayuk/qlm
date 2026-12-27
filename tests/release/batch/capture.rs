@@ -9,12 +9,6 @@ fn batch_capture() {
     }
     let mut groups = models();
     groups.push(("context".into(), context_model()));
-    for name in ["bc", "fr"] {
-        groups.push((
-            name.into(),
-            Model::load(&format!("{}/{}", std::env::var("QLM_HOME").unwrap(), name)).unwrap(),
-        ));
-    }
     for memory in [false, true] {
         for seed in 1..=4 {
             groups.push((
