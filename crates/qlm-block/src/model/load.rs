@@ -135,6 +135,10 @@ impl Model {
     /// wants the base model alone. Every other requirement is checked as by
     /// [`Model::from_checkpoint`].
     pub fn from_checkpoint_base_only(ck: &Checkpoint) -> Result<Self> {
+        Self::base_only(ck)
+    }
+
+    fn base_only(ck: &Checkpoint) -> Result<Self> {
         ck.check_requires(SUPPORTED)?;
         super::native_config::check_checkpoint(ck)?;
         let d = cfg_usize(ck, "d")?;
@@ -152,14 +156,13 @@ impl Model {
             attention: flag("use_att")?,
             memory: memory_flag(ck)?,
         };
-        let b: Vec<usize> = ck
+        let b: Option<Vec<usize>> = ck
             .config("bands")
             .and_then(|v| v.as_array())
-            .and_then(|a| a.iter().map(|x| x.as_u64().map(|x| x as usize)).collect())
-            .unwrap_or_default();
-        if b.len() != 3 {
+            .and_then(|a| a.iter().map(|x| x.as_u64().map(|x| x as usize)).collect());
+        let Some(b) = b.filter(|b| b.len() == 3) else {
             return bad("config.bands must have 3 entries, whole numbers".into());
-        }
+        };
         for name in BASE_ARRAYS {
             if let Some(a) = ck.arrays.get(name) {
                 if let Some(i) = a.data.iter().position(|x| !x.is_finite()) {

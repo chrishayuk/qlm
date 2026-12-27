@@ -34,16 +34,14 @@ entry qlm-python/src/cycle.rs run_cycle run_cycle 4bdaca0914024cb9 #1
 entry qlm-python/src/invoke.rs invoke_step invoke_step e3ca8f01ca2bddbc #1
 entry qlm-python/src/steps.rs softmax softmax 9a5fd614ff183bba #1
 legacy qlm-block/src/bench_data.rs model legacy 148c18f5f3b01786 #1
-legacy qlm-block/src/model/load.rs from_checkpoint_base_only legacy 93a07e7338ca8351 #1
+legacy qlm-block/src/model/load.rs base_only legacy 93a07e7338ca8351 #1
 loader qlm-block/src/compose/sections.rs from_sections default 898c94270fa2855d #1
 loader qlm-block/src/compose/sections.rs from_sections unwrap_or e99d52503e96190f #1
 loader qlm-block/src/compose/sections.rs to_sections default 1b944e7e240fd0ea #1
-loader qlm-block/src/model/load.rs from_checkpoint_base_only unwrap_or_default 4f8d6e83a1f10060 #1
 loader qlm-block/src/quantity/scorer/templates.rs Template.role serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/quantity/scorer/templates.rs Template.words serde-default-or-alias 811c6ee9c7caf566 #1
 loader qlm-block/src/sections/composition.rs read unwrap_or_default 284ba56c956b495b #1
 loader qlm-block/src/sections/mixture.rs exact_mix unwrap_or_default d4d3b59bc694dedb #1
-loader qlm-block/src/sections/mod.rs feature_of unwrap_or_default c6e63913f58258a2 #1
 loader qlm-block/src/sections/mod.rs from_checkpoint unwrap_or_default c3d225653b19eaff #1
 loader qlm-block/src/sections/mod.rs is_empty default 1b944e7e240fd0ea #1
 loader qlm-block/src/sections/mod.rs take_replaced default 1b944e7e240fd0ea #1

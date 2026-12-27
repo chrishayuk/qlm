@@ -760,10 +760,7 @@ fn check_features(ck: &Checkpoint, features: &[(&str, &str)]) -> Result<()> {
     Ok(())
 }
 
-fn feature_of(name: &str) -> &'static str {
-    FEATURES
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, f)| *f)
-        .unwrap_or_default()
+/// The feature a composition section requires; none for a name that is not one.
+fn feature_of(name: &str) -> Option<&'static str> {
+    FEATURES.iter().find(|(n, _)| *n == name).map(|(_, f)| *f)
 }
