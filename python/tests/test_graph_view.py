@@ -1,7 +1,7 @@
 """The working graph from Python (R-PY-1/2/3/4): a read-only copy of a session's graph, its mentions, the per-read
 accounts, and typed interventions between pushes with the engine's refusals (names from qlm.observe: GRAPH_EDITS_KEY, GRAPH_EDIT_KEYS), each named in the record.
 
-Parts 1, 4 and 6 run twice: on a small native model the test writes (native_model.py), which needs no checkpoint, and
+Parts 1, 4 and 6 run twice: on a small native model the test writes (test_native_write.composed), which needs no checkpoint, and
 on the historical checkpoint bc (downloaded and verified into $QLM_HOME); part 3 runs on bc only. Part 1: a session without a numeric
 read has no mentions and no reads, its graph copy is readable, every intervention is refused by name, and an unedited
 record has no graph-edit key; a refused push leaves the session usable (`broken` is False). Part 3 (slots, also default) puts bc under a slot read: set, move and clear change
@@ -23,7 +23,7 @@ import qlm
 from qlm import observe as E
 from qlm import transitional as T
 from qlm.session import Session
-from native_model import composed
+from test_native_write import composed
 
 # every word the general parts push
 WORDS = ["the", "dog", "ran", "to", "park", "cat", "and"]
@@ -65,7 +65,7 @@ def spell_composed(tmp):
 
 
 def native_composed(tmp):
-    """A small native model the test writes, with an exact memory composed onto it (native_model.py): a composed
+    """A small native model the test writes, with an exact memory composed onto it (test_native_write.composed): a composed
     session without a numeric read, and no checkpoint to download."""
     return composed(tmp, WORDS)
 
