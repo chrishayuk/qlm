@@ -8,11 +8,20 @@
 //!
 //! A path type counts once for a word however many occurrences witness it. The witnesses are kept in the evidence.
 //! With [`Path::BaseLogp`] the base enters as `base^(1 + weight / scale)`.
-use super::gate::{Input, Position};
+//!
+//! **Every value is a declared feature.** A path type and a gate input are names for supplied declarations
+//! ([`Path::declaration`], [`Input::declaration`]); a policy may add declarations of its own
+//! ([`Reuse::declared`]), which travel in the checkpoint. One evaluator reads them all
+//! ([`crate::declared::Frame`]). The one exception is the pair of shifted controls ([`Path::control`]): the same
+//! declaration read at a neighbouring candidate (DB-62: they stay until the owner decides the pinned refits).
+use super::gate::Input;
+pub use super::paths::Path;
+#[cfg(test)]
 use super::witness::sequence;
 use super::{ReadError, NAME};
 use crate::cycle::selection::{Branches, Partition};
 use crate::cycle::{Operator, Output, Physical};
+use crate::declared::{Declarations, Feature, Frame, Longest, Named, Outcome, Subject};
 use crate::lexical::Rows;
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};
@@ -23,6 +32,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub const VERSION: u32 = 3;
+/// The version of a policy that carries declarations of its own. One without them is spelled, and hashed, as before.
+/// A section's version says which form reads it ([`super::form::Form::admitted`]), so no two forms share a number:
+/// 4 is the program form's.
+pub const VERSION_DECLARED: u32 = 5;
 /// What evidence calls this policy form.
 pub const FORM: &str = "count_and_recency";
 
@@ -33,40 +46,6 @@ const NODES_PER_TOKEN: u64 = 4;
 /// Values held per Token only when the runs are read: its symbol in the sequence, its place among its form's
 /// witnesses, and (at most one form per Token) a run's length, end flag and witness.
 const RUN_PER_TOKEN: usize = 5 + qlm_wgraph::occurrence::RUN_VALUES;
-
-/// What a candidate's uses in the document say about it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Path {
-    /// Last used in this sentence, or one, two, or three to four sentences before it.
-    SameSentence,
-    Gap1,
-    Gap2,
-    Gap3To4,
-    /// Used twice, three to four times, or more.
-    Uses2,
-    Uses3To4,
-    Uses5Up,
-    /// The word's surprise in the statistics text, alone and with other paths.
-    Rarity,
-    RaritySquared,
-    RaritySameSentence,
-    RarityGap1,
-    BaseLogp,
-    BaseLogpSameSentence,
-    LogDistance,
-    LastWord,
-    PreviousWord,
-    /// ln(1 + the candidate's copy run): the most Tokens just before the pending position whose resolved forms match
-    /// those just before one of its witnesses ([`Run`]), and whether that stretch crosses a sentence end.
-    CopyRun,
-    RunCrossesEnd,
-    /// The same two values taken from the next candidate in the document's form order: a control that keeps each
-    /// position's runs but breaks their tie to the witness. Forms are in node order, so this is a fixed, structured
-    /// reassignment (a long run goes to a neighbouring form), not a random one; with one form it is the form's own run.
-    CopyRunShifted,
-    RunCrossesEndShifted,
-}
 
 /// One type of evidence with its supplied scale and its fitted weight: it adds `weight · value / scale`. A scale that
 /// keeps the scaled value near one lets one ridge suit every weight.
@@ -99,6 +78,11 @@ pub struct Reuse {
     pub fitted_words: usize,
     /// Which used word it is.
     pub paths: Vec<Weighted<Path>>,
+    /// Declarations the policy adds to the named ones: more of what the gate sees, and more of what says which
+    /// used word it is. Supplied by whoever wrote the policy; their weights are fitted like the others. Absent
+    /// from a policy without them, which is then spelled, and hashed, as before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub declared: Option<Declarations<Weighted<Named>>>,
     /// The most Tokens a copy run is traced back over: the caller's budget, required when a path or the gate reads
     /// the runs, and absent otherwise (so a policy without them is spelled, and hashed, as before).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -112,7 +96,8 @@ pub struct Reuse {
     pub(crate) rows: Arc<Rows>,
 }
 
-/// A distinct word of the document, with the Tokens that witness it and one value per path type of the policy.
+/// A distinct word of the document, with the Tokens that witness it and one value per path type of the policy,
+/// then one per declared feature.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candidate {
     pub word: u32,
@@ -134,17 +119,9 @@ pub struct Reading {
     pub(crate) branches: Branches,
     /// How many different words the document has used.
     pub distinct_words: usize,
-    /// One scaled value per gate input of the policy, when there is a choice to make.
+    /// One scaled value per gate input of the policy, then one per declared gate feature, when there is a choice to
+    /// make.
     pub gate: Option<Vec<f64>>,
-}
-
-#[derive(Default)]
-struct Uses {
-    nodes: Vec<NodeId>,
-    /// Where each witness is in the document.
-    at: Vec<usize>,
-    last: usize,
-    sentence: usize,
 }
 
 /// A candidate's copy run: how many Tokens just before the pending position equal the Tokens just before its best
@@ -158,30 +135,39 @@ pub struct Run {
     pub witness: Option<NodeId>,
 }
 
-impl Run {
-    /// Read each witness before pooling by form. A tie goes to the later occurrence.
-    fn of(row: &qlm_wgraph::occurrence::Runs, at: &[usize]) -> Run {
-        let spans = at.iter().map(|&j| {
-            let (node, span) = row.at(j).expect("position from the same occurrence path");
-            (span.length, j, span.crosses_end(), node)
-        });
-        let best = crate::cycle::Selection::ranked(spans, 1, |r| (r.0, r.1)).pop();
-        best.filter(|r| r.0 > 0).map_or(Run::default(), |r| Run {
-            length: r.0,
-            crosses_end: r.2,
-            witness: Some(r.3),
+impl From<Option<Longest>> for Run {
+    fn from(chosen: Option<Longest>) -> Self {
+        chosen.map_or(Run::default(), |l| Run {
+            length: l.length,
+            crosses_end: l.crosses_boundary,
+            witness: Some(l.witness),
         })
-    }
-
-    fn log_length(self) -> f64 {
-        (self.length as f64).ln_1p()
     }
 }
 
-/// The pending position, as every candidate sees it.
-struct Pending {
-    length: usize,
-    sentence: usize,
+/// One value the read evaluates: a declaration, its scale, and whether it is read at the neighbouring candidate.
+struct Planned<'a> {
+    feature: std::borrow::Cow<'a, Feature>,
+    scale: f64,
+    control: bool,
+}
+
+impl Planned<'_> {
+    /// Absent is zero: no path type of this read distinguishes "nothing reached" from a count of none.
+    fn value(&self, frame: &Frame<'_>, subject: &Subject) -> Result<f64, ReadError> {
+        Ok(match frame.value(&self.feature, subject)? {
+            Outcome::Value(v) => v / self.scale,
+            Outcome::Absent => 0.0,
+        })
+    }
+}
+
+fn planned(added: &[Weighted<Named>]) -> impl Iterator<Item = Planned<'_>> {
+    added.iter().map(|w| Planned {
+        feature: std::borrow::Cow::Borrowed(&w.evidence.feature),
+        scale: w.scale,
+        control: false,
+    })
 }
 
 /// What evidence calls one type of evidence, as in checkpoints and requests.
@@ -206,6 +192,15 @@ pub(crate) fn terms<T: Copy + Serialize>(
         .collect()
 }
 
+/// The non-zero contributions of a policy's own declarations, by the names it gave them.
+fn added_terms<'a>(
+    weights: &'a [Weighted<Named>],
+    values: &'a [f64],
+) -> impl Iterator<Item = (String, f64)> + 'a {
+    let used = weights.iter().zip(values).filter(|(_, v)| **v != 0.0);
+    used.map(|(w, v)| (w.evidence.name.clone(), w.weight * v))
+}
+
 /// No type twice, at least one, every scale positive and every weight a number.
 pub(crate) fn declared<T: Copy + Ord>(weights: &[Weighted<T>]) -> bool {
     let distinct: BTreeSet<T> = weights.iter().map(|w| w.evidence).collect();
@@ -214,72 +209,27 @@ pub(crate) fn declared<T: Copy + Ord>(weights: &[Weighted<T>]) -> bool {
         && (weights.iter()).all(|w| w.weight.is_finite() && w.scale.is_finite() && w.scale > 0.0)
 }
 
-fn flag(b: bool) -> f64 {
-    f64::from(u8::from(b))
-}
-
-impl Path {
-    /// Every path type of this version.
-    pub const ALL: [Path; 20] = [
-        Path::SameSentence,
-        Path::Gap1,
-        Path::Gap2,
-        Path::Gap3To4,
-        Path::Uses2,
-        Path::Uses3To4,
-        Path::Uses5Up,
-        Path::Rarity,
-        Path::RaritySquared,
-        Path::RaritySameSentence,
-        Path::RarityGap1,
-        Path::BaseLogp,
-        Path::BaseLogpSameSentence,
-        Path::LogDistance,
-        Path::LastWord,
-        Path::PreviousWord,
-        Path::CopyRun,
-        Path::RunCrossesEnd,
-        Path::CopyRunShifted,
-        Path::RunCrossesEndShifted,
-    ];
-
-    /// Whether a value needs the copy runs.
-    fn needs_runs(self) -> bool {
-        matches!(
-            self,
-            Path::CopyRun | Path::RunCrossesEnd | Path::CopyRunShifted | Path::RunCrossesEndShifted
-        )
-    }
-
-    /// Before its scale. `rarity` is a surprise in nats, `base` a log-probability; `runs` are this candidate's
-    /// run and the next candidate's.
-    fn value(self, u: &Uses, at: &Pending, (rarity, base): (f64, f64), runs: (Run, Run)) -> f64 {
-        let gap = at.sentence - u.sentence;
-        let count = u.nodes.len();
-        let (r, b) = (rarity, base);
-        match self {
-            Path::SameSentence => flag(gap == 0),
-            Path::Gap1 => flag(gap == 1),
-            Path::Gap2 => flag(gap == 2),
-            Path::Gap3To4 => flag((3..=4).contains(&gap)),
-            Path::Uses2 => flag(count == 2),
-            Path::Uses3To4 => flag((3..=4).contains(&count)),
-            Path::Uses5Up => flag(count >= 5),
-            Path::Rarity => r,
-            Path::RaritySquared => r * r,
-            Path::RaritySameSentence => r * flag(gap == 0),
-            Path::RarityGap1 => r * flag(gap == 1),
-            Path::BaseLogp => b,
-            Path::BaseLogpSameSentence => b * flag(gap == 0),
-            Path::LogDistance => ((at.length - u.last) as f64).ln(),
-            Path::LastWord => flag(u.last + 1 == at.length),
-            Path::PreviousWord => flag(u.last + 2 == at.length),
-            Path::CopyRun => runs.0.log_length(),
-            Path::RunCrossesEnd => flag(runs.0.crosses_end),
-            Path::CopyRunShifted => runs.1.log_length(),
-            Path::RunCrossesEndShifted => flag(runs.1.crosses_end),
-        }
-    }
+/// The same for declarations a policy adds: none nameless, none named twice or as `taken`, each a valid
+/// declaration that `allowed` admits and that no name already stands for.
+fn added(
+    features: &[Weighted<Named>],
+    taken: &[String],
+    named: &[Feature],
+    allowed: impl Fn(&Feature) -> bool,
+) -> bool {
+    let names: BTreeSet<&str> = features.iter().map(|w| w.evidence.name.as_str()).collect();
+    names.len() == features.len()
+        && features.iter().all(|w| {
+            let Named { name, feature } = &w.evidence;
+            !name.is_empty()
+                && !taken.contains(name)
+                && !named.contains(feature)
+                && feature.check().is_ok()
+                && allowed(feature)
+                && w.weight.is_finite()
+                && w.scale.is_finite()
+                && w.scale > 0.0
+        })
 }
 
 impl Reuse {
@@ -290,7 +240,27 @@ impl Reuse {
     }
 
     fn check_policy(&self) -> Result<(), ReadError> {
-        if self.version != VERSION
+        let version = match &self.declared {
+            None => VERSION,
+            Some(_) => VERSION_DECLARED,
+        };
+        // one spelling: a policy that adds nothing has no declarations at all
+        let empty = |d: &Declarations<_>| d.gate.is_empty() && d.paths.is_empty();
+        let names = |all: Vec<String>, each: Vec<Feature>| (all, each);
+        let (paths, path_features) = names(
+            Path::ALL.iter().map(|&p| name(p)).collect(),
+            Path::ALL.iter().filter_map(|p| p.declaration()).collect(),
+        );
+        let (inputs, input_features) = names(
+            Input::ALL.iter().map(|&i| name(i)).collect(),
+            Input::ALL.iter().map(|i| i.declaration()).collect(),
+        );
+        if self.version != version
+            || self.declared.as_ref().is_some_and(empty)
+            || !added(self.features(), &paths, &path_features, |f| !f.reads_odds())
+            || !added(self.gate_features(), &inputs, &input_features, |f| {
+                !f.reads_candidate()
+            })
             || self.text != crate::spell::SENTENCES_1
             || self.width < 3
             || self.width > u32::MAX as usize
@@ -331,7 +301,76 @@ impl Reuse {
     }
 
     fn nodes_per_token(&self) -> u64 {
-        NODES_PER_TOKEN + if self.reads_runs() { 3 } else { 0 }
+        // a relation a declaration adds is one more edge read at every Token
+        let added = self.relations().len() as u64 - 1;
+        NODES_PER_TOKEN + if self.reads_runs() { 3 } else { 0 } + added
+    }
+
+    /// The Token relations the read follows: the one its candidates come from, then any a declaration adds.
+    fn relations(&self) -> Vec<&str> {
+        let mut all = vec![crate::lexical::FORM];
+        let declared = self.features().iter().chain(self.gate_features());
+        for relation in declared.flat_map(|w| w.evidence.feature.relations()) {
+            if !all.contains(&relation) {
+                all.push(relation);
+            }
+        }
+        all
+    }
+
+    /// What the policy adds to what says which used word it is, and to what its gate sees.
+    pub fn features(&self) -> &[Weighted<Named>] {
+        self.declared.as_ref().map_or(&[], |d| &d.paths)
+    }
+
+    pub fn gate_features(&self) -> &[Weighted<Named>] {
+        self.declared.as_ref().map_or(&[], |d| &d.gate)
+    }
+
+    /// How many values a candidate has.
+    fn types(&self) -> usize {
+        self.paths.len() + self.features().len()
+    }
+
+    fn plan(&self) -> Vec<Planned<'_>> {
+        let named = self.paths.iter().map(|w| {
+            let control = w.evidence.control();
+            let read = control.unwrap_or(w.evidence).declaration();
+            Planned {
+                feature: std::borrow::Cow::Owned(
+                    read.expect("a path or the path its control reads"),
+                ),
+                scale: w.scale,
+                control: control.is_some(),
+            }
+        });
+        named.chain(planned(self.features())).collect()
+    }
+
+    fn gate_plan(&self) -> Vec<Planned<'_>> {
+        let named = self.gate.iter().map(|w| Planned {
+            feature: std::borrow::Cow::Owned(w.evidence.declaration()),
+            scale: w.scale,
+            control: false,
+        });
+        named.chain(planned(self.gate_features())).collect()
+    }
+
+    /// A candidate's fitted log score from its values, and the gate's log-odds from its.
+    pub(crate) fn score(&self, values: &[f64]) -> f64 {
+        let (named, declared) = values.split_at(self.paths.len());
+        match self.features().is_empty() {
+            true => total(&self.paths, named),
+            false => total(&self.paths, named) + total(self.features(), declared),
+        }
+    }
+
+    fn log_odds(&self, values: &[f64]) -> f64 {
+        let (named, declared) = values.split_at(self.gate.len());
+        match self.gate_features().is_empty() {
+            true => total(&self.gate, named),
+            false => total(&self.gate, named) + total(self.gate_features(), declared),
+        }
     }
     pub(crate) fn allowance(&self) -> crate::compose::StepAllowance {
         let base = crate::compose::StepAllowance::STANDARD;
@@ -345,13 +384,19 @@ impl Reuse {
 
     fn held_per_token(&self) -> u64 {
         let runs = if self.reads_runs() { RUN_PER_TOKEN } else { 0 };
-        (PER_TOKEN + self.paths.len() + runs) as u64
+        // each added relation holds a Token's node and its place
+        let added = 2 * (self.relations().len() - 1);
+        (PER_TOKEN + self.types() + runs + added) as u64
     }
 
     /// Whether a path or the gate reads the copy runs.
     pub(crate) fn reads_runs(&self) -> bool {
+        let declared = self.features().iter().chain(self.gate_features());
         self.paths.iter().any(|p| p.evidence.needs_runs())
             || self.gate.iter().any(|w| w.evidence == Input::LongestRun)
+            || declared
+                .into_iter()
+                .any(|w| w.evidence.feature.reads_match())
     }
 
     /// The outcomes in neither branch.
@@ -374,53 +419,22 @@ impl Reuse {
         if base.len() != self.width || self.rarity.len() != self.width {
             return Err("reuse row or rarity width".into());
         }
-        let tokens = sequence(g, self.width, self.max_tokens)?;
         let reads_runs = self.reads_runs();
-        let mut uses: BTreeMap<NodeId, Uses> = BTreeMap::new();
-        let mut unresolved = vec![];
-        let mut at = Pending {
-            length: tokens.sources().len(),
-            sentence: 0,
-        };
-        let mut begins = 0;
-        for (i, occurrence) in tokens.sources().iter().enumerate() {
-            let node = occurrence.token;
-            match occurrence.form {
-                _ if occurrence.boundary => {
-                    at.sentence += 1;
-                    begins = i + 1;
-                }
-                None => unresolved.push(node),
-                Some(word) => {
-                    let u = uses.entry(word).or_default();
-                    u.nodes.push(node);
-                    if reads_runs {
-                        u.at.push(i);
-                    }
-                    u.last = i;
-                    u.sentence = at.sentence;
-                }
-            }
-        }
+        let depth = self.run_limit.filter(|_| reads_runs);
+        let (plan, gate_plan) = (self.plan(), self.gate_plan());
+        let mut frame = Frame::read(g, &self.relations(), self.width, self.max_tokens, depth)?;
+        let mut unresolved = frame.take_unresolved();
+        let mut uses: Vec<_> = frame.groups().collect();
         let distinct_words = uses.len();
         let mut candidates = Vec::with_capacity(uses.len());
         // A shifted control takes the next form in order of first active
         // occurrence. Form allocation order carries no linguistic evidence.
-        let mut uses: Vec<_> = uses.into_iter().collect();
         if reads_runs {
             uses.sort_unstable_by_key(|(_, u)| u.at[0]);
         }
-        let runs: Vec<Run> = if let (true, Some(limit)) = (reads_runs, self.run_limit) {
-            let row = tokens.runs(limit).map_err(ReadError::Graph)?;
-            uses.iter().map(|(_, u)| Run::of(&row, &u.at)).collect()
-        } else {
-            vec![Run::default(); uses.len()]
-        };
-        let longest = runs.iter().map(|r| r.length).max().unwrap_or(0);
         let rows = (self.rows.checked(self.width))
             .ok_or("the reuse read has no row index of its composition")?;
-        for (i, (form, u)) in uses.into_iter().enumerate() {
-            let own = (runs[i], runs[(i + 1) % runs.len()]);
+        for (i, &(form, u)) in uses.iter().enumerate() {
             // a spelled word has a form but no vocabulary row: the base gives it no probability to raise, so its
             // uses are reported with those whose word is not known
             let Some(word) = rows.row(g, form) else {
@@ -429,7 +443,7 @@ impl Reuse {
                 {
                     return Err("a form of another vocabulary".into());
                 }
-                unresolved.extend(u.nodes);
+                unresolved.extend(&u.nodes);
                 continue;
             };
             let (rarity, base) = (self.rarity[word as usize], base[word as usize]);
@@ -437,35 +451,43 @@ impl Reuse {
             if !base.is_finite() || self.unknown == Some(word) {
                 continue;
             }
+            let own = Subject {
+                node: Some(form),
+                rarity: Some(rarity),
+                base: Some(base),
+                native_odds: None,
+            };
+            let neighbour = Subject {
+                node: Some(uses[(i + 1) % uses.len()].0),
+                ..own
+            };
             let value =
-                |p: &Weighted<Path>| p.evidence.value(&u, &at, (rarity, base), own) / p.scale;
-            let values = self.paths.iter().map(value).collect();
+                |p: &Planned<'_>| p.value(&frame, if p.control { &neighbour } else { &own });
+            let values = plan.iter().map(value).collect::<Result<_, _>>()?;
             candidates.push(Candidate {
                 word,
                 form,
-                witnesses: u.nodes,
+                witnesses: u.nodes.clone(),
                 values,
-                run: own.0,
+                run: u.longest.into(),
             });
         }
         candidates.sort_by_key(|c| c.word);
         let scores = candidates
             .iter()
-            .map(|c| (c.word as usize, total(&self.paths, &c.values)));
+            .map(|c| (c.word as usize, self.score(&c.values)));
         let inputs = |native_odds| {
-            let at = Position {
-                native_odds,
-                distinct_words,
-                in_sentence: at.length - begins,
-                longest_run: longest,
+            let at = Subject {
+                native_odds: Some(native_odds),
+                ..Subject::default()
             };
-            let value = |w: &Weighted<Input>| w.evidence.value(&at) / w.scale;
-            self.gate.iter().map(value).collect::<Vec<_>>()
+            let value = |p: &Planned<'_>| p.value(&frame, &at);
+            gate_plan.iter().map(value).collect::<Result<Vec<_>, _>>()
         };
         let support = crate::cycle::Selection::support(base, scores, Some(&self.kept()))
             .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))?;
         let branches = support.branches();
-        let gate = branches.native_odds().map(inputs);
+        let gate = branches.native_odds().map(inputs).transpose()?;
         Ok((
             Reading {
                 candidates,
@@ -480,17 +502,31 @@ impl Reuse {
 
     pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
         let (found, support) = self.prepare(g, base)?;
-        let odds = found.gate.as_ref().map(|v| total(&self.gate, v));
+        let odds = found.gate.as_ref().map(|v| self.log_odds(v));
         crate::cycle::Selection::partition(support, odds)
             .map_err(|_| ReadError::Invalid("the reuse read leaves no mass"))
+    }
+
+    fn path_terms(&self, values: &[f64]) -> BTreeMap<String, f64> {
+        let (named, declared) = values.split_at(self.paths.len());
+        let mut all = terms(&self.paths, named);
+        all.extend(added_terms(self.features(), declared));
+        all
+    }
+
+    fn gate_terms(&self, values: &[f64]) -> BTreeMap<String, f64> {
+        let (named, declared) = values.split_at(self.gate.len());
+        let mut all = terms(&self.gate, named);
+        all.extend(added_terms(self.gate_features(), declared));
+        all
     }
 
     /// The row, the gate's contributions, and which uses gave each candidate which contribution.
     pub(crate) fn evidence(&self, g: &Graph, base: &[f64]) -> Result<(Vec<f64>, Value), ReadError> {
         let (found, support) = self.prepare(g, base)?;
-        let odds = found.gate.as_ref().map(|v| total(&self.gate, v));
+        let odds = found.gate.as_ref().map(|v| self.log_odds(v));
         let gate = found.gate.as_ref().map(|values| {
-            json!({"log_odds": odds, "terms": terms(&self.gate, values),
+            json!({"log_odds": odds, "terms": self.gate_terms(values),
                 "base_log_odds": found.branches.native_odds(), "distinct_words": found.distinct_words,
                 "beyond_fit": found.distinct_words > self.fitted_words})
         });
@@ -499,7 +535,7 @@ impl Reuse {
                 json!({"length": c.run.length, "crosses_end": c.run.crosses_end, "witness": c.run.witness})
             });
             json!({"word": c.word, "form": c.form, "witnesses": c.witnesses, "run": run,
-                "score": score, "terms": terms(&self.paths, &c.values)})
+                "score": score, "terms": self.path_terms(&c.values)})
         };
         let candidates: Vec<Value> = found
             .candidates
@@ -548,7 +584,9 @@ impl Operator for Reuse {
             (true, Some(limit)) => self.max_tokens * (1 + limit.min(self.max_tokens)),
             _ => 0,
         };
-        (self.max_tokens * (1 + self.paths.len()) + 2 * self.width + trace) as u64
+        // one pass over the Tokens for the order and each added relation, and one per value
+        let passes = self.relations().len() + self.types();
+        (self.max_tokens * passes + 2 * self.width + trace) as u64
     }
     fn physical(&self, g: &Graph) -> Physical {
         let n = g.token_nodes().len() as u64;
@@ -559,6 +597,9 @@ impl Operator for Reuse {
     }
 }
 
+#[cfg(test)]
+#[path = "reuse_declared_tests.rs"]
+mod declared_tests;
 #[cfg(test)]
 #[path = "reuse_tests.rs"]
 mod tests;

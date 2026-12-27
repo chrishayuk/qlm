@@ -4,15 +4,15 @@ use crate::compose::Document;
 use crate::lexical::{write_occurrence, FormLimits, LexicalIdentity};
 use qlm_wgraph::StateBudgets;
 
-const UNKNOWN_ID: u32 = 4;
-const END: u32 = 5;
-const WIDTH: usize = 6;
+pub(super) const UNKNOWN_ID: u32 = 4;
+pub(super) const END: u32 = 5;
+pub(super) const WIDTH: usize = 6;
 
 /// A read whose gate keeps the base's own odds of reuse.
-fn read(paths: &[(Path, f64)]) -> Reuse {
+pub(super) fn read(paths: &[(Path, f64)]) -> Reuse {
     gated(&[(Input::NativeOdds, 1.0)], paths)
 }
-fn weighted<T: Copy>(types: &[(T, f64)]) -> Vec<Weighted<T>> {
+pub(super) fn weighted<T: Copy>(types: &[(T, f64)]) -> Vec<Weighted<T>> {
     let one = |&(evidence, weight): &(T, f64)| Weighted {
         evidence,
         scale: 1.0,
@@ -20,7 +20,7 @@ fn weighted<T: Copy>(types: &[(T, f64)]) -> Vec<Weighted<T>> {
     };
     types.iter().map(one).collect()
 }
-fn gated(gate: &[(Input, f64)], paths: &[(Path, f64)]) -> Reuse {
+pub(super) fn gated(gate: &[(Input, f64)], paths: &[(Path, f64)]) -> Reuse {
     Reuse {
         version: VERSION,
         text: crate::spell::SENTENCES_1.into(),
@@ -32,12 +32,13 @@ fn gated(gate: &[(Input, f64)], paths: &[(Path, f64)]) -> Reuse {
         fitted_words: 2,
         paths: weighted(paths),
         run_limit: None,
+        declared: None,
         rarity: vec![1.0, 2.0, 3.0, 4.0, 0.0, 0.5],
         rows: crate::lexical::closed_rows((0..END).map(|t| t.to_string()).collect()),
     }
 }
 /// A document of these Tokens, each written and given its form by the engine's own writers.
-fn document(ids: &[u32]) -> Document {
+pub(super) fn document(ids: &[u32]) -> Document {
     let mut d = Document::new(StateBudgets {
         max_nodes: 64,
         max_edges: 20,
@@ -67,7 +68,7 @@ fn document(ids: &[u32]) -> Document {
     }
     d
 }
-fn prepare(g: &mut Graph) {
+pub(super) fn prepare(g: &mut Graph) {
     g.prepare_runs(
         crate::lexical::FORM,
         qlm_wgraph::occurrence::Demand {
@@ -79,10 +80,10 @@ fn prepare(g: &mut Graph) {
     )
     .unwrap();
 }
-fn base() -> Vec<f64> {
+pub(super) fn base() -> Vec<f64> {
     [0.1, 0.2, 0.05, 0.25, 0.3, 0.1_f64].map(f64::ln).to_vec()
 }
-fn bits(row: &[f64]) -> Vec<u64> {
+pub(super) fn bits(row: &[f64]) -> Vec<u64> {
     row.iter().map(|x| x.to_bits()).collect()
 }
 
@@ -244,7 +245,9 @@ fn limits_and_malformed_policies_are_refused() {
 /// the pending position.
 #[test]
 fn a_candidates_values_do_not_depend_on_which_other_words_are_candidates() {
-    let paths: Vec<_> = Path::ALL.iter().map(|&p| (p, 1.0)).collect();
+    // not the runs: a control reads its neighbour's on purpose, and no policy reads them without a limit
+    let independent = Path::ALL.iter().filter(|p| !p.needs_runs());
+    let paths: Vec<_> = independent.map(|&p| (p, 1.0)).collect();
     let r = read(&paths);
     let of = |ids: &[u32], word: u32| {
         let found = r.read(&document(ids).graph(), &base()).unwrap();

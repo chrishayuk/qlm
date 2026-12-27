@@ -18,7 +18,28 @@ pub(crate) fn sequence(
     width: usize,
     limit: usize,
 ) -> Result<qlm_wgraph::occurrence::Path<'_>, ReadError> {
-    sequence_in(g, width, limit, width)
+    sequence_of(g, crate::lexical::FORM, width, limit)
+}
+
+/// The same reading along any relation from Tokens to forms: the relation's name is the caller's data.
+pub(crate) fn sequence_of<'g>(
+    g: &'g Graph,
+    relation: &str,
+    width: usize,
+    limit: usize,
+) -> Result<qlm_wgraph::occurrence::Path<'g>, ReadError> {
+    g.occurrences_in(relation, width, limit, width)
+        .map_err(resolution)
+}
+
+fn resolution(e: qlm_wgraph::occurrence::Error) -> ReadError {
+    use qlm_wgraph::occurrence::Error;
+    match e {
+        Error::Limit => ReadError::TokenLimit,
+        Error::Graph(e) => ReadError::Graph(e),
+        Error::Malformed(n) => ReadError::Identity(crate::lexical::Unresolved::Malformed(n)),
+        Error::OutsideVocabulary => ReadError::Invalid("token outside the vocabulary"),
+    }
 }
 
 /// A copy operator may follow extended tokens above its evidence vocabulary.
@@ -28,14 +49,8 @@ pub(crate) fn sequence_in(
     limit: usize,
     input_width: usize,
 ) -> Result<qlm_wgraph::occurrence::Path<'_>, ReadError> {
-    use qlm_wgraph::occurrence::Error;
     g.occurrences_in(crate::lexical::FORM, width, limit, input_width)
-        .map_err(|e| match e {
-            Error::Limit => ReadError::TokenLimit,
-            Error::Graph(e) => ReadError::Graph(e),
-            Error::Malformed(n) => ReadError::Identity(crate::lexical::Unresolved::Malformed(n)),
-            Error::OutsideVocabulary => ReadError::Invalid("token outside the vocabulary"),
-        })
+        .map_err(resolution)
 }
 
 pub(crate) fn identities(

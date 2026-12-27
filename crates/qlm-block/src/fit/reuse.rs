@@ -9,8 +9,9 @@ pub use loss::{shuffle, weights, Choice, Kind, Position, Step, Weights};
 use super::base::Split;
 use super::corpus::{self, Documents};
 use super::native::{self, Estimate, Limits, Progress};
+use crate::declared::{Declarations, Named};
 use crate::occurrence::gate::Input;
-use crate::occurrence::reuse::{Candidate, Path, Reuse, Weighted, VERSION};
+use crate::occurrence::reuse::{Candidate, Path, Reuse, Weighted, VERSION, VERSION_DECLARED};
 use crate::sections::{native::MODEL_PROVENANCE, write_native, CompositionStage, NativeModel};
 use crate::{ComposedSession, Composition, Model, Policy, Sections};
 use qlm_format::native::{HASH_POPULATION, POLICIES};
@@ -48,6 +49,10 @@ pub struct Request {
     pub rarity_floor: f64,
     pub gate: Vec<Scaled<Input>>,
     pub paths: Vec<Scaled<Path>>,
+    /// Declarations the request supplies beside the named types: the fit gives each a weight, after the named ones
+    /// of its step. Absent from a request without them, which then fits as before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub declared: Option<Declarations<Scaled<Named>>>,
     /// The most Tokens a copy run is traced back over: required when a path or the gate reads the runs, and refused
     /// otherwise (`Reuse::run_limit`). Absent from a request without them, which then fits as before.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,9 +107,9 @@ impl From<qlm_format::Error> for Refusal {
 }
 type Result<T> = std::result::Result<T, Refusal>;
 
-fn unfitted<T: Copy>(declared: &[Scaled<T>]) -> Vec<Weighted<T>> {
+fn unfitted<T: Clone>(declared: &[Scaled<T>]) -> Vec<Weighted<T>> {
     let zero = |d: &Scaled<T>| Weighted {
-        evidence: d.evidence,
+        evidence: d.evidence.clone(),
         scale: d.scale,
         weight: 0.0,
     };
@@ -150,8 +155,17 @@ impl Parent {
         if let Some(u) = unknown {
             rarity[u as usize] = 0.0; // never a candidate: its row pools many words
         }
+        let declared = request.declared.as_ref().map(|d| Declarations {
+            gate: unfitted(&d.gate),
+            paths: unfitted(&d.paths),
+        });
         let read = Reuse {
-            version: VERSION,
+            version: if declared.is_some() {
+                VERSION_DECLARED
+            } else {
+                VERSION
+            },
+            declared,
             text: crate::spell::SENTENCES_1.into(),
             width: checkpoint.vocab.len() + 1,
             unknown,
@@ -248,7 +262,9 @@ impl Parent {
                 .read(&session.document().graph(), &row)
                 .map_err(|e| Refusal::Session(e.to_string()))?;
             let found = reading.candidates;
-            let added = found.len() * self.read.paths.len() + self.read.gate.len();
+            let gate = self.read.gate.len() + self.read.gate_features().len();
+            let types = self.read.paths.len() + self.read.features().len();
+            let added = found.len() * types + gate;
             if held.fetch_add(added, Ordering::Relaxed) + added > limit {
                 return Err(Refusal::Fit(native::Refusal::Limit));
             }
@@ -314,12 +330,21 @@ pub fn fit(
         )
         .map_err(Refusal::Fit)
     };
-    let gate = solve(Step::Gate, request.gate.len())?;
-    let words = solve(Step::Words, request.paths.len())?;
+    let added =
+        |of: fn(&Declarations<Scaled<Named>>) -> usize| request.declared.as_ref().map_or(0, of);
+    let gate = solve(Step::Gate, request.gate.len() + added(|d| d.gate.len()))?;
+    let words = solve(Step::Words, request.paths.len() + added(|d| d.paths.len()))?;
     let acts = rows.iter().filter(|p| p.gate.is_some());
     parent.read.fitted_words = acts.map(|p| p.distinct_words).max().unwrap_or(0);
-    fitted(&mut parent.read.gate, &gate.parameters);
-    fitted(&mut parent.read.paths, &words.parameters);
+    // each step's parameters are its named types, then its declarations, as the read's values are
+    let (named, declared_gate) = gate.parameters.split_at(request.gate.len());
+    fitted(&mut parent.read.gate, named);
+    let (named, declared_paths) = words.parameters.split_at(request.paths.len());
+    fitted(&mut parent.read.paths, named);
+    if let Some(d) = &mut parent.read.declared {
+        fitted(&mut d.gate, declared_gate);
+        fitted(&mut d.paths, declared_paths);
+    }
     Ok(Fitted {
         parent,
         request,
