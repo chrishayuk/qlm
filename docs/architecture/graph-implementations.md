@@ -21,7 +21,8 @@ leaving 61 rows. [L19, L20, L28 and L29](knotrail.md#walks) transfer four
 traversals, leaving 57 rows. [L34](knotrail.md#sequence-groups-and-contract-reachability)
 transfers contract reachability. L02 is deleted without a
 replacement, leaving 55 rows. L27 went with the historical value fit that owned it,
-also without a replacement. This leaves 54 rows including 28 structural or shared candidates.
+also without a replacement, leaving 54 rows. [W16 and the storage of W01](knotrail.md#edges-and-attributes) transfer
+edges in both directions, exact attributes and their index. This leaves 53 rows including 26 structural or shared candidates.
 Preserve IDs when rows retire. Engine owns the remaining implementations and the exit tests below.
 
 ## What must stay in QLM?
@@ -39,14 +40,14 @@ not be added. A count of caches or ordered operations does not establish duplica
 
 | Measure | 3855113b | This tree | Scope |
 |---|---:|---:|---|
-| Graph implementations | 71 | 54 | Rows below plus L02, L27, L34, L19, L20, L28, L29, W02, W04, W05, W06, W07, W08, W09, W10, W15 and L16 on the baseline |
+| Graph implementations | 71 | 53 | Rows below plus W16, L02, L27, L34, L19, L20, L28, L29, W02, W04, W05, W06, W07, W08, W09, W10, W15 and L16 on the baseline |
 | Index responsibilities | 15 | 8 | All Index rows, including acquisition |
 | Private outgoing indexes | 1 | 0 | W08 removed, one indexed row per source retained |
 | Private incident indexes | 1 | 0 | W09 implementation deleted, one row per destination retained |
 | Incoming production code lines | 124 | 0 | Nonblank, non-comment lines in incoming.rs before its test module. One import declaration was replaced by one type alias |
 | Cache responsibilities | 11 | 10 | L02 removed. Derived state requires a separate producer and lifetime audit |
 | Traversal responsibilities | 12 | 6 | W10, L16, L19, L20, L28 and L29 removed. QLM decides membership and dependency roles |
-| Mutation responsibilities | 5 | 4 | W01, W16, L12 and L15. QLM still defines typed inverses |
+| Mutation responsibilities | 5 | 3 | W01, L12 and L15. W16 removed, and QLM no longer defines the inverse of an edge or attribute write |
 
 Track duplicate state by identifying both producers of the same logical fact,
 their invalidation events and the surviving read after disabling one producer.
@@ -174,16 +175,15 @@ tree that combines #388 and #392.
 ## Remaining responsibilities at 0.7.7
 
 The [0.6.0 qualification](knotrail.md#qualification-at-060) retains L23.
-For **W16**, [closure and renumbering](knotrail.md#region-closure) are transferred.
-Reindexing of edges and attributes remains. For **W17**, verify that newly
+For **W17**, verify that newly
 present evidence invalidates a proof of absence across rollback and ID reuse.
 
 
 | Disposition | Count | Decision |
 |---|---:|---|
-| Extend | 4 | A reusable structural facility is missing or still needs qualification. |
+| Extend | 2 | A reusable structural facility is missing or still needs qualification. |
 | Shared | 24 | A structural portion could move. QLM retains semantic checks, numerical order or lifecycle rules. |
-| QLM | 26 | Model interpretation or execution owns the invariant. Review duplication within QLM separately. |
+| QLM | 27 | Model interpretation or execution owns the invariant. Review duplication within QLM separately. |
 
 | Review area | Count |
 |---|---:|
@@ -191,7 +191,7 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | Dependencies | 15 |
 | Identity | 8 |
 | Index | 8 |
-| Mutation | 4 |
+| Mutation | 3 |
 | Persistence | 3 |
 | Traversal | 6 |
 
@@ -199,13 +199,12 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
-| W01 | Mutation | Extend | Typed node and edge storage, direct writes and local revision · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Atomic budgeted edits with stable handles, exact attributes and tracked write revisions |
+| W01 | Mutation | QLM | Admission of typed writes and regions: budgets, nesting, what a region may write, the write revision · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Refuse before a write with exact and one-short limits. A closed region and an undone write leave the graph as it was |
 | W03 | Index | Extend | Token sequence population. What follows a token is read from the next token · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Keep token positions distinct from allocation and preserve sentence counters |
 | W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/occurrence.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
 | W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |
 | W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |
 | W14 | Traversal | Shared | Weighted frontier and trace · [path.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/path.rs) | QLM owns convergence and duplicate policy. Compare path order, witnesses and cuts |
-| W16 | Mutation | Extend | Region reindex, budgets and nesting · [region.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/region.rs) | Preserve outgoing slot order and incoming reconstruction on commit |
 | W17 | Dependencies | Extend | Subscribed graph proofs · [state/validation.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state/validation.rs) | Watch negative evidence, invalidate on matching new edges and restore on undo |
 
 ## qlm-block (31)

@@ -178,10 +178,7 @@ impl Graph {
     /// Whether any typed edge leaves or reaches node `n` (something on the graph was written from it or refers to it).
     pub fn is_referenced(&self, n: NodeId) -> bool {
         !self.out_edges(n).is_empty()
-            || self
-                .nodes
-                .get(n)
-                .is_some_and(|node| !node.incoming.is_empty())
+            || (self.state.links.incoming(n)).is_some_and(|sources| !sources.is_empty())
     }
 
     /// The word of the token that follows node `n` (`None` for the last token, a typed node, or an id not in the
@@ -221,6 +218,8 @@ impl Graph {
             node.slot(t).insert(v, 1.0);
         }
         self.nodes.push(node);
+        self.state.links.add();
+        self.state.attrs.add();
         for &(t, v) in &vals {
             self.index_mut(t).insert(v, n);
         }

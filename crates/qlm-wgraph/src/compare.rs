@@ -121,20 +121,20 @@ impl Graph {
                 return state(StatePart::Feature, &name);
             }
             // exact attributes, by name
-            let attrs = |g: &Graph, x: &crate::node::Node| {
-                let mut v: Vec<(String, qlm_alu::Value)> = (x.attrs.iter())
+            let attrs = |g: &Graph, x: NodeId| {
+                let mut v: Vec<(String, qlm_alu::Value)> = (g.state.attrs.of(x).iter())
                     .map(|(t, val)| (g.types.name(*t).to_string(), val.clone()))
                     .filter(|p| !derived(&p.0))
                     .collect();
                 v.sort_by(|p, q| p.0.cmp(&q.0));
                 v
             };
-            if let Some(name) = first_named(&attrs(self, a), &attrs(other, b)) {
+            if let Some(name) = first_named(&attrs(self, n), &attrs(other, n)) {
                 return state(StatePart::Attribute, &name);
             }
             // edges in order: relation by name, target, weight
-            let edges = |g: &Graph, x: &crate::node::Node| {
-                (x.edges.as_slice().iter())
+            let edges = |g: &Graph, x: NodeId| {
+                (g.out_edges(x).iter())
                     .map(|e| {
                         let qualifier = e.qualifier.map(|q| g.types.name(q).to_string());
                         (
@@ -145,7 +145,7 @@ impl Graph {
                     .filter(|e| !derived(&e.0))
                     .collect::<Vec<_>>()
             };
-            if let Some(name) = first_named(&edges(self, a), &edges(other, b)) {
+            if let Some(name) = first_named(&edges(self, n), &edges(other, n)) {
                 return state(StatePart::Relation, &name);
             }
         }
