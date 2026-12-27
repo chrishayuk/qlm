@@ -239,6 +239,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 self.stack_recorded(None, cancel)?;
             }
             let mut costs = self.step_costs();
+            let (runs, mut prepared) =
+                (self.runs_key(), crate::compose::steps::Prepared::default());
             let width = self.base.model().v1() as u64;
             let mut settled = Vec::new();
             if needs_rows {
@@ -253,7 +255,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     &rows,
                     b,
                     (origin, width as usize),
-                    (limits, &mut costs, cancel),
+                    crate::compose::steps::Account {
+                        limits,
+                        costs: &mut costs,
+                        cancel,
+                        prepared: &mut prepared,
+                    },
                 )?;
             }
             let limits = self.position_limits(0, width)?;
@@ -266,7 +273,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                         &[],
                         b,
                         (origin, width as usize),
-                        (limits, &mut costs, cancel),
+                        crate::compose::steps::Account {
+                            limits,
+                            costs: &mut costs,
+                            cancel,
+                            prepared: &mut prepared,
+                        },
                     )?);
                 }
             }
@@ -332,6 +344,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 }
             }
             self.record_costs(costs);
+            self.derived.prepared(runs, prepared);
             self.forget_position();
         }
         self.incomplete = false;

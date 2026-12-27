@@ -128,6 +128,24 @@ pub(in crate::compose) fn needed(
     total
 }
 
+/// What a run of steps may spend, where it is charged, and where it says what it found already on the graph.
+pub(crate) struct Account<'a> {
+    pub limits: StepLimits,
+    pub costs: &'a mut StepCosts,
+    pub cancel: &'a dyn Fn() -> bool,
+    pub prepared: &'a mut Prepared,
+}
+
+/// What preparing the steps' reads did to the occurrence relation the graph keeps ([`qlm_wgraph::Graph::prepare_runs`]):
+/// a count, charged nowhere.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Prepared {
+    /// Times the relation was projected again and written.
+    pub written: u64,
+    /// Times it was found sufficient as it stood.
+    pub kept: u64,
+}
+
 /// The physical limits of one application: set by the session from its document's token budget and width.
 #[derive(Clone, Copy, Debug)]
 pub struct StepLimits {

@@ -252,14 +252,15 @@ fn settlement_admits_each_writer_before_preparation_and_debits_only_success() {
                 &[("extra".into(), vec![1.])],
                 2,
                 (None, 0),
-                (
-                    StepLimits {
+                crate::compose::steps::Account {
+                    limits: StepLimits {
                         max_nodes_read,
                         max_held,
                     },
                     costs,
-                    &|| false,
-                ),
+                    cancel: &|| false,
+                    prepared: &mut crate::compose::steps::Prepared::default(),
+                },
             )
         };
     assert!(run(&mut g, &mut costs, &[&order[1]], 0, 0)
@@ -396,14 +397,15 @@ fn preparation_includes_read_only_demand_without_running_its_settlement() {
                 &[],
                 1,
                 (None, 0),
-                (
-                    StepLimits {
+                crate::compose::steps::Account {
+                    limits: StepLimits {
                         max_nodes_read: reads,
                         max_held: 100,
                     },
-                    &mut costs,
-                    &|| false,
-                ),
+                    costs: &mut costs,
+                    cancel: &|| false,
+                    prepared: &mut crate::compose::steps::Prepared::default(),
+                },
             );
             if limit == 5 && reads == 5 {
                 assert_eq!(result.unwrap().len(), 1);

@@ -22,7 +22,8 @@ use std::sync::Arc;
 mod costs;
 mod placement;
 pub(super) use costs::needed;
-pub use costs::{StepAllowance, StepCosts, StepLimits};
+pub(crate) use costs::Account;
+pub use costs::{Prepared, StepAllowance, StepCosts, StepLimits};
 pub use placement::{
     check_order, make_reads, order_of, read_place, refuse_reads, stages_only, steps_of, Entry,
     PlacedStep, StepReads, BASE,
@@ -296,11 +297,16 @@ pub(crate) fn run_recorded(
     rows: &[(String, Vec<f64>)],
     kept: &mut Kept,
     mut lp: Vec<f64>,
-    account: (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
+    account: Account<'_>,
     reads: Option<&mut StepReads<'_>>,
     observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
-    let (limits, costs, cancel) = account;
+    let Account {
+        limits,
+        costs,
+        cancel,
+        prepared,
+    } = account;
     // address, select, write: the steps' reads of this word start, before any transform
     if let Some(r) = reads {
         make_reads(g, order, range.clone(), r)?;
@@ -334,7 +340,12 @@ pub(crate) fn run_recorded(
             i..j,
             unit_rows,
             lp,
-            (limits, &mut *costs, cancel),
+            Account {
+                limits,
+                costs: &mut *costs,
+                cancel,
+                prepared: &mut *prepared,
+            },
             observe,
         )?;
         keep(order, kept, &order[j - 1].to, &lp);
@@ -351,13 +362,18 @@ fn run_chain(
     range: std::ops::Range<usize>,
     rows: &[(String, Vec<f64>)],
     lp: Vec<f64>,
-    account: (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
+    account: Account<'_>,
     observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
     let unit = &steps[range.clone()];
     let chain = chain(unit);
 
-    let (limits, costs, cancel) = account;
+    let Account {
+        limits,
+        costs,
+        cancel,
+        prepared,
+    } = account;
     let (Some(first), Some(last)) = (chain.first().map(|s| s.from), chain.last().map(|s| s.to))
     else {
         return Ok(lp);
@@ -373,6 +389,7 @@ fn run_chain(
         &chain,
         rows,
         chain.iter().filter_map(|s| s.op.occurrences()),
+        prepared,
     )?;
     // each step's input type has the width of what reaches it, its output type the width its operator gives
     let (mut width, mut widest, mut total) = (lp.len(), lp.len(), lp.len());
@@ -470,6 +487,7 @@ fn prepare(
     chain: &[DistributionStep<'_>],
     rows: &[(String, Vec<f64>)],
     mut needs: impl Iterator<Item = qlm_wgraph::occurrence::Demand>,
+    prepared: &mut Prepared,
 ) -> Result<(), String> {
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     if let Some(mut demand) = needs.next() {
@@ -481,8 +499,13 @@ fn prepare(
             demand.limit = demand.limit.min(d.limit);
             demand.depth = demand.depth.max(d.depth);
         }
-        g.prepare_runs(crate::lexical::FORM, demand)
+        let written = g
+            .prepare_runs(crate::lexical::FORM, demand)
             .map_err(|err| format!("occurrence preparation: {err:?}"))?;
+        match written {
+            true => prepared.written += 1,
+            false => prepared.kept += 1,
+        }
     }
     for s in chain {
         let new = s.op.prepare(g, rows)?;
@@ -519,8 +542,14 @@ pub fn settle(
     rows: &[(String, Vec<f64>)],
     word: u32,
     (origin, width): (Option<Mode>, usize),
-    (limits, costs, cancel): (StepLimits, &mut StepCosts, &dyn Fn() -> bool),
+    account: Account<'_>,
 ) -> Result<Vec<crate::cycle::Settlement>, String> {
+    let Account {
+        limits,
+        costs,
+        cancel,
+        prepared,
+    } = account;
     // Admit the entire group before preparing the first position.
     // A read-only operator can demand a deeper relation or a tighter
     // document limit. Admit its preparation even without a Token write.
@@ -548,6 +577,7 @@ pub fn settle(
         &all,
         rows,
         steps.iter().filter_map(|s| s.op.operator().occurrences()),
+        prepared,
     )?;
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     for (name, row) in rows {

@@ -319,6 +319,15 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Key::of(ids, self.pushed, self.graph_edits.len())
     }
 
+    /// The key of the occurrence relation as the session's steps ask for it now.
+    pub(super) fn runs_key(&self) -> Key {
+        let asking = self.order.iter().map(|s| s.op.operator());
+        let ids = asking
+            .filter(|op| op.occurrences().is_some())
+            .map(|op| op.content());
+        Key::of(ids, self.pushed, self.graph_edits.len())
+    }
+
     /// The position's dense rows for the steps to read: the block's readout input, its state with empty read
     /// columns, and each read's contribution, as the inspection call reports them.
     fn position_rows(&self) -> Vec<(String, Vec<f64>)> {

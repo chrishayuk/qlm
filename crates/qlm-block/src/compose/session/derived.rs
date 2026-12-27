@@ -17,16 +17,21 @@ pub enum Derived {
     Stack,
     /// The distribution over the extended vocabulary, at this position and prefix.
     Extended,
+    /// The occurrence relation the steps' reads ask for, which the graph keeps and checks itself
+    /// ([`qlm_wgraph::Graph::prepare_runs`]). The graph lets go of a projection that no longer fits by writing it
+    /// again, so a drop is seen here as a build.
+    Runs,
 }
 
 impl Derived {
     /// Every kind, in the order of a [`Ledger`]'s report.
-    pub const ALL: [Derived; 2] = [Derived::Stack, Derived::Extended];
+    pub const ALL: [Derived; 3] = [Derived::Stack, Derived::Extended, Derived::Runs];
 
     fn index(self) -> usize {
         match self {
             Derived::Stack => 0,
             Derived::Extended => 1,
+            Derived::Runs => 2,
         }
     }
 }
@@ -91,6 +96,20 @@ impl Ledger {
 
     pub(super) fn reused(&mut self, kind: Derived) {
         self.uses[kind.index()].reused += 1;
+    }
+
+    /// What one run of steps found of the occurrence relation: each time it was written is a build under `key`,
+    /// and each time it was found sufficient is a reuse of the one built. (Found sufficient before any was built,
+    /// there was nothing to project: not counted.)
+    pub(super) fn prepared(&mut self, key: Key, found: crate::compose::steps::Prepared) {
+        let u = &mut self.uses[Derived::Runs.index()];
+        if found.written > 0 {
+            u.built += found.written;
+            u.held = Some(key);
+        }
+        if u.held.is_some() {
+            u.reused += found.kept;
+        }
     }
 
     /// Lets go of `kind`'s result. Nothing is counted when none was kept.

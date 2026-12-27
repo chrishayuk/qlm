@@ -128,7 +128,12 @@ fn retained_aliases_are_visible_only_in_the_requesting_chain() {
             &[],
             &mut kept,
             vec![0.],
-            (limits, &mut StepCosts::default(), &|| false),
+            Account {
+                limits,
+                costs: &mut StepCosts::default(),
+                cancel: &|| false,
+                prepared: &mut Prepared::default(),
+            },
             None,
             Some(&|g, pos, index, _, _, _, _| {
                 assert_eq!(i, index);

@@ -9,6 +9,8 @@
 //!   unknown word, with the read made at its start;
 //! - the step round-trips through a checkpoint with its content id.
 
+#[path = "derived_runs.rs"]
+mod derived_runs;
 #[path = "flat_copy.rs"]
 mod flat_copy;
 use super::*;

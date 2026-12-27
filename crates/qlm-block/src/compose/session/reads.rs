@@ -65,6 +65,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let width = lp.len() as u64;
         let held: u64 = rows.iter().map(|r| r.1.len() as u64).sum();
         let limits = self.position_limits(held, width)?;
+        let (runs, mut prepared) = (self.runs_key(), crate::compose::steps::Prepared::default());
         let mut costs = self.step_costs.get();
         // a distribution a later step reads by name is kept as it stands when it is made
         let mut kept = Vec::new();
@@ -72,7 +73,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         {
             let g = &mut self.doc.graph_mut();
             let below = 0..self.below;
-            let account = (limits, &mut costs, cancel);
+            let account = crate::compose::steps::Account {
+                limits,
+                costs: &mut costs,
+                cancel,
+                prepared: &mut prepared,
+            };
             lp = crate::compose::steps::run_recorded(
                 g,
                 t,
@@ -87,6 +93,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             )?;
         }
         self.step_costs.set(costs);
+        self.derived.prepared(runs, prepared);
         self.kept = kept;
         self.cache = Some(lp.clone());
         let key = self.derived_key(0..self.below);
@@ -121,9 +128,18 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             max_nodes_read: al.nodes_per_token_in_word * tokens + 2,
             max_held: al.held_per_width * width,
         };
+        let (runs, mut prepared) = (self.runs_key(), crate::compose::steps::Prepared::default());
         let mut costs = self.step_costs.get();
         let g = &mut self.doc.graph_mut();
-        let (t, account) = (&self.cycle_types, (limits, &mut costs, cancel));
+        let (t, account) = (
+            &self.cycle_types,
+            crate::compose::steps::Account {
+                limits,
+                costs: &mut costs,
+                cancel,
+                prepared: &mut prepared,
+            },
+        );
         let out = crate::compose::steps::run_recorded(
             g,
             t,
@@ -137,6 +153,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             observe,
         )?;
         self.step_costs.set(costs);
+        self.derived.prepared(runs, prepared);
         self.extended = Some(out.clone());
         let key = self.derived_key(at..at + 1);
         self.derived.built(Derived::Extended, key);
@@ -301,11 +318,20 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             max_nodes_read: al.nodes_per_token_in_word * tokens + 2,
             max_held: al.held_per_width * width,
         };
+        let (runs, mut prepared) = (self.runs_key(), crate::compose::steps::Prepared::default());
         let mut costs = self.step_costs.get();
         let (mut made, mut written) = (0, crate::cycle::AppliedWrites::default());
         let out = {
             let g = &mut self.doc.graph_mut();
-            let (t, account) = (&self.cycle_types, (limits, &mut costs, cancel));
+            let (t, account) = (
+                &self.cycle_types,
+                crate::compose::steps::Account {
+                    limits,
+                    costs: &mut costs,
+                    cancel,
+                    prepared: &mut prepared,
+                },
+            );
             // the read phase (address, select, write) and the transform, in one run of the step chain
             let mut reads = Some(crate::compose::steps::StepReads {
                 policy: self.policy.as_mut().map(|p| p.as_mut() as _),
@@ -333,6 +359,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         // a read written before the chain refused is counted (F1, #190 review): the count is the graph's reads
         self.count_reads(made, written);
+        self.derived.prepared(runs, prepared);
         let out = out?;
         self.step_costs.set(costs);
         self.at_end(out, observe, cancel)
@@ -358,10 +385,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             .chain(kept.iter().map(|r| r.1.len() as u64))
             .sum();
         let limits = self.position_limits(held, lp.len() as u64)?;
+        let (runs, mut prepared) = (self.runs_key(), crate::compose::steps::Prepared::default());
         let mut costs = self.step_costs.get();
         let g = &mut self.doc.graph_mut();
         let end = self.complete..self.order.len();
-        let account = (limits, &mut costs, cancel);
+        let account = crate::compose::steps::Account {
+            limits,
+            costs: &mut costs,
+            cancel,
+            prepared: &mut prepared,
+        };
         let out = crate::compose::steps::run_recorded(
             g,
             t,
@@ -375,6 +408,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             observe,
         );
         self.step_costs.set(costs);
+        self.derived.prepared(runs, prepared);
         out
     }
 

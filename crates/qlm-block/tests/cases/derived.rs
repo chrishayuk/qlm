@@ -36,8 +36,9 @@ fn bits(row: &[f64]) -> Vec<u64> {
     row.iter().map(|x| x.to_bits()).collect()
 }
 
+/// The stack's account and the open vocabulary's.
 fn both(s: &Session) -> [Use; 2] {
-    Derived::ALL.map(|k| s.derived().of(k))
+    [Derived::Stack, Derived::Extended].map(|k| s.derived().of(k))
 }
 
 #[test]
