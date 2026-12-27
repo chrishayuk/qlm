@@ -9,8 +9,7 @@
 //! ([`crate::token_graph`]). [`StorySession::on_graph`] writes them into a caller's working graph
 //! (a composed session's document graph: one graph per document).
 
-use super::admission::AdmittedStory;
-use super::{StoryAdmission, StoryError, StoryLimits, StoryState};
+use super::{StoryError, StoryLimits, StoryState};
 use crate::model::Model;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
@@ -27,7 +26,7 @@ pub use index::IndexMismatch;
 
 /// The store names [`IndexMismatch::store`] reports.
 pub mod index_names {
-    pub use super::index::{STORE_COUNTS, STORE_MEMORY};
+    pub use super::index::STORE_COUNTS;
 }
 
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
@@ -40,8 +39,6 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     path: ReadPath,
     /// Whether the token graph is the caller's ([`StorySession::on_graph`]), not the story's own.
     shared: bool,
-    /// What the story's readers see under an admission policy (`None`: the whole story, `state`).
-    admitted: Option<AdmittedStory>,
     /// The mode of the sentence in progress: of its last token that was not observed, else
     /// observed; unknown (`None`) if a token came without its origin and none was otherwise.
     mode: Option<Mode>,
@@ -86,7 +83,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     ///
     /// Rewriting origins or ordering through a retained graph handle does not replay
     /// the story. Reconstruct before reading or appending after such changes.
-    /// [`Self::check_indexes`] checks memory admission without repairing them.
+    /// [`Self::check_indexes`] checks the story's stores without repairing them.
     pub fn on_graph(
         model: M,
         policy: Policy,
@@ -115,52 +112,24 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             history: Vec::new(),
             path,
             shared,
-            admitted: None,
             mode: Some(Mode::Observed),
         })
     }
 
-    /// The same (empty) story whose readers see only the sentences `admission` admits. Every token
-    /// must then be taken with its origin ([`StorySession::push_from`],
-    /// [`StorySession::push_unscored_from`]): one without is refused, never assumed observed.
-    pub fn with_admission(mut self, admission: StoryAdmission) -> Self {
-        assert_eq!(self.state.tokens(), 0, "set before the story begins");
-        let (end, limits) = (self.model.end(), self.state.limits());
-        self.admitted = Some(AdmittedStory::new(admission, end, limits));
-        self
-    }
-
-    /// The admission policy, if any.
-    pub fn admission(&self) -> Option<&StoryAdmission> {
-        self.admitted.as_ref().map(AdmittedStory::policy)
-    }
-
     /// What produced this session's results, for a run's record: the model's id and what was
-    /// changed since its checkpoint (`null`: nothing), this build of the engine, the admission
-    /// policy or `"off"`, and where the attention's routes come from: `"model"`, or `"untracked"`
+    /// changed since its checkpoint (`null`: nothing), this build of the engine, and where the
+    /// attention's routes come from: `"model"`, or `"untracked"`
     /// for a policy the caller gave, which nothing here identifies.
     pub fn record(&self) -> serde_json::Value {
         serde_json::json!({
             "model_id": self.model.id,
             "derivation": self.model.derivation.as_ref().map(|d| d.to_json()),
             "engine_revision": qlm_format::ENGINE_REVISION,
-            "admission": self.admission().map_or("off".into(), |a| a.to_json()),
             "routes": match self.policy {
                 Policy::Threshold => "model",
                 Policy::Matched(_) | Policy::Explicit(_) => UNTRACKED,
             },
         })
-    }
-
-    /// Whether every token must come with its origin (the session has an admission policy).
-    pub fn needs_origin(&self) -> bool {
-        self.admitted.is_some()
-    }
-
-    /// The story as its memory sees it: [`StorySession::state`], or the sentences admitted to the
-    /// memory.
-    pub fn memory_state(&self) -> &StoryState {
-        (self.admitted.as_ref()).map_or(&self.state, AdmittedStory::memory)
     }
 
     /// The read path in use.
@@ -245,11 +214,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     fn append(&mut self, tok: usize, origin: Option<Mode>) -> Result<Option<Appended>, StoryError> {
         crate::token_graph::token_origin(origin).map_err(StoryError::Unsupported)?;
-        if self.admitted.is_some() && origin.is_none() {
-            return Err(StoryError::Unsupported(
-                "a token without its origin under an admission policy",
-            ));
-        }
         // checked first, so a token refused (out of range, past the limit, or by the token
         // graph: a document graph's budgets or an open region) changes nothing
         self.check_push(tok)?;
@@ -265,9 +229,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 .append_unscored(tok)
                 .expect("checked story token");
             self.record_origin(self.sentence.token_graph(), origin);
-            if let Some(a) = &mut self.admitted {
-                a.word(tok);
-            }
             debug_assert_eq!(
                 self.check_indexes(),
                 Ok(()),
@@ -276,12 +237,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             return Ok(node);
         }
         let node = self.sentence.append_end(tok);
-        let tg = self.sentence.token_graph();
-        self.record_origin(tg, origin);
-        let mode = self.mode.replace(Mode::Observed);
-        if let (Some(a), Some(mode)) = (&mut self.admitted, mode) {
-            a.close(mode, tg);
-        }
+        self.record_origin(self.sentence.token_graph(), origin);
+        self.mode = Some(Mode::Observed);
         self.sentence.begin_sentence();
         debug_assert_eq!(
             self.check_indexes(),
@@ -319,7 +276,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     /// [`StorySession::push`] of a token `origin` produced, recorded as the provenance of its
-    /// Token node (graph path) and used by the admission policy, if any.
+    /// Token node (graph path) and in its sentence's mode on the Sentence node.
     pub fn push_from(&mut self, tok: usize, origin: Mode) -> Result<f64, StoryError> {
         self.scored(tok, Some(origin))
     }
@@ -382,9 +339,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
         self.state.reset();
         self.mode = Some(Mode::Observed);
-        if let Some(a) = &mut self.admitted {
-            a.reset();
-        }
         self.sentence = Session::on_path(self.model.clone(), self.policy.clone(), self.path)
             .expect("accepted at the start");
         self.history.clear();

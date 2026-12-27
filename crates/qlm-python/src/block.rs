@@ -397,23 +397,17 @@ impl PyBlockModel {
     /// A story run one token at a time (`qlm.StorySession`), at most `max_tokens` tokens (END
     /// included), under the threshold rule or a matched policy. Each sentence has the block's own
     /// distribution. Reads address the Token nodes of the story's working graph under the caller's
-    /// `max_tokens`. `admission` (default none: every sentence) says which completed sentences the
-    /// `memory` reader sees, by origin, as if the others were not in the story:
-    /// `{"memory": {"observed": "all", "statistical": 1}}` admits the given text and the
-    /// last generated sentence. A mode not named is not admitted; a reader not named admits everything. Every push then names
-    /// its `origin`.
-    #[pyo3(signature = (max_tokens, policy=None, read_path="graph", admission=None))]
+    /// `max_tokens`.
+    #[pyo3(signature = (max_tokens, policy=None, read_path="graph"))]
     fn story_session(
         &self,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
         read_path: &str,
-        admission: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<crate::story::PyStorySession> {
         let pol = parse_policy(policy, self.inner.address.q1)?;
         let path = crate::args::parse_read_path(read_path, Some(max_tokens))?;
-        let admission = crate::story::admission(admission)?;
-        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path, admission)
+        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path)
     }
 
     /// Every position's state and its separate reads, streamed: an iterator of dicts of arrays.

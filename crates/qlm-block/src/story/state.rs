@@ -110,15 +110,6 @@ impl StoryState {
         Ok(s)
     }
 
-    /// The same story as `other`: every count, order, sentence and kept sentence, all but the number of tokens
-    /// taken. That counter only bounds further pushes; a story memory counts the words of sentences it later
-    /// discards in it, which its sentences no longer show.
-    pub(crate) fn same_story(&self, other: &StoryState) -> bool {
-        let mut o = other.clone();
-        o.tokens = self.tokens;
-        &o == self
-    }
-
     /// How many completed sentences' words it keeps ([`StoryState::keeping`]).
     pub fn kept(&self) -> usize {
         self.keep
@@ -216,15 +207,6 @@ impl StoryState {
         }
         self.current.clear();
         self.sentences += 1;
-    }
-
-    /// Ends the current sentence without folding it in: the completed sentences are unchanged.
-    pub(super) fn discard_sentence(&mut self) {
-        for &w in &self.cur_order {
-            self.cur_count[w] = 0;
-        }
-        self.cur_order.clear();
-        self.current.clear();
     }
 
     /// Begin a new story: every count, the order, the current sentence and the token budget.

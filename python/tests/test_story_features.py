@@ -3,7 +3,7 @@ particular model run on a small native model written here; then all of them run 
 fr), so that every kind of read they make acts:
 - features equal a story session's own states exactly, and each read equals what ablating it takes away;
 - batches, thread counts and dtypes do not change a value; batches are bounded and stories are taken lazily;
-- under an admission policy (requirement 14) one session equals the two it replaces;
+- token origins (requirement 14) change no prediction and are carried by the candidates;
 - an inspected position agrees with the features, explains its weights and changes nothing; refusals.
 
     QLM_HOME=~/.cache/qlm QLM_OFFLINE=1 python python/tests/test_story_features.py
@@ -94,11 +94,10 @@ def features(name, eng, plain, without, d, stories, full):
     check(ok, f"{name}: the inspected position agrees with the features and changes nothing")
 
 
-def admission(name, eng, enc, n):
-    """One session under an admission policy: its predictions are the session's without one, and it keeps every token's
+def origins(name, eng, enc, n):
+    """A session given every token's origin: its predictions are the session's without them, and it keeps every token's
     origin."""
-    rules = {"memory": {"observed": "all"}}
-    one, free = eng.story_session(n, admission=rules), eng.story_session(n)
+    one, free = eng.story_session(n), eng.story_session(n)
     ok = True
     for sent, origin in [(enc[0], "observed"), (enc[1], "statistical"), (enc[2], "statistical"), (enc[0], "statistical")]:
         for t in sent:
@@ -106,10 +105,9 @@ def admission(name, eng, enc, n):
             ok &= np.array_equal(one.base_logits(), free.base_logits())
             one.push(t, origin)
             free.push_unscored(t)
-    check(ok, f"{name}: under an admission policy the predictions are the session's without one")
+    check(ok, f"{name}: origins change no prediction")
     seen = {p for a in one.inspect()["addressing"].values() for p in a["provenance"]}
     check(seen == {"observed", "statistical"}, f"{name}: candidates carry their origin")
-    raises(lambda: one.push(0), f"{name}: a policy needs every token's origin")
 
 
 def streams(eng, stories, end):
@@ -154,8 +152,6 @@ def streams(eng, stories, end):
     raises(lambda: eng.story_features([], max_rows=1, threads=0), "threads must be positive")
     raises(lambda: eng.story_features([], max_rows=1, threads=1, dtype="int8"), "an unknown dtype is refused")
     check(list(eng.story_features([], max_rows=1, threads=1)) == [], "no stories, no batches")
-    for bad in ({"reader": {}}, {"memory": {"guess": "all"}}, {"memory": {"observed": "some"}}, {"memory": {"observed": -1}}):
-        raises(lambda: eng.story_session(9, admission=bad), f"refused: admission {bad}")
     raises(lambda: eng.story_session(9).push(0, "guess"), "an unknown origin is refused")
 
 
@@ -182,7 +178,7 @@ def main():
         enc = [[t for t in m.encode(s) if t != end] + [end] for s in sents]
         stories = [enc[0] + enc[1] + enc[2], enc[2] + [end] + enc[0][:3], enc[1] * 3]
         features(name, eng, plain, without, d, stories, full=True)
-        admission(name, eng, enc, sum(map(len, stories)))
+        origins(name, eng, enc, sum(map(len, stories)))
     streams(eng, stories, end)
     print(f"{len(FAILS)} failed")
     sys.exit(1 if FAILS else 0)

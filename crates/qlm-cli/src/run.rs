@@ -10,7 +10,6 @@
 //!           "close": false,             end the prompt's last sentence if it is open
 //!           "sample": {"temperature": 0.7, "top": 20, "uniforms": [...]},
 //!                                       one draw per number; without it, the most probable id
-//!           "admission": {"memory": {"observed": "all", "statistical": 1}},
 //!           "derivations": false}       every derivation of every number read
 //! header   {"checkpoint_id", "engine_revision", "label", "exposure": {section: ...}}
 //! answer   {"prompt_ids", "ids", "text", "record", "reads": [{"value", "p", "expression", "printed",

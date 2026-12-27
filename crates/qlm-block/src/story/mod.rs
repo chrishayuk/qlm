@@ -15,12 +15,10 @@
 //!   ([`StoryLimits`], caller-supplied, no default); appending past it is an error, not a
 //!   truncation.
 
-mod admission;
 mod features;
 mod session;
 mod state;
 
-pub use admission::StoryAdmission;
 pub use features::{story_features, FeatureRow};
 pub use session::{index_names, IndexMismatch, StorySession, UNTRACKED};
 pub use state::{StoryError, StoryLimits, StoryState};

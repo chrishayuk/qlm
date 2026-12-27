@@ -150,9 +150,7 @@ pub use sections::{
 pub use session::{Addressed, InspectedCandidate, Inspection, Session};
 pub use slots::{Fact, ReadTables, SlotConfig, SlotView};
 pub use spell::{CharNgram, Piece, SpellParams, SpellVocab, TextLayer, TextWord};
-pub use story::{
-    story_features, FeatureRow, StoryAdmission, StoryLimits, StorySession, StoryState,
-};
+pub use story::{story_features, FeatureRow, StoryLimits, StorySession, StoryState};
 pub use token_graph::{BlockAttention, ReadPath, TokenGraph};
 
 #[cfg(test)]

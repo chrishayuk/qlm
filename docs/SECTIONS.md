@@ -142,7 +142,7 @@ and the checkpoint needs no code. Without templates, an otherwise readable
 legacy numeric section remains available for inspection. Both Python session
 constructors refuse to start that read. Supply a checkpoint with native templates.
 The `read_policy=` callback argument and registration API have been removed.
-Pass `admission` and `allowance` by keyword. No callback can change the meaning
+Pass `allowance` by keyword. No callback can change the meaning
 of a checkpoint during reconstruction.
 
 For a local parity check use an existing template-bearing format 1 or 2

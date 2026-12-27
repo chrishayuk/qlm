@@ -176,19 +176,15 @@ impl PyComposition {
 
     /// A document over `model`'s story session (policy as `BlockModel.story_session`), at most
     /// `max_tokens` ids. Numeric reads require the checkpoint's native templates.
-    /// `admission` (as `BlockModel.story_session`) says which earlier sentences the base model's
-    /// story memory sees; the composed stages read the whole document.
-    #[pyo3(signature = (model, max_tokens, policy=None, *, admission=None, allowance=None))]
+    #[pyo3(signature = (model, max_tokens, policy=None, *, allowance=None))]
     fn session(
         &self,
         model: &PyBlockModel,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
-        admission: Option<&Bound<'_, PyDict>>,
         allowance: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<PyComposedSession> {
         let pol = parse_policy(policy, model.inner.address.q1)?;
-        let admission = crate::story::admission(admission)?;
         let s = (self.inner)
             .try_session(model.inner.clone(), pol, max_tokens)
             .map_err(|e| match e {
@@ -199,12 +195,7 @@ impl PyComposition {
             })?;
         let own = s.allowance();
         let s = s.with_allowance(step_allowance(own, allowance)?);
-        Ok(PyComposedSession {
-            inner: match admission {
-                None => s,
-                Some(a) => s.with_admission(a).map_err(err)?,
-            },
-        })
+        Ok(PyComposedSession { inner: s })
     }
 }
 
@@ -272,7 +263,7 @@ impl PyComposedSession {
     }
 
     /// What produced this session's results, for a run's record: {"model_id", "derivation" (None: the
-    /// checkpoint as it is), "engine_revision", "admission" (the policy, or "off"), "routes" ("model"),
+    /// checkpoint as it is), "engine_revision", "routes" ("model"),
     /// "composition" (the id of the checkpoint it was read from), "read_policy" ("composition": its own
     /// scorer, "none": no numeric read)}. Caller-supplied configuration can be untracked.
     fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -369,7 +360,7 @@ impl PyComposedSession {
     }
 
     /// Push an id; returns its log-probability (nats). `origin`: what produced it, a provenance
-    /// mode, as `StorySession.push`; required under an admission policy.
+    /// mode, as `StorySession.push`.
     #[pyo3(signature = (tok, origin=None))]
     fn push(&mut self, tok: i64, origin: Option<&str>) -> PyResult<f64> {
         let t = ids(&[tok], "token")?[0];
@@ -576,7 +567,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyComposedSession>()?;
     // the names story_diagnostics reports: the stores of check_indexes
     use b::story::index_names as names;
-    let stores = [names::STORE_COUNTS, names::STORE_MEMORY];
+    let stores = [names::STORE_COUNTS];
     m.add("STORY_INDEX_STORES", stores.to_vec())?;
     let keys = PyDict::new(m.py());
     for (name, key) in diagnostics_keys::ALL {

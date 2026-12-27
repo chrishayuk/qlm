@@ -36,12 +36,10 @@ try:
     assert e.with_values(V.copy()).id == e.id == a.with_values(V.copy()).id  # no change; a change undone
     assert e.with_reads(top=top).id == e.id and b.with_reads(top=top).id == e.id
 
-    s = a.story_session(8, admission={"memory": {"observed": "all"}})
-    assert s.record() == {"model_id": a.id, "derivation": a.derivation, "engine_revision": qlm.ENGINE_REVISION,
-                          "admission": {"memory": {"observed": "all"}}, "routes": "model"}
+    assert a.story_session(8).record() == {"model_id": a.id, "derivation": a.derivation,
+                                           "engine_revision": qlm.ENGINE_REVISION, "routes": "model"}
     assert e.story_session(8).record() == {"model_id": e.id, "derivation": None,
-                                           "engine_revision": qlm.ENGINE_REVISION, "admission": "off",
-                                           "routes": "model"}
+                                           "engine_revision": qlm.ENGINE_REVISION, "routes": "model"}
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 # reached only after every assertion above held: the suite's verdict (scripts/qualify/run.py)

@@ -1,6 +1,6 @@
 //! The story's stores are indexes of its Token nodes (StoryState as an index, 17 Dec 2026):
 //! - a story whose completed sentence's word is edited on the graph reads, at every later position and bit for bit,
-//!   as a fresh story pushed with the edited text: the counts and the admitted memory follow the nodes;
+//!   as a fresh story pushed with the edited text: the counts follow the nodes;
 //! - every store stays an index of the nodes ([`StorySession::check_indexes`]) after every push and every edit;
 //! - random edit sequences, each undone by its inverse, leave the story as if never edited, bit for bit.
 
@@ -8,7 +8,7 @@ use qlm_block::bench_data::{self, lcg};
 use qlm_block::compose::edit_request::GraphEditRequest;
 use qlm_block::*;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Admission, Admit, Mode};
+use qlm_wgraph::Mode;
 use Mode::{Observed, Statistical};
 
 const LIMITS: StoryLimits = StoryLimits { max_tokens: 400 };
@@ -42,24 +42,9 @@ fn story(m: &Model) -> Vec<(Vec<u32>, Mode)> {
         .collect()
 }
 
-fn rules(r: &[(Mode, Admit)]) -> Option<Admission> {
-    Some(Admission::new(r.to_vec()).unwrap())
-}
-
-/// No policy, and two admission policies.
-fn policies() -> Vec<Option<StoryAdmission>> {
-    let prompt = || rules(&[(Observed, Admit::All)]);
-    let last = |n| rules(&[(Observed, Admit::All), (Statistical, Admit::Last(n))]);
-    vec![
-        None,
-        Some(StoryAdmission { memory: prompt() }),
-        Some(StoryAdmission { memory: last(1) }),
-    ]
-}
-
 /// A session of the empty composition (the story session on the graph), made by the one construction path, so a
 /// Token edit can reconstruct it.
-fn session<'a>(m: &'a Model, policy: &Option<StoryAdmission>) -> Session<'a> {
+fn session(m: &Model) -> Session<'_> {
     let config = qlm_block::compose::ComposeConfig {
         end: m.end() as u32,
         unk: None,
@@ -68,13 +53,8 @@ fn session<'a>(m: &'a Model, policy: &Option<StoryAdmission>) -> Session<'a> {
         top: vec![],
     };
     let c = Composition::new(config, Default::default(), m.v1()).unwrap();
-    let s = c
-        .session_with(m, Policy::Threshold, LIMITS.max_tokens, None)
-        .unwrap();
-    match policy {
-        Some(p) => s.with_admission(p.clone()).unwrap(),
-        None => s,
-    }
+    c.session_with(m, Policy::Threshold, LIMITS.max_tokens, None)
+        .unwrap()
 }
 
 /// Pushes `toks` with their origins, each read first (the reads a generation makes), checking the indexes after each.
@@ -96,13 +76,10 @@ fn bits(p: Vec<f64>) -> Vec<u64> {
     p.iter().map(|x| x.to_bits()).collect()
 }
 
-/// Everything a later read gives, bit for bit: the next distribution, and the
-/// story's and its memory's counts of tokens taken (the memory's counts discarded sentences' words, which a rebuild
-/// from the nodes keeps).
-fn reading(s: &mut Session) -> (Vec<u64>, usize, usize) {
+/// Everything a later read gives, bit for bit: the next distribution, and the story's count of tokens taken.
+fn reading(s: &mut Session) -> (Vec<u64>, usize) {
     let p = bits(s.next_log_probs().unwrap());
-    let b = s.base();
-    (p, b.state().tokens(), b.memory_state().tokens())
+    (p, s.base().state().tokens())
 }
 
 fn token_set(s: &mut Session, node: NodeId, token: u32) {
@@ -129,36 +106,34 @@ fn an_edited_story_reads_as_a_fresh_one_on_the_edited_text() {
     // the edit made with the open sentence part read (3 words in), then the story continued to its end
     let open_at = text.len() - 3;
     let mut edits = 0;
-    for policy in policies() {
-        for at in editable(&text, open_at, end) {
-            let word = (text[at].0 + 1) % WORDS as u32;
-            let mut edited = session(&m, &policy);
-            push(&mut edited, &text[..open_at]);
-            let node = edited.document().graph().token_nodes()[at];
-            // every other edit is made with the position's distribution cached: the edit must drop it
-            if at % 2 == 0 {
-                edited.next_log_probs().unwrap();
-            }
-            token_set(&mut edited, node, word);
-            let mut new_text = text.clone();
-            new_text[at].0 = word;
-            let mut fresh = session(&m, &policy);
-            push(&mut fresh, &new_text[..open_at]);
-            for i in open_at..=text.len() {
-                assert_eq!(
-                    reading(&mut edited),
-                    reading(&mut fresh),
-                    "{policy:?}: word {at} edited, position {i}"
-                );
-                if i < text.len() {
-                    push(&mut edited, &text[i..=i]);
-                    push(&mut fresh, &text[i..=i]);
-                }
-            }
-            edits += 1;
+    for at in editable(&text, open_at, end) {
+        let word = (text[at].0 + 1) % WORDS as u32;
+        let mut edited = session(&m);
+        push(&mut edited, &text[..open_at]);
+        let node = edited.document().graph().token_nodes()[at];
+        // every other edit is made with the position's distribution cached: the edit must drop it
+        if at % 2 == 0 {
+            edited.next_log_probs().unwrap();
         }
+        token_set(&mut edited, node, word);
+        let mut new_text = text.clone();
+        new_text[at].0 = word;
+        let mut fresh = session(&m);
+        push(&mut fresh, &new_text[..open_at]);
+        for i in open_at..=text.len() {
+            assert_eq!(
+                reading(&mut edited),
+                reading(&mut fresh),
+                "word {at} edited, position {i}"
+            );
+            if i < text.len() {
+                push(&mut edited, &text[i..=i]);
+                push(&mut fresh, &text[i..=i]);
+            }
+        }
+        edits += 1;
     }
-    assert!(edits > 30, "{edits} edits");
+    assert!(edits > 10, "{edits} edits");
 }
 
 /// Random edits of completed sentences' words, then each undone in reverse order: every store stays an index of
@@ -170,43 +145,34 @@ fn random_edits_and_their_inverses_leave_the_story_as_never_edited() {
     let text = flat(&story(&m));
     let mut seed = 17u64;
     let mut draw = |n: usize| ((lcg(&mut seed) + 1.0) * 0.5 * n as f64) as usize % n;
-    for policy in policies() {
-        for round in 0..8 {
-            let pushed = text.len() - 1 - draw(4);
-            let mut s = session(&m, &policy);
-            push(&mut s, &text[..pushed]);
-            let mut unedited = session(&m, &policy);
-            push(&mut unedited, &text[..pushed]);
-            let can = editable(&text, pushed, end);
-            let mut undo = Vec::new();
-            for _ in 0..1 + draw(5) {
-                let at = can[draw(can.len())];
-                let node = s.document().graph().token_nodes()[at];
-                let old = s.document().graph().token(node).unwrap() as u32;
-                let word = draw(WORDS) as u32;
-                token_set(&mut s, node, word);
-                // read between edits: the sums are brought up to the edited words, then restarted by the next
-                s.next_log_probs().unwrap();
-                undo.push((node, old));
-            }
-            for (node, old) in undo.into_iter().rev() {
-                token_set(&mut s, node, old);
-            }
-            assert_eq!(
-                reading(&mut s),
-                reading(&mut unedited),
-                "{policy:?} round {round}"
-            );
-            push(&mut s, &text[pushed..]);
-            push(&mut unedited, &text[pushed..]);
-            assert_eq!(
-                reading(&mut s),
-                reading(&mut unedited),
-                "{policy:?} round {round}, continued"
-            );
+    for round in 0..24 {
+        let pushed = text.len() - 1 - draw(4);
+        let mut s = session(&m);
+        push(&mut s, &text[..pushed]);
+        let mut unedited = session(&m);
+        push(&mut unedited, &text[..pushed]);
+        let can = editable(&text, pushed, end);
+        let mut undo = Vec::new();
+        for _ in 0..1 + draw(5) {
+            let at = can[draw(can.len())];
+            let node = s.document().graph().token_nodes()[at];
+            let old = s.document().graph().token(node).unwrap() as u32;
+            let word = draw(WORDS) as u32;
+            token_set(&mut s, node, word);
+            // read between edits: the sums are brought up to the edited words, then restarted by the next
+            s.next_log_probs().unwrap();
+            undo.push((node, old));
         }
+        for (node, old) in undo.into_iter().rev() {
+            token_set(&mut s, node, old);
+        }
+        assert_eq!(reading(&mut s), reading(&mut unedited), "round {round}");
+        push(&mut s, &text[pushed..]);
+        push(&mut unedited, &text[pushed..]);
+        assert_eq!(
+            reading(&mut s),
+            reading(&mut unedited),
+            "round {round}, continued"
+        );
     }
 }
-
-#[path = "story_index/provenance.rs"]
-mod provenance;

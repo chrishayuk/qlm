@@ -92,8 +92,6 @@ replacement to remove its predecessor. See the [implementation status and regist
   the open vocabulary (spelling), the computation reads (numeric and Boolean), the provenance-weighted evidence read
   and the gated copy read. A native exact mixture can also run a terminal acquired occurrence read. The numeric read uses graph mentions for marked segments. It still parses
   open segments and can fall back to text when it cannot store a closed segment.
-- **Admission.** A caller can say which earlier sentences each story reader sees, by their origin: given text or the
-  model's own output.
 - **Still transitional.**
   - The base story session (token history, first-pass states, role filters, story context and counts) uses
     caches checked against Token nodes in debug builds. The token array read path remains available for parity.
@@ -522,8 +520,7 @@ x = ss.readout_input()                             # the vector the readout mult
 i = ss.inspect()                                   # that position's reads: candidates, scores, routes, contributions
 for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same for a corpus, in bounded batches
     b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
-gen = blk.story_session(2000, admission={"memory": {"observed": "all"}})  # earlier sentences kept, by origin
-gen.push_unscored(tok, "observed"); gen.push(tok, "statistical")             # given text; sampled text
+ss.push_unscored(tok, "observed"); ss.push(tok, "statistical")              # origins, on the Token nodes
 
 m = qlm.Metrics()                            # sums only: merges exactly across workers
 m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)

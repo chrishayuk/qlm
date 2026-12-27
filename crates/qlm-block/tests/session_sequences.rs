@@ -12,7 +12,7 @@ use qlm_block::bench_data::{self, lcg};
 use qlm_block::compose::*;
 use qlm_block::spell::SpellParams;
 use qlm_block::*;
-use qlm_wgraph::{Admission, Admit, Mode, StateBudgets};
+use qlm_wgraph::{Mode, StateBudgets};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -44,16 +44,6 @@ fn model() -> Arc<Model> {
     Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21))
 }
 
-/// Observed sentences all admitted, sampled ones only the last.
-fn policy() -> StoryAdmission {
-    let a = Admission::new(vec![
-        (Mode::Observed, Admit::All),
-        (Mode::Statistical, Admit::Last(1)),
-    ])
-    .unwrap();
-    StoryAdmission { memory: Some(a) }
-}
-
 fn bits(x: &[f64]) -> Vec<u64> {
     x.iter().map(|x| x.to_bits()).collect()
 }
@@ -77,13 +67,9 @@ fn reached(all: &Reached, want: &[&'static str]) {
 
 type Story = StorySession<Arc<Model>>;
 
-fn story(m: &Arc<Model>, path: ReadPath, admit: bool) -> Story {
+fn story(m: &Arc<Model>, path: ReadPath) -> Story {
     let limits = StoryLimits { max_tokens: LIMIT };
-    let s = StorySession::on_path(m.clone(), Policy::Threshold, limits, path).unwrap();
-    match admit {
-        true => s.with_admission(policy()),
-        false => s,
-    }
+    StorySession::on_path(m.clone(), Policy::Threshold, limits, path).unwrap()
 }
 
 fn push_story(s: &mut Story, (tok, origin, scored): Id) -> Result<Option<f64>, String> {
@@ -99,7 +85,6 @@ fn push_story(s: &mut Story, (tok, origin, scored): Id) -> Result<Option<f64>, S
 
 fn same_story(s: &Story, clean: &Story, at: &str) {
     assert_eq!(s.state(), clean.state(), "{at}");
-    assert_eq!(s.memory_state(), clean.memory_state(), "{at}");
     assert_eq!(
         bits(&s.readout_input()),
         bits(&clean.readout_input()),
@@ -119,16 +104,13 @@ fn a_story_session_is_its_accepted_tokens() {
     let graph = ReadPath::Graph { max_tokens: LIMIT };
     let mut all = Reached::new();
     for seed in 0..24u64 {
-        let (path, admit) = (
-            if seed % 2 == 0 {
-                graph
-            } else {
-                ReadPath::Array
-            },
-            seed % 4 < 2,
-        );
+        let path = if seed % 2 == 0 {
+            graph
+        } else {
+            ReadPath::Array
+        };
         let mut r = Rng(1000 + seed);
-        let mut s = story(&m, path, admit);
+        let mut s = story(&m, path);
         let mut taken: Vec<Taken> = Vec::new();
         for step in 0..110 {
             let at = format!("seed {seed} step {step}");
@@ -155,7 +137,6 @@ fn a_story_session_is_its_accepted_tokens() {
                     let t = (tok, origin(&mut r), r.one_in(2));
                     let why = match t {
                         (t, _, _) if t > end => Some("outside the vocabulary"),
-                        (_, None, _) if admit => Some("no origin"),
                         _ if taken.len() == LIMIT => Some("full"),
                         _ => None,
                     };
@@ -169,7 +150,7 @@ fn a_story_session_is_its_accepted_tokens() {
                 }
             }
             if check {
-                let mut clean = story(&m, path, admit);
+                let mut clean = story(&m, path);
                 for &(tok, origin, _) in &taken {
                     push_story(&mut clean, (tok, origin, false)).unwrap();
                 }
@@ -178,7 +159,7 @@ fn a_story_session_is_its_accepted_tokens() {
                 assert_eq!(s.history(), values, "{at}");
             }
         }
-        let mut each = story(&m, path, admit);
+        let mut each = story(&m, path);
         for &(tok, origin, value) in &taken {
             let lp = each.next_log_probs()[tok as usize];
             assert!(value.is_none_or(|x| x.to_bits() == lp.to_bits()));
@@ -192,7 +173,6 @@ fn a_story_session_is_its_accepted_tokens() {
             "reset",
             "read",
             "outside the vocabulary",
-            "no origin",
             "full",
         ],
     );
@@ -228,12 +208,8 @@ fn composition(m: &Model) -> Composition {
     Composition::new(cfg, data, m.v1()).unwrap()
 }
 
-fn composed(m: &Arc<Model>, c: &Composition, admit: bool) -> Composed {
-    let s = c.session(m.clone(), Policy::Threshold, LIMIT).unwrap();
-    match admit {
-        true => s.with_admission(policy()).unwrap(),
-        false => s,
-    }
+fn composed(m: &Arc<Model>, c: &Composition) -> Composed {
+    c.session(m.clone(), Policy::Threshold, LIMIT).unwrap()
 }
 
 fn push_composed(s: &mut Composed, (tok, origin, scored): Id) -> Result<Option<f64>, String> {
@@ -272,9 +248,8 @@ fn a_composed_session_is_its_accepted_ids() {
     let is_char = |t: u32| v.char_symbol(t).is_some();
     let mut all = Reached::new();
     for seed in 0..24u64 {
-        let admit = seed % 2 == 0;
         let mut r = Rng(2000 + seed);
-        let mut s = composed(&m, &c, admit);
+        let mut s = composed(&m, &c);
         let mut taken: Vec<Taken> = Vec::new();
         // the rules, kept apart from the session: the spelled word's length so far, if in one
         let mut word: Option<usize> = None;
@@ -312,7 +287,6 @@ fn a_composed_session_is_its_accepted_ids() {
                         Some(_) => tok == eow,
                     };
                     let why = match word {
-                        _ if t.1.is_none() && admit => Some("no origin"),
                         _ if taken.len() == LIMIT => Some("full"),
                         _ if tok as usize >= v.len() => Some("outside the vocabulary"),
                         None if tok >= base && tok != spell => Some("only inside a word"),
@@ -351,14 +325,14 @@ fn a_composed_session_is_its_accepted_ids() {
                 if region.is_some() {
                     count("compared with a region open");
                 }
-                let mut clean = composed(&m, &c, admit);
+                let mut clean = composed(&m, &c);
                 for &(tok, origin, _) in &taken {
                     push_composed(&mut clean, (tok, origin, false)).unwrap();
                 }
                 same_composed(&mut s, &mut clean, &at);
             }
         }
-        let mut each = composed(&m, &c, admit);
+        let mut each = composed(&m, &c);
         for &(tok, origin, value) in &taken {
             let lp = each.next_log_probs().unwrap()[tok as usize];
             assert!(value.is_none_or(|x| x.to_bits() == lp.to_bits()));
@@ -370,7 +344,6 @@ fn a_composed_session_is_its_accepted_ids() {
         &[
             "accepted",
             "read",
-            "no origin",
             "full",
             "outside the vocabulary",
             "only inside a word",

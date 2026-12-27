@@ -3,48 +3,12 @@
 use numpy::{IntoPyArray, PyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict};
+use pyo3::types::PyDict;
 use qlm_block as b;
 use std::sync::Arc;
 
 fn story_err(e: b::story::StoryError) -> PyErr {
     PyValueError::new_err(e.to_string())
-}
-
-/// A story's admission policy from Python: `{"memory": RULES}`, a missing or
-/// None reader admitting everything; RULES maps provenance modes to "all" or a count (the most
-/// recent sentences of that mode), and a mode not named is not admitted.
-pub(crate) fn admission(o: Option<&Bound<'_, PyDict>>) -> PyResult<Option<b::StoryAdmission>> {
-    use qlm_wgraph::{Admission, Admit};
-    let Some(o) = o else { return Ok(None) };
-    let mut out = b::StoryAdmission::default();
-    for (reader, rules) in o.iter() {
-        let reader: String = reader.extract()?;
-        let slot = match reader.as_str() {
-            "memory" => &mut out.memory,
-            r => {
-                return Err(PyValueError::new_err(format!(
-                    "unknown reader {r:?} (memory)"
-                )))
-            }
-        };
-        if rules.is_none() {
-            continue;
-        }
-        let mut list = Vec::new();
-        for (mode, admit) in rules.cast::<PyDict>()?.iter() {
-            let mode = crate::graph_state::mode(&mode.extract::<String>()?)?;
-            let admit = match (admit.extract::<usize>(), admit.extract::<String>()) {
-                // a Python bool is also an int: True would read as "the last one"
-                (Ok(n), _) if !admit.is_instance_of::<PyBool>() => Admit::Last(n),
-                (_, Ok(s)) if s == "all" => Admit::All,
-                _ => return Err(PyValueError::new_err("a rule is \"all\" or a count")),
-            };
-            list.push((mode, admit));
-        }
-        *slot = Some(Admission::new(list).map_err(PyValueError::new_err)?);
-    }
-    Ok(Some(out))
 }
 
 pub(crate) fn limits(max_tokens: usize) -> b::StoryLimits {
@@ -65,30 +29,24 @@ impl PyStorySession {
         policy: b::Policy,
         max_tokens: usize,
         path: b::ReadPath,
-        admission: Option<b::StoryAdmission>,
     ) -> PyResult<Self> {
         let inner = b::StorySession::on_path(m, policy, limits(max_tokens), path)
             .map_err(PyValueError::new_err)?;
-        Ok(PyStorySession {
-            inner: match admission {
-                None => inner,
-                Some(a) => inner.with_admission(a),
-            },
-        })
+        Ok(PyStorySession { inner })
     }
 }
 
 #[pymethods]
 impl PyStorySession {
     /// What produced this session's results, for a run's record: {"model_id", "derivation" (None: the
-    /// checkpoint as it is), "engine_revision", "admission" (the policy, or "off")}.
+    /// checkpoint as it is), "engine_revision", "routes"}.
     fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         crate::to_py_json(py, &self.inner.record())
     }
 
     /// Append a token (END closes the sentence); returns its log-probability (nats). `origin`:
     /// what produced it, a provenance mode ("observed" for given text, "statistical" for sampled
-    /// text, ...), recorded on its Token node; required under an admission policy.
+    /// text, ...), recorded on its Token node.
     #[pyo3(signature = (tok, origin=None))]
     fn push(&mut self, tok: usize, origin: Option<&str>) -> PyResult<f64> {
         match origin.map(crate::graph_state::mode).transpose()? {
@@ -179,7 +137,7 @@ impl PyStorySession {
     }
 
     /// The whole story's counts: (word, count over completed sentences, last sentence), in
-    /// first-occurrence order. Under an admission policy its `memory` reader may see fewer.
+    /// first-occurrence order.
     fn story_counts(&self) -> Vec<(usize, u32, usize)> {
         let st = self.inner.state();
         st.story_words()

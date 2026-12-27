@@ -13,7 +13,7 @@ use crate::compose::{ComposedSession, Document, SpellStep};
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::route::Policy;
-use crate::story::{StoryAdmission, StoryLimits, StorySession};
+use crate::story::{StoryLimits, StorySession};
 use crate::token_graph;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, StateBudgets};
@@ -37,9 +37,6 @@ pub struct Recipe<M: Deref<Target = Model> + Clone> {
     /// The numeric read, with its policy's initial state.
     pub(crate) numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
     pub(crate) sources: Sources,
-    /// The story's admission policy (stateless configuration), when the session was given one after construction
-    /// ([`ComposedSession::with_admission`]): part of how every reconstruction is made.
-    pub(crate) admission: std::cell::RefCell<Option<StoryAdmission>>,
 }
 
 impl<M: Deref<Target = Model> + Clone> Recipe<M> {
@@ -83,11 +80,6 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         )?;
         let s = match numeric {
             Some((step, p)) => s.with_numeric(step, p)?,
-            None => s,
-        };
-        let admission = self.admission.borrow().clone();
-        let s = match admission {
-            Some(a) => s.with_admission(a).map_err(|e| e.to_string())?,
             None => s,
         };
         Ok(s.with_complete(self.complete.clone())?

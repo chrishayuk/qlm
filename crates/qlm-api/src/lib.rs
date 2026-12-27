@@ -21,7 +21,7 @@ pub type Session = qlm_block::compose::ComposedSession<std::sync::Arc<qlm_block:
 use qlm_block::compose::{Composition, Stop, ValueTrace};
 use qlm_block::sample::Sampler;
 use qlm_block::spell::TextLayer;
-use qlm_block::{Model, Operand, Policy, Sections, StoryAdmission};
+use qlm_block::{Model, Operand, Policy, Sections};
 use qlm_format::Checkpoint;
 use qlm_wgraph::Mode;
 use serde_json::{json, Map, Value};
@@ -39,7 +39,7 @@ pub struct Loaded {
 }
 
 pub const MAX_EDITS: usize = 64;
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 8] = [
     "edits",
     "distribution",
     "prompt",
@@ -47,7 +47,6 @@ const KEYS: [&str; 9] = [
     "ends",
     "close",
     "sample",
-    "admission",
     "derivations",
 ];
 
@@ -143,10 +142,6 @@ impl Loaded {
         let sample = field(r, "sample", sampler)?;
         let settings = json!({"max_tokens":n,"close":close,"ends":ends,"derivations":derivations,
             "sample":sample.as_ref().map(|(s,_)|json!({"temperature":s.temperature,"top":s.top}))});
-        let admission = (r.get("admission").filter(|a| !a.is_null()))
-            .map(StoryAdmission::from_json)
-            .transpose()
-            .map_err(Refusal::Invalid)?;
 
         // the session's step allowance is the one its graph reads need (compose::steps::needed): a document longer
         // than its token budget is refused before anything is written
@@ -171,9 +166,6 @@ impl Loaded {
             Policy::Threshold,
             runtime.max_tokens,
         )?;
-        if let Some(a) = admission {
-            s = s.with_admission(a).map_err(|e| e.to_string())?;
-        }
         let t1 = Instant::now();
         let end = runtime.text.end();
         let prompt_ids = if close {

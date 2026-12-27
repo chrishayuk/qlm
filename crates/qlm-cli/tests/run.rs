@@ -87,12 +87,11 @@ fn it_says_what_answers_and_answers_each_request_alone() {
         json!({"prompt": "wb wc", "max_tokens": 9, "ends": 0,
                "sample": {"temperature": 0.7, "top": 5, "uniforms": [u, u, u]}})
     };
-    let admitted = json!({"prompt": "wb wc .", "close": true, "max_tokens": 2, "ends": 0,
-        "admission": {"memory": {"observed": "all", "statistical": 1}}});
+    let closed = json!({"prompt": "wb wc .", "close": true, "max_tokens": 2, "ends": 0});
     let (out, code) = run(
         &t,
         &ckpt,
-        &[greedy.clone(), sampled(0.1), sampled(0.9), admitted, greedy],
+        &[greedy.clone(), sampled(0.1), sampled(0.9), closed, greedy],
     );
     assert_eq!((out.len(), code), (6, Some(0)), "{out:?}");
     let head = &out[0];
@@ -104,16 +103,14 @@ fn it_says_what_answers_and_answers_each_request_alone() {
         (&record["model_id"], &record["composition"]),
         (&json!(id), &json!(id))
     );
-    assert_eq!(
-        (&record["read_policy"], &record["admission"]),
-        (&json!("none"), &json!("off"))
-    );
+    assert_eq!(record["read_policy"], json!("none"));
+    assert!(record.get("admission").is_none());
     assert_eq!(out[1]["ids"].as_array().unwrap().len(), 5);
     assert_eq!(out[1], out[5], "a request does not see the ones before it");
     // one draw for each number given
     assert_eq!(out[2]["ids"].as_array().unwrap().len(), 3);
     assert_ne!(out[2]["ids"], out[3]["ids"]);
-    assert_eq!(out[4]["record"]["admission"]["memory"]["statistical"], 1);
+    assert!(out[4]["error"].is_null(), "{}", out[4]);
 }
 
 #[test]
@@ -172,8 +169,8 @@ fn a_bad_request_is_answered_with_its_error_and_the_next_one_runs() {
             "uniform",
         ),
         (
-            json!({"prompt": "wb", "max_tokens": 1, "admission": {"x": null}}),
-            "reader",
+            json!({"prompt": "wb", "max_tokens": 1, "admission": {"memory": null}}),
+            "unknown field",
         ),
         (json!([1]), "object"),
     ];

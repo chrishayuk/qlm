@@ -208,7 +208,7 @@ append can extend that projection. After sharing a writable handle the
 caller receives a fresh projection if the old slice differs from the
 graph. The projection never supplies prediction or fitting. The
 stored role filters and first-pass states live on nodes. At END the
-story records the origin and admission on the closing sentence, then
+story records the sentence's origin on its Sentence node, then
 starts a sentence in the same graph. This preserves the previous nodes,
 clears sentence-local history and invalidates the previous prediction.
 
@@ -329,9 +329,7 @@ same fold starts empty. Each read checks O(document length) inputs.
 The Rust TokenGraph::sync_tokens shortcut has been removed. Use the
 graph's token_sequence and check every consumed input before reuse.
 
-In story_index compare warm predictions with fresh sessions, restore
-the input, and repeat the provenance intervention with no origin
-filter. The intervention changes only the token's origin. Sentence
-provenance and admission remain separate dependencies. This fixes
-decay reuse. Keep B5.5 open for history and admission under membership
-edits, and use logged edits for durable reconstruction.
+In story_index compare warm predictions with fresh sessions after Token
+edits and their inverses. Sentence provenance remains a dependency of
+reconstruction: adoption compares it. Keep B5.5 open for history under
+membership edits, and use logged edits for durable reconstruction.
