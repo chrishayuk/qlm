@@ -22,6 +22,8 @@ mod reference {
         /// Per form, in order of first use.
         pub uses: Vec<(NodeId, Use)>,
         pub runs: Vec<(usize, bool)>,
+        /// Per form: the Token whose stretch its run is, and whether another use had a stretch as long.
+        pub witnesses: Vec<(Option<NodeId>, bool)>,
     }
 
     pub fn seen(g: &Graph, limit: usize) -> Seen {
@@ -60,12 +62,24 @@ mod reference {
             (best.0, best.0 > 0 && best.2)
         };
         let runs = uses.iter().map(|(_, u)| run(u)).collect();
+        // which Token: the latest use among those with the longest stretch, found by its own scan
+        let witness = |u: &Use| {
+            let length = |&j: &usize| row.at(j).unwrap().1.length;
+            let most = u.at.iter().map(length).max().unwrap();
+            let longest: Vec<usize> = (u.at.iter().copied())
+                .filter(|j| length(j) == most)
+                .collect();
+            let chosen = row.at(*longest.last().unwrap()).unwrap().0;
+            ((most > 0).then_some(chosen), most > 0 && longest.len() > 1)
+        };
+        let witnesses = uses.iter().map(|(_, u)| witness(u)).collect();
         Seen {
             length,
             sentence,
             begins,
             uses,
             runs,
+            witnesses,
         }
     }
 
@@ -159,7 +173,7 @@ fn documents(n: usize) -> Vec<Vec<u32>> {
 #[test]
 fn every_named_type_is_its_declaration_bit_for_bit() {
     let r = every();
-    let (mut positions, mut candidates, mut matched) = (0, 0, 0);
+    let (mut positions, mut candidates, mut matched, mut tied) = (0, 0, 0, 0);
     for ids in documents(400) {
         let d = document(&ids);
         let g = d.graph();
@@ -180,6 +194,10 @@ fn every_named_type_is_its_declaration_bit_for_bit() {
                 c.word
             );
             assert_eq!(c.witnesses.len(), seen.uses[i].1.at.len());
+            // which Token the run is read at, not only how long it is: a tie goes to the later use
+            let (witness, tie) = seen.witnesses[i];
+            assert_eq!(c.run.witness, witness, "{ids:?} word {}", c.word);
+            tied += usize::from(tie);
             candidates += 1;
             matched += usize::from(c.run.length > 0);
         }
@@ -193,7 +211,28 @@ fn every_named_type_is_its_declaration_bit_for_bit() {
         }
     }
     // the population exercises what it claims to
-    assert!(positions == 400 && candidates > 800 && matched > 100);
+    assert!(positions == 400 && candidates > 800 && matched > 100 && tied > 10);
+}
+
+/// The generated documents are too short for a word to be used ten times, so the open upper end of the last
+/// count bin is checked here: a bin closed at nine would pass above.
+#[test]
+fn a_word_used_many_times_is_in_the_open_bin() {
+    let r = gated(
+        &[(Input::NativeOdds, 1.0)],
+        &[(Path::Uses3To4, 1.0), (Path::Uses5Up, 1.0)],
+    );
+    for (uses, want) in [
+        (4, [1.0, 0.0]),
+        (5, [0.0, 1.0]),
+        (9, [0.0, 1.0]),
+        (10, [0.0, 1.0]),
+        (16, [0.0, 1.0]),
+    ] {
+        let d = document(&vec![1; uses]);
+        let found = r.read(&d.graph(), &base()).unwrap();
+        assert_eq!(found.candidates[0].values, want, "{uses} uses");
+    }
 }
 
 /// No name is left without a declaration except the two controls, and each control names the path it reads.
