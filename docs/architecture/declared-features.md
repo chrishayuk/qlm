@@ -200,7 +200,10 @@ Differences from the proposal above, each a restriction of this step and not a d
   candidate for each declared feature. One measurement, not a
   controlled one: replaying the pinned `reuse` refit (400 stories, 51,947 positions) took 195 s of CPU through the
   declarations and 181 s with the old arithmetic, minutes apart on a heavily loaded machine, with the same peak
-  memory (4.9 GB). The named declarations are rebuilt at every position; building them once per policy is owed.
+  memory (4.9 GB). A 30 s sample of that refit's process puts the evaluator (`Frame::read`, `Frame::value`, the
+  group lookups and `Reuse::prepare`) at about 2% to 3% of the samples that were on a processor; the dot product,
+  `exp`, the fit's credit step, hashing and writes take most of the rest. So the difference above is mostly the
+  machine's load, and building the named declarations once per policy (tried, with no measured gain) is not owed.
 
 ## Place in the architecture
 
