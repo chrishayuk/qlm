@@ -149,7 +149,7 @@ fn a_declared_feature_of_another_read_follows_the_clauses_this_read_wrote() {
         spelled,
         json!({"name": HELD, "feature": {"of": {"count": {"path": {"from": "subject", "steps": [
             {"relation": FORM, "way": "in", "times": "once"},
-            {"relation": MEMBER, "way": "in", "times": "once"}], "keep": null}}}, "shape": "identity"}})
+            {"relation": MEMBER, "way": "in", "times": "once"}], "keep": []}}}, "shape": "identity"}})
     );
     let back: Named = serde_json::from_value(spelled).unwrap();
     assert_eq!(back, r.declared.unwrap().paths[0].evidence);

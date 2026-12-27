@@ -169,8 +169,11 @@ pub enum Undeclarable {
     Match(String),
     /// A relation name is empty.
     Relation,
-    /// A path follows nothing, or its test's other path does, or that path has a test of its own.
+    /// A path follows nothing, or a test's other path does, or that path has a test of its own, or a test with
+    /// no other path has no steps.
     Path,
+    /// A path has the same test twice.
+    Test,
     /// A path starts where its place in the declaration has no node: at a picked occurrence outside a measure,
     /// or anywhere else inside one.
     Origin,

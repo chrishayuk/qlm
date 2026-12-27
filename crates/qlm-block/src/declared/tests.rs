@@ -95,9 +95,9 @@ fn a_sum_is_one_level_over_the_graph_alone() {
     assert_eq!(
         spelled,
         serde_json::json!({"of": {"sum": {
-            "over": {"from": "subject", "steps": [{"relation": "r", "way": "out", "times": "once"}], "keep": null},
+            "over": {"from": "subject", "steps": [{"relation": "r", "way": "out", "times": "once"}], "keep": []},
             "of": {"of": {"count": {"path": {"from": "subject", "steps": [
-                {"relation": "s", "way": "out", "times": "once"}], "keep": null}}}, "shape": "reciprocal"}}},
+                {"relation": "s", "way": "out", "times": "once"}], "keep": []}}}, "shape": "reciprocal"}}},
             "shape": "identity"})
     );
     assert_eq!(serde_json::from_value::<Feature>(spelled).unwrap(), plain);
