@@ -1,6 +1,6 @@
 //! The one evaluator of declared features: the document's occurrences as the named relations give them, read once
 //! for a position, and every feature evaluated against that reading.
-use super::{EngineInput, Feature, Measure, Outcome, Pick, Quantity, Reach};
+use super::{EngineInput, Feature, Measure, Member, Outcome, Pick, Quantity, Reach};
 use crate::occurrence::ReadError;
 use qlm_wgraph::occurrence::Runs;
 use qlm_wgraph::{basics::NodeId, Graph};
@@ -63,7 +63,7 @@ pub struct Frame<'g> {
     /// The Tokens the first relation links to nothing.
     unresolved: Vec<NodeId>,
     relations: Vec<(String, Grouping)>,
-    members: Vec<(String, Membership)>,
+    members: Vec<(Member, Membership)>,
     runs: Option<Runs<'g>>,
 }
 
@@ -87,7 +87,7 @@ impl<'g> Frame<'g> {
     pub fn read(
         g: &'g Graph,
         relations: &[&str],
-        members: &[&str],
+        members: &[&Member],
         width: usize,
         limit: usize,
         depth: Option<usize>,
@@ -113,7 +113,7 @@ impl<'g> Frame<'g> {
         }
         boundaries.push(seen);
         let tokens: Vec<NodeId> = sources.iter().map(|o| o.token).collect();
-        let belong = |name: &&str| Ok((name.to_string(), Membership::read(g, name, &tokens)?));
+        let belong = |m: &&Member| Ok(((*m).clone(), Membership::read(g, m, &tokens)?));
         let members = members
             .iter()
             .map(belong)
@@ -176,8 +176,8 @@ impl<'g> Frame<'g> {
         found.map(|(_, g)| g).ok_or(UNREAD.into())
     }
 
-    fn membership(&self, member: &str) -> Result<&Membership, ReadError> {
-        let found = self.members.iter().find(|(name, _)| name == member);
+    fn membership(&self, member: &Member) -> Result<&Membership, ReadError> {
+        let found = self.members.iter().find(|(read, _)| read == member);
         found.map(|(_, m)| m).ok_or(UNREAD.into())
     }
 
@@ -185,7 +185,7 @@ impl<'g> Frame<'g> {
     fn together(
         &self,
         relation: &str,
-        member: &str,
+        member: &Member,
         subject: &Subject,
     ) -> Result<Vec<usize>, ReadError> {
         let group = self.membership(member)?;
@@ -342,11 +342,11 @@ impl<'g> Frame<'g> {
 }
 
 impl Membership {
-    /// An unregistered name is a relation nothing has written, and a Token with two targets has no one group: both
-    /// are refused. A Token with no target belongs to no group, which is absence and not an error; and with no
-    /// Tokens there is nothing a name could link, written or not.
-    fn read(g: &Graph, member: &str, tokens: &[NodeId]) -> Result<Self, ReadError> {
-        let Some(relation) = g.types.get(member) else {
+    /// An unregistered name is a relation nothing has written, and a Token that belongs to two nodes has no one
+    /// group: both are refused. A Token that belongs to nothing is in no group, which is absence and not an
+    /// error; and with no Tokens there is nothing a name could link, written or not.
+    fn read(g: &Graph, member: &Member, tokens: &[NodeId]) -> Result<Self, ReadError> {
+        let Some(relation) = g.types.get(member.relation()) else {
             let empty = Membership {
                 of: vec![],
                 open: vec![],
@@ -355,10 +355,19 @@ impl Membership {
             return tokens.is_empty().then_some(empty).ok_or(UNWRITTEN.into());
         };
         let target = |&token: &NodeId| {
-            let mut edges = g.relation_edges(token, relation);
-            match (edges.next(), edges.next()) {
-                (first, None) => Ok(first.map(|e| e.dst)),
-                _ => Err(ReadError::from(SEVERAL)),
+            let (first, second) = match member {
+                Member::Of(_) => {
+                    let mut edges = g.relation_edges(token, relation).map(|e| e.dst);
+                    (edges.next(), edges.next())
+                }
+                Member::Held(_) => {
+                    let mut holders = g.incoming_sources(token, relation);
+                    (holders.next(), holders.next())
+                }
+            };
+            match second {
+                None => Ok(first),
+                Some(_) => Err(ReadError::from(SEVERAL)),
             }
         };
         let of = tokens.iter().map(target).collect::<Result<Vec<_>, _>>()?;

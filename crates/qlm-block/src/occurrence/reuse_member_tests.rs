@@ -2,7 +2,7 @@
 //! the declaration gives. Every declaration and weight here is supplied by hand; nothing is fitted or acquired.
 use super::tests::{base, bits, document, gated, WIDTH};
 use super::*;
-use crate::declared::{Declarations, Measure, Pick, Quantity, Reach, Shape, Undeclarable};
+use crate::declared::{Declarations, Measure, Member, Pick, Quantity, Reach, Shape, Undeclarable};
 use crate::lexical::FORM;
 
 /// A membership relation the engine has no name for, and one no feature names.
@@ -34,7 +34,7 @@ fn latest(reach: Reach, measure: Measure) -> Quantity {
 
 /// The four features, in the order their values are checked.
 fn features() -> Vec<(&'static str, Quantity)> {
-    let part = || PART.to_string();
+    let part = || Member::from(PART);
     let after = Measure::GroupsAfter { member: part() };
     vec![
         ("together", Quantity::Count(together())),
@@ -173,7 +173,7 @@ fn a_membership_that_cannot_be_read_is_refused() {
 
 #[test]
 fn a_membership_declaration_is_checked_and_has_one_spelling() {
-    let part = || PART.to_string();
+    let part = || Member::from(PART);
     let feature = |of| Feature::new(of, Shape::Identity);
     // a count of groups starts from a candidate
     for reach in [Reach::Segment, Reach::Group { member: part() }] {

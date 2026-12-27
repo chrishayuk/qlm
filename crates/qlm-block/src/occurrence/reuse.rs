@@ -21,7 +21,7 @@ use super::witness::sequence;
 use super::{ReadError, NAME};
 use crate::cycle::selection::{Branches, Partition};
 use crate::cycle::{Operator, Output, Physical};
-use crate::declared::{Declarations, Feature, Frame, Longest, Named, Outcome, Subject};
+use crate::declared::{Declarations, Feature, Frame, Longest, Member, Named, Outcome, Subject};
 use crate::lexical::Rows;
 use qlm_program::capability::Id;
 use qlm_wgraph::{basics::NodeId, Graph};
@@ -322,7 +322,7 @@ impl Reuse {
     }
 
     /// The membership relations its declarations follow.
-    fn members(&self) -> Vec<&str> {
+    fn members(&self) -> Vec<&Member> {
         let mut all = vec![];
         let declared = self.features().iter().chain(self.gate_features());
         for member in declared.flat_map(|w| w.evidence.feature.members()) {

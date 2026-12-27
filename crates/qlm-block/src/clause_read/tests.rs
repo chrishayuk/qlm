@@ -928,6 +928,8 @@ fn membership_follows_each_token_before_equal_forms_are_pooled() {
     }
 }
 
+#[path = "tests/consumed.rs"]
+mod consumed;
 #[path = "tests/support.rs"]
 mod support;
 

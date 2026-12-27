@@ -6,8 +6,9 @@
 //! The vocabulary is closed and names no linguistic unit and no task. Relations are named in the declaration and
 //! read from the working graph. Two kinds of relation from a Token are read. A `relation` gives what an occurrence
 //! is an occurrence of: its target is a Form node ([`qlm_wgraph::Graph::token_form`]), and candidates are such
-//! nodes. A `member` relation gives what an occurrence belongs to: its target is any node, at most one for a
-//! Token, and Tokens with the same target are one group (a declaration that names the graph's sentence membership
+//! nodes. A `member` relation gives what an occurrence belongs to: any node, at most one for a Token, reached
+//! by the Token's own edge or by an edge to the Token from what holds it ([`Member`]: another read may have
+//! written either). Tokens that belong to the same node are one group (a declaration that names the graph's sentence membership
 //! reads sentences; nothing here knows that). Two limits, each a stated restriction and not a default: a reached
 //! occurrence is a Token, and the only match relation is the prepared one ([`qlm_wgraph::occurrence::MATCH`]).
 //!
@@ -32,6 +33,50 @@ pub enum EngineInput {
     NativeOdds,
 }
 
+/// A membership relation and the way its edge runs. Direction is part of the relationship: the same name read
+/// the other way is another fact.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Member {
+    /// The Token's edge to what it belongs to, spelled as the relation's name alone.
+    Of(String),
+    /// The edge to the Token from what holds it.
+    Held(Holder),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Holder {
+    pub held_by: String,
+}
+
+impl Member {
+    pub fn held_by(relation: &str) -> Self {
+        Member::Held(Holder {
+            held_by: relation.into(),
+        })
+    }
+
+    pub fn relation(&self) -> &str {
+        match self {
+            Member::Of(relation) => relation,
+            Member::Held(holder) => &holder.held_by,
+        }
+    }
+}
+
+impl From<&str> for Member {
+    fn from(relation: &str) -> Self {
+        Member::Of(relation.into())
+    }
+}
+
+impl From<String> for Member {
+    fn from(relation: String) -> Self {
+        Member::Of(relation)
+    }
+}
+
 /// Which occurrences a feature reaches.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -44,10 +89,10 @@ pub enum Reach {
     Segment,
     /// From a candidate: the Tokens that `relation` links to it and that `member` links to the node it links the
     /// latest Token to.
-    Together { relation: String, member: String },
+    Together { relation: String, member: Member },
     /// From the pending position: the Tokens that `member` links to the node it links the latest Token to, that
     /// Token included.
-    Group { member: String },
+    Group { member: Member },
 }
 
 /// Which one of the reached occurrences is measured. The chosen occurrence is part of the result.
@@ -78,7 +123,7 @@ pub enum Measure {
     },
     /// How many different nodes, other than its own, `member` links the Tokens after it to.
     GroupsAfter {
-        member: String,
+        member: Member,
     },
 }
 
@@ -103,7 +148,7 @@ pub enum Quantity {
     /// From a candidate: how many different nodes `member` links the reached Tokens to.
     Groups {
         reach: Reach,
-        member: String,
+        member: Member,
     },
     /// The product of two features, neither a product.
     Product(Box<Feature>, Box<Feature>),
@@ -203,7 +248,7 @@ impl Reach {
         }
     }
 
-    fn member(&self) -> Option<&str> {
+    fn member(&self) -> Option<&Member> {
         match self {
             Reach::Together { member, .. } | Reach::Group { member } => Some(member),
             Reach::Uses { .. } | Reach::Linked { .. } | Reach::Segment => None,
@@ -279,14 +324,14 @@ impl Feature {
     }
 
     /// The membership relations from Tokens it reads.
-    pub fn members(&self) -> impl Iterator<Item = &str> {
+    pub fn members(&self) -> impl Iterator<Item = &Member> {
         self.parts().flat_map(|f| {
             let (reach, named) = match &f.of {
                 Quantity::Count(reach) => (Some(reach), None),
-                Quantity::Groups { reach, member } => (Some(reach), Some(member.as_str())),
+                Quantity::Groups { reach, member } => (Some(reach), Some(member)),
                 Quantity::Measure { reach, measure, .. } => {
                     let after = match measure {
-                        Measure::GroupsAfter { member } => Some(member.as_str()),
+                        Measure::GroupsAfter { member } => Some(member),
                         _ => None,
                     };
                     (Some(reach), after)
@@ -333,7 +378,8 @@ impl Feature {
                 return Err(Undeclarable::Bin);
             }
         }
-        if self.relations().chain(self.members()).any(str::is_empty) {
+        let members = self.members().map(Member::relation);
+        if self.relations().chain(members).any(str::is_empty) {
             return Err(Undeclarable::Relation);
         }
         if matches!(&self.of, Quantity::Groups { reach, .. } if !reach.of_candidate()) {

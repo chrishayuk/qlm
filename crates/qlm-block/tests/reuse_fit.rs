@@ -304,7 +304,7 @@ fn a_declared_path_follows_the_documents_sentence_membership() {
     use qlm_block::declared::{Feature, Quantity, Reach, Shape};
     let together = Reach::Together {
         relation: lexical::FORM.to_string(),
-        member: qlm_wgraph::sequence::IN_SENTENCE.to_string(),
+        member: qlm_wgraph::sequence::IN_SENTENCE.into(),
     };
     declared_fit(
         "uses_with_latest",
