@@ -7,6 +7,10 @@ The checkpoint path itself is covered too: `write_sections` with a readout_rows 
 refused and writes nothing; built C-ordered, the stored table equals the source exactly. The base is the published
 checkpoint `bc` (downloaded and verified into $QLM_HOME, as test_composed_load.py).
 
+A native (format 3) model's arrays take the other safe course: they are stored through numpy, which knows the
+order, so a Fortran-ordered or transposed table is accepted and gives the same checkpoint, value for value, as its
+C-ordered copy. That needs no published checkpoint.
+
     QLM_HOME=$(mktemp -d) python -m pytest python/tests/test_array_layout.py
 """
 import os
@@ -18,6 +22,8 @@ import numpy as np
 import pytest
 
 import qlm
+
+from test_native_write import CREATED, native
 
 
 def test_a_fortran_ordered_matrix_is_refused_and_its_c_ordered_copy_accepted():
@@ -63,6 +69,42 @@ def test_write_sections_refuses_a_fortran_ordered_table_and_stores_a_c_ordered_o
         assert np.array_equal(np.load(os.path.join(good, "arrays", "readout_rows_term_0.npy")), w)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+TABLES = ("ein", "eq1", "m", "w")
+
+
+def test_a_native_write_stores_a_table_of_any_order_exactly():
+    orders = {
+        "C": np.ascontiguousarray,
+        "Fortran": np.asfortranarray,
+        "transposed view": lambda a: np.ascontiguousarray(a.T).T,
+    }
+    source = native()["arrays"]
+    tmp = tempfile.mkdtemp()
+    try:
+        ids, first = {}, {}
+        for name, order in orders.items():
+            model = native()
+            for k in TABLES:
+                model["arrays"][k] = order(model["arrays"][k])
+            if name != "C":
+                assert not any(model["arrays"][k].flags["C_CONTIGUOUS"] for k in TABLES)
+            out = os.path.join(tmp, name.replace(" ", "-"))
+            ids[name] = qlm.block.write_sections(None, out, CREATED, provenance={}, native=model)
+            for k in TABLES:
+                stored = np.load(os.path.join(out, "arrays", k + ".npy"))
+                assert np.array_equal(stored, source[k]), f"{name}: {k} is stored value for value"
+            first[name] = np.asarray(qlm.load(out).engine.story_session(4).next_log_probs())
+        assert len(set(ids.values())) == 1, "one model, one checkpoint id, whatever the order it was handed in"
+        assert all(np.array_equal(first["C"], row) for row in first.values()), "and one prediction"
+        # the check can fail: a table whose values differ is another checkpoint
+        other = native()
+        other["arrays"]["ein"] = np.ascontiguousarray(other["arrays"]["ein"].T.reshape(other["arrays"]["ein"].shape))
+        changed = qlm.block.write_sections(None, os.path.join(tmp, "other"), CREATED, provenance={}, native=other)
+        assert changed != ids["C"]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
 
 if __name__ == "__main__":
     # run as a script (the qualification suite): pytest's own summary ("1 passed") is the verdict
