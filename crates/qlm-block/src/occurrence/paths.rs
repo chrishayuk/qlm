@@ -1,8 +1,11 @@
 //! The reuse read's named path types. Each name is a supplied declaration ([`Path::declaration`]): the engine has
 //! no code for any one of them. The names stay because format 3 checkpoints spell their policy with them.
-use crate::declared::{EngineInput, Feature, Measure, Pick, Quantity, Reach, Shape};
+use crate::declared::{
+    EngineInput, Feature, Measure, Origin, Path as Walk, Pick, Quantity, Reach, Shape, Step,
+};
 use crate::lexical::FORM;
 use qlm_wgraph::occurrence::MATCH;
+use qlm_wgraph::sequence::{IN_SENTENCE, NEXT_SENTENCE};
 use serde::{Deserialize, Serialize};
 
 /// What a candidate's uses in the document say about it.
@@ -38,6 +41,19 @@ pub enum Path {
     /// goes to a neighbouring form), not a random one; with one form it is the form's own run.
     CopyRunShifted,
     RunCrossesEndShifted,
+}
+
+/// The Tokens of the open sentence: those the pending position's sentence holds.
+pub(super) fn open_sentence() -> Reach {
+    Reach::Path(Walk::new(Origin::Open, vec![Step::back(IN_SENTENCE)]))
+}
+
+/// From an occurrence: the sentences begun after its own, the open one included.
+fn sentences_after() -> Measure {
+    let later = vec![Step::out(IN_SENTENCE), Step::out(NEXT_SENTENCE).any()];
+    Measure::Reached {
+        path: Walk::new(Origin::Picked, later),
+    }
 }
 
 fn uses() -> Reach {
@@ -140,10 +156,10 @@ impl Path {
         let base = || input(EngineInput::Base);
         let matched = || MATCH.to_string();
         Some(match self {
-            Path::SameSentence => latest(Measure::Boundaries, within(0, 0)),
-            Path::Gap1 => latest(Measure::Boundaries, within(1, 1)),
-            Path::Gap2 => latest(Measure::Boundaries, within(2, 2)),
-            Path::Gap3To4 => latest(Measure::Boundaries, within(3, 4)),
+            Path::SameSentence => latest(sentences_after(), within(0, 0)),
+            Path::Gap1 => latest(sentences_after(), within(1, 1)),
+            Path::Gap2 => latest(sentences_after(), within(2, 2)),
+            Path::Gap3To4 => latest(sentences_after(), within(3, 4)),
             Path::Uses2 => Feature::new(Quantity::Count(uses()), within(2, 2)),
             Path::Uses3To4 => Feature::new(Quantity::Count(uses()), within(3, 4)),
             Path::Uses5Up => {

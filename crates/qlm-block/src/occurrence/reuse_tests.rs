@@ -44,8 +44,13 @@ pub(super) fn document(ids: &[u32]) -> Document {
         max_edges: 20,
         max_dense_values: 0,
     });
+    // sentences as a session writes them: END closes one and the next begins at once
+    d.begin_sentence().unwrap();
     for &t in ids {
         d.push(t).unwrap();
+        if t == END {
+            d.begin_sentence().unwrap();
+        }
         if t != UNKNOWN_ID {
             let mut g = d.graph_mut();
             let token = g.current().unwrap();
@@ -767,4 +772,87 @@ fn masked_evidence_can_move_the_split_at_fixed_reuse_mass() {
     prepare(&mut d.graph_mut());
     assert_eq!(observe(&d.graph()), before);
     assert_eq!(observe(&document(&ids).graph()), before);
+}
+
+/// The open sentence and the sentences after an occurrence, as paths along the sentences the session wrote, against
+/// END counted directly in the Tokens, at every position of generated documents (DB-70: the END counts they replace
+/// were proved equal bit for bit before they were deleted).
+#[test]
+fn the_open_sentence_and_the_sentences_after_an_occurrence_equal_the_end_counts() {
+    use crate::declared::{Pick, Quantity, Reach, Shape};
+    use crate::occurrence::paths;
+    let open = Feature::new(Quantity::Count(paths::open_sentence()), Shape::Identity);
+    let after = Path::Gap1.declaration().unwrap();
+    let Quantity::Measure { measure, .. } = after.of else {
+        panic!("Gap1 is a measure at the latest use")
+    };
+    let after = Feature::new(
+        Quantity::Measure {
+            reach: Reach::Uses {
+                relation: crate::lexical::FORM.into(),
+            },
+            pick: Pick::Latest,
+            measure,
+        },
+        Shape::Identity,
+    );
+    let mut state = 0x2545_f491_4f6c_dd1d_u64;
+    let mut next = |bound: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % bound
+    };
+    let (mut positions, mut closed, mut values) = (0, 0, 0);
+    for _ in 0..300 {
+        let length = 1 + next(14) as usize;
+        // words 0..3, the unknown word and END, END more often than any one word
+        let ids: Vec<u32> = (0..length)
+            .map(|_| match next(8) {
+                w @ 0..=3 => w as u32,
+                4 => UNKNOWN_ID,
+                _ => END,
+            })
+            .collect();
+        for k in 0..=ids.len() {
+            let seen = &ids[..k];
+            let d = document(seen);
+            let g = d.graph();
+            let paths: Vec<&crate::declared::Path> = [&open, &after]
+                .into_iter()
+                .flat_map(|f| f.paths())
+                .collect();
+            let frame = Frame::read(&g, &[crate::lexical::FORM], &paths, WIDTH, 16, None).unwrap();
+            let ends = |from: usize| seen[from..].iter().filter(|&&t| t == END).count() as f64;
+            let since = seen.iter().rposition(|&t| t == END).map_or(0, |i| i + 1);
+            let value = |f: &Feature, s: &Subject| match frame.value(f, s).unwrap() {
+                Outcome::Value(v) => v,
+                Outcome::Absent => panic!("{seen:?}: absent"),
+            };
+            assert_eq!(
+                value(&open, &Subject::default()),
+                (k - since) as f64,
+                "{seen:?}"
+            );
+            for (node, group) in frame.groups() {
+                let subject = Subject {
+                    node: Some(node),
+                    ..Subject::default()
+                };
+                let last = *group.at.last().unwrap();
+                assert_eq!(
+                    value(&after, &subject),
+                    ends(last + 1),
+                    "{seen:?} at {last}"
+                );
+                values += 1;
+            }
+            positions += 1;
+            closed += usize::from(seen.last() == Some(&END));
+        }
+    }
+    assert!(
+        positions > 1000 && closed > 200 && values > 2000,
+        "{positions} {closed} {values}"
+    );
 }

@@ -44,8 +44,6 @@ pub enum Reach {
     Uses { relation: String },
     /// From the pending position: every Token that has a `relation` edge.
     Linked { relation: String },
-    /// From the pending position: the Tokens since the last boundary of the text's structure.
-    Segment,
     /// The nodes a declared path reaches.
     Path(Path),
 }
@@ -67,8 +65,6 @@ pub enum Pick {
 pub enum Measure {
     /// Tokens from it to the pending position, itself included: the last Token is one step away.
     Steps,
-    /// Boundaries of the text's structure after it.
-    Boundaries,
     /// The length of its match along `relation`, and whether that match crosses a boundary (0 or 1).
     Match {
         relation: String,
@@ -195,14 +191,14 @@ impl Reach {
     fn relation(&self) -> Option<&str> {
         match self {
             Reach::Uses { relation } | Reach::Linked { relation } => Some(relation),
-            Reach::Segment | Reach::Path(_) => None,
+            Reach::Path(_) => None,
         }
     }
 
     fn path(&self) -> Option<&Path> {
         match self {
             Reach::Path(path) => Some(path),
-            Reach::Uses { .. } | Reach::Linked { .. } | Reach::Segment => None,
+            Reach::Uses { .. } | Reach::Linked { .. } => None,
         }
     }
 
@@ -262,7 +258,7 @@ impl Feature {
                     Measure::Match { relation } | Measure::MatchCrossesBoundary { relation } => {
                         Some(relation.as_str())
                     }
-                    Measure::Steps | Measure::Boundaries | Measure::Reached { .. } => None,
+                    Measure::Steps | Measure::Reached { .. } => None,
                 };
                 [picked, measured]
             })

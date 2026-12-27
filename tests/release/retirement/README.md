@@ -39,6 +39,14 @@ to clear a failed check.
 | B4 | 75 | Fixed-position reuse probability, target log probability, gate and word losses and local derivatives for five target kinds. No optimiser runs. |
 | B5 | 33 | Three 11-token streams through a numeric composition with a K-only address table. Checks the actual graph key, gate weight, complete next row and session replay. Uses the existing synthetic flat derivation fixture. |
 
+**B26 and B3 re-pinned for DB-70 (#424).** The fixture documents now begin a sentence first and after each END, as
+a session does, because the reuse read's sentence types read the open Sentence and a document with none is refused.
+The Sentence nodes renumber every later node, and these two panels print node numbers: B26's witnesses, unresolved
+Tokens and candidate forms, and B3's observations and witnesses. Engine and Guardian compared the rows independently
+before the re-pin, at the PR head and at its base (`cdfd14e5`). The final bits are identical in all 480 B26 and 16
+B3 rows, and both files are byte-identical once those node numbers are masked. The other five panels are unchanged.
+The node numbers stay in the rows, so that a real identity shift still fails.
+
 These are open regression fixtures. B2.6 and B2.8 can have different mass
 constraints after sharing execution. B3 records the current loss of alternative
 winners after projection. B5 records how the current input is classified.

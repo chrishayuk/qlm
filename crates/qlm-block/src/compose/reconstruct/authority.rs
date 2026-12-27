@@ -29,7 +29,7 @@ pub const COMMITTED: &str = quantity::COMMITTED;
 
 /// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
 /// an intervention's mark and control edge, a committed Result's value, level and operands, and who holds a quantity.
-pub const AUTHORITATIVE_TYPES: [&str; 22] = [
+pub const AUTHORITATIVE_TYPES: [&str; 23] = [
     // Token links are editable through logged transactions.
     crate::occurrence::LINKS[0],
     crate::occurrence::LINKS[1],
@@ -41,6 +41,8 @@ pub const AUTHORITATIVE_TYPES: [&str; 22] = [
     crate::occurrence::LINKS[7],
     qlm_wgraph::sequence::PRECEDES,
     qlm_wgraph::sequence::IN_SENTENCE,
+    // the order of the session's sentences: the last is the open one, where the pending position is
+    qlm_wgraph::sequence::NEXT_SENTENCE,
     // a Token's word (qlm_wgraph::basics::ORIGINAL[0], "w"): the text itself
     qlm_wgraph::basics::ORIGINAL[0],
     WORD_AUTHOR,

@@ -2,6 +2,7 @@
 //!
 //! Each name is a supplied declaration ([`Input::declaration`]), evaluated by the one evaluator of declared
 //! features ([`crate::declared::Frame`]). The names stay because format 3 checkpoints spell their policy with them.
+use super::paths::open_sentence;
 use crate::declared::{EngineInput, Feature, Measure, Pick, Quantity, Reach, Shape};
 use crate::lexical::FORM;
 use qlm_wgraph::occurrence::MATCH;
@@ -49,9 +50,9 @@ impl Input {
                 },
                 Shape::Ln1p,
             ),
-            Input::Position => Feature::new(Quantity::Count(Reach::Segment), Shape::Ln1p),
+            Input::Position => Feature::new(Quantity::Count(open_sentence()), Shape::Ln1p),
             Input::SentenceStart => Feature::new(
-                Quantity::Count(Reach::Segment),
+                Quantity::Count(open_sentence()),
                 Shape::Within { lo: 0, hi: Some(0) },
             ),
             Input::LongestRun => Feature::new(

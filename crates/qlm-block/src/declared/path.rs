@@ -47,6 +47,8 @@ pub enum Origin {
     Latest,
     /// The occurrence a measure is read at.
     Picked,
+    /// The open sentence: the Sentence the pending position is in ([`qlm_wgraph::Graph::open_sentence`]).
+    Open,
 }
 
 /// Whether a kept node's own walk must reach something the other path reaches, or must reach none of it.
