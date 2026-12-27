@@ -266,7 +266,7 @@ impl Reuse {
             || self.width > u32::MAX as usize
             || self.max_tokens == 0
             || !(self.rarity_floor > 0.0 && self.rarity_floor < 1.0)
-            || !declared(&self.gate)
+            || !(declared(&self.gate) || (self.gate.is_empty() && !self.gate_features().is_empty()))
             // a policy may read declared paths only, but never nothing
             || !(declared(&self.paths) || (self.paths.is_empty() && !self.features().is_empty()))
             || self.unknown.is_some_and(|u| u as usize >= self.width - 1)

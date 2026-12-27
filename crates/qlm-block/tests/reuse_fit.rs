@@ -515,11 +515,17 @@ fn the_selection_keeps_only_what_it_admitted() {
         validate: 1,
         penalty: f64::NEG_INFINITY,
         admit: 2,
+        gate: false,
         rotate: false,
     };
     r.select = Some(select);
     let fitted = fit(r.clone(), &|| false, &|_, _| ()).unwrap();
-    let rounds = fitted.selection.clone().unwrap();
+    let rounds = fitted.selection.clone().unwrap().words;
+    assert_eq!(
+        fitted.selection.as_ref().unwrap().gate,
+        None,
+        "the gate was not asked for"
+    );
     let fits: Vec<usize> = rounds.iter().map(|x| x.fits).collect();
     assert_eq!(fits, [1, 3, 2], "none, then each type not yet admitted");
     assert_eq!(rounds[0].admitted, None);
