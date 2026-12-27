@@ -2,7 +2,7 @@
 
     QLM_HOME=~/.cache/qlm QLM_OFFLINE=1 python python/tests/test_token_graph.py
 
-Two parts. general(): the behaviour of the reads on a small native model the test writes (native_model.py); it needs
+Two parts. general(): the behaviour of the reads on a small native model the test writes (test_native_write.written); it needs
 no checkpoint. historical(): the same reads against the pre-migration array implementation on the historical bc and
 fr checkpoints; it leaves with them.
 """
@@ -18,7 +18,7 @@ import tempfile
 
 import numpy as np
 import qlm
-from native_model import V, written
+from test_native_write import V, written
 
 # 5cd4f92d, macOS arm64. Each trace includes the raw logits, routes and
 # scored/unscored history. Each continuation includes every token and score.
