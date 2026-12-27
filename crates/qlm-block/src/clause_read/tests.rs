@@ -932,6 +932,8 @@ fn membership_follows_each_token_before_equal_forms_are_pooled() {
 mod consumed;
 #[path = "tests/declared_order.rs"]
 mod declared_order;
+#[path = "tests/declared_shared.rs"]
+mod declared_shared;
 #[path = "tests/support.rs"]
 mod support;
 
