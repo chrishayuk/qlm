@@ -129,7 +129,7 @@ impl From<crate::cycle::WriteRefusal> for SlotWriteError {
         Self::Write(e)
     }
 }
-/// The slot transition's own refusals (`slots/mod.rs`) are carried as they are.
+/// The slot transition's own refusals (`slots/transition.rs`) are carried as they are.
 impl From<String> for SlotWriteError {
     fn from(s: String) -> Self {
         Self::Transition(s)
