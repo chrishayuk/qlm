@@ -9,4 +9,4 @@ for name in qlm_api qlm_block qlm_synth qlm_store qlm_format qlm_program qlm_alu
   test "$#" = 1 && test -f "$1" || { echo "need clean target for $name" >&2; exit 1; }
   args+=(--extern "$name=$1")
 done
-rustc --edition=2021 -Dwarnings -C opt-level=2 -L "dependency=$d/deps" "${args[@]}" bench/native-learner/main.rs -o "$d/native-fit"
+"${DRIVER:-rustc}" ${HARNESS:-} --edition=2021 -Dwarnings -C opt-level=2 -L "dependency=$d/deps" "${args[@]}" bench/native-learner/main.rs -o "${NATIVE_OUT:-$d/native-fit}"

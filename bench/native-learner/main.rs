@@ -48,7 +48,13 @@ fn example(n: usize, memory: Vec<i64>, symbol: i64, steps: u64) -> Example {
         size: n as u64,
     }
 }
-fn observe(api: &Engine, row: &Value, steps: u64, rehearsal: Option<&Engine>) -> R<Example> {
+fn observe(
+    api: &Engine,
+    row: &Value,
+    steps: u64,
+    rehearsal: Option<&Engine>,
+    symbols: &[String],
+) -> R<Example> {
     let prompt = row["prompt"].as_str().ok_or("prompt")?;
     let response = api.run(&json!({"prompt":prompt,"max_tokens":0,"distribution":true}))?;
     let d = &response["distribution"];
@@ -97,6 +103,12 @@ fn observe(api: &Engine, row: &Value, steps: u64, rehearsal: Option<&Engine>) ->
         &prior
     };
     let mut result = if target.is_null() { Some(0) } else { None };
+    if let Some(i) = symbols
+        .iter()
+        .position(|name| target.as_str() == Some(name.as_str()))
+    {
+        result = Some((i + 1) as i64);
+    }
     for item in order {
         let s = item[1].as_i64().ok_or("unresolved identity")?;
         memory.push(s);
@@ -128,6 +140,9 @@ fn bank(paths: &[String], task: &Task) -> R<Vec<Entry>> {
     let mut admitted = Library::new();
     for path in paths {
         let ck = Checkpoint::open(path)?;
+        if ck.manifest["config"]["occurrence_read"]["symbols"] != json!([]) {
+            return Err("imports require anonymous symbols".into());
+        }
         let sections = Sections::from_checkpoint(&ck)?;
         let id = ck.manifest["config"]["occurrence_read"]["capability"]
             .as_str()
@@ -178,7 +193,14 @@ fn constants(t: &Task) -> Vec<Cell> {
         .map(|v| Cell::Int((*v).into()))
         .collect()
 }
-fn save(base: &Checkpoint, op: &Operation, out: &str, record: Value, tokens: usize) -> R<String> {
+fn save(
+    base: &Checkpoint,
+    op: &Operation,
+    out: &str,
+    record: Value,
+    tokens: usize,
+    symbols: &[String],
+) -> R<String> {
     let mut library = Library::new();
     let id = library.insert(op).map_err(|e| format!("{e:?}"))?;
     let config = &base.manifest["config"];
@@ -188,7 +210,7 @@ fn save(base: &Checkpoint, op: &Operation, out: &str, record: Value, tokens: usi
         width: read["width"].as_u64().ok_or("width")? as usize,
         max_tokens: tokens,
         capability: id,
-        symbols: vec![],
+        symbols: symbols.to_vec(),
         weight: 0.75,
         limits: MAX_LIMITS,
     })?;
@@ -235,12 +257,17 @@ fn save(base: &Checkpoint, op: &Operation, out: &str, record: Value, tokens: usi
         CREATED,
     )?)
 }
+mod lexical;
+mod schedule;
+#[cfg(test)]
+mod tests;
+mod tournament;
 fn main() -> R<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [base, probe, train, out, tokens, steps, nodes, exp, work, prior @ ..] = args.as_slice()
     else {
         return Err(
-            "native-fit BASE PROBE|- TRAIN OUT TOKENS STEPS NODES EXPANSIONS WORK [--replay=CHECKPOINT] [PRIOR...]"
+            "native-fit BASE PROBE|- TRAIN OUT TOKENS STEPS NODES EXPANSIONS WORK [--lexical | --schedule=SPEC | --replay=CHECKPOINT] [PRIOR...]"
                 .into(),
         );
     };
@@ -261,8 +288,27 @@ fn main() -> R<()> {
     {
         return Err("invalid limits or existing output".into());
     }
+    let lexical = prior.first().is_some_and(|v| v == "--lexical");
+    let symbols = if lexical {
+        lexical::declare(base, tokens)?
+    } else {
+        vec![]
+    };
+    let prior = &prior[usize::from(lexical)..];
+    let schedule = prior.first().and_then(|p| p.strip_prefix("--schedule="));
+    let prior = &prior[usize::from(schedule.is_some())..];
     let replay = prior.first().and_then(|p| p.strip_prefix("--replay="));
     let prior = &prior[usize::from(replay.is_some())..];
+    if lexical && (schedule.is_some() || replay.is_some() || !prior.is_empty()) {
+        return Err("lexical mode cannot combine with imports, scheduling or rehearsal".into());
+    }
+    if let Some(path) = replay {
+        if Checkpoint::open(path)?.manifest["config"]["occurrence_read"]["symbols"]
+            != json!(symbols)
+        {
+            return Err("rehearsal symbol mismatch".into());
+        }
+    }
     let mut teacher_id = Value::Null;
     let base = Checkpoint::open(base)?;
     if base.format_version() != 3
@@ -289,6 +335,11 @@ fn main() -> R<()> {
             examples.push(example(n, vec![], 0, steps));
         }
     } else {
+        if Checkpoint::open(probe)?.manifest["config"]["occurrence_read"]["symbols"]
+            != json!(symbols)
+        {
+            return Err("instrument uses different symbol declarations".into());
+        }
         let engine = Engine::open(probe, tokens)?;
         instrument = json!(engine.id());
         let previous = if data.iter().any(|r| r.get("answer").is_none()) {
@@ -299,7 +350,7 @@ fn main() -> R<()> {
             None
         };
         for row in &data {
-            examples.push(observe(&engine, row, steps, previous.as_ref())?);
+            examples.push(observe(&engine, row, steps, previous.as_ref(), &symbols)?);
         }
     }
     if examples.is_empty() {
@@ -316,18 +367,80 @@ fn main() -> R<()> {
         order: Order::HaltFirst,
         call_slots: 0,
     };
-    let now = Instant::now();
-    let space = Space::with_library(&t, &entries).map_err(|e| format!("{e:?}"))?;
-    let mut meter = Meter::new(exp, work);
-    let a = acquire_within(&t, &space, &examples, &[], plan, &mut meter, None)
-        .map_err(|e| format!("{e:?}"))?;
-    let us = now.elapsed().as_micros();
     let origins = prior
         .iter()
         .map(|p| Checkpoint::open(p).map(|c| c.id))
         .collect::<Result<Vec<_>, _>>()?;
-    let rec = json!({"writer":"experimental/native-fit/0.1.1","sources":[{"path":"experience.json","sha256":sha256_hex(&raw)}],"base":base.id,"rehearsal":teacher_id,"projection":instrument,"imports":origins,"limits":[tokens,steps,nodes,exp,work],"examples":examples.len(),"expansions":meter.expansions,"work":meter.work.used,"blocks":space.blocks.len(),"queries":format!("{:?}",a.queries)});
-    let Some(graph) = a.program else {
+    let now = Instant::now();
+    let mut space = Space::with_library(&t, &entries).map_err(|e| format!("{e:?}"))?;
+    let mut meter = Meter::new(exp, work);
+    if let Some(spec) = schedule.filter(|v| {
+        v.starts_with("tournament,") || v.starts_with("dense,") || v.starts_with("sparse,")
+    }) {
+        let api = Engine::open(probe, tokens)?;
+        let report = tournament::run(spec, &t, &examples, &mut space, &api, exp, work)?;
+        let search_us = now.elapsed().as_micros();
+        let mut snapshots = BTreeMap::new();
+        fs::create_dir(out)?;
+        for trial in report["trials"].as_array().ok_or("no trials")? {
+            if trial["hit"].is_null() {
+                continue;
+            }
+            let hit = &trial["hit"];
+            let key = hit[2].as_str().ok_or("no id")?;
+            if snapshots.contains_key(key) {
+                continue;
+            }
+            let op = qlm_program::capability::json::operation_from_json(&hit[3])?;
+            if qlm_program::capability::id(&op)
+                .map_err(|e| format!("{e:?}"))?
+                .to_string()
+                != key
+            {
+                return Err("tournament id changed".into());
+            }
+            let record = json!({"writer":"experimental/native-fit/0.2-tournament","sources":[{"path":"experience.json","sha256":sha256_hex(&raw)}],"projection":instrument,"imports":origins,"base":base.id,"pool":sha256_hex(report["pool"].to_string().as_bytes()),"policy":report["policy"]["checkpoint"],"screen":report["source"],"operation":key});
+            let dest = format!("{out}/{key}");
+            let id = save(&base, &op, &dest, record, tokens, &symbols)?;
+            let session = Engine::open(&dest, tokens)?;
+            if session.id() != id {
+                return Err("reload".into());
+            }
+            for (row, ex) in data.iter().zip(&examples) {
+                verify(&session, row, ex)?;
+            }
+            snapshots.insert(key, id);
+        }
+        println!(
+            "{}",
+            json!({"tournament":report,"snapshots":snapshots,"task":sha256_hex(&raw),"imports":origins,"search_us":search_us,"total_us":now.elapsed().as_micros()})
+        );
+        return Ok(());
+    }
+    let (details, solved) = match schedule {
+        Some(spec) => schedule::prepare(spec, &t, &examples, &mut space, &mut meter)?,
+        None => (Value::Null, None),
+    };
+    let (program, queries) =
+        if schedule.is_some_and(|v| v.starts_with("accept,") || v.starts_with("accept-all,")) {
+            (solved, "probe only".to_owned())
+        } else {
+            let a = acquire_within(&t, &space, &examples, &[], plan, &mut meter, None)
+                .map_err(|e| format!("{e:?}"))?;
+            (a.program, format!("{:?}", a.queries))
+        };
+    let us = now.elapsed().as_micros();
+    let rec = json!({"writer":"experimental/native-fit/0.1.1","sources":[{"path":"experience.json","sha256":sha256_hex(&raw)}],"base":base.id,"rehearsal":teacher_id,"projection":instrument,"imports":origins,"limits":[tokens,steps,nodes,exp,work],"examples":examples.len(),"expansions":meter.expansions,"work":meter.work.used,"blocks":space.blocks.len(),"queries":queries});
+    let mut rec = rec;
+    if lexical {
+        rec["symbols"] = json!(symbols);
+        rec["writer"] = json!("experimental/native-fit/0.2-lexical");
+    }
+    if schedule.is_some() {
+        rec["schedule"] = details;
+        rec["writer"] = json!("experimental/native-fit/0.2");
+    }
+    let Some(graph) = program else {
         println!("{}", json!({"fit":rec,"us":us,"checkpoint":null}));
         return Ok(());
     };
@@ -349,23 +462,14 @@ fn main() -> R<()> {
     if Path::new(&temporary).exists() {
         return Err("existing staging directory".into());
     }
-    let id = save(&base, &op, &temporary, rec.clone(), tokens)?;
+    let id = save(&base, &op, &temporary, rec.clone(), tokens, &symbols)?;
     let engine = Engine::open(&temporary, tokens)?;
     if engine.id() != id {
         return Err("unexpected id".into());
     }
     // Never count a search fit unless ordinary projection accepts every example.
     for (row, ex) in data.iter().zip(&examples) {
-        let replay =
-            engine.run(&json!({"prompt":row["prompt"],"max_tokens":0,"distribution":true}))?;
-        let d = &replay["distribution"];
-        let term = &d["evidence"]["decisions"][0]["terms"];
-        if d["replay_equal"] != true
-            || term["symbol"] != ex.further[0]
-            || term["outcome"] != ex.output
-        {
-            return Err("candidate failed native cold training replay".into());
-        }
+        verify(&engine, row, ex)?;
     }
     if Path::new(out).exists() {
         return Err("would replace an existing output".into());
@@ -375,5 +479,16 @@ fn main() -> R<()> {
         "{}",
         json!({"fit":rec,"us":us,"checkpoint":id,"graph":qlm_program::capability::json::operation_json(&op)?})
     );
+    Ok(())
+}
+
+fn verify(engine: &Engine, row: &Value, ex: &Example) -> R<()> {
+    let replay = engine.run(&json!({"prompt":row["prompt"],"max_tokens":0,"distribution":true}))?;
+    let d = &replay["distribution"];
+    let term = &d["evidence"]["decisions"][0]["terms"];
+    if d["replay_equal"] != true || term["symbol"] != ex.further[0] || term["outcome"] != ex.output
+    {
+        return Err("candidate failed native cold training replay".into());
+    }
     Ok(())
 }
