@@ -329,7 +329,7 @@ pub fn fit(
 ) -> Result<Fitted> {
     let mut parent = Parent::open(&request)?;
     let docs = parent.stories(&request.stories, 0, request.take, cancel)?;
-    let rows = parent.observe(&docs, request.limits.values)?;
+    let mut rows = parent.observe(&docs, request.limits.values)?;
     let solve = |step, types: usize| {
         let (ridge, limits) = (request.ridge, request.limits);
         let progress = |p| report(step, p);
@@ -352,7 +352,11 @@ pub fn fit(
         None => (vec![true; pool], None),
         Some(select) => {
             let held = parent.stories(&request.stories, request.take, select.validate, cancel)?;
-            let judge = parent.observe(&held, request.limits.values)?;
+            let mut judge = parent.observe(&held, request.limits.values)?;
+            if select.rotate {
+                shuffle(&mut rows);
+                shuffle(&mut judge);
+            }
             let progress = |p| report(Step::Words, p);
             let (ridge, limits) = (request.ridge, request.limits);
             let (used, rounds) = select::admit(
@@ -388,7 +392,13 @@ pub fn fit(
     }
     // a type the selection did not admit leaves the read
     if !used.contains(&true) {
-        return Err(Refusal::Composition("the selection admitted no evidence"));
+        let first = selection
+            .as_ref()
+            .and_then(|r| r.first())
+            .map_or(f64::NAN, |r| r.loss);
+        return Err(Refusal::Session(format!(
+            "the selection admitted no evidence (held-out words loss {first} with none)"
+        )));
     }
     let (named, declared) = used.split_at(request.paths.len());
     keep(&mut parent.read.paths, named);
