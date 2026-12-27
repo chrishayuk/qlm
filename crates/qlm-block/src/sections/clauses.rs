@@ -5,8 +5,8 @@ use crate::clause_read::{ClauseRead, Data, SEMANTICS};
 use qlm_format::{Checkpoint, Error, NativeRefusal, Result};
 use serde_json::Value;
 
-const LINKS: &str = "clause_read_links";
-const COMMON: &str = "clause_read_common";
+pub(crate) const LINKS: &str = "clause_read_links";
+pub(crate) const COMMON: &str = "clause_read_common";
 
 pub(crate) fn invalid() -> Error {
     Error::Native(NativeRefusal::Unadmitted(
