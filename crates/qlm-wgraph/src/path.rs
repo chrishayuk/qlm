@@ -1,14 +1,45 @@
-//! **A weighted path**: from a node, follow named relations in order and multiply the weights of the edges taken.
-//! A reached node contributes once. Convergent routes must agree on its weight. The relation names are data, so any writer of weighted edges is
-//! read the same way. A relation not declared on the graph has no edges: nothing is reached.
-use crate::basics::NodeId;
+//! **A path**: from a node, follow named relations in order. The relation names are data, so any writer of such
+//! edges is read the same way. A relation not declared on the graph has no edges: nothing is reached. One walk
+//! ([`advance`]) serves both readings:
+//! - **weighted** ([`WeightedPath`]): multiply the weights of the edges taken. A reached node contributes once,
+//!   and convergent routes must agree on its weight;
+//! - **unweighted** ([`reached`]): the nodes reached, each once, whatever the edges weigh. Its steps also say
+//!   which way an edge is followed and whether once or repeatedly, within a bound the caller gives.
+use crate::basics::{NodeId, TypeId};
 use crate::policies::ReadAddress;
-use crate::{Address, Graph, StateError};
-use std::collections::BTreeMap;
+use crate::{Address, Edge, Graph, StateError};
+use knotrail::walk::{self, Order};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The way a relation's edges are followed. Direction is part of the relationship.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// From an edge's source to its target.
+    Out,
+    /// From its target to its source.
+    In,
+}
+
+/// How many edges of the relation a step follows from each node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Times {
+    Once,
+    /// One or more: every node the relation leads to, however far. Needs a bound.
+    Any,
+}
+
+/// One relation followed one way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Step<'a> {
+    pub relation: &'a str,
+    pub way: Way,
+    pub times: Times,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WeightedPath {
-    /// The relations followed, in order (none: the start itself, with weight 1).
+    /// The relations followed, in order, each from source to target and once (none: the start itself, with
+    /// weight 1).
     pub relations: Vec<String>,
 }
 
@@ -19,7 +50,160 @@ pub struct PathTrace {
     pub links: Vec<Support>,
 }
 
-type Support = (usize, NodeId, crate::Edge);
+type Support = (usize, NodeId, Edge);
+
+const LINKS: &str = "weighted path links";
+const UNBOUNDED: &str = "a repeated step needs a bound";
+const DUPLICATE: &str = "duplicate weighted edge";
+const CONFLICT: &str = "conflicting weights for one endpoint";
+
+/// What a walk multiplies, may spend and keeps.
+struct Walk<'w> {
+    /// Whether edge weights are multiplied and checked; otherwise every edge counts as 1.
+    weighed: bool,
+    /// The edges it may still follow, when bounded.
+    links: Option<&'w mut usize>,
+    record: Option<&'w mut Vec<Support>>,
+}
+
+impl Walk<'_> {
+    fn spend(&mut self) -> Result<(), StateError> {
+        match self.links.as_deref_mut() {
+            Some(left) => {
+                *left = left.checked_sub(1).ok_or(StateError::Budget(LINKS))?;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+/// Each edge of the relation at `node` in the step's way, as the node it leads to and the edge as written. An
+/// unweighted walk against the edges reads the reverse index alone, and the edge it reports weighs 1.
+fn each_edge(
+    g: &Graph,
+    node: NodeId,
+    relation: TypeId,
+    way: Way,
+    weighed: bool,
+    mut visit: impl FnMut(NodeId, Edge) -> Result<(), StateError>,
+) -> Result<(), StateError> {
+    let plain = |dst| Edge {
+        rel: relation,
+        dst,
+        weight: 1.0,
+        qualifier: None,
+    };
+    match way {
+        Way::Out => (g.relation_edges(node, relation)).try_for_each(|e| visit(e.dst, *e)),
+        Way::In if !weighed => g
+            .incoming_sources(node, relation)
+            .try_for_each(|source| visit(source, plain(node))),
+        Way::In => g.incoming_sources(node, relation).try_for_each(|source| {
+            let written = g.relation_edges(source, relation).filter(|e| e.dst == node);
+            written.copied().try_for_each(|e| visit(source, e))
+        }),
+    }
+}
+
+/// One step from every node of `at`: the nodes reached with their weights, by node. A node is reached once;
+/// routes that give it different weights refuse the walk, and so does the same edge written twice.
+fn advance(
+    g: &Graph,
+    at: &BTreeMap<NodeId, f64>,
+    depth: usize,
+    step: Step<'_>,
+    held: &mut Walk<'_>,
+) -> Result<BTreeMap<NodeId, f64>, StateError> {
+    let Some(relation) = g.types.get(step.relation) else {
+        return Ok(BTreeMap::new());
+    };
+    if step.times == Times::Any && held.links.is_none() {
+        return Err(StateError::Budget(UNBOUNDED));
+    }
+    let mut next = BTreeMap::new();
+    // from one node with its weight: the nodes newly reached
+    let mut expand = |node: NodeId, weight: f64, next: &mut BTreeMap<NodeId, f64>| {
+        let (mut seen, mut found) = (BTreeSet::new(), vec![]);
+        each_edge(g, node, relation, step.way, held.weighed, |to, edge| {
+            held.spend()?;
+            if held.weighed && !seen.insert((to, edge.qualifier)) {
+                return Err(StateError::Malformed(DUPLICATE));
+            }
+            // unweighted, every edge counts as 1 whatever is written on it
+            let by = if held.weighed { edge.weight } else { 1.0 };
+            let score: f64 = weight * by;
+            if by < 0. || !score.is_finite() {
+                return Err(StateError::Weight);
+            }
+            if let Some(links) = held.record.as_deref_mut() {
+                links.push((depth, node, edge));
+            }
+            // No policy here can assign different odds to the same
+            // evidence. Never choose one route by insertion order.
+            match next.insert(to, score) {
+                Some(old) if old != score => Err(StateError::Malformed(CONFLICT)),
+                Some(_) => Ok(()),
+                None => {
+                    found.push(to);
+                    Ok(())
+                }
+            }
+        })?;
+        Ok::<_, StateError>(found)
+    };
+    match step.times {
+        Times::Once => {
+            for (&node, &weight) in at {
+                expand(node, weight, &mut next)?;
+            }
+        }
+        // each node is gone on from once: a start by its own weight, any other by the weight it was reached with
+        Times::Any => {
+            let roots = at.keys().copied();
+            walk::walk(
+                Order::Breadth,
+                roots,
+                |_| Ok(()),
+                |node| {
+                    let weight = at.get(&node).or(next.get(&node)).copied();
+                    let weight = weight.ok_or(StateError::NoNode(node))?;
+                    let found = expand(node, weight, &mut next)?;
+                    Ok::<_, StateError>(walk::Step::<_, ()>::Into(found))
+                },
+            )?;
+            // a start reached again must be reached with the weight it was gone on from by
+            if at
+                .iter()
+                .any(|(n, w)| next.get(n).is_some_and(|again| again != w))
+            {
+                return Err(StateError::Malformed(CONFLICT));
+            }
+        }
+    }
+    Ok(next)
+}
+
+/// The nodes the steps reach from `from`, each once, whatever the edges weigh. At most `links` edges are
+/// followed, and what is left of it is the caller's to spend again.
+pub fn reached<'a>(
+    g: &Graph,
+    from: impl IntoIterator<Item = NodeId>,
+    steps: impl IntoIterator<Item = Step<'a>>,
+    links: &mut usize,
+) -> Result<BTreeSet<NodeId>, StateError> {
+    let mut held = Walk {
+        weighed: false,
+        links: Some(links),
+        record: None,
+    };
+    let mut at: BTreeMap<NodeId, f64> = from.into_iter().map(|node| (node, 1.0)).collect();
+    for (depth, step) in steps.into_iter().enumerate() {
+        at = advance(g, &at, depth, step, &mut held)?;
+    }
+    Ok(at.into_keys().collect())
+}
+
 impl WeightedPath {
     pub fn new(relations: &[&str]) -> Self {
         WeightedPath {
@@ -36,8 +220,8 @@ impl WeightedPath {
         from: NodeId,
         max_links: usize,
     ) -> Result<PathTrace, StateError> {
-        let mut links = vec![];
-        let scores = self.walk(g, from, Some((&mut links, max_links)))?;
+        let (mut links, mut left) = (vec![], max_links);
+        let scores = self.walk(g, from, Some((&mut links, &mut left)))?;
         Ok(PathTrace { scores, links })
     }
 
@@ -45,45 +229,28 @@ impl WeightedPath {
         &self,
         g: &Graph,
         from: NodeId,
-        mut record: Option<(&mut Vec<Support>, usize)>,
+        record: Option<(&mut Vec<Support>, &mut usize)>,
     ) -> Result<Vec<(NodeId, f64)>, StateError> {
         if g.kind(from).is_none() {
             return Err(StateError::NoNode(from));
         }
-        let mut at = vec![(from, 1.0)];
-        for (depth, name) in self.relations.iter().enumerate() {
-            let Some(rel) = g.types.get(name) else {
-                return Ok(vec![]);
+        let (record, links) = record.unzip();
+        let mut held = Walk {
+            weighed: true,
+            links,
+            record,
+        };
+        let mut at = BTreeMap::from([(from, 1.0)]);
+        for (depth, relation) in self.relations.iter().enumerate() {
+            let step = Step {
+                relation,
+                way: Way::Out,
+                times: Times::Once,
             };
-            let mut next = BTreeMap::new();
-            for (n, w) in at {
-                let mut seen = std::collections::BTreeSet::new();
-                for e in g.edges(n, rel) {
-                    if !seen.insert((e.dst, e.qualifier)) {
-                        return Err(StateError::Malformed("duplicate weighted edge"));
-                    }
-                    let score: f64 = w * e.weight;
-                    if e.weight < 0. || !score.is_finite() {
-                        return Err(StateError::Weight);
-                    }
-                    if let Some((links, limit)) = record.as_mut() {
-                        if links.len() >= *limit {
-                            return Err(StateError::Budget("weighted path links"));
-                        }
-                        links.push((depth, n, e));
-                    }
-                    // No policy here can assign different odds to the same
-                    // evidence. Never choose one route by insertion order.
-                    if next.insert(e.dst, score).is_some_and(|old| old != score) {
-                        return Err(StateError::Malformed(
-                            "conflicting weights for one endpoint",
-                        ));
-                    }
-                }
-            }
-            at = next.into_iter().collect();
-            at.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            at = advance(g, &at, depth, step, &mut held)?;
         }
+        let mut at: Vec<_> = at.into_iter().collect();
+        at.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         Ok(at)
     }
 }
@@ -103,6 +270,7 @@ impl Address for WeightedPath {
 mod tests {
     use super::*;
     use crate::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+    use std::collections::BTreeSet;
 
     fn graph() -> (Graph, Vec<NodeId>) {
         let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
@@ -174,6 +342,79 @@ mod tests {
             .scores(&g, n[0])
             .unwrap()
             .is_empty());
+    }
+
+    fn step(relation: &str, way: Way, times: Times) -> Step<'_> {
+        Step {
+            relation,
+            way,
+            times,
+        }
+    }
+
+    /// Unweighted: the same edges whatever they weigh, both ways, each node once.
+    #[test]
+    fn an_unweighted_walk_follows_edges_both_ways_and_reaches_each_node_once() {
+        let (mut g, n) = graph();
+        let nodes = |found: BTreeSet<NodeId>| found.into_iter().collect::<Vec<_>>();
+        let once = |relation, way| step(relation, way, Times::Once);
+        let walk = |g: &Graph, from: NodeId, steps: &[Step<'_>]| {
+            let mut links = 16;
+            let found = reached(g, [from], steps.iter().copied(), &mut links);
+            (found.map(nodes), 16 - links)
+        };
+        // the weighted walk refuses this diamond (0.75 and 0.25 meet at one Token); unweighted, the Token is
+        // reached once along five edges
+        let down = [once("sel", Way::Out), once("mem", Way::Out)];
+        assert_eq!(walk(&g, n[2], &down), (Ok(vec![n[0], n[1]]), 5));
+        // against the edges: the nodes that hold a Token, then what selects them
+        let up = [once("mem", Way::In), once("sel", Way::In)];
+        assert_eq!(walk(&g, n[1], &up), (Ok(vec![n[2]]), 4));
+        assert_eq!(walk(&g, n[1], &up[..1]), (Ok(vec![n[3], n[4]]), 2));
+        // the same relation the other way is another fact
+        assert_eq!(walk(&g, n[1], &[once("mem", Way::Out)]), (Ok(vec![]), 0));
+        // an edge written twice, or with a weight no weighted walk would take, is still one node reached
+        let sel = g.types.id("sel");
+        g.add_edge(n[2], sel, n[3], -1.0).unwrap();
+        assert_eq!(walk(&g, n[2], &down[..1]), (Ok(vec![n[3], n[4]]), 3));
+        // a relation nothing has written leads nowhere, and several starts are one set
+        assert_eq!(walk(&g, n[2], &[once("absent", Way::Out)]).0, Ok(vec![]));
+        let mut links = 16;
+        let both = reached(&g, [n[3], n[4], n[3]], [once("mem", Way::Out)], &mut links);
+        assert_eq!(both.map(nodes), Ok(vec![n[0], n[1]]));
+    }
+
+    #[test]
+    fn a_repeated_step_reaches_everything_once_within_its_bound() {
+        let (mut g, n) = graph();
+        let next = g.types.id("next");
+        for pair in [[0, 1], [1, 2]] {
+            g.add_edge(n[pair[0]], next, n[pair[1]], 0.5).unwrap();
+        }
+        let walk = |g: &Graph, from: NodeId, way, bound: usize| {
+            let mut links = bound;
+            let found = reached(g, [from], [step("next", way, Times::Any)], &mut links);
+            (
+                found.map(|f| f.into_iter().collect::<Vec<_>>()),
+                bound - links,
+            )
+        };
+        // one or more steps: the start is not reached by standing still
+        assert_eq!(walk(&g, n[0], Way::Out, 8), (Ok(vec![n[1], n[2]]), 2));
+        assert_eq!(walk(&g, n[2], Way::In, 8), (Ok(vec![n[0], n[1]]), 2));
+        assert_eq!(walk(&g, n[2], Way::Out, 8), (Ok(vec![]), 0));
+        // exactly enough, and one short
+        assert_eq!(walk(&g, n[0], Way::Out, 2).0, Ok(vec![n[1], n[2]]));
+        assert_eq!(
+            walk(&g, n[0], Way::Out, 1).0,
+            Err(StateError::Budget("weighted path links"))
+        );
+        // a cycle ends: each node is gone on from once, and the start is reached by going round
+        g.add_edge(n[2], next, n[0], 0.5).unwrap();
+        assert_eq!(walk(&g, n[0], Way::Out, 8), (Ok(vec![n[0], n[1], n[2]]), 3));
+        // a second route to a node is followed and reaches it no second time
+        g.add_edge(n[0], next, n[2], 0.5).unwrap();
+        assert_eq!(walk(&g, n[0], Way::Out, 8), (Ok(vec![n[0], n[1], n[2]]), 4));
     }
 
     #[test]

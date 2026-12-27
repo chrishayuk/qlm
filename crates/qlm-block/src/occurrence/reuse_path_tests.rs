@@ -107,9 +107,10 @@ fn grouped(parts: &[usize], extra: &[(&str, usize, usize)]) -> crate::compose::D
         let mut g = d.graph_mut();
         let tokens = g.token_nodes().to_vec();
         let (part, _) = (g.types.id(PART), g.types.id(OTHER));
-        for (&token, &p) in tokens.iter().zip(parts) {
+        // each edge weighs something else: a path reaches nodes whatever the edges weigh
+        for (place, (&token, &p)) in tokens.iter().zip(parts).enumerate() {
             if let Some(&node) = nodes.get(p) {
-                g.add_edge(token, part, node, 1.0).unwrap();
+                g.add_edge(token, part, node, 0.5 + place as f64).unwrap();
             }
         }
         for &(name, place, p) in extra {
@@ -288,7 +289,9 @@ fn a_path_that_cannot_be_read_is_refused() {
     let doubled = grouped(&[0; 6], &all);
     assert_eq!(
         tight.predict(&doubled.graph(), &base()),
-        Err("a declared path follows more edges than its budget".into())
+        Err(ReadError::Graph(qlm_wgraph::StateError::Budget(
+            "weighted path links"
+        )))
     );
     assert!(r.predict(&doubled.graph(), &base()).is_ok());
     // an occurrence is picked among Tokens of the document only

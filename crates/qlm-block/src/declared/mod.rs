@@ -15,7 +15,6 @@
 //! product has two factors and neither is a product: there is no expression language.
 mod frame;
 mod path;
-mod walk;
 
 pub use frame::{Frame, Group, Longest, Subject};
 pub use path::{Keep, Origin, Path, Step, Times, Way, When};
