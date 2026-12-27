@@ -498,6 +498,7 @@ impl SlotStep {
                 time,
                 (self.rules.cfg.max_versions, &pins, &self.rules.cfg.identity),
                 Some((Place::Token, &mentions)),
+                charge,
             )?);
             newest = Some(mentions.subject);
         }

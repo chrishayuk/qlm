@@ -437,12 +437,14 @@ impl<'a> SlotView<'a> {
             t,
             (max_versions, &Pins::default(), identity),
             None,
+            &mut |_, _| Ok(()),
         )
     }
 
     /// As [`SlotView::transition`], with the dependencies of the observation being planned (`limit.1`, which the
     /// budget never retires) and the observation: its Token and the mentions of the span (`observed`: None outside a
     /// push). Each key and value mention gets its identity set in the same list.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn plan_transition(
         &self,
         subject: u32,
@@ -451,6 +453,7 @@ impl<'a> SlotView<'a> {
         t: u64,
         limit: (u32, &Pins, &IdentityPolicy),
         observed: Option<(Place, &Mentions<'_>)>,
+        charge: &mut Visit<'_>,
     ) -> Result<Vec<GraphWrite>, SlotWriteError> {
         let observed_at = observed.as_ref().map(|o| o.0.clone());
         let mentions = observed.as_ref().map(|o| o.1);
@@ -611,6 +614,7 @@ impl<'a> SlotView<'a> {
                         pins,
                         restate: &[],
                         again: false,
+                        charge: &mut *charge,
                     },
                     versions::BindingWrite {
                         revision: t,

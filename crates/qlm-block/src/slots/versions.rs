@@ -33,7 +33,7 @@ use super::{
     retention::{Again, RetirementReason},
     SlotView, SlotWriteError, Visibility,
 };
-use crate::cycle::{apply_writes, GraphWrite, Place};
+use crate::cycle::{apply_writes, selection::Visit, GraphWrite, Place};
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
 use qlm_alu::Value;
 use qlm_wgraph::basics::{NodeId, TypeId};
@@ -85,7 +85,6 @@ pub(crate) struct Version {
 }
 
 /// How a new version makes room ([`SlotView::plan_binding`]).
-#[derive(Clone, Copy)]
 pub(crate) enum Retain<'p> {
     /// An explicit binding: at most `max` live versions, refused at the bound; revisions must increase.
     Hard(usize),
@@ -98,6 +97,8 @@ pub(crate) enum Retain<'p> {
         restate: &'p [NodeId],
         /// The restated head is the writing request's own last effect, which this write replaces.
         again: bool,
+        /// Debits each link read to choose the version that goes. A slot with room reads none.
+        charge: &'p mut Visit<'p>,
     },
 }
 
@@ -909,16 +910,17 @@ impl SlotView<'_> {
         let live = chain.iter().filter(|v| v.target.is_some()).count();
         let current = chain.first().map(|v| v.node);
         let newest = chain.first().map(|v| v.revision);
-        let (max, pins, restate, again) = match retain {
+        let (max, span, restate, again) = match retain {
             Retain::Hard(max) => (max, None, false, false),
             Retain::Span {
                 max,
                 pins,
                 restate,
                 again,
+                charge,
             } => (
                 max,
-                Some(pins),
+                Some((pins, charge)),
                 current.is_some_and(|v| restate.contains(&v)),
                 again,
             ),
@@ -927,12 +929,12 @@ impl SlotView<'_> {
         if revision == 0 || newest.is_some_and(|r| !follows(r)) {
             return Err(SlotWriteError::Revision);
         }
-        if live > max || (live == max && (pins.is_none() || max == 0)) {
+        if live > max || (live == max && (span.is_none() || max == 0)) {
             return Err(SlotWriteError::Bound { limit: max });
         }
         let mut writes = Vec::new();
         if live == max {
-            let (Some(source), Some(pins)) = (existing, pins) else {
+            let (Some(source), Some((pins, charge))) = (existing, span) else {
                 return Err(SlotWriteError::Bound { limit: max });
             };
             let again = again && restate && newest == Some(revision);
@@ -940,7 +942,7 @@ impl SlotView<'_> {
                 Place::Node(t) if chain[0].target == Some(*t) => Again::Unchanged,
                 _ => Again::Corrected,
             });
-            let victim = self.victim(source, class, &chain, max, pins, again)?;
+            let victim = self.victim((source, class), &chain, max, pins, again, charge)?;
             writes.push(GraphWrite::RetireSlot(SlotRetirement {
                 version: Place::Node(victim),
                 reason: RetirementReason::VersionBudget,

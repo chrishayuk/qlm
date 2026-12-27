@@ -559,7 +559,11 @@ fn resume_edit(
         let mut writes = Vec::new();
         // Plan the whole change before applying it. A peer can take
         // over only the departing head, at this very observation.
-        let bind = |writes: &mut Vec<GraphWrite>, op: &BindingRequest, h, restate: &[NodeId]| {
+        let bind = |scan: &mut peers::Scan<'_, '_>,
+                    writes: &mut Vec<GraphWrite>,
+                    op: &BindingRequest,
+                    h,
+                    restate: &[NodeId]| {
             let new = versions::nodes_added(writes);
             writes.extend(view.plan_binding(
                 Place::Node(h),
@@ -571,6 +575,7 @@ fn resume_edit(
                     pins: &Pins::default(),
                     restate,
                     again: true,
+                    charge: &mut |reads, extra| scan.charge(reads, extra),
                 },
                 at(new),
             )?);
@@ -587,7 +592,7 @@ fn resume_edit(
         if let Some(old) = moved {
             scan.reserve(old)?;
             if let Some((peer, _)) = scan.same_observation(&b, old, peers::Role::Survivor)? {
-                bind(&mut writes, &peer, old, b.effect.as_slice())?;
+                bind(&mut scan, &mut writes, &peer, old, b.effect.as_slice())?;
                 scan.costs.applications += 1;
                 scan.costs.work += 1;
             } else {
@@ -602,7 +607,7 @@ fn resume_edit(
             Some(_) => b.withdrawals.as_slice(),
             None => &[],
         };
-        match bind(&mut writes, &b, holder, restate) {
+        match bind(&mut scan, &mut writes, &b, holder, restate) {
             Ok(()) => effects += 1,
             Err(Error::Revision) if previous.is_none() => {
                 // A restated, shadowed mention remains a distinct

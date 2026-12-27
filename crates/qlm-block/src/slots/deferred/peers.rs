@@ -66,7 +66,7 @@ impl<'g> Scan<'g, '_> {
         self.resolve(owner, &mut None, None).map(|x| x.0)
     }
 
-    fn charge(&mut self, nodes_read: u64, extra: u64) -> Result<(), EligibilityError> {
+    pub(super) fn charge(&mut self, nodes_read: u64, extra: u64) -> Result<(), EligibilityError> {
         if (self.cancel)() {
             return Err(EligibilityError::Cancelled);
         }

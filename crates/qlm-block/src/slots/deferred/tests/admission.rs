@@ -307,6 +307,7 @@ fn a_restatement_must_name_the_actual_head_even_at_the_same_tick() {
                 pins: &Pins::default(),
                 restate: allowed,
                 again: false,
+                charge: &mut |_, _| Ok(()),
             },
             at(),
         )
@@ -407,7 +408,8 @@ fn an_unchanged_write_never_retires_another_observation() {
         let chain = SlotView::of(&g).chain(holder, 1).unwrap();
         (chain[0].node, chain[1].node)
     };
-    let room = |g: &Graph, value: NodeId, again: bool| {
+    // every link read to choose, within an allowance of `left` links
+    let within = |g: &Graph, value: NodeId, again: bool, left: &mut u64| {
         let writes = SlotView::of(g).plan_binding(
             Place::Node(holder),
             Some(holder),
@@ -418,6 +420,12 @@ fn an_unchanged_write_never_retires_another_observation() {
                 pins: &Pins::default(),
                 restate: &[head],
                 again,
+                charge: &mut |reads, _| {
+                    *left = left
+                        .checked_sub(reads)
+                        .ok_or(crate::cycle::selection::EligibilityError::Budget)?;
+                    Ok(())
+                },
             },
             BindingWrite {
                 revision: 2,
@@ -436,12 +444,33 @@ fn an_unchanged_write_never_retires_another_observation() {
         });
         Ok::<_, Error>(gone.unwrap())
     };
+    let room = |g: &Graph, value, again| within(g, value, again, &mut 512);
     let (same, corrected) = (holder + 1, end);
     // the head's own request writes again: its last version makes room, whatever it now says
     assert_eq!(room(&g, same, true), Ok(Place::Node(head)));
     assert_eq!(room(&g, corrected, true), Ok(Place::Node(head)));
     // an experimenter's write at the same revision leaves the head to be corrected later
     assert_eq!(room(&g, same, false), Ok(Place::Node(other)));
+    // DB-79: an unread head whose request wrote it last. Its consumers are read, then its requests, and each
+    // request's links from the newest back to its last effect
+    {
+        let mut g = g.clone();
+        let done = g.types.id(DONE);
+        let noise = g.types.id("noise");
+        let request = g.nodes_of(NodeKind::Event)[0];
+        g.add_edge(request, done, head, 1.).unwrap();
+        g.add_edge(request, noise, end, 1.).unwrap();
+        let into = |n| g.incoming_visits(n, [None]).len() as u64;
+        let links = into(other) + 2 * into(head) + 2;
+        assert_eq!(
+            within(&g, same, true, &mut { links }),
+            Ok(Place::Node(head))
+        );
+        assert!(matches!(
+            within(&g, same, true, &mut { links - 1 }),
+            Err(Error::Eligibility(_))
+        ));
+    }
     // a consumer rests on the head: only a correction may cost the other observation
     let derived = g.types.id(DERIVED_FROM);
     let reader = g.nodes_of(NodeKind::Token)[0];
@@ -451,4 +480,25 @@ fn an_unchanged_write_never_retires_another_observation() {
         Err(Error::AllVersionsRequired { limit: 2, .. })
     ));
     assert_eq!(room(&g, corrected, true), Ok(Place::Node(other)));
+    // DB-79: the exact allowance chooses the same version, one link fewer chooses none
+    let revision = g.mutation_revision();
+    for (value, again, chosen) in [(corrected, true, other), (same, false, other)] {
+        let mut left = 512;
+        within(&g, value, again, &mut left).unwrap();
+        let links = 512 - left;
+        assert!(links > 0);
+        assert_eq!(
+            within(&g, value, again, &mut { links }),
+            Ok(Place::Node(chosen))
+        );
+        for short in 0..links {
+            assert_eq!(
+                within(&g, value, again, &mut { short }),
+                Err(Error::Eligibility(
+                    crate::cycle::selection::EligibilityError::Budget
+                ))
+            );
+        }
+    }
+    assert_eq!(g.mutation_revision(), revision);
 }
