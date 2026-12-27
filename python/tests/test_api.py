@@ -54,7 +54,7 @@ def written_out(model, text):
 
 def main():
     # research API compatibility: the engine's names are re-exported by the package
-    for n in ("BlockModel", "AttentionStep", "Session", "StorySession", "linear_logits", "checkpoint_manifest", "Hmm"):
+    for n in ("BlockModel", "Session", "StorySession", "linear_logits", "checkpoint_manifest", "Hmm"):
         check(hasattr(qlm, n), f"qlm.{n} is still exported")
     check(qlm.__version__ == qlm._engine.__version__, "version from the engine")
     check(qlm.tokenize("Lily's dog ran!") == ["lily", "'", "s", "dog", "ran", "!"], "tokenize (the CLI's tokenizer)")

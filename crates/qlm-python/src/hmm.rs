@@ -60,24 +60,6 @@ impl PyHmm {
         py.detach(|| h.log_likelihood(&sents))
     }
 
-    /// `iters` Baum-Welch iterations, parallel over sentence chunks; returns each iteration's
-    /// training log-likelihood (natural log, before its update).
-    #[pyo3(signature = (sents, iters, chunk=64))]
-    fn baum_welch(
-        &mut self,
-        py: Python<'_>,
-        sents: Vec<Vec<usize>>,
-        iters: usize,
-        chunk: usize,
-    ) -> Vec<f64> {
-        let h = &mut self.inner;
-        py.detach(|| {
-            (0..iters)
-                .map(|_| h.baum_welch_step(&sents, chunk))
-                .collect()
-        })
-    }
-
     #[getter]
     fn pi<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
         self.inner.pi.clone().into_pyarray(py)

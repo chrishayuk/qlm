@@ -19,8 +19,8 @@ test:             ## Rust unit tests
 # that is not in any public repository or release:
 #   test_parity, test_hmm_parity             q-lm research code and its TinyStories data (data/ts, not in git)
 #   test_block_parity                        q-lm research code, data/ts and its embeddings (fits a block)
-#   test_native_state, test_story,           q-lm research code, data/ts and the research checkpoint
-#   test_story_read, test_interaction          ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR (and runs/explore fits)
+#   test_native_state, test_story            q-lm research code, data/ts and the research checkpoint
+#                                            ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR (and runs/explore fits)
 #   test_exact_memory, test_slot_state,      the q-lm-arch research repository (candidate specs, fixtures, data;
 #   test_spell, test_compose,                not public)
 #   test_compute, test_compose_nr7

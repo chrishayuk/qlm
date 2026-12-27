@@ -316,16 +316,9 @@ fn selection_weighting_and_candidates_behave_as_specified() {
         assert!(det.route.is_empty() || (det.mass - 1.0).abs() < 1e-12);
         assert!(det.effective_reads <= det.candidates.len() as f64 + 1e-9);
     }
-    // a START read reads START's row, and the read graph's objective is the model's own loss
+    // a START read reads START's row
     let run = both.run(&seq, &Policy::Threshold);
     assert!(run.logp.iter().all(|x| x.is_finite()));
-    let g = ReadGraph::build(&both, std::slice::from_ref(&seq), &Policy::Threshold).unwrap();
-    let v0: Vec<f64> = (0..both.embed.rows())
-        .flat_map(|k| both.embed.row(k))
-        .collect();
-    let f = g.objective(&v0, &v0, 0.0).0;
-    let nats = -run.logp.iter().sum::<f64>();
-    assert!((f - nats).abs() <= 1e-10 * nats.abs(), "{f} vs {nats}");
 }
 
 #[test]

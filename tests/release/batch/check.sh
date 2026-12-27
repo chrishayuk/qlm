@@ -29,13 +29,3 @@ cat "$here/refusal.rs" >>"$out/candidate/crates/qlm-block/tests/token_graph.rs"
 (cd "$out/candidate"; cargo test --locked --offline -j 2 -p qlm-block --test token_graph batch_capture_refusal -- --exact --nocapture) >"$out/refused.log" 2>&1
 grep -q 'test result: ok. 1 passed; 0 failed' "$out/refused.log"
 grep '^REFUSED 8250$' "$out/refused.log"
-for tag in base candidate; do
-    root="$out/$tag"
-    cat "$here/plan.rs" >>"$root/crates/qlm-block/tests/read_plan.rs"
-    (cd "$root"; cargo test --locked --offline -j 2 -p qlm-block --test read_plan capture_plan -- --exact --nocapture) >"$out/$tag.plan.log" 2>&1
-    grep -q 'test result: ok. 1 passed; 0 failed' "$out/$tag.plan.log"
-    grep '^PLAN ' "$out/$tag.plan.log" >"$out/$tag.plan"
-    awk '{n+=$(NF-1)} END {exit !(NR==18 && n==990)}' "$out/$tag.plan"
-done
-diff -u "$out/base.plan" "$out/candidate.plan"
-echo "18 plans matched across 990 feature and credit rows"

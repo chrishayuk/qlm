@@ -1,8 +1,9 @@
-"""Parity of the native HMM (qlm.Hmm) with q-lm/v5/hmm.py, to 1e-12 relative (numpy sums in BLAS order).
+"""Parity of the native HMM's forward pass (qlm.Hmm) with q-lm/v5/hmm.py, to 1e-12 relative (numpy sums in BLAS
+order). The engine no longer fits an HMM: the reference fits it here.
 
     .venv/bin/python python/tests/test_hmm_parity.py
 """
-import math, os, sys, time
+import os, sys
 
 import numpy as np
 
@@ -15,7 +16,6 @@ import qlm  # noqa: E402
 core.setup(os.path.join(RESEARCH, "data/ts"), 10000)
 hard, C, _ = core.learn(np.arange(core.V), 256, 1)
 enc = core.enc[:1000]
-sents = [s + [core.END] for s in enc]
 quiet = lambda *a: None
 fails = []
 
@@ -27,14 +27,9 @@ def check(name, ok, detail=""):
 
 
 pi0, A0, E0 = hmm.train(enc, core.V, hard, C, 0, log=quiet)
-t0 = time.time(); pi1, A1, E1 = hmm.train(enc, core.V, hard, C, 1, log=quiet); tp = time.time() - t0
-h = qlm.Hmm(pi0, A0, E0)
-t0 = time.time(); ll = h.baum_welch(sents, 1); tr = time.time() - t0
+pi1, A1, E1 = hmm.train(enc, core.V, hard, C, 1, log=quiet)
+h = qlm.Hmm(pi1, A1, E1)
 rel = lambda x, y: float(np.max(np.abs(x - y) / np.maximum(np.abs(y), 1e-300)))
-print(f"one Baum-Welch iteration on {len(sents)} sentences, K = {C + 1}: python {tp:.1f}s, rust {tr:.2f}s ({tp / tr:.0f}x)")
-check("transitions", rel(h.a, A1) < 1e-12, f"(worst relative difference {rel(h.a, A1):.1e})")
-check("emissions", rel(h.e, E1) < 1e-12, f"(worst relative difference {rel(h.e, E1):.1e})")
-check("start", rel(h.pi, pi1) < 1e-12, f"(worst relative difference {rel(h.pi, pi1):.1e})")
 ref = hmm.HMM(pi1, A1, E1, core.wid)
 dev = [[core.wid[w] for w in s] + [core.END] for s in core.dev[:200]]
 worst = 0.0

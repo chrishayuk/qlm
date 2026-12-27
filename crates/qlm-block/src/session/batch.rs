@@ -10,27 +10,6 @@ pub(crate) struct Position {
     pub output: Vec<f64>,
 }
 
-impl Session<&Model> {
-    /// Collect the routes actually used by the heads. Context maps share
-    /// their head's route and do not contribute a second set of slots.
-    pub(crate) fn fit_routes(&self, route: &Route) -> (Vec<Route>, Position) {
-        let mut parts = crate::ReadParts::default();
-        let p = self.position(route, true, Some(&mut parts));
-        let rs = parts
-            .parts
-            .into_iter()
-            .filter(|part| {
-                matches!(
-                    part.source,
-                    crate::ReadSource::Primary | crate::ReadSource::Head(_)
-                )
-            })
-            .map(|part| part.route)
-            .collect();
-        (rs, p)
-    }
-}
-
 impl Model {
     /// Visit row t before appending token t. A supplied route is an input to
     /// the ordinary graph read. It cannot address the suffix. The callback

@@ -175,14 +175,6 @@ DEPENDENCY	B4.2	cancel	refused(cancelled)	refused(cancelled)	refused(cancelled)	
 DEPENDENCY	B4.2	iterations	both	both	both	af05f3ac57974e02c0f6258b58a5b2b72c35ede1d4cd65c0a388778fd72aa4e2
 DEPENDENCY	B4.2	target	both	both	both	49fc56b0ee10dca51b8a240b076c8d64ce9153ca9fb6835efaf8ddedb04069a4
 DEPENDENCY	B4.2	upper	both	both	both	4ae7a7bc14019b0af89330b6024a03a9a7bb51dec264a6ebd0a9a6f06ced6570
-DEPENDENCY	B4.4	Lbfgs { memory: 4 }.lambda	both	both	both	cb32f8f1b9e75143524e7e0c50d46f45d70309cdecfc1b49db6e3b2507d7c60e
-DEPENDENCY	B4.4	Lbfgs { memory: 4 }.max_cached	same	same	same	702d4e03cff3cf11acff7cf302c44b87a301d8a2725a1f2968cd2703c40df951
-DEPENDENCY	B4.4	Lbfgs { memory: 4 }.max_steps	both	both	both	139df03ef89e98a35774252d52d1b9b484036318cc12195c6d89f4cf671276e9
-DEPENDENCY	B4.4	Lbfgs { memory: 4 }.tol	both	both	both	5718580d15640f8ea4dbd091987095a14ac8907958f08c5f5170cdd472c25933
-DEPENDENCY	B4.4	Newton.lambda	both	both	both	838169981e4cebc3a66d6ac30f579bcfb9a4d407869b6611ad3a60c42eb9ce27
-DEPENDENCY	B4.4	Newton.max_cached	same	same	same	e626bcafc04a25b958cfe1b22e9c32673ba06132523aa429ef2ea15c1ab8f276
-DEPENDENCY	B4.4	Newton.max_steps	both	both	same	d56f6f01a79f98103ed2b0e7a944a54f838966bfe4dddd1b89b2202b7eb8546c
-DEPENDENCY	B4.4	Newton.tol	both	both	both	cf0d2385e77aee7fe54750c8e0bad5e1733ec7b7555f6de91187e21503cc5e66
 DEPENDENCY	B4.5	cancel	both	both	both	2d1013f839af97d075aa8fce7b350f9066f0c200d10f9a8c6e0be4e5c47e5316
 DEPENDENCY	B4.5	chunk	same	same	same	9b29a2584e99978fcc4a9ac43f18c767845ab996ca680d00f50617e9f6f46f10
 DEPENDENCY	B4.5	grad_tol	same	same	both	a62a508179e6910a90e3ec51ca5de21341fdc8108a2fd42415618f107e94b1b6

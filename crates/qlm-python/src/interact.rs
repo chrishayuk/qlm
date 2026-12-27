@@ -1,12 +1,9 @@
-//! Bindings for the interaction block (qlm_block::interact, qlm_block::fit::interact):
-//! `Interaction` (outputs, credit) and `BlockModel.with_interaction`.
+//! Bindings for the interaction block (qlm_block::interact): `Interaction` and `BlockModel.with_interaction`.
 
 use crate::args::{err, slice2};
-use crate::heads::arr;
-use numpy::{PyArray2, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
 use qlm_block as b;
 
 /// An interaction block: o = (((x - mu) / sd) P * ((x - mu) / sd) R) O, added to state columns
@@ -15,15 +12,6 @@ use qlm_block as b;
 #[derive(Clone)]
 pub struct PyInteraction {
     pub(crate) inner: b::Interaction,
-}
-
-fn rows<'a>(a: &'a PyReadonlyArray2<'_, f64>, width: usize, what: &str) -> PyResult<&'a [f64]> {
-    if a.as_array().ncols() != width {
-        return Err(PyValueError::new_err(format!(
-            "{what} must have {width} columns"
-        )));
-    }
-    slice2(a, what)
 }
 
 #[pymethods]
@@ -58,39 +46,6 @@ impl PyInteraction {
         })
         .map_err(err)?;
         Ok(PyInteraction { inner })
-    }
-
-    /// The block's outputs (rows x dout) for states (rows x din).
-    fn outputs<'py>(
-        &self,
-        py: Python<'py>,
-        states: PyReadonlyArray2<'_, f64>,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let x = rows(&states, self.inner.din(), "states")?;
-        let n = x.len() / self.inner.din();
-        let out = py.detach(|| self.inner.outputs(x)).map_err(err)?;
-        arr(py, out, n, self.inner.dout())
-    }
-
-    /// Credit from output credit g (rows x dout): {"p", "r", "o"} in their own shapes and
-    /// "state" (rows x din), the credit of the block's input through the block.
-    fn grads<'py>(
-        &self,
-        py: Python<'py>,
-        states: PyReadonlyArray2<'_, f64>,
-        g: PyReadonlyArray2<'_, f64>,
-    ) -> PyResult<Bound<'py, PyDict>> {
-        let blk = &self.inner;
-        let x = rows(&states, blk.din(), "states")?;
-        let gd = rows(&g, blk.dout(), "the output credit")?;
-        let n = x.len() / blk.din();
-        let r = py.detach(|| blk.grads(x, gd)).map_err(err)?;
-        let out = PyDict::new(py);
-        out.set_item("p", arr(py, r.p, blk.din(), blk.rank())?)?;
-        out.set_item("r", arr(py, r.r, blk.din(), blk.rank())?)?;
-        out.set_item("o", arr(py, r.o, blk.rank(), blk.dout())?)?;
-        out.set_item("state", arr(py, r.state, n, blk.din())?)?;
-        Ok(out)
     }
 
     #[getter]

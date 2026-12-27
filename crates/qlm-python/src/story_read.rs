@@ -1,51 +1,11 @@
-//! Bindings for the story read (qlm_block::story::StoryRead, qlm_block::fit::story_read):
-//! `StoryRead` (cross-sentence attention: reads over a corpus and their credit),
-//! `StoryCandidates` (a corpus's candidates, computed once), `BlockModel.with_story_read` and
-//! `BlockModel.first_pass_states`.
+//! Bindings for the story read (qlm_block::story::StoryRead): `StoryRead` (cross-sentence attention) and
+//! `BlockModel.with_story_read`.
 
 use crate::args::{err, slice2};
-use crate::block::PyBlockModel;
-use crate::heads::arr;
-use numpy::{IntoPyArray, PyArray2, PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3};
+use numpy::{PyReadonlyArray1, PyReadonlyArray2, PyReadonlyArray3};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
 use qlm_block as b;
-
-/// Per sentence of a corpus (sentences in order, one story id each, a story's sentences
-/// consecutive), the words its positions read: those below `end` of the preceding `window`
-/// sentences of its story.
-#[pyclass(name = "StoryCandidates", module = "qlm")]
-pub struct PyStoryCandidates {
-    inner: b::StoryCandidates,
-}
-
-#[pymethods]
-impl PyStoryCandidates {
-    #[new]
-    fn new(
-        seqs: Vec<Vec<usize>>,
-        stories: Vec<usize>,
-        window: usize,
-        end: usize,
-    ) -> PyResult<Self> {
-        Ok(PyStoryCandidates {
-            inner: b::StoryCandidates::of(&seqs, &stories, window, end).map_err(err)?,
-        })
-    }
-    #[getter]
-    fn positions(&self) -> usize {
-        self.inner.positions()
-    }
-    #[getter]
-    fn sentences(&self) -> usize {
-        self.inner.sentences()
-    }
-    #[getter]
-    fn candidates(&self) -> usize {
-        self.inner.candidates()
-    }
-}
 
 /// A story read: positions read the words of the story's last `window` sentences with weights
 /// softmax((s1 Q) . (e(w) K)) and values VP[w]. values: rows x d (the embedding's shape);
@@ -120,58 +80,10 @@ impl PyStoryRead {
         self.inner.window()
     }
 
-    /// Every position's story read (positions x d) from first-pass states (positions x din,
-    /// BlockModel.first_pass_states) and the corpus's candidates; `model` gives the embedding.
-    fn reads<'py>(
-        &self,
-        py: Python<'py>,
-        model: PyRef<'py, PyBlockModel>,
-        first: PyReadonlyArray2<'_, f64>,
-        candidates: PyRef<'py, PyStoryCandidates>,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let (m, c) = (model.inner.clone(), &candidates.inner);
-        let f = slice2(&first, "first-pass states")?;
-        let out = py
-            .detach(|| self.inner.reads(&m.embed, f, c))
-            .map_err(err)?;
-        arr(py, out, c.positions(), self.inner.parts().d)
-    }
-
     /// Whether the read has distance parts.
     #[getter]
     fn distance_aware(&self) -> bool {
         self.inner.parts().distance.is_some()
-    }
-
-    /// Credit {"values", "q", "k"} from read credit g (positions x d); for a distance-aware read
-    /// also {"value_maps" (window x d x d), "query_bias" (din x window), "bias" (window)}.
-    fn grads<'py>(
-        &self,
-        py: Python<'py>,
-        model: PyRef<'py, PyBlockModel>,
-        first: PyReadonlyArray2<'_, f64>,
-        candidates: PyRef<'py, PyStoryCandidates>,
-        g: PyReadonlyArray2<'_, f64>,
-    ) -> PyResult<Bound<'py, PyDict>> {
-        let (m, c) = (model.inner.clone(), &candidates.inner);
-        let f = slice2(&first, "first-pass states")?;
-        let gd = slice2(&g, "the read credit")?;
-        let r = py
-            .detach(|| self.inner.grads(&m.embed, f, c, gd))
-            .map_err(err)?;
-        let p = self.inner.parts();
-        let out = PyDict::new(py);
-        out.set_item("values", arr(py, r.values, self.inner.rows(), p.d)?)?;
-        out.set_item("q", arr(py, r.q, p.din, p.rank)?)?;
-        out.set_item("k", arr(py, r.k, p.d, p.rank)?)?;
-        if let Some(dg) = r.distance {
-            let m = numpy::ndarray::Array3::from_shape_vec((p.window, p.d, p.d), dg.value_maps)
-                .map_err(err)?;
-            out.set_item("value_maps", m.into_pyarray(py))?;
-            out.set_item("query_bias", arr(py, dg.query_bias, p.din, p.window)?)?;
-            out.set_item("bias", dg.bias.into_pyarray(py))?;
-        }
-        Ok(out)
     }
 }
 
@@ -185,20 +97,6 @@ pub(crate) fn with_story_read(
         .map_err(PyValueError::new_err)
 }
 
-/// Every position's first-pass state (positions x first-pass width).
-pub(crate) fn first_pass_states<'py>(
-    py: Python<'py>,
-    m: &b::Model,
-    seqs: Vec<Vec<usize>>,
-) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let n: usize = seqs.iter().map(Vec::len).sum();
-    let out = py
-        .detach(|| m.first_pass_states(&seqs))
-        .map_err(PyValueError::new_err)?;
-    arr(py, out, n, m.first_pass_width())
-}
-
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyStoryCandidates>()?;
     m.add_class::<PyStoryRead>()
 }

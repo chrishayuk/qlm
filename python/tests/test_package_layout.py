@@ -69,7 +69,7 @@ def test_no_name_in_two_submodules():
 
 
 def test_moved_names_warn_and_resolve():
-    for name, new in [("BlockModel", "block"), ("AttentionStep", "learn"), ("Graph", "graph"),
+    for name, new in [("BlockModel", "block"), ("Hmm", "learn"), ("Graph", "graph"),
                       ("SlotData", "block"), ("call_operation", "capabilities"), ("Metrics", "observe"),
                       ("Session", "block")]:
         with warnings.catch_warnings(record=True) as w:
