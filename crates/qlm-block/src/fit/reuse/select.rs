@@ -22,7 +22,6 @@ pub struct Select {
     /// The control: each position's values are moved to other candidates (a fixed rotation) in both splits before
     /// the selection, so a type can only lower the held-out loss through how its values are spread, not through
     /// which candidate has them.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rotate: bool,
 }
 
