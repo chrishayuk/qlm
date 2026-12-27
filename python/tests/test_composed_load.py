@@ -1,9 +1,10 @@
 """Loading a checkpoint with composition sections: the base model loader refuses it (it would run the base alone and
 ignore the composition), an explicit base-only load runs the base, and ``qlm.load(path).session()`` runs the
-composition. Self-contained: the composed checkpoint is the small native model the test writes with an exact memory
-composed onto it (native_fixture.composed), beside the same model without it; an open vocabulary is composed onto that
-model in memory (native_fixture.spell_composition) and spells an out-of-vocabulary word. A format 3 checkpoint holds
-language-only models: the native writer refuses the capability library (capabilities/1) and the capability address
+composition. Self-contained: the composed checkpoint is the small native model the Rust CLI fits for the test
+(native_fixture.fitted: an exact memory composed onto its base), beside its base alone (the fit's base parts, read back
+and written as a checkpoint of their own). A format 3 checkpoint holds no open vocabulary (spell) section and no Rust
+route writes one, so spelling is covered by the Rust tests (crates/qlm-block/tests/spell.rs, compose.rs,
+compose_atomic.rs), not here. A format 3 checkpoint holds language-only models: the native writer refuses the capability library (capabilities/1) and the capability address
 (capability-address/1) as sections, with nothing written, and the library, its promotion provenance and the address
 are checked in memory.
 
@@ -19,13 +20,10 @@ import json, os, shutil, sys, tempfile
 
 import numpy as np
 import qlm
-from native_fixture import CREATED, composed, native, spell_composition, written
-from qlm.session import Session
+from native_fixture import CREATED, fitted, native
 
 FAILS = []
 TEXT = "the dog ran to the"
-# the native model's vocabulary: every word the checks push, and the unknown token the open vocabulary spells
-WORDS = ["the", "dog", "ran", "to", "park", ".", "she", "had", "a", "ball", "cat", "sat", "on", "mat", "<unk>"]
 # MID-CURRICULUM-001's acquired arithmetic.add, as promoted (r0 = r1 + r2)
 ADD = {"frame": {"data": 4, "constants": [0, 1]}, "nodes": [["ADD", 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
        "interface": {"inputs": [1, 2], "output": 0, "memory": "none", "steps": {"base": 6, "per_unit": 4, "max": 16384}}}
@@ -47,8 +45,10 @@ def refused(f, want, what):
 
 
 def loader(tmp):
-    """The loader contract on the native model with an exact memory composed onto it."""
-    base_path, out = written(tmp, words=WORDS), composed(tmp, WORDS)
+    """The loader contract on the fitted native model, an exact memory composed onto its base; its path."""
+    out = fitted(tmp, "composed")
+    base_path = os.path.join(tmp, "base")
+    qlm.block.write_sections(None, base_path, CREATED, provenance={}, native=native(out))
     plain = qlm.load(base_path)
     v = plain.engine.v
     cid = json.load(open(os.path.join(out, "manifest.json")))["checkpoint_id"]
@@ -93,23 +93,10 @@ def loader(tmp):
     check(np.array_equal(seen.next_log_probs(), other.next_log_probs()), "origins change no prediction")
     check(plain.capabilities is None and m.capabilities is None and m.capability_address is None,
           "a checkpoint without a library has none, and no capability address")
-    return plain
+    return out
 
 
-def open_vocabulary(plain):
-    """An open vocabulary composed onto the native model in memory: the session spells an out-of-vocabulary word."""
-    comp, voc = spell_composition(plain)
-    s = Session(plain, comp, 200)
-    ids = plain.encode(TEXT) + list(voc.spell("zorblat"))
-    for t in ids:
-        s.push(t, "observed")
-    check(voc.spell_id in ids and s.ids == ids, "the session takes a spelled out-of-vocabulary word (the spell stage runs)")
-    lp = np.asarray(s.next_log_probs())
-    check(lp.shape == (voc.n_vocab,) and abs(float(np.logaddexp.reduce(lp))) < 1e-9,
-          f"the session's next distribution covers the extended vocabulary ({voc.n_vocab} ids) and sums to 1")
-
-
-def capabilities(tmp):
+def capabilities(tmp, model):
     """The capability library, its promotion provenance and the capability address, in memory; the native writer
     refuses both as sections (format 3 holds language-only models until the read is wired), with nothing written."""
     lib = qlm.capabilities.Library()
@@ -129,10 +116,10 @@ def capabilities(tmp):
     check(len(table.content_id) == 64, "the fitted capability address has a content id")
     w = {"writer": "python/tests/test_composed_load.py", "sources": []}
     bad = os.path.join(tmp, "with-library")
-    refused(lambda: qlm.block.write_sections(None, bad, CREATED, native=native(WORDS), capabilities=lib,
+    refused(lambda: qlm.block.write_sections(None, bad, CREATED, native=native(model), capabilities=lib,
                                              provenance={"capabilities": w}),
             ["capabilities", "format 3 holds language-only models"], "the native writer refuses a capability library")
-    refused(lambda: qlm.block.write_sections(None, bad, CREATED, native=native(WORDS), capabilities=lib,
+    refused(lambda: qlm.block.write_sections(None, bad, CREATED, native=native(model), capabilities=lib,
                                              capability_address=table,
                                              provenance={"capabilities": w, "capability_address": w}),
             ["format 3 holds language-only models"], "and a capability address")
@@ -142,9 +129,7 @@ def capabilities(tmp):
 def main():
     tmp = tempfile.mkdtemp()
     try:
-        plain = loader(tmp)
-        open_vocabulary(plain)
-        capabilities(tmp)
+        capabilities(tmp, loader(tmp))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     if sys.argv[1:] == ["--published"]:

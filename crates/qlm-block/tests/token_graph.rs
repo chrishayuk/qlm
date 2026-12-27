@@ -502,3 +502,23 @@ fn an_end_is_refused_when_the_next_sentence_could_not_be_ordered() {
         before
     );
 }
+
+/// A session owning its model (over `Arc<Model>`) predicts as one borrowing it, bit for bit, on both read paths.
+#[test]
+fn a_session_owning_its_model_matches_a_borrowing_one() {
+    let m = bench_data::model(Sizes::SMALL, false, 21);
+    let seq = bench_data::sentence(12, Sizes::SMALL.v, 5);
+    let shared = std::sync::Arc::new(m.clone());
+    for path in [ReadPath::Array, graph_path(seq.len())] {
+        let mut a = Session::on_path(&m, Policy::Threshold, path).unwrap();
+        let mut b = Session::on_path(shared.clone(), Policy::Threshold, path).unwrap();
+        for &tok in &seq {
+            let (za, ra) = a.next_logits();
+            let (zb, rb) = b.next_logits();
+            assert_eq!((bits(&za), ra), (bits(&zb), rb), "{path:?}");
+            assert_eq!(a.push(tok).to_bits(), b.push(tok).to_bits(), "{path:?}");
+        }
+        assert_eq!(a.total_logp(), b.total_logp(), "{path:?}");
+        assert!(std::ptr::eq(b.model(), &*shared));
+    }
+}

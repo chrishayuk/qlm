@@ -19,7 +19,7 @@ import pytest
 
 import qlm
 
-from native_fixture import CREATED, native
+from native_fixture import CREATED, fitted, native
 
 
 def test_a_fortran_ordered_matrix_is_refused_and_its_c_ordered_copy_accepted():
@@ -46,12 +46,13 @@ def test_a_native_write_stores_a_table_of_any_order_exactly():
         "Fortran": np.asfortranarray,
         "transposed view": lambda a: np.ascontiguousarray(a.T).T,
     }
-    source = native()["arrays"]
     tmp = tempfile.mkdtemp()
     try:
+        base = fitted(tmp)  # the Rust fit's model, whose base parts are read back and written again
+        source = native(base)["arrays"]
         ids, first = {}, {}
         for name, order in orders.items():
-            model = native()
+            model = native(base)
             for k in TABLES:
                 model["arrays"][k] = order(model["arrays"][k])
             if name != "C":
@@ -65,7 +66,7 @@ def test_a_native_write_stores_a_table_of_any_order_exactly():
         assert len(set(ids.values())) == 1, "one model, one checkpoint id, whatever the order it was handed in"
         assert all(np.array_equal(first["C"], row) for row in first.values()), "and one prediction"
         # the check can fail: a table whose values differ is another checkpoint
-        other = native()
+        other = native(base)
         other["arrays"]["ein"] = np.ascontiguousarray(other["arrays"]["ein"].T.reshape(other["arrays"]["ein"].shape))
         changed = qlm.block.write_sections(None, os.path.join(tmp, "other"), CREATED, provenance={}, native=other)
         assert changed != ids["C"]

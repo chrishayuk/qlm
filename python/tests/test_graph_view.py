@@ -1,9 +1,10 @@
 """The working graph from Python (R-PY-1/2/3/4): a read-only copy of a session's graph, its mentions, the per-read
 accounts, and typed interventions between pushes with the engine's refusals (names from qlm.observe: GRAPH_EDITS_KEY, GRAPH_EDIT_KEYS), each named in the record.
 
-Parts 1, 3, 4 and 6 run on small native models the test writes (native_fixture), which need no checkpoint: parts 1, 4
-and 6 twice, under an exact memory composed in the checkpoint (native_fixture.composed) and under an open vocabulary
-composed in memory (native_fixture.spell_composition); part 3 under a slot read composed in memory. Part 1: a session
+Parts 1, 3, 4 and 6 run on the small native model the Rust CLI fits for the test (native_fixture.fitted), which needs
+no published checkpoint: parts 1, 4 and 6 under the exact memory composed in that checkpoint, part 3 under a slot read
+composed in memory. (A format 3 checkpoint holds no open vocabulary, so the spelled-word stand-in's refusal is the Rust
+tests'.) Part 1: a session
 without a numeric read has no mentions and no reads, its graph copy is readable, every intervention is refused by name,
 and an unedited record has no graph-edit key; a refused push leaves the session usable (`broken` is False). Part 3
 (slots) puts the model under a slot read: set, move and clear change the slot they name, are recorded and marked on
@@ -26,12 +27,7 @@ import qlm
 from qlm import observe as E
 from qlm import transitional as T
 from qlm.session import Session
-from native_fixture import composed, spell_composition, written
-
-# every word the general parts push
-WORDS = ["the", "dog", "ran", "to", "park", "cat", "and"]
-# part 3's: the slot read's classes and masks are by id (slots_session), so fillers give it room
-SLOT_WORDS = WORDS + ["saw", "big", ".", "<unk>"] + [f"x{i}" for i in range(37)]
+from native_fixture import fitted
 
 FAILS = []
 
@@ -51,18 +47,10 @@ def refused(f, want, what):
     check(False, f"{what} (not refused)")
 
 
-def spell_composed(tmp):
-    """A small native model over WORDS and <unk> with an open vocabulary composed onto it in memory (a format 3
-    checkpoint holds no spell section yet): a composed session without a numeric read. The model and a new session."""
-    m = qlm.load(written(tmp, words=WORDS + ["<unk>"]))
-    comp, _ = spell_composition(m)
-    return m, lambda: Session(m, comp, 200)
-
-
 def native_composed(tmp):
-    """A small native model the test writes, with an exact memory composed onto it (native_fixture.composed): a
+    """The small native model the Rust CLI fits, with an exact memory composed onto it (native_fixture.fitted): a
     composed session without a numeric read. The model and a new session."""
-    m = qlm.load(composed(tmp, WORDS))
+    m = qlm.load(fitted(tmp))
     return m, m.session
 
 
@@ -133,7 +121,7 @@ def part3():
     refusals are named and change nothing; emptying the memory with the text held constant changes the read."""
     tmp = tempfile.mkdtemp()
     try:
-        m = qlm.load(written(tmp, words=SLOT_WORDS))
+        m = qlm.load(fitted(tmp))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     K = E.GRAPH_EDIT_KEYS
@@ -285,9 +273,9 @@ def part2(ck):
           "reading the accounts changes nothing")
 
 
-def part4(make, spelled):
+def part4(make):
     """Token edits through apply_graph_edit: typed refusals change nothing; an accepted edit of a completed
-    sentence's Token is recorded and marked. SPELLED: the model has an open vocabulary, whose stand-in is refused."""
+    sentence's Token is recorded and marked."""
     tmp = tempfile.mkdtemp()
     try:
         m, new = make(tmp)
@@ -315,9 +303,6 @@ def part4(make, spelled):
         typed(E.TokenSet(toks[0], end), E.EndTokenEdit, "END as the new word")
         typed(E.TokenSet(toks[0], end + 5), E.TokenOutsideVocabulary, "a token outside the vocabulary",
               token=end + 5)
-        if spelled:
-            unk = m.index["<unk>"]
-            typed(E.TokenSet(toks[0], unk), E.SpelledWordEdit, "the spelled-word stand-in", token=unk)
         typed(E.TokenSet(10 ** 9, word), E.NotATokenNode, "a node that is not a Token",
               node=E.StampedNode(10 ** 9, 0))
         try:
@@ -499,12 +484,11 @@ def part6(make):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-# on small native models the test writes: no checkpoint
-for name, make, spelled in (("exact memory", native_composed, False), ("open vocabulary", spell_composed, True)):
-    print("native model,", name)
-    part1(make)
-    part4(make, spelled)
-    part6(make)
+# on the small native model the Rust CLI fits: no published checkpoint
+print("native model, exact memory")
+part1(native_composed)
+part4(native_composed)
+part6(native_composed)
 print("native model, slots")
 part3()
 base = os.environ.get("QLM_BASE_CK")

@@ -76,10 +76,14 @@ fn bits(p: Vec<f64>) -> Vec<u64> {
     p.iter().map(|x| x.to_bits()).collect()
 }
 
-/// Everything a later read gives, bit for bit: the next distribution, and the story's count of tokens taken.
-fn reading(s: &mut Session) -> (Vec<u64>, usize) {
+/// Everything a later read gives, bit for bit: the next distribution, the story's count of tokens taken, and the
+/// words of its Token nodes (so an edit that changed nothing does not read as the edited text: a completed
+/// sentence's word moves no prediction of this within-sentence model).
+fn reading(s: &mut Session) -> (Vec<u64>, usize, Vec<Option<i64>>) {
     let p = bits(s.next_log_probs().unwrap());
-    (p, s.base().state().tokens())
+    let g = s.document().graph();
+    let words = g.token_nodes().iter().map(|&n| g.token(n)).collect();
+    (p, s.base().state().tokens(), words)
 }
 
 fn token_set(s: &mut Session, node: NodeId, token: u32) {
@@ -106,8 +110,12 @@ fn an_edited_story_reads_as_a_fresh_one_on_the_edited_text() {
     // the edit made with the open sentence part read (3 words in), then the story continued to its end
     let open_at = text.len() - 3;
     let mut edits = 0;
-    for at in editable(&text, open_at, end) {
-        let word = (text[at].0 + 1) % WORDS as u32;
+    // each editable word, edited to each of two other words
+    for (at, shift) in editable(&text, open_at, end)
+        .into_iter()
+        .flat_map(|at| [(at, 1), (at, 2)])
+    {
+        let word = (text[at].0 + shift) % WORDS as u32;
         let mut edited = session(&m);
         push(&mut edited, &text[..open_at]);
         let node = edited.document().graph().token_nodes()[at];
@@ -133,7 +141,7 @@ fn an_edited_story_reads_as_a_fresh_one_on_the_edited_text() {
         }
         edits += 1;
     }
-    assert!(edits > 10, "{edits} edits");
+    assert!(edits > 30, "{edits} edits");
 }
 
 /// Random edits of completed sentences' words, then each undone in reverse order: every store stays an index of

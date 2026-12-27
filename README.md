@@ -138,6 +138,10 @@ Python 3.11 or later, on macOS (Apple Silicon), Linux (x86_64) or Windows:
 pip install qlm-engine
 ```
 
+The example below is the historical published checkpoint `fr`: it no longer loads with a current build (role
+blocks are not supported; formats 1 and 2 have left the engine), and its archive is the tag `archive/model/fr`. Run
+it with the engine revision of that tag.
+
 ```python
 >>> import qlm
 >>> model = qlm.load("fr")        # downloads a published TinyStories model once, and verifies its hash
@@ -360,6 +364,9 @@ the unpacked checkpoint is opened, which verifies every file and its id. It land
 ```
 qlm pull fr                       # then: qlm block predict fr "once upon a time" --top 5
 ```
+
+`fr` is listed for its archive only: it no longer loads with a current build (role blocks are not supported), and
+its engine revision is the tag `archive/model/fr`.
 
 **`explain`** shows the computation behind one next-word prediction, from the engine's own
 functions (`Model::explain`; its contract tests check every stage against the engine):

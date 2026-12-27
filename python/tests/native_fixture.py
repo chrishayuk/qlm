@@ -1,100 +1,118 @@
-"""The small native (format 3) model the self-contained Python tests write and run: no published checkpoint, no
-research data. Its parts are synthetic (a seeded generator); every test that needs a model takes it from here, so
-there is one builder.
+"""The small native (format 3) model the self-contained Python tests run. Rust fits it: the fixture writes a tiny corpus
+and a fit request (data, which Python may curate) and runs the Rust CLI's `qlm fit` on them; the tests only load the
+result. No published checkpoint, no research data, and no model parameter, decision or state made in Python. Every
+test that needs a model takes it from here, so there is one builder.
 
-- native(words, **change): the model's parts, the dict qlm.block.write_sections(None, out, created, native=...) takes.
-- written(folder, ...): that model written to a new directory; its path.
-- composed(folder, words): the model with an exact memory mixed log-linearly as its composition's only stage (the one
-  composition a native checkpoint written from Python admits); its path.
-- spell_composition(model): an open vocabulary (spell) composed onto a loaded model in memory. A format 3 checkpoint
-  does not yet hold a spell section, so the composition is built in memory (qlm.transitional.Composition).
+- fitted(folder, name): the fitted checkpoint in a new directory NAME of FOLDER; its path. It is an F1 base with an
+  exact memory mixed log-linearly as its composition's only stage (the composition `qlm fit` builds). Its vocabulary
+  is the corpus's words seen at least twice (WORDS, by descending count) and <unk>; END's id is their number.
+- native(path, **change): the parts of that checkpoint's base, read back from its files: the dict
+  qlm.block.write_sections(None, out, created, native=...) takes, for the tests of that writer.
+- binary(): the qlm binary the fit runs ($QLM_BIN, else the release build under $CARGO_TARGET_DIR or target/).
+
+A format 3 checkpoint holds no open vocabulary (spell) section and no Rust route writes one, so no fixture composes
+one; the spell stage is covered by the Rust tests.
 """
+import hashlib
+import json
 import os
+import subprocess
+from pathlib import Path
 
-import numpy as np
-from qlm import transitional as T
-from qlm.block import write_sections
-from qlm.learn import ExactMemory
-
-V, D, DQ = 6, 4, 3
-Q1 = DQ + 1
-POLICY_KEYS = ["search", "versions", "identity", "commit", "reweight", "wake", "retention"]
-ENGINE = "c9c09c733f57f02dce696c392d7676f105fc29096f1d6823d17314a47733fcd1"
-POPULATION = "a753a386eb4407a40fd7b1fb9f15e87443ffe78660e04d74a40f6ab5e585587f"
-SOURCE = "3b1918968e63f92cdd8b7e0b8625d73867900bec9cc324ac34d384035f801c45"
+ROOT = Path(__file__).resolve().parents[2]
 CREATED = "2026-12-19T00:00:00Z"
-SEQ = [0, 3, 1, 4, 2, V]  # END last (id V)
+POLICY_KEYS = ["search", "versions", "identity", "commit", "reweight", "wake", "retention"]
+
+# The corpus: three stories. "plum" is seen once, so its count goes to <unk>.
+PARK = "the dog ran to the park .\nshe had a ball .\nthe cat sat on the mat ."
+PLAY = ("the dog wanted to play with the cat , so the dog ran to the park .\nthe dog saw the big cat .\n"
+        "the cat and the dog ran to the boat .")
+RARE = "the plum sat on a mat .\nthe dog saw the mat ."
+# the fitted vocabulary, in its order (ids 0 to 23), then END (24)
+WORDS = ["the", ".", "dog", "cat", "to", "ran", "mat", "park", "a", "on", "sat", "saw", ",", "and", "ball", "big",
+         "boat", "had", "play", "she", "so", "wanted", "with", "<unk>"]
+# the base model's own arrays, and the config keys that are not the base's (its sections and the keys the writer sets)
+BASE_ARRAYS = ("ein", "eq1", "m", "bb", "w")
+NOT_BASE = ("composition", "exact_memory", "mixture", "policies", "requires")
 
 
-def native(words=None, **change):
-    """The model's parts. WORDS: its vocabulary (w0 to w5 when not given); END's id is their number."""
-    words = [f"w{i}" for i in range(V)] if words is None else list(words)
-    v = len(words)
-    rng = np.random.default_rng(7)
-    ein = rng.standard_normal((v + 2, D))
-    ein[v] = 0.0  # END's row
-    eq1 = np.hstack([ein[:, :DQ] / np.linalg.norm(ein[:, :DQ], axis=1, keepdims=True).clip(1e-12),
-                     np.ones((v + 2, 1))])
-    din = D * 2  # the current word's block and the attended block (no memory)
-    arrays = {
-        "ein": ein,
-        "eq1": eq1,
-        "m": 2.0 * rng.random((Q1, Q1)) + 0.3,
-        "bb": rng.standard_normal(4),
-        "w": rng.standard_normal((din + 1, v + 1)),
+def binary():
+    """The qlm binary: $QLM_BIN, else the release build under $CARGO_TARGET_DIR (or target/)."""
+    path = os.environ.get("QLM_BIN") or str(Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target") / "release" / "qlm")
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"no qlm binary at {path}: build it (cargo build --release -p qlm-cli) or set QLM_BIN")
+    return path
+
+
+def _split(work, name, first, stories):
+    """One split of the population: its text, and one story id per sentence."""
+    def write(file, text):
+        (work / file).write_text(text)
+        return hashlib.sha256(text.encode()).hexdigest()
+    ids = ["\n".join([str(first + i)] * len(s.splitlines())) for i, s in enumerate(stories)]
+    return {"text": name, "text_sha256": write(name, "\n".join(stories)),
+            "story_ids_sha256": write(name + ".story", "\n".join(ids))}
+
+
+def request(digest):
+    """The fit request over the population whose manifest has sha256 DIGEST (every choice and budget declared)."""
+    def source(role):
+        return {"manifest": "population.json", "sha256": digest, "role": role}
+
+    def limits(positions):
+        return {"positions": positions, "values": 100000, "iterations": 200, "trials": 32, "memory": 10,
+                "ftol": 1e-9, "gtol": 1e-5, "at_limit": "fail"}
+    return {
+        "statistics": source("statistics"), "readout": source("readout"), "heldout": source("heldout"),
+        "model": {"arm": "F1", "composition": ["exact_memory"]},
+        "min_count": 2,
+        "embedding": {"offsets": [-2, -1, 1, 2], "alpha": 0.75, "dims": 4, "oversample": 4, "power_iters": 8,
+                      "seed": 0, "max_sweeps": 64},
+        "relevance": {"dq": 2, "norm_floor": 1e-12, "map_ridge_scale": 1e-3, "fit_ridge_scale": 1e-3,
+                      "bands": [1, 3, 7]},
+        "read": {"top": 4, "soft": 4, "attention": {"selection": "top_k", "k": 4, "temp": "1.0", "weighting": "softmax"}},
+        "readout_fit": {"sentences": 100, "lam_w": 1e-3, "lam_b": 1e-3, "limits": limits(500)},
+        "exact_memory": {"order": 3, "discount": 0.75, "floor": 0.01},
+        # the held-out split's first two stories fit the mixture, the next two check it
+        "mixture": {"floor": 1e-30, "start": [1.0, 0.0], "limits": limits(60)},
     }
-    config = {"arm": "F1", "d": D, "dq": DQ, "top": 4, "bands": [1, 3, 7], "soft": 4, "use_att": True,
-              "use_memory": False, "memory_semantics": 2,
-              # the engine's AttentionConfig::to_json form of legacy(top=4)
-              "attention": {"selection": "positive_top_k", "k": 4, "weighting": "damped", "temp": None,
-                            "self": False, "start": False, "window": None}}
+
+
+def fitted(folder, name="model"):
+    """Fit the model with `qlm fit` into a new directory NAME of FOLDER (its corpus and request beside it, in
+    NAME.fit); its path."""
+    out = Path(folder, name).resolve()
+    work = out.with_name(name + ".fit")
+    work.mkdir(parents=True)
+    manifest = json.dumps({"statistics": _split(work, "stats.txt", 0, [PARK, PLAY, PARK, RARE, PLAY]),
+                           "readout": _split(work, "read.txt", 10, [PLAY, PARK, PLAY]),
+                           "heldout": _split(work, "held.txt", 20, [PARK, PLAY, PARK, PLAY])})
+    (work / "population.json").write_text(manifest)
+    (work / "request.json").write_text(json.dumps(request(hashlib.sha256(manifest.encode()).hexdigest())))
+    run = subprocess.run([binary(), "fit", "request.json", str(out), "progress", CREATED], cwd=work,
+                         capture_output=True, text=True, timeout=300)
+    if run.returncode != 0:
+        raise RuntimeError(f"qlm fit failed ({run.returncode}): {run.stderr.strip()}")
+    vocab = (out / "vocab.txt").read_text().splitlines()
+    if vocab != WORDS:
+        raise RuntimeError(f"the fitted vocabulary is not the fixture's: {vocab}")
+    return str(out)
+
+
+def native(path, **change):
+    """The parts of the base of the fitted checkpoint at PATH, read back from its files: the dict
+    qlm.block.write_sections(None, out, created, native=...) takes. The values are the Rust fit's; CHANGE replaces
+    parts."""
+    import numpy as np
+    man = json.loads(Path(path, "manifest.json").read_text())
     n = {
-        "vocab": words,
-        "arrays": arrays,
+        "vocab": Path(path, "vocab.txt").read_text().splitlines(),
+        "arrays": {k: np.load(Path(path, man["arrays"][k]["file"])) for k in BASE_ARRAYS},
         "ints": {},
-        "config": config,
-        "model_provenance": {"writer": "test_native_write", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]},
-        "policies": {k: None for k in POLICY_KEYS},
-        "hashes": {"engine": ENGINE, "population": POPULATION},
+        "config": {k: v for k, v in man["config"].items() if k not in NOT_BASE},
+        "model_provenance": {"writer": "python/tests/native_fixture.py", "sources": []},
+        "policies": dict(man["config"]["policies"]),
+        "hashes": {k: man["provenance"]["hashes"][k] for k in ("engine", "population")},
     }
     n.update(change)
     return n
-
-
-def written(folder, name="model", **change):
-    """Write the model into a new directory NAME of FOLDER, for another test that needs a model; its path."""
-    out = os.path.join(folder, name)
-    write_sections(None, out, CREATED, provenance={}, native=native(**change))
-    return out
-
-
-def composed(folder, words, name="composed"):
-    """Write the model over WORDS with an exact memory, mixed log-linearly, as its composition's only stage (the one
-    composition a native checkpoint written from Python admits), for another test of a composed session; its path.
-    The memory's counts are synthetic."""
-    v = len(words)
-    stream = np.array([(i * 7 + i // 3) % (v + 1) for i in range(600)], np.int64)
-    memory = ExactMemory(stream, v + 1, order=3, discount=0.75, floor=0.01)
-    mixture = {"exact": {"kind": "log_linear", "k_base": 0.65, "w": 0.35, "floor": 1e-30}, "mask_terms": []}
-    source = {"writer": "test_native_write", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]}
-    out = os.path.join(folder, name)
-    write_sections(None, out, CREATED, provenance={k: source for k in ("exact_memory", "mixture", "composition")},
-                   native=native(words), exact=memory, exact_prefix=[v], mixture=mixture,
-                   composition=["exact_memory"])
-    return out
-
-
-ALPHABET = "abcdefghijklmnopqrstuvwxyz?"
-
-
-def spell_composition(model, alphabet=ALPHABET):
-    """An open vocabulary over MODEL's alphabetic words (its vocabulary must hold <unk>): the composition and its
-    SpellVocab (whose spell(word) gives a spelled word's ids)."""
-    v = model.engine.v
-    unk = model.index["<unk>"]
-    voc = T.SpellVocab(v + 1, unk, alphabet, alphabet.index("?"))
-    ngram = T.CharNgram.count([w for w in model.vocab if w.isalpha()], 3, voc)
-    cfg = {"version": 1, "end": v, "unk": unk, "stages": [], "top": [],
-           "spell": {"symbols": alphabet, "fallback": alphabet.index("?"), "lam": "0.5", "half": "2.0", "beta": "1.0",
-                     "max_len": 12}}
-    return T.Composition(cfg, v + 1, char_ngram=ngram), voc

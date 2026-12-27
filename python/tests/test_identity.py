@@ -1,5 +1,5 @@
 """A changed model has its own id and a session says what produced it (engine requirements 18 and 21), on a small
-native model the test writes (native_fixture.written): no published checkpoint is needed."""
+native model the Rust CLI fits for the test (native_fixture.fitted): no published checkpoint is needed."""
 import hashlib
 import json
 import shutil
@@ -7,11 +7,11 @@ import tempfile
 
 import numpy as np
 import qlm
-from native_fixture import written
+from native_fixture import fitted
 
 tmp = tempfile.mkdtemp(prefix="qlm-identity-")
 try:
-    m = qlm.load(written(tmp))
+    m = qlm.load(fitted(tmp))
     e = m.engine
     assert e.derivation is None and e.id == m.id
 

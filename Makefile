@@ -5,17 +5,21 @@ ARCH ?= $(QLM_ARCH)
 ARCH_DIR = $(if $(ARCH),$(abspath $(ARCH)),$(error ARCH is not set: make TARGET ARCH=<q-lm-arch checkout> (or export QLM_ARCH)))
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
-.PHONY: build test test-py test-py-unit test-py-registry parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch qualify
+.PHONY: build cli test test-py test-py-unit test-py-registry parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch qualify
 
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
+
+cli:              ## build the qlm binary (release) that the Python tests' model fit runs (python/tests/native_fixture.py)
+	cargo build --release --locked -p qlm-cli
 
 test:             ## Rust unit tests
 	cargo test --release
 
 # Self-contained Python tests: the ones CI runs (.github/workflows/python.yml). They need no research
-# data and no published checkpoint: the models they run are small native (format 3) models the tests
-# write (python/tests/native_fixture.py). The download and registry checks are test-py-registry, below.
+# data and no published checkpoint: the model they run is a small native (format 3) model the Rust CLI
+# fits from a tiny corpus the tests write (`qlm fit`, python/tests/native_fixture.py; target cli). The
+# download and registry checks are test-py-registry, below.
 # Every other test in python/tests is excluded from CI, because it needs data that is not in any public
 # repository or release:
 #   test_parity                              q-lm research code and its TinyStories data (data/ts, not in git)
@@ -26,7 +30,7 @@ test:             ## Rust unit tests
 #   test_spell, test_compose,                not public)
 #   test_compute, test_compose_nr7
 #   test_sections, test_compose_checkpoint   verified Rust fixtures (make sections-nr7, then make sections)
-test-py: build    ## the self-contained Python tests (as CI runs them)
+test-py: build cli  ## the self-contained Python tests (as CI runs them)
 	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_transitional_quarantine.py python/tests/test_graph_state.py python/tests/test_invoke.py python/tests/test_cycle.py python/tests/test_promote.py python/tests/test_capability_address.py python/tests/test_acquire.py python/tests/test_modes.py python/tests/test_dense.py python/tests/test_effects.py python/tests/test_trace.py
 	$(PY) python/tests/test_session_ids.py
 	$(PY) python/tests/test_composed_load.py

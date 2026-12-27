@@ -1,7 +1,7 @@
 # The self-contained Python tests (the same set as `make test-py`): build the extension into a
 # virtual environment and run every test in python/tests that needs no research data. They need no
-# published checkpoint: the models they run are small native (format 3) models the tests write
-# (python/tests/native_fixture.py). The download and registry checks (`make test-py-registry`) are not
+# published checkpoint: the model they run is a small native (format 3) model the Rust CLI fits from a
+# tiny corpus the tests write (`qlm fit`, python/tests/native_fixture.py; make test-py builds the binary). The download and registry checks (`make test-py-registry`) are not
 # run here for now: the current catalogue's bc and fr are historical format 2 models and fr no longer
 # loads; DEL4 native 1 is to be published separately. The other tests in python/tests need the research
 # repositories' data or checkpoints and are not run here; the Makefile (test-py) lists them and why.

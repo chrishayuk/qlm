@@ -2,7 +2,7 @@
 account (`explain`); predictions, the attention table, the nearest words and their printed forms follow from the
 engine's numbers; interventions (the read removed, attention forced onto one word); text handling; the research API's
 re-exports. Every number is the engine's (the package only composes its steps). Self-contained: on the small native
-model the test writes (native_fixture.written).
+model the Rust CLI fits for the test (native_fixture.fitted).
 
 With --published, also the numbers the attention video shows, pinned on the published checkpoint bc (a historical
 format 2 model, downloaded and verified into $QLM_HOME), and the refusal of an offline load of an uncached published
@@ -15,11 +15,9 @@ import os, sys, tempfile
 
 import numpy as np
 import qlm
-from native_fixture import written
+from native_fixture import fitted
 
 PARK = "the dog wanted to play with the cat , so the dog ran to the"
-# the native model's vocabulary: PARK's words, and words PARK does not hold
-WORDS = ["the", "dog", "wanted", "to", "play", "with", "cat", ",", "so", "ran", "park", "boat", "."]
 FAILS = []
 
 
@@ -157,7 +155,7 @@ def main():
         check(True, "softmax refuses a masked score (finite scores only)")
 
     with tempfile.TemporaryDirectory() as folder:
-        native(qlm.load(written(folder, words=WORDS)))
+        native(qlm.load(fitted(folder)))
     if sys.argv[1:] == ["--published"]:
         published()
 

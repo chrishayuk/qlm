@@ -1,5 +1,5 @@
 """Streamed story features and the inspected position, from Python (engine requirement 16), on a small native model
-written here (native_fixture.written; no checkpoint):
+the Rust CLI fits here (native_fixture.fitted; no published checkpoint):
 - features equal a story session's own states exactly, and the primary read equals what ablating it takes away;
 - batches, thread counts and dtypes do not change a value; batches are bounded and stories are taken lazily;
 - token origins (requirement 14) change no prediction and are carried by the candidates;
@@ -13,7 +13,7 @@ import tempfile
 import numpy as np
 import qlm
 
-from native_fixture import written
+from native_fixture import fitted
 
 FAILS = []
 
@@ -158,7 +158,7 @@ def streams(eng, stories, end):
 
 def main():
     with tempfile.TemporaryDirectory() as folder:
-        eng = qlm.load(written(folder)).engine
+        eng = qlm.load(fitted(folder)).engine
     end = np.asarray(eng.readout()).shape[1] - 1  # words 0..V, then END
     enc = [[0, 1, 2, 3, end], [1, 4, 0, 2, 1, end], [5, 3, end]]
     stories = [enc[0] + enc[1] + enc[2], enc[2] + [end] + enc[0][:3], enc[1] * 3]

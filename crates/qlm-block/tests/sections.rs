@@ -71,7 +71,7 @@ fn base(t: &Tmp) -> Checkpoint {
         &p,
         &arrays,
         &vocab,
-        json!({"d": 2, "requires": []}),
+        json!({"d": 2, "requires": ["values/1"]}),
         json!({"corpus": "synthetic"}),
         json!({"engine_revision": "base"}),
         "then",
@@ -522,6 +522,7 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
     // the base's content is kept, requirements added, provenance recorded
     assert_eq!(ck.config("d"), Some(&json!(2)));
     let req = ck.requires().unwrap();
+    assert_eq!(req[0], "values/1");
     for (_, f) in FEATURES {
         // The native readers require format 3. Graph calls require an exclusive
         // library and their own source receipt (see tests/graph_calls.rs).
@@ -708,8 +709,8 @@ fn an_engine_without_a_section_refuses_it() {
     };
     let (p, _) = write_all(&t, "ck", &s, "now");
     let ck = Checkpoint::open(&p).unwrap();
-    // an engine that knows none of the features refuses slots/1
-    let e = ck.check_requires(&[]).unwrap_err().to_string();
+    // an engine that knows values/1 only (the base's requirement) refuses slots/1
+    let e = ck.check_requires(&["values/1"]).unwrap_err().to_string();
     assert!(e.contains("slots/1") && e.contains("composition/1"), "{e}");
     assert!(ck.check_requires(qlm_block::model::SUPPORTED).is_ok());
 }

@@ -1,8 +1,8 @@
 """The native (format 3) checkpoint from Python: qlm.block.write_sections(None, out, created, native={...}, ...).
 
-- A small model built from numpy arrays is written with no base, opens as format 3 with its policy block, identity
-  hashes and model provenance, and names no base. Opened twice, it runs the same sentence to bit-identical
-  log-probabilities, and they are finite.
+- A small model's parts (the base of the model the Rust CLI fits, native_fixture, read back) are written with no
+  base; the checkpoint opens as format 3 with its policy block, identity hashes and model provenance, and names no
+  base. Opened twice, it runs the same sentence to bit-identical log-probabilities, and they are finite.
 - Refused, with nothing written: both base and native given, neither given, a legacy or undeclared config key, an
   incomplete policy block, a malformed hash, an unknown native key, a key the writer sets, and the arguments that
   edit a parent (replace, label).
@@ -11,8 +11,8 @@
   API (qlm.Model(path).session()), scores the same sequence bit-identically twice, and differs from the base model
   alone. A gated (linear) mixture, mask terms and a second stage are refused, with nothing written.
 
-Run: python python/tests/test_native_write.py (prints PASS). The model's builder is native_fixture.py, shared with the
-other self-contained tests.
+Run: python python/tests/test_native_write.py (prints PASS). The model's builder is native_fixture.py (`qlm fit`),
+shared with the other self-contained tests.
 """
 import json
 import os
@@ -22,10 +22,12 @@ import tempfile
 import numpy as np
 import qlm
 from native_fit_reference import check_readout, check_reload
-from native_fixture import CREATED, ENGINE, POLICY_KEYS, POPULATION, SEQ, SOURCE, V, native
+import native_fixture as fixture
+from native_fixture import CREATED, POLICY_KEYS
 from qlm.block import open_checkpoint, write_sections
 from qlm.learn import ExactMemory, native_readout, native_mixture
 
+SOURCE = "3b1918968e63f92cdd8b7e0b8625d73867900bec9cc324ac34d384035f801c45"  # a provenance record's source
 fails = []
 
 
@@ -47,8 +49,16 @@ def refused(what, f):
 def main():
     tmp = tempfile.mkdtemp(prefix="qlm-native-")
     try:
+        fit_path = fixture.fitted(tmp, "fitted-base")
+
+        def native(**change):
+            return fixture.native(fit_path, **change)
+
+        V = len(fixture.WORDS)  # END's id
+        SEQ = [0, 3, 1, 4, 2, V]  # END last
         out = os.path.join(tmp, "n0a")
         n = native()
+        ENGINE, POPULATION = n["hashes"]["engine"], n["hashes"]["population"]
         cid = write_sections(None, out, CREATED, provenance={}, native=n)
         man = json.load(open(os.path.join(out, "manifest.json")))
         check(man["format_version"] == 3, "format version 3")

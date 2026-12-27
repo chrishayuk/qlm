@@ -1,5 +1,5 @@
-"""Bounded Token graph reads through the bindings, on a small native model the test writes (native_fixture.written): routes,
-replay, refusals and budgets; it needs no checkpoint.
+"""Bounded Token graph reads through the bindings, on a small native model the Rust CLI fits for the test
+(native_fixture.fitted): routes, replay, refusals and budgets; it needs no published checkpoint.
 
     python python/tests/test_token_graph.py
 """
@@ -9,7 +9,7 @@ import tempfile
 
 import numpy as np
 import qlm
-from native_fixture import V, written
+from native_fixture import fitted
 
 FAILS = []
 
@@ -86,11 +86,11 @@ def general():
     """On a small native model: routes, replay, refusals and budgets."""
     tmp = tempfile.mkdtemp(prefix="qlm-token-graph-")
     try:
-        eng = qlm.load(written(tmp)).engine
+        eng = qlm.load(fitted(tmp)).engine
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    ids = [(i * 5 + i // 4) % V for i in range(17)]
-    check(len(set(ids)) == V, "native: every word of the model is used")
+    ids = [(i * 5 + i // 4) % eng.v for i in range(31)]
+    check(len(set(ids)) == eng.v, "native: every word of the model is used")
     check_batch(eng, ids)
     g = trace(eng, ids, read_path="graph", max_tokens=len(ids))
     check(g == trace(eng, ids, read_path="graph", max_tokens=len(ids)), "native: cold replay is identical")

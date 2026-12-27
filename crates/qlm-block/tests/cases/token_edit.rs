@@ -371,10 +371,14 @@ fn historical_evidence_is_unchanged_after_an_edit() {
             .session(m.clone(), Policy::Threshold, 64)
             .unwrap()
     };
+    // the edited session and its unedited control
     let mut s = session();
+    let mut control = session();
     for w in DONE.iter().chain(&OPEN) {
         let tok = if *w == "END" { m.end() as u32 } else { id(w) };
-        s.push_unscored(tok).unwrap();
+        for run in [&mut s, &mut control] {
+            run.push_unscored(tok).unwrap();
+        }
     }
     let p = DONE.len() + OPEN.len();
     let count = s.transitions().count();
@@ -404,15 +408,72 @@ fn historical_evidence_is_unchanged_after_an_edit() {
         s.evidence(p + 1),
         Err(EvidenceRefusal::Position { .. })
     ));
-    s.push_unscored(id("answer")).unwrap();
+    let primary = |e: &PositionEvidence| {
+        e.reads
+            .iter()
+            .find(|r| r.source == ReadSource::Primary)
+            .expect("the primary read's evidence")
+            .clone()
+    };
+    // a retrieved value that is not its terms' sum is refused, naming the column
+    let mut corrupt = primary(&before);
+    corrupt.check().unwrap();
+    corrupt.retrieved[0] = f64::from_bits(corrupt.retrieved[0].to_bits() ^ 1);
+    assert!(matches!(
+        corrupt.check(),
+        Err(EvidenceRefusal::Sum {
+            source: ReadSource::Primary,
+            column: 0
+        })
+    ));
+    for run in [&mut s, &mut control] {
+        run.push_unscored(id("answer")).unwrap();
+    }
     let node = token_node(&s, 0);
     s.apply_graph_edit(set(node, id("and"))).unwrap();
     let record = s.record();
     assert_eq!(before, s.evidence(p).unwrap());
     let after = s.evidence(p + 1).unwrap();
-    let (_, live) = s.next_with_evidence().unwrap();
+    let (lp, live) = s.next_with_evidence().unwrap();
     assert_eq!(after, live);
     assert_eq!(live.epoch, 1);
+    // against the unedited control: the evidence carries the edited word at its Token, and nothing else differs. The
+    // primary read addresses the open sentence only, so its candidates, values and retrieved row are the control's,
+    // bit for bit (a node id belongs to its epoch, so each candidate is read as its Token's position), as is the
+    // distribution
+    let plain = control.evidence(p + 1).unwrap();
+    let words = |e: &PositionEvidence| e.tokens.iter().map(|&(_, w)| w).collect::<Vec<_>>();
+    let (edited, unedited) = (words(&after), words(&plain));
+    assert_ne!(edited, unedited);
+    assert_eq!((edited[0], unedited[0]), (id("and"), id("question")));
+    assert_eq!(edited[1..], unedited[1..]);
+    let (a, b) = (primary(&after), primary(&plain));
+    let read = |s: &Session, r: &ReadEvidence| {
+        let tokens = s.document().graph().token_nodes().to_vec();
+        let at = |n| {
+            tokens
+                .iter()
+                .position(|&t| t == n)
+                .expect("a primary candidate is a Token")
+        };
+        let candidates: Vec<_> = r
+            .candidates
+            .iter()
+            .map(|c| (at(c.node), c.token, c.value.clone()))
+            .collect();
+        (
+            candidates,
+            r.terms.clone(),
+            r.retrieved.clone(),
+            r.contribution.clone(),
+        )
+    };
+    assert_eq!(read(&s, &a), read(&control, &b));
+    let unedited_lp = control.next_log_probs().unwrap();
+    assert_eq!(
+        lp.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+        unedited_lp.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    );
     assert_eq!(s.record(), record);
     assert_eq!(s.replay_difference().unwrap(), None);
 }
