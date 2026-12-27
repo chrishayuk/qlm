@@ -168,6 +168,12 @@ Differences from the proposal above, each a restriction of this step and not a d
   open segment, or through that relation and one membership relation together. It does not follow an arbitrary
   sequence of relations, so `WeightedPath` is not used. The relations' names are data: a declaration may name a
   relation the engine has never read.
+- **The vocabulary is growing by variants, and that must stop.** The membership forms are two reaches
+  (`Together`, `Group`), one quantity (`Groups`) and one measure (`GroupsAfter`), each shaped like the feature
+  that needed it (the guardian's finding on #419). The next need is met by composing relations in order (a path:
+  Token to form, form to its other Tokens, Token to the node that holds it), with `WeightedPath` and the Knotrail
+  visitors, and these reaches become spellings of such paths or are deleted. No further reach, quantity or measure
+  is added before paths exist, unless the owner waives this.
 - **Single-valued relations.** A Token has at most one target along a relation a feature reads, and at most one
   along a membership, in the direction the declaration gives. Two edges at one Token refuse the read; so does a target of a `relation` that is not a Form
   node. A membership's target may be any node.
