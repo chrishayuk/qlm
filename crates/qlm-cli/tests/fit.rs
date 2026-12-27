@@ -196,6 +196,44 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
     assert_eq!(again["checkpoint_id"], report["checkpoint_id"]);
 }
 
+/// A fitted checkpoint pinned: its learned content (config, vocabulary and every array, not the provenance, which names
+/// the engine) and what it answers (without the engine revision and the checkpoint id it reports). A change to fitting
+/// or inference that moves either fails here; re-pin only with evidence that the change is intended.
+const PINNED_CONTENT: &str = "d43bdfc035e66446a83b15f91ef240b38ead47d7b59d07163d1e928b2057db4d";
+const PINNED_ANSWERS: &str = "dfc15921d26aa747f3a6495938e01883548ef7994a4b994450708602697f578a";
+
+#[test]
+fn a_fitted_checkpoint_and_its_answers_are_pinned() {
+    let (dir, request) = corpus("pin");
+    let dir = &dir.0;
+    let out = fit(dir, &request, "model");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ck = Checkpoint::open(dir.join("model")).unwrap();
+    let m = &ck.manifest;
+    let arrays: Vec<(String, Value)> = (m["arrays"].as_object().unwrap().iter())
+        .map(|(k, v)| (k.clone(), v["sha256"].clone()))
+        .collect();
+    let content = json!({"config": m["config"], "vocab": m["vocab"]["sha256"], "arrays": arrays});
+    let mut rows = answer(dir, "model");
+    for r in &mut rows {
+        let record = r["record"].as_object_mut().unwrap();
+        record.remove("engine_revision");
+        record.remove("checkpoint_id");
+    }
+    let got = (
+        sha256_hex(content.to_string().as_bytes()),
+        sha256_hex(json!(rows).to_string().as_bytes()),
+    );
+    assert_eq!(
+        (got.0.as_str(), got.1.as_str()),
+        (PINNED_CONTENT, PINNED_ANSWERS)
+    );
+}
+
 /// The checkpoint records the reals the request file spells, not a neighbour of them.
 #[test]
 fn a_request_real_is_recorded_as_declared() {
