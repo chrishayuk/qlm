@@ -4,19 +4,23 @@
 //! weighted features (the weights are fitted; the declarations are supplied or, later, acquired).
 //!
 //! The vocabulary is closed and names no linguistic unit and no task. Relations are named in the declaration and
-//! read from the working graph. Two kinds of relation from a Token are read. A `relation` gives what an occurrence
-//! is an occurrence of: its target is a Form node ([`qlm_wgraph::Graph::token_form`]), and candidates are such
-//! nodes. A `member` relation gives what an occurrence belongs to: any node, at most one for a Token, reached
-//! by the Token's own edge or by an edge to the Token from what holds it ([`Member`]: another read may have
-//! written either). Tokens that belong to the same node are one group (a declaration that names the graph's sentence membership
-//! reads sentences; nothing here knows that). Two limits, each a stated restriction and not a default: a reached
-//! occurrence is a Token, and the only match relation is the prepared one ([`qlm_wgraph::occurrence::MATCH`]).
+//! read from the working graph. A `relation` gives what an occurrence is an occurrence of: its target is a Form
+//! node ([`qlm_wgraph::Graph::token_form`]), and candidates are such nodes. Anything else a feature follows is a
+//! [`Path`]: relations in order, each with the way it is followed, so that what one read wrote another reads by
+//! declaring it (a declaration that follows the graph's sentence membership reads sentences; nothing here knows
+//! that). Two limits, each a stated restriction and not a default: a picked occurrence is a Token of the
+//! document, and the only match relation is the prepared one ([`qlm_wgraph::occurrence::MATCH`]).
 //!
 //! **No stacking.** A feature reads the graph and engine inputs only, never a scorer's or a gate's output. A
 //! product has two factors and neither is a product: there is no expression language.
 mod frame;
+mod path;
+mod walk;
 
 pub use frame::{Frame, Group, Longest, Subject};
+pub use path::{Keep, Origin, Path, Step, Times, Way, When};
+
+use path::Site;
 
 use serde::{Deserialize, Serialize};
 
@@ -33,50 +37,6 @@ pub enum EngineInput {
     NativeOdds,
 }
 
-/// A membership relation and the way its edge runs. Direction is part of the relationship: the same name read
-/// the other way is another fact.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum Member {
-    /// The Token's edge to what it belongs to, spelled as the relation's name alone.
-    Of(String),
-    /// The edge to the Token from what holds it.
-    Held(Holder),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Holder {
-    pub held_by: String,
-}
-
-impl Member {
-    pub fn held_by(relation: &str) -> Self {
-        Member::Held(Holder {
-            held_by: relation.into(),
-        })
-    }
-
-    pub fn relation(&self) -> &str {
-        match self {
-            Member::Of(relation) => relation,
-            Member::Held(holder) => &holder.held_by,
-        }
-    }
-}
-
-impl From<&str> for Member {
-    fn from(relation: &str) -> Self {
-        Member::Of(relation.into())
-    }
-}
-
-impl From<String> for Member {
-    fn from(relation: String) -> Self {
-        Member::Of(relation)
-    }
-}
-
 /// Which occurrences a feature reaches.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -87,12 +47,8 @@ pub enum Reach {
     Linked { relation: String },
     /// From the pending position: the Tokens since the last boundary of the text's structure.
     Segment,
-    /// From a candidate: the Tokens that `relation` links to it and that `member` links to the node it links the
-    /// latest Token to.
-    Together { relation: String, member: Member },
-    /// From the pending position: the Tokens that `member` links to the node it links the latest Token to, that
-    /// Token included.
-    Group { member: Member },
+    /// The nodes a declared path reaches.
+    Path(Path),
 }
 
 /// Which one of the reached occurrences is measured. The chosen occurrence is part of the result.
@@ -121,9 +77,9 @@ pub enum Measure {
     MatchCrossesBoundary {
         relation: String,
     },
-    /// How many different nodes, other than its own, `member` links the Tokens after it to.
-    GroupsAfter {
-        member: Member,
+    /// How many nodes a path from it reaches.
+    Reached {
+        path: Path,
     },
 }
 
@@ -144,11 +100,6 @@ pub enum Quantity {
         reach: Reach,
         pick: Pick,
         measure: Measure,
-    },
-    /// From a candidate: how many different nodes `member` links the reached Tokens to.
-    Groups {
-        reach: Reach,
-        member: Member,
     },
     /// The product of two features, neither a product.
     Product(Box<Feature>, Box<Feature>),
@@ -214,8 +165,11 @@ pub enum Undeclarable {
     Match(String),
     /// A relation name is empty.
     Relation,
-    /// A count of groups is asked of a reach that does not start from a candidate.
-    Groups,
+    /// A path follows nothing, or its test's other path does, or that path has a test of its own.
+    Path,
+    /// A path starts where its place in the declaration has no node: at a picked occurrence outside a measure,
+    /// or anywhere else inside one.
+    Origin,
 }
 
 impl Shape {
@@ -241,23 +195,30 @@ impl Shape {
 impl Reach {
     fn relation(&self) -> Option<&str> {
         match self {
-            Reach::Uses { relation }
-            | Reach::Linked { relation }
-            | Reach::Together { relation, .. } => Some(relation),
-            Reach::Segment | Reach::Group { .. } => None,
+            Reach::Uses { relation } | Reach::Linked { relation } => Some(relation),
+            Reach::Segment | Reach::Path(_) => None,
         }
     }
 
-    fn member(&self) -> Option<&Member> {
+    fn path(&self) -> Option<&Path> {
         match self {
-            Reach::Together { member, .. } | Reach::Group { member } => Some(member),
+            Reach::Path(path) => Some(path),
             Reach::Uses { .. } | Reach::Linked { .. } | Reach::Segment => None,
         }
     }
 
-    /// Whether it starts from a candidate.
+    /// Whether it starts from the subject's node.
     fn of_candidate(&self) -> bool {
-        matches!(self, Reach::Uses { .. } | Reach::Together { .. })
+        matches!(self, Reach::Uses { .. }) || self.path().is_some_and(Path::of_subject)
+    }
+}
+
+impl Measure {
+    fn path(&self) -> Option<&Path> {
+        match self {
+            Measure::Reached { path } => Some(path),
+            _ => None,
+        }
     }
 }
 
@@ -270,10 +231,7 @@ impl Feature {
     fn counts(&self) -> bool {
         matches!(
             self.of,
-            Quantity::Count(_)
-                | Quantity::Distinct { .. }
-                | Quantity::Measure { .. }
-                | Quantity::Groups { .. }
+            Quantity::Count(_) | Quantity::Distinct { .. } | Quantity::Measure { .. }
         )
     }
 
@@ -305,7 +263,7 @@ impl Feature {
                     Measure::Match { relation } | Measure::MatchCrossesBoundary { relation } => {
                         Some(relation.as_str())
                     }
-                    Measure::Steps | Measure::Boundaries | Measure::GroupsAfter { .. } => None,
+                    Measure::Steps | Measure::Boundaries | Measure::Reached { .. } => None,
                 };
                 [picked, measured]
             })
@@ -315,31 +273,29 @@ impl Feature {
     /// The relations from Tokens it reads, apart from any match.
     pub fn relations(&self) -> impl Iterator<Item = &str> {
         self.parts().filter_map(|f| match &f.of {
-            Quantity::Count(reach)
-            | Quantity::Measure { reach, .. }
-            | Quantity::Groups { reach, .. } => reach.relation(),
+            Quantity::Count(reach) | Quantity::Measure { reach, .. } => reach.relation(),
             Quantity::Distinct { relation } => Some(relation),
             Quantity::Unit | Quantity::Input(_) | Quantity::Product(..) => None,
         })
     }
 
-    /// The membership relations from Tokens it reads.
-    pub fn members(&self) -> impl Iterator<Item = &Member> {
+    /// The paths it follows, each with where the declaration puts it.
+    fn sited(&self) -> impl Iterator<Item = (&Path, Site)> {
         self.parts().flat_map(|f| {
-            let (reach, named) = match &f.of {
+            let (reach, measure) = match &f.of {
                 Quantity::Count(reach) => (Some(reach), None),
-                Quantity::Groups { reach, member } => (Some(reach), Some(member)),
-                Quantity::Measure { reach, measure, .. } => {
-                    let after = match measure {
-                        Measure::GroupsAfter { member } => Some(member),
-                        _ => None,
-                    };
-                    (Some(reach), after)
-                }
+                Quantity::Measure { reach, measure, .. } => (Some(reach), Some(measure)),
                 _ => (None, None),
             };
-            [reach.and_then(Reach::member), named].into_iter().flatten()
+            let reached = reach.and_then(Reach::path).map(|p| (p, Site::Reach));
+            let measured = measure.and_then(Measure::path).map(|p| (p, Site::Measure));
+            [reached, measured].into_iter().flatten()
         })
+    }
+
+    /// The paths it follows.
+    pub fn paths(&self) -> impl Iterator<Item = &Path> {
+        self.sited().map(|(path, _)| path)
     }
 
     /// Whether it reads the prepared match relation.
@@ -356,9 +312,10 @@ impl Feature {
     pub fn reads_candidate(&self) -> bool {
         self.parts().any(|f| match &f.of {
             Quantity::Input(i) => *i != EngineInput::NativeOdds,
-            Quantity::Count(reach)
-            | Quantity::Measure { reach, .. }
-            | Quantity::Groups { reach, .. } => reach.of_candidate(),
+            Quantity::Count(reach) => reach.of_candidate(),
+            Quantity::Measure { reach, measure, .. } => {
+                reach.of_candidate() || measure.path().is_some_and(Path::of_subject)
+            }
             Quantity::Unit | Quantity::Distinct { .. } | Quantity::Product(..) => false,
         })
     }
@@ -378,13 +335,10 @@ impl Feature {
                 return Err(Undeclarable::Bin);
             }
         }
-        let members = self.members().map(Member::relation);
-        if self.relations().chain(members).any(str::is_empty) {
+        if self.relations().any(str::is_empty) {
             return Err(Undeclarable::Relation);
         }
-        if matches!(&self.of, Quantity::Groups { reach, .. } if !reach.of_candidate()) {
-            return Err(Undeclarable::Groups);
-        }
+        self.sited().try_for_each(|(path, site)| path.check(site))?;
         match self.matches().find(|r| *r != qlm_wgraph::occurrence::MATCH) {
             Some(other) => Err(Undeclarable::Match(other.into())),
             None => Ok(()),

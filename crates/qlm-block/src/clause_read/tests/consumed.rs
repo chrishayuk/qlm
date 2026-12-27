@@ -2,7 +2,8 @@
 //! edge the clause read writes from each Clause node to its Tokens. The declaration and its weight are supplied by
 //! hand; nothing is fitted or acquired.
 use super::*;
-use crate::declared::{Declarations, Feature, Member, Named, Quantity, Reach, Shape};
+use crate::declared::{Declarations, Feature, Named, Origin, Quantity, Reach, Shape, Step};
+use crate::lexical::FORM;
 use crate::occurrence::gate::Input;
 use crate::occurrence::reuse::{Path, Reuse, VERSION_DECLARED};
 
@@ -11,6 +12,12 @@ const OTHER: &str = "test.other";
 /// "ann has cup | and ben has cup ." and an open "ben has". One word of the vocabulary is unused, so the gate has
 /// a new word to weigh the used ones against.
 const TEXT: [u32; 11] = [ANN, HAS, CUP, AND, BEN, HAS, CUP, STOP, END, BEN, HAS];
+
+/// From a candidate to its uses, then one step along the clause read's relation: how many nodes that reaches.
+fn holding(to_clause: Step) -> Feature {
+    let path = crate::declared::Path::new(Origin::Subject, vec![Step::back(FORM), to_clause]);
+    Feature::new(Quantity::Count(Reach::Path(path)), Shape::Identity)
+}
 
 /// A reuse read with one declared value for a candidate: how many clauses hold a use of it.
 fn reuse() -> Reuse {
@@ -21,15 +28,9 @@ fn reuse() -> Reuse {
             weight,
         }
     }
-    let clauses = Quantity::Groups {
-        reach: Reach::Uses {
-            relation: crate::lexical::FORM.into(),
-        },
-        member: Member::held_by(MEMBER),
-    };
     let named = Named {
         name: HELD.into(),
-        feature: Feature::new(clauses, Shape::Identity),
+        feature: holding(Step::back(MEMBER)),
     };
     let r = Reuse {
         version: VERSION_DECLARED,
@@ -115,23 +116,16 @@ fn a_declared_feature_of_another_read_follows_the_clauses_this_read_wrote() {
     // the same name read the other way is another fact: no Token has an edge of its own to a clause
     let mut outward = r.clone();
     let declared = outward.declared.as_mut().unwrap();
-    declared.paths[0].evidence.feature = Feature::new(
-        Quantity::Groups {
-            reach: Reach::Uses {
-                relation: crate::lexical::FORM.into(),
-            },
-            member: MEMBER.into(),
-        },
-        Shape::Identity,
-    );
+    declared.paths[0].evidence.feature = holding(Step::out(MEMBER));
     assert!(held(&outward, &d).iter().all(|&(_, v)| v == 0.0));
 
     // one spelling
     let spelled = serde_json::to_value(&r.declared.as_ref().unwrap().paths[0].evidence).unwrap();
     assert_eq!(
         spelled,
-        json!({"name": HELD, "feature": {"of": {"groups": {"reach": {"uses": {"relation": crate::lexical::FORM}},
-            "member": {"held_by": MEMBER}}}, "shape": "identity"}})
+        json!({"name": HELD, "feature": {"of": {"count": {"path": {"from": "subject", "steps": [
+            {"relation": FORM, "way": "in", "times": "once"},
+            {"relation": MEMBER, "way": "in", "times": "once"}], "keep": null}}}, "shape": "identity"}})
     );
     let back: Named = serde_json::from_value(spelled).unwrap();
     assert_eq!(back, r.declared.unwrap().paths[0].evidence);
