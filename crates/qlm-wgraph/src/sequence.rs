@@ -69,7 +69,7 @@ impl Graph {
         let bad = StateError::Malformed("expected a single Token to Sentence membership");
         let rel = self.types.get(IN_SENTENCE).ok_or(bad.clone())?;
         let node = self.nodes.get(token).ok_or(StateError::NoNode(token))?;
-        let mut members = node.edges.of(rel);
+        let mut members = self.relation_edges(token, rel);
         let first = members.next().ok_or(bad.clone())?;
         if node.kind != NodeKind::Token
             || self.kind(first.dst) != Some(NodeKind::Sentence)

@@ -138,7 +138,15 @@ pub struct Edge {
     pub qualifier: Option<TypeId>,
 }
 
-impl knotrail::outgoing::Related for Edge {
+impl knotrail::linked::Link for Edge {
+    fn target(&self) -> NodeId {
+        self.dst
+    }
+    fn set_target(&mut self, target: NodeId) {
+        self.dst = target;
+    }
+}
+impl knotrail::linked::Related for Edge {
     type Kind = TypeId;
     fn kind(&self) -> TypeId {
         #[cfg(test)]
@@ -191,6 +199,21 @@ mod journal;
 mod validation;
 pub use journal::{TypedWrite, WriteWork};
 
+/// An exact value refers to a node with `Ref`.
+#[derive(Debug)]
+pub(crate) struct Refs;
+impl knotrail::attributes::Refers<Exact> for Refs {
+    fn node(value: &Exact) -> Option<NodeId> {
+        match value {
+            Exact::Ref(node) => node.index(),
+            _ => None,
+        }
+    }
+    fn set_node(value: &mut Exact, node: NodeId) {
+        *value = Exact::Ref(qlm_alu::NodeId::from_index(node));
+    }
+}
+
 /// Typed state of one graph: per-node data lives on the nodes; these are the indexes.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct State {
@@ -198,8 +221,10 @@ pub(crate) struct State {
     revision: u64,
     pub(crate) budgets: Option<StateBudgets>,
     pub(crate) entities: usize,
+    /// Edges of every node in both directions, in insertion order and including repeats.
+    pub(crate) links: knotrail::linked::Linked<Edge>,
     /// (attribute type, exact value) → nodes holding it.
-    pub(crate) attr_index: knotrail::holders::Holders<TypeId, Exact, NodeId>,
+    pub(crate) attrs: knotrail::attributes::Attributes<TypeId, Exact, Refs>,
     /// Statistical features written on typed nodes (`crate::typed_features`): type → value → nodes. Kept apart
     /// from the token index, so token prediction never reads them.
     pub(crate) typed_index:
@@ -286,6 +311,8 @@ impl Graph {
             prov: Some(prov),
             ..Default::default()
         });
+        self.state.links.add();
+        self.state.attrs.add();
         self.state.entities += usize::from(kind == NodeKind::Entity);
         self.mark_write();
         Ok(n)
@@ -348,7 +375,7 @@ impl Graph {
         n: NodeId,
         t: TypeId,
         v: Exact,
-    ) -> Result<Option<Exact>, StateError> {
+    ) -> Result<knotrail::attributes::Change<TypeId, Exact>, StateError> {
         self.scope()?;
         self.writable(n)?;
         if let Exact::Ref(r) = &v {
@@ -362,17 +389,13 @@ impl Graph {
             }
         }
         self.changed_attr(n);
-        let prior = self.nodes[n].attrs.insert(t, v.clone());
-        if let Some(old) = &prior {
-            self.state.attr_index.remove(&t, old, n);
-        }
-        self.state.attr_index.insert(t, v, n);
+        let change = self.state.attrs.set(n, t, v).expect("checked nodes");
         self.mark_write();
-        Ok(prior)
+        Ok(change)
     }
 
     pub fn attr(&self, n: NodeId, t: TypeId) -> Option<&Exact> {
-        self.nodes.get(n).and_then(|x| x.attrs.get(&t))
+        self.state.attrs.get(n, &t)
     }
 
     /// The nodes whose attribute `t` equals `v`, in id order (exact addressing's index).
@@ -382,7 +405,7 @@ impl Graph {
 
     /// Visit the exact attribute index lazily, in node order.
     pub fn matching_nodes(&self, t: TypeId, v: &Exact) -> impl Iterator<Item = NodeId> + '_ {
-        self.state.attr_index.of(&t, v)
+        self.state.attrs.holders(&t, v)
     }
 
     /// Adds an edge `src --rel--> dst`.
@@ -406,7 +429,7 @@ impl Graph {
         qualifier: Option<TypeId>,
     ) -> Result<(), StateError> {
         self.editable_field(rel)?;
-        self.append_edge(src, rel, dst, weight, qualifier)
+        self.append_edge(src, rel, dst, weight, qualifier).map(drop)
     }
 
     pub(crate) fn append_edge(
@@ -416,7 +439,7 @@ impl Graph {
         dst: NodeId,
         weight: f64,
         qualifier: Option<TypeId>,
-    ) -> Result<(), StateError> {
+    ) -> Result<knotrail::linked::Change<Edge>, StateError> {
         let s = self.scope()?;
         self.writable(src)?;
         self.check(dst)?;
@@ -426,16 +449,16 @@ impl Graph {
         if self.out_degree(src) >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
-        self.nodes[src].edges.push(Edge {
+        let edge = Edge {
             rel,
             dst,
             weight,
             qualifier,
-        });
-        self.nodes[dst].incoming.push((rel, src));
+        };
+        let change = self.state.links.link(src, edge).expect("checked ends");
         self.changed_edge(src, rel, dst);
         self.mark_write();
-        Ok(())
+        Ok(change)
     }
 
     /// Toggle one lexical form link in place, preserving both
@@ -481,7 +504,7 @@ impl Graph {
         self.writable(src)?;
         let missing = StateError::Malformed("expected one edge and a free relation");
         let (index, before) = {
-            let mut found = self.nodes[src].edges.slots(old);
+            let mut found = self.row(src).slots(old);
             let i = found.next().ok_or_else(|| missing.clone())?;
             if found.next().is_some() {
                 return Err(missing);
@@ -497,20 +520,11 @@ impl Graph {
         if !after.weight.is_finite() {
             return Err(StateError::Weight);
         }
-        if before.dst != after.dst || before.rel != after.rel {
-            let reverse = &mut self.nodes[before.dst].incoming;
-            let rel = (before.dst == after.dst).then_some(after.rel);
-            if !reverse.change(old, src, rel) {
-                return Err(missing);
-            }
-            if before.dst != after.dst {
-                self.nodes[after.dst].incoming.push((after.rel, src));
-            }
-        }
+        let _ = (self.state.links)
+            .replace(src, index, after)
+            .expect("checked ends");
         self.changed_edge(src, before.rel, before.dst);
         self.changed_edge(src, after.rel, after.dst);
-        let old = self.nodes[src].edges.replace(index, after);
-        debug_assert_eq!(old, Ok(before));
         self.mark_write();
         Ok(())
     }
@@ -546,38 +560,27 @@ impl Graph {
     }
 
     pub(crate) fn erase_edges(&mut self, src: NodeId, rel: TypeId) -> Result<usize, StateError> {
-        self.erase_recording(src, rel).map(|removed| removed.len())
+        (self.erase_recording(src, rel)).map(|gone| gone.map_or(0, |change| change.uses()))
     }
 
     fn erase_recording(
         &mut self,
         src: NodeId,
         rel: TypeId,
-    ) -> Result<Vec<journal::Removed>, StateError> {
+    ) -> Result<Option<knotrail::linked::Change<Edge>>, StateError> {
         if src >= self.nodes.len() {
-            return Ok(vec![]);
+            return Ok(None);
         }
         self.writable(src)?;
-        let node = &mut self.nodes[src];
-        let mut gone = Vec::new();
-        node.edges.remove(rel, |slot, edge| {
-            gone.push(journal::Removed {
-                slot,
-                edge,
-                rank: 0,
-            });
-        });
-        for entry in &mut gone {
-            self.changed_edge(src, rel, entry.edge.dst);
-            entry.rank = self.nodes[entry.edge.dst]
-                .incoming
-                .revise(rel, src, None)
-                .expect("paired incidence");
+        let gone = self.state.links.unlink(src, rel).expect("a checked node");
+        if gone.uses() == 0 {
+            return Ok(None);
         }
-        if !gone.is_empty() {
-            self.mark_write();
+        for edge in gone.old() {
+            self.changed_edge(src, rel, edge.dst);
         }
-        Ok(gone)
+        self.mark_write();
+        Ok(Some(gone))
     }
 
     /// Edges out of `n` with relation `rel`, in insertion order.
@@ -634,9 +637,9 @@ impl Graph {
         self.row(n).as_slice()
     }
 
-    fn row(&self, n: NodeId) -> &knotrail::outgoing::Outgoing<Edge> {
-        static EMPTY: knotrail::outgoing::Outgoing<Edge> = knotrail::outgoing::Outgoing::EMPTY;
-        self.nodes.get(n).map_or(&EMPTY, |node| &node.edges)
+    fn row(&self, n: NodeId) -> &knotrail::linked::Outgoing<Edge> {
+        static EMPTY: knotrail::linked::Outgoing<Edge> = knotrail::linked::Outgoing::EMPTY;
+        self.state.links.outgoing(n).unwrap_or(&EMPTY)
     }
 
     /// Outgoing occurrence count for scratch and traversal reservations.
@@ -672,7 +675,7 @@ impl Graph {
 
     fn reverse(&self, n: NodeId) -> &crate::Incoming {
         static EMPTY: crate::Incoming = crate::Incoming::EMPTY;
-        self.nodes.get(n).map_or(&EMPTY, |node| &node.incoming)
+        self.state.links.incoming(n).unwrap_or(&EMPTY)
     }
 
     /// Sources for one relation. The reverse index skips unrelated entries.

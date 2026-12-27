@@ -460,8 +460,8 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "knotrail"
-version = "0.7.7"
-source = "git+https://github.com/chrishayuk/knotrail.git?rev=48b4537ee1825a1fa9531697b785ea0726e22099#48b4537ee1825a1fa9531697b785ea0726e22099"
+version = "0.8.0"
+source = "git+https://github.com/chrishayuk/knotrail.git?rev=da17de7f90a6431fc90a43d95a83e1405257ef31#da17de7f90a6431fc90a43d95a83e1405257ef31"
 
 [[package]]
 name = "libc"

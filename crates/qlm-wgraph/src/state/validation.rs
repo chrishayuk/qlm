@@ -70,7 +70,7 @@ impl Graph {
         // Only this graph can supply an ordinal. Each request costs one
         // typed index probe. Even a custom marker cannot manufacture a
         // through edge, change its weight or hide duplicates.
-        let nodes = &self.nodes;
+        let links = &self.state.links;
         let index = std::sync::Arc::make_mut(self.state.validation.get_or_insert_with(|| {
             std::sync::Arc::new(Validation {
                 tag,
@@ -85,7 +85,7 @@ impl Graph {
             index.types = types;
             for (&n, &link) in roots {
                 let ordinal = link.and_then(|rel| {
-                    let mut slots = nodes[n].edges.slots(rel);
+                    let mut slots = links.outgoing(n).expect("a checked root").slots(rel);
                     slots.next().filter(|_| slots.next().is_none())
                 });
                 index.roots.insert(n, ordinal);
@@ -102,7 +102,7 @@ impl Graph {
         if v.tag != Kind::of::<T>() || !v.same_types(self) {
             return None;
         }
-        Some(v.roots.get(&n)?.map(|i| &self.nodes[n].edges.as_slice()[i]))
+        Some(v.roots.get(&n)?.map(|i| &self.out_edges(n)[i]))
     }
     pub(super) fn changed_attr(&mut self, n: NodeId) {
         if self

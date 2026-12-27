@@ -8,7 +8,7 @@ edition = "2021"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-knotrail = { git = "https://github.com/chrishayuk/knotrail.git", rev = "48b4537ee1825a1fa9531697b785ea0726e22099", default-features = false }
+knotrail = { git = "https://github.com/chrishayuk/knotrail.git", rev = "da17de7f90a6431fc90a43d95a83e1405257ef31", default-features = false }
 indexmap = "2.14"
 rayon = "1.12"
 pyo3 = "0.29"

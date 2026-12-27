@@ -11,11 +11,6 @@ pub(crate) struct Node {
     pub(crate) disc: Vec<f64>,       // discarded mass by TypeId
     // Typed state (crate::state): kind, exact attributes, edges, provenance, model-graph object.
     pub(crate) kind: crate::state::NodeKind,
-    pub(crate) attrs: IndexMap<TypeId, qlm_alu::Value>,
-    /// In insertion order, indexed by relation, duplicates included.
-    pub(crate) edges: knotrail::outgoing::Outgoing<crate::state::Edge>,
-    /// One entry per incident edge, in insertion order, including repeats.
-    pub(crate) incoming: crate::Incoming,
     pub(crate) prov: Option<crate::state::Provenance>,
     pub(crate) model: Option<crate::state::ModelRef>,
     /// A Form's canonical text, where no model-graph object names its word.
@@ -23,10 +18,6 @@ pub(crate) struct Node {
 }
 
 impl Node {
-    pub(crate) fn unindex_edge(&mut self, relation: TypeId, source: crate::basics::NodeId) {
-        self.incoming.change(relation, source, None);
-    }
-
     pub(crate) fn get(&self, t: TypeId) -> Option<&Features> {
         self.feats.get(t as usize)
     }
