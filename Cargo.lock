@@ -722,6 +722,7 @@ version = "0.2.2"
 dependencies = [
  "criterion",
  "knotrail",
+ "libc",
  "matrixmultiply",
  "num-traits",
  "proc-macro2",
