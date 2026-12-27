@@ -2503,11 +2503,25 @@ fn the_later_of_two_values_holds_wherever_it_is_not_the_holder() {
     }
     // the later value means someone else, and then the holder again, twice over
     let (mut s, _, _, _) = start();
+    // each time the later value yields it records why, and only then
+    let refusals = |s: &Session| {
+        let r = requests(s).into_iter().find(|r| r.node == later.node);
+        r.unwrap().self_bindings
+    };
+    let mut seen = refusals(&s).len();
     for _ in 0..2 {
         edit(&mut s, later.target, other);
         assert_eq!(at(&s), [Some(17), None, None]);
+        assert_eq!(
+            refusals(&s).len(),
+            seen,
+            "a value that binds refuses nothing"
+        );
         edit(&mut s, later.target, own);
         assert_eq!(at(&s), [Some(19), None, None]);
+        let now = refusals(&s);
+        assert_eq!((now.len(), now.last()), (seen + 1, Some(&own)));
+        seen = now.len();
     }
     // both at once: the later value follows the subject, also back to where the earlier one was withdrawn
     edit(&mut s, later.holder, other);
