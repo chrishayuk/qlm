@@ -53,8 +53,9 @@ The [reference observations](hidden-dependencies.tsv) come from the Rust tests
 overlaid on `86c05313`. Each of 210 named probes runs three independent arms
 from the same baseline. The 39 identifiers overlap. A probe shared by several
 entries counts once. A field tested in more than one mode counts once per mode.
-Since 26 December 2026 the register holds 202 probes and 38 identifiers: B4.4's
-eight probes went with the value fit they probed.
+Since 27 December 2026 the register holds 197 probes and 35 identifiers: B4.4's
+eight probes went with the value fit they probed (26 December), and the five story
+coefficient probes shared by B2.4, B3.2 and B5.5 went with the story memory corrections.
 This is a supplied fixture audit. It cannot establish population coverage,
 capability acquisition, or the absence of other consumers.
 
@@ -109,25 +110,25 @@ open tests. Guardian independently determines retirement.
 | B2.1 | Exact interpolation and prefix → composed rows | Memory order, discount, token counts and memory floor independently |
 | B2.2 | Eligibility mask, g_new, g_old, segment boundary → observed scores and rows | Recent-word filter and attestation after repeated edits |
 | B2.3 | Spelling lam, half, beta and max_len → repeated word, character and END rows | Alphabet, fallback, n-gram counts, collision and partial-word correction |
-| B2.4 | Story cache_content, cache_stop, trigger, signed and in_sentence → full story rows | Class membership, sparse tables and decay at singleton classes |
+| B2.4 | Retired on 27 December 2026 with the story memory corrections (score_story, DB-83). Its five probes left the register (they were shared with B3.2 and B5.5) | None: the mechanism is gone |
 | B2.5 | Vectors, bias, recency, count, gate, state, match, context, topic, fades, scales, projections, trust, floor, window and clearing → evidence and row | Bucket edges, mode map, selected columns, row names, END and dimensions |
 | B2.6 | Gate and path coefficients → reused words and complement | Empty complement, rarity and complete witness edits |
 | B2.7 | Clause scale and coefficient → member weights and pooled row | Compare links before pooling under all boundary edits |
 | B2.8 | Local member and global additive strengths → intermediate and settled rows | Fitted cells over the same observed offers |
 | B3.1 | Mean, projection, address, sources, rates, clips, floors, tiny and gate → running evidence, copy weights and row | State and address dimensions, row names, unknown id, maximum length and witness multiplicity |
-| B3.2 | Story coefficients → later sentence scores and distributions | Delete history at fixed origins and transfer sentence membership |
+| B3.2 | Retired on 27 December 2026 with the story memory corrections (score_story, DB-83). Its five probes left the register (shared with B2.4 and B5.5) | None: the mechanism is gone |
 | B3.3 | Rule address, weight and veto → path evidence and final row | Rule removal, activation and destination edits at the document bound |
 | B3.4 | Run limit, copy length, boundary and shifted control coefficients → gate inputs and row | Exercise crossing winners, all recency, count, rarity, distance and base terms |
 | B3.5 | Clause and selected member coefficients → eligible words and distribution | Overlapping membership, competing sources and shared-form exclusion |
 | B4.1 | Golden section upper bound, iterations, objective and cancellation → trial sequence and estimate | Fit-specific endpoints, ties and tolerance |
 | B4.2 | Bisection upper bound, iterations, slope and cancellation → trial sequence and estimate | Flat endpoints and fitted cell minima |
-| B4.4 | Retired on 26 December 2026 with the value fit it probed (Newton and L-BFGS over value tables). Its eight probes left the frozen register, which now holds 38 identifiers, 202 probes and 606 arms | None: the mechanism is gone |
+| B4.4 | Retired on 26 December 2026 with the value fit it probed (Newton and L-BFGS over value tables). Its eight probes left the frozen register, which then held 38 identifiers, 202 probes and 606 arms | None: the mechanism is gone |
 | B4.5 | Initial weight, iterations, tolerances, penalty, chunk and cancellation → decoder trajectory and weights | Forced acceptance, pivots and reduction order with wider inputs |
 | B4.6 | Document, token, path, trial, rule, position and symbol limits → trial costs and winner | Change the population, prior, description costs and tie order independently |
 | B5.1 | Address omission, family reversal and substitution → recorded weights, rows and END | Irrelevant and missing features on non-identity maps |
 | B5.2 | Route switches applied to array and graph sessions → exact readout and row parity | Prove graph-only causal dependence before removing the array reference |
 | B5.3 | Lexical limit and frame window → quantities, offers and predictions | Open segment, label, separator, scaling, question, correction and text fallback |
-| B5.5 | Story coefficients → later session rows | Replace positional history and re-address each origin after edits |
+| B5.5 | Retired on 27 December 2026 with the story memory corrections (score_story, DB-83). Its five probes left the register (shared with B2.4 and B3.2) | None: the mechanism is gone |
 | B5.6 | Candidate window and weighting → graph versus array token state | Sentence boundaries, roles and edited first-pass state |
 | B5.7 | Stage removal and order, supplied rare likelihood → rows and surviving witnesses through END | Exercise retained consumers after region disposal and chained production deferral |
 | B5.9 | Absent, malformed and substituted fitted_under → decoded provenance, operator identity and copy outputs | Versioned migration including old checkpoint writer and loader |
