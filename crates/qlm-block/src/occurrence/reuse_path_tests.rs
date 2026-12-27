@@ -18,6 +18,8 @@ const OTHER: &str = "test.other";
 const WORDS: [u32; 6] = [1, 0, 2, 1, 0, 1];
 /// In a layout, a Token that belongs to nothing.
 const NONE: usize = 3;
+/// A path that follows more edges than it may.
+const OVER: qlm_wgraph::StateError = qlm_wgraph::StateError::Budget("path links");
 
 fn part() -> Vec<Step> {
     vec![Step::out(PART)]
@@ -107,9 +109,10 @@ fn grouped(parts: &[usize], extra: &[(&str, usize, usize)]) -> crate::compose::D
         let mut g = d.graph_mut();
         let tokens = g.token_nodes().to_vec();
         let (part, _) = (g.types.id(PART), g.types.id(OTHER));
-        for (&token, &p) in tokens.iter().zip(parts) {
+        // each edge weighs something else: a path reaches nodes whatever the edges weigh
+        for (place, (&token, &p)) in tokens.iter().zip(parts).enumerate() {
             if let Some(&node) = nodes.get(p) {
-                g.add_edge(token, part, node, 1.0).unwrap();
+                g.add_edge(token, part, node, 0.5 + place as f64).unwrap();
             }
         }
         for &(name, place, p) in extra {
@@ -288,7 +291,7 @@ fn a_path_that_cannot_be_read_is_refused() {
     let doubled = grouped(&[0; 6], &all);
     assert_eq!(
         tight.predict(&doubled.graph(), &base()),
-        Err("a declared path follows more edges than its budget".into())
+        Err(ReadError::Graph(OVER))
     );
     assert!(r.predict(&doubled.graph(), &base()).is_ok());
     // an occurrence is picked among Tokens of the document only
@@ -305,6 +308,43 @@ fn a_path_that_cannot_be_read_is_refused() {
         picking.predict(&grouped(&[0, 0, 0, 1, 1, 1], &[]).graph(), &base()),
         Err("an occurrence is picked among nodes that are not Tokens of the document".into())
     );
+}
+
+/// A path and its test spend one bound: the path within it alone, the two together over it.
+#[test]
+fn a_path_and_its_test_spend_one_bound() {
+    let d = document(&WORDS);
+    {
+        // every Token is a part of the first five Tokens
+        let mut g = d.graph_mut();
+        let tokens = g.token_nodes().to_vec();
+        let (part, _) = (g.types.id(PART), g.types.id(OTHER));
+        for &token in &tokens {
+            for &whole in &tokens[..5] {
+                g.add_edge(token, part, whole, 1.0).unwrap();
+            }
+        }
+    }
+    let reading = |other: &str| {
+        let later = vec![Step::out(PRECEDES).any(), Step::out(PART)];
+        let own = Walk::new(Origin::Picked, vec![Step::out(other)]);
+        let path = Walk::new(Origin::Picked, later).keeping(vec![], When::Misses, own);
+        let mut r = declaring();
+        let declared = r.declared.as_mut().unwrap();
+        declared.paths.truncate(1);
+        declared.paths[0].evidence.feature.of = at_latest_use(path);
+        r.max_tokens = WORDS.len();
+        r.check(WIDTH).unwrap();
+        r.read(&d.graph(), &base()).map(|found| {
+            let word_2 = found.candidates.iter().find(|c| c.word == 2).unwrap();
+            word_2.values[r.paths.len()]
+        })
+    };
+    // three steps in all, so 18 edges for six Tokens. From word 2's one use the path follows three edges to the
+    // later Tokens and five from each of them: 18. A test whose other path follows no edge leaves that exact
+    assert_eq!(reading(OTHER), Ok(5.0));
+    // and one that follows the use's own five parts does not
+    assert_eq!(reading(PART), Err(ReadError::Graph(OVER)));
 }
 
 #[test]

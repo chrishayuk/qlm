@@ -171,11 +171,12 @@ Differences from the proposal above, each a restriction of this step and not a d
   is redeclared as a path with a proof that the values agree and a measurement of the cost, and the variant and
   its table are deleted. **No reach, quantity or measure is added meanwhile**: a need is met by a path (the
   guardian's condition on #419).
-- **Its own walker, not `WeightedPath`.** `WeightedPath` follows edges one way only, once each, and multiplies
-  their weights, refusing routes that disagree; a declared path counts the nodes it reaches, both ways and
-  repeatedly, and ignores weights. They are two walkers over the same graph calls, which is one too many. Exit:
-  one of them serves both (direction and repetition on `WeightedPath`, or weights here), decided with the owner
-  of `qlm-wgraph`.
+- **One walk with `WeightedPath`.** The walk is the graph's (`qlm_wgraph::path`): one step function serves the
+  weighted path, which multiplies the weights of the edges taken and refuses routes that disagree, and the
+  unweighted reading declared paths use (`path::reached`), which counts every edge as 1. A repeated step is
+  Knotrail's bounded walk (`knotrail::walk`), not a loop of ours. `WeightedPath` itself still follows edges from
+  source to target and once only: nothing weighted needs the other way or repetition yet, and a repeated step
+  with no bound is refused.
 - **A path reaches a set.** A node reached along several routes is reached once, and a Token with several targets
   along a relation reaches all of them: that is no longer refused (rule 3). A target of a `relation` that is not
   a Form node still is. An occurrence is picked only among Tokens of the document; any other node there refuses

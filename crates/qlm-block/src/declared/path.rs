@@ -2,34 +2,38 @@
 //! at most one test of what it reaches against what another path reaches. The relation names are data and so is
 //! their order: a new combination of relations is a new declaration, never a new variant here. A path reaches a
 //! set of nodes; a node reached along several routes is reached once (rule 4), and several targets along one
-//! relation are several nodes reached (rule 3), not an error.
+//! relation are several nodes reached (rule 3), not an error. The walk itself is the graph's
+//! ([`qlm_wgraph::path::reached`]): there is no walker here.
 use super::Undeclarable;
 use serde::{Deserialize, Serialize};
 
-/// The way a relation's edges are followed. Direction is part of the relationship.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Way {
-    /// From an edge's source to its target.
+pub use qlm_wgraph::path::{Times, Way};
+
+/// How the graph's two words for a step are spelled in a declaration. They are the graph's own types: the walk
+/// that follows them is the graph's.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Way", rename_all = "snake_case")]
+enum WaySpelling {
     Out,
-    /// From its target to its source.
     In,
 }
 
-/// How many edges of the relation a step follows from each node.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Times {
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Times", rename_all = "snake_case")]
+enum TimesSpelling {
     Once,
-    /// One or more: every node the relation leads to, however far.
     Any,
 }
 
+/// One relation followed one way: from an edge's source to its target (`out`) or back (`in`), once or one or
+/// more times (`any`: every node the relation leads to, however far).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Step {
     pub relation: String,
+    #[serde(with = "WaySpelling")]
     pub way: Way,
+    #[serde(with = "TimesSpelling")]
     pub times: Times,
 }
 
@@ -102,6 +106,15 @@ impl Step {
             Way::In => Way::Out,
         };
         Step::new(&self.relation, way, self.times)
+    }
+
+    /// The step as the graph's walk takes it.
+    pub(super) fn walked(&self) -> qlm_wgraph::path::Step<'_> {
+        qlm_wgraph::path::Step {
+            relation: &self.relation,
+            way: self.way,
+            times: self.times,
+        }
     }
 
     /// The same step followed one or more times.

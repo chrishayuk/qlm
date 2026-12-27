@@ -1,12 +1,11 @@
 //! The one evaluator of declared features: the document's occurrences as the named relations give them, read once
 //! for a position, and every feature evaluated against that reading.
-use super::walk::{self, Budget};
 use super::{
     EngineInput, Feature, Keep, Measure, Origin, Outcome, Path, Pick, Quantity, Reach, Step, When,
 };
 use crate::occurrence::ReadError;
 use qlm_wgraph::occurrence::Runs;
-use qlm_wgraph::{basics::NodeId, Graph};
+use qlm_wgraph::{basics::NodeId, path, Graph};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -212,8 +211,20 @@ impl<'g> Frame<'g> {
         }
     }
 
-    fn budget(&self, steps: usize) -> Budget {
-        Budget(self.limit.saturating_mul(steps))
+    /// The edges one evaluation of so many steps may follow.
+    fn budget(&self, steps: usize) -> usize {
+        self.limit.saturating_mul(steps)
+    }
+
+    /// The nodes the steps reach from `from`, by the graph's one walk.
+    fn reach(
+        &self,
+        from: BTreeSet<NodeId>,
+        steps: &[Step],
+        budget: &mut usize,
+    ) -> Result<BTreeSet<NodeId>, ReadError> {
+        let steps = steps.iter().map(Step::walked);
+        path::reached(self.graph, from, steps, budget).map_err(ReadError::Graph)
     }
 
     fn start(
@@ -237,12 +248,12 @@ impl<'g> Frame<'g> {
         keep: &Keep,
         subject: &Subject,
         picked: Option<NodeId>,
-        budget: &mut Budget,
+        budget: &mut usize,
     ) -> Result<BTreeSet<NodeId>, ReadError> {
         let from = self.start(keep.of.from, subject, picked)?;
-        let other = walk::reach(self.graph, from, &keep.of.steps, budget)?;
+        let other = self.reach(from, &keep.of.steps, budget)?;
         let back: Vec<Step> = keep.steps.iter().rev().map(Step::reversed).collect();
-        walk::reach(self.graph, other, &back, budget)
+        self.reach(other, &back, budget)
     }
 
     fn walk(
@@ -253,7 +264,7 @@ impl<'g> Frame<'g> {
     ) -> Result<BTreeSet<NodeId>, ReadError> {
         let mut budget = self.budget(path.size());
         let from = self.start(path.from, subject, picked)?;
-        let mut reached = walk::reach(self.graph, from, &path.steps, &mut budget)?;
+        let mut reached = self.reach(from, &path.steps, &mut budget)?;
         if let Some(keep) = &path.keep {
             let meets = keep.when == When::Meets;
             match self.passing.iter().find(|(known, _)| known == keep) {
