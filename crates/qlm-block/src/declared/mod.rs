@@ -12,7 +12,8 @@
 //! document, and the only match relation is the prepared one ([`qlm_wgraph::occurrence::MATCH`]).
 //!
 //! **No stacking.** A feature reads the graph and engine inputs only, never a scorer's or a gate's output. A
-//! product has two factors and neither is a product: there is no expression language.
+//! product has two factors and neither is a product. A sum adds one feature over the nodes a path reaches, and
+//! that feature reads the graph alone and is neither a sum nor a product: there is no expression language.
 mod frame;
 mod path;
 
@@ -44,8 +45,6 @@ pub enum Reach {
     Uses { relation: String },
     /// From the pending position: every Token that has a `relation` edge.
     Linked { relation: String },
-    /// From the pending position: the Tokens since the last boundary of the text's structure.
-    Segment,
     /// The nodes a declared path reaches.
     Path(Path),
 }
@@ -67,8 +66,6 @@ pub enum Pick {
 pub enum Measure {
     /// Tokens from it to the pending position, itself included: the last Token is one step away.
     Steps,
-    /// Boundaries of the text's structure after it.
-    Boundaries,
     /// The length of its match along `relation`, and whether that match crosses a boundary (0 or 1).
     Match {
         relation: String,
@@ -102,6 +99,12 @@ pub enum Quantity {
     },
     /// The product of two features, neither a product.
     Product(Box<Feature>, Box<Feature>),
+    /// The sum of one feature over the nodes a path reaches, each in turn its subject, in node order. Nothing
+    /// reached sums to zero; a node for which the feature is absent makes the sum absent.
+    Sum {
+        over: Path,
+        of: Box<Feature>,
+    },
 }
 
 /// A supplied transform of one number.
@@ -115,6 +118,8 @@ pub enum Shape {
     Ln1p,
     /// `x · |x|`.
     SignedSquare,
+    /// `1 / x`. Of zero it is absent: never an infinity.
+    Reciprocal,
     /// 1 when a count is in `lo..=hi` (no `hi`: no upper end), else 0.
     Within {
         lo: u64,
@@ -164,30 +169,39 @@ pub enum Undeclarable {
     Match(String),
     /// A relation name is empty.
     Relation,
-    /// A path follows nothing, or its test's other path does, or that path has a test of its own.
+    /// A path follows nothing, or a test's other path does, or that path has a test of its own, or a test with
+    /// no other path has no steps.
     Path,
+    /// A path has the same test twice.
+    Test,
     /// A path starts where its place in the declaration has no node: at a picked occurrence outside a measure,
     /// or anywhere else inside one.
     Origin,
+    /// A sum adds a sum, a product or an engine input, or is a factor of a product.
+    Sum,
 }
 
 impl Shape {
-    pub(crate) fn of_count(self, n: u64) -> f64 {
+    pub(crate) fn of_count(self, n: u64) -> Outcome {
         match self {
-            Shape::Within { lo, hi } => f64::from(u8::from(n >= lo && hi.is_none_or(|h| n <= h))),
+            Shape::Within { lo, hi } => {
+                Outcome::Value(f64::from(u8::from(n >= lo && hi.is_none_or(|h| n <= h))))
+            }
             other => other.of_real(n as f64),
         }
     }
 
-    pub(crate) fn of_real(self, x: f64) -> f64 {
-        match self {
+    pub(crate) fn of_real(self, x: f64) -> Outcome {
+        Outcome::Value(match self {
             Shape::Identity => x,
             Shape::Ln => x.ln(),
             Shape::Ln1p => x.ln_1p(),
             Shape::SignedSquare => x * x.abs(),
+            Shape::Reciprocal if x == 0.0 => return Outcome::Absent,
+            Shape::Reciprocal => 1.0 / x,
             // refused when the model loads (`Feature::check`)
             Shape::Within { .. } => f64::NAN,
-        }
+        })
     }
 }
 
@@ -195,14 +209,14 @@ impl Reach {
     fn relation(&self) -> Option<&str> {
         match self {
             Reach::Uses { relation } | Reach::Linked { relation } => Some(relation),
-            Reach::Segment | Reach::Path(_) => None,
+            Reach::Path(_) => None,
         }
     }
 
     fn path(&self) -> Option<&Path> {
         match self {
             Reach::Path(path) => Some(path),
-            Reach::Uses { .. } | Reach::Linked { .. } | Reach::Segment => None,
+            Reach::Uses { .. } | Reach::Linked { .. } => None,
         }
     }
 
@@ -241,10 +255,23 @@ impl Feature {
         }
     }
 
-    /// Every feature of the declaration: itself, or its two factors.
-    fn parts(&self) -> impl Iterator<Item = &Feature> {
+    /// The feature a sum adds.
+    fn summed(&self) -> Option<&Feature> {
+        match &self.of {
+            Quantity::Sum { of, .. } => Some(of),
+            _ => None,
+        }
+    }
+
+    /// The features evaluated for the declaration's own subject: itself, or its two factors.
+    fn outer(&self) -> impl Iterator<Item = &Feature> {
         let own = self.factors().is_none().then_some(self);
         own.into_iter().chain(self.factors().into_iter().flatten())
+    }
+
+    /// Every feature of the declaration: those, and what a sum among them adds.
+    fn parts(&self) -> impl Iterator<Item = &Feature> {
+        self.outer().flat_map(|f| [Some(f), f.summed()]).flatten()
     }
 
     /// The match relations it reads.
@@ -262,7 +289,7 @@ impl Feature {
                     Measure::Match { relation } | Measure::MatchCrossesBoundary { relation } => {
                         Some(relation.as_str())
                     }
-                    Measure::Steps | Measure::Boundaries | Measure::Reached { .. } => None,
+                    Measure::Steps | Measure::Reached { .. } => None,
                 };
                 [picked, measured]
             })
@@ -274,7 +301,9 @@ impl Feature {
         self.parts().filter_map(|f| match &f.of {
             Quantity::Count(reach) | Quantity::Measure { reach, .. } => reach.relation(),
             Quantity::Distinct { relation } => Some(relation),
-            Quantity::Unit | Quantity::Input(_) | Quantity::Product(..) => None,
+            Quantity::Unit | Quantity::Input(_) | Quantity::Product(..) | Quantity::Sum { .. } => {
+                None
+            }
         })
     }
 
@@ -286,9 +315,15 @@ impl Feature {
                 Quantity::Measure { reach, measure, .. } => (Some(reach), Some(measure)),
                 _ => (None, None),
             };
-            let reached = reach.and_then(Reach::path).map(|p| (p, Site::Reach));
+            let over = match &f.of {
+                Quantity::Sum { over, .. } => Some(over),
+                _ => None,
+            };
+            let reached = reach.and_then(Reach::path).or(over);
             let measured = measure.and_then(Measure::path).map(|p| (p, Site::Measure));
-            [reached, measured].into_iter().flatten()
+            [reached.map(|p| (p, Site::Reach)), measured]
+                .into_iter()
+                .flatten()
         })
     }
 
@@ -307,14 +342,21 @@ impl Feature {
         (self.parts()).any(|f| f.of == Quantity::Input(EngineInput::NativeOdds))
     }
 
-    /// Whether it says anything about a candidate, and so cannot be a gate's.
+    /// How many steps its paths follow in all: what one evaluation of a sum is charged by.
+    pub(super) fn steps(&self) -> usize {
+        self.paths().map(Path::size).sum()
+    }
+
+    /// Whether it says anything about a candidate, and so cannot be a gate's. What a sum adds has the reached
+    /// nodes for its subjects, not the candidate.
     pub fn reads_candidate(&self) -> bool {
-        self.parts().any(|f| match &f.of {
+        self.outer().any(|f| match &f.of {
             Quantity::Input(i) => *i != EngineInput::NativeOdds,
             Quantity::Count(reach) => reach.of_candidate(),
             Quantity::Measure { reach, measure, .. } => {
                 reach.of_candidate() || measure.path().is_some_and(Path::of_subject)
             }
+            Quantity::Sum { over, .. } => over.of_subject(),
             Quantity::Unit | Quantity::Distinct { .. } | Quantity::Product(..) => false,
         })
     }
@@ -324,10 +366,23 @@ impl Feature {
             if factors.iter().any(|f| f.factors().is_some()) {
                 return Err(Undeclarable::NestedProduct);
             }
+            if factors.iter().any(|f| f.summed().is_some()) {
+                return Err(Undeclarable::Sum);
+            }
             if matches!(self.shape, Shape::Within { .. }) {
                 return Err(Undeclarable::Bin);
             }
             return factors.iter().try_for_each(|f| f.check());
+        }
+        if let Some(inner) = self.summed() {
+            let graph_only = !matches!(
+                inner.of,
+                Quantity::Sum { .. } | Quantity::Product(..) | Quantity::Input(_)
+            );
+            if !graph_only {
+                return Err(Undeclarable::Sum);
+            }
+            inner.check()?;
         }
         if let Shape::Within { lo, hi } = self.shape {
             if !self.counts() || hi.is_some_and(|h| h < lo) {

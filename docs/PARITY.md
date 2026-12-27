@@ -108,7 +108,7 @@ Mechanisms ported later carry their own parity tests; their results are stated w
 - dense node features against a seeded synthetic reference (`crates/qlm-wgraph/tests/dense.rs`,
   `python/tests/test_dense.py`): `architecture/state.md`;
 - the graph read path against the array path, bit for bit (`crates/qlm-block/tests/token_graph.rs`,
-  `crates/qlm-block/tests/graph_reads.rs`, `python/tests/test_token_graph.py`): `architecture/state.md`;
+  `crates/qlm-block/tests/graph_reads.rs`): `architecture/state.md`;
 - one state times the readout against the matrix library, bit for bit on aarch64 (`crates/qlm-block/src/readout/linear/row.rs`);
 - recorded reads against ablated sessions to 1e-12 (`architecture/status.md`, R16);
 - sessions after random pushes, refusals, reads, regions and resets against a clean run

@@ -222,30 +222,22 @@ does not add a replay version or grant public write access.
 `tests/cases/token_sequence.rs` exercises reordering, changed membership,
 restoration, unrelated edits and shuffled allocation. Compare both warm
 and fresh rows. `tests/token_graph.rs` retains the direct array reference
-under the existing development-only feature, including both published
-models when available. Python compares every logit byte, route, history
-entry, greedy choice and score with frozen array results from `5cd4f92d`
-on macOS arm64. Reproducing those digests requires the same cached
-checkpoints and numerical environment. No checkpoint format changes.
+(`ReadPath::Array`, test-only) and compares routes, logits and history,
+for sessions and story sessions, and 200 greedy steps bit for bit on both
+paths, for every attention configuration and policy of the synthetic models. No
+checkpoint format changes.
 
-The arm64 macOS pins remain mandatory on that platform. Linux CI also
-builds the pre-migration release from an isolated checkout and compares
-every trace and greedy score exactly on the same runner. A cross-platform
-hash discrepancy by itself cannot separate a graph change from numerical
-differences between hosts. Never use the candidate to supply an oracle.
-A missing oracle outside the pinned platform, mismatched binary path or
-wrong source revision fails the test. To repeat on Linux, from the root
-of a full clone with the published checkpoints cached, use a fresh directory.
-
-```sh
-ref=$(mktemp -d)
-git clone --local --no-checkout . "$ref/src"
-git -C "$ref/src" checkout --detach 5cd4f92d035c6fe7a940428cdc7b5d0e39f0eeb3
-(cd "$ref/src" && cargo build --release --locked -p qlm-python)
-cp -R "$ref/src/crates/qlm-python/python/qlm" "$ref/qlm"
-cp "$ref/src/target/release/libqlm.so" "$ref/qlm/_engine.so"
-QLM_ARRAY_REFERENCE="$ref" make test-py
-```
+The Python comparison of the published bc and fr with frozen array results
+from `5cd4f92d` (pinned digests on macOS arm64, and on Linux CI a build of
+that revision from an isolated checkout) was retired on 27 December 2026.
+Both are historical format 2 models: fr no longer loads, and neither is a
+model `main` must load. Exact regression of real trained native checkpoints
+is `tests/release/frozen.py`: DEL4 native 1 (`d551bac5`, 200 greedy
+openings) and COMPOSE-005 (800 requests), every raw response against the
+archived digests, then an exact cold replay. The Python bindings' Token graph
+reads are checked on the small native model the tests write
+(`python/tests/test_token_graph.py`: cold replay, the default path, session
+against batch, supplied routes, budgets and refusals).
 
 ## Dense node features (`qlm-wgraph`: `dense.rs`, `dense_address.rs`, `linalg.rs`)
 

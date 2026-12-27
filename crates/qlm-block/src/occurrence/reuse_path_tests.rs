@@ -347,6 +347,109 @@ fn a_path_and_its_test_spend_one_bound() {
     assert_eq!(reading(PART), Err(ReadError::Graph(OVER)));
 }
 
+/// A reached node must pass every test of its path: all of them, whichever comes first. A test with no other
+/// path asks whether its steps reach anything.
+#[test]
+fn every_test_of_a_path_must_pass() {
+    let mut r = declaring();
+    // every Token is with the latest one; places 3 and 4 have an edge of another relation
+    let d = grouped(&[0; 6], &[(OTHER, 3, 0), (OTHER, 4, 1)]);
+    let same_form = || Walk::new(Origin::Latest, vec![Step::out(FORM)]);
+    // the uses of what the latest Token is a use of: places 0, 3 and 5
+    let of_form = |path: Walk| path.keeping(vec![Step::out(FORM)], When::Meets, same_form());
+    let other = |path: Walk, when| path.keeping_where(vec![Step::out(OTHER)], when);
+    let declared = r.declared.as_mut().unwrap();
+    let paths = [
+        other(of_form(with_latest()), When::Meets),
+        of_form(other(with_latest(), When::Meets)),
+        other(with_latest(), When::Misses),
+        other(of_form(with_latest()), When::Misses),
+    ];
+    for (slot, path) in declared.paths.iter_mut().zip(paths) {
+        slot.evidence.feature.of = count(path);
+    }
+    r.check(WIDTH).unwrap();
+    // place 3 alone passes both; four places have no such edge, and two of those are uses of the form
+    for (_, found) in values(&r, &d) {
+        assert_eq!(found, vec![1.0, 1.0, 4.0, 2.0]);
+    }
+    // a relation nothing wrote is refused, never read as reaching nothing
+    let declared = r.declared.as_mut().unwrap();
+    let unwritten = with_latest().keeping_where(vec![Step::out("test.unwritten")], When::Misses);
+    declared.paths[0].evidence.feature.of = count(unwritten);
+    assert_eq!(
+        r.predict(&d.graph(), &base()),
+        Err("a declared relation is not on the graph".into())
+    );
+}
+
+/// A path's tests are charged with it: two tests cost their steps, and all of it is one bound.
+#[test]
+fn the_tests_of_a_path_spend_its_bound() {
+    const OWN: &str = "test.own";
+    let d = document(&WORDS);
+    {
+        // every Token is a part of the first five Tokens, and each of those has one edge of another relation
+        let mut g = d.graph_mut();
+        let tokens = g.token_nodes().to_vec();
+        let (part, other, own) = (g.types.id(PART), g.types.id(OTHER), g.types.id(OWN));
+        for &token in &tokens {
+            for &whole in &tokens[..5] {
+                g.add_edge(token, part, whole, 1.0).unwrap();
+            }
+        }
+        for &whole in &tokens[..5] {
+            g.add_edge(whole, other, tokens[5], 1.0).unwrap();
+        }
+        // word 2's one use, at place 2, has one edge of its own
+        g.add_edge(tokens[2], own, tokens[0], 1.0).unwrap();
+    }
+    let later = vec![Step::out(PRECEDES).any(), Step::out(PART)];
+    let path = Walk::new(Origin::Picked, later)
+        .keeping_where(vec![Step::out(OTHER)], When::Meets)
+        .keeping(
+            vec![],
+            When::Misses,
+            Walk::new(Origin::Picked, vec![Step::out(OWN)]),
+        );
+    assert_eq!(path.size(), 4);
+    let mut r = declaring();
+    let declared = r.declared.as_mut().unwrap();
+    declared.paths.truncate(1);
+    declared.paths[0].evidence.feature.of = at_latest_use(path);
+    r.max_tokens = WORDS.len();
+    r.check(WIDTH).unwrap();
+    let reading = |d: &crate::compose::Document| {
+        r.read(&d.graph(), &base()).map(|found| {
+            let word_2 = found.candidates.iter().find(|c| c.word == 2).unwrap();
+            word_2.values[r.paths.len()]
+        })
+    };
+    // from place 2: three later Tokens and their fifteen parts, one edge from each of the five nodes reached,
+    // and the use's own one: 24, which four steps over six Tokens may follow. Four of the five are kept
+    assert_eq!(reading(&d), Ok(4.0));
+    {
+        let mut g = d.graph_mut();
+        let tokens = g.token_nodes().to_vec();
+        let other = g.types.get(OTHER).unwrap();
+        g.add_edge(tokens[0], other, tokens[4], 1.0).unwrap();
+    }
+    assert_eq!(reading(&d), Err(ReadError::Graph(OVER)));
+    // the read charges the two tests' steps as it charges the path's
+    let mut bare = r.clone();
+    let untested = Walk::new(
+        Origin::Picked,
+        vec![Step::out(PRECEDES).any(), Step::out(PART)],
+    );
+    bare.declared.as_mut().unwrap().paths[0].evidence.feature.of = at_latest_use(untested);
+    let g = d.graph();
+    let each = (r.max_tokens.min(WIDTH) * g.token_nodes().len()) as u64;
+    assert_eq!(
+        r.physical(&g).nodes_read,
+        bare.physical(&g).nodes_read + 2 * each
+    );
+}
+
 #[test]
 fn a_path_declaration_is_checked_and_has_one_spelling() {
     let feature = |of| Feature::new(of, Shape::Identity);
@@ -358,6 +461,18 @@ fn a_path_declaration_is_checked_and_has_one_spelling() {
     assert_eq!(checked(count(against_nowhere)), Err(Undeclarable::Path));
     let nested = uses().keeping(part(), When::Meets, together());
     assert_eq!(checked(count(nested)), Err(Undeclarable::Path));
+    // a test with no other path asks whether its steps reach anything, so it has steps; and no test is twice
+    let asks_nothing = uses().keeping_where(vec![], When::Meets);
+    assert_eq!(checked(count(asks_nothing)), Err(Undeclarable::Path));
+    let twice = together().keeping(part(), When::Meets, Walk::new(Origin::Latest, part()));
+    assert_eq!(checked(count(twice)), Err(Undeclarable::Test));
+    let two = together().keeping_where(part(), When::Meets);
+    assert_eq!(checked(count(two.clone())), Ok(()));
+    // the order of the tests is part of the spelling
+    let mut turned = two.clone();
+    turned.keep.reverse();
+    assert_ne!(turned, two);
+    assert_eq!(checked(count(turned)), Ok(()));
     let nameless = Walk::new(Origin::Latest, vec![Step::out("")]);
     assert_eq!(checked(count(nameless)), Err(Undeclarable::Relation));
     // nothing is picked where a reach starts, and a measure is read at what was picked
@@ -383,8 +498,8 @@ fn a_path_declaration_is_checked_and_has_one_spelling() {
     assert_eq!(
         spelled(count(together())),
         json!({"of": {"count": {"path": {"from": "subject", "steps": [step(FORM, "in", "once")],
-            "keep": {"steps": [step(PART, "out", "once")], "when": "meets",
-                "of": {"from": "latest", "steps": [step(PART, "out", "once")], "keep": null}}}}},
+            "keep": [{"steps": [step(PART, "out", "once")], "when": "meets",
+                "of": {"from": "latest", "steps": [step(PART, "out", "once")], "keep": []}}]}}},
             "shape": "identity"})
     );
     assert_eq!(
@@ -392,8 +507,14 @@ fn a_path_declaration_is_checked_and_has_one_spelling() {
         json!({"of": {"measure": {"reach": {"uses": {"relation": FORM}}, "pick": "latest",
             "measure": {"reached": {"path": {"from": "picked",
                 "steps": [step(PRECEDES, "out", "any"), step(PART, "out", "once")],
-                "keep": {"steps": [], "when": "misses",
-                    "of": {"from": "picked", "steps": [step(PART, "out", "once")], "keep": null}}}}}}},
+                "keep": [{"steps": [], "when": "misses",
+                    "of": {"from": "picked", "steps": [step(PART, "out", "once")], "keep": []}}]}}}}},
+            "shape": "identity"})
+    );
+    assert_eq!(
+        spelled(count(uses().keeping_where(part(), When::Misses))),
+        json!({"of": {"count": {"path": {"from": "subject", "steps": [step(FORM, "in", "once")],
+            "keep": [{"steps": [step(PART, "out", "once")], "when": "misses", "of": null}]}}},
             "shape": "identity"})
     );
     for (_, of) in features() {

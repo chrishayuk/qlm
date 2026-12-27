@@ -13,7 +13,8 @@ assessment explicitly. Do not trade one debt item for a different one.
 
 The sentence and story bindings reject the retired array path. Call
 `BlockModel.session(max_tokens=n)` for a sentence. The captured array
-traces in `python/tests/test_token_graph.py` come from 5cd4f92d. Rust
+traces of bc and fr from 5cd4f92d left `python/tests/test_token_graph.py`
+with those checkpoints (27 Dec 2026). Rust
 owns both reads and resource enforcement. No acquisition ID changes.
 
 ## Historical qualification inputs

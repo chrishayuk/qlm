@@ -18,6 +18,9 @@ pub struct Document {
     writes_tokens: bool,
     /// The Token nodes the document has accepted (each push must find, or make, exactly one more).
     accepted: usize,
+    /// For a document that writes its own Tokens and was asked to keep sentences: the open
+    /// sentence and how many Tokens it holds.
+    sentence: Option<(qlm_wgraph::basics::NodeId, usize)>,
     graph: SharedGraph,
 }
 
@@ -35,8 +38,22 @@ impl Document {
         Document {
             writes_tokens: true,
             accepted: 0,
+            sentence: None,
             graph: shared_graph(budgets),
         }
+    }
+
+    /// For a document that writes its own Tokens: begin a sentence as a session does
+    /// ([`Graph::begin_sentence`]), and from now on make each pushed Token its member. Refused
+    /// for a document whose Tokens a session writes (its sentences are the session's).
+    pub fn begin_sentence(&mut self) -> Result<(), String> {
+        if !self.writes_tokens {
+            return Err("a session writes this document's sentences".into());
+        }
+        let sentence = (self.graph.borrow_mut().begin_sentence("compose.sentence"))
+            .map_err(|e| format!("{e:?}"))?;
+        self.sentence = Some((sentence, 0));
+        Ok(())
     }
     /// An empty document over the working graph `graph`, whose Token nodes are the document's
     /// base tokens: the base story session writes them there ([`crate::StorySession::on_graph`])
@@ -49,6 +66,7 @@ impl Document {
         Document {
             writes_tokens: false,
             accepted,
+            sentence: None,
             graph,
         }
     }
@@ -120,7 +138,11 @@ impl Document {
             g.room_for_token_after_discard(&[], 0)
                 .map_err(|e| format!("{e:?}"))?;
             drop(g);
-            crate::token_graph::push(&self.graph, tok as usize, None, |_, _| {}).without_text();
+            crate::token_graph::push(&self.graph, tok as usize, self.sentence, |_, _| {})
+                .without_text();
+            if let Some((_, len)) = &mut self.sentence {
+                *len += 1;
+            }
         }
         {
             let g = self.graph.borrow();

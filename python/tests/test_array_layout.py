@@ -7,7 +7,7 @@ A native (format 3) model's arrays take the other safe course: they are stored t
 order, so a Fortran-ordered or transposed table is accepted and gives the same checkpoint, value for value, as its
 C-ordered copy. That needs no published checkpoint.
 
-    QLM_HOME=$(mktemp -d) python -m pytest python/tests/test_array_layout.py
+    python -m pytest python/tests/test_array_layout.py
 """
 import os
 import shutil
@@ -19,7 +19,7 @@ import pytest
 
 import qlm
 
-from test_native_write import CREATED, native
+from native_fixture import CREATED, native
 
 
 def test_a_fortran_ordered_matrix_is_refused_and_its_c_ordered_copy_accepted():

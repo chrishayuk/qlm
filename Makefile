@@ -5,7 +5,7 @@ ARCH ?= $(QLM_ARCH)
 ARCH_DIR = $(if $(ARCH),$(abspath $(ARCH)),$(error ARCH is not set: make TARGET ARCH=<q-lm-arch checkout> (or export QLM_ARCH)))
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
-.PHONY: build test test-py test-py-unit parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch qualify
+.PHONY: build test test-py test-py-unit test-py-registry parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch qualify
 
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
@@ -14,9 +14,10 @@ test:             ## Rust unit tests
 	cargo test --release
 
 # Self-contained Python tests: the ones CI runs (.github/workflows/python.yml). They need no research
-# data, only the published checkpoints bc and fr (public release assets, about 49 MB, downloaded and
-# verified into QLM_HOME). Every other test in python/tests is excluded from CI, because it needs data
-# that is not in any public repository or release:
+# data and no published checkpoint: the models they run are small native (format 3) models the tests
+# write (python/tests/native_fixture.py). The download and registry checks are test-py-registry, below.
+# Every other test in python/tests is excluded from CI, because it needs data that is not in any public
+# repository or release:
 #   test_parity                              q-lm research code and its TinyStories data (data/ts, not in git)
 #   test_block_parity                        q-lm research code, data/ts and its embeddings (fits a block)
 #   test_story                               q-lm research code, data/ts and the research checkpoint
@@ -25,21 +26,32 @@ test:             ## Rust unit tests
 #   test_spell, test_compose,                not public)
 #   test_compute, test_compose_nr7
 #   test_sections, test_compose_checkpoint   verified Rust fixtures (make sections-nr7, then make sections)
-QLM_HOME_TEST ?= $(abspath target/qlm-home)
-
 test-py: build    ## the self-contained Python tests (as CI runs them)
 	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_transitional_quarantine.py python/tests/test_graph_state.py python/tests/test_invoke.py python/tests/test_cycle.py python/tests/test_promote.py python/tests/test_capability_address.py python/tests/test_acquire.py python/tests/test_modes.py python/tests/test_dense.py python/tests/test_effects.py python/tests/test_trace.py
 	$(PY) python/tests/test_session_ids.py
-	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_composed_load.py
-	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_array_layout.py
-	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_graph_view.py
+	$(PY) python/tests/test_composed_load.py
+	$(PY) python/tests/test_array_layout.py
+	$(PY) python/tests/test_graph_view.py
 	$(PY) python/tests/test_native_write.py
-	QLM_BC=bc QLM_FR=fr QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py
+	$(PY) python/tests/test_api.py
 	$(PY) python/tests/test_identity.py
-	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_token_graph.py
-	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_story_features.py
+	$(PY) python/tests/test_token_graph.py
+	$(PY) python/tests/test_story_features.py
 	$(PY) python/tests/test_embed_fit.py
 	$(PY) python/tests/test_relevance_fit.py
+
+# Download and registry integration, kept apart from the engine tests above: the published checkpoint bc downloaded
+# from the catalogue (checkpoints.json) and verified into QLM_HOME, an offline load of an uncached published model
+# refused, and the checks that need a published format 2 checkpoint (test_api.py --published: the attention video's
+# pinned numbers on bc; test_composed_load.py --published: the spell, capability library and capability address
+# sections written onto bc, which a format 3 checkpoint cannot hold yet). CI does not run it for now: the current
+# catalogue's bc and fr are historical format 2 models, and fr no longer loads (its role blocks were deleted); DEL4
+# native 1 is to be published separately, with its own download qualification.
+QLM_HOME_TEST ?= $(abspath target/qlm-home)
+
+test-py-registry: build  ## the download and registry checks against the published catalogue (not run by CI)
+	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py --published
+	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_composed_load.py --published
 
 test-py-unit: build  ## the Python package's self-contained tests (layout, typed state, addressing, capabilities) and test_api.py
 	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py python/tests/test_dense.py
