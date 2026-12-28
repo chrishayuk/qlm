@@ -13,8 +13,8 @@ use qlm_format::native::{
     POLICY_KEYS,
 };
 use qlm_format::{
-    canonical, sha256_hex, write, write_native, write_typed, Array, Checkpoint, Error, IntArray,
-    IntData, NativeHashes, NativeRefusal, VERSION_NATIVE,
+    canonical, sha256_hex, unwritten_native, write, write_native, write_typed, Array, Checkpoint,
+    Error, IntArray, IntData, NativeHashes, NativeRefusal, VERSION_NATIVE,
 };
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -327,4 +327,43 @@ fn versions_1_and_2_are_unchanged() {
     assert_eq!(Checkpoint::open(&c2).unwrap().format_version(), 2);
     // a version 1 or 2 config may hold no policy block; the version 3 rules do not reach them
     assert!(Checkpoint::open(&c2).unwrap().config(POLICIES).is_none());
+}
+
+/// An unwritten checkpoint refuses the parts a written one refuses, by the same check: nothing on disk checks them
+/// for it.
+#[test]
+fn an_unwritten_checkpoint_refuses_the_parts_a_writer_refuses() {
+    let unwritten = |edit: &dyn Fn(
+        &mut BTreeMap<String, Array>,
+        &mut BTreeMap<String, IntArray>,
+        &mut Vec<String>,
+    )| {
+        let (mut a, mut i, mut v) = parts();
+        edit(&mut a, &mut i, &mut v);
+        let config = config_with(policies());
+        unwritten_native(a, i, v, config, json!({}), provenance(), &hashes(), CREATED)
+            .map(|c| c.id)
+            .map_err(|e| e.to_string())
+    };
+    assert!(unwritten(&|_, _, _| {}).is_ok());
+    let cases: [(
+        &str,
+        &dyn Fn(&mut BTreeMap<String, Array>, &mut BTreeMap<String, IntArray>, &mut Vec<String>),
+    ); 5] = [
+        ("both float64 and integer", &|a, _, _| {
+            a.insert("ids".into(), Array::new(vec![1], vec![0.0]));
+        }),
+        ("not a file name", &|a, _, _| {
+            a.insert("../x".into(), Array::new(vec![1], vec![0.0]));
+        }),
+        ("only in case", &|a, _, _| {
+            a.insert("EMBED".into(), Array::new(vec![1], vec![0.0]));
+        }),
+        ("line end", &|_, _, v| v.push("c\nd".into())),
+        ("line end", &|_, _, v| v.push("e\r".into())),
+    ];
+    for (want, edit) in cases {
+        let e = unwritten(edit).unwrap_err();
+        assert!(e.contains(want), "{want}: {e}");
+    }
 }

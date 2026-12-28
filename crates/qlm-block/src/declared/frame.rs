@@ -74,6 +74,8 @@ pub struct Frame<'g> {
 /// ([`Shape::enough`]). Nothing is kept between subjects or positions: [`Frame::values`] evaluates every
 /// quantity afresh, so there is nothing to invalidate. Two declarations share a quantity when they spell it
 /// alike; equal values of different quantities are never shared (rule 4: computational, not referential).
+/// A count that stops early spends less of the bound: a declaration that reads it, alone or in a sum, is read
+/// where walking every count would have been refused, and refused only when what it tells apart does not fit.
 pub struct Shared<'f> {
     /// Each distinct quantity, in the order the declarations first read it, and the count from which none of
     /// them tells a larger count apart (none: every count matters).

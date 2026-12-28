@@ -3,7 +3,7 @@
 //! value is the one the whole walk gives; only the edges followed fall.
 use super::tests::{base, document, gated, END, UNKNOWN_ID, WIDTH};
 use super::*;
-use crate::declared::{Origin, Path as Walk, Quantity, Reach, Shape, Step};
+use crate::declared::{Keep, Origin, Path as Walk, Quantity, Reach, Shape, Step, When};
 use crate::lexical::FORM;
 use qlm_wgraph::StateError;
 
@@ -189,4 +189,56 @@ fn a_bin_is_refused_only_when_what_it_tells_apart_needs_more_than_its_bound() {
     let exact = of(Shape::Identity);
     let refused = Shared::of([&narrow, &exact]);
     assert_eq!(frame.values(&refused, &s), over.map(|o| vec![o]));
+}
+
+/// A bin over a path with tests walks the whole path: which reached nodes pass is not known until each is tested, so
+/// the walk cannot stop where the bin stops telling counts apart. Here the one node that passes is the last of seven
+/// reached, and a bin that tells zero from one or more still counts it.
+#[test]
+fn a_bin_over_a_path_with_tests_is_not_stopped_before_the_nodes_that_pass() {
+    const PART: &str = "test.part";
+    const MARK: &str = "test.mark";
+    let d = document(&[1, 0, 2, 1, 0, 1]);
+    let found = gated(&[(Input::NativeOdds, 1.0)], &[(Path::Uses2, 0.5)]);
+    let forms: Vec<NodeId> = found
+        .read(&d.graph(), &base())
+        .unwrap()
+        .candidates
+        .iter()
+        .map(|c| c.form)
+        .collect();
+    {
+        let mut g = d.graph_mut();
+        let (part, mark) = (g.types.id(PART), g.types.id(MARK));
+        let tokens = g.token_nodes().to_vec();
+        for &whole in tokens.iter().chain([&forms[1]]) {
+            g.add_edge(forms[0], part, whole, 1.0).unwrap();
+        }
+        // only the second form, reached last, passes the test
+        g.add_edge(forms[1], mark, forms[0], 1.0).unwrap();
+    }
+    let g = d.graph();
+    let mut marked = Walk::new(Origin::Subject, vec![Step::out(PART)]);
+    marked.keep.push(Keep {
+        steps: vec![Step::out(MARK)],
+        when: When::Meets,
+        of: None,
+    });
+    let walks = [&marked];
+    let frame = Frame::read(&g, &[FORM], &walks, WIDTH, 32, None).unwrap();
+    let s = Subject {
+        node: Some(forms[0]),
+        ..Subject::default()
+    };
+    let of = |shape| Feature::new(Quantity::Count(Reach::Path(marked.clone())), shape);
+    assert_eq!(
+        frame.value(&of(Shape::Identity), &s),
+        Ok(Outcome::Value(1.0))
+    );
+    let any = of(Shape::Within { lo: 1, hi: None });
+    assert_eq!(frame.value(&any, &s), Ok(Outcome::Value(1.0)));
+    assert_eq!(
+        frame.values(&Shared::of([&any]), &s),
+        Ok(vec![Outcome::Value(1.0)])
+    );
 }
