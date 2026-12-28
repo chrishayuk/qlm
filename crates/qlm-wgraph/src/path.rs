@@ -91,7 +91,7 @@ fn each_edge(
     relation: TypeId,
     way: Way,
     weighed: bool,
-    mut visit: impl FnMut(NodeId, Edge) -> Result<(), StateError>,
+    mut visit: impl FnMut(NodeId, Edge) -> Result<bool, StateError>,
 ) -> Result<(), StateError> {
     let plain = |dst| Edge {
         rel: relation,
@@ -99,23 +99,37 @@ fn each_edge(
         weight: 1.0,
         qualifier: None,
     };
+    // `visit` says whether to go on to the next edge
     match way {
-        Way::Out => (g.relation_edges(node, relation)).try_for_each(|e| visit(e.dst, *e)),
-        Way::In if !weighed => g
-            .incoming_sources(node, relation)
-            .try_for_each(|source| visit(source, plain(node))),
-        Way::In => Err(StateError::Malformed(AGAINST)),
+        Way::Out => {
+            for e in g.relation_edges(node, relation) {
+                if !visit(e.dst, *e)? {
+                    break;
+                }
+            }
+        }
+        Way::In if !weighed => {
+            for source in g.incoming_sources(node, relation) {
+                if !visit(source, plain(node))? {
+                    break;
+                }
+            }
+        }
+        Way::In => return Err(StateError::Malformed(AGAINST)),
     }
+    Ok(())
 }
 
 /// One step from every node of `at`: the nodes reached with their weights, by node. A node is reached once;
 /// routes that give it different weights refuse the walk, and so does the same edge written twice.
+/// `enough`: stop once that many nodes are reached (none: go on to the end).
 fn advance(
     g: &Graph,
     at: &BTreeMap<NodeId, f64>,
     depth: usize,
     step: Step<'_>,
     held: &mut Walk<'_>,
+    enough: Option<usize>,
 ) -> Result<BTreeMap<NodeId, f64>, StateError> {
     let Some(relation) = g.types.get(step.relation) else {
         return Ok(BTreeMap::new());
@@ -145,20 +159,23 @@ fn advance(
             // No policy here can assign different odds to the same
             // evidence. Never choose one route by insertion order.
             match next.insert(to, score) {
-                Some(old) if old != score => Err(StateError::Malformed(CONFLICT)),
-                Some(_) => Ok(()),
-                None => {
-                    found.push(to);
-                    Ok(())
-                }
+                Some(old) if old != score => return Err(StateError::Malformed(CONFLICT)),
+                Some(_) => {}
+                None => found.push(to),
             }
+            // a caller that has enough nodes needs no further edge
+            Ok(enough.is_none_or(|n| next.len() < n))
         })?;
         Ok::<_, StateError>(found)
     };
+    let full = |next: &BTreeMap<NodeId, f64>| enough.is_some_and(|n| next.len() >= n);
     match step.times {
         // heaviest first, then by node: the order the trace records its links in
         Times::Once => {
             for (node, weight) in ranked(at) {
+                if full(&next) {
+                    break;
+                }
                 expand(node, weight, &mut next)?;
             }
         }
@@ -170,6 +187,9 @@ fn advance(
                 roots,
                 |_| Ok(()),
                 |node| {
+                    if full(&next) {
+                        return Ok(walk::Step::Done(()));
+                    }
                     let weight = at.get(&node).or(next.get(&node)).copied();
                     let weight = weight.ok_or(StateError::NoNode(node))?;
                     let found = expand(node, weight, &mut next)?;
@@ -203,15 +223,43 @@ pub fn reached<'a>(
     steps: impl IntoIterator<Item = Step<'a>>,
     links: &mut usize,
 ) -> Result<BTreeSet<NodeId>, StateError> {
+    reached_within(g, from, steps, links, None)
+}
+
+/// The same walk for a caller that tells apart no more than `enough` nodes: the last step stops once it has
+/// reached that many, and the nodes found so far are returned. Fewer than `enough` is every node the steps reach,
+/// exactly as [`reached`] gives them; otherwise it is `enough` or more of them, and the edges beyond are never
+/// followed, so never spent. Every step before the last is walked to its end: what it reaches decides where the
+/// last one starts.
+pub fn reached_enough<'a>(
+    g: &Graph,
+    from: impl IntoIterator<Item = NodeId>,
+    steps: impl IntoIterator<Item = Step<'a>>,
+    links: &mut usize,
+    enough: usize,
+) -> Result<BTreeSet<NodeId>, StateError> {
+    reached_within(g, from, steps, links, Some(enough))
+}
+
+fn reached_within<'a>(
+    g: &Graph,
+    from: impl IntoIterator<Item = NodeId>,
+    steps: impl IntoIterator<Item = Step<'a>>,
+    links: &mut usize,
+    enough: Option<usize>,
+) -> Result<BTreeSet<NodeId>, StateError> {
     let mut held = Walk {
         weighed: false,
         links: Some(links),
         bound: REACHED,
         record: None,
     };
+    let steps: Vec<Step<'a>> = steps.into_iter().collect();
+    let last = steps.len().checked_sub(1);
     let mut at: BTreeMap<NodeId, f64> = from.into_iter().map(|node| (node, 1.0)).collect();
     for (depth, step) in steps.into_iter().enumerate() {
-        at = advance(g, &at, depth, step, &mut held)?;
+        let stop = enough.filter(|_| Some(depth) == last);
+        at = advance(g, &at, depth, step, &mut held, stop)?;
     }
     Ok(at.into_keys().collect())
 }
@@ -260,7 +308,7 @@ impl WeightedPath {
                 way: Way::Out,
                 times: Times::Once,
             };
-            at = advance(g, &at, depth, step, &mut held)?;
+            at = advance(g, &at, depth, step, &mut held, None)?;
         }
         Ok(ranked(&at))
     }
@@ -426,6 +474,56 @@ mod tests {
         // a second route to a node is followed and reaches it no second time
         g.add_edge(n[0], next, n[2], 0.5).unwrap();
         assert_eq!(walk(&g, n[0], Way::Out, 8), (Ok(vec![n[0], n[1], n[2]]), 4));
+    }
+
+    /// A caller that tells apart no more than so many nodes: the last step stops once it has reached them, and
+    /// spends nothing beyond; fewer is everything, as the whole walk gives it.
+    #[test]
+    fn a_walk_that_has_reached_enough_stops() {
+        let (mut g, n) = graph();
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 16,
+            max_edges: 16,
+            max_dense_values: 0,
+        });
+        let next = g.types.id("next");
+        for pair in [[0, 1], [1, 2], [2, 3], [3, 4]] {
+            g.add_edge(n[pair[0]], next, n[pair[1]], 1.0).unwrap();
+        }
+        let chain = [step("next", Way::Out, Times::Any)];
+        let walk = |g: &Graph, steps: &[Step<'_>], enough: Option<usize>| {
+            let mut links = 8;
+            let found = match enough {
+                Some(e) => reached_enough(g, [n[0]], steps.iter().copied(), &mut links, e),
+                None => reached(g, [n[0]], steps.iter().copied(), &mut links),
+            };
+            (found.unwrap().len(), 8 - links)
+        };
+        assert_eq!(walk(&g, &chain, None), (4, 4));
+        assert_eq!(walk(&g, &chain, Some(2)), (2, 2));
+        assert_eq!(walk(&g, &chain, Some(0)), (0, 0));
+        // more than there are: the whole walk
+        assert_eq!(walk(&g, &chain, Some(9)), (4, 4));
+        // within its bound though the whole walk is not
+        let mut links = 2;
+        assert!(reached(&g, [n[0]], chain, &mut links).is_err());
+        let mut links = 2;
+        assert_eq!(
+            reached_enough(&g, [n[0]], chain, &mut links, 2).map(|f| f.len()),
+            Ok(2)
+        );
+        // a step before the last is walked to its end: one edge to n[1], then the last from there
+        let once = step("next", Way::Out, Times::Once);
+        assert_eq!(walk(&g, &[once, chain[0]], Some(1)), (1, 2));
+        // once from several nodes: it stops between them, heaviest first then by node
+        let mut links = 8;
+        let two = reached(&g, [n[0], n[1]], [once], &mut links).unwrap();
+        let mut links = 8;
+        let first = reached_enough(&g, [n[0], n[1]], [once], &mut links, 1).unwrap();
+        assert_eq!(
+            (two.len(), first.into_iter().collect::<Vec<_>>(), 8 - links),
+            (2, vec![n[1]], 1)
+        );
     }
 
     /// What the walk before the shared step did, kept: nodes are gone on from heaviest first, which is the order

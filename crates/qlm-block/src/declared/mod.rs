@@ -17,7 +17,7 @@
 mod frame;
 mod path;
 
-pub use frame::{Frame, Group, Longest, Subject};
+pub use frame::{Frame, Group, Longest, Shared, Subject};
 pub use path::{Keep, Origin, Path, Step, Times, Way, When};
 
 use path::Site;
@@ -188,6 +188,17 @@ impl Shape {
                 Outcome::Value(f64::from(u8::from(n >= lo && hi.is_none_or(|h| n <= h))))
             }
             other => other.of_real(n as f64),
+        }
+    }
+
+    /// The count from which every larger count has the value this one has, when there is one: a walk that is
+    /// counted need count no further. A bin tells counts apart up to one past its upper end, or with no upper end
+    /// up to its lower end; every other shape tells every count apart.
+    pub(crate) fn enough(self) -> Option<u64> {
+        match self {
+            Shape::Within { hi: Some(hi), .. } => hi.checked_add(1),
+            Shape::Within { lo, hi: None } => Some(lo),
+            _ => None,
         }
     }
 
