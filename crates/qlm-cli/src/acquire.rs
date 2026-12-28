@@ -1,5 +1,6 @@
 //! Acquire an occurrence read from UTF-8 documents, one per line.
 use qlm_api::acquisition::{acquire, Limits};
+use qlm_api::engine_digest;
 use qlm_block::sections::EntryPoint;
 use std::{
     fs,
@@ -53,7 +54,7 @@ fn run(args: &[String]) -> Result<(), String> {
         .save(
             Path::new(output),
             EntryPoint::AcquireCommand,
-            super::engine_digest()?,
+            engine_digest()?,
             created,
         )
         .map_err(|e| format!("{e:?}"))?;

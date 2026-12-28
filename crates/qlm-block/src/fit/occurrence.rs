@@ -6,9 +6,11 @@ use crate::occurrence::{
     Condition, Observation, Policy, Read, ReadError, Rule, ADDRESSES, ARM, CONTEXT, EMPIRICAL,
     END_MASS, NAME, PATH_LIMIT, RESIDUAL, RULE_LIMIT, SIDE, SPELLING, TOKEN_LIMIT, WEIGHTS,
 };
-use crate::sections::{write_native, CompositionStage, EntryPoint, NativeModel, Sections};
+use crate::sections::{
+    unwritten_native, write_native, CompositionStage, EntryPoint, NativeModel, Sections,
+};
 use crate::{AttentionConfig, Composition, Model};
-use qlm_format::{native::POLICY_KEYS, Array, NativeHashes};
+use qlm_format::{native::POLICY_KEYS, Array, Checkpoint, NativeHashes};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -243,6 +245,8 @@ pub struct Acquired {
     pub stop: &'static str,
 }
 impl Acquired {
+    /// Write the acquired model at `out` as entry point `by`, recording `engine` (the sha256 of the program that
+    /// acquired it). Refuses an existing `out`, leaving it untouched. Returns the checkpoint id.
     pub fn save(
         &self,
         out: &Path,
@@ -250,15 +254,10 @@ impl Acquired {
         engine: String,
         created: &str,
     ) -> Result<String> {
-        let p = self.model.provenance.clone();
-        let hashes = NativeHashes {
-            engine,
-            population: self.population.clone(),
-        };
-        let provenance = BTreeMap::from([(NAME.into(), p.clone()), ("composition".into(), p)]);
+        let (sections, provenance, hashes) = self.parts(engine);
         Ok(write_native(
             &self.model,
-            &sections(self.read.clone()),
+            &sections,
             policies(),
             &provenance,
             &[],
@@ -267,6 +266,30 @@ impl Acquired {
             out,
             created,
         )?)
+    }
+    /// The checkpoint [`Self::save`] would write with the same arguments, assembled by the same code and not written:
+    /// the same manifest and checkpoint id, with an empty path.
+    pub fn unsaved(&self, by: EntryPoint, engine: String, created: &str) -> Result<Checkpoint> {
+        let (sections, provenance, hashes) = self.parts(engine);
+        Ok(unwritten_native(
+            &self.model,
+            &sections,
+            policies(),
+            &provenance,
+            &[],
+            &hashes,
+            by,
+            created,
+        )?)
+    }
+    fn parts(&self, engine: String) -> (Sections, BTreeMap<String, Value>, NativeHashes) {
+        let p = self.model.provenance.clone();
+        let hashes = NativeHashes {
+            engine,
+            population: self.population.clone(),
+        };
+        let provenance = BTreeMap::from([(NAME.into(), p.clone()), ("composition".into(), p)]);
+        (sections(self.read.clone()), provenance, hashes)
     }
 }
 
