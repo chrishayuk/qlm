@@ -460,8 +460,9 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "knotrail"
-version = "0.8.0"
-source = "git+https://github.com/chrishayuk/knotrail.git?rev=da17de7f90a6431fc90a43d95a83e1405257ef31#da17de7f90a6431fc90a43d95a83e1405257ef31"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6cc6c1c005302b150b8a95ca710d958fbf50172837714d60c86c83aa7b87a62e"
 
 [[package]]
 name = "libc"

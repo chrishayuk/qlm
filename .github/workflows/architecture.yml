@@ -20,6 +20,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: python3 -B -m unittest discover -s scripts/architecture -p test_review.py
       - run: python3 scripts/architecture/public_api.py
+      - name: Knotrail is used as a released crate, through its public API only
+        run: |
+          python3 -B -m unittest discover -s scripts/architecture -p test_knotrail_boundary.py
+          python3 scripts/architecture/knotrail_boundary.py
       - run: python3 scripts/architecture/invariants.py
       - name: No tracked symbolic links (one can redirect a build into another directory)
         run: test -z "$(git ls-files -s | grep '^120000')"
