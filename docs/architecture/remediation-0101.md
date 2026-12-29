@@ -19,6 +19,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-7 | The crate `qlm-wgraph` and its interface: nine wrappers over edges, `successor`, `node_ref`, and its own copy of a column rename | `crates/qlm-wgraph` | QLM needed a graph engine before Knotrail existed, and its callers used its types | `linked::Outgoing` and `linked::Incoming`, lent directly to callers; `rows::rename_from` | [U-2](#upstream-gaps) for the aggregate that remains | 1,000 recorded predictions; the full Rust and Python suites; the crate's 62 contract tests now run against `qlm-block` | The crate, its wrappers and one hand-written rename. **Most of its code moved** and is not counted as retired | none expected: the same calls, one crate fewer | in review |
 | K-8 | Machinery with no production caller: program search over behaviour rows and over subgoals, the read's record of its own writes, run repair and its stamped node, `log_share`, `is_own_result` and `first_pass_read` | `qlm-synth/src/{rows,subgoal}.rs`; `qlm-block/src/{state/runs,occurrence,compose,story}` | Written for experiments that ended, then kept by their own tests | none needed | none | 1,000 recorded predictions; the full Rust and Python suites | The code and the tests that only it used | none: no production path ran it | in review |
 | K-9 | Python as a second writer of the working graph: node, edge, attribute and dense writers, a cycle driver, `invoke_step`, effect application and capability-node writers | `qlm-python/src/{cycle,invoke,graph_dense,quantity_graph}.rs`, most of `graph.rs`; `Graph::open_remaining_region` | Experiments drove the engine step by step from Python before Rust owned every step | A read-only copy of a session's graph | none | The full Rust and Python suites; 1,000 recorded predictions; each deleted Python test's contract has a Rust test | The bindings, and 9 allowances from the structural register. No Python code can make or change a graph | none: no production path ran it | in review |
+| K-10 | Three crates for one executor: `qlm-store` (its registers and memory) and `qlm-step` (its instruction loop) beside `qlm-program` | `crates/qlm-store`, `crates/qlm-step` | They were built and tested one layer at a time | none needed | none | The full Rust and Python suites; 1,000 recorded predictions; the crates' own tests run unchanged against `qlm-program` | Two crate boundaries. **The code moved** and is not counted as retired. The step's text identity `qlm-step/1` stays, because recorded programs carry it | none expected | in review |
 
 ### Structural allowances
 
@@ -68,8 +69,8 @@ The question for each: with Knotrail 0.10.1 available, would we create this crat
 | Crate | Lines | Depends on | Answer | Why, and where the rest goes |
 |---|---:|---|---|---|
 | `qlm-alu` | 673 | none | RETAIN | Exact values and operations |
-| `qlm-store` | 330 | alu | CONSOLIDATE | Registers and memory that only program execution uses: into `qlm-program` |
-| `qlm-step` | 466 | alu, store | CONSOLIDATE | The instruction loop of the same executor: into `qlm-program` |
+| `qlm-store` | 330 | alu | CONSOLIDATED (K-10) | Registers and memory that only program execution uses: now `qlm-program`'s `store` |
+| `qlm-step` | 466 | alu, store | CONSOLIDATED (K-10) | The instruction loop of the same executor: now `qlm-program`'s `step` |
 | `qlm-program` | 4,494 | alu, store, step | RETAIN | What an acquired program is |
 | `qlm-synth` | 4,854 | program and below | RETAIN | How a program is acquired. `rows.rs` and `subgoal.rs` had no production caller and are deleted (K-8) |
 | `qlm-wgraph` | 6,096 | knotrail, alu | DISSOLVED (K-7) | [Where it went](#dissolving-qlm-wgraph) |
@@ -122,9 +123,9 @@ Production Rust lines are counted as above. #432 is counted once it is merged.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 85,170 |
+| Production Rust lines | 89,949 | 85,172 |
 | of these in `qlm-wgraph` | 6,096 | 0 (2,210 remain as `qlm-block/src/state`) |
-| Crates | 13 | 12 |
+| Crates | 13 | 10 |
 | Rust files over 800 lines | 23 | 23 |
 | Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
