@@ -1,21 +1,19 @@
 """The working graph from Python (R-PY-1/2/3/4): a read-only copy of a session's graph, its mentions, the per-read
 accounts, and typed interventions between pushes with the engine's refusals (names from qlm.observe: GRAPH_EDITS_KEY, GRAPH_EDIT_KEYS), each named in the record.
 
-Parts 1, 4 and 6 run on the small native model the Rust CLI fits for the test (native_fixture.fitted), which needs
-no published checkpoint: under the exact memory composed in that checkpoint. (A format 3 checkpoint holds no slot read and no open
-vocabulary, so edits of slots and the spelled-word stand-in's refusal are the Rust tests'.) Part 1: a session
+The tests run on the small native model the Rust CLI fits for them (native_fixture.fitted), under the exact memory
+composed in that checkpoint. (A format 3 checkpoint holds no slot read and no open vocabulary, so edits of slots and the spelled-word stand-in's refusal are the Rust tests'.) token_reads: a session
 without a numeric read has no mentions and no reads, its graph copy is readable, every intervention is refused by name,
-and an unedited record has no graph-edit key; a refused push leaves the session usable (`broken` is False). Part 4 edits
-a completed sentence's Token through apply_graph_edit: typed refusals change nothing, an accepted edit is recorded and
-marked, and the story's stores are indexes of the Token nodes before and after it (story_diagnostics). Part 6: a
-control edge changes no later log-probability. Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read:
-two questions answered in one session give each answering read with its own operands; a value edit with the text held
-constant changes the next distribution and is recorded; refusals are named; reading the accounts changes nothing.
-Part 5 runs when QLM_BASE_CK names a delivered checkpoint.
+and an unedited record has no graph-edit key; a refused push leaves the session usable (`broken` is False). token_edits
+edits a completed sentence's Token through apply_graph_edit: typed refusals change nothing, an accepted edit is recorded and
+marked, and the story's stores are indexes of the Token nodes before and after it (story_diagnostics). control_edge:
+a control edge changes no later log-probability.
 
-    [QLM_NUMERIC_CK=<checkpoint>] [QLM_BASE_CK=<checkpoint>] python python/tests/test_graph_view.py
+A read's hold on its mentions, a mention's edits and the accounts of numeric reads are the Rust tests' (tests/cases:
+graph_edit.rs, numeric_offer.rs, numeric_identity.rs): no checkpoint that loads has a numeric read.
+
+    python python/tests/test_graph_view.py
 """
-import os
 import shutil
 import sys
 import tempfile
@@ -49,13 +47,13 @@ def native_composed(tmp):
     return m, m.session
 
 
-def part1(make):
+def token_reads(make):
     tmp = tempfile.mkdtemp()
     try:
         _, new = make(tmp)
         s = new()
         s.push_text("the dog ran to the")
-        part1_checks(s)
+        token_read_checks(s)
         # an intervention is not a token origin: a push with it is refused and changes nothing (N9)
         ids = list(s.ids)
         try:
@@ -70,7 +68,7 @@ def part1(make):
         shutil.rmtree(tmp)
 
 
-def part1_checks(s):
+def token_read_checks(s):
     check(s.mentions() == [] and s.reads() == [], "no numeric read: no mentions, no reads")
     check(len(s.graph().nodes_of("token")) > 0, "the graph copy holds the document's Tokens")
     tok = s.graph().nodes_of("token")[0]
@@ -79,7 +77,7 @@ def part1_checks(s):
     refused(lambda: s.apply_graph_edit(E.MentionRepoint(10 ** 9, tok)), "no node", "a re-point of an unknown node")
     refused(lambda: s.apply_graph_edit(E.MentionRepoint(tok, tok)), "not a mention", "a re-point of a Token")
     # the mention and slot edits raise what their own methods raised before they moved onto apply_graph_edit: exactly a
-    # ValueError (a held mention's is HeldByOpenRead, part 2 and test_del4_base_edits.py)
+    # ValueError (a held mention's is HeldByOpenRead)
     for edit, want in ((E.MentionValue(10 ** 9, 3), "no node"), (E.MentionRepoint(tok, tok), "not a mention"),
                        (E.SlotSet(1, 0, 3), "no slot read"), (E.SlotMove(1, 0, 2), "no slot read"),
                        (E.SlotClear(1, 0), "no slot read")):
@@ -94,95 +92,7 @@ def part1_checks(s):
     check(s.reads() == [] and s.mentions() == [], "the refusals changed nothing")
 
 
-def part2(ck):
-    m = qlm.load(ck, offline=True)
-    V = E.GRAPH_VIEW_KEYS
-
-    question = "What is seven minus two?"
-    # Greedy text can continue the story instead of opening an answer.
-    # Preserve that trajectory as a control, including the reads it made.
-    def free_text():
-        s = m.session()
-        s.push_text(question)
-        s.generate(1, stop_at_end=False)
-        s.next_log_probs()
-        s.generate(3, stop_at_end=False)
-        s.push_text(" plus three?")
-        s.generate(4, stop_at_end=False)
-        return s.ids, s.reads()
-
-    check(free_text() == free_text(), "the unconstrained continuation and reads replay exactly")
-
-    def offer():
-        s = m.session()
-        s.push_text(question)
-        s.push(m.END, "observed")
-        s.push_text("Answer :")
-        s.next_log_probs()
-        if not s.mentions():
-            raise AssertionError("the completed question did not write its mentions")
-        return s
-
-    def run(edit=None):
-        s = offer()
-        # Close the active offer before editing. Read again at the same
-        # cue in both forks without supplying an answer or new quantities.
-        s.push(m.END, "observed")
-        if edit:
-            edit(s)
-        s.push_text("Answer :")
-        return s
-
-    s = offer()
-    s.generate(1, stop_at_end=False)
-    s.push(m.END, "observed")
-    s.push_text(" plus three?")
-    s.push(m.END, "observed")
-    s.push_text("Answer :")
-    s.generate(4, stop_at_end=True)  # an answer can require SPELL, digits and EOW
-    said = [r for r in s.reads() if r[V["said"]]]
-    check(len(said) >= 2, f"two answering reads are listed ({len(said)})")
-    if len(said) < 2:
-        return  # check recorded a failure, avoid indexing a missing read
-    first = [x[V["node"]] for x in s.mentions()[:2]]
-    check(said[0][V["operands"]][:2] == first, "the first read's operands are its question's mentions")
-    check(all(r[V["results"]] and r[V["step"]] > 0 for r in said), "each read lists the Results it wrote and its step")
-    def offered(r):
-        return [n for n, _ in r[V["results"]]] + r[V["operands"]]
-    check(all(e in offered(r) for r in said for e in r[V["said"]][0][V["expresses"]]), "a saying expresses what its read offered")
-    # an intervention, the text held constant
-    a, b = run(), run(lambda s: s.apply_graph_edit(E.MentionValue(s.mentions()[0][V["node"]], 9)))
-    check(a.ids == b.ids, "the same complete prompt including the answer cue")
-    check(not np.array_equal(a.next_log_probs(), b.next_log_probs()), "a value edit changes a later read's distribution")
-    def restore(s):
-        node = s.mentions()[0][V["node"]]
-        s.apply_graph_edit(E.MentionValue(node, 9))
-        s.apply_graph_edit(E.MentionValue(s.mentions()[0][V["node"]], 7))
-
-    restored = run(restore)
-    check(a.ids == restored.ids and np.array_equal(a.next_log_probs(), restored.next_log_probs()),
-          "restoring the operand restores the full distribution")
-    K = E.GRAPH_EDIT_KEYS
-    rec = b.record().get(E.GRAPH_EDITS_KEY, [])
-    check(len(rec) == 1 and rec[0][K["provenance"]] == E.GRAPH_EDIT_PROVENANCE and rec[0][K["new"]] == "9",
-          "the edit is recorded")
-    edited = b.mentions()[0][V["node"]]
-    check(b.graph().attr(edited, E.GRAPH_EDIT_MARK) == 0, "the edited mention carries the mark on the graph")
-    tok = b.mentions()[0][V["token"]]
-    refused(lambda: b.apply_graph_edit(E.MentionValue(tok, 1)), "not a mention", "a Token is not a mention")
-    refused(lambda: b.apply_graph_edit(E.MentionRepoint(edited, tok)), "held by an open read",
-            "the active answer protects the edited mention")
-    b.push(m.END, "observed")
-    refused(lambda: b.apply_graph_edit(E.MentionRepoint(edited, tok)), "not a Result", "a re-point to a Token")
-    refused(lambda: b.apply_graph_edit(E.MentionValue(10 ** 9, 1)), "no node", "an unknown node")
-    # reading the accounts changes nothing
-    c, d = run(), run()
-    _ = (d.reads(), d.mentions(), d.graph())
-    check(np.array_equal(c.next_log_probs(), d.next_log_probs()) and c.record() == d.record(),
-          "reading the accounts changes nothing")
-
-
-def part4(make):
+def token_edits(make):
     """Token edits through apply_graph_edit: typed refusals change nothing; an accepted edit of a completed
     sentence's Token is recorded and marked."""
     tmp = tempfile.mkdtemp()
@@ -275,84 +185,7 @@ def part4(make):
         shutil.rmtree(tmp)
 
 
-def part5(ck):
-    """A Token edit through qlm.block.Session on a delivered checkpoint (QLM_BASE_CK, e.g. DEL4-base-1's 08a5777f): its
-    numeric read's policy (the checkpoint's own: read templates, or a registered factory) gives its initial state, so
-    the edit is reconstructed, and the edited session reads as one given the edited text."""
-    m = qlm.load(ck)
-    text = ["Lily had a red ball .", "She gave it to Tom ."]
-    s = m.session()
-    ids = []
-    for sentence in text:
-        ids += m.encode(" " + sentence if ids else sentence)
-    for t in ids:
-        s.push(t, "observed")
-    s.push(m.engine.v, "observed")  # END: the sentences are complete
-    s.push_text("Tom")  # the next word: no read is open
-    toks = s.graph().nodes_of("token")
-    at = ids.index(m.index["red"])
-    blue = m.index["blue"]
-    s.apply_graph_edit(E.TokenSet(toks[at], blue))  # must be reconstructed: any refusal fails the test
-    check(True, "a Token edit on the checkpoint is reconstructed")
-    fresh = m.session()
-    for t in ids[:at] + [blue] + ids[at + 1:] + [m.engine.v]:
-        fresh.push(t, "observed")
-    fresh.push_text("Tom")
-    check(np.array_equal(s.next_log_probs(), fresh.next_log_probs()),
-          "the edited session reads as a session given the edited text")
-    D = E.STORY_DIAGNOSTICS_KEYS
-    check(s.story_diagnostics()[D["replay"]] is None, "the edited session is its own reconstruction")
-    part5_mentions(m)
-
-
-def part5_mentions(m):
-    """A mention edit after a Token edit on the checkpoint (mid-training's TR-v1 repro, 17 Dec): a mention id taken
-    after the reconstruction is read as it is; a mention id of epoch 0 is stale (mentions are derived)."""
-    K = E.GRAPH_VIEW_KEYS
-    s = m.session()
-    s.push_text("Question: Jo has 2 hats and 5 caps. How many does Jo have?\nAnswer:")
-    s.next_log_probs()
-    s.push_text(" 7")
-    s.push(m.engine.v, "observed")
-    s.push_text(" the")
-    before = [x[K["node"]] for x in s.mentions()]
-    check(len(before) > 0, f"the question's numbers are mentions ({before})")
-    s.apply_graph_edit(E.TokenSet(s.graph().nodes_of("token")[1], m.index["the"]))
-    s.push_text(" the")
-    epoch = s.record().get(E.RECORD_EPOCH, 0)
-    check(epoch == 1, f"one reconstruction ({epoch})")
-    after = [x[K["node"]] for x in s.mentions()]
-    check(after[0].epoch == 1, f"mentions are stamped with the current epoch ({after[0]!r})")
-    try:
-        s.apply_graph_edit(E.MentionValue(after[0].node, 3))
-        check(False, "a bare mention id after a reconstruction is refused")
-    except E.UnstampedId:
-        check(True, "a bare mention id after a reconstruction is refused (UnstampedId)")
-    s.apply_graph_edit(E.MentionValue(after[0], 3))
-    check(s.mentions()[0][K["value"]] == 3, "a mention id taken after the reconstruction is accepted")
-    # the graph copy reads a node in its own epoch only: an id is never read as a bare number
-    gr = s.graph()
-    check(gr.kind(after[0]) is not None, "the graph copy reads a StampedNode of its epoch")
-    for bad, exc, what in ((before[0], E.StaleNodeId, "an earlier epoch's id"),
-                           (after[0].node, E.UnstampedId, "a bare id")):
-        try:
-            gr.kind(bad)
-            check(False, f"the graph copy refuses {what}")
-        except exc:
-            check(True, f"the graph copy refuses {what} ({exc.__name__})")
-    try:
-        [0, 1][before[0]]
-        check(False, "a StampedNode is not an index")
-    except TypeError:
-        check(True, "a StampedNode is not an index (no __index__)")
-    try:
-        s.apply_graph_edit(E.MentionValue(before[0], 4))
-        check(False, "a mention id of epoch 0 is stale")
-    except E.StaleNodeId as e:
-        check(e.node == before[0], "a mention id of epoch 0 is stale (StaleNodeId, .node its StampedNode)")
-
-
-def part6(make):
+def control_edge(make):
     """The control edit (ControlEdge, an edge of a relation no read addresses): every later log-probability is
     bit-identical to an unedited twin's, the edge is recorded, and a non-Token end is refused, typed, with nothing
     changed."""
@@ -395,18 +228,8 @@ def part6(make):
 
 # on the small native model the Rust CLI fits: no published checkpoint
 print("native model, exact memory")
-part1(native_composed)
-part4(native_composed)
-part6(native_composed)
-base = os.environ.get("QLM_BASE_CK")
-if base:
-    part5(base)
-else:
-    print("skip part 5: QLM_BASE_CK not set")
-ck = os.environ.get("QLM_NUMERIC_CK")
-if ck:
-    part2(ck)
-else:
-    print("skip part 2: QLM_NUMERIC_CK not set")
+token_reads(native_composed)
+token_edits(native_composed)
+control_edge(native_composed)
 print("PASS" if not FAILS else f"FAIL {len(FAILS)}: {FAILS}")
 sys.exit(1 if FAILS else 0)

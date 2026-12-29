@@ -21,7 +21,7 @@ test:             ## Rust unit tests
 # repository or release:
 #   test_block_parity                        q-lm research code, data/ts and its embeddings (fits a block)
 test-py: build cli  ## the self-contained Python tests (as CI runs them)
-	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_capability.py python/tests/test_promote.py python/tests/test_acquire.py python/tests/test_modes.py python/tests/test_effects.py python/tests/test_trace.py
+	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_capability.py python/tests/test_promote.py python/tests/test_acquire.py python/tests/test_modes.py python/tests/test_effects.py python/tests/test_trace.py python/tests/test_position_evidence.py
 	$(PY) python/tests/test_session_ids.py
 	$(PY) python/tests/test_composed_load.py
 	$(PY) python/tests/test_array_layout.py

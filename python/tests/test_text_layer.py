@@ -1,20 +1,19 @@
-"""Parity of the engine's text layer "sentences/1" (qlm-block ``spell::TextLayer``, ``qlm.Model.words/ids/encode/
-decode``) with the Python text layer it replaces (``text_reference.py``, the package's former ``qlm.openvocab`` and
-``Model.ids``) and with the research code that copy mirrors (q-lm-arch v6/engine_candidate.py
-``CandidateBackend.words/encode/decode``, v6/openvocab.py ``OVBackend.encode/decode``, read from source).
+"""Parity of the engine's text layer "sentences/1" over a closed vocabulary (qlm-block ``spell::TextLayer``,
+``qlm.Model.words/ids/encode/decode``) with an independent one in Python (``text_reference.py``) and, where it is at
+hand, with the research code that one mirrors (q-lm-arch v6/engine_candidate.py ``CandidateBackend``, read from source).
+The open layer is compared with the research code in Rust (qlm-block tests/open_text.rs).
 
-Unrepresentable open-vocabulary input must now raise UnsupportedCharacter. The historical research encoder
-substituted a fallback symbol on those inputs. For all representable inputs every comparison is exact: the same words, the same ids, byte-identical text, or both sides refusing. Compared:
-- each checkpoint's vocabulary (the engine's verified read against ``vocab.txt`` read by Python);
-- words, encode, decode(encode) and Model.ids on the bench smoke texts (the smoke samples' arguments in
-  $QLM_BENCH_ARTIFACTS/smoke), TinyStories validation stories (the local Hugging Face cache) and adversarial strings;
-- decode of random id sequences (base ids, END, SPELL, EOW, characters, ids past the vocabulary);
-- synthetic vocabularies (punctuation, ``<unk>`` inside a word, no ``<unk>``; a repeated word is refused) through qlm.block.TextLayer.
+Every comparison is exact: the same words, the same ids, byte-identical text, or both sides refusing. Compared:
+- synthetic vocabularies (punctuation, ``<unk>`` inside a word, no ``<unk>``; a repeated word is refused);
+- for each checkpoint given, its vocabulary (the engine's verified read against ``vocab.txt`` read by Python) and
+  ``qlm.Model``'s text methods;
+- words, encode, decode(encode) and ids on adversarial strings, on the bench smoke texts (the smoke samples' arguments
+  in $QLM_BENCH_ARTIFACTS/smoke, if there) and, for a checkpoint, on TinyStories validation stories;
+- decode of random id sequences, and of ids outside the vocabulary.
 
     HF_DATASETS_OFFLINE=1 .venv/bin/python python/tests/test_text_layer.py [CHECKPOINT ...]
 
-Without a checkpoint only the synthetic vocabularies are compared, closed and open, which needs no other files. Exits 1 on
-any mismatch.
+Exits 1 on any mismatch.
 """
 import ast
 import glob
@@ -26,7 +25,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qlm  # noqa: E402
-from qlm.block import TextLayer, UnsupportedCharacter  # noqa: E402
+from qlm.block import TextLayer  # noqa: E402
 import text_reference as R  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -66,9 +65,9 @@ def call(f, *a):
 
 
 def research_reference():
-    """The research text layer's functions, read from q-lm-arch v6 source (the modules import research-only code)."""
-    ec, ov = os.path.join(ARCH, "v6/engine_candidate.py"), os.path.join(ARCH, "v6/openvocab.py")
-    if not (os.path.exists(ec) and os.path.exists(ov)):
+    """The research text layer's functions, read from q-lm-arch v6 source (the module imports research-only code)."""
+    ec = os.path.join(ARCH, "v6/engine_candidate.py")
+    if not os.path.exists(ec):
         return None
     ns = {"re": re}
 
@@ -87,7 +86,6 @@ def research_reference():
         exec(compile(ast.Module(body=body, type_ignores=[]), path, "exec"), ns)
 
     take(ec, {"TERMINAL", "NO_SPACE_BEFORE", "NO_SPACE_AFTER"}, "CandidateBackend", {"words", "encode", "decode"})
-    take(ov, {"CHARS", "FALLBACK", "SYMS", "CIDX", "sym"}, "OVBackend", {"base_id", "spell", "encode", "decode"})
     return ns
 
 
@@ -100,23 +98,11 @@ class _Model:
         return "END" if i == self.END else self.vocab[i]
 
 
-def research_backends(ns, vocab, text):
-    """The research CandidateBackend (closed) and, for an open layer over the research alphabet, OVBackend."""
+def research_backend(ns, vocab):
     cb = object.__new__(ns["CandidateBackend"])
     cb.qlm, cb.model = qlm, _Model(vocab)
     cb.END, cb.unk = len(vocab), cb.model.index.get("<unk>")
-    if not text.open:
-        return cb, None
-    sv = None
-    ov = object.__new__(ns["OVBackend"])
-    ov.inner, ov.inner_words = cb, cb.words
-    ov.END, ov.unk, ov.base_index = cb.END, cb.unk, cb.model.index
-    ov.V = cb.END + 1
-    ov.SPELL, ov.EOW, ov.C0 = ov.V, ov.V + 1, ov.V + 2
-    ov.n_vocab = ov.C0 + len(ns["SYMS"])
-    if text.n_ids != ov.n_vocab:
-        sv = "alphabet differs from the research SYMS"
-    return cb, (None if sv else ov)
+    return cb
 
 
 def smoke_texts():
@@ -156,38 +142,8 @@ def tinystories():
     return texts
 
 
-class _Sections:
-    """The two calls OpenVocab makes on qlm.block.CheckpointSections."""
-
-    def __init__(self, sv, cfg):
-        self.sv, self.cfg = sv, cfg
-
-    def config(self, name):
-        return self.cfg
-
-    def spell_vocab(self):
-        return self.sv
-
-
-def reference_layer(vocab, sections):
-    if sections is not None and "spell" in sections.composition:
-        return R.OpenVocab(vocab, sections)
-    return R.ClosedVocab(vocab)
-
-
 def random_ids(rng, layer, n):
-    hi = layer.n_ids + 4 if layer.open else layer.end + 1
-    out = []
-    for _ in range(n):
-        k = rng.randrange(1, 40)
-        if layer.open:
-            sp = layer.end + 1
-            pool = [lambda: rng.randrange(0, layer.end + 1), lambda: sp, lambda: sp + 1,
-                    lambda: rng.randrange(sp + 2, layer.n_ids), lambda: rng.randrange(0, hi), lambda: layer.unk]
-            out.append([int(rng.choice(pool)()) for _ in range(k)])
-        else:
-            out.append([rng.randrange(0, hi) for _ in range(k)])
-    return out
+    return [[rng.randrange(0, layer.end + 1) for _ in range(rng.randrange(1, 40))] for _ in range(n)]
 
 
 def compare_layer(rep, tag, eng, ref, texts, rng, research=None, model=None):
@@ -195,19 +151,6 @@ def compare_layer(rep, tag, eng, ref, texts, rng, research=None, model=None):
     for t in texts:
         w = call(ewords, t)
         rep.same(f"{tag} words {t[:60]!r}", w, call(ref.words, t))
-        # Independent domain check. A base token needs no spelling. A
-        # literal alphabet character is representable even in the old fallback slot.
-        unsupported = eng.open and w[0] == "ok" and any(
-            word is not None and ref.index.get(word, ref.unk) == ref.unk
-            and any(c not in ref.alphabet for c in word) for word in w[1]
-        )
-        if unsupported:
-            try:
-                eng.encode(t)
-            except UnsupportedCharacter:
-                pass
-            else:
-                raise AssertionError(f"{tag} expected typed spelling refusal for {t[:60]!r}")
         e = call(eng.encode, t)
         rep.same(f"{tag} encode {t[:60]!r}", e, call(ref.encode, t))
         if e[0] == "ok":
@@ -222,34 +165,22 @@ def compare_layer(rep, tag, eng, ref, texts, rng, research=None, model=None):
             rep.same(f"{tag} Model.ids {t[:60]!r}", call(model.ids, t), call(R.model_ids, eng.vocab, t))
             rep.same(f"{tag} Model.words {t[:60]!r}", call(model.words, t), call(qlm.tokenize, t))
         if research is not None:
-            cb, ov = research
-            rep.same(f"{tag} research words {t[:60]!r}", w, call(cb.words, t))
-            if ov is not None:
-                if not unsupported:
-                    rep.same(f"{tag} research OV encode {t[:60]!r}", e, call(ov.encode, t))
+            rep.same(f"{tag} research words {t[:60]!r}", w, call(research.words, t))
+            if research.unk is not None:
+                rep.same(f"{tag} research encode {t[:60]!r}", e, call(research.encode, t))
                 if e[0] == "ok":
-                    rep.same(f"{tag} research OV decode {t[:60]!r}", call(eng.decode, e[1]), call(ov.decode, e[1]))
-            elif cb.unk is not None:
-                rep.same(f"{tag} research encode {t[:60]!r}", e, call(cb.encode, t))
-                if e[0] == "ok":
-                    rep.same(f"{tag} research decode {t[:60]!r}", call(eng.decode, e[1]), call(cb.decode, e[1]))
+                    rep.same(f"{tag} research decode {t[:60]!r}", call(eng.decode, e[1]), call(research.decode, e[1]))
     for ids in random_ids(rng, eng, 2000):
         d = call(eng.decode, ids)
         rep.same(f"{tag} decode {ids[:12]}", d, call(ref.decode, ids))
-        if research is None or (eng.open and max(ids) >= eng.n_ids):  # the research decoder drops an id that names nothing
-            continue
-        if research[1] is not None:
-            rep.same(f"{tag} research OV decode {ids[:12]}", d, call(research[1].decode, ids))
-        else:
-            rep.same(f"{tag} research decode {ids[:12]}", d, call(research[0].decode, ids))
-    # refusals: ids past END (closed) and negative ids
+        if research is not None:
+            rep.same(f"{tag} research decode {ids[:12]}", d, call(research.decode, ids))
+    # refusals: ids past END and negative ids
     rep.same(f"{tag} decode [-1]", call(eng.decode, [-1])[0], "refused")
-    if not eng.open:
-        rep.same(f"{tag} decode [END+1]", call(eng.decode, [eng.end + 1]), call(ref.decode, [eng.end + 1]))
+    rep.same(f"{tag} decode [END+1]", call(eng.decode, [eng.end + 1]), call(ref.decode, [eng.end + 1]))
 
 
 def synthetic(rep, texts, rng, research):
-    alpha = "abcdefghijklmnopqrstuvwxyz0123456789?"
     vocabs = {
         "punct+unk": ["the", "dog", "ran", ".", ",", "!", "?", "\"", "(", ")", "$", "%", "'", "s", "<unk>", ";", ":",
                       "-", "a", "1", "2"],
@@ -264,17 +195,8 @@ def synthetic(rep, texts, rng, research):
         rep.same("a repeated word", "duplicate" in str(e), True)
     for name, v in vocabs.items():
         eng = TextLayer(v)
-        ref = R.ClosedVocab(v)
-        compare_layer(rep, f"[{name} closed]", eng, ref, texts, rng,
-                      research_backends(research, v, eng) if research else None)
-        if "<unk>" in v:
-            unk = len(v) - 1 - v[::-1].index("<unk>")
-            sv = qlm.block.SpellVocab(len(v) + 1, unk, alpha, 36)
-            eng = TextLayer(v, sv, "sentences/1")
-            cfg = {"text": "sentences/1", "unk": unk, "alphabet": alpha}
-            ref = R.OpenVocab(v, _Sections(sv, cfg))
-            compare_layer(rep, f"[{name} open]", eng, ref, texts, rng,
-                          research_backends(research, v, eng) if research else None)
+        compare_layer(rep, f"[{name}]", eng, R.ClosedVocab(v), texts, rng,
+                      research_backend(research, v) if research else None)
 
 
 def main():
@@ -290,11 +212,10 @@ def main():
     for path in ckpts:
         rep = Report()
         m = qlm.load(path)
-        tag = f"[{os.path.basename(path)} {'open' if m.text.open else 'closed'}]"
+        tag = f"[{os.path.basename(path)}]"
         rep.same(f"{tag} vocab", m.text.vocab, R.read_vocab(path))
-        ref = reference_layer(R.read_vocab(path), m.sections)
-        compare_layer(rep, tag, m.text, ref, texts, rng,
-                      research_backends(research, m.vocab, m.text) if research else None, model=m)
+        compare_layer(rep, tag, m.text, R.ClosedVocab(R.read_vocab(path)), texts, rng,
+                      research_backend(research, m.vocab) if research else None, model=m)
         print(f"{tag}: {rep.n} compared, {len(rep.bad)} mismatches")
         total_n, total_bad = total_n + rep.n, total_bad + rep.bad
     rep = Report()

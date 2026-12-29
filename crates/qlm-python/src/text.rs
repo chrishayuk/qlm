@@ -1,15 +1,13 @@
 //! Bindings for the text layer (qlm_block::spell::TextLayer): `TextLayer`, a checkpoint's text
-//! to ids and back ("sentences/1"), closed or open (with a spell section's `SpellVocab`).
+//! to ids and back ("sentences/1"), closed or open (a checkpoint with a spell section).
 
 use crate::args::err;
-use crate::spell::PySpellVocab;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use qlm_block as b;
 
-/// Text to ids and back over a base vocabulary (`vocab`, ids 0..V-1; END = V): closed (a word
-/// outside it is `<unk>`) or, with `spell` (the spell section's token extension), open (a word
-/// outside it is spelled). `text` names the layer (the spell section's `text`).
+/// Text to ids and back over a base vocabulary (ids 0..V-1; END = V): closed (a word outside it is `<unk>`) or, for a
+/// checkpoint with a spell section, open (a word outside it is spelled).
 #[pyclass(name = "TextLayer", module = "qlm", frozen)]
 pub struct PyTextLayer {
     pub(crate) inner: b::TextLayer,
@@ -17,22 +15,11 @@ pub struct PyTextLayer {
 
 #[pymethods]
 impl PyTextLayer {
+    /// A closed layer. An open one comes from a checkpoint.
     #[new]
-    #[pyo3(signature = (vocab, spell=None, text=b::spell::SENTENCES_1))]
-    fn new(
-        vocab: Vec<String>,
-        spell: Option<PyRef<'_, PySpellVocab>>,
-        text: &str,
-    ) -> PyResult<Self> {
-        let inner = match spell {
-            Some(s) => b::TextLayer::open(vocab, s.inner.clone(), text),
-            None if text == b::spell::SENTENCES_1 => b::TextLayer::closed(vocab),
-            None => Err(format!(
-                "text layer {text:?}: a closed vocabulary is \"sentences/1\""
-            )),
-        };
+    fn new(vocab: Vec<String>) -> PyResult<Self> {
         Ok(PyTextLayer {
-            inner: inner.map_err(err)?,
+            inner: b::TextLayer::closed(vocab).map_err(err)?,
         })
     }
     /// The tokens of `text` (ts_prep's tokenizer; no sentence ends).
@@ -61,30 +48,18 @@ impl PyTextLayer {
         py.detach(|| self.inner.encode(text))
             .map_err(crate::spell::encode_error)
     }
-    /// Ids to text: END a line break, spelled words reassembled. Closed: every id in 0..=END.
-    /// Open: ids that are neither base ids nor part of a spelled word are skipped; negative
-    /// ids are refused.
+    /// Ids to text: END a line break, spelled words reassembled. An id that names nothing is refused.
     fn decode(&self, py: Python<'_>, ids: Vec<i64>) -> PyResult<String> {
-        let end = self.inner.end() as i64;
-        let ids: Vec<u32> = if self.inner.spell_vocab().is_some() {
-            if let Some(t) = ids.iter().find(|&&t| t < 0) {
-                return Err(PyValueError::new_err(format!("id {t} is negative")));
-            }
-            ids.iter().filter_map(|&t| u32::try_from(t).ok()).collect()
-        } else {
-            let bad: Vec<i64> = ids
-                .iter()
-                .copied()
-                .filter(|&t| !(0..=end).contains(&t))
-                .take(5)
-                .collect();
-            if !bad.is_empty() {
-                return Err(PyValueError::new_err(format!(
-                    "ids {bad:?} are outside 0..{end} (END = {end})"
-                )));
-            }
-            ids.iter().map(|&t| t as u32).collect()
+        let one = |t: i64| {
+            u32::try_from(t).map_err(|_| {
+                let size = self.inner.n_ids();
+                PyValueError::new_err(format!(
+                    "ids [{t}] are outside 0..{size} (END = {})",
+                    self.end()
+                ))
+            })
         };
+        let ids = ids.into_iter().map(one).collect::<PyResult<Vec<u32>>>()?;
         py.detach(|| self.inner.decode(&ids)).map_err(err)
     }
     /// The base id of a word, or None.
