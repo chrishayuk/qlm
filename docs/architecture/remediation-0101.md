@@ -119,16 +119,17 @@ Knotrail's. Each part below says why QLM still has code there, and what would re
 
 ## Totals
 
-Production Rust lines are counted as above. #432 is counted once it is merged.
+Production Rust lines are counted as above. They are for the branch that joins this stack with #432, which removes formats 1 and 2 with every mechanism that only they used.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 85,172 |
+| Production Rust lines | 89,949 | 79,571 |
 | of these in `qlm-wgraph` | 6,096 | 0 (2,210 remain as `qlm-block/src/state`) |
 | Crates | 13 | 10 |
-| Rust files over 800 lines | 23 | 23 |
+| Rust files over 800 lines | 23 | 19 |
 | Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
+| Lines in the structural register | 115 | 91 |
 | Private value indexes in the graph | 2 | 0 |
 | Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
 | Dependencies removed | 0 | 0 (five crate-level declarations dropped) |
@@ -156,6 +157,16 @@ repository, the first save of another evolution can share the results of a wrong
 `begin_evolution` does not protect fully, because a refutation can be saved between it and the first save. The repair is
 in 0.10.2. Until QLM depends on that release, a trial gives every changed operation a new identity and keeps operations
 that may be wrong in a repository of their own. It still starts with `begin_evolution`.
+
+## Conditions on sharing results between contexts
+
+The Knotrail session reported these on 29 December 2026, from its own recovery work. They bind wave 5, not this change.
+
+- A shared result has to say where it came from, when it was qualified and what depends on it. In Knotrail's case, a
+  session that was recovered incompletely gave wrong values to healthy learners, and nothing refused them.
+- Correcting one context can leave another wrong. A correction has to reach every consumer of a shared result.
+- Recovery can be interrupted and started again. Trust returns only by an explicit act, when all of it is through.
+- Knotrail cannot list the sessions in a repository, so QLM keeps the list from the first session.
 
 ## Upstream gaps
 
