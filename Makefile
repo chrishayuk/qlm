@@ -37,16 +37,13 @@ test-py: build cli  ## the self-contained Python tests (as CI runs them)
 
 # Download and registry integration, kept apart from the engine tests above: the published checkpoint bc downloaded
 # from the catalogue (checkpoints.json) and verified into QLM_HOME, an offline load of an uncached published model
-# refused, and the checks that need a published format 2 checkpoint (test_api.py --published: the attention video's
-# pinned numbers on bc; test_composed_load.py --published: the spell, capability library and capability address
-# sections written onto bc, which a format 3 checkpoint cannot hold yet). CI does not run it for now: the current
+# refused, and the attention video's pinned numbers on bc (test_api.py --published). CI does not run it for now: the current
 # catalogue's bc and fr are historical format 2 models, and fr no longer loads (its role blocks were deleted); DEL4
 # native 1 is to be published separately, with its own download qualification.
 QLM_HOME_TEST ?= $(abspath target/qlm-home)
 
 test-py-registry: build  ## the download and registry checks against the published catalogue (not run by CI)
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py --published
-	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_composed_load.py --published
 
 test-py-unit: build  ## the Python package's self-contained tests (layout, typed state, addressing, capabilities) and test_api.py
 	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_capability.py

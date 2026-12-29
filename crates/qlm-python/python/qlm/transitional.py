@@ -8,9 +8,9 @@ are built from them. **New experiments must not add private state alongside them
 the working graph in Rust (``qlm_block::state``).
 
 - slots: ``SlotTables``;
-- the open vocabulary: ``SpellVocab``, ``CharNgram``;
+- the open vocabulary: ``SpellVocab``;
 - the native composition: ``Composition``, ``ComposedSession``.
 """
-from ._engine import CharNgram, ComposedSession, Composition, SlotTables, SpellVocab  # noqa: F401
+from ._engine import ComposedSession, Composition, SlotTables, SpellVocab  # noqa: F401
 
-__all__ = ["SlotTables", "SpellVocab", "CharNgram", "Composition", "ComposedSession"]
+__all__ = ["SlotTables", "SpellVocab", "Composition", "ComposedSession"]

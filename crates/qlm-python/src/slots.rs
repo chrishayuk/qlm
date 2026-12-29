@@ -1,6 +1,5 @@
 //! Immutable slot parameters and learned tables for section writers.
 use crate::args::err;
-use numpy::PyReadonlyArray1;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
@@ -11,10 +10,6 @@ type Counts = HashMap<i64, f64>;
 
 fn tok(t: i64, what: &str) -> PyResult<u32> {
     u32::try_from(t).map_err(|_| PyValueError::new_err(format!("{what}: id {t} out of range")))
-}
-
-fn toks(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
-    v.iter().map(|&t| tok(t, what)).collect()
 }
 
 fn counts(c: Counts, what: &str) -> PyResult<BTreeMap<u32, f64>> {
@@ -121,59 +116,7 @@ impl PySlotTables {
     }
 }
 
-/// Slot parameters for a checkpoint. Session limits and identity rules
-/// come from the composition, never from the parameter writer.
-#[pyclass(name = "SlotData", module = "qlm", frozen)]
-pub struct PySlotData {
-    pub(crate) config: b::SlotConfig,
-    pub(crate) end: u32,
-    pub(crate) tables: Option<b::ReadTables>,
-}
-
-#[pymethods]
-impl PySlotData {
-    #[new]
-    #[pyo3(signature = (slot_of, value, addressable, end, *, recency, rho, carry, consume, tables=None))]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        slot_of: PyReadonlyArray1<'_, i64>,
-        value: PyReadonlyArray1<'_, bool>,
-        addressable: PyReadonlyArray1<'_, bool>,
-        end: i64,
-        recency: f64,
-        rho: f64,
-        carry: bool,
-        consume: bool,
-        tables: Option<PyRef<'_, PySlotTables>>,
-    ) -> PyResult<Self> {
-        let config = b::SlotConfig {
-            slot_of: toks(slot_of.as_slice().map_err(err)?, "slot_of")?,
-            value: value.as_slice().map_err(err)?.to_vec(),
-            addressable: addressable.as_slice().map_err(err)?.to_vec(),
-            recency,
-            rho,
-            carry,
-            consume,
-        };
-        config.check().map_err(err)?;
-        let end = tok(end, "end")?;
-        if end as usize >= config.slot_of.len() {
-            return Err(err("end token outside the vocabulary"));
-        }
-        let tables = tables.map(|t| t.inner.clone());
-        if let Some(t) = &tables {
-            t.check().map_err(err)?;
-        }
-        Ok(Self {
-            config,
-            end,
-            tables,
-        })
-    }
-}
-
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySlotTables>()?;
-    m.add_class::<PySlotData>()?;
     Ok(())
 }

@@ -75,36 +75,6 @@ fn one_weight_preserves_seven_distinct_supports_and_the_unseen_prior() {
 }
 
 #[test]
-fn legacy_sparse_input_migrates_without_losing_a_masked_observation() {
-    let (mut ck, mut v) = fixture();
-    v["read"]["kind"] = "learned".into();
-    ck.ints.remove("slots_rate_keys");
-    ck.ints.remove("slots_source");
-    ck.arrays.remove("slots_rate");
-    ck.arrays.remove("slots_counts");
-    for (name, k, x) in [
-        ("n", vec![1, 3, 5, 7], vec![3.; 4]),
-        ("hit", vec![2, 3, 6, 7], vec![1.; 4]),
-        ("lam", vec![4, 5, 6, 7], vec![-0., 0.75, 0.75, 0.75]),
-    ] {
-        ck.ints.insert(
-            format!("slots_{name}_keys"),
-            qlm_format::IntArray::new(vec![4, 1], IntData::I8(k)),
-        );
-        ck.arrays
-            .insert(format!("slots_{name}"), qlm_format::Array::new(vec![4], x));
-    }
-    check(&ck, &v);
-    let mut out = Out::default();
-    let migrated = to_section(&from_section(&ck, &v, 2).unwrap(), &mut out);
-    assert_eq!(migrated["read"]["kind"], "resolved");
-    assert_eq!(out.floats["slots_counts"].data[12..], [3., 1.]);
-    ck.arrays
-        .insert("slots_rate".into(), out.floats["slots_rate"].clone());
-    assert!(from_section(&ck, &v, 2).is_err());
-}
-
-#[test]
 fn conflicting_malformed_and_noncanonical_rows_refuse() {
     for edit in 0..10 {
         let (mut ck, v) = fixture();

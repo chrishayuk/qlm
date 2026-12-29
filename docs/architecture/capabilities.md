@@ -124,10 +124,7 @@ and the capability id. An existing library record is kept on re-admission.
 In Python, `qlm.capabilities.promote_program(entry, library, cases, acquisition=..., domain=..., work=...,
 store_bits=..., result_bits=..., work_bits=..., max_steps=...)` takes operation JSON text and an acquisition
 dictionary with `request` (hex content id), `search`, `steps`, `max_steps` and `claim`.
-`qlm.block.write_sections(..., replace=True, numeric_read=read, capabilities=library)` takes the inner
-`config.numeric_read.read` object. Without a supplied library, ids resolve against the parent's library.
-The parent provides the other numeric data. A new operation symbol also needs compatible read templates
-and policy parameters. Merely admitting an operation establishes no selection or prediction claim.
+Merely admitting an operation establishes no selection or prediction claim.
 
 This capability change uses the model library and working graph, existing addressing and selection, and
 the common executor. It introduces no learning, task-specific dispatch or additional state store.

@@ -1,4 +1,4 @@
-"""The native (format 3) checkpoint from Python: qlm.block.write_sections(None, out, created, native={...}, ...).
+"""The native (format 3) checkpoint from Python: qlm.block.write_sections(out, created, native={...}, ...).
 
 - A small model's parts (the base of the model the Rust CLI fits, native_fixture, read back) are written with no
   base; the checkpoint opens as format 3 with its policy block, identity hashes and model provenance, and names no
@@ -59,7 +59,7 @@ def main():
         out = os.path.join(tmp, "n0a")
         n = native()
         ENGINE, POPULATION = n["hashes"]["engine"], n["hashes"]["population"]
-        cid = write_sections(None, out, CREATED, provenance={}, native=n)
+        cid = write_sections(out, CREATED, provenance={}, native=n)
         man = json.load(open(os.path.join(out, "manifest.json")))
         check(man["format_version"] == 3, "format version 3")
         check(man["checkpoint_id"] == cid, "id returned")
@@ -72,7 +72,7 @@ def main():
         check(man["provenance"]["entry_point"] == binding, "entry point stamped")
         claim = dict(n["model_provenance"], writer=command, entry_point=command)
         claimed = os.path.join(tmp, "claimed")
-        write_sections(None, claimed, CREATED, provenance={}, native=native(model_provenance=claim))
+        write_sections(claimed, CREATED, provenance={}, native=native(model_provenance=claim))
         check(json.load(open(os.path.join(claimed, "manifest.json")))["provenance"]["entry_point"] == binding,
               "a claimed entry point is not taken")
         check("sections_base" not in man["provenance"] and "derived_from" not in man["provenance"], "no base named")
@@ -85,27 +85,27 @@ def main():
 
         bad = os.path.join(tmp, "bad")
         refused("base and native", lambda: write_sections(out, bad, CREATED, provenance={}, native=native()))
-        refused("neither", lambda: write_sections(None, bad, CREATED, provenance={}))
+        refused("neither", lambda: write_sections(bad, CREATED, provenance={}))
         for k in ("use_ffn", "role"):
             c = dict(native()["config"]); c[k] = False
-            refused(f"legacy key {k}", lambda c=c: write_sections(None, bad, CREATED, provenance={}, native=native(config=c)))
+            refused(f"legacy key {k}", lambda c=c: write_sections(bad, CREATED, provenance={}, native=native(config=c)))
         for k in ("attention", "memory_semantics", "use_memory"):
             c = dict(native()["config"]); c.pop(k)
-            refused(f"undeclared key {k}", lambda c=c: write_sections(None, bad, CREATED, provenance={}, native=native(config=c)))
+            refused(f"undeclared key {k}", lambda c=c: write_sections(bad, CREATED, provenance={}, native=native(config=c)))
         pol = {k: None for k in POLICY_KEYS[:-1]}
-        refused("incomplete policy block", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(policies=pol)))
-        refused("malformed hash", lambda: write_sections(None, bad, CREATED, provenance={},
+        refused("incomplete policy block", lambda: write_sections(bad, CREATED, provenance={}, native=native(policies=pol)))
+        refused("malformed hash", lambda: write_sections(bad, CREATED, provenance={},
                                                          native=native(hashes={"engine": "abc", "population": POPULATION})))
         nn = native(); nn["shortcut"] = 1
-        refused("unknown native key", lambda: write_sections(None, bad, CREATED, provenance={}, native=nn))
+        refused("unknown native key", lambda: write_sections(bad, CREATED, provenance={}, native=nn))
         section = {"entry_point": {"writer": command, "sources": []}}
-        refused("an entry point as a section", lambda: write_sections(None, bad, CREATED, provenance=section, native=native()))
+        refused("an entry point as a section", lambda: write_sections(bad, CREATED, provenance=section, native=native()))
         ne = dict(native(), entry_point=command)
-        refused("a given entry point", lambda: write_sections(None, bad, CREATED, provenance={}, native=ne))
+        refused("a given entry point", lambda: write_sections(bad, CREATED, provenance={}, native=ne))
         c = dict(native()["config"]); c["requires"] = []
-        refused("a key the writer sets", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(config=c)))
-        refused("replace", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(), replace=True))
-        refused("label", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(), label="x"))
+        refused("a key the writer sets", lambda: write_sections(bad, CREATED, provenance={}, native=native(config=c)))
+        refused("replace", lambda: write_sections(bad, CREATED, provenance={}, native=native(), replace=True))
+        refused("label", lambda: write_sections(bad, CREATED, provenance={}, native=native(), label="x"))
         check(not os.path.exists(bad), "no refusal wrote anything")
 
         # the admitted read: an exact memory composed log-linearly, the composition's only stage
@@ -143,13 +143,13 @@ def main():
 
         fitted = os.path.join(tmp, "fitted")
         fitted_mix = {"exact": dict(mix["exact"], k_base=estimate["k_base"], w=estimate["w"]), "mask_terms": []}
-        write_sections(None, fitted, CREATED, provenance=prov, native=native(), exact=sample, exact_prefix=[V],
+        write_sections(fitted, CREATED, provenance=prov, native=native(), exact=sample, exact_prefix=[V],
                        mixture=fitted_mix, composition=["exact_memory"])
         for corpus, report in ((train, estimate), (holdout, validation)):
             check_reload(fitted, corpus, V, report, check)
 
         def with_exact(path, mixture=mix, composition=("exact_memory",)):
-            return write_sections(None, path, CREATED, provenance=prov, native=native(), exact=mem, exact_prefix=[V],
+            return write_sections(path, CREATED, provenance=prov, native=native(), exact=mem, exact_prefix=[V],
                                   mixture=mixture, composition=list(composition))
 
         n0b = os.path.join(tmp, "n0b")

@@ -62,9 +62,9 @@ All arrays cover the checkpoint's V + 1 outcomes (vocabulary and END), and the l
 |---|---|---|---|
 | `exact_memory` | `exact-memory/1` | vocab, order N, key_bits, discount, floor | `exact_memory_{ctx,next,count}_{k}` (`<u8`, `<u4`, `<u4`), k = 1..N, sorted by (ctx, next) |
 | `mixture` | `mixture/1` | `exact`: `log_linear` (k_base, w, floor) or `linear` (floor, gate bias, coefficients, features `log_total:L` / `log_types:L`); `mask_terms`: g_unseen, g_seen, after_end | `mixture_mask_{i}` (`\|u1`) |
-| `slots` | `slots/1` | vocab, end, recency, rho, carry, consume; `read`: `learned` (context, a, b, n_classes, post_k, beta) or `boost` (gamma) | `slots_slot_of` (`<u4`), `slots_value`, `slots_addressable` (`\|u1`); learned: `slots_{n,hit,lam}_keys` (`<i8` [R, C]) with `slots_{n,hit,lam}` (`<f8`), `slots_class_keys` (`<i8` [R, C+1], last column the condition, -1 = none) with `slots_class` (`<u4`) and `slots_class_count`, `slots_post_keys` with `slots_post_next` (`<u4`) and `slots_post_count` |
+| `slots` | `slots/1` | vocab, end, recency, rho, carry, consume; `read`: `resolved` (context, a, b, n_classes, post_k, beta) or `boost` (gamma) | `slots_slot_of` (`<u4`), `slots_value`, `slots_addressable` (`\|u1`); resolved: `slots_rate_keys` (`<i8` [R, C]) with `slots_rate` (`<f8`), `slots_counts` (`<f8` [R, 2]) and `slots_source` (`\|u1`), `slots_class_keys` (`<i8` [R, C+1], last column the condition, -1 = none) with `slots_class` (`<u4`) and `slots_class_count`, `slots_post_keys` with `slots_post_next` (`<u4`) and `slots_post_count` |
 | `spell` | `spell/1` | base (V + 1), unk, alphabet, fallback, order, lam, half, beta, max_len, text | `spell_context` (`<u2` [C, order-1], begin-of-word 65535, zero-padded), `spell_context_len` (`\|u1`), `spell_counts` (`<f8` [C, n_sym]) |
-| `numeric_read` | `numeric-read/2` (section version 2, with an explicit `end_prior`; `numeric-read/1`, section version 1 without it, is read only for older checkpoints) | `read` (the numeric read's settings, `NumericReadConfig`'s JSON form), `lexicon` (number words, scales, delimiters, frame labels; values as qlm-alu text), `value_gate` and, optionally, `boolean`: `gate`, `comparison` (rows, dim, tau), `answers` (answers, statuses, smoothing). A gate: a, b, s, width, coarse_len, min_lam, `pool_base` (its word pool starts with that many checkpoint words) and `pool_extra` | `numeric_read_{value,bool}_gate_{keys,n,hit}` (`<u8`, `<u4`, `<u4`, fine counts; the coarse ones are summed on load), `numeric_read_comparison_rows` (`<f8` [R, D], as used), `numeric_read_comparison_content` (`\|u1`), `numeric_read_answer_counts` (`<f8` [statuses, answers]) |
+| `numeric_read` | `numeric-read/2` (section version 2, with an explicit `end_prior`) | `read` (the numeric read's settings, `NumericReadConfig`'s JSON form), `lexicon` (number words, scales, delimiters, frame labels; values as qlm-alu text), `value_gate` and, optionally, `boolean`: `gate`, `comparison` (rows, dim, tau), `answers` (answers, statuses, smoothing). A gate: a, b, s, width, coarse_len, min_lam, `pool_base` (its word pool starts with that many checkpoint words) and `pool_extra` | `numeric_read_{value,bool}_gate_{keys,n,hit}` (`<u8`, `<u4`, `<u4`, fine counts; the coarse ones are summed on load), `numeric_read_comparison_rows` (`<f8` [R, D], as used), `numeric_read_comparison_content` (`\|u1`), `numeric_read_answer_counts` (`<f8` [statuses, answers]) |
 | `read_policy` | `read-policy/1` | `name` (the policy it is registered under), `description` (what the parameters mean: no reals), `params` [{name, shape}] | `read_policy_{name}` (`<f8`) |
 | `read_templates` | `read-templates/1` | `params` (which `read_policy` parameters hold the scorer's `theta`, `dense`, `word_classes`, `word_vectors`), `templates` (the feature templates, word lists and windows: `quantity::scorer::Templates`' JSON form) | none |
 | `capabilities` | `capabilities/1` | the model's capability library, the canonical store form of `qlm_program::capability::json`: `capabilities` {ID: {frame, nodes, dependencies, interface}} (no reals; part of the manifest, so of the checkpoint id); optionally `provenance` {ID: {mode, composed_from, template, constants, verification}}, the promotion provenance of promoted capabilities | none |
@@ -73,7 +73,7 @@ All arrays cover the checkpoint's V + 1 outcomes (vocabulary and END), and the l
 
 Rules checked on load and on write:
 - An exact memory section and `mixture.exact` come together.
-- `sections::replace` (Python: `write_sections(parent, ..., replace=True, label=None)`) writes a copy of a checkpoint
+- `sections::replace` writes a copy of a checkpoint
   with the given sections in place of its own, or added. Every other array, config value and provenance entry is the
   parent's, unchanged; `provenance.parents` gains the parent's id and which sections were replaced or added.
 - `composition` lists each present stage exactly once and no absent one.
@@ -95,11 +95,11 @@ Rules checked on load and on write:
   constant by its index), so `constants`, the hash of the constant values, is part of the record. A
   checkpoint without the field loads exactly as before; an engine that predates it refuses the field
   (unknown field) instead of dropping it. Python: `qlm.load(path).capabilities.provenance(id)`;
-  `qlm.block.write_sections(..., capabilities=library)` writes the records the library holds.
+  the native writers record what the library holds.
 - `capability_address` holds one fitted capability address; its content id is required and verified on
   load (a tampered or id-less table is refused). It needs the `capabilities` section, and every capability
   it names is in that library. Rust: `Sections::capability_address`; Python:
-  `qlm.load(path).capability_address`, written by `qlm.block.write_sections(..., capability_address=table)`.
+  `qlm.load(path).capability_address`.
 - `capabilities` is not a stage: a composed session writes one Capability node per capability into its
   document graph (`qlm_block::ModelLibrary`). The base model does not read it, so `Model::from_checkpoint`
   refuses a checkpoint with it, as for the composition sections; likewise `capability_address`.
@@ -157,19 +157,15 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
   new checkpoint: the base plus the sections. The base model (`Model`) accepts the section features
   without reading them.
 - **Python.**
-  - `qlm.block.write_sections(...)` writes sections (`dependencies=[{"path", "sha256"}]`), and
-    `qlm.block.CheckpointSections(path)` reads them and builds the mechanisms (`exact_memory`,
-    `exact_compose`, `mask_terms`, ...; `dependencies`).
+  - `qlm.block.write_sections(out, created, native=parts, ...)` writes a format 3 checkpoint from a native model's
+    parts with an exact memory, its mixture and a capability library: the sections that format admits from Python.
+    `qlm.block.CheckpointSections(path)` reads any checkpoint's sections (`config`, `provenance`, `dependencies`).
   - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.block.open_checkpoint`): `model.engine`
     is the base model, and `model.sections` is set when the checkpoint has any.
     `model.capabilities` is the checkpoint's capability library (a `qlm.capabilities.Library`, every id
-    verified, with the promotion provenance the section records), or None;
-    `qlm.block.write_sections(..., capabilities=library)` writes it. `model.capability_address` is the
-    checkpoint's fitted capability address, or None; `qlm.block.write_sections(..., capability_address=table)`
-    writes it.
-  - `qlm.block.write_sections(base, out, created, compose=composition, read_policy={...}, ...)` persists
-    a whole `qlm.transitional.Composition` (and a named policy's parameters, with `read_templates={...}` its templates); `CheckpointSections.composed()`
-    builds it back, `CheckpointSections.read_policy()` returns the policy's parameters.
+    verified, with the promotion provenance the section records), or None. `model.capability_address` is the
+    checkpoint's fitted capability address, or None.
+  - `CheckpointSections.composed()` builds the composition the sections describe.
   - `model.session()` runs the checkpoint's whole composition: `push_text`, `generate`,
     `score_text`, `next_log_probs`, and `trace()`, the account of each value the numeric read
     emitted (the frame and its records, the gate's λ, the posterior, every derivation with its
@@ -203,16 +199,9 @@ the current document. `ReadTables::lam` and Python `SlotTables.lam`
 still inspect a checkpoint observation. The section format and the
 identity inputs are unchanged. See the [compiled rate table](architecture/selection.md#counted-weights-and-the-slot-decision).
 
-For historical section writers, use
-`qlm.block.SlotData(slot_of, value, addressable, end, recency=recency, rho=rho, carry=carry, consume=consume, tables=tables)`.
-Version limits and identity policy belong in the composition's rules.
-The fixed boost remains readable as section data. The composed session
-requires learned tables. The last standalone implementation is at
-`345a495e`. Its boost predictions are a test reference only.
-
-The historical fixtures described above require the local
-research archive. Missing inputs, internal skips and incomplete verdicts in
-the slot, spelling, section and numeric suites fail full qualification.
+Version limits and identity policy belong in the composition's rules. The fixed boost remains readable as section
+data. The composed session requires learned tables. The last standalone implementation is at `345a495e`. Its boost
+predictions are a test reference only.
 
 ## Inspecting copy evidence in Rust
 
@@ -239,10 +228,3 @@ base with the unknown id and the completed spelling.
 * `max_len` bounds a single generated word.
 * `max_words` bounds completed spelled occurrences, including repeats.
   Zero refuses SPELL. An absent field adds no separate word cap.
-
-For existing Python section writers, construct
-`qlm.block.SpellData(vocab, ngram, lam=lam, half=half, beta=beta, max_len=max_len)`.
-This immutable object holds parameters only. Pass it to `write_sections`
-with the separate `spell_max_words` argument. The document limit belongs
-to the session and is never serialized. The parameter writer remains
-[transitional](architecture/python-debt.md#py-07-after-the-drivers-deletion).

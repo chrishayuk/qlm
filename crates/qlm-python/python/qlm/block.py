@@ -18,10 +18,10 @@ its checkpoints.
 from ._engine import (BlockModel, CheckpointSections, Session, StoryFeatures, StorySession, address_vectors, band,  # noqa: F401
                       checkpoint_manifest, content_scores, distance_scores, embedding, explain, logit_parts, logits,
                       nearest, open_checkpoint, open_model, query_distance_scores, read, weigh,
-                      write_sections, SlotData, SpellData, TextLayer, UnsupportedCharacter, MissingDerivationPolicy)
+                      write_sections, TextLayer, UnsupportedCharacter, MissingDerivationPolicy)
 
 __all__ = ["BlockModel", "Session", "StorySession", "StoryFeatures",
-           "open_checkpoint", "open_model", "SlotData", "SpellData", "TextLayer", "UnsupportedCharacter", "MissingDerivationPolicy",
+           "open_checkpoint", "open_model", "TextLayer", "UnsupportedCharacter", "MissingDerivationPolicy",
            "checkpoint_manifest", "CheckpointSections", "write_sections",
            "embedding", "address_vectors", "band", "content_scores", "distance_scores", "query_distance_scores",
            "weigh", "read", "logits", "nearest", "explain", "logit_parts"]

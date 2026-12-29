@@ -58,7 +58,7 @@ def test_a_native_write_stores_a_table_of_any_order_exactly():
             if name != "C":
                 assert not any(model["arrays"][k].flags["C_CONTIGUOUS"] for k in TABLES)
             out = os.path.join(tmp, name.replace(" ", "-"))
-            ids[name] = qlm.block.write_sections(None, out, CREATED, provenance={}, native=model)
+            ids[name] = qlm.block.write_sections(out, CREATED, provenance={}, native=model)
             for k in TABLES:
                 stored = np.load(os.path.join(out, "arrays", k + ".npy"))
                 assert np.array_equal(stored, source[k]), f"{name}: {k} is stored value for value"
@@ -68,7 +68,7 @@ def test_a_native_write_stores_a_table_of_any_order_exactly():
         # the check can fail: a table whose values differ is another checkpoint
         other = native(base)
         other["arrays"]["ein"] = np.ascontiguousarray(other["arrays"]["ein"].T.reshape(other["arrays"]["ein"].shape))
-        changed = qlm.block.write_sections(None, os.path.join(tmp, "other"), CREATED, provenance={}, native=other)
+        changed = qlm.block.write_sections(os.path.join(tmp, "other"), CREATED, provenance={}, native=other)
         assert changed != ids["C"]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -117,20 +117,3 @@ def test_composed_sessions_reject_external_scorers_before_opening_a_document():
         qlm.Model.session(None, 16, forbidden)
     with pytest.raises(TypeError):
         Session(None, None, 16, forbidden)
-
-
-def test_slot_writer_data_cannot_run_a_document():
-    import numpy as np
-    from qlm.block import CheckpointSections, SlotData
-    classes = np.array([0, 1], dtype=np.int64)
-    mask = np.array([False, True])
-    args = dict(recency=0.5, rho=0.25, carry=True, consume=False)
-    data = SlotData(classes, mask, mask, 1, **args)
-    for name in ("push", "commit", "next_log_probs", "boost", "state"):
-        assert not hasattr(data, name)
-    for name in ("slot_session", "spell_session"):
-        assert not hasattr(CheckpointSections, name)
-    with pytest.raises(ValueError, match="end token"):
-        SlotData(classes, mask, mask, 2, **args)
-    with pytest.raises(ValueError, match="cover"):
-        SlotData(classes, mask[:1], mask, 1, **args)

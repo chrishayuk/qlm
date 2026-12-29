@@ -384,11 +384,8 @@ pub(super) fn from_section(
     )?;
     let config = NumericReadConfig::from_json_with(s.get("read")?, library)
         .map_err(|e| Error::Format(format!("config.{NAME}.read: {e}")))?;
-    let version = s.uint("version")?;
-    let legacy = ck.requires()?.iter().any(|r| r == super::LEGACY_NUMERIC);
-    let expected = if legacy { 1 } else { 2 };
-    if version != expected || (legacy && v.get("end_prior").is_some()) {
-        return bad("config.numeric_read requires version 2 for an explicit end_prior and version 1 for legacy data");
+    if s.uint("version")? != 2 {
+        return bad("config.numeric_read requires version 2");
     }
     let value_gate = Arc::new(gate(
         ck,
@@ -396,21 +393,15 @@ pub(super) fn from_section(
         &format!("config.{NAME}.value_gate"),
         &format!("{NAME}_value_gate"),
     )?);
-    let (a, b) = if version == 1 {
-        let p = value_gate.params();
-        (p.a, p.b)
-    } else {
-        let prior = Sec::new(
-            "config.numeric_read.end_prior",
-            s.get("end_prior")?,
-            &["a", "b"],
-        )?;
-        (prior.real("a")?, prior.real("b")?)
-    };
+    let prior = Sec::new(
+        "config.numeric_read.end_prior",
+        s.get("end_prior")?,
+        &["a", "b"],
+    )?;
     let data = NumericData {
         lexicon: Arc::new(lexicon(s.get("lexicon")?)?),
         value_gate,
-        end_prior: EndPrior::new(a, b).map_err(Error::Format)?,
+        end_prior: EndPrior::new(prior.real("a")?, prior.real("b")?).map_err(Error::Format)?,
         boolean: s.opt("boolean").map(|b| boolean(ck, b, v1)).transpose()?,
         address: s.opt("address").map(|a| address(ck, a, v1)).transpose()?,
     };

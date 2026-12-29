@@ -7,7 +7,7 @@ test that needs a model takes it from here, so there is one builder.
   exact memory mixed log-linearly as its composition's only stage (the composition `qlm fit` builds). Its vocabulary
   is the corpus's words seen at least twice (WORDS, by descending count) and <unk>; END's id is their number.
 - native(path, **change): the parts of that checkpoint's base, read back from its files: the dict
-  qlm.block.write_sections(None, out, created, native=...) takes, for the tests of that writer.
+  qlm.block.write_sections(out, created, native=...) takes, for the tests of that writer.
 - binary(): the qlm binary the fit runs ($QLM_BIN, else the release build under $CARGO_TARGET_DIR or target/).
 
 A format 3 checkpoint holds no open vocabulary (spell) section and no Rust route writes one, so no fixture composes
@@ -101,7 +101,7 @@ def fitted(folder, name="model"):
 
 def native(path, **change):
     """The parts of the base of the fitted checkpoint at PATH, read back from its files: the dict
-    qlm.block.write_sections(None, out, created, native=...) takes. The values are the Rust fit's; CHANGE replaces
+    qlm.block.write_sections(out, created, native=...) takes. The values are the Rust fit's; CHANGE replaces
     parts."""
     import numpy as np
     man = json.loads(Path(path, "manifest.json").read_text())

@@ -43,11 +43,6 @@ const NUMERIC_READ_KEYS: &[&str] = &[
     "max_offered",
 ];
 
-/// Keys a frozen checkpoint may carry that no longer configure anything: accepted (each checked to be well formed)
-/// and ignored, a load-time translation. `bind_said_results` (E7): since T3 a mention that says a committed Result
-/// is that Result whatever the key says.
-const RETIRED_NUMERIC_READ_KEYS: &[&str] = &["bind_said_results"];
-
 fn num(x: f64) -> Json {
     Json::String(format!("{x:?}"))
 }
@@ -238,18 +233,8 @@ impl NumericReadConfig {
         let o = v.as_object().ok_or("numeric_read must be an object")?;
         // an unknown key is refused: a field this engine does not know would otherwise be ignored silently
         // (every frozen package's keys are in this list; checked over the checkpoints on disk, 15 Dec)
-        let known =
-            |k: &str| NUMERIC_READ_KEYS.contains(&k) || RETIRED_NUMERIC_READ_KEYS.contains(&k);
-        if let Some(k) = o.keys().find(|k| !known(k.as_str())) {
+        if let Some(k) = o.keys().find(|k| !NUMERIC_READ_KEYS.contains(&k.as_str())) {
             return Err(format!("numeric_read: unknown field {k:?}").into());
-        }
-        for k in RETIRED_NUMERIC_READ_KEYS {
-            if let Some(v) = o
-                .get(*k)
-                .filter(|v| !matches!(v, Json::Null | Json::Bool(_)))
-            {
-                return Err(format!("{k}: {v} is not a boolean").into());
-            }
         }
         let ops = strs(o, "ops")?
             .iter()

@@ -129,10 +129,7 @@ pub(super) fn replacement(
     }
     if let Some(Value::Array(r)) = cfg.get_mut("requires") {
         r.retain(|f| {
-            !gone.iter().any(|(n, _)| {
-                f.as_str().is_some() && f.as_str() == feature_of(n)
-                    || (*n == super::numeric::NAME && f.as_str() == Some(super::LEGACY_NUMERIC))
-            })
+            !(gone.iter()).any(|(n, _)| f.as_str().is_some() && f.as_str() == feature_of(n))
         });
     }
     let kept: Vec<String> = cfg.keys().cloned().collect();

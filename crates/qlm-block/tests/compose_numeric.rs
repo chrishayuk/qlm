@@ -1761,18 +1761,8 @@ fn a_mention_that_says_a_held_result_is_that_result() {
     assert!(NumericReadConfig::from_json(&j).is_ok());
     j["max_abs"] = "9".repeat(digits + 1).into();
     assert!(NumericReadConfig::from_json(&j).is_err());
-    // the retired key: accepted and ignored when boolean, never written, refused otherwise
+    // a key the engine does not know is refused, never ignored
     let n = numeric_cfg(0.0);
-    let mut j = n.to_json();
-    assert!(j.get("bind_said_results").is_none());
-    for b in [true, false] {
-        j["bind_said_results"] = b.into();
-        assert_eq!(NumericReadConfig::from_json(&j).unwrap(), n);
-    }
-    j["bind_said_results"] = 1.into();
-    assert!(NumericReadConfig::from_json(&j)
-        .unwrap_err()
-        .contains("not a boolean"));
     let mut bad = n.to_json();
     bad["bind_said_result"] = true.into();
     assert!(NumericReadConfig::from_json(&bad)

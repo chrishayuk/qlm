@@ -111,7 +111,6 @@ pub const FEATURES: &[(&str, &str)] = &[
     (crate::selected_read::NAME, crate::selected_read::FEATURE),
 ];
 
-pub(crate) const LEGACY_NUMERIC: &str = "numeric-read/1";
 pub(crate) const COMPOSITION: &str = "composition";
 
 /// Format 3 admits an exact memory with log-linear mixture, an occurrence read, and
@@ -742,14 +741,6 @@ impl Sections {
 fn check_features(ck: &Checkpoint, features: &[(&str, &str)]) -> Result<()> {
     let req = ck.requires()?;
     for &(name, feature) in features {
-        let feature = if name == numeric::NAME && req.iter().any(|r| r == LEGACY_NUMERIC) {
-            if req.iter().any(|r| r == feature) {
-                return bad("numeric-read/1 requires only the legacy numeric_read section");
-            }
-            LEGACY_NUMERIC
-        } else {
-            feature
-        };
         let (sec, wanted) = (ck.config(name).is_some(), req.iter().any(|r| r == feature));
         if sec != wanted {
             return bad(if sec {

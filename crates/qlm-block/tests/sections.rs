@@ -787,16 +787,6 @@ fn malformed_sections_are_refused() {
             "END needs",
         ),
         (
-            "two_gates",
-            Box::new(|m| {
-                m["config"]["requires"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!("numeric-read/1"))
-            }),
-            "numeric-read/1 requires",
-        ),
-        (
             "wrong_gate",
             Box::new(|m| m["config"]["numeric_read"]["version"] = json!(1)),
             "requires version 2",
@@ -1564,7 +1554,6 @@ fn numeric_end_prior_is_explicit_even_when_the_gate_is_replaced() {
     }
     let t = tmp("end_prior");
     let mut section = all(false);
-    let gate = section.numeric.as_ref().unwrap().data.value_gate.params();
     let explicit = EndPrior::new(0., 123.).unwrap();
     section.numeric.as_mut().unwrap().data.end_prior = explicit;
     let (p, _) = write_all(&t, "prior", &section, "now");
@@ -1583,29 +1572,6 @@ fn numeric_end_prior_is_explicit_even_when_the_gate_is_replaced() {
                 .collect::<Vec<_>>()
         )
         .is_err());
-    edit(&p, |m| {
-        let cfg = &mut m["config"];
-        for f in cfg["requires"].as_array_mut().unwrap() {
-            if *f == "numeric-read/2" {
-                *f = json!("numeric-read/1");
-            }
-        }
-        cfg["numeric_read"]["version"] = json!(1);
-    });
+    edit(&p, |m| m["config"]["numeric_read"]["version"] = json!(1));
     refused(&p, "requires version 2");
-    edit(&p, |m| {
-        m["config"]["numeric_read"]
-            .as_object_mut()
-            .unwrap()
-            .remove("end_prior");
-    });
-    let ck = Checkpoint::open(&p).unwrap();
-    let old = Sections::from_checkpoint(&ck).unwrap();
-    section.numeric.as_mut().unwrap().data.end_prior = EndPrior::new(gate.a, gate.b).unwrap();
-    assert_eq!(old, section);
-    let (up, _) = write_all(&t, "upgraded", &old, "now");
-    assert_eq!(
-        Sections::from_checkpoint(&Checkpoint::open(&up).unwrap()).unwrap(),
-        old
-    );
 }

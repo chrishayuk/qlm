@@ -9,7 +9,6 @@ use crate::args::{err, parse_policy};
 use crate::block::PyBlockModel;
 use crate::exact::PyExactMemory;
 use crate::slots::PySlotTables;
-use crate::spell::PyCharNgram;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -35,7 +34,6 @@ fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
 /// - `evidence_mask`: a bool array over the base vocabulary (stage `mask_evidence`);
 /// - `slot_of`, `slot_value`, `slot_addressable`, `slot_tables`: the slot classes, the content
 ///   (value) and entity (addressable) masks and the learned read's `SlotTables` (stage `slots`);
-/// - `char_ngram`: a `CharNgram` over the configured alphabet (the open vocabulary);
 /// - `words`: the base vocabulary's words in id order (the word stream of the stages above the
 ///   open vocabulary).
 #[pyclass(name = "Composition", module = "qlm", frozen)]
@@ -47,7 +45,7 @@ pub struct PyComposition {
 impl PyComposition {
     #[new]
     #[pyo3(signature = (config, v1, *, exact=None, evidence_mask=None, slot_of=None,
-        slot_value=None, slot_addressable=None, slot_tables=None, char_ngram=None, words=None))]
+        slot_value=None, slot_addressable=None, slot_tables=None, words=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -59,7 +57,6 @@ impl PyComposition {
         slot_value: Option<PyReadonlyArray1<'_, bool>>,
         slot_addressable: Option<PyReadonlyArray1<'_, bool>>,
         slot_tables: Option<PyRef<'_, PySlotTables>>,
-        char_ngram: Option<PyRef<'_, PyCharNgram>>,
         words: Option<Vec<String>>,
     ) -> PyResult<Self> {
         let cfg = ComposeConfig::from_json(&crate::from_py_json(py, config)?).map_err(err)?;
@@ -90,7 +87,7 @@ impl PyComposition {
                 .transpose()
                 .map_err(err)?,
             slots,
-            char_ngram: char_ngram.map(|n| Arc::new(n.inner.clone())),
+            char_ngram: None,
             words: words.map(Arc::new),
             numeric: None,
             scorer: None,
