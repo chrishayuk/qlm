@@ -3,8 +3,8 @@
 **ONE bounded cycle** — address → read → transform → write → re-address — common to acquired capabilities, semantic
 effects and statistical (dense) transformations. It is not a separate reasoning subsystem: every kind runs under the
 same driver, over the same working graph, with the same budgets, regions, templates and goal tests. Engine requirement
-R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: `qlm_block::cycle`; Python:
-`qlm.capabilities.run_cycle`, `DenseMap`.
+R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: `qlm_block::cycle`. It runs in
+Rust alone; Python has no binding of it.
 
 ## Shape
 
@@ -19,20 +19,19 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
 
 - **`run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel)`**: the driver owns the beam, budgets,
   regions, templates, goal tests, deduplication and determinism. At most one transform per kind.
-- **`run_cycle_scoped(..., scope)`** (Python: `run_cycle(..., scope={"keep": n, "region": budgets})`): the same cycle
+- **`run_cycle_scoped(..., scope)`**: the same cycle
   inside ONE outer region (`scope.region`). When it ends, only the best `scope.keep` ACCEPTED chains are committed:
   every step's Results, Event nodes and state versions (and what they were derived from inside the region).
   Everything else is released: continued derivations, sibling state versions, rejected evidence. The outcome reports
   only the kept chains (under their committed ids); rejection records keep `results: None`. A refused outer commit
   keeps nothing, status `Full`; an error discards the outer region.
 - `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`) as the cycle's COUNTED
-  binding, so its callers, tests and Python are unchanged. The exhaustive binding (below) does not use it.
+  binding, so its callers and tests are unchanged. The exhaustive binding (below) does not use it.
 
 - **The invoke address** is the caller's explicit choice: its own `Scorer` (a score function or vector), or the
   graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (an `AddressScorer`, for `invoke_step`,
   `score_graph`): a fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
-  ([capabilities.md](capabilities.md)), named by the table's content id. Python: `run_cycle(..., invoke={...,
-  "address": CapabilityAddress})`.
+  ([capabilities.md](capabilities.md)), named by the table's content id.
 
 ## Scoring
 
@@ -207,8 +206,8 @@ The lifecycle is **acquire → compose → verify (functional) → promote → r
    when composed, is reached in one.
 
 JSON: `run_request` with a `promote` field (`qlm_synth::compose::json`). Python:
-`qlm.capabilities.promote_template(chain["template"], constants, library, cases, *, domain, work, store_bits,
-result_bits, work_bits, max_steps)` takes exactly the template `run_cycle` returns.
+`qlm.capabilities.promote_template(template, constants, library, cases, *, domain, work, store_bits,
+result_bits, work_bits, max_steps)` takes the JSON form of a chain's template.
 
 ## Not yet
 

@@ -2,12 +2,12 @@
 //! `promote_template(template, constants, library, cases, *, domain, work, store_bits, result_bits, work_bits,
 //! max_steps)`.
 //!
-//! `template` is exactly the list `run_cycle` returns as a chain's `template`; `constants` the values of the cycle's
-//! constant nodes, in order (integers); `library` a `qlm.capabilities.Library` holding the step capabilities, which
+//! `template` is the JSON form of a cycle chain's template; `constants` the values of the cycle's constant nodes, in
+//! order (integers); `library` a `qlm.capabilities.Library` holding the step capabilities, which
 //! the promoted capability is inserted into; `cases` the caller's verification cases `[{"inputs": [...], "output":
 //! v}, ...]`: fresh, domain-correct inputs and the outputs of the caller's own reference (a functional test, not a
-//! proof; the engine never makes cases). Every bound is required. Returns `{id, new, entry, provenance}` (`entry`:
-//! JSON text, as `Invocable` takes it); raises ValueError naming the refusal, the library then unchanged. The provenance is
+//! proof; the engine never makes cases). Every bound is required. Returns `{id, new, entry, provenance}` (`entry`: JSON
+//! text); raises ValueError naming the refusal, the library then unchanged. The provenance is
 //! recorded in the library (`Library.provenance(id)`) when the capability is new, and also when it was already there
 //! (`new` False) without a record; an existing record is kept.
 

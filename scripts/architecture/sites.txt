@@ -14,7 +14,6 @@ decision qlm-cli/src/block/mod.rs main execute cd07398bc37f70a1 #1
 decision qlm-python/src/block.rs states execute 2fc0a375908f3193 #1
 decision qlm-python/src/call.rs call execute 205858f36d68e65a #1
 decision qlm-python/src/call.rs call_operation execute 50fa5027dfa910de #1
-decision qlm-python/src/invoke.rs invoke_step invoke_step ff204afe34821698 #1
 decision qlm-python/src/steps.rs softmax softmax 3c93d31a87ebf5f2 #1
 entry qlm-block/src/attention.rs legacy legacy c49fea7425fa7f86 #1
 entry qlm-block/src/cycle/driver.rs run_cycle run_cycle 4bdaca0914024cb9 #1
@@ -35,8 +34,6 @@ entry qlm-block/src/quantity/derive.rs softmax softmax 9a5fd614ff183bba #1
 entry qlm-block/src/reads/walk.rs select select b1a36d25d9633ed2 #1
 entry qlm-block/src/sections/model.rs apply apply 97a5e41b45ddd2b2 #1
 entry qlm-python/src/call.rs execute execute be6bdfe81ec4a456 #1
-entry qlm-python/src/cycle.rs run_cycle run_cycle 4bdaca0914024cb9 #1
-entry qlm-python/src/invoke.rs invoke_step invoke_step e3ca8f01ca2bddbc #1
 entry qlm-python/src/steps.rs softmax softmax 9a5fd614ff183bba #1
 legacy qlm-block/src/bench_data.rs model legacy 148c18f5f3b01786 #1
 legacy qlm-block/src/model/load.rs base_only legacy 93a07e7338ca8351 #1
@@ -117,11 +114,3 @@ mutation qlm-block/src/token_graph/mod.rs push add dec60e6e20739a02 #1
 mutation qlm-block/src/token_graph/mod.rs set_first set_dense e7a32cb915a86d98 #1
 mutation qlm-block/src/token_graph/mod.rs set_role_filters set_dense 244cde9488a61976 #1
 mutation qlm-block/src/token_graph/mod.rs write_rows set_dense 85774070b31ce438 #1
-mutation qlm-python/src/graph.rs add_edge add_edge 2ca947cb5e2b3c4b #1
-mutation qlm-python/src/graph.rs add_node add_node 3d2fe3348372b79f #1
-mutation qlm-python/src/graph.rs remove_edges remove_edges b0f80df9a8414b62 #1
-mutation qlm-python/src/graph.rs set_attr set_attr 9421e9b324129240 #1
-mutation qlm-python/src/graph.rs set_edge set_edge f33c2c1dc27b8fc9 #1
-mutation qlm-python/src/graph.rs set_model_ref set_model_ref 8d06f2d91d8b1bf0 #1
-mutation qlm-python/src/graph.rs set_provenance set_provenance 8c09aee2174bdcdf #1
-mutation qlm-python/src/graph_dense.rs set_dense_ set_dense 17dab8063964ad72 #1

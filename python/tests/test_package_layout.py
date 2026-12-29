@@ -122,6 +122,18 @@ def test_engine_binary_is_the_loaded_extension():
     assert len(qlm.observe.file_sha256(qlm.ENGINE_BINARY)) == 64
 
 
+GRAPH_READS = {"attr", "current", "dense", "edges", "incoming", "kind", "model_ref", "node_ref", "nodes_of", "provenance",
+               "resolve", "surface", "token", "with_attr"}
+
+
+def test_a_graph_can_only_be_read():
+    """Rust alone writes the model's state: a session's copy has no writer, and Python cannot make a graph."""
+    graph = qlm.graph.Graph
+    assert {n for n in vars(graph) if not n.startswith("_")} == GRAPH_READS
+    with pytest.raises(TypeError):
+        graph()
+
+
 def test_composed_sessions_reject_external_scorers_before_opening_a_document():
     from qlm import transitional
     from qlm.session import Session

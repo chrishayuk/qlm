@@ -95,8 +95,8 @@ class Session:
         return self._s.reads()
 
     def graph(self):
-        """A copy of the session's working graph now (a ``qlm.Graph``): reading it changes nothing, and writing to it
-        does not reach the session (use ``apply_graph_edit``)."""
+        """A copy of the session's working graph now (a ``qlm.Graph``): read-only (use ``apply_graph_edit`` to
+        change the session)."""
         return self._s.graph()
 
     def mentions(self):

@@ -227,7 +227,7 @@ fn derive(
     work_bits: u64,
     max_expansions: u64,
     max_work: u64,
-    capabilities: Vec<PyRef<'_, crate::quantity_graph::PyCapability>>,
+    capabilities: Vec<PyRef<'_, crate::capability::PyCapability>>,
 ) -> PyResult<PyDerivations> {
     let cfg = derive_config(
         ops,
@@ -246,9 +246,9 @@ fn derive(
     }
 }
 
-/// The search configuration of [`derive`] and `derive_on_graph`, every bound the caller's.
+/// The search configuration of [`derive`], every bound the caller's.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn derive_config(
+fn derive_config(
     ops: Vec<String>,
     depth: usize,
     beam: usize,
@@ -256,7 +256,7 @@ pub(crate) fn derive_config(
     bound_from: usize,
     max_expansions: u64,
     max_work: u64,
-    capabilities: &[PyRef<'_, crate::quantity_graph::PyCapability>],
+    capabilities: &[PyRef<'_, crate::capability::PyCapability>],
 ) -> PyResult<b::DeriveConfig> {
     Ok(b::DeriveConfig {
         ops: self::ops(ops)?,

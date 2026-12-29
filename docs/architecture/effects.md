@@ -138,14 +138,10 @@ hypothesis per role) becomes a stage of `qlm_synth`. It reuses term search, beca
        role) compiles to one register copy, written in the capability JSON as node op `COPY` (a = b = the source,
        like `LOAD`); before 2026-12-08 such an effect (SEM-001's `own`) had no JSON form.
    - **Python** (`qlm.capabilities`, 2026-12-08): `Effect` (`from_terms`, `from_json`, `to_json`, `id`, `arity`,
-     `kind`, `evaluate`), `observe(graph, entity, value | None, *, mode, op, max_versions)`,
-     `current_state(graph, entity) -> EntityState` (`kind` absent / unknown / value, `value`),
-     `versions(graph, entity)`, `apply_effect(graph, effect, bindings, n, *, mode, region_nodes, region_edges,
-     max_versions, result_bits, work_bits, store_bits, work)` (`{"event", "states"}` or `{"result", "value"}`, or
-     `EffectRefusal` with `kind` / `role` / `read` and the graph unchanged) and `acquire_effect(examples, *, plan
-     and budgets)` (the `run_request` path; `effect` an `Effect`). Every bound is an argument. Qualified by
-     `python/tests/test_effects.py`: all 440 apply cases and all 11 acquisitions (terms, 550 orientations,
-     counts, ids) of the two parity fixtures, through Python.
+     `kind`, `evaluate`) and `acquire_effect(examples, *, plan and budgets)` (the `run_request` path; `effect` an
+     `Effect`). Every bound is an argument. Qualified by `python/tests/test_effects.py`: all 11 acquisitions (terms,
+     550 orientations, counts, ids). Effects are applied to the working graph in Rust alone (all 440 apply cases:
+     `crates/qlm-block/tests/effects_parity.rs`); the Python writers were removed on 2026-12-29.
 3. **Write the states.** Then move sem009 and sem011 to read their states from the graph.
 4. **Collections** follow as the first new use. They are an intentional change, evaluated separately.
 

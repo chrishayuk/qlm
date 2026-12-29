@@ -1,54 +1,20 @@
-//! Bindings for the working graph's typed state (`qlm_block::state`): nodes of any kind, exact
-//! attributes, typed edges, provenance, budgets and the shared node identity (`NodeRef`).
+//! Conversions between the working graph's typed state (`qlm_block::state`) and Python, and the shared node identity
+//! (`NodeRef`).
 //!
-//! Names cross as text: node kinds (`"quantity"`, `"result"`, ...), modes (`"observed"`, ...) and
-//! attribute / relation types (any name; interned in the graph on first write, so reads of a name never
-//! written find nothing). Exact values cross as Python values: `bool`, `int` (any size),
-//! `fractions.Fraction` and `NodeRef`. A refused write raises `StateError` (a `ValueError`) naming
-//! the reason; nothing is clamped or guessed. The `Graph` methods themselves are in `graph.rs` (one
-//! `#[pymethods]` block per class); the conversions they use are here.
+//! Names cross as text: node kinds (`"quantity"`, `"result"`, ...), modes (`"observed"`, ...) and attribute or relation
+//! types. Exact values cross as Python values: `bool`, `int` (any size), `fractions.Fraction` and `NodeRef`.
 
-use crate::graph::PyGraph;
 use num_traits::ToPrimitive;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyInt};
 use qlm_alu::{NodeId as RefId, Value};
 use qlm_block::state as g;
-use qlm_block::state::TypeId;
 
-/// The longest decimal text of a Python number written to the graph (an int's or a Fraction's). Wider than a
-/// checkpoint reader's `MAX_DIGITS` (4096) on purpose: research scripts write large exact values directly, and this only
+/// The longest decimal text of a Python number given to an edit or a lookup (an int's or a Fraction's). Wider than a
+/// checkpoint reader's `MAX_DIGITS` (4096) on purpose: research scripts pass large exact values, and this only
 /// guards against an unbounded parse.
 const PY_VALUE_MAX_DIGITS: usize = 1 << 16;
-
-pyo3::create_exception!(
-    qlm,
-    StateError,
-    PyValueError,
-    "A typed-state operation the working graph refused (no budgets set, a budget reached, no such node, a weight that is not finite)."
-);
-
-pub(crate) fn state_err(e: g::StateError) -> PyErr {
-    StateError::new_err(match e {
-        g::StateError::NoBudgets => {
-            "no state budgets: call set_state_budgets before any typed write".to_string()
-        }
-        g::StateError::Budget(b) => format!("budget: {b}"),
-        g::StateError::NoNode(n) => format!("no node {n}"),
-        g::StateError::OccurrenceNotPrepared => "occurrence relation needs preparation".to_string(),
-        g::StateError::Weight => "a weight or value that is not finite".to_string(),
-        g::StateError::Malformed(m) => format!("malformed: {m}"),
-    })
-}
-
-/// A write list the write contract refused (nothing of it was written), as the typed-state exception.
-pub(crate) fn write_err(e: qlm_block::cycle::WriteRefusal) -> PyErr {
-    match e {
-        qlm_block::cycle::WriteRefusal::State(e) => state_err(e),
-        e => StateError::new_err(e.to_string()),
-    }
-}
 
 const KINDS: [(&str, g::NodeKind); 12] = [
     ("token", g::NodeKind::Token),
@@ -89,14 +55,6 @@ pub(crate) fn mode(s: &str) -> PyResult<g::Mode> {
 
 pub(crate) fn mode_name(m: g::Mode) -> &'static str {
     m.name()
-}
-
-/// A model-graph object's identity from its 64 hex digits (a capability id's text).
-pub(crate) fn model_ref(s: &str) -> PyResult<g::ModelRef> {
-    let id: qlm_program::capability::Id = s.parse().map_err(|e| {
-        PyValueError::new_err(format!("not a model reference (64 hex digits): {e:?}"))
-    })?;
-    Ok(g::ModelRef(id.bytes()))
 }
 
 pub(crate) fn model_ref_text(m: g::ModelRef) -> String {
@@ -180,43 +138,7 @@ pub(crate) fn to_py(py: Python<'_>, v: &Value) -> PyResult<Py<PyAny>> {
     })
 }
 
-/// A namespace can be almost full even before the first engine-defined name.
-/// One journal entry at most per distinct id. Keep the declaration atomic.
-pub(crate) fn declare<T>(
-    graph: &mut g::Graph,
-    f: impl FnOnce(&mut g::TypedWrite<'_>) -> Result<T, g::StateError>,
-) -> PyResult<T> {
-    graph
-        .try_typed(
-            u64::from(TypeId::MAX) + 1,
-            &mut g::WriteWork::default(),
-            |mut writer| f(&mut writer),
-        )
-        .map_err(state_err)
-}
-
-impl PyGraph {
-    /// The id of a type name, interning it (writes). Refused when the name is new and every id is taken.
-    pub(crate) fn tid(&mut self, name: &str) -> PyResult<TypeId> {
-        let id = self.inner.types.try_id(name);
-        id.ok_or_else(|| state_err(g::StateError::Budget("type names")))
-    }
-    /// The id of a type name if it was ever used (reads: an unknown name holds nothing).
-    pub(crate) fn known(&self, name: &str) -> Option<TypeId> {
-        self.inner.types.get(name)
-    }
-}
-
-pub(crate) fn provenance(mode: &str, op: &str, by: Option<&str>) -> PyResult<g::Provenance> {
-    Ok(g::Provenance {
-        mode: self::mode(mode)?,
-        by: by.map(model_ref).transpose()?,
-        op: op.to_string(),
-    })
-}
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyNodeRef>()?;
-    m.add("StateError", m.py().get_type::<StateError>())?;
     Ok(())
 }

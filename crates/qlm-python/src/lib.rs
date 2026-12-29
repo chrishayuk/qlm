@@ -1,10 +1,7 @@
 //! Python bindings for the Q-LM engine: `import qlm`.
 //!
 //! One module per bound area:
-//! - [`graph`]: the working graph;
-//! - [`graph_state`]: the working graph's typed state (node kinds, exact attributes, typed edges,
-//!   provenance, budgets, `NodeRef`, `StateError`);
-//! - [`graph_dense`]: dense node features (`Graph.declare_dense` / `set_dense` / `dense`);
+//! - [`graph`]: a read-only copy of a session's working graph (`Graph`; conversions in [`graph_state`]);
 //! - [`hmm`]: the HMM of contextual roles (`Hmm`);
 //! - [`metrics`]: metrics and watchable run directories;
 //! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
@@ -25,13 +22,11 @@
 //!   the stages above and the open vocabulary as one session);
 //! - [`call`]: capability execution (`call_operation`, `capability_id`, `Library`);
 //! - [`trace`]: per-step execution records of a call (`trace_call`, `Library.trace`);
-//! - [`effects`]: effects (`Effect`, `EntityState`, `EffectRefusal`, `observe`, `current_state`, `versions`,
-//!   `apply_effect`, `acquire_effect`);
+//! - [`effects`]: effects (`Effect`, `EffectRefusal`, `acquire_effect`);
 //! - [`acquire`]: capability acquisition and library merging in-process (`acquire`, `merge`);
 //! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
 //!   acquired, verified or unverified-native, or refused, and the account by mode);
-//! - [`quantity_graph`]: capabilities offered to derivations (`Capability`) and quantity state on
-//!   the working graph (`derive_on_graph`, `answer_values`);
+//! - [`capability`]: capabilities offered to derivations (`Capability`);
 //! - [`sections`]: checkpoint sections (`write_sections`, `CheckpointSections`);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
@@ -50,6 +45,7 @@ mod address_table;
 mod args;
 mod block;
 mod call;
+mod capability;
 mod capability_address;
 mod compare;
 mod compose;
@@ -57,24 +53,20 @@ mod compose_edit;
 mod compose_edit_requests;
 mod compose_graph;
 mod compose_numeric;
-mod cycle;
 mod effects;
 mod embed_fit;
 mod exact;
 mod features;
 mod graph;
-mod graph_dense;
 mod graph_state;
 mod heads;
 mod hmm;
 mod interact;
-mod invoke;
 mod metrics;
 mod modes;
 mod native_fit;
 mod promote;
 mod quantity;
-mod quantity_graph;
 mod readout;
 mod relevance_fit;
 mod sections;
@@ -141,12 +133,10 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     compose::register(m)?;
     call::register(m)?;
     acquire::register(m)?;
-    quantity_graph::register(m)?;
-    invoke::register(m)?;
+    capability::register(m)?;
     modes::register(m)?;
     trace::register(m)?;
     effects::register(m)?;
-    cycle::register(m)?;
     promote::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).

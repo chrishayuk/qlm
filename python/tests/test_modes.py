@@ -8,7 +8,6 @@ import os
 import pytest
 
 from qlm import capabilities as C
-from qlm import graph as G
 
 FIX = os.path.join(os.path.dirname(__file__), "../../crates/qlm-synth/tests/fixtures/modes_parity.json")
 BOUNDS = dict(result_bits=256, work_bits=512, store_bits=1 << 20)
@@ -32,13 +31,6 @@ def nonzero(counts):
 
 def test_the_labels():
     assert C.EXECUTION_MODES == ("supplied", "acquired", "verified", "unverified-native")
-
-
-def test_every_execution_label_is_a_graph_provenance():
-    g = G.Graph.typed(max_nodes=16, max_edges=4)
-    for m in C.EXECUTION_MODES:
-        n = g.add_node("result", mode=m, op="x")
-        assert g.provenance(n)["mode"] == m
 
 
 def test_the_parity_fixture_is_reproduced(doc):

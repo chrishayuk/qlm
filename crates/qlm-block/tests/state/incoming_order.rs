@@ -122,7 +122,7 @@ fn region_close_reindexes_survivors_in_source_order() {
     let mut g = graph();
     let d = node(&mut g);
     let r = g.types.id("edge");
-    let scope = g.open_remaining_region().unwrap();
+    let scope = g.open_region(g.scope_budgets().unwrap()).unwrap();
     let a = node(&mut g);
     let b = node(&mut g);
     for s in [b, a] {
