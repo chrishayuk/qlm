@@ -14,30 +14,57 @@
 //! distribution.
 
 use super::text::{ids, word};
-use super::{fail, load, value, Rng};
+use super::{fail, load, Rng, BASE_ONLY};
+use crate::options::Declared;
 use qlm_block::{Policy, StoryLimits, StorySession};
 use std::io::Write;
 
+const MAX_TOKENS: &str = "--max-tokens";
+const SUBCOMMANDS: &str = "subcommands: score, generate (qlm story score CKPT FILE --max-tokens N)";
+
+fn declared(sub: &str) -> Option<Declared> {
+    let (places, valued): (_, &[_]) = match sub {
+        "score" => (2, &[MAX_TOKENS, "--tokens"]),
+        "generate" => (
+            1,
+            &[
+                MAX_TOKENS,
+                "--prompt",
+                "--sentences",
+                "--max",
+                "--seed",
+                "--samples",
+            ],
+        ),
+        _ => return None,
+    };
+    Some(Declared {
+        valued,
+        switches: &[BASE_ONLY],
+        places,
+    })
+}
+
 pub fn main(args: &[String]) {
-    let sub = args.first().map(String::as_str).unwrap_or("");
-    let Some(path) = args.get(1) else {
+    let (sub, rest) = args.split_first().unwrap_or_else(|| fail(SUBCOMMANDS));
+    let declared = declared(sub).unwrap_or_else(|| fail(SUBCOMMANDS));
+    let args = declared.read(rest).unwrap_or_else(|e| fail(&e));
+    let Some(path) = args.place(0) else {
         fail("give a checkpoint directory: qlm story score CKPT FILE --max-tokens N")
     };
-    let l = load(path, args);
     let num = |f: &str, d: Option<usize>| -> usize {
-        match value(args, f) {
-            Some(v) => v
-                .parse()
-                .unwrap_or_else(|_| fail(&format!("{f} takes a number"))),
-            None => d.unwrap_or_else(|| fail(&format!("give {f} (no default)"))),
-        }
+        let given = args.number(f).unwrap_or_else(|e| fail(&e));
+        given
+            .or(d)
+            .unwrap_or_else(|| fail(&format!("give {f} (no default)")))
     };
     let limits = StoryLimits {
-        max_tokens: num("--max-tokens", None),
+        max_tokens: num(MAX_TOKENS, None),
     };
-    match sub {
+    let l = load(path, &args);
+    match sub.as_str() {
         "score" => {
-            let Some(file) = args.get(2).filter(|t| !t.starts_with("--")) else {
+            let Some(file) = args.place(1) else {
                 fail("give a file of stories: qlm story score CKPT FILE --max-tokens N")
             };
             let text =
@@ -55,9 +82,9 @@ pub fn main(args: &[String]) {
                 stories.last_mut().unwrap().push(s);
             }
             stories.retain(|s| !s.is_empty());
-            let mut out = value(args, "--tokens").map(|p| {
+            let mut out = args.value("--tokens").map(|p| {
                 std::io::BufWriter::new(
-                    std::fs::File::create(&p).unwrap_or_else(|e| fail(&format!("{p}: {e}"))),
+                    std::fs::File::create(p).unwrap_or_else(|e| fail(&format!("{p}: {e}"))),
                 )
             });
             let (mut bits, mut n) = (0.0f64, 0usize);
@@ -85,7 +112,8 @@ pub fn main(args: &[String]) {
         }
         "generate" => {
             let mut rng = Rng(num("--seed", Some(42)) as u64);
-            let prompt: Vec<Vec<usize>> = value(args, "--prompt")
+            let prompt: Vec<Vec<usize>> = args
+                .value("--prompt")
                 .map(|p| {
                     p.split('|')
                         .filter(|s| !s.trim().is_empty())
@@ -128,6 +156,6 @@ pub fn main(args: &[String]) {
                 println!("{}", txt.join(" | "));
             }
         }
-        _ => fail("subcommands: score, generate (qlm story score CKPT FILE --max-tokens N)"),
+        _ => fail(SUBCOMMANDS),
     }
 }
