@@ -7,8 +7,8 @@ export QLM_RESEARCH := $(abspath $(RESEARCH))
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
 
-cli:              ## build the qlm binary (release) that the Python tests' model fit runs (python/tests/native_fixture.py)
-	cargo build --release --locked -p qlm-cli
+cli:              ## build the binaries (release) the Python tests run: qlm (native_fixture.py fits the model) and qlm-synth (test_acquire.py)
+	cargo build --release --locked -p qlm-cli -p qlm-synth
 
 test:             ## Rust unit tests
 	cargo test --release
@@ -57,7 +57,6 @@ bench:            ## criterion microbenchmarks on synthetic stories (load averag
 	cargo bench -p qlm-block
 
 bench-py: build   ## engine against the reference on real data; JSON in bench/results/
-	$(PY) python/bench/bench_engine.py
 	$(PY) python/bench/bench_block.py --arm F3
 
 bench-block: build   ## the block against the reference on real data (evaluation, T2's measurement, readout objective)

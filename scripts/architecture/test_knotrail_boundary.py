@@ -3,7 +3,8 @@ import unittest
 
 from knotrail_boundary import RELEASES, in_graph, in_source, in_toml, problems
 
-DEPENDENCY = {"name": "knotrail", "source": RELEASES, "req": "=0.10.1", "path": None}
+DEPENDENCY = {"name": "knotrail", "source": RELEASES, "req": "=0.10.1", "path": None,
+              "uses_default_features": False, "features": []}
 GRAPH = {
     "workspace_members": ["q"],
     "packages": [
@@ -12,6 +13,7 @@ GRAPH = {
         {"id": "k", "name": "knotrail", "version": "0.10.1", "source": RELEASES,
          "dependencies": [{"name": "rusqlite", "source": RELEASES, "req": "^0.1", "path": None}]},
     ],
+    "resolve": {"nodes": [{"id": "q", "features": ["default"]}, {"id": "k", "features": []}]},
 }
 
 
@@ -34,6 +36,13 @@ class Boundary(unittest.TestCase):
     def test_a_range_of_versions_is_refused(self):
         for req in ("^0.10.1", "*", "=0.10", ">=0.10.1"):
             self.assertEqual(len(self.changed(0, req=req)), 1, req)
+
+    def test_an_unreviewed_feature_is_refused(self):
+        self.assertEqual(len(self.changed(0, uses_default_features=True)), 1)
+        self.assertEqual(len(self.changed(0, features=["compute", "sqlite"])), 2)
+        graph = copy.deepcopy(GRAPH)
+        graph["resolve"]["nodes"][1]["features"] = ["sqlite"]
+        self.assertEqual(len(list(in_graph(graph))), 1)
 
     def test_storage_below_the_api_is_refused(self):
         self.assertEqual(len(self.changed(0, name="rusqlite")), 1)

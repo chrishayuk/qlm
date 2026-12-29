@@ -425,9 +425,13 @@ fn an_operation_without_a_symbol_is_an_error() {
 }
 
 /// The whole frozen fixture with a checkpoint's own weights: QLM_SCORER_CKPT is the checkpoint,
-/// QLM_SCORER_FIXTURE the fixture's `expected.jsonl`, unpacked.
+/// QLM_SCORER_FIXTURE the fixture's `expected.jsonl`, unpacked. The fixture is in the local research archive, at
+/// `qlm-archive/experiments/engine-readiness-2026-12-12/r17-fixture/expected.jsonl.gz` (sha256
+/// 9d85f6fbec880d9909f8cce573625231138b6ed4c69324fbe2613274c6b8bd75). It holds SVAMP text, for parity only. It was made
+/// with the weights of del1-nr7-em (cb96be91), which the engine refuses since slot stages must declare `max_versions`;
+/// checkpoint 97cd2d6f holds the same 91 arrays and declares it.
 #[test]
-#[ignore = "needs a delivered checkpoint and the research archive's fixture"]
+#[ignore = "needs the archived fixture 9d85f6fb and checkpoint 97cd2d6f, named above"]
 fn the_full_fixture_is_reproduced() {
     use qlm_block::sections::{ReadTemplates, Sections};
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
