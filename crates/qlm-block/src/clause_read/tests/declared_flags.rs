@@ -414,3 +414,60 @@ fn a_form_is_listed_once_and_an_edit_of_its_edges_stays() {
         BTreeSet::from([CUP, HAS])
     );
 }
+
+/// A Form edit makes the pending read stale, and may have made a Form at any Token: the stale read looks at every
+/// Token again, so a Form made at an early Token is listed. (A read that looked only at the Tokens since the read
+/// before it would never see that Form unless its word came again.)
+#[test]
+fn a_stale_read_lists_a_form_an_edit_made_at_an_early_token() {
+    let r = reader();
+    // no "hat" yet
+    let ids = [ANN, HAS, CUP, AND, BEN, HAS, CUP, STOP, END, BEN, HAS];
+    let d = in_sentences(&ids, 20);
+    r.write_selection(&mut d.graph_mut()).unwrap();
+    let early = d.graph().token_sequence().unwrap()[6];
+    {
+        let mut g = d.graph_mut();
+        link_form(&mut g, early, false).unwrap();
+        let limits = FormLimits::for_document(ids.len(), 16);
+        write_occurrence(
+            &mut g,
+            early,
+            &LexicalIdentity::word(&HAT.to_string()),
+            limits,
+        )
+        .unwrap();
+    }
+    assert_eq!(r.unlisted(&d.graph()).unwrap().len(), ids.len());
+    assert_eq!(r.write_selection(&mut d.graph_mut()), Ok(true));
+    let g = d.graph();
+    let hat = g.token_form(early, FORM).unwrap().unwrap();
+    assert!(g.attr(hat, g.types.get(LISTED).unwrap()).is_some());
+    assert_eq!(g.edges(hat, g.types.get(LINKS).unwrap()).len(), 1);
+    assert!(listed(&g, &r, LINKS, LINKS_ARRAY).contains(&HAT));
+}
+
+/// The read names its relations after a write it cannot undo, so it asks for room first: with no type id left
+/// it is refused before anything is written, and does not fail after the write.
+#[test]
+fn a_read_with_no_type_id_left_is_refused_before_it_writes() {
+    let r = reader();
+    let d = in_sentences(&FACTS, 20);
+    {
+        let mut g = d.graph_mut();
+        let mut i = 0;
+        while g.types.try_id(&format!("test.filler.{i}")).is_some() {
+            i += 1;
+        }
+    }
+    let before = d.graph().mutation_revision();
+    let refused = r.write_selection(&mut d.graph_mut());
+    assert_eq!(
+        refused,
+        Err(ReadError::Graph(StateError::Budget("type names")))
+    );
+    let g = d.graph();
+    assert_eq!(g.mutation_revision(), before);
+    assert!(g.nodes_of(NodeKind::Collection).is_empty());
+    assert!(g.nodes_of(NodeKind::Clause).is_empty());
+}

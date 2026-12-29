@@ -1,14 +1,19 @@
 //! The checkpoint runner shared by CLI, local RPC and HTTP.
+//!
+//! A consumer with this crate alone can acquire a model, answer requests against it before it is saved
+//! ([`acquisition::before_save`]), save it ([`acquisition::save`]), open it cold ([`load`]) and answer the same
+//! requests through the same [`Loaded::answer`]: a saved and an unsaved checkpoint go through
+//! [`Loaded::from_checkpoint`] alike.
+pub mod acquisition;
 pub mod rpc;
 /// Fitting a base model from prepared text, stage by stage.
 pub use qlm_block::fit::base;
 /// Fitting the clause read over a saved checkpoint (an experiment).
 pub use qlm_block::fit::clauses;
-/// Typed acquisition retains the engine's caller budgets, cancellation and ledger callback.
-pub use qlm_block::fit::occurrence as acquisition;
 /// Fitting the count-and-recency read over a saved checkpoint.
 pub use qlm_block::fit::reuse;
 pub use qlm_block::fit::selected;
+pub use qlm_format::Checkpoint;
 pub use rpc::{Engine, Refusal, VERSION};
 /// Greedy continuation of one literal prompt. The checkpoint owns text encoding.
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -22,7 +27,6 @@ use qlm_block::compose::{Composition, Stop, ValueTrace};
 use qlm_block::sample::Sampler;
 use qlm_block::spell::TextLayer;
 use qlm_block::{Model, Operand, Policy, Sections};
-use qlm_format::Checkpoint;
 use qlm_wgraph::Mode;
 use serde_json::{json, Map, Value};
 
@@ -50,37 +54,55 @@ const KEYS: [&str; 8] = [
     "derivations",
 ];
 
-/// The whole model and what the checkpoint says of itself.
+/// The whole model and what the checkpoint says of itself: the checkpoint at `path`, opened and verified, then
+/// [`Loaded::from_checkpoint`].
 pub fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
     let ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
-    let sections = Sections::from_checkpoint(&ck).map_err(|e| e.to_string())?;
-    let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
-    let occurrences = sections.occurrences.clone();
-    let clauses = sections.clauses.clone();
-    let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
-    let model = Model::from_checkpoint_base_only(&ck).map_err(|e| e.to_string())?;
-    let p = ck.provenance();
-    let exposure: Map<String, Value> = (p["sections"].as_object().into_iter().flatten())
-        .map(|(k, v)| (k.clone(), v["exposure"].clone()))
-        .collect();
-    let header = json!({
-        "checkpoint_id": ck.id,
-        "engine_revision": qlm_format::ENGINE_REVISION,
-        "label": p["label"],
-        "exposure": exposure,
-    });
-    let max_tokens = composition
-        .graph_call_limit()
-        .map_or(max_tokens, |n| max_tokens.min(n));
-    let l = Loaded {
-        occurrences,
-        clauses,
-        model: Arc::new(model),
-        composition,
-        text,
-        max_tokens,
-    };
-    Ok((l, header))
+    Loaded::from_checkpoint(&ck, max_tokens)
+}
+
+/// The sha256 of the running program: the engine hash a checkpoint written by this program records. Read from the
+/// executable itself, so no caller supplies it.
+pub fn engine_digest() -> Result<String, String> {
+    let program = std::env::current_exe().and_then(std::fs::read);
+    program
+        .map(|bytes| qlm_format::sha256_hex(&bytes))
+        .map_err(|e| e.to_string())
+}
+
+impl Loaded {
+    /// The whole model of a checkpoint, written or not, and what it says of itself (its id, this engine's revision,
+    /// its label and each section's exposure). The one route from a checkpoint to a model that answers.
+    pub fn from_checkpoint(ck: &Checkpoint, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
+        let sections = Sections::from_checkpoint(ck).map_err(|e| e.to_string())?;
+        let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
+        let occurrences = sections.occurrences.clone();
+        let clauses = sections.clauses.clone();
+        let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
+        let model = Model::from_checkpoint_base_only(ck).map_err(|e| e.to_string())?;
+        let p = ck.provenance();
+        let exposure: Map<String, Value> = (p["sections"].as_object().into_iter().flatten())
+            .map(|(k, v)| (k.clone(), v["exposure"].clone()))
+            .collect();
+        let header = json!({
+            "checkpoint_id": ck.id,
+            "engine_revision": qlm_format::ENGINE_REVISION,
+            "label": p["label"],
+            "exposure": exposure,
+        });
+        let max_tokens = composition
+            .graph_call_limit()
+            .map_or(max_tokens, |n| max_tokens.min(n));
+        let l = Loaded {
+            occurrences,
+            clauses,
+            model: Arc::new(model),
+            composition,
+            text,
+            max_tokens,
+        };
+        Ok((l, header))
+    }
 }
 
 /// A field of the request: absent, or of the right kind.

@@ -70,7 +70,9 @@ mod write;
 
 pub use dependency::Dependency;
 pub use mixture::Mixture;
-pub use native::{replace_native, write_native, EntryPoint, NativeModel, ENTRY_POINT};
+pub use native::{
+    replace_native, unwritten_native, write_native, EntryPoint, NativeModel, ENTRY_POINT,
+};
 pub use numeric::NumericSection;
 pub use policy::ReadPolicySection;
 pub use read_templates::{ReadTemplates, ScorerParamNames};

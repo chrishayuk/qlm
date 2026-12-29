@@ -1,13 +1,15 @@
 //! Opening, verifying and writing checkpoints.
 
+pub(crate) use crate::assemble::unwritten;
+use crate::assemble::{assemble, check_parts};
 use crate::canonical::{body_of, canonical};
 use crate::native::{self, VERSION_NATIVE};
-use crate::npy::{npy_bytes, npy_bytes_int, npy_parse_any, IntArray, NpyArray};
+use crate::npy::{npy_parse_any, IntArray, NpyArray};
 use crate::{
     bad, io, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT, VERSION, VERSION_INT,
 };
-use serde_json::{Map, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::Value;
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -318,7 +320,8 @@ pub fn write_typed(
 }
 
 /// [`write_typed`] at an explicit format version (the native writer's route: [`crate::native::write_native`]
-/// checks its own rules first). Every refusal of [`write_typed`] is made here.
+/// checks its own rules first). Every refusal of [`write_typed`] is made here or by [`assemble`], which builds
+/// the manifest and gives each file to this writer.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_versioned(
     out: impl AsRef<Path>,
@@ -332,36 +335,12 @@ pub(crate) fn write_versioned(
     version: u64,
 ) -> Result<String> {
     let out = out.as_ref();
-    if let Some(k) = ints.keys().find(|k| arrays.contains_key(*k)) {
-        return bad(format!("array {k:?} is given as both float64 and integer"));
-    }
+    check_parts(arrays, ints, vocab)?;
     if out.exists() {
         return bad(format!(
             "checkpoint {} exists: checkpoints are immutable",
             out.display()
         ));
-    }
-    if let Some(k) = (arrays.keys().chain(ints.keys()))
-        .find(|k| !matches!(Path::new(k).components().collect::<Vec<_>>()[..], [Component::Normal(c)] if c == k.as_str()))
-    {
-        return bad(format!("array name {k:?} is not a file name"));
-    }
-    // a file system may hold two names that differ only in case as one file
-    let mut seen = BTreeSet::new();
-    if let Some(k) = (arrays.keys().chain(ints.keys())).find(|k| !seen.insert(k.to_lowercase())) {
-        return bad(format!(
-            "array name {k:?} differs from another only in case"
-        ));
-    }
-    crate::text::check_unique_vocabulary(vocab).map_err(Error::Format)?;
-    // a carriage return too: readers in text mode take it as a line end
-    if let Some(w) = vocab.iter().find(|w| w.contains(['\n', '\r'])) {
-        return bad(format!("vocabulary word {w:?} holds a line end"));
-    }
-    let mut provenance = provenance;
-    if let Value::Object(p) = &mut provenance {
-        p.entry("engine_revision")
-            .or_insert_with(|| ENGINE_REVISION.into());
     }
     let tmp = partial(out)?;
     let r = write_into(
@@ -398,7 +377,7 @@ fn partial(out: &Path) -> Result<PathBuf> {
     }
 }
 
-/// Writes the whole checkpoint in `tmp`, then renames it to `out`.
+/// Writes the whole checkpoint in `tmp` as [`assemble`] gives it, then renames it to `out`.
 #[allow(clippy::too_many_arguments)]
 fn write_into(
     tmp: &Path,
@@ -413,40 +392,27 @@ fn write_into(
     version: u64,
 ) -> Result<String> {
     io(tmp, fs::create_dir(tmp.join("arrays")))?;
-    let mut meta = Map::new();
-    for (name, a) in arrays {
-        let b = npy_bytes(a);
-        let fp = tmp.join("arrays").join(format!("{name}.npy"));
-        io(&fp, fs::write(&fp, &b))?;
-        meta.insert(name.clone(), serde_json::json!({"file": format!("arrays/{name}.npy"), "dtype": "<f8", "shape": a.shape, "sha256": sha256_hex(&b)}));
-    }
-    for (name, a) in ints {
-        let b = npy_bytes_int(a);
-        let fp = tmp.join("arrays").join(format!("{name}.npy"));
-        io(&fp, fs::write(&fp, &b))?;
-        meta.insert(name.clone(), serde_json::json!({"file": format!("arrays/{name}.npy"), "dtype": a.data.descr(), "shape": a.shape, "sha256": sha256_hex(&b)}));
-    }
-    let vt = vocab.join("\n") + "\n";
-    let vp = tmp.join("vocab.txt");
-    io(&vp, fs::write(&vp, vt.as_bytes()))?;
-    let mut body = Map::new();
-    body.insert("format".into(), FORMAT.into());
-    body.insert("format_version".into(), version.into());
-    body.insert("config".into(), config);
-    body.insert("data".into(), data);
-    body.insert("provenance".into(), provenance);
-    body.insert("vocab".into(), serde_json::json!({"file": "vocab.txt", "size": vocab.len(), "sha256": sha256_hex(vt.as_bytes())}));
-    body.insert("arrays".into(), Value::Object(meta));
-    let id = sha256_hex(canonical(&Value::Object(body.clone()))?.as_bytes());
-    let mut man = body;
-    man.insert("checkpoint_id".into(), id.clone().into());
-    man.insert("created".into(), created.into());
+    let (id, man) = assemble(
+        arrays,
+        ints,
+        vocab,
+        config,
+        data,
+        provenance,
+        created,
+        version,
+        &mut |path, bytes| {
+            let fp = tmp.join(path);
+            io(&fp, fs::write(&fp, bytes))
+        },
+    )?;
     let mp = tmp.join("manifest.json");
-    let text = serde_json::to_string_pretty(&Value::Object(man)).unwrap();
+    let text = serde_json::to_string_pretty(&man).unwrap();
     io(
         &mp,
         fs::File::create(&mp).and_then(|mut f| f.write_all(text.as_bytes())),
     )?;
+    let vp = tmp.join("vocab.txt");
     for e in io(tmp, fs::read_dir(tmp.join("arrays")))?.flatten() {
         let mut p = io(&e.path(), fs::metadata(e.path()))?.permissions();
         p.set_readonly(true);

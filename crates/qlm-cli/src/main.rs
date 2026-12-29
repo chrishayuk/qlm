@@ -263,14 +263,6 @@ fn main() {
     }
 }
 
-/// The digest that names this program in the checkpoints it writes.
-fn engine_digest() -> Result<String, String> {
-    let program = std::env::current_exe().and_then(std::fs::read);
-    program
-        .map(|bytes| qlm_format::sha256_hex(&bytes))
-        .map_err(|e| e.to_string())
-}
-
 fn fail(msg: &str) -> ! {
     eprintln!("qlm: {msg}");
     exit(2)

@@ -1,12 +1,14 @@
 //! The one evaluator of declared features: the document's occurrences as the named relations give them, read once
 //! for a position, and every feature evaluated against that reading.
 use super::{
-    EngineInput, Feature, Keep, Measure, Origin, Outcome, Path, Pick, Quantity, Reach, Step, When,
+    EngineInput, Feature, Keep, Measure, Origin, Outcome, Path, Pick, Quantity, Reach, Shape, Step,
+    When,
 };
 use crate::occurrence::ReadError;
 use qlm_wgraph::occurrence::Runs;
 use qlm_wgraph::{basics::NodeId, path, Graph};
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The occurrences one relation links to one node, in document order.
@@ -63,6 +65,73 @@ pub struct Frame<'g> {
     /// The nodes each test passes that is the same for every subject, walked once.
     passing: Vec<(Keep, BTreeSet<NodeId>)>,
     runs: Option<Runs<'g>>,
+    /// How many edges its walks have followed: a measurement, not a charge.
+    followed: Cell<usize>,
+}
+
+/// Declarations evaluated together for each subject, and what they share (rule 4): each distinct quantity is
+/// evaluated once for a subject, and a count only as far as the declarations that read it tell counts apart
+/// ([`Shape::enough`]). Nothing is kept between subjects or positions: [`Frame::values`] evaluates every
+/// quantity afresh, so there is nothing to invalidate. Two declarations share a quantity when they spell it
+/// alike; equal values of different quantities are never shared (rule 4: computational, not referential).
+pub struct Shared<'f> {
+    /// Each distinct quantity, in the order the declarations first read it, and the count from which none of
+    /// them tells a larger count apart (none: every count matters).
+    quantities: Vec<(&'f Quantity, Option<u64>)>,
+    reads: Vec<Read>,
+}
+
+/// How one declaration is read from the shared quantities: its own, shaped; or a product of two factors' own,
+/// each shaped, then the product's shape.
+enum Read {
+    One((usize, Shape)),
+    Product([(usize, Shape); 2], Shape),
+}
+
+impl<'f> Shared<'f> {
+    pub fn of(features: impl IntoIterator<Item = &'f Feature>) -> Self {
+        let mut shared = Shared {
+            quantities: vec![],
+            reads: vec![],
+        };
+        for feature in features {
+            let read = match &feature.of {
+                Quantity::Product(a, b) => {
+                    Read::Product([shared.slot(a), shared.slot(b)], feature.shape)
+                }
+                _ => Read::One(shared.slot(feature)),
+            };
+            shared.reads.push(read);
+        }
+        shared
+    }
+
+    /// How many declarations it reads.
+    pub fn len(&self) -> usize {
+        self.reads.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.reads.is_empty()
+    }
+
+    fn slot(&mut self, feature: &'f Feature) -> (usize, Shape) {
+        let enough = feature.shape.enough();
+        let known = self.quantities.iter().position(|(q, _)| **q == feature.of);
+        let i = match known {
+            Some(i) => {
+                let most = &mut self.quantities[i].1;
+                // a count every reader tells apart only so far is counted as far as the furthest of them
+                *most = most.zip(enough).map(|(a, b)| a.max(b));
+                i
+            }
+            None => {
+                self.quantities.push((&feature.of, enough));
+                self.quantities.len() - 1
+            }
+        };
+        (i, feature.shape)
+    }
 }
 
 const UNREAD: &str = "a feature reads a relation its read did not declare";
@@ -74,6 +143,7 @@ const NO_PICK: &str = "a path from a picked occurrence has none";
 const NO_OPEN: &str = "a path from the open sentence on a graph that has no sentence";
 const OUTSIDE: &str = "an occurrence is picked among nodes that are not Tokens of the document";
 
+#[derive(Clone, Copy)]
 enum Raw {
     Count(u64),
     Real(f64),
@@ -160,6 +230,7 @@ impl<'g> Frame<'g> {
             fixed: vec![],
             passing: vec![],
             runs,
+            followed: Cell::new(0),
         };
         for keep in paths.iter().flat_map(|p| p.keep.iter()) {
             let other = keep.of.as_deref().filter(|_| keep.fixed());
@@ -170,7 +241,7 @@ impl<'g> Frame<'g> {
             }
         }
         for path in paths.iter().filter(|p| p.fixed()) {
-            let reached = frame.walk(path, &Subject::default(), None, &mut Bound::Each)?;
+            let reached = frame.walk(path, &Subject::default(), None, &mut Bound::Each, None)?;
             frame.fixed.push(((*path).clone(), reached));
         }
         Ok(frame)
@@ -178,6 +249,11 @@ impl<'g> Frame<'g> {
 
     pub fn length(&self) -> usize {
         self.length
+    }
+
+    /// How many edges the walks of this frame have followed so far, at its reading and in every evaluation since.
+    pub fn followed(&self) -> usize {
+        self.followed.get()
     }
 
     /// The Tokens the first relation links to nothing, in document order.
@@ -195,17 +271,21 @@ impl<'g> Frame<'g> {
         found.map(|(_, g)| g).ok_or(UNREAD.into())
     }
 
-    /// The nodes a path reaches for this subject and, inside a measure, from this picked occurrence.
+    /// The nodes a path reaches for this subject and, inside a measure, from this picked occurrence. With
+    /// `enough`, the walk may stop once that many are reached (fewer is all of them).
     fn reached(
         &self,
         path: &Path,
         subject: &Subject,
         picked: Option<NodeId>,
         bound: &mut Bound,
+        enough: Option<usize>,
     ) -> Result<Cow<'_, BTreeSet<NodeId>>, ReadError> {
         match self.fixed.iter().find(|(known, _)| known == path) {
             Some((_, reached)) => Ok(Cow::Borrowed(reached)),
-            None => self.walk(path, subject, picked, bound).map(Cow::Owned),
+            None => self
+                .walk(path, subject, picked, bound, enough)
+                .map(Cow::Owned),
         }
     }
 
@@ -214,15 +294,23 @@ impl<'g> Frame<'g> {
         self.limit.saturating_mul(steps)
     }
 
-    /// The nodes the steps reach from `from`, by the graph's one walk.
+    /// The nodes the steps reach from `from`, by the graph's one walk; with `enough`, its last step stops once
+    /// that many are reached.
     fn reach(
         &self,
         from: BTreeSet<NodeId>,
         steps: &[Step],
         budget: &mut usize,
+        enough: Option<usize>,
     ) -> Result<BTreeSet<NodeId>, ReadError> {
         let steps = steps.iter().map(Step::walked);
-        path::reached(self.graph, from, steps, budget).map_err(ReadError::Graph)
+        let before = *budget;
+        let found = match enough {
+            Some(enough) => path::reached_enough(self.graph, from, steps, budget, enough),
+            None => path::reached(self.graph, from, steps, budget),
+        };
+        self.followed.set(self.followed.get() + (before - *budget));
+        found.map_err(ReadError::Graph)
     }
 
     fn start(
@@ -255,9 +343,9 @@ impl<'g> Frame<'g> {
         budget: &mut usize,
     ) -> Result<BTreeSet<NodeId>, ReadError> {
         let from = self.start(of.from, subject, picked)?;
-        let other = self.reach(from, &of.steps, budget)?;
+        let other = self.reach(from, &of.steps, budget, None)?;
         let back: Vec<Step> = keep.steps.iter().rev().map(Step::reversed).collect();
-        self.reach(other, &back, budget)
+        self.reach(other, &back, budget, None)
     }
 
     /// The nodes of `reached` that pass one test. A test with no other path walks its steps from each node in
@@ -274,7 +362,7 @@ impl<'g> Frame<'g> {
         let Some(of) = keep.of.as_deref() else {
             let mut kept = BTreeSet::new();
             for node in reached {
-                let found = self.reach(BTreeSet::from([node]), &keep.steps, budget)?;
+                let found = self.reach(BTreeSet::from([node]), &keep.steps, budget, None)?;
                 if found.is_empty() != meets {
                     kept.insert(node);
                 }
@@ -290,12 +378,15 @@ impl<'g> Frame<'g> {
         Ok(reached.into_iter().filter(pass).collect())
     }
 
+    /// `enough` stops the walk early only where what it reaches is what is counted: a path with tests keeps a
+    /// part of it, and which part is not known until every node is tested.
     fn walk(
         &self,
         path: &Path,
         subject: &Subject,
         picked: Option<NodeId>,
         bound: &mut Bound,
+        enough: Option<usize>,
     ) -> Result<BTreeSet<NodeId>, ReadError> {
         let mut own = self.budget(path.size());
         let budget = match bound {
@@ -303,7 +394,8 @@ impl<'g> Frame<'g> {
             Bound::Shared(left) => left,
         };
         let from = self.start(path.from, subject, picked)?;
-        let mut reached = self.reach(from, &path.steps, budget)?;
+        let enough = enough.filter(|_| path.keep.is_empty());
+        let mut reached = self.reach(from, &path.steps, budget, enough)?;
         for keep in &path.keep {
             reached = self.kept(reached, keep, subject, picked, budget)?;
         }
@@ -329,11 +421,34 @@ impl<'g> Frame<'g> {
         self.value_within(feature, subject, &mut Bound::Each)
     }
 
+    /// The value of each declaration of `shared` for one subject, in their order: each as [`Frame::value`]
+    /// gives it, with each distinct quantity evaluated once. A quantity has the bound it would have alone and is
+    /// walked as far as the furthest of its readers needs, so every value is the one it has alone, and the set is
+    /// refused exactly when one of its declarations alone would be.
+    pub fn values(
+        &self,
+        shared: &Shared<'_>,
+        subject: &Subject,
+    ) -> Result<Vec<Outcome>, ReadError> {
+        let raws = (shared.quantities.iter())
+            .map(|&(of, enough)| self.raw(of, subject, &mut Bound::Each, enough))
+            .collect::<Result<Vec<_>, _>>()?;
+        let own = |(i, shape): (usize, Shape)| shaped(shape, raws[i]);
+        let read = |read: &Read| match *read {
+            Read::One(slot) => own(slot),
+            Read::Product([a, b], shape) => match (own(a), own(b)) {
+                (Outcome::Value(x), Outcome::Value(y)) => shaped(shape, Raw::Real(x * y)),
+                _ => Outcome::Absent,
+            },
+        };
+        Ok(shared.reads.iter().map(read).collect())
+    }
+
     /// The sum of `of` over the nodes `over` reaches. Every walk of it spends one bound: the edges its paths'
     /// steps may follow, the path's and the summed feature's together.
     fn sum(&self, over: &Path, of: &Feature, subject: &Subject) -> Result<Raw, ReadError> {
         let mut bound = Bound::Shared(self.budget(over.size() + of.steps()));
-        let reached = self.reached(over, subject, None, &mut bound)?;
+        let reached = self.reached(over, subject, None, &mut bound, None)?;
         let mut total = 0.0;
         for &node in reached.iter() {
             let at = Subject {
@@ -354,7 +469,21 @@ impl<'g> Frame<'g> {
         subject: &Subject,
         bound: &mut Bound,
     ) -> Result<Outcome, ReadError> {
-        let raw = match &feature.of {
+        let raw = self.raw(&feature.of, subject, bound, feature.shape.enough())?;
+        Ok(shaped(feature.shape, raw))
+    }
+
+    /// A quantity before its shape. `enough`: the count from which the reader tells no larger count apart, so a
+    /// walk counted by it may stop there (none: count everything).
+    fn raw(
+        &self,
+        of: &Quantity,
+        subject: &Subject,
+        bound: &mut Bound,
+        enough: Option<u64>,
+    ) -> Result<Raw, ReadError> {
+        let enough = enough.and_then(|n| usize::try_from(n).ok());
+        Ok(match of {
             Quantity::Product(a, b) => match (self.value(a, subject)?, self.value(b, subject)?) {
                 (Outcome::Value(x), Outcome::Value(y)) => Raw::Real(x * y),
                 _ => Raw::Absent,
@@ -369,7 +498,7 @@ impl<'g> Frame<'g> {
                 }
                 .ok_or(NO_INPUT)?,
             ),
-            Quantity::Count(reach) => Raw::Count(self.count(reach, subject, bound)? as u64),
+            Quantity::Count(reach) => Raw::Count(self.count(reach, subject, bound, enough)? as u64),
             Quantity::Distinct { relation } => {
                 Raw::Count(self.grouping(relation)?.groups.len() as u64)
             }
@@ -378,14 +507,11 @@ impl<'g> Frame<'g> {
                 pick,
                 measure,
             } => match self.pick(reach, pick, subject, bound)? {
-                Some(chosen) => Raw::Count(self.measure(measure, chosen, subject, bound)? as u64),
+                Some(chosen) => {
+                    Raw::Count(self.measure(measure, chosen, subject, bound, enough)? as u64)
+                }
                 None => Raw::Absent,
             },
-        };
-        Ok(match raw {
-            Raw::Count(n) => feature.shape.of_count(n),
-            Raw::Real(x) => feature.shape.of_real(x),
-            Raw::Absent => Outcome::Absent,
         })
     }
 
@@ -401,11 +527,12 @@ impl<'g> Frame<'g> {
         reach: &Reach,
         subject: &Subject,
         bound: &mut Bound,
+        enough: Option<usize>,
     ) -> Result<usize, ReadError> {
         Ok(match reach {
             Reach::Uses { relation } => self.uses(relation, subject)?.map_or(0, |g| g.at.len()),
             Reach::Linked { relation } => self.grouping(relation)?.linked,
-            Reach::Path(path) => self.reached(path, subject, None, bound)?.len(),
+            Reach::Path(path) => self.reached(path, subject, None, bound, enough)?.len(),
         })
     }
 
@@ -439,7 +566,7 @@ impl<'g> Frame<'g> {
                 matched(crate::cycle::Selection::ranked(all, 1, |l| (l.length, l.at)).pop())
             }
             (Reach::Path(path), pick) => {
-                let reached = self.reached(path, subject, None, bound)?;
+                let reached = self.reached(path, subject, None, bound, None)?;
                 let places = self.places_of(&reached)?;
                 match pick {
                     Pick::Latest => latest(places.last().copied()),
@@ -455,6 +582,7 @@ impl<'g> Frame<'g> {
         (at, chosen): (usize, Option<Longest>),
         subject: &Subject,
         bound: &mut Bound,
+        enough: Option<usize>,
     ) -> Result<usize, ReadError> {
         // the match that chose the occurrence is the one measured; a latest pick reads its own match
         let matched = || match chosen {
@@ -470,9 +598,17 @@ impl<'g> Frame<'g> {
             Measure::MatchCrossesBoundary { .. } => usize::from(matched()?.1),
             Measure::Reached { path } => {
                 let picked = Some(self.tokens[at]);
-                self.reached(path, subject, picked, bound)?.len()
+                self.reached(path, subject, picked, bound, enough)?.len()
             }
         })
+    }
+}
+
+fn shaped(shape: Shape, raw: Raw) -> Outcome {
+    match raw {
+        Raw::Count(n) => shape.of_count(n),
+        Raw::Real(x) => shape.of_real(x),
+        Raw::Absent => Outcome::Absent,
     }
 }
 

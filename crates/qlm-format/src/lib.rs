@@ -33,6 +33,7 @@ use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+mod assemble;
 pub mod canonical;
 pub mod checkpoint;
 pub mod native;
@@ -42,7 +43,7 @@ pub mod text;
 
 pub use canonical::canonical;
 pub use checkpoint::{write, write_typed, Checkpoint};
-pub use native::{write_native, NativeHashes, NativeRefusal, VERSION_NATIVE};
+pub use native::{unwritten_native, write_native, NativeHashes, NativeRefusal, VERSION_NATIVE};
 pub use npy::{npy_bytes, npy_bytes_int, npy_parse, npy_parse_any, IntArray, IntData, NpyArray};
 
 pub const FORMAT: &str = "qlm-fblock-checkpoint";

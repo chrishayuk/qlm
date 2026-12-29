@@ -20,7 +20,13 @@ echo '{"prompt":"A x B y A","max_tokens":0,"distribution":true}' | target/releas
 
 The eight limits bound documents, tokens per document, paths per observed prefix,
 trials, rules, target positions including END, distinct observed symbols and input bytes.
-All are required. A trial or rule limit reached before local exhaustion invalidates
+All are required.
+
+The library route is `qlm_api::acquisition` (example: `crates/qlm-api/examples/acquire_save.rs`).
+`save` records its own entry point, `qlm_api::acquisition::save`, and the running program's sha256.
+`before_save` loads the checkpoint that `save` would write: the same manifest and id, assembled by the
+writer's own code and left unwritten. `Loaded::answer` then answers it as it answers the saved model after a
+cold open. `crates/qlm-api/tests/acquire_save.rs` requires byte-identical answers and headers. A trial or rule limit reached before local exhaustion invalidates
 the search. Keep the ledger even when incomplete. A successful fit records the
 winner and stop separately. Protect the binary, corpus and checkpoint hashes.
 
