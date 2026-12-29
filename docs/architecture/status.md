@@ -447,7 +447,7 @@ happens downstream and leaves this question open.
 | LH-7 | numeric explanations survive observation, while a resolved Result can lose its selecting mention before reuse | [test observation, reuse and learned reversal separately](guardian.md#deferred-commitment-across-steps) | partly / partly / open |
 | LH-8 | the cycle keeps only the first template's alternative parents | keep independent parent assignments | no / no / no |
 | LH-9 | distribution scheduling: settlement receives no action ids | one eligible action set and a distinct observation step | no / no / no |
-| LH-10 | `run_cycle_scoped` releases non-kept chains, including rejected evidence. No production caller since the Python cycle was removed (2026-12-29); composed sessions use `run_cycle` | retention with recorded retirement reasons (§2.8) | no / no / no |
+| LH-10 | Closed 2026-12-29: the scoped cycle route, which released non-kept chains with their rejected evidence, is deleted. `run_cycle` keeps rejected evidence within `max_rejected_nodes` | none: the mechanism is gone, not repaired | not applicable |
 | LH-11 | edits and reconstruction: an alternative becomes available again only through replay | reweight live state without replay | no / no / no |
 
 **Newly discovered losses.** Record each one here with its date, its finder and the code reference, and count it
@@ -652,7 +652,7 @@ The convergence tree is merged: #93, then main 28bb9ed. Two independent reviewer
 - **Composed stages on the cycle.** Exact memory, mask evidence, the slot read, the open vocabulary (spelling) and the computation reads (numeric and Boolean) are steps of the cycle that read the working graph; `ComposeStage`, `TopStage` and `TopContext` are gone. A composition's order is one list (`compose::Entry`): its stages, the distribution steps among them, and the place of the open vocabulary; a session applies it as one list of steps (`PlacedStep`), and the placement count (`PlacedStep::after`) is gone. A checkpoint's steps section still names places (`base`, a stage, `end`): it is translated into the order, both ways. Remaining: the session cuts the order at the open vocabulary and caches the distribution below it; the numeric settlement writes through the shared graph-write list since S2.1 (17 Dec 2026), but some writes of a push still do not (the `prepare` rows and the read phase's rows, mentions and candidate edges; listed at `ComposedSession::last_writes`, a dated follow-up); the read's raw policy scores and ALU-refusal count are not on the graph (contract `NUMERIC-READ-CONTRACT-2026-12-13`, section F).
 - **Cycle.**
   - With counted binding, an applied candidate runs twice, once when proposed and once when applied, and both runs are charged; effects also evaluate at proposal. Exhaustive binding (the numeric read) proposes without executing.
-  - Unscoped `run_cycle` still lets sibling derivations commit versions of the same entity; this is documented, and `run_cycle_scoped` is the route that avoids it.
+  - Unscoped `run_cycle` still lets sibling derivations commit versions of the same entity; this is documented, and the entity's current state is then refused as branched.
   - `cycle/driver.rs` and `cycle/types.rs` are close to 500 lines.
 - **Capability address.**
   - Naive Bayes double counts correlated feature families, so partial features improve top-3 but not mean rank.

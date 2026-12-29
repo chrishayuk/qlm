@@ -92,8 +92,6 @@ pub enum CutBy {
     Cancelled,
     /// The graph's budget refused a step, or the enclosing scope refused the commit ([`Status::Full`]).
     Full,
-    /// The scoped route ([`crate::cycle::run_cycle_scoped`]) kept the best `keep` accepted chains and released the rest.
-    Keep { released: usize },
     /// Applications the graph's state left undecided ([`RefusalReason::Undecided`]).
     Undecided { refused: usize },
 }
@@ -143,8 +141,7 @@ impl CutBy {
             CutBy::Spent => 11,
             CutBy::Cancelled => 12,
             CutBy::Full => 13,
-            CutBy::Keep { .. } => 14,
-            CutBy::Undecided { .. } => 15,
+            CutBy::Undecided { .. } => 14,
         }
     }
 
@@ -165,7 +162,6 @@ impl CutBy {
             CutBy::Spent => "spent",
             CutBy::Cancelled => "cancelled",
             CutBy::Full => "full",
-            CutBy::Keep { .. } => "keep",
             CutBy::Undecided { .. } => "undecided",
         }
     }
@@ -184,7 +180,6 @@ impl CutBy {
             | CutBy::TopK { unexamined: n }
             | CutBy::MaxSteps { unextended: n }
             | CutBy::Stopped { depth: n }
-            | CutBy::Keep { released: n }
             | CutBy::Undecided { refused: n } => n,
             CutBy::Spent | CutBy::Cancelled | CutBy::Full => 0,
         }

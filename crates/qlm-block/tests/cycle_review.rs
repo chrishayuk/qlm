@@ -225,10 +225,10 @@ fn a_rejected_effect_step_is_not_current_state() {
     }
 }
 
-// 3. The scoped route keeps one derivation.
+// 3. Sibling derivations over one entity.
 
 #[test]
-fn the_scoped_route_keeps_only_the_chosen_derivation() {
+fn sibling_versions_of_one_entity_are_refused_as_branched() {
     let alu = alu();
     let (mut g, t) = graph();
     let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 20));
@@ -242,10 +242,9 @@ fn the_scoped_route_keeps_only_the_chosen_derivation() {
     };
     let accept = always(Verdict::Accept);
     let cfg = config(1, 2, Bindings::Distinct);
-    // unscoped: two sibling versions, the entity's current state refused as branched (unchanged behaviour)
-    let mut un = g.clone();
+    // two sibling versions: the entity's current state is refused as branched, never guessed
     let out = run_cycle(
-        &mut un,
+        &mut g,
         &t,
         None,
         &[a, b, n1, n2],
@@ -257,108 +256,7 @@ fn the_scoped_route_keeps_only_the_chosen_derivation() {
     )
     .unwrap();
     assert_eq!(out.chains.len(), 2);
-    assert!(current_state(&un, &t.effect, a).is_err());
-    // scoped: only the best accepted chain is committed, Event included
-    let scope = Scope {
-        region: StateBudgets {
-            max_nodes: 1000,
-            max_edges: 64,
-            max_dense_values: 0,
-        },
-        keep: 1,
-    };
-    let before = g.len();
-    let out = run_cycle_scoped(
-        &mut g,
-        &t,
-        None,
-        &[a, b, n1, n2],
-        &[],
-        &[&tr],
-        &accept,
-        &cfg,
-        None,
-        scope,
-    )
-    .unwrap();
-    assert_eq!(out.status, Status::Reached);
-    assert_eq!(out.chains.len(), 1);
-    // the second accepted chain was released, not refuted: the search is reported cut by the scope's keep
-    let Completeness::Cut(cuts) = &out.completeness else {
-        panic!("a released accepted chain is a cut: {:?}", out.completeness)
-    };
-    assert!(cuts.contains(&CutBy::Keep { released: 1 }), "{cuts:?}");
-    let ch = &out.chains[0];
-    let event = ch.events[0].expect("an effect update reports its Event");
-    assert_eq!(g.kind(event), Some(NodeKind::Event));
-    // the Event and its two state versions, nothing else
-    assert_eq!(g.len() - before, 3);
-    let state = current_state(&g, &t.effect, a).unwrap();
-    assert!(
-        matches!(state, State::Value(7) | State::Value(6)),
-        "{state:?}"
-    );
-    assert_eq!(
-        qlm_block::effects::current_node(&g, &t.effect, a).unwrap(),
-        Some(ch.results[0][0])
-    );
-    // the entity stays usable: a later cycle over it runs
-    let again = run_cycle(
-        &mut g,
-        &t,
-        None,
-        &[a, b, n1],
-        &[],
-        &[&tr],
-        &accept,
-        &cfg,
-        None,
-    );
-    assert!(again.is_ok());
-}
-
-#[test]
-fn a_scoped_cycle_without_an_accept_leaves_the_graph_as_it_was() {
-    let alu = alu();
-    let (mut g, t) = graph();
-    let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 20));
-    let n = quantity(&mut g, &t, 3);
-    let fx = [give()];
-    let score = uniform(1);
-    let tr = EffectTransform {
-        effects: &fx,
-        score: &score,
-        alu: &alu,
-    };
-    let before = fingerprint(&g);
-    let cfg = config(2, 1, Bindings::Distinct);
-    let scope = Scope {
-        region: StateBudgets {
-            max_nodes: 1000,
-            max_edges: 64,
-            max_dense_values: 0,
-        },
-        keep: 1,
-    };
-    let out = run_cycle_scoped(
-        &mut g,
-        &t,
-        None,
-        &[a, b, n],
-        &[],
-        &[&tr],
-        &always(Verdict::Continue),
-        &cfg,
-        None,
-        scope,
-    )
-    .unwrap();
-    assert_eq!(out.status, Status::Exhausted);
-    assert!(out.chains.is_empty());
-    assert!(out.rejected.iter().all(|r| r.results.is_none()));
-    // the continued derivation's versions are not global current state
-    assert_eq!(current_state(&g, &t.effect, a).unwrap(), State::Value(10));
-    assert_eq!(fingerprint(&g), before);
+    assert!(current_state(&g, &t.effect, a).is_err());
 }
 
 // 4. Entity state versions are not problem operands.
@@ -498,7 +396,7 @@ fn changing_only_the_source_moves_the_debit_and_restores_exactly() {
     let execute = |base: &Graph, source: usize| {
         let mut graph = base.clone();
         let roles = [from, to].map(|rel| graph.edges(request, rel)[0].dst);
-        let out = run_cycle_scoped(
+        let out = run_cycle(
             &mut graph,
             &t,
             None,
@@ -508,14 +406,6 @@ fn changing_only_the_source_moves_the_debit_and_restores_exactly() {
             &always(Verdict::Accept),
             &config(1, 2, Bindings::Distinct),
             None,
-            Scope {
-                region: StateBudgets {
-                    max_nodes: 16,
-                    max_edges: 64,
-                    max_dense_values: 0,
-                },
-                keep: 1,
-            },
         )
         .unwrap();
         let event = out.chains[0].events[0].unwrap();

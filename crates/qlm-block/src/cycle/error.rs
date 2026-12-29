@@ -1,5 +1,5 @@
-//! Why a cycle failed (E2, typed errors to the boundary). One type for every failure of [`super::run_cycle`] and
-//! [`super::run_cycle_scoped`]; its `Display` is the message the cycle has always reported, so callers that print
+//! Why a cycle failed (E2, typed errors to the boundary). One type for every failure of [`super::run_cycle`];
+//! its `Display` is the message the cycle has always reported, so callers that print
 //! it see no change, and callers that decide on it match a variant instead of a string.
 //!
 //! The [`super::Transform`] and [`super::GoalTest`] contracts' own errors are [`TransformError`] and
