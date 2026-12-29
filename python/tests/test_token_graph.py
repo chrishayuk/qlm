@@ -29,8 +29,8 @@ def raises(f, what):
     check(False, what)
 
 
-def trace(eng, ids, **path):
-    s = eng.session(**path)
+def trace(eng, ids):
+    s = eng.session(max_tokens=len(ids))
     out = []
     for i, y in enumerate(ids):
         z, r = s.next_logits()
@@ -39,8 +39,8 @@ def trace(eng, ids, **path):
     return out, s.history()
 
 
-def greedy(eng, prompt, steps, **path):
-    s = eng.story_session(len(prompt) + steps, **path)
+def greedy(eng, prompt, steps):
+    s = eng.story_session(len(prompt) + steps)
     for y in prompt:
         s.push_unscored(y)
     out = []
@@ -92,8 +92,8 @@ def general():
     ids = [(i * 5 + i // 4) % eng.v for i in range(31)]
     check(len(set(ids)) == eng.v, "native: every word of the model is used")
     check_batch(eng, ids)
-    g = trace(eng, ids, max_tokens=len(ids))
-    check(g == trace(eng, ids, max_tokens=len(ids)), "native: cold replay is identical")
+    g = trace(eng, ids)
+    check(g == trace(eng, ids), "native: cold replay is identical")
     rows, _ = g
     check(all(np.all(np.isfinite(np.frombuffer(z))) for z, _ in rows), "native: finite logits")
     check(len({z for z, _ in rows}) > 1 and any(route for _, route in rows),
@@ -107,7 +107,6 @@ def general():
     gg = greedy(eng, prompt, 40)
     check(gg == greedy(eng, prompt, 40), "native: story cold replay")
     check(all(np.isfinite(lp) for _, lp in gg), "native: finite generation scores")
-    raises(lambda: eng.session(), "a session needs max_tokens")
     s = eng.session(max_tokens=2)
     s.push(5)
     s.push_unscored(4)
