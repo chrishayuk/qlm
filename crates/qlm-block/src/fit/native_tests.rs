@@ -71,7 +71,8 @@ fn every_observation_matches_execution_including_end_reset_edit_and_replay() {
                 crate::mix::log_linear(&r.base, &r.memory, p.k_base, p.w, p.floor).unwrap(),
                 s.next_log_probs().unwrap()
             );
-            s.push_unscored_from(t, qlm_wgraph::Mode::Observed).unwrap();
+            s.push_unscored_from(t, crate::state::Mode::Observed)
+                .unwrap();
             i += 1;
         }
         assert_eq!(s.replay_difference().unwrap(), None);
@@ -80,7 +81,8 @@ fn every_observation_matches_execution_including_end_reset_edit_and_replay() {
     assert_eq!(acquired[0].memory, acquired[5].memory);
     let mut s = c.session(&m, Policy::Threshold, 8).unwrap();
     for t in [1, end] {
-        s.push_unscored_from(t, qlm_wgraph::Mode::Observed).unwrap();
+        s.push_unscored_from(t, crate::state::Mode::Observed)
+            .unwrap();
     }
     let node = s.document().graph().token_nodes()[0];
     s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 2 })

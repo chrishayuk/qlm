@@ -1,9 +1,10 @@
 //! The weighted read against an independent reference, and what it refuses.
 
 use super::weighted_rows;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::linalg::{softmax, Total};
-use qlm_wgraph::{Graph, Matrix, Mode, NodeKind, Provenance, StateBudgets, StateError};
+use crate::maths::Matrix;
+use crate::maths::{softmax, Total};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateBudgets, StateError};
 use serde_json::Value;
 
 const REFERENCE: &str = include_str!("../../../tests/fixtures/dense_read_synth.json");

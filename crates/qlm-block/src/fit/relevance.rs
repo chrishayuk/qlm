@@ -25,7 +25,7 @@
 //! `soft`) are not fitted.
 
 use crate::fit::factorise::{Cholesky, FactoriseError};
-use qlm_wgraph::linalg::Matrix;
+use crate::maths::Matrix;
 use std::fmt;
 
 /// The number of distance bands (three thresholds and beyond).

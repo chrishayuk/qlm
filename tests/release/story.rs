@@ -1,7 +1,7 @@
 //! Evaluation only. Score every observed token including sentence boundaries on the spent public panel.
 use qlm_block::{compose::Composition, Model, Policy, Sections, TextLayer};
 use qlm_format::Checkpoint;
-use qlm_wgraph::Mode;
+use qlm_block::state::Mode;
 use rayon::prelude::*;
 fn main() {
     let a: Vec<_> = std::env::args().collect();

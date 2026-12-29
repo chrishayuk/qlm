@@ -18,13 +18,13 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use qlm_alu::{Alu, BigInt, Limits};
 use qlm_block::effects::{self as fx, EffectCapability, EffectTypes};
+use qlm_block::state::NodeId;
+use qlm_block::state::StateBudgets;
 use qlm_program::capability::Library;
 use qlm_program::effect::{self as pe, json as ej, Effect, Update, MAX_ROLES};
 use qlm_program::exec::Work;
 use qlm_program::graph::StepBound;
 use qlm_synth::effect::json::term_from_json;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::StateBudgets;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 

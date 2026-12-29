@@ -9,8 +9,8 @@ use crate::graph_state::state_err;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use qlm_wgraph as g;
-use qlm_wgraph::basics::{NodeId, TypeId};
+use qlm_block::state as g;
+use qlm_block::state::{NodeId, TypeId};
 
 /// A vector: a 1-D float64 array or a sequence of floats.
 pub(crate) fn vector(v: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
@@ -23,16 +23,16 @@ pub(crate) fn vector(v: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
 }
 
 /// A matrix: a 2-D float64 array or a list of equal-length rows.
-pub(crate) fn matrix(m: &Bound<'_, PyAny>) -> PyResult<g::Matrix> {
+pub(crate) fn matrix(m: &Bound<'_, PyAny>) -> PyResult<qlm_block::maths::Matrix> {
     if let Ok(a) = m.extract::<PyReadonlyArray2<'_, f64>>() {
         let (r, c) = a.as_array().dim();
         let data = a.as_array().iter().copied().collect();
-        return g::Matrix::new(r, c, data).map_err(state_err);
+        return qlm_block::maths::Matrix::new(r, c, data).map_err(state_err);
     }
     let rows: Vec<Vec<f64>> = m.extract().map_err(|_| {
         PyValueError::new_err("a matrix must be a 2-D float array or a list of rows of floats")
     })?;
-    g::Matrix::from_rows(&rows).map_err(state_err)
+    qlm_block::maths::Matrix::from_rows(&rows).map_err(state_err)
 }
 
 const UNDECLARED: g::StateError = g::StateError::Malformed("an undeclared dense type");

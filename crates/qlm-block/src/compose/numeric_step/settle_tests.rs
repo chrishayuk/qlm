@@ -3,8 +3,8 @@
 use super::settle::{check_record, derivations_of};
 use crate::quantity::graph::{write_records_bound, write_result, QuantityTypes};
 use crate::quantity::QuantityLexicon;
+use crate::state::{Graph, Mode, Provenance, StateBudgets};
 use qlm_alu::{Alu, Limits, Value};
-use qlm_wgraph::{Graph, Mode, Provenance, StateBudgets};
 
 #[test]
 fn a_candidate_that_is_not_its_record_is_refused() {
@@ -64,8 +64,8 @@ fn a_candidate_that_is_not_its_record_is_refused() {
 fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
     use crate::quantity::supplied::set;
     use crate::quantity::Transform;
+    use crate::state::{ModelRef, NodeKind};
     use qlm_alu::AluOp;
-    use qlm_wgraph::{ModelRef, NodeKind};
     let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
@@ -200,9 +200,9 @@ fn repeated_result_occurrences_recover_the_live_policy_parent() {
         graph::{derive_on_graph, uses},
         DeriveConfig, Operand,
     };
+    use crate::state::NodeKind;
     use crate::{Derivation, DerivationPolicy, PolicyError, PolicyIdentity, QuantityState};
     use qlm_alu::AluOp;
-    use qlm_wgraph::NodeKind;
     struct Prefer(usize);
     impl DerivationPolicy for Prefer {
         fn identity(&self) -> PolicyIdentity {

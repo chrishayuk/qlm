@@ -1,8 +1,8 @@
 //! What a fit writes beside its arrays: the config, the policies and what provenance says of each stage.
 use super::super::native::Estimate;
 use super::Request;
+use crate::maths::Matrix;
 use qlm_format::{native::POLICY_KEYS, Array};
-use qlm_wgraph::linalg::Matrix;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 

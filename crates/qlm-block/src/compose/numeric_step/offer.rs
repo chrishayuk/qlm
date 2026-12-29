@@ -25,7 +25,7 @@ impl NumericStep {
         self.target(g, newest)
     }
     fn target(&self, g: &Graph, newest: Option<NodeId>) -> Result<Option<NodeId>, String> {
-        let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
+        let e = |e: crate::state::StateError| format!("the numeric read's state: {e:?}");
         if self.spell.open(g).is_some() {
             return Ok(None);
         }
@@ -67,7 +67,7 @@ impl NumericStep {
         let link = links.next();
         if links.next().is_some()
             || link.is_some_and(|e| {
-                e.qualifier.is_some() || g.kind(e.dst) != Some(qlm_wgraph::NodeKind::Goal)
+                e.qualifier.is_some() || g.kind(e.dst) != Some(crate::state::NodeKind::Goal)
             })
         {
             return Err("numeric offer requires a unique Goal".into());
@@ -198,7 +198,7 @@ impl NumericStep {
         every: bool,
         written: &mut crate::cycle::AppliedWrites,
     ) -> Result<bool, String> {
-        let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
+        let e = |e: crate::state::StateError| format!("the numeric read's state: {e:?}");
         let nodes = sequence(g)?;
         let Some(newest) = self.target(g, nodes.last().copied())? else {
             return Ok(false);

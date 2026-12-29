@@ -8,9 +8,9 @@ use qlm_block::fit::clauses::{estimate, fit, Common, Control, Parent, Refusal, R
 use qlm_block::fit::native::{AtLimit, Limits};
 use qlm_block::fit::reuse::{self, Scaled};
 use qlm_block::occurrence::{gate::Input, reuse::Path as Use};
+use qlm_block::state::Mode;
 use qlm_block::{Model, Policy, Sections};
 use qlm_format::{sha256_hex, Checkpoint};
-use qlm_wgraph::Mode;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 

@@ -1,4 +1,4 @@
-//! Bindings for the working graph (`qlm-wgraph`): `Graph`.
+//! Bindings for the working graph (`qlm_block::state`): `Graph`.
 //! The graph's typed state and the addressing contract are bound in [`crate::graph_state`].
 
 use crate::graph_state::{
@@ -10,8 +10,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use qlm_block::cycle::WriteRefusal;
-use qlm_wgraph as g;
-use qlm_wgraph::basics::NodeId;
+use qlm_block::state as g;
+use qlm_block::state::NodeId;
 
 /// Refused: a relation or attribute only the lexical writer writes ([`qlm_block::lexical`]). A graph copied from a
 /// session keeps the forms the session gave it.
@@ -81,7 +81,7 @@ impl PyGraph {
         Ok(self.inner.token(n))
     }
 
-    // --- typed state (`qlm_wgraph::state`; conversions in `graph_state`). Typed writes need budgets
+    // --- typed state (`qlm_block::state`; conversions in `graph_state`). Typed writes need budgets
     // first (`set_state_budgets`); there are no defaults, except `max_dense_values=0`, which refuses every dense
     // write until a budget is stated.
     /// An empty graph with its budgets set.
@@ -101,7 +101,7 @@ impl PyGraph {
         }
     }
 
-    /// Opens a region (`qlm_wgraph::region`) bounded by its own `max_nodes` (nodes made in it), `max_edges`
+    /// Opens a region (`qlm_block::state::region`) bounded by its own `max_nodes` (nodes made in it), `max_edges`
     /// (edges out of one of its nodes) and `max_dense_values` (dense values on its nodes; 0, the default, refuses
     /// dense writes in it). While it is open only its nodes can be written. Returns its start id.
     #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]
@@ -148,7 +148,7 @@ impl PyGraph {
         self.inner.open_regions()
     }
 
-    // --- dense node features (`qlm_wgraph::dense`; conversions in `graph_dense`).
+    // --- dense node features (`qlm_block::state::dense`; conversions in `graph_dense`).
     /// Declares dense type `name` with `width` values per vector (the same width again is accepted; another is
     /// refused).
     fn declare_dense(&mut self, name: &str, width: usize) -> PyResult<()> {

@@ -104,10 +104,9 @@ impl Comparison {
         let mut rows = emb;
         if normalize {
             for r in rows.chunks_mut(dim) {
-                let n =
-                    qlm_wgraph::linalg::pairwise_sum(&r.iter().map(|x| x * x).collect::<Vec<_>>())
-                        .sqrt()
-                        .max(1e-9);
+                let n = crate::maths::pairwise_sum(&r.iter().map(|x| x * x).collect::<Vec<_>>())
+                    .sqrt()
+                    .max(1e-9);
                 r.iter_mut().for_each(|x| *x /= n);
             }
         }
@@ -257,7 +256,7 @@ impl AnswerTable {
                 answers.len(),
                 smoothing,
                 counts.iter().copied().enumerate(),
-                qlm_wgraph::linalg::Total::Pairwise,
+                crate::maths::Total::Pairwise,
             )
             .map_err(|e| format!("{}: {e}", s.name()))?;
             rows.insert(*s, AnswerRow { counts, weights });

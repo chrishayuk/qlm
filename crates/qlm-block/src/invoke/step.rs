@@ -12,15 +12,15 @@ use crate::effects::is_state_node;
 use crate::quantity::graph::{result_writes, QuantityTypes};
 use crate::quantity::{Domain, Transform};
 use crate::slots::is_current;
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
+#[cfg(test)]
+use crate::state::{Mode, Provenance};
 use qlm_alu::{Alu, Value};
 use qlm_program::capability::Id;
 use qlm_program::contract::{ContractId, Limit, Outcome, Plan};
 use qlm_program::exec::{call_checked_under, call_one, BitLimits, Remembered, Work};
 use qlm_program::graph::Operation;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
-#[cfg(test)]
-use qlm_wgraph::{Mode, Provenance};
 use std::sync::Arc;
 
 /// A capability offered to the cycle (and to the derivation enumeration, `crate::quantity::DeriveConfig`): its
@@ -574,7 +574,7 @@ pub fn invoke_step(
     .map(|(c, _)| c)
     .collect();
     if cfg.write {
-        let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+        let e = |e: crate::state::StateError| format!("{e:?}");
         // Every write is checked before the first, so a refusal leaves the graph unchanged.
         if let Some(c) = out.iter().find(|c| !c.prob.is_finite()) {
             return Err(format!("candidate probability {} is not finite", c.prob));
@@ -630,7 +630,7 @@ pub fn invoke_step(
 #[test]
 fn visible_operands_rank_before_filtering_and_keep_occurrences() {
     let mut g = Graph::new();
-    g.set_state_budgets(qlm_wgraph::StateBudgets {
+    g.set_state_budgets(crate::state::StateBudgets {
         max_nodes: 12,
         max_edges: 8,
         max_dense_values: 0,

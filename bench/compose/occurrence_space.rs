@@ -5,7 +5,7 @@
 //! Compile once against each pinned release rlib. Set --cfg materialise on
 //! the graph-edge build only. Report process peak RSS externally.
 //! The observable checksum includes every occurrence, including zero runs.
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use std::time::{Duration, Instant};
 
 fn main() {
@@ -34,7 +34,7 @@ fn main() {
         )
         .unwrap();
     let link = g.types.id("form");
-    let next = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    let next = g.types.id(qlm_block::state::sequence::PRECEDES);
     let mut start = Instant::now();
     let mut checksum = 0u128;
     let mut verified = 0u128;
@@ -58,7 +58,7 @@ fn main() {
         #[cfg(materialise)]
         g.prepare_runs(
             "form",
-            qlm_wgraph::occurrence::Demand {
+            qlm_block::state::runs::Demand {
                 width,
                 input_width: width,
                 limit: n,

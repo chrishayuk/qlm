@@ -44,7 +44,7 @@ fn compose_005() -> crate::selected_read::Conditions {
 /// The words of each Clause node, by its member edges in order.
 fn clause_words(g: &Graph) -> Vec<Vec<u32>> {
     let member = g.types.get(MEMBER).unwrap();
-    (g.nodes_of(qlm_wgraph::NodeKind::Clause).iter())
+    (g.nodes_of(crate::state::NodeKind::Clause).iter())
         .map(|&c| {
             (g.edges(c, member).iter())
                 .map(|e| g.token(e.dst).unwrap() as u32)
@@ -73,7 +73,7 @@ fn the_read_writes_each_clause_once_and_its_choice_on_the_last_token() {
         clause_words(&g),
         [vec![ANN, HAS, CUP], vec![AND, BEN, HAS, HAT, STOP]]
     );
-    let clauses = g.nodes_of(qlm_wgraph::NodeKind::Clause);
+    let clauses = g.nodes_of(crate::state::NodeKind::Clause);
     for &c in &clauses {
         assert_eq!(
             g.provenance(c).unwrap().op,
@@ -108,7 +108,7 @@ fn a_later_word_start_keeps_the_clauses_and_adds_those_of_the_next_sentence() {
     let mut ids = FACTS.to_vec();
     let d = document(&ids);
     r.write_selection(&mut d.graph_mut()).unwrap();
-    let before = d.graph().nodes_of(qlm_wgraph::NodeKind::Clause);
+    let before = d.graph().nodes_of(crate::state::NodeKind::Clause);
     ids.extend([HAT, END, ANN]);
     let d2 = document(&ids);
     // the same document, read at every word start from the one where the first was read
@@ -135,7 +135,7 @@ fn a_later_word_start_keeps_the_clauses_and_adds_those_of_the_next_sentence() {
     }
     let g = e.graph();
     assert_eq!(
-        g.nodes_of(qlm_wgraph::NodeKind::Clause)[..2],
+        g.nodes_of(crate::state::NodeKind::Clause)[..2],
         before[..],
         "kept, not written again"
     );
@@ -223,7 +223,7 @@ fn the_selected_read_follows_the_edges_it_is_given() {
         let mut g = d.graph_mut();
         let last = *g.token_nodes().last().unwrap();
         let sel = g.types.get(SELECTS).unwrap();
-        let first = g.nodes_of(qlm_wgraph::NodeKind::Clause)[0];
+        let first = g.nodes_of(crate::state::NodeKind::Clause)[0];
         g.remove_edges(last, sel).unwrap();
         g.add_edge(last, sel, first, 1.0).unwrap();
     }
@@ -338,7 +338,7 @@ fn regulatory_veto_and_strength_share_the_frozen_read() {
 #[test]
 fn result_edges_can_supply_the_same_consumer_without_a_clause() {
     use crate::selected_read::{Contribution, SelectedRead};
-    use qlm_wgraph::{Mode, NodeKind, Provenance};
+    use crate::state::{Mode, NodeKind, Provenance};
     let d = document(&[2, 3, 5]);
     let mut read = selected(0.5);
     read.selects = vec!["source".into()];
@@ -481,7 +481,7 @@ fn regulator_recency_uses_directed_order() {
     let c5 = compose_005();
     let recent = |g: &Graph| s.condition(&c5.predicates, g, &base(), &[(2, 1.)]).unwrap() & 64;
     assert_eq!(recent(&g), 0);
-    let rel = g.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
+    let rel = g.types.get(crate::state::sequence::PRECEDES).unwrap();
     let ids = g.token_sequence().unwrap();
     g.remove_edges(ids[0], rel).unwrap();
     assert!(s

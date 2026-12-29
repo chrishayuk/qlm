@@ -17,9 +17,9 @@
 //! read here as a further variant.
 
 use crate::slots::versions;
+use crate::state::{Graph, NodeKind, Provenance, StateError};
+use crate::state::{NodeId, TypeId};
 use qlm_alu::{BigInt, Value};
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Graph, NodeKind, Provenance, StateError};
 
 /// One entity's state as read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -69,15 +69,15 @@ pub mod names {
 impl EffectTypes {
     /// The types, with role relations for effects of up to `max_roles` roles.
     pub fn intern(g: &mut Graph, max_roles: usize) -> EffectTypes {
-        Self::declare_in(&mut qlm_wgraph::TypedWrite::direct(g), max_roles)
+        Self::declare_in(&mut crate::state::TypedWrite::direct(g), max_roles)
             .expect("static type namespace")
     }
 
     /// Declare into the caller's transaction so a late name refusal rolls back earlier names.
     pub fn declare_in(
-        g: &mut qlm_wgraph::TypedWrite<'_>,
+        g: &mut crate::state::TypedWrite<'_>,
         max_roles: usize,
-    ) -> Result<Self, qlm_wgraph::StateError> {
+    ) -> Result<Self, crate::state::StateError> {
         versions::declare_in(g, &[crate::slots::Declared::EntityState])?;
         let relation = versions::entity_state_key(g).expect("declared above");
         Ok(EffectTypes {

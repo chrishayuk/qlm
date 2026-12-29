@@ -6,7 +6,7 @@ use super::Session;
 use crate::model::Model;
 use crate::read_parts::{ReadParts, ReadSource};
 use crate::route::START_NODE;
-use qlm_wgraph::basics::NodeId;
+use crate::state::NodeId;
 use std::ops::Deref;
 
 /// A read candidate.

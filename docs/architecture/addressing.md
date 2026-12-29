@@ -5,7 +5,7 @@ Addressing finds what is relevant to the current state: information (nodes) or c
 for good reasons: exact identity, statistical association, semantic similarity and executable constraints are different
 kinds of evidence.
 
-## The contract (`qlm_wgraph::address`)
+## The contract (`qlm_block::reads`)
 
 ```rust
 pub trait Address<E = StateError> {
@@ -32,7 +32,7 @@ and predictions on graphs containing those nodes. Counts on fully eligible graph
 
 | scorer | evidence | where | status |
 |---|---|---|---|
-| relations, one or two hops | the edges' weights, or the recency of the versions they reach | `qlm_wgraph::policies::Walk` | implemented |
+| relations, one or two hops | the edges' weights, or the recency of the versions they reach | `qlm_block::reads::walk::Walk` | implemented |
 | bilinear attention (`BlockAttention`) | learned bilinear relevance `(q M)·k + bb[band] + q·qb[band]` between the query node's and each candidate's addressing row (dense type `block.address` on Token nodes, START's on the Sentence node); the band is the query-candidate distance in the graph's token index; candidates are the sentence's earlier token nodes (optionally windowed), and optionally the query itself (distance 0) and the Sentence node as START | `qlm_block::token_graph` (an `Address`; `Model::route_on_graph` turns its scores into the route); the arithmetic is `Addressing::{query, key_score, pair_score}`, shared with the array path | implemented for the session's primary route and its further heads' routes (`Model::head_route_on_graph`); the reads through these routes are weighted sums over the routed nodes' value rows (`block.value`, `block.embed`, `block.value.head{i}`). Bit-identical scores, routes, reads, readout inputs and logits to the array path (`Addressing::scores`, `route_at`, `head_route`, `read::read`) on synthetic models and the published bc and fr. |
 | story read by distance | bilinear addressing of earlier sentences | `qlm_block::story` | to be wrapped |
 | counted relevance | a smoothed hit rate | `qlm_block::counted_gate` | to be wrapped |

@@ -4,11 +4,12 @@
 use super::*;
 use qlm_alu::Value;
 use qlm_block::effects::EffectNumber;
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Address, Graph};
+use qlm_block::reads::Address;
+use qlm_block::state::Graph;
+use qlm_block::state::{NodeId, TypeId};
 
 fn one(g: &mut Graph, from: NodeId, rel: TypeId) -> NodeId {
-    use qlm_wgraph::policies::{EdgeScore, Relations, Walk};
+    use qlm_block::reads::walk::{EdgeScore, Relations, Walk};
     let hits = Walk {
         starts: &[from],
         exclude: &[],

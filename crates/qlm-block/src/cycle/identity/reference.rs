@@ -4,7 +4,7 @@
 //! Inspecting a use never materialises a second copy of the payload.
 use super::{IdentityReadError, Resolution};
 use crate::cycle::selection::{self, EligibilityError};
-use qlm_wgraph::{basics::NodeId, Graph};
+use crate::state::{Graph, NodeId};
 
 #[derive(Debug, PartialEq)]
 pub enum Refusal {

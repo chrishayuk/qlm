@@ -12,10 +12,10 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use qlm_block::capability_address as ca;
 use qlm_block::quantity::graph::QuantityTypes;
+use qlm_block::state::NodeId;
 use qlm_block::ModelLibrary;
 use qlm_program::capability::Id;
 use qlm_program::template::Template;
-use qlm_wgraph::basics::NodeId;
 
 fn err(s: impl Into<String>) -> PyErr {
     PyValueError::new_err(s.into())

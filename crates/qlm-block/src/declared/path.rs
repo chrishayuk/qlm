@@ -5,11 +5,11 @@
 //! their order: a new combination of relations is a new declaration, never a new variant here. A path reaches a
 //! set of nodes; a node reached along several routes is reached once (rule 4), and several targets along one
 //! relation are several nodes reached (rule 3), not an error. The walk itself is the graph's
-//! ([`qlm_wgraph::path::reached`]): there is no walker here.
+//! ([`crate::reads::path::reached`]): there is no walker here.
 use super::Undeclarable;
 use serde::{Deserialize, Serialize};
 
-pub use qlm_wgraph::path::{Times, Way};
+pub use crate::reads::path::{Times, Way};
 
 /// How the graph's two words for a step are spelled in a declaration. They are the graph's own types: the walk
 /// that follows them is the graph's.
@@ -49,7 +49,7 @@ pub enum Origin {
     Latest,
     /// The occurrence a measure is read at.
     Picked,
-    /// The open sentence: the Sentence the pending position is in ([`qlm_wgraph::Graph::open_sentence`]).
+    /// The open sentence: the Sentence the pending position is in ([`crate::state::Graph::open_sentence`]).
     Open,
 }
 
@@ -116,8 +116,8 @@ impl Step {
     }
 
     /// The step as the graph's walk takes it.
-    pub(super) fn walked(&self) -> qlm_wgraph::path::Step<'_> {
-        qlm_wgraph::path::Step {
+    pub(super) fn walked(&self) -> crate::reads::path::Step<'_> {
+        crate::reads::path::Step {
             relation: &self.relation,
             way: self.way,
             times: self.times,

@@ -3,7 +3,7 @@
 //! execution still visits every directed occurrence, including repeats.
 use super::{names, EligibilityError, Visit};
 use crate::cycle::identity::IDENTITY_USE;
-use qlm_wgraph::{basics::NodeId, Graph};
+use crate::state::{Graph, NodeId};
 use std::collections::BTreeSet;
 
 #[derive(Default)]

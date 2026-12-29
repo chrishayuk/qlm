@@ -95,7 +95,7 @@ pub(crate) fn role_features<'py>(
 /// Incremental execution of one sentence: a growing prefix whose next position alone is
 /// computed when a token is appended (`qlm_block::Session`), with predictions equal to
 /// full-sentence execution. Created by `BlockModel.session(policy)`.
-fn refused(e: qlm_wgraph::StateError) -> PyErr {
+fn refused(e: qlm_block::state::StateError) -> PyErr {
     PyValueError::new_err(format!("the token graph refused the token: {e:?}"))
 }
 

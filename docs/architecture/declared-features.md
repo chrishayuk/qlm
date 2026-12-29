@@ -24,9 +24,9 @@ back". "Where code goes" puts such knowledge in model data.
 
 ## What already exists
 
-- **A path whose relations are data.** `qlm_wgraph::path::WeightedPath` follows named relations in order, multiplies
+- **A path whose relations are data.** `qlm_block::reads::path::WeightedPath` follows named relations in order, multiplies
   edge weights, and returns its support (`PathTrace`).
-- **Addressing with declared operands.** `qlm_wgraph::policies` scores candidates from a `Query`, `Keys`,
+- **Addressing with declared operands.** `qlm_block::reads::walk` scores candidates from a `Query`, `Keys`,
   `Candidates` and a `Kernel`.
 - **One selection.** `cycle::selection` applies a gated proposal with a declared `Reduction`.
 - **A counted gate.** `CountedGate` maps a key of binned values to a weight with back-off.
@@ -173,7 +173,7 @@ Differences from the proposal above, each a restriction of this step and not a d
   is redeclared as a path with a proof that the values agree and a measurement of the cost, and the variant and
   its table are deleted. **No reach, quantity or measure is added meanwhile**: a need is met by a path (the
   guardian's condition on #419).
-- **One walk with `WeightedPath`.** The walk is the graph's (`qlm_wgraph::path`): one step function serves the
+- **One walk with `WeightedPath`.** The walk is the graph's (`qlm_block::reads::path`): one step function serves the
   weighted path, which multiplies the weights of the edges taken and refuses routes that disagree, and the
   unweighted reading declared paths use (`path::reached`), which counts every edge as 1. A repeated step is
   Knotrail's bounded walk (`knotrail::walk`), not a loop of ours. `WeightedPath` itself still follows edges from
@@ -240,7 +240,7 @@ Differences from the proposal above, each a restriction of this step and not a d
   apart, which the shapes say: a bin `within lo..=hi` tells apart counts up to `hi + 1`, one with no upper end up
   to `lo`, and every other shape every count; a quantity read by several is walked as far as the furthest
   (`Shape::enough`). The walk's last step then stops once it has reached that many nodes
-  (`qlm_wgraph::path::reached_enough`), within one node's edges as well as between nodes; a path with tests is
+  (`qlm_block::reads::path::reached_enough`), within one node's edges as well as between nodes; a path with tests is
   walked to its end, since which nodes it keeps is not known until each is tested, and the steps before the last
   are walked to their end. Every value is the one the whole walk gives, bit for bit. Nothing is kept between
   subjects or positions, so nothing needs invalidating. Reuse's seven sentence bins (`SameSentence`, `Gap1`,

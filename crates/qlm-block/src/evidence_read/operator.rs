@@ -4,10 +4,10 @@
 
 use super::{evidence, history, mix, state, EvidenceParams};
 use crate::cycle::Operator;
+use crate::state::Graph;
+use crate::state::NodeId;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
 use std::sync::Arc;
 
 /// The version of what an evidence read's content means. Part of its id.
@@ -106,7 +106,7 @@ impl Operator for EvidenceRead {
         })
     }
 
-    fn accepts(&self, origin: Option<qlm_wgraph::Mode>) -> Result<(), String> {
+    fn accepts(&self, origin: Option<crate::state::Mode>) -> Result<(), String> {
         self.params.accepts(origin)
     }
 

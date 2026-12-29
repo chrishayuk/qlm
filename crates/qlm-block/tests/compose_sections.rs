@@ -494,7 +494,9 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     );
     let w = s.last_writes();
     assert!(
-        !w.nodes.iter().any(|n| n.0 == qlm_wgraph::NodeKind::Entity),
+        !w.nodes
+            .iter()
+            .any(|n| n.0 == qlm_block::state::NodeKind::Entity),
         "no Entity node: {w:?}"
     );
     assert!(
@@ -536,7 +538,9 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     }
     let w = t.last_writes();
     assert!(
-        w.nodes.iter().any(|n| n.0 == qlm_wgraph::NodeKind::Entity),
+        w.nodes
+            .iter()
+            .any(|n| n.0 == qlm_block::state::NodeKind::Entity),
         "the span's transition added Entity nodes"
     );
     // a slot's head moves to its new version explicitly: the old head edge is removed, the new one added
@@ -597,9 +601,12 @@ fn a_composed_session_keeps_one_document_graph() {
     assert!(std::rc::Rc::ptr_eq(&tg.graph(), &g.document().shared()));
     assert_eq!(dg.token_nodes().len(), g.document().len());
     let ends = doc.iter().filter(|&&t| t == end).count();
-    assert_eq!(dg.nodes_of(qlm_wgraph::NodeKind::Sentence).len(), ends + 1);
+    assert_eq!(
+        dg.nodes_of(qlm_block::state::NodeKind::Sentence).len(),
+        ends + 1
+    );
     // the numeric read kept its derived nodes in the same graph (in regions between tokens)
-    use qlm_wgraph::NodeKind::{Goal, Quantity, Result};
+    use qlm_block::state::NodeKind::{Goal, Quantity, Result};
     let kept = |d: &Document| {
         let g = d.graph();
         [Goal, Quantity, Result].map(|k| g.nodes_of(k).len())
@@ -794,7 +801,7 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
             assert_eq!(lp, b.next_log_probs().unwrap());
             differs |= lp != plain.next_log_probs().unwrap();
             for s in [&mut a, &mut b, &mut plain] {
-                s.push_from(t, qlm_wgraph::Mode::Statistical).unwrap();
+                s.push_from(t, qlm_block::state::Mode::Statistical).unwrap();
             }
         }
         assert!(differs, "the step changes the predictions");

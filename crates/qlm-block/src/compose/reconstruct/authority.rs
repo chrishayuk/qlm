@@ -9,8 +9,8 @@
 
 use crate::compose::graph_edit::NODE_MARK;
 use crate::compose::numeric_step::author::{SAID_AUTHOR, WORD_AUTHOR};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 
 /// A state's category.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,10 +39,10 @@ pub const AUTHORITATIVE_TYPES: [&str; 22] = [
     crate::occurrence::LINKS[5],
     crate::occurrence::LINKS[6],
     crate::occurrence::LINKS[7],
-    qlm_wgraph::sequence::PRECEDES,
-    qlm_wgraph::sequence::IN_SENTENCE,
+    crate::state::sequence::PRECEDES,
+    crate::state::sequence::IN_SENTENCE,
     // the order of the session's sentences: the last is the open one, where the pending position is
-    qlm_wgraph::sequence::NEXT_SENTENCE,
+    crate::state::sequence::NEXT_SENTENCE,
     WORD_AUTHOR,
     SAID_AUTHOR,
     NODE_MARK,

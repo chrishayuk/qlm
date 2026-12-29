@@ -136,7 +136,7 @@ open tests. Guardian independently determines retirement.
 
 Run from the checkout root. Keep compiler, target, profile, numerical libraries
 and reduction order fixed. The captured reference used Apple Silicon and test
-optimisation level 1 for qlm-block and qlm-wgraph. The comparison script reads
+optimisation level 1 for qlm-block. The comparison script reads
 only the Rust test output. The macOS Rust workflow repeats the filtered
 comparison in release mode and checks the parser against malformed logs.
 A platform discrepancy requires investigation before changing any digest.
@@ -144,7 +144,6 @@ A platform discrepancy requires investigation before changing any digest.
 ```sh
 perl -e 'alarm 1800; exec @ARGV' cargo \
   --config 'profile.test.package.qlm-block.opt-level=1' \
-  --config 'profile.test.package.qlm-wgraph.opt-level=1' \
   test --locked -p qlm-block --lib --test address_gate --test compose \
   --test capability_address --test copy_read --test deferred_session \
   --test evidence_read --test graph_reads --test quantity_contracts \

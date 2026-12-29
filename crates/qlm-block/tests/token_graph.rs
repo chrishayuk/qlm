@@ -12,15 +12,16 @@ mod common;
 use common::roles::with_roles;
 use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, Sizes};
+use qlm_block::reads::Address;
+use qlm_block::state::{NodeKind, StateError};
 use qlm_block::token_graph::{KEY, POSITION};
 use qlm_block::*;
-use qlm_wgraph::{Address, NodeKind, StateError};
 
 fn bits(x: &[f64]) -> Vec<u64> {
     x.iter().map(|v| v.to_bits()).collect()
 }
 
-fn check_unresolved(g: &qlm_wgraph::Graph, expected: usize) {
+fn check_unresolved(g: &qlm_block::state::Graph, expected: usize) {
     use qlm_block::lexical::{cause, form_of, FormlessCause, Unresolved};
     let tokens = g.token_sequence().unwrap();
     assert_eq!(tokens.len(), expected);

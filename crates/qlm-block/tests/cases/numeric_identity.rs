@@ -8,8 +8,8 @@ use qlm_block::compose::author;
 use qlm_block::compose::{MentionTypes, MENTIONS, SAID_AUTHOR};
 use qlm_block::cycle::{apply_writes, GraphWrite, IdentityReason, Place};
 use qlm_block::quantity::graph::{write_result, QuantityTypes};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance};
+use qlm_block::state::NodeId;
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance};
 
 /// Sets mention `m`'s identity to `rs` (equal evidence, `reason`) through the one identity write.
 fn identify(g: &mut Graph, m: NodeId, rs: &[NodeId], reason: IdentityReason) {
@@ -454,7 +454,7 @@ fn a_typed_sign_word_and_a_generated_number_are_not_produced() {
     let m = model();
     let (end, spell) = (m.end() as u32, m.v1() as u32);
     let (c0, eow) = (spell + 2, spell + 1);
-    let author_of = |sign_produced: bool| -> Option<qlm_wgraph::Mode> {
+    let author_of = |sign_produced: bool| -> Option<qlm_block::state::Mode> {
         let mut s = session();
         let mut push = |y: u32, produced: bool| {
             s.next_log_probs().unwrap();

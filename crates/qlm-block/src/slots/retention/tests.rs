@@ -2,8 +2,8 @@
 use super::*;
 use crate::cycle::apply_writes;
 use crate::slots::versions::{declare_relations, BindingWrite, Declared, Retain};
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use qlm_alu::Value;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 const MAX: usize = 2;
 

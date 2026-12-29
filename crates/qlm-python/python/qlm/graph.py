@@ -1,4 +1,4 @@
-"""State: the working graph (``qlm-wgraph``).
+"""State: the working graph.
 
 - the working graph of a story prefix: ``Graph``;
 - typed state on the graph (``Graph`` methods): ``add_node(kind, mode=, op=, by=)``, ``kind``, ``nodes_of``,

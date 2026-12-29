@@ -657,7 +657,8 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
             loss -= row[y as usize] / std::f64::consts::LN_2;
             rows.push(row);
             if i + 1 < ids.len() {
-                s.push_unscored_from(y, qlm_wgraph::Mode::Observed).unwrap();
+                s.push_unscored_from(y, qlm_block::state::Mode::Observed)
+                    .unwrap();
             }
         }
         assert!(s.replay_difference().unwrap().is_none());
@@ -674,7 +675,7 @@ fn acquired_read_composes_with_live_exact_mix_and_reloads() {
         .with_allowance(allowance);
     for t in layer.encode("amber blue green amber").unwrap() {
         session
-            .push_unscored_from(t, qlm_wgraph::Mode::Observed)
+            .push_unscored_from(t, qlm_block::state::Mode::Observed)
             .unwrap();
     }
     let order = session.document().graph().token_sequence().unwrap();

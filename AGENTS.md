@@ -166,8 +166,8 @@ how parameters are learned.
 The element-by-element specification is `docs/architecture/`; the current/transitional/target status is
 `docs/architecture/status.md`. Two tracks over shared formats, observability and interfaces (diagram in `README.md`):
 - **Language model:** `qlm-block` (the block's inference stages and sessions; the bounded cycle, effects, and capability
-  invocation and addressing over the working graph; checkpoint sections; learning in `fit`),
-  `qlm-wgraph` (the working graph: typed state, regions, sparse and dense features, and its signed decoder).
+  invocation and addressing over the working graph; checkpoint sections; learning in `fit`). Its working graph is `state` (typed state, regions and dense rows over
+  Knotrail's stores) and `reads` (addressing, walks and paths).
   `qlm-grammar` (the closed grammar-induction experiments QLM-001 to QLM-005 on the Q-systems language) was
   removed on 2026-12-08; it is preserved at the tag `archive/qlm-grammar-2026-12-08`.
 - **Computation:** `qlm-alu` → `qlm-store` → `qlm-step` → `qlm-program` → `qlm-synth`, strictly
@@ -178,7 +178,7 @@ The element-by-element specification is `docs/architecture/`; the current/transi
   - `qlm-synth` is how programs are ACQUIRED: search, refinement, promotion of cycle templates (a
     functional test, not formal verification), and later rule induction and mining of recurring structure. A separate `qlm-schema` is deferred until a second kind of
     knowledge (semantic, grammatical) shares those mechanisms.
-- **Shared:** `qlm-format`, `qlm-metrics` (the working graph's own ids, budgets and constants are `qlm-wgraph::basics`, scoped to that subsystem; extract a shared crate only when real shared use appears). **Interfaces:** `qlm-python`, `qlm-cli`.
+- **Shared:** `qlm-format`, `qlm-metrics`. **Interfaces:** `qlm-python`, `qlm-cli`.
 
 ## Where code goes
 

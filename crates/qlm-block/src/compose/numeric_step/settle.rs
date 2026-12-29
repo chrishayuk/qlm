@@ -2,8 +2,8 @@
 //! offer is active), the settlement on the word's Token, and the expiry of an offer that ended.
 
 use super::*;
+use crate::state::Mode;
 use knotrail::walk::{walk, Order, Step};
-use qlm_wgraph::Mode;
 
 impl NumericStep {
     /// The account of a value said at word `at` (said form `said`), if the read of that word start offered it:

@@ -86,7 +86,7 @@ fn a_declared_feature_of_another_read_follows_the_clauses_this_read_wrote() {
 
     // the relationship carries it: take the first "has" out of its clause, and only that word's value moves
     let order = d.graph().token_sequence().unwrap();
-    let clauses = d.graph().nodes_of(qlm_wgraph::NodeKind::Clause);
+    let clauses = d.graph().nodes_of(crate::state::NodeKind::Clause);
     let member = d.graph().types.get(MEMBER).unwrap();
     let kept: Vec<_> = (d.graph().edges(clauses[0], member).into_iter())
         .filter(|e| e.dst != order[1])

@@ -11,10 +11,10 @@ use crate::invoke::{operand_nodes, Invocable};
 use crate::model_library::ModelLibrary;
 use crate::quantity::graph::QuantityTypes;
 use crate::quantity::Domain;
+use crate::reads::Address;
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 use qlm_program::capability::Id;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Address;
-use qlm_wgraph::{Graph, NodeKind};
 
 /// The Capability nodes a step may call, resolved through the model's library ([`ModelLibrary::resolve_node`]).
 #[derive(Clone, Debug, PartialEq)]

@@ -2,8 +2,8 @@
 //! same ordered uses and planned pairs, charging before each visit.
 use super::{BTreeSet, Graph, Source, DEPENDENCY, IDENTITY};
 use crate::cycle::selection::{EligibilityError, Visit};
+use crate::state::{NodeId, TypeId};
 use knotrail::acyclic;
-use qlm_wgraph::basics::{NodeId, TypeId};
 use std::cell::OnceCell;
 
 struct Live<'a> {
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn reverse_cycle_check_matches_forward_reachability() {
-        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+        use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
         let mut seed = 72u64;
         let mut bit = || {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -204,7 +204,7 @@ mod tests {
 
     #[test]
     fn local_ordinals_keep_fresh_and_resident_sources_distinct() {
-        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+        use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
         use Source::{Fresh, Old};
         let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn leaf_proof_pays_before_access_and_falls_back_for_a_return_path() {
-        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+        use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
         let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 2,
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn shared_predecessors_are_walked_once_only_for_the_same_destination() {
-        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+        use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
         const N: usize = 64;
         let mut g = Graph::new();
         let sink = N * 2;

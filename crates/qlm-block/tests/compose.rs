@@ -193,7 +193,7 @@ impl qlm_block::cycle::Operator for Recorder {
     }
     fn apply(
         &self,
-        _: &qlm_wgraph::Graph,
+        _: &qlm_block::state::Graph,
         _: usize,
         _: usize,
         row: &[f64],
@@ -207,12 +207,12 @@ impl qlm_block::cycle::Operator for Recorder {
     fn work(&self) -> u64 {
         1
     }
-    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+    fn physical(&self, _: &qlm_block::state::Graph) -> qlm_block::cycle::Physical {
         Default::default()
     }
     fn settle(
         &self,
-        _: &qlm_wgraph::Graph,
+        _: &qlm_block::state::Graph,
         _: usize,
         word: u32,
     ) -> Result<Option<qlm_block::cycle::Settlement>, String> {
@@ -287,7 +287,7 @@ impl qlm_block::cycle::Operator for Writes {
     }
     fn apply(
         &self,
-        _: &qlm_wgraph::Graph,
+        _: &qlm_block::state::Graph,
         _: usize,
         _: usize,
         row: &[f64],
@@ -301,12 +301,12 @@ impl qlm_block::cycle::Operator for Writes {
     fn work(&self) -> u64 {
         0
     }
-    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+    fn physical(&self, _: &qlm_block::state::Graph) -> qlm_block::cycle::Physical {
         Default::default()
     }
     fn advance(
         &self,
-        _: &qlm_wgraph::Graph,
+        _: &qlm_block::state::Graph,
         _: u32,
         _: &[f64],
         _: &mut qlm_block::cycle::AdvanceAt<'_>,
@@ -388,7 +388,7 @@ impl qlm_block::cycle::Operator for WordStartReader {
     }
     fn apply(
         &self,
-        _: &qlm_wgraph::Graph,
+        _: &qlm_block::state::Graph,
         _: usize,
         _: usize,
         row: &[f64],
@@ -402,7 +402,7 @@ impl qlm_block::cycle::Operator for WordStartReader {
     fn work(&self) -> u64 {
         0
     }
-    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+    fn physical(&self, _: &qlm_block::state::Graph) -> qlm_block::cycle::Physical {
         Default::default()
     }
     fn reads_word_start(&self) -> bool {
@@ -410,7 +410,7 @@ impl qlm_block::cycle::Operator for WordStartReader {
     }
     fn read(
         &self,
-        _: &mut qlm_wgraph::Graph,
+        _: &mut qlm_block::state::Graph,
         _: &mut qlm_block::compose::StepReads<'_>,
     ) -> Result<bool, String> {
         Ok(true)
@@ -458,7 +458,7 @@ impl qlm_block::cycle::Operator for Advancer {
     }
     fn apply(
         &self,
-        _: &qlm_wgraph::Graph,
+        _: &qlm_block::state::Graph,
         _: usize,
         _: usize,
         row: &[f64],
@@ -472,13 +472,13 @@ impl qlm_block::cycle::Operator for Advancer {
     fn work(&self) -> u64 {
         1
     }
-    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+    fn physical(&self, _: &qlm_block::state::Graph) -> qlm_block::cycle::Physical {
         Default::default()
     }
     fn derived_types(&self) -> Vec<String> {
         vec![ADVANCED.into(), FOLLOWED.into()]
     }
-    fn room(&self, g: &qlm_wgraph::Graph) -> Result<(), String> {
+    fn room(&self, g: &qlm_block::state::Graph) -> Result<(), String> {
         match g.token_nodes().len() >= self.refuse_at {
             true => Err("the advancer has no room".into()),
             false => Ok(()),
@@ -486,7 +486,7 @@ impl qlm_block::cycle::Operator for Advancer {
     }
     fn advance(
         &self,
-        g: &qlm_wgraph::Graph,
+        g: &qlm_block::state::Graph,
         word: u32,
         _: &[f64],
         _: &mut qlm_block::cycle::AdvanceAt<'_>,
@@ -765,7 +765,7 @@ fn the_composition_refuses_inconsistent_data() {
 }
 
 fn doc_state() -> Document {
-    Document::new(qlm_wgraph::StateBudgets {
+    Document::new(qlm_block::state::StateBudgets {
         max_nodes: 64,
         max_edges: 64,
         max_dense_values: 0,
@@ -855,7 +855,7 @@ fn a_spelled_word_is_written_in_its_own_region() {
     let v = c.vocab().unwrap().clone();
     let mut s = c.session(m.clone(), Policy::Threshold, 100).unwrap();
     s.push_unscored(5).unwrap();
-    let budgets = qlm_wgraph::StateBudgets {
+    let budgets = qlm_block::state::StateBudgets {
         max_nodes: 1,
         max_edges: 1,
         max_dense_values: 1,
@@ -871,7 +871,7 @@ fn a_spelled_word_is_written_in_its_own_region() {
     }
     let g = s.document().graph();
     let goal = s.spell().unwrap().open(&g).unwrap();
-    assert_eq!(g.kind(goal), Some(qlm_wgraph::NodeKind::Goal));
+    assert_eq!(g.kind(goal), Some(qlm_block::state::NodeKind::Goal));
     assert_eq!(s.spell().unwrap().text(&g, goal).unwrap(), "a");
     assert_eq!((g.open_regions(), g.len()), (1, before + 2));
     assert_eq!(g.token_nodes().len(), 1);

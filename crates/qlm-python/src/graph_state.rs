@@ -1,4 +1,4 @@
-//! Bindings for the working graph's typed state (`qlm_wgraph::state`): nodes of any kind, exact
+//! Bindings for the working graph's typed state (`qlm_block::state`): nodes of any kind, exact
 //! attributes, typed edges, provenance, budgets and the shared node identity (`NodeRef`).
 //!
 //! Names cross as text: node kinds (`"quantity"`, `"result"`, ...), modes (`"observed"`, ...) and
@@ -14,8 +14,8 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyInt};
 use qlm_alu::{NodeId as RefId, Value};
-use qlm_wgraph as g;
-use qlm_wgraph::basics::TypeId;
+use qlm_block::state as g;
+use qlm_block::state::TypeId;
 
 /// The longest decimal text of a Python number written to the graph (an int's or a Fraction's). Wider than a
 /// checkpoint reader's `MAX_DIGITS` (4096) on purpose: research scripts write large exact values directly, and this only

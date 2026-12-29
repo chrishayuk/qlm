@@ -2,9 +2,9 @@
 //! copy read matches words by lexical form). Evidence only: it writes no checkpoint.
 //! copy_identity_report CK TEXTS MAX_TOKENS     TEXTS: {"id", "text"} a line; one JSON line a position
 use qlm_block::compose::Composition;
+use qlm_block::state::Mode;
 use qlm_block::{Model, Policy, Sections, TextLayer};
 use qlm_format::Checkpoint;
-use qlm_wgraph::Mode;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;

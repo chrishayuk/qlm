@@ -53,8 +53,8 @@ pub fn read_params(m: &Model, group: bool) -> qlm_block::evidence_read::Evidence
         end: m.end() as u32,
         cleared: vec![0],
         trust: vec![
-            (qlm_wgraph::Mode::Observed, Trust::zero(b)),
-            (qlm_wgraph::Mode::Statistical, written),
+            (qlm_block::state::Mode::Observed, Trust::zero(b)),
+            (qlm_block::state::Mode::Statistical, written),
         ],
         state: StateSpec {
             leading: "block.x".into(),

@@ -25,21 +25,21 @@
 use crate::cycle::{write_occurrence_lists, GraphWrite, Place, WriteRefusal};
 use crate::sections::Sections;
 use crate::spell::TextLayer;
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use qlm_alu::Value;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use std::sync::Arc;
 
 /// The relation from an occurrence (Token) to its form.
-pub use qlm_wgraph::occurrence::FORM;
+pub use crate::state::runs::FORM;
 /// The attribute saying whether a form is in use: absent until it is first retired ([`retirement`]).
 pub const FORM_STATE: &str = "lexical.state";
 const IN_USE: u64 = 0;
 /// The attribute of a Token written without a form: why its word had no identity ([`cause`]).
 pub const CAUSE: &str = "lexical.unresolved";
 /// The relation from an occurrence to the form an identity edit took from it ([`link_writes`]). No read addresses it.
-pub use qlm_wgraph::occurrence::DETACHED;
+pub use crate::state::runs::DETACHED;
 /// The graph names only this module writes: no other writer, in Rust or Python, may use one.
 pub const RESERVED: [&str; 4] = [FORM, FORM_STATE, CAUSE, DETACHED];
 /// The domains of the content names.

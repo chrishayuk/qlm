@@ -21,8 +21,8 @@
 use super::SlotWriteError;
 use crate::cycle::identity::{resolve, Resolution};
 use crate::cycle::selection::names::DERIVED_FROM;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 
 /// The declared type of a support node: an attribute holding the supported value's word.
 pub const SLOT_SUPPORT: &str = "slots.support";

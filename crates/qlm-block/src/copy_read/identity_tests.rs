@@ -3,8 +3,8 @@ use super::operator::CopyRead;
 use super::{CopyParams, Reading};
 use crate::lexical::{form_of, write_occurrence, FormLimits, FORM};
 use crate::spell::TextLayer;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use std::sync::Arc;
 
 const UNK: u32 = 2;
@@ -169,7 +169,7 @@ fn a_removed_edge_changes_only_the_match_that_needed_it_and_is_reported() {
     g.remove_edges(tokens[1], rel).unwrap();
     assert_eq!(
         read().reading(&g, at).unwrap_err(),
-        crate::occurrence::ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)
+        crate::occurrence::ReadError::Graph(crate::state::StateError::OccurrenceNotPrepared)
     );
     prepare(&mut g);
     let after = reading(&g, at);
@@ -194,7 +194,7 @@ fn removing_the_edge_of_a_word_no_match_needed_leaves_the_match() {
     g.remove_edges(tokens[2], rel).unwrap();
     assert_eq!(
         read().reading(&g, at).unwrap_err(),
-        crate::occurrence::ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)
+        crate::occurrence::ReadError::Graph(crate::state::StateError::OccurrenceNotPrepared)
     );
     prepare(&mut g);
     let after = reading(&g, at);
@@ -222,7 +222,9 @@ fn inspection_refuses_missing_and_malformed_preparation_without_a_write() {
         } else {
             assert_eq!(
                 e,
-                crate::occurrence::ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)
+                crate::occurrence::ReadError::Graph(
+                    crate::state::StateError::OccurrenceNotPrepared
+                )
             );
         }
         assert_eq!(g.mutation_revision(), before.mutation_revision());

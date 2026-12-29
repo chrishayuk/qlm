@@ -380,7 +380,7 @@ fn a_pinned_replacement_holds_one_head_through_emission_and_releases_it() {
     let prior = identity::history(&g, h).unwrap();
     let run = |limit| {
         let mut graph = g.clone();
-        let mut journal = qlm_wgraph::WriteWork::default();
+        let mut journal = crate::state::WriteWork::default();
         let mut physical = crate::cycle::Physical::default();
         let result = graph.try_typed(limit, &mut journal, |mut tx| {
             crate::cycle::apply_edit(

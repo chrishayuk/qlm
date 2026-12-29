@@ -3,7 +3,7 @@ use cycle_support::*;
 use qlm_alu::Value;
 use qlm_block::cycle::*;
 use qlm_block::invoke::{BindTable, Bindings};
-use qlm_wgraph::{basics::NodeId, Graph, NodeKind};
+use qlm_block::state::{Graph, NodeId, NodeKind};
 
 #[test]
 fn saved_proposals_cannot_consume_expired_support() {
@@ -41,7 +41,7 @@ fn saved_proposals_cannot_consume_expired_support() {
             steps: vec![],
             log_score: 0.0,
         };
-        let propose = |g: &qlm_wgraph::Graph| transform.propose(g, &t, &at, &bounds, 10000);
+        let propose = |g: &qlm_block::state::Graph| transform.propose(g, &t, &at, &bounds, 10000);
         let saved = propose(&g).unwrap().proposals.remove(0);
         let expired = g.types.id(selection::names::EXPIRED);
         g.set_attr(source, expired, Value::Bool(true)).unwrap();
@@ -118,7 +118,7 @@ fn scoring_requires_live_step_outputs_and_reports_dependency_cycles() {
         event: None,
         stop_log_prob: None,
     });
-    let score = |g: &qlm_wgraph::Graph, partial: &Partial| {
+    let score = |g: &qlm_block::state::Graph, partial: &Partial| {
         table.score_partial(g, &t.quantity, None, partial, &caps)
     };
     let baseline = score(&g, &independent).unwrap();
@@ -163,7 +163,7 @@ fn state_counts_only_valued_live_operands() {
 
 #[test]
 fn one_expired_branch_does_not_abort_its_live_sibling() {
-    use qlm_wgraph::{basics::NodeId, Graph};
+    use qlm_block::state::{Graph, NodeId};
     struct ExpireFirst<'a>(InvokeTransform<'a>, std::cell::Cell<bool>);
     impl Transform for ExpireFirst<'_> {
         fn kind(&self) -> Kind {
@@ -286,8 +286,9 @@ fn saved_proposals_cannot_consume_a_superseded_mention() {
             log_score: 0.0,
         };
         let (at, independent) = (over(old, other), over(other, third));
-        let propose =
-            |g: &qlm_wgraph::Graph, at: &Partial| transform.propose(g, &t, at, &bounds, 10000);
+        let propose = |g: &qlm_block::state::Graph, at: &Partial| {
+            transform.propose(g, &t, at, &bounds, 10000)
+        };
         let saved = propose(&g, &at).unwrap().proposals.remove(0);
         let unaffected = propose(&g, &independent).unwrap().proposals;
         let new = quantity(&mut g, &t, 6);

@@ -8,11 +8,12 @@ use qlm_alu::AluOp;
 use qlm_block::cycle::*;
 use qlm_block::effects::{current_state, observe, EffectCapability, State};
 use qlm_block::invoke::{BindTable, Bindings};
+use qlm_block::maths::Matrix;
+use qlm_block::state::NodeId;
+use qlm_block::state::{Graph, Mode, ModelRef, NodeKind};
 use qlm_program::effect::{Effect, Term, Update};
 use qlm_program::graph::StepBound;
 use qlm_program::modes::Mode as Execution;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Matrix, Mode, ModelRef, NodeKind};
 
 const NEG: f64 = f64::NEG_INFINITY;
 const STEPS: StepBound = StepBound {
@@ -101,7 +102,7 @@ fn an_effect_then_a_query_reads_the_new_version() {
     let cfg = config(2, 8, Bindings::Distinct);
     let out = run_cycle(&mut g, &t, None, &[a, b, n], &[], &[&tr], &test, &cfg, None).unwrap();
     assert_eq!(out.status, Status::Reached);
-    let events = g.nodes_of(qlm_wgraph::NodeKind::Event);
+    let events = g.nodes_of(qlm_block::state::NodeKind::Event);
     assert!(!events.is_empty());
     for event in events {
         assert_eq!(derived_from(&g, &t, event), [n]);

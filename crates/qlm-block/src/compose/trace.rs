@@ -9,8 +9,8 @@ use qlm_alu::AluOp;
 use std::sync::Arc;
 
 use crate::quantity::graph::QuantityTypes;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 use serde_json::{json, Value as Json};
 
 /// One value read: its frame and derivations (shared by the traces of the values it offers).
@@ -24,9 +24,9 @@ pub struct ReadRecord {
     /// computed in a region of that graph (each operand read from a node, each result written as a node); the
     /// region kept the Goal, linked by a `candidate` edge to the selected derivation, and what that derivation
     /// was derived from, and released the alternatives.
-    pub goal: Option<qlm_wgraph::basics::NodeId>,
+    pub goal: Option<crate::state::NodeId>,
     /// The retained derivation items, (item index, node in the document graph), in item order.
-    pub retained: Vec<(usize, qlm_wgraph::basics::NodeId)>,
+    pub retained: Vec<(usize, crate::state::NodeId)>,
 }
 
 /// The account of one emitted value.

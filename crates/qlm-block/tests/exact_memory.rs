@@ -118,7 +118,7 @@ fn base(phase: f64, n: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..n)
         .map(|j| 3.0 * (0.37 * j as f64 + phase).sin())
         .collect();
-    let lz = qlm_wgraph::linalg::logsumexp(&raw);
+    let lz = qlm_block::maths::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
@@ -476,7 +476,7 @@ fn the_two_counted_rows_keep_their_own_exact_reduction_order() {
     .unwrap();
     let terms: Vec<_> = raw.iter().map(|&x| f64::from(x) + config.floor).collect();
     let seq: f64 = terms.iter().sum();
-    let pair = qlm_wgraph::linalg::pairwise_sum(&terms);
+    let pair = qlm_block::maths::pairwise_sum(&terms);
     assert_ne!(seq.to_bits(), pair.to_bits());
     let exact = ExactMemory::from_tables(
         n,

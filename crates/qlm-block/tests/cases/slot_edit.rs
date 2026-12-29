@@ -484,7 +484,7 @@ fn an_edit_past_the_budgets_changes_nothing() {
     {
         let mut g = s.document().graph_mut();
         let b = g.state_budgets().unwrap();
-        g.set_state_budgets(qlm_wgraph::StateBudgets { max_nodes: 0, ..b });
+        g.set_state_budgets(qlm_block::state::StateBudgets { max_nodes: 0, ..b });
     }
     let refused = |r: Result<(), GraphEditError>| {
         let e = r.unwrap_err().to_string();
@@ -513,7 +513,7 @@ fn an_edit_past_the_budgets_changes_nothing() {
     {
         let mut g = s.document().graph_mut();
         let b = g.state_budgets().unwrap();
-        g.set_state_budgets(qlm_wgraph::StateBudgets {
+        g.set_state_budgets(qlm_block::state::StateBudgets {
             max_nodes: usize::MAX,
             max_edges: n_edges,
             ..b
@@ -614,7 +614,7 @@ fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
         .unwrap();
     assert_eq!(
         g.provenance(n).unwrap().mode,
-        qlm_wgraph::Mode::Intervention
+        qlm_block::state::Mode::Intervention
     );
 }
 
@@ -625,20 +625,22 @@ fn a_token_with_origin_intervention_is_refused() {
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let (mut s, _) = edited(&c, &m, |_| {});
     let before = s.document().tokens();
-    let e = s.push_from(3, qlm_wgraph::Mode::Intervention).unwrap_err();
+    let e = s
+        .push_from(3, qlm_block::state::Mode::Intervention)
+        .unwrap_err();
     assert!(
         e.contains(qlm_block::readout::rows::NOT_A_TOKEN_ORIGIN),
         "{e}"
     );
     assert_eq!(s.document().tokens(), before);
     let e = s
-        .push_unscored_from(3, qlm_wgraph::Mode::Intervention)
+        .push_unscored_from(3, qlm_block::state::Mode::Intervention)
         .unwrap_err();
     assert!(
         e.contains(qlm_block::readout::rows::NOT_A_TOKEN_ORIGIN),
         "{e}"
     );
-    s.push_from(3, qlm_wgraph::Mode::Observed).unwrap();
+    s.push_from(3, qlm_block::state::Mode::Observed).unwrap();
 }
 
 /// The slot edits' records and refusals, byte for byte what `ComposedSession::set_slot`, `move_slot` and
@@ -865,7 +867,7 @@ fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() 
     {
         let mut g = s.document().graph_mut();
         let b = g.state_budgets().unwrap();
-        g.set_state_budgets(qlm_wgraph::StateBudgets { max_nodes: 0, ..b });
+        g.set_state_budgets(qlm_block::state::StateBudgets { max_nodes: 0, ..b });
     }
     let fresh = (0..v1)
         .find(|w| {
@@ -970,8 +972,8 @@ fn a_token_edit_under_a_slot_transplant_is_a_conflict() {
 /// composed distribution before and after, including its cached path.
 #[test]
 fn a_relation_move_and_its_inverse_control_the_composed_read() {
-    use qlm_wgraph::policies::{EdgeScore, Relations, Walk};
-    use qlm_wgraph::Address;
+    use qlm_block::reads::walk::{EdgeScore, Relations, Walk};
+    use qlm_block::reads::Address;
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let (mut s, initial) = edited(&c, &m, |_| {});

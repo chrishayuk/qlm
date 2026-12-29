@@ -21,9 +21,9 @@ use super::ClauseRead;
 use crate::cycle::{apply_writes, GraphWrite, Place};
 use crate::occurrence::ReadError;
 use crate::sections::clauses::{COMMON as COMMON_ARRAY, LINKS as LINKS_ARRAY};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateError};
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError};
 
 /// A clause's edge to each of its Tokens, in their order.
 pub const MEMBER: &str = "clause.member";

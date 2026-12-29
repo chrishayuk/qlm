@@ -290,7 +290,7 @@ fn by_hand_from(
     z: &mut [f64],
     seen: &[usize],
     end: usize,
-    origins: Option<&[Option<qlm_wgraph::Mode>]>,
+    origins: Option<&[Option<qlm_block::state::Mode>]>,
 ) {
     let v1 = rr.v1();
     for term in &rr.terms {
@@ -315,7 +315,7 @@ fn by_hand_from(
                 } => {
                     let wts: Option<Vec<f64>> = policy.as_ref().map(|p| match origins {
                         Some(o) => o.iter().map(|&m| p.of(m)).collect(),
-                        None => vec![p.of(Some(qlm_wgraph::Mode::Observed)); seen.len()],
+                        None => vec![p.of(Some(qlm_block::state::Mode::Observed)); seen.len()],
                     });
                     row.extend(readout::rows::decayed_means_direct(
                         &rr.tables[*table],
@@ -793,7 +793,7 @@ fn decay_rows_from(m: &Model, o: readout::rows::OriginWeights) -> readout::rows:
 /// section is refused), read back as written; the policy is part of the model's identity.
 #[test]
 fn an_origin_policy_reads_each_token_by_its_recorded_origin() {
-    use qlm_wgraph::Mode;
+    use qlm_block::state::Mode;
     use readout::rows::OriginWeights;
     let dir = tmp("readout-origin");
     let m = base_model();
@@ -1126,8 +1126,8 @@ fn readout_terms_are_read_out_and_add_up_to_the_logits_bit_for_bit() {
                 );
                 // reading changes nothing
                 assert_eq!(a.readout_terms(), terms);
-                a.push_from(y, qlm_wgraph::Mode::Observed).unwrap();
-                b.push_from(y, qlm_wgraph::Mode::Observed).unwrap();
+                a.push_from(y, qlm_block::state::Mode::Observed).unwrap();
+                b.push_from(y, qlm_block::state::Mode::Observed).unwrap();
                 positions += 1;
             }
         }

@@ -19,7 +19,7 @@ that affect subsequent computation.
 
 ## Identity
 
-- **One identity for a working-graph node.** `qlm_wgraph::basics::NodeId` is the node's index.
+- **One identity for a working-graph node.** `qlm_block::state::NodeId` is the node's index.
   - `Graph::node_ref` converts it exactly to `qlm_alu::NodeId`, as the computation crates see it in `Value::Ref` and
     `qlm_store::Address::Node`.
   - `Graph::resolve` converts back and refuses a reference to a node that is not in the graph.
@@ -31,7 +31,7 @@ that affect subsequent computation.
   - **Resolution.** `ModelLibrary::resolve(ModelRef)` gives the operation the hash names (`None` for a hash the
     loaded library does not hold); `resolve_node(&graph, n)` does it for a Capability node.
 
-## The working graph's data model (`qlm-wgraph`: `graph.rs`, `node.rs`, `state.rs`)
+## The working graph's data model (`qlm_block::state`)
 
 | part | type | semantics |
 |---|---|---|
@@ -243,7 +243,7 @@ cp "$ref/src/target/release/libqlm.so" "$ref/qlm/_engine.so"
 QLM_ARRAY_REFERENCE="$ref" make test-py
 ```
 
-## Dense node features (`qlm-wgraph`: `dense.rs`, `linalg.rs`)
+## Dense node features (`qlm_block::state`, `dense.rs`)
 
 Fixed-width `f64` vectors on nodes (engine requirement 6). They are part of the graph's
 state and follow its rules; no mechanism keeps a private representation store.
@@ -253,7 +253,7 @@ state and follow its rules; no mechanism keeps a private representation store.
   reads it.
 - **Any producer, any node.** Any node kind may carry dense features, token nodes included. A block pass is one
   producer among others (a factorisation, a capability, a fixture); none defines what a dense feature is, and no
-  language-model width appears in `qlm-wgraph`.
+  language-model width appears in `state`.
 - **Budgets.** Writes need budgets. A new row counts its width against `max_dense_values` of the current scope (the
   innermost open region's, or the graph's); an overwrite adds nothing. A wrong length, a non-finite value or an
   undeclared type is refused, and a refused write changes nothing.
@@ -268,7 +268,7 @@ Parity: the unit tests of `token_graph/read.rs` reproduce a seeded synthetic ref
 
 ## Regions: bounded lifetimes for temporary computation
 
-`qlm_wgraph::region`. A question, a hypothesis or a search opens a region on the document graph. Candidate
+`qlm_block::state::region`. A question, a hypothesis or a search opens a region on the document graph. Candidate
 derivations, alternative bindings and intermediate results are made in it, under the region's own budgets. Closing it
 **commits** selected nodes into the enclosing scope or **discards** the rest, which releases their storage. No
 mechanism keeps a private graph for temporary state.

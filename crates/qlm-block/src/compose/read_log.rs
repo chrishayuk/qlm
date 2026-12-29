@@ -14,9 +14,9 @@
 use super::numeric_step::author;
 use super::NUMERIC_OFFER;
 use crate::quantity::graph::QuantityTypes;
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind};
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind};
 
 /// What the session logs of one read.
 #[derive(Clone, Debug, PartialEq)]

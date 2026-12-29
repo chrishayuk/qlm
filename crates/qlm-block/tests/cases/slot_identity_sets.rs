@@ -7,7 +7,7 @@
 use super::*;
 use qlm_block::cycle::identity::{candidates, IdentityReason};
 use qlm_block::cycle::ENTITY_WORD;
-use qlm_wgraph::NodeKind;
+use qlm_block::state::NodeKind;
 
 type Session = ComposedSession<Arc<Model>>;
 
@@ -32,7 +32,7 @@ fn text(m: &Model) -> Vec<u32> {
     vec![20, 5, 7, 22, 9, end, 20, 7, 9, end]
 }
 
-fn label(g: &qlm_wgraph::Graph, n: usize) -> Option<i64> {
+fn label(g: &qlm_block::state::Graph, n: usize) -> Option<i64> {
     match g.attr(n, g.types.get(ENTITY_WORD)?) {
         Some(qlm_alu::Value::Int(i)) => i64::try_from(i).ok(),
         _ => None,
@@ -140,8 +140,8 @@ fn more_candidates_than_the_policy_allows_refuses_the_write() {
     // a second Entity carrying a word the memory holds: one more candidate than the policy's one
     let e = g.nodes_of(NodeKind::Entity)[0];
     let word = label(&g, e).unwrap();
-    let prov = qlm_wgraph::Provenance {
-        mode: qlm_wgraph::Mode::Supplied,
+    let prov = qlm_block::state::Provenance {
+        mode: qlm_block::state::Mode::Supplied,
         by: None,
         op: "fixture".into(),
     };
@@ -199,14 +199,14 @@ fn span(m: &Model) -> Vec<u32> {
     vec![20, 5, 7, 22, 9, m.end() as u32]
 }
 
-fn versions(g: &qlm_wgraph::Graph) -> usize {
+fn versions(g: &qlm_block::state::Graph) -> usize {
     (0..g.len())
         .filter(|&n| qlm_block::slots::is_version(g, n))
         .count()
 }
 
 /// The Tokens of the newest span ending at the graph's last Token.
-fn last_span(g: &qlm_wgraph::Graph, end: u32) -> Vec<usize> {
+fn last_span(g: &qlm_block::state::Graph, end: u32) -> Vec<usize> {
     let t = g.token_nodes();
     let mut i = t.len() - 1;
     while i > 0 && g.token(t[i - 1]).map(|w| w as u32) != Some(end) {
@@ -512,7 +512,7 @@ fn committed_reference_uses_protect_the_slot_mention() {
         graph_edit::MentionEditError,
     };
     use qlm_block::cycle::{apply_writes, identity::reference, selection};
-    use qlm_wgraph::{Mode, Provenance};
+    use qlm_block::state::{Mode, Provenance};
     let m = model();
     let c = composition(&m, IDENTITY);
     for rival in [false, true] {

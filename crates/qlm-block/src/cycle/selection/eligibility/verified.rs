@@ -16,9 +16,9 @@ pub(super) fn checked(g: &Graph, n: NodeId) -> bool {
 }
 
 pub(crate) fn checked_value(
-    rows: &mut qlm_wgraph::policies::NumberedRows<'_>,
+    rows: &mut crate::reads::walk::NumberedRows<'_>,
     n: NodeId,
-    rel: Option<qlm_wgraph::basics::TypeId>,
+    rel: Option<crate::state::TypeId>,
 ) -> Option<Option<NodeId>> {
     rows.checked_link(Verified, n, rel)
 }
@@ -60,7 +60,7 @@ pub(in crate::cycle) fn verify_writes(
         charge(0, roots.len() as u64 + 1)?;
         if w.nodes
             .binary_search_by_key(&n, |&(_, id)| id)
-            .is_ok_and(|i| w.nodes[i].0 == qlm_wgraph::NodeKind::Event)
+            .is_ok_and(|i| w.nodes[i].0 == crate::state::NodeKind::Event)
         {
             roots.insert(n);
         }
@@ -153,7 +153,7 @@ fn from_receipt(
             Some(Requires::Every)
                 if w.nodes
                     .binary_search_by_key(dst, |&(_, id)| id)
-                    .is_ok_and(|i| w.nodes[i].0 == qlm_wgraph::NodeKind::Event) =>
+                    .is_ok_and(|i| w.nodes[i].0 == crate::state::NodeKind::Event) =>
             {
                 visit(0, held + 2)?;
                 held += 2 * u64::from(sources.insert(*dst));
@@ -193,7 +193,7 @@ fn from_receipt(
         if let [(target, _, _)] = choices.as_slice() {
             if w.nodes
                 .binary_search_by_key(target, |&(_, id)| id)
-                .is_ok_and(|i| w.nodes[i].0 == qlm_wgraph::NodeKind::Entity)
+                .is_ok_and(|i| w.nodes[i].0 == crate::state::NodeKind::Entity)
             {
                 leaves.insert(*target);
             }
@@ -297,7 +297,7 @@ fn projected(
     g: &Graph,
     w: &crate::cycle::AppliedWrites,
     roots: &BTreeSet<NodeId>,
-) -> BTreeMap<NodeId, Option<qlm_wgraph::basics::TypeId>> {
+) -> BTreeMap<NodeId, Option<crate::state::TypeId>> {
     let mut owners: BTreeMap<_, _> = roots.iter().map(|&n| (n, 0usize)).collect();
     for (src, name, _, _) in &w.edges {
         if name == STATE_OF {
@@ -319,8 +319,8 @@ mod tests {
     use crate::cycle::{
         apply_writes, identity::IDENTITY_USE, AppliedWrites, GraphWrite, IdentityReason, Place,
     };
+    use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
     use qlm_alu::Value;
-    use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
 
     // Ask the receipt verifier directly. Full eligibility can mask a
     // fallback, and a normal writer won't emit an unpaired identity use.

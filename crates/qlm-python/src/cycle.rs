@@ -15,10 +15,10 @@ use qlm_block::capability_address::CapabilityAddress;
 use qlm_block::cycle as cy;
 use qlm_block::effects::EffectCapability;
 use qlm_block::invoke::Invocable;
+use qlm_block::state::NodeId;
+use qlm_block::state::{Graph, StateBudgets};
 use qlm_program::effect::MAX_ROLES;
 use qlm_program::modes::Mode as Execution;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, StateBudgets};
 use std::cell::RefCell;
 
 /// A content-addressed dense map from dense type `from_type` (width = rows) to `to_type` (width = cols); `matrix`

@@ -1,7 +1,7 @@
 //! Detached slot fixture only. Token insertion order must remain stable so the
 //! sparse position features, successor words and cursor are unchanged.
 use qlm_alu::Value;
-use qlm_wgraph::{Graph, NodeKind};
+use qlm_block::state::{Graph, NodeKind};
 
 pub fn preserve_tokens(g: &Graph, map: &mut [usize]) {
     let mut token_ids: Vec<_> = g.token_nodes().iter().map(|&n| map[n]).collect();

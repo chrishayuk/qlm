@@ -1,7 +1,7 @@
 //! Independent readiness, guarded writes, cancellation and admission.
 use super::*;
 use crate::compose::{StepCosts, StepLimits};
-use qlm_wgraph::StateBudgets;
+use crate::state::StateBudgets;
 
 // A readiness notification without an edit has no new destination.
 fn affected(

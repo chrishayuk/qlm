@@ -11,8 +11,8 @@
 use qlm_block::evidence_read::{
     evidence, history, mix, state, EvidenceParams, EvidenceRead, Trust,
 };
+use qlm_block::state::{Graph, Mode, Provenance, StateBudgets};
 use qlm_block::state_read::{Projection, StateSpec};
-use qlm_wgraph::{Graph, Mode, Provenance, StateBudgets};
 use serde_json::Value;
 
 fn fixture() -> Value {
@@ -106,7 +106,7 @@ fn graph(words: &[(u32, Option<Mode>)]) -> Graph {
         let prior = g.current();
         g.add(w as i64);
         if let Some(before) = prior {
-            let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+            let rel = g.types.id(qlm_block::state::sequence::PRECEDES);
             g.add_edge(before, rel, g.current().unwrap(), 1.).unwrap();
         }
         if let Some(mode) = o {
@@ -126,8 +126,12 @@ fn origin(mode: Mode) -> Provenance {
 }
 
 /// A position node carrying the block's rows.
-fn position(g: &mut Graph, x: &[f64], base: &[f64], story: &[f64]) -> qlm_wgraph::basics::NodeId {
-    let n = (g.add_node(qlm_wgraph::NodeKind::Result, origin(Mode::Statistical))).unwrap();
+fn position(g: &mut Graph, x: &[f64], base: &[f64], story: &[f64]) -> qlm_block::state::NodeId {
+    let n = (g.add_node(
+        qlm_block::state::NodeKind::Result,
+        origin(Mode::Statistical),
+    ))
+    .unwrap();
     for (name, row) in [
         ("block.x", x),
         ("block.base", base),
@@ -259,7 +263,7 @@ fn errors_and_limits() {
     assert!(mix(&p, &[0.0; 3], vec![0.0; p.words]).is_err());
     // a position node without the rows the state names
     let mut g = graph(&[]);
-    let bare = (g.add_node(qlm_wgraph::NodeKind::Result, origin(Mode::Observed))).unwrap();
+    let bare = (g.add_node(qlm_block::state::NodeKind::Result, origin(Mode::Observed))).unwrap();
     assert!(state(&p, &g, bare).unwrap_err().contains("block.x"));
 }
 
@@ -377,7 +381,7 @@ fn the_read_runs_as_a_distribution_step_on_the_cycle() {
         op: &read,
     }];
     let seq = DistributionSteps::new(&steps);
-    let test = |g: &Graph, _: &CycleTypes, r: &[qlm_wgraph::basics::NodeId], _: &Partial| match g
+    let test = |g: &Graph, _: &CycleTypes, r: &[qlm_block::state::NodeId], _: &Partial| match g
         .dense(r[0], g.types.get("prediction/read").unwrap())
     {
         Some(_) => Verdict::Accept,
@@ -427,7 +431,7 @@ fn the_read_runs_as_a_distribution_step_on_the_cycle() {
     assert_eq!(out.work_by_kind[Kind::Dense.index()], read.work());
     g.discard_region(&region).unwrap();
     assert_eq!(g.open_regions(), 0);
-    assert!(g.nodes_of(qlm_wgraph::NodeKind::Result).is_empty());
+    assert!(g.nodes_of(qlm_block::state::NodeKind::Result).is_empty());
 }
 
 /// The state read is a general element: used by itself, on any node, its precision flag decides whether values
@@ -470,12 +474,12 @@ fn a_state_read_stands_alone_and_its_precision_is_model_data() {
 // proposal with no contributions.
 #[test]
 fn admitted_score_terms_preserve_floor_order_and_unaddressed_outcomes() {
+    use qlm_block::maths::logsumexp;
     use qlm_block::{
         mix::{log_add_exp, log_linear},
         selected_read::Contribution,
         MaskTerm,
     };
-    use qlm_wgraph::linalg::logsumexp;
     let bits = |row: &[f64]| row.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
     let normal = |row: &[f64]| {
         let z = logsumexp(row);

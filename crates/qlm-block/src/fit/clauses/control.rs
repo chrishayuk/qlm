@@ -1,7 +1,7 @@
 //! Controls: the same read, with the shared words' earlier uses counted for other clauses than their own. How often a
 //! word occurs, how recent each clause is and which words are members stay as they are, so only the relation between
 //! the current sentence and its clause is lost.
-use qlm_wgraph::basics::NodeId;
+use crate::state::NodeId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {

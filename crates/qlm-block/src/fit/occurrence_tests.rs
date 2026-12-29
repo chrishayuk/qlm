@@ -138,7 +138,8 @@ fn supplied_veto_and_surviving_competitor_round_trip() {
             .session(model.clone(), crate::Policy::Threshold, 12)
             .unwrap();
         for y in [0, 1, 2, 0] {
-            s.push_unscored_from(y, qlm_wgraph::Mode::Observed).unwrap();
+            s.push_unscored_from(y, crate::state::Mode::Observed)
+                .unwrap();
         }
         let (row, e) = s.next_with_evidence().unwrap();
         assert!(s.replay_difference().unwrap().is_none());
@@ -234,7 +235,7 @@ fn mask_limit_is_a_typed_refusal() {
     let read = acquire("A x A x", limits(), &|| false, &mut |_| true)
         .unwrap()
         .read;
-    let mut doc = crate::compose::Document::new(qlm_wgraph::StateBudgets {
+    let mut doc = crate::compose::Document::new(crate::state::StateBudgets {
         max_nodes: 0,
         max_edges: 1,
         max_dense_values: 0,
@@ -258,7 +259,7 @@ fn mask_limit_is_a_typed_refusal() {
 #[test]
 fn edited_destinations_beyond_one_machine_word_keep_all_paths() {
     const N: usize = 4096;
-    let mut doc = crate::compose::Document::new(qlm_wgraph::StateBudgets {
+    let mut doc = crate::compose::Document::new(crate::state::StateBudgets {
         max_nodes: 0,
         max_edges: 3,
         max_dense_values: 0,
@@ -281,7 +282,7 @@ fn edited_destinations_beyond_one_machine_word_keep_all_paths() {
     );
     assert_eq!(
         Observation::gather(&g, 0..1, 2, N).unwrap_err(),
-        ReadError::Graph(qlm_wgraph::StateError::Budget("walk paths"))
+        ReadError::Graph(crate::state::StateError::Budget("walk paths"))
     );
     let obs = Observation::gather(&g, 0..1, 3, N).unwrap();
     let rule = Rule {
@@ -381,7 +382,8 @@ fn occurrence_v1_cannot_address_the_first_subject_from_the_final_question() {
         let mut tokens = layer.encode_document(&text).unwrap();
         assert_eq!(tokens.pop(), Some(prior.vocab.len() as u32));
         for t in tokens {
-            s.push_unscored_from(t, qlm_wgraph::Mode::Observed).unwrap();
+            s.push_unscored_from(t, crate::state::Mode::Observed)
+                .unwrap();
         }
         let (row, evidence) = s.next_with_evidence().unwrap();
         assert!(s.replay_difference().unwrap().is_none());

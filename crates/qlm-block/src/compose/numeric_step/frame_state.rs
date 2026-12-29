@@ -26,7 +26,7 @@ use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
 use crate::quantity::graph::QuantityOp;
 use crate::quantity::mention::{frame_records, parse_segment, question, FrameSegment, Mention};
 use crate::quantity::{QuantityLexicon, Record};
-use qlm_wgraph::basics::TypeId;
+use crate::state::TypeId;
 use std::ops::Range;
 
 /// Edge: Token → each quantity mention its word says.

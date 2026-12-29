@@ -26,7 +26,7 @@ pub(crate) fn smoothed_outcomes(
     width: usize,
     prior: f64,
     counts: impl Iterator<Item = (usize, f64)>,
-    order: qlm_wgraph::linalg::Total,
+    order: crate::maths::Total,
 ) -> Result<Option<Vec<f64>>, String> {
     finite_nonneg(prior, "smoothing")?;
     let mut row = vec![prior; width];
@@ -211,7 +211,8 @@ pub(crate) fn logistic(
     Ok(1.0 / (1.0 + (-z).exp()))
 }
 
-pub use qlm_wgraph::decay::{finite_nonneg, hop_weight, Decay};
+mod decay;
+pub use decay::{finite_nonneg, hop_weight, Decay};
 
 #[cfg(test)]
 mod tests {

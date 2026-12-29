@@ -3,8 +3,8 @@
 use super::super::super::identity::IDENTITY_USE;
 use super::*;
 use crate::cycle::{GraphWrite, Place, REJECTED};
+use crate::state::{Mode, Provenance, StateBudgets};
 use qlm_alu::Value;
-use qlm_wgraph::{Mode, Provenance, StateBudgets};
 
 mod before {
     use super::*;

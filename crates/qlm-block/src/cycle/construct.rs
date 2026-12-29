@@ -15,9 +15,9 @@
 
 use super::identity::IdentityReason;
 use super::writes::ENTITY_WORD;
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 use qlm_alu::{BigInt, Value};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
 
 /// The keys of the policy's checkpoint form (`slot_rules.identity`).
 pub mod keys {

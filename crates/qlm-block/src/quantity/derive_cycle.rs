@@ -12,11 +12,11 @@ use crate::cycle::{
     StepBounds, Verdict,
 };
 use crate::invoke::{Bindings, Invocable};
+use crate::state::NodeId;
+use crate::state::{Graph, StateBudgets};
 use qlm_alu::Alu;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher as Hasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, StateBudgets};
 
 /// What [`derivation_id`] hashes: change it when a field is added or its meaning changes.
 pub const DERIVATION_SEMANTICS: &str =
@@ -152,7 +152,7 @@ pub fn derive_on_graph(
     goal: NodeId,
 ) -> Result<(Derivations, Vec<NodeId>), String> {
     cfg.check()?;
-    if g.kind(goal) != Some(qlm_wgraph::NodeKind::Goal)
+    if g.kind(goal) != Some(crate::state::NodeKind::Goal)
         || super::graph::has_numeric_read(g, t, goal)
         || g.relation_edges(goal, t.candidate).next().is_some()
     {
@@ -167,8 +167,8 @@ pub fn derive_on_graph(
         // the types every composed session interned at its start: no new type name
         let ct = g
             .try_typed(
-                u64::from(qlm_wgraph::basics::TypeId::MAX) + 1,
-                &mut qlm_wgraph::WriteWork::default(),
+                u64::from(crate::state::TypeId::MAX) + 1,
+                &mut crate::state::WriteWork::default(),
                 |mut w| CycleTypes::declare_in(&mut w, crate::compose::SESSION_EFFECT_ROLES),
             )
             .map_err(|e| format!("cycle declaration: {e:?}"))?;

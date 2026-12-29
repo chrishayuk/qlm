@@ -7,12 +7,9 @@ use crate::cycle::{
     Selection, Settlement,
 };
 use crate::mix::Floor;
+use crate::reads::walk::{heaviest, EdgeScore, Relations, Walk};
+use crate::state::{Graph, NodeId};
 use qlm_program::capability::Id;
-use qlm_wgraph::{
-    basics::NodeId,
-    policies::{heaviest, EdgeScore, Relations, Walk},
-    Graph,
-};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -134,7 +131,7 @@ pub(crate) fn writes(nodes: &[NodeId], ds: impl Iterator<Item = usize>) -> Vec<G
 pub(crate) fn directed(
     g: &Graph,
     source: NodeId,
-    rel: qlm_wgraph::basics::TypeId,
+    rel: crate::state::TypeId,
     remaining: usize,
 ) -> Result<Option<NodeId>, ReadError> {
     // The writer and logged edits keep one destination per distance.

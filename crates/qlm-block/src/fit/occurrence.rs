@@ -41,7 +41,9 @@ type Result<T> = std::result::Result<T, Refusal>;
 impl From<ReadError> for Refusal {
     fn from(e: ReadError) -> Self {
         match e {
-            ReadError::Graph(qlm_wgraph::StateError::Budget("walk paths")) => Self::Limit("paths"),
+            ReadError::Graph(crate::state::StateError::Budget("walk paths")) => {
+                Self::Limit("paths")
+            }
             ReadError::TokenLimit => Self::Limit("tokens"),
             other => Self::Read(other),
         }

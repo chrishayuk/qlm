@@ -19,8 +19,8 @@
 
 use super::graph_edit::GraphEdit;
 use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
+use crate::state::Graph;
+use crate::state::NodeId;
 
 /// The control edit's relation. No read addresses it.
 pub const CONTROL_RELATION: &str = "control.unused";

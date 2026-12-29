@@ -11,8 +11,9 @@ mod common;
 use qlm_block::bench_data::{self, lcg};
 use qlm_block::compose::*;
 use qlm_block::spell::SpellParams;
+use qlm_block::state::{Mode, StateBudgets};
+use qlm_block::story::{Admission, Admit};
 use qlm_block::*;
-use qlm_wgraph::{Admission, Admit, Mode, StateBudgets};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

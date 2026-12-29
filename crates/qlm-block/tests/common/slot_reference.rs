@@ -8,7 +8,7 @@ use qlm_block::cycle::apply_writes;
 use qlm_block::slots::{
     read::Key, versions, Fact, ReadTables, SlotConfig, SlotView, SlotWriteError, VERSION_EDGES,
 };
-use qlm_wgraph::{shared_graph, Graph, SharedGraph, StateBudgets};
+use qlm_block::state::{shared_graph, Graph, SharedGraph, StateBudgets};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -142,7 +142,7 @@ impl SlotReference {
             end,
             max_tokens,
             (max_versions, identity),
-            qlm_wgraph::shared_graph(budgets),
+            qlm_block::state::shared_graph(budgets),
         )
     }
 
@@ -154,7 +154,7 @@ impl SlotReference {
         end: u32,
         max_tokens: usize,
         (max_versions, identity): (u32, IdentityPolicy),
-        g: qlm_wgraph::SharedGraph,
+        g: qlm_block::state::SharedGraph,
     ) -> Result<Self, String> {
         cfg.check()?;
         identity.check().map_err(|e| e.to_string())?;
@@ -275,7 +275,7 @@ impl SlotReference {
         for (i, x) in terms {
             out[i] += x;
         }
-        let z = qlm_wgraph::linalg::logsumexp(&out);
+        let z = qlm_block::maths::logsumexp(&out);
         for x in &mut out {
             *x -= z;
         }

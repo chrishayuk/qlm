@@ -2,7 +2,7 @@
 //! No graph traversal, selection, position cache or model loading.
 use qlm_block::copy_read::{CopyParams, Reading};
 use qlm_block::evidence_read::History;
-use qlm_wgraph::linalg::{pairwise_sum, softmax, Total};
+use qlm_block::maths::{pairwise_sum, softmax, Total};
 pub(super) fn matched_forms<W: PartialEq>(
     words: &[Option<W>],
     at: usize,

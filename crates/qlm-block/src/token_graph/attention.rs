@@ -11,9 +11,10 @@
 use crate::address::{Addressing, Relevance};
 use crate::attention::{slots, Candidates};
 use crate::model::Model;
+use crate::reads::Address;
 use crate::route::{matched_route, Policy, Route};
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Address, DenseRows, Graph, StateError};
+use crate::state::{DenseRows, Graph, StateError};
+use crate::state::{NodeId, TypeId};
 
 use super::TokenGraph;
 

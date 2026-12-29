@@ -4,10 +4,10 @@ use super::search::Search;
 use crate::effects::{self, EffectTypes};
 use crate::invoke::Bindings;
 use crate::quantity::graph::QuantityTypes;
+use crate::state::{Graph, StateBudgets, StateError};
+use crate::state::{NodeId, TypeId};
 use qlm_alu::Value;
 use qlm_program::capability::Id;
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Graph, StateBudgets, StateError};
 
 // The template vocabulary (step kinds, operand references, steps, templates) is data shared with acquisition
 // (`qlm_synth::compose` compiles an invoke-only template): it lives in `qlm_program::template`.
@@ -172,15 +172,15 @@ pub struct CycleTypes {
 impl CycleTypes {
     /// The types, with role relations for effects of up to `max_roles` roles.
     pub fn intern(g: &mut Graph, max_roles: usize) -> CycleTypes {
-        Self::declare_in(&mut qlm_wgraph::TypedWrite::direct(g), max_roles)
+        Self::declare_in(&mut crate::state::TypedWrite::direct(g), max_roles)
             .expect("static type namespace")
     }
 
     /// Declare into the caller's transaction so a late name refusal rolls back earlier names.
     pub fn declare_in(
-        g: &mut qlm_wgraph::TypedWrite<'_>,
+        g: &mut crate::state::TypedWrite<'_>,
         max_roles: usize,
-    ) -> Result<Self, qlm_wgraph::StateError> {
+    ) -> Result<Self, crate::state::StateError> {
         Ok(CycleTypes {
             quantity: QuantityTypes::declare_in(g)?,
             effect: EffectTypes::declare_in(g, max_roles)?,

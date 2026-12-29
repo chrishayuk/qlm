@@ -1,6 +1,6 @@
 //! The read's view of the working graph: the pushed words, read from the Token nodes each time.
 
-use qlm_wgraph::{Graph, Mode};
+use crate::state::{Graph, Mode};
 use std::collections::HashMap;
 
 /// One use of a word: a Token node.
@@ -46,7 +46,7 @@ pub fn history(g: &Graph, end: u32) -> Result<History, String> {
 }
 
 /// Validate an observed Token, even when its origin excludes it from a later address.
-pub(crate) fn observation(g: &Graph, n: qlm_wgraph::basics::NodeId) -> Result<(u32, Mode), String> {
+pub(crate) fn observation(g: &Graph, n: crate::state::NodeId) -> Result<(u32, Mode), String> {
     let word =
         (g.token(n).and_then(|t| u32::try_from(t).ok())).ok_or("a Token node without a word id")?;
     let origin = (g.provenance(n).map(|p| p.mode))

@@ -30,8 +30,9 @@ use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::Rows;
 use crate::occurrence::reuse::{declared, terms, total, Weighted};
 use crate::occurrence::ReadError;
+use crate::reads::Address;
+use crate::state::{Graph, NodeId, StateError};
 use qlm_program::capability::Id;
-use qlm_wgraph::{basics::NodeId, Address, Graph, StateError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -248,7 +249,7 @@ impl Address for ClauseRead {
         let scored = (found.clauses.iter().zip(&found.values))
             .map(|(c, v)| (c.start(), total(&self.clause, v)))
             .collect();
-        Ok(qlm_wgraph::address::sorted(scored))
+        Ok(crate::reads::sorted(scored))
     }
 }
 

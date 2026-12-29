@@ -13,10 +13,10 @@ use super::types::{CycleTypes, Partial, Ref};
 use crate::invoke::Invocable;
 use crate::quantity::graph::QuantityTypes;
 use crate::quantity::{Derivation, Operand, QuantityState, Transform};
+use crate::state::Graph;
+use crate::state::NodeId;
 use qlm_alu::Value;
 use qlm_program::capability::Id;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
 use std::cell::RefCell;
 use std::ops::Range;
 

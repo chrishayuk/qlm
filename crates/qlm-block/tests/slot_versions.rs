@@ -6,8 +6,8 @@
 use qlm_block::slots::{
     self, commit_binding, is_current, is_version, Binding, SlotView, SlotWriteError,
 };
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use qlm_block::SlotConfig;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 /// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
 const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {

@@ -8,8 +8,8 @@ mod cycle_support;
 use cycle_support::*;
 use qlm_block::cycle::*;
 use qlm_block::invoke::{operands, BindTable, Bindings, Invocable};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind};
+use qlm_block::state::NodeId;
+use qlm_block::state::{Graph, Mode, ModelRef, NodeKind};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 const NEG: f64 = f64::NEG_INFINITY;

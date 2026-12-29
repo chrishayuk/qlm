@@ -1,5 +1,5 @@
 use super::{ReadKind, ReconstructError, Step, Transition};
-use qlm_wgraph::Mode;
+use crate::state::Mode;
 
 #[test]
 fn equal_length_replay_rejects_kind_origin_and_anchor_changes() {

@@ -1,7 +1,7 @@
 //! [`super::write_segment`]: a closed segment's mentions are one checked list, whose budgets are counted where each
 //! edge lands (a mentions edge on its anchor Token, candidate edges on its revision), all or nothing.
 use super::*;
-use qlm_wgraph::{Mode, Provenance, StateBudgets};
+use crate::state::{Mode, Provenance, StateBudgets};
 
 fn prov() -> Provenance {
     Provenance {

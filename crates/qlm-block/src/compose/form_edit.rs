@@ -10,8 +10,8 @@
 use super::graph_edit::GraphEdit;
 use crate::cycle::{write_occurrence_lists, WriteRefusal};
 use crate::lexical::{link_writes, LinkRefusal, Unresolved};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
+use crate::state::Graph;
+use crate::state::NodeId;
 
 /// Why an identity edit was refused. Nothing was changed.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,7 +23,7 @@ pub enum FormEditError {
     /// A region is open on the graph.
     RegionOpen,
     Write(WriteRefusal),
-    Sequence(qlm_wgraph::StateError),
+    Sequence(crate::state::StateError),
 }
 
 impl std::fmt::Display for FormEditError {

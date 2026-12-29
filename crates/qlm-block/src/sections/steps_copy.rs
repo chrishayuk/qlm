@@ -15,8 +15,8 @@
 use super::fields::{dec, real, Out, Sec};
 use super::steps::{list, NAME};
 use crate::copy_read::CopyParams;
+use crate::state::Mode;
 use qlm_format::{Error, Result};
-use qlm_wgraph::Mode;
 use serde_json::{json, Value};
 
 pub(super) fn write(p: &CopyParams, i: usize, out: &mut Out) -> Value {

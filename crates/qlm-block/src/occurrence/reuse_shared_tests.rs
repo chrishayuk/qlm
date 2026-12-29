@@ -5,7 +5,7 @@ use super::tests::{base, document, gated, END, UNKNOWN_ID, WIDTH};
 use super::*;
 use crate::declared::{Origin, Path as Walk, Quantity, Reach, Shape, Step};
 use crate::lexical::FORM;
-use qlm_wgraph::StateError;
+use crate::state::StateError;
 
 /// The named sentence bins and the products built on them: one quantity, read seven times.
 const BINNED: [Path; 7] = [

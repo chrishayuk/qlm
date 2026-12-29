@@ -12,7 +12,7 @@ use crate::cycle::construct::{construct, sole, IdentityPolicy, Referent};
 use crate::cycle::identity::{self, reference};
 use crate::cycle::selection::{EligibilityError, Visit};
 use crate::cycle::{GraphWrite, Place, ENTITY_WORD};
-use qlm_wgraph::{basics::NodeId, Graph, NodeKind, Provenance};
+use crate::state::{Graph, NodeId, NodeKind, Provenance};
 
 /// A mention's referent for a binding.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,7 +36,7 @@ pub(super) fn recorded<'g>(
     let refused = |e| match e {
         reference::Refusal::Eligibility(EligibilityError::Cancelled) => SlotWriteError::Cancelled,
         reference::Refusal::Eligibility(EligibilityError::Budget) => {
-            SlotWriteError::Sequence(qlm_wgraph::StateError::Budget("binding dependencies"))
+            SlotWriteError::Sequence(crate::state::StateError::Budget("binding dependencies"))
         }
         reference::Refusal::Identity(e) => SlotWriteError::IdentityRead(e),
         _ => SlotWriteError::Dependency,

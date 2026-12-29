@@ -7,8 +7,8 @@ use super::*;
 use crate::declared::{Feature, Frame, Origin, Outcome, Path, Quantity, Reach, Shape, Step, When};
 use crate::lexical::FORM;
 use crate::sections::clauses::{COMMON as COMMON_ARRAY, LINKS as LINKS_ARRAY};
-use qlm_wgraph::sequence::IN_SENTENCE;
-use qlm_wgraph::{Mode, NodeKind};
+use crate::state::sequence::IN_SENTENCE;
+use crate::state::{Mode, NodeKind};
 use std::collections::BTreeSet;
 
 fn in_set(relation: &str) -> Vec<Step> {

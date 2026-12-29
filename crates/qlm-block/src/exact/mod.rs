@@ -25,9 +25,11 @@
 
 mod build;
 mod operator;
+mod preceding;
 
 pub use build::count_rows;
 pub use operator::{ExactMixConfig, ExactMixStep, ExactReading, EXACT_MIX_SEMANTICS};
+pub use preceding::Preceding;
 
 /// The memory's parameters, all supplied by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -228,7 +230,7 @@ impl ExactMemory {
             vocab,
             config.floor,
             counts,
-            qlm_wgraph::linalg::Total::InOrder,
+            crate::maths::Total::InOrder,
         )?
         .ok_or("the unigram has no mass (empty tables and floor 0)")?;
         Ok(ExactMemory {

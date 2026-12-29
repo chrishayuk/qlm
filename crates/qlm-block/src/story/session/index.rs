@@ -34,7 +34,7 @@ pub enum IndexMismatch {
     /// The decayed-mean sums are not the fold over the tokens they were brought up to.
     Decay,
     /// First occurrence whose role filter disagrees with its directed prefix.
-    RoleFilter { node: qlm_wgraph::basics::NodeId },
+    RoleFilter { node: crate::state::NodeId },
 }
 
 impl IndexMismatch {

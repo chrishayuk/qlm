@@ -173,7 +173,7 @@ fn a_declaration_is_checked_before_anything_reads_it() {
             Shape::Identity,
         )
     };
-    assert_eq!(matched(qlm_wgraph::occurrence::MATCH).check(), Ok(()));
+    assert_eq!(matched(crate::state::runs::MATCH).check(), Ok(()));
     assert_eq!(
         matched("other.match").check(),
         Err(Undeclarable::Match("other.match".into()))
@@ -186,7 +186,7 @@ fn what_a_declaration_reads_is_found_through_its_factors() {
     let count = Feature::new(Quantity::Count(uses()), Shape::Identity);
     let open = Path::new(
         Origin::Open,
-        vec![Step::back(qlm_wgraph::sequence::IN_SENTENCE)],
+        vec![Step::back(crate::state::sequence::IN_SENTENCE)],
     );
     let segment = Feature::new(Quantity::Count(Reach::Path(open)), Shape::Ln1p);
     let run = Feature::new(
@@ -196,7 +196,7 @@ fn what_a_declaration_reads_is_found_through_its_factors() {
             },
             pick: Pick::Latest,
             measure: Measure::Match {
-                relation: qlm_wgraph::occurrence::MATCH.into(),
+                relation: crate::state::runs::MATCH.into(),
             },
         },
         Shape::Identity,

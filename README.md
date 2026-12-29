@@ -80,7 +80,7 @@ replacement to remove its predecessor. See the [implementation status and regist
 ## What runs today
 
 - **Token prediction.** Each sentence, story or composed session writes each token as a Token node on its working graph
-  (`qlm-wgraph`). The block's attention addresses those nodes, and its value reads come from their rows. The token
+  (`qlm_block::state`). The block's attention addresses those nodes, and its value reads come from their rows. The token
   array session exists only in parity tests. Use `Session::new(model, policy, max_tokens)` in Rust or
   `BlockModel.session(max_tokens=n)` in Python. [Migration and limits](docs/architecture/state.md#incremental-session-migration).
 - **Capabilities.** They live in the checkpoint (`capabilities/1`, with promotion provenance), appear as Capability
@@ -222,15 +222,15 @@ share the formats, observability and interfaces: the **language model** and **co
               model_library, capability_address/: checkpoint   │              templates, the capability JSON store form
               capabilities and their counted addressing        │ qlm-step     atomic, budgeted, traced instructions; replay
               fit/: the base model and the acquired reads      │ qlm-store    registers and addressable memory, atomic writes
- qlm-wgraph   working graph: typed nodes, regions, dense rows, │ qlm-alu      exact values and operations, explicit errors
-              addressing, writes;                              │
+              state/: the working graph, over Knotrail's       │ qlm-alu      exact values and operations, explicit errors
+              stores; reads/: addressing, walks and paths      │
                                                                │
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  shared       qlm-format (immutable checkpoints) · qlm-metrics (metrics, run directories)
  interfaces   qlm-python (import qlm) · qlm-cli (the qlm command)
 ```
 
-`qlm-wgraph` supplies borrowed rows to `knotrail::visit`. The dependency runs
+`qlm_block::reads` supplies borrowed rows to `knotrail::visit`. The dependency runs
 in process. It requires no database server, extra Python package or checkpoint conversion.
 
 **Where code goes** (the rules for both tracks; see `AGENTS.md`):
@@ -378,11 +378,9 @@ QLM_BC_CKPT=../esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC cargo test -p qlm-c
 For the local Rust API, Workbench JSON-RPC and the OpenAI-compatible HTTP subset, see the [local API guide](docs/LOCAL-API.md).
 
 ```
-crates/qlm-wgraph   working graph: basics.rs (ids), node.rs, graph.rs, state.rs (typed state),
-                    region.rs (scoped regions), dense.rs and dense_address.rs (dense node features)
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
 crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
-                    trace, replay, explain, the HMM of contextual roles; story/ and compose/ (sessions
+                    state/ (the working graph) and reads/ (addressing, walks, paths); trace, replay, explain, the HMM of contextual roles; story/ and compose/ (sessions
                     over one working graph per document); token_graph/; cycle/, invoke/, effects/;
                     model_library.rs, capability_address/, sections/ (checkpoint sections); fit/
                     (the fits `qlm fit` and `qlm acquire` run) (+ bench_data, benches)
@@ -418,7 +416,7 @@ python -c "import qlm; print(qlm.__version__)"
 [Knotrail 0.6.0 commit](https://github.com/chrishayuk/knotrail/commit/32e9cc0c66f5e178f0288dcacf815edda4108015)
 pinned in the [workspace manifest](Cargo.toml) and [Cargo.lock](Cargo.lock).
 For an offline build, run `cargo fetch --locked` from the checkout while
-connected, then `cargo test --locked --offline -p qlm-wgraph -p qlm-block`. Optional
+connected, then `cargo test --locked --offline -p qlm-block`. Optional
 Knotrail features are disabled.
 
 **From source.** Prerequisites:

@@ -56,7 +56,7 @@ fn greedy_generation_is_the_argmax_of_each_distribution_pushed() {
     for &t in &ids {
         let lp = b.next_log_probs().unwrap();
         assert_eq!(greedy(&lp) as u32, t);
-        b.push_unscored_from(t, qlm_wgraph::Mode::Statistical)
+        b.push_unscored_from(t, qlm_block::state::Mode::Statistical)
             .unwrap();
     }
     assert_eq!(

@@ -3,7 +3,7 @@
 
 use super::ComposedSession;
 use crate::model::Model;
-use qlm_wgraph::Mode;
+use crate::state::Mode;
 use std::ops::Deref;
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {

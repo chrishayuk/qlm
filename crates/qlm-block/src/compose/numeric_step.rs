@@ -41,12 +41,12 @@ use crate::quantity::{
     ValueRead, ValueReadConfig, ValueReadState,
 };
 use crate::slots::SlotView;
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 use qlm_alu::Value;
 use qlm_alu::{Alu, Limits};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
 use std::collections::HashMap;
 use std::sync::Arc;
 

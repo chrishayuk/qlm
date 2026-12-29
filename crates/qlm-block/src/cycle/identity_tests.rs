@@ -4,7 +4,7 @@
 use super::*;
 use crate::cycle::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place, WriteRefusal};
-use qlm_wgraph::{Mode, Provenance, StateBudgets};
+use crate::state::{Mode, Provenance, StateBudgets};
 
 fn prov() -> Provenance {
     Provenance {
@@ -641,7 +641,7 @@ fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() 
         );
         g.add(1);
         let current = g.token_nodes()[1];
-        let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+        let rel = g.types.id(crate::state::sequence::PRECEDES);
         g.add_edge(old, rel, current, 1.).unwrap();
         apply_writes(&mut g, None, &[wait(current, scope)]).unwrap();
         assert_eq!(resolve(&g, current).unwrap(), Resolution::Pending { scope });
@@ -675,7 +675,7 @@ fn a_detached_identity_blocks_older_namesakes_in_focus_and_exclusion() {
     let old = g.token_nodes()[0];
     g.add(1);
     let current = g.token_nodes()[1];
-    let order = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    let order = g.types.id(crate::state::sequence::PRECEDES);
     g.add_edge(old, order, current, 1.).unwrap();
     let bind = |t, e| set(t, &[(Place::Node(e), 1., IdentityReason::Asserted)]);
     apply_writes(&mut g, None, &[bind(old, older), bind(current, latest)]).unwrap();
@@ -900,7 +900,7 @@ fn latest_mixed_identity_blocks_namesakes_and_labels_until_entity_binding() {
         }
         g.add(1);
         let latest = g.token_nodes()[1];
-        let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+        let rel = g.types.id(crate::state::sequence::PRECEDES);
         g.add_edge(g.token_nodes()[0], rel, latest, 1.).unwrap();
         let mixed = set(
             latest,
@@ -992,7 +992,7 @@ fn slot_focus_and_exclusion_follow_the_sequence_between_namesakes() {
         ],
     )
     .unwrap();
-    let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    let rel = g.types.id(crate::state::sequence::PRECEDES);
     for (before, after, expected) in [(second, first, a), (first, second, b)] {
         let mut ordered = g.clone();
         ordered.add_edge(before, rel, after, 1.).unwrap();
@@ -1006,7 +1006,7 @@ fn slot_focus_and_exclusion_follow_the_sequence_between_namesakes() {
     assert!(matches!(
         read_scope(&g, &[1], &[], 1),
         Err(crate::slots::SlotWriteError::Sequence(
-            qlm_wgraph::StateError::Malformed(_)
+            crate::state::StateError::Malformed(_)
         ))
     ));
 }

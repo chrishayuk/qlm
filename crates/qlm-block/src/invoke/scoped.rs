@@ -1,5 +1,6 @@
 //! Declared calls over a sealed observation scope and its live graph references.
 //! Inputs, results and pending dependencies belong to the document.
+use crate::state::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use crate::{
     compose::*,
     cycle::{
@@ -14,7 +15,6 @@ use crate::{
 use qlm_alu::{NodeId as RefId, Value};
 use qlm_program::{capability::Id, exec::Work, template::ContentHasher};
 use qlm_store::{Address, StoreError};
-use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use std::sync::Arc;
 use GraphWrite as W;
 use Place::{New, Node, Token};

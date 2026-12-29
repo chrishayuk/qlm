@@ -8,7 +8,7 @@ use crate::declared::{
     When,
 };
 use crate::lexical::FORM;
-use qlm_wgraph::sequence::PRECEDES;
+use crate::state::sequence::PRECEDES;
 use std::collections::BTreeSet;
 
 /// The most Tokens a document here has, and so the edges a path may follow at each step.
@@ -108,7 +108,7 @@ fn the_order_types_are_paths_over_the_clause_nodes_bit_for_bit() {
         r.write_selection(&mut d.graph_mut()).unwrap();
         let g = d.graph();
         let member = g.types.get(MEMBER).unwrap();
-        let nodes = g.nodes_of(qlm_wgraph::NodeKind::Clause);
+        let nodes = g.nodes_of(crate::state::NodeKind::Clause);
         let all: Vec<&Feature> = pairs
             .iter()
             .map(|(_, f)| f)

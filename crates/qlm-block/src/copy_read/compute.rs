@@ -2,9 +2,10 @@
 
 use super::CopyParams;
 use crate::cycle::selection::{Empty, Opens, ReadProposal, Scale, Selection};
+use crate::maths::pairwise_sum;
+use crate::state::runs::Runs;
+use crate::state::Graph;
 use crate::state_read::vec_mat;
-use qlm_wgraph::linalg::pairwise_sum;
-use qlm_wgraph::{occurrence::Runs, Graph};
 
 /// What one read found (None from [`super::CopyRead::reading`] when no place may be copied from).
 #[derive(Clone, Debug, PartialEq)]

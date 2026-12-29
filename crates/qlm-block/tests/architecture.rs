@@ -5,7 +5,7 @@ mod cycle_support;
 use cycle_support::*;
 use qlm_block::cycle::{selection, *};
 use qlm_block::invoke::{BindTable, Bindings};
-use qlm_wgraph::NodeKind;
+use qlm_block::state::NodeKind;
 
 #[test]
 fn one_execution_survives_either_goals_release() {
@@ -29,7 +29,7 @@ fn one_execution_survives_either_goals_release() {
         &[a],
         &[],
         &[&inv],
-        &|_: &qlm_wgraph::Graph, _: &CycleTypes, _: &[usize], _: &Partial| Verdict::Accept,
+        &|_: &qlm_block::state::Graph, _: &CycleTypes, _: &[usize], _: &Partial| Verdict::Accept,
         &config(1, 8, Bindings::WithRepetition),
         None,
     )
@@ -47,7 +47,7 @@ fn one_execution_survives_either_goals_release() {
         g.add_edge(goal, candidate, r, 1.).unwrap();
         (goal, owner)
     });
-    let release = |g: &mut qlm_wgraph::Graph, (goal, owner)| {
+    let release = |g: &mut qlm_block::state::Graph, (goal, owner)| {
         let writes = selection::expire(g, goal, owner, "test/offer", &[]);
         apply_writes(g, None, &writes).unwrap();
         assert!(selection::expire(g, goal, owner, "test/offer", &[]).is_empty());
@@ -71,9 +71,9 @@ fn one_execution_survives_either_goals_release() {
 #[test]
 fn unseen_program_is_addressed_by_content_and_executed() {
     use qlm_block::capability_address::*;
+    use qlm_block::reads::Address;
     use qlm_block::{Domain, ModelLibrary};
     use qlm_program::capability::{json::operation_from_json, Library};
-    use qlm_wgraph::Address;
     let known = caps(&["arithmetic.add"])[0].id;
     let table = fit_capability_address(
         &[CapabilityRecord {
@@ -138,7 +138,7 @@ fn unseen_program_is_addressed_by_content_and_executed() {
         &[input],
         &[],
         &[&inv],
-        &|_: &qlm_wgraph::Graph, _: &CycleTypes, _: &[usize], _: &Partial| Verdict::Accept,
+        &|_: &qlm_block::state::Graph, _: &CycleTypes, _: &[usize], _: &Partial| Verdict::Accept,
         &config(1, 8, Bindings::Distinct),
         None,
     )
@@ -176,7 +176,9 @@ fn a_pruned_survivor_is_not_committed() {
             &[a],
             &[],
             &[&tr],
-            &|_: &qlm_wgraph::Graph, _: &CycleTypes, _: &[usize], _: &Partial| Verdict::Accept,
+            &|_: &qlm_block::state::Graph, _: &CycleTypes, _: &[usize], _: &Partial| {
+                Verdict::Accept
+            },
             &config(1, beam, Bindings::WithRepetition),
             None,
         )

@@ -183,7 +183,7 @@ impl Composition {
 
     /// The budgets of a session's document graph over `model`, for `max_tokens` pushed ids: the base story's, each
     /// stage's, and the numeric read's offers and quantity mentions.
-    fn document_budgets(&self, model: &Model, max_tokens: usize) -> qlm_wgraph::StateBudgets {
+    fn document_budgets(&self, model: &Model, max_tokens: usize) -> crate::state::StateBudgets {
         // a pushed id writes at most one forward and one reverse slot version
         const SLOT_WRITES_PER_TOKEN: usize = 2;
         // The numeric read's offers: each read keeps its Goal, its records and every derived Result (an expired

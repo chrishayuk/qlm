@@ -9,8 +9,8 @@ use qlm_block::cycle::identity::{candidates, resolve, IdentityReason};
 use qlm_block::cycle::selection::{is_eligible, is_held};
 use qlm_block::cycle::Resolution;
 use qlm_block::quantity::graph::QuantityTypes;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Mode;
+use qlm_block::state::Mode;
+use qlm_block::state::NodeId;
 
 type Session = ComposedSession<Arc<Model>>;
 
@@ -169,7 +169,7 @@ fn a_said_value_with_distinct_parents_is_reused_once_and_invalidated_per_parent(
         .collect();
     for (w, ops) in &first {
         let op = &g.provenance(*w).unwrap().op;
-        let copies = (g.nodes_of(qlm_wgraph::NodeKind::Result).into_iter())
+        let copies = (g.nodes_of(qlm_block::state::NodeKind::Result).into_iter())
             .filter(|&r| r > *w && &g.provenance(r).unwrap().op == op)
             .filter(|&r| (g.edges(r, t.derived_from).iter().map(|e| e.dst)).eq(ops.iter().copied()))
             .count();
@@ -290,7 +290,7 @@ fn the_record_boundary_classifies_fresh_reads_as_id_order_did() {
             .chain(r.results.iter().map(|x| x.0))
             .collect();
         let by_id: Vec<NodeId> = (all.iter().copied())
-            .filter(|&n| n > r.goal && g.kind(n) == Some(qlm_wgraph::NodeKind::Result))
+            .filter(|&n| n > r.goal && g.kind(n) == Some(qlm_block::state::NodeKind::Result))
             .collect();
         assert_eq!(
             r.results.iter().map(|x| x.0).collect::<Vec<_>>(),

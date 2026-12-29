@@ -4,8 +4,8 @@ use super::evidence::{values, Link};
 use super::ClauseRead;
 use crate::lexical::FORM;
 use crate::occurrence::ReadError;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
+use crate::state::Graph;
+use crate::state::NodeId;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One clause of an earlier sentence: its Tokens in order, without the sentence end. Its first Token names it.

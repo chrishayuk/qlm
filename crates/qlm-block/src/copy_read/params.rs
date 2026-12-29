@@ -1,7 +1,7 @@
 //! The copy read's model data.
 
+use crate::state::Mode;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::Mode;
 
 /// Features that do not depend on the running evidences: best score, log largest copy mass, entropy, match weight.
 pub const FIXED_FEATURES: usize = 4;

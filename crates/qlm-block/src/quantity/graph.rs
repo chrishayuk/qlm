@@ -39,9 +39,9 @@ pub(crate) fn has_numeric_read(g: &Graph, t: &QuantityTypes, goal: NodeId) -> bo
             .is_some_and(|r| g.attr(goal, r).is_some())
 }
 use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
+use crate::state::{Graph, Mode, ModelRef, NodeKind, Provenance, StateError};
+use crate::state::{NodeId, TypeId};
 use qlm_alu::{BigInt, Value};
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance, StateError};
 
 /// What wrote a quantity node: the provenance `op` of the nodes the quantity state writes (one name each).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,11 +122,13 @@ pub mod names {
 
 impl QuantityTypes {
     pub fn intern(g: &mut Graph) -> QuantityTypes {
-        Self::declare_in(&mut qlm_wgraph::TypedWrite::direct(g)).expect("static type namespace")
+        Self::declare_in(&mut crate::state::TypedWrite::direct(g)).expect("static type namespace")
     }
 
     /// Declare into the caller's transaction so a late name refusal rolls back earlier names.
-    pub fn declare_in(g: &mut qlm_wgraph::TypedWrite<'_>) -> Result<Self, qlm_wgraph::StateError> {
+    pub fn declare_in(
+        g: &mut crate::state::TypedWrite<'_>,
+    ) -> Result<Self, crate::state::StateError> {
         Ok(QuantityTypes {
             value: g.intern(names::VALUE)?,
             sentence: g.intern(names::SENTENCE)?,

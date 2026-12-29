@@ -16,8 +16,8 @@ use crate::model::Model;
 #[cfg(feature = "reconstruct-fault")]
 use crate::read;
 use crate::route::{Route, START_NODE};
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Graph, StateError};
+use crate::state::{Graph, StateError};
+use crate::state::{NodeId, TypeId};
 
 /// The table a read takes its rows from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

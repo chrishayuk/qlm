@@ -1,8 +1,8 @@
 //! Reduce a read's ordered terms to one weight per outcome. Each read
 //! supplies its addressed contributions. The policy states their units and
 //! the original arithmetic order. No branch depends on the producing read.
+use crate::maths::{logsumexp, softmax, Total};
 use crate::mix::{log_add_exp, Floor};
-use qlm_wgraph::linalg::{logsumexp, softmax, Total};
 
 use super::{ReadProposal, Selection};
 
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn summation_order_is_explicit() {
-        use qlm_wgraph::linalg::pairwise_sum;
+        use crate::maths::pairwise_sum;
         let s: Vec<f64> = vec![-200., 0.23, 9., -2., 0.01, 0.5, 4., -199., 1.];
         let e: Vec<f64> = s.iter().map(|&v| (v - 9.).exp()).collect();
         let z = pairwise_sum(&e);

@@ -4,7 +4,7 @@ use super::versions::Version;
 use super::SlotView;
 use crate::cycle::selection::{names::DERIVED_FROM, EligibilityError, Visit};
 use crate::cycle::{GraphWrite, Place};
-use qlm_wgraph::{basics::NodeId, StateError};
+use crate::state::{NodeId, StateError};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Why a slot version was refused: a read of a damaged or retired history, or an identity-bound write (a refused
@@ -223,8 +223,8 @@ impl Pins {
     /// non-maximal explanation. Bound distinct versions per assignment.
     pub(super) fn record(
         &mut self,
-        g: &qlm_wgraph::Graph,
-        path: qlm_wgraph::policies::WalkPath<'_>,
+        g: &crate::state::Graph,
+        path: crate::reads::walk::WalkPath<'_>,
         width: usize,
         marginal: bool,
     ) -> Result<(), StateError> {

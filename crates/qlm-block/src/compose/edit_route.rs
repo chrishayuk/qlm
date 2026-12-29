@@ -5,9 +5,9 @@
 
 use super::edit_request::GraphEditError;
 use super::graph_edit::{GraphEdit, NODE_MARK};
+use crate::state::NodeId;
+use crate::state::{Graph, StateError};
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, StateError};
 
 /// Why the logged edit route refused an edit, whatever the edit: before it was checked (nothing changed), or after it
 /// was applied and logged when a node it edited could not be marked (the session then ends).
@@ -174,7 +174,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlm_wgraph::StateBudgets;
+    use crate::state::StateBudgets;
 
     fn bare() -> Graph {
         Graph::new()

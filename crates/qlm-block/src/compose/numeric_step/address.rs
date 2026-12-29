@@ -223,8 +223,8 @@ impl AddressTable {
 
     pub(super) fn read_key(
         &self,
-        g: &qlm_wgraph::Graph,
-        n: qlm_wgraph::basics::NodeId,
+        g: &crate::state::Graph,
+        n: crate::state::NodeId,
     ) -> Result<Vec<Option<String>>, String> {
         let row = g
             .types

@@ -19,9 +19,10 @@
 //! needs them. The array path has no graph and keeps its own record.
 
 use super::{IndexMismatch, StoryLimits, StoryState};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode};
+use crate::story::{Admission, Admit};
 use crate::token_graph::TokenGraph;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Admission, Admit, Graph, Mode};
 use serde_json::{json, Map, Value};
 
 /// Per reader, what it admits (`None`: every sentence).

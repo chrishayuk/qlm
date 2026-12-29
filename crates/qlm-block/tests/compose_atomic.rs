@@ -7,8 +7,8 @@ mod common;
 use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::spell::SpellParams;
+use qlm_block::state::StateBudgets;
 use qlm_block::*;
-use qlm_wgraph::StateBudgets;
 use std::sync::Arc;
 
 fn model() -> Arc<Model> {
@@ -122,7 +122,7 @@ fn a_spelled_word_the_base_refuses_keeps_its_spelling() {
 
 #[test]
 fn a_document_on_token_nodes_accepts_one_new_node_per_push() {
-    let sg = qlm_wgraph::shared_graph(StateBudgets {
+    let sg = qlm_block::state::shared_graph(StateBudgets {
         max_nodes: 10,
         max_edges: 4,
         max_dense_values: 0,
@@ -153,7 +153,8 @@ fn c_free(m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
 /// origin changes nothing, inside a word too.
 #[test]
 fn admission_and_origins_reach_the_base_session() {
-    use qlm_wgraph::{Admission, Admit, Mode};
+    use qlm_block::state::Mode;
+    use qlm_block::story::{Admission, Admit};
     use Mode::{Observed, Statistical};
     // with a story memory, so that what is admitted changes what is predicted
     let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
@@ -228,7 +229,7 @@ impl qlm_block::cycle::Operator for Faulty {
     }
     fn apply(
         &self,
-        g: &qlm_wgraph::Graph,
+        g: &qlm_block::state::Graph,
         _: usize,
         _: usize,
         row: &[f64],
@@ -245,12 +246,12 @@ impl qlm_block::cycle::Operator for Faulty {
     fn work(&self) -> u64 {
         1
     }
-    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+    fn physical(&self, _: &qlm_block::state::Graph) -> qlm_block::cycle::Physical {
         Default::default()
     }
     fn settle(
         &self,
-        g: &qlm_wgraph::Graph,
+        g: &qlm_block::state::Graph,
         _: usize,
         _: u32,
     ) -> Result<Option<qlm_block::cycle::Settlement>, String> {

@@ -3,7 +3,7 @@ use super::*;
 use qlm_block::compose::edit_request::GraphEditRequest as R;
 use qlm_block::cycle::identity::candidates;
 use qlm_block::slots::{SlotView, SLOT_PREFIX};
-use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
+use qlm_block::state::sequence::{IN_SENTENCE, PRECEDES};
 mod permutation;
 mod score;
 use score::*;
@@ -382,7 +382,7 @@ fn detached_slot_ids_with_fixed_token_order() {
     let base = Composition::new(cfg, d, m.v1()).unwrap();
     let input = row(&mut session(&base, &m, &words));
     let g = s.document().graph();
-    let read = |g: &qlm_wgraph::Graph| {
+    let read = |g: &qlm_block::state::Graph| {
         measure(|| {
             (
                 vec![step.read(g, &input).unwrap()],

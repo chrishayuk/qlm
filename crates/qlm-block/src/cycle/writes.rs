@@ -42,10 +42,10 @@ use crate::slots::versions::{
     names::{RETIRED, VALUE_OF},
     SlotRetirement,
 };
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateError, TypedWrite};
 use identity::REVISION_EXTRA_EDGES;
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError, TypedWrite};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod entry;
@@ -186,7 +186,7 @@ fn apply_writes(
             GraphWrite::Edge { relation: name, .. }
             | GraphWrite::RemoveEdges { relation: name, .. }
             | GraphWrite::Attr { name, .. }
-                if qlm_wgraph::occurrence::FIELDS.contains(&name.as_str()) =>
+                if crate::state::runs::FIELDS.contains(&name.as_str()) =>
             {
                 return Err(WriteRefusal::ProtectedRelation(name.clone()));
             }

@@ -3,7 +3,7 @@
 //! temporary values, independent of the number of matching candidates.
 use super::{Candidate, IdentityReadError, IdentityReason, IDENTITY, IDENTITY_USE, REVISION_KIND};
 use crate::cycle::selection::names::DERIVED_FROM;
-use qlm_wgraph::{basics::NodeId, Graph};
+use crate::state::{Graph, NodeId};
 
 /// Whether `r` is an identity revision: of [`REVISION_KIND`], holding identity edges and the mention it belongs to.
 pub fn is_revision(g: &Graph, r: NodeId) -> bool {

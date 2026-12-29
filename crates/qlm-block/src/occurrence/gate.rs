@@ -5,7 +5,7 @@
 use super::paths::open_sentence;
 use crate::declared::{EngineInput, Feature, Measure, Pick, Quantity, Reach, Shape};
 use crate::lexical::FORM;
-use qlm_wgraph::occurrence::MATCH;
+use crate::state::runs::MATCH;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

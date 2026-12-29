@@ -201,7 +201,7 @@ pub(crate) fn write_sequence(
     previous: Option<NodeId>,
     membership: Option<(NodeId, usize)>,
 ) -> Result<AppliedWrites, WriteRefusal> {
-    use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
+    use crate::state::sequence::{IN_SENTENCE, PRECEDES};
     // Standalone stage documents have no sentence model. All pushes
     // link successive occurrences through the same transaction.
     let mut writes = vec![];
@@ -303,7 +303,7 @@ pub(super) fn check_row(
     values: &[f64],
     widths: &mut BTreeMap<String, usize>,
 ) -> Result<(), WriteRefusal> {
-    if qlm_wgraph::occurrence::FIELDS.contains(&name) {
+    if crate::state::runs::FIELDS.contains(&name) {
         return Err(WriteRefusal::ProtectedRelation(name.to_owned()));
     }
     if values.is_empty() || values.iter().any(|x| !x.is_finite()) {

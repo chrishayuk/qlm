@@ -10,11 +10,11 @@ use super::{LimitError, TransformError};
 use crate::effects::{
     apply_versions_counted, state, Applied as Written, Bounds, EffectCapability, Refusal,
 };
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 use qlm_alu::{Alu, BigInt};
 use qlm_program::effect::Refusal as Undefined;
 use qlm_program::exec::Work;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
 
 /// Effects as a step kind. `score` scores `effects` (one log-score each, −∞ masks). Roles are bound to distinct
 /// entity inputs (k-permutations in lexicographic order); the event's number, when the effect reads it, is an

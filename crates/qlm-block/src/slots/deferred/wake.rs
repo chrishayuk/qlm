@@ -11,7 +11,7 @@ use crate::compose::{
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn repoint(
-    g: &mut qlm_wgraph::TypedWrite<'_>,
+    g: &mut crate::state::TypedWrite<'_>,
     writer: &mut crate::cycle::Physical,
     admitted: &mut u64,
     (mention, to): (NodeId, NodeId),

@@ -35,9 +35,9 @@ use super::{
 };
 use crate::cycle::{apply_writes, selection::Visit, GraphWrite, Place};
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
+use crate::state::{Graph, Mode, NodeKind, Provenance};
+use crate::state::{NodeId, TypeId};
 use qlm_alu::Value;
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance};
 use std::collections::BTreeSet;
 
 /// The graph names of version nodes.
@@ -327,14 +327,14 @@ pub enum Declared {
 /// Interns the relations `declared` (the one place a relation enters the type table): called when a stage, session
 /// or reconstruction is built. Idempotent.
 pub fn declare_relations(g: &mut Graph, declared: &[Declared]) {
-    declare_in(&mut qlm_wgraph::TypedWrite::direct(g), declared)
+    declare_in(&mut crate::state::TypedWrite::direct(g), declared)
         .expect("untracked type declaration");
 }
 
 pub(crate) fn declare_in(
-    g: &mut qlm_wgraph::TypedWrite<'_>,
+    g: &mut crate::state::TypedWrite<'_>,
     declared: &[Declared],
-) -> Result<(), qlm_wgraph::StateError> {
+) -> Result<(), crate::state::StateError> {
     for d in declared {
         match *d {
             Declared::SlotClasses(n) => {
@@ -590,7 +590,7 @@ impl SlotView<'_> {
     pub(super) fn held_projected(
         &self,
         v: NodeId,
-        mut rows: Option<&mut qlm_wgraph::policies::NumberedRows<'_>>,
+        mut rows: Option<&mut crate::reads::walk::NumberedRows<'_>>,
         proved: Option<NodeId>,
         mut visit: impl FnMut() -> Result<(), SlotWriteError>,
     ) -> Result<Option<(NodeId, u64)>, SlotWriteError> {

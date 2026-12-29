@@ -32,10 +32,10 @@ use super::rules::SlotRules;
 use crate::cycle::selection::Visit;
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::slots::{Pins, SlotConfig, SlotView, SlotWriteError};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, Provenance};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, Provenance};
 use std::sync::Arc;
 
 /// The version of what a slot step's content means. Part of its id. 5: every slot write is a version node
@@ -559,7 +559,7 @@ fn support_writes(
         weight,
     };
     list.push(GraphWrite::Node {
-        kind: qlm_wgraph::NodeKind::Support,
+        kind: crate::state::NodeKind::Support,
         provenance: Provenance {
             mode: Mode::Statistical,
             by: None,

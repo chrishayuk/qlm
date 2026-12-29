@@ -23,8 +23,8 @@ use crate::cycle::selection::{Branches, Partition};
 use crate::cycle::{Operator, Output, Physical};
 use crate::declared::{Declarations, Feature, Frame, Longest, Named, Outcome, Shared, Subject};
 use crate::lexical::Rows;
+use crate::state::{Graph, NodeId};
 use qlm_program::capability::Id;
-use qlm_wgraph::{basics::NodeId, Graph};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -45,7 +45,7 @@ const PER_TOKEN: usize = 8;
 const NODES_PER_TOKEN: u64 = 4;
 /// Values held per Token only when the runs are read: its symbol in the sequence, its place among its form's
 /// witnesses, and (at most one form per Token) a run's length, end flag and witness.
-const RUN_PER_TOKEN: usize = 5 + qlm_wgraph::occurrence::RUN_VALUES;
+const RUN_PER_TOKEN: usize = 5 + crate::state::runs::RUN_VALUES;
 
 /// One type of evidence with its supplied scale and its fitted weight: it adds `weight · value / scale`. A scale that
 /// keeps the scaled value near one lets one ridge suit every weight.
@@ -608,8 +608,8 @@ impl Reuse {
 }
 
 impl Operator for Reuse {
-    fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
-        self.run_limit.map(|depth| qlm_wgraph::occurrence::Demand {
+    fn occurrences(&self) -> Option<crate::state::runs::Demand> {
+        self.run_limit.map(|depth| crate::state::runs::Demand {
             width: self.width,
             input_width: self.width,
             limit: self.max_tokens,

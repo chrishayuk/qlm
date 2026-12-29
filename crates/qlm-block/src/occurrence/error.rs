@@ -1,5 +1,5 @@
 use crate::cycle::selection::SelectionError;
-use qlm_wgraph::StateError;
+use crate::state::StateError;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum ReadError {

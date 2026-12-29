@@ -301,9 +301,9 @@ fn step() -> sections::StepSection {
             end: END,
             cleared: vec![1],
             trust: vec![
-                (qlm_wgraph::Mode::Observed, Trust::zero(1)),
+                (qlm_block::state::Mode::Observed, Trust::zero(1)),
                 (
-                    qlm_wgraph::Mode::Statistical,
+                    qlm_block::state::Mode::Statistical,
                     Trust {
                         recency: vec![0.5],
                         ..Trust::zero(1)
@@ -506,7 +506,7 @@ fn lp(pos: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..V1)
         .map(|j| (0.37 * j as f64 + 0.3 * pos as f64).sin())
         .collect();
-    let lz = qlm_wgraph::linalg::logsumexp(&raw);
+    let lz = qlm_block::maths::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 

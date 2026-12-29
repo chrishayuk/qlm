@@ -1,9 +1,9 @@
 //! **Token prediction over the working graph** (review 2026-12-08, compromises 3 and 4).
 //!
 //! A session on the [`ReadPath::Graph`] path writes every token it takes into a working graph
-//! ([`qlm_wgraph::Graph`]) as a Token node, through the graph's own token index ([`Graph::add`]),
+//! ([`crate::state::Graph`]) as a Token node, through the graph's own token index ([`Graph::add`]),
 //! with the rows the block reads. The block's attention addresses those nodes through the common
-//! [`qlm_wgraph::Address`] contract ([`BlockAttention`]) instead of indexing token arrays, and its
+//! [`crate::reads::Address`] contract ([`BlockAttention`]) instead of indexing token arrays, and its
 //! reads sum the value rows of the nodes addressed (`read::weighted_rows`). Dense kernels do the
 //! arithmetic; the graph holds the identity, the rows and the order they operate on.
 //!
@@ -72,8 +72,8 @@ pub(crate) use read::{Reads, Table};
 
 use crate::model::Model;
 
-use qlm_wgraph::basics::{NodeId, Token, TypeId};
-use qlm_wgraph::{Graph, SharedGraph, StateBudgets, StateError};
+use crate::state::{Graph, SharedGraph, StateBudgets, StateError};
+use crate::state::{NodeId, Token, TypeId};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -509,7 +509,7 @@ impl TokenGraph {
         if let Some(previous) = g.current() {
             g.room_for(0, &[(previous, 1)])?;
             if g.types
-                .get(qlm_wgraph::sequence::PRECEDES)
+                .get(crate::state::sequence::PRECEDES)
                 .is_some_and(|r| !g.edges(previous, r).is_empty())
             {
                 return Err(StateError::Malformed(

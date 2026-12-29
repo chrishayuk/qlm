@@ -10,8 +10,8 @@ use crate::cycle::{
     ENTITY_WORD,
 };
 use crate::quantity::graph::names::HOLDER;
+use crate::state::{Graph, Mode, NodeId, NodeKind, Provenance};
 use qlm_alu::Value;
-use qlm_wgraph::{basics::NodeId, Graph, Mode, NodeKind, Provenance};
 use std::collections::BTreeSet;
 
 /// One supplied holder occurrence. Existing preserves an unresolved set.

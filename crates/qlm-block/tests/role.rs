@@ -822,12 +822,12 @@ fn a_word_no_predicted_role_state_emits_is_refused_and_nothing_changes() {
         let before = s.next_logits().0;
         assert_eq!(
             s.try_push(w),
-            Err(qlm_wgraph::StateError::Weight),
+            Err(qlm_block::state::StateError::Weight),
             "{path:?}"
         );
         assert_eq!(
             s.try_push_unscored(w),
-            Err(qlm_wgraph::StateError::Weight),
+            Err(qlm_block::state::StateError::Weight),
             "{path:?}"
         );
         // nothing changed: the same prefix, the same finite prediction, and the session goes on

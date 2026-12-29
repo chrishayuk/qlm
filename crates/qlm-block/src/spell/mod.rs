@@ -18,6 +18,7 @@
 
 pub mod kernel;
 mod ngram;
+pub mod remembered;
 mod text;
 
 pub use ngram::CharNgram;

@@ -18,9 +18,9 @@
 //! Goal a holder that never lets go: [`super::commit`] asks and commits together
 //! (see the test `asked_result_of_a_closed_goal_is_committed`).
 use super::{is_true, names};
+use crate::state::{Edge, Graph, NodeKind};
+use crate::state::{NodeId, TypeId};
 use knotrail::walk::{walk, Order, Step};
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Edge, Graph, NodeKind};
 use std::collections::HashSet;
 use std::convert::Infallible;
 

@@ -3,10 +3,10 @@
 use super::{Empty, Opens, ReadProposal, Reduction, Scale, Selection};
 use crate::cycle::{apply_writes, GraphWrite, Place};
 use crate::mix::Floor;
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::policies::{EdgeScore, Relations, Walk};
-use qlm_wgraph::Address;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use crate::reads::walk::{EdgeScore, Relations, Walk};
+use crate::reads::Address;
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use crate::state::{NodeId, TypeId};
 
 fn follow(g: &Graph, at: NodeId, relations: &[TypeId]) -> Vec<(NodeId, f64)> {
     Walk {

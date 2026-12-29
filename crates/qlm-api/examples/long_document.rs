@@ -8,8 +8,8 @@
 //! ```
 use qlm_block::compose::Composition;
 use qlm_block::spell::TextLayer;
+use qlm_block::state::Mode;
 use qlm_block::{Model, Policy, Sections};
-use qlm_wgraph::Mode;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Instant;

@@ -9,7 +9,7 @@
 //! ([`Document::with_token_nodes`]); a document on its own ([`Document::new`], a stage's tests) writes one per
 //! pushed token itself.
 
-use qlm_wgraph::{shared_graph, Graph, SharedGraph, StateBudgets};
+use crate::state::{shared_graph, Graph, SharedGraph, StateBudgets};
 
 /// A document's shared state. Its working graph is a [`SharedGraph`]: the slot memory of a
 /// composed session writes its entities into the same graph.
@@ -20,7 +20,7 @@ pub struct Document {
     accepted: usize,
     /// For a document that writes its own Tokens and was asked to keep sentences: the open
     /// sentence and how many Tokens it holds.
-    sentence: Option<(qlm_wgraph::basics::NodeId, usize)>,
+    sentence: Option<(crate::state::NodeId, usize)>,
     graph: SharedGraph,
 }
 
