@@ -122,7 +122,14 @@ fn an_origin_changes_no_prediction() {
             assert_eq!(a.push_from(t, mode).unwrap(), b.push(t).unwrap());
         }
     }
-    assert_eq!(a.state(), b.state());
+    let words = |s: &StorySession<_>| {
+        let g = s.token_graph().graph_ref();
+        g.token_nodes()
+            .iter()
+            .map(|&n| g.token(n))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(words(&a), words(&b));
 }
 
 /// An intervention is not a token origin: a story token pushed with origin Intervention is refused, unchanged.
@@ -142,7 +149,7 @@ fn a_token_with_origin_intervention_is_refused_and_changes_nothing() {
             "{e}"
         );
     }
-    assert_eq!((s.state().tokens(), s.history().len()), (1, 1));
+    assert_eq!((s.tokens(), s.history().len()), (1, 1));
     assert_eq!(s.next_log_probs(), before);
 }
 
@@ -157,26 +164,4 @@ fn a_session_records_what_produced_its_results() {
     let matched = Policy::Matched(m.relevance.clone());
     let given = StorySession::new(&m, matched, StoryLimits { max_tokens: 8 }).unwrap();
     assert_eq!(given.record()["routes"], "untracked");
-}
-
-/// What a story keeps beside its graph is an index of it: after every push (and a reset, and
-/// a refused token) the counts rebuilt from the Token nodes equal the session's ([`StorySession::check_indexes`]).
-#[test]
-fn a_storys_counts_are_indexes_of_its_graph() {
-    let m = model();
-    let story = story(&m);
-    let mut s = plain(&m);
-    s.check_indexes().unwrap();
-    for _ in 0..2 {
-        for (toks, mode) in &story {
-            for &t in toks {
-                s.push_unscored_from(t, *mode).unwrap();
-                s.check_indexes().unwrap_or_else(|e| panic!("{e}"));
-            }
-        }
-        assert!(s.push_unscored_from(m.end() + 1, Mode::Observed).is_err());
-        s.check_indexes().unwrap();
-        s.reset().unwrap();
-        s.check_indexes().unwrap();
-    }
 }

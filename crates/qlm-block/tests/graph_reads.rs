@@ -211,7 +211,7 @@ fn tokens_are_never_written_inside_an_open_region() {
         s.push_unscored(m.end()),
         Err(StoryError::Graph(_))
     ));
-    assert_eq!((s.state().tokens(), s.history().len()), (1, 1));
+    assert_eq!((s.tokens(), s.history().len()), (1, 1));
     graph.borrow_mut().discard_region(&region).unwrap();
     assert_eq!(bits(&s.next_log_probs()), bits(&lp));
     s.push(2).unwrap();
@@ -247,7 +247,7 @@ fn a_story_on_a_document_graph_refuses_what_the_graph_cannot_hold() {
         )))
     );
     assert_eq!(graph.borrow().len(), nodes);
-    assert_eq!(s.state().tokens(), 1);
+    assert_eq!(s.tokens(), 1);
     // a word still fits; the story's own limit is reported as before
     for y in 2..7 {
         s.push(y).unwrap();

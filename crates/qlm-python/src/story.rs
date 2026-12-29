@@ -113,32 +113,10 @@ impl PyStorySession {
         self.inner.history().to_vec()
     }
 
-    /// Completed sentences.
-    #[getter]
-    fn sentences(&self) -> usize {
-        self.inner.state().sentences()
-    }
-
     /// Tokens appended since the story began (END included).
     #[getter]
     fn tokens(&self) -> usize {
-        self.inner.state().tokens()
-    }
-
-    /// The current sentence so far.
-    #[getter]
-    fn current(&self) -> Vec<usize> {
-        self.inner.state().current().to_vec()
-    }
-
-    /// The whole story's counts: (word, count over completed sentences, last sentence), in
-    /// first-occurrence order.
-    fn story_counts(&self) -> Vec<(usize, u32, usize)> {
-        let st = self.inner.state();
-        st.story_words()
-            .iter()
-            .map(|&w| (w, st.count(w), st.last_sentence(w).unwrap()))
-            .collect()
+        self.inner.tokens()
     }
 }
 

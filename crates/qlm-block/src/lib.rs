@@ -15,8 +15,7 @@
 //!                       explain.rs: Explanation (one prediction, stage by stage)
 //!
 //!  story level (above the sentence block; the block itself is sentence-level):
-//!                       story/: StoryState (counts over the story's sentences),
-//!                               StorySession (a story token by token, sentence by sentence)
+//!                       story/: StorySession (a story token by token, sentence by sentence)
 //!                       correct.rs: the corrections: additive evidence on the logits, softmax,
 //!                                   class-preserving redistribution, in an explicit order
 //!
@@ -150,7 +149,7 @@ pub use sections::{
 pub use session::{Addressed, InspectedCandidate, Inspection, Session};
 pub use slots::{Fact, ReadTables, SlotConfig, SlotView};
 pub use spell::{CharNgram, Piece, SpellParams, SpellVocab, TextLayer, TextWord};
-pub use story::{story_features, FeatureRow, StoryLimits, StorySession, StoryState};
+pub use story::{story_features, FeatureRow, StoryLimits, StorySession};
 pub use token_graph::{BlockAttention, TokenGraph};
 
 #[cfg(test)]

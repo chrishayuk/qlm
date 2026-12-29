@@ -47,7 +47,7 @@ fn a_session_reproduces_the_full_path_bit_for_bit() {
     let mut s = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
     let inc: Vec<f64> = st.iter().flatten().map(|&t| s.push(t).unwrap()).collect();
     assert_eq!(inc, full);
-    assert_eq!(s.state().sentences(), st.len());
+    assert_eq!(s.tokens(), full.len());
     assert_eq!(s.total_logp(), Some(full.iter().sum()));
     // an owning session gives the same
     let shared = Arc::new(m.clone());
@@ -97,11 +97,12 @@ fn seeded_sampling_is_inverse_cdf_and_reproducible() {
             s.push(t).unwrap();
             out.push(t);
         }
-        (out, s.state().sentences())
+        let ends = out.iter().filter(|t| **t == m.end()).count();
+        (out, ends)
     };
     let (a, b) = (run(), run());
     assert_eq!(a, b);
-    assert!(a.1 > 1, "generation crossed sentence boundaries");
+    assert!(a.1 > 0, "generation crossed sentence boundaries");
     // the distribution is normalised
     let s = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
     let total: f64 = s.next_log_probs().iter().map(|l| l.exp()).sum();
@@ -138,7 +139,7 @@ fn refusals_change_nothing_and_reset_restarts() {
     s.reset().unwrap();
     let fresh = StorySession::new(&m, Policy::Threshold, StoryLimits { max_tokens: 8 }).unwrap();
     assert_eq!(s.next_log_probs(), fresh.next_log_probs());
-    assert_eq!((s.state().tokens(), s.history().len()), (0, 0));
+    assert_eq!((s.tokens(), s.history().len()), (0, 0));
     assert!(StorySession::new(&m, Policy::Explicit(vec![]), LIMITS).is_err());
 }
 

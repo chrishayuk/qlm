@@ -1,7 +1,6 @@
-//! The story's stores are indexes of its Token nodes (StoryState as an index, 17 Dec 2026):
-//! - a story whose completed sentence's word is edited on the graph reads, at every later position and bit for bit,
-//!   as a fresh story pushed with the edited text: the counts follow the nodes;
-//! - every store stays an index of the nodes ([`StorySession::check_indexes`]) after every push and every edit;
+//! A story edited on its graph is the story of the edited text:
+//! - a story whose completed sentence's word is edited reads, at every later position and bit for bit, as a fresh story
+//!   pushed with the edited text;
 //! - random edit sequences, each undone by its inverse, leave the story as if never edited, bit for bit.
 
 use qlm_block::bench_data::{self, lcg};
@@ -57,12 +56,11 @@ fn session(m: &Model) -> Session<'_> {
         .unwrap()
 }
 
-/// Pushes `toks` with their origins, each read first (the reads a generation makes), checking the indexes after each.
+/// Pushes `toks` with their origins, each read first (the reads a generation makes).
 fn push(s: &mut Session, toks: &[(u32, Mode)]) {
     for &(t, mode) in toks {
         s.next_log_probs().unwrap();
         s.push_unscored_from(t, mode).unwrap();
-        s.base().check_indexes().unwrap();
     }
 }
 
@@ -83,7 +81,7 @@ fn reading(s: &mut Session) -> (Vec<u64>, usize, Vec<Option<i64>>) {
     let p = bits(s.next_log_probs().unwrap());
     let g = s.document().graph();
     let words = g.token_nodes().iter().map(|&n| g.token(n)).collect();
-    (p, s.base().state().tokens(), words)
+    (p, s.base().tokens(), words)
 }
 
 fn token_set(s: &mut Session, node: NodeId, token: u32) {
@@ -91,7 +89,6 @@ fn token_set(s: &mut Session, node: NodeId, token: u32) {
     let at = s.epoch();
     s.apply_graph_edit(GraphEditRequest::TokenSet { node, token }.at(at))
         .unwrap();
-    s.base().check_indexes().unwrap();
 }
 
 /// The words of completed sentences (not END) among the first `pushed` tokens: what a Token edit may change.
@@ -144,8 +141,7 @@ fn an_edited_story_reads_as_a_fresh_one_on_the_edited_text() {
     assert!(edits > 30, "{edits} edits");
 }
 
-/// Random edits of completed sentences' words, then each undone in reverse order: every store stays an index of
-/// the nodes throughout, and the story then reads as one never edited, bit for bit.
+/// Random edits of completed sentences' words, then each undone in reverse order: the story then reads as one never edited, bit for bit.
 #[test]
 fn random_edits_and_their_inverses_leave_the_story_as_never_edited() {
     let m = model();

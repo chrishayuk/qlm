@@ -27,7 +27,6 @@ from ._engine import (  # noqa: F401
     RECONSTRUCTION_REFUSAL_KINDS,
     RECORD_EPOCH,
     STORY_DIAGNOSTICS_KEYS,
-    STORY_INDEX_STORES,
     AmbiguousIdentity,
     EndTokenEdit,
     GraphEditRefused,
@@ -62,5 +61,5 @@ __all__ = [
     "SpelledWordEdit", "TokenOutsideVocabulary", "TokenMentionsQuantity", "RegionOpenEdit",
     "TokenHeldByOpenRead", "StaleNodeId", "UnknownEpoch", "UnstampedId", "StampedNode", "RECORD_EPOCH", "ReconstructionRefused", "ReconstructionConflict",
     "AmbiguousIdentity", "RECONSTRUCTION_REFUSAL_KINDS",
-    "STORY_DIAGNOSTICS_KEYS", "STORY_INDEX_STORES",
+    "STORY_DIAGNOSTICS_KEYS",
 ]
