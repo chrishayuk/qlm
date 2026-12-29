@@ -13,8 +13,10 @@
 //!
 //! The invariant: *authoritative nodes, their identities and committed state survive reconstruction; only invalidated
 //! derived state is regenerated.* Reconstruction builds a new session from the same construction recipe
-//! ([`Recipe`]) and runs the log through its public read, push and edit path (no rebuild executor), starting from
-//! the read policy's state at construction (never sampling: recorded ids only). The live session is never written
+//! ([`Recipe`]) and runs the log through the session's push and edit path (no rebuild executor), starting from the read
+//! policy's state at construction (never sampling: recorded ids only). A read is repeated for what it leaves on the
+//! graph, and its distribution is not computed ([`crate::compose::steps::make_ready`]). A distribution that the edited
+//! text cannot afford is therefore refused when it is asked for, and does not refuse the edit. The live session is never written
 //! while it runs: the result is checked against the live session's authoritative state ([`identity`]) and swapped
 //! in whole, or refused, typed ([`ReconstructError`]), with the live session unchanged (atomicity).
 //!
@@ -54,6 +56,20 @@ pub enum ReadKind {
     /// The word start's read made by a push that was not preceded by one (the read phase alone); `refused`: the read
     /// refused, keeping the frame's mentions it wrote.
     WordStart { refused: bool },
+}
+
+/// How a replay repeats a read a caller asked for: a test's reference and its planted fault, beside what the engine
+/// does. Built only with the feature `test-support`.
+#[cfg(feature = "test-support")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ReplayedReads {
+    /// As the engine does: what the read leaves on the graph, without its distribution.
+    #[default]
+    Ready,
+    /// The whole read, its distribution computed and dropped.
+    Computed,
+    /// Nothing: a fault.
+    Skipped,
 }
 
 /// One committed transition of a session, in order.

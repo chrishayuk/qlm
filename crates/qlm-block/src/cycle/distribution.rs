@@ -110,6 +110,10 @@ pub trait Operator {
     fn accepts(&self, _origin: Option<crate::state::Mode>) -> Result<(), String> {
         Ok(())
     }
+    /// The position's row that [`Self::prepare`] makes rows of the Token from. `None`: it makes none.
+    fn prepares_from(&self) -> Option<&str> {
+        None
+    }
     /// Dense rows this operator needs on the document's newest Token node before it reads, derived from the
     /// position's rows `rows` (type name, values): the caller writes them on that Token. Empty when it needs
     /// none or they are already there. They are graph state that later positions address.

@@ -215,6 +215,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         // A failed side reconstruction is discarded as a whole. Do not run
         // another rollback recursively while evaluating its transitions.
         side.depth = 1;
+        #[cfg(feature = "test-support")]
+        side.replay_reads(self.replayed_reads);
         let words = self.logged_words(end, pending);
         let live = KeyMap::of(&self.document().graph(), &self.log);
         let total = end + usize::from(pending.is_some());
@@ -233,9 +235,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let rep = |message: String| ReconstructError::Replay { at, message };
             match step {
                 Step::Committed(Transition::Read(k)) => match k {
-                    ReadKind::Next => side.next_log_probs().map(drop),
-                    ReadKind::Base => side.base_log_probs().map(drop),
-                    ReadKind::Row(name) => side.position_row(name).map(drop),
                     &ReadKind::WordStart { refused } => match side.word_start_read() {
                         Ok(_) if !refused => Ok(()),
                         Err(_) if refused => Ok(()),
@@ -246,6 +245,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                             "the word start's read was made, and refused on replay: {e}"
                         )),
                     },
+                    asked => side.repeat_read(asked),
                 }
                 .map_err(rep)?,
                 Step::Committed(&Transition::Push { id, origin, token }) => {

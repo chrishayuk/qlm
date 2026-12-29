@@ -102,6 +102,9 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     /// Makes the next graph edit's marking fail after the edit was applied (tests, feature `test-support`).
     #[cfg(feature = "test-support")]
     pub(super) mark_fault: bool,
+    /// How a replay of this session repeats its reads (tests, feature `test-support`).
+    #[cfg(feature = "test-support")]
+    pub(super) replayed_reads: super::reconstruct::ReplayedReads,
     /// How many replays this session ran (tests, feature `test-support`).
     #[cfg(feature = "test-support")]
     pub(super) replays: std::cell::Cell<usize>,
@@ -248,6 +251,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             fault: None,
             #[cfg(feature = "test-support")]
             mark_fault: false,
+            #[cfg(feature = "test-support")]
+            replayed_reads: Default::default(),
             #[cfg(feature = "test-support")]
             replays: Default::default(),
         })
