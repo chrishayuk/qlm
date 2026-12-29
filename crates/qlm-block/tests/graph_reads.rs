@@ -242,10 +242,7 @@ fn tokens_are_never_written_inside_an_open_region() {
         max_edges: 2,
         max_dense_values: 0,
     };
-    let graph = token_graph::model_graph(
-        &m,
-        token_graph::add_budgets(token_graph::budgets(4, w), extra),
-    );
+    let graph = token_graph::new_graph(token_graph::add_budgets(token_graph::budgets(4, w), extra));
     let mut tg = TokenGraph::on(&m, graph.clone(), 4).unwrap();
     tg.push(&m, 1).unwrap();
     let region = graph.borrow_mut().open_region(extra).unwrap();
@@ -271,10 +268,7 @@ fn tokens_are_never_written_inside_an_open_region() {
     assert_eq!(tg.tokens(), 2);
 
     // a story on the graph refuses (nothing changes) while a region is open
-    let graph = token_graph::model_graph(
-        &m,
-        token_graph::add_budgets(token_graph::budgets(4, w), extra),
-    );
+    let graph = token_graph::new_graph(token_graph::add_budgets(token_graph::budgets(4, w), extra));
     let limits = StoryLimits { max_tokens: 4 };
     let mut s = StorySession::on_graph(&m, Policy::Threshold, limits, graph.clone()).unwrap();
     s.push(1).unwrap();
@@ -296,7 +290,7 @@ fn a_story_on_a_document_graph_refuses_what_the_graph_cannot_hold() {
     let m = bench_data::model(Sizes::SMALL, false, 3);
     let w = token_graph::row_width(&m);
     // room for the sentence nodes of 6 tokens, taken by another mechanism's nodes but one
-    let graph = token_graph::model_graph(&m, token_graph::budgets(6, w));
+    let graph = token_graph::new_graph(token_graph::budgets(6, w));
     let limits = StoryLimits { max_tokens: 6 };
     let mut s = StorySession::on_graph(&m, Policy::Threshold, limits, graph.clone()).unwrap();
     let other = qlm_wgraph::Provenance {
@@ -329,7 +323,7 @@ fn a_story_on_a_document_graph_refuses_what_the_graph_cannot_hold() {
     assert_eq!(s.push(7), Err(StoryError::Full { max_tokens: 6 }));
     assert!(s.reset().is_err());
     // a graph without room for the first sentence is refused at the start
-    let full = token_graph::model_graph(&m, token_graph::budgets(0, w));
+    let full = token_graph::new_graph(token_graph::budgets(0, w));
     full.borrow_mut().add_node(NodeKind::Entity, other).unwrap();
     assert!(StorySession::on_graph(&m, Policy::Threshold, limits, full).is_err());
 }

@@ -2,7 +2,7 @@
 //! One document owns one composed session. Rows are observations before a
 //! push, never an alternative execution path. Only local parameters vary.
 pub(super) mod credit;
-use qlm_wgraph::descent;
+use crate::fit::descent;
 pub(super) mod scalar;
 use crate::compose::{ExactMixConfig, StageConfig};
 use crate::{ComposeConfig, ComposeData, ComposedSession, Composition, ExactMemory, Model, Policy};
@@ -228,17 +228,17 @@ pub(super) fn solve(
     loss_and_gradient: impl Fn(&[f64]) -> Result<(f64, Vec<f64>), Refusal>,
 ) -> Result<Estimate, Refusal> {
     limits.validate()?;
-    use descent::{End, Method};
+    use descent::{Bounds, End};
     let mut first = true;
     let mut gradient_inf = 0.;
     let result = descent::run(
         &mut x,
-        Method::Lbfgs {
+        Bounds {
             memory: limits.memory,
+            iterations: limits.iterations,
+            trials: limits.trials,
         },
-        limits.iterations,
-        limits.trials,
-        |trial, _| {
+        |trial| {
             if cancel() {
                 return Err(Refusal::Cancelled);
             }
@@ -252,7 +252,7 @@ pub(super) fn solve(
                     return Err(Refusal::NonFinite);
                 }
             }
-            Ok((loss, g, None))
+            Ok((loss, g))
         },
         |iteration, previous, loss, g| {
             gradient_inf = g.iter().map(|a| a.abs()).fold(0., f64::max);
@@ -281,7 +281,7 @@ pub(super) fn solve(
             AtLimit::Fail => return Err(Refusal::Iterations),
         },
         End::Stalled if stop == Stop::Clipped && result.steps > 0 => Convergence::Stalled,
-        End::Stalled | End::Indefinite => return Err(Refusal::LineSearch),
+        End::Stalled => return Err(Refusal::LineSearch),
         End::Dimension => return Err(Refusal::Dimension),
     };
     Ok(Estimate {

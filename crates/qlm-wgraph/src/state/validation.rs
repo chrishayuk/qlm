@@ -131,10 +131,10 @@ impl Graph {
 
 #[test]
 fn a_proof_belongs_to_one_type_prefix_and_one_validation_rule() {
-    use crate::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+    use crate::{Mode, NodeKind, Provenance, StateBudgets};
     struct Read;
     struct Other;
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 5,
         max_edges: 6,

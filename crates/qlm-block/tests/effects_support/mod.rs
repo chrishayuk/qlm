@@ -7,7 +7,7 @@ use qlm_block::effects::{observe, Bounds, EffectTypes, State};
 use qlm_program::effect::Term;
 use qlm_program::graph::StepBound;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 pub const STEPS: StepBound = StepBound {
     base: 16,
@@ -36,7 +36,7 @@ pub fn bounds(alu: &Alu) -> Bounds<'_> {
 }
 
 pub fn graph() -> (Graph, EffectTypes) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 1024,
         max_edges: 16,

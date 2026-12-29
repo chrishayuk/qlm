@@ -2,7 +2,7 @@
 use super::*;
 use crate::cycle::selection::names;
 use crate::quantity::graph::write_result;
-use qlm_wgraph::{Mode, ModelRef, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Mode, ModelRef, NodeKind, Provenance, StateBudgets};
 
 fn equivalent(
     g: &Graph,
@@ -15,7 +15,7 @@ fn equivalent(
 }
 
 fn graph() -> (Graph, CycleTypes) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 1 << 16,
         max_edges: 1 << 16,

@@ -137,9 +137,9 @@ pub fn derive(
     alu: &Alu,
 ) -> Result<Derivations, String> {
     use super::graph::{derive_on_graph, write_records, QuantityOp, QuantityTypes};
-    use qlm_wgraph::{Graph, NodeKind, Predict, StateBudgets};
+    use qlm_wgraph::{Graph, NodeKind, StateBudgets};
     cfg.check()?;
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: usize::MAX,
         max_edges: usize::MAX,

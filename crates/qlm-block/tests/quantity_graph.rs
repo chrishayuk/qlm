@@ -16,7 +16,7 @@ use qlm_block::quantity::graph::{
 use qlm_block::{derive, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform};
 use qlm_program::capability::Library;
 use qlm_wgraph::{
-    Address, Back, Graph, HasValue, Mode, ModelRef, NodeKind, Predict, Provenance, StateBudgets,
+    Address, Back, Graph, HasValue, Mode, ModelRef, NodeKind, Provenance, StateBudgets,
 };
 use std::ops::Range;
 
@@ -39,7 +39,7 @@ impl DerivationPolicy for ByLevel {
 }
 
 fn graph() -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 100_000,
         max_edges: 100_000,
@@ -265,7 +265,7 @@ fn typed_writes_respect_the_budgets() {
     let lex = lexicon(&fixture());
     let st =
         qlm_block::transitional::quantity_state(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     let t = QuantityTypes::intern(&mut g);
     assert!(write_records(&st, &mut g, &t).is_err()); // no budgets set
     g.set_state_budgets(StateBudgets {

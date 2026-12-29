@@ -27,7 +27,7 @@ fn budgets(max_nodes: usize, max_edges: usize) -> StateBudgets {
 
 /// A document graph with two persistent nodes: an entity and a quantity linked to it.
 fn document() -> (Graph, NodeId, NodeId) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(budgets(8, 4));
     let e = g
         .add_node(NodeKind::Entity, prov(Mode::Observed, "e"))
@@ -319,14 +319,14 @@ fn a_kept_node_outside_the_region_is_refused() {
 
 #[test]
 fn regions_need_budgets() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     assert_eq!(g.open_region(budgets(1, 1)), Err(StateError::NoBudgets));
 }
 
 #[test]
 #[should_panic(expected = "a token added while a working-graph region is open")]
 fn tokens_cannot_enter_an_open_region() {
-    let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(budgets(4, 4));
     g.add(1);
     let _r = g.open_region(budgets(4, 4)).unwrap();
@@ -423,7 +423,7 @@ fn a_dense_write_before_the_open_region_is_refused_and_a_commit_keeps_exactly_th
 /// its mention) depends on it, and ids released by a closed region are reused.
 #[test]
 fn node_ids_follow_creation_order_through_region_reuse() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(budgets(10_000, 4));
     let seq = g.types.id("seq");
     let mut made = 0i64;
@@ -554,7 +554,7 @@ fn reverse_links_survive_nested_forward_links_and_reused_ids() {
 
 #[test]
 fn entity_count_tracks_only_retained_entities_across_nested_scopes() {
-    let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(budgets(4, 4));
     let add = |g: &mut Graph, kind| g.add_node(kind, prov(Mode::Observed, "count"));
     let check = |g: &Graph, expected| {
@@ -669,7 +669,7 @@ fn append_reserves_only_surviving_rows_and_requires_the_whole_stack_in_order() {
 
 #[test]
 fn scratch_capacity_respects_each_active_scope() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     assert_eq!(g.open_remaining_region(), Err(StateError::NoBudgets));
     assert_eq!(g.open_regions(), 0);
     g.set_state_budgets(StateBudgets {

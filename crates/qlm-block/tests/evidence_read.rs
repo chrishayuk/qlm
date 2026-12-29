@@ -12,7 +12,7 @@ use qlm_block::evidence_read::{
     evidence, history, mix, state, EvidenceParams, EvidenceRead, Trust,
 };
 use qlm_block::state_read::{Projection, StateSpec};
-use qlm_wgraph::{Graph, Mode, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, Provenance, StateBudgets};
 use serde_json::Value;
 
 fn fixture() -> Value {
@@ -96,7 +96,7 @@ fn params(x: &Value) -> EvidenceParams {
 
 /// A graph whose Token nodes are `words`, each with its origin (`None`: no provenance).
 fn graph(words: &[(u32, Option<Mode>)]) -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
         max_edges: 1,

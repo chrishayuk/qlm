@@ -19,10 +19,10 @@
 use super::embed::{embedding, ppmi, PpmiSpec};
 use super::native::{readout, Progress};
 use super::relevance::{baseline_map, inputs, relevance, InputSpec};
+use crate::fit::factorise::SvdBudget;
 use crate::sections::{write_native, EntryPoint, NativeModel, Sections};
 use crate::{ExactMemory, Model};
 use qlm_format::{Array, NativeHashes};
-use qlm_wgraph::factorise::SvdBudget;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;

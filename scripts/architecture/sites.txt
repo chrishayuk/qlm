@@ -103,7 +103,6 @@ mutation qlm-block/src/token_graph/mod.rs push add dec60e6e20739a02 #1
 mutation qlm-block/src/token_graph/mod.rs set_first set_dense e7a32cb915a86d98 #1
 mutation qlm-block/src/token_graph/mod.rs set_role_filters set_dense 244cde9488a61976 #1
 mutation qlm-block/src/token_graph/mod.rs write_rows set_dense 85774070b31ce438 #1
-mutation qlm-cli/src/main.rs trace add 19735f8c47c8e1b0 #1
 mutation qlm-python/src/graph.rs add_edge add_edge 2ca947cb5e2b3c4b #1
 mutation qlm-python/src/graph.rs add_node add_node 3d2fe3348372b79f #1
 mutation qlm-python/src/graph.rs remove_edges remove_edges b0f80df9a8414b62 #1

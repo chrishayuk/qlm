@@ -570,8 +570,8 @@ fn a_full_graph_reports_its_search_cut() {
 
 #[test]
 fn late_engine_name_refusal_restores_the_callers_namespace() {
-    use qlm_wgraph::{Predict, StateError, WriteWork};
-    let mut graph = Graph::try_new(&[], vec![], vec![], 0, false, Predict::Final).unwrap();
+    use qlm_wgraph::{StateError, WriteWork};
+    let mut graph = Graph::new();
     while graph.types.len() < u16::MAX as usize {
         graph
             .types

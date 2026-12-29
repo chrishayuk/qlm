@@ -4,14 +4,14 @@
 use super::write;
 use crate::cycle::{GraphWrite, Place, Settlement};
 use qlm_alu::Value;
-use qlm_wgraph::{Graph, Predict, StateBudgets};
+use qlm_wgraph::{Graph, StateBudgets};
 
 const MARK: &str = "test/mark";
 const ROW: &str = "test/row";
 const LINK: &str = "test/link";
 
 fn graph() -> (Graph, usize) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 4,

@@ -2,7 +2,7 @@ use qlm_wgraph::policies::*;
 use qlm_wgraph::*;
 
 fn fixture() -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 8,
@@ -297,7 +297,7 @@ fn equal_destinations_retain_each_edge_and_excluded_intermediate() {
 fn versioned(
     revisions: &[(u32, i64)],
 ) -> (Graph, basics::NodeId, Vec<(basics::NodeId, basics::NodeId)>) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 16,
         max_edges: 8,
@@ -551,7 +551,7 @@ fn successor_places_use_occurrence_order_even_for_ties() {
     assert_eq!(policy.successor_places(&path).unwrap(), [(1, 0.), (5, 0.)]);
     assert_eq!(policy.scores(&g, 6).unwrap(), [(2, 0.), (5, 0.)]);
     assert_eq!(policy.scores(&g, 1).unwrap(), [(5, 0.)]);
-    let empty = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let empty = Graph::new();
     let no_tokens = empty.occurrences(occurrence::FORM, 3, 7).unwrap();
     assert_eq!(
         policy.successor_places(&no_tokens),

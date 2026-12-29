@@ -4,7 +4,7 @@ use crate::cycle::identity::{
     posterior, IdentityReason, PendingRole, PosteriorError, ReweightPolicy,
 };
 use crate::cycle::{apply_writes, GraphWrite, Place};
-use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Mode, Provenance, StateBudgets};
 
 fn prov() -> Provenance {
     Provenance {
@@ -16,7 +16,7 @@ fn prov() -> Provenance {
 
 /// Three Tokens (ids 0..3), a Sentence, and quantity mentions of the given count.
 fn graph(quantities: usize) -> (Graph, Vec<NodeId>, NodeId, Vec<NodeId>) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
         max_edges: 64,

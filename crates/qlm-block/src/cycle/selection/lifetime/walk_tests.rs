@@ -4,7 +4,7 @@ use super::super::super::identity::IDENTITY_USE;
 use super::*;
 use crate::cycle::{GraphWrite, Place, REJECTED};
 use qlm_alu::Value;
-use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Mode, Provenance, StateBudgets};
 
 mod before {
     use super::*;
@@ -125,7 +125,7 @@ mod before {
 
 /// A graph of Results and mentions with any dependency edges, cycles and repeats included.
 fn graph(r: &mut impl FnMut(usize) -> usize) -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     let n = 2 + r(9);
     g.set_state_budgets(StateBudgets {
         max_nodes: n,

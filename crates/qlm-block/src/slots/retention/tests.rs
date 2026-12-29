@@ -3,7 +3,7 @@ use super::*;
 use crate::cycle::apply_writes;
 use crate::slots::versions::{declare_relations, BindingWrite, Declared, Retain};
 use qlm_alu::Value;
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 const MAX: usize = 2;
 
@@ -17,7 +17,7 @@ fn said() -> Provenance {
 
 /// A holder and four values, with the slot full: values 1 and 2 at revisions 1 and 2.
 fn full() -> (Graph, [NodeId; 5]) {
-    let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
         max_edges: 128,

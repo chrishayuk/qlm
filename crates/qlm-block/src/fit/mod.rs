@@ -9,7 +9,9 @@
 //! The readout's objective lives with its forward pass, in [`crate::readout::linear`].
 
 pub mod clauses;
+mod descent;
 pub mod embed;
+pub mod factorise;
 mod optim;
 pub mod relevance;
 pub mod reuse;

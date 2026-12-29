@@ -629,7 +629,7 @@ pub fn invoke_step(
 #[cfg(test)]
 #[test]
 fn visible_operands_rank_before_filtering_and_keep_occurrences() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(qlm_wgraph::StateBudgets {
         max_nodes: 12,
         max_edges: 8,

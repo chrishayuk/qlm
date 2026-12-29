@@ -1165,8 +1165,7 @@ fn a_placed_evidence_read_runs_at_its_place_from_the_graph() {
         let below = b.base_log_probs().unwrap();
         let h = history(&a.document().graph(), p.end).unwrap();
         assert_eq!(h.uses.len(), i);
-        let mut scratch =
-            qlm_wgraph::Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+        let mut scratch = qlm_wgraph::Graph::new();
         scratch.set_state_budgets(qlm_wgraph::StateBudgets {
             max_nodes: 1,
             max_edges: 0,

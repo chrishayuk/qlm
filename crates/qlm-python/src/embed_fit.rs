@@ -6,7 +6,7 @@ use crate::args::err;
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1};
 use pyo3::prelude::*;
 use qlm_block::fit::embed::{embedding, ppmi, PpmiSpec};
-use qlm_wgraph::factorise::{Csr, SvdBudget};
+use qlm_block::fit::factorise::{Csr, SvdBudget};
 
 type CsrParts<'py> = (
     Bound<'py, PyArray1<u64>>,

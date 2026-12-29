@@ -50,7 +50,7 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         self: &std::rc::Rc<Self>,
         numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
     ) -> Result<ComposedSession<M>, String> {
-        let graph = token_graph::model_graph(&self.model, self.budgets);
+        let graph = token_graph::new_graph(self.budgets);
         // the relations the stages declare enter the type table here, before anything is written: a session and
         // every reconstruction of it intern them in the same order
         for s in &self.stages {

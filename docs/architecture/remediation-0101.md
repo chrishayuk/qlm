@@ -12,15 +12,89 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 |---|---|---|---|---|---|---|---|---|---|
 | K-1 | Knotrail pinned to a git revision (0.8.0, da17de7f) | `Cargo.toml` | 0.8.0 was adopted before its release | The crates.io release `=0.10.1`, default features off, and a check in CI | none | Every module that QLM uses has the same bytes in both versions | The git source | none expected | in review |
 | K-2 | A walk over every node to find those of one kind, and a hand-kept count of Entities (DB-55) | `qlm-wgraph/src/state.rs`, `qlm-block/src/lexical.rs` | No index existed. The count was added to spare one of the walks | `knotrail::postings::Postings`, keyed by kind and by model object | none | Compared with a scan after 600 random writes, refusals and region closures | The scan, the counter and its restoration on undo | see [Measurements](#measurements) | in review |
+| K-3 | The WG-001 lift prototype: a second graph model inside the working graph, with its own sparse features, two private value indexes, budgets, token passes and read-out (DB-72, E4) | `qlm-wgraph/src/{lift,ops,typed_features,bench_data}.rs`, most of `graph.rs` and `node.rs`; `qlm trace`, `qlm lift`; Python `Program`, `LiftTable`, `count_lift`, `Lift`, `LiftTyped` | It was the first model, kept for parity with `q-lm/v4/wgraph.py`. No checkpoint used it | none needed: a Token holds its word | none | The structural contracts its tests carried (successor, ids after regions, type-name capacity) stay as tests | The code, its data and its tests | see [Measurements](#measurements) | in review |
+| K-4 | The signed log-linear decoder and its solver: Newton directions, damped and projected search, a pivoting solve (B4.5) | `qlm-wgraph/src/decoder.rs`, `descent/`, `qlm-python/src/decoder.rs` | An early readout, kept for parity | none: every fit uses L-BFGS with an Armijo search | none | The fits' own tests; no other caller existed | The decoder, three search rules and one linear solver | none: no production path ran it | in review |
+
+## Clean break
+
+The owner ruled on 29 December 2026 that backwards compatibility is not a requirement. Interfaces, formats and loaders
+may change or go, without shims, adapters or migration tools. Correctness still has to be shown.
+
+**Recoverable baseline:** `main` at `4e8b2ec7`. It builds, loads every format 3 checkpoint and holds everything this
+programme deletes. Check it out to reproduce an earlier result. Models, datasets and research records are not touched.
+
+## Waves
+
+| Wave | Objective | State |
+|---|---|---|
+| 0 | Baseline, audit and measurements | baseline recorded; audit in progress |
+| 1 | Knotrail 0.10.1 | K-1 |
+| 2 | Delete legacy interfaces, formats and execution paths | #432, K-3 |
+| 3 | Dissolve `qlm-wgraph` | K-2 and K-3 are its first steps |
+| 4 | Identity, mutation, history and persistence | not started |
+| 5 | Computational execution and dependencies | not started |
+| 6 | Examine every remaining crate again | first answers below |
+| 7 | Scientific qualification and review | not started |
+
+Discoveries from Zero and ORGANISE come after wave 7 and are not part of this programme.
+
+## Crates
+
+The question for each: with Knotrail 0.10.1 available, would we create this crate today? Lines are production Rust at
+`4e8b2ec7`, without comments, blank lines or tests. These are first answers from reading, to be confirmed in wave 6.
+
+| Crate | Lines | Depends on | Answer | Why, and where the rest goes |
+|---|---:|---|---|---|
+| `qlm-alu` | 673 | none | RETAIN | Exact values and operations |
+| `qlm-store` | 330 | alu | CONSOLIDATE | Registers and memory that only program execution uses: into `qlm-program` |
+| `qlm-step` | 466 | alu, store | CONSOLIDATE | The instruction loop of the same executor: into `qlm-program` |
+| `qlm-program` | 4,494 | alu, store, step | RETAIN | What an acquired program is |
+| `qlm-synth` | 4,854 | program and below | RETAIN | How a program is acquired. `rows.rs` and `subgoal.rs` have no production caller |
+| `qlm-wgraph` | 6,096 | knotrail, alu | DISSOLVE | [Plan below](#dissolving-qlm-wgraph) |
+| `qlm-block` | 58,155 | all but synth | RETAIN, split later | The language model. Two thirds of the engine, so waves 4 and 5 decide its shape |
+| `qlm-format` | 1,431 | none | RETAIN | Checkpoint files. Wave 4 compares it with Knotrail's persistence |
+| `qlm-metrics` | 491 | none | to examine | Only the Python bindings use it |
+| `qlm-api` | 606 | block, wgraph, format | RETAIN | The model-facing interface |
+| `qlm-server` | 380 | api | RETAIN | Transports |
+| `qlm-cli` | 1,389 | block, wgraph, format, api, server | RETAIN | It should reach the model through `qlm-api` only |
+| `qlm-python` | 10,584 | nearly all | to examine | Binds internals crate by crate. A binding of the public interface would be far smaller |
+
+## Dissolving `qlm-wgraph`
+
+The end state is no such crate, and no other graph crate, adapter or facade in its place.
+
+| Modules | Lines | Destination |
+|---|---:|---|
+| `lift`, `ops`, `typed_features`, `bench_data`, the passes in `graph`, features in `node` | 995 | Deleted (K-3) |
+| `decoder`, and Newton in `descent` | 337 and about 200 | Deleted (K-4) |
+| `dense_address` | 62 | Delete. Only a Python binding reaches it |
+| `factorise`, the rest of `descent` | about 570 | Moved to `qlm-block`'s `fit`, their only production user (K-4) |
+| `linalg`, `decay`, `admission` | 259 | `qlm-block`, beside the reads that use them |
+| `occurrence`, `sequence` | 554 | `qlm-block`: Tokens, sentences and forms are language relations |
+| `policies`, `path`, `address` | 1,359 | `qlm-block`: scoring and eligibility. The bounded traversal inside them goes to `knotrail::walk` where its order and charges agree |
+| `state`, `journal`, `validation`, `region`, `dense`, `compare`, `graph`, `node` | about 1,650 | The aggregate over Knotrail's `linked`, `attributes`, `postings`, `rows`, `undo` and `names`. Each part goes when its callers hold the Knotrail type directly. What must remain is the session's typed state, in `qlm-block` |
+
+Moving a module is dissolution and is not counted as a retired mechanism.
 
 ## Totals
 
-| Measure | Now |
-|---|---:|
-| Mechanisms retired | 0 |
-| Duplicate authoritative stores removed | 0 |
-| Knotrail capabilities adopted | 0 |
-| Dependencies removed | 0 |
+Production Rust lines are counted as above. #432 is counted once it is merged.
+
+| Measure | Baseline `4e8b2ec7` | Now |
+|---|---:|---:|
+| Production Rust lines | 89,949 | 87,606 |
+| of these in `qlm-wgraph` | 6,096 | 3,881 |
+| Crates | 13 | 13 |
+| Rust files over 800 lines | 23 | 22 |
+| Mechanisms retired | 0 | 2 (K-3, K-4) |
+| Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
+| Private value indexes in the graph | 2 | 0 |
+| Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
+| Dependencies removed | 0 | 0 (five crate-level declarations dropped) |
+
+## Measurements
+
+Pending for K-2 to K-4: time, memory and storage against `4e8b2ec7`.
 
 ## Upstream gaps
 

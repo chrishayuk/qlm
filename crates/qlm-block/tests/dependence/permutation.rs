@@ -11,7 +11,7 @@ pub fn preserve_tokens(g: &Graph, map: &mut [usize]) {
     }
 }
 
-pub fn relabel(g: &Graph, map: &[usize], end: i64) -> Option<Graph> {
+pub fn relabel(g: &Graph, map: &[usize]) -> Option<Graph> {
     if g.open_regions() != 0 || map.len() != g.len() {
         return None;
     }
@@ -24,7 +24,7 @@ pub fn relabel(g: &Graph, map: &[usize], end: i64) -> Option<Graph> {
     if !g.token_nodes().windows(2).all(|w| map[w[0]] < map[w[1]]) {
         return None;
     }
-    let mut out = Graph::new(&[], vec![], vec![], end, g.frozen, g.predict);
+    let mut out = Graph::new();
     out.set_state_budgets(g.state_budgets()?);
     let types = 0..u16::try_from(g.types.len()).ok()?;
     for t in types.clone() {
@@ -61,13 +61,6 @@ pub fn relabel(g: &Graph, map: &[usize], end: i64) -> Option<Graph> {
             out.set_surface(j, s).unwrap();
         }
         for t in types.clone() {
-            let name = g.types.name(t);
-            let f = g.features(i, name);
-            if g.kind(i) != Some(NodeKind::Token) && !f.is_empty() {
-                out.set_features(j, t, &f.iter().map(|(&k, &v)| (k, v)).collect::<Vec<_>>())
-                    .unwrap();
-            }
-            assert_eq!(out.features(j, name), f);
             if let Some(row) = g.dense(i, t) {
                 out.set_dense(j, t, row).unwrap();
             }

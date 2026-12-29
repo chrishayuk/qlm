@@ -1,10 +1,10 @@
 use qlm_wgraph::{
     basics::{NodeId, TypeId},
     state::WriteWork,
-    Graph, Mode, NodeKind, Predict, Provenance, StateBudgets, StateError,
+    Graph, Mode, NodeKind, Provenance, StateBudgets, StateError,
 };
 fn graph() -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 10,
         max_edges: 32,

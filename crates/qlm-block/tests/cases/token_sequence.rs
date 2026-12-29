@@ -111,11 +111,11 @@ fn allocation_permutation_and_relationship_controls() {
 
 #[test]
 fn malformed_sequence_and_edge_exhaustion_are_refused() {
-    use qlm_block::token_graph::{budgets, model_graph, row_width};
+    use qlm_block::token_graph::{budgets, new_graph, row_width};
     let m = bench_data::model(Sizes::SMALL, false, 21);
     let mut b = budgets(4, row_width(&m));
     b.max_edges = 1;
-    let graph = model_graph(&m, b);
+    let graph = new_graph(b);
     let mut tg = TokenGraph::on(&m, graph.clone(), 4).unwrap();
     tg.push(&m, 5).unwrap();
     let before = graph.borrow().clone();
@@ -209,10 +209,8 @@ fn documents_and_stories_record_one_reason_per_unresolved_occurrence() {
         max_dense_values: 0,
     };
     let mut doc = Document::new(budgets);
-    let graph = token_graph::model_graph(
-        &m,
-        token_graph::budgets(max_tokens, token_graph::row_width(&m)),
-    );
+    let graph =
+        token_graph::new_graph(token_graph::budgets(max_tokens, token_graph::row_width(&m)));
     let mut accepted = Document::with_token_nodes(graph.clone());
     let mut story = StorySession::on_graph(
         &m,

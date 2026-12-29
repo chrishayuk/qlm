@@ -370,7 +370,7 @@ fn observe_in_a_region_is_atomic() {
 /// does not, and is refused before anything is written.
 #[test]
 fn observe_needs_one_edge_for_a_first_state_and_two_after() {
-    let mut g = qlm_wgraph::Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+    let mut g = qlm_wgraph::Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 1,

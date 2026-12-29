@@ -1,7 +1,7 @@
 //! The occurrence-to-form edge: one identity per surface, one writer, one resolver.
 use super::*;
 use crate::spell::{SpellVocab, TextLayer, SENTENCES_1};
-use qlm_wgraph::{Graph, NodeKind, Predict, StateBudgets};
+use qlm_wgraph::{Graph, NodeKind, StateBudgets};
 
 const LIMITS: FormLimits = FormLimits {
     max_forms: 8,
@@ -28,7 +28,7 @@ fn open() -> TextLayer {
     .unwrap()
 }
 fn graph(max_nodes: usize, max_edges: usize) -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 3, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes,
         max_edges,

@@ -10,12 +10,12 @@ class DependencyLog(unittest.TestCase):
         self.rows = [s for s in self.text.splitlines() if s.startswith("DEPENDENCY")]
 
     def test_population(self):
-        self.assertEqual(len(self.expected), 202)
-        self.assertEqual(len(audit.IDS), 38)
+        self.assertEqual(len(self.expected), 194)
+        self.assertEqual(len(audit.IDS), 37)
         with self.assertRaises(ValueError):
             audit.checked(self.text)
         with self.assertRaises(ValueError):
-            audit.checked(self.text + "test result: ok.\n" * 12 + "test result: FAILED")
+            audit.checked(self.text + "test result: ok.\n" * audit.BINARIES + "test result: FAILED")
 
     def test_missing_duplicate_and_changed_evidence(self):
         for text in [

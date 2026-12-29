@@ -25,7 +25,7 @@ fn budgets(max_nodes: usize, max_dense_values: usize) -> StateBudgets {
 }
 
 fn typed(b: StateBudgets) -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(b);
     g
 }
@@ -237,7 +237,7 @@ fn writes_are_checked_and_refusals_change_nothing() {
 
 #[test]
 fn writes_need_budgets_and_honour_them() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.add(1);
     let t = g.declare_dense("h", 2).unwrap();
     assert_eq!(g.set_dense(0, t, &[1.0, 2.0]), Err(StateError::NoBudgets));
@@ -524,43 +524,6 @@ fn successive_computation_through_written_vectors() {
     assert_eq!(s.g.dense(s.queries[0], h2), None);
 }
 
-/// Dense features on every token node change nothing about token prediction or lift addressing.
-#[test]
-fn dense_features_leave_token_prediction_unchanged() {
-    let c = bench_data::corpus(3, 30, 6, 400);
-    let l1 = count_lift(&c.stories[..20], &[], &[], "w", "w", &c.cls, c.end, false);
-    let op = Op::new("w", "w", ValueKind::Successor);
-    let prog = Program::new(
-        std::slice::from_ref(&op),
-        vec![l1.clone()],
-        c.cls.clone(),
-        c.end,
-        false,
-        Predict::Final,
-    );
-    let p_uni = c.p_uni.clone();
-    let s = c.flat()[25].clone();
-    let mut plain = Graph::from_program(prog.clone());
-    let mut dense = Graph::from_program(prog);
-    dense.set_state_budgets(budgets(0, 1_000_000));
-    let t = dense.declare_dense("h", 4).unwrap();
-    let w = dense.types.id("w");
-    for (i, &tok) in s.iter().enumerate() {
-        let a = plain.dist(&p_uni);
-        let b = dense.dist(&p_uni);
-        assert_eq!((a.rest, a.explicit), (b.rest, b.explicit));
-        assert_eq!(plain.address(w, w, &l1), dense.address(w, w, &l1));
-        plain.add(tok);
-        dense.add(tok);
-        let n = dense.current().unwrap();
-        dense
-            .set_dense(n, t, &[i as f64, 1.0, -1.0, tok as f64])
-            .unwrap();
-    }
-    assert_eq!(plain.len(), dense.len());
-    assert_eq!(dense.dense_nodes(t).len(), s.len());
-}
-
 /// A type of log-values holds −∞ (the log of zero) and nothing else that is not finite; it is stored and read
 /// back, never summed; and a type is one kind or the other.
 #[test]
@@ -621,8 +584,6 @@ fn successful_writes_advance_the_revision_and_refusals_preserve_it() {
         assert_ne!(last, next);
         last = next;
     };
-    g.set_features(n, t, &[(3, 1.0)]).unwrap();
-    changed(&g);
     g.set_attr(n, t, qlm_alu::Value::int(4)).unwrap();
     changed(&g);
     g.add_edge(n, t, n, 1.0).unwrap();
@@ -633,7 +594,6 @@ fn successful_writes_advance_the_revision_and_refusals_preserve_it() {
     changed(&g);
     let before = g.mutation_revision();
     assert!(g.add_edge(n, t, n, f64::NAN).is_err());
-    assert!(g.set_features(n, t, &[(3, f64::NAN)]).is_err());
     assert_eq!(g.mutation_revision(), before);
 }
 

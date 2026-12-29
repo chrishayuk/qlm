@@ -29,7 +29,6 @@ Two refinements are used below:
 | procedure | gradient computed at | fitted | credit passes through | own softmax? | class | reference dependencies | clean alternative |
 |---|---|---|---|---|---|---|---|
 | readout | `qlm-block/src/readout/linear.rs:199,230,275,363` | W (and the tying strength β) | nothing | no (the loss's own) | A | every model | none needed |
-| signed decoder | `qlm-wgraph/src/decoder.rs:137-195` (stats), `:292` (Newton) | θ per feature and bucket | nothing (features are fixed evidence) | no | A | S2-joint line (q-lm v5); not in the current references | none needed |
 | HMM roles | `qlm-block/src/fit/hmm.rs:15` | π, A, E | nothing (Baum-Welch, no derivative) | – | A | fr, every reference from FR | none needed |
 | attention step | `qlm-block/src/fit/attention.rs:416-488` (ds at `:457`); composed with the readout at `:516-522` | M, bb, qb | the frozen readout | **yes** | B | bc, fr, and every reference built on FR (all of them) | EM over the latent address; counted band prior |
 | value tables (read graph) | `qlm-block/src/fit/values/objective.rs:28-42`, `values/row.rs:81-97` | value rows V | the frozen readout (W_R) | no | B-linear | GEN-003 infrastructure; the H2xL tables were fitted by the research twin (`arch:v6/gen003.py:176-187`) | reclassify as A (decision), or counted values by ridge |
@@ -57,12 +56,6 @@ collection reads) are counting, EM and convex log-linear fits (A).
 - `linear.rs:447` `nll_grad_input` (`Mode::Input` at `:140`) is the **only kernel that exports credit**: dL/dX on a
   column range with W fixed. Every class-B fit below starts from it.
 - The optimiser is SciPy's L-BFGS in the research layer (`arch:v6/pread.py`, `fit_grouped_native`).
-
-### Signed decoder (A)
-
-`decoder.rs:137` `position_stats` accumulates the gradient (`:181`) and Hessian (`:192`) of the log-linear objective in
-θ; `:292` `fit_bucket` takes damped Newton steps. The features are evidence computed elsewhere (n-gram
-log-probabilities, class models, reads), but no derivative is taken with respect to them.
 
 ### Attention step (B, own softmax)
 

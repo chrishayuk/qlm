@@ -104,7 +104,7 @@ fn ppmi_refuses_malformed_input() {
         Err(EmbedError::Overflow("vocabulary + 1 values"))
     );
     assert_eq!(
-        ppmi(&[vec![0]], qlm_wgraph::factorise::MAX_VALUES - 1, &one),
+        ppmi(&[vec![0]], crate::fit::factorise::MAX_VALUES - 1, &one),
         Err(EmbedError::Overflow("offsets x (vocabulary + 2) values"))
     );
     let none = PpmiSpec {

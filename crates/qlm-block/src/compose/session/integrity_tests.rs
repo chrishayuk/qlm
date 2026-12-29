@@ -88,7 +88,7 @@ fn missing_observer_output_never_commits_a_read() {
 
 #[test]
 fn failed_edits_to_existing_token_restore_the_committed_prefix() {
-    for kind in ["features", "edge", "attribute"] {
+    for kind in ["edge", "attribute"] {
         let mut s = session();
         let before = s.log.clone();
         let result: Result<(), &str> = s.transition(|s| {
@@ -96,7 +96,6 @@ fn failed_edits_to_existing_token_restore_the_committed_prefix() {
             let n = g.token_nodes()[0];
             let ty = 0;
             match kind {
-                "features" => g.write(n, ty, &[(88, 1.0)].into_iter().collect()).unwrap(),
                 "edge" => g.add_edge(n, ty, n, 1.0).unwrap(),
                 _ => g.set_attr(n, ty, qlm_alu::Value::int(55)).unwrap(),
             }

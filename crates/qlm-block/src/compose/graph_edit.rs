@@ -791,7 +791,7 @@ mod tests {
     use qlm_wgraph::StateBudgets;
 
     fn bare() -> Graph {
-        Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final)
+        Graph::new()
     }
 
     /// Two Tokens, a mention on each (the second identified with a Result), and a Goal: (graph, mentions, the Result,

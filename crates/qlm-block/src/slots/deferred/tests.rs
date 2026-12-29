@@ -1,7 +1,7 @@
 //! Independent readiness, guarded writes, cancellation and admission.
 use super::*;
 use crate::compose::{StepCosts, StepLimits};
-use qlm_wgraph::{Predict, StateBudgets};
+use qlm_wgraph::StateBudgets;
 
 // A readiness notification without an edit has no new destination.
 fn affected(
@@ -22,7 +22,7 @@ fn identify(mention: NodeId, to: NodeId) -> GraphWrite {
 }
 
 fn waiting() -> (Graph, [NodeId; 3], NodeId) {
-    let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
         max_edges: 128,

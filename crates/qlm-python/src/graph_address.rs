@@ -1,11 +1,11 @@
-//! Bindings for the common addressing contract (`qlm_wgraph::address`): `Lift`, `Same`, `HasValue`,
+//! Bindings for the common addressing contract (`qlm_wgraph::address`): `Same`, `HasValue`,
 //! `Follow`, `Back` (each `address(graph, from_node) -> [(node, score)]`, highest first, ties by
 //! node id) and the shared normalisation `normalise`.
 //!
 //! Types are named as in the graph's typed state (`graph_state`); a name the graph never used
 //! addresses nothing.
 
-use crate::graph::{PyGraph, PyLiftTable};
+use crate::graph::PyGraph;
 use crate::graph_state::exact;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -15,77 +15,6 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Address;
 
 type Scored = Vec<(NodeId, f64)>;
-
-/// Statistical addressing: the query node's `q`-features meet earlier nodes' `k`-features through a
-/// lift table (the working graph's own pass when `from_node` is the current position).
-#[pyclass(name = "Lift", module = "qlm", frozen, skip_from_py_object)]
-struct PyLift {
-    q: String,
-    k: String,
-    table: g::LiftTable,
-}
-
-#[pymethods]
-impl PyLift {
-    #[new]
-    fn new(q: String, k: String, table: &PyLiftTable) -> Self {
-        PyLift {
-            q,
-            k,
-            table: table.inner.clone(),
-        }
-    }
-    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
-        let (q, k) = graph
-            .inner
-            .types
-            .try_pair(&self.q, &self.k)
-            .map_err(crate::graph_state::state_err)?;
-        let a = g::Lift {
-            q,
-            k,
-            table: &self.table,
-        };
-        a.address(&mut graph.inner, from_node)
-            .map_err(crate::graph_state::state_err)
-    }
-}
-
-/// Statistical addressing of typed nodes: the query node's `q`-features meet the `k`-features written on typed
-/// nodes (`Graph.set_features`) through a lift table, scored as `Lift` scores token nodes. Token prediction never
-/// reads typed features.
-#[pyclass(name = "LiftTyped", module = "qlm", frozen, skip_from_py_object)]
-struct PyLiftTyped {
-    q: String,
-    k: String,
-    table: g::LiftTable,
-}
-
-#[pymethods]
-impl PyLiftTyped {
-    #[new]
-    fn new(q: String, k: String, table: &PyLiftTable) -> Self {
-        PyLiftTyped {
-            q,
-            k,
-            table: table.inner.clone(),
-        }
-    }
-    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> PyResult<Scored> {
-        let (q, k) = graph
-            .inner
-            .types
-            .try_pair(&self.q, &self.k)
-            .map_err(crate::graph_state::state_err)?;
-        let a = g::LiftTyped {
-            q,
-            k,
-            table: &self.table,
-        };
-        a.address(&mut graph.inner, from_node)
-            .map_err(crate::graph_state::state_err)
-    }
-}
 
 /// Exact identity: every other node whose attribute `k` equals the query node's attribute `q`
 /// (score 1).
@@ -222,8 +151,6 @@ fn normalise(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyLift>()?;
-    m.add_class::<PyLiftTyped>()?;
     m.add_class::<PySame>()?;
     m.add_class::<PyHasValue>()?;
     m.add_class::<PyFollow>()?;

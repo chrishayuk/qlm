@@ -182,7 +182,7 @@ fn the_posterior_is_the_bayes_update_of_the_mixture() {
 }
 
 fn result_graph() -> (Graph, [NodeId; 5]) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(qlm_wgraph::StateBudgets {
         max_nodes: 32,
         max_edges: 32,

@@ -4,9 +4,7 @@
 use qlm_alu::Value;
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::policies::NumberedRows;
-use qlm_wgraph::{
-    Graph, Mode, NodeKind, Predict, Provenance, Region, StateBudgets, StateError, WriteWork,
-};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, Region, StateBudgets, StateError, WriteWork};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -110,7 +108,7 @@ struct History {
 }
 impl History {
     fn new(relations: usize) -> Self {
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(BUDGETS);
         // The later names are interned when they are first needed.
         for name in &NAMES[..relations] {

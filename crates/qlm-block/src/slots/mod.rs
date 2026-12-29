@@ -73,6 +73,18 @@ pub struct SlotConfig {
     pub consume: bool,
 }
 
+/// The type names of a slot graph that do not depend on its classes: the document's order and a version's fields.
+const BESIDE_CLASSES: [&str; 8] = [
+    qlm_wgraph::sequence::PRECEDES,
+    qlm_wgraph::sequence::IN_SENTENCE,
+    qlm_wgraph::sequence::NEXT_SENTENCE,
+    versions::names::VALUE_OF,
+    versions::names::REVISION,
+    versions::names::RELATION,
+    versions::names::RETIRED,
+    versions::names::RETIRED_AT,
+];
+
 impl SlotConfig {
     /// The relations this configuration declares: one slot relation per class its tokens carry (model data).
     pub fn declared(&self) -> versions::Declared {
@@ -85,9 +97,8 @@ impl SlotConfig {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        // Every class through the maximum needs a relation, in addition to the original types.
-        let room = u32::from(qlm_wgraph::basics::TypeId::MAX) + 1
-            - qlm_wgraph::basics::ORIGINAL.len() as u32;
+        // Every class through the maximum needs a relation name, beside the names that every slot graph has.
+        let room = u32::from(qlm_wgraph::basics::TypeId::MAX) + 1 - BESIDE_CLASSES.len() as u32;
         if self.slot_of.iter().any(|&c| c >= room) {
             return Err("slot classes exceed the type names budget".into());
         }

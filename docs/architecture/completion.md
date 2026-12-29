@@ -15,14 +15,15 @@ of implementation work. It grants no owner decision, retirement or training clea
 ## Three measurements
 
 1. **Historical obligations.** Keep the [original ledger and exit tests](remediation-322.md).
-   Of 43 entries, six have retired. B1.2, B1.7, B4.3, B5.2, B5.4 and B5.8 keep their
-   IDs. The open counts are 12 decisions, 8 mixtures, 5 copy and reuse, 5 fitting
-   and 7 transitional entries. The [39-entry dependency panel](hidden-dependencies.md)
+   Of 43 entries, seven have retired. B1.2, B1.7, B4.3, B4.5, B5.2, B5.4 and B5.8 keep their
+   IDs. The open counts are 12 decisions, 8 mixtures, 5 copy and reuse, 4 fitting
+   and 7 transitional entries. The [37-entry dependency panel](hidden-dependencies.md)
    still tests B1.2 and B5.2. Never remove their controls to align totals.
-2. **Semantics.** Guardian classified nine operations as necessary and 28 as
+   B4.5 retired by deletion on 29 December 2026: nothing fits a constrained decoder, so its control has nothing to test.
+2. **Semantics.** Guardian classified nine operations as necessary and 27 as
    distinct meanings that can share execution or require migration. Zero have
    evidence for unconditional deletion. A necessary operation can still have
-   a defective implementation. Some of the 28 already share a kernel.
+   a defective implementation. Some of the 27 already share a kernel.
 3. **Execution and violations.** Count independently callable producers or
    interpreters of a given result at a named boundary. Identify the state and
    control each owns. Count common code once across ledger IDs. Record which
@@ -70,8 +71,7 @@ proposed convergence test. No present implementation is grandfathered.
 | B3.5 | Necessary | Source and membership traversal | Retain competing sources and distinguish repeated members within a source. |
 | B4.1 | Share | Golden-section optimisation | Use the common fitting lifecycle. Preserve objective call order and tie handling. |
 | B4.2 | Share | Penalised bisection | Keep derivative signs, sparse cells, endpoints and cancellation distinct. |
-| B4.4 | Share | Value optimisation | Preserve curvature, history, line search and work accounting for Newton and L-BFGS. |
-| B4.5 | Share | Constrained decoder optimisation | Preserve active sets, pivot damping, projection, fallback and accepted iterates. |
+| B4.4 | Share | Value optimisation | Preserve curvature, history, line search and work accounting for L-BFGS. |
 | B4.6 | Necessary | Discrete structure search | Search executable graph choices with bounded trials, tie order, vetoes and cancellation. |
 | B5.1 | Share | Numeric feature source | Replace the lexical alternative with declared graph observations. Preserve unknown, absent, zero and END. |
 | B5.3 | Share | Open and closed numeric evidence | Use bounded provisional graph evidence and pending state. Never parse past a damaged closed mention. |

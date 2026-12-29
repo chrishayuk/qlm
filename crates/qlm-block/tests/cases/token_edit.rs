@@ -328,23 +328,23 @@ fn a_graph_edit_that_fails_after_writing_is_rolled_back() {
     assert_eq!(s.mentions()[0].value, Some(qlm_alu::Value::int(5)));
 }
 
-/// A Token's word changed outside the logged route (a test-only write: outside this crate's tests the graph is
-/// written only by the engine) is never taken as the session's: the rebuild takes every word from the log, so the
-/// replay check reports the difference and the next rebuild refuses it (the live word is not the log's), with nothing
-/// changed. An unlogged intervention cannot become authoritative.
+/// An authoritative fact written on a Token outside the logged route (a test-only write: outside this crate's tests
+/// the graph is written only by the engine) is never taken as the session's: the replay check reports the difference
+/// and the next rebuild refuses it, with nothing changed. A Token's word has no such write: the graph sets it once. An unlogged intervention cannot become authoritative.
 #[test]
-fn a_word_written_outside_the_logged_route_is_refused_on_the_next_rebuild() {
+fn a_fact_written_outside_the_logged_route_is_refused_on_the_next_rebuild() {
     use qlm_block::compose::reconstruct::ReconstructError;
     let mut s = pushed();
     let colon = token_node(&s, 1);
-    let other = id("and");
-    let mut feats = qlm_wgraph::Features::new();
-    feats.insert(other as _, 1.0e6);
-    (s.document().graph_mut().write(colon, 0, &feats)).unwrap();
-    assert_eq!(s.document().graph().token(colon), Some(other as _));
+    {
+        let mut g = s.document().graph_mut();
+        let committed = g.types.id(qlm_block::quantity::graph::names::COMMITTED);
+        g.set_attr(colon, committed, qlm_alu::Value::Bool(true))
+            .unwrap();
+    }
     assert!(
         s.replay_difference().unwrap().is_some(),
-        "the replay (words from the log) differs from the live graph"
+        "the replay (from the log) differs from the live graph"
     );
     let transitions = s.transitions().count();
     let question = token_node(&s, 0);

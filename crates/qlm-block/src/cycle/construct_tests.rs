@@ -1,6 +1,6 @@
 //! [`super`]: the identity set a mention's word is given, under each policy, and its refusals.
 use super::*;
-use qlm_wgraph::{Mode, Predict, Provenance};
+use qlm_wgraph::{Mode, Provenance};
 
 const ONE_PER_WORD: IdentityPolicy = IdentityPolicy {
     lexical: 1.0,
@@ -11,7 +11,7 @@ const ONE_PER_WORD: IdentityPolicy = IdentityPolicy {
 };
 
 fn graph(words: &[u32]) -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(qlm_wgraph::StateBudgets {
         max_nodes: 8,
         max_edges: 4,

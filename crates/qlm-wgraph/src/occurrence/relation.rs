@@ -247,10 +247,10 @@ impl Graph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+    use crate::{Mode, NodeKind, Provenance, StateBudgets};
     #[test]
     fn detached_boundaries_preserve_structural_but_not_lexical_continuity() {
-        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 2,
             max_edges: 10,
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn a_long_prefix_has_one_gap_and_each_follower_once_even_after_an_edit() {
-        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        let mut g = Graph::new();
         let mut limits = StateBudgets {
             max_nodes: 2,
             max_edges: 1026,

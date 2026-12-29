@@ -1,7 +1,7 @@
 //! [`super::write_segment`]: a closed segment's mentions are one checked list, whose budgets are counted where each
 //! edge lands (a mentions edge on its anchor Token, candidate edges on its revision), all or nothing.
 use super::*;
-use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Mode, Provenance, StateBudgets};
 
 fn prov() -> Provenance {
     Provenance {
@@ -13,7 +13,7 @@ fn prov() -> Provenance {
 
 /// A graph with two Tokens and three Results, under `max_edges` per node.
 fn graph(max_edges: usize) -> (Graph, Vec<NodeId>, Vec<NodeId>) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 32,
         max_edges,

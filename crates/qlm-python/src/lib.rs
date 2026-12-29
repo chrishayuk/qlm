@@ -8,7 +8,6 @@
 //!   `Back`, `normalise`);
 //! - [`graph_dense`]: dense node features (`Graph.declare_dense` / `set_dense` / `address_dense` /
 //!   `read_dense` / `set_dense_transformed`, `apply_matrix`);
-//! - [`decoder`]: the working graph line's signed log-linear decoder (`Decoder`);
 //! - [`hmm`]: the HMM of contextual roles (`Hmm`);
 //! - [`metrics`]: metrics and watchable run directories;
 //! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
@@ -62,7 +61,6 @@ mod compose_edit_requests;
 mod compose_graph;
 mod compose_numeric;
 mod cycle;
-mod decoder;
 mod effects;
 mod embed_fit;
 mod exact;
@@ -130,7 +128,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     relevance_fit::register(m)?;
     hmm::register(m)?;
     metrics::register(m)?;
-    decoder::register(m)?;
     block::register(m)?;
     readout::register(m)?;
     native_fit::register(m)?;

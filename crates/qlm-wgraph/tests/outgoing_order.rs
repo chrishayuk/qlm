@@ -2,12 +2,12 @@
 use qlm_wgraph::{
     sequence::{IN_SENTENCE, PRECEDES},
     state::WriteWork,
-    Graph, Mode, NodeKind, Predict, Provenance, StateBudgets, StateError,
+    Graph, Mode, NodeKind, Provenance, StateBudgets, StateError,
 };
 
 #[test]
 fn typed_rows_survive_ambiguous_uses_rollback_and_reordered_tokens() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 16,
@@ -80,7 +80,7 @@ fn typed_rows_survive_ambiguous_uses_rollback_and_reordered_tokens() {
 
 #[test]
 fn a_fork_discards_the_local_prefix_even_when_all_words_are_equal() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 4,

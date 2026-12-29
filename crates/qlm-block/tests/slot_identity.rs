@@ -4,7 +4,7 @@
 //! weight.
 use qlm_block::slots::{commit_binding, Binding, SlotView, SlotWriteError};
 use qlm_block::SlotConfig;
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 /// The live versions each slot keeps here.
 const VERSIONS: usize = 3;
@@ -38,7 +38,7 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
         carry: false,
         consume: false,
     };
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     // five entities and one version node per binding (four); per node at most its two slots, or a version's edges
     g.set_state_budgets(StateBudgets {
         max_nodes: 9,
@@ -140,7 +140,7 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
         carry: false,
         consume: false,
     };
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 16,
         max_edges: 40,
