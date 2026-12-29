@@ -282,6 +282,9 @@ fn a_policy_has_one_spelling_and_no_silent_defaults() {
     let mut short = r.clone();
     short.data = Data::default().into();
     assert!(short.check(WIDTH).is_err());
+    let mut wide = r.clone();
+    wide.width = WIDTH + 1;
+    assert!(wide.check(WIDTH).is_err());
 }
 
 #[cfg(test)]
