@@ -48,6 +48,7 @@ struct Mark {
     types: usize,
     revision: u64,
     proof: Option<Arc<Validation>>,
+    line: crate::sequence::line::Line,
 }
 
 // Preserve the public receipt during unwinding too. Knotrail fills in the
@@ -101,6 +102,7 @@ impl Reversal for Typed {
             types: g.types.len(),
             revision: g.state.revision,
             proof: g.state.validation.clone(),
+            line: g.state.line,
         }
     }
     fn undo(g: &mut Graph, u: Undo) -> u64 {
@@ -119,6 +121,7 @@ impl Reversal for Typed {
         g.types.truncate(m.types);
         g.state.revision = m.revision;
         g.state.validation = m.proof;
+        g.state.line = m.line;
         restored
     }
 }

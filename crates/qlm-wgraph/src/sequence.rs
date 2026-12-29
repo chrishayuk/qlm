@@ -2,6 +2,9 @@
 use crate::basics::{NodeId, TypeId};
 use crate::{Graph, NodeKind, StateError};
 use knotrail::chain::{self, Broken, Links};
+use std::borrow::Cow;
+
+pub(crate) mod line;
 
 /// One outgoing edge per non-final Token, across sentence boundaries.
 pub const PRECEDES: &str = "sequence.precedes";
@@ -68,31 +71,36 @@ impl Graph {
     pub fn sentence_of(&self, token: NodeId) -> Result<NodeId, StateError> {
         let bad = StateError::Malformed("expected a single Token to Sentence membership");
         let rel = self.types.get(IN_SENTENCE).ok_or(bad.clone())?;
-        let node = self.nodes.get(token).ok_or(StateError::NoNode(token))?;
-        let mut members = self.relation_edges(token, rel);
-        let first = members.next().ok_or(bad.clone())?;
-        if node.kind != NodeKind::Token
-            || self.kind(first.dst) != Some(NodeKind::Sentence)
-            || members.next().is_some()
-        {
-            return Err(bad);
+        if token >= self.len() {
+            return Err(StateError::NoNode(token));
         }
-        Ok(first.dst)
+        self.single_sentence(token, rel).ok_or(bad)
+    }
+
+    /// Whether every Token has its one Sentence ([`Graph::sentence_of`]), or the refusal of the first that has not.
+    pub fn check_sentences(&self) -> Result<(), StateError> {
+        if self.has_known_sentences() {
+            return Ok(());
+        }
+        (self.token_nodes().iter()).try_for_each(|&n| self.sentence_of(n).map(drop))
     }
 
     /// Read a sentence by its membership edges. Follow its part of the document
     /// chain exactly once. A disconnected, cyclic or branching chain is refused.
-    pub fn sentence_order(&self, sentence: NodeId) -> Result<Vec<NodeId>, StateError> {
+    pub fn sentence_order(&self, sentence: NodeId) -> Result<Cow<'_, [NodeId]>, StateError> {
         if self.kind(sentence) != Some(NodeKind::Sentence) {
             return Err(StateError::Malformed("expected Sentence"));
         }
         let Some(rel) = self.types.get(IN_SENTENCE) else {
-            return Ok(Vec::new());
+            return Ok(Cow::Borrowed(&[]));
         };
+        if let Some(known) = self.known_members(sentence) {
+            return Ok(Cow::Borrowed(known));
+        }
         let members = self.incoming(sentence, rel);
         let mut out = Vec::with_capacity(members.len());
         self.ordered(&members, Some(sentence), |n| out.push(n))?;
-        Ok(out)
+        Ok(Cow::Owned(out))
     }
 
     /// All Token occurrences in directed order. The token index provides the
@@ -111,7 +119,10 @@ impl Graph {
         mut state: T,
         mut visit: impl FnMut(&mut T, NodeId),
     ) -> Result<T, StateError> {
-        self.ordered(self.token_nodes(), None, |n| visit(&mut state, n))?;
+        match self.known_order() {
+            Some(order) => order.iter().for_each(|&n| visit(&mut state, n)),
+            None => self.ordered(self.token_nodes(), None, |n| visit(&mut state, n))?,
+        }
         Ok(state)
     }
 

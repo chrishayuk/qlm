@@ -73,7 +73,7 @@ impl BlockAttention<'_> {
         }
         let toks = match tg {
             Some(tg) => tg.order(g)?,
-            None => std::borrow::Cow::Owned(g.sentence_order(self.sentence)?),
+            None => g.sentence_order(self.sentence)?,
         };
         let oq = if toks.last() == Some(&from) {
             toks.len() - 1

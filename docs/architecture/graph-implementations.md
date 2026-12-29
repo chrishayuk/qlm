@@ -211,7 +211,7 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
-| L01 | Dependencies | Shared | Prefix order proof · [token_graph/order.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/token_graph/order.rs) | Prove each append and fall back to authoritative walk after external edits |
+| L01 | Dependencies | Shared | Prefix order proof, on the graph for every reader since K-5 of [the 0.10.1 register](remediation-0101.md) · [token_graph/order.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/token_graph/order.rs) | Extend the proof at each append, take back what an edit touched, and fall back to the authoritative walk. Exit: [U-1](remediation-0101.md#upstream-gaps) |
 | L03 | Cache | QLM | Pending prediction · [session.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/session.rs) | Demand-sensitive distribution and invalidation before next push |
 | L04 | Cache | Shared | Story counts, history and recent window · [story/state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/state.rs) | Match exact counts, recency, distinct order and END effects after edits |
 | L05 | Traversal | Shared | Admitted story fold · [story/admission.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/story/admission.rs) | Keep position, origin and completion eligibility through revision |

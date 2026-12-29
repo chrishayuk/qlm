@@ -14,6 +14,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-2 | A walk over every node to find those of one kind, and a hand-kept count of Entities (DB-55) | `qlm-wgraph/src/state.rs`, `qlm-block/src/lexical.rs` | No index existed. The count was added to spare one of the walks | `knotrail::postings::Postings`, keyed by kind and by model object | none | Compared with a scan after 600 random writes, refusals and region closures | The scan, the counter and its restoration on undo | see [Measurements](#measurements) | in review |
 | K-3 | The WG-001 lift prototype: a second graph model inside the working graph, with its own sparse features, two private value indexes, budgets, token passes and read-out (DB-72, E4) | `qlm-wgraph/src/{lift,ops,typed_features,bench_data}.rs`, most of `graph.rs` and `node.rs`; `qlm trace`, `qlm lift`; Python `Program`, `LiftTable`, `count_lift`, `Lift`, `LiftTyped` | It was the first model, kept for parity with `q-lm/v4/wgraph.py`. No checkpoint used it | none needed: a Token holds its word | none | The structural contracts its tests carried (successor, ids after regions, type-name capacity) stay as tests | The code, its data and its tests | see [Measurements](#measurements) | in review |
 | K-4 | The signed log-linear decoder and its solver: Newton directions, damped and projected search, a pivoting solve (B4.5) | `qlm-wgraph/src/decoder.rs`, `descent/`, `qlm-python/src/decoder.rs` | An early readout, kept for parity | none: every fit uses L-BFGS with an Armijo search | none | The fits' own tests; no other caller existed | The decoder, three search rules and one linear solver | none: no production path ran it | in review |
+| K-5 | Three ways to know the Token order: a private proof that any shared handle revoked for good (L01), and a full walk of the document in each of about six checks and reads of every word (DB-53) | `qlm-block/src/token_graph/order.rs`; every caller of `Graph::token_sequence` and `sentence_of` | The proof covered only a base session on its own graph. A composed session never had it | Partly `knotrail::chain`, which still decides every order that is not known | [U-1](#upstream-gaps) | Every single link removed, added or moved, a rolled back transaction and another type table, each against the walk. Debug builds repeat the walk at every read | The private proof, its revocation and its append check. **Consolidated, not retired:** one mark on the graph takes their place | see [Measurements](#measurements) | in review |
 
 ## Clean break
 
@@ -94,9 +95,27 @@ Production Rust lines are counted as above. #432 is counted once it is merged.
 
 ## Measurements
 
-Pending for K-2 to K-4: time, memory and storage against `4e8b2ec7`.
+Pending for K-2 to K-5: time, memory and storage against `4e8b2ec7`.
+
+## Conditions on a trial of `compute::Evolution`
+
+QLM uses no evolution today. Knotrail reported on 29 December 2026 that in 0.10.0 and 0.10.1 the first save of an
+evolution without `begin_evolution`, in a repository where something was refuted before, can share the results of a wrong
+operation with healthy evolutions. The repair is in 0.10.2. Until QLM depends on that release, a trial starts every
+evolution with `begin_evolution`, keeps changed operations in a repository of their own and gives each a new identity.
 
 ## Upstream gaps
 
-None recorded yet. An entry names the capability, QLM's use, the workaround, a proposed public API, the debt that it
-would retire, and the expected cost in time and memory.
+An entry names the capability, QLM's use, the workaround, a proposed public API, the debt that it would retire, and the
+expected cost in time and memory.
+
+### U-1: extend a line that is already proven
+
+- **Capability.** `knotrail::chain::follow` proves a line from nothing, at a cost that grows with its length. There is no
+  public way to say that a line was proven, to add one node to it, or to learn that a link took the proof back.
+- **QLM's use.** Every word of a document is read against the order of all the words before it.
+- **Workaround.** `qlm-wgraph/src/sequence/line.rs`: two counts, moved by QLM's own edge writes.
+- **Proposed API.** A line kept beside `linked::Linked`: told of each `Change`, it extends by a node in constant time,
+  shortens when a link inside it changes, restores with an undo, and lends the ordered nodes while the proof holds.
+- **It would retire** `line.rs` and the calls that keep it current.
+- **Cost.** Constant time for each write to the watched relation, one word of memory for each line, no walk for a read.

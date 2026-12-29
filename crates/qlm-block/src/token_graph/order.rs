@@ -1,31 +1,11 @@
-//! Prove when the graph's token index is also its directed order.
-//! Start with an empty private graph. Only the checked append can change
-//! its sequence. Verify the new membership and the one new adjacency
-//! before extending the proof. Other graphs always traverse their edges.
-//! A writable handle may outlive this read, so issuing one revokes the
-//! proof permanently. We never certify a chain from node IDs alone.
+//! A sentence's directed Token order and the checks of what is stored along it.
 use super::{Graph, NodeId, StateError, TokenGraph};
+use std::borrow::Cow;
 
 impl TokenGraph {
-    // A read from another graph cannot use this proof, even on clones.
-    pub(super) fn order<'g>(
-        &self,
-        g: &'g Graph,
-    ) -> Result<std::borrow::Cow<'g, [NodeId]>, StateError> {
-        if self.private_order.get()
-            && std::ptr::eq(g, self.graph.as_ptr())
-            && g.token_nodes().len() == self.tokens
-        {
-            let order = &g.token_nodes()[self.tokens - self.len..];
-            // Audit the proof against the directed edges in debug builds.
-            debug_assert_eq!(
-                g.sentence_order(self.sentence).as_deref(),
-                Ok(order),
-                "private token order differs from directed order"
-            );
-            return Ok(std::borrow::Cow::Borrowed(order));
-        }
-        g.sentence_order(self.sentence).map(std::borrow::Cow::Owned)
+    /// The current sentence's Tokens in their directed order, on this graph or a copy of it.
+    pub(super) fn order<'g>(&self, g: &'g Graph) -> Result<Cow<'g, [NodeId]>, StateError> {
+        g.sentence_order(self.sentence)
     }
 
     /// Audit stored occurrence filters against the directed, vocabulary-checked
@@ -69,35 +49,6 @@ impl TokenGraph {
         }
         None
     }
-
-    // Extend only from the verified tail of this graph, after the
-    // actual writer installed membership and directed adjacency.
-    pub(super) fn follows(&self, g: &Graph, n: NodeId, previous: Option<NodeId>) -> bool {
-        let ids = g.token_nodes();
-        if ids.len() != self.tokens + 1
-            || ids.last() != Some(&n)
-            || g.current() != Some(n)
-            || g.sentence_of(n) != Ok(self.sentence)
-        {
-            return false;
-        }
-        let Some(rel) = g.types.get(qlm_wgraph::sequence::PRECEDES) else {
-            return previous.is_none();
-        };
-        if g.relation_edges(n, rel).len() != 0 {
-            return false;
-        }
-        let incoming = g.incoming_sources(n, rel);
-        match previous {
-            None => self.tokens == 0 && incoming.len() == 0,
-            Some(p) => {
-                self.tokens != 0
-                    && ids[self.tokens - 1] == p
-                    && incoming.eq([p])
-                    && g.relation_edges(p, rel).map(|e| e.dst).eq([n])
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -108,33 +59,9 @@ mod tests {
         Policy, Session,
     };
     use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
-    use std::borrow::Cow;
-
-    #[cfg(debug_assertions)]
-    #[test]
-    #[should_panic(expected = "private token order differs from directed order")]
-    fn debug_audit_detects_an_unrevoked_reorder() {
-        let m = model(Sizes::SMALL, false, 21);
-        let mut tg = TokenGraph::new(&m, 6).unwrap();
-        let mut ids = [1, 2, 2, 3].map(|t| tg.push(&m, t).unwrap());
-        // Deliberately bypass handle revocation and swap equal-valued occurrences.
-        {
-            let mut g = tg.graph.borrow_mut();
-            let next = g.types.get(PRECEDES).unwrap();
-            for &n in &ids {
-                g.remove_edges(n, next).unwrap();
-            }
-            ids.swap(1, 2);
-            for pair in ids.windows(2) {
-                g.add_edge(pair[0], next, pair[1], 1.).unwrap();
-            }
-            assert_eq!(g.sentence_order(tg.sentence()).unwrap(), ids);
-        }
-        let _ = tg.order(&tg.graph_ref());
-    }
 
     #[test]
-    fn order_borrows_only_its_own_verified_chain() {
+    fn order_borrows_only_a_known_chain() {
         let m = model(Sizes::SMALL, false, 21);
         let mut tg = TokenGraph::new(&m, 6).unwrap();
         let mut ids = vec![];
@@ -157,9 +84,7 @@ mod tests {
         }
         assert_eq!(tg.node_at(&foreign, 1).unwrap(), ids[1]);
         assert_ne!(tg.node_at(&tg.graph_ref(), 1).unwrap(), ids[1]);
-        let never = tg.graph();
-        drop(never);
-        assert!(matches!(tg.order(&tg.graph_ref()).unwrap(), Cow::Owned(_)));
+        assert!(matches!(tg.order(&foreign).unwrap(), Cow::Owned(_)));
         let handle = tg.graph();
         let mut g = handle.borrow_mut();
         let member = g.types.get(IN_SENTENCE).unwrap();
@@ -171,7 +96,7 @@ mod tests {
     }
 
     #[test]
-    fn private_prefix_and_ordinary_walk_agree_through_end_and_limit() {
+    fn a_shared_handle_changes_nothing_through_end_and_limit() {
         let m = model(Sizes::SMALL, false, 21);
         let mut a = Session::new(&m, Policy::Threshold, 8).unwrap();
         let mut b = Session::new(&m, Policy::Threshold, 8).unwrap();
@@ -183,8 +108,6 @@ mod tests {
                 b.try_push(token).unwrap().to_bits()
             );
             let tg = a.token_graph().unwrap();
-            assert!(tg.private_order.get());
-            assert!(!b.token_graph().unwrap().private_order.get());
             assert_eq!(
                 tg.graph_ref()
                     .first_difference(&handle.borrow(), &|_| false),

@@ -127,9 +127,6 @@ struct RowTypes {
 
 /// The working graph of one session's tokens (see the module).
 pub struct TokenGraph {
-    // Inductive proof, only for a fresh graph. Issuing a writable
-    // handle permanently revokes it. No extra token or edge store.
-    private_order: std::cell::Cell<bool>,
     graph: SharedGraph,
     rows: RowTypes,
     position: TypeId,
@@ -219,7 +216,7 @@ impl TokenGraph {
     /// sentence begun, on a new graph of its own ([`budgets`]).
     pub fn new(m: &Model, max_tokens: usize) -> Result<Self, StateError> {
         let graph = new_graph(budgets(max_tokens, row_width(m)));
-        Self::with_rows(m, graph, max_tokens, needs_embed(m), row_width(m), true)
+        Self::with_rows(m, graph, max_tokens, needs_embed(m), row_width(m))
     }
 
     /// As [`TokenGraph::new`], writing into an existing working graph (a composed session's
@@ -228,7 +225,7 @@ impl TokenGraph {
     /// model's END as its end token ([`new_graph`]). Refused: a graph without budgets, a
     /// region open, row types declared with other widths, or no room for the first sentence.
     pub fn on(m: &Model, graph: SharedGraph, max_tokens: usize) -> Result<Self, StateError> {
-        Self::with_rows(m, graph, max_tokens, needs_embed(m), row_width(m), false)
+        Self::with_rows(m, graph, max_tokens, needs_embed(m), row_width(m))
     }
 
     /// Compiling first-pass features may need the embedding even when the
@@ -240,7 +237,7 @@ impl TokenGraph {
         let width = row_width(m)
             .checked_add(m.d())
             .ok_or(StateError::Malformed("feature width"))?;
-        Self::with_rows(m, new_graph(budgets(n, width)), n, true, width, true)
+        Self::with_rows(m, new_graph(budgets(n, width)), n, true, width)
     }
 
     fn with_rows(
@@ -249,7 +246,6 @@ impl TokenGraph {
         max_tokens: usize,
         embedding: bool,
         width: usize,
-        private: bool,
     ) -> Result<Self, StateError> {
         let (rows, position) = {
             let mut g = graph.borrow_mut();
@@ -279,7 +275,6 @@ impl TokenGraph {
             (rows, position.ok_or(StateError::Budget("type names"))?)
         };
         let mut tg = TokenGraph {
-            private_order: std::cell::Cell::new(private),
             graph,
             rows,
             position,
@@ -302,13 +297,11 @@ impl TokenGraph {
     /// crate's own tests (feature `reconstruct-fault`).
     #[cfg(not(feature = "reconstruct-fault"))]
     pub(crate) fn graph(&self) -> SharedGraph {
-        self.private_order.set(false);
         self.graph.clone()
     }
     /// See the build without the feature: public here only for this crate's own tests.
     #[cfg(feature = "reconstruct-fault")]
     pub fn graph(&self) -> SharedGraph {
-        self.private_order.set(false);
         self.graph.clone()
     }
     /// The dense type of the addressing rows ([`KEY`]).
@@ -358,12 +351,6 @@ impl TokenGraph {
     /// sentence suffix. A broken cursor must never splice a new branch.
     pub fn validate_sequence(&self) -> Result<(), StateError> {
         let g = self.graph.borrow();
-        if self.private_order.get()
-            && g.token_nodes().len() == self.tokens
-            && g.current() == g.token_nodes().last().copied()
-        {
-            return Ok(());
-        }
         let order = g.token_sequence()?;
         let active = g.sentence_order(self.sentence)?;
         if order.last().copied() != g.current()
@@ -372,10 +359,7 @@ impl TokenGraph {
         {
             return Err(StateError::Malformed("inconsistent document cursor"));
         }
-        for n in order {
-            g.sentence_of(n)?;
-        }
-        Ok(())
+        g.check_sentences()
     }
 
     fn query_in(&self, g: &Graph) -> Result<NodeId, StateError> {
@@ -615,14 +599,9 @@ impl TokenGraph {
 
     pub(crate) fn append(&mut self, m: &Model, tok: usize) -> Result<Appended, StateError> {
         self.check_token()?;
-        let previous = self.graph.borrow().current();
-        let proven = self.private_order.replace(false);
         let node = push(&self.graph, tok, Some((self.sentence, self.len)), |g, n| {
             self.write_rows(g, m, n, tok)
         });
-        if proven && self.follows(&self.graph.borrow(), node.node(), previous) {
-            self.private_order.set(true);
-        }
         self.len += 1;
         self.tokens += 1;
         Ok(node)

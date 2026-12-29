@@ -115,6 +115,7 @@ impl Graph {
         }
     }
     pub(super) fn changed_edge(&mut self, n: NodeId, rel: TypeId, dst: NodeId) {
+        self.changed_line(n, rel, dst);
         if self.state.validation.as_ref().is_some_and(|v| {
             !v.same_types(self)
                 || usize::from(rel) >= self.types.len()
