@@ -91,8 +91,8 @@ Sentence, story and composed sessions write each accepted token to the working g
 The block's attention is an `Address` over those nodes ([addressing.md](addressing.md), `BlockAttention`): the query
 is the current token node (or the Sentence node), distances are differences in the token index. Further heads are
 addressed the same way under their own relevance (`Model::head_route_on_graph`). **The reads are graph-addressed:**
-the primary read, a first-pass state's embedding read and the further heads' reads are `Graph::read_dense` over the
-route's nodes and weights, summing the rows stored on those nodes (a dense kernel over rows the graph supplies by
+the primary read, a first-pass state's embedding read and the further heads' reads are weighted sums over the
+route's nodes and weights, of the rows stored on those nodes (a dense kernel over rows the graph supplies by
 node id). The test-only array reference and the graph give the same routes, reads, readout inputs and logits bit for bit (`tests/token_graph.rs`,
 `tests/graph_reads.rs`).
 
@@ -243,7 +243,7 @@ cp "$ref/src/target/release/libqlm.so" "$ref/qlm/_engine.so"
 QLM_ARRAY_REFERENCE="$ref" make test-py
 ```
 
-## Dense node features (`qlm-wgraph`: `dense.rs`, `dense_address.rs`, `linalg.rs`)
+## Dense node features (`qlm-wgraph`: `dense.rs`, `linalg.rs`)
 
 Fixed-width `f64` vectors on nodes (engine requirement 6). They are part of the graph's
 state and follow its rules; no mechanism keeps a private representation store.
@@ -260,13 +260,11 @@ state and follow its rules; no mechanism keeps a private representation store.
 - **Regions.** Inside a region only the region's nodes can be written. A discard releases the region's rows; a commit
   keeps the rows of kept nodes under their new ids, releases the others, and must fit the enclosing scope's
   `max_dense_values`.
-- **Read and transform.** `DenseBilinear` addresses by dense features ([addressing.md](addressing.md)). `normalise`
-  turns the scores into weights; `read_dense(weights, t)` returns `Σ w_j x_j`. `Matrix::apply` (`x · M`) transforms,
-  and `set_dense_transformed` writes the result back on a node, where later addressing and reads find it (tested over
-  two successive rounds). The matrices are supplied: learning them is out of scope here.
+- **Read and transform.** The reader owns its read. The block sums routed rows (`qlm_block::token_graph`, `read.rs`), and
+  a dense step applies a supplied `Matrix` and writes the result with `set_dense`, where later reads find it.
 
-Parity: `crates/qlm-wgraph/tests/dense.rs` and `python/tests/test_dense.py` reproduce a seeded synthetic reference
-(`tests/fixtures/dense_read_synth.json`: scores, softmax weights, read and transformed output) to 1e-12.
+Parity: the unit tests of `token_graph/read.rs` reproduce a seeded synthetic reference
+(`crates/qlm-block/tests/fixtures/dense_read_synth.json`: the read and the transformed output, over two rounds) to 1e-12.
 
 ## Regions: bounded lifetimes for temporary computation
 

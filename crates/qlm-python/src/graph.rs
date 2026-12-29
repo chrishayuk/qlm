@@ -168,44 +168,6 @@ impl PyGraph {
         Ok(self.dense_(n, t))
     }
 
-    /// Bilinear addressing by dense features: `(q_from · Q) · (k_j · K) + beta[bucket_j]` for every node carrying
-    /// type `k` other than `from_node` (with `causal`, only those before it), highest first, ties by node id. The
-    /// bucket is the candidate's integer attribute `bias_attr`; a candidate without one in range gets no bias.
-    #[pyo3(signature = (from_node, q, k, Q, K, bias_attr=None, beta=None, causal=false))]
-    #[allow(non_snake_case, clippy::too_many_arguments)]
-    fn address_dense(
-        &mut self,
-        from_node: &Bound<'_, PyAny>,
-        q: &str,
-        k: &str,
-        Q: &Bound<'_, PyAny>,
-        K: &Bound<'_, PyAny>,
-        bias_attr: Option<&str>,
-        beta: Option<&Bound<'_, PyAny>>,
-        causal: bool,
-    ) -> PyResult<Vec<(NodeId, f64)>> {
-        let from_node = self.node(from_node)?;
-        self.address_dense_(from_node, q, k, Q, K, bias_attr, beta, causal)
-    }
-
-    /// `Σ w_j x_j` over `[(node, weight)]` (weights as given: normalise first) of the nodes' type-`t` vectors.
-    fn read_dense(&self, weights: Vec<(NodeId, f64)>, t: &str) -> PyResult<Vec<f64>> {
-        self.read_dense_(weights, t)
-    }
-
-    /// Writes `x · M` as node `n`'s vector of dense type `out`.
-    #[allow(non_snake_case)]
-    fn set_dense_transformed(
-        &mut self,
-        n: &Bound<'_, PyAny>,
-        out: &str,
-        M: &Bound<'_, PyAny>,
-        x: &Bound<'_, PyAny>,
-    ) -> PyResult<()> {
-        let n = self.node(n)?;
-        self.set_dense_transformed_(n, out, M, x)
-    }
-
     /// Sets the typed-state budgets: `max_nodes` nodes other than tokens, `max_edges` edges out of
     /// one node, `max_dense_values` dense values stored (0, the default, refuses every dense write).
     #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]

@@ -40,17 +40,8 @@ impl Scan {
     fn call(&mut self, name: &str, site: &impl ToTokens) {
         let file = self.file.as_str();
         match name {
-            "add_node"
-            | "set_attr"
-            | "set_provenance"
-            | "add_edge"
-            | "add_qualified_edge"
-            | "set_edge"
-            | "remove_edges"
-            | "set_dense"
-            | "set_dense_transformed"
-            | "set_model_ref"
-            | "set_surface"
+            "add_node" | "set_attr" | "set_provenance" | "add_edge" | "add_qualified_edge"
+            | "set_edge" | "remove_edges" | "set_dense" | "set_model_ref" | "set_surface"
                 if !(file == "qlm-block/src/cycle/writes.rs" && self.scope == "apply_writes") =>
             {
                 self.record("mutation", name, site)

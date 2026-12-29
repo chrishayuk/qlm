@@ -15,9 +15,7 @@ use qlm_block::quantity::graph::{
 };
 use qlm_block::{derive, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform};
 use qlm_program::capability::Library;
-use qlm_wgraph::{
-    Address, Back, Graph, HasValue, Mode, ModelRef, NodeKind, Provenance, StateBudgets,
-};
+use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance, StateBudgets};
 use std::ops::Range;
 
 struct ByLevel;
@@ -143,21 +141,11 @@ fn a_later_derivation_consumes_an_earlier_result_node() {
     };
     assert_eq!(g.attr(nodes[inner], t.value), Some(&Value::int(5)));
     assert_eq!(g.kind(nodes[inner]), Some(NodeKind::Result));
-    assert!(Back {
-        rel: t.derived_from
-    }
-    .address(&mut g, nodes[inner])
-    .unwrap()
-    .iter()
-    .any(|&(n, _)| n == nodes[top]));
+    assert!(g
+        .incoming(nodes[inner], t.derived_from)
+        .contains(&nodes[top]));
     // Results are addressable by their exact value.
-    let fives = HasValue {
-        k: t.value,
-        value: Value::int(5),
-    }
-    .address(&mut g, q)
-    .unwrap();
-    assert!(fives.iter().any(|&(n, _)| n == nodes[inner]));
+    assert!(g.with_attr(t.value, &Value::int(5)).contains(&nodes[inner]));
 }
 
 /// MID-CURRICULUM-001's acquired arithmetic.add, as promoted (the library export's form).

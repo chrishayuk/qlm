@@ -1,8 +1,19 @@
-//! ADDRESS-MIN-001. Supplied facts exercise the production Address, state-version
+//! ADDRESS-MIN-001. Supplied facts exercise the production relations, attributes, state-version
 //! and effect primitives. The tests prescribe the reads, never a fitted constructor.
 use super::*;
 use qlm_alu::Value;
-use qlm_wgraph::{Address, Back, Follow, Same};
+use qlm_wgraph::basics::{NodeId, TypeId};
+use qlm_wgraph::Graph;
+
+fn follow(g: &Graph, from: NodeId, rel: TypeId) -> Vec<NodeId> {
+    g.relation_edges(from, rel).map(|e| e.dst).collect()
+}
+
+/// Every other node whose `k` equals `from`'s `q`.
+fn same(g: &Graph, from: NodeId, q: TypeId, k: TypeId) -> Vec<NodeId> {
+    let found = g.with_attr(k, g.attr(from, q).unwrap());
+    found.into_iter().filter(|&n| n != from).collect()
+}
 
 #[test]
 fn equal_names_leave_two_occurrences_and_no_unique_referent() {
@@ -27,65 +38,36 @@ fn equal_names_leave_two_occurrences_and_no_unique_referent() {
                 .unwrap();
             g.set_attr(tokens[i], occurrence, Value::int(17)).unwrap();
         }
-        let hits = Same {
-            q: name,
-            k: occurrence,
-        }
-        .address(&mut g, tokens[2])
-        .unwrap();
-        assert_eq!(hits, [(tokens[0], 1.), (tokens[1], 1.)]);
+        let hits = same(&g, tokens[2], name, occurrence);
+        assert_eq!(hits, [tokens[0], tokens[1]]);
         let mut candidates = vec![];
-        for (token, w) in hits {
-            let bound = Follow { rel: denotes }.address(&mut g, token).unwrap();
+        for token in hits {
+            let bound = follow(&g, token, denotes);
             assert_eq!(bound.len(), 1);
-            candidates.push((bound[0].0, w));
+            candidates.push(bound[0]);
         }
-        candidates.sort_by_key(|x| x.0);
-        assert_eq!(candidates, [(toms[0], 1.), (toms[1], 1.)]);
+        candidates.sort_unstable();
+        assert_eq!(candidates, [toms[0], toms[1]]);
         assert!(g.edges(tokens[2], denotes).is_empty());
     }
     // Supply, swap, then delete a discriminating role while keeping the words fixed.
     let role = g.types.id("speaker");
     for (i, &target) in toms.iter().enumerate() {
         g.set_edge(tokens[2], role, target, 1.).unwrap();
-        let supported = Follow { rel: role }.address(&mut g, tokens[2]).unwrap();
-        assert_eq!(supported, [(target, 1.)]);
-        assert_eq!(
-            Back { rel: denotes }
-                .address(&mut g, supported[0].0)
-                .unwrap(),
-            [(tokens[1 - i], 1.)]
-        );
+        let supported = follow(&g, tokens[2], role);
+        assert_eq!(supported, [target]);
+        assert_eq!(g.incoming(supported[0], denotes), [tokens[1 - i]]);
     }
     g.remove_edges(tokens[2], role).unwrap();
-    assert!(Follow { rel: role }
-        .address(&mut g, tokens[2])
-        .unwrap()
-        .is_empty());
+    assert!(follow(&g, tokens[2], role).is_empty());
     assert_eq!(
-        Same {
-            q: name,
-            k: occurrence
-        }
-        .address(&mut g, tokens[2])
-        .unwrap(),
-        [(tokens[0], 1.), (tokens[1], 1.)]
+        same(&g, tokens[2], name, occurrence),
+        [tokens[0], tokens[1]]
     );
     // Renaming one mention changes the lexical hit, without replacing its referent.
     g.set_attr(tokens[1], occurrence, Value::int(41)).unwrap();
-    assert_eq!(
-        Same {
-            q: name,
-            k: occurrence
-        }
-        .address(&mut g, tokens[2])
-        .unwrap(),
-        [(tokens[0], 1.)]
-    );
-    assert_eq!(
-        Follow { rel: denotes }.address(&mut g, tokens[1]).unwrap(),
-        [(toms[0], 1.)]
-    );
+    assert_eq!(same(&g, tokens[2], name, occurrence), [tokens[0]]);
+    assert_eq!(follow(&g, tokens[1], denotes), [toms[0]]);
 }
 
 #[test]
@@ -100,28 +82,19 @@ fn inverse_lookup_resolves_the_object_version_before_filtering_the_holder() {
         g.add_edge(n, owner, people[0], 1.).unwrap();
     }
     // Two simultaneously true facts are not competing explanations.
-    assert_eq!(
-        Back { rel: owner }.address(&mut g, people[0]).unwrap(),
-        [(old, 1.), (unchanged, 1.)]
-    );
+    assert_eq!(g.incoming(people[0], owner), [old, unchanged]);
     let new = observe(&mut g, &t, objects[0], State::Unknown, observed(), 16).unwrap();
     g.add_edge(new, owner, people[1], 1.).unwrap();
     // Negative control: traversing the inverse index alone still finds the stale fact.
-    assert_eq!(
-        Back { rel: owner }.address(&mut g, people[0]).unwrap(),
-        [(old, 1.), (unchanged, 1.)]
-    );
+    assert_eq!(g.incoming(people[0], owner), [old, unchanged]);
     // Discover the scope from the graph, without preselecting objects by owner.
     let scope = g.add_node(NodeKind::Collection, observed()).unwrap();
     let member = g.types.id("member");
     for &o in &objects {
         g.add_edge(scope, member, o, 1.).unwrap();
     }
-    let current: Vec<_> = Follow { rel: member }
-        .address(&mut g, scope)
-        .unwrap()
+    let current: Vec<_> = follow(&g, scope, member)
         .into_iter()
-        .map(|(o, _)| o)
         .map(|o| current_node(&g, &t, o).unwrap().unwrap())
         .collect();
     assert_eq!(current, [new, unchanged]);
@@ -129,15 +102,12 @@ fn inverse_lookup_resolves_the_object_version_before_filtering_the_holder() {
         let hits: Vec<_> = current
             .iter()
             .copied()
-            .filter(|&v| Follow { rel: owner }.address(&mut g, v).unwrap() == [(who, 1.)])
+            .filter(|&v| follow(&g, v, owner) == [who])
             .collect();
         assert_eq!(hits, [expected]);
     }
     assert_eq!(versions(&g, &t, objects[0]).unwrap(), [old, new]);
-    assert_eq!(
-        Follow { rel: owner }.address(&mut g, old).unwrap(),
-        [(people[0], 1.)]
-    );
+    assert_eq!(follow(&g, old, owner), [people[0]]);
     assert_eq!(versions(&g, &t, objects[1]).unwrap(), [unchanged]);
     // Withdrawal changes the visible version, without deleting the evidence.
     let rejected = g.types.id(qlm_block::cycle::REJECTED);
@@ -168,11 +138,8 @@ fn identical_answers_do_not_revalidate_a_superseded_operand() {
     assert_ne!(visible, first);
     assert_eq!(g.attr(visible, t.value), g.attr(first, t.value));
     // Check eligibility BEFORE reading an answer. No current computation exists yet.
-    let back = Back {
-        rel: t.derived_from,
-    };
-    assert!(back.address(&mut g, visible).unwrap().is_empty());
-    assert_eq!(back.address(&mut g, fixed).unwrap(), [(old, 1.)]);
+    assert!(g.incoming(visible, t.derived_from).is_empty());
+    assert_eq!(g.incoming(fixed, t.derived_from), [old]);
     let Applied::Answer {
         result: new,
         value: now,
@@ -182,9 +149,9 @@ fn identical_answers_do_not_revalidate_a_superseded_operand() {
     };
     assert_eq!(now, prior);
     assert_ne!(old, new);
-    assert_eq!(back.address(&mut g, fixed).unwrap(), [(old, 1.), (new, 1.)]);
-    assert_eq!(back.address(&mut g, visible).unwrap(), [(new, 1.)]);
-    assert_eq!(back.address(&mut g, first).unwrap(), [(old, 1.)]);
+    assert_eq!(g.incoming(fixed, t.derived_from), [old, new]);
+    assert_eq!(g.incoming(visible, t.derived_from), [new]);
+    assert_eq!(g.incoming(first, t.derived_from), [old]);
     for (result, left) in [(old, first), (new, visible)] {
         assert_eq!(
             g.provenance(result).unwrap().by,

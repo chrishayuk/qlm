@@ -10,7 +10,7 @@ from fractions import Fraction
 import pytest
 
 from qlm.capabilities import Capability, Library, answer_values, call_operation, capability_id, derive_on_graph
-from qlm.graph import Back, Follow, Graph, HasValue, NodeRef, Same, StateError, normalise
+from qlm.graph import Graph, NodeRef, StateError
 from qlm.transitional import QuantityLexicon, QuantityState, derive
 
 STEPS = {"base": 6, "per_unit": 4, "max": 1000}
@@ -189,29 +189,18 @@ def test_regions_commit_the_closure_and_discard_the_rest():
         g.discard_region()
 
 
-def test_exact_and_relational_addressing():
+def test_equal_values_and_both_ends_of_a_relation_are_found():
     g = typed()
     a, b, c = (g.add_node("entity", mode="observed", op=str(i)) for i in range(3))
-    for n, name in ((a, "tom"), (b, "lily"), (c, "tom")):
-        g.set_attr(n, "name", 1 if name == "tom" else 2)
-    assert Same("name", "name").address(g, a) == [(c, 1.0)]  # every OTHER node with the same value
-    assert HasValue("name", 2).address(g, a) == [(b, 1.0)]
-    assert Same("missing", "name").address(g, a) == [] and HasValue("missing", 1).address(g, a) == []
+    for n, name in ((a, 1), (b, 2), (c, 1)):
+        g.set_attr(n, "name", name)
+    assert g.with_attr("name", 1) == [a, c] and g.with_attr("name", 2) == [b]
+    assert g.with_attr("missing", 1) == []
     g.add_edge(a, "owns", b, 0.25)
     g.add_edge(a, "owns", c, 0.75)
-    g.add_edge(a, "owns", b, 0.25)  # repeated targets merge, scores summed
-    assert Follow("owns").address(g, a) == [(c, 0.75), (b, 0.5)]
-    assert Back("owns").address(g, c) == [(a, 1.0)]
-    assert Follow("never").address(g, a) == [] and Back("never").address(g, c) == []
-
-
-def test_ties_are_broken_by_node_id():
-    g = typed()
-    a = g.add_node("entity", mode="observed", op="a")
-    others = [g.add_node("entity", mode="observed", op=str(i)) for i in range(3)]
-    for n in reversed(others):
-        g.add_edge(a, "r", n, 1.0)
-    assert Follow("r").address(g, a) == [(n, 1.0) for n in others]
+    assert g.edges(a, "owns") == [(b, 0.25), (c, 0.75)]  # in the order they were written
+    assert g.incoming(c, "owns") == [a]
+    assert g.edges(a, "never") == [] and g.incoming(c, "never") == []
 
 
 def test_reads_by_id_refuse_cleanly():
@@ -226,23 +215,6 @@ def test_reads_by_id_refuse_cleanly():
     assert (g.token(0), g.successor(0)) == (5, 3)
     # an id not in the graph reads as nothing, never a panic
     assert g.token(99) is None and g.successor(99) is None
-
-
-def test_normalise():
-    xs = [(0, 3.0), (1, 1.0), (2, -1.0)]
-    assert normalise(xs, "raw") == xs
-    assert normalise(xs, "sum") == [(0, 0.75), (1, 0.25)]
-    assert normalise(xs, "top_k", k=2) == xs[:2]
-    sm = normalise(xs, "softmax", temperature=1.0)
-    assert [n for n, _ in sm] == [0, 1, 2] and abs(sum(w for _, w in sm) - 1) < 1e-12
-    assert normalise([], "softmax", temperature=1.0) == [] and normalise([(0, -1.0)], "sum") == []
-    for x in (math.nan, math.inf, -math.inf):
-        with pytest.raises(ValueError, match="not finite"):
-            normalise([(0, 1.0), (1, x)], "raw")
-    for bad in [dict(norm="softmax"), dict(norm="softmax", temperature=0.0), dict(norm="top_k"),
-                dict(norm="raw", k=1), dict(norm="nope")]:
-        with pytest.raises(ValueError):
-            normalise(xs, **bad)
 
 
 # --- capabilities
@@ -329,7 +301,7 @@ def test_quantities_and_capability_results_on_the_graph():
     by = {g.provenance(n)["by"] for n in alu}
     assert alu and all(g.provenance(n)["mode"] == "supplied" for n in alu)
     assert by == {SUPPLIED_ADD}  # the supplied ADD entry's content id (pinned in crates/qlm-block/tests/supplied_set.rs)
-    assert HasValue("value", 6).address(g, goal) == [(n, 1.0) for n in by_cap]
+    assert g.with_attr("value", 6) == list(by_cap)
 
 
 def test_capability_outside_its_domain_gives_no_derivation():
@@ -360,7 +332,7 @@ def test_derivation_reserves_only_the_unused_nodes(nodes):
             with pytest.raises(error, match="max_nodes" if nodes < 3 else "Full"):
                 on_graph(g, st, [])
             assert len(g) == 1
-            assert not HasValue("value", 3).address(g, prior)
+            assert not g.with_attr("value", 3)
         else:
             recs, goal, on, items = on_graph(g, st, [])
             assert recs == [1, 2] and goal == 3 and len(g) == 8
@@ -406,7 +378,7 @@ def test_derivation_preserves_parent_region_and_retry_capacity():
             derive_on_graph(g, st, policy, depth=1, **dict(SEARCH, max_work=work))
         assert len(g) == 7 and g.open_regions() == 1
         assert g.resolve(old) == first and answer_values(g, first) == d.values()
-        assert [n for n, _ in HasValue("value", 3).address(g, first)] == [0]
+        assert g.with_attr("value", 3) == [0]
 
     recs, goal, on, _ = derive_on_graph(g, st, by_level, depth=1, **dict(SEARCH, max_work=4))
     assert recs == [7, 8] and goal == 9 and len(g) == 14

@@ -5,8 +5,7 @@ These are per-mechanism interfaces that predate the shared graph. Most keep priv
 slot, numeric and spelling transitions on its document graph. Parameter
 interfaces remain because some historical checkpoints
 are built from them. **New experiments must not add private state alongside them**: new state goes on
-``qlm.graph.Graph`` (typed nodes, exact attributes, edges, provenance), is addressed through the addressing
-contract (``qlm.graph.Same``, ``Follow``, ...), and is transformed by ``qlm.capabilities``.
+``qlm.graph.Graph`` (typed nodes, exact attributes, edges, provenance) and is transformed by ``qlm.capabilities``.
 
 - slots: ``SlotTables``;
 - the open vocabulary: ``SpellVocab``, ``CharNgram``;

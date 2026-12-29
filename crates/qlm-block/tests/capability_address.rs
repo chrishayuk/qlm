@@ -13,8 +13,8 @@ use qlm_block::cycle::*;
 use qlm_block::invoke::{invoke_step, operands, BindTable, Bindings, Invocable, InvokeConfig};
 use qlm_block::{Domain, ModelLibrary};
 use qlm_synth::import::library_from_export;
-use qlm_wgraph::address::Address;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::Address;
 use qlm_wgraph::{Graph, NodeKind};
 
 fn model_library() -> ModelLibrary {
@@ -561,7 +561,7 @@ fn the_address_over_capability_nodes_ranks_them_and_reads_nothing_else() {
         store_bits: 1 << 12,
     };
     let goal = t.goal;
-    let out = a.address(&mut t.g, goal).unwrap();
+    let out = a.scores(&t.g, goal).unwrap();
     assert_eq!(fingerprint(&t.g), before, "addressing writes nothing");
     assert_eq!(out.len(), t.cands.nodes.len());
     assert!(out
@@ -582,7 +582,7 @@ fn the_address_over_capability_nodes_ranks_them_and_reads_nothing_else() {
     let n = t.g.add_node(NodeKind::Capability, observed()).unwrap();
     t.g.set_model_ref(n, qlm_wgraph::ModelRef([9; 32])).unwrap();
     assert!(matches!(
-        a.address(&mut t.g, goal),
+        a.scores(&t.g, goal),
         Err(ScorerError::Candidates(_))
     ));
     assert!(matches!(
@@ -721,7 +721,7 @@ fn graph_scores_ignore_expired_evidence_and_refuse_dependency_cycles() {
         store_bits: 1 << 12,
     };
     assert_eq!(
-        address.address(g, task.goal),
+        address.scores(g, task.goal),
         Err(ScorerError::Eligibility(
             selection::EligibilityError::Cycle { node: r }
         ))

@@ -1,280 +1,21 @@
-//! Read-only policies for graph operators. The checked entry point is also the
-//! implementation of Address. Query projections precede scoring and normalisation
-//! follows it. Neither step changes the candidate order used by a weighted read.
-use crate::basics::{NodeId, Token, TypeId};
-use crate::linalg::{dot, pairwise_sum};
-use crate::occurrence::Path;
-use crate::{Address, Graph, Matrix, Mode, NodeKind, StateError};
+//! Read-only policies for graph operators: typed candidates, bounded walks and the Tokens before a position.
+use crate::address::{ranked, Address, Scores};
+use crate::basics::{NodeId, TypeId};
+use crate::{Graph, NodeKind, StateError};
 use std::collections::BTreeMap;
 
-type Scores = Vec<(NodeId, f64)>;
-
-/// Operators borrow the graph immutably and must surface malformed rows.
-pub trait ReadAddress: Address {
-    fn scores(&self, g: &Graph, from: NodeId) -> Result<Scores, StateError>;
-}
-
-fn finite(pairs: &[(NodeId, f64)]) -> Result<(), StateError> {
-    if pairs.iter().any(|(_, s)| !s.is_finite()) {
-        return Err(StateError::Weight);
-    }
-    Ok(())
-}
-
-fn ranked(mut pairs: Scores) -> Result<Scores, StateError> {
-    finite(&pairs)?;
-    pairs.sort_unstable_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    Ok(pairs)
-}
-
+/// The Tokens that carry a sequence: its length in one dense type and its values in the type named by `rows` and that
+/// length. Equal sequences form one group for scoring, and every Token in it keeps its identity.
 #[derive(Clone, Copy, Debug)]
-pub enum Kernel {
-    Dot,
-    NegSquaredDistance,
+pub struct Sequences<'a> {
+    pub length: TypeId,
+    pub rows: &'a str,
 }
 
-impl Kernel {
-    /// Workspace is reused across candidates. Preserve the pairwise reduction
-    /// of squared differences even for narrow rows.
-    pub fn score(self, q: &[f64], k: &[f64], work: &mut Vec<f64>) -> Result<f64, StateError> {
-        if q.len() != k.len() || q.is_empty() {
-            return Err(StateError::Malformed("incompatible address rows"));
-        }
-        let s = match self {
-            Self::Dot => dot(k, q),
-            Self::NegSquaredDistance => {
-                work.clear();
-                work.extend(k.iter().zip(q).map(|(a, b)| (a - b) * (a - b)));
-                -pairwise_sum(work)
-            }
-        };
-        if s.is_finite() {
-            Ok(s)
-        } else {
-            Err(StateError::Weight)
-        }
-    }
-}
-
-pub enum Query<'a> {
-    Vector(&'a [f64]),
-    Dense(TypeId),
-    Mapped(TypeId, &'a Matrix),
-}
-pub enum Keys<'a> {
-    Dense(TypeId),
-    Mapped(TypeId, &'a Matrix),
-    TokenTable(&'a Matrix),
-}
-pub enum Candidates<'a> {
-    Dense {
-        kind: TypeId,
-        causal: bool,
-    },
-    /// A position with a predecessor and a permitted successor, before the query.
-    Successors {
-        except: Token,
-        modes: &'a [Mode],
-    },
-    /// Prior completed sentences, newest bucket zero. The delimiter is excluded.
-    Sentences {
-        end: Token,
-        window: usize,
-    },
-}
-pub enum Bias<'a> {
-    None,
-    Attribute(TypeId, &'a [f64]),
-    Distance(&'a [f64]),
-}
-
-pub struct Bilinear<'a> {
-    pub query: Query<'a>,
-    pub keys: Keys<'a>,
-    pub candidates: Candidates<'a>,
-    pub bias: Bias<'a>,
-    pub kernel: Kernel,
-}
-// Preserve directed order until the consumer requests a ranking.
-// The follower supplies eligibility. The predecessor supplies the key.
-fn successors<K>(
-    g: &Graph,
-    at: usize,
-    token: impl Fn(usize) -> NodeId,
-    except: Token,
-    modes: &[Mode],
-    project: impl Fn(NodeId, usize) -> K,
-) -> Result<Vec<K>, StateError> {
-    let mut out = vec![];
-    for place in 1..at {
-        let follower = token(place + 1);
-        let origin = g
-            .provenance(follower)
-            .ok_or(StateError::Malformed("missing successor provenance"))?;
-        if g.token(follower) != Some(except) && modes.contains(&origin.mode) {
-            out.push(project(token(place), place));
-        }
-    }
-    Ok(out)
-}
-
-impl Candidates<'_> {
-    fn nodes(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, usize)>, StateError> {
-        match *self {
-            Self::Dense { kind, causal } => Ok(g
-                .dense_nodes(kind)
-                .into_iter()
-                .filter(|&n| n != from && (!causal || n < from))
-                .map(|n| (n, 0))
-                .collect()),
-            Self::Successors { except, modes } => {
-                let tokens = g.token_sequence()?;
-                let at = tokens
-                    .iter()
-                    .position(|&t| t == from)
-                    .ok_or(StateError::Malformed("expected Token query"))?;
-                successors(g, at, |i| tokens[i], except, modes, |node, _| (node, 0))
-            }
-            Self::Sentences { end, window } => {
-                let mut distance = 0;
-                let mut out = vec![];
-                let tokens = g.token_sequence()?;
-                let at = tokens
-                    .iter()
-                    .position(|&t| t == from)
-                    .ok_or(StateError::Malformed("expected Token query"))?;
-                for &n in tokens[..at].iter().rev() {
-                    if g.token(n) == Some(end) {
-                        distance += 1;
-                        if distance > window {
-                            break;
-                        }
-                    } else if distance > 0 {
-                        out.push((n, distance - 1));
-                    }
-                }
-                Ok(out)
-            }
-        }
-    }
-}
-impl ReadAddress for Bilinear<'_> {
-    fn scores(&self, g: &Graph, from: NodeId) -> Result<Scores, StateError> {
-        ranked(self.evaluate(g, from, || {
-            Ok(self
-                .candidates
-                .nodes(g, from)?
-                .into_iter()
-                .map(|(node, distance)| (node, distance, node)))
-        })?)
-    }
-}
-impl Bilinear<'_> {
-    /// Score predecessors of eligible successors at the tail of a validated
-    /// path. Return occurrence positions in path order, before ranking.
-    pub fn successor_places(&self, path: &Path<'_>) -> Result<Vec<(usize, f64)>, StateError> {
-        let Candidates::Successors { except, modes } = self.candidates else {
-            return Err(StateError::Malformed("expected successor candidates"));
-        };
-        let g = path.graph();
-        let order = path.sources();
-        let from = order
-            .last()
-            .ok_or(StateError::Malformed("expected Token query"))?
-            .token;
-        let scores = self.evaluate(g, from, || {
-            let pairs = successors(
-                g,
-                order.len() - 1,
-                |i| order[i].token,
-                except,
-                modes,
-                |node, place| (node, place),
-            )?;
-            // Successors always use bias bucket zero, regardless of position.
-            Ok(pairs.into_iter().map(|(node, place)| (node, 0, place)))
-        })?;
-        finite(&scores)?;
-        Ok(scores)
-    }
-
-    // Resolve the query before enumerating candidates, as in the ranked read.
-    // A key, its distance bucket and its output identifier are distinct.
-    fn evaluate<I>(
-        &self,
-        g: &Graph,
-        from: NodeId,
-        candidates: impl FnOnce() -> Result<I, StateError>,
-    ) -> Result<Scores, StateError>
-    where
-        I: Iterator<Item = (NodeId, usize, usize)>,
-    {
-        let missing = StateError::Malformed("missing address row");
-        let projected;
-        let q = match self.query {
-            Query::Vector(v) => v,
-            Query::Dense(t) => g.dense(from, t).ok_or(missing)?,
-            Query::Mapped(t, m) => {
-                projected = m.apply(g.dense(from, t).ok_or(missing)?)?;
-                &projected
-            }
-        };
-        let mut out = Vec::new();
-        let mut work = Vec::new();
-        for (n, d, output) in candidates()? {
-            let mapped;
-            let k = match self.keys {
-                Keys::Dense(t) => g.dense(n, t).ok_or(StateError::Malformed("missing key"))?,
-                Keys::Mapped(t, m) => {
-                    mapped = m.apply(g.dense(n, t).ok_or(StateError::Malformed("missing key"))?)?;
-                    &mapped
-                }
-                Keys::TokenTable(m) => {
-                    let i = g
-                        .token(n)
-                        .and_then(|w| usize::try_from(w).ok())
-                        .filter(|&w| w < m.rows())
-                        .ok_or(StateError::Malformed("invalid token key"))?;
-                    m.row(i)
-                }
-            };
-            let mut score = self.kernel.score(q, k, &mut work)?;
-            match self.bias {
-                Bias::None => {}
-                Bias::Attribute(t, b) => {
-                    if let Some(qlm_alu::Value::Int(i)) = g.attr(n, t) {
-                        if let Some(x) = usize::try_from(i).ok().and_then(|i| b.get(i)) {
-                            score += x;
-                        }
-                    }
-                }
-                Bias::Distance(b) => {
-                    score += b
-                        .get(d)
-                        .ok_or(StateError::Malformed("missing distance bucket"))?
-                }
-            }
-            out.push((output, score));
-        }
-        Ok(out)
-    }
-}
-
-/// A graph-defined candidate set. Distinct sequences group repeated
-/// occurrences for scoring while preserving all their Token identities.
-#[derive(Clone, Copy, Debug)]
-pub enum TypedNodes<'a> {
-    All(TypeId),
-    Sequences { length: TypeId, rows: &'a str },
-}
-
-impl TypedNodes<'_> {
+impl Sequences<'_> {
     /// First occurrence order, with each group's members in Token order.
     pub fn groups(self, g: &Graph) -> Result<Vec<Vec<NodeId>>, StateError> {
-        match self {
-            Self::All(t) => Ok(g.dense_nodes(t).into_iter().map(|n| vec![n]).collect()),
-            Self::Sequences { .. } => self.sequence_groups(g, |_, n| n),
-        }
+        self.sequence_groups(g, |_, n| n)
     }
 
     /// Keep each occurrence's zero-based position in the full directed Token
@@ -288,9 +29,7 @@ impl TypedNodes<'_> {
         g: &Graph,
         item: impl Fn(usize, NodeId) -> T,
     ) -> Result<Vec<Vec<T>>, StateError> {
-        let Self::Sequences { length, rows } = self else {
-            return Err(StateError::Malformed("expected sequence candidates"));
-        };
+        let Self { length, rows } = self;
         let mut groups: Vec<Vec<T>> = Vec::new();
         let mut at = BTreeMap::new();
         for (i, n) in g.token_sequence()?.into_iter().enumerate() {
@@ -321,10 +60,10 @@ impl TypedNodes<'_> {
 /// The querying node carries one score per group. The caller cannot
 /// substitute another node for the row's candidate.
 pub struct Typed<'a> {
-    pub candidates: TypedNodes<'a>,
+    pub candidates: Sequences<'a>,
     pub row: TypeId,
 }
-impl ReadAddress for Typed<'_> {
+impl Address for Typed<'_> {
     fn scores(&self, g: &Graph, from: NodeId) -> Result<Scores, StateError> {
         let row = g
             .dense(from, self.row)
@@ -345,60 +84,37 @@ impl ReadAddress for Typed<'_> {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub enum Combine {
-    Max,
-    Sum,
-}
-
-impl Combine {
-    /// Reduce a bounded stream of path weights in visit order. Keys are
-    /// graph nodes or their positions in the caller's directed sequence.
-    /// Retain one weight per addressed destination. Equal labels on two
-    /// destinations do not merge them. The caller owns witness recording.
-    pub fn destinations(
-        self,
-        width: usize,
-        visit: impl FnOnce(
-            &mut dyn FnMut(usize, f64) -> Result<(), StateError>,
-        ) -> Result<(), StateError>,
-    ) -> Result<BTreeMap<usize, f64>, StateError> {
-        let mut weights = BTreeMap::<usize, f64>::new();
-        visit(&mut |destination, w| {
-            if destination >= width {
-                return Err(StateError::Malformed("unknown walk target"));
-            }
-            if !w.is_finite() {
-                return Err(StateError::Weight);
-            }
-            weights
-                .entry(destination)
-                .and_modify(|v| match self {
-                    Self::Max => *v = v.max(w),
-                    Self::Sum => *v += w,
-                })
-                .or_insert(w);
-            Ok(())
-        })?;
-        if weights.values().any(|x| !x.is_finite()) {
+/// The heaviest path to each destination, from a bounded stream of path weights. Keys are graph nodes or their
+/// positions in the caller's directed sequence. Equal labels on two destinations do not merge them. The caller owns
+/// witness recording.
+pub fn heaviest(
+    width: usize,
+    visit: impl FnOnce(&mut dyn FnMut(usize, f64) -> Result<(), StateError>) -> Result<(), StateError>,
+) -> Result<BTreeMap<usize, f64>, StateError> {
+    let mut weights = BTreeMap::<usize, f64>::new();
+    visit(&mut |destination, w| {
+        if destination >= width {
+            return Err(StateError::Malformed("unknown walk target"));
+        }
+        if !w.is_finite() {
             return Err(StateError::Weight);
         }
-        Ok(weights)
-    }
+        (weights.entry(destination))
+            .and_modify(|v| *v = v.max(w))
+            .or_insert(w);
+        Ok(())
+    })?;
+    Ok(weights)
 }
 
-/// Select existing outgoing edges. Numbered relations are functional:
-/// a later edge of the same class replaces the earlier edge.
+/// Select existing outgoing edges.
 #[derive(Clone, Copy, Debug)]
 pub enum Relations<'a> {
     Only(&'a [TypeId]),
-    Numbered(&'a str),
-    /// Filter reified edges before computing recency or expanding a hop.
+    /// Numbered relations, whose later edge of a class replaces the earlier one, without the edges to these targets.
     /// Reuse the exact edges inspected before a walk. Reject an
     /// unprepared source or a projection from another graph.
     Prepared(&'a NumberedRows<'a>, &'a std::collections::BTreeSet<NodeId>),
-    /// As Numbered, excluding rejected targets.
-    NumberedExcept(&'a str, &'a std::collections::BTreeSet<NodeId>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -447,7 +163,6 @@ pub struct Walk<'a> {
     pub starts: &'a [NodeId],
     pub exclude: &'a [NodeId],
     pub second: Option<f64>,
-    pub combine: Combine,
     pub relations: Relations<'a>,
     pub through: Option<Relations<'a>>,
     pub scoring: EdgeScore,
@@ -495,15 +210,16 @@ fn select<'g>(
     relations: Relations<'_>,
 ) -> Result<Vec<&'g crate::Edge>, StateError> {
     Ok(match relations {
-        Relations::Prepared(rows,rejected)=>rows.selected(g,n)?.filter(|e| !rejected.contains(&e.dst)).collect(),
+        Relations::Prepared(rows, rejected) => rows
+            .selected(g, n)?
+            .filter(|e| !rejected.contains(&e.dst))
+            .collect(),
         Relations::Only([rel]) => g.relation_edges(n, *rel).collect(),
         Relations::Only(ids) => g
             .out_edges(n)
             .iter()
             .filter(|e| ids.contains(&e.rel))
             .collect(),
-        Relations::Numbered(prefix) | Relations::NumberedExcept(prefix,_) => numbered_edges(g,n,prefix)
-            .into_values().filter(|e| !matches!(relations,Relations::NumberedExcept(_,rejected) if rejected.contains(&e.dst))).collect(),
     })
 }
 
@@ -665,16 +381,6 @@ impl Walk<'_> {
         )
     }
 
-    /// Stream eligible witnesses in traversal order before aggregation.
-    /// As for scores, the graph limits and hop count bound traversal.
-    /// A consumer must bound any retained state and discard it on error.
-    pub fn visit_paths<'g>(
-        &self,
-        g: &'g Graph,
-        emit: impl FnMut(WalkPath<'g>) -> Result<(), StateError>,
-    ) -> Result<(), StateError> {
-        self.eligible(g, None, emit)
-    }
     fn eligible<'g>(
         &self,
         g: &'g Graph,
@@ -690,7 +396,7 @@ impl Walk<'_> {
         })
     }
 
-    /// All eligible paths in traversal order before Max or Sum. The budget
+    /// All eligible paths in traversal order before aggregation. The budget
     /// counts visited paths including excluded destinations. Refuse an
     /// incomplete answer rather than silently dropping alternative support.
     pub fn paths<'g>(
@@ -729,7 +435,7 @@ impl Walk<'_> {
         mut support: T,
         mut observe: impl FnMut(&mut T, WalkPath<'g>) -> Result<(), StateError>,
     ) -> Result<(Scores, T), StateError> {
-        let weights = self.combine.destinations(g.len(), |emit| {
+        let weights = heaviest(g.len(), |emit| {
             self.eligible(g, prepared, |path| {
                 observe(&mut support, path)?;
                 emit(path.destination(), path.weight)
@@ -738,7 +444,7 @@ impl Walk<'_> {
         Ok((ranked(weights.into_iter().collect())?, support))
     }
 }
-impl ReadAddress for Walk<'_> {
+impl Address for Walk<'_> {
     fn scores(&self, g: &Graph, _from: NodeId) -> Result<Scores, StateError> {
         self.scores_with(g, (), |_, _| Ok(()))
             .map(|(scores, _)| scores)
@@ -751,7 +457,7 @@ impl ReadAddress for Walk<'_> {
 pub struct Preceding {
     pub most: usize,
 }
-impl ReadAddress for Preceding {
+impl Address for Preceding {
     fn scores(&self, g: &Graph, from: NodeId) -> Result<Scores, StateError> {
         if self.most == 0 {
             return Ok(Vec::new());
@@ -770,16 +476,3 @@ impl ReadAddress for Preceding {
             .collect())
     }
 }
-macro_rules! address {
-    ($policy:ty) => {
-        impl Address for $policy {
-            fn address(&self, g: &mut Graph, from: NodeId) -> Result<Scores, StateError> {
-                self.scores(g, from)
-            }
-        }
-    };
-}
-address!(Bilinear<'_>);
-address!(Typed<'_>);
-address!(Walk<'_>);
-address!(Preceding);

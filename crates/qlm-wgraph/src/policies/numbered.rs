@@ -224,8 +224,10 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
     let skip = std::collections::BTreeSet::from([2]);
     let read = Relations::Prepared(&rows, &skip);
     assert_eq!(
-        select(&g, 0, read).unwrap(),
-        select(&g, 0, Relations::NumberedExcept("q", &skip)).unwrap()
+        (select(&g, 0, read).unwrap().iter())
+            .map(|e| e.dst)
+            .collect::<Vec<_>>(),
+        [3]
     );
     assert!(rows.borrowed(&g.clone(), 0).is_err());
     assert!(rows

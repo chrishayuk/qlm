@@ -1,4 +1,4 @@
-//! A small row-major matrix for dense node features: the maps of [`crate::dense_address::DenseBilinear`] and the
+//! A small row-major matrix for dense node features: the
 //! transformations whose results are written back with [`crate::Graph::set_dense`].
 //!
 //! It holds supplied numbers only. Where they come from (a fit, a factorisation, a fixture) is the caller's concern;

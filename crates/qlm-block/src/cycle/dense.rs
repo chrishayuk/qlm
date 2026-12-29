@@ -196,8 +196,8 @@ impl Transform for DenseTransform<'_> {
         let n = g.add_node(NodeKind::Result, prov).map_err(state)?;
         g.add_edge(n, t.quantity.derived_from, src, 1.0)
             .map_err(state)?;
-        g.set_dense_transformed(n, to, &map.matrix, &x)
-            .map_err(state)?;
+        let y = map.matrix.apply(&x).map_err(state)?;
+        g.set_dense(n, to, &y).map_err(state)?;
         Ok(Applied {
             results: vec![n],
             event: None,

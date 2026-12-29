@@ -1,13 +1,10 @@
 //! Python bindings for the Q-LM engine: `import qlm`.
 //!
 //! One module per bound area:
-//! - [`graph`]: the working graph and lift counting (`q-lm/v4/wgraph.py` semantics, `TIE = "node"`);
+//! - [`graph`]: the working graph;
 //! - [`graph_state`]: the working graph's typed state (node kinds, exact attributes, typed edges,
 //!   provenance, budgets, `NodeRef`, `StateError`);
-//! - [`graph_address`]: the common addressing contract (`Lift`, `Same`, `HasValue`, `Follow`,
-//!   `Back`, `normalise`);
-//! - [`graph_dense`]: dense node features (`Graph.declare_dense` / `set_dense` / `address_dense` /
-//!   `read_dense` / `set_dense_transformed`, `apply_matrix`);
+//! - [`graph_dense`]: dense node features (`Graph.declare_dense` / `set_dense` / `dense`);
 //! - [`hmm`]: the HMM of contextual roles (`Hmm`);
 //! - [`metrics`]: metrics and watchable run directories;
 //! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
@@ -66,7 +63,6 @@ mod embed_fit;
 mod exact;
 mod features;
 mod graph;
-mod graph_address;
 mod graph_dense;
 mod graph_state;
 mod heads;
@@ -122,8 +118,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     address_table::register(m)?;
     capability_address::register(m)?;
     graph_state::register(m)?;
-    graph_address::register(m)?;
-    graph_dense::register(m)?;
     embed_fit::register(m)?;
     relevance_fit::register(m)?;
     hmm::register(m)?;

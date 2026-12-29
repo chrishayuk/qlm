@@ -4,9 +4,7 @@ use super::evidence::{values, Link};
 use super::ClauseRead;
 use crate::lexical::FORM;
 use crate::occurrence::ReadError;
-use qlm_wgraph::address::Back;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::policies::ReadAddress;
 use qlm_wgraph::Graph;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -118,11 +116,12 @@ impl ClauseRead {
             if !self.data.links[word as usize] || !seen.insert(form) {
                 continue;
             }
-            let uses = Back { rel }.scores(g, form).map_err(ReadError::Graph)?;
-            let earlier = |(n, _): (NodeId, f64)| clause_of.get(&n).map(|&c| (n, c));
-            let mut witnesses: Vec<_> = uses.into_iter().filter_map(earlier).collect();
+            let earlier = |n: NodeId| clause_of.get(&n).map(|&c| (n, c));
+            let uses = g.incoming_sources(form, rel);
+            let mut witnesses: Vec<_> = uses.filter_map(earlier).collect();
             if !witnesses.is_empty() {
-                witnesses.sort_by_key(|w| (w.1, w.0));
+                witnesses.sort_unstable_by_key(|w| (w.1, w.0));
+                witnesses.dedup();
                 out.push(Shared {
                     word,
                     form,

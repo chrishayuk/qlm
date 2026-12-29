@@ -460,13 +460,12 @@ impl<'a> SlotView<'a> {
         types: &'b [qlm_wgraph::basics::TypeId; 2],
         checked: &'b CheckedHeads<'a>,
     ) -> qlm_wgraph::policies::Walk<'b> {
-        use qlm_wgraph::policies::{Combine, EdgeScore, Relations, Walk};
+        use qlm_wgraph::policies::{EdgeScore, Relations, Walk};
         let [value_of, clock] = types;
         Walk {
             starts,
             exclude: excluded,
             second: (cfg.rho > 0.).then(|| hop_weight(cfg.rho, 1)),
-            combine: Combine::Max,
             relations: Relations::Prepared(&checked.rows, &checked.stale),
             through: Some(Relations::Only(std::slice::from_ref(value_of))),
             scoring: EdgeScore::Recency {

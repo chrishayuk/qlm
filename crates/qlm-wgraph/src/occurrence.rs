@@ -209,7 +209,8 @@ impl Runs<'_> {
 }
 
 impl<'g> Path<'g> {
-    pub(crate) fn graph(&self) -> &'g Graph {
+    /// The graph the path was read from.
+    pub fn graph(&self) -> &'g Graph {
         self.graph
     }
 

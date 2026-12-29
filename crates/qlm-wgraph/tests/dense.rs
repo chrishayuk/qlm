@@ -1,12 +1,6 @@
-//! Contracts of dense node features (`qlm_wgraph::dense`, `dense_address`, `linalg`): parity with a synthetic
-//! reference, storage errors and limits, budgets, region lifetime, successive computation and isolation from token
-//! prediction.
+//! Contracts of dense node features: storage errors and limits, budgets, region lifetime and revisions.
 
-use qlm_alu::{BigInt, Value as Exact};
-use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::*;
-
-const FIXTURE: &str = include_str!("fixtures/dense_read_synth.json");
 
 fn prov(op: &str) -> Provenance {
     Provenance {
@@ -28,137 +22,6 @@ fn typed(b: StateBudgets) -> Graph {
     let mut g = Graph::new();
     g.set_state_budgets(b);
     g
-}
-
-fn int(i: i64) -> Exact {
-    Exact::Int(BigInt::from(i))
-}
-
-fn rows(v: &serde_json::Value) -> Vec<Vec<f64>> {
-    (v.as_array().unwrap().iter())
-        .map(|r| {
-            r.as_array()
-                .unwrap()
-                .iter()
-                .map(|x| x.as_f64().unwrap())
-                .collect()
-        })
-        .collect()
-}
-
-fn vector(v: &serde_json::Value) -> Vec<f64> {
-    v.as_array()
-        .unwrap()
-        .iter()
-        .map(|x| x.as_f64().unwrap())
-        .collect()
-}
-
-fn max_diff(a: &[f64], b: &[f64]) -> f64 {
-    assert_eq!(a.len(), b.len());
-    a.iter()
-        .zip(b)
-        .map(|(x, y)| (x - y).abs())
-        .fold(0.0, f64::max)
-}
-
-/// The fixture on a graph: 11 key nodes (dense "key" and "value", a `dist` attribute) and 7 query nodes (dense
-/// "query" only).
-struct Synth {
-    g: Graph,
-    keys: Vec<NodeId>,
-    queries: Vec<NodeId>,
-    tq: TypeId,
-    tk: TypeId,
-    tx: TypeId,
-    dist: TypeId,
-    qmap: Matrix,
-    kmap: Matrix,
-    vmap: Matrix,
-    beta: Vec<f64>,
-    fx: serde_json::Value,
-}
-
-fn synth() -> Synth {
-    let fx: serde_json::Value = serde_json::from_str(FIXTURE).unwrap();
-    let mut g = typed(budgets(32, 1_000));
-    let tq = g.declare_dense("query", 5).unwrap();
-    let tk = g.declare_dense("key", 4).unwrap();
-    let tx = g.declare_dense("value", 6).unwrap();
-    let dist = g.types.id("dist");
-    let (kv, xv) = (rows(&fx["keys"]), rows(&fx["node_vectors"]));
-    let dists: Vec<i64> = (fx["node_distance"].as_array().unwrap().iter())
-        .map(|x| x.as_i64().unwrap())
-        .collect();
-    let mut keys = Vec::new();
-    for i in 0..11 {
-        let n = g.add_node(NodeKind::Entity, prov("key")).unwrap();
-        g.set_dense(n, tk, &kv[i]).unwrap();
-        g.set_dense(n, tx, &xv[i]).unwrap();
-        g.set_attr(n, dist, int(dists[i])).unwrap();
-        keys.push(n);
-    }
-    let mut queries = Vec::new();
-    for q in rows(&fx["query"]) {
-        let n = g.add_node(NodeKind::Goal, prov("query")).unwrap();
-        g.set_dense(n, tq, &q).unwrap();
-        queries.push(n);
-    }
-    Synth {
-        g,
-        keys,
-        queries,
-        tq,
-        tk,
-        tx,
-        dist,
-        qmap: Matrix::from_rows(&rows(&fx["Q"])).unwrap(),
-        kmap: Matrix::from_rows(&rows(&fx["K"])).unwrap(),
-        vmap: Matrix::from_rows(&rows(&fx["V"])).unwrap(),
-        beta: vector(&fx["beta"]),
-        fx,
-    }
-}
-
-/// Address → softmax → read → transform, against the reference arithmetic, to 1e-12.
-#[test]
-fn parity_with_the_synthetic_reference() {
-    let mut s = synth();
-    let (want_s, want_w) = (rows(&s.fx["scores"]), rows(&s.fx["weights"]));
-    let (want_r, want_o) = (rows(&s.fx["read"]), rows(&s.fx["output"]));
-    let a = DenseBilinear {
-        q: s.tq,
-        k: s.tk,
-        qmap: &s.qmap,
-        kmap: &s.kmap,
-        bias: Some((s.dist, &s.beta)),
-        causal: false,
-    };
-    let (mut ds, mut dw, mut dr, mut d_o) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
-    for (i, &qn) in s.queries.clone().iter().enumerate() {
-        let scored = a.address(&mut s.g, qn).unwrap();
-        assert_eq!(scored.len(), 11, "every key node is a candidate");
-        assert!(scored.windows(2).all(|w| w[0].1 >= w[1].1), "highest first");
-        // Scores and weights by key index.
-        let by_key = |xs: &[(NodeId, f64)]| -> Vec<f64> {
-            (s.keys.iter())
-                .map(|k| xs.iter().find(|x| x.0 == *k).unwrap().1)
-                .collect()
-        };
-        ds = ds.max(max_diff(&by_key(&scored), &want_s[i]));
-        let w = normalise(&scored, Norm::Softmax { temperature: 1.0 }).unwrap();
-        dw = dw.max(max_diff(&by_key(&w), &want_w[i]));
-        let read = s.g.read_dense(&w, s.tx).unwrap();
-        dr = dr.max(max_diff(&read, &want_r[i]));
-        let out = s.vmap.apply(&read).unwrap();
-        d_o = d_o.max(max_diff(&out, &want_o[i]));
-    }
-    println!(
-        "dense parity max abs diff: scores {ds:e}, weights {dw:e}, read {dr:e}, output {d_o:e}"
-    );
-    for d in [ds, dw, dr, d_o] {
-        assert!(d <= 1e-12, "max abs diff {d:e}");
-    }
 }
 
 #[test]
@@ -264,100 +127,11 @@ fn writes_need_budgets_and_honour_them() {
     );
 }
 
-#[test]
-fn read_dense_contract() {
-    let mut g = typed(budgets(4, 100));
-    let t = g.declare_dense("x", 2).unwrap();
-    let other = g.declare_dense("y", 2).unwrap();
-    let a = g.add_node(NodeKind::Entity, prov("a")).unwrap();
-    let b = g.add_node(NodeKind::Entity, prov("b")).unwrap();
-    g.set_dense(a, t, &[1.0, 2.0]).unwrap();
-    g.set_dense(b, t, &[10.0, 20.0]).unwrap();
-    g.set_dense(a, other, &[1.0, 1.0]).unwrap();
-    assert_eq!(
-        g.read_dense(&[(a, 0.25), (b, 0.5)], t),
-        Ok(vec![5.25, 10.5])
-    );
-    assert_eq!(g.read_dense(&[], t), Ok(vec![0.0, 0.0]));
-    // b has no `other` vector; 7 is not a node.
-    assert!(matches!(
-        g.read_dense(&[(a, 0.5), (b, 0.5)], other),
-        Err(StateError::Malformed(_))
-    ));
-    assert!(g.read_dense(&[(7, 1.0)], t).is_err());
-    assert_eq!(g.read_dense(&[(a, f64::NAN)], t), Err(StateError::Weight));
-    let undeclared = g.types.id("plain");
-    assert!(g.read_dense(&[(a, 1.0)], undeclared).is_err());
-}
-
-#[test]
-fn bilinear_addressing_contract() {
-    let mut g = typed(budgets(8, 100));
-    let t = g.declare_dense("h", 1).unwrap();
-    let bucket = g.types.id("bucket");
-    let id = Matrix::new(1, 1, vec![1.0]).unwrap();
-    let n: Vec<NodeId> = (0..5)
-        .map(|i| g.add_node(NodeKind::Entity, prov(&format!("{i}"))).unwrap())
-        .collect();
-    for (&x, v) in n.iter().zip([1.0, 2.0, 2.0, 0.5]) {
-        g.set_dense(x, t, &[v]).unwrap();
-    }
-    // n[4] carries no vector: not a candidate, and as a query it addresses nothing.
-    g.set_attr(n[0], bucket, int(1)).unwrap();
-    g.set_attr(n[3], bucket, int(7)).unwrap(); // outside the bias: none
-    g.set_attr(n[1], bucket, Exact::Bool(true)).unwrap(); // not an integer: none
-    let bias = [0.0, 10.0];
-    let mut a = DenseBilinear {
-        q: t,
-        k: t,
-        qmap: &id,
-        kmap: &id,
-        bias: Some((bucket, &bias)),
-        causal: false,
-    };
-    // From n[1] (q = 2): n[0] 2 + 10, n[2] 4, n[3] 1. Equal scores by id: tested below.
-    assert_eq!(
-        a.address(&mut g, n[1]).unwrap(),
-        vec![(n[0], 12.0), (n[2], 4.0), (n[3], 1.0)]
-    );
-    assert!(a.address(&mut g, n[4]).unwrap().is_empty());
-    a.causal = true;
-    assert_eq!(
-        a.address(&mut g, n[2]).unwrap(),
-        vec![(n[0], 12.0), (n[1], 4.0)]
-    );
-    a.causal = false;
-    a.bias = None;
-    // From n[3] (q = 0.5): n[1] and n[2] tie at 1, broken by id.
-    assert_eq!(
-        a.address(&mut g, n[3]).unwrap(),
-        vec![(n[1], 1.0), (n[2], 1.0), (n[0], 0.5)]
-    );
-    // An addresser that does not fit the graph is refused by `scores` and addresses nothing.
-    let wide = Matrix::new(2, 1, vec![1.0, 1.0]).unwrap();
-    let rank2 = Matrix::new(1, 2, vec![1.0, 1.0]).unwrap();
-    let undeclared = g.types.id("plain");
-    for bad in [
-        DenseBilinear { qmap: &wide, ..a },
-        DenseBilinear { kmap: &rank2, ..a },
-        DenseBilinear { k: undeclared, ..a },
-        DenseBilinear {
-            bias: Some((bucket, &[f64::NAN])),
-            ..a
-        },
-    ] {
-        assert!(bad.check(&g).is_err());
-        assert!(bad.scores(&g, n[0]).is_err());
-        assert!(bad.address(&mut g, n[0]).is_err());
-    }
-}
-
-/// Discard releases a region's rows; commit keeps the kept nodes' rows under their new ids, and addressing follows.
+/// Discard releases a region's rows; commit keeps the kept nodes' rows under their new ids.
 #[test]
 fn regions_release_and_remap_dense_rows() {
     let mut g = typed(budgets(16, 100));
     let t = g.declare_dense("h", 2).unwrap();
-    let id = Matrix::new(2, 2, vec![1.0, 0.0, 0.0, 1.0]).unwrap();
     let base = g.add_node(NodeKind::Goal, prov("q")).unwrap();
     g.set_dense(base, t, &[1.0, 0.0]).unwrap();
 
@@ -391,15 +165,7 @@ fn regions_release_and_remap_dense_rows() {
     assert_eq!((m.get(x), y2), (None, x));
     assert_eq!(g.dense(y2, t), Some(&[7.0, 1.0][..]));
     assert_eq!(g.dense_values(), 4);
-    let a = DenseBilinear {
-        q: t,
-        k: t,
-        qmap: &id,
-        kmap: &id,
-        bias: None,
-        causal: false,
-    };
-    assert_eq!(a.address(&mut g, base).unwrap(), vec![(y2, 7.0)]);
+    assert_eq!(g.dense_nodes(t), [base, y2]);
 
     // A commit must fit the enclosing scope's dense budget, and a refused commit changes nothing.
     let mut h = typed(budgets(16, 3));
@@ -450,84 +216,10 @@ fn nested_regions_count_and_release_rows() {
     assert!(g.dense_nodes(t).is_empty());
 }
 
-/// Successive computation: read, transform, write; then address the written vectors, read and transform again.
-#[test]
-fn successive_computation_through_written_vectors() {
-    let mut s = synth();
-    let h1 = s.g.declare_dense("h1", 3).unwrap();
-    let id3 = Matrix::new(3, 3, vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]).unwrap();
-    let a = DenseBilinear {
-        q: s.tq,
-        k: s.tk,
-        qmap: &s.qmap,
-        kmap: &s.kmap,
-        bias: Some((s.dist, &s.beta)),
-        causal: false,
-    };
-    let soft = Norm::Softmax { temperature: 1.0 };
-    // Round 1: every query node writes its transformed read as "h1".
-    let mut out1 = Vec::new();
-    for &qn in &s.queries {
-        let w = normalise(&a.address(&mut s.g, qn).unwrap(), soft).unwrap();
-        let read = s.g.read_dense(&w, s.tx).unwrap();
-        s.g.set_dense_transformed(qn, h1, &s.vmap, &read).unwrap();
-        out1.push(s.vmap.apply(&read).unwrap());
-    }
-    let want = rows(&s.fx["output"]);
-    for (i, &qn) in s.queries.iter().enumerate() {
-        assert!(max_diff(s.g.dense(qn, h1).unwrap(), &want[i]) <= 1e-12);
-    }
-    // Round 2: the last query node addresses the earlier ones (causal) by their written "h1", reads them and
-    // transforms the read.
-    let last = *s.queries.last().unwrap();
-    let a2 = DenseBilinear {
-        q: h1,
-        k: h1,
-        qmap: &id3,
-        kmap: &id3,
-        bias: None,
-        causal: true,
-    };
-    let scored = a2.address(&mut s.g, last).unwrap();
-    let earlier = &s.queries[..s.queries.len() - 1];
-    assert_eq!(
-        scored.len(),
-        earlier.len(),
-        "the six earlier written vectors"
-    );
-    let w = normalise(&scored, soft).unwrap();
-    let read2 = s.g.read_dense(&w, h1).unwrap();
-    // The reference for round 2, computed directly from round 1's outputs.
-    let (q7, ks) = (&out1[6], &out1[..6]);
-    let sc: Vec<f64> = ks
-        .iter()
-        .map(|k| q7.iter().zip(k).map(|(a, b)| a * b).sum())
-        .collect();
-    let mx = sc.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let e: Vec<f64> = sc.iter().map(|x| (x - mx).exp()).collect();
-    let z: f64 = e.iter().sum();
-    let mut want2 = [0.0; 3];
-    for (j, k) in ks.iter().enumerate() {
-        for c in 0..3 {
-            want2[c] += e[j] / z * k[c];
-        }
-    }
-    assert!(max_diff(&read2, &want2) <= 1e-12);
-    let h2 = s.g.declare_dense("h2", 3).unwrap();
-    s.g.set_dense_transformed(last, h2, &id3, &read2).unwrap();
-    assert!(max_diff(s.g.dense(last, h2).unwrap(), &want2) <= 1e-12);
-    // A transform of the wrong shape is refused and writes nothing.
-    assert!(s
-        .g
-        .set_dense_transformed(s.queries[0], h2, &s.vmap, &read2)
-        .is_err());
-    assert_eq!(s.g.dense(s.queries[0], h2), None);
-}
-
 /// A type of log-values holds −∞ (the log of zero) and nothing else that is not finite; it is stored and read
-/// back, never summed; and a type is one kind or the other.
+/// back; and a type is one kind or the other.
 #[test]
-fn a_log_valued_type_holds_negative_infinity_and_is_not_summed() {
+fn a_log_valued_type_holds_negative_infinity() {
     let mut g = typed(budgets(4, 16));
     let (plain, log) = (
         g.declare_dense("plain", 2).unwrap(),
@@ -544,10 +236,7 @@ fn a_log_valued_type_holds_negative_infinity_and_is_not_summed() {
         assert_eq!(g.set_dense(n, log, &[bad, 0.0]), Err(StateError::Weight));
         assert_eq!(g.dense(n, log).unwrap(), &row);
     }
-    assert!(matches!(
-        g.read_dense(&[(n, 1.0)], log),
-        Err(StateError::Malformed(_))
-    ));
+
     // one kind or the other; the same kind again is the same type
     assert!(g.declare_dense("log", 2).is_err() && g.declare_dense_log("plain", 2).is_err());
     assert_eq!(g.declare_dense_log("log", 2), Ok(log));

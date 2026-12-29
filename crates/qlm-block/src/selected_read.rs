@@ -26,7 +26,7 @@ pub use contribution::{Contribution, Evidence, Fitted, Form};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::path::WeightedPath;
-use qlm_wgraph::policies::ReadAddress;
+use qlm_wgraph::Address;
 use qlm_wgraph::Graph;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

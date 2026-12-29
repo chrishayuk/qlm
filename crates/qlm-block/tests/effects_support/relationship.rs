@@ -5,22 +5,26 @@ use super::*;
 use qlm_alu::Value;
 use qlm_block::effects::EffectNumber;
 use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Address, Follow, Graph};
+use qlm_wgraph::{Address, Graph};
 
 fn one(g: &mut Graph, from: NodeId, rel: TypeId) -> NodeId {
-    use qlm_wgraph::policies::{Combine, EdgeScore, ReadAddress, Relations, Walk};
+    use qlm_wgraph::policies::{EdgeScore, Relations, Walk};
     let hits = Walk {
         starts: &[from],
         exclude: &[],
         second: None,
-        combine: Combine::Max,
         relations: Relations::Only(&[rel]),
         through: None,
         scoring: EdgeScore::Weight,
     }
     .scores(g, from)
     .unwrap();
-    assert_eq!(hits, Follow { rel }.address(g, from).unwrap());
+    let edges: Vec<_> = g
+        .edges(from, rel)
+        .iter()
+        .map(|e| (e.dst, e.weight))
+        .collect();
+    assert_eq!(hits, edges);
     let [(node, _)] = hits[..] else {
         panic!("a role must identify one node")
     };

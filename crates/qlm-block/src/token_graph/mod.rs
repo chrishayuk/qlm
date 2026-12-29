@@ -4,7 +4,7 @@
 //! ([`qlm_wgraph::Graph`]) as a Token node, through the graph's own token index ([`Graph::add`]),
 //! with the rows the block reads. The block's attention addresses those nodes through the common
 //! [`qlm_wgraph::Address`] contract ([`BlockAttention`]) instead of indexing token arrays, and its
-//! reads sum the value rows of the nodes addressed ([`Graph::read_dense`]). Dense kernels do the
+//! reads sum the value rows of the nodes addressed (`read::weighted_rows`). Dense kernels do the
 //! arithmetic; the graph holds the identity, the rows and the order they operate on.
 //!
 //! ## What is on the graph

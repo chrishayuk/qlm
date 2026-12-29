@@ -256,7 +256,7 @@ module with its own type, and the model is their composition:
 | represent | `embed.rs` | `Embeddings` (dense or sparse) | e(token) |
 | address | `address.rs` | `Addressing`, `Relevance` | s(t, j) = (q M) . k_j + bb[band] + q . qb[band] |
 | route | `route.rs` | `Slot`, `Route`, `Policy` | which earlier nodes are read, with what weight |
-| read | `read.rs`, `token_graph/read.rs` | `ReadPath` | r = Σ weight · e(node), from the token array or from the Token nodes' rows (`Graph::read_dense`) |
+| read | `read.rs`, `token_graph/read.rs` | `ReadPath` | r = Σ weight · e(node), from the token array or from the Token nodes' rows |
 | transform | `memory.rs` | `Memory`, `Activation` | f = Σ w v over the nearest keys of [e; r] |
 | decode | `readout/` | `Readout` (+ its objective in `readout/linear.rs`) | softmax(x W) |
 | provenance | `provenance.rs` | `Provenance`, `Intervention`, `Counterfactual`, `Stage` | what ran, and what an intervention invalidates (`Model::intervene`; Python's `BlockModel.replay`) |

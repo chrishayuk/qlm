@@ -5,13 +5,8 @@
 //! this module's concern: a block pass, a factorisation, a capability or a fixture are all producers, and none of them
 //! defines what a dense feature is.
 //!
-//! Concerns are separate:
-//! - **storage** (here): one [Knotrail row store](knotrail::rows::Rows) per dense type;
-//! - **addressing**: [`crate::dense_address::DenseBilinear`], under the common [`crate::Address`] contract;
-//! - **reading**: [`Graph::read_dense`], a weighted sum of vectors (weights from [`crate::normalise`]);
-//! - **transformation**: [`crate::linalg::Matrix::apply`], with the write-back [`Graph::set_dense_transformed`].
-//!
-//! Nothing here learns.
+//! The rows are stored in one [Knotrail row store](knotrail::rows::Rows) per dense type. Reading, addressing and
+//! transforming them belongs to the reader. Nothing here learns.
 //!
 //! Rules (the typed-state rules, `crate::state` and `crate::region`):
 //! - writes need budgets; the values stored count against [`StateBudgets::max_dense_values`] of the current scope
@@ -21,16 +16,11 @@
 //!   releases the others;
 //! - a refused write changes nothing;
 //! - values are finite. A type declared with [`Graph::declare_dense_log`] holds log-values, which may also be
-//!   −∞ (the log of zero): it can be stored and read back, but not summed ([`Graph::read_dense`]) or addressed
-//!   ([`crate::dense_address::DenseBilinear`]), where −∞ has no meaning.
-//!
-//! Dense features are never read by token prediction ([`Graph::run`], [`Graph::address`]): writing them on token
-//! nodes leaves every prediction unchanged.
+//!   −∞ (the log of zero): a reader that sums or scores rows refuses such a type ([`Graph::dense_is_log`]).
 //!
 //! [`StateBudgets::max_dense_values`]: crate::StateBudgets::max_dense_values
 
 use crate::basics::{NodeId, TypeId};
-use crate::linalg::Matrix;
 use crate::region::Remap;
 use crate::state::StateError;
 use crate::Graph;
@@ -285,51 +275,5 @@ impl Graph {
     /// Dense values stored in the graph (every type and node).
     pub fn dense_values(&self) -> usize {
         self.state.dense.values
-    }
-
-    /// `Σ w_j x_j`: the weighted sum of the nodes' type-`t` vectors, summed in the order given (no weights: the zero
-    /// vector). The weights are used as given; normalising them is a separate step ([`crate::normalise`]). Refused: an
-    /// undeclared type, a type of log-values, a node without a vector of that type, a weight that is not finite.
-    pub fn read_dense(&self, weights: &[(NodeId, f64)], t: TypeId) -> Result<Vec<f64>, StateError> {
-        let s = (self.state.dense.stores.get(&t))
-            .ok_or(StateError::Malformed("an undeclared dense type"))?;
-        if s.log {
-            return Err(StateError::Malformed("a weighted sum of log-values"));
-        }
-        let width = s.rows.width();
-        let mut out = vec![0.0; width];
-        // nodes are often read in the order their rows were written (a sentence's tokens): the
-        // row after the previous one is tried first, by its owner, before the node -> row map
-        let mut next = 0;
-        for &(n, w) in weights {
-            if !w.is_finite() {
-                return Err(StateError::Weight);
-            }
-            let r = match s.rows.owners().get(next) {
-                Some(&o) if o == n => next,
-                _ => s
-                    .rows
-                    .position(&n)
-                    .ok_or(StateError::Malformed("a read node without the dense type"))?,
-            };
-            next = r + 1;
-            for (o, &xi) in out.iter_mut().zip(s.rows.row(r)) {
-                *o += w * xi;
-            }
-        }
-        Ok(out)
-    }
-
-    /// Transforms `x` by `m` (`x · M`) and writes the result as node `n`'s vector of type `out`, where later
-    /// addressing and reads find it. Refused as [`Matrix::apply`] and [`Graph::set_dense`] refuse.
-    pub fn set_dense_transformed(
-        &mut self,
-        n: NodeId,
-        out: TypeId,
-        m: &Matrix,
-        x: &[f64],
-    ) -> Result<(), StateError> {
-        let y = m.apply(x)?;
-        self.set_dense(n, out, &y)
     }
 }
