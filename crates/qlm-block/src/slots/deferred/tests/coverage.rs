@@ -445,7 +445,8 @@ fn survivor_uses_incoming_order_at_every_read_and_retention_boundary() {
         }
         let mut view = g.clone();
         for &request in &order {
-            view.set_edge(request, rel, t, 1.).unwrap();
+            view.remove_edges(request, rel).unwrap();
+            view.add_edge(request, rel, t, 1.).unwrap();
         }
         assert_eq!(view.incoming(t, rel), order);
         for &request in &events {

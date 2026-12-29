@@ -86,7 +86,8 @@ fn support_preserves_a_tiny_rival_and_every_occurrence_before_admission() {
     {
         let mut g = d.graph_mut();
         let rel = g.types.get(SELECTS).unwrap();
-        g.set_edge(*order.last().unwrap(), rel, initial.0[0].0.source, 1.)
+        g.remove_edges(*order.last().unwrap(), rel).unwrap();
+        g.add_edge(*order.last().unwrap(), rel, initial.0[0].0.source, 1.)
             .unwrap();
         let remaining = reader.support(&g, 9).unwrap();
         assert_eq!(remaining.witnesses().len(), 4);

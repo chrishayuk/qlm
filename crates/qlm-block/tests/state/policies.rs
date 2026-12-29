@@ -290,7 +290,8 @@ fn a_reified_hop_reads_recency_from_the_version_node_not_the_edge_weight() {
     assert_eq!(read, [(Some(vs[0].0), vs[0].1), (Some(vs[1].0), vs[1].1)]);
     // LI-8: a confidence edit leaves the recency order unchanged ...
     let slot1 = g.types.id("slot/1");
-    g.set_edge(holder, slot1, vs[1].0, 0.75).unwrap();
+    g.remove_edges(holder, slot1).unwrap();
+    g.add_edge(holder, slot1, vs[1].0, 0.75).unwrap();
     assert_eq!(scores(&g), [(vs[1].1, 1.), (vs[0].1, 0.25)]);
     // ... and a revision edit reorders it, with every weight unchanged
     g.set_attr(vs[0].0, revision, qlm_alu::Value::int(5))
@@ -519,7 +520,8 @@ fn a_repoint_changes_only_its_own_repeated_witness() {
     };
     let before = read(&g);
     assert_eq!(before.0, [(1, 1.)]);
-    g.set_edge(0, b, 2, 1.).unwrap();
+    g.remove_edges(0, b).unwrap();
+    g.add_edge(0, b, 2, 1.).unwrap();
     let changed = read(&g);
     assert_eq!(changed.0, [(1, 1.), (2, 1.)]);
     for (i, w) in changed.1.iter().enumerate() {

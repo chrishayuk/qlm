@@ -450,7 +450,8 @@ mod offset_tests {
                     g.remove_edges(a, rel).unwrap();
                 }
                 1 => {
-                    g.set_edge(a, rel, target, i as f64).unwrap();
+                    g.remove_edges(a, rel).unwrap();
+                    g.add_edge(a, rel, target, i as f64).unwrap();
                 }
                 2 => {
                     let _ = g.revise_edge(a, rel, |e| e.rel = rels[0]);

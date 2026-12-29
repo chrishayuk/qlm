@@ -432,9 +432,11 @@ fn changing_only_the_source_moves_the_debit_and_restores_exactly() {
         fingerprint(&graph)
     };
     let first = execute(&g, 0);
-    g.set_edge(request, from, people[1], 1.).unwrap();
+    g.remove_edges(request, from).unwrap();
+    g.add_edge(request, from, people[1], 1.).unwrap();
     assert_ne!(first, execute(&g, 1));
-    g.set_edge(request, from, people[0], 1.).unwrap();
+    g.remove_edges(request, from).unwrap();
+    g.add_edge(request, from, people[0], 1.).unwrap();
     assert_eq!(before, fingerprint(&g));
     assert_eq!(first, execute(&g, 0));
 }

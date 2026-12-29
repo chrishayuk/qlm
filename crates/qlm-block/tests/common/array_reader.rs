@@ -11,8 +11,10 @@ pub fn state_at(m: &Model, words: &[usize], route: &Route) -> Vec<f64> {
         let word = node_token(words, slot.node, m.start());
         m.value_table().axpy(word, slot.weight, &mut read);
     }
-    let attended = m.arm.attention.then_some(read).unwrap_or_default();
-    let mut x: Vec<f64> = current.into_iter().chain(attended).collect();
+    let mut x = current.to_vec();
+    if m.arm.attention {
+        x.extend(read);
+    }
     if let Some(memory) = &m.memory {
         let retrieved = memory.output(&memory.activate(&x));
         x.extend(retrieved);

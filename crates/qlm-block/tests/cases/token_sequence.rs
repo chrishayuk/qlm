@@ -75,7 +75,8 @@ fn allocation_permutation_and_relationship_controls() {
                 )
                 .unwrap();
             let member = g.types.get(IN_SENTENCE).unwrap();
-            g.set_edge(order[0], member, other, 1.).unwrap();
+            g.remove_edges(order[0], member).unwrap();
+            g.add_edge(order[0], member, other, 1.).unwrap();
             (other, member)
         };
         assert_eq!(
@@ -92,10 +93,10 @@ fn allocation_permutation_and_relationship_controls() {
             // The threshold policy gave the deleted occurrence no support.
             assert_eq!(base, shortened);
         }
-        graph
-            .borrow_mut()
-            .set_edge(order[0], member, tg.sentence(), 1.)
-            .unwrap();
+        let mut g = graph.borrow_mut();
+        g.remove_edges(order[0], member).unwrap();
+        g.add_edge(order[0], member, tg.sentence(), 1.).unwrap();
+        drop(g);
         assert_eq!(base, bits(&s.next_logits_uncached()));
         // A relation outside the read's vocabulary on the same Token.
         {

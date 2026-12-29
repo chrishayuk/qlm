@@ -309,7 +309,7 @@ fn reference(m: &Model, seq: &[usize], policy: &Policy) -> Trace {
     for (t, &y) in seq.iter().enumerate() {
         let z = r.logits();
         out.push((bits(&z), r.route()));
-        let logp = z[y] - logsumexp(&z);
+        let logp = z[y] - qlm_block::maths::logsumexp(&z);
         history.push(scored(t).then(|| (r.route(), logp.to_bits())));
         r.append(y);
     }
@@ -440,7 +440,7 @@ fn sentence_constructor_binds_graph_and_preserves_state_at_the_exact_limit() {
         for i in 0..limit {
             let z = reference.logits();
             assert_eq!(s.next_logits(), (z.clone(), reference.route()));
-            assert_eq!(s.try_push(i), Ok(z[i] - logsumexp(&z)));
+            assert_eq!(s.try_push(i), Ok(z[i] - qlm_block::maths::logsumexp(&z)));
             reference.append(i);
         }
         let row = s.next_logits();
@@ -469,7 +469,10 @@ fn batch_modes_keep_prefix_causality_and_match_the_array_reference() {
                         "{name} {t}"
                     );
                     assert_eq!(r, tr.routes[t]);
-                    assert_eq!((z[tok] - logsumexp(&z)).to_bits(), tr.logp[t].to_bits());
+                    assert_eq!(
+                        (z[tok] - qlm_block::maths::logsumexp(&z)).to_bits(),
+                        tr.logp[t].to_bits()
+                    );
                     oracle.append(tok);
                 }
                 let supplied = Policy::Explicit(tr.routes.clone());

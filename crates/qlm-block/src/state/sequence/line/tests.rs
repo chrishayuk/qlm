@@ -121,7 +121,8 @@ fn every_single_edit_agrees_with_the_walk() {
                 let mut more = g.clone();
                 more.add_edge(t, rel, dst, 1.).unwrap();
                 agrees(&more, &[a, b]);
-                more.set_edge(t, rel, dst, 1.).unwrap();
+                more.remove_edges(t, rel).unwrap();
+                more.add_edge(t, rel, dst, 1.).unwrap();
                 agrees(&more, &[a, b]);
             }
         }

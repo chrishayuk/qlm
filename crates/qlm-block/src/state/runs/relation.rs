@@ -282,7 +282,7 @@ mod tests {
         let read = g.occurrences("form", 4, 6).unwrap().runs(3).unwrap();
         assert!(read.stored());
         let span = read.at(3).unwrap().1;
-        assert_eq!((span.length, span.forms, span.within_sentence()), (3, 1, 1));
+        assert_eq!((span.length, span.forms), (3, 1));
         let short = g.occurrences("form", 4, 6).unwrap().runs(1).unwrap();
         assert!(!short.at(3).unwrap().1.crosses_end());
         assert!(short.stored());
@@ -366,7 +366,6 @@ mod tests {
         let before = g.clone();
         let rev = g.mutation_revision();
         for t in [rel, matched] {
-            assert_eq!(g.set_edge(last, t, last, 0.), Err(denied.clone()));
             assert_eq!(g.remove_edges(last, t), Err(denied.clone()));
             assert_eq!(
                 g.add_qualified_edge(last, t, last, 1., Some(link)),

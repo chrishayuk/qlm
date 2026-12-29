@@ -252,7 +252,6 @@ mod tests {
         span.extend(1, 4, &mut compare);
         assert_eq!(steps, [1, 2, 3, 4]);
         assert_eq!(span.length, 4);
-        assert_eq!(span.within_sentence(), 1);
         assert!(!span.clipped(1).crosses_end());
         assert!(span.clipped(2).crosses_end());
     }

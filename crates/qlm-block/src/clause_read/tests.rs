@@ -90,11 +90,12 @@ fn bits(row: &[f64]) -> Vec<u64> {
 /// The row predicted from `d`: the clause read writes its choice on a copy of the graph, and the selected read, with
 /// the clause read's own word weight, shares the words out.
 fn predicted(r: &ClauseRead, d: &Document) -> Vec<f64> {
-    let mut g = d.graph().clone();
+    predicted_on(r, &d.graph())
+}
+fn predicted_on(r: &ClauseRead, g: &Graph) -> Vec<f64> {
+    let mut g = g.clone();
     r.write_selection(&mut g).unwrap();
-    selected::selected(r.word.weight)
-        .predict(&g, &base())
-        .unwrap()
+    selected(r.word.weight).predict(&g, &base()).unwrap()
 }
 fn words(d: &Document, r: &ClauseRead) -> Vec<Vec<u32>> {
     let g = d.graph();
@@ -379,7 +380,7 @@ fn redirect_keeps_same_clause_members_and_excludes_cross_clause_members() {
             (
                 found,
                 bits(&reader.predict(g, &base()).unwrap()),
-                bits(&writer.predict(g, &base()).unwrap()),
+                bits(&predicted_on(&writer, g)),
             )
         };
         let before = score(&g);
