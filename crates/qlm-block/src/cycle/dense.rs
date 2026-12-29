@@ -190,7 +190,8 @@ impl Transform for DenseTransform<'_> {
         if work > allowance {
             return Err(StepRefusal::new(RefusalReason::Spent));
         }
-        let y = (map.matrix.apply(&x)).map_err(|e| StepRefusal::new(RefusalReason::State(e)))?;
+        let y =
+            (map.matrix.row_times(&x)).map_err(|e| StepRefusal::new(RefusalReason::State(e)))?;
         let result = Place::New(0);
         let writes = [
             GraphWrite::Node {

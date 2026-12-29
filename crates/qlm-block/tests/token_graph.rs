@@ -625,7 +625,7 @@ fn batch_modes_keep_prefix_causality_and_match_the_frozen_array_reader() {
 }
 
 /// A sentence's END is refused before it is written when the open sentence has no room for the order edge out of
-/// it: the check before the END counts that edge, as Graph::begin_sentence does, so nothing is written.
+/// it: the check before the END counts that edge, as cycle::begin_sentence does, so nothing is written.
 #[test]
 fn an_end_is_refused_when_the_next_sentence_could_not_be_ordered() {
     let m = bench_data::model(Sizes::SMALL, false, 3);

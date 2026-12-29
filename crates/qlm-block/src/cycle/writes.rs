@@ -54,7 +54,7 @@ pub(super) use entry::apply_checked;
 pub(crate) use entry::{
     apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,
 };
-pub use entry::{apply_operator_writes, join_scoped};
+pub use entry::{apply_operator_writes, begin_sentence, join_scoped};
 use entry::{check_row, move_form_link};
 use list::{state, Source};
 pub use list::{AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD};
