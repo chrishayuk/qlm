@@ -204,7 +204,7 @@ fn calls(g: &ProgramGraph) -> usize {
 /// only) acquirable: each is found as a 3-node graph that calls it, exact on held-out inputs.
 /// (2026-12-03: power 183 s, factorial 97 s.) Run with `--ignored`.
 #[test]
-#[ignore]
+#[ignore = "an acquisition of about 5 minutes"]
 fn power_and_factorial_by_calling_promoted_multiplication() {
     let t = task(4);
     let space = Space::with_operations(&t, &[promoted(acquired_multiplication())]).unwrap();
