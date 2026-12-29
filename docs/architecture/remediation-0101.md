@@ -82,18 +82,19 @@ Production Rust lines are counted as above. #432 is counted once it is merged.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | @LINES@ |
-| of these in `qlm-wgraph` | 6,096 | @WG@ |
+| Production Rust lines | 89,949 | 87,606 |
+| of these in `qlm-wgraph` | 6,096 | 3,881 |
 | Crates | 13 | 13 |
-| Rust files over 800 lines | 23 | @BIG@ |
-| Mechanisms retired | 0 | 1 (K-3) |
+| Rust files over 800 lines | 23 | 22 |
+| Mechanisms retired | 0 | 2 (K-3, K-4) |
+| Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
 | Private value indexes in the graph | 2 | 0 |
 | Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
-| Dependencies removed | 0 | @DEPS@ |
+| Dependencies removed | 0 | 0 (five crate-level declarations dropped) |
 
 ## Measurements
 
-@MEAS@
+Pending for K-2 to K-4: time, memory and storage against `4e8b2ec7`.
 
 ## Upstream gaps
 
