@@ -535,8 +535,7 @@ fn capability_nodes_are_written_and_resolve() {
     assert!(l.resolve_node(&g, g.len()).is_none());
     drop(g);
     // bounded: the nodes take exactly the library's size from the budget, refused whole when it does not fit
-    let mut small =
-        qlm_wgraph::Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+    let mut small = qlm_wgraph::Graph::new();
     small.set_state_budgets(qlm_wgraph::StateBudgets {
         max_nodes: lib.len() - 1,
         max_edges: 1,

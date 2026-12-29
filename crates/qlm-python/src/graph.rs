@@ -1,4 +1,4 @@
-//! Bindings for the working graph (`qlm-wgraph`): `LiftTable`, `Graph`, `Program`, `count_lift`.
+//! Bindings for the working graph (`qlm-wgraph`): `Graph`.
 //! The graph's typed state and the addressing contract are bound in [`crate::graph_state`].
 
 use crate::graph_state::{
@@ -8,7 +8,7 @@ use crate::graph_state::{
 use indexmap::IndexMap;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple};
+use pyo3::types::PyDict;
 use qlm_block::cycle::WriteRefusal;
 use qlm_wgraph as g;
 use qlm_wgraph::basics::NodeId;
@@ -22,96 +22,6 @@ fn unreserved(name: &str) -> PyResult<()> {
     }
 }
 
-fn parse_ops(ops: Vec<Vec<String>>) -> PyResult<Vec<g::Op>> {
-    ops.into_iter()
-        .map(|o| {
-            let v = match o.get(2).map(String::as_str) {
-                None | Some("w") => g::ValueKind::Word,
-                Some("succ") => g::ValueKind::Successor,
-                Some("c") => g::ValueKind::Class,
-                Some(x) => {
-                    return Err(PyValueError::new_err(format!(
-                        "unknown value kind {x:?} (w or succ)"
-                    )))
-                }
-            };
-            if o.len() < 2 || o.len() > 3 {
-                return Err(PyValueError::new_err("an op is (q, k) or (q, k, v)"));
-            }
-            Ok(g::Op::new(&o[0], &o[1], v))
-        })
-        .collect()
-}
-
-fn parse_predict(p: &str) -> PyResult<g::Predict> {
-    match p {
-        "final" => Ok(g::Predict::Final),
-        "all" => Ok(g::Predict::All),
-        "id" => Ok(g::Predict::Identity),
-        x => Err(PyValueError::new_err(format!(
-            "unknown predict {x:?} (final, all or id)"
-        ))),
-    }
-}
-
-/// A learned lift table: {(query value, key value): lift}, in insertion order.
-#[pyclass(name = "LiftTable", module = "qlm", skip_from_py_object)]
-#[derive(Clone)]
-pub(crate) struct PyLiftTable {
-    pub(crate) inner: g::LiftTable,
-}
-
-#[pymethods]
-impl PyLiftTable {
-    #[new]
-    #[pyo3(signature = (table=None))]
-    fn new(table: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        let mut map = IndexMap::new();
-        if let Some(t) = table {
-            for (k, v) in t.iter() {
-                let (a, b): (i64, i64) = k.extract()?;
-                map.insert((a, b), v.extract::<f64>()?);
-            }
-        }
-        Ok(PyLiftTable {
-            inner: g::LiftTable { map },
-        })
-    }
-
-    fn to_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        let d = PyDict::new(py);
-        for (&(a, b), &l) in &self.inner.map {
-            d.set_item(PyTuple::new(py, [a, b])?, l)?;
-        }
-        Ok(d)
-    }
-
-    fn get(&self, q: i64, k: i64) -> Option<f64> {
-        self.inner.get(q, k)
-    }
-
-    fn __len__(&self) -> usize {
-        self.inner.len()
-    }
-}
-
-impl PyGraph {
-    /// Refuses a token pass while a region is open (the passes and token additions write outside it).
-    fn no_open_region(&self, what: &str) -> PyResult<()> {
-        if self.inner.open_regions() > 0 {
-            return Err(PyValueError::new_err(format!(
-                "{what} while a region is open"
-            )));
-        }
-        Ok(())
-    }
-}
-
-/// The working graph of one story prefix.
-///
-/// ops: [(q, k)] or [(q, k, v)] with v "w" or "succ"; lifts: one LiftTable per op;
-/// cls: the class of each token id (tokens beyond it have class -1); end: the end token;
-/// predict: "final", "all" or "id"; p_uni: the unigram over tokens (needed for dist).
 impl PyGraph {
     /// Node `n` as this graph hands it out: stamped with a session copy's epoch, else bare.
     fn id(&self, py: Python<'_>, n: NodeId) -> PyResult<Py<PyAny>> {
@@ -130,10 +40,10 @@ impl PyGraph {
     }
 }
 
+/// The working graph of one story prefix: its Tokens and the typed state around them.
 #[pyclass(name = "Graph", module = "qlm", unsendable)]
 pub(crate) struct PyGraph {
     pub(crate) inner: g::Graph,
-    pub(crate) p_uni: std::sync::Arc<Vec<f64>>,
     /// Open regions, innermost last (closed in that order).
     pub(crate) regions: Vec<g::Region>,
     /// A composed session's copy: the reconstruction epoch its node ids are of. Its methods return node ids as
@@ -143,31 +53,6 @@ pub(crate) struct PyGraph {
 
 #[pymethods]
 impl PyGraph {
-    #[new]
-    #[pyo3(signature = (ops, lifts, cls, end, frozen=false, predict="final", p_uni=None))]
-    fn new(
-        ops: Vec<Vec<String>>,
-        lifts: Vec<PyRef<'_, PyLiftTable>>,
-        cls: Vec<i64>,
-        end: i64,
-        frozen: bool,
-        predict: &str,
-        p_uni: Option<Vec<f64>>,
-    ) -> PyResult<Self> {
-        let ops = parse_ops(ops)?;
-        if ops.len() != lifts.len() {
-            return Err(PyValueError::new_err("one lift table per op"));
-        }
-        let lifts = lifts.iter().map(|l| l.inner.clone()).collect();
-        Ok(PyGraph {
-            inner: g::Graph::try_new(&ops, lifts, cls, end, frozen, parse_predict(predict)?)
-                .map_err(state_err)?,
-            p_uni: std::sync::Arc::new(p_uni.unwrap_or_default()),
-            regions: Vec::new(),
-            epoch: None,
-        })
-    }
-
     /// Adds a token node and returns its node id (refused while a region is open: a region holds typed nodes
     /// only). Token and typed nodes share one id space, so the id is the only reliable handle on the token node.
     fn add(&mut self, tok: i64) -> PyResult<usize> {
@@ -185,92 +70,9 @@ impl PyGraph {
         self.inner.current()
     }
 
-    /// Apply every pass at the current position; the last pass's addressed nodes [(node, score)]. Raises
-    /// ValueError while a region is open (the passes write the current token, outside the region).
-    fn run(&mut self) -> PyResult<Vec<(usize, f64)>> {
-        self.no_open_region("run")?;
-        Ok(self.inner.run())
-    }
-
-    /// The next-token distribution: ({token: probability}, rest), rest the unigram weight. Raises ValueError while
-    /// a region is open.
-    fn dist(&mut self) -> PyResult<(IndexMap<i64, f64>, f64)> {
-        self.no_open_region("dist")?;
-        if self.p_uni.is_empty() {
-            return Err(PyValueError::new_err(
-                "construct the graph with p_uni to use dist",
-            ));
-        }
-        let d = self.inner.dist(&self.p_uni);
-        Ok((d.explicit, d.rest))
-    }
-
-    /// Probability of every token of a story (a flat token list, sentence ends included),
-    /// predicting each from the graph built so far; the graph grows as it goes. Raises ValueError while a region
-    /// is open.
-    fn story_probs(&mut self, py: Python<'_>, toks: Vec<i64>) -> PyResult<Vec<f64>> {
-        self.no_open_region("story_probs")?;
-        if self.p_uni.is_empty() {
-            return Err(PyValueError::new_err(
-                "construct the graph with p_uni to use story_probs",
-            ));
-        }
-        let (inner, p_uni) = (&mut self.inner, &self.p_uni);
-        Ok(py.detach(|| inner.story_probs(&toks, p_uni)))
-    }
-
-    fn features(&self, n: &Bound<'_, PyAny>, t: &str) -> PyResult<IndexMap<i64, f64>> {
-        let n = self.node(n)?;
-        Ok(self.inner.features(n, t))
-    }
-
-    fn discarded(&self, n: &Bound<'_, PyAny>, t: &str) -> PyResult<f64> {
-        let n = self.node(n)?;
-        Ok(self.inner.discarded(n, t))
-    }
-
     fn successor(&self, n: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
         let n = self.node(n)?;
         Ok(self.inner.successor(n))
-    }
-
-    /// The Trace level: when true, every pass records what it did (take_trace()).
-    #[getter]
-    fn get_tracing(&self) -> bool {
-        self.inner.tracing
-    }
-    #[setter]
-    fn set_tracing(&mut self, on: bool) {
-        self.inner.tracing = on;
-    }
-
-    /// The passes recorded since the last call, as dicts (native trace semantics).
-    fn take_trace<'py>(&mut self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
-        let mut out = Vec::new();
-        for p in self.inner.take_trace() {
-            let d = PyDict::new(py);
-            d.set_item("node", p.node)?;
-            d.set_item("pass", p.pass)?;
-            d.set_item("q", p.q)?;
-            d.set_item("k", p.k)?;
-            d.set_item(
-                "v",
-                match p.v {
-                    g::ValueKind::Word => "w",
-                    g::ValueKind::Successor => "succ",
-                    g::ValueKind::Class => "c",
-                },
-            )?;
-            d.set_item("query", p.query)?;
-            d.set_item("matches", p.matches)?;
-            d.set_item("total", p.total)?;
-            d.set_item("strength", p.strength)?;
-            d.set_item("read", p.read)?;
-            d.set_item("written", p.written)?;
-            d.set_item("revised", p.revised)?;
-            out.push(d);
-        }
-        Ok(out)
     }
 
     /// The token (word) of node n.
@@ -279,19 +81,14 @@ impl PyGraph {
         Ok(self.inner.token(n))
     }
 
-    #[getter]
-    fn lookups(&self) -> u64 {
-        self.inner.lookups
-    }
-
     // --- typed state (`qlm_wgraph::state`; conversions in `graph_state`). Typed writes need budgets
     // first (`set_state_budgets`); there are no defaults, except `max_dense_values=0`, which refuses every dense
     // write until a budget is stated.
-    /// An empty graph (no token passes) for typed state alone, with its budgets set.
+    /// An empty graph with its budgets set.
     #[staticmethod]
     #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]
     fn typed(max_nodes: usize, max_edges: usize, max_dense_values: usize) -> PyGraph {
-        let mut inner = g::Graph::new(&[], vec![], vec![], 0, true, g::Predict::Final);
+        let mut inner = g::Graph::new();
         inner.set_state_budgets(g::StateBudgets {
             max_nodes,
             max_edges,
@@ -299,7 +96,6 @@ impl PyGraph {
         });
         PyGraph {
             inner,
-            p_uni: std::sync::Arc::new(Vec::new()),
             regions: Vec::new(),
             epoch: None,
         }
@@ -345,20 +141,6 @@ impl PyGraph {
     /// Releases every node of the innermost region.
     fn discard_region(&mut self) -> PyResult<()> {
         self.commit_region(Vec::new()).map(|_| ())
-    }
-
-    /// Sets typed node `n`'s statistical features of type `t` ({value: weight}, replacing earlier ones of that type),
-    /// so `LiftTyped` can address it. Token prediction never reads them.
-    fn set_features(
-        &mut self,
-        n: &Bound<'_, PyAny>,
-        t: &str,
-        feats: IndexMap<i64, f64>,
-    ) -> PyResult<()> {
-        let n = self.node(n)?;
-        let t = self.tid(t)?;
-        let f: Vec<(i64, f64)> = feats.into_iter().collect();
-        self.inner.set_features(n, t, &f).map_err(state_err)
     }
 
     /// How many regions are open.
@@ -637,110 +419,7 @@ impl PyGraph {
     }
 }
 
-/// A working-graph program: ops, their lift tables, token classes and the prediction rule,
-/// shared read-only by every story's graph.
-#[pyclass(name = "Program", module = "qlm", skip_from_py_object)]
-struct PyProgram {
-    inner: std::sync::Arc<g::Program>,
-    p_uni: std::sync::Arc<Vec<f64>>,
-}
-
-#[pymethods]
-impl PyProgram {
-    #[new]
-    /// max_addr: the result budget for addressed nodes per operation (default 64).
-    #[pyo3(signature = (ops, lifts, cls, end, frozen=false, predict="final", p_uni=None, max_addr=None))]
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        ops: Vec<Vec<String>>,
-        lifts: Vec<PyRef<'_, PyLiftTable>>,
-        cls: Vec<i64>,
-        end: i64,
-        frozen: bool,
-        predict: &str,
-        p_uni: Option<Vec<f64>>,
-        max_addr: Option<usize>,
-    ) -> PyResult<Self> {
-        let ops = parse_ops(ops)?;
-        if ops.len() != lifts.len() {
-            return Err(PyValueError::new_err("one lift table per op"));
-        }
-        let lifts = lifts.iter().map(|l| l.inner.clone()).collect();
-        let mut prog = g::Program::try_new(&ops, lifts, cls, end, frozen, parse_predict(predict)?)
-            .map_err(state_err)?;
-        if let Some(m) = max_addr {
-            prog = prog.with_budgets(qlm_wgraph::basics::Budgets {
-                max_addr: m,
-                ..qlm_wgraph::basics::Budgets::default()
-            });
-        }
-        Ok(PyProgram {
-            inner: prog,
-            p_uni: std::sync::Arc::new(p_uni.unwrap_or_default()),
-        })
-    }
-
-    /// A fresh working graph sharing this program's tables (and its unigram, if given).
-    fn graph(&self) -> PyGraph {
-        PyGraph {
-            inner: g::Graph::from_program(std::sync::Arc::clone(&self.inner)),
-            p_uni: std::sync::Arc::clone(&self.p_uni),
-            regions: Vec::new(),
-            epoch: None,
-        }
-    }
-
-    /// Token probabilities for many stories (flat token lists), in parallel; identical to
-    /// running each story's graph sequentially.
-    #[pyo3(signature = (stories, p_uni=None))]
-    fn story_probs(
-        &self,
-        py: Python<'_>,
-        stories: Vec<Vec<i64>>,
-        p_uni: Option<Vec<f64>>,
-    ) -> PyResult<Vec<Vec<f64>>> {
-        let prog = std::sync::Arc::clone(&self.inner);
-        let p_uni = match p_uni {
-            Some(p) => std::sync::Arc::new(p),
-            None if !self.p_uni.is_empty() => std::sync::Arc::clone(&self.p_uni),
-            None => return Err(PyValueError::new_err("give p_uni here or to Program")),
-        };
-        Ok(py.detach(|| g::story_probs_many(&prog, &stories, &p_uni)))
-    }
-}
-
-/// The lift table for a new pass (q, k) after ops, counted on stories (lists of sentences,
-/// each a token list without the end token). As wgraph.count_lift.
-#[pyfunction]
-#[pyo3(signature = (stories, ops, lifts, q, k, cls, end, frozen=false, parallel=false))]
-#[allow(clippy::too_many_arguments)]
-fn count_lift(
-    py: Python<'_>,
-    stories: Vec<Vec<Vec<i64>>>,
-    ops: Vec<Vec<String>>,
-    lifts: Vec<PyRef<'_, PyLiftTable>>,
-    q: &str,
-    k: &str,
-    cls: Vec<i64>,
-    end: i64,
-    frozen: bool,
-    parallel: bool,
-) -> PyResult<PyLiftTable> {
-    let ops = parse_ops(ops)?;
-    let lifts: Vec<g::LiftTable> = lifts.iter().map(|l| l.inner.clone()).collect();
-    let (q, k) = (q.to_string(), k.to_string());
-    // parallel: deterministic, the reference's key order, sums grouped by story (last-bit
-    // differences from the sequential reference); sequential: bit-identical to the reference.
-    let inner = py
-        .detach(|| g::try_count_lift(&stories, &ops, &lifts, &q, &k, &cls, end, frozen, parallel))
-        .map_err(state_err)?;
-    Ok(PyLiftTable { inner })
-}
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
-    m.add_class::<PyLiftTable>()?;
     m.add_class::<PyGraph>()?;
-    m.add_class::<PyProgram>()?;
-    m.add_function(wrap_pyfunction!(count_lift, m)?)?;
     Ok(())
 }

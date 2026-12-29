@@ -10,7 +10,7 @@ from fractions import Fraction
 import pytest
 
 from qlm.capabilities import Capability, Library, answer_values, call_operation, capability_id, derive_on_graph
-from qlm.graph import Back, Follow, Graph, HasValue, Lift, LiftTable, LiftTyped, NodeRef, Same, StateError, normalise
+from qlm.graph import Back, Follow, Graph, HasValue, NodeRef, Same, StateError, normalise
 from qlm.transitional import QuantityLexicon, QuantityState, derive
 
 STEPS = {"base": 6, "per_unit": 4, "max": 1000}
@@ -31,6 +31,9 @@ def typed(n=16, e=4):
 
 
 # --- typed state
+
+#: How many relation, attribute and dense type names one graph can hold.
+TYPE_NAMES = 1 << 16
 
 
 def test_budgets_are_required_before_typed_writes():
@@ -187,20 +190,6 @@ def test_regions_commit_the_closure_and_discard_the_rest():
         g.discard_region()
 
 
-def test_typed_features_are_addressed_by_lift_typed_only():
-    g = Graph.typed(max_nodes=4, max_edges=2)
-    r0 = g.add_node("result", mode="supplied", op="a")
-    r1 = g.add_node("result", mode="supplied", op="b")
-    g.set_features(r0, "val", {5: 1.0})
-    g.set_features(r1, "val", {5: 0.5, 6: 1.0})
-    g.set_features(r0, "q", {3: 1.0})
-    lift = LiftTable({(3, 5): 3.0, (3, 6): 2.0})
-    assert LiftTyped("q", "val", lift).address(g, r0) == [(r1, 2.0)]
-    assert Lift("q", "val", lift).address(g, r0) == []
-    with pytest.raises(StateError):
-        g.set_features(r0, "val", {1: float("nan")})
-
-
 def test_exact_and_relational_addressing():
     g = typed()
     a, b, c = (g.add_node("entity", mode="observed", op=str(i)) for i in range(3))
@@ -226,32 +215,18 @@ def test_ties_are_broken_by_node_id():
     assert Follow("r").address(g, a) == [(n, 1.0) for n in others]
 
 
-def test_token_passes_and_reads_by_id_refuse_cleanly():
-    lift = LiftTable({(5, 5): 2.0})
-    g = Graph([["w", "w"]], [lift], [0] * 10, 9, p_uni=[0.1] * 10)
-    g.set_state_budgets(max_nodes=4, max_edges=2)
+def test_reads_by_id_refuse_cleanly():
+    g = Graph.typed(max_nodes=4, max_edges=2)
     for t in (5, 3, 5):
         g.add(t)
     g.open_region(max_nodes=2, max_edges=1)
-    for call in (g.run, g.dist, lambda: g.story_probs([1, 2])):
-        with pytest.raises(ValueError, match="region is open"):
-            call()
+    with pytest.raises(ValueError, match="region is open"):
+        g.add(1)
     assert len(g) == 3
     g.discard_region()
-    assert g.run() and g.story_probs([5])
+    assert (g.token(0), g.successor(0)) == (5, 3)
     # an id not in the graph reads as nothing, never a panic
-    assert g.features(99, "w") == {} and g.discarded(99, "w") == 0.0 and g.successor(99) is None
-
-
-def test_lift_addressing_on_token_nodes():
-    # one pass (w, w): the token 5 at the current position addresses earlier 5s through the lift table
-    lift = LiftTable({(5, 5): 2.0})
-    g = Graph([["w", "w"]], [lift], [0] * 10, 9)
-    for t in (5, 3, 5):
-        g.add(t)
-    got = Lift("w", "w", lift).address(g, 2)
-    assert [n for n, _ in got] == [0] and got[0][1] > 0
-    assert Lift("w", "w", LiftTable()).address(g, 2) == []
+    assert g.token(99) is None and g.successor(99) is None
 
 
 def test_normalise():
@@ -448,25 +423,10 @@ if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
 
 
-def test_exhausted_program_names_are_typed_refusals():
-    from qlm.graph import Program
-    from qlm.learn import count_lift
-
-    ops = [[f"q{i}", f"k{i}"] for i in range(16384)]
-    lifts = [LiftTable()] * len(ops)
-    for constructor in (Graph, Program):
-        with pytest.raises(StateError, match="budget: type names"):
-            constructor(ops, lifts, [], 0)
-        constructor(ops[:-1], lifts[:-1], [], 0)
-    for parallel in (False, True):
-        with pytest.raises(StateError, match="budget: type names"):
-            count_lift([], ops[:-1], lifts[:-1], "w", "unseen", [], 0, parallel=parallel)
-
-
 def test_derivation_declares_all_names_before_writing_records():
-    ops = [[f"q{i}", f"k{i}"] for i in range(16379)]
-    g = Graph(ops, [LiftTable()] * len(ops), [], 0)
-    g.set_state_budgets(max_nodes=100, max_edges=100)
+    g = Graph.typed(max_nodes=100, max_edges=100)
+    for i in range(TYPE_NAMES - 16):
+        g.declare_dense(f"t{i}", 1)
     st = QuantityState("3 apples and two pears . how many ?".split(), lexicon(),
                        result_bits=4096, work_bits=8192)
     for _ in range(2):

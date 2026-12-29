@@ -9,7 +9,7 @@ use qlm_block::cycle::Operator;
 use qlm_block::exact::{ExactConfig, ExactMemory, ExactMixConfig, ExactMixStep};
 use qlm_block::mix;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets, StateError};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets, StateError};
 use std::sync::Arc;
 
 const V: usize = 7;
@@ -34,7 +34,7 @@ fn params(prefix: Vec<u32>) -> ExactMixConfig {
 }
 
 fn graph(words: &[u32]) -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
         max_edges: 2,

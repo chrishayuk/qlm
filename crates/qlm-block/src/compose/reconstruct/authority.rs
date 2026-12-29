@@ -29,7 +29,7 @@ pub const COMMITTED: &str = quantity::COMMITTED;
 
 /// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
 /// an intervention's mark and control edge, a committed Result's value, level and operands, and who holds a quantity.
-pub const AUTHORITATIVE_TYPES: [&str; 23] = [
+pub const AUTHORITATIVE_TYPES: [&str; 22] = [
     // Token links are editable through logged transactions.
     crate::occurrence::LINKS[0],
     crate::occurrence::LINKS[1],
@@ -43,8 +43,6 @@ pub const AUTHORITATIVE_TYPES: [&str; 23] = [
     qlm_wgraph::sequence::IN_SENTENCE,
     // the order of the session's sentences: the last is the open one, where the pending position is
     qlm_wgraph::sequence::NEXT_SENTENCE,
-    // a Token's word (qlm_wgraph::basics::ORIGINAL[0], "w"): the text itself
-    qlm_wgraph::basics::ORIGINAL[0],
     WORD_AUTHOR,
     SAID_AUTHOR,
     NODE_MARK,
@@ -62,11 +60,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 23] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 56] = [
-    // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
-    qlm_wgraph::basics::ORIGINAL[1],
-    qlm_wgraph::basics::ORIGINAL[2],
-    qlm_wgraph::basics::ORIGINAL[3],
+pub const DERIVED_TYPES: [&str; 53] = [
     // an occurrence's lexical form and whether a form is in use: from the Token's word, by the lexical writer
     crate::lexical::FORM,
     crate::lexical::FORM_STATE,

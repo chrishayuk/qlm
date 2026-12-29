@@ -17,7 +17,7 @@ test:             ## Rust unit tests
 # data, only the published checkpoints bc and fr (public release assets, about 49 MB, downloaded and
 # verified into QLM_HOME). Every other test in python/tests is excluded from CI, because it needs data
 # that is not in any public repository or release:
-#   test_parity, test_hmm_parity             q-lm research code and its TinyStories data (data/ts, not in git)
+#   test_hmm_parity                          q-lm research code and its TinyStories data (data/ts, not in git)
 #   test_block_parity                        q-lm research code, data/ts and its embeddings (fits a block)
 #   test_native_state, test_story            q-lm research code, data/ts and the research checkpoint
 #                                            ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR (and runs/explore fits)
@@ -45,8 +45,7 @@ test-py-unit: build  ## the Python package's self-contained tests (layout, typed
 	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py python/tests/test_dense.py
 	$(PY) python/tests/test_api.py
 
-parity: build     ## engine against the Python reference (graph bit-identical; HMM to 1e-12)
-	$(PY) python/tests/test_parity.py
+parity: build     ## engine against the Python reference (HMM and block)
 	$(PY) python/tests/test_hmm_parity.py
 	$(PY) python/tests/test_block_parity.py
 	$(PY) python/tests/test_native_state.py
@@ -90,10 +89,9 @@ parity-sections: build  ## that checkpoint: backward compatibility, encode/decod
 
 bench:            ## criterion microbenchmarks on synthetic stories (load average printed first)
 	@sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg
-	cargo bench -p qlm-wgraph -p qlm-block
+	cargo bench -p qlm-block
 
 bench-py: build   ## engine against the reference on real data; JSON in bench/results/
-	$(PY) python/bench/bench_engine.py
 	$(PY) python/bench/bench_block.py --arm F3
 
 bench-block: build   ## the block against the reference on real data (evaluation, T2's measurement, readout objective)

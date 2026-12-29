@@ -114,14 +114,14 @@ mod tests {
 
     #[test]
     fn reverse_cycle_check_matches_forward_reachability() {
-        use qlm_wgraph::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
         let mut seed = 72u64;
         let mut bit = || {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
             seed >> 63 != 0
         };
         for _ in 0..512 {
-            let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+            let mut g = Graph::new();
             g.set_state_budgets(StateBudgets {
                 max_nodes: 5,
                 max_edges: 32,
@@ -204,9 +204,9 @@ mod tests {
 
     #[test]
     fn local_ordinals_keep_fresh_and_resident_sources_distinct() {
-        use qlm_wgraph::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
         use Source::{Fresh, Old};
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 1,
             max_edges: 0,
@@ -236,8 +236,8 @@ mod tests {
 
     #[test]
     fn leaf_proof_pays_before_access_and_falls_back_for_a_return_path() {
-        use qlm_wgraph::{Mode, NodeKind, Predict, Provenance, StateBudgets};
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 2,
             max_edges: 2,
@@ -283,9 +283,9 @@ mod tests {
 
     #[test]
     fn shared_predecessors_are_walked_once_only_for_the_same_destination() {
-        use qlm_wgraph::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
         const N: usize = 64;
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let mut g = Graph::new();
         let sink = N * 2;
         g.set_state_budgets(StateBudgets {
             max_nodes: sink + 1,

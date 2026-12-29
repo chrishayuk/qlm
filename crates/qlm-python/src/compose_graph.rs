@@ -67,7 +67,6 @@ pub(crate) fn snapshot<M: Deref<Target = b::Model> + Clone>(
         .clone();
     Ok(PyGraph {
         inner: g,
-        p_uni: std::sync::Arc::new(Vec::new()),
         regions: Vec::new(),
         epoch: Some(s.epoch()),
     })

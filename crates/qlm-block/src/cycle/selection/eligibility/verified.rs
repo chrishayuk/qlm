@@ -320,7 +320,7 @@ mod tests {
         apply_writes, identity::IDENTITY_USE, AppliedWrites, GraphWrite, IdentityReason, Place,
     };
     use qlm_alu::Value;
-    use qlm_wgraph::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+    use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
 
     // Ask the receipt verifier directly. Full eligibility can mask a
     // fallback, and a normal writer won't emit an unpaired identity use.
@@ -339,7 +339,7 @@ mod tests {
     }
 
     fn receipt(status: Option<&str>) -> (Graph, AppliedWrites) {
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 12,
             max_edges: 8,

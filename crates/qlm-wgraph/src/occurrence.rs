@@ -242,7 +242,6 @@ impl<'g> Path<'g> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Predict;
 
     #[test]
     fn bounds_extend_each_pair_once_and_shorter_reads_hide_later_boundaries() {
@@ -263,7 +262,7 @@ mod tests {
 
     #[test]
     fn match_uses_the_actual_follower_and_clips_at_zero() {
-        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(crate::StateBudgets {
             max_nodes: 4,
             max_edges: 7,
@@ -317,7 +316,7 @@ mod tests {
 
     #[test]
     fn graph_relation_ignores_non_dependencies_and_extends_only_to_requested_depth() {
-        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(crate::StateBudgets {
             max_nodes: 32,
             max_edges: 9, // eight witnesses plus the source pin
@@ -375,7 +374,7 @@ mod tests {
 
     #[test]
     fn extended_tokens_do_not_change_the_original_boundary() {
-        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(crate::StateBudgets {
             max_nodes: 8,
             max_edges: 8,
@@ -401,7 +400,7 @@ mod tests {
 
     #[test]
     fn stored_relationship_is_bounded_and_clones_retain_its_support() {
-        let mut g = Graph::new(&[], vec![], vec![], 2, true, Predict::Final);
+        let mut g = Graph::new();
         g.add(0);
         let d = Demand {
             width: 3,

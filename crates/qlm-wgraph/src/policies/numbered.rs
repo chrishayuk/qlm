@@ -176,8 +176,8 @@ impl<'g> NumberedRows<'g> {
 #[test]
 fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
     use super::{select, Relations};
-    use crate::{Mode, NodeKind, Predict, Provenance, StateBudgets};
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    use crate::{Mode, NodeKind, Provenance, StateBudgets};
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 8,
@@ -268,8 +268,8 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
 
 #[test]
 fn valid_clock_rejects_another_graph_before_and_after_cache_fill() {
-    use crate::{Predict, StateBudgets};
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    use crate::StateBudgets;
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 2,
         max_edges: 1,

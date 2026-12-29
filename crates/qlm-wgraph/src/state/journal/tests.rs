@@ -1,6 +1,6 @@
 //! Differential checks for typed edit failure, including physical order.
 use super::*;
-use crate::{Mode, ModelRef, Predict, StateBudgets};
+use crate::{Mode, ModelRef, StateBudgets};
 
 struct Proof;
 
@@ -13,7 +13,7 @@ fn event() -> Provenance {
 }
 
 fn sample() -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 256,
         max_edges: 256,

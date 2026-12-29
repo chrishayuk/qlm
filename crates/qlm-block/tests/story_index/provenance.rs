@@ -1,6 +1,6 @@
 use super::*;
 use qlm_block::story::IndexMismatch;
-use qlm_block::token_graph::{budgets, model_graph, row_width};
+use qlm_block::token_graph::{budgets, new_graph, row_width};
 
 /// Two sentences with the same words can exchange admission without changing any counts.
 /// Use a retained handle to simulate a stale cache, never as a supported session edit.
@@ -34,7 +34,7 @@ fn memory_checks_its_sources_against_current_sentence_origins() {
             ),
         ] {
             let make = |a, b| {
-                let graph = model_graph(&m, budgets(LIMITS.max_tokens, row_width(&m)));
+                let graph = new_graph(budgets(LIMITS.max_tokens, row_width(&m)));
                 let mut s =
                     StorySession::on_graph(&m, Policy::Threshold, LIMITS, graph.clone()).unwrap();
                 if let Some(p) = &policy {
@@ -93,7 +93,7 @@ fn filter_rows_depend_on_the_directed_prefix_even_when_words_match() {
     use qlm_wgraph::sequence::PRECEDES;
     for kind in [RoleKind::Static, RoleKind::Attended, RoleKind::Occurrence] {
         let m = common::roles::with_roles(false, &[kind], 21);
-        let graph = model_graph(&m, budgets(LIMITS.max_tokens, row_width(&m)));
+        let graph = new_graph(budgets(LIMITS.max_tokens, row_width(&m)));
         let mut s = StorySession::on_graph(&m, Policy::Threshold, LIMITS, graph.clone()).unwrap();
         for token in [3, 8, 1, 2, 5, 7, 3] {
             s.push_unscored_from(token, Observed).unwrap();

@@ -73,7 +73,7 @@ pub(crate) use read::{Reads, Table};
 use crate::model::Model;
 
 use qlm_wgraph::basics::{NodeId, Token, TypeId};
-use qlm_wgraph::{Graph, Predict, SharedGraph, StateBudgets, StateError};
+use qlm_wgraph::{Graph, SharedGraph, StateBudgets, StateError};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -208,8 +208,8 @@ pub fn add_budgets(a: StateBudgets, b: StateBudgets) -> StateBudgets {
 
 /// A new shared working graph for `m`'s tokens under `budgets`: its end token is the model's
 /// END, so the token index's sentence features agree with the model's sentences.
-pub fn model_graph(m: &Model, budgets: StateBudgets) -> SharedGraph {
-    let mut g = Graph::new(&[], vec![], vec![], m.end() as Token, true, Predict::Final);
+pub fn new_graph(budgets: StateBudgets) -> SharedGraph {
+    let mut g = Graph::new();
     g.set_state_budgets(budgets);
     Rc::new(RefCell::new(g))
 }
@@ -218,14 +218,14 @@ impl TokenGraph {
     /// An empty token graph for `m`'s tokens, holding at most `max_tokens` tokens, with its first
     /// sentence begun, on a new graph of its own ([`budgets`]).
     pub fn new(m: &Model, max_tokens: usize) -> Result<Self, StateError> {
-        let graph = model_graph(m, budgets(max_tokens, row_width(m)));
+        let graph = new_graph(budgets(max_tokens, row_width(m)));
         Self::with_rows(m, graph, max_tokens, needs_embed(m), row_width(m), true)
     }
 
     /// As [`TokenGraph::new`], writing into an existing working graph (a composed session's
     /// document graph), whose budgets must cover its other contents and these tokens
     /// ([`budgets`] of `max_tokens` and [`row_width`]). The graph should be made with the
-    /// model's END as its end token ([`model_graph`]). Refused: a graph without budgets, a
+    /// model's END as its end token ([`new_graph`]). Refused: a graph without budgets, a
     /// region open, row types declared with other widths, or no room for the first sentence.
     pub fn on(m: &Model, graph: SharedGraph, max_tokens: usize) -> Result<Self, StateError> {
         Self::with_rows(m, graph, max_tokens, needs_embed(m), row_width(m), false)
@@ -240,7 +240,7 @@ impl TokenGraph {
         let width = row_width(m)
             .checked_add(m.d())
             .ok_or(StateError::Malformed("feature width"))?;
-        Self::with_rows(m, model_graph(m, budgets(n, width)), n, true, width, true)
+        Self::with_rows(m, new_graph(budgets(n, width)), n, true, width, true)
     }
 
     fn with_rows(

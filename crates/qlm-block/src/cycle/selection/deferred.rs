@@ -5,7 +5,7 @@ use crate::cycle::{apply_writes, GraphWrite, Place};
 use crate::mix::Floor;
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::policies::{Combine, EdgeScore, ReadAddress, Relations, Walk};
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 fn follow(g: &Graph, at: NodeId, relations: &[TypeId]) -> Vec<(NodeId, f64)> {
     Walk {
@@ -29,7 +29,7 @@ fn sole(g: &Graph, at: NodeId, relations: &[TypeId]) -> NodeId {
 
 #[test]
 fn observing_one_surface_keeps_two_bound_actions_until_later_evidence() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 24,
         max_edges: 32,

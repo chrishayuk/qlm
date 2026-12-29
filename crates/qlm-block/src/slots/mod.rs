@@ -85,9 +85,8 @@ impl SlotConfig {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        // Every class through the maximum needs a relation, in addition to the original types.
-        let room = u32::from(qlm_wgraph::basics::TypeId::MAX) + 1
-            - qlm_wgraph::basics::ORIGINAL.len() as u32;
+        // Every class through the maximum needs a relation name.
+        let room = u32::from(qlm_wgraph::basics::TypeId::MAX) + 1;
         if self.slot_of.iter().any(|&c| c >= room) {
             return Err("slot classes exceed the type names budget".into());
         }

@@ -21,20 +21,8 @@ fn budgets(max_nodes: usize, max_edges: usize, max_dense_values: usize) -> State
 }
 
 fn typed(max_nodes: usize, max_edges: usize, dense: usize) -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(budgets(max_nodes, max_edges, dense));
-    g
-}
-
-/// A token graph with one word pass, budgets set, and two tokens added.
-fn tokens() -> Graph {
-    let mut lift = LiftTable::default();
-    lift.map.insert((1, 1), 3.0);
-    let ops = [Op::new("w", "w", ValueKind::Word)];
-    let mut g = Graph::new(&ops, vec![lift], vec![0; 10], 9, true, Predict::Final);
-    g.set_state_budgets(budgets(8, 4, 0));
-    g.add(1);
-    g.add(1);
     g
 }
 
@@ -65,58 +53,6 @@ fn a_ref_attribute_must_name_a_node_in_the_graph() {
         g.attr(z2, r),
         Some(&Exact::Ref(qlm_alu::NodeId::from_index(y2)))
     );
-}
-
-#[test]
-fn a_token_feature_write_is_refused_inside_a_region() {
-    let mut g = tokens();
-    let tok = g.current().unwrap();
-    let t = g.types.id("x");
-    let reg = g.open_region(budgets(4, 4, 0)).unwrap();
-    let f: Features = [(7, 0.5)].into_iter().collect();
-    assert!(matches!(g.write(tok, t, &f), Err(StateError::Malformed(_))));
-    g.discard_region(&reg).unwrap();
-    assert!(g.features(tok, "x").is_empty());
-    // outside a region the same write is accepted
-    g.write(tok, t, &f).unwrap();
-    assert_eq!(g.features(tok, "x").get(&7), Some(&0.5));
-}
-
-#[test]
-fn a_token_feature_write_is_refused_on_a_typed_node_and_a_missing_node() {
-    let mut lift = LiftTable::default();
-    lift.map.insert((5, 5), 3.0);
-    let ops = [Op::new("w", "w", ValueKind::Successor)];
-    let mut g = Graph::new(&ops, vec![lift], vec![0; 10], 9, true, Predict::Final);
-    g.set_state_budgets(budgets(8, 4, 0));
-    g.add(1);
-    let r = g.add_node(NodeKind::Result, prov()).unwrap();
-    let w = g.types.get("w").unwrap();
-    let f: Features = [(5, 1.0)].into_iter().collect();
-    assert!(matches!(g.write(r, w, &f), Err(StateError::Malformed(_))));
-    assert_eq!(g.write(99, w, &f), Err(StateError::NoNode(99)));
-    // the typed node never entered the token index: prediction runs and addresses nothing on it
-    g.add(5);
-    assert!(g.run().iter().all(|&(n, _)| n != r));
-}
-
-#[test]
-fn the_token_passes_are_refused_inside_a_region() {
-    let mut g = tokens();
-    let cur = g.current().unwrap();
-    let p_uni = vec![0.1; 10];
-    let reg = g.open_region(budgets(4, 4, 0)).unwrap();
-    assert!(g.run().is_empty());
-    let d = g.dist(&p_uni);
-    assert!(d.explicit.is_empty() && d.rest == 0.0);
-    let len = g.len();
-    assert!(g.story_probs(&[1, 2], &p_uni).is_empty());
-    assert_eq!(g.len(), len);
-    g.discard_region(&reg).unwrap();
-    assert!(g.features(cur, "p1").is_empty());
-    // closed: the passes write the current token as before
-    assert!(!g.run().is_empty());
-    assert!(!g.features(cur, "p1").is_empty());
 }
 
 #[test]
@@ -163,79 +99,9 @@ fn reads_by_a_stale_or_out_of_range_id_do_not_panic() {
     let reg = g.open_region(budgets(4, 4, 0)).unwrap();
     let n = g.add_node(NodeKind::Result, prov()).unwrap();
     g.discard_region(&reg).unwrap();
-    assert!(g.features(n, "w").is_empty());
-    assert_eq!(g.discarded(n, "w"), 0.0);
+    assert_eq!(g.token(n), None);
     assert_eq!(g.successor(n), None);
     assert_eq!(g.successor(5), None);
-    let mut t = tokens();
-    let w = t.types.get("w").unwrap();
-    assert!(t.address_from(99, w, w, &LiftTable::default()).is_empty());
-}
-
-#[test]
-fn nonfinite_token_writes_are_atomic() {
-    let mut g = tokens();
-    let tok = g.current().unwrap();
-    let t = g.types.id("x");
-    g.write(tok, t, &[(7, 0.5)].into_iter().collect()).unwrap();
-    let before = g.features(tok, "x").clone();
-    for weight in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let f: Features = [(8, 0.25), (7, weight)].into_iter().collect();
-        assert_eq!(g.write(tok, t, &f), Err(StateError::Weight));
-        assert_eq!(g.features(tok, "x"), before);
-    }
-}
-
-/// W03: what follows a token is read from the next token, so an edit of its word is seen by a value read and by the
-/// prediction. A typed node between the two is not what follows.
-#[test]
-fn what_follows_a_token_is_the_next_tokens_word_after_an_edit() {
-    let built = |words: [i64; 3]| {
-        let mut lift = LiftTable::default();
-        lift.map.insert((1, 1), 3.0);
-        let ops = [Op::new("w", "w", ValueKind::Successor)];
-        let mut g = Graph::new(&ops, vec![lift], vec![0; 10], 9, true, Predict::Final);
-        g.set_state_budgets(budgets(8, 4, 0));
-        g.add(words[0]);
-        g.add_node(NodeKind::Entity, prov()).unwrap();
-        g.add(words[1]);
-        g.add(words[2]);
-        g
-    };
-    let mut g = built([1, 2, 1]);
-    let [first, second, last] = *g.token_nodes() else {
-        panic!()
-    };
-    assert_eq!(second, first + 2);
-    assert_eq!(g.successor(first), Some(2));
-    assert_eq!((g.successor(first + 1), g.successor(last)), (None, None));
-    let before = g.clone().dist(&[0.1; 10]);
-    // the word is now mostly 5: a feature write keeps the heavier one first
-    let w = g.types.get("w").unwrap();
-    g.write(second, w, &[(5, 9.0)].into_iter().collect())
-        .unwrap();
-    assert_eq!(g.token(second), Some(5));
-    assert_eq!(g.successor(first), Some(5));
-    let after = g.dist(&[0.1; 10]);
-    let p = |d: &qlm_wgraph::Dist, y| d.prob(y, &[0.1; 10]);
-    assert!(p(&before, 2) > p(&before, 5));
-    assert_eq!((p(&after, 5), p(&after, 2)), (p(&before, 2), p(&before, 5)));
-    // the same graph as one that was written with the word from the start
-    assert_eq!(built([1, 5, 1]).dist(&[0.1; 10]).explicit, after.explicit);
-    // a write can leave the next token without a word: it is still addressed, and there is nothing to read
-    let mut emptied = built([1, 2, 1]);
-    (emptied.write(second, w, &[(2, -1.0)].into_iter().collect())).unwrap();
-    assert_eq!(
-        (emptied.token(second), emptied.successor(first)),
-        (None, None)
-    );
-    let nothing = emptied.dist(&[0.1; 10]);
-    assert!(
-        nothing.explicit.is_empty() && nothing.rest == 1.0,
-        "{nothing:?}"
-    );
-    assert_eq!(emptied.run()[0].0, first);
-    assert!(emptied.features(last, "p1").is_empty());
 }
 
 /// A sentence needs room for its node and for the order edge out of the open sentence. With the open sentence's
@@ -280,4 +146,22 @@ fn a_broken_sentence_order_is_refused() {
     assert_eq!(g.open_sentence(), Err(malformed.clone()));
     assert_eq!(g.begin_sentence("t"), Err(malformed));
     assert_eq!(g.nodes_of(NodeKind::Sentence).len(), 2);
+}
+
+/// W03: what follows a Token is the next Token's word. A typed node between the two is not what follows.
+#[test]
+fn what_follows_a_token_is_the_next_tokens_word() {
+    let mut g = typed(8, 4, 0);
+    g.add(1);
+    let between = g.add_node(NodeKind::Entity, prov()).unwrap();
+    g.add(2);
+    g.add(3);
+    let [first, second, last] = *g.token_nodes() else {
+        panic!()
+    };
+    assert_eq!((second, g.current()), (first + 2, Some(last)));
+    assert_eq!(g.successor(first), Some(2));
+    assert_eq!(g.successor(second), Some(3));
+    assert_eq!((g.successor(between), g.successor(last)), (None, None));
+    assert_eq!((g.token(between), g.token(second)), (None, Some(2)));
 }

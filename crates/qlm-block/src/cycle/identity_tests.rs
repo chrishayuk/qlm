@@ -4,7 +4,7 @@
 use super::*;
 use crate::cycle::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place, WriteRefusal};
-use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Mode, Provenance, StateBudgets};
 
 fn prov() -> Provenance {
     Provenance {
@@ -16,7 +16,7 @@ fn prov() -> Provenance {
 
 /// A graph with a Quantity mention, two Results, an Entity and a Sentence; budgets as given.
 fn graph(max_edges: usize) -> (Graph, [NodeId; 5]) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 16,
         max_edges,

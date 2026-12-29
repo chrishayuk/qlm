@@ -1,6 +1,6 @@
 [package]
 name = "qlm-cli"
-description = "The qlm command: run Q-LM's working graph on a sentence and show each pass, or look up a learned lift"
+description = "The qlm command: run, fit and inspect Q-LM checkpoints"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,8 +10,6 @@ name = "qlm"
 path = "src/main.rs"
 
 [dependencies]
-indexmap.workspace = true
-qlm-wgraph.workspace = true
 qlm-block.workspace = true
 qlm-format.workspace = true
 serde_json = "1"

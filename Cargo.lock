@@ -746,7 +746,6 @@ dependencies = [
 name = "qlm-cli"
 version = "0.2.2"
 dependencies = [
- "indexmap",
  "libc",
  "qlm-api",
  "qlm-block",
@@ -755,7 +754,6 @@ dependencies = [
  "qlm-server",
  "qlm-step",
  "qlm-store",
- "qlm-wgraph",
  "serde_json",
 ]
 
@@ -848,7 +846,6 @@ dependencies = [
 name = "qlm-wgraph"
 version = "0.2.2"
 dependencies = [
- "criterion",
  "indexmap",
  "knotrail",
  "qlm-alu",

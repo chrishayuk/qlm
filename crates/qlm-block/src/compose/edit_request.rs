@@ -778,11 +778,10 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlm_wgraph::Predict;
 
     /// "0 1 END 2": the open sentence's node past them.
     fn graph() -> (Graph, TokenBounds) {
-        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        let mut g = Graph::new();
         for tok in [0, 1, 3, 2] {
             g.add(tok);
         }

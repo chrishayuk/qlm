@@ -45,28 +45,9 @@ holds for `qlm-wgraph` only: `qlm-block` runs a fixed order (`model/execute.rs`)
   (address, read, write, decode, count). The learned model says which operations run,
   in what order, with which tables. No layer sequence is hard-coded (true of `qlm-wgraph`; not yet of
   `qlm-block`, see the status above).
-- **The Python reference is the specification.** Every ported operation has a parity
-  test against `q-lm/v4/wgraph.py`. "Same" means bit-identical: the same keys in the same
-  order, and the same floating-point values. Where the engine is deliberately not
-  bit-identical (parallel reductions), it says so and is checked to a stated tolerance.
-- **Limit computation, not context.** Stored context has no architectural limit.
-  - **Result budgets** (`Budgets`): at most 64 addressed nodes per operation, 16 written
-    features per node per type, and a prune threshold. These bound what an operation
-    *produces*.
-  - **They do not bound the work of finding those nodes.** Addressing visits every earlier
-    node holding a key value in the query's lift row, which is linear in the matching
-    prefix and quadratic over a story. Lift counting through written features scans every
-    earlier node at each position.
-  - A true computational budget (a cap on index lookups per operation, or an aggregated
-    index) is still to be designed. Until then, measured work (`Graph::lookups`) is
-    reported beside results.
-  - The 4,096-node addressing window is a benchmarking constraint only.
-- **Pay only for what the program uses.** Writes onto earlier nodes (revision) are an
-  option per program (`frozen`). They cost about 11 times as much as a frozen two-pass
-  graph (`make bench`), and no predictive benefit has been measured for them yet
-  (WORKING-GRAPH-001).
+- **Limit computation, not context.** Stored context has no architectural limit. The caller supplies every budget.
 - **Two graphs with different lifecycles.**
-  - The *model* (`Program`: operations, lift tables, classes) is immutable and shared
+  - The *model* (a checkpoint) is immutable and shared
     across stories and threads.
   - The *working graph* (`Graph`) is per story and mutable.
 - **Compatible at the boundaries, independent at the core.** Python bindings, a portable
@@ -75,50 +56,23 @@ holds for `qlm-wgraph` only: `qlm-block` runs a fixed order (`model/execute.rs`)
 - **Measured, not asserted.** Benchmarks record the machine's load average beside every
   result.
 
-## Exactness rules (learned from the first parity run)
-
-- **Insertion order everywhere.** Python dicts preserve insertion order, and the
-  reference's floating-point sums follow it. The engine uses `IndexMap` for every map
-  whose order reaches a sum or a tie.
-- **Python's `sum()` is not left-to-right addition.** CPython 3.12+ sums floats with
-  Neumaier compensation. Each place the reference calls `sum()` uses `py_sum`. Each
-  place it uses `+=` uses plain addition.
-- **Ties at the `max_addr` cut are broken by node index.** The reference's default
-  orders ties by CPython set iteration, which nothing else can reproduce. Its
-  `TIE = "node"` mode is the specification.
-- **Stable sorts where the reference sorts.** Python's `sorted` is stable, and so is
-  `slice::sort_by`.
-
-## What a saved model must record
-
-So that a model trained on one machine, or merged from several, runs identically on
-another:
-- the operation semantics version (the reference revision it matches);
-- the tie rule at budget cuts (node index);
-- the summation rule (Python-compatible compensated sums, or plain);
-- numerical precision (f64 throughout so far);
-- the budgets;
-- whether each table came from exact sequential counting or a parallel reduction, which is
-  deterministic but grouped by story.
-
 ## Crates
 
 | crate | responsibility | status |
 |---|---|---|
-| `qlm-wgraph::basics` (was `qlm-core`) | the working graph's feature values, token and node ids, budgets, smoothing constants, Python-compatible summation (`py_sum`); scoped to the working-graph subsystem | implemented |
-| `qlm-wgraph` | working graph: typed sparse features (`node`), programs (`ops`), basic types (`basics`), lift tables and counting (`lift`), the working graph with addressing, bounded writes, read-outs and traces (`graph`); typed state (`state`), the `Address` contract (`address`), statistical features on typed nodes (`typed_features`), dense node features and their addressing (`dense`, `dense_address`, `linalg`), scoped regions (`region`); the signed log-linear decoder over structured evidence features with parallel Newton fitting (`decoder`) | implemented, parity-tested |
+| `qlm-wgraph` | working graph: Token occurrences and typed state (`graph`, `state`), the `Address` contract (`address`), dense rows and their addressing (`dense`, `dense_address`, `linalg`), scoped regions (`region`); the signed log-linear decoder (`decoder`). Being dissolved: `architecture/remediation-0101.md` | implemented |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions; parity-tested to 1e-12); learning in `fit`: the base model and the acquired reads, as `qlm fit` and `qlm acquire` run them. The fits of the attention step, value tables, the interaction block, the story read and the HMM left the engine on 26 December 2026 | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest` | implemented |
+| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest` | implemented |
 | `qlm-alu`, `qlm-store`, `qlm-step` | exact values (including `Value::Ref(NodeId)`), bounded memory, bounded steps and rules | implemented, parity-tested |
 | `qlm-program` | program graphs, exact execution (with traced calls, `exec::call_traced`), promotion to operations, content-addressed capability library and its JSON store form (`capability`, `capability::json`), execution modes, effects (`effect`), derivation templates (`template`) | implemented |
 | `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, behaviour rows, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
 | `qlm-block` (further) | story layer, exact memory and mixtures, slots, span copy, spell, quantity, counted gate, compare, compose, sections, interaction, correction | implemented; **transitional** (private state, see status) |
 | `qlm-block` (graph-native) | token nodes and the block's attention as an `Address` (`token_graph`), capability invocation (`invoke`), effects on the graph (`effects`), the bounded cycle (`cycle`), the model's capability library (`model_library`), capability addressing (`capability_address`) | implemented (see `architecture/status.md`) |
-| `qlm-cli` | command line (`trace`, `lift`, `block ...`, `story`, `pull`) | implemented (no composed-checkpoint support) |
+| `qlm-cli` | command line (`run`, `serve`, `fit`, `acquire`, `block ...`, `story`, `pull`) | implemented |
 | `qlm-grammar` | QLM-001..005 grammar experiments | removed 2026-12-08 (closed experiments); preserved at the tag `archive/qlm-grammar-2026-12-08` |
-| `qlm-format` (further) | the working graph's programs and lift tables as sections | next (stocktake C10); capabilities are sections (`capabilities/1`, `capability-address/1`, `docs/SECTIONS.md`) |
+| `qlm-format` (further) | capabilities as sections | implemented (`capabilities/1`, `capability-address/1`, `docs/SECTIONS.md`) |
 | `qlm-ir`, `qlm-distributed`, `qlm-server` | declarative operations, sharded counting, inference API | later |
 
 ## Observability
@@ -137,77 +91,7 @@ Every run should explain itself, and be watchable from outside while it is going
 - **Levels:**
   - `Off`: nothing recorded;
   - `Basic`: loss and throughput;
-  - `Detailed`: the capability breakdown and operation counters;
-  - `Trace`: per-pass computation traces of the working graph (`Graph.tracing`,
-    `take_trace()`). Each pass records:
-    - the query node and its q-features;
-    - the addressed nodes with their scores (in kept order);
-    - the total and the write strength;
-    - what was read (node, value, weight);
-    - the written feature after its bounds;
-    - the nodes revised by the backward write.
-
-    First milestone; see `traces/README.md`.
-
-**The standard capability breakdown** (`Metrics::add_token`). Bits per token, optionally
-against a reference model's bits on the same tokens, by:
-- position in sentence: 0, 1, 2, 3, 4, 5–9, 10+;
-- target frequency band: the 50 most frequent words, ranks 51–500, rarer, unseen, END;
-- whether the target occurred earlier in the context.
-
-Each group reports its tokens, share, mean bits, the reference's mean bits, the gap, and its
-share of the total gap.
-
-**Role statistics** (`RoleStats`): summed posterior mass per state, which gives state
-utilisation, and the summed posterior entropy.
-
-**The run directory** (`RunDir`, Python `qlm.Run`; the research repo writes the same format
-with `v2/runlog.py`):
-- `events.jsonl` holds one JSON object per line:
-  - `t` (Unix seconds), `elapsed` (seconds since start) and `kind` (`start`, `end`, or
-    any stage name);
-  - the event's fields.
-
-  Each record is flushed as it is written. A reader keeps only complete lines.
-- `status.json` holds the latest snapshot (stage, progress, estimated time left, results;
-  optionally `metrics` and a text `report`). It is written to a temporary file and renamed,
-  so a reader never sees a partial file.
-- The `start` event records what makes a run reproducible: script, arguments, data
-  directory and size, and where available corpus hashes (`file_sha256`), commits and
-  hardware.
-
-**Run contracts** (both writers implement them; tested in `qlm-metrics` and with the Python
-`runlog`):
-- **A unique run id** on every event and status.
-- **One writer per run directory:** `writer.lock` holds the run id, pid and host. A second
-  writer is refused.
-  - The Python writer replaces a lock only if its owner is on the same host and its pid is
-    dead. A lock from another host is never removed automatically.
-  - The engine always refuses, and asks for the lock to be removed by hand.
-- **Status writes are serialised:** foreground updates, the heartbeat thread and `finish`
-  share one lock, and each thread writes its own temporary file before the rename.
-- **Lifecycle:** `state` is `running`, then `completed`, `failed` or `cancelled`, recorded
-  in status.json and in a final `end` event.
-  - `completed` comes only from an explicit `finish`.
-  - The Python writer marks an uncaught exception `failed`, an interrupt `cancelled`, and
-    any exit without `finish` `failed` ("exited without finish").
-  - The engine marks a run dropped without `finish` as `failed`.
-- **Heartbeat:** `heartbeat` (Unix seconds) and `heartbeat_every` in status.json. The Python
-  writer refreshes them from a background thread every 10 seconds, with resources (maximum
-  RSS, CPU seconds). The engine's caller calls `heartbeat()`.
-- **Cancellation from outside:** create `RUN_DIR/cancel`. The run sees `cancelled()` and
-  stops at its next check, so processes are not killed blind. Only a cancel file newer than
-  the run's start counts: one left by an earlier run is ignored, and recorded.
-- **Reference coverage:** a gap is computed only over the tokens that have a reference
-  (`n_ref`, `bits_on_ref`). The report says when a reference covers part of a group.
-- **Role identity:** role statistics carry their model snapshot and state count, and
-  refuse to merge with another model's. A refused merge changes nothing (checked before any
-  field is added).
-- **Floating-point merging:** counts merge exactly. Sums of floats are deterministic only
-  for a fixed merge order, so merge shards in a fixed order (by shard id) for reproducible
-  totals.
-- **Levels are declared, not yet wired:** `Level` exists, but the engine's operations do not
-  yet consult it. Their instrumentation and overhead controls are still to be wired through.
+  - `Detailed`: the capability breakdown and operation counters.
 
 **Watching from outside:** `python/bin/qlm_watch.py RUN_DIR [--interval S] [--once]`. It shows state, heartbeat age (flagging STALE), resources, recent events and status. It uses
 the standard library only, so it can watch over a mount or on a copied directory.
@@ -217,20 +101,16 @@ the standard library only, so it can watch over a mount or on a copied directory
 - checkpoints and resume;
 - a registry of runs, with lineage (which run produced which artefact);
 - remote aggregation of many machines' run directories into one view;
-- the native `qlm compare` and `qlm trace` commands.
+- the native `qlm compare` command.
 
 The protocol comes first; dashboards of any kind read the same files.
 
 ## Phases
 
-1. **Native graph kernel.** Done: storage, indexing, addressing, writes, read-outs and
-   lift counting.
-2. **Numerical parity.** Done for the kernel. `python/tests/test_parity.py` checks
-   bit-identity on TinyStories for 1 to 3 passes, word and successor values, revision,
-   accumulated and identity read-outs, and frozen graphs.
+1. **Native graph kernel.** Done.
+2. **Numerical parity.** Done for the block and the HMM (`PARITY.md`).
 3. **Native training.** Parallel counting with deterministic reductions, and reusable
    training artefacts.
-   - Done: lift counting. (The HMM's Baum-Welch was done and has since left the engine.)
    - Not done: the decoders (WG-002/003, and BLOCK-001's signed decoder), and the n-gram
      and class models.
 4. **Standalone inference.** Load a saved model and generate without Python or the

@@ -731,7 +731,6 @@ fn identical_local_revisions_cannot_cross_documents_or_hide_bad_symbols() {
         let ga = a.document().graph();
         let gb = b.document().graph();
         assert_eq!(ga.token_nodes(), gb.token_nodes());
-        assert_eq!(ga.token_revision(), gb.token_revision());
         for (g, w) in [(&ga, "3"), (&gb, "4"), (&ga, "3")] {
             assert_eq!(step.words(g).unwrap(), [w, "?"]);
         }

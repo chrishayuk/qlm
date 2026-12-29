@@ -1,7 +1,7 @@
 //! The common addressing contract (graph-native convergence, `docs/stocktake/03` §3).
 //!
 //! Every way of choosing nodes is an [`Address`] implementation: given the graph and a querying node,
-//! it returns scored nodes. The scoring differs (statistical lift, exact identity, relations, bilinear
+//! it returns scored nodes. The scoring differs (exact identity, relations, bilinear
 //! relevance over dense node features (`crate::dense_address`), and, outside this crate, the block's
 //! attention and capability proposals); the contract and the shared
 //! normalisation ([`normalise`]) do not.
@@ -11,31 +11,13 @@
 
 use crate::basics::{NodeId, TypeId};
 use crate::policies::ReadAddress;
-use crate::{Graph, LiftTable};
+use crate::Graph;
 use qlm_alu::Value as Exact;
 
 /// A successful query may have no matches. A refused query preserves its typed error.
 pub trait Address<E = crate::StateError> {
     /// Scores nodes for the query node `from`, highest first, ties by node id.
     fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, E>;
-}
-
-/// Statistical addressing: `from`'s q-features meet earlier nodes' k-features through a lift table
-/// (exactly [`Graph::address`] when `from` is the current position).
-pub struct Lift<'a> {
-    pub q: TypeId,
-    pub k: TypeId,
-    pub table: &'a LiftTable,
-}
-
-impl Address for Lift<'_> {
-    fn address(
-        &self,
-        g: &mut Graph,
-        from: NodeId,
-    ) -> Result<Vec<(NodeId, f64)>, crate::StateError> {
-        checked_scores(g.address_from(from, self.q, self.k, self.table))
-    }
 }
 
 /// Exact identity: every other node whose attribute `k` equals `from`'s attribute `q` (score 1).

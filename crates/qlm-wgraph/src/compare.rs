@@ -8,7 +8,7 @@
 //! Floating-point values are compared by their bits (so -0.0 differs from 0.0, and a NaN equals itself).
 //! Not compared: budgets, the trace, addressing counters (configuration and accounting, not state).
 
-use crate::basics::{NodeId, TypeId};
+use crate::basics::NodeId;
 use crate::Graph;
 
 /// Where two graphs first differ.
@@ -77,12 +77,12 @@ impl Graph {
         if self.token_nodes != other.token_nodes {
             return Some(D::Structure("Token nodes"));
         }
-        if (self.sent, self.pos, self.current) != (other.sent, other.pos, other.current) {
-            return Some(D::Structure("sentence and position counters"));
-        }
         for (i, (a, b)) in self.nodes.iter().zip(&other.nodes).enumerate() {
             let n = i as NodeId;
             let node = |what| Some(D::Node { node: n, what });
+            if a.word != b.word {
+                return node("word");
+            }
             if a.kind != b.kind {
                 return node("kind");
             }
@@ -102,24 +102,6 @@ impl Graph {
                     name: name.to_string(),
                 })
             };
-            // sparse features and their discarded mass, by name
-            let feats = |g: &Graph, x: &crate::node::Node| {
-                let mut v: Vec<(String, (Vec<(crate::basics::Value, u64)>, u64))> =
-                    (0..x.feats.len())
-                        .filter(|&t| !x.feats[t].is_empty() || x.disc(t as TypeId) != 0.0)
-                        .map(|t| {
-                            let f = x.feats[t].iter().map(|(k, w)| (*k, bits(*w))).collect();
-                            let name = g.types.name(t as TypeId).to_string();
-                            (name, (f, bits(x.disc(t as TypeId))))
-                        })
-                        .filter(|f| !derived(&f.0))
-                        .collect();
-                v.sort_by(|p, q| p.0.cmp(&q.0));
-                v
-            };
-            if let Some(name) = first_named(&feats(self, a), &feats(other, b)) {
-                return state(StatePart::Feature, &name);
-            }
             // exact attributes, by name
             let attrs = |g: &Graph, x: NodeId| {
                 let mut v: Vec<(String, qlm_alu::Value)> = (g.state.attrs.of(x).iter())

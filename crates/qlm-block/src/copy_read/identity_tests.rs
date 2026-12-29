@@ -4,7 +4,7 @@ use super::{CopyParams, Reading};
 use crate::lexical::{form_of, write_occurrence, FormLimits, FORM};
 use crate::spell::TextLayer;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use std::sync::Arc;
 
 const UNK: u32 = 2;
@@ -70,7 +70,7 @@ fn document_with_extension(
     padding: usize,
     extended: Option<usize>,
 ) -> (Graph, Vec<NodeId>, NodeId) {
-    let mut g = Graph::new(&[], vec![], vec![], 4, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
         max_edges: 10,

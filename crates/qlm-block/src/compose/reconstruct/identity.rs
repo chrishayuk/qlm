@@ -277,7 +277,7 @@ impl Epochs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
+    use qlm_wgraph::{Mode, Provenance, StateBudgets};
 
     #[test]
     fn requested_keys_match_full_map_including_namesakes_and_anchors() {
@@ -298,7 +298,7 @@ mod tests {
 
     /// "0 1" and an Entity of word `w` per item of `words`.
     fn with_entities(words: &[&str]) -> Graph {
-        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 16,
             max_edges: 4,

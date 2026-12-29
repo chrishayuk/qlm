@@ -7,7 +7,7 @@ use qlm_block::invoke::*;
 use qlm_block::quantity::graph::QuantityTypes;
 use qlm_block::Domain;
 use qlm_synth::import::library_from_export;
-use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance, StateBudgets};
 
 fn caps(names: &[&str]) -> Vec<Invocable> {
     let v: serde_json::Value = serde_json::from_str(include_str!(
@@ -37,7 +37,7 @@ fn alu() -> Alu {
 }
 
 fn setup(vals: &[i64]) -> (Graph, QuantityTypes, usize) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 1000,
         max_edges: 1000,

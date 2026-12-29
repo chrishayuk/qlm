@@ -96,7 +96,6 @@ NEEDS = {
                              (A, "docs/tables/explore/port-fixtures-2026-12-07.json")],
     "test_hmm_parity.py": [(R, "data/ts/train.txt"), (R, "v5")],
     "test_native_state.py": [CK_FR, (R, "data/ts/dev.txt"), (R, "v5")],
-    "test_parity.py": [(R, "data/ts/train.txt"), (R, "v2"), (R, "v4")],
     "test_sections.py": [(A, "data/ts/dev.txt.story"), (A, "docs/tables/explore/candidates/ov-st-mix4em.json")],
     "test_slot_state.py": [(A, "docs/tables/explore/candidates/dv3-ro100k-engine.json"), (A, "runs/explore/arch033-qa-full.txt"),
                            (A, "runs/explore/arch035-stats.pkl"), (A, "runs/explore/arch038-stats-em.pkl")],

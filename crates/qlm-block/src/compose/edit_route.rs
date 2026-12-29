@@ -177,7 +177,7 @@ mod tests {
     use qlm_wgraph::StateBudgets;
 
     fn bare() -> Graph {
-        Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final)
+        Graph::new()
     }
 
     fn graph() -> Graph {

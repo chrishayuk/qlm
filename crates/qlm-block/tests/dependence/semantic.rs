@@ -395,14 +395,14 @@ fn detached_slot_ids_with_fixed_token_order() {
         .iter()
         .map(|x| x.to_bits())
         .eq(full.rows[0].iter().map(|x| x.to_bits())));
-    assert!(permutation::relabel(&g, &vec![0; g.len()], m.end() as i64).is_none());
+    assert!(permutation::relabel(&g, &vec![0; g.len()]).is_none());
     for (name, mut map) in [
         ("reverse", (0..g.len()).rev().collect::<Vec<_>>()),
         ("rotate", (0..g.len()).map(|n| (n + 3) % g.len()).collect()),
     ] {
         permutation::preserve_tokens(&g, &mut map);
         assert!(map.iter().enumerate().any(|(i, &j)| i != j));
-        let p = permutation::relabel(&g, &map, m.end() as i64).unwrap();
+        let p = permutation::relabel(&g, &map).unwrap();
         let mut inverse = vec![0; g.len()];
         for (i, &j) in map.iter().enumerate() {
             inverse[j] = i;
@@ -415,7 +415,7 @@ fn detached_slot_ids_with_fixed_token_order() {
             }
             assert_eq!(edges, p.out_edges(j));
         }
-        let restored = permutation::relabel(&p, &inverse, m.end() as i64).unwrap();
+        let restored = permutation::relabel(&p, &inverse).unwrap();
         assert_eq!(
             g.token_sequence().unwrap(),
             restored.token_sequence().unwrap()

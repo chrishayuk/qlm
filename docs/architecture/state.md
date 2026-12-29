@@ -36,7 +36,6 @@ that affect subsequent computation.
 | part | type | semantics |
 |---|---|---|
 | kind | `NodeKind` | Token (added by `Graph::add`; the only kind that is ever the current position), Sentence, Entity, Quantity, Collection, Event, Result, Goal, Capability (added by `Graph::add_node`) |
-| statistical features | `Features` (`TypeId → value → weight`) | uncertain evidence; accumulated by `Graph::write` with bounded mass and pruning; indexed; read by lift addressing |
 | exact attributes | `TypeId → qlm_alu::Value` (integers, rationals, booleans, references) | exact state; set semantics (a write replaces); indexed by value (`with_attr`) |
 | edges | `Edge { rel, dst, weight }` with a reverse index | relations: slots, `holds`, `derived_from`, `candidate`, …; `add_edge`, `set_edge` (a slot overwrite), `remove_edges`, `edges`, `incoming` |
 | provenance | `Provenance { mode, by, op }` | what produced the node: Observed (stated in the text), Statistical, Supplied (ALU), Acquired (capability), Verified (a primitive standing in for a capability, with a recorded proof), UnverifiedNative (a primitive standing in with no proof); the last four are the execution labels of `qlm_program::modes`, by the same names |
@@ -65,10 +64,7 @@ that affect subsequent computation.
    - `derived_from` edges to its operands;
    - provenance: the mode, and the capability's content id when there is one.
 5. **Use.** The result is indexed at once. It is addressable by exact value and by relation, and its attributes are
-   features for the capability scorers (`invoke::operands`, `state_features`). A mechanism may also write statistical
-   features on it (`Graph::set_features`, `qlm_wgraph::typed_features`); `LiftTyped` then addresses it through a
-   lift table exactly as token nodes are addressed. Typed features are indexed apart from token features, so token
-   prediction never reads them (tested with features on the token types after every token). Later transformations consume
+   features for the capability scorers (`invoke::operands`, `state_features`). Later transformations consume
    it, and the readout expresses it.
 
 **The graph is the substrate, not a record.** `quantity::graph::derive_on_graph` runs the derivation enumeration
@@ -82,7 +78,7 @@ does the same for capabilities proposed by addressing.
 ## Token nodes of the block (`qlm_block::token_graph`)
 
 Sentence, story and composed sessions write each accepted token to the working graph.
-- a **Token node** through the token index (`Graph::add`: the token stream's order, with its statistical features),
+- a **Token node** through the token index (`Graph::add`: the token stream's order, with its word),
   carrying the exact attribute `block.position` (its position in its sentence) and dense rows:
   - `block.address` (width q1): the token's addressing vector, what the attention reads as query and key;
   - `block.value` (width d): the token's row of the value table, what the primary read sums;
@@ -249,7 +245,7 @@ QLM_ARRAY_REFERENCE="$ref" make test-py
 
 ## Dense node features (`qlm-wgraph`: `dense.rs`, `dense_address.rs`, `linalg.rs`)
 
-Fixed-width `f64` vectors on nodes, beside the sparse features (engine requirement 6). They are part of the graph's
+Fixed-width `f64` vectors on nodes (engine requirement 6). They are part of the graph's
 state and follow its rules; no mechanism keeps a private representation store.
 - **Storage.** `Graph::declare_dense(name, width)` declares a dense type once per graph (the same width again returns
   its id; another width, or 0, is refused). Per type, the rows are one contiguous row-major `Vec<f64>` with a node →
@@ -257,8 +253,7 @@ state and follow its rules; no mechanism keeps a private representation store.
   reads it.
 - **Any producer, any node.** Any node kind may carry dense features, token nodes included. A block pass is one
   producer among others (a factorisation, a capability, a fixture); none defines what a dense feature is, and no
-  language-model width appears in `qlm-wgraph`. The working graph's own lift prediction (`Graph::run`, `dist`) never
-  reads dense features (tested with a vector on every token node); the block's attention does (below).
+  language-model width appears in `qlm-wgraph`.
 - **Budgets.** Writes need budgets. A new row counts its width against `max_dense_values` of the current scope (the
   innermost open region's, or the graph's); an overwrite adds nothing. A wrong length, a non-finite value or an
   undeclared type is refused, and a refused write changes nothing.
@@ -282,9 +277,7 @@ mechanism keeps a private graph for temporary state.
 - **Lifetime.** Regions nest and close innermost first. A region's nodes occupy the ids from its start, and token
   nodes cannot be added while one is open.
 - **Isolation.** While a region is open only its own nodes can be written. They may point at nodes outside it, so
-  every reference to a node outside the region stays valid whatever happens to the region. Token-feature writes
-  (`Graph::write`, token nodes only) and the token passes (`run`, `dist`, `story_probs`) are refused while a region
-  is open. A `Ref` attribute, like an edge, must name a node already in the graph.
+  every reference to a node outside the region stays valid whatever happens to the region. A `Ref` attribute, like an edge, must name a node already in the graph.
 - **Reference validity and provenance.** A commit keeps the selected nodes and everything they reach in the region
   (edges and `Ref` attributes): a kept result keeps what it was derived from. Kept nodes are compacted in order, and a
   `Remap` translates ids; edges and `Ref` attributes are rewritten. Indexes (attributes, reverse edges) and dense

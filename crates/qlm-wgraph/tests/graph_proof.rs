@@ -1,10 +1,10 @@
 use qlm_wgraph::policies::{Combine, EdgeScore, NumberedRows, Relations, Walk};
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 struct OwnCheck;
 #[test]
 fn custom_markers_cannot_invent_a_walk_destination() {
     for actual in [None, Some(2), Some(3)] {
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 8,
             max_edges: 8,
@@ -70,7 +70,7 @@ fn custom_markers_cannot_invent_a_walk_destination() {
 fn retain_real_witnesses_across_compaction_mutation_and_fork() {
     use qlm_wgraph::basics::TypeId;
     for action in 0..8 {
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 8,
             max_edges: 8,

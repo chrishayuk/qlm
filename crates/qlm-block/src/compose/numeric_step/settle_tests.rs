@@ -4,11 +4,11 @@ use super::settle::{check_record, derivations_of};
 use crate::quantity::graph::{write_records_bound, write_result, QuantityTypes};
 use crate::quantity::QuantityLexicon;
 use qlm_alu::{Alu, Limits, Value};
-use qlm_wgraph::{Graph, Mode, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, Provenance, StateBudgets};
 
 #[test]
 fn a_candidate_that_is_not_its_record_is_refused() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
         max_edges: 64,
@@ -66,7 +66,7 @@ fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
     use crate::quantity::Transform;
     use qlm_alu::AluOp;
     use qlm_wgraph::{ModelRef, NodeKind};
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 64,
         max_edges: 64,
@@ -178,7 +178,7 @@ fn a_boolean_read_without_a_slot_memory_is_refused() {
 
 #[test]
 fn missing_or_invalid_weight_is_distinct_from_observed_zero() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 4,
         max_edges: 4,
@@ -217,7 +217,7 @@ fn repeated_result_occurrences_recover_the_live_policy_parent() {
             Ok(new.map(|i| f64::from(i == self.0)).collect())
         }
     }
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 200,
         max_edges: 128,

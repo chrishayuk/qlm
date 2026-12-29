@@ -5,7 +5,7 @@ use qlm_block::cycle::{
     apply_writes, identity::IdentityReason, selection::is_eligible, GraphWrite, Place, ENTITY_WORD,
 };
 use qlm_block::slots::{commit_binding, declare_relations, read_support, Binding};
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 #[test]
 fn changing_one_same_word_destination_leaves_its_sibling_eligible() {
@@ -22,7 +22,7 @@ fn changing_one_same_word_destination_leaves_its_sibling_eligible() {
     let d = data(&m).slots.unwrap();
     let step = SlotStep::new(d.slots, d.tables, stage, m.end() as u32).unwrap();
     for reverse in [false, true] {
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 64,
             max_edges: 32,

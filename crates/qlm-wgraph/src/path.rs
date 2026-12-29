@@ -328,11 +328,11 @@ impl Address for WeightedPath {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Mode, NodeKind, Predict, Provenance, StateBudgets};
+    use crate::{Mode, NodeKind, Provenance, StateBudgets};
     use std::collections::BTreeSet;
 
     fn graph() -> (Graph, Vec<NodeId>) {
-        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 16,
             max_edges: 8,

@@ -8,7 +8,7 @@ use qlm_block::invoke::{write_constant, Bindings, Invocable};
 use qlm_block::Domain;
 use qlm_synth::import::library_from_export;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 pub fn caps(names: &[&str]) -> Vec<Invocable> {
     let v: serde_json::Value = serde_json::from_str(include_str!(
@@ -46,7 +46,7 @@ pub fn observed() -> Provenance {
 }
 
 pub fn graph() -> (Graph, CycleTypes) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 100_000,
         max_edges: 64,

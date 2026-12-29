@@ -7,10 +7,10 @@
 //! - what was written is returned in order.
 
 use qlm_block::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 fn graph(max_nodes: usize, max_edges: usize) -> (Graph, usize) {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes,
         max_edges,
@@ -350,7 +350,7 @@ fn earlier_targets_and_moves_by_removal() {
 /// a value that is not finite, or more values than the scope's budget is refused before anything is written.
 #[test]
 fn rows_are_checked_and_recorded() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 4,
@@ -398,7 +398,7 @@ fn rows_are_checked_and_recorded() {
 /// adds count against the dense budget like any other new row.
 #[test]
 fn rows_of_a_new_type_agree_and_new_nodes_rows_are_counted() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 4,

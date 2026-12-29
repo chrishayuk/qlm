@@ -203,24 +203,8 @@ charges are unchanged. At 4,096 nodes both 0.5.4 and 0.6.0 used 4,098 reads
 and 846,368 bytes of peak live allocation in the direct scanner fixture.
 This measures the scanner alone.
 
-Two isolated trials explain why further responsibilities remain with QLM.
+An isolated trial explains why one further responsibility remains with QLM.
 
-* **W04 and W05**. Token pruning keeps the place of a vacated value. Typed
-  replacement releases it. Reintroduction at the wrong place changes the
-  floating-point sum. Run the [order control](../../crates/qlm-wgraph/tests/typed_features.rs)
-  and [region remapping control](../../crates/qlm-wgraph/tests/region_closure.rs)
-  before revisiting this transfer. Boxed per-type Postings matched scores
-  but exceeded the allocation baseline. With two typed nodes and thirteen
-  feature types, give the first node one key of weight 0.125 per type, then
-  do the same for the second. Peak live requested bytes rose from 17,004 to
-  17,644. Also test removal in ascending node order after assigning the same
-  257 values to 83 nodes in descending order. At nine owners dropping to
-  eight the update peak rose from 268,060 to 309,532 bytes.
-  Token postings also regressed in 214 of 9,141 measured update peaks.
-  For 45 tokens with 512 keys each, insert features in descending node
-  order, then prune in ascending order. At node 22 the update peak rose
-  from 1,130,858 to 1,216,714 bytes. Compare live
-  peaks, retained memory and allocation calls through deletion and reuse.
 * **L23**. In an isolated on-demand join of 128 independent operations,
   fail each position and retry the same demand. One worker made exactly the expected
   number of `Operations::run` calls through failure across 256 attempts.
@@ -340,15 +324,6 @@ transitional semantics. Independent review against each original exit test gover
 any future change to those counts.
 
 ### Construction at type capacity
-
-Caller-supplied operations use checked construction. Each query, key, output and
-backward name consumes an id only on first use. A failed construction discards
-its private namespace. Lift counting resolves both additional names before
-starting any worker. The two-name lookup on an existing graph admits both or
-neither. Reusing known names is legal at capacity. Python reports the graph's
-type-name budget refusal. Rust callers with dynamic declarations use
-`Program::try_new`, `Graph::try_new` and `try_count_lift`. The infallible APIs
-remain for trusted static declarations.
 
 Python quantity, effect and cycle declarations use the existing typed journal.
 This includes the optional goal name. A graph supplied by a caller may have

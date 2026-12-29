@@ -158,13 +158,7 @@ Works* is in
 The `qlm` command is a prebuilt binary on the [releases page](https://github.com/chrishayuk/qlm/releases).
 
 ### Other engine features and historical examples
-- **WG-001's token-occurrence graph (`qlm trace`, `qlm lift`; a closed experiment, kept as a historical
-  demonstration and separate from current-model inference, which is `qlm run`, `qlm story` and `qlm block`):** a node per token occurrence, typed sparse
-  features, an inverted index, learned addressing (query and key types with lift tables), bounded writes, and
-  read-outs. This is **not** the typed working graph of
-  [`docs/architecture/state.md`](docs/architecture/state.md) (entities, quantities, results, regions, effects),
-  which the composed session and the computation reads use.
-- **Statistical learning:** lift counting, and the forward pass of an HMM of contextual roles.
+- **Statistical learning:** the forward pass of an HMM of contextual roles.
 - **The embedding-native block (FBLOCK):** embeddings, bilinear addressing with distance
   bands and optional query-dependent band offsets, a configurable attention (candidates,
   selection, weighting: damped, unit-sum, softmax or uniform), read routes (the fitted
@@ -228,8 +222,8 @@ share the formats, observability and interfaces: the **language model** and **co
               model_library, capability_address/: checkpoint   │              templates, the capability JSON store form
               capabilities and their counted addressing        │ qlm-step     atomic, budgeted, traced instructions; replay
               fit/: the base model and the acquired reads      │ qlm-store    registers and addressable memory, atomic writes
- qlm-wgraph   working graph: typed nodes, regions, sparse and  │ qlm-alu      exact values and operations, explicit errors
-              dense features, addressing, writes, lifts;       │
+ qlm-wgraph   working graph: typed nodes, regions, dense rows, │ qlm-alu      exact values and operations, explicit errors
+              addressing, writes;                              │
               signed log-linear decoder                        │
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  shared       qlm-format (immutable checkpoints) · qlm-metrics (metrics, run directories)
@@ -241,7 +235,7 @@ in process. It requires no database server, extra Python package or checkpoint c
 
 **Where code goes** (the rules for both tracks; see `AGENTS.md`):
 1. **Machinery in Rust, knowledge as data.** Qualified mechanisms live here; what a model learns
-   (checkpoints, lift tables, acquired programs) is loaded and stored as data, never compiled
+   (checkpoints, acquired programs) is loaded and stored as data, never compiled
    into Rust functions.
 2. **Nothing task-specific in a crate.** Tasks, examples and expected answers live in tests,
    fixtures or the research layer.
@@ -298,40 +292,16 @@ verifies the app's ad-hoc signature. These checks do not show who made it: the a
 It installs the app in `~/Applications`. Choose your own checkpoints under **Models**, or connect to an
 engine you run with `qlm serve`. See the [Workbench guide](docs/WORKBENCH.md) and the [app's README](apps/workbench/README.md).
 
-### Historical WG-001 demonstration
+### The `qlm` command
 
-The `trace` and `lift` commands run WG-001's token-occurrence graph (a closed experiment, not the typed working graph) on your own
-sentence, with one learned operation and its counted lift table built in (WG-001's (w, w) model: 300 TinyStories
-stories, 40,182 pairs; `crates/qlm-cli/data/NOTICE.md`). It needs only Rust.
-
-Prebuilt binaries (from v0.2.0; macOS arm64, Linux x86_64, Windows x86_64), or build from source:
+Prebuilt binaries (macOS arm64, Linux x86_64, Windows x86_64), or build from source:
 
 ```
 curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-aarch64-apple-darwin.tar.gz | tar xz      # macOS arm64
 curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-x86_64-unknown-linux-gnu.tar.gz | tar xz  # Linux x86_64
 # Windows: qlm-x86_64-pc-windows-msvc.zip from the same release
 cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.2 qlm-cli                                       # from source
-
-# historical demonstration (WG-001, closed; not the delivered model):
-qlm trace "a girl named lily saw a cat ." --read after
-qlm trace "a girl named lily saw a cat ." --read word --passes
-qlm lift . named
 ```
-
-```
-graph   9 nodes: a girl named lily saw a cat . END
-
-pass at node 8 (END), predicting the next word
-  finds     node 2 named      lift 9.294  score 8.294
-  strength  8.294 / (8.294 + 1) = 0.892
-  reads     lily       the word after node 2, weight 0.892
-
-predicts  lily 89.3%
-```
-
-`trace` reproduces `traces/golden-find-not-read.json` exactly (`crates/qlm-cli/tests/golden.rs`).
-`lift` shows what was counted: at a sentence end, the word that followed an earlier "named" was the
-next word 9.29 times as often as usual. This is one operation of Q-LM, not the whole model.
 
 ## The embedding-native block from the command line
 
@@ -408,9 +378,9 @@ QLM_BC_CKPT=../esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC cargo test -p qlm-c
 For the local Rust API, Workbench JSON-RPC and the OpenAI-compatible HTTP subset, see the [local API guide](docs/LOCAL-API.md).
 
 ```
-crates/qlm-wgraph   working graph: basics.rs (ids, values, budgets, py_sum), node.rs, ops.rs, lift.rs, graph.rs, state.rs (typed state),
-                    region.rs (scoped regions), dense.rs and dense_address.rs (dense node features), typed_features.rs,
-                    decoder.rs (signed log-linear decoder) (+ synthetic data, benches)
+crates/qlm-wgraph   working graph: basics.rs (ids), node.rs, graph.rs, state.rs (typed state),
+                    region.rs (scoped regions), dense.rs and dense_address.rs (dense node features),
+                    decoder.rs (signed log-linear decoder)
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
 crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
                     trace, replay, explain, the HMM of contextual roles; story/ and compose/ (sessions
@@ -421,7 +391,7 @@ crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per bound area: import qlm
 crates/qlm-api      shared checkpoint execution and document inspection
 crates/qlm-server   local stdio and loopback HTTP transports
-crates/qlm-cli      the qlm command: WG-001's token-occurrence graph (closed experiment, built in) and qlm block (a checkpoint)
+crates/qlm-cli      the qlm command: run, serve, fit, acquire and inspect a checkpoint
 crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
 crates/qlm-store    register file and addressable memory, read-only registers, atomic batched writes
 crates/qlm-step     atomic budgeted instructions (READ WRITE APPLY HALT), traces, replay, text forms
@@ -429,10 +399,9 @@ crates/qlm-program  program graphs (graph.rs), their rule form and executor (rul
                     (template.rs), capabilities and their JSON form (capability/), effects (effect/); parity fixtures
 crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
                     bottom up; effect/: effect acquisition; compose/: promotion of cycle templates; import.rs: library import
-python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace), qlm_run_checkpoint.py,
-                    qlm_trace_vocab.py, qlm_write_sections.py
-traces/             verified golden traces (see traces/README.md)
-python/tests        parity with the Python reference (graph, HMM, block)
+python/bin          qlm_watch.py (watch a run from outside), qlm_run_checkpoint.py,
+                    qlm_write_sections.py
+python/tests        parity with the Python reference (HMM, block)
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
 
@@ -471,7 +440,6 @@ make bench        # criterion microbenchmarks on synthetic stories (no data need
 `q-lm/tools/ts_prep.py`; set `RESEARCH=` or `QLM_RESEARCH=` to its path):
 - `make parity`: engine against the Python reference;
 - `make bench-py`: engine against the reference on real data;
-- `python/bin/qlm_trace.py`: reproduce a trace.
 
 ## Build and test (all targets)
 
@@ -483,7 +451,7 @@ make parity       # graph: bit-identity with q-lm/v4/wgraph.py; HMM: to 1e-12 wi
                   # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
 make watch RUN=d  # watch a run directory from outside
 make bench        # criterion microbenchmarks on synthetic stories
-make bench-py     # engine against the reference on TinyStories (graph and block)
+make bench-py     # engine against the reference on TinyStories (block)
 make qualify      # every check before a release: Rust, Python, parity, checkpoints, timing against main, determinism
 ```
 
@@ -494,12 +462,6 @@ meaningful only on a quiet machine; `scripts/qualify.sh --skip perf` runs the re
 
 ```python
 import qlm
-
-lift = qlm.count_lift(stories, [], [], "w", "w", cls, end)            # learn (w, w) addressing
-prog = qlm.Program([["w", "w", "succ"]], [lift], cls, end, p_uni=p_uni)
-probs = prog.story_probs(flat_stories)                                # all stories, in parallel
-g = prog.graph()                                                      # one story, step by step
-g.add(tok); dist, rest = g.dist()
 
 hmm = qlm.Hmm(pi, A, E)                      # contextual roles (numpy arrays)
 post, probs = hmm.forward(token_ids)         # role posteriors (T x K), token probabilities
@@ -557,11 +519,3 @@ python3 python/bin/qlm_watch.py RUN_DIR --once   # one snapshot
 ```
 
 Metrics are kept as sums (`qlm.Metrics`), so shards and workers merge exactly.
-
-## Traces
-
-`Graph.tracing = True` records each pass of the working graph: what it addressed, what it
-read, what it wrote. Recording never changes the computation (a contract test checks that
-probabilities are bit-identical). `python/bin/qlm_trace.py` produces a trace verified
-against the Python reference; [`traces/README.md`](traces/README.md) has the golden example
-(FIND is not READ) and how to reproduce it.

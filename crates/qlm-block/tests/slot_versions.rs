@@ -7,7 +7,7 @@ use qlm_block::slots::{
     self, commit_binding, is_current, is_version, Binding, SlotView, SlotWriteError,
 };
 use qlm_block::SlotConfig;
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 /// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
 const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
@@ -18,7 +18,7 @@ const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::Identit
     max_assignments: 1,
 };
 fn fixture(max_edges: usize) -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 5 + 16,
         max_edges,

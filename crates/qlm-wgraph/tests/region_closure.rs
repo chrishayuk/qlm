@@ -1,6 +1,6 @@
 //! Use a small Boolean reachability oracle independent of traversal and remapping.
 use qlm_alu::{NodeId as Reference, Value};
-use qlm_wgraph::{Graph, LiftTable, Mode, NodeKind, Predict, Provenance, StateBudgets, StateError};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets, StateError};
 
 fn budgets(max_nodes: usize) -> StateBudgets {
     StateBudgets {
@@ -24,23 +24,21 @@ fn add(g: &mut Graph) -> usize {
 #[test]
 fn every_three_node_closure_keeps_distinct_owners_and_rebuilds_incidence() {
     for edges in 0usize..512 {
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(budgets(4));
         let link = g.types.id("link");
         let field = g.types.id("source");
         let row = g.declare_dense("sample", 2).unwrap();
         let outer = add(&mut g);
         let key = g.types.id("member");
-        g.set_features(outer, key, &[(1, 1.)]).unwrap();
-        let mut lift = LiftTable::default();
-        lift.map.insert((1, 2), 2.);
-        g.budgets.max_addr = 4;
+        let member = Value::int(2);
+        g.set_attr(outer, key, Value::int(1)).unwrap();
         let region = g.open_region(budgets(3)).unwrap();
         let ids = [add(&mut g), add(&mut g), add(&mut g)];
         // Insert owners in reverse order. Commit rebuilds incident rows in
         // source-slot order, while dense rows retain their write order.
         for (i, &n) in ids.iter().enumerate().rev() {
-            g.set_features(n, key, &[(2, 1.)]).unwrap();
+            g.set_attr(n, key, member.clone()).unwrap();
             g.set_dense(n, row, &[-0., i as f64]).unwrap();
             for (j, &target) in ids.iter().enumerate() {
                 if edges & (1 << (3 * i + j)) == 0 {
@@ -89,8 +87,8 @@ fn every_three_node_closure_keeps_distinct_owners_and_rebuilds_incidence() {
             };
             // A stale posting may still point to a valid, reassigned owner.
             assert_eq!(
-                edit.address_typed(outer, key, key, &lift),
-                (1..=count).map(|n| (n, 1.)).collect::<Vec<_>>()
+                edit.with_attr(key, &member),
+                (1..=count).collect::<Vec<_>>()
             );
             assert_eq!(edit.dense_nodes(row), (1..=count).collect::<Vec<_>>());
             let layout = edit.dense_rows(row).unwrap();

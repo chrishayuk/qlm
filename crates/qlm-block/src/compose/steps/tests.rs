@@ -98,7 +98,7 @@ fn an_order_is_one_list_and_is_checked() {
 
 #[test]
 fn retained_aliases_are_visible_only_in_the_requesting_chain() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 8,

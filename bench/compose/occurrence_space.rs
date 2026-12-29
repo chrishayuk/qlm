@@ -5,7 +5,7 @@
 //! Compile once against each pinned release rlib. Set --cfg materialise on
 //! the graph-edge build only. Report process peak RSS externally.
 //! The observable checksum includes every occurrence, including zero runs.
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use std::time::{Duration, Instant};
 
 fn main() {
@@ -17,7 +17,7 @@ fn main() {
         Some("prefix") => true,
         _ => panic!("expected one or prefix"),
     };
-    let mut g = Graph::new(&[], vec![], vec![0; width], 3, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 2,
         max_edges: n + 2,

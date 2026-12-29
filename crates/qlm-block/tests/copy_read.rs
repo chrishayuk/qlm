@@ -31,9 +31,9 @@ fn read(
     let expected = flat_copy::read(p, h, &words, q, evidence, running)?;
     // Exercise the public graph read, including every field of the numpy
     // fixture. Only this test uses a distinct form per vocabulary id.
-    use qlm_wgraph::{Graph, NodeKind, Predict, Provenance, StateBudgets};
+    use qlm_wgraph::{Graph, NodeKind, Provenance, StateBudgets};
     let n = h.uses.len();
-    let mut g = Graph::new(&[], vec![], vec![], 4, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: n + 1,
         max_edges: n + 2,

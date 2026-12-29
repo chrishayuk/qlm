@@ -13,7 +13,7 @@ use qlm_block::{
     cycle::{apply_writes, GraphWrite, Operator, Place},
     CharNgram, SpellParams, SpellVocab,
 };
-use qlm_wgraph::{sequence, Graph, Predict, StateBudgets};
+use qlm_wgraph::{sequence, Graph, StateBudgets};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -110,7 +110,7 @@ fn sessions_match_the_reference() {
             // directly to the operator on a single test graph.
             let step = SpellStep::new(v.clone(), ng.clone().into(), params, None).unwrap();
             let n = doc.as_array().unwrap().len();
-            let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+            let mut g = Graph::new();
             g.set_state_budgets(StateBudgets {
                 max_nodes: n,
                 max_edges: 1,
@@ -247,7 +247,7 @@ fn errors_and_limits() {
         "alphabet mismatch"
     );
     let step = SpellStep::new(v, ng.into(), ok, None).unwrap();
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     assert!(step.begin(&mut g, &[], None, 4).is_err());
     assert!(step.begin(&mut g, &[f64::NAN; 5], None, 4).is_err());
     assert_eq!(g.open_regions(), 0);
@@ -257,7 +257,7 @@ fn errors_and_limits() {
 fn spelling_copy_uses_directed_occurrence_order_for_groups_and_age() {
     use qlm_block::compose::{spell_word, SpellStep, SPELL_LENGTH};
     use qlm_block::cycle::Operator;
-    use qlm_wgraph::{sequence, Graph, Predict, StateBudgets};
+    use qlm_wgraph::{sequence, Graph, StateBudgets};
     let vocab = small();
     let ng = CharNgram::count(&[(vec![0], 1.), (vec![1], 1.)], 2, vocab.n_sym()).unwrap();
     let a = vocab.first_char_id() as usize;
@@ -275,7 +275,7 @@ fn spelling_copy_uses_directed_occurrence_order_for_groups_and_age() {
     .unwrap();
     let lp = vec![0.2f64.ln(); 5];
     let run = |symbols: [f64; 3], order: &[usize]| {
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 16,
             max_edges: 16,
@@ -353,7 +353,7 @@ fn spelling_successor_edit_recomputes_mass_and_rejects_cycles() {
     let lp = [0.5f64.ln(); 2];
     let a = v.first_char_id();
     let b = a + 1;
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 32,
         max_edges: 1,
@@ -473,7 +473,7 @@ fn spelling_fork_refuses_both_orders_before_read_write_or_settlement() {
     )
     .unwrap();
     let lp = base_lp(0, 5);
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 16,
         max_edges: 2,

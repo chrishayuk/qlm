@@ -23,7 +23,6 @@ use crate::basics::{NodeId, TypeId};
 use crate::Graph;
 use knotrail::postings::Postings;
 use qlm_alu::Value as Exact;
-use std::collections::HashMap;
 
 /// What a working-graph node stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -191,7 +190,7 @@ pub type SharedGraph = std::rc::Rc<std::cell::RefCell<Graph>>;
 
 /// A new shared working graph with typed-state budgets.
 pub fn shared_graph(budgets: StateBudgets) -> SharedGraph {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, crate::Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(budgets);
     std::rc::Rc::new(std::cell::RefCell::new(g))
 }
@@ -229,9 +228,6 @@ pub(crate) struct State {
     pub(crate) links: knotrail::linked::Linked<Edge>,
     /// (attribute type, exact value) → nodes holding it.
     pub(crate) attrs: knotrail::attributes::Attributes<TypeId, Exact, Refs>,
-    /// Statistical features written on typed nodes (`crate::typed_features`): type → value → nodes. Kept apart
-    /// from the token index, so token prediction never reads them.
-    pub(crate) typed_index: HashMap<TypeId, Postings<crate::basics::Value, NodeId>>,
     /// Open regions, innermost last (`crate::region`).
     pub(crate) regions: Vec<crate::region::OpenRegion>,
     pub(crate) next_region: u64,
@@ -774,7 +770,7 @@ mod offset_tests {
 
     #[test]
     fn a_typed_suffix_filters_only_the_requested_physical_edges() {
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, crate::Predict::Final);
+        let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 2,
             max_edges: 32,
@@ -818,7 +814,7 @@ mod offset_tests {
 
     #[test]
     fn ordered_relation_index_tracks_duplicate_removal_relabelling_and_remapping() {
-        let mut g = Graph::new(&[], vec![], vec![], 0, true, crate::Predict::Final);
+        let mut g = Graph::new();
         let limits = StateBudgets {
             max_nodes: 20,
             max_edges: 64,

@@ -1,15 +1,12 @@
-//! Node storage: sparse weighted features by type, and interned feature-type names.
+//! Node storage, and interned type names.
 
-use crate::basics::{TypeId, Value};
-use indexmap::IndexMap;
+use crate::basics::{Token, TypeId};
 
-/// Sparse weighted features of one type, in insertion order.
-pub type Features = IndexMap<Value, f64>;
+/// One node: a Token's word, or a typed node's kind, provenance and model-graph object. Its attributes, edges and
+/// dense rows are held by [`crate::state`].
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Node {
-    pub(crate) feats: Vec<Features>, // by TypeId; an empty map is an absent type
-    pub(crate) disc: Vec<f64>,       // discarded mass by TypeId
-    // Typed state (crate::state): kind, exact attributes, edges, provenance, model-graph object.
+    pub(crate) word: Option<Token>,
     pub(crate) kind: crate::state::NodeKind,
     pub(crate) prov: Option<crate::state::Provenance>,
     pub(crate) model: Option<crate::state::ModelRef>,
@@ -17,30 +14,7 @@ pub(crate) struct Node {
     pub(crate) surface: Option<Box<str>>,
 }
 
-impl Node {
-    pub(crate) fn get(&self, t: TypeId) -> Option<&Features> {
-        self.feats.get(t as usize)
-    }
-    pub(crate) fn slot(&mut self, t: TypeId) -> &mut Features {
-        let t = t as usize;
-        if self.feats.len() <= t {
-            self.feats.resize_with(t + 1, Features::new);
-        }
-        &mut self.feats[t]
-    }
-    pub(crate) fn disc(&self, t: TypeId) -> f64 {
-        self.disc.get(t as usize).copied().unwrap_or(0.0)
-    }
-    pub(crate) fn set_disc(&mut self, t: TypeId, x: f64) {
-        let t = t as usize;
-        if self.disc.len() <= t {
-            self.disc.resize(t + 1, 0.0);
-        }
-        self.disc[t] = x;
-    }
-}
-
-/// Feature-type names, interned. Knotrail numbers them and tells whether a number still means the same name in a clone
+/// Type names, interned. Knotrail numbers them and tells whether a number still means the same name in a clone
 /// or after a rollback. The width of an id is this graph's.
 #[derive(Clone, Debug, Default)]
 pub struct Types(knotrail::names::Names);
@@ -69,10 +43,6 @@ impl Types {
             .filter(|name| self.get(name).is_none())
             .collect();
         self.len() + new.len() <= MAX_TYPES
-    }
-    /// Intern query and key together, preserving the old namespace on refusal.
-    pub fn try_pair(&mut self, q: &str, k: &str) -> Result<(TypeId, TypeId), crate::StateError> {
-        self.try_names([q, k]).map(|[a, b]| (a, b))
     }
     pub(crate) fn try_names<const N: usize>(
         &mut self,

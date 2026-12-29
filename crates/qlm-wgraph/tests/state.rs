@@ -11,31 +11,8 @@ fn prov(op: &str) -> Provenance {
     }
 }
 
-fn program(c: &bench_data::Corpus) -> std::sync::Arc<Program> {
-    let l1 = count_lift(&c.stories[..20], &[], &[], "w", "w", &c.cls, c.end, false);
-    let op = Op::new("w", "w", ValueKind::Successor);
-    let l2 = count_lift(
-        &c.stories[..20],
-        std::slice::from_ref(&op),
-        std::slice::from_ref(&l1),
-        "p1",
-        "p1b",
-        &c.cls,
-        c.end,
-        false,
-    );
-    Program::new(
-        &[op, Op::new("p1", "p1b", ValueKind::Word)],
-        vec![l1, l2],
-        c.cls.clone(),
-        c.end,
-        false,
-        Predict::Final,
-    )
-}
-
 fn graph() -> Graph {
-    let mut g = Graph::new(&[], vec![], vec![0; 10], 10, false, Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 4,
         max_edges: 2,
@@ -50,7 +27,7 @@ fn int(i: i64) -> Exact {
 
 #[test]
 fn typed_state_needs_budgets() {
-    let mut g = Graph::new(&[], vec![], vec![0; 10], 10, false, Predict::Final);
+    let mut g = Graph::new();
     g.add(1);
     assert_eq!(
         g.add_node(NodeKind::Entity, prov("e")),
@@ -144,38 +121,6 @@ fn identity_is_shared_with_the_computation_crates() {
     assert_eq!(g.model_ref(r), Some(m));
 }
 
-/// Typed nodes interleaved with tokens change nothing about token prediction or lift addressing.
-#[test]
-fn typed_nodes_leave_token_prediction_unchanged() {
-    let c = bench_data::corpus(3, 30, 6, 400);
-    let prog = program(&c);
-    let p_uni = c.p_uni.clone();
-    let s = c.flat()[25].clone();
-    let mut plain = Graph::from_program(prog.clone());
-    let mut mixed = Graph::from_program(prog);
-    mixed.set_state_budgets(StateBudgets {
-        max_nodes: 1_000,
-        max_edges: 4,
-        max_dense_values: 0,
-    });
-    let v = mixed.types.id("value");
-    for (i, &tok) in s.iter().enumerate() {
-        let a = plain.dist(&p_uni);
-        let b = mixed.dist(&p_uni);
-        assert_eq!(a.rest, b.rest);
-        assert_eq!(a.explicit, b.explicit);
-        plain.add(tok);
-        mixed.add(tok);
-        if i % 3 == 0 {
-            let q = mixed.add_node(NodeKind::Quantity, prov("q")).unwrap();
-            mixed.set_attr(q, v, int(i as i64)).unwrap();
-        }
-    }
-    let cur = mixed.current().unwrap();
-    assert_eq!(mixed.kind(cur), Some(NodeKind::Token));
-    assert_eq!(mixed.token(cur), s.last().copied());
-}
-
 #[test]
 fn address_implementations() {
     let mut g = graph();
@@ -211,28 +156,6 @@ fn address_implementations() {
 }
 
 #[test]
-fn lift_address_is_graph_address() {
-    let c = bench_data::corpus(5, 30, 8, 400);
-    let prog = program(&c);
-    let s = c.flat()[26].clone();
-    let mut g = Graph::from_program(prog.clone());
-    for &t in &s[..s.len() - 1] {
-        g.add(t);
-    }
-    let (q, k) = (g.types.id(&prog.ops[0].q), g.types.id(&prog.ops[0].k));
-    let want = g.address(q, k, &prog.lifts[0]);
-    let cur = g.current().unwrap();
-    let got = Lift {
-        q,
-        k,
-        table: &prog.lifts[0],
-    }
-    .address(&mut g, cur)
-    .unwrap();
-    assert_eq!(want, got);
-}
-
-#[test]
 fn normalisation() {
     let xs = vec![(3, 2.0), (1, 1.0), (2, -1.0)];
     assert_eq!(normalise(&xs, Norm::Raw).unwrap(), xs);
@@ -253,53 +176,11 @@ fn normalisation() {
     }
 }
 
-/// The addressing window counts tokens: with a short window (`budgets.max_nodes`) and a typed
-/// node after every token, carrying statistical features of the token types, prediction and addressing equal the
-/// token-only graph's.
-#[test]
-fn typed_nodes_do_not_shorten_the_addressing_window() {
-    let c = bench_data::corpus(3, 30, 6, 400);
-    let prog = program(&c);
-    let p_uni = c.p_uni.clone();
-    let s = c.flat()[25].clone();
-    for window in [1, 3, 8] {
-        let mut plain = Graph::from_program(prog.clone());
-        let mut mixed = Graph::from_program(prog.clone());
-        plain.budgets.max_nodes = window;
-        mixed.budgets.max_nodes = window;
-        mixed.set_state_budgets(StateBudgets {
-            max_nodes: 1_000,
-            max_edges: 4,
-            max_dense_values: 0,
-        });
-        let mut map = Vec::new(); // plain node id -> mixed node id
-        for &tok in &s {
-            let a = plain.dist(&p_uni);
-            let b = mixed.dist(&p_uni);
-            assert_eq!(a.rest, b.rest, "window {window}");
-            assert_eq!(a.explicit, b.explicit, "window {window}");
-            let (pa, ma) = (plain.run(), mixed.run());
-            let pa: Vec<_> = pa.into_iter().map(|(n, w)| (map[n], w)).collect();
-            assert_eq!(pa, ma, "window {window}");
-            plain.add(tok);
-            mixed.add(tok);
-            map.push(mixed.current().unwrap());
-            let q = mixed.add_node(NodeKind::Quantity, prov("q")).unwrap();
-            // Typed statistical features (even on the token types) are invisible to token prediction.
-            let (w, p1) = (mixed.types.id("w"), mixed.types.id("p1"));
-            mixed.set_features(q, w, &[(tok, 1.0)]).unwrap();
-            mixed
-                .set_features(q, p1, &[(tok, 0.5), (tok + 1, 0.5)])
-                .unwrap();
-        }
-    }
-}
-
 /// An overwrite refused for the edge budget keeps the old value; a refused multi-item write can be
 /// checked first with `room_for`.
 #[test]
 fn a_refused_overwrite_keeps_the_old_value() {
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 4,
         max_edges: 1,

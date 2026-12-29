@@ -85,8 +85,8 @@ fn ranked_and_distinct_offers_preserve_their_bits() {
 #[test]
 fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
     use super::{commit_binding, versions, Binding, SlotConfig, SlotView};
-    use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+    let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 16,
         max_edges: 12,

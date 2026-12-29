@@ -361,7 +361,6 @@ fn a_reset_graph_cannot_inherit_a_matching_length_decay_prefix() {
     feed(&mut fresh, 5);
     let new = reused.token_graph_ref().unwrap().graph();
     assert_eq!(old.borrow().token_nodes(), new.borrow().token_nodes());
-    assert_eq!(old.borrow().token_revision(), new.borrow().token_revision());
     assert_ne!(before, score(&fresh));
     assert_eq!(score(&reused), score(&fresh));
     assert_eq!(reused.first_store_difference(&fresh), None);
@@ -371,7 +370,7 @@ fn a_reset_graph_cannot_inherit_a_matching_length_decay_prefix() {
 }
 
 #[test]
-fn an_origin_edit_reweights_only_filtered_decay_even_when_token_revision_stays_put() {
+fn an_origin_edit_reweights_only_filtered_decay() {
     for filter in [true, false] {
         let m = model_with_filter(filter);
         let fresh = |origin| {
@@ -395,12 +394,10 @@ fn an_origin_edit_reweights_only_filtered_decay_even_when_token_revision_stays_p
         assert_eq!(before != after, filter);
         let g = s.token_graph_ref().unwrap().graph();
         let first = g.borrow().token_sequence().unwrap()[0];
-        let rev = g.borrow().token_revision();
         let change = |mode| {
             let mut p = g.borrow().provenance(first).unwrap().clone();
             p.mode = mode;
             g.borrow_mut().set_provenance(first, p).unwrap();
-            assert_eq!(g.borrow().token_revision(), rev);
         };
         change(Statistical);
         assert_eq!(score(&s), after);
