@@ -465,7 +465,7 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     let tokens = g.token_nodes();
     let clocks: Vec<u64> = (tokens.iter())
         .filter(|&&n| g.token(n) == Some(end as i64))
-        .filter_map(|&n| Some((n, g.out_edges(n).iter().find(|e| e.rel == last)?)))
+        .filter_map(|&n| Some((n, g.outgoing(n).as_slice().iter().find(|e| e.rel == last)?)))
         .map(|(n, e)| {
             assert!(
                 tokens.contains(&e.dst),

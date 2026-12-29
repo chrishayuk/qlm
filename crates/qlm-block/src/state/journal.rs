@@ -226,7 +226,7 @@ impl<'a> TypedWrite<'a> {
             Writer::Direct(g) => g.remove_edges(src, rel),
             Writer::Reversible(e) => {
                 e.editable_field(rel)?;
-                let count = e.relation_edges(src, rel).len();
+                let count = e.outgoing(src).of(rel).len();
                 let values = (count as u64)
                     .checked_mul(7)
                     .ok_or(StateError::Budget("typed undo values"))?;

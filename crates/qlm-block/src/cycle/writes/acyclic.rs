@@ -39,7 +39,8 @@ impl acyclic::Dependencies for Live<'_> {
     fn dependents(&self, n: NodeId) -> impl ExactSizeIterator<Item = Option<NodeId>> {
         let roles = self.roles();
         self.graph
-            .incoming_typed_visits(n, roles.types)
+            .arrivals(n)
+            .typed_visits(roles.types)
             .map(|entry| {
                 let (rel, src) = entry?;
                 (Some(rel) != roles.identity || !self.replaced.contains(&Source::Old(src)))
@@ -49,12 +50,12 @@ impl acyclic::Dependencies for Live<'_> {
 
     fn is_leaf<S>(&self, n: NodeId, visit: &mut impl FnMut() -> Result<(), S>) -> Result<bool, S> {
         visit()?;
-        if self.graph.out_degree(n) == 0 {
+        if self.graph.outgoing(n).as_slice().is_empty() {
             return Ok(true);
         }
         for rel in self.roles().types.into_iter().flatten() {
             visit()?;
-            if self.graph.relation_edges(n, rel).len() != 0 {
+            if self.graph.outgoing(n).of(rel).len() != 0 {
                 return Ok(false);
             }
         }
@@ -170,7 +171,8 @@ mod tests {
             let pairs = planned.iter().map(|&(a, _, b)| (a, b)).collect::<Vec<_>>();
             let expected = forward(&pairs, |a| {
                 let Source::Old(n) = a else { return vec![] };
-                g.out_edges(n)
+                g.outgoing(n)
+                    .as_slice()
                     .iter()
                     .filter(|e| {
                         let name = g.types.name(e.rel);

@@ -353,8 +353,9 @@ fn check_repoint(m: &Arc<Model>, c: &Composition) {
         let g = probe.document().graph();
         let tokens = last_span(&g, m.end() as u32);
         // a waiting mention whose first candidate holds slots: the reads after it start from that holder
-        let holds =
-            |e: usize| (g.out_edges(e).iter()).any(|x| g.types.name(x.rel).starts_with("slot/"));
+        let holds = |e: usize| {
+            (g.outgoing(e).as_slice().iter()).any(|x| g.types.name(x.rel).starts_with("slot/"))
+        };
         let (i, t) = (tokens.iter().copied().enumerate())
             .find(|&(_, t)| {
                 !qlm_block::cycle::identity::pending(&g, t)

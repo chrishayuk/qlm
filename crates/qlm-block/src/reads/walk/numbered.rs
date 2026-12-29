@@ -63,7 +63,7 @@ impl<'g> NumberedRows<'g> {
         Ok(match entry {
             Entry::Occupied(slot) => *slot.get(),
             Entry::Vacant(slot) => {
-                let mut edges = self.graph.relation_edges(node, rel);
+                let mut edges = self.graph.outgoing(node).of(rel);
                 if edges.len() > 1 {
                     return Err(StateError::Malformed(
                         "multiple edges for functional relation",
@@ -111,7 +111,7 @@ impl<'g> NumberedRows<'g> {
         match self.rows.entry(n) {
             Entry::Occupied(_) => charge(1, held)?,
             Entry::Vacant(slot) => {
-                let width = self.graph.out_degree(n) as u64;
+                let width = self.graph.outgoing(n).as_slice().len() as u64;
                 charge(width.max(1), held + 1 + 4 * width)?;
                 let row: Vec<_> = numbered(self.graph, n, self.prefix).into_values().collect();
                 self.held += 1 + 2 * row.len() as u64;
@@ -131,7 +131,7 @@ impl<'g> NumberedRows<'g> {
         'b: 'a,
     {
         let row = self.get(g, n)?;
-        let edges = g.out_edges(n);
+        let edges = g.outgoing(n).as_slice();
         Ok(row.iter().map(move |&(i, _)| &edges[i]))
     }
 
@@ -245,10 +245,7 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
     assert!(rows.functional(&g, 1, single).unwrap().is_none());
     assert!(matches!(rows.projected(1, single), Some(None)));
     let link = rows.functional(&g, 0, single).unwrap().unwrap();
-    assert!(std::ptr::eq(
-        link,
-        g.relation_edges(0, single).next().unwrap()
-    ));
+    assert!(std::ptr::eq(link, g.outgoing(0).of(single).next().unwrap()));
     assert!(std::ptr::eq(
         link,
         rows.functional(&g, 0, single).unwrap().unwrap()

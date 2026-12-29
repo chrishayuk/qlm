@@ -135,7 +135,8 @@ impl KeyMap {
             NodeKind::Quantity => {
                 let offset = g.attr(n, g.types.get(MENTION_OFFSET)?)?.to_string();
                 let token = g
-                    .incoming_sources(n, g.types.get(MENTIONS)?)
+                    .arrivals(n)
+                    .sources(g.types.get(MENTIONS)?)
                     .find_map(index)?;
                 Some(LogicalKey::Mention { token, offset })
             }

@@ -24,7 +24,7 @@ fn node(g: &mut Graph) -> NodeId {
 fn check(g: &Graph, d: NodeId, rels: [TypeId; 2], seq: &[(TypeId, NodeId)]) {
     for r in rels {
         let expected: Vec<_> = seq.iter().filter(|e| e.0 == r).map(|x| x.1).collect();
-        let got = g.incoming_sources(d, r);
+        let got = g.arrivals(d).sources(r);
         assert_eq!(got.len(), expected.len());
         assert!(got.eq(expected));
     }
@@ -32,14 +32,14 @@ fn check(g: &Graph, d: NodeId, rels: [TypeId; 2], seq: &[(TypeId, NodeId)]) {
         let a = (mask & 1 != 0).then_some(rels[0]);
         let b = (mask & 2 != 0).then_some(rels[1]);
         let filter = [a, b, None, a];
-        let mut it = g.incoming_typed_visits(d, filter);
+        let mut it = g.arrivals(d).typed_visits(filter);
         for (i, &(r, s)) in seq.iter().enumerate() {
             assert_eq!(it.len(), seq.len() - i);
             assert_eq!(it.next(), Some(filter.contains(&Some(r)).then_some((r, s))));
         }
         assert_eq!(it.next(), None);
     }
-    assert!(g.incoming_visits(d, []).eq(seq.iter().map(|_| None)));
+    assert!(g.arrivals(d).visits([]).eq(seq.iter().map(|_| None)));
 }
 #[test]
 fn reverse_order_survives_mixed_commits_and_refusals() {

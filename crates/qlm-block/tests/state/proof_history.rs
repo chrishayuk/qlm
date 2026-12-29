@@ -38,7 +38,7 @@ fn event() -> Provenance {
 /// Every edge of the graph with its slot, read from the outgoing rows alone.
 fn edges(g: &Graph) -> Vec<(NodeId, usize, String, NodeId, u64)> {
     let row = |n| {
-        let row = g.out_edges(n).iter().enumerate();
+        let row = g.outgoing(n).as_slice().iter().enumerate();
         row.map(move |(i, e)| {
             let name = g.types.name(e.rel).to_string();
             (n, i, name, e.dst, e.weight.to_bits())
@@ -197,7 +197,7 @@ impl History {
         );
         let name = NAMES[random.below(4)];
         let t = self.g.types.id(name);
-        let row = self.g.relation_edges(from, t);
+        let row = self.g.outgoing(from).of(t);
         let old: Vec<_> = row.map(|e| Edit::Edge(from, name, e.dst)).collect();
         let edits = match random.below(5) {
             0 => {
@@ -249,7 +249,7 @@ impl History {
                             edits.push(Edit::Attr(from));
                         }
                         1 => {
-                            let row: Vec<_> = w.relation_edges(from, t).map(|e| e.dst).collect();
+                            let row: Vec<_> = w.outgoing(from).of(t).map(|e| e.dst).collect();
                             w.remove_edges(from, t)?;
                             edits.extend(row.iter().map(|&to| Edit::Edge(from, name, to)));
                         }

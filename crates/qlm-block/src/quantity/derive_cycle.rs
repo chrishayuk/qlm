@@ -154,7 +154,7 @@ pub fn derive_on_graph(
     cfg.check()?;
     if g.kind(goal) != Some(crate::state::NodeKind::Goal)
         || super::graph::has_numeric_read(g, t, goal)
-        || g.relation_edges(goal, t.candidate).next().is_some()
+        || g.outgoing(goal).of(t.candidate).next().is_some()
     {
         return Err("a derivation read requires a fresh Goal".into());
     }

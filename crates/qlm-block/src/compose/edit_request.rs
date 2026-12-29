@@ -277,7 +277,11 @@ fn token_set_checked(
         return Err(GraphEditError::OpenSentence { node });
     }
     if let Some(m) = MentionTypes::lookup(g) {
-        if g.out_edges(node).iter().any(|e| e.rel == m.mentions) {
+        if g.outgoing(node)
+            .as_slice()
+            .iter()
+            .any(|e| e.rel == m.mentions)
+        {
             return Err(GraphEditError::MentionsQuantity { node });
         }
     }

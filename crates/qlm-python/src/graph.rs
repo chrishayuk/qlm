@@ -70,11 +70,6 @@ impl PyGraph {
         self.inner.current()
     }
 
-    fn successor(&self, n: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
-        let n = self.node(n)?;
-        Ok(self.inner.successor(n))
-    }
-
     /// The token (word) of node n.
     fn token(&self, n: &Bound<'_, PyAny>) -> PyResult<Option<i64>> {
         let n = self.node(n)?;
@@ -366,7 +361,8 @@ impl PyGraph {
     /// Node `n` as the computation crates see it (`NodeRef`), or None outside the graph.
     fn node_ref(&self, n: &Bound<'_, PyAny>) -> PyResult<Option<PyNodeRef>> {
         let n = self.node(n)?;
-        Ok(self.inner.node_ref(n).map(|inner| PyNodeRef { inner }))
+        let inner = qlm_alu::NodeId::from_index(n);
+        Ok((self.inner.resolve(inner)).map(|_| PyNodeRef { inner }))
     }
 
     /// The node a `NodeRef` denotes, if it is in this graph.

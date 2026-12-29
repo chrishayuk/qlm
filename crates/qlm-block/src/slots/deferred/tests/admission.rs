@@ -73,7 +73,7 @@ fn misses_cost_reads_at_the_visited_endpoint_only() {
     let op = g.len();
     apply_writes(&mut g, None, &list).unwrap();
     assert_eq!(
-        g.incoming_visits(end, [g.types.get(HOLDER)]).last(),
+        g.arrivals(end).visits([g.types.get(HOLDER)]).last(),
         Some(Some(op))
     );
     let mut full = StepCosts::default();
@@ -152,7 +152,7 @@ fn irrelevant_edges_consume_reads_without_becoming_dependencies() {
     // These edges still exist, but the reverse version lookup no
     // longer reads them. A real successor candidate must be visited.
     assert_eq!(noisy, clean);
-    assert_eq!(g.incoming_sources(pin, noise).count(), 16);
+    assert_eq!(g.arrivals(pin).sources(noise).count(), 16);
     let version = g
         .types
         .get(crate::effects::state::names::VERSION_OF)
@@ -228,7 +228,7 @@ fn an_effect_requires_a_unique_indexed_holder_before_admission() {
     }
     // The effect acquired 16 unrelated links. No typed owner visit
     // can consume any of them, even on a full admission scan.
-    assert_eq!(g.out_degree(v), 7 + 16);
+    assert_eq!(g.outgoing(v).as_slice().len(), 7 + 16);
     let full = inspect_cost(&g);
     assert_eq!(full, base);
     assert_eq!(binding(&g, op).unwrap(), Some(request));
@@ -353,7 +353,7 @@ fn reading_a_slot_version_checks_both_roles_without_other_edges() {
         }
         let revision = g.mutation_revision();
         let old_reads = original + extra;
-        assert_eq!(g.out_degree(v), old_reads);
+        assert_eq!(g.outgoing(v).as_slice().len(), old_reads);
         let reads = 2;
         for permit in 0..=old_reads {
             let mut seen = 0;
@@ -460,7 +460,7 @@ fn an_unchanged_write_never_retires_another_observation() {
         let request = g.nodes_of(NodeKind::Event)[0];
         g.add_edge(request, done, head, 1.).unwrap();
         g.add_edge(request, noise, end, 1.).unwrap();
-        let into = |n| g.incoming_visits(n, [None]).len() as u64;
+        let into = |n| g.arrivals(n).visits([None]).len() as u64;
         let links = into(other) + 2 * into(head) + 2;
         assert_eq!(
             within(&g, same, true, &mut { links }),

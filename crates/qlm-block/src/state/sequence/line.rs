@@ -64,16 +64,16 @@ impl Graph {
     /// has nothing before it.
     fn is_linked(&self, precedes: TypeId, i: usize) -> bool {
         let n = self.token_nodes[i];
-        let before = self.incoming_sources(n, precedes);
+        let before = self.arrivals(n).sources(precedes);
         match i.checked_sub(1).map(|i| self.token_nodes[i]) {
             None => before.len() == 0,
-            Some(p) => before.eq([p]) && self.relation_edges(p, precedes).map(|e| e.dst).eq([n]),
+            Some(p) => before.eq([p]) && self.outgoing(p).of(precedes).map(|e| e.dst).eq([n]),
         }
     }
 
     /// The one Sentence of a Token by its only membership edge.
     pub(super) fn single_sentence(&self, token: NodeId, member: TypeId) -> Option<NodeId> {
-        let mut edges = self.relation_edges(token, member);
+        let mut edges = self.outgoing(token).of(member);
         let sentence = edges.next()?.dst;
         (edges.next().is_none()
             && self.kind(token) == Some(NodeKind::Token)
@@ -91,7 +91,7 @@ impl Graph {
             (1, Some(r)) => self.is_linked(r, 0),
             (n, _) => line.ordered == n && line.precedes.is_some() && line.precedes == precedes,
         };
-        let known = marked && precedes.is_none_or(|r| self.relation_edges(last, r).len() == 0);
+        let known = marked && precedes.is_none_or(|r| self.outgoing(last).of(r).len() == 0);
         debug_assert!(
             !known || self.walked().as_ref() == Ok(&self.token_nodes),
             "the marks differ from the links"
@@ -113,7 +113,7 @@ impl Graph {
         if !self.has_known_sentences() {
             return None;
         }
-        let mut members = self.incoming_sources(sentence, member);
+        let mut members = self.arrivals(sentence).sources(member);
         let start = order.binary_search(&members.next()?).ok()?;
         let part = order.get(start..=start + members.len())?;
         part[1..].iter().copied().eq(members).then_some(part)

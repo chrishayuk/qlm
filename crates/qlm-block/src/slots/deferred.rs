@@ -162,7 +162,7 @@ fn inspect(
         ALTERNATIVE,
     ]
     .map(|r| g.types.get(r));
-    let mut links = g.relation_visits(n, names);
+    let mut links = g.outgoing(n).visits(names, 0);
     for _ in 0..links.len() {
         // Debit before the predicate, retain only its matches.
         visit(false)?;
@@ -659,7 +659,7 @@ fn reserve(
         ) {
             return Err(Error::Sequence(StateError::Budget("binding effect")));
         }
-        state = g.incoming_sources(holder, r).len() as u64;
+        state = g.arrivals(holder).sources(r).len() as u64;
     }
     // Each state version may lead to a value. Count both endpoints.
     let footprint = 2 + 2 * state;

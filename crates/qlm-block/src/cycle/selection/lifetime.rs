@@ -88,7 +88,7 @@ fn inverse<T, E>(
                 Step::Into(()) => Step::Into(
                     deps.iter()
                         .filter(|&&rel| Some(rel) != use_of)
-                        .flat_map(move |&rel| g.incoming_sources(n, rel)),
+                        .flat_map(move |&rel| g.arrivals(n).sources(rel)),
                 ),
             })
         },
@@ -147,7 +147,8 @@ pub(super) fn retiring(
             }
             let held = kept.contains(&n)
                 || super::is_held(g, n)
-                || g.incoming_sources(n, candidate)
+                || g.arrivals(n)
+                    .sources(candidate)
                     .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal));
             if held {
                 retained.push(n);

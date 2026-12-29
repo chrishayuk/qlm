@@ -58,7 +58,7 @@ impl Graph {
         if self.attr(root, active) != Some(&Value::Ref(Ref::from_index(anchor))) {
             return Ok(());
         }
-        let mut links = self.relation_edges(anchor, rel);
+        let mut links = self.outgoing(anchor).of(rel);
         row.depth = number(self.attr(root, depth))?;
         let boundary = row
             .order
@@ -70,7 +70,7 @@ impl Graph {
         for (i, o) in row.order.iter().enumerate() {
             let invalid = StateError::Malformed("incomplete occurrence relation");
             let e = links.next().ok_or_else(|| invalid.clone())?;
-            let mut pins = self.relation_edges(o.token, form);
+            let mut pins = self.outgoing(o.token).of(form);
             let pin = pins.next().ok_or_else(|| invalid.clone())?;
             if pins.next().is_some() || pin.qualifier.is_some() {
                 return Err(invalid);
@@ -175,7 +175,7 @@ impl Graph {
         for o in &row.order {
             self.writable(o.token)?;
             let mut used = 1usize;
-            for edge in self.out_edges(o.token) {
+            for edge in self.outgoing(o.token).as_slice() {
                 if Some(edge.rel) == prior {
                     if Some(o.token) != old {
                         return Err(StateError::Malformed("orphan occurrence support"));
@@ -208,7 +208,7 @@ impl Graph {
         for (&o, s) in row.order.iter().zip(&row.spans) {
             let dst = source(o);
             let (previous, extra) = {
-                let mut pins = self.relation_edges(o.token, form);
+                let mut pins = self.outgoing(o.token).of(form);
                 (pins.next().copied(), pins.next().is_some())
             };
             let previous = if previous.is_some_and(|p| p.qualifier.is_some()) || extra {
@@ -365,7 +365,7 @@ mod tests {
             let edges: usize = g
                 .token_nodes()
                 .iter()
-                .map(|&n| g.relation_edges(n, rel).count())
+                .map(|&n| g.outgoing(n).of(rel).count())
                 .sum();
             assert_eq!(edges, i + 1);
             let runs = g.occurrences("form", 4, 1024).unwrap().runs(8).unwrap();
@@ -373,7 +373,7 @@ mod tests {
             assert_eq!(runs.anchor(), Some(newest));
             assert_eq!(runs.at(0).unwrap().1.length, 0);
             assert_eq!(runs.at(i).unwrap().1.length, i.min(8));
-            for (place, e) in g.relation_edges(newest, rel).enumerate() {
+            for (place, e) in g.outgoing(newest).of(rel).enumerate() {
                 assert_eq!(runs.at(place).unwrap().0, e.dst);
                 assert_eq!(e.weight, place.min(8) as f64);
             }
@@ -438,7 +438,7 @@ mod tests {
         );
         assert_eq!(ambiguous.mutation_revision(), revision);
         let mut fractional = missing.clone();
-        for e in g.relation_edges(last, matched) {
+        for e in g.outgoing(last).of(matched) {
             let weight = if e.dst == last { 0.5 } else { e.weight };
             fractional
                 .append_edge(last, matched, e.dst, weight, e.qualifier)

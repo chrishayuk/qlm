@@ -56,7 +56,7 @@ fn snapshot(g: &Graph, n: NodeId) -> String {
         g.kind(n),
         g.provenance(n),
         g.model_ref(n),
-        g.out_edges(n)
+        g.outgoing(n).as_slice()
     )
 }
 
@@ -131,7 +131,7 @@ fn a_commit_keeps_the_closure_and_rewrites_references() {
     let goal = g
         .add_node(NodeKind::Goal, prov(Mode::Observed, "question"))
         .unwrap(); // 6
-    g.set_attr(goal, rf, Exact::Ref(g.node_ref(b).unwrap()))
+    g.set_attr(goal, rf, Exact::Ref(AluNode::from_index(b)))
         .unwrap();
     let (sa, sb) = (snapshot(&g, a), snapshot(&g, b));
 
@@ -513,16 +513,17 @@ fn reverse_links_survive_nested_forward_links_and_reused_ids() {
         g.add_edge(source, of, e, 1.).unwrap();
         assert_eq!(g.incoming(moved, of), [moved, source, source]);
         assert_eq!(
-            g.incoming_visits(moved, [Some(of)]).collect::<Vec<_>>(),
+            g.arrivals(moved).visits([Some(of)]).collect::<Vec<_>>(),
             [Some(moved), Some(source), Some(source), None]
         );
         assert_eq!(
-            g.incoming_visits(moved, [Some(of), Some(alt)])
+            g.arrivals(moved)
+                .visits([Some(of), Some(alt)])
                 .flatten()
                 .collect::<Vec<_>>(),
             [moved, source, source, source]
         );
-        let visits = g.relation_visits(source, [Some(alt), None]);
+        let visits = g.outgoing(source).visits([Some(alt), None], 0);
         assert_eq!(visits.len(), 4);
         assert_eq!(
             visits.map(|e| e.map(|link| link.dst)).collect::<Vec<_>>(),
@@ -548,7 +549,7 @@ fn reverse_links_survive_nested_forward_links_and_reused_ids() {
         g.discard_region(&outer).unwrap();
         assert_eq!(g.incoming(e, of), [q]);
         assert!(g.incoming(moved, of).is_empty());
-        assert_eq!(g.incoming_visits(moved, [Some(of)]).len(), 0);
+        assert_eq!(g.arrivals(moved).visits([Some(of)]).len(), 0);
     }
 }
 
@@ -572,7 +573,7 @@ fn entity_count_tracks_only_retained_entities_across_nested_scopes() {
     let kept = add(&mut g, NodeKind::Entity).unwrap();
     let root = add(&mut g, NodeKind::Result).unwrap();
     let key = g.types.id("ref");
-    g.set_attr(root, key, Exact::Ref(g.node_ref(kept).unwrap()))
+    g.set_attr(root, key, Exact::Ref(AluNode::from_index(kept)))
         .unwrap();
     check(&g, 4);
     let rev = g.mutation_revision();
@@ -602,7 +603,7 @@ fn entity_count_tracks_only_retained_entities_across_nested_scopes() {
     let root = map.get(root).unwrap();
     assert_eq!(
         g.attr(root, key),
-        Some(&Exact::Ref(g.node_ref(root - 1).unwrap()))
+        Some(&Exact::Ref(AluNode::from_index(root - 1)))
     );
     assert_eq!(g.kind(root - 1), Some(NodeKind::Entity));
     assert_eq!(

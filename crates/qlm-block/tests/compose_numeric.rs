@@ -651,7 +651,8 @@ fn after_its_word_a_read_links_only_the_results_its_saying_holds() {
     // V1: no edge of any Goal reaches an expired Result
     for &goal in &goals {
         assert!(g
-            .out_edges(goal)
+            .outgoing(goal)
+            .as_slice()
             .iter()
             .all(|e| !is(e.dst, "status/expired")));
     }
@@ -1002,7 +1003,7 @@ fn said_on_graph(
     let sentence = g.sentence_of(token).unwrap();
     let membership = ty(qlm_block::state::sequence::IN_SENTENCE);
     let form = qlm_block::lexical::form_of(&g, token).ok();
-    let out = (g.out_edges(token).iter())
+    let out = (g.outgoing(token).as_slice().iter())
         .filter(|e| {
             if g.types.name(e.rel) == qlm_block::lexical::FORM {
                 assert_eq!((Some(e.dst), e.weight), (form, 1.0));

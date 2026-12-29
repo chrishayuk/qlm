@@ -102,14 +102,14 @@ fn each_edge(
     // `visit` says whether to go on to the next edge
     match way {
         Way::Out => {
-            for e in g.relation_edges(node, relation) {
+            for e in g.outgoing(node).of(relation) {
                 if !visit(e.dst, *e)? {
                     break;
                 }
             }
         }
         Way::In if !weighed => {
-            for source in g.incoming_sources(node, relation) {
+            for source in g.arrivals(node).sources(relation) {
                 if !visit(source, plain(node))? {
                     break;
                 }

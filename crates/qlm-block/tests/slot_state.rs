@@ -431,7 +431,7 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
         .first()
         .copied()
         .unwrap();
-    assert!(!g.out_edges(subject).is_empty());
+    assert!(!g.outgoing(subject).as_slice().is_empty());
     // Too few nodes for a subject and its values: the write is refused, not truncated.
     let mut small = SlotMemory::new(
         StateBudgets {
@@ -509,7 +509,7 @@ fn the_memory_shares_the_documents_graph() {
 fn whole(m: &SlotMemory) -> (Vec<(u32, Vec<(u32, u32, u64)>)>, u64, usize, usize) {
     let g = m.graph();
     let typed: Vec<_> = (0..g.len()).filter(|&n| g.token(n).is_none()).collect();
-    let edges = typed.iter().map(|&n| g.out_edges(n).len()).sum();
+    let edges = typed.iter().map(|&n| g.outgoing(n).as_slice().len()).sum();
     (state_of(m), m.time(), typed.len(), edges)
 }
 

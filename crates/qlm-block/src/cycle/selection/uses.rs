@@ -26,7 +26,7 @@ impl Uses {
             let Some(rel) = g.types.get(name) else {
                 continue;
             };
-            let mut edges = g.relation_edges(n, rel);
+            let mut edges = g.outgoing(n).of(rel);
             for _ in 0..edges.len() {
                 let keep = match name {
                     names::DERIVED_FROM => Some(&mut row.derived),

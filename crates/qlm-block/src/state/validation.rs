@@ -49,7 +49,7 @@ impl Graph {
             || self.types.get(reverse).is_some_and(|ty| {
                 current
                     .iter()
-                    .any(|&n| self.incoming_sources(n, ty).len() > 0)
+                    .any(|&n| self.arrivals(n).sources(ty).len() > 0)
             })
         {
             return;
@@ -102,7 +102,7 @@ impl Graph {
         if v.tag != Kind::of::<T>() || !v.same_types(self) {
             return None;
         }
-        Some(v.roots.get(&n)?.map(|i| &self.out_edges(n)[i]))
+        Some(v.roots.get(&n)?.map(|i| &self.outgoing(n).as_slice()[i]))
     }
     pub(super) fn changed_attr(&mut self, n: NodeId) {
         if self

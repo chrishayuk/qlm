@@ -138,7 +138,7 @@ fn inspect<const N: usize, E>(
     }
     for (rel, field) in types.into_iter().zip(&mut result) {
         let Some(rel) = rel else { continue };
-        let mut links = g.relation_edges(n, rel);
+        let mut links = g.outgoing(n).of(rel);
         // A missing field still costs a lookup. Two occurrences prove
         // ambiguity even if both edges have the same endpoint.
         for _ in 0..links.len().clamp(1, 2) {
@@ -257,7 +257,7 @@ fn superseded_charged<E>(
         // Charge the index lookup, including a miss. Every returned
         // source then pays separately before we inspect its relation.
         visit(0)?;
-        let mut sources = g.incoming_sources(n, r);
+        let mut sources = g.arrivals(n).sources(r);
         for _ in 0..sources.len() {
             visit(0)?;
             let s = sources.next().expect("exact incoming length");
@@ -287,7 +287,7 @@ fn same_relation<E>(
     let mut sets = [BTreeSet::new(), BTreeSet::new()];
     let mut held = 0;
     for (n, set) in [a, b].into_iter().zip(&mut sets) {
-        for e in g.relation_visits(n, [Some(of)]) {
+        for e in g.outgoing(n).visits([Some(of)], 0) {
             let Some(e) = e else {
                 visit(held)?;
                 continue;
@@ -545,7 +545,7 @@ pub(crate) fn history_checked<E>(
             return Err(error(VersionError::ForeignPredecessor));
         }
         out.push(v);
-        let mut previous = predecessor.into_iter().flat_map(|t| g.relation_edges(v, t));
+        let mut previous = predecessor.into_iter().flat_map(|t| g.outgoing(v).of(t));
         at = previous.next().map(|link| link.dst);
         if previous.next().is_some() {
             return Err(error(VersionError::SeveralPredecessors));
@@ -649,7 +649,7 @@ impl SlotView<'_> {
         let canonical = slot_relation_name(class);
         // Walk accepts any parseable numeric suffix. Never let an alias
         // override the active edge while a snapshot sees a different fact.
-        for e in self.g.out_edges(source) {
+        for e in self.g.outgoing(source).as_slice() {
             let name = self.g.types.name(e.rel);
             if name != canonical
                 && name

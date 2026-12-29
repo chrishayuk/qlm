@@ -798,7 +798,7 @@ fn detached_history_checks_both_revisions_in_either_arc_order() {
     assert_eq!(g.remove_edges(mention, id).unwrap(), 1);
     for [first, second] in [revisions, [revisions[1], revisions[0]]] {
         assert_eq!(
-            g.incoming_sources(mention, owner).collect::<Vec<_>>(),
+            g.arrivals(mention).sources(owner).collect::<Vec<_>>(),
             [first, second]
         );
         assert!(read_scope(&g, &[1], &[], 1).unwrap().assignments[0]

@@ -145,7 +145,7 @@ impl Graph {
             None => self.scope()?,
         };
         if let Some(n) = self.current() {
-            if self.out_degree(n) >= root.budgets.max_edges {
+            if self.outgoing(n).as_slice().len() >= root.budgets.max_edges {
                 return Err(StateError::Budget("max_edges"));
             }
         }
@@ -186,7 +186,7 @@ impl Graph {
         })?;
         if remap
             .moves()
-            .any(|(n, _)| self.out_degree(n) > outer.budgets.max_edges)
+            .any(|(n, _)| self.outgoing(n).as_slice().len() > outer.budgets.max_edges)
         {
             return Err(StateError::Budget("max_edges"));
         }

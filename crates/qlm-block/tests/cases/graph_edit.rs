@@ -324,7 +324,7 @@ fn snapshot(
     let (len, edges) = {
         let g = s.document().graph();
         let edges = (0..g.len())
-            .map(|n| g.out_edges(n as NodeId).len())
+            .map(|n| g.outgoing(n as NodeId).as_slice().len())
             .collect();
         (g.len(), edges)
     };
@@ -398,7 +398,7 @@ fn an_edit_past_the_budget_is_refused_and_leaves_the_mention() {
         let mut g = s.document().graph_mut();
         let max = g.state_budgets().unwrap().max_edges;
         let rel = g.types.id("test/filler");
-        while g.out_edges(m).len() < max {
+        while g.outgoing(m).as_slice().len() < max {
             g.add_edge(m, rel, rs[0], 1.0).unwrap();
         }
     }

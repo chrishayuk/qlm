@@ -116,7 +116,7 @@ impl Graph {
             }
             // edges in order: relation by name, target, weight
             let edges = |g: &Graph, x: NodeId| {
-                (g.out_edges(x).iter())
+                (g.outgoing(x).as_slice().iter())
                     .map(|e| {
                         let qualifier = e.qualifier.map(|q| g.types.name(q).to_string());
                         (

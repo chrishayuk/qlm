@@ -219,7 +219,13 @@ pub fn uses(g: &Graph, consumer: NodeId) -> Result<Vec<Use>, Refusal> {
     }
     let identity = g.types.get(super::IDENTITY_USE);
     let Some(derived) = g.types.get(selection::names::DERIVED_FROM) else {
-        if identity.is_some_and(|rel| g.relations(consumer, [rel]).next().is_some()) {
+        if identity.is_some_and(|rel| {
+            g.outgoing(consumer)
+                .visits([rel].map(Some), 0)
+                .flatten()
+                .next()
+                .is_some()
+        }) {
             return Err(Refusal::InvalidReference(consumer));
         }
         return Ok(vec![]);
@@ -229,7 +235,11 @@ pub fn uses(g: &Graph, consumer: NodeId) -> Result<Vec<Use>, Refusal> {
     // Full dependencies may predate identification. Identity-only markers
     // always promise an adjacent pin, even for repeated uses of one owner.
     let mut promised = false;
-    for e in g.relations(consumer, [derived, identity.unwrap_or(derived)]) {
+    for e in g
+        .outgoing(consumer)
+        .visits([derived, identity.unwrap_or(derived)].map(Some), 0)
+        .flatten()
+    {
         if e.rel == derived && super::is_revision(g, e.dst) {
             let owner = super::pin_owner(g, e.dst).map_err(Refusal::Identity)?;
             if previous != Some(owner) {

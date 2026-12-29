@@ -55,7 +55,8 @@ fn numbered<'g>(
     n: NodeId,
     prefix: &str,
 ) -> BTreeMap<u32, (usize, &'g crate::state::Edge)> {
-    g.out_edges(n)
+    g.outgoing(n)
+        .as_slice()
         .iter()
         .enumerate()
         .filter_map(|(i, e)| {
@@ -142,9 +143,10 @@ fn select<'g>(
             .selected(g, n)?
             .filter(|e| !rejected.contains(&e.dst))
             .collect(),
-        Relations::Only([rel]) => g.relation_edges(n, *rel).collect(),
+        Relations::Only([rel]) => g.outgoing(n).of(*rel).collect(),
         Relations::Only(ids) => g
-            .out_edges(n)
+            .outgoing(n)
+            .as_slice()
             .iter()
             .filter(|e| ids.contains(&e.rel))
             .collect(),

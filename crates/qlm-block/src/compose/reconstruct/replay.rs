@@ -560,7 +560,7 @@ pub(crate) fn check_adoption(
             }
         }
         let edges = |g: &Graph, keys: &KeyMap, x: NodeId| {
-            let mut v: Vec<(String, Option<LogicalKey>, u64)> = (g.out_edges(x).iter())
+            let mut v: Vec<(String, Option<LogicalKey>, u64)> = (g.outgoing(x).as_slice().iter())
                 // an authoritative relation joins authoritative nodes: one into a derived node (a slot version a
                 // read depended on) is rebuilt with that node
                 .filter(|e| {

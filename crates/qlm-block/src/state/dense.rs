@@ -54,28 +54,10 @@ impl DenseStore {
         cut
     }
 
-    /// Releases the rows of nodes from `start` on that `remap` drops, and renames the kept ones. Rows of nodes from
-    /// `start` on were all made after the region opened (nothing before it can be written while it is open), so only
-    /// the rows from the first such row on are visited.
+    /// Releases the rows of nodes from `start` on that `remap` drops, and renames the kept ones.
     fn close_region(&mut self, start: NodeId, remap: &Remap) {
         let cut = self.region_rows(start);
-        if cut == self.rows.len() {
-            return;
-        }
-        // Region remaps are injective. Detach the suffix before reusing any
-        // owner ID, even when rows were written in reverse node order.
-        // Retaining the two slices avoids a second uniqueness index.
-        let width = self.rows.width();
-        let owners = self.rows.owners()[cut..].to_vec();
-        let values = self.rows.values()[cut * width..].to_vec();
-        while self.rows.len() > cut {
-            self.rows.pop();
-        }
-        for (owner, row) in owners.into_iter().zip(values.chunks_exact(width)) {
-            if let Some(new) = remap.get(owner) {
-                self.rows.set(new, row).expect("original row width");
-            }
-        }
+        self.rows.rename_from(cut, |owner| remap.get(owner));
     }
 }
 

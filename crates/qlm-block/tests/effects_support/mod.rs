@@ -85,7 +85,7 @@ pub fn fingerprint(g: &Graph) -> String {
             g.kind(n),
             g.provenance(n),
             attrs,
-            g.out_edges(n)
+            g.outgoing(n).as_slice()
         );
     }
     s

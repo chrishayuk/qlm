@@ -144,7 +144,7 @@ fn equal_values_do_not_collapse_distinct_mentions_or_versions() {
         (current, previous, old),
         (current, committed, result),
     ] {
-        let reached: Vec<_> = g.relation_edges(start, rel).map(|e| e.dst).collect();
+        let reached: Vec<_> = g.outgoing(start).of(rel).map(|e| e.dst).collect();
         assert_eq!(reached, [next]);
     }
     let walk = Walk {
@@ -450,7 +450,7 @@ fn repeated_walk_starts_preserve_order_charges_and_retry() {
     assert_eq!(scores, vec![(2, 0.125)]);
     assert_eq!(support.len(), paths.len());
     assert!(!std::ptr::eq(paths[0].first.edge, paths[1].first.edge));
-    let originals: Vec<_> = g.relation_edges(0, r).collect();
+    let originals: Vec<_> = g.outgoing(0).of(r).collect();
     for (i, p) in support.iter().enumerate() {
         assert!(std::ptr::eq(p.first.edge, originals[i % 2]));
         assert!(std::ptr::eq(p.first.edge, paths[i % 2].first.edge));

@@ -88,7 +88,7 @@ fn links(g: &Graph, n: usize, name: &str, v: &mut Visit<'_>) -> Result<Vec<usize
     let Some(rel) = g.types.get(name) else {
         return Ok(vec![]);
     };
-    let edges = g.relation_edges(n, rel);
+    let edges = g.outgoing(n).of(rel);
     charge(v, edges.len() as u64, edges.len() as u64)?;
     Ok(edges.map(|e| e.dst).collect())
 }

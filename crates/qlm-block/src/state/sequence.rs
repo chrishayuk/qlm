@@ -26,7 +26,7 @@ impl Graph {
         let next = self.types.get(NEXT_SENTENCE);
         let mut last = sentences
             .into_iter()
-            .filter(|&s| next.is_none_or(|r| self.relation_edges(s, r).next().is_none()));
+            .filter(|&s| next.is_none_or(|r| self.outgoing(s).of(r).next().is_none()));
         match (last.next(), last.next()) {
             (Some(s), None) => Ok(Some(s)),
             _ => Err(StateError::Malformed("expected one open sentence")),
@@ -166,13 +166,13 @@ impl Links for Sequence<'_> {
     fn before(&self, n: NodeId) -> impl Iterator<Item = NodeId> {
         self.precedes
             .into_iter()
-            .flat_map(move |r| self.graph.incoming_sources(n, r))
+            .flat_map(move |r| self.graph.arrivals(n).sources(r))
     }
 
     fn after(&self, n: NodeId) -> impl Iterator<Item = NodeId> {
         self.precedes
             .into_iter()
-            .flat_map(move |r| self.graph.relation_edges(n, r))
+            .flat_map(move |r| self.graph.outgoing(n).of(r))
             .map(|e| e.dst)
     }
 

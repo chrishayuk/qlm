@@ -66,13 +66,13 @@ pub fn relabel(g: &Graph, map: &[usize]) -> Option<Graph> {
             }
             if let Some(v) = g.attr(i, t) {
                 let v = match v {
-                    Value::Ref(r) => Value::Ref(out.node_ref(map[g.resolve(*r)?])?),
+                    Value::Ref(r) => Value::Ref(qlm_alu::NodeId::from_index(map[g.resolve(*r)?])),
                     x => x.clone(),
                 };
                 out.set_attr(j, t, v).unwrap();
             }
         }
-        for e in g.out_edges(i) {
+        for e in g.outgoing(i).as_slice() {
             out.add_qualified_edge(j, e.rel, map[e.dst], e.weight, e.qualifier)
                 .unwrap();
         }

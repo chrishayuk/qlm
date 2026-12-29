@@ -63,7 +63,7 @@ impl NumericStep {
             .types
             .get(NUMERIC_OFFER)
             .into_iter()
-            .flat_map(|t| g.relation_edges(n, t));
+            .flat_map(|t| g.outgoing(n).of(t));
         let link = links.next();
         if links.next().is_some()
             || link.is_some_and(|e| {
@@ -172,7 +172,7 @@ impl NumericStep {
     pub fn room(&self, g: &Graph) -> Result<(), String> {
         let b = g.state_budgets().ok_or(NO_ROOM)?;
         match sequence(g)?.last() {
-            Some(&n) if g.out_edges(n).len() + self.token_room().1 > b.max_edges => {
+            Some(&n) if g.outgoing(n).as_slice().len() + self.token_room().1 > b.max_edges => {
                 Err(format!("{NO_ROOM} (edges on the newest Token)"))
             }
             _ => Ok(()),

@@ -80,9 +80,11 @@ fn nodes_are_added_and_edges_added_or_moved() {
     let b = apply_writes(&mut g, Some(t), &again).unwrap();
     assert!(b.nodes.is_empty());
     let slot = g.types.get("slot/1").unwrap();
-    let out: Vec<_> = (g.out_edges(e3).iter()).filter(|e| e.rel == slot).collect();
+    let out: Vec<_> = (g.outgoing(e3).as_slice().iter())
+        .filter(|e| e.rel == slot)
+        .collect();
     assert_eq!((out.len(), out[0].dst, out[0].weight), (1, e3, 2.0));
-    assert_eq!(g.out_edges(t).len(), 2);
+    assert_eq!(g.outgoing(t).as_slice().len(), 2);
     assert!(apply_writes(&mut g, Some(t), &[]).unwrap().is_empty());
     // no word is being accepted: a write naming its Token is refused
     assert_eq!(
@@ -96,7 +98,7 @@ fn a_refused_list_names_its_cause_and_writes_nothing() {
     // the graph holds only its Token
     let unchanged = |g: &Graph, t| {
         assert_eq!(g.len(), 1);
-        assert!(g.out_edges(t).is_empty());
+        assert!(g.outgoing(t).as_slice().is_empty());
     };
     // nodes: one Entity fits (the budget counts typed nodes, not Tokens), a second does not
     let (mut g, t) = graph(1, 4);
@@ -146,7 +148,7 @@ fn a_refused_list_names_its_cause_and_writes_nothing() {
         edge(Token, "focus", New(0), 2.0),
     ];
     apply_writes(&mut g, Some(t), &over).unwrap();
-    assert_eq!(g.out_edges(t).len(), 1);
+    assert_eq!(g.outgoing(t).as_slice().len(), 1);
     // what is not there
     let (mut g, t) = graph(8, 4);
     for (list, cause) in [
@@ -214,7 +216,7 @@ fn removals_free_room_attributes_are_set_and_earlier_tokens_resolve() {
     );
     let offer = g.types.get("offer").unwrap();
     assert_eq!(g.edges(t, offer).len(), 1);
-    assert_eq!(g.out_edges(t).len(), 2);
+    assert_eq!(g.outgoing(t).as_slice().len(), 2);
     let mark = g.types.get("mark").unwrap();
     assert_eq!(g.attr(first, mark), Some(&qlm_alu::Value::Bool(true)));
     // added before the removal, the peak is over the budget: refused whole
@@ -225,12 +227,12 @@ fn removals_free_room_attributes_are_set_and_earlier_tokens_resolve() {
             relation: "offer".into(),
         },
     ];
-    let edges = g.out_edges(t).len();
+    let edges = g.outgoing(t).as_slice().len();
     assert_eq!(
         apply_writes(&mut g, Some(t), &late),
         Err(WriteRefusal::Budget("max_edges"))
     );
-    assert_eq!(g.out_edges(t).len(), edges, "nothing written");
+    assert_eq!(g.outgoing(t).as_slice().len(), edges, "nothing written");
     // a Token before the first, or none accepted, names no node
     for (token, back) in [(Some(t), 2), (None, 1), (Some(t), 0)] {
         let w = [GraphWrite::Attr {
@@ -281,7 +283,7 @@ fn attributes_are_checked_before_anything_is_written() {
         apply_writes(&mut g, None, &outside),
         Err(WriteRefusal::State(_))
     ));
-    assert!(g.out_edges(a).is_empty(), "nothing written");
+    assert!(g.outgoing(a).as_slice().is_empty(), "nothing written");
     let dangling = [
         edge(Node(a), "link", Node(b), 1.0),
         attr(Node(a), "points", qlm_alu::Value::Ref(qlm_alu::NodeId(99))),
@@ -290,7 +292,7 @@ fn attributes_are_checked_before_anything_is_written() {
         apply_writes(&mut g, None, &dangling),
         Err(WriteRefusal::NoReference)
     );
-    assert!(g.out_edges(a).is_empty(), "nothing written");
+    assert!(g.outgoing(a).as_slice().is_empty(), "nothing written");
     // a reference to a node that is there is set
     let ok = [attr(
         Node(a),

@@ -2,7 +2,7 @@
 
 use super::{Edge, NodeKind, StateError};
 use crate::state::Graph;
-use crate::state::{NodeId, TypeId};
+use crate::state::{Incoming, NodeId, TypeId};
 
 impl Graph {
     /// Adds an edge `src --rel--> dst`.
@@ -43,7 +43,7 @@ impl Graph {
         if !weight.is_finite() {
             return Err(StateError::Weight);
         }
-        if self.out_degree(src) >= s.budgets.max_edges {
+        if self.outgoing(src).as_slice().len() >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
         let edge = Edge {
@@ -74,13 +74,13 @@ impl Graph {
             (self.types.name(old), self.types.name(new)),
             (FORM, DETACHED) | (DETACHED, FORM)
         ) || self.kind(src) != Some(NodeKind::Token)
-            || !self.relation_edges(src, old).next().is_some_and(|edge| {
+            || !self.outgoing(src).of(old).next().is_some_and(|edge| {
                 self.kind(edge.dst) == Some(NodeKind::Form) && edge.qualifier.is_none()
             })
         {
             return Err(StateError::Malformed("expected a lexical form link"));
         }
-        if self.relation_edges(src, new).next().is_some() {
+        if self.outgoing(src).of(new).next().is_some() {
             return Err(StateError::Malformed(
                 "expected one edge and a free relation",
             ));
@@ -101,12 +101,12 @@ impl Graph {
         self.writable(src)?;
         let missing = StateError::Malformed("expected one edge and a free relation");
         let (index, before) = {
-            let mut found = self.row(src).slots(old);
+            let mut found = self.outgoing(src).slots(old);
             let i = found.next().ok_or_else(|| missing.clone())?;
             if found.next().is_some() {
                 return Err(missing);
             }
-            (i, self.out_edges(src)[i])
+            (i, self.outgoing(src).as_slice()[i])
         };
         let mut after = before;
         change(&mut after);
@@ -141,7 +141,7 @@ impl Graph {
             return Err(StateError::Weight);
         }
         // Checked before the old edges go, so a refusal keeps the old value.
-        let others = self.out_degree(src) - self.relation_edges(src, rel).len();
+        let others = self.outgoing(src).as_slice().len() - self.outgoing(src).of(rel).len();
         if others >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
@@ -184,107 +184,25 @@ impl Graph {
         Ok(Some(gone))
     }
 
-    /// Edges out of `n` with relation `rel`, in insertion order.
-    pub fn edges(&self, n: NodeId, rel: TypeId) -> Vec<Edge> {
-        self.relation_edges(n, rel).copied().collect()
-    }
-
-    /// Borrow only edges of the requested relation, in insertion order.
-    /// Counting or inspecting the final entry requires no temporary row.
-    pub fn relation_edges(
-        &self,
-        n: NodeId,
-        rel: TypeId,
-    ) -> impl DoubleEndedIterator<Item = &Edge> + ExactSizeIterator {
-        self.row(n).of(rel)
-    }
-
-    /// Borrow the requested relation types in their joint insertion order.
-    /// This preserves interleaved roles and revision pins without visiting
-    /// unrelated edges in the consumer.
-    pub fn relations<const N: usize>(
-        &self,
-        n: NodeId,
-        types: [TypeId; N],
-    ) -> impl DoubleEndedIterator<Item = &Edge> {
-        self.relation_visits(n, types.map(Some)).flatten()
-    }
-
-    /// One visit per physical edge in insertion order. Only requested
-    /// relations expose an edge. A miss carries no evidence or endpoint.
-    /// An absent relation id never matches.
-    pub fn relation_visits<const N: usize>(
-        &self,
-        n: NodeId,
-        types: [Option<TypeId>; N],
-    ) -> impl DoubleEndedIterator<Item = Option<&Edge>> + ExactSizeIterator {
-        self.relation_visits_from(n, types, 0)
-    }
-
-    /// As [`Self::relation_visits`], starting at a physical outbound
-    /// edge offset. Missing nodes and offsets past the end yield nothing.
-    /// Slice before filtering. Skipping mapped entries can evaluate them.
-    pub fn relation_visits_from<const N: usize>(
-        &self,
-        n: NodeId,
-        types: [Option<TypeId>; N],
-        start: usize,
-    ) -> impl DoubleEndedIterator<Item = Option<&Edge>> + ExactSizeIterator {
-        self.row(n).visits(types, start)
-    }
-
-    /// Every edge out of `n`, in insertion order (empty for a node not in the graph).
-    pub fn out_edges(&self, n: NodeId) -> &[Edge] {
-        self.row(n).as_slice()
-    }
-
-    fn row(&self, n: NodeId) -> &knotrail::linked::Outgoing<Edge> {
+    /// The relations that leave `n`, in Knotrail's own type (empty for a node not in the graph).
+    pub fn outgoing(&self, n: NodeId) -> &knotrail::linked::Outgoing<Edge> {
         static EMPTY: knotrail::linked::Outgoing<Edge> = knotrail::linked::Outgoing::EMPTY;
         self.state.links.outgoing(n).unwrap_or(&EMPTY)
     }
 
-    /// Outgoing occurrence count for scratch and traversal reservations.
-    /// Includes repeats. An unknown node has no outgoing occurrences.
-    pub fn out_degree(&self, n: NodeId) -> usize {
-        self.out_edges(n).len()
-    }
-
-    /// Sources of `rel` edges into `n`, in insertion order.
-    pub fn incoming(&self, n: NodeId, rel: TypeId) -> Vec<NodeId> {
-        self.incoming_sources(n, rel).collect()
-    }
-
-    /// Reverse counterpart of [`Graph::relation_visits`]. Each matching
-    /// edge yields its source, including repetitions in different roles.
-    pub fn incoming_visits<const N: usize>(
-        &self,
-        n: NodeId,
-        types: [Option<TypeId>; N],
-    ) -> impl ExactSizeIterator<Item = Option<NodeId>> + '_ {
-        self.reverse(n).visits(types)
-    }
-
-    /// As incoming_visits, also returning the relation of each hit.
-    /// A reverse walk can then skip just the relations replaced by an edit.
-    pub fn incoming_typed_visits<const N: usize>(
-        &self,
-        n: NodeId,
-        types: [Option<TypeId>; N],
-    ) -> impl ExactSizeIterator<Item = Option<(TypeId, NodeId)>> + '_ {
-        self.reverse(n).typed_visits(types)
-    }
-
-    fn reverse(&self, n: NodeId) -> &crate::state::Incoming {
-        static EMPTY: crate::state::Incoming = crate::state::Incoming::EMPTY;
+    /// The relations that arrive at `n`, each with its source (empty for a node not in the graph).
+    pub fn arrivals(&self, n: NodeId) -> &Incoming {
+        static EMPTY: Incoming = Incoming::EMPTY;
         self.state.links.incoming(n).unwrap_or(&EMPTY)
     }
 
-    /// Sources for one relation. The reverse index skips unrelated entries.
-    pub fn incoming_sources(
-        &self,
-        n: NodeId,
-        rel: TypeId,
-    ) -> impl ExactSizeIterator<Item = NodeId> + '_ {
-        self.reverse(n).sources(rel)
+    /// Edges out of `n` with relation `rel`, in insertion order, owned so that the graph can then be written.
+    pub fn edges(&self, n: NodeId, rel: TypeId) -> Vec<Edge> {
+        self.outgoing(n).of(rel).copied().collect()
+    }
+
+    /// Sources of `rel` edges into `n`, in insertion order, owned so that the graph can then be written.
+    pub fn incoming(&self, n: NodeId, rel: TypeId) -> Vec<NodeId> {
+        self.arrivals(n).sources(rel).collect()
     }
 }

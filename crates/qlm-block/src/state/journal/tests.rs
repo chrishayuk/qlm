@@ -63,8 +63,9 @@ fn same(a: &Graph, b: &Graph) {
     for n in 0..a.len() {
         assert_eq!(a.state.links.outgoing(n), b.state.links.outgoing(n));
         assert!(a
-            .incoming_typed_visits(n, rels)
-            .eq(b.incoming_typed_visits(n, rels)));
+            .arrivals(n)
+            .typed_visits(rels)
+            .eq(b.arrivals(n).typed_visits(rels)));
     }
 }
 

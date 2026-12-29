@@ -279,7 +279,7 @@ fn pending_checked<E: From<IdentityReadError>>(
         return Ok(vec![]);
     };
     let mut out = Vec::new();
-    let mut edges = g.relation_visits(node, [Some(rel)]);
+    let mut edges = g.outgoing(node).visits([Some(rel)], 0);
     for _ in 0..edges.len().max(1) {
         visit(1, 2 * (out.len() as u64 + 1))?;
         let Some(Some(e)) = edges.next() else {

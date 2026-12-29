@@ -258,7 +258,7 @@ fn mention(g: &Graph, n: NodeId) -> Result<(MentionTypes, QuantityTypes), String
     }
     let types = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g));
     let (m, q) = types.ok_or("no mentions written yet")?;
-    if g.incoming_sources(n, m.mentions).len() == 0 {
+    if g.arrivals(n).sources(m.mentions).len() == 0 {
         return Err(format!(
             "node {n} is not a mention (a Quantity no Token mentions)"
         ));
@@ -368,15 +368,16 @@ fn held_checked(
         // Preserve the earliest active offer in token and edge order.
         // A miss is still a lookup. Never materialise the whole edge row.
         for &token in g.token_nodes() {
-            let mut offers = g.relation_visits(token, [Some(offer)]);
+            let mut offers = g.outgoing(token).visits([Some(offer)], 0);
             for _ in 0..offers.len().max(1) {
                 visit(1, 1)?;
                 let Some(Some(link)) = offers.next() else {
                     continue;
                 };
                 let goal = link.dst;
-                let mut evidence =
-                    g.relation_visits(goal, [Some(q.candidate), Some(q.derived_from)]);
+                let mut evidence = g
+                    .outgoing(goal)
+                    .visits([Some(q.candidate), Some(q.derived_from)], 0);
                 for _ in 0..evidence.len().max(1) {
                     visit(1, 2)?;
                     if evidence.next().flatten().is_some_and(|e| e.dst == n) {
@@ -525,7 +526,7 @@ fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, 
     }
     // an identified mention was refused above, so it has no identity edge to leave behind
     let version_of = g.types.get(VERSION_OF);
-    for e in g.out_edges(n) {
+    for e in g.outgoing(n).as_slice() {
         if Some(e.rel) == version_of {
             continue;
         }

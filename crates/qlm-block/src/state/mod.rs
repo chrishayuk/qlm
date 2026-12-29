@@ -11,7 +11,7 @@
 //! - **provenance**: what produced the node and in which execution mode.
 //!
 //! Identity is shared with the computation crates: a node's index is the `NodeId` of this graph,
-//! and [`Graph::node_ref`] / [`Graph::resolve`] convert it exactly to and from
+//! and `qlm_alu::NodeId::from_index` and [`Graph::resolve`] convert it exactly to and from
 //! [`qlm_alu::NodeId`] (`Value::Ref`, `qlm_store::Address::Node`). Objects of the immutable model
 //! graph (capabilities, learned tables) are referred to by their content hash, [`ModelRef`].
 //!
@@ -45,7 +45,8 @@ pub use vocabulary::{
     Edge, Mode, ModelRef, NodeId, NodeKind, Provenance, StateBudgets, StateError, Token, TypeId,
 };
 
-type Incoming = knotrail::linked::Incoming<TypeId, NodeId>;
+/// The relations that arrive at one node.
+pub type Incoming = knotrail::linked::Incoming<TypeId, NodeId>;
 
 /// One working graph shared by the mechanisms of one document (single-threaded: a document's
 /// session is not shared across threads). Every holder reads and writes the same nodes.
@@ -139,7 +140,7 @@ impl Graph {
         }
         for &(n, k) in edges {
             self.writable(n)?;
-            if self.out_degree(n).saturating_add(k) > s.budgets.max_edges {
+            if self.outgoing(n).as_slice().len().saturating_add(k) > s.budgets.max_edges {
                 return Err(StateError::Budget("max_edges"));
             }
         }
@@ -300,11 +301,6 @@ impl Graph {
         self.state.attrs.holders(&t, v)
     }
 
-    /// The shared identity of node `n` as the computation crates see it (`Value::Ref`).
-    pub fn node_ref(&self, n: NodeId) -> Option<qlm_alu::NodeId> {
-        (n < self.nodes.len()).then(|| qlm_alu::NodeId::from_index(n))
-    }
-
     /// The node a computation-side reference denotes, if it is in this graph.
     pub fn resolve(&self, r: qlm_alu::NodeId) -> Option<NodeId> {
         r.index().filter(|&n| n < self.nodes.len())
@@ -374,7 +370,7 @@ mod offset_tests {
 
         for start in (0..=22).chain([usize::MAX]) {
             EVALUATIONS.with(|c| c.set(0));
-            let mut it = g.relation_visits_from(source, [None, Some(selected)], start);
+            let mut it = g.outgoing(source).visits([None, Some(selected)], start);
             let len = 21usize.saturating_sub(start);
             assert_eq!(it.len(), len);
             let mut offsets = start..21;
@@ -393,10 +389,7 @@ mod offset_tests {
             assert!(it.next().is_none());
             assert_eq!(EVALUATIONS.with(|c| c.get()), len);
         }
-        assert_eq!(
-            g.relation_visits_from(usize::MAX, [Some(noise)], 0).len(),
-            0
-        );
+        assert_eq!(g.outgoing(usize::MAX).visits([Some(noise)], 0).len(), 0);
     }
 
     #[test]
@@ -411,13 +404,16 @@ mod offset_tests {
         let rels = ["a", "b", "c", "d", "e", "empty"].map(|name| g.types.id(name));
         let check = |doc: &Graph| {
             for n in (0..=doc.len()).chain([usize::MAX]) {
-                assert_eq!(doc.out_degree(n), doc.out_edges(n).len());
+                assert_eq!(
+                    doc.outgoing(n).as_slice().len(),
+                    doc.outgoing(n).as_slice().len()
+                );
                 for r in rels {
-                    let expected = doc.out_edges(n).iter().filter(|e| e.rel == r);
-                    let actual = doc.relation_edges(n, r);
+                    let expected = doc.outgoing(n).as_slice().iter().filter(|e| e.rel == r);
+                    let actual = doc.outgoing(n).of(r);
                     assert_eq!(actual.len(), expected.clone().count());
                     assert!(actual.eq(expected.clone()));
-                    assert!(doc.relation_edges(n, r).rev().eq(expected.rev()));
+                    assert!(doc.outgoing(n).of(r).rev().eq(expected.rev()));
                 }
             }
         };
@@ -469,7 +465,8 @@ mod offset_tests {
         check(&g);
         assert_eq!(remap.get(source), Some(discarded));
         assert_eq!(
-            g.relation_edges(discarded, rels[3])
+            g.outgoing(discarded)
+                .of(rels[3])
                 .map(|e| e.dst)
                 .collect::<Vec<_>>(),
             vec![source, source]

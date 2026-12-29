@@ -117,7 +117,7 @@ impl ClauseRead {
                 continue;
             }
             let earlier = |n: NodeId| clause_of.get(&n).map(|&c| (n, c));
-            let uses = g.incoming_sources(form, rel);
+            let uses = g.arrivals(form).sources(rel);
             let mut witnesses: Vec<_> = uses.filter_map(earlier).collect();
             if !witnesses.is_empty() {
                 witnesses.sort_unstable_by_key(|w| (w.1, w.0));

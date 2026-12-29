@@ -165,7 +165,7 @@ impl SpellStep {
         let mut word = Vec::new();
         let mut at = goal;
         for _ in 0..g.len() {
-            let mut edges = g.relation_edges(at, next);
+            let mut edges = g.outgoing(at).of(next);
             let Some(edge) = edges.next() else {
                 return Ok((word, at));
             };

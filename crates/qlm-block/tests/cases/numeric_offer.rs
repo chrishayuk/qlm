@@ -68,7 +68,7 @@ fn dump(s: &ComposedSession<Arc<Model>>) -> Vec<String> {
                     Some(format!("{}={bits:?}", g.types.name(t)))
                 })
                 .collect();
-            let e: Vec<String> = (g.out_edges(n).iter())
+            let e: Vec<String> = (g.outgoing(n).as_slice().iter())
                 .map(|e| {
                     format!(
                         "{}->{:?}@{}",
@@ -267,7 +267,8 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
     }
     for goal in g.nodes_of(qlm_block::state::NodeKind::Goal) {
         assert!(g
-            .out_edges(goal)
+            .outgoing(goal)
+            .as_slice()
             .iter()
             .all(|e| !flag(&s, e.dst, "status/expired")));
     }
@@ -528,7 +529,9 @@ fn a_push_is_refused_whole_or_accepted_whole() {
     let (before, n) = (dump(&s), calls.get());
     let edges = {
         let g = s.document().graph();
-        g.out_edges(*g.token_nodes().last().unwrap()).len()
+        g.outgoing(*g.token_nodes().last().unwrap())
+            .as_slice()
+            .len()
     };
     s.document()
         .graph_mut()
@@ -597,7 +600,7 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
         // an expired Result is reached by no edge of any node but what was derived from it, and the record of a
         // saying (`expresses`, from a Token): that is provenance, not an offer
         for n in 0..g.len() {
-            for e in g.out_edges(n) {
+            for e in g.outgoing(n).as_slice() {
                 let dst_expired = flag(s, e.dst, "status/expired");
                 assert!(
                     !dst_expired

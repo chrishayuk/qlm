@@ -12,7 +12,7 @@ const ALLOWED: [&str; 2] = [
 ];
 /// The constant's name.
 const CONSTANT: &str = "CONTROL_RELATION";
-/// The engine source files that read edges without naming a relation (`Graph::out_edges`), each reviewed (#241,
+/// The engine source files that read edges without naming a relation (`Graph::outgoing`, not narrowed at once), each reviewed (#241,
 /// guardian): every one filters by relation except the out-degree counts in `numeric_step/offer.rs` (offer room) and
 /// `cycle/writes.rs` (budgets), which a control edge does change. The
 /// forward oracle in `cycle/writes/acyclic.rs` is test-only and explicitly
@@ -28,8 +28,36 @@ const UNTYPED_EDGE_READERS: [&str; 8] = [
     "cycle/writes/acyclic.rs",
     "slots/versions.rs",
 ];
-/// The untyped edge reader's call.
-const UNTYPED_READ: &str = ".out_edges(";
+/// The call that reads every relation of a node, and the calls on it that narrow the read to named relations.
+const EDGE_READ: &str = ".outgoing(";
+const NARROWED: [&str; 2] = [".of(", ".visits("];
+
+/// Whether any edge read in `text` is not narrowed at once: it takes the whole row, or keeps it for later.
+fn reads_untyped(text: &str) -> bool {
+    text.match_indices(EDGE_READ).any(|(at, call)| {
+        let mut open = 1;
+        let rest = &text[at + call.len()..];
+        let end = rest.find(|c| {
+            open += i32::from(c == '(') - i32::from(c == ')');
+            open == 0
+        });
+        let after = end.map_or("", |e| rest[e + 1..].trim_start());
+        !NARROWED.iter().any(|call| after.starts_with(call))
+    })
+}
+
+#[test]
+fn an_edge_read_is_untyped_unless_it_is_narrowed_at_once() {
+    assert!(!reads_untyped("g.outgoing(n).of(rel)"));
+    assert!(!reads_untyped(
+        "g\n  .outgoing(f(n))\n  .visits([Some(rel)], 0)"
+    ));
+    assert!(reads_untyped("g.outgoing(n).as_slice()"));
+    assert!(reads_untyped("let row = g.outgoing(n);\nrow.of(rel)"));
+    assert!(reads_untyped(
+        "g.outgoing(n).of(rel); g.outgoing(f(n)).as_slice()"
+    ));
+}
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap() {
@@ -74,7 +102,7 @@ fn every_untyped_edge_reader_is_reviewed() {
     let mut files = Vec::new();
     sources(&root, &mut files);
     let mut readers: Vec<String> = (files.iter())
-        .filter(|f| std::fs::read_to_string(f).unwrap().contains(UNTYPED_READ))
+        .filter(|f| reads_untyped(&std::fs::read_to_string(f).unwrap()))
         .map(|f| (f.strip_prefix(&root).unwrap().to_string_lossy()).replace('\\', "/"))
         .collect();
     readers.sort();

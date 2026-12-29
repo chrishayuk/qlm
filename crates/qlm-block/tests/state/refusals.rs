@@ -62,8 +62,6 @@ fn reads_by_a_stale_or_out_of_range_id_do_not_panic() {
     let n = g.add_node(NodeKind::Result, prov()).unwrap();
     g.discard_region(&reg).unwrap();
     assert_eq!(g.token(n), None);
-    assert_eq!(g.successor(n), None);
-    assert_eq!(g.successor(5), None);
 }
 
 /// A sentence needs room for its node and for the order edge out of the open sentence. With the open sentence's
@@ -76,11 +74,17 @@ fn a_sentence_is_refused_when_the_open_sentence_has_no_room_for_the_order_edge()
     let other = g.add_node(NodeKind::Entity, prov()).unwrap();
     let r = g.types.id("r");
     g.add_edge(first, r, other, 1.0).unwrap();
-    let before = (g.nodes_of(NodeKind::Sentence).len(), g.out_degree(first));
+    let before = (
+        g.nodes_of(NodeKind::Sentence).len(),
+        g.outgoing(first).as_slice().len(),
+    );
     assert_eq!(g.room_for_sentence(), Err(StateError::Budget("max_edges")));
     assert_eq!(g.begin_sentence("t"), Err(StateError::Budget("max_edges")));
     assert_eq!(
-        (g.nodes_of(NodeKind::Sentence).len(), g.out_degree(first)),
+        (
+            g.nodes_of(NodeKind::Sentence).len(),
+            g.outgoing(first).as_slice().len()
+        ),
         before
     );
     assert_eq!(g.open_sentence(), Ok(Some(first)));
@@ -110,9 +114,9 @@ fn a_broken_sentence_order_is_refused() {
     assert_eq!(g.nodes_of(NodeKind::Sentence).len(), 2);
 }
 
-/// W03: what follows a Token is the next Token's word. A typed node between the two is not what follows.
+/// W03: the Token nodes keep text order. A typed node between two of them is not one of them.
 #[test]
-fn what_follows_a_token_is_the_next_tokens_word() {
+fn typed_nodes_do_not_interrupt_the_token_order() {
     let mut g = typed(8, 4, 0);
     g.add(1);
     let between = g.add_node(NodeKind::Entity, prov()).unwrap();
@@ -122,8 +126,9 @@ fn what_follows_a_token_is_the_next_tokens_word() {
         panic!()
     };
     assert_eq!((second, g.current()), (first + 2, Some(last)));
-    assert_eq!(g.successor(first), Some(2));
-    assert_eq!(g.successor(second), Some(3));
-    assert_eq!((g.successor(between), g.successor(last)), (None, None));
-    assert_eq!((g.token(between), g.token(second)), (None, Some(2)));
+    assert_eq!(
+        [first, second, last].map(|n| g.token(n)),
+        [1, 2, 3].map(Some)
+    );
+    assert_eq!(g.token(between), None);
 }

@@ -41,11 +41,13 @@ fn typed_rows_survive_ambiguous_uses_rollback_and_reordered_tokens() {
         assert_eq!(graph.token_sequence().unwrap(), order);
         assert_eq!(graph.sentence_order(s).unwrap()[..], order);
         assert_eq!(graph.sentence_of(a).unwrap(), s);
-        let mut uses = graph.relation_edges(a, other);
+        let mut uses = graph.outgoing(a).of(other);
         assert_eq!(uses.len(), 2);
         assert_eq!(uses.next_back().unwrap().weight, 2.);
         assert_eq!(uses.next().unwrap().weight, 1.);
-        let visits = graph.relation_visits_from(a, [Some(other), None, Some(other)], 1);
+        let visits = graph
+            .outgoing(a)
+            .visits([Some(other), None, Some(other)], 1);
         assert_eq!(
             visits.map(|e| e.map(|v| v.weight)).collect::<Vec<_>>(),
             [None, Some(2.), None]
@@ -58,7 +60,7 @@ fn typed_rows_survive_ambiguous_uses_rollback_and_reordered_tokens() {
         let result: Result<(), _> = g.try_typed(64, &mut work, |mut tx| {
             assert_eq!(tx.remove_edges(a, other)?, 2);
             tx.add_edge(a, rel, dst, 1.)?;
-            assert_eq!(tx.relation_edges(a, rel).len(), 2);
+            assert_eq!(tx.outgoing(a).of(rel).len(), 2);
             assert!(matches!(
                 tx.sentence_order(s),
                 Err(StateError::Malformed(_))

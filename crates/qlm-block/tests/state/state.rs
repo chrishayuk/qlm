@@ -106,7 +106,7 @@ fn identity_is_shared_with_the_computation_crates() {
     let mut g = graph();
     g.add(3);
     let r = g.add_node(NodeKind::Result, prov("add")).unwrap();
-    let alu = g.node_ref(r).unwrap();
+    let alu = AluNode::from_index(r);
     assert_eq!(alu, AluNode::from_index(r));
     // A reference held as an exact value resolves back to the same node.
     let as_value = Exact::Ref(alu);
@@ -115,7 +115,7 @@ fn identity_is_shared_with_the_computation_crates() {
     };
     assert_eq!(g.resolve(back), Some(r));
     assert_eq!(g.resolve(AluNode(1_000)), None);
-    assert_eq!(g.node_ref(1_000), None);
+    assert_eq!(g.resolve(AluNode::from_index(1_000)), None);
     let m = ModelRef([7; 32]);
     g.set_model_ref(r, m).unwrap();
     assert_eq!(g.model_ref(r), Some(m));

@@ -78,7 +78,7 @@ mod before {
                 if Some(rel) == use_of {
                     continue;
                 }
-                for child in g.incoming_sources(n, rel) {
+                for child in g.arrivals(n).sources(rel) {
                     add(child, &mut todo)?;
                 }
             }

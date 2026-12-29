@@ -503,12 +503,13 @@ fn an_edit_past_the_budgets_changes_nothing() {
     let n_edges = s
         .document()
         .graph()
-        .out_edges(
+        .outgoing(
             qlm_block::slots::SlotView::of(&s.document().graph())
                 .referent(key)
                 .unwrap()
                 .unwrap(),
         )
+        .as_slice()
         .len();
     {
         let mut g = s.document().graph_mut();

@@ -263,7 +263,9 @@ impl Pins {
 impl SlotView<'_> {
     /// Whether a consumer depends on version `v` (an incoming `derived_from`). Stops at the first.
     fn pinned(&self, v: NodeId, charge: &mut Visit<'_>) -> Result<bool, SlotWriteError> {
-        let mut links = (self.g).incoming_visits(v, [self.g.types.get(DERIVED_FROM)]);
+        let mut links = (self.g)
+            .arrivals(v)
+            .visits([self.g.types.get(DERIVED_FROM)]);
         for _ in 0..links.len() {
             charge(1, 0).map_err(refused)?;
             if links.next().flatten().is_some() {
@@ -283,13 +285,13 @@ impl SlotView<'_> {
     ) -> Result<bool, SlotWriteError> {
         let done = [self.g.types.get(super::deferred::DONE)];
         let mut found = 0;
-        let mut links = self.g.incoming_visits(v, done);
+        let mut links = self.g.arrivals(v).visits(done);
         for _ in 0..links.len() {
             charge(1, 0).map_err(refused)?;
             let Some(request) = links.next().flatten() else {
                 continue;
             };
-            let mut effects = self.g.relation_visits(request, done).rev();
+            let mut effects = self.g.outgoing(request).visits(done, 0).rev();
             for _ in 0..effects.len() {
                 charge(1, 0).map_err(refused)?;
                 if let Some(last) = effects.next().flatten() {

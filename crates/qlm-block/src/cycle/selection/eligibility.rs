@@ -237,7 +237,7 @@ fn dependencies(
         let rule = names::requires(name).expect("every DEPENDENCY relation has a rule");
         let mut tried = false;
         let mut later = None;
-        let mut suffix = g.relation_visits_from(n, types, start);
+        let mut suffix = g.outgoing(n).visits(types, start);
         let row = uses.map(|u| u.row(index));
         for at in start..start + row.map_or_else(|| suffix.len(), |r| r.len()) {
             let saved = memo.held();

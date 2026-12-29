@@ -144,7 +144,7 @@ fn retain_real_witnesses_across_compaction_mutation_and_fork() {
             };
             let observe = |out: &mut Vec<_>, path: qlm_block::reads::walk::WalkPath<'_>| {
                 let edge = path.first.through.unwrap();
-                let original = graph.relation_edges(1, link).any(|e| std::ptr::eq(edge, e));
+                let original = graph.outgoing(1).of(link).any(|e| std::ptr::eq(edge, e));
                 out.push((path.destination(), edge.weight.to_bits(), original));
                 Ok(())
             };

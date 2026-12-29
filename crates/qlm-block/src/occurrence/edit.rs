@@ -62,7 +62,7 @@ impl Read {
                 .position(|&n| n == source)
                 .ok_or(Refusal::InvalidBatch)?;
             let original = nodes.get(pos + d).copied().ok_or(Refusal::InvalidBatch)?;
-            let mut edges = g.relation_edges(source, rel);
+            let mut edges = g.outgoing(source).of(rel);
             let valid = match (edges.next(), edges.next()) {
                 (None, None) => old.is_none() && new == Some(original),
                 (Some(e), None) => old == Some(e.dst) && e.weight == 1. && e.qualifier.is_none(),

@@ -125,7 +125,7 @@ fn a_dependency_on_a_retired_version_is_refused_once_it_can_be_read() {
     bind(&mut g.clone(), &nodes, 4, &Pins::default(), u64::MAX).unwrap();
     depend(&mut g, retired.2);
     // the links of the retired version are read first, one read each, up to the consumer's
-    let links = (g.incoming_visits(retired.2, [g.types.get(DERIVED_FROM)])).len() as u64;
+    let links = (g.arrivals(retired.2).visits([g.types.get(DERIVED_FROM)])).len() as u64;
     let mut refusals = vec![];
     for allowed in 0..=links {
         let copy = g.clone();

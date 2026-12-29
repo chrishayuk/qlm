@@ -237,9 +237,13 @@ fn from_receipt(
             // A new identity revision and its one new Entity are completely
             // described by the receipt. A previous revision still requires
             // full history validation and subscriptions.
-            if let Some(t) = g.types.get(VERSION_OF).filter(|_| g.out_degree(n) != 2) {
+            if let Some(t) = g
+                .types
+                .get(VERSION_OF)
+                .filter(|_| g.outgoing(n).as_slice().len() != 2)
+            {
                 charge(1, check.held() + 1)?;
-                if g.relation_edges(n, t).len() != 0 {
+                if g.outgoing(n).of(t).len() != 0 {
                     return Ok(None);
                 }
             }
@@ -268,9 +272,13 @@ fn from_receipt(
         if pins.contains(&n) {
             // A longer history also needs subscriptions to predecessors.
             // Leave that case to the complete membership walk.
-            if let Some(t) = g.types.get(VERSION_OF).filter(|_| g.out_degree(n) != 2) {
+            if let Some(t) = g
+                .types
+                .get(VERSION_OF)
+                .filter(|_| g.outgoing(n).as_slice().len() != 2)
+            {
                 charge(1, check.held() + 1)?;
-                if g.relation_edges(n, t).len() != 0 {
+                if g.outgoing(n).of(t).len() != 0 {
                     return Ok(None);
                 }
             }

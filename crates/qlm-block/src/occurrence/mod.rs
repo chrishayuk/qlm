@@ -136,7 +136,7 @@ pub(crate) fn directed(
 ) -> Result<Option<NodeId>, ReadError> {
     // The writer and logged edits keep one destination per distance.
     // This also bounds saved paths by addresses times tokens.
-    let mut outgoing = g.relation_edges(source, rel);
+    let mut outgoing = g.outgoing(source).of(rel);
     if outgoing.next().is_some_and(|e| e.qualifier.is_some()) || outgoing.next().is_some() {
         return Err("ambiguous occurrence link".into());
     }
@@ -378,7 +378,7 @@ impl Read {
         for d in self.distances() {
             if let Some(t) = g.types.get(&relation(d)) {
                 for &source in &nodes {
-                    for e in g.relation_edges(source, t) {
+                    for e in g.outgoing(source).of(t) {
                         out.push((d, source, e.dst));
                     }
                 }

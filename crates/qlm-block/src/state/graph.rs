@@ -26,15 +26,6 @@ impl Graph {
         self.nodes.is_empty()
     }
 
-    /// The word of the Token that follows node `n` (`None` for the last Token, a typed node, or an id not in the
-    /// graph).
-    pub fn successor(&self, n: NodeId) -> Option<Token> {
-        self.token(n)?;
-        // Token ids rise in text order. Typed nodes may lie between two of them.
-        let after = self.token_nodes.partition_point(|&t| t <= n);
-        self.token(*self.token_nodes.get(after)?)
-    }
-
     /// Append the next Token as a new node.
     /// Panics while a region is open (`crate::state::region`): a region holds typed nodes only.
     pub fn add(&mut self, tok: Token) {

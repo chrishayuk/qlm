@@ -162,8 +162,8 @@ fn apply_writes(
     let existing = |g: &Graph, src: Source, relation: Option<&str>| match src {
         Source::Fresh(_) => 0,
         Source::Old(n) => match relation {
-            None => g.out_edges(n).len(),
-            Some(r) => (g.types.get(r)).map_or(0, |t| g.relation_edges(n, t).len()),
+            None => g.outgoing(n).as_slice().len(),
+            Some(r) => (g.types.get(r)).map_or(0, |t| g.outgoing(n).of(t).len()),
         },
     };
     for w in writes {
@@ -380,7 +380,7 @@ fn apply_writes(
     let mut room: Vec<(NodeId, usize)> = touched.into_iter().map(|n| (n, 0)).collect();
     for (src, (_, peak)) in total {
         match src {
-            Source::Old(n) => room.push((n, peak.saturating_sub(g.out_edges(n).len()))),
+            Source::Old(n) => room.push((n, peak.saturating_sub(g.outgoing(n).as_slice().len()))),
             Source::Fresh(_) if peak > max_edges => return Err(WriteRefusal::Budget("max_edges")),
             Source::Fresh(_) => {}
         }
