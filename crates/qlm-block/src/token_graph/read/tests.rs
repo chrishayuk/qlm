@@ -2,7 +2,6 @@
 
 use super::weighted_rows;
 use crate::maths::Matrix;
-use crate::maths::{softmax, Total};
 use crate::state::NodeId;
 use crate::state::{Graph, Mode, NodeKind, Provenance, StateBudgets, StateError};
 use serde_json::Value;
@@ -66,12 +65,12 @@ fn successive_reads_and_transforms_match_the_reference() {
         let reversed: Vec<_> = weighted.into_iter().rev().collect();
         assert_near(&weighted_rows(&g, &reversed, first).unwrap(), read.row(i));
         let n = node(&mut g);
-        g.set_dense(n, second, &map.apply(&x).unwrap()).unwrap();
+        g.set_dense(n, second, &map.row_times(&x).unwrap()).unwrap();
         assert_near(g.dense(n, second).unwrap(), output.row(i));
         written.push(n);
     }
     let scores: Vec<f64> = (0..written.len()).map(|i| i as f64 / 4.).collect();
-    let shares = softmax(&scores, 1., Total::InOrder).unwrap();
+    let shares = crate::softmax(&scores).unwrap();
     let mut want = vec![0.; map.cols()];
     for (i, share) in shares.iter().enumerate() {
         for (w, x) in want.iter_mut().zip(output.row(i)) {
