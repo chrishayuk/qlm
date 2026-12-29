@@ -2,10 +2,9 @@
 //! operand node's row `x` of the input type, it writes a NEW Result node carrying `x · M` as its row of the output
 //! type (never in place), with a `derived_from` edge to the operand, so a later step addresses it.
 
-use super::selection::EligibilityError;
 use super::template::Hasher;
 use super::types::*;
-use super::writes::{apply_checked, GraphWrite, Place, WriteRefusal};
+use super::writes::{apply_operator_writes, GraphWrite, Place};
 use super::{is_rejected, normalise, score_checked, Scored, Scorer, Selection};
 use super::{Defined, DefinitionError, LimitError, TransformError};
 use crate::maths::Matrix;
@@ -214,20 +213,8 @@ impl Transform for DenseTransform<'_> {
                 values: y,
             },
         ];
-        // the writer's reads of the operand's identity are paid from what the product left
-        let mut work = work;
-        let mut pay = |reads: u64, _| {
-            work = work.saturating_add(reads);
-            (work <= allowance)
-                .then_some(())
-                .ok_or(EligibilityError::Budget)
-        };
-        let written = apply_checked(g, None, &writes, &mut pay, None).map_err(|e| {
-            StepRefusal::new(match e {
-                WriteRefusal::Traversal(EligibilityError::Budget) => RefusalReason::Spent,
-                other => RefusalReason::Write(other),
-            })
-        })?;
+        let written = (apply_operator_writes(g, None, &writes))
+            .map_err(|e| StepRefusal::new(RefusalReason::Write(e)))?;
         let n = written.nodes[0].1;
         Ok(Applied {
             results: vec![n],
