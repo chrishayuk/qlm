@@ -39,6 +39,11 @@ impl Deref for TypedWrite<'_> {
     }
 }
 
+/// Values kept to undo one attribute write: the node, the type and the old value, present or not.
+const ATTR_VALUES: u64 = 4;
+/// Values kept to undo the removal of one edge: the edge's fields and its places in both orders.
+const EDGE_VALUES: u64 = 7;
+
 enum Undo {
     Edges(knotrail::linked::Change<Edge>),
     Attr(knotrail::attributes::Change<TypeId, Exact>),
@@ -179,21 +184,27 @@ impl<'a> TypedWrite<'a> {
             },
         }
     }
-    pub fn add_node(&mut self, kind: NodeKind, prov: Provenance) -> Result<NodeId, StateError> {
+    /// One store write, `change`, which returns what undoes it. A direct writer has no use for that; a reversible one
+    /// first reserves the `values` it holds.
+    fn write<T>(
+        &mut self,
+        values: u64,
+        changes: u64,
+        change: impl FnOnce(&mut Graph) -> Result<(T, Option<Undo>), StateError>,
+    ) -> Result<T, StateError> {
         match &mut self.0 {
-            Writer::Direct(g) => g.add_node(kind, prov),
-            Writer::Reversible(e) => e.apply(1, 1, |g| Ok((g.add_node(kind, prov)?, None))),
+            Writer::Direct(g) => change(g).map(|(out, _)| out),
+            Writer::Reversible(e) => e.apply(values, changes, change),
         }
     }
+
+    pub fn add_node(&mut self, kind: NodeKind, prov: Provenance) -> Result<NodeId, StateError> {
+        self.write(1, 1, |g| Ok((g.append_node(kind, prov)?, None)))
+    }
     pub fn set_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
-        match &mut self.0 {
-            Writer::Direct(g) => g.set_attr(n, t, v),
-            Writer::Reversible(e) => e.apply(4, 1, |g| {
-                g.editable_field(t)?;
-                let change = g.exchange_attr(n, t, v)?;
-                Ok(((), Some(Undo::Attr(change))))
-            }),
-        }
+        self.write(ATTR_VALUES, 1, |g| {
+            Ok(((), Some(Undo::Attr(g.put_free_attr(n, t, v)?))))
+        })
     }
     pub fn add_edge(
         &mut self,
@@ -202,7 +213,7 @@ impl<'a> TypedWrite<'a> {
         dst: NodeId,
         w: f64,
     ) -> Result<(), StateError> {
-        self.add_qualified_edge(src, rel, dst, w, None)
+        self.link(src, rel, dst, w, None)
     }
     pub fn add_qualified_edge(
         &mut self,
@@ -212,30 +223,30 @@ impl<'a> TypedWrite<'a> {
         w: f64,
         q: Option<TypeId>,
     ) -> Result<(), StateError> {
-        match &mut self.0 {
-            Writer::Direct(g) => g.add_qualified_edge(src, rel, dst, w, q),
-            Writer::Reversible(e) => e.apply(1, 1, |g| {
-                g.editable_field(rel)?;
-                let change = g.append_edge(src, rel, dst, w, q)?;
-                Ok(((), Some(Undo::Edges(change))))
-            }),
-        }
+        self.link(src, rel, dst, w, q)
+    }
+    fn link(
+        &mut self,
+        src: NodeId,
+        rel: TypeId,
+        dst: NodeId,
+        w: f64,
+        q: Option<TypeId>,
+    ) -> Result<(), StateError> {
+        self.write(1, 1, |g| {
+            Ok(((), Some(Undo::Edges(g.link_free(src, rel, dst, w, q)?))))
+        })
     }
     pub fn remove_edges(&mut self, src: NodeId, rel: TypeId) -> Result<usize, StateError> {
-        match &mut self.0 {
-            Writer::Direct(g) => g.remove_edges(src, rel),
-            Writer::Reversible(e) => {
-                e.editable_field(rel)?;
-                let count = e.outgoing(src).of(rel).len();
-                let values = (count as u64)
-                    .checked_mul(7)
-                    .ok_or(StateError::Budget("typed undo values"))?;
-                e.apply(values, count as u64, |g| {
-                    let removed = g.erase_recording(src, rel)?;
-                    Ok((count, removed.map(Undo::Edges)))
-                })
-            }
-        }
+        self.editable_field(rel)?;
+        let count = self.outgoing(src).of(rel).len();
+        let values = (count as u64)
+            .checked_mul(EDGE_VALUES)
+            .ok_or(StateError::Budget("typed undo values"))?;
+        self.write(values, count as u64, |g| {
+            let removed = g.erase_recording(src, rel)?;
+            Ok((count, removed.map(Undo::Edges)))
+        })
     }
 }
 

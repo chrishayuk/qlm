@@ -236,6 +236,41 @@ pub(crate) fn write_sequence(
     )
 }
 
+/// Begins a sentence: a Sentence node (provenance `op`), ordered after the open one along
+/// [`crate::state::sequence::NEXT_SENTENCE`], so that it becomes the open sentence. The open sentence is read from
+/// the graph, never kept beside it. Refused (nothing written) beyond the budgets or inside an open region.
+pub fn begin_sentence(g: &mut Graph, op: &str) -> Result<NodeId, StateError> {
+    let open = g.room_for_sentence()?;
+    let mut writes = vec![GraphWrite::Node {
+        kind: NodeKind::Sentence,
+        provenance: Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: op.into(),
+        },
+    }];
+    writes.extend(open.map(|s| GraphWrite::Edge {
+        from: Place::Node(s),
+        relation: crate::state::sequence::NEXT_SENTENCE.into(),
+        to: Place::New(0),
+        weight: 1.0,
+    }));
+    let written = apply_writes(
+        &mut TypedWrite::direct(g),
+        None,
+        &writes,
+        &mut |_, _| Ok(()),
+        None,
+        &[],
+    )
+    .map_err(|refused| match refused {
+        WriteRefusal::Budget(limit) => StateError::Budget(limit),
+        WriteRefusal::State(e) => e,
+        _ => StateError::Malformed("a sentence's write list was refused"),
+    })?;
+    Ok(written.nodes[0].1)
+}
+
 /// Applies, as one list, what the engine's own writers plan for an occurrence beside its sequence: one list per
 /// writer (the lexical form today), each with its own [`Place::New`] references. Operators write through
 /// [`apply_operator_writes`], which refuses these relations.

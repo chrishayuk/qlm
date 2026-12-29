@@ -16,6 +16,27 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-4 | The signed log-linear decoder and its solver: Newton directions, damped and projected search, a pivoting solve (B4.5) | `qlm-wgraph/src/decoder.rs`, `descent/`, `qlm-python/src/decoder.rs` | An early readout, kept for parity | none: every fit uses L-BFGS with an Armijo search | none | The fits' own tests; no other caller existed | The decoder, three search rules and one linear solver | none: no production path ran it | in review |
 | K-5 | Three ways to know the Token order: a private proof that any shared handle revoked for good (L01), and a full walk of the document in each of about six checks and reads of every word (DB-53) | `qlm-block/src/token_graph/order.rs`; every caller of `Graph::token_sequence` and `sentence_of` | The proof covered only a base session on its own graph. A composed session never had it | Partly `knotrail::chain`, which still decides every order that is not known | [U-1](#upstream-gaps) | Every single link removed, added or moved, a rolled back transaction and another type table, each against the walk. Debug builds repeat the walk at every read | The private proof, its revocation and its append check. **Consolidated, not retired:** one mark on the graph takes their place | see [Measurements](#measurements) | in review |
 | K-6 | Addressing that no model used: `Same`, `HasValue`, `Follow`, `Back`, the score normaliser, bilinear and dense addresses, unused query, key, candidate, bias and kernel variants, and a second address contract | `qlm-wgraph/src/{address,policies,path,dense_address,dense}.rs`; Python `Graph.address_dense`, `read_dense`, `set_dense_transformed`, `apply_matrix`, `normalise` | Written ahead of a model that would need them, then reached only from Python and tests. `Back`, `read_dense` and `set_dense_transformed` had one engine caller each | Those three callers: copying scores its own places, the attention reads its rows in place, and the dense transform applies its matrix before one ordinary write. The rest needed nothing | none | Copy scores against the old path in all 5,040 orders of its edges (20,160 cases); 1,000 recorded predictions; the retired contracts' error cases stay as tests of their new owners | The code, one of two address contracts and the crate's use of `indexmap`. About 80 lines moved to the callers | none measured: no hot path changed | in review |
+| K-7 | The crate `qlm-wgraph` and its interface: nine wrappers over edges, `successor`, `node_ref`, and its own copy of a column rename | `crates/qlm-wgraph` | QLM needed a graph engine before Knotrail existed, and its callers used its types | `linked::Outgoing` and `linked::Incoming`, lent directly to callers; `rows::rename_from` | [U-2](#upstream-gaps) for the aggregate that remains | 1,000 recorded predictions; the full Rust and Python suites; the crate's 62 contract tests now run against `qlm-block` | The crate, its wrappers and one hand-written rename. **Most of its code moved** and is not counted as retired | none expected: the same calls, one crate fewer | in review |
+| K-8 | Machinery with no production caller: program search over behaviour rows and over subgoals, the read's record of its own writes, run repair and its stamped node, `log_share`, `is_own_result` and `first_pass_read` | `qlm-synth/src/{rows,subgoal}.rs`; `qlm-block/src/{state/runs,occurrence,compose,story}` | Written for experiments that ended, then kept by their own tests | none needed | none | 1,000 recorded predictions; the full Rust and Python suites | The code and the tests that only it used | none: no production path ran it | in review |
+| K-9 | Python as a second writer of the working graph: node, edge, attribute and dense writers, a cycle driver, `invoke_step`, effect application and capability-node writers | `qlm-python/src/{cycle,invoke,graph_dense,quantity_graph}.rs`, most of `graph.rs`; `Graph::open_remaining_region` | Experiments drove the engine step by step from Python before Rust owned every step | A read-only copy of a session's graph | none | The full Rust and Python suites; 1,000 recorded predictions; each deleted Python test's contract has a Rust test | The bindings, and 9 allowances from the structural register. No Python code can make or change a graph | none: no production path ran it | in review |
+| K-10 | Three crates for one executor: `qlm-store` (its registers and memory) and `qlm-step` (its instruction loop) beside `qlm-program` | `crates/qlm-store`, `crates/qlm-step` | They were built and tested one layer at a time | none needed | none | The full Rust and Python suites; 1,000 recorded predictions; the crates' own tests run unchanged against `qlm-program` | Two crate boundaries. **The code moved** and is not counted as retired. The step's text identity `qlm-step/1` stays, because recorded programs carry it | none expected | in review |
+
+### Structural allowances
+
+The structural register lists every direct graph write, private softmax and execution entry that the
+[ratchet](guardian.md#structural-ratchet) finds, and a change may only remove lines. K-6 and K-7 first added 15,
+14 of them because `qlm-wgraph`, which the scan did not cover, became part of `qlm-block`. That was wrong: approval cannot clear
+an added line, and the rule forbids regenerating the register. The code changed instead, and no line is added now:
+
+- A dense step writes its Result as one list through the common write executor. It therefore also pins the identity
+  revision of an operand that has one, as every other derived Result does.
+- A new sentence and its place in the order go through the same executor. The state module no longer writes language
+  structure.
+- `maths::softmax` is gone. The shared reduction holds the one pairwise softmax.
+- Each store write has one primitive, which returns what undoes it. The direct and the reversible writer share it,
+  where each had its own copy of every operation.
+- `Matrix::apply` is now `row_times`, and the walk's `select` is `followed`. Neither applies a program nor selects by
+  score, and the constitution gives one name one meaning. These two lines went by renaming.
 
 ## Clean break
 
@@ -32,7 +53,7 @@ programme deletes. Check it out to reproduce an earlier result. Models, datasets
 | 0 | Baseline, audit and measurements | baseline recorded; audit in progress |
 | 1 | Knotrail 0.10.1 | K-1 |
 | 2 | Delete legacy interfaces, formats and execution paths | #432, K-3 |
-| 3 | Dissolve `qlm-wgraph` | K-2 and K-3 are its first steps |
+| 3 | Dissolve `qlm-wgraph` | done: K-2 to K-7. [What remains](#what-remains-of-the-graph-state) |
 | 4 | Identity, mutation, history and persistence | not started |
 | 5 | Computational execution and dependencies | not started |
 | 6 | Examine every remaining crate again | first answers below |
@@ -48,11 +69,11 @@ The question for each: with Knotrail 0.10.1 available, would we create this crat
 | Crate | Lines | Depends on | Answer | Why, and where the rest goes |
 |---|---:|---|---|---|
 | `qlm-alu` | 673 | none | RETAIN | Exact values and operations |
-| `qlm-store` | 330 | alu | CONSOLIDATE | Registers and memory that only program execution uses: into `qlm-program` |
-| `qlm-step` | 466 | alu, store | CONSOLIDATE | The instruction loop of the same executor: into `qlm-program` |
+| `qlm-store` | 330 | alu | CONSOLIDATED (K-10) | Registers and memory that only program execution uses: now `qlm-program`'s `store` |
+| `qlm-step` | 466 | alu, store | CONSOLIDATED (K-10) | The instruction loop of the same executor: now `qlm-program`'s `step` |
 | `qlm-program` | 4,494 | alu, store, step | RETAIN | What an acquired program is |
-| `qlm-synth` | 4,854 | program and below | RETAIN | How a program is acquired. `rows.rs` and `subgoal.rs` have no production caller |
-| `qlm-wgraph` | 6,096 | knotrail, alu | DISSOLVE | [Plan below](#dissolving-qlm-wgraph) |
+| `qlm-synth` | 4,854 | program and below | RETAIN | How a program is acquired. `rows.rs` and `subgoal.rs` had no production caller and are deleted (K-8) |
+| `qlm-wgraph` | 6,096 | knotrail, alu | DISSOLVED (K-7) | [Where it went](#dissolving-qlm-wgraph) |
 | `qlm-block` | 58,155 | all but synth | RETAIN, split later | The language model. Two thirds of the engine, so waves 4 and 5 decide its shape |
 | `qlm-format` | 1,431 | none | RETAIN | Checkpoint files. Wave 4 compares it with Knotrail's persistence |
 | `qlm-metrics` | 491 | none | to examine | Only the Python bindings use it |
@@ -63,7 +84,7 @@ The question for each: with Knotrail 0.10.1 available, would we create this crat
 
 ## Dissolving `qlm-wgraph`
 
-The end state is no such crate, and no other graph crate, adapter or facade in its place.
+The crate is gone (K-7), and no other graph crate, adapter or facade took its place.
 
 | Modules | Lines | Destination |
 |---|---:|---|
@@ -71,12 +92,30 @@ The end state is no such crate, and no other graph crate, adapter or facade in i
 | `decoder`, and Newton in `descent` | 337 and about 200 | Deleted (K-4) |
 | `dense_address`, the unused policies and paths | about 420 | Deleted (K-6) |
 | `factorise`, the rest of `descent` | about 570 | Moved to `qlm-block`'s `fit`, their only production user (K-4) |
-| `linalg`, `decay`, `admission` | 259 | `qlm-block`, beside the reads that use them |
-| `occurrence`, `sequence` | 554 | `qlm-block`: Tokens, sentences and forms are language relations |
-| `policies`, `path`, `address` | 1,359 | `qlm-block`: scoring and eligibility. The bounded traversal inside them goes to `knotrail::walk` where its order and charges agree |
-| `state`, `journal`, `validation`, `region`, `dense`, `compare`, `graph`, `node` | about 1,650 | The aggregate over Knotrail's `linked`, `attributes`, `postings`, `rows`, `undo` and `names`. Each part goes when its callers hold the Knotrail type directly. What must remain is the session's typed state, in `qlm-block` |
+| `linalg`, `decay`, `admission` | 259 | `qlm-block`: `maths`, `select/decay`, `story/rules` |
+| `occurrence`, `sequence` | 554 | `qlm-block`: `spell/remembered`, `exact/preceding`, `state/sequence` and `state/runs` |
+| `policies`, `path`, `address` | 1,359 | `qlm-block`: `reads` (870 lines), scoring and eligibility over typed relations |
+| `state`, `journal`, `validation`, `region`, `dense`, `compare`, `graph`, `node` | about 1,650 | `qlm-block`: `state`. Its internals are private to that module |
 
 Moving a module is dissolution and is not counted as a retired mechanism.
+
+### What remains of the graph state
+
+`qlm-block/src/state` holds 2,210 production lines. Storage, order, indexes, renumbering and undo inside it are
+Knotrail's. Each part below says why QLM still has code there, and what would remove it.
+
+| Part | Lines | Responsibility | Knotrail underneath | Why it is still here | Destination |
+|---|---:|---|---|---|---|
+| `mod`, `graph`, `node` | 355 | One session's Tokens, typed nodes, provenance, model references and budgets | `linked`, `attributes`, `postings` | Node kinds, provenance and Tokens are the model's. Holding the stores together is not | Kinds and provenance stay. The holding goes with U-2 |
+| `edges` | 177 | Typed writes of relations | `linked` | Each write is charged, checked and recorded for undo across several stores | U-2 |
+| `journal` | 202 | One undo across every store | `undo` | `undo` reverses one owner's edits. Five stores must reverse together | U-2 |
+| `validation` | 186 | A write plan checked before it starts, so a refusal changes nothing | none | It holds the model's refusals and budgets as well as structure | Refusals stay. The structure goes with U-2 |
+| `region` | 193 | A scratch region, closed by keeping what the chosen results need | `rows`, `linked` | Keeping and renumbering must agree across every store | U-2 |
+| `dense` | 184 | Numeric vectors on nodes | `rows` | Numeric working memory, not graph structure | Stays |
+| `difference` | 148 | Two graphs compared by meaning, for replay checks | none | It names the model's kinds and provenance in its answer | Examine in wave 4 |
+| `sequence` | 247 | The order of Tokens and whether it is proven | `chain` | U-1 | U-1 |
+| `runs` | 418 | Which occurrences of a form are eligible, kept as spans | `linked` | W11 and W12. The Knotrail trial of W12 used 1.5 to 3.1 times the memory | Examine again in wave 5 |
+| `vocabulary` | 100 | Names of relations and attributes, and the two id types | `names` | Reserved names are the model's | Stays, smaller |
 
 ## Totals
 
@@ -84,11 +123,11 @@ Production Rust lines are counted as above. #432 is counted once it is merged.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 86,995 |
-| of these in `qlm-wgraph` | 6,096 | 3,497 |
-| Crates | 13 | 13 |
-| Rust files over 800 lines | 23 | 22 |
-| Mechanisms retired | 0 | 3 (K-3, K-4, K-6) |
+| Production Rust lines | 89,949 | 85,172 |
+| of these in `qlm-wgraph` | 6,096 | 0 (2,210 remain as `qlm-block/src/state`) |
+| Crates | 13 | 10 |
+| Rust files over 800 lines | 23 | 23 |
+| Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
 | Private value indexes in the graph | 2 | 0 |
 | Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
@@ -128,8 +167,22 @@ expected cost in time and memory.
 - **Capability.** `knotrail::chain::follow` proves a line from nothing, at a cost that grows with its length. There is no
   public way to say that a line was proven, to add one node to it, or to learn that a link took the proof back.
 - **QLM's use.** Every word of a document is read against the order of all the words before it.
-- **Workaround.** `qlm-wgraph/src/sequence/line.rs`: two counts, moved by QLM's own edge writes.
+- **Workaround.** `qlm-block/src/state/sequence/line.rs`: two counts, moved by QLM's own edge writes.
 - **Proposed API.** A line kept beside `linked::Linked`: told of each `Change`, it extends by a node in constant time,
   shortens when a link inside it changes, restores with an undo, and lends the ordered nodes while the proof holds.
 - **It would retire** `line.rs` and the calls that keep it current.
 - **Cost.** Constant time for each write to the watched relation, one word of memory for each line, no walk for a read.
+
+### U-2: one undo and one region over several structures
+
+- **Capability.** `linked`, `attributes`, `postings` and `rows` each keep one kind of fact about the same dense ids.
+  `undo::Edits` reverses the edits of one owner, and each structure renumbers itself. No public type applies one
+  transaction, or closes one region, across several of them.
+- **QLM's use.** One typed write adds a node, its attributes and its relations. A refusal has to leave all of them as
+  they were. A scratch region has to keep the same nodes, under the same new ids, in every structure.
+- **Workaround.** `qlm-block/src/state`: `edges`, `journal`, `region` and the structural half of `validation`.
+- **Proposed API.** A set of structures over one id space that the caller composes. It adds and removes a node in all of
+  them, records one reversal, and closes a region from the kept roots with one renumbering that it returns. Costs are
+  charged through the caller's budget. Node kinds and value types stay the caller's.
+- **It would retire** the workaround above and the invariants between the stores that QLM now maintains.
+- **Cost.** No more than today: one reversal for each edit, and a region close in proportion to the region.

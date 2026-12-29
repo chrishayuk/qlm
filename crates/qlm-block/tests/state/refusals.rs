@@ -2,6 +2,7 @@
 //! token passes respect regions, non-finite scores are never ranked, and reads by id never panic.
 
 use qlm_alu::Value as Exact;
+use qlm_block::cycle::begin_sentence;
 use qlm_block::state::*;
 
 fn prov() -> Provenance {
@@ -69,7 +70,7 @@ fn reads_by_a_stale_or_out_of_range_id_do_not_panic() {
 #[test]
 fn a_sentence_is_refused_when_the_open_sentence_has_no_room_for_the_order_edge() {
     let mut g = typed(8, 1, 0);
-    let first = g.begin_sentence("t").unwrap();
+    let first = begin_sentence(&mut g, "t").unwrap();
     assert_eq!(g.room_for_sentence(), Ok(Some(first)));
     let other = g.add_node(NodeKind::Entity, prov()).unwrap();
     let r = g.types.id("r");
@@ -79,7 +80,10 @@ fn a_sentence_is_refused_when_the_open_sentence_has_no_room_for_the_order_edge()
         g.outgoing(first).as_slice().len(),
     );
     assert_eq!(g.room_for_sentence(), Err(StateError::Budget("max_edges")));
-    assert_eq!(g.begin_sentence("t"), Err(StateError::Budget("max_edges")));
+    assert_eq!(
+        begin_sentence(&mut g, "t"),
+        Err(StateError::Budget("max_edges"))
+    );
     assert_eq!(
         (
             g.nodes_of(NodeKind::Sentence).len(),
@@ -101,16 +105,16 @@ fn a_broken_sentence_order_is_refused() {
     g.add_node(NodeKind::Sentence, prov()).unwrap();
     assert_eq!(g.open_sentence(), Err(malformed.clone()));
     assert_eq!(g.room_for_sentence(), Err(malformed.clone()));
-    assert_eq!(g.begin_sentence("t"), Err(malformed.clone()));
+    assert_eq!(begin_sentence(&mut g, "t"), Err(malformed.clone()));
     assert_eq!(g.nodes_of(NodeKind::Sentence).len(), 2);
     // a cycle: each sentence has a successor, so none is open
     let mut g = typed(8, 2, 0);
-    let a = g.begin_sentence("t").unwrap();
-    let b = g.begin_sentence("t").unwrap();
+    let a = begin_sentence(&mut g, "t").unwrap();
+    let b = begin_sentence(&mut g, "t").unwrap();
     let next = g.types.id(sequence::NEXT_SENTENCE);
     g.add_edge(b, next, a, 1.0).unwrap();
     assert_eq!(g.open_sentence(), Err(malformed.clone()));
-    assert_eq!(g.begin_sentence("t"), Err(malformed));
+    assert_eq!(begin_sentence(&mut g, "t"), Err(malformed));
     assert_eq!(g.nodes_of(NodeKind::Sentence).len(), 2);
 }
 
