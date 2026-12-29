@@ -61,6 +61,7 @@ def sites(path, source):
         method = callee.split(".")[-1]
         if (callee.startswith(("scipy.optimize.", "numpy.linalg.", "sklearn.", "torch.",
                                "mlx.", "jax.", "autograd.",
+                               "qlm.block.SpellVocab",  # an open vocabulary comes from a checkpoint
                                "numpy.random."))
                 or method in {"states", "dist", "register_read_policy", "minimize", "softmax",
                               "logsumexp", "backward", "matmul", "einsum", "dot"}
