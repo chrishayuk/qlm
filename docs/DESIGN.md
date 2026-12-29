@@ -26,7 +26,7 @@ This document mixes three things, now kept apart. Details are in `docs/stocktake
   distribution steps over the graph (13 December 2026: every composed mechanism is a step of one ordered list). What
   remains transitional is in `architecture/status.md`.
 - **Transitional mechanisms.** These are kept until migrated, with parity:
-  - the base story session's per-session arrays, and the token array read path;
+  - the base story session's per-session arrays;
   - the numeric read's own derivation enumeration, beam and scoring;
   - the Python wrapper layers of research candidates.
 - **Target architecture** (`stocktake/03`, under review). Graph-native QLM:

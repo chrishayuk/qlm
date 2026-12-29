@@ -22,8 +22,8 @@
 //!   `sequence.in_sentence` and their next occurrence through `sequence.precedes`.
 //! - **Attention scoring and routing.** [`BlockAttention`] scores the sentence's token nodes
 //!   (and the self and START candidates) for the query node from their rows and their distances
-//!   in the token index; [`crate::Model::route_on_graph`] turns the scores into the route with the
-//!   same selection and weighting as the array path.
+//!   in the token index; [`crate::Model::route_on_graph`] turns the scores into the route
+//!   under the policy.
 //! - **The reads.** The primary read sums `weight · row` over the route's nodes, with the rows
 //!   taken from those nodes (`read.rs`).
 //! - **One graph per document.** A composed session's base story writes these nodes into the
@@ -39,7 +39,7 @@
 //! - The transform and readout use temporary dense rows. The cached
 //!   prediction belongs to the graph revision that produced it.
 //! - Sentence batches visit the graph before each target is appended. The
-//!   decoder keeps its row grouping. Only the test feature enables array reads.
+//!   decoder keeps its row grouping.
 //!
 //! ## Bounds
 //!
@@ -47,13 +47,11 @@
 //! sentence (at most `max_tokens + 1`), and their rows ([`budgets`], [`row_width`]). Tokens and
 //! sentences are never written inside an open region. A refused write changes nothing.
 //!
-//! ## Parity
+//! ## Arithmetic
 //!
-//! The scores are computed by the same arithmetic as the array path ([`crate::Addressing::query`],
-//! [`crate::Addressing::key_score`], [`crate::Addressing::pair_score`]) on the same vectors, and
-//! the reads sum the same rows in the same order (`out += w · x` from zero), so the routes,
-//! reads, readout inputs and logits of the two paths are equal bit for bit
-//! (`tests/token_graph.rs`, `tests/graph_reads.rs`, `tests/compose_sections.rs`).
+//! Scores are those of [`crate::Addressing::query`], [`crate::Addressing::key_score`] and
+//! [`crate::Addressing::pair_score`]. A read sums its rows in route order (`out += w · x` from zero).
+//! `tests/token_graph.rs` checks both, bit for bit, against an independent reader of the words.
 
 mod attention;
 mod order;

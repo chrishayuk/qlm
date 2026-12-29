@@ -187,53 +187,24 @@ on the candidate. It requires cached Cargo dependencies.
 The ordinary Rust tests also edit one of two equal-valued occurrences and
 exercise cold replay and the preflight boundary without external files.
 
-### Incremental session migration
+### A session's reads
 
-| Caller | Change |
-|---|---|
-| Rust sentence | Supply `Session::new(model, policy, max_tokens)` or the equivalent `ReadPath::Graph` to `on_path`. A zero limit permits START prediction only. |
-| Rust graph transfer | Use `into_token_graph(self)` to consume a sentence. The live graph cannot be detached or replaced. Start a document story with `StorySession::on_graph`. |
-| CLI | Prefix length bounds prediction. Generation uses the larger of prompt length and the requested total length. Session scoring uses input length including END. The existing benchmark cutoff is unchanged. |
-| Python | Supply `BlockModel.session(max_tokens=n)`. Explicit `read_path="array"` raises ValueError for sentences and stories. Composed `Model.session` keeps its interface. |
+A session holds one token graph, bounded by the `max_tokens` its caller gives; a zero limit permits the prediction
+at START only. A sentence's graph can be consumed (`into_token_graph`), not detached or replaced. A document story
+starts on a graph with `StorySession::on_graph`. At END the story records the sentence's origin on its Sentence node
+and starts the next sentence in the same graph: earlier nodes stay, and the previous prediction is invalidated.
 
-The caller's budget bounds graph rows and nodes. Moving a sentence from
-arrays to a graph increases storage by the rows described above. The
-session reads token IDs and rows at addressed occurrences. Only a call
-to `Session::tokens()` materialises the borrowed word slice. A verified
-append can extend that projection. After sharing a writable handle the
-caller receives a fresh projection if the old slice differs from the
-graph. The projection never supplies prediction or fitting. The
-stored role filters and first-pass states live on nodes. At END the
-story records the sentence's origin on its Sentence node, then
-starts a sentence in the same graph. This preserves the previous nodes,
-clears sentence-local history and invalidates the previous prediction.
+The session reads token ids and rows at the occurrences it addresses. Only `Session::tokens()` materialises the words
+as a slice, which never supplies prediction or fitting. Role filters and first-pass states live on nodes.
 
-A warm result also depends on graph writes that leave the prefix length
-unchanged. Under the test-only writable handle, changing only a successor
-left cached logits stale before this change. The prediction now checks
-`Graph::mutation_revision` for both logits and readout inputs. A temporary
-or unrelated write can force a recomputation. This local cache check
-does not add a replay version or grant public write access.
+A cached prediction belongs to `Graph::mutation_revision`, for its logits and for its readout inputs, so a write that
+leaves the length unchanged is seen. An unrelated write can force a recomputation.
 
-`tests/cases/token_sequence.rs` exercises reordering, changed membership,
-restoration, unrelated edits and shuffled allocation. Compare both warm
-and fresh rows. `tests/token_graph.rs` retains the direct array reference
-(`ReadPath::Array`, test-only) and compares routes, logits and history,
-for sessions and story sessions, and 200 greedy steps bit for bit on both
-paths, for every attention configuration and policy of the synthetic models. No
-checkpoint format changes.
-
-The Python comparison of the published bc and fr with frozen array results
-from `5cd4f92d` (pinned digests on macOS arm64, and on Linux CI a build of
-that revision from an isolated checkout) was retired on 27 December 2026.
-Both are historical format 2 models: fr no longer loads, and neither is a
-model `main` must load. Exact regression of real trained native checkpoints
-is `tests/release/frozen.py`: DEL4 native 1 (`d551bac5`, 200 greedy
-openings) and COMPOSE-005 (800 requests), every raw response against the
-archived digests, then an exact cold replay. The Python bindings' Token graph
-reads are checked on the small native model the tests write
-(`python/tests/test_token_graph.py`: cold replay, the default path, session
-against batch, supplied routes, budgets and refusals).
+`tests/cases/token_sequence.rs` exercises reordering, changed membership, restoration, unrelated edits and shuffled
+allocation. `tests/token_graph.rs` compares routes, logits and history with an independent reader of the same words
+(`tests/common/array_reader.rs`), bit for bit, for every attention configuration and policy of the synthetic models.
+`tests/release/frozen.py` replays the two frozen native models against their recorded answers, then once more cold.
+`python/tests/test_token_graph.py` checks the bindings on a small native model.
 
 ## Dense node features (`qlm_block::state`, `dense.rs`)
 

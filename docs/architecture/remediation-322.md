@@ -691,7 +691,7 @@ frames. Their scratch and allocator overhead are separate obligations.
 | ID | Source | Required exit |
 |---|---|---|
 | 1 | E3 opt-in | Single graph source for the gate features, including a missing-feature refusal and intervention test. |
-| 2 | ReadPath::Array | Proposed [incremental path retirement](state.md#incremental-session-migration). Verify the shipped API, warm and cold interventions, exact graph limits and parent parity. Batch kernels still use arrays. |
+| 2 | ReadPath::Array | Deleted: [a session reads its token graph](state.md#a-sessions-reads). Batch kernels still use arrays. |
 | 3 | Source::Text | Closed segments must have recorded mentions or explicit pending state. Open segments need bounded provisional evidence. Exercise budget, boundary and edit cases. |
 | 4 | Single-word number test | Proposed retirement. The observed Token addresses a lexical class in the frozen word index. Only the reporting filter examines a future spelling. |
 | 5 | Story arrays | Recover sentence membership, origins and decayed evidence from edited graph state. Compare history rebuilds. |
