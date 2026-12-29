@@ -75,7 +75,7 @@ mutation qlm-block/src/compose/steps.rs settle add_node fc7c421d8efaa495 #1
 mutation qlm-block/src/compose/steps.rs settle set_dense 2493c16f3fc1363e #1
 mutation qlm-block/src/cycle/dense.rs apply add_edge 549ef826ec31b15d #1
 mutation qlm-block/src/cycle/dense.rs apply add_node fc7c421d8efaa495 #1
-mutation qlm-block/src/cycle/dense.rs apply set_dense_transformed 8af07cd1084191b7 #1
+mutation qlm-block/src/cycle/dense.rs apply set_dense eec1bad8a7d7ad60 #1
 mutation qlm-block/src/cycle/distribution.rs apply add_edge 549ef826ec31b15d #1
 mutation qlm-block/src/cycle/distribution.rs apply add_node fc7c421d8efaa495 #1
 mutation qlm-block/src/cycle/distribution.rs apply set_dense 261532397aa01792 #1
@@ -111,4 +111,3 @@ mutation qlm-python/src/graph.rs set_edge set_edge f33c2c1dc27b8fc9 #1
 mutation qlm-python/src/graph.rs set_model_ref set_model_ref 8d06f2d91d8b1bf0 #1
 mutation qlm-python/src/graph.rs set_provenance set_provenance 8c09aee2174bdcdf #1
 mutation qlm-python/src/graph_dense.rs set_dense_ set_dense 17dab8063964ad72 #1
-mutation qlm-python/src/graph_dense.rs set_dense_transformed_ set_dense_transformed 41fa38935c383085 #1
