@@ -54,8 +54,8 @@ use qlm_program::capability::{self, CapabilityError, Id, Library};
 use qlm_program::exec::{call, Work};
 use qlm_program::graph::{Memory, Operation, StepBound};
 use qlm_program::modes::Mode;
+use qlm_program::store::Reg;
 use qlm_program::template::{ContentHasher, Kind, Ref, Template};
-use qlm_store::Reg;
 use std::fmt;
 
 /// The version of what a case-set hash means.

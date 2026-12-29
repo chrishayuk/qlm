@@ -157,8 +157,8 @@ fn a_data_register_compared_with_itself_has_no_always_form() {
         let n = parse_nodes(&json!([["ADD", 1, 0, 0, 0, 0, [1, 1, 1]]])).unwrap();
         GraphNode {
             control: Control::Compare {
-                a: qlm_store::Reg(a),
-                b: qlm_store::Reg(a),
+                a: qlm_program::store::Reg(a),
+                b: qlm_program::store::Reg(a),
                 cells,
             },
             ..n[0].clone()

@@ -6,9 +6,9 @@ use qlm_program::capability::Library;
 use qlm_program::exec::{BitLimits, Failure, Projection, Work};
 use qlm_program::graph::{Memory, Operation};
 use qlm_program::lower::{lower, Exit, Frame, LowerError};
+use qlm_program::step::{Budget, Instr, Machine, Operand, ParseLimits};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, Write};
 use qlm_program::{parse_rules, rules::run, Rule};
-use qlm_step::{Budget, Instr, Machine, Operand, ParseLimits};
-use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 use serde_json::json;
 
 /// Finds the first cell equal to the last one, and gives its follower. Halts at `none` when there is none.

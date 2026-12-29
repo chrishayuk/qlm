@@ -8,9 +8,9 @@
 
 use qlm_alu::{Alu, BigInt, Limits, Value};
 use qlm_program::rules::run;
+use qlm_program::step::{Budget, Machine, ParseLimits, StepError};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, Write};
 use qlm_program::{parse_rules, Rule, RunError};
-use qlm_step::{Budget, Machine, ParseLimits, StepError};
-use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 
 /// Trace budget for tests that do not exercise it.
 const TRACE: u64 = 1 << 40;

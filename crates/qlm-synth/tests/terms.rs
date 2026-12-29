@@ -7,7 +7,7 @@ use qlm_alu::AluOp;
 use qlm_program::capability::{id, Library};
 use qlm_program::exec::Work;
 use qlm_program::graph::{Memory, Operation, StepBound};
-use qlm_store::Reg;
+use qlm_program::store::Reg;
 use qlm_synth::budget::{Meter, Spent};
 use qlm_synth::enumerate::{acquire, Keep, TermAcquisition, TermError, TermPlan, TermStatus};
 use qlm_synth::exact::reproduces;

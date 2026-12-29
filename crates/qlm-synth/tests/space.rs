@@ -4,7 +4,7 @@ mod common;
 use common::{task, Gen};
 use qlm_alu::AluOp;
 use qlm_program::graph::{Action, Control};
-use qlm_step::{Instr, Operand};
+use qlm_program::step::{Instr, Operand};
 use qlm_synth::eval;
 use qlm_synth::space::{Space, SpaceError};
 use qlm_synth::task::{Frame, InputError, Task, Vocabulary};
@@ -137,14 +137,14 @@ fn nothing_lost() {
             .collect()
     };
     let kept: Vec<_> = instrs(&s).into_iter().map(effect).collect();
-    let reg = |r| Operand::Reg(qlm_store::Reg(r));
+    let reg = |r| Operand::Reg(qlm_program::store::Reg(r));
     for &op in &t.vocabulary.ops {
         for dst in 0..3 {
             for a in 0..5 {
                 for b in 0..5 {
                     let i = Instr::Apply {
                         op,
-                        dst: qlm_store::Reg(dst),
+                        dst: qlm_program::store::Reg(dst),
                         args: vec![reg(a), reg(b)],
                     };
                     let e = effect(&i);

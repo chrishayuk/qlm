@@ -9,7 +9,7 @@
 //! - [`partial`]: nodes whose control is kept undecided until the examples tell controls apart;
 //! - [`run`]: every example executed on a partial program as far as it is defined;
 //! - [`search`]: exact-execution search, lazily guided by the examples' own executions;
-//! - [`exact`]: acceptance on the exact engine (`qlm-program` over `qlm-step`/`qlm-alu`);
+//! - [`exact`]: acceptance on the exact engine (`qlm-program` over `qlm-alu`);
 //! - [`refine`]: counterexample-guided refinement, fewest nodes first;
 //! - [`term`], [`observe`], [`enumerate`]: compositions without control flow, searched bottom up over
 //!   retained results and lowered to program graphs;

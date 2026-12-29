@@ -14,7 +14,7 @@
 //!
 //! A view holds its windows (three integers per level), and they count towards its size in bits.
 
-use crate::{size_bits, Address, Capacity, Store, StoreError};
+use super::{size_bits, Address, Capacity, Store, StoreError};
 use qlm_alu::{BigInt, Value};
 use std::sync::Arc;
 

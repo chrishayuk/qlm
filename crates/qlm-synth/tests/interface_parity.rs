@@ -10,8 +10,8 @@ use ops::{apply, call, count, int, quot_mod, then, through};
 use qlm_alu::{Alu, AluOp, Limits, Value};
 use qlm_program::exec::{self, Work};
 use qlm_program::graph::{Action, Memory, Next, Operation, ProgramGraph};
-use qlm_step::{Budget, Machine};
-use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
+use qlm_program::step::{Budget, Machine};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, Write};
 use qlm_synth::cache::Calls;
 use qlm_synth::eval;
 

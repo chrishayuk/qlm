@@ -10,8 +10,8 @@
 use crate::capability::json::operation_from_json;
 use crate::exec::{call_one, ExecError, Work};
 use crate::graph::Operation;
+use crate::step::StepError;
 use qlm_alu::{Alu, AluError, AluOp, Value};
-use qlm_step::StepError;
 
 /// The arity of an operation with a program form.
 pub const PRIMITIVE_ARITY: usize = 2;

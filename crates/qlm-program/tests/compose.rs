@@ -8,8 +8,8 @@ use qlm_program::graph::{
     WindowRegs,
 };
 use qlm_program::rules::run;
-use qlm_step::{Budget, Instr, Machine, Operand};
-use qlm_store::{Capacity, Reg, Store};
+use qlm_program::step::{Budget, Instr, Machine, Operand};
+use qlm_program::store::{Capacity, Reg, Store};
 
 fn apply(op: AluOp, dst: usize, a: usize, b: usize) -> Instr {
     Instr::Apply {

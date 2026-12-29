@@ -2,7 +2,7 @@
 //! at every position, [`Provenance`]), and the interventions that can be applied to it to get
 //! a [`Counterfactual`] ([`crate::Model::intervene`]).
 //!
-//! (These are not `qlm-step`'s instruction traces and replay, which verify a computation.)
+//! (These are not `qlm_program::step`'s instruction traces and replay, which verify a computation.)
 //!
 //! A position's stages run in dependency order ([`Stage`]); an intervention invalidates a stage
 //! and everything after it at the positions it touches, and only those are recomputed:

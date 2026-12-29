@@ -7,8 +7,8 @@ use ops::{apply, call, int, machine, quot_mod, regs, then, STEPS};
 use qlm_alu::AluOp;
 use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::{GraphError, Memory, Next, Operation, ProgramGraph};
-use qlm_step::{Instr, Operand, StepError, Target};
-use qlm_store::{Reg, StoreError};
+use qlm_program::step::{Instr, Operand, StepError, Target};
+use qlm_program::store::{Reg, StoreError};
 
 /// `(r0, r1) := L0(r2, r3)`, then halt.
 fn host(dsts: &[usize]) -> ProgramGraph {
@@ -126,11 +126,11 @@ fn a_call_that_cannot_write_every_result_writes_none() {
     assert_eq!(regs(&m), before);
     // the trace has room for one record, not two
     let store = ops::store(&before, &[], &[]);
-    let budget = qlm_step::Budget {
+    let budget = qlm_program::step::Budget {
         steps: 100,
         trace_bits: 200,
     };
-    let mut m = qlm_step::Machine::new(store, ops::alu(), budget);
+    let mut m = qlm_program::step::Machine::new(store, ops::alu(), budget);
     let r = exec::run(&mut m, &host(&[0, 1]), &mut Work::new(1000));
     assert_eq!(r, Err(ExecError::Step(StepError::TraceFull { bits: 200 })));
     assert_eq!(regs(&m), before);

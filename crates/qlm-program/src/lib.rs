@@ -3,12 +3,16 @@
 //! `qlm-synth`. Programs are data (graphs, or rule text loaded at run time). Nothing in this crate
 //! knows any task or algorithm.
 //!
+//! # The machine ([`store`], [`step`])
+//! Registers and bounded memory with atomic writes, and one budgeted, traced instruction at a time over them. Neither
+//! knows about control flow: which instruction runs next is a rule's or a graph's decision.
+//!
 //! # Rules
 //! A [`Rule`] is a pattern and a transition:
 //! - **pattern:** a control label, plus zero or more comparisons `a REL b` between operands
 //!   (registers or literal values), where `REL` is `<`, `=` or `>`, evaluated by the ALU's `LT`,
 //!   `EQ` and `GT`;
-//! - **transition:** one instruction (see `qlm-step`) and the next control label.
+//! - **transition:** one instruction (see [`step`]) and the next control label.
 //!
 //! Loops are cycles among labels; branches are rules that share a label and differ in their
 //! comparisons; termination is a rule whose instruction is `HALT`. None of these is a construct
@@ -23,7 +27,7 @@
 //!   a comparison reading a missing register: [`RunError::TestRead`]. All tests of all rules with
 //!   the current label are evaluated before choosing, so this does not depend on test order.
 //!
-//! Then the instruction runs through the `qlm-step` machine (atomic, budgeted, traced) and the label
+//! Then the instruction runs through the [`step`] machine (atomic, budgeted, traced) and the label
 //! moves on. Every choice is logged ([`Selection`]: step, label, rule, values read), and
 //! [`rules::verify_run`] re-executes a run to check the choices as well as the instructions. Execution ends at `HALT`, at the first error, or when the machine's step budget is
 //! spent. Comparisons cost no machine steps.
@@ -76,6 +80,8 @@ pub mod lower;
 pub mod modes;
 pub mod primitive;
 pub mod rules;
+pub mod step;
+pub mod store;
 pub mod template;
 
 // The rule form's types at the crate root; its executor is `rules::run` (and `rules::verify_run`), so

@@ -1,6 +1,6 @@
 //! Direct exact execution of a [`ProgramGraph`], calls included.
 //!
-//! Node by node, on the `qlm-step` machine: an instruction is one machine step; `HALT` (a cell) is
+//! Node by node, on the [`crate::step`] machine: an instruction is one machine step; `HALT` (a cell) is
 //! the machine's `HALT`; a comparison is evaluated by the machine's ALU (`LT`, `EQ`) and costs no
 //! step, exactly as in the rule executor (for a graph without calls the two give the same trace;
 //! tested). An empty cell is [`ExecError::NoRule`], never a guess.
@@ -47,9 +47,9 @@
 use crate::capability::{id, Id};
 use crate::contract::ContractId;
 use crate::graph::{Action, Memory, Operation, ProgramGraph, StepBound, WindowRegs};
+use crate::step::{record_bits, Budget, Instr, Machine, Operand, StepError, StepRecord, Target};
+use crate::store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Write};
 use qlm_alu::{Alu, AluOp, BigInt, Value};
-use qlm_step::{record_bits, Budget, Instr, Machine, Operand, StepError, StepRecord, Target};
-use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Write};
 
 mod checked;
 mod control;
@@ -390,21 +390,21 @@ pub struct NestedCall {
 }
 
 /// [`call`], keeping the machine's step records within `trace_bits` (accounted by
-/// `qlm_step::record_bits`). It is the same execution as [`call`] (the same machine, allowance, ALU,
+/// `crate::step::record_bits`). It is the same execution as [`call`] (the same machine, allowance, ALU,
 /// store, caller memory and aggregate `work`); only the trace bound differs.
 ///
 /// Memory (requirement 10): `caller` is the memory the call reads, exactly as for [`call`] (and as a
 /// calling program's store is for a nested call): read-only, under the operation's declaration, never
 /// written. [`caller_memory`] builds one from a list of cells and an optional window. A `READ`
 /// records its memory site (`Site::Mem`, at the address the callee names: through a window, the
-/// window's index) and the value read, as `qlm_step` records every read. `initial` shares the
-/// caller's memory (a view: registers plus memory), so `qlm_step::replay` from it reproduces `last`.
+/// window's index) and the value read, as `crate::step` records every read. `initial` shares the
+/// caller's memory (a view: registers plus memory), so `crate::step::replay` from it reproduces `last`.
 ///
 /// What is recorded is the call's **own** machine: every instruction, its reads, its writes and its
-/// error, as `qlm_step` records them, and the final `HALT`. A nested call ([`crate::graph::Call`])
+/// error, as `crate::step` records them, and the final `HALT`. A nested call ([`crate::graph::Call`])
 /// runs on its own machine, whose steps are **not** recorded; the caller's trace holds, per result,
 /// the one `WRITE` of a literal that put it in its destination (with the inner steps counted in
-/// `work`). Replaying the trace (`qlm_step::replay` from `initial`) therefore reproduces `last` without
+/// `work`). Replaying the trace (`crate::step::replay` from `initial`) therefore reproduces `last` without
 /// re-executing the callee. [`Traced::calls`] says which records those are.
 ///
 /// `Err` before any step: a malformed operation, a wrong number of arguments, an operation that reads

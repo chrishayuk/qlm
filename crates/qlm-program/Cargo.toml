@@ -1,14 +1,12 @@
 [package]
 name = "qlm-program"
-description = "Acquired programs as data: program graphs (the one representation), their rule form and exact executor over a qlm-step machine, with replay verification. No task-specific or algorithm-specific code."
+description = "Acquired programs as data: program graphs (the one representation), their rule form and exact executor over a bounded register machine, with replay verification. No task-specific or algorithm-specific code."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
 qlm-alu = { path = "../qlm-alu" }
-qlm-store = { path = "../qlm-store" }
-qlm-step = { path = "../qlm-step" }
 sha2 = "0.10"
 serde_json = "1.0"
 

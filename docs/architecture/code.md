@@ -4,12 +4,10 @@
 
 ```
 qlm-alu      shared identity (NodeId, Value::Ref), exact typed values, elementary operations
-  ├── qlm-store    memory: registers, addressable memory, read-only windows, atomic writes
-  │     └── qlm-step     bounded execution: atomic budgeted instructions, traces, replay
-  │           └── qlm-program  executable capabilities: program graphs, exec (traced calls), content-addressed
-  │                 │          library and its JSON form, modes, effects, derivation templates
-  │                 └── qlm-synth    capability acquisition: search, refinement, terms, staged search, selection,
-  │                                  effect acquisition, promotion of cycle templates
+  ├── qlm-program  executable capabilities: the bounded machine (store/, step/), program graphs, exec (traced calls),
+  │     │          content-addressed library and its JSON form, modes, effects, derivation templates
+  │     └── qlm-synth    capability acquisition: search, refinement, terms, staged search, selection,
+  │                      effect acquisition, promotion of cycle templates
 qlm-block    language: the working graph (state/, reads/) over Knotrail's stores, representation, addressing kernels, token graph, reads, transforms, readout, learning (fit/),
              the bounded cycle, effects on the graph, capability addressing, orchestration;
              depends on qlm-program and qlm-format
@@ -19,9 +17,7 @@ qlm-format   checkpoints · qlm-metrics observability · qlm-python (import qlm)
 Responsibilities:
 - `qlm-alu`: identity and typed values.
 - `qlm-block`'s `state` and `reads`: state, addressing, reading and writing.
-- `qlm-program`: executable capabilities and composition.
-- `qlm-step`: bounded execution.
-- `qlm-store`: memory.
+- `qlm-program`: executable capabilities, their composition, and the bounded machine that runs them.
 - `qlm-synth`: acquisition.
 - `qlm-block`: language, orchestration, learning and readout.
 

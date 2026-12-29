@@ -16,8 +16,8 @@ use crate::cache::Calls;
 use qlm_alu::{AluOp, Value};
 use qlm_program::exec::{traverse_program, ExecError, Work};
 use qlm_program::graph::{Action, Call, Memory, Operation, ProgramGraph};
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand, Target};
+use qlm_program::store::Reg;
 
 /// The operations this evaluator supports (others are refused when the search space is built).
 pub const SUPPORTED: [AluOp; 5] = [AluOp::Add, AluOp::Sub, AluOp::Mul, AluOp::Quot, AluOp::Mod];
@@ -108,7 +108,7 @@ pub fn read(memory: &[i64], addr: i64) -> Option<i64> {
 
 /// The memory a program reads: all of an example's, or a window of what its caller reads (the
 /// cells `base + stride * i`, `0 <= i < len`, at address `i`; windows nest, each checking its own
-/// bound, as `qlm_store::Window` does).
+/// bound, as `qlm_program::store::Window` does).
 #[derive(Clone, Copy, Debug)]
 pub enum Mem<'a> {
     Whole(&'a [i64]),

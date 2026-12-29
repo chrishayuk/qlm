@@ -11,7 +11,7 @@ use qlm_program::contract::{
 };
 use qlm_program::exec::{self, call_checked, ExecError, Receipt, Remembered, Work};
 use qlm_program::graph::{Memory, Next, Operation, ProgramGraph};
-use qlm_store::Reg;
+use qlm_program::store::Reg;
 
 const LIMITS: Limits = Limits {
     total_steps: 1000,

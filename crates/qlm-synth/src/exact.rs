@@ -6,8 +6,8 @@ use crate::task::{Example, Frame, Task};
 use qlm_alu::{Alu, BigInt, Limits, Value};
 use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::ProgramGraph;
-use qlm_step::{Budget, Machine};
-use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
+use qlm_program::step::{Budget, Machine};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, Write};
 
 /// Trace allowance for acceptance runs (the trace is not kept; the step budget bounds the work).
 const TRACE_BITS: u64 = 1 << 40;

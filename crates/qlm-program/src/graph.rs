@@ -22,10 +22,10 @@
 //! for relation `r` becomes `IF n<i> [a r b] THEN <instruction of the cell's node> GOTO n<that>`
 //! (or `HALT`). Nothing here knows any task or algorithm.
 
+use crate::step::{Instr, Operand, Target};
+use crate::store::Reg;
 use crate::{Rel, Rule, Test};
 use qlm_alu::Value;
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
 
 /// Where a cell leads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -49,7 +49,7 @@ pub enum Control {
 
 /// The three registers of the caller that hold a window at the moment of a call: the callee's
 /// memory is then ONLY the cells `base + stride * i` of what the caller sees, for integer
-/// `0 <= i < len`, each at address `i` (see `qlm_store::Window`). They are read when the call is
+/// `0 <= i < len`, each at address `i` (see `crate::store::Window`). They are read when the call is
 /// made and must hold integers, `len` not negative; they are not arguments (the callee does not
 /// receive them, and the step allowance does not count them).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -1,5 +1,5 @@
 //! The candidates for one node of a [`ProgramGraph`](qlm_program::graph::ProgramGraph), built from the
-//! caller's frame and vocabulary: actions (`qlm-step` [`Instr`]s, and calls of any operations the
+//! caller's frame and vocabulary: actions (machine [`Instr`]s, and calls of any operations the
 //! caller supplies) and controls (graph [`Control`] with every cell empty).
 //!
 //! Only provable duplicates are removed (an identity of the ALU's integer semantics that holds for
@@ -45,8 +45,8 @@ use crate::library::{blocks, Block, Entry};
 use crate::task::{InputError, Task};
 use qlm_alu::AluOp;
 use qlm_program::graph::{Action, Call, Control, GraphError, Memory, Operation, WindowRegs};
-use qlm_step::{Instr, Operand};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand};
+use qlm_program::store::Reg;
 use std::collections::HashSet;
 
 /// The candidates for any node, in a fixed order.

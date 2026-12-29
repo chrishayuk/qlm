@@ -19,5 +19,3 @@ qlm-server = { path = "../qlm-server" }
 
 [dev-dependencies]
 qlm-program.workspace = true
-qlm-step = { path = "../qlm-step" }
-qlm-store = { path = "../qlm-store" }

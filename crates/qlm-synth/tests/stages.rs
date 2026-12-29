@@ -5,7 +5,7 @@ use common::{example, limits, Gen};
 use qlm_alu::{AluOp, Value};
 use qlm_program::exec::Work;
 use qlm_program::graph::{Memory, Operation, StepBound};
-use qlm_store::Reg;
+use qlm_program::store::Reg;
 use qlm_synth::address::{select, Cut, Rule, Select, SelectError};
 use qlm_synth::budget::{Meter, Spent};
 use qlm_synth::enumerate::{self, Keep, TermPlan, TermStatus};

@@ -220,9 +220,9 @@ share the formats, observability and interfaces: the **language model** and **co
               cycle/: bounded cycle over invoke, effect,       │ qlm-program  acquired programs as data: program graphs, their
               dense transforms; effects/: entity state         │              rule form and exact executor, traced calls,
               model_library, capability_address/: checkpoint   │              templates, the capability JSON store form
-              capabilities and their counted addressing        │ qlm-step     atomic, budgeted, traced instructions; replay
-              fit/: the base model and the acquired reads      │ qlm-store    registers and addressable memory, atomic writes
-              state/: the working graph, over Knotrail's       │ qlm-alu      exact values and operations, explicit errors
+              capabilities and their counted addressing        │              step/, store/: the bounded machine; replay
+              fit/: the base model and the acquired reads      │ qlm-alu      exact values and operations, explicit errors
+              state/: the working graph, over Knotrail's       │
               stores; reads/: addressing, walks and paths      │
                                                                │
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -390,10 +390,9 @@ crates/qlm-api      shared checkpoint execution and document inspection
 crates/qlm-server   local stdio and loopback HTTP transports
 crates/qlm-cli      the qlm command: run, serve, fit, acquire and inspect a checkpoint
 crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
-crates/qlm-store    register file and addressable memory, read-only registers, atomic batched writes
-crates/qlm-step     atomic budgeted instructions (READ WRITE APPLY HALT), traces, replay, text forms
 crates/qlm-program  program graphs (graph.rs), their rule form and executor (rules.rs, exec.rs with traced calls), templates
-                    (template.rs), capabilities and their JSON form (capability/), effects (effect/); parity fixtures
+                    (template.rs), capabilities and their JSON form (capability/), effects (effect/); the machine they run on: registers
+                    and bounded memory with atomic writes (store/), budgeted traced instructions (step/); parity fixtures
 crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
                     bottom up; effect/: effect acquisition; compose/: promotion of cycle templates; import.rs: library import
 python/bin          qlm_watch.py (watch a run from outside), qlm_run_checkpoint.py,

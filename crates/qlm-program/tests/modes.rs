@@ -9,8 +9,8 @@ use qlm_program::graph::{
     Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
 use qlm_program::modes::{Bound, Callable, Executor, Mode, ModeError, Proof, Setup};
-use qlm_step::{Instr, Operand};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand};
+use qlm_program::store::Reg;
 use std::collections::BTreeMap;
 
 fn int(v: i64) -> Value {

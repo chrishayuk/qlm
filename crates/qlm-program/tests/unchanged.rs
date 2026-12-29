@@ -10,7 +10,7 @@ use qlm_alu::AluOp;
 use qlm_program::capability::{canonical, id, Library, SEMANTICS};
 use qlm_program::exec::{self, Work};
 use qlm_program::graph::{Memory, Next, Operation, ProgramGraph, StepBound};
-use qlm_store::Reg;
+use qlm_program::store::Reg;
 
 /// r0 += r1 * r2 by repeated addition; registers 3 and 4 hold 0 and 1.
 fn mul() -> Operation {

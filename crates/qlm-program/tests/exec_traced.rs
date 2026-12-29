@@ -7,8 +7,8 @@ use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::{
     Action, Call, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
-use qlm_step::{replay, Instr, Operand, StepError, Target};
-use qlm_store::Reg;
+use qlm_program::step::{replay, Instr, Operand, StepError, Target};
+use qlm_program::store::Reg;
 
 fn int(v: i64) -> Value {
     Value::Int(BigInt::from(v))
@@ -193,8 +193,8 @@ fn the_trace_bound_ends_the_trace_at_the_refused_step() {
         &mut Work::new(1 << 20),
     )
     .unwrap();
-    let bits = qlm_step::record_bits(&full.trace[0].reads, &full.trace[0].writes)
-        + qlm_step::record_bits(&full.trace[1].reads, &full.trace[1].writes);
+    let bits = qlm_program::step::record_bits(&full.trace[0].reads, &full.trace[0].writes)
+        + qlm_program::step::record_bits(&full.trace[1].reads, &full.trace[1].writes);
     let t = exec::call_traced(
         &mul(),
         &args,

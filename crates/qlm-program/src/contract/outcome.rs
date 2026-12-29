@@ -4,9 +4,9 @@
 //! of a call.
 
 use crate::exec::ExecError;
+use crate::step::StepError;
+use crate::store::StoreError;
 use qlm_alu::{AluError, Value};
-use qlm_step::StepError;
-use qlm_store::StoreError;
 
 /// Which limit a call reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -18,9 +18,9 @@ pub enum Limit {
     ResultBits,
     WorkBits,
     StoreBits,
-    /// A store's cell capacity (supplied by the caller: [`qlm_store::StoreError::CapacityExceeded`]).
+    /// A store's cell capacity (supplied by the caller: [`crate::store::StoreError::CapacityExceeded`]).
     StoreCells,
-    /// A step trace's bit budget ([`qlm_step::StepError::TraceFull`]).
+    /// A step trace's bit budget ([`crate::step::StepError::TraceFull`]).
     TraceBits,
 }
 

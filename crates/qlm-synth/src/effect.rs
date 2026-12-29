@@ -46,7 +46,7 @@ use qlm_alu::{Alu, AluOp, BigInt, ErrorClass, Limits};
 use qlm_program::effect::{self, Effect, Outcome, Update, Written, MAX_ROLES};
 use qlm_program::exec::ExecError;
 use qlm_program::graph::{Operation, StepBound};
-use qlm_step::StepError;
+use qlm_program::step::StepError;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 

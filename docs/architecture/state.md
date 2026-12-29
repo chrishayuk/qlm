@@ -20,8 +20,8 @@ that affect subsequent computation.
 ## Identity
 
 - **One identity for a working-graph node.** `qlm_block::state::NodeId` is the node's index.
-  - `Graph::node_ref` converts it exactly to `qlm_alu::NodeId`, as the computation crates see it in `Value::Ref` and
-    `qlm_store::Address::Node`.
+  - `qlm_alu::NodeId::from_index` converts it exactly to `qlm_alu::NodeId`, as the computation crates see it in `Value::Ref` and
+    `qlm_program::store::Address::Node`.
   - `Graph::resolve` converts back and refuses a reference to a node that is not in the graph.
 - **A working node may stand for a model-graph object.** `Graph::set_model_ref(n, ModelRef(hash))` records it; for
   example, a capability occurrence refers to the capability's content id.

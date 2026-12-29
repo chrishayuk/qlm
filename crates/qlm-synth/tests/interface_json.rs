@@ -6,7 +6,7 @@ mod ops;
 use ops::{call, count, quot_mod, then, through, window, STEPS};
 use qlm_program::capability::Library;
 use qlm_program::graph::{Memory, Next, Operation, ProgramGraph};
-use qlm_store::Reg;
+use qlm_program::store::Reg;
 use qlm_synth::json::{capabilities, capabilities_json, merge, parse_nodes, parse_request};
 use qlm_synth::space::{Offer, WindowLen, WindowReg, Windows};
 use serde_json::{json, Value};

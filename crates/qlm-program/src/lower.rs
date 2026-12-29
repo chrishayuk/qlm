@@ -12,10 +12,10 @@
 //! same runs. One difference remains: a graph compares numbers only, so rules that compare references fail here.
 
 use crate::graph::{Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound};
+use crate::step::{Instr, Operand, Target};
+use crate::store::Reg;
 use crate::{Rel, Rule};
 use qlm_alu::Value;
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
 use std::collections::BTreeMap;
 
 /// The registers a rule set runs over, and its step allowance (`HALT` included).

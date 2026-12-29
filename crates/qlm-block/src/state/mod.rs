@@ -12,7 +12,7 @@
 //!
 //! Identity is shared with the computation crates: a node's index is the `NodeId` of this graph,
 //! and `qlm_alu::NodeId::from_index` and [`Graph::resolve`] convert it exactly to and from
-//! [`qlm_alu::NodeId`] (`Value::Ref`, `qlm_store::Address::Node`). Objects of the immutable model
+//! [`qlm_alu::NodeId`] (`Value::Ref`, `qlm_program::store::Address::Node`). Objects of the immutable model
 //! graph (capabilities, learned tables) are referred to by their content hash, [`ModelRef`].
 //!
 //! Bounds: non-token nodes, edges and dense values are bounded by caller-supplied [`StateBudgets`]; a graph whose

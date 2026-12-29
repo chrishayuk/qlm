@@ -450,7 +450,7 @@ fn execution_errors_are_told_apart() {
 
     // by construction, at any depth of nesting
     use qlm_alu::{AluError, AluOp};
-    use qlm_step::StepError;
+    use qlm_program::step::StepError;
     let nested = |e: ExecError| ExecError::Call {
         node: 3,
         error: Box::new(ExecError::Call {
@@ -459,11 +459,11 @@ fn execution_errors_are_told_apart() {
         }),
     };
     let alu = |e| ExecError::Step(StepError::Alu(e));
-    let size = || qlm_store::StoreError::SizeExceeded {
+    let size = || qlm_program::store::StoreError::SizeExceeded {
         bits: 9,
         capacity: 8,
     };
-    let cells = || qlm_store::StoreError::CapacityExceeded {
+    let cells = || qlm_program::store::StoreError::CapacityExceeded {
         cells: 9,
         capacity: 8,
     };

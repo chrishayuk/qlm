@@ -2,8 +2,8 @@
 //! and evaluation during search.
 use super::ExecError;
 use crate::graph::{Action, Control, GraphError, Next, ProgramGraph};
-use qlm_step::StepError;
-use qlm_store::Reg;
+use crate::step::StepError;
+use crate::store::Reg;
 use std::cmp::Ordering;
 
 /// Follow the control edges from node zero. Each action is admitted
@@ -68,8 +68,8 @@ pub fn traverse_program<M: ?Sized>(
 mod tests {
     use super::*;
     use crate::graph::{Call, GraphNode};
+    use crate::step::{Instr, Operand};
     use qlm_alu::AluOp;
-    use qlm_step::{Instr, Operand};
 
     fn graph(next: Option<Next>) -> ProgramGraph {
         ProgramGraph::new(vec![GraphNode {

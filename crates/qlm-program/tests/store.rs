@@ -1,5 +1,5 @@
 use qlm_alu::{NodeId, SymbolId, Value};
-use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Write};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, StoreError, Write};
 
 const ROOMY: u64 = 1 << 20;
 

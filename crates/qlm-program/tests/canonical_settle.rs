@@ -9,8 +9,8 @@ use qlm_program::exec::{call, ExecError, Work};
 use qlm_program::graph::{
     Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand, Target};
+use qlm_program::store::Reg;
 
 fn int(v: i64) -> Value {
     Value::Int(BigInt::from(v))
