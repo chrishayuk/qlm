@@ -382,13 +382,8 @@ example, damped and unit-sum weighting need positive selection.
 - `v6/ckpt.py derive` writes a derived checkpoint with an attention section and its matched
   readout. `ckpt/fblock-F1-10k-att-soft2t` reloads to reproduce its recorded scores to 6.9e-13.
 
-**Inspection.** `Model::attention_at(seq, t)` (Python: `BlockModel.attention(seq)`) returns:
-- every candidate's node and raw score;
-- the route;
-- the read mass;
-- the entropy of the weights, and the effective reads (2^entropy).
-
-It runs the same code as the route.
+**Inspection.** `Model::explain(words)` (Python: `Model.attention(text)`) gives each candidate's score and its terms, and
+the weights of the route the engine used.
 
 **Parity.** The batch, Fast, Inspect, Full and incremental-session paths agree bit for bit under
 every tested configuration: legacy, unit-sum, dense softmax, uniform, self + START, and a window

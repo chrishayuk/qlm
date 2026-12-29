@@ -11,7 +11,6 @@ mod identity;
 mod intervene;
 mod load;
 pub mod native_config;
-mod routing;
 
 pub use load::{composition_features, COMPOSED_REFUSED, SUPPORTED};
 

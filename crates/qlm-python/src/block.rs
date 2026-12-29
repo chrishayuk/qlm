@@ -222,37 +222,6 @@ impl PyBlockModel {
         crate::to_py_json(py, &self.inner.attention.to_json())
     }
 
-    /// Per position: every candidate's (node, score), the route, read mass, entropy (bits) and
-    /// effective reads, under the fitted policy (START's node is -1).
-    fn attention<'py>(&self, py: Python<'py>, seq: Vec<usize>) -> PyResult<Bound<'py, PyList>> {
-        check_seq(&self.inner, &seq)?;
-        let node = |n: usize| if n == b::START_NODE { -1 } else { n as i64 };
-        let out = PyList::empty(py);
-        for t in 0..seq.len() {
-            let d = self.inner.attention_at(&seq, t);
-            let o = PyDict::new(py);
-            o.set_item(
-                "candidates",
-                d.candidates
-                    .iter()
-                    .map(|&(n, s)| (node(n), s))
-                    .collect::<Vec<_>>(),
-            )?;
-            o.set_item(
-                "route",
-                d.route
-                    .iter()
-                    .map(|s| (node(s.node), s.weight))
-                    .collect::<Vec<_>>(),
-            )?;
-            o.set_item("mass", d.mass)?;
-            o.set_item("entropy_bits", d.entropy_bits)?;
-            o.set_item("effective_reads", d.effective_reads)?;
-            out.append(o)?;
-        }
-        Ok(out)
-    }
-
     /// Diagnostics shorthand onto the attention configuration (kept for the existing experiment
     /// scripts): `top` (-1: every candidate), `window` (-1: the whole prefix), `weighting`
     /// "damped" | "unit" | "softmax" (with `temp`) | "uniform", `read_self`, `read_start`.

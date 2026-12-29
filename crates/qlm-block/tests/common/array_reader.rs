@@ -1,7 +1,49 @@
 //! An independent reference for the reads: the same arithmetic over a plain array of token ids, with no graph and no
-//! session. It addresses with the model's own scores ([`Model::attention_route`]) and sums the value table's rows
-//! itself, so a session that addressed or read the wrong node would differ from it.
+//! session. It scores the words of the array and sums the value table's rows itself, so a session that addressed or
+//! read the wrong node would differ from it.
+#![allow(dead_code)]
+use qlm_block::attention::slots;
 use qlm_block::*;
+
+/// The relevance of every earlier word at position `t`.
+pub fn scores(m: &Model, words: &[usize], t: usize, rel: &Relevance) -> Vec<f64> {
+    if t < 2 {
+        return Vec::new();
+    }
+    let a = &m.address;
+    let query = a.query(a.vector(words[t - 1]), rel);
+    let score = |j: usize| a.key_score(&query, a.vector(words[j]), t - 1 - j, rel);
+    (0..t - 1).map(score).collect()
+}
+
+/// Every candidate of the model's attention at position `t` with its score: the earlier words in the window, then
+/// the current word and START where the configuration has them.
+pub fn candidates(m: &Model, words: &[usize], t: usize) -> Vec<(usize, f64)> {
+    let (a, rel, c) = (&m.address, &m.relevance, m.attention.candidates);
+    let near = |j: &usize| c.window.is_none_or(|w| t - 1 - j <= w);
+    let all = scores(m, words, t, rel).into_iter().enumerate();
+    let mut out: Vec<(usize, f64)> = all.filter(|(j, _)| near(j)).collect();
+    if t > 0 {
+        let q = a.vector(words[t - 1]);
+        if c.self_node {
+            out.push((t - 1, a.pair_score(q, q, 0, rel)));
+        }
+        if c.start {
+            out.push((START_NODE, a.pair_score(q, a.vector(m.start()), t, rel)));
+        }
+    }
+    out
+}
+
+/// The fitted route at position `t`.
+pub fn fitted_route(m: &Model, words: &[usize], t: usize) -> Route {
+    if !m.arm.attention {
+        return Vec::new();
+    }
+    let all = candidates(m, words, t);
+    let scores: Vec<f64> = all.iter().map(|&(_, s)| s).collect();
+    slots(m.attention.weigh(&scores), |i| all[i].0)
+}
 
 /// One position's readout input.
 pub fn state_at(m: &Model, words: &[usize], route: &Route) -> Vec<f64> {
@@ -24,10 +66,10 @@ pub fn state_at(m: &Model, words: &[usize], route: &Route) -> Vec<f64> {
 
 /// The route after `words`, under a threshold or matched policy.
 pub fn route_after(m: &Model, words: &[usize], policy: &Policy) -> Route {
-    let fitted = m.attention_route(words, words.len());
+    let fitted = fitted_route(m, words, words.len());
     match policy {
         Policy::Matched(rank) if !fitted.is_empty() => {
-            matched_route(&fitted, &m.scores(words, words.len(), rank))
+            matched_route(&fitted, &scores(m, words, words.len(), rank))
         }
         Policy::Threshold | Policy::Matched(_) => fitted,
         Policy::Explicit(routes) => routes[words.len()].clone(),
