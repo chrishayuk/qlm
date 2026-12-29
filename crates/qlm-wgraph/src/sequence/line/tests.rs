@@ -63,6 +63,22 @@ fn an_appended_document_is_known_without_a_walk() {
     }
 }
 
+/// The first Token has no link yet. It is known all the same, until something is linked to it.
+#[test]
+fn a_single_token_is_known_until_it_is_linked() {
+    let (g, tokens, [_, s]) = document(1);
+    assert_eq!(g.known_order(), Some(&tokens[..]));
+    assert_eq!(g.known_members(s), Some(&tokens[..]));
+    agrees(&g, &[s]);
+    let next = g.types.get(PRECEDES).unwrap();
+    for (src, dst) in [(tokens[0], tokens[0]), (tokens[0], s), (s, tokens[0])] {
+        let mut linked = g.clone();
+        linked.add_edge(src, next, dst, 1.).unwrap();
+        assert_eq!(linked.known_order(), None);
+        agrees(&linked, &[s]);
+    }
+}
+
 #[test]
 fn a_pending_token_is_unknown_until_it_is_linked() {
     let (mut g, tokens, [a, b]) = document(TOKENS);

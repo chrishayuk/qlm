@@ -99,10 +99,11 @@ Pending for K-2 to K-5: time, memory and storage against `4e8b2ec7`.
 
 ## Conditions on a trial of `compute::Evolution`
 
-QLM uses no evolution today. Knotrail reported on 29 December 2026 that in 0.10.0 and 0.10.1 the first save of an
-evolution without `begin_evolution`, in a repository where something was refuted before, can share the results of a wrong
-operation with healthy evolutions. The repair is in 0.10.2. Until QLM depends on that release, a trial starts every
-evolution with `begin_evolution`, keeps changed operations in a repository of their own and gives each a new identity.
+QLM uses no evolution today. Knotrail reported a fault in 0.10.0 and 0.10.1 on 29 December 2026: after a refutation in a
+repository, the first save of another evolution can share the results of a wrong operation with healthy evolutions.
+`begin_evolution` does not protect fully, because a refutation can be saved between it and the first save. The repair is
+in 0.10.2. Until QLM depends on that release, a trial gives every changed operation a new identity and keeps operations
+that may be wrong in a repository of their own. It still starts with `begin_evolution`.
 
 ## Upstream gaps
 

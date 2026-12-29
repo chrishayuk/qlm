@@ -84,10 +84,14 @@ impl Graph {
     /// The Token index, where the marks show that it is the directed order.
     pub(super) fn known_order(&self) -> Option<&[NodeId]> {
         let (line, &last) = (&self.state.line, self.token_nodes.last()?);
-        let precedes = line.precedes?;
-        let known = line.ordered == self.token_nodes.len()
-            && self.types.get(PRECEDES) == Some(precedes)
-            && self.relation_edges(last, precedes).len() == 0;
+        let precedes = self.types.get(PRECEDES);
+        // one Token has no link to mark: it is the order if nothing links to it or from it
+        let marked = match (self.token_nodes.len(), precedes) {
+            (1, None) => true,
+            (1, Some(r)) => self.is_linked(r, 0),
+            (n, _) => line.ordered == n && line.precedes.is_some() && line.precedes == precedes,
+        };
+        let known = marked && precedes.is_none_or(|r| self.relation_edges(last, r).len() == 0);
         debug_assert!(
             !known || self.walked().as_ref() == Ok(&self.token_nodes),
             "the marks differ from the links"
