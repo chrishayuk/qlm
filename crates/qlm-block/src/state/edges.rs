@@ -13,7 +13,7 @@ impl Graph {
         dst: NodeId,
         weight: f64,
     ) -> Result<(), StateError> {
-        self.add_qualified_edge(src, rel, dst, weight, None)
+        self.link_free(src, rel, dst, weight, None).map(drop)
     }
 
     /// [`Graph::add_edge`] with a qualifier on the edge (see [`Edge`]); the same checks and budget.
@@ -25,8 +25,20 @@ impl Graph {
         weight: f64,
         qualifier: Option<TypeId>,
     ) -> Result<(), StateError> {
+        (self.link_free(src, rel, dst, weight, qualifier)).map(drop)
+    }
+
+    /// An edge of a relation that has no writer of its own, with what undoes it.
+    pub(super) fn link_free(
+        &mut self,
+        src: NodeId,
+        rel: TypeId,
+        dst: NodeId,
+        weight: f64,
+        qualifier: Option<TypeId>,
+    ) -> Result<knotrail::linked::Change<Edge>, StateError> {
         self.editable_field(rel)?;
-        self.append_edge(src, rel, dst, weight, qualifier).map(drop)
+        self.append_edge(src, rel, dst, weight, qualifier)
     }
 
     pub(in crate::state) fn append_edge(
@@ -134,6 +146,7 @@ impl Graph {
         dst: NodeId,
         weight: f64,
     ) -> Result<(), StateError> {
+        self.editable_field(rel)?;
         let s = self.scope()?;
         self.writable(src)?;
         self.check(dst)?;
@@ -145,8 +158,8 @@ impl Graph {
         if others >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
-        self.remove_edges(src, rel)?;
-        self.add_edge(src, rel, dst, weight)
+        self.erase_edges(src, rel)?;
+        self.append_edge(src, rel, dst, weight, None).map(drop)
     }
 
     /// Removes every `rel` edge out of `src`; returns how many were removed (0 for a node not in the

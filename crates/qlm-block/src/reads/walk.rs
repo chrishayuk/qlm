@@ -133,7 +133,7 @@ impl WalkPath<'_> {
 }
 
 /// The edges of `n` a relation filter selects.
-fn select<'g>(
+fn followed<'g>(
     g: &'g Graph,
     n: NodeId,
     relations: Relations<'_>,
@@ -176,7 +176,7 @@ impl Walk<'_> {
                 .borrowed(g, n)?
                 .filter(|e| !skip.contains(&e.dst))
                 .collect(),
-            _ => select(g, n, self.relations)?,
+            _ => followed(g, n, self.relations)?,
         };
         let scored: Vec<(&crate::state::Edge, f64)> = match self.scoring {
             EdgeScore::Weight => edges.into_iter().map(|e| (e, e.weight)).collect(),
@@ -219,15 +219,17 @@ impl Walk<'_> {
                     },
                     w,
                 )),
-                Some(through) => out.extend((select(g, edge.dst, through)?.into_iter()).map(|t| {
-                    (
-                        Hop {
-                            edge,
-                            through: Some(t),
-                        },
-                        w,
-                    )
-                })),
+                Some(through) => {
+                    out.extend((followed(g, edge.dst, through)?.into_iter()).map(|t| {
+                        (
+                            Hop {
+                                edge,
+                                through: Some(t),
+                            },
+                            w,
+                        )
+                    }))
+                }
             }
         }
         Ok(out)
