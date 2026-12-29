@@ -701,3 +701,19 @@ fn unrepresentable_slot_names_refuse_before_session_construction() {
         assert!(config.check().unwrap_err().contains("type names"));
     }
 }
+
+/// The largest class that fits still leaves the names that every slot graph writes.
+#[test]
+fn the_largest_slot_class_leaves_room_for_the_other_names() {
+    let mut config = cfg(3);
+    let fits = |c: &mut SlotConfig, class| {
+        c.slot_of[1] = class;
+        c.check().is_ok()
+    };
+    let largest = (0..=u32::from(u16::MAX))
+        .rev()
+        .find(|&class| fits(&mut config, class))
+        .unwrap();
+    assert_eq!(largest, u32::from(u16::MAX) - 8);
+    assert!(!fits(&mut config, largest + 1));
+}
