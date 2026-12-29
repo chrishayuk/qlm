@@ -24,7 +24,7 @@
 //! Every setting is the caller's: `dq`, the bands, both ridge scales and the floor. Read-time settings (`top`,
 //! `soft`) are not fitted.
 
-use qlm_wgraph::factorise::{Cholesky, FactoriseError};
+use crate::fit::factorise::{Cholesky, FactoriseError};
 use qlm_wgraph::linalg::Matrix;
 use std::fmt;
 

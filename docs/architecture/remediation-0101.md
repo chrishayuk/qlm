@@ -13,6 +13,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-1 | Knotrail pinned to a git revision (0.8.0, da17de7f) | `Cargo.toml` | 0.8.0 was adopted before its release | The crates.io release `=0.10.1`, default features off, and a check in CI | none | Every module that QLM uses has the same bytes in both versions | The git source | none expected | in review |
 | K-2 | A walk over every node to find those of one kind, and a hand-kept count of Entities (DB-55) | `qlm-wgraph/src/state.rs`, `qlm-block/src/lexical.rs` | No index existed. The count was added to spare one of the walks | `knotrail::postings::Postings`, keyed by kind and by model object | none | Compared with a scan after 600 random writes, refusals and region closures | The scan, the counter and its restoration on undo | see [Measurements](#measurements) | in review |
 | K-3 | The WG-001 lift prototype: a second graph model inside the working graph, with its own sparse features, two private value indexes, budgets, token passes and read-out (DB-72, E4) | `qlm-wgraph/src/{lift,ops,typed_features,bench_data}.rs`, most of `graph.rs` and `node.rs`; `qlm trace`, `qlm lift`; Python `Program`, `LiftTable`, `count_lift`, `Lift`, `LiftTyped` | It was the first model, kept for parity with `q-lm/v4/wgraph.py`. No checkpoint used it | none needed: a Token holds its word | none | The structural contracts its tests carried (successor, ids after regions, type-name capacity) stay as tests | The code, its data and its tests | see [Measurements](#measurements) | in review |
+| K-4 | The signed log-linear decoder and its solver: Newton directions, damped and projected search, a pivoting solve (B4.5) | `qlm-wgraph/src/decoder.rs`, `descent/`, `qlm-python/src/decoder.rs` | An early readout, kept for parity | none: every fit uses L-BFGS with an Armijo search | none | The fits' own tests; no other caller existed | The decoder, three search rules and one linear solver | none: no production path ran it | in review |
 
 ## Clean break
 
@@ -65,9 +66,9 @@ The end state is no such crate, and no other graph crate, adapter or facade in i
 | Modules | Lines | Destination |
 |---|---:|---|
 | `lift`, `ops`, `typed_features`, `bench_data`, the passes in `graph`, features in `node` | 995 | Deleted (K-3) |
-| `decoder` | 337 | Delete. Only a Python binding and tests reach it |
+| `decoder`, and Newton in `descent` | 337 and about 200 | Deleted (K-4) |
 | `dense_address` | 62 | Delete. Only a Python binding reaches it |
-| `factorise`, `descent` | 774 | `qlm-block`'s `fit`, their only production user |
+| `factorise`, the rest of `descent` | about 570 | Moved to `qlm-block`'s `fit`, their only production user (K-4) |
 | `linalg`, `decay`, `admission` | 259 | `qlm-block`, beside the reads that use them |
 | `occurrence`, `sequence` | 554 | `qlm-block`: Tokens, sentences and forms are language relations |
 | `policies`, `path`, `address` | 1,359 | `qlm-block`: scoring and eligibility. The bounded traversal inside them goes to `knotrail::walk` where its order and charges agree |

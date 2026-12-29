@@ -1,7 +1,6 @@
 """State and addressing: the working graph (``qlm-wgraph``).
 
-- the working graph of a story prefix: ``Graph``; the signed
-  log-linear decoder ``Decoder``;
+- the working graph of a story prefix: ``Graph``;
 - typed state on the graph (``Graph`` methods): ``add_node(kind, mode=, op=, by=)``, ``kind``, ``nodes_of``,
   exact attributes ``set_attr`` / ``attr`` / ``with_attr`` (values: bool, int, ``fractions.Fraction``,
   ``NodeRef``), typed edges ``add_edge`` / ``set_edge`` / ``remove_edges`` / ``edges`` / ``incoming``,
@@ -23,8 +22,8 @@
     g = Graph.typed(max_nodes=100, max_edges=8)
     a = g.add_node("entity", mode="observed", op="name")
 """
-from ._engine import (Back, Decoder, Follow, Graph, HasValue, NodeRef,  # noqa: F401
+from ._engine import (Back, Follow, Graph, HasValue, NodeRef,  # noqa: F401
                       Same, StateError, apply_matrix, normalise)
 
-__all__ = ["Graph", "Decoder", "NodeRef", "StateError",
+__all__ = ["Graph", "NodeRef", "StateError",
            "Same", "HasValue", "Follow", "Back", "normalise", "apply_matrix"]

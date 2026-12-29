@@ -9,7 +9,6 @@ license.workspace = true
 knotrail.workspace = true
 qlm-alu.workspace = true
 indexmap.workspace = true
-rayon.workspace = true
 
 [dev-dependencies]
 serde_json = "1.0"

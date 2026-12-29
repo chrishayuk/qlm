@@ -224,7 +224,7 @@ share the formats, observability and interfaces: the **language model** and **co
               fit/: the base model and the acquired reads      │ qlm-store    registers and addressable memory, atomic writes
  qlm-wgraph   working graph: typed nodes, regions, dense rows, │ qlm-alu      exact values and operations, explicit errors
               addressing, writes;                              │
-              signed log-linear decoder                        │
+                                                               │
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  shared       qlm-format (immutable checkpoints) · qlm-metrics (metrics, run directories)
  interfaces   qlm-python (import qlm) · qlm-cli (the qlm command)
@@ -379,8 +379,7 @@ For the local Rust API, Workbench JSON-RPC and the OpenAI-compatible HTTP subset
 
 ```
 crates/qlm-wgraph   working graph: basics.rs (ids), node.rs, graph.rs, state.rs (typed state),
-                    region.rs (scoped regions), dense.rs and dense_address.rs (dense node features),
-                    decoder.rs (signed log-linear decoder)
+                    region.rs (scoped regions), dense.rs and dense_address.rs (dense node features)
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
 crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
                     trace, replay, explain, the HMM of contextual roles; story/ and compose/ (sessions

@@ -17,7 +17,7 @@
 //! it is a subspace parity, declared and tested in the Python suite. Every result is deterministic in its inputs and
 //! budget.
 
-use qlm_wgraph::factorise::{truncated_svd, Csr, FactoriseError, SvdBudget, MAX_VALUES};
+use crate::fit::factorise::{truncated_svd, Csr, FactoriseError, SvdBudget, MAX_VALUES};
 use qlm_wgraph::linalg::{pairwise_sum, Matrix};
 
 /// The reference's floor under a singular value before its square root is divided by.

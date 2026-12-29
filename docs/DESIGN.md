@@ -60,11 +60,11 @@ holds for `qlm-wgraph` only: `qlm-block` runs a fixed order (`model/execute.rs`)
 
 | crate | responsibility | status |
 |---|---|---|
-| `qlm-wgraph` | working graph: Token occurrences and typed state (`graph`, `state`), the `Address` contract (`address`), dense rows and their addressing (`dense`, `dense_address`, `linalg`), scoped regions (`region`); the signed log-linear decoder (`decoder`). Being dissolved: `architecture/remediation-0101.md` | implemented |
+| `qlm-wgraph` | working graph: Token occurrences and typed state (`graph`, `state`), the `Address` contract (`address`), dense rows and their addressing (`dense`, `dense_address`, `linalg`), scoped regions (`region`). Being dissolved: `architecture/remediation-0101.md` | implemented |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions; parity-tested to 1e-12); learning in `fit`: the base model and the acquired reads, as `qlm fit` and `qlm acquire` run them. The fits of the attention step, value tables, the interaction block, the story read and the HMM left the engine on 26 December 2026 | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest` | implemented |
+| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest` | implemented |
 | `qlm-alu`, `qlm-store`, `qlm-step` | exact values (including `Value::Ref(NodeId)`), bounded memory, bounded steps and rules | implemented, parity-tested |
 | `qlm-program` | program graphs, exact execution (with traced calls, `exec::call_traced`), promotion to operations, content-addressed capability library and its JSON store form (`capability`, `capability::json`), execution modes, effects (`effect`), derivation templates (`template`) | implemented |
 | `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, behaviour rows, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
@@ -97,7 +97,7 @@ Every run should explain itself, and be watchable from outside while it is going
 the standard library only, so it can watch over a mount or on a copied directory.
 
 **Not yet built:**
-- traces of the other operations (the HMM, decoders, transformations);
+- traces of the other operations (the HMM, transformations);
 - checkpoints and resume;
 - a registry of runs, with lineage (which run produced which artefact);
 - remote aggregation of many machines' run directories into one view;
@@ -118,48 +118,6 @@ The protocol comes first; dashboards of any kind read the same files.
 5. **Distributed execution.** Sharded counting across machines. Additive counts merge
    exactly. Smoothing, pruning, class induction and EM do not, and need coordinated
    phases.
-
-## The signed decoder (`qlm_wgraph::decoder`)
-
-P(y) ∝ exp(Σ_j θ_{j,b} f_j(y)), with signed weights per feature and position bucket. It is
-generic: it does not know where its evidence features come from (n-grams, class models,
-graph reads, roles).
-
-**Structured features, exact and memory-bounded.** A feature at a position is a background,
-`cst + base[y] + table[map[y]]`, plus sparse overrides, or (the fallback) dense:
-- `base`: a shared registered vector;
-- `map` and `table`: a registered token map, such as each token's class, and a per-position
-  table, such as a class model's log class probabilities.
-
-Rows are materialised a position at a time, in parallel, and discarded.
-- On 508 TinyStories positions with 25 features: 73.5 MB of descriptors against 866 MB dense.
-- The 5-gram and the HMM, with no exposed structure, are dense.
-
-**Fitting.** Damped Newton per bucket with the reference's rule (step from H − 1e-6 I,
-backtracking, stop below 1e-7 per position), plus optional L2 and a gradient-norm criterion.
-Sufficient statistics are summed over fixed chunks and merged in chunk order, so they are
-deterministic.
-
-**Parity** (`q-lm/v5/test_decode_parity.py`), against the dense float64 computation on real
-positions:
-
-| check | worst difference |
-|---|---:|
-| next-token distribution, relative | 8.5e-14 |
-| log-likelihood, relative | 1.3e-15 |
-| gradient, relative | 1.2e-15 |
-| Hessian, relative | 3.0e-14 |
-| fitted weights, absolute (same iteration count) | 2.6e-13 |
-
-**Not yet:**
-- the fully structured normalisation (D3: per-step sums over shared bases and class tuples,
-  so that a position costs only its explicit entries);
-- L-BFGS for many features;
-- checkpointing;
-- live metrics from inside the fit (the iteration log is returned per bucket).
-
-The exact sums, the gradient and the Hessian are additive across workers, so distributed
-fitting needs only their reduction.
 
 ## Not yet in the engine
 

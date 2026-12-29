@@ -51,7 +51,7 @@ word addressing.
 
 The [reference observations](hidden-dependencies.tsv) come from the Rust tests
 overlaid on `86c05313`. Each of 210 named probes runs three independent arms
-from the same baseline. The 39 identifiers overlap. A probe shared by several
+from the same baseline. The 38 identifiers overlap. A probe shared by several
 entries counts once. A field tested in more than one mode counts once per mode.
 Since 26 December 2026 the register holds 202 probes and 38 identifiers: B4.4's
 eight probes went with the value fit they probed.
@@ -122,7 +122,6 @@ open tests. Guardian independently determines retirement.
 | B4.1 | Golden section upper bound, iterations, objective and cancellation → trial sequence and estimate | Fit-specific endpoints, ties and tolerance |
 | B4.2 | Bisection upper bound, iterations, slope and cancellation → trial sequence and estimate | Flat endpoints and fitted cell minima |
 | B4.4 | Retired on 26 December 2026 with the value fit it probed (Newton and L-BFGS over value tables). Its eight probes left the frozen register, which now holds 38 identifiers, 202 probes and 606 arms | None: the mechanism is gone |
-| B4.5 | Initial weight, iterations, tolerances, penalty, chunk and cancellation → decoder trajectory and weights | Forced acceptance, pivots and reduction order with wider inputs |
 | B4.6 | Document, token, path, trial, rule, position and symbol limits → trial costs and winner | Change the population, prior, description costs and tie order independently |
 | B5.1 | Address omission, family reversal and substitution → recorded weights, rows and END | Irrelevant and missing features on non-identity maps |
 | B5.2 | Route switches applied to array and graph sessions → exact readout and row parity | Prove graph-only causal dependence before removing the array reference |
@@ -149,7 +148,7 @@ perl -e 'alarm 1800; exec @ARGV' cargo \
   test --locked -p qlm-block --lib --test address_gate --test compose \
   --test capability_address --test copy_read --test deferred_session \
   --test evidence_read --test graph_reads --test quantity_contracts \
-  --test quantity_scorer --test story_session --test decoder \
+  --test quantity_scorer --test story_session \
   -- --show-output --test-threads=1 dependency_ supplied_veto_and_surviving \
   >target/dependencies.log 2>&1 &&
 perl -e 'alarm 30; exec @ARGV' python3 -B scripts/architecture/dependencies.py target/dependencies.log
@@ -168,7 +167,7 @@ At `9b262bca` all 210 digests matched the parent across all 630 arms.
 342 arms changed both observations, 59 changed only the downstream observation,
 five changed only the intermediate observation, 136 matched and 88 refused.
 These counts compare each arm to its own intact run. The five intermediate-only
-effects involved capability smoothing, copy clipping, decoder KKT tolerance and
+effects involved capability smoothing, copy clipping and
 two copy provenance cases. The panel does not test each cell of every table or
 all reachability conditions. The strict count remains 13/8/5/5/8 pending review.
 
@@ -220,14 +219,12 @@ order. Keep these paired controls separate from the original 630 arms.
 | Graph mode, historical priors | 2 | Change either prior after removing all counts. With zero `post_n` the identity changes. With positive `post_n` the END mass also moves in the predicted direction. | Preserve the explicit termination coefficient bound at composition time. |
 | Word, graph and shadow `min_lam`, END off and on | 6 | Every change moves the operator ID on otherwise identical rows. Raising the step threshold suppresses the offer independently. | Only the step threshold controls admission. Removing the estimator field requires a versioned identity and checkpoint decision. |
 | Graph mode, question prefix width | 1 | With class addressing the step ID changes and the row is identical. Returning to a two-column word estimator refuses the three-component key. | Preserve width and padding. Never truncate the prefix to avoid refusal. |
-| Decoder `chunk` | 1 | Gradients of 2^54, 1, −2^54, 1 sum to 1 in order and 0 in pairs. The one-step fits differ. Restoring the original grouping restores the weight. | Chunk boundaries affect numerical replay. Changing worker count must preserve the specified grouping. |
 
 Run the Rust tests from this revision.
 
 ```sh
 cargo test --locked -p qlm-block --lib dependency_slot
 cargo test --locked -p qlm-block --test address_gate context::
-cargo test --locked -p qlm-block --test decoder -- decoder_chunk
 ```
 
 None of these probes certifies an unused parameter. A decision ID names

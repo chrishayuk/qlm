@@ -849,7 +849,6 @@ dependencies = [
  "indexmap",
  "knotrail",
  "qlm-alu",
- "rayon",
  "serde_json",
 ]
 
