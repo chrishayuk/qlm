@@ -1,7 +1,7 @@
 //! Graph-addressed value reads and one graph per document ([`qlm_block::token_graph`]):
 //! - Token and Sentence nodes carry the value rows the reads sum (the value table's), START's on
 //!   sentence nodes;
-//! - a session's reads take those rows from the graph and equal an independent reference over the token array bit for bit:
+//! - a session's reads take those rows from the graph and equal a reader of the token array bit for bit:
 //!   log-probabilities, readout inputs and 200 greedy tokens, on a model with every read (value
 //!   table, story memory) and with sparse tables;
 //! - tokens are never written inside an open region, and a story on a document's graph refuses
