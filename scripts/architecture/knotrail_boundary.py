@@ -60,8 +60,8 @@ def in_source(name, text):
 
 def problems():
     data = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--frozen", "--all-features", "--format-version", "1"],
-        cwd=ROOT, timeout=30))
+        ["cargo", "metadata", "--locked", "--all-features", "--format-version", "1"],
+        cwd=ROOT, timeout=300))
     yield from in_graph(data)
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True)
     for name in filter(None, tracked.split("\0")):
