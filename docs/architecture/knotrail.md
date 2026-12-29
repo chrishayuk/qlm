@@ -6,6 +6,14 @@ Knotrail is the preferred structural graph infrastructure for QLM. This [#322](r
 
 Apply this rule to existing implementations as they are reviewed and to every new or changed graph operation. A generic primitive must have a contract that can be stated and tested without QLM. An ordered visitor can preserve a caller's exact multiplication order. Whether a weight expresses evidence, and which outcomes it may support, remain QLM decisions.
 
+QLM is an ordinary external consumer of Knotrail. It uses the released crate through its documented public API, in
+production code, tests, benchmarks and tools. It has no path, patch, fork, vendored file or development revision of
+Knotrail, reads no storage below the API, and never changes Knotrail to finish a migration. A capability that exists
+only inside Knotrail, or not at all, goes to the [upstream gaps](remediation-0101.md#upstream-gaps), and QLM keeps
+the least code that it needs until a release has it. CI runs
+[knotrail_boundary.py](../../scripts/architecture/knotrail_boundary.py), which refuses other sources, a range of
+versions, a redirected source, a direct SQLite dependency and an included Knotrail file.
+
 Apply the proposed [model, working state and execution-history contract](execution-history.md) to edits, checkpoints and replay.
 
 ## What a review must establish
@@ -91,10 +99,13 @@ A relationship edit can invalidate a later query whose own occurrence never move
 [PR #377](https://github.com/chrishayuk/qlm/pull/377) separates row ownership from expansion.
 [PR #378](https://github.com/chrishayuk/qlm/pull/378) replaces the private expansion loop with
 [Knotrail 0.2.0](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009).
-QLM now pins [Knotrail 0.7.7](https://github.com/chrishayuk/knotrail/blob/48b4537ee1825a1fa9531697b785ea0726e22099/Cargo.toml)
-at `48b4537ee1825a1fa9531697b785ea0726e22099` with default features disabled. Check
-`cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail`
-when updating it. No optional feature or additional runtime crate is required.
+QLM pins [Knotrail 0.10.1](https://crates.io/crates/knotrail/0.10.1) from crates.io, by exact version and by the
+checksum in `Cargo.lock`, with default features disabled. The former pin was 0.8.0 at
+`da17de7f90a6431fc90a43d95a83e1405257ef31`. Every module that QLM uses (`linked` with its two halves, `attributes`,
+`undo`, `rows`, `chain`, `postings`, `names`, `compact`, `acyclic`, `walk`) has the same source bytes in both, and so
+have `identity` and `visit`. Check `cargo tree --locked -e features -i knotrail` and
+`cargo tree --locked -e normal -p knotrail` when updating it. No optional feature or additional runtime crate is
+enabled. `compute`, `ordered2` and `digest` add `sha2`, and `sqlite` adds `rusqlite`; each needs its own review.
 
 QLM builds and scores the rows and controls exclusion, reuse and path charges.
 A refused path can already have required a full scored row. Count construction,
