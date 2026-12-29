@@ -28,7 +28,7 @@ ACQUIRED is `qlm-synth`. (Formerly `qlm-rule`.)
 
 ## Rules (`rules`)
 
-Executes acquired rules over a `qlm-step` machine. The rules are data, loaded from text written by
+Executes acquired rules over the machine of `src/step`. The rules are data, loaded from text written by
 a learner. This crate contains no task-specific or algorithm-specific code.
 
 ```
@@ -92,3 +92,9 @@ IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>
   - an ALU failure inside an instruction;
   - `verify_run` detecting a changed rule set and a forged selection;
   - rule text round-trip and rejection of malformed lines.
+- **The machine (`tests/store*.rs`, `tests/step.rs`):**
+  - registers, read-only registers, capacity in cells and bits, unset against unknown, integer and node addresses;
+  - atomicity on every kind of failure, and 200 random sequences of batches against a separate reference model;
+  - read-only views and nested windows, with zero or negative strides and lengths;
+  - each instruction, ten kinds of failure that leave the store unchanged, budget and trace limits;
+  - replay, including a tampered trace, and canonical text for instructions and snapshots.

@@ -2,9 +2,9 @@
 
 use super::Capability;
 use crate::graph::{Action, Call, Control, GraphNode, Next, Operation, WindowRegs};
+use crate::step::{Instr, Operand, Target};
+use crate::store::Reg;
 use qlm_alu::Value;
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
 use std::collections::BTreeMap;
 
 /// Numbers registers canonically as they are met.

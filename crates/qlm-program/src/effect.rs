@@ -34,9 +34,9 @@ pub mod json;
 use crate::capability::{self, CapabilityError, Id, Library};
 use crate::exec::{call_one, ExecError, Work};
 use crate::graph::{Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound};
+use crate::step::{Instr, Operand, StepError, Target};
+use crate::store::Reg;
 use qlm_alu::{Alu, AluError, AluOp, BigInt, ErrorClass, SymbolId, Value};
-use qlm_step::{Instr, Operand, StepError, Target};
-use qlm_store::Reg;
 use sha2::{Digest, Sha256};
 
 /// The version of what applying an effect means. Part of every effect id, and distinct from the

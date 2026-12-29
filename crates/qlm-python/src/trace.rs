@@ -1,6 +1,6 @@
 //! Per-step execution records of a capability call (engine requirement 9): `trace_call(entry, ...)` and
 //! `Library.trace(id, ...)` run [`qlm_program::exec::call_traced`], the same execution as `call_operation` /
-//! `Library.call` with the machine's `qlm_step::StepRecord`s kept within the caller's `trace_bits`.
+//! `Library.call` with the machine's `qlm_program::step::StepRecord`s kept within the caller's `trace_bits`.
 //!
 //! What is recorded is the called operation's own machine: per step its index, instruction, reads, writes and
 //! error. The registers before the first step (`initial`) and after the last (`final`) are always returned; the
@@ -17,7 +17,7 @@
 //! returned once, at the top level (`memory`, `window`), not in each snapshot: it is the same at every step.
 //!
 //! Memory bound: the returned object is proportional to the records (at most `trace_bits /
-//! qlm_step::record_bits` of them, each its reads and writes) plus two register files, plus one register file per
+//! qlm_program::step::record_bits` of them, each its reads and writes) plus two register files, plus one register file per
 //! snapshot (`steps / k` of them) when asked. Without snapshots it is bounded by `trace_bits`; a register file per
 //! step (the earlier default) grew with registers x steps, far beyond the record bits.
 
@@ -28,8 +28,8 @@ use pyo3::types::{PyDict, PyList};
 use qlm_alu::{Alu, BigInt, Limits, Value};
 use qlm_program::exec::{allowance, call_traced, ExecError, Work};
 use qlm_program::graph::Operation;
-use qlm_step::{replay, Instr, Site, StepError};
-use qlm_store::{Location, Store};
+use qlm_program::step::{replay, Instr, Site, StepError};
+use qlm_program::store::{Location, Store};
 
 fn value(py: Python<'_>, v: &Value) -> PyResult<Py<PyAny>> {
     // an undetermined value has no Python form: its canonical text
@@ -167,12 +167,12 @@ pub(crate) fn traced(
 }
 
 /// Executes a library entry (JSON) as `call_operation` does, keeping per-step records within `trace_bits`
-/// (`qlm_step::record_bits` per record). Returns a dict:
+/// (`qlm_program::step::record_bits` per record). Returns a dict:
 /// - `status`: "halted", "trace_full" (the trace bound was reached: the records end before the refused step,
 ///   which did not execute) or "failed" (another execution error, recorded as the machine recorded it);
 /// - `error` (None or the named error), `results` (None unless halted), `steps_used`, `work_used`, `allowance`;
 /// - `initial`: the registers before the first step; `final`: after the last recorded one; `replayed`: the
-///   registers `qlm_step::replay` reproduces from `initial` and the records;
+///   registers `qlm_program::step::replay` reproduces from `initial` and the records;
 /// - `records`: per machine step `index`, `instr` (canonical text), `op` (tag), `reads` [(site, value)],
 ///   `writes` [(site, value)], `error`;
 /// - `snapshots`: `[]` unless `snapshots = k > 0` (opt-in): then `{after, registers}` after every k-th step

@@ -8,8 +8,8 @@ use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::{
     Action, Call, Control, GraphError, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
+use qlm_program::step::{Instr, Operand, Target};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, Write};
 use qlm_synth::cache::Calls;
 use qlm_synth::eval;
 use qlm_synth::space::{Space, SpaceError};

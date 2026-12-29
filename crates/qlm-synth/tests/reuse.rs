@@ -223,8 +223,8 @@ fn promoted(graph: ProgramGraph) -> Operation {
         graph,
         data: 3,
         constants: vec![Value::Int(BigInt::from(0)), Value::Int(BigInt::from(1))],
-        inputs: vec![qlm_store::Reg(1), qlm_store::Reg(2)],
-        outputs: vec![qlm_store::Reg(0)],
+        inputs: vec![qlm_program::store::Reg(1), qlm_program::store::Reg(2)],
+        outputs: vec![qlm_program::store::Reg(0)],
         steps: StepBound {
             base: 6,
             per_unit: 4,

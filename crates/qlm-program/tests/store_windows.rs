@@ -2,7 +2,7 @@
 //! `0 <= i < len`, at address `i`, and nothing else; windows nest, each checking its own bound.
 
 use qlm_alu::{BigInt, NodeId, Value};
-use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Write};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Write};
 
 fn int(v: i64) -> Value {
     Value::Int(BigInt::from(v))

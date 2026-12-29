@@ -30,7 +30,7 @@ use qlm_alu::Value as Cell;
 use qlm_program::capability::Id;
 use qlm_program::exec::{BitLimits, Failure, Projection, Work};
 use qlm_program::graph::{Memory, Operation};
-use qlm_store::Address;
+use qlm_program::store::Address;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -140,7 +140,7 @@ struct Decision {
     /// The places demanded, in the order demanded.
     reads: Vec<usize>,
     steps: u64,
-    trace: Vec<qlm_step::StepRecord>,
+    trace: Vec<qlm_program::step::StepRecord>,
 }
 
 /// What a caller declares of a program read: everything a [`Program`] saves but its version.

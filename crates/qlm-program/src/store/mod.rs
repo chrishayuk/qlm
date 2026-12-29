@@ -1,4 +1,4 @@
-//! `qlm-store`: the *store* of the Q-LM compute engine.
+//! The machine's working state.
 //!
 //! Working state for exact computation, holding [`qlm_alu::Value`]s:
 //! - a **register file** whose size is chosen by the caller (no fixed register architecture);
@@ -28,7 +28,7 @@
 //! view may be confined to a WINDOW of it ([`Store::viewing_window`], see [`window`]): the cells
 //! `base + stride * i` for `0 <= i < len`, read at address `i`, and nothing else.
 //!
-//! This crate contains no instructions, control flow, or programs.
+//! This module contains no instructions, control flow, or programs.
 
 mod window;
 

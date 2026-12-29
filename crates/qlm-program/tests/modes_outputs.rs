@@ -10,7 +10,7 @@ use qlm_program::capability::{Id, Library};
 use qlm_program::exec::Work;
 use qlm_program::graph::{Memory, Next, Operation, ProgramGraph, StepBound};
 use qlm_program::modes::{Bound, Callable, Executor, Mode, ModeError, Proof, Setup};
-use qlm_store::Reg;
+use qlm_program::store::Reg;
 use std::collections::BTreeMap;
 
 /// `a -> a + a`: one argument, one result.

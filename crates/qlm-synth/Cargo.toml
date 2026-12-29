@@ -7,8 +7,6 @@ license.workspace = true
 
 [dependencies]
 qlm-alu = { path = "../qlm-alu" }
-qlm-store = { path = "../qlm-store" }
-qlm-step = { path = "../qlm-step" }
 qlm-program = { path = "../qlm-program" }
 serde_json = "1.0"
 

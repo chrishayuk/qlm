@@ -2,8 +2,8 @@
 //! (`partial`), and the index of terms by their values (`observe`).
 
 use qlm_program::graph::{Action, Control, Next};
-use qlm_step::Instr;
-use qlm_store::Reg;
+use qlm_program::step::Instr;
+use qlm_program::store::Reg;
 use qlm_synth::observe::{Seen, Values};
 use qlm_synth::partial::{Decision, PartialNode};
 

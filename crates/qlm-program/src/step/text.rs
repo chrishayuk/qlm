@@ -2,10 +2,10 @@
 
 use std::fmt;
 
+use crate::store::{Address, Location, Reg, Store};
 use qlm_alu::{AluOp, Value};
-use qlm_store::{Address, Location, Reg, Store};
 
-use crate::{Instr, Operand, Site, StepRecord, Target};
+use super::{Instr, Operand, Site, StepRecord, Target};
 
 impl fmt::Display for Operand {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

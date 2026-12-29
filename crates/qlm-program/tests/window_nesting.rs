@@ -8,8 +8,8 @@ use ops::{call, count, int, machine, regs, then, window, STEPS};
 use qlm_alu::Value;
 use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::{Memory, Next, Operation, ProgramGraph};
-use qlm_step::StepError;
-use qlm_store::{Address, Reg, StoreError};
+use qlm_program::step::StepError;
+use qlm_program::store::{Address, Reg, StoreError};
 
 /// `(v, m) -> inner(v, m)`, the inner call through `inner_window` of the frame `v, m, result, 0, 2`.
 fn through(inner: Operation, inner_window: bool, memory: Memory) -> Operation {

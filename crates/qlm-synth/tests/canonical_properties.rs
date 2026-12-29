@@ -12,8 +12,8 @@ use qlm_program::exec::{call, Work};
 use qlm_program::graph::{
     Action, Call, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand, Target};
+use qlm_program::store::Reg;
 use qlm_synth::json::{capabilities, capabilities_json};
 use serde_json::json;
 

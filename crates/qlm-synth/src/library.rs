@@ -18,7 +18,7 @@ use crate::space::{SpaceError, MAX_CANDIDATES};
 use crate::task::Frame;
 use qlm_program::compose::relabel;
 use qlm_program::graph::{Action, GraphError, GraphNode, Next, Operation, ProgramGraph};
-use qlm_store::Reg;
+use qlm_program::store::Reg;
 
 /// A previously acquired program.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -25,7 +25,7 @@ use qlm_alu::{Alu, BigInt, Limits, Value};
 use qlm_program::capability::{self, Id};
 use qlm_program::exec::{allowance, call, caller_memory, Work};
 use qlm_program::graph::Operation;
-use qlm_store::{Store, Window};
+use qlm_program::store::{Store, Window};
 use std::collections::BTreeMap;
 
 /// A promoted library entry (JSON text with `frame`, `nodes`, optional `operations`, `interface`).

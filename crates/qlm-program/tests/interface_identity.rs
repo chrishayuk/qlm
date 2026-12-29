@@ -10,7 +10,7 @@ use qlm_program::capability::{canonical, id, Capability, CapabilityError, Id, Li
 use qlm_program::compose::rename_action;
 use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::{GraphNode, Memory, Next, Operation, ProgramGraph};
-use qlm_store::{Reg, Store, Window};
+use qlm_program::store::{Reg, Store, Window};
 
 /// `(a, b) -> (q + r, q - r)` of `(q, r) := quot_mod(a, b)`, received in `dsts`.
 fn sum_and_difference(dsts: [usize; 2]) -> Operation {

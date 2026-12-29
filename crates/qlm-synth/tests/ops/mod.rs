@@ -5,8 +5,8 @@ use qlm_alu::{AluOp, BigInt, Value};
 use qlm_program::graph::{
     Action, Call, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound, WindowRegs,
 };
-use qlm_step::{Instr, Operand};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand};
+use qlm_program::store::Reg;
 
 pub fn int(v: i64) -> Value {
     Value::Int(BigInt::from(v))

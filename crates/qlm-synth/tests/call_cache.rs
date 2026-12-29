@@ -6,8 +6,8 @@ use qlm_program::exec::Work;
 use qlm_program::graph::{
     Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
-use qlm_step::{Instr, Operand};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand};
+use qlm_program::store::Reg;
 use qlm_synth::cache::Calls;
 use qlm_synth::eval;
 use qlm_synth::refine::{acquire, Plan};

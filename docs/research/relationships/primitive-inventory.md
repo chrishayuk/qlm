@@ -14,9 +14,9 @@ It does not establish that the engine needs a new instruction.
 
 | Requirement | Existing primitive | Boundary in ordinary execution |
 |---|---|---|
-| ADDRESS | [Address, Follow and Back](../../../crates/qlm-wgraph/src/address.rs) score graph-local nodes. WeightedPath can reach member Tokens. The [occurrence read](../../../crates/qlm-block/src/occurrence/mod.rs) learns bounded routes and records weighted witnesses. | A scored endpoint exists. The occurrence operator settles distance links. [SelectedRead](../../../crates/qlm-block/src/selected_read.rs) projects to word weights. Neither writes the chosen member as an acquired output on this path. |
+| ADDRESS | [Address, Follow and Back](https://github.com/chrishayuk/qlm/blob/4e8b2ec7/crates/qlm-wgraph/src/address.rs) score graph-local nodes. WeightedPath can reach member Tokens. The [occurrence read](../../../crates/qlm-block/src/occurrence/mod.rs) learns bounded routes and records weighted witnesses. | A scored endpoint exists. The occurrence operator settles distance links. [SelectedRead](../../../crates/qlm-block/src/selected_read.rs) projects to word weights. Neither writes the chosen member as an acquired output on this path. |
 | BIND | [Identity](../../../crates/qlm-block/src/cycle/identity.rs) represents weighted alternatives. [Numeric use pins](../../../crates/qlm-block/src/compose/numeric_step/frame_state.rs) preserve some resolved substitutions. | A weighted candidate can remain unresolved. A clause score establishes no unique member. No corresponding member use with pinned revision is written here. |
-| DEREFERENCE | [Graph::node_ref and resolve](../../../crates/qlm-wgraph/src/state.rs#L467) convert between local node indices and handles. Graph attributes can then be read. [Store](../../../crates/qlm-store/src/lib.rs) accepts a node as a memory address. | Local bounds alone cannot authenticate document, revision, scope or provenance. A supplied memory cell is separate from a live graph read. No acquired consumer requests the selected member's content here. |
+| DEREFERENCE | [Graph::node_ref and resolve](https://github.com/chrishayuk/qlm/blob/4e8b2ec7/crates/qlm-wgraph/src/state.rs#L467) convert between local node indices and handles. Graph attributes can then be read. [Store](../../../crates/qlm-store/src/lib.rs) accepts a node as a memory address. | Local bounds alone cannot authenticate document, revision, scope or provenance. A supplied memory cell is separate from a live graph read. No acquired consumer requests the selected member's content here. |
 | COMPOSE | Graph addressing can start from a node. [Template references](../../../crates/qlm-program/src/template.rs#L76) name an input, constant, prior output or versioned state. | These identify program wiring. [InvokeTransform](../../../crates/qlm-block/src/cycle/invoke.rs#L180) pairs operand nodes with existing value attributes. No ordinary second acquired address starts from a first capability's chosen member. |
 
 ## Where could a new handle come from?
@@ -26,7 +26,7 @@ It does not establish that the engine needs a new instruction.
    A supplied argument or literal can be carried through a program. Forwarding
    it tests transport only. [Graph constants](../../../crates/qlm-block/src/invoke/constant.rs)
    reject references. An integer equal to a node index is still an integer.
-2. **Program execution.** [Steps](../../../crates/qlm-step/src/lib.rs#L65)
+2. **Program execution.** [Steps](https://github.com/chrishayuk/qlm/blob/4e8b2ec7/crates/qlm-step/src/lib.rs#L65)
    can read, write, apply an ALU operation or halt. Calls compose these actions.
    No [ALU operation](../../../crates/qlm-alu/src/op.rs) constructs a live graph
    address. [caller_memory](../../../crates/qlm-program/src/exec.rs#L239) builds

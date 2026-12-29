@@ -2,12 +2,12 @@
 mod ops;
 use ops::{alu, count, find, get, int, read, then};
 use qlm_alu::{NodeId, Value};
+use qlm_program::step::{replay_with_read, StepError};
+use qlm_program::store::{Address, StoreError};
 use qlm_program::{
     exec::{call_traced, caller_memory, BitLimits, ExecError, Failure, Projection, Work},
     graph::{Memory, Next, StepBound},
 };
-use qlm_step::{replay_with_read, StepError};
-use qlm_store::{Address, StoreError};
 
 const VIEW: Projection = Projection {
     limits: BitLimits {
@@ -296,7 +296,7 @@ fn replay_requires_a_new_record_and_a_representable_successor_index() {
             })
             .collect::<Vec<_>>();
         assert_eq!(
-            qlm_step::replay(t.initial.clone(), alu(), &records).is_ok(),
+            qlm_program::step::replay(t.initial.clone(), alu(), &records).is_ok(),
             ok
         );
         assert_eq!(

@@ -1,4 +1,4 @@
-//! `qlm-step`: executes one instruction at a time over a [`qlm_store::Store`], atomically, within
+//! Executes one instruction at a time over a [`crate::store::Store`], atomically, within
 //! a caller-supplied budget, recording a replayable trace.
 //!
 //! # Instructions
@@ -38,8 +38,8 @@ mod text;
 
 use std::fmt;
 
+use crate::store::{Address, Location, Reg, Store, StoreError, Write};
 use qlm_alu::{Alu, AluError, AluOp, Value};
-use qlm_store::{Address, Location, Reg, Store, StoreError, Write};
 
 pub use text::{parse_instr, parse_operand, snapshot, ParseError, ParseLimits};
 
@@ -91,23 +91,23 @@ pub struct Budget {
 }
 
 /// Accounted size of a trace record: 64 bits of overhead per record and per site, plus the sizes
-/// of every value read or written (as `qlm_store::size_bits`) and of every memory address.
+/// of every value read or written (as `crate::store::size_bits`) and of every memory address.
 pub fn record_bits(reads: &[(Site, Value)], writes: &[Write]) -> u64 {
     let site = |s: &Site| match s {
         Site::Reg(_) => 64,
-        Site::Mem(a) => 64 + qlm_store::address_bits(a),
+        Site::Mem(a) => 64 + crate::store::address_bits(a),
     };
     let loc = |l: &Location| match l {
         Location::Reg(_) => 64,
-        Location::Mem(a) => 64 + qlm_store::address_bits(a),
+        Location::Mem(a) => 64 + crate::store::address_bits(a),
     };
     64 + reads
         .iter()
-        .map(|(s, v)| site(s) + qlm_store::size_bits(v))
+        .map(|(s, v)| site(s) + crate::store::size_bits(v))
         .sum::<u64>()
         + writes
             .iter()
-            .map(|w| loc(&w.to) + qlm_store::size_bits(&w.value))
+            .map(|w| loc(&w.to) + crate::store::size_bits(&w.value))
             .sum::<u64>()
 }
 

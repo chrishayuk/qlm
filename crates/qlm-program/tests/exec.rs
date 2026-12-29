@@ -7,8 +7,8 @@ use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::{
     Action, Call, Control, GraphError, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
-use qlm_step::{Budget, Instr, Machine, Operand};
-use qlm_store::{Capacity, Reg, Store};
+use qlm_program::step::{Budget, Instr, Machine, Operand};
+use qlm_program::store::{Capacity, Reg, Store};
 
 fn apply(op: AluOp, dst: usize, a: usize, b: usize) -> Action {
     Action::Instr(Instr::Apply {

@@ -729,8 +729,6 @@ dependencies = [
  "qlm-block",
  "qlm-format",
  "qlm-program",
- "qlm-step",
- "qlm-store",
  "qlm-synth",
  "quote",
  "rayon",
@@ -750,8 +748,6 @@ dependencies = [
  "qlm-format",
  "qlm-program",
  "qlm-server",
- "qlm-step",
- "qlm-store",
  "serde_json",
 ]
 
@@ -776,8 +772,6 @@ name = "qlm-program"
 version = "0.2.2"
 dependencies = [
  "qlm-alu",
- "qlm-step",
- "qlm-store",
  "serde_json",
  "sha2",
 ]
@@ -795,8 +789,6 @@ dependencies = [
  "qlm-format",
  "qlm-metrics",
  "qlm-program",
- "qlm-step",
- "qlm-store",
  "qlm-synth",
  "rayon",
  "serde_json",
@@ -814,28 +806,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "qlm-step"
-version = "0.2.2"
-dependencies = [
- "qlm-alu",
- "qlm-store",
-]
-
-[[package]]
-name = "qlm-store"
-version = "0.2.2"
-dependencies = [
- "qlm-alu",
-]
-
-[[package]]
 name = "qlm-synth"
 version = "0.2.2"
 dependencies = [
  "qlm-alu",
  "qlm-program",
- "qlm-step",
- "qlm-store",
  "serde_json",
 ]
 

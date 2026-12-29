@@ -4,9 +4,9 @@
 use super::fields::ints;
 use super::Frame;
 use crate::graph::{Action, Call, Control, GraphNode, Next, ProgramGraph, WindowRegs};
+use crate::step::{Instr, Operand, Target};
+use crate::store::Reg;
 use qlm_alu::AluOp;
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
 use serde_json::{json, Value};
 
 pub(super) fn regs(v: &Value, what: &str) -> Result<Vec<Reg>, String> {

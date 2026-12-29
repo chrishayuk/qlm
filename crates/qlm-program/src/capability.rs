@@ -36,10 +36,10 @@ pub mod json;
 use crate::graph::{
     Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound, MAX_DEPTH,
 };
+use crate::step::{Instr, Operand, Target};
+use crate::store::Reg;
 use form::skeleton;
 use qlm_alu::Value;
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
 use std::collections::BTreeMap;
 use std::fmt;
 

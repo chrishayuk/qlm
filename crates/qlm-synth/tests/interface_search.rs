@@ -220,8 +220,8 @@ fn offered_calls_are_enumerated_in_full_after_the_others() {
     assert!(c.iter().all(|c| c.dsts.iter().all(|d| d.0 < 3)));
     assert!(c.contains(&&qlm_program::graph::Call {
         operation: 0,
-        dsts: vec![qlm_store::Reg(2), qlm_store::Reg(0)],
-        args: vec![qlm_store::Reg(4), qlm_store::Reg(1)],
+        dsts: vec![qlm_program::store::Reg(2), qlm_program::store::Reg(0)],
+        args: vec![qlm_program::store::Reg(4), qlm_program::store::Reg(1)],
         window: None,
     }));
     // a window reader: only windowed calls, the window's registers any three, constants included

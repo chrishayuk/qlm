@@ -9,8 +9,8 @@ use qlm_program::exec::{self, Work};
 use qlm_program::graph::{
     Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand, Target};
+use qlm_program::store::Reg;
 use qlm_synth::eval;
 use qlm_synth::task::{MIN_RESULT_BITS, MIN_WORK_BITS};
 

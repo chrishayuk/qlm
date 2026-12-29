@@ -34,11 +34,11 @@ mod nodes;
 
 use super::{Capability, Id, Library};
 use crate::graph::{Memory, Operation, ProgramGraph, StepBound};
+use crate::store::Reg;
 use fields::{field, ints, limit, only, uint};
 use nodes::regs;
 pub use nodes::{node_json, parse_nodes};
 use qlm_alu::BigInt;
-use qlm_store::Reg;
 use serde_json::{json, Value};
 
 /// The register file of the JSON form: `data` writable registers (`r0 .. r<data-1>`), followed by read-only

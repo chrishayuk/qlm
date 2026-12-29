@@ -11,9 +11,9 @@
 
 use qlm_alu::{Alu, BigInt, Limits, Value};
 use qlm_program::rules::{run, verify_run};
+use qlm_program::step::{Budget, Machine, ParseLimits, StepError};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, Write};
 use qlm_program::{parse_rules, Recorded, Rule, RunError};
-use qlm_step::{Budget, Machine, ParseLimits, StepError};
-use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 use std::collections::BTreeMap;
 
 const TRACE: u64 = 1 << 40;

@@ -7,8 +7,8 @@ use ops::{apply, call, count, find, get, int, machine, read, regs, then, window,
 use qlm_alu::{AluOp, NodeId, Value};
 use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::{GraphError, Memory, Next, Operation, ProgramGraph};
-use qlm_step::{Machine, StepError};
-use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Write};
+use qlm_program::step::{Machine, StepError};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Write};
 
 /// A list of (key, value) pairs, flattened: keys at 0, 2, 4, ...; values at 1, 3, 5, ...
 const PAIRS: [i64; 8] = [3, 7, 5, 9, 3, 7, 8, 7];
@@ -197,7 +197,7 @@ fn window_registers_hold_integers_and_a_length_that_is_not_negative() {
     let g = getter(Memory::Window);
     let attempt = |r3: Value, r4: Value, r5: Value| {
         let regs = [int(-1), int(0), int(0), r3, r4, r5];
-        let budget = qlm_step::Budget {
+        let budget = qlm_program::step::Budget {
             steps: 100,
             trace_bits: 1 << 20,
         };

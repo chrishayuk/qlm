@@ -13,8 +13,8 @@ use crate::{
     Domain,
 };
 use qlm_alu::{NodeId as RefId, Value};
+use qlm_program::store::{Address, StoreError};
 use qlm_program::{capability::Id, exec::Work, template::ContentHasher};
-use qlm_store::{Address, StoreError};
 use std::sync::Arc;
 use GraphWrite as W;
 use Place::{New, Node, Token};

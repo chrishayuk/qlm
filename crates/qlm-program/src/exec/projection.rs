@@ -128,7 +128,7 @@ impl Projection {
             .iter()
             .chain(&op.constants)
             .try_fold((op.data - args.len()) as u64, |bits, value| {
-                bits.checked_add(qlm_store::size_bits(value))
+                bits.checked_add(crate::store::size_bits(value))
             })
             .ok_or(ExecError::Operation)?;
         if bits > store_bits {

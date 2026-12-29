@@ -1,5 +1,5 @@
 use qlm_alu::{Alu, AluError, AluOp, Limits, NodeId, SymbolId, Value};
-use qlm_step::{
+use qlm_program::step::{
     parse_instr, replay, snapshot, Budget, Instr, Machine, Operand, ParseLimits, StepError, Target,
 };
 
@@ -8,7 +8,7 @@ const TRACE: u64 = 1 << 40;
 const PL: ParseLimits = ParseLimits {
     max_literal_chars: 64,
 };
-use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Write};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, StoreError, Write};
 
 const CAP: Capacity = Capacity {
     cells: 64,
@@ -465,7 +465,7 @@ fn trace_memory_is_bounded_and_refusal_changes_nothing() {
     let one = probe.trace_bits_used();
     assert_eq!(
         one,
-        qlm_step::record_bits(&probe.trace()[0].reads, &probe.trace()[0].writes)
+        qlm_program::step::record_bits(&probe.trace()[0].reads, &probe.trace()[0].writes)
     );
     // Room for exactly three records.
     let mut m = Machine::new(

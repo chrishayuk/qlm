@@ -7,8 +7,8 @@ use qlm_program::exec::{self, Work};
 use qlm_program::graph::{
     Action, Call, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
-use qlm_step::{Instr, Operand};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand};
+use qlm_program::store::Reg;
 
 struct Gen(u64);
 impl Gen {

@@ -7,9 +7,9 @@
 
 use super::{Capability, Id, SEMANTICS};
 use crate::graph::{Action, Control, GraphNode, Memory, Next, Operation, StepBound};
+use crate::step::{Instr, Operand, Target};
+use crate::store::Reg;
 use qlm_alu::Value;
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
 use sha2::{Digest, Sha256};
 
 /// An unambiguous byte form: every field tagged or of fixed length, every list and text with its length.

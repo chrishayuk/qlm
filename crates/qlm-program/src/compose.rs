@@ -11,8 +11,8 @@
 //! program and no task.
 
 use crate::graph::{Action, Call, Control, GraphNode, Next, ProgramGraph, WindowRegs};
-use qlm_step::{Instr, Operand, Target};
-use qlm_store::Reg;
+use crate::step::{Instr, Operand, Target};
+use crate::store::Reg;
 
 fn operand(o: &Operand, map: &impl Fn(Reg) -> Reg) -> Operand {
     match o {

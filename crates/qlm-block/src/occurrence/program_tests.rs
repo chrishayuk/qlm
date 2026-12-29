@@ -5,8 +5,8 @@ use crate::state::StateBudgets;
 use qlm_program::capability::Library;
 use qlm_program::lower::{lower, Exit, Frame};
 use qlm_program::parse_rules;
-use qlm_step::ParseLimits;
-use qlm_store::Reg;
+use qlm_program::step::ParseLimits;
+use qlm_program::store::Reg;
 
 const WIDTH: usize = 6;
 const LAST: u32 = WIDTH as u32 - 1;

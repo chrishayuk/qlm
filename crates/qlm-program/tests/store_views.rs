@@ -1,7 +1,7 @@
 //! A store may view another's memory, read-only, without copying it.
 
 use qlm_alu::{BigInt, Value};
-use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Write};
+use qlm_program::store::{Address, Capacity, Location, Reg, Store, StoreError, Write};
 
 fn int(v: i64) -> Value {
     Value::Int(BigInt::from(v))

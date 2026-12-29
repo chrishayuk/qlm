@@ -1,11 +1,11 @@
 //! A model-declared numerical envelope. Work is cumulative over a demand
 //! and its retry. Store and trace are simultaneous, per-attempt capacities.
 use super::*;
+use qlm_program::step::{Instr, Operand, StepError};
 use qlm_program::{
     exec::{BitLimits, ExecError, Failure, Projection},
     graph::{Action, Control, Next},
 };
-use qlm_step::{Instr, Operand, StepError};
 
 /// The refusal of a demand whose retry could not complete within the declared limits.
 const RETRY_REFUSED: &str = "insufficient capacity for a node retry";

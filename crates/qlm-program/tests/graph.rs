@@ -3,9 +3,9 @@
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
 use qlm_program::graph::{Action, Control, GraphError, GraphNode, Next, ProgramGraph};
 use qlm_program::rules::run;
+use qlm_program::step::{Budget, Instr, Machine, Operand};
+use qlm_program::store::{Capacity, Reg, Store};
 use qlm_program::RunError;
-use qlm_step::{Budget, Instr, Machine, Operand};
-use qlm_store::{Capacity, Reg, Store};
 
 fn apply(op: AluOp, dst: usize, a: usize, b: usize) -> Instr {
     Instr::Apply {

@@ -3,11 +3,11 @@
 
 use std::fmt;
 
-use qlm_alu::{AluOp, Value};
-use qlm_step::{
+use crate::step::{
     parse_instr, parse_operand, Budget, Instr, Machine, Operand, ParseLimits, StepError, StepRecord,
 };
-use qlm_store::{Reg, Store, StoreError};
+use crate::store::{Reg, Store, StoreError};
+use qlm_alu::{AluOp, Value};
 
 /// A comparison relation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

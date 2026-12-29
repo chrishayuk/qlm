@@ -33,8 +33,8 @@ use crate::capability::{CapabilityError, Id, Library};
 use crate::exec::{self, ExecError, Work};
 use crate::graph::{Operation, StepBound};
 use crate::primitive;
+use crate::store::Store;
 use qlm_alu::{Alu, AluOp, BigInt, Value};
-use qlm_store::Store;
 use std::collections::{BTreeMap, HashMap};
 
 /// How a value was obtained.

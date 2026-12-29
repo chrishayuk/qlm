@@ -9,8 +9,8 @@ use ops::{alu, count, get, int};
 use qlm_alu::{BigInt, Value};
 use qlm_program::exec::{self, caller_memory, ExecError, Traced, Work};
 use qlm_program::graph::{Memory, Operation};
-use qlm_step::{replay, Instr, Site, StepError};
-use qlm_store::{Address, Store, StoreError, Window};
+use qlm_program::step::{replay, Instr, Site, StepError};
+use qlm_program::store::{Address, Store, StoreError, Window};
 
 /// A list of (key, value) pairs, flattened: keys at 0, 2, 4, ...; values at 1, 3, 5, ...
 const PAIRS: [i64; 8] = [3, 7, 5, 9, 3, 7, 8, 7];
@@ -85,7 +85,7 @@ fn check_parity(op: &Operation, args: &[i64], memory: &Store) -> Traced {
     assert!(t.trace.iter().all(|r| r
         .writes
         .iter()
-        .all(|wr| matches!(wr.to, qlm_store::Location::Reg(_)))));
+        .all(|wr| matches!(wr.to, qlm_program::store::Location::Reg(_)))));
     assert_eq!(t.last.memory().count(), memory.memory().count());
     t
 }

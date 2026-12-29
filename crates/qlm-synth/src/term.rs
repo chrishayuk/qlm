@@ -9,8 +9,8 @@ use qlm_alu::AluOp;
 use qlm_program::graph::{
     Action, Call, Control, GraphError, GraphNode, Memory, Next, Operation, ProgramGraph,
 };
-use qlm_step::{Instr, Operand};
-use qlm_store::Reg;
+use qlm_program::step::{Instr, Operand};
+use qlm_program::store::Reg;
 
 /// What a term applies.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
