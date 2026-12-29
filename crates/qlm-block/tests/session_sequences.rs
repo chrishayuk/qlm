@@ -83,8 +83,14 @@ fn push_story(s: &mut Story, (tok, origin, scored): Id) -> Result<Option<f64>, S
     .map_err(|e| e.to_string())
 }
 
+/// The story itself: the words of its Token nodes, in order.
+fn words(s: &Story) -> Vec<Option<i64>> {
+    let g = s.token_graph().graph_ref();
+    g.token_nodes().iter().map(|&n| g.token(n)).collect()
+}
+
 fn same_story(s: &Story, clean: &Story, at: &str) {
-    assert_eq!(s.state(), clean.state(), "{at}");
+    assert_eq!(words(s), words(clean), "{at}");
     assert_eq!(
         bits(&s.readout_input()),
         bits(&clean.readout_input()),

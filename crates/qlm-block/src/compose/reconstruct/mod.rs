@@ -37,7 +37,6 @@ pub use authority::{
 pub use identity::{Epoch, EpochError, Epochs, KeyMap, LogicalKey};
 pub(crate) use replay::Pending;
 pub(crate) use replay::Recipe;
-pub use replay::ReplayDifference;
 
 use super::edit_request::GraphEditRequest;
 use crate::state::Mode;

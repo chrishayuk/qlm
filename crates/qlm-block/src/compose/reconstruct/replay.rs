@@ -368,14 +368,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// Whether this session is its own reconstruction: its committed transitions run again from construction give
-    /// the same graph (every node, row and edge, bit for bit, at the same ids) and the same story stores. The check
+    /// the same graph (every node, row and edge, bit for bit, at the same ids) under the same type table. The check
     /// that the incremental machinery is a faithful cache of the graph and the log; `Err`: the reconstruction itself
     /// refused.
-    pub fn replay_difference(&self) -> Result<Option<ReplayDifference>, ReconstructError> {
+    pub fn replay_difference(
+        &self,
+    ) -> Result<Option<crate::state::GraphDifference>, ReconstructError> {
         let side = self.replay(None)?;
         let (lg, sg) = (self.document().graph(), side.document().graph());
         if let Some(d) = lg.first_difference(&sg, &|_| false) {
-            return Ok(Some(ReplayDifference::Graph(d)));
+            return Ok(Some(d));
         }
         // the type table itself, in order: a version's relation is an interned type id (C2), so the same graph
         // under another table would name other relations
@@ -386,25 +388,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         if names(&lg) != names(&sg) {
             let d = crate::state::GraphDifference::Structure("type tables");
-            return Ok(Some(ReplayDifference::Graph(d)));
+            return Ok(Some(d));
         }
-        Ok((self.base().first_store_difference(side.base())).map(ReplayDifference::Store))
-    }
-}
-
-/// Where a session differs from its own reconstruction ([`ComposedSession::replay_difference`]).
-#[derive(Clone, Debug, PartialEq)]
-pub enum ReplayDifference {
-    Graph(crate::state::GraphDifference),
-    Store(crate::story::IndexMismatch),
-}
-
-impl std::fmt::Display for ReplayDifference {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ReplayDifference::Graph(d) => write!(f, "the graph: {d}"),
-            ReplayDifference::Store(s) => write!(f, "the story's {}: {s}", s.store()),
-        }
+        Ok(None)
     }
 }
 

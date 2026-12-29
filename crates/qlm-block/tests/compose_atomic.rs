@@ -61,7 +61,7 @@ fn state<M: std::ops::Deref<Target = Model> + Clone>(
     (
         s.pushed(),
         s.document().len(),
-        s.base().state().tokens(),
+        s.base().tokens(),
         s.words().unwrap().len(),
         s.spelling(),
     )
@@ -116,7 +116,7 @@ fn a_spelled_word_the_base_refuses_keeps_its_spelling() {
     assert_eq!(s.next_log_probs().unwrap(), lp);
     s.push_unscored(v.eow_id()).unwrap();
     assert!(!s.spelling());
-    assert_eq!(s.base().state().tokens(), 2);
+    assert_eq!(s.base().tokens(), 2);
     assert_eq!(s.pushed(), 4);
 }
 

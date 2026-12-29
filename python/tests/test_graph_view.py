@@ -129,10 +129,7 @@ def token_edits(make):
             check(False, "a tuple is not an edit request")
         except TypeError:
             check(True, "a tuple is not an edit request")
-        diag = s.story_diagnostics()
-        check(diag["indexes"] is None, "the story's stores are indexes of its Token nodes")
         s.apply_graph_edit(E.TokenSet(toks[0], word))
-        check(s.story_diagnostics()["indexes"] is None, "after a Token edit the stores are rebuilt indexes")
         K = E.GRAPH_EDIT_KEYS
         got = s.record().get(E.GRAPH_EDITS_KEY, [])
         check(len(got) == 1 and got[0][K["kind"]] == K["token_set"] and got[0][K["node"]] == s.graph().nodes_of("token")[0]
@@ -150,7 +147,6 @@ def token_edits(make):
               "the edited session reads as a session given the edited text")
         D = E.STORY_DIAGNOSTICS_KEYS
         diag = s.story_diagnostics()
-        check(diag[D["indexes"]] is None, "the reconstructed stores are indexes of the Token nodes")
         check(diag[D["replay"]] is None, f"the edited session is its own reconstruction ({diag[D['replay']]})")
         # node ids are read in the epoch they were taken in: an authoritative id of epoch 0 (a Token's) still names
         # the same Token; an id taken now needs no epoch

@@ -170,7 +170,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                         .into(),
                 );
             }
-            if base.state().tokens() != doc.len() {
+            if base.tokens() != doc.len() {
                 return Err(
                     "the document and its base story session disagree on the tokens".into(),
                 );

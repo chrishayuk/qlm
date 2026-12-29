@@ -1,7 +1,6 @@
 //! **Story execution.** A [`StorySession`] runs a story one token at a time: the sentence block
 //! through a sentence [`Session`] (restarted at START after every END, as the block is
-//! sentence-level) and the story's [`StoryState`]. Each sentence has the block's own
-//! distribution.
+//! sentence-level). Each sentence has the block's own distribution.
 //!
 //! One token graph spans the story: every token, END included, becomes a
 //! Token node, every sentence begins with a Sentence node, and each sentence's attention is
@@ -9,7 +8,7 @@
 //! ([`crate::token_graph`]). [`StorySession::on_graph`] writes them into a caller's working graph
 //! (a composed session's document graph: one graph per document).
 
-use super::{StoryError, StoryLimits, StoryState};
+use super::{StoryError, StoryLimits};
 use crate::model::Model;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
@@ -20,19 +19,10 @@ use std::ops::Deref;
 /// In a session's record: something the caller gave that has no identity here.
 pub const UNTRACKED: &str = "untracked";
 
-mod index;
-
-pub use index::IndexMismatch;
-
-/// The store names [`IndexMismatch::store`] reports.
-pub mod index_names {
-    pub use super::index::STORE_COUNTS;
-}
-
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
     model: M,
     policy: Policy,
-    state: StoryState,
+    limits: StoryLimits,
     sentence: Session<M>,
     /// Log-probability (nats) of every scored token, `None` where appended unscored.
     history: Vec<Option<f64>>,
@@ -59,7 +49,6 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     ///
     /// Rewriting origins or ordering through a retained graph handle does not replay
     /// the story. Reconstruct before reading or appending after such changes.
-    /// [`Self::check_indexes`] checks the story's stores without repairing them.
     pub fn on_graph(
         model: M,
         policy: Policy,
@@ -78,11 +67,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         sentence: Session<M>,
         shared: bool,
     ) -> Result<Self, String> {
-        let state = StoryState::new(model.end(), limits);
         Ok(StorySession {
             model,
             policy,
-            state,
+            limits,
             sentence,
             history: Vec::new(),
             shared,
@@ -114,8 +102,9 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     pub fn model(&self) -> &Model {
         &self.model
     }
-    pub fn state(&self) -> &StoryState {
-        &self.state
+    /// The tokens the story holds, END included.
+    pub fn tokens(&self) -> usize {
+        self.token_graph().tokens()
     }
     pub fn history(&self) -> &[Option<f64>] {
         &self.history
@@ -167,8 +156,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 end: self.model.end(),
             });
         }
-        let max_tokens = self.state.limits().max_tokens;
-        if self.state.tokens() >= max_tokens {
+        let max_tokens = self.limits.max_tokens;
+        if self.tokens() >= max_tokens {
             return Err(StoryError::Full { max_tokens });
         }
         let g = self.sentence.token_graph();
@@ -184,7 +173,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         // checked first, so a token refused (out of range, past the limit, or by the token
         // graph: a document graph's budgets or an open region) changes nothing
         self.check_push(tok)?;
-        let closed = self.state.push(tok)?;
+        let closed = tok == self.model.end();
         self.mode = match origin {
             Some(Mode::Observed) => self.mode,
             Some(m) => Some(m),
@@ -196,22 +185,12 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 .append_unscored(tok)
                 .expect("checked story token");
             self.record_origin(origin);
-            debug_assert_eq!(
-                self.check_indexes(),
-                Ok(()),
-                "a push left the story's indexes"
-            );
             return Ok(node);
         }
         let node = self.sentence.append_end(tok);
         self.record_origin(origin);
         self.mode = Some(Mode::Observed);
         self.sentence.begin_sentence();
-        debug_assert_eq!(
-            self.check_indexes(),
-            Ok(()),
-            "a push left the story's indexes"
-        );
         Ok(node)
     }
 
@@ -299,9 +278,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 "a story on a document's graph cannot begin a new story".into(),
             ));
         }
-        self.state.reset();
         self.mode = Some(Mode::Observed);
-        let max_tokens = self.state.limits().max_tokens;
+        let max_tokens = self.limits.max_tokens;
         self.sentence = Session::new(self.model.clone(), self.policy.clone(), max_tokens)
             .expect("accepted at the start");
         self.history.clear();

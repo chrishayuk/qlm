@@ -283,7 +283,7 @@ same fold starts empty. Each read checks O(document length) inputs.
 The Rust TokenGraph::sync_tokens shortcut has been removed. Use the
 graph's token_sequence and check every consumed input before reuse.
 
-In story_index compare warm predictions with fresh sessions after Token
+In story_edits compare warm predictions with fresh sessions after Token
 edits and their inverses. Sentence provenance remains a dependency of
 reconstruction: adoption compares it. Keep B5.5 open for history under
 membership edits, and use logged edits for durable reconstruction.
