@@ -59,6 +59,7 @@ fn memory_checks_its_sources_against_current_sentence_origins() {
                     for id in g
                         .sentence_order(sentence)
                         .unwrap()
+                        .into_owned()
                         .into_iter()
                         .chain([sentence])
                     {

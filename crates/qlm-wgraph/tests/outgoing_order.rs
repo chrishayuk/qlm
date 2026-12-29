@@ -42,7 +42,7 @@ fn typed_rows_survive_ambiguous_uses_rollback_and_reordered_tokens() {
     let a = order[0];
     let check = |graph: &Graph| {
         assert_eq!(graph.token_sequence().unwrap(), order);
-        assert_eq!(graph.sentence_order(s).unwrap(), order);
+        assert_eq!(graph.sentence_order(s).unwrap()[..], order);
         assert_eq!(graph.sentence_of(a).unwrap(), s);
         let mut uses = graph.relation_edges(a, other);
         assert_eq!(uses.len(), 2);

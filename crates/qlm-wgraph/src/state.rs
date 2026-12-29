@@ -62,6 +62,8 @@ impl knotrail::attributes::Refers<Exact> for Refs {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct State {
     validation: Option<std::sync::Arc<validation::Validation>>,
+    /// How much of the Token order is known from the links.
+    pub(crate) line: crate::sequence::line::Line,
     revision: u64,
     pub(crate) budgets: Option<StateBudgets>,
     /// The nodes of each kind, except Tokens, which the graph lists in order itself.

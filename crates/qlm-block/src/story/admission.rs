@@ -90,7 +90,10 @@ enum Completed {
 
 /// The Token nodes of the words of the sentence at node `s` (END excluded).
 fn word_nodes(g: &Graph, s: NodeId, end: usize) -> Vec<NodeId> {
-    let mut tokens = g.sentence_order(s).expect("completed sentence");
+    let mut tokens = g
+        .sentence_order(s)
+        .expect("completed sentence")
+        .into_owned();
     tokens.retain(|&n| g.token(n) != Some(end as _));
     tokens
 }
