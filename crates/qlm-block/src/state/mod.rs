@@ -404,10 +404,6 @@ mod offset_tests {
         let rels = ["a", "b", "c", "d", "e", "empty"].map(|name| g.types.id(name));
         let check = |doc: &Graph| {
             for n in (0..=doc.len()).chain([usize::MAX]) {
-                assert_eq!(
-                    doc.outgoing(n).as_slice().len(),
-                    doc.outgoing(n).as_slice().len()
-                );
                 for r in rels {
                     let expected = doc.outgoing(n).as_slice().iter().filter(|e| e.rel == r);
                     let actual = doc.outgoing(n).of(r);

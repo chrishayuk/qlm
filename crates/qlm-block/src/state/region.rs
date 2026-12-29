@@ -13,8 +13,7 @@
 //!   provenance and model references. Its nodes may *point* at nodes outside it (an edge, a [`Value::Ref`]
 //!   attribute), but nothing outside can change. Every reference to a node outside the region therefore stays
 //!   valid whatever happens to the region.
-//! - **Indexes.** Exact attributes, reverse edges and typed statistical features (`crate::state::typed_features`) are
-//!   re-indexed under the kept ids and released with the rest. Dense rows (`crate::state::dense`) of kept nodes are kept
+//! - **Indexes.** Exact attributes and reverse edges are re-indexed under the kept ids and released with the rest. Dense rows (`crate::state::dense`) of kept nodes are kept
 //!   under the new ids; the others are released.
 //! - **Reference validity.** A commit keeps the selected nodes and everything they reach inside the region,
 //!   through edges and `Ref` attributes. A kept node never points at a released one. Kept nodes are compacted, in
@@ -197,7 +196,7 @@ impl Graph {
         for n in start..end {
             self.unindex_node(n);
         }
-        let region: Vec<crate::state::node::Node> = self.nodes.drain(start..).collect();
+        let region: Vec<super::node::Node> = self.nodes.drain(start..).collect();
         for (i, node) in region.into_iter().enumerate() {
             if remap.get(start + i).is_none() {
                 continue;

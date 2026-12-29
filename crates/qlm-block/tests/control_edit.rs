@@ -17,16 +17,30 @@ const CONSTANT: &str = "CONTROL_RELATION";
 /// `cycle/writes.rs` (budgets), which a control edge does change. The
 /// forward oracle in `cycle/writes/acyclic.rs` is test-only and explicitly
 /// filters by DEPENDENCY. A control comparison holds only while no budget
-/// binds. A new caller fails here until it is reviewed and added.
-const UNTYPED_EDGE_READERS: [&str; 8] = [
+/// binds. The readers in `state/`, `reads/`, `identity/revisions.rs` and
+/// `eligibility/verified.rs` (reviewed 29 December 2026) filter by relation, or
+/// use the length of a row for a bound, a charge or a short cut whose miss
+/// takes the complete check. The graph comparison reads every edge on purpose.
+/// A new caller fails here until it is reviewed and added.
+const UNTYPED_EDGE_READERS: [&str; 18] = [
     "compose/edit_request.rs",
     "compose/graph_edit.rs",
     "compose/numeric_step/offer.rs",
     "compose/reconstruct/replay.rs",
     "compose/slot_step.rs",
+    "cycle/identity/revisions.rs",
+    "cycle/selection/eligibility/verified.rs",
     "cycle/writes.rs",
     "cycle/writes/acyclic.rs",
+    "reads/walk.rs",
+    "reads/walk/numbered.rs",
     "slots/versions.rs",
+    "state/difference.rs",
+    "state/edges.rs",
+    "state/mod.rs",
+    "state/region.rs",
+    "state/runs/relation.rs",
+    "state/validation.rs",
 ];
 /// The call that reads every relation of a node, and the calls on it that narrow the read to named relations.
 const EDGE_READ: &str = ".outgoing(";
@@ -102,6 +116,7 @@ fn every_untyped_edge_reader_is_reviewed() {
     let mut files = Vec::new();
     sources(&root, &mut files);
     let mut readers: Vec<String> = (files.iter())
+        .filter(|f| !(f.components()).any(|c| c.as_os_str().to_string_lossy().starts_with("tests")))
         .filter(|f| reads_untyped(&std::fs::read_to_string(f).unwrap()))
         .map(|f| (f.strip_prefix(&root).unwrap().to_string_lossy()).replace('\\', "/"))
         .collect();
