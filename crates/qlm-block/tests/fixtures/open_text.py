@@ -11,6 +11,7 @@ character outside its alphabet, and its decoder drops an id that names nothing.
     QLM_ARCH=<q-lm-arch checkout> python3 open_text.py > open_text.json
 """
 import ast
+import hashlib
 import json
 import os
 import random
@@ -38,12 +39,16 @@ RANDOM_IDS = 150
 
 
 def research():
-    names = {"re": re}
+    """The research code's names, and the sha256 of each file they were read from."""
+    names, files = {"re": re}, {}
 
     def take(file, constants, cls, methods):
         path = os.path.join(os.environ["QLM_ARCH"], "v6", file)
+        with open(path, "rb") as f:
+            text = f.read()
+        files["v6/" + file] = hashlib.sha256(text).hexdigest()
         body = []
-        for node in ast.parse(open(path).read()).body:
+        for node in ast.parse(text).body:
             if isinstance(node, ast.Assign) and any(getattr(t, "id", None) in constants for t in node.targets):
                 body.append(node)
             elif isinstance(node, ast.FunctionDef) and node.name in constants:
@@ -59,7 +64,7 @@ def research():
     take("openvocab.py", {"CHARS", "FALLBACK", "SYMS", "CIDX", "sym"}, "OVBackend",
          {"base_id", "spell", "encode", "decode"})
     assert names["SYMS"] == ALPHABET
-    return names
+    return names, files
 
 
 class Tokenizer:
@@ -101,7 +106,7 @@ def random_ids(rng, ov):
 
 
 def main():
-    names, rng, out = research(), random.Random(SEED), []
+    (names, files), rng, out = research(), random.Random(SEED), []
     for name, vocab in VOCABULARIES.items():
         ov = backend(names, vocab)
 
@@ -118,7 +123,7 @@ def main():
         out.append({"name": name, "vocab": vocab, "unk": ov.unk, "texts": texts,
                     "ids": [{"ids": i, "text": decoded(i)} for i in ids]})
     print(json.dumps({"source": "q-lm-arch v6 CandidateBackend and OVBackend, q-lm tools/ts_prep.py's tokenizer",
-                      "seed": SEED, "alphabet": ALPHABET, "fallback": FALLBACK, "vocabularies": out}))
+                      "files": files, "seed": SEED, "alphabet": ALPHABET, "fallback": FALLBACK, "vocabularies": out}))
 
 
 if __name__ == "__main__":

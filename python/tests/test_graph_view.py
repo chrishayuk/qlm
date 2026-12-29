@@ -6,7 +6,7 @@ composed in that checkpoint. (A format 3 checkpoint holds no slot read and no op
 without a numeric read has no mentions and no reads, its graph copy is readable, every intervention is refused by name,
 and an unedited record has no graph-edit key; a refused push leaves the session usable (`broken` is False). token_edits
 edits a completed sentence's Token through apply_graph_edit: typed refusals change nothing, an accepted edit is recorded and
-marked, and the story's stores are indexes of the Token nodes before and after it (story_diagnostics). control_edge:
+marked, and a replay gives the same graph before and after it (story_diagnostics). control_edge:
 a control edge changes no later log-probability.
 
 A read's hold on its mentions, a mention's edits and the accounts of numeric reads are the Rust tests' (tests/cases:
