@@ -269,8 +269,8 @@ impl SpellStep {
         Ok(Some(word))
     }
 
-    fn candidates(g: &Graph) -> Option<qlm_wgraph::policies::TypedNodes<'static>> {
-        Some(qlm_wgraph::policies::TypedNodes::Sequences {
+    fn candidates(g: &Graph) -> Option<qlm_wgraph::policies::Sequences<'static>> {
+        Some(qlm_wgraph::policies::Sequences {
             length: g.types.get(SPELL_LENGTH)?,
             rows: WORD_ROWS,
         })
@@ -457,7 +457,7 @@ impl SpellStep {
         let (cur, _) = self.symbols(g, goal)?;
         let memory = self.remembered_nodes(g)?;
         let words: Vec<&[u16]> = memory.iter().map(|r| r.word.as_slice()).collect();
-        use qlm_wgraph::policies::{ReadAddress, Typed};
+        use qlm_wgraph::{policies::Typed, Address};
         let mut weights = Vec::new();
         if !memory.is_empty() {
             let policy = Typed {

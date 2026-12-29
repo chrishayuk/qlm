@@ -1,6 +1,6 @@
 //! **Graph-addressed reads.** The weighted read `Σ weight · value(node)` over the nodes a route
 //! addresses, with the value rows taken from the Token and Sentence nodes of the token graph
-//! ([`Graph::read_dense`]) instead of from a table indexed by the token array.
+//! ([`weighted_rows`]) instead of from a table indexed by the token array.
 //!
 //! The route's slots name sentence positions ([`crate::route::Slot::node`], or
 //! [`crate::START_NODE`]); each is the token node at that position of the current sentence (the
@@ -132,8 +132,41 @@ impl TokenGraph {
         let t = (self.table_type(table)).ok_or(StateError::Malformed(
             "a table the token graph does not carry",
         ))?;
-        g.read_dense(&self.route_nodes(g, route)?, t)
+        weighted_rows(g, &self.route_nodes(g, route)?, t)
     }
+}
+
+/// `Σ w_j x_j`: the weighted sum of the nodes' type-`t` rows, summed in the order given (no weights: the zero vector).
+/// The weights are used as given. Refused: an undeclared type, a type of log-values, a node without a row of that
+/// type, a weight that is not finite.
+pub(crate) fn weighted_rows(
+    g: &Graph,
+    weights: &[(NodeId, f64)],
+    t: TypeId,
+) -> Result<Vec<f64>, StateError> {
+    let rows = (g.dense_rows(t)).ok_or(StateError::Malformed("an undeclared dense type"))?;
+    if g.dense_is_log(t) {
+        return Err(StateError::Malformed("a weighted sum of log-values"));
+    }
+    let mut out = vec![0.0; rows.width()];
+    // nodes are often read in the order their rows were written (a sentence's tokens): the
+    // row after the previous one is tried first, by its owner, before the node -> row map
+    let mut next = 0;
+    for &(n, w) in weights {
+        if !w.is_finite() {
+            return Err(StateError::Weight);
+        }
+        let r = match rows.owner(next) {
+            Some(o) if o == n => next,
+            _ => (rows.row_of(n))
+                .ok_or(StateError::Malformed("a read node without the dense type"))?,
+        };
+        next = r + 1;
+        for (o, &xi) in out.iter_mut().zip(rows.row(r)) {
+            *o += w * xi;
+        }
+    }
+    Ok(out)
 }
 
 impl Model {
@@ -185,3 +218,6 @@ impl Model {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -60,7 +60,7 @@ holds for `qlm-wgraph` only: `qlm-block` runs a fixed order (`model/execute.rs`)
 
 | crate | responsibility | status |
 |---|---|---|
-| `qlm-wgraph` | working graph: Token occurrences and typed state (`graph`, `state`), the `Address` contract (`address`), dense rows and their addressing (`dense`, `dense_address`, `linalg`), scoped regions (`region`). Being dissolved: `architecture/remediation-0101.md` | implemented |
+| `qlm-wgraph` | working graph: Token occurrences and typed state (`graph`, `state`), the `Address` contract (`address`), dense rows (`dense`, `linalg`), scoped regions (`region`). Being dissolved: `architecture/remediation-0101.md` | implemented |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions; parity-tested to 1e-12); learning in `fit`: the base model and the acquired reads, as `qlm fit` and `qlm acquire` run them. The fits of the attention step, value tables, the interaction block, the story read and the HMM left the engine on 26 December 2026 | implemented, parity-tested |

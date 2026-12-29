@@ -846,7 +846,6 @@ dependencies = [
 name = "qlm-wgraph"
 version = "0.2.2"
 dependencies = [
- "indexmap",
  "knotrail",
  "qlm-alu",
  "serde_json",

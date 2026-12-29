@@ -192,7 +192,6 @@ fn the_clauses_are_addressed_by_score() {
     let order = d.graph().token_sequence().unwrap();
     let scored = r.scores(&d.graph(), order[10]).unwrap();
     assert_eq!(scored, [(order[3], 2.0), (order[0], 0.0)]);
-    assert_eq!(r.address(&mut d.graph_mut(), order[10]).unwrap(), scored);
     let (row, report) = r.evidence(&d.graph(), &base()).unwrap();
     assert_eq!(bits(&row), bits(&base())); // writing alone preserves every outcome
     assert_ne!(bits(&row), bits(&r.predict(&d.graph(), &base()).unwrap()));

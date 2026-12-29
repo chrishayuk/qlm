@@ -10,7 +10,7 @@ use crate::mix::Floor;
 use qlm_program::capability::Id;
 use qlm_wgraph::{
     basics::NodeId,
-    policies::{Combine, EdgeScore, Relations, Walk},
+    policies::{heaviest, EdgeScore, Relations, Walk},
     Graph,
 };
 use serde::{Deserialize, Serialize};
@@ -147,7 +147,6 @@ pub(crate) fn directed(
         starts: &[source],
         exclude: &[],
         second: None,
-        combine: Combine::Max,
         relations: Relations::Only(&[rel]),
         through: None,
         scoring: EdgeScore::Weight,
@@ -232,42 +231,41 @@ impl Observation {
         weights: &[f64; 4],
         mut witness: impl FnMut(Witness),
     ) -> Result<Option<ReadProposal>, ReadError> {
-        let mass = Combine::Max
-            .destinations(self.nodes.len(), |emit| {
-                for (index, r) in policy.rules.iter().enumerate() {
-                    let activation = r.when.and_then(|c| self.trigger(c));
-                    if r.when.is_some() && activation.is_none() {
-                        continue;
-                    }
-                    let veto = policy
-                        .veto
-                        .filter(|(i, _)| *i == index)
-                        .and_then(|(_, c)| self.trigger(c));
-                    let count = self.distinct[r.address];
-                    if count == 0 {
-                        continue;
-                    }
-                    let w = weights[r.weight];
-                    let share = (w / (1. - w)) / count as f64;
-                    for &(i, j) in &self.paths[r.address] {
-                        witness(Witness {
-                            rule: index,
-                            query: self.nodes[self.nodes.len() - 1 - r.address % SIDE],
-                            source: self.nodes[i],
-                            destination: self.nodes[j],
-                            activation,
-                            veto,
-                            before_veto: share,
-                            mass: if veto.is_some() { 0. } else { share },
-                        });
-                        if veto.is_none() {
-                            emit(j, share)?;
-                        }
+        let mass = heaviest(self.nodes.len(), |emit| {
+            for (index, r) in policy.rules.iter().enumerate() {
+                let activation = r.when.and_then(|c| self.trigger(c));
+                if r.when.is_some() && activation.is_none() {
+                    continue;
+                }
+                let veto = policy
+                    .veto
+                    .filter(|(i, _)| *i == index)
+                    .and_then(|(_, c)| self.trigger(c));
+                let count = self.distinct[r.address];
+                if count == 0 {
+                    continue;
+                }
+                let w = weights[r.weight];
+                let share = (w / (1. - w)) / count as f64;
+                for &(i, j) in &self.paths[r.address] {
+                    witness(Witness {
+                        rule: index,
+                        query: self.nodes[self.nodes.len() - 1 - r.address % SIDE],
+                        source: self.nodes[i],
+                        destination: self.nodes[j],
+                        activation,
+                        veto,
+                        before_veto: share,
+                        mass: if veto.is_some() { 0. } else { share },
+                    });
+                    if veto.is_none() {
+                        emit(j, share)?;
                     }
                 }
-                Ok(())
-            })
-            .map_err(ReadError::Graph)?;
+            }
+            Ok(())
+        })
+        .map_err(ReadError::Graph)?;
         // Directed sequence order, including separate occurrences of the same word.
         let z = mass.values().sum::<f64>();
         if z == 0. {

@@ -4,6 +4,7 @@
 //! the gate and the place read when it acted) is written on Token nodes by the caller.
 
 use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
+use super::places::scored_places;
 use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::occurrence::{witness::sequence_in, ReadError};
@@ -77,7 +78,6 @@ impl CopyRead {
         let evidence = (self.dense(g, position, &p.evidence_row))
             .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
             .to_vec();
-        use qlm_wgraph::policies::{Bias, Bilinear, Candidates, Kernel, Keys, Query};
         let mut pairs = Vec::new();
         if nodes.len() >= 3 {
             let kind = g
@@ -87,18 +87,7 @@ impl CopyRead {
             if g.dense_width(kind) != Some(p.a) {
                 return Err("copy read: wrong address width".into());
             }
-            let policy = Bilinear {
-                query: Query::Dense(kind),
-                keys: Keys::Dense(kind),
-                candidates: Candidates::Successors {
-                    except: p.unknown.into(),
-                    modes: &p.sources,
-                },
-                bias: Bias::None,
-                kernel: Kernel::NegSquaredDistance,
-            };
-            pairs = policy
-                .successor_places(&path)
+            pairs = scored_places(&path, kind, p.unknown.into(), &p.sources)
                 .map_err(|e| format!("copy address: {e:?}"))?;
         }
         let (places, scores): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();

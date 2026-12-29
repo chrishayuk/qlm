@@ -2,7 +2,7 @@
 //! - token nodes are written with their positions and addressing rows, within budget, and a
 //!   refused write changes nothing;
 //! - the attention [`Address`] scores equal [`Addressing::scores`] and the candidates of
-//!   [`Model::candidates_with`] bit for bit (and the content term equals `DenseBilinear`'s);
+//!   [`Model::candidates_with`] bit for bit (and the content term equals a direct product);
 //! - routes and logits are equal on both read paths, for every attention configuration and
 //!   policy, sessions and story sessions; greedy generation is identical for 200 steps; the
 //!   graph path is deterministic.
@@ -14,7 +14,7 @@ use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, Sizes};
 use qlm_block::token_graph::{KEY, POSITION};
 use qlm_block::*;
-use qlm_wgraph::{Address, DenseBilinear, Matrix, NodeKind, StateError};
+use qlm_wgraph::{Address, NodeKind, StateError};
 
 fn bits(x: &[f64]) -> Vec<u64> {
     x.iter().map(|v| v.to_bits()).collect()
@@ -214,7 +214,7 @@ fn the_address_scores_equal_the_array_addressing() {
             for t in 0..seq.len() {
                 let from = tg.query();
                 let g = tg.graph();
-                let mut g = g.borrow_mut();
+                let g = g.borrow();
                 // earlier words only: Addressing::scores, every earlier word in position order
                 let words = m.graph_attention(&tg, &m.relevance, Candidates::default());
                 let got = words.scored(&g, from).unwrap();
@@ -237,7 +237,7 @@ fn the_address_scores_equal_the_array_addressing() {
                 // the Address contract: the same scores, highest first, ties by node id
                 let mut sorted = at.scored(&g, from).unwrap();
                 sorted.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-                assert_eq!(at.address(&mut g, from).unwrap(), sorted);
+                assert_eq!(at.scores(&g, from).unwrap(), sorted);
                 drop(g);
                 tg.push(&m, seq[t]).unwrap();
             }
@@ -246,7 +246,7 @@ fn the_address_scores_equal_the_array_addressing() {
 }
 
 #[test]
-fn the_content_term_is_dense_bilinear_with_an_identity_key_map() {
+fn the_content_term_is_the_mapped_query_times_the_key() {
     for (_, m) in models() {
         let q1 = m.address.q1;
         let seq = bench_data::sentence(9, m.v, 8);
@@ -256,22 +256,20 @@ fn the_content_term_is_dense_bilinear_with_an_identity_key_map() {
         }
         let g = tg.graph();
         let g = g.borrow();
-        let qmap = Matrix::new(q1, q1, m.relevance.m.clone()).unwrap();
-        let eye: Vec<f64> = (0..q1 * q1)
-            .map(|i| if i / q1 == i % q1 { 1.0 } else { 0.0 })
-            .collect();
-        let kmap = Matrix::new(q1, q1, eye).unwrap();
-        let db = DenseBilinear {
-            q: tg.key(),
-            k: tg.key(),
-            qmap: &qmap,
-            kmap: &kmap,
-            bias: None,
-            causal: true,
-        };
         let from = tg.query();
-        let content: std::collections::HashMap<usize, f64> =
-            db.scores(&g, from).unwrap().into_iter().collect();
+        let row = |n| g.dense(n, tg.key()).unwrap();
+        // query · M, summed in row order, then its product with the key's row
+        let mut mapped = vec![0.0; q1];
+        for (r, x) in row(from).iter().enumerate() {
+            for (o, w) in mapped.iter_mut().zip(&m.relevance.m[r * q1..]) {
+                *o += x * w;
+            }
+        }
+        let content = |n| {
+            (row(n).iter().zip(&mapped))
+                .map(|(k, q)| k * q)
+                .sum::<f64>()
+        };
         let zero = Relevance {
             m: m.relevance.m.clone(),
             bb: [0.0; 4],
@@ -280,7 +278,7 @@ fn the_content_term_is_dense_bilinear_with_an_identity_key_map() {
         let at = m.graph_attention(&tg, &zero, Candidates::default());
         for (n, s) in at.scored(&g, from).unwrap() {
             // bb = 0 and no qb: the score is the content term plus 0.0 twice
-            assert_eq!(s.to_bits(), (content[&n] + 0.0 + 0.0).to_bits());
+            assert_eq!(s.to_bits(), (content(n) + 0.0 + 0.0).to_bits());
         }
     }
 }

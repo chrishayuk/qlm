@@ -122,58 +122,21 @@ fn identity_is_shared_with_the_computation_crates() {
 }
 
 #[test]
-fn address_implementations() {
+fn equal_values_and_both_ends_of_a_relation_are_found() {
     let mut g = graph();
     g.add(1);
     let v = g.types.id("value");
-    let a = g.add_node(NodeKind::Quantity, prov("a")).unwrap();
-    let b = g.add_node(NodeKind::Quantity, prov("b")).unwrap();
-    let c = g.add_node(NodeKind::Quantity, prov("c")).unwrap();
-    g.set_attr(a, v, int(5)).unwrap();
-    g.set_attr(b, v, int(5)).unwrap();
-    g.set_attr(c, v, int(6)).unwrap();
-    assert_eq!(
-        Same { q: v, k: v }.address(&mut g, a).unwrap(),
-        vec![(b, 1.0)]
-    );
-    assert_eq!(
-        HasValue {
-            k: v,
-            value: int(5)
-        }
-        .address(&mut g, 0)
-        .unwrap(),
-        vec![(a, 1.0), (b, 1.0)]
-    );
+    let [a, b, c] = ["a", "b", "c"].map(|op| g.add_node(NodeKind::Quantity, prov(op)).unwrap());
+    for (n, x) in [(a, 5), (b, 5), (c, 6)] {
+        g.set_attr(n, v, int(x)).unwrap();
+    }
+    assert_eq!(g.with_attr(v, &int(5)), [a, b]);
     let r = g.types.id("derived_from");
     g.add_edge(c, r, a, 0.25).unwrap();
     g.add_edge(c, r, b, 0.75).unwrap();
-    assert_eq!(
-        Follow { rel: r }.address(&mut g, c).unwrap(),
-        vec![(b, 0.75), (a, 0.25)]
-    );
-    assert_eq!(Back { rel: r }.address(&mut g, a).unwrap(), vec![(c, 1.0)]);
-}
-
-#[test]
-fn normalisation() {
-    let xs = vec![(3, 2.0), (1, 1.0), (2, -1.0)];
-    assert_eq!(normalise(&xs, Norm::Raw).unwrap(), xs);
-    assert_eq!(normalise(&xs, Norm::TopK(1)).unwrap(), vec![(3, 2.0)]);
-    let s = normalise(&xs, Norm::Sum).unwrap();
-    assert_eq!(s.len(), 2);
-    assert!((s[0].1 - 2.0 / 3.0).abs() < 1e-15);
-    let sm = normalise(&xs, Norm::Softmax { temperature: 1.0 }).unwrap();
-    let z: f64 = sm.iter().map(|x| x.1).sum();
-    assert!((z - 1.0).abs() < 1e-12);
-    assert!(sm[0].1 > sm[1].1 && sm[1].1 > sm[2].1);
-    assert!(normalise(&[], Norm::Softmax { temperature: 1.0 })
-        .unwrap()
-        .is_empty());
-    assert!(normalise(&[(1, 0.0)], Norm::Sum).unwrap().is_empty());
-    for t in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        assert!(normalise(&xs, Norm::Softmax { temperature: t }).is_err());
-    }
+    let to: Vec<_> = g.edges(c, r).iter().map(|e| (e.dst, e.weight)).collect();
+    assert_eq!(to, [(a, 0.25), (b, 0.75)]);
+    assert_eq!(g.incoming(a, r), [c]);
 }
 
 /// An overwrite refused for the edge budget keeps the old value; a refused multi-item write can be

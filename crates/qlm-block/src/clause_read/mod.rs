@@ -31,7 +31,6 @@ use crate::lexical::Rows;
 use crate::occurrence::reuse::{declared, terms, total, Weighted};
 use crate::occurrence::ReadError;
 use qlm_program::capability::Id;
-use qlm_wgraph::policies::ReadAddress;
 use qlm_wgraph::{basics::NodeId, Address, Graph, StateError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -243,18 +242,13 @@ impl ClauseRead {
 }
 
 /// Step 1 as an address: each earlier clause, named by its first Token, with its score.
-impl ReadAddress for ClauseRead {
+impl Address for ClauseRead {
     fn scores(&self, g: &Graph, _from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
         let found = (self.read(g)).map_err(|_| StateError::Malformed("clause read"))?;
         let scored = (found.clauses.iter().zip(&found.values))
             .map(|(c, v)| (c.start(), total(&self.clause, v)))
             .collect();
         Ok(qlm_wgraph::address::sorted(scored))
-    }
-}
-impl Address for ClauseRead {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
-        self.scores(g, from)
     }
 }
 

@@ -12,8 +12,8 @@ use crate::model_library::ModelLibrary;
 use crate::quantity::graph::QuantityTypes;
 use crate::quantity::Domain;
 use qlm_program::capability::Id;
-use qlm_wgraph::address::Address;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::Address;
 use qlm_wgraph::{Graph, NodeKind};
 
 /// The Capability nodes a step may call, resolved through the model's library ([`ModelLibrary::resolve_node`]).
@@ -200,9 +200,9 @@ pub struct CapabilityNodes<'a> {
     pub store_bits: u64,
 }
 
-impl CapabilityNodes<'_> {
+impl Address<ScorerError> for CapabilityNodes<'_> {
     /// The scored candidates, or the refusal.
-    pub fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, ScorerError> {
+    fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, ScorerError> {
         let c = capability_candidates(
             g,
             self.library,
@@ -220,12 +220,6 @@ impl CapabilityNodes<'_> {
         let mut out: Vec<(NodeId, f64)> = c.nodes.into_iter().zip(s).collect();
         out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
         Ok(out)
-    }
-}
-
-impl Address<ScorerError> for CapabilityNodes<'_> {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, ScorerError> {
-        self.scores(g, from)
     }
 }
 

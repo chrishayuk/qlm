@@ -1,4 +1,4 @@
-use qlm_wgraph::policies::{Combine, EdgeScore, NumberedRows, Relations, Walk};
+use qlm_wgraph::policies::{EdgeScore, NumberedRows, Relations, Walk};
 use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 struct OwnCheck;
 #[test]
@@ -44,7 +44,6 @@ fn custom_markers_cannot_invent_a_walk_destination() {
             starts: &[0],
             exclude: &[],
             second: None,
-            combine: Combine::Max,
             relations: Relations::Prepared(&rows, &Default::default()),
             through: Some(Relations::Only(&[link])),
             scoring: EdgeScore::Weight,
@@ -139,7 +138,6 @@ fn retain_real_witnesses_across_compaction_mutation_and_fork() {
                 starts: &[0],
                 exclude: &[],
                 second: None,
-                combine: Combine::Max,
                 relations: Relations::Prepared(&rows, &Default::default()),
                 through: Some(Relations::Only(&[link])),
                 scoring: EdgeScore::Weight,

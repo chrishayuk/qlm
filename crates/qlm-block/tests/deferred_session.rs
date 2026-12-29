@@ -10,7 +10,8 @@ use qlm_block::cycle::{
 use qlm_block::mix::Floor;
 use qlm_block::{bench_data, Policy};
 use qlm_program::capability::Id;
-use qlm_wgraph::policies::{Combine, EdgeScore, ReadAddress, Relations, Walk};
+use qlm_wgraph::policies::{EdgeScore, Relations, Walk};
+use qlm_wgraph::Address;
 use qlm_wgraph::Graph;
 use std::sync::Arc;
 
@@ -33,7 +34,6 @@ fn active(g: &Graph, at: usize) -> Vec<(usize, f64)> {
         starts: &[at],
         exclude: &[],
         second: None,
-        combine: Combine::Max,
         relations: Relations::Only(&[rel]),
         through: None,
         scoring: EdgeScore::Weight,

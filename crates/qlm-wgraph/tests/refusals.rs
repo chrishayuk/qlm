@@ -56,44 +56,6 @@ fn a_ref_attribute_must_name_a_node_in_the_graph() {
 }
 
 #[test]
-fn dense_bilinear_refuses_a_non_finite_score() {
-    let mut g = typed(8, 4, 64);
-    let d = g.declare_dense("d", 1).unwrap();
-    let q = g.add_node(NodeKind::Result, prov()).unwrap();
-    let a = g.add_node(NodeKind::Result, prov()).unwrap();
-    let b = g.add_node(NodeKind::Result, prov()).unwrap();
-    g.set_dense(q, d, &[1e300]).unwrap();
-    g.set_dense(a, d, &[1.0]).unwrap();
-    g.set_dense(b, d, &[0.0]).unwrap(); // (1e300 · 1e10) = inf, times (0 · 1e10) = 0: NaN
-    let m = Matrix::new(1, 1, vec![1e10]).unwrap();
-    let addr = DenseBilinear {
-        q: d,
-        k: d,
-        qmap: &m,
-        kmap: &m,
-        bias: None,
-        causal: false,
-    };
-    assert_eq!(addr.scores(&g, q), Err(StateError::Weight));
-    assert_eq!(addr.address(&mut g, q), Err(StateError::Weight));
-}
-
-#[test]
-fn normalise_refuses_non_finite_scores() {
-    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let xs = [(1, 0.5), (2, bad)];
-        for norm in [
-            Norm::Raw,
-            Norm::Sum,
-            Norm::TopK(1),
-            Norm::Softmax { temperature: 1.0 },
-        ] {
-            assert!(normalise(&xs, norm).is_err(), "{bad} {norm:?}");
-        }
-    }
-}
-
-#[test]
 fn reads_by_a_stale_or_out_of_range_id_do_not_panic() {
     let mut g = typed(8, 4, 0);
     let reg = g.open_region(budgets(4, 4, 0)).unwrap();

@@ -6,11 +6,7 @@
 //! [`crate::Addressing::scores`] (earlier words) and [`crate::Addressing::score`] (self and START),
 //! computed by the same functions on rows read from the graph.
 //!
-//! Relation to [`qlm_wgraph::DenseBilinear`]: the content term is `DenseBilinear` with `Q = M`
-//! and `K = I` (bit for bit; checked in the tests); the band term is not expressible as its
-//! per-candidate attribute bias, as the band depends on the query-candidate distance and, with
-//! `qb`, on the query too. The self and START candidates keep the array path's summation order
-//! ([`crate::Addressing::pair_score`]).
+//! The self and START candidates keep the array path's summation order ([`crate::Addressing::pair_score`]).
 
 use crate::address::{Addressing, Relevance};
 use crate::attention::{slots, Candidates};
@@ -121,7 +117,7 @@ impl BlockAttention<'_> {
 
 impl Address for BlockAttention<'_> {
     /// [`BlockAttention::scored`], highest first, ties in sentence order with START first.
-    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
+    fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
         let mut out = self.scored(g, from)?;
         out.sort_by(|a, b| {
             b.1.total_cmp(&a.1)

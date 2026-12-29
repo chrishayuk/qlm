@@ -6,7 +6,6 @@
 //! - **unweighted** ([`reached`]): the nodes reached, each once, whatever the edges weigh. Its steps also say
 //!   which way an edge is followed and whether once or repeatedly, within a bound the caller gives.
 use crate::basics::{NodeId, TypeId};
-use crate::policies::ReadAddress;
 use crate::{Address, Edge, Graph, StateError};
 use knotrail::walk::{self, Order};
 use std::collections::{BTreeMap, BTreeSet};
@@ -313,15 +312,9 @@ impl WeightedPath {
         Ok(ranked(&at))
     }
 }
-impl ReadAddress for WeightedPath {
+impl Address for WeightedPath {
     fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
         self.walk(g, from, None)
-    }
-}
-
-impl Address for WeightedPath {
-    fn address(&self, g: &mut Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
-        self.scores(g, from)
     }
 }
 

@@ -970,7 +970,8 @@ fn a_token_edit_under_a_slot_transplant_is_a_conflict() {
 /// composed distribution before and after, including its cached path.
 #[test]
 fn a_relation_move_and_its_inverse_control_the_composed_read() {
-    use qlm_wgraph::policies::{Combine, EdgeScore, ReadAddress, Relations, Walk};
+    use qlm_wgraph::policies::{EdgeScore, Relations, Walk};
+    use qlm_wgraph::Address;
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let (mut s, initial) = edited(&c, &m, |_| {});
@@ -1002,7 +1003,6 @@ fn a_relation_move_and_its_inverse_control_the_composed_read() {
             starts: &[start],
             exclude: &[],
             second: None,
-            combine: Combine::Max,
             relations: Relations::Only(&[rel]),
             through: Some(Relations::Only(&[value_of])),
             scoring: EdgeScore::Weight,

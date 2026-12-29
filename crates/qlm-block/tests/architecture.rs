@@ -73,7 +73,7 @@ fn unseen_program_is_addressed_by_content_and_executed() {
     use qlm_block::capability_address::*;
     use qlm_block::{Domain, ModelLibrary};
     use qlm_program::capability::{json::operation_from_json, Library};
-    use qlm_wgraph::address::Address;
+    use qlm_wgraph::Address;
     let known = caps(&["arithmetic.add"])[0].id;
     let table = fit_capability_address(
         &[CapabilityRecord {
@@ -108,7 +108,7 @@ fn unseen_program_is_addressed_by_content_and_executed() {
         work: 256,
         store_bits: 4096,
     };
-    let nodes = address.address(&mut g, goal).unwrap();
+    let nodes = address.scores(&g, goal).unwrap();
     assert_eq!(nodes.len(), 1);
     let candidates = capability_candidates(
         &g,

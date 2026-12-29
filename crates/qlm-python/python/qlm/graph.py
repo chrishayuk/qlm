@@ -1,4 +1,4 @@
-"""State and addressing: the working graph (``qlm-wgraph``).
+"""State: the working graph (``qlm-wgraph``).
 
 - the working graph of a story prefix: ``Graph``;
 - typed state on the graph (``Graph`` methods): ``add_node(kind, mode=, op=, by=)``, ``kind``, ``nodes_of``,
@@ -10,20 +10,13 @@
 - scoped regions (bounded lifetimes for temporary computation): ``open_region(max_nodes=, max_edges=)``,
   ``commit_region(keep) -> {old: new}`` (keeps ``keep`` and what they reach in the region; the rest is released),
   ``discard_region()``, ``open_regions()``. While a region is open only its own nodes can be written;
-- the common addressing contract: ``Same``, ``HasValue``, ``Follow``, ``Back`` (each
-  ``address(graph, from_node) -> [(node, score)]``, highest first, ties by node id) and ``normalise``;
 - dense node features (fixed-width float vectors on any node, tokens included; any producer may write them):
-  ``declare_dense(name, width)``, ``set_dense(n, t, v)`` (needs ``max_dense_values`` in the budgets), ``dense``,
-  bilinear addressing ``address_dense(from_node, q, k, Q, K, bias_attr=None, beta=None, causal=False)``, the weighted
-  read ``read_dense([(node, weight)], t)``, and transformation ``apply_matrix(M, v)`` (``v · M``) with the write-back
-  ``set_dense_transformed(n, out, M, x)``. Nothing here learns the matrices.
+  ``declare_dense(name, width)``, ``set_dense(n, t, v)`` (needs ``max_dense_values`` in the budgets), ``dense``.
 
-    from qlm.graph import Graph, Same, Follow
+    from qlm.graph import Graph
     g = Graph.typed(max_nodes=100, max_edges=8)
     a = g.add_node("entity", mode="observed", op="name")
 """
-from ._engine import (Back, Follow, Graph, HasValue, NodeRef,  # noqa: F401
-                      Same, StateError, apply_matrix, normalise)
+from ._engine import Graph, NodeRef, StateError  # noqa: F401
 
-__all__ = ["Graph", "NodeRef", "StateError",
-           "Same", "HasValue", "Follow", "Back", "normalise", "apply_matrix"]
+__all__ = ["Graph", "NodeRef", "StateError"]

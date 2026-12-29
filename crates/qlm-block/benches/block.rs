@@ -103,7 +103,7 @@ fn long_context(c: &mut Criterion) {
 }
 
 /// The read over every earlier node (softmax over all candidates): the read's cost grows with
-/// the context, so this measures the graph-addressed read (`Graph::read_dense` over the route's
+/// the context, so this measures the graph-addressed read (the weighted read over the route's
 /// nodes) against the table read at scale, on both read paths.
 fn long_context_dense_read(c: &mut Criterion) {
     let mut m = bench_data::model(bench_data::Sizes::TS10K, false, 4);

@@ -9,7 +9,8 @@ use crate::mix;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::policies::{Preceding, ReadAddress};
+use qlm_wgraph::policies::Preceding;
+use qlm_wgraph::Address;
 use qlm_wgraph::{Graph, StateError};
 use std::sync::Arc;
 
