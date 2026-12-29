@@ -15,6 +15,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-3 | The WG-001 lift prototype: a second graph model inside the working graph, with its own sparse features, two private value indexes, budgets, token passes and read-out (DB-72, E4) | `qlm-wgraph/src/{lift,ops,typed_features,bench_data}.rs`, most of `graph.rs` and `node.rs`; `qlm trace`, `qlm lift`; Python `Program`, `LiftTable`, `count_lift`, `Lift`, `LiftTyped` | It was the first model, kept for parity with `q-lm/v4/wgraph.py`. No checkpoint used it | none needed: a Token holds its word | none | The structural contracts its tests carried (successor, ids after regions, type-name capacity) stay as tests | The code, its data and its tests | see [Measurements](#measurements) | in review |
 | K-4 | The signed log-linear decoder and its solver: Newton directions, damped and projected search, a pivoting solve (B4.5) | `qlm-wgraph/src/decoder.rs`, `descent/`, `qlm-python/src/decoder.rs` | An early readout, kept for parity | none: every fit uses L-BFGS with an Armijo search | none | The fits' own tests; no other caller existed | The decoder, three search rules and one linear solver | none: no production path ran it | in review |
 | K-5 | Three ways to know the Token order: a private proof that any shared handle revoked for good (L01), and a full walk of the document in each of about six checks and reads of every word (DB-53) | `qlm-block/src/token_graph/order.rs`; every caller of `Graph::token_sequence` and `sentence_of` | The proof covered only a base session on its own graph. A composed session never had it | Partly `knotrail::chain`, which still decides every order that is not known | [U-1](#upstream-gaps) | Every single link removed, added or moved, a rolled back transaction and another type table, each against the walk. Debug builds repeat the walk at every read | The private proof, its revocation and its append check. **Consolidated, not retired:** one mark on the graph takes their place | see [Measurements](#measurements) | in review |
+| K-6 | Addressing that no model used: `Same`, `HasValue`, `Follow`, `Back`, the score normaliser, bilinear and dense addresses, unused query, key, candidate, bias and kernel variants, and a second address contract | `qlm-wgraph/src/{address,policies,path,dense_address,dense}.rs`; Python `Graph.address_dense`, `read_dense`, `set_dense_transformed`, `apply_matrix`, `normalise` | Written ahead of a model that would need them, then reached only from Python and tests. `Back`, `read_dense` and `set_dense_transformed` had one engine caller each | Those three callers: copying scores its own places, the attention reads its rows in place, and the dense transform applies its matrix before one ordinary write. The rest needed nothing | none | Copy scores against the old path in all 5,040 orders of its edges (20,160 cases); 1,000 recorded predictions; the retired contracts' error cases stay as tests of their new owners | The code, one of two address contracts and the crate's use of `indexmap`. About 80 lines moved to the callers | none measured: no hot path changed | in review |
 
 ## Clean break
 
@@ -68,7 +69,7 @@ The end state is no such crate, and no other graph crate, adapter or facade in i
 |---|---:|---|
 | `lift`, `ops`, `typed_features`, `bench_data`, the passes in `graph`, features in `node` | 995 | Deleted (K-3) |
 | `decoder`, and Newton in `descent` | 337 and about 200 | Deleted (K-4) |
-| `dense_address` | 62 | Delete. Only a Python binding reaches it |
+| `dense_address`, the unused policies and paths | about 420 | Deleted (K-6) |
 | `factorise`, the rest of `descent` | about 570 | Moved to `qlm-block`'s `fit`, their only production user (K-4) |
 | `linalg`, `decay`, `admission` | 259 | `qlm-block`, beside the reads that use them |
 | `occurrence`, `sequence` | 554 | `qlm-block`: Tokens, sentences and forms are language relations |
@@ -83,11 +84,11 @@ Production Rust lines are counted as above. #432 is counted once it is merged.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 87,606 |
-| of these in `qlm-wgraph` | 6,096 | 3,881 |
+| Production Rust lines | 89,949 | 86,995 |
+| of these in `qlm-wgraph` | 6,096 | 3,497 |
 | Crates | 13 | 13 |
 | Rust files over 800 lines | 23 | 22 |
-| Mechanisms retired | 0 | 2 (K-3, K-4) |
+| Mechanisms retired | 0 | 3 (K-3, K-4, K-6) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
 | Private value indexes in the graph | 2 | 0 |
 | Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
