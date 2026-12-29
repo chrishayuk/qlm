@@ -163,18 +163,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         doc: Document,
         recipe: std::rc::Rc<super::reconstruct::Recipe<M>>,
     ) -> Result<Self, String> {
-        {
-            if !std::rc::Rc::ptr_eq(&base.token_graph().graph(), &doc.shared()) {
-                return Err(
-                    "a document whose tokens are graph nodes needs the base story session on its graph"
-                        .into(),
-                );
-            }
-            if base.tokens() != doc.len() {
-                return Err(
-                    "the document and its base story session disagree on the tokens".into(),
-                );
-            }
+        if !std::rc::Rc::ptr_eq(&base.token_graph().graph(), &doc.shared()) {
+            return Err("the document and its base story session need one graph".into());
         }
         if let Some(s) = &spell {
             if s.vocab().base != base.model().v1() {

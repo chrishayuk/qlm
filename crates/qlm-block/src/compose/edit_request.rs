@@ -16,7 +16,7 @@
 //! ([`super::reconstruct`]): the session's committed transitions are run again on a new session with the edited word
 //! folded into the push that made its Token, and the result is checked against the live session's authoritative state
 //! and swapped in whole, or refused ([`GraphEditError::Reconstruct`]) with the live session unchanged. Everything
-//! derived from the word downstream (the story's stores, the slot memory, the copy read's rows, the numeric read's
+//! derived from the word downstream (the Tokens' rows, the slot memory, the copy read's rows, the numeric read's
 //! state, every cache) is then what a session given the edited text from the start derives. The live graph is never
 //! edited in place: there is no other way a Token's word changes.
 //!
