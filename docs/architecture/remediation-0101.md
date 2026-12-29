@@ -95,7 +95,19 @@ Production Rust lines are counted as above. #432 is counted once it is merged.
 
 ## Measurements
 
-Pending for K-2 to K-5: time, memory and storage against `4e8b2ec7`.
+K-2 to K-5 together, `9ee01526` against K-1, 29 December 2026, Apple silicon. Each run is one process that opens the
+checkpoint, reads a document and predicts one word. The figures are instructions retired beyond a one-word document, in
+millions. They repeat closely, where the processor time of the same runs varied by up to two seconds.
+
+| Words | Native, before | Native, after | Composed, before | Composed, after |
+|---:|---:|---:|---:|---:|
+| 500 | 499 | 44 | 1,143 | 534 |
+| 1,000 | 1,841 | 109 | 4,498 | 1,948 |
+| 2,000 | 7,073 | 295 | 18,014 | 7,436 |
+
+Every prediction is the same. Opening costs about 68,400 million before and after. Peak memory is 1,606 to 1,638 MB
+before and 1,606 to 1,634 MB after. The composed model still grows faster than the document: that remains open.
+Checkpoints are unchanged, so storage is too.
 
 ## Conditions on a trial of `compute::Evolution`
 
