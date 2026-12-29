@@ -47,7 +47,6 @@ struct Mark {
     nodes: usize,
     types: usize,
     revision: u64,
-    entities: usize,
     proof: Option<Arc<Validation>>,
 }
 
@@ -101,7 +100,6 @@ impl Reversal for Typed {
             nodes: g.len(),
             types: g.types.len(),
             revision: g.state.revision,
-            entities: g.state.entities,
             proof: g.state.validation.clone(),
         }
     }
@@ -114,12 +112,12 @@ impl Reversal for Typed {
     }
     fn reset(g: &mut Graph, m: Mark) -> u64 {
         let restored = (g.nodes.len() - m.nodes) as u64 + (g.types.len() - m.types) as u64;
+        (m.nodes..g.nodes.len()).for_each(|n| g.unindex_node(n));
         g.nodes.truncate(m.nodes);
         g.state.links.truncate(m.nodes);
         g.state.attrs.truncate(m.nodes);
         g.types.truncate(m.types);
         g.state.revision = m.revision;
-        g.state.entities = m.entities;
         g.state.validation = m.proof;
         restored
     }
