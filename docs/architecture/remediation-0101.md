@@ -20,6 +20,8 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-8 | Machinery with no production caller: program search over behaviour rows and over subgoals, the read's record of its own writes, run repair and its stamped node, `log_share`, `is_own_result` and `first_pass_read` | `qlm-synth/src/{rows,subgoal}.rs`; `qlm-block/src/{state/runs,occurrence,compose,story}` | Written for experiments that ended, then kept by their own tests | none needed | none | 1,000 recorded predictions; the full Rust and Python suites | The code and the tests that only it used | none: no production path ran it | in review |
 | K-9 | Python as a second writer of the working graph: node, edge, attribute and dense writers, a cycle driver, `invoke_step`, effect application and capability-node writers | `qlm-python/src/{cycle,invoke,graph_dense,quantity_graph}.rs`, most of `graph.rs`; `Graph::open_remaining_region` | Experiments drove the engine step by step from Python before Rust owned every step | A read-only copy of a session's graph | none | The full Rust and Python suites; 1,000 recorded predictions; each deleted Python test's contract has a Rust test | The bindings, and 11 allowances from the structural register. No Python code can make or change a graph | none: no production path ran it | in review |
 | K-10 | Three crates for one executor: `qlm-store` (its registers and memory) and `qlm-step` (its instruction loop) beside `qlm-program` | `crates/qlm-store`, `crates/qlm-step` | They were built and tested one layer at a time | none needed | none | The full Rust and Python suites; 1,000 recorded predictions; the crates' own tests run unchanged against `qlm-program` | Two crate boundaries. **The code moved** and is not counted as retired. The step's text identity `qlm-step/1` stays, because recorded programs carry it | none expected | in review |
+| K-11 | Interfaces with no user: three readout objectives, the logarithmic decay form, a scoped cycle entry, and Python's forwarding of 60 or so moved, deprecated and retired names | `qlm-block/src/readout`, `qlm-block/src/story`, `qlm-block/src/cycle`, `qlm/__init__.py`, `qlm/transitional.py` | Callers written before each name moved | none needed | none | Pending: the branch's own tests | 464 production lines, and the forwarding | none expected | in review |
+| K-12 | Comparisons with research models that this engine refuses to load, the programs that built their fixtures, the Python parameters only they supplied, and Python's second way to write a checkpoint | `python/tests`, `python/research`, `bench/compose`, `scripts/qualify`, `qlm-python/src/{quantity,compare,address_table,capability,spell,slots,sections_write}.rs` | Parity evidence for candidates before format 3 | none needed | none | Pending: the branch's own tests. The comparisons still run at `4e8b2ec7`. **On this engine there is no bulk comparison of the numeric read with the research code**: it was lost when #432 stopped loading those models. The Rust tests against its recorded fixtures remain | 1,387 production lines, the `numeric-read/1`, `"learned"` slot and `bind_said_results` forms (DB-86, in part), one of PY-07's two routes | none expected | in review |
 
 ### Structural allowances
 
@@ -117,14 +119,23 @@ Knotrail's. Each part below says why QLM still has code there, and what would re
 | `runs` | 418 | Which occurrences of a form are eligible, kept as spans | `linked` | W11 and W12. The Knotrail trial of W12 used 1.5 to 3.1 times the memory | Examine again in wave 5 |
 | `vocabulary` | 100 | Names of relations and attributes, and the two id types | `names` | Reserved names are the model's | Stays, smaller |
 
+What is left of the old crate is live code in three parts. Nothing in it lacks a production caller.
+
+- **QLM's own types** (`vocabulary`, `node`, `mod`, `graph`, `dense`, `difference`: 798 lines). What a node is, who
+  wrote it and what a session may hold.
+- **Keeping Knotrail's stores in step** (`edges`, `journal`, `region`, `validation`, `sequence`: 998 lines). One undo and
+  one region close over five stores, and the proof of Token order. U-1 and U-2 would remove most of it.
+- **Occurrence runs** (`runs`: 401 lines). Language, not graph structure. It belongs with `occurrence`. Moving it retires
+  nothing, so it waits for the review of the reads that use it.
+
 ## Totals
 
 Production Rust lines are counted as above. They are for the branch that joins this stack with #432, which removes formats 1 and 2 with every mechanism that only they used.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 79,571 |
-| of these in `qlm-wgraph` | 6,096 | 0 (2,210 remain as `qlm-block/src/state`) |
+| Production Rust lines | 89,949 | 77,722 |
+| of these in `qlm-wgraph` | 6,096 | 0 (2,197 remain as `qlm-block/src/state`) |
 | Crates | 13 | 10 |
 | Rust files over 800 lines | 23 | 19 |
 | Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
