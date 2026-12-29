@@ -238,9 +238,13 @@ pub(crate) fn write_sequence(
 
 /// Begins a sentence: a Sentence node (provenance `op`), ordered after the open one along
 /// [`crate::state::sequence::NEXT_SENTENCE`], so that it becomes the open sentence. The open sentence is read from
-/// the graph, never kept beside it. Refused (nothing written) beyond the budgets or inside an open region.
+/// the graph, never kept beside it. The relation is named on the graph with the first sentence, before anything is
+/// ordered along it: a document of one sentence has an order with nothing in it, which a reader must be able to tell
+/// from a relation that nothing writes. Refused (nothing written) beyond the budgets or inside an open region.
 pub fn begin_sentence(g: &mut Graph, op: &str) -> Result<NodeId, StateError> {
     let open = g.room_for_sentence()?;
+    (g.types.try_id(crate::state::sequence::NEXT_SENTENCE))
+        .ok_or(StateError::Budget("type names"))?;
     let mut writes = vec![GraphWrite::Node {
         kind: NodeKind::Sentence,
         provenance: Provenance {
