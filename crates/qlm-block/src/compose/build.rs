@@ -48,7 +48,7 @@ impl Composition {
     }
 
     /// Comparison hook only for the crate's own integration fixtures.
-    #[cfg(feature = "reconstruct-fault")]
+    #[cfg(feature = "test-support")]
     pub fn session_with<M: Deref<Target = Model> + Clone>(
         &self,
         model: M,

@@ -3,7 +3,7 @@
 use super::Model;
 use crate::address::Relevance;
 use crate::attention::{slots, AttentionConfig, Detail};
-use crate::route::{matched_route, Policy, Route, START_NODE};
+use crate::route::{Policy, Route, START_NODE};
 
 impl Model {
     /// Relevance of every earlier node at position t under `rel`.
@@ -61,30 +61,6 @@ impl Model {
         let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
         let route = slots(self.attention.weigh(&scores), |i| cand[i].0);
         Detail::new(cand, route)
-    }
-
-    /// The route at one position (it depends only on `seq[..t]`). `Explicit` policies hold
-    /// their routes; use [`Model::routes`] for them.
-    pub fn route_at(&self, seq: &[usize], t: usize, policy: &Policy) -> Route {
-        if let Policy::Explicit(rows) = policy {
-            crate::route::validate_route(t, &rows[t]).expect("invalid explicit route");
-        }
-        if !self.arm.attention {
-            return Vec::new();
-        }
-        let fitted = || self.attention_route(seq, t);
-        match policy {
-            Policy::Explicit(r) => r[t].clone(),
-            Policy::Threshold => fitted(),
-            Policy::Matched(rank) => {
-                let tpl = fitted();
-                if tpl.is_empty() {
-                    tpl
-                } else {
-                    matched_route(&tpl, &self.scores(seq, t, rank))
-                }
-            }
-        }
     }
 
     /// Address and route every position under a policy.

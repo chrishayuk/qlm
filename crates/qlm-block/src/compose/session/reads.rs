@@ -202,10 +202,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         cancel: &dyn Fn() -> bool,
     ) -> Result<Vec<f64>, String> {
         self.usable()?;
-        if let Some(tg) = self.base.token_graph_ref() {
-            tg.validate_sequence()
-                .map_err(|e| format!("document sequence: {e:?}"))?;
-        }
+        (self.base.token_graph().validate_sequence())
+            .map_err(|e| format!("document sequence: {e:?}"))?;
         let start = self.transition_start();
         let out = self.transition(|s| s.read_recorded(observer, cancel))?;
         self.commit(Transition::Read(ReadKind::Next), start);
@@ -375,10 +373,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// does. A successful call records a row read without consuming the next token.
     pub fn position_row(&mut self, name: &str) -> Result<Option<Vec<f64>>, String> {
         self.usable()?;
-        if let Some(tg) = self.base.token_graph_ref() {
-            tg.validate_sequence()
-                .map_err(|e| format!("document sequence: {e:?}"))?;
-        }
+        (self.base.token_graph().validate_sequence())
+            .map_err(|e| format!("document sequence: {e:?}"))?;
         let start = self.transition_start();
         self.transition(|s| s.stack_log_probs())?;
         self.commit(Transition::Read(ReadKind::Row(name.to_string())), start);

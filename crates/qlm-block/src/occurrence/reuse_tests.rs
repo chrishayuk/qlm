@@ -447,18 +447,14 @@ fn detached_end_preserves_structure_but_breaks_a_form_match() {
         span
     };
     let before = inspect(&d.graph(), 2);
-    assert_eq!(
-        (before.length, before.forms, before.within_sentence()),
-        (2, 2, 1)
-    );
+    assert_eq!((before.length, before.forms), (2, 2));
+    assert!(before.crosses_end());
     assert!(!inspect(&d.graph(), 1).crosses_end());
     link_form(&mut d.graph_mut(), order[0], false).unwrap();
     prepare(&mut d.graph_mut());
     let detached = inspect(&d.graph(), 2);
-    assert_eq!(
-        (detached.length, detached.forms, detached.within_sentence()),
-        (2, 1, 1)
-    );
+    assert_eq!((detached.length, detached.forms), (2, 1));
+    assert!(detached.crosses_end());
     link_form(&mut d.graph_mut(), order[0], true).unwrap();
     prepare(&mut d.graph_mut());
     assert_eq!(inspect(&d.graph(), 2), before);

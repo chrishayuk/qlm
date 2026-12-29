@@ -1534,7 +1534,7 @@ capacity still matter. Removing a relation rebuilds its source's outgoing
 index once on undo. Restoring incoming ordinals can still shift multiple
 entries per edge.
 
-Run the shared-target test with `--features reconstruct-fault` to check
+Run the shared-target test with `--features test-support` to check
 the replay counter in addition to graph allocation, historical pins,
 transition count, revision, step costs, cancellation and cold equality.
 The public Rust method `apply_graph_edit_observed` exposes the successful
@@ -1589,7 +1589,7 @@ the original 73. The two-request cancellation sweep exercises 77 polls
 instead of 81. Each request saves five history visits and gains three
 event checks before the effect.
 
-Run `cargo test --locked -p qlm-block --features reconstruct-fault --lib --test compose_sections`.
+Run `cargo test --locked -p qlm-block --features test-support --lib --test compose_sections`.
 Check both directions, old and exact ceilings, one-short rollback,
 unchanged historical pins, graph identity, cancellation, replay and
 the four ordinary admission panels. DB-75 remains open for physical

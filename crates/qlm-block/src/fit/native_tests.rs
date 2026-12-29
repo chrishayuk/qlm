@@ -230,7 +230,6 @@ fn readout_features_match_every_frozen_reference_row_before_push() {
         (LIMITS, model.width()),
         &|| false,
         |s, t| {
-            assert!(s.base().token_graph_ref().is_some());
             let g = s.document().graph();
             assert_eq!(g.token_nodes().len(), s.pushed());
             if s.pushed() >= 2 {

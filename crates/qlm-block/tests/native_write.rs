@@ -432,7 +432,6 @@ fn graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries() {
         let mut observed = Vec::new();
         for t in doc {
             let base = live.base();
-            assert!(matches!(base.read_path(), ReadPath::Graph { .. }));
             let x = base.readout_input();
             let (loss, _) = readout::linear::nll_grad(&x, &[t], m.width(), &m.readout.w, m.v1());
             assert!((loss + base.next_log_probs()[t]).abs() < 1e-12);

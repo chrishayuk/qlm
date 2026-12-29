@@ -124,7 +124,7 @@ impl Model {
         let mut scored = Vec::new();
         let fitted = self
             .route_recorded(
-                session.token_graph().expect("graph session"),
+                session.token_graph(),
                 &crate::Policy::Threshold,
                 Some(&mut scored),
             )

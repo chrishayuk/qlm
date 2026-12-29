@@ -87,6 +87,15 @@ fn base() -> Vec<f64> {
 fn bits(row: &[f64]) -> Vec<u64> {
     row.iter().map(|x| x.to_bits()).collect()
 }
+/// The row predicted from `d`: the clause read writes its choice on a copy of the graph, and the selected read, with
+/// the clause read's own word weight, shares the words out.
+fn predicted(r: &ClauseRead, d: &Document) -> Vec<f64> {
+    let mut g = d.graph().clone();
+    r.write_selection(&mut g).unwrap();
+    selected::selected(r.word.weight)
+        .predict(&g, &base())
+        .unwrap()
+}
 fn words(d: &Document, r: &ClauseRead) -> Vec<Vec<u32>> {
     let g = d.graph();
     let found = r.read(&g).unwrap();
@@ -121,7 +130,7 @@ fn the_members_share_their_own_total_by_their_clauses() {
     let expected = [(ANN, 0), (BEN, 1), (CUP, 0), (HAT, 1), (AND, 1), (STOP, 1)];
     assert_eq!(members, expected);
 
-    let row = r.predict(&d.graph(), &base()).unwrap();
+    let row = predicted(&r, &d);
     // "has" is in both clauses; the unknown row and END are never members
     for kept in [HAS, UNKNOWN_ID, END] {
         assert_eq!(
@@ -146,13 +155,13 @@ fn the_members_share_their_own_total_by_their_clauses() {
 fn an_identity_edit_removes_the_evidence_and_its_undo_restores_the_prediction() {
     let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
     let d = document(&FACTS);
-    let original = r.predict(&d.graph(), &base()).unwrap();
+    let original = predicted(&r, &d);
     let ben = d.graph().token_sequence().unwrap()[4];
     link_form(&mut d.graph_mut(), ben, false).unwrap();
     let found = r.read(&d.graph()).unwrap();
     assert_eq!(found.values, [vec![0.0], vec![0.0]]);
     assert!(found.members.iter().all(|m| m.word != BEN));
-    let edited = r.predict(&d.graph(), &base()).unwrap();
+    let edited = predicted(&r, &d);
     // even clauses give the row back: hat 0.2 instead of e * 0.2 * 0.65 / (0.15 + e * 0.5)
     assert!((edited[HAT as usize].exp() - 0.2).abs() < 1e-14);
     let e = 1.0_f64.exp();
@@ -163,10 +172,7 @@ fn an_identity_edit_removes_the_evidence_and_its_undo_restores_the_prediction() 
         base()[BEN as usize].to_bits()
     );
     link_form(&mut d.graph_mut(), ben, true).unwrap();
-    assert_eq!(
-        bits(&original),
-        bits(&r.predict(&d.graph(), &base()).unwrap())
-    );
+    assert_eq!(bits(&original), bits(&predicted(&r, &d)));
 }
 
 #[test]
@@ -194,7 +200,7 @@ fn the_clauses_are_addressed_by_score() {
     assert_eq!(scored, [(order[3], 2.0), (order[0], 0.0)]);
     let (row, report) = r.evidence(&d.graph(), &base()).unwrap();
     assert_eq!(bits(&row), bits(&base())); // writing alone preserves every outcome
-    assert_ne!(bits(&row), bits(&r.predict(&d.graph(), &base()).unwrap()));
+    assert_ne!(bits(&row), bits(&predicted(&r, &d)));
     assert_eq!(report["shared"][0]["witnesses"], json!([[order[4], 1]]));
     let p = report["clauses"][1]["proposed_log_prob"].as_f64().unwrap();
     assert!((p + (-2.0_f64).exp().ln_1p()).abs() < 1e-15);
@@ -225,19 +231,17 @@ fn without_an_earlier_clause_or_a_second_member_the_row_is_untouched() {
         &[ANN, END, ANN],
         &[UNKNOWN_ID, END, ANN],
     ] {
-        let row = r.predict(&document(ids).graph(), &base()).unwrap();
+        let row = predicted(&r, &document(ids));
         assert_eq!(bits(&row), bits(&base()), "{ids:?}");
     }
 }
 
 #[test]
-fn a_document_over_the_limit_and_a_row_of_another_width_are_refused() {
+fn a_document_over_the_limit_is_refused() {
     let mut r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
     let d = document(&FACTS);
-    assert!(r.predict(&d.graph(), &base()[1..]).is_err());
     r.max_tokens = FACTS.len() - 1;
-    let refused = r.predict(&d.graph(), &base());
-    assert_eq!(refused, Err(ReadError::TokenLimit));
+    assert!(matches!(r.read(&d.graph()), Err(ReadError::TokenLimit)));
 }
 
 #[test]

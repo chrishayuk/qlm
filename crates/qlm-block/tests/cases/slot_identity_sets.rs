@@ -1509,7 +1509,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                 // Holding the original graph alive during replay guarantees
                 // a reconstructed graph cannot occupy this address.
                 let allocation = std::ptr::from_ref(&*s.document().graph());
-                #[cfg(feature = "reconstruct-fault")]
+                #[cfg(feature = "test-support")]
                 let replays = s.replays_run();
                 let before_cost = s.step_costs();
                 let log = s.transitions().count();
@@ -1534,7 +1534,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                             assert_eq!(work.writes.changes, work.writes.restored);
                         }
                         assert_eq!(allocation, std::ptr::from_ref(&*s.document().graph()));
-                        #[cfg(feature = "reconstruct-fault")]
+                        #[cfg(feature = "test-support")]
                         assert_eq!(s.replays_run(), replays);
                         assert_eq!(result, Err(GraphEditError::Cancelled));
                         assert_eq!(s.transitions().count(), log);
@@ -1556,7 +1556,7 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
                 );
                 let work = report.unwrap();
                 assert_eq!(allocation, std::ptr::from_ref(&*s.document().graph()));
-                #[cfg(feature = "reconstruct-fault")]
+                #[cfg(feature = "test-support")]
                 assert_eq!(s.replays_run(), replays);
                 assert!(work.writes.changes > 0);
                 assert!(work.writes.undo_values >= work.writes.changes);

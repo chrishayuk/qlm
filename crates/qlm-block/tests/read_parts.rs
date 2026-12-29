@@ -3,12 +3,13 @@
 //!   it replaces;
 //! - base + contributions is the state the readout decodes;
 //! - the one-pass story features and a session's inspection give the session's own readout
-//!   inputs bit for bit, on both read paths, and the same reads as each other;
+//!   inputs bit for bit, those of an independent reference over the token array, and the same reads as each other;
 //! - inspecting changes nothing a session computes; candidates, scores and nodes are the
 //!   addressing's own;
 //! - refusals happen before any row.
 
 mod common;
+use common::array_reader::ArrayReader;
 
 use qlm_block::bench_data;
 use qlm_block::story::StoryError;
@@ -34,12 +35,24 @@ fn story(m: &Model) -> Vec<usize> {
     out
 }
 
-fn states(m: &Model, toks: &[usize], path: ReadPath) -> Vec<Vec<f64>> {
-    let mut s = StorySession::on_path(m, Policy::Threshold, LIMITS, path).unwrap();
+fn states(m: &Model, toks: &[usize]) -> Vec<Vec<f64>> {
+    let mut s = StorySession::new(m, Policy::Threshold, LIMITS).unwrap();
     toks.iter()
         .map(|&t| {
             let x = s.readout_input();
             s.push_unscored(t).unwrap();
+            x
+        })
+        .collect()
+}
+
+/// The same readout inputs by the reference.
+fn reference_states(m: &Model, toks: &[usize]) -> Vec<Vec<f64>> {
+    let mut r = ArrayReader::new(m, Policy::Threshold);
+    toks.iter()
+        .map(|&t| {
+            let x = r.state();
+            r.push(t);
             x
         })
         .collect()
@@ -78,9 +91,9 @@ fn contributions_equal_session_ablations() {
     for (k, m) in models().into_iter().enumerate() {
         let (toks, d) = (story(&m), m.d());
         let rows = features(&m, &toks);
-        let full = states(&m, &toks, ReadPath::Array);
+        let full = states(&m, &toks);
         for (p, &source) in m.read_sources().iter().enumerate() {
-            let ablated = states(&without(&m, source), &toks, ReadPath::Array);
+            let ablated = states(&without(&m, source), &toks);
             let mut acted = false;
             for (t, (_, r)) in rows.iter().enumerate() {
                 assert_eq!(r.parts[p].source, source);
@@ -104,28 +117,27 @@ fn features_and_inspection_equal_the_sessions_states() {
     for m in models() {
         let (toks, d) = (story(&m), m.d());
         let rows = features(&m, &toks);
-        for path in [ReadPath::Array, ReadPath::Graph { max_tokens: 400 }] {
-            let plain = states(&m, &toks, path);
-            let mut s = StorySession::on_path(&m, Policy::Threshold, LIMITS, path).unwrap();
-            for (t, &tok) in toks.iter().enumerate() {
-                let i = s.inspect();
-                assert_eq!(i.x, plain[t]);
-                assert_eq!(i.x, rows[t].0, "row {t}");
-                assert_eq!(i.reads, rows[t].1, "row {t}");
-                assert_eq!(
-                    s.readout_input(),
-                    plain[t],
-                    "inspection changed the session"
-                );
-                let mut sum = i.reads.base.clone();
-                assert!(sum[d..2 * d].iter().all(|&x| x == 0.0));
-                for p in &i.reads.parts {
-                    (sum[d..2 * d].iter_mut().zip(&p.contribution)).for_each(|(a, b)| *a += b);
-                }
-                close(&sum, &i.reads.combined, "base + contributions");
-                assert_eq!(i.reads.combined, i.x);
-                s.push_unscored(tok).unwrap();
+        let plain = states(&m, &toks);
+        assert_eq!(plain, reference_states(&m, &toks));
+        let mut s = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
+        for (t, &tok) in toks.iter().enumerate() {
+            let i = s.inspect();
+            assert_eq!(i.x, plain[t]);
+            assert_eq!(i.x, rows[t].0, "row {t}");
+            assert_eq!(i.reads, rows[t].1, "row {t}");
+            assert_eq!(
+                s.readout_input(),
+                plain[t],
+                "inspection changed the session"
+            );
+            let mut sum = i.reads.base.clone();
+            assert!(sum[d..2 * d].iter().all(|&x| x == 0.0));
+            for p in &i.reads.parts {
+                (sum[d..2 * d].iter_mut().zip(&p.contribution)).for_each(|(a, b)| *a += b);
             }
+            close(&sum, &i.reads.combined, "base + contributions");
+            assert_eq!(i.reads.combined, i.x);
+            s.push_unscored(tok).unwrap();
         }
     }
 }
@@ -137,7 +149,7 @@ fn candidates_name_their_tokens_and_nodes_and_explain_the_weights() {
     let mut s = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
     for &tok in &toks {
         let i = s.inspect();
-        let tg = s.token_graph_ref().unwrap();
+        let tg = s.token_graph();
         let g = tg.graph();
         let g = g.borrow();
         for a in &i.addressed {
@@ -148,7 +160,7 @@ fn candidates_name_their_tokens_and_nodes_and_explain_the_weights() {
             }
             for c in a.candidates.iter().filter(|c| !c.is_start()) {
                 // the node's value row is the row of the token the candidate names
-                let row = g.dense(c.node.unwrap(), tg.value()).unwrap();
+                let row = g.dense(c.node, tg.value()).unwrap();
                 assert_eq!(row.to_vec(), m.value_table().row(c.token).to_vec());
             }
         }

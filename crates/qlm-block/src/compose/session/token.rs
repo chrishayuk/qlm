@@ -19,8 +19,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let node = self
             .base
             .append_unscored(id as usize, origin)
-            .map_err(|e| e.to_string())?
-            .ok_or("a pushed word has no Token node")?;
+            .map_err(|e| e.to_string())?;
         self.doc.push(id)?;
         node.finish(Some((
             &self.recipe.lexicon,

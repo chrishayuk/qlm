@@ -110,10 +110,6 @@ pub struct Span {
 }
 
 impl Span {
-    /// Number of contiguous resolved links strictly inside the current sentence.
-    pub fn within_sentence(self) -> usize {
-        self.first_end.map_or(self.length, |k| k - 1)
-    }
     pub fn crosses_end(self) -> bool {
         self.first_end.is_some()
     }

@@ -145,7 +145,7 @@ same groups of up to 64 rows, with the previous reduction order.
 * The public Rust array helpers in `qlm_block::read` are removed. Use
   `Model::read_values` on a visible prefix or a recorded intervention.
   The array comparison is available only with the test feature
-  `reconstruct-fault`. Low-level score and candidate inspection on slices
+  `test-support`. Low-level score and candidate inspection on slices
   remains available. No model format or Python debt IDs change.
 * Fitting takes routes from the graph and may freeze them in a read plan.
   Re-evaluation projects current table rows onto the prefix without changing

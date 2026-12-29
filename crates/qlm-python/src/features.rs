@@ -260,7 +260,7 @@ pub(crate) fn inspected<'py>(
     s: &b::StorySession<Arc<b::Model>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let i = s.inspect();
-    let graph = s.token_graph_ref().map(b::TokenGraph::graph_ref);
+    let graph = s.token_graph().graph_ref();
     let out = PyDict::new(py);
     out.set_item("position", i.position)?;
     out.set_item("x", floats(py, &i.x))?;
@@ -278,8 +278,9 @@ pub(crate) fn inspected<'py>(
         o.set_item("score", score.into_pyarray(py))?;
         o.set_item("node", c.iter().map(|c| c.node).collect::<Vec<_>>())?;
         let mode = |c: &b::InspectedCandidate| {
-            let p = graph.as_ref()?.provenance(c.node?)?;
-            Some(crate::graph_state::mode_name(p.mode))
+            Some(crate::graph_state::mode_name(
+                graph.provenance(c.node)?.mode,
+            ))
         };
         o.set_item("provenance", c.iter().map(mode).collect::<Vec<_>>())?;
         addressing.set_item(a.source.to_string(), o)?;

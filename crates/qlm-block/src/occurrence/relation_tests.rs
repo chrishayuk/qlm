@@ -151,10 +151,7 @@ fn depth_order_and_detach_match_flat_and_cold_reads() {
             [false, false, true, false, false, false, true, false]
         );
         let match_at_four = row.at(4).unwrap().1;
-        assert_eq!(
-            (match_at_four.length, match_at_four.within_sentence()),
-            (2, 1)
-        );
+        assert_eq!(match_at_four.length, 2);
         assert!(match_at_four.crosses_end());
         assert!(!row.at(3).unwrap().1.crosses_end());
         let words: Vec<_> = row.sources().iter().map(|x| x.form).collect();

@@ -1,6 +1,6 @@
 //! **Token prediction over the working graph** (review 2026-12-08, compromises 3 and 4).
 //!
-//! A session on the [`ReadPath::Graph`] path writes every token it takes into a working graph
+//! A session writes every token it takes into a working graph
 //! ([`crate::state::Graph`]) as a Token node, through the graph's own token index ([`Graph::add`]),
 //! with the rows the block reads. The block's attention addresses those nodes through the common
 //! [`crate::reads::Address`] contract ([`BlockAttention`]) instead of indexing token arrays, and its
@@ -78,17 +78,6 @@ pub const KEY: &str = "block.address";
 pub const VALUE: &str = "block.value";
 /// The exact attribute holding a token node's position in its sentence.
 pub const POSITION: &str = "block.position";
-
-/// Incremental reads address Token nodes under an explicit bound.
-/// The crate's parity tests also build an independent array reference.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReadPath {
-    #[cfg(feature = "reconstruct-fault")]
-    Array,
-    Graph {
-        max_tokens: usize,
-    },
-}
 
 /// The dense types a token graph writes on each of its nodes, with the table each row comes
 /// from (the addressing row, then the value rows).
@@ -228,13 +217,13 @@ impl TokenGraph {
     }
     /// The working graph's shared (writable) handle: the engine's own mechanisms only. A composed session's graph
     /// changes only through its logged edit route (see [`crate::compose::Document::graph_mut`]). Public only to this
-    /// crate's own tests (feature `reconstruct-fault`).
-    #[cfg(not(feature = "reconstruct-fault"))]
+    /// crate's own tests (feature `test-support`).
+    #[cfg(not(feature = "test-support"))]
     pub(crate) fn graph(&self) -> SharedGraph {
         self.graph.clone()
     }
     /// See the build without the feature: public here only for this crate's own tests.
-    #[cfg(feature = "reconstruct-fault")]
+    #[cfg(feature = "test-support")]
     pub fn graph(&self) -> SharedGraph {
         self.graph.clone()
     }
@@ -431,7 +420,7 @@ impl TokenGraph {
     /// token (`crate::compose::edit_request`).
     pub(crate) fn token_rows(&self, m: &Model, tok: usize) -> Vec<(TypeId, Vec<f64>)> {
         let r = &self.rows;
-        // START reads each table's last row, as the array read does ([`crate::read::read`])
+        // START reads each table's last row, the value table's own convention
         let row = |e: &crate::embed::Embeddings| match tok == m.start() {
             true => e.row(e.rows() - 1).to_vec(),
             false => e.row(tok).to_vec(),

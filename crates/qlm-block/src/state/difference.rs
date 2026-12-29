@@ -2,9 +2,8 @@
 //! left out ([`Graph::first_difference`]). Types are compared by name, not by id: two graphs built the same way may
 //! intern a name at different ids.
 //!
-//! Compared, per node in id order: its kind, provenance, model-graph object, surface and successor token; its sparse features
-//! and their discarded mass; its exact attributes; its edges in order (relation by name, target id, weight); its dense
-//! rows. And for the graph: the number of nodes, the Token nodes in order, the sentence and position counters.
+//! Compared, per node in id order: its kind, provenance, model-graph object, surface and successor token; its exact attributes; its edges in order (relation by name, target id, weight); its dense
+//! rows. And for the graph: the number of nodes and the Token nodes in order.
 //! Floating-point values are compared by their bits (so -0.0 differs from 0.0, and a NaN equals itself).
 //! Not compared: budgets, the trace, addressing counters (configuration and accounting, not state).
 
@@ -14,11 +13,11 @@ use crate::state::NodeId;
 /// Where two graphs first differ.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GraphDifference {
-    /// The node counts, the Token node lists, or the sentence or position counters differ.
+    /// The node counts or the Token node lists differ.
     Structure(&'static str),
     /// Node `node` differs in what it is: kind, provenance, model-graph object, surface or successor token.
     Node { node: NodeId, what: &'static str },
-    /// Node `node` differs in its state of type `name` (a sparse feature, an attribute, a relation or a dense row).
+    /// Node `node` differs in its state of type `name` (an attribute, a relation or a dense row).
     State {
         node: NodeId,
         part: StatePart,
@@ -29,7 +28,6 @@ pub enum GraphDifference {
 /// Which part of a node's state a [`GraphDifference::State`] is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatePart {
-    Feature,
     Attribute,
     Relation,
     Dense,
@@ -38,7 +36,6 @@ pub enum StatePart {
 impl StatePart {
     pub fn name(self) -> &'static str {
         match self {
-            StatePart::Feature => "feature",
             StatePart::Attribute => "attribute",
             StatePart::Relation => "relation",
             StatePart::Dense => "dense",

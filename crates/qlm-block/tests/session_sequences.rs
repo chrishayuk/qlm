@@ -67,9 +67,9 @@ fn reached(all: &Reached, want: &[&'static str]) {
 
 type Story = StorySession<Arc<Model>>;
 
-fn story(m: &Arc<Model>, path: ReadPath) -> Story {
+fn story(m: &Arc<Model>) -> Story {
     let limits = StoryLimits { max_tokens: LIMIT };
-    StorySession::on_path(m.clone(), Policy::Threshold, limits, path).unwrap()
+    StorySession::new(m.clone(), Policy::Threshold, limits).unwrap()
 }
 
 fn push_story(s: &mut Story, (tok, origin, scored): Id) -> Result<Option<f64>, String> {
@@ -101,16 +101,10 @@ fn same_story(s: &Story, clean: &Story, at: &str) {
 fn a_story_session_is_its_accepted_tokens() {
     let m = model();
     let end = m.end() as u32;
-    let graph = ReadPath::Graph { max_tokens: LIMIT };
     let mut all = Reached::new();
     for seed in 0..24u64 {
-        let path = if seed % 2 == 0 {
-            graph
-        } else {
-            ReadPath::Array
-        };
         let mut r = Rng(1000 + seed);
-        let mut s = story(&m, path);
+        let mut s = story(&m);
         let mut taken: Vec<Taken> = Vec::new();
         for step in 0..110 {
             let at = format!("seed {seed} step {step}");
@@ -150,7 +144,7 @@ fn a_story_session_is_its_accepted_tokens() {
                 }
             }
             if check {
-                let mut clean = story(&m, path);
+                let mut clean = story(&m);
                 for &(tok, origin, _) in &taken {
                     push_story(&mut clean, (tok, origin, false)).unwrap();
                 }
@@ -159,7 +153,7 @@ fn a_story_session_is_its_accepted_tokens() {
                 assert_eq!(s.history(), values, "{at}");
             }
         }
-        let mut each = story(&m, path);
+        let mut each = story(&m);
         for &(tok, origin, value) in &taken {
             let lp = each.next_log_probs()[tok as usize];
             assert!(value.is_none_or(|x| x.to_bits() == lp.to_bits()));

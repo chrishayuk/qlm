@@ -1,6 +1,7 @@
 //! Shared test fixtures.
 #![allow(dead_code)]
 
+pub mod array_reader;
 pub mod evidence;
 pub mod quantity;
 pub mod story_ck;

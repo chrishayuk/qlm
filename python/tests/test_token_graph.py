@@ -92,9 +92,8 @@ def general():
     ids = [(i * 5 + i // 4) % eng.v for i in range(31)]
     check(len(set(ids)) == eng.v, "native: every word of the model is used")
     check_batch(eng, ids)
-    g = trace(eng, ids, read_path="graph", max_tokens=len(ids))
-    check(g == trace(eng, ids, read_path="graph", max_tokens=len(ids)), "native: cold replay is identical")
-    check(g == trace(eng, ids, max_tokens=len(ids)), "native: the default path is the graph")
+    g = trace(eng, ids, max_tokens=len(ids))
+    check(g == trace(eng, ids, max_tokens=len(ids)), "native: cold replay is identical")
     rows, _ = g
     check(all(np.all(np.isfinite(np.frombuffer(z))) for z, _ in rows), "native: finite logits")
     check(len({z for z, _ in rows}) > 1 and any(route for _, route in rows),
@@ -103,18 +102,13 @@ def general():
     check(all(z == batch["logits"][t].tobytes() and r == batch["routes"][t] for t, (z, r) in enumerate(rows)),
           "native: the session's logits and routes are the batch run's")
     s = eng.session(max_tokens=len(ids))
-    check(s.read_path == "graph" and s.graph_tokens == 0, "native: graph from the start")
+    check(s.graph_tokens == 0, "native: graph from the start")
     prompt = ids[:4]
     gg = greedy(eng, prompt, 40)
-    check(gg == greedy(eng, prompt, 40, read_path="graph"), "native: story cold replay")
+    check(gg == greedy(eng, prompt, 40), "native: story cold replay")
     check(all(np.isfinite(lp) for _, lp in gg), "native: finite generation scores")
-    raises(lambda: eng.session(), "the default session needs max_tokens")
-    raises(lambda: eng.session(read_path="graph"), "the graph path needs max_tokens")
-    raises(lambda: eng.session(read_path="array"), "a budget cannot be bypassed with array")
-    raises(lambda: eng.session(read_path="array", max_tokens=4), "the retired path is refused")
-    raises(lambda: eng.story_session(4, read_path="array"), "no story array path")
-    raises(lambda: eng.session(read_path="tree", max_tokens=4), "an unknown read path is refused")
-    s = eng.session(read_path="graph", max_tokens=2)
+    raises(lambda: eng.session(), "a session needs max_tokens")
+    s = eng.session(max_tokens=2)
     s.push(5)
     s.push_unscored(4)
     z = s.next_logits()[0]

@@ -3,7 +3,7 @@
 //! sentence-level) and the story's [`StoryState`]. Each sentence has the block's own
 //! distribution.
 //!
-//! On [`ReadPath::Graph`] one token graph spans the story: every token, END included, becomes a
+//! One token graph spans the story: every token, END included, becomes a
 //! Token node, every sentence begins with a Sentence node, and each sentence's attention is
 //! addressed over its own token nodes and its reads take their value rows from them
 //! ([`crate::token_graph`]). [`StorySession::on_graph`] writes them into a caller's working graph
@@ -14,7 +14,7 @@ use crate::model::Model;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
 use crate::state::{Mode, Provenance};
-use crate::token_graph::{Appended, ReadPath, TokenGraph};
+use crate::token_graph::{Appended, TokenGraph};
 use std::ops::Deref;
 
 /// In a session's record: something the caller gave that has no identity here.
@@ -36,7 +36,6 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     sentence: Session<M>,
     /// Log-probability (nats) of every scored token, `None` where appended unscored.
     history: Vec<Option<f64>>,
-    path: ReadPath,
     /// Whether the token graph is the caller's ([`StorySession::on_graph`]), not the story's own.
     shared: bool,
     /// The mode of the sentence in progress: of its last token that was not observed, else
@@ -45,33 +44,10 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
 }
 
 impl<M: Deref<Target = Model> + Clone> StorySession<M> {
-    /// An empty story under a threshold or matched policy, bounded by `limits`, its attention
-    /// addressed over the story's token graph ([`ReadPath::Graph`] with the story's own token
-    /// limit; [`StorySession::on_path`] chooses the path).
+    /// An empty story under a threshold or matched policy, bounded by `limits` (END included), its attention
+    /// addressed over the story's token graph.
     pub fn new(model: M, policy: Policy, limits: StoryLimits) -> Result<Self, String> {
-        let path = ReadPath::Graph {
-            max_tokens: limits.max_tokens,
-        };
-        Self::on_path(model, policy, limits, path)
-    }
-
-    /// The token budget must cover the entire story, including END.
-    pub fn on_path(
-        model: M,
-        policy: Policy,
-        limits: StoryLimits,
-        path: ReadPath,
-    ) -> Result<Self, String> {
-        match path {
-            ReadPath::Graph { max_tokens } if max_tokens < limits.max_tokens => {
-                return Err(format!(
-                    "a token graph of {max_tokens} tokens for a story of up to {}",
-                    limits.max_tokens
-                ));
-            }
-            _ => {}
-        }
-        let sentence = Session::on_path(model.clone(), policy.clone(), path)?;
+        let sentence = Session::new(model.clone(), policy.clone(), limits.max_tokens)?;
         Self::with_graph(model, policy, limits, sentence, false)
     }
 
@@ -103,14 +79,12 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         shared: bool,
     ) -> Result<Self, String> {
         let state = StoryState::new(model.end(), limits);
-        let path = sentence.read_path();
         Ok(StorySession {
             model,
             policy,
             state,
             sentence,
             history: Vec::new(),
-            path,
             shared,
             mode: Some(Mode::Observed),
         })
@@ -132,13 +106,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         })
     }
 
-    /// The read path in use.
-    pub fn read_path(&self) -> ReadPath {
-        self.path
-    }
-
-    /// The story's token graph (graph path only).
-    pub fn token_graph_ref(&self) -> Option<&TokenGraph> {
+    /// The story's token graph.
+    pub fn token_graph(&self) -> &TokenGraph {
         self.sentence.token_graph()
     }
 
@@ -202,17 +171,15 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         if self.state.tokens() >= max_tokens {
             return Err(StoryError::Full { max_tokens });
         }
-        if let Some(g) = self.sentence.token_graph() {
-            let room = match tok == self.model.end() {
-                true => g.check_token_then_sentence(),
-                false => g.check_token(),
-            };
-            room.map_err(|e| StoryError::Graph(format!("{e:?}")))?;
-        }
-        Ok(())
+        let g = self.sentence.token_graph();
+        let room = match tok == self.model.end() {
+            true => g.check_token_then_sentence(),
+            false => g.check_token(),
+        };
+        room.map_err(|e| StoryError::Graph(format!("{e:?}")))
     }
 
-    fn append(&mut self, tok: usize, origin: Option<Mode>) -> Result<Option<Appended>, StoryError> {
+    fn append(&mut self, tok: usize, origin: Option<Mode>) -> Result<Appended, StoryError> {
         crate::token_graph::token_origin(origin).map_err(StoryError::Unsupported)?;
         // checked first, so a token refused (out of range, past the limit, or by the token
         // graph: a document graph's budgets or an open region) changes nothing
@@ -228,7 +195,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 .sentence
                 .append_unscored(tok)
                 .expect("checked story token");
-            self.record_origin(self.sentence.token_graph(), origin);
+            self.record_origin(origin);
             debug_assert_eq!(
                 self.check_indexes(),
                 Ok(()),
@@ -237,7 +204,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             return Ok(node);
         }
         let node = self.sentence.append_end(tok);
-        self.record_origin(self.sentence.token_graph(), origin);
+        self.record_origin(origin);
         self.mode = Some(Mode::Observed);
         self.sentence.begin_sentence();
         debug_assert_eq!(
@@ -250,10 +217,11 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     /// Records the last token's origin, if given, on its node, and the sentence's mode so far on
     /// the sentence's, where it is known.
-    fn record_origin(&self, tg: Option<&TokenGraph>, origin: Option<Mode>) {
-        let (Some(tg), Some(origin)) = (tg, origin) else {
+    fn record_origin(&self, origin: Option<Mode>) {
+        let Some(origin) = origin else {
             return;
         };
+        let tg = self.sentence.token_graph();
         let by = |mode| Provenance {
             mode,
             by: None,
@@ -276,7 +244,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     /// [`StorySession::push`] of a token `origin` produced, recorded as the provenance of its
-    /// Token node (graph path) and in its sentence's mode on the Sentence node.
+    /// Token node and in its sentence's mode on the Sentence node.
     pub fn push_from(&mut self, tok: usize, origin: Mode) -> Result<f64, StoryError> {
         self.scored(tok, Some(origin))
     }
@@ -289,26 +257,20 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             });
         }
         let lp = self.next_log_probs()[tok];
-        if let Some(node) = self.append(tok, origin)? {
-            node.without_text();
-        }
+        self.append(tok, origin)?.without_text();
         self.history.push(Some(lp));
         Ok(lp)
     }
 
     /// Append a token without scoring it (a prompt).
     pub fn push_unscored(&mut self, tok: usize) -> Result<(), StoryError> {
-        if let Some(node) = self.append_unscored(tok, None)? {
-            node.without_text();
-        }
+        self.append_unscored(tok, None)?.without_text();
         Ok(())
     }
 
     /// [`StorySession::push_unscored`] of a token `origin` produced.
     pub fn push_unscored_from(&mut self, tok: usize, origin: Mode) -> Result<(), StoryError> {
-        if let Some(node) = self.append_unscored(tok, Some(origin))? {
-            node.without_text();
-        }
+        self.append_unscored(tok, Some(origin))?.without_text();
         Ok(())
     }
 
@@ -316,7 +278,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         &mut self,
         tok: usize,
         origin: Option<Mode>,
-    ) -> Result<Option<Appended>, StoryError> {
+    ) -> Result<Appended, StoryError> {
         let node = self.append(tok, origin)?;
         self.history.push(None);
         Ok(node)
@@ -339,7 +301,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
         self.state.reset();
         self.mode = Some(Mode::Observed);
-        self.sentence = Session::on_path(self.model.clone(), self.policy.clone(), self.path)
+        let max_tokens = self.state.limits().max_tokens;
+        self.sentence = Session::new(self.model.clone(), self.policy.clone(), max_tokens)
             .expect("accepted at the start");
         self.history.clear();
         Ok(())

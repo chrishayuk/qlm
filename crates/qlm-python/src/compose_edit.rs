@@ -213,9 +213,7 @@ fn token_edit_err(
                 }
             }
         }
-        E::NoTokenGraph | E::Route(_) | E::Mention(_) | E::Slot(_) => {
-            (GraphEditRefused::new_err(text), None, None)
-        }
+        E::Route(_) | E::Mention(_) | E::Slot(_) => (GraphEditRefused::new_err(text), None, None),
     };
     let v = err.value(py);
     let node = node.map(|(n, e)| node_out(py, n, e)).transpose();

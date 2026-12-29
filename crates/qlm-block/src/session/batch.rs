@@ -32,7 +32,7 @@ impl Model {
         // owns the graph. Only incremental sessions need to own a routing rule.
         let mut s = Session::on_tokens(self, Policy::Threshold, graph)?;
         for t in 0..positions {
-            let tg = s.token_graph().expect("graph session");
+            let tg = s.token_graph();
             let route = match policy {
                 Policy::Explicit(rows) if self.arm.attention => rows[t].clone(),
                 _ => self
@@ -43,7 +43,7 @@ impl Model {
             if t < n {
                 let tok = seq[t];
                 s.check_token().map_err(|e| format!("token {t}: {e:?}"))?;
-                s.take(tok).expect("graph append").without_text();
+                s.take(tok).without_text();
             }
         }
         Ok(())
@@ -124,7 +124,7 @@ mod tests {
         let route = |node| vec![Slot { node, weight: 0.75 }];
         let policy = Policy::Explicit(vec![route(START_NODE), route(0), route(1), route(0)]);
         m.walk_prefix(&seq, seq.len(), &policy, |t, s, r| {
-            let tg = s.token_graph().unwrap();
+            let tg = s.token_graph();
             assert_eq!(tg.len(), t);
             assert_eq!(tg.max_tokens(), seq.len() - 1);
             assert!(tg.node_at(&tg.graph_ref(), t).is_err());

@@ -1,6 +1,6 @@
 //! **Inspecting a position**: the next position's reads with the addressing behind them (engine
 //! requirement 16). Read-only: it runs the session's own code path over the session's own reads
-//! (the token graph's nodes, or the token array) once more, recording, and changes nothing.
+//! (the token graph's nodes) once more, recording, and changes nothing.
 
 use super::Session;
 use crate::model::Model;
@@ -15,9 +15,8 @@ pub struct InspectedCandidate {
     /// What a route's slot calls it: its position in the sentence ([`START_NODE`] for START).
     pub index: usize,
     pub token: usize,
-    /// Its node in the working graph, whose kind and provenance the graph holds (`None` on the
-    /// array path).
-    pub node: Option<NodeId>,
+    /// Its node in the working graph, whose kind and provenance the graph holds.
+    pub node: NodeId,
     /// Its unnormalised score under the model's fitted addressing.
     pub score: f64,
 }
@@ -59,25 +58,13 @@ impl<M: Deref<Target = Model>> Session<M> {
             let (rel, cfg) = match source {
                 ReadSource::Primary => (&m.relevance, &m.attention),
             };
-            let scored: Vec<(usize, Option<NodeId>, f64)> = match &self.prefix {
-                #[cfg(feature = "reconstruct-fault")]
-                super::Prefix::Array { tokens, .. } => {
-                    (m.candidates_with(tokens, t, rel, cfg).into_iter())
-                        .map(|(p, s)| (p, None, s))
-                        .collect()
-                }
-                super::Prefix::Graph(tg) => {
-                    let g = tg.graph_ref();
-                    let at = m.graph_attention(tg, rel, cfg.candidates);
-                    let c = (at.scored(&g, tg.query())).expect("a session's graph is well formed");
-                    let pos = tg.positions_of(&g, c.iter().map(|x| x.0));
-                    (c.iter().zip(pos))
-                        .map(|(&(n, s), p)| (p, Some(n), s))
-                        .collect()
-                }
-            };
-            let candidates = (scored.into_iter())
-                .map(|(index, node, score)| InspectedCandidate {
+            let tg = &self.prefix;
+            let g = tg.graph_ref();
+            let at = m.graph_attention(tg, rel, cfg.candidates);
+            let scored = (at.scored(&g, tg.query())).expect("a session's graph is well formed");
+            let positions = tg.positions_of(&g, scored.iter().map(|x| x.0));
+            let candidates = (scored.iter().zip(positions))
+                .map(|(&(node, score), index)| InspectedCandidate {
                     index,
                     token: prefix.word(index, m.start()),
                     node,

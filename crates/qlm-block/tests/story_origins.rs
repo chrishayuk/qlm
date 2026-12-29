@@ -1,7 +1,7 @@
 //! The origins of a story's tokens (engine requirement 14):
 //! - origins are recorded on the graph's nodes, and a continued prompt is not an observed sentence;
 //! - an origin changes no prediction, and a token with origin Intervention is refused with nothing changed;
-//! - on the graph path the story's counts are an index of its Token nodes.
+//! - the story's counts are an index of its Token nodes.
 
 use qlm_block::bench_data;
 use qlm_block::state::Mode;
@@ -59,7 +59,7 @@ fn origins_are_recorded_and_decide_a_mixed_sentence() {
     ] {
         s.push_unscored_from(t, o).unwrap();
     }
-    let tg = s.token_graph_ref().unwrap();
+    let tg = s.token_graph();
     let g = tg.graph();
     let g = g.borrow();
     let toks = g.token_nodes();
@@ -80,7 +80,7 @@ fn a_sentence_node_records_the_mode_of_the_sentence_so_far() {
     let m = model();
     let end = m.end();
     let now = |s: &StorySession<&Model>| {
-        let tg = s.token_graph_ref().unwrap();
+        let tg = s.token_graph();
         let g = tg.graph();
         let p = g.borrow().provenance(tg.sentence()).unwrap().clone();
         (p.mode, p.op)
@@ -92,9 +92,9 @@ fn a_sentence_node_records_the_mode_of_the_sentence_so_far() {
         assert_eq!(now(&s), (Observed, pushed.clone()));
         s.push_from(2, Statistical).unwrap();
         assert_eq!(now(&s), (Statistical, pushed.clone()));
-        let done = s.token_graph_ref().unwrap().sentence();
+        let done = s.token_graph().sentence();
         s.push_unscored_from(end, Observed).unwrap();
-        let g = s.token_graph_ref().unwrap().graph();
+        let g = s.token_graph().graph();
         assert_eq!(g.borrow().provenance(done).unwrap().mode, Statistical);
         // the next sentence starts afresh, and so does the next story
         assert_eq!(now(&s).0, Observed);
@@ -114,18 +114,15 @@ fn a_sentence_node_records_the_mode_of_the_sentence_so_far() {
 #[test]
 fn an_origin_changes_no_prediction() {
     let m = model();
-    for path in [ReadPath::Array, ReadPath::Graph { max_tokens: 400 }] {
-        let session = || StorySession::on_path(&m, Policy::Threshold, LIMITS, path).unwrap();
-        let (mut a, mut b) = (session(), session());
-        for (toks, mode) in story(&m) {
-            for t in toks {
-                assert_eq!(a.next_log_probs(), b.next_log_probs());
-                assert_eq!(a.inspect(), b.inspect());
-                assert_eq!(a.push_from(t, mode).unwrap(), b.push(t).unwrap());
-            }
+    let (mut a, mut b) = (plain(&m), plain(&m));
+    for (toks, mode) in story(&m) {
+        for t in toks {
+            assert_eq!(a.next_log_probs(), b.next_log_probs());
+            assert_eq!(a.inspect(), b.inspect());
+            assert_eq!(a.push_from(t, mode).unwrap(), b.push(t).unwrap());
         }
-        assert_eq!(a.state(), b.state());
     }
+    assert_eq!(a.state(), b.state());
 }
 
 /// An intervention is not a token origin: a story token pushed with origin Intervention is refused, unchanged.
@@ -162,14 +159,13 @@ fn a_session_records_what_produced_its_results() {
     assert_eq!(given.record()["routes"], "untracked");
 }
 
-/// On the graph path what a story keeps beside its graph is an index of it: after every push (and a reset, and
+/// What a story keeps beside its graph is an index of it: after every push (and a reset, and
 /// a refused token) the counts rebuilt from the Token nodes equal the session's ([`StorySession::check_indexes`]).
 #[test]
 fn a_storys_counts_are_indexes_of_its_graph() {
     let m = model();
     let story = story(&m);
-    let path = ReadPath::Graph { max_tokens: 400 };
-    let mut s = StorySession::on_path(&m, Policy::Threshold, LIMITS, path).unwrap();
+    let mut s = plain(&m);
     s.check_indexes().unwrap();
     for _ in 0..2 {
         for (toks, mode) in &story {

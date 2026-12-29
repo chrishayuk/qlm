@@ -9,8 +9,7 @@
 //!
 //! A session predicts within one sentence (END ends it), as the model is sentence-level.
 //!
-//! Every prefix has a bounded token graph. The route and inspection use its Token nodes. Tests retain
-//! the pre-migration array store as an independent parity reference.
+//! Every prefix has a bounded token graph. The route and inspection use its Token nodes.
 
 mod batch;
 mod inspect;
@@ -23,7 +22,7 @@ use crate::model::Model;
 use crate::read_parts::ReadParts;
 use crate::route::{Policy, Route};
 use crate::state::StateError;
-use crate::token_graph::{Appended, ReadPath, Reads, TokenGraph};
+use crate::token_graph::{Appended, Reads, TokenGraph};
 use std::ops::Deref;
 
 /// `M` is how the session holds its model: a borrow (`&Model`, the usual case) or a shared owner
@@ -36,7 +35,7 @@ pub struct Session<M: Deref<Target = Model>> {
     history: Vec<Option<(Route, f64)>>,
     /// A projection of one revision, never a substitute for the current graph.
     pending: std::cell::RefCell<Option<Prediction>>,
-    prefix: Prefix,
+    prefix: TokenGraph,
 }
 
 struct Prediction {
@@ -46,38 +45,19 @@ struct Prediction {
     input: Vec<f64>,
 }
 
-enum Prefix {
-    Graph(TokenGraph),
-    #[cfg(feature = "reconstruct-fault")]
-    Array {
-        tokens: Vec<usize>,
-    },
-}
-
 impl<M: Deref<Target = Model>> Session<M> {
-    /// A sentence with a caller-supplied upper bound on appended tokens.
+    /// A sentence with a caller-supplied upper bound on appended tokens. The policy is a threshold or a matched one.
     pub fn new(model: M, policy: Policy, max_tokens: usize) -> Result<Self, String> {
-        Self::on_path(model, policy, ReadPath::Graph { max_tokens })
-    }
-
-    /// Incremental reads require a threshold or matched policy.
-    pub fn on_path(model: M, policy: Policy, path: ReadPath) -> Result<Self, String> {
-        let prefix = match path {
-            #[cfg(feature = "reconstruct-fault")]
-            ReadPath::Array => Prefix::Array { tokens: Vec::new() },
-            ReadPath::Graph { max_tokens } => {
-                Prefix::Graph(TokenGraph::new(&model, max_tokens).map_err(|e| format!("{e:?}"))?)
-            }
-        };
-        Self::start(model, policy, prefix)
+        let graph = TokenGraph::new(&model, max_tokens).map_err(|e| format!("{e:?}"))?;
+        Self::start(model, policy, graph)
     }
 
     pub(crate) fn on_tokens(model: M, policy: Policy, graph: TokenGraph) -> Result<Self, String> {
         debug_assert!(graph.is_empty());
-        Self::start(model, policy, Prefix::Graph(graph))
+        Self::start(model, policy, graph)
     }
 
-    fn start(model: M, policy: Policy, prefix: Prefix) -> Result<Self, String> {
+    fn start(model: M, policy: Policy, prefix: TokenGraph) -> Result<Self, String> {
         if matches!(policy, Policy::Explicit(_)) {
             return Err("explicit routes cover a whole sentence; a session needs a threshold or matched policy".into());
         }
@@ -90,69 +70,32 @@ impl<M: Deref<Target = Model>> Session<M> {
         })
     }
 
-    /// The read path in use.
-    pub fn read_path(&self) -> ReadPath {
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { .. } => ReadPath::Array,
-            Prefix::Graph(g) => ReadPath::Graph {
-                max_tokens: g.max_tokens(),
-            },
-        }
-    }
-
-    /// Only the test reference has no Token nodes.
-    pub fn token_graph(&self) -> Option<&TokenGraph> {
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { .. } => None,
-            Prefix::Graph(g) => Some(g),
-        }
+    /// The working graph of the sentence's tokens.
+    pub fn token_graph(&self) -> &TokenGraph {
+        &self.prefix
     }
 
     /// Transfer ownership without leaving a live session detached from its graph.
-    pub fn into_token_graph(self) -> Option<TokenGraph> {
-        match self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { .. } => None,
-            Prefix::Graph(g) => Some(g),
-        }
+    pub fn into_token_graph(self) -> TokenGraph {
+        self.prefix
     }
 
     /// END belongs to the closing sentence. Admission and origin
     /// recording must see it before the next sentence begins.
-    pub(crate) fn append_end(&mut self, tok: usize) -> Option<Appended> {
-        match &mut self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { .. } => None,
-            Prefix::Graph(g) => Some(
-                g.append(&self.model, tok)
-                    .expect("within the story's limit"),
-            ),
-        }
+    pub(crate) fn append_end(&mut self, tok: usize) -> Appended {
+        (self.prefix.append(&self.model, tok)).expect("within the story's limit")
     }
 
     pub(crate) fn begin_sentence(&mut self) {
-        match &mut self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens } => tokens.clear(),
-            Prefix::Graph(g) => {
-                g.begin_sentence(&self.model)
-                    .expect("within the story's limit");
-            }
-        }
+        (self.prefix.begin_sentence(&self.model)).expect("within the story's limit");
         self.history.clear();
         self.pending.get_mut().take();
     }
 
-    /// The route at the next position, on the session's read path.
+    /// The route at the next position.
     fn route(&self) -> Route {
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens, .. } => self.model.route_at(tokens, tokens.len(), &self.policy),
-            Prefix::Graph(g) => (self.model.route_on_graph(g, &self.policy))
-                .expect("a session's token graph is well formed"),
-        }
+        (self.model.route_on_graph(&self.prefix, &self.policy))
+            .expect("a session's token graph is well formed")
     }
 
     pub fn model(&self) -> &Model {
@@ -161,19 +104,11 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     /// The current sentence's words, read from its Token nodes at each call.
     pub fn tokens(&self) -> Vec<usize> {
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens, .. } => tokens.clone(),
-            Prefix::Graph(tg) => tg.sentence_tokens(),
-        }
+        self.prefix.sentence_tokens()
     }
 
     pub(crate) fn with_reads<T>(&self, f: impl FnOnce(Reads<'_>) -> T) -> T {
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens, .. } => f(Reads::Array(tokens)),
-            Prefix::Graph(tg) => tg.with_reads(f),
-        }
+        self.prefix.with_reads(f)
     }
 
     pub fn history(&self) -> &[Option<(Route, f64)>] {
@@ -198,9 +133,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     // detector also covers successor, membership and dense row edits.
     // Graph replacement consumes the session. No revision crosses graphs.
     fn prediction(&self) -> std::cell::Ref<'_, Prediction> {
-        let revision = self
-            .token_graph()
-            .map_or(0, |tg| tg.graph_ref().mutation_revision());
+        let revision = self.prefix.graph_ref().mutation_revision();
         if self
             .pending
             .borrow()
@@ -245,7 +178,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// Compute the position once.
     pub(crate) fn position(&self, route: &Route, parts: Option<&mut ReadParts>) -> Position {
         let m = &self.model;
-        let position = |reads: Reads<'_>| {
+        self.prefix.with_reads(|reads| {
             let mut x = Vec::with_capacity(m.width());
             let (read, activation, output) = m.position_from(reads, route, &mut x, parts);
             Position {
@@ -254,12 +187,7 @@ impl<M: Deref<Target = Model>> Session<M> {
                 activation,
                 output,
             }
-        };
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens, .. } => position(Reads::Array(tokens)),
-            Prefix::Graph(tg) => tg.with_reads(position),
-        }
+        })
     }
 
     /// The readout input at the next position: the state the readout multiplies (the position's state row), so that
@@ -284,7 +212,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     /// Append a token; returns its log-probability given the prefix before it. Refused, with
-    /// nothing changed, when the token graph is full (graph path) or the token is out of range.
+    /// nothing changed, when the token graph is full or the token is out of range.
     pub fn try_push(&mut self, tok: usize) -> Result<f64, StateError> {
         if tok > self.model.v {
             return Err(StateError::Malformed("a token out of range"));
@@ -293,9 +221,7 @@ impl<M: Deref<Target = Model>> Session<M> {
         let (z, route) = self.next_logits();
         let lp = z[tok] - logsumexp(&z);
         self.pending.borrow_mut().take();
-        if let Some(node) = self.take(tok) {
-            node.without_text();
-        }
+        self.take(tok).without_text();
         self.history.push(Some((route, lp)));
         Ok(lp)
     }
@@ -309,13 +235,11 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     /// As [`Session::try_push`], without computing the token's probability.
     pub fn try_push_unscored(&mut self, tok: usize) -> Result<(), StateError> {
-        if let Some(node) = self.append_unscored(tok)? {
-            node.without_text();
-        }
+        self.append_unscored(tok)?.without_text();
         Ok(())
     }
 
-    pub(crate) fn append_unscored(&mut self, tok: usize) -> Result<Option<Appended>, StateError> {
+    pub(crate) fn append_unscored(&mut self, tok: usize) -> Result<Appended, StateError> {
         if tok > self.model.v {
             return Err(StateError::Malformed("a token out of range"));
         }
@@ -326,21 +250,14 @@ impl<M: Deref<Target = Model>> Session<M> {
         Ok(node)
     }
 
-    /// Whether a token can be appended: room on the token graph (graph path).
+    /// Whether a token can be appended: room on the token graph.
     pub(crate) fn check_token(&self) -> Result<(), StateError> {
-        self.token_graph().map_or(Ok(()), TokenGraph::check_token)
+        self.prefix.check_token()
     }
 
     /// Append the occurrence.
-    fn take(&mut self, tok: usize) -> Option<Appended> {
-        match &mut self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens } => {
-                tokens.push(tok);
-                None
-            }
-            Prefix::Graph(g) => Some(g.append(&self.model, tok).expect("room checked")),
-        }
+    fn take(&mut self, tok: usize) -> Appended {
+        (self.prefix.append(&self.model, tok)).expect("room checked")
     }
 
     /// The next logits recomputed (bypassing the per-prefix cache), for benchmarks.

@@ -185,35 +185,6 @@ impl ClauseRead {
             .ok_or(ReadError::Invalid("the clause scores leave no mass"))
     }
 
-    /// The row clause-read/1 made of `base` (its step 2), given the clauses' log probabilities: kept for that
-    /// version's parity tests only. Inference no longer applies it: the selected read ([`crate::selected_read`])
-    /// shares the words out from the edges this read writes. Both share through [`crate::cycle::Selection::redistribute`].
-    #[cfg(test)]
-    fn share(&self, base: &[f64], found: &Reading, logp: &[f64]) -> Result<Vec<f64>, ReadError> {
-        let score = self.word.weight / self.word.scale;
-        let members: Vec<(usize, f64)> = (found.members.iter())
-            .map(|m| (m.word as usize, score * logp[m.clause]))
-            .collect();
-        crate::cycle::Selection::redistribute(base, &members, None).map_err(ReadError::Selection)
-    }
-
-    /// The row clause-read/1's step 2 makes of `base` from what it found (its fit and report; see [`Self::share`]).
-    #[cfg(test)]
-    pub fn combine(&self, base: &[f64], found: &Reading) -> Result<Vec<f64>, ReadError> {
-        if base.len() != self.width {
-            return Err("clause read row width".into());
-        }
-        match found.clauses.is_empty() {
-            true => Ok(base.to_vec()),
-            false => self.share(base, found, &self.choose(found)?),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn predict(&self, g: &Graph, base: &[f64]) -> Result<Vec<f64>, ReadError> {
-        self.combine(base, &self.read(g)?)
-    }
-
     /// The row, each clause with its Tokens, evidence and probability, the shared words with their witnesses, and
     /// the words that were shared out.
     pub(crate) fn evidence(&self, g: &Graph, base: &[f64]) -> Result<(Vec<f64>, Value), ReadError> {

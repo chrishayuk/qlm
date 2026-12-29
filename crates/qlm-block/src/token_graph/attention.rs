@@ -146,7 +146,7 @@ impl Model {
         }
     }
 
-    /// The route at the token graph's next position: [`Model::route_at`] with the candidates
+    /// The route at the token graph's next position: the policy's, with the candidates
     /// addressed on the graph ([`BlockAttention`]) instead of the token array. Equal to it bit
     /// for bit. Refused: an `Explicit` policy (a session never holds one) or a malformed graph.
     pub fn route_on_graph(&self, tg: &TokenGraph, policy: &Policy) -> Result<Route, StateError> {

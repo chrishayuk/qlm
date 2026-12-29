@@ -132,11 +132,12 @@ fn observing_one_surface_keeps_two_bound_actions_until_later_evidence() {
     );
     let later = g.len();
     g.add(5);
-    g.set_edge(later, points, 3, 1.).unwrap();
+    g.add_edge(later, points, 3, 1.).unwrap();
     // Counterfactuals start from the identical observed prefix. Only the cue edge changes.
     for (cue, winner, loser, id) in [(3, a, b, 1), (4, b, a, 2)] {
         let mut branch = g.clone();
-        branch.set_edge(later, points, cue, 1.).unwrap();
+        branch.remove_edges(later, points).unwrap();
+        branch.add_edge(later, points, cue, 1.).unwrap();
         let evidence = follow(&branch, sole(&branch, later, &[points]), &[support]);
         let actions = follow(&branch, emitted, &[pending]);
         let terms = actions.iter().enumerate().map(|(i, &(n, _))| {
@@ -165,7 +166,8 @@ fn observing_one_surface_keeps_two_bound_actions_until_later_evidence() {
         assert!((out[3 - id].exp() - 0.25).abs() < 1e-14);
         // Change only the losing branch's future. No cross-branch write or re-binding.
         let other = sole(&branch, loser, &[from, to]);
-        branch.set_edge(other, next, 0, 1.).unwrap();
+        branch.remove_edges(other, next).unwrap();
+        branch.add_edge(other, next, 0, 1.).unwrap();
         let changed = row(&branch, later, next);
         assert_eq!(changed[id], out[id]);
         assert_eq!(changed[3 - id], f64::NEG_INFINITY);

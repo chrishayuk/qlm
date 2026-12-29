@@ -270,8 +270,10 @@ impl<'ast> Visit<'ast> for Scan {
         );
         if handle && matches!(f.vis, syn::Visibility::Public(_)) {
             assert!(
-                f.attrs.iter().any(|a| a.meta.to_token_stream().to_string()
-                    == r#"cfg (feature = "reconstruct-fault")"#),
+                f.attrs
+                    .iter()
+                    .any(|a| a.meta.to_token_stream().to_string()
+                        == r#"cfg (feature = "test-support")"#),
                 "public writable graph handle outside the test feature in {}",
                 self.file
             );
