@@ -1,6 +1,8 @@
-//! An independent reference for the reads: the same arithmetic over a plain array of token ids, with no graph and no
-//! session. It addresses with the model's own scores ([`Model::attention_route`]) and sums the value table's rows
-//! itself, so a session that addressed or read the wrong node would differ from it.
+//! The reads over a plain array of token ids, with no graph and no session.
+//!
+//! It checks which nodes a session addresses and reads, and how a session keeps its place. It does not check the
+//! scores or the arithmetic: those are the engine's own functions ([`Model::attention_route`], [`Model::scores`],
+//! `matched_route`, the value table, the memory and the readout), so a fault in one of them shows in both.
 use qlm_block::*;
 
 /// One position's readout input.

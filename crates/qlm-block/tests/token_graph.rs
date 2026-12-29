@@ -3,7 +3,7 @@
 //!   refused write changes nothing;
 //! - the attention [`Address`] scores equal [`Addressing::scores`] and the candidates of
 //!   [`Model::candidates_with`] bit for bit (and the content term equals a direct product);
-//! - routes and logits equal an independent reference over the token array, for every attention configuration and
+//! - routes and logits equal a reader of the token array, for every attention configuration and
 //!   policy, sessions and story sessions; greedy generation is identical for 200 steps; a
 //!   session is deterministic.
 

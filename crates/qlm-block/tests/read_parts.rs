@@ -3,7 +3,7 @@
 //!   it replaces;
 //! - base + contributions is the state the readout decodes;
 //! - the one-pass story features and a session's inspection give the session's own readout
-//!   inputs bit for bit, those of an independent reference over the token array, and the same reads as each other;
+//!   inputs bit for bit, those of a reader of the token array, and the same reads as each other;
 //! - inspecting changes nothing a session computes; candidates, scores and nodes are the
 //!   addressing's own;
 //! - refusals happen before any row.
