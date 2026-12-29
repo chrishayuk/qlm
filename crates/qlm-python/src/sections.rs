@@ -100,7 +100,7 @@ impl PyCheckpointSections {
         })
     }
 
-    /// The composition the sections describe (`qlm.transitional.Composition`; its sessions run over the
+    /// The composition the sections describe (`qlm.block.Composition`; its sessions run over the
     /// checkpoint's model). Needs a complete composition section (stage order, exact prefix,
     /// slot rules). The data are copied from the sections.
     fn composed(&self, py: Python<'_>) -> PyResult<PyComposition> {

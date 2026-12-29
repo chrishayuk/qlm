@@ -51,5 +51,5 @@ construct a candidate. Pass prepared documents and declared configuration to Rus
 engine derive identities, token ids, training rows, policies, learned parameters and sections.
 
 The [dependency register](python-debt.md) records remaining callers. Keep the historical
-`QLM_ARCH` adapters and `qlm.transitional` out of native acquisition and inference.
+`QLM_ARCH` adapters out of native acquisition and inference.
 The package layout is documented in `crates/qlm-python/python/qlm/__init__.py`.

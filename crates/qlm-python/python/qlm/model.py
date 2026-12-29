@@ -168,7 +168,7 @@ class Model:
     # --- the whole composition
     @property
     def composition(self):
-        """The checkpoint's composition (``qlm.transitional.Composition``: the composition section's stages over the data
+        """The checkpoint's composition (``qlm.block.Composition``: the composition section's stages over the data
         sections), built on first use; None without a composition section."""
         if self.sections is None or not self.sections.composition:
             return None

@@ -276,7 +276,7 @@ The owner's bar (16 December): when all six hold, freeze, benchmark and keep DEL
 - **Three invocation contexts** (graph-native-audit.md): `invoke_step` (Python only), `run_cycle` with counted
   binding and the capability address (Python only), and `run_cycle` with exhaustive binding and a policy hook (the
   production numeric read).
-- **Python surface, updated after #211.** Composition imports remain transitional. The public Python
+- **Python surface, updated after #211.** A composition comes only from a checkpoint. The public Python
   session exposes the [`broken` property](../../crates/qlm-python/python/qlm/session.py).
 - **Learning:** no change since 12 December. The `fit/` modules (attention, values, interaction, story read, HMM,
   reads) keep their class B credit ([credit-audit.md](credit-audit.md)); no new mechanism adds credit.
@@ -311,8 +311,7 @@ Record checkpoint, engine binary, configuration and population hashes separately
    Mutable decisions must be recoverable from graph state and the committed transitions.
 3. **Observability and acquisition (5, 6).** Account for every contribution, then verify the mask,
    base readout and spelling arithmetic. Check identity-dependent projections using stored witnesses.
-   Keep the block session default and transitional composition imports unchanged pending explicit
-   API migration. Session health is available through #211. Use graph-addressed capabilities in composed selection and
+   Keep the block session default. Session health is available through #211. Use graph-addressed capabilities in composed selection and
    fit the required statistics in the engine. Test a new operation without borrowing a known symbol.
 
 **Integrated acceptance scenario.** Feed ordinary text describing two people named Lily, one with
@@ -543,7 +542,7 @@ transformation) is held until research that needs it is qualified. Every require
 | W3.2 | one shared `Document` per composed session (token stream, seen set, word stream, working graph); stages read it | done (two private token histories removed) |
 | W3.3 | weighted selection: `qlm_block::select` (one counted estimator for every gate) | done for the estimators; the mixtures were already one (`mix::linear`, `mix::log_linear`) |
 | W3.4 | text layer `sentences/1` in Rust (`spell::TextLayer`); Python and CLI delegate to it | done (188,401 comparisons, 0 mismatches against package and research references) |
-| W3.5 | Python wraps the engine: `qlm` stable API; `qlm.graph`, `qlm.capabilities`, `qlm.learn`, `qlm.block`, `qlm.observe`, `qlm.transitional` | done (layout test: every engine name in exactly one module) |
+| W3.5 | Python wraps the engine: `qlm` stable API; `qlm.graph`, `qlm.capabilities`, `qlm.learn`, `qlm.block`, `qlm.observe` | done (layout test: every engine name in exactly one module) |
 | W3.6 | scoped regions in the working graph (`qlm_block::state::region`: lifetime, isolation, closure commit with remap, discard, budgets; Python `open_region` / `commit_region` / `discard_region`); the numeric read runs in a region of the document graph and keeps only its selected result | done (10 region contract tests; compose and nr7-em parity unchanged) |
 | W3.8 | engine requirement 6, dense node features: storage beside the sparse features (`Graph::declare_dense` / `set_dense`, contiguous rows per type, `max_dense_values` budget, regions release and remap rows), addressing (`DenseBilinear` under `Address`), the weighted read (`read_dense`) and transformation with write-back (`Matrix::apply`, `set_dense_transformed`); Python bindings | done (synthetic parity to 1e-12; token prediction unchanged, tested). Learning the maps is out of scope |
 | E1 | effects step 1: `qlm_program::effect` (Keep / Unknown / Set(program), queries; content id over capability ids; JSON) and `qlm_block::effects::apply` (one pre-event snapshot, Event node with `role:<i>` edges, versioned state nodes via `version_of`, Result node for queries, region commit or discard; absent / unknown / value reads; caller budgets incl. versions per entity) ([effects.md](effects.md)) | done: MID-SEM-001 `apply_effect` parity 440/440 (11 effects; 194 updates, 55 answers, 191 undefined); acquisition is E2 |

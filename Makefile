@@ -20,7 +20,6 @@ test:             ## Rust unit tests
 # Every other test in python/tests is excluded from CI, because it needs data that is not in any public
 # repository or release:
 #   test_block_parity                        q-lm research code, data/ts and its embeddings (fits a block)
-#   test_text_layer                          the published checkpoint bc and local TinyStories
 test-py: build cli  ## the self-contained Python tests (as CI runs them)
 	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_capability.py python/tests/test_promote.py python/tests/test_acquire.py python/tests/test_modes.py python/tests/test_effects.py python/tests/test_trace.py
 	$(PY) python/tests/test_session_ids.py
@@ -31,6 +30,7 @@ test-py: build cli  ## the self-contained Python tests (as CI runs them)
 	$(PY) python/tests/test_api.py
 	$(PY) python/tests/test_identity.py
 	$(PY) python/tests/test_token_graph.py
+	$(PY) python/tests/test_text_layer.py
 	$(PY) python/tests/test_story_features.py
 	$(PY) python/tests/test_embed_fit.py
 	$(PY) python/tests/test_relevance_fit.py

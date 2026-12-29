@@ -7,7 +7,9 @@ its checkpoints.
 - checkpoints: ``open_checkpoint`` (the model and its sections in one verified open), ``open_model`` (the same with
   the checkpoint's text layer), ``checkpoint_manifest``, ``CheckpointSections``, ``write_sections``;
 - text: ``TextLayer`` (the checkpoint's text layer "sentences/1": words, encode, decode, over a closed vocabulary or
-  one opened by a spell section);
+  one opened by a spell section's ``SpellVocab``);
+- the whole composition of a checkpoint: ``Composition``, and its documents, ``ComposedSession``
+  (``qlm.Model.session`` wraps one);
 - ``MissingDerivationPolicy`` when a numeric session requires templates absent from the checkpoint;
 - the block's steps (``qlm.Model`` composes them into the forward pass): ``embedding``, ``address_vectors``,
   ``band``, ``content_scores``, ``distance_scores``, ``query_distance_scores``, ``weigh``, ``read``, ``logits``,
@@ -15,13 +17,15 @@ its checkpoints.
 
 ``qlm.Model`` (stable) is the text-in, words-out wrapper over these.
 """
-from ._engine import (BlockModel, CheckpointSections, Session, StoryFeatures, StorySession, address_vectors, band,  # noqa: F401
+from ._engine import (BlockModel, CheckpointSections, ComposedSession, Composition, Session, SpellVocab,  # noqa: F401
+                      StoryFeatures, StorySession, address_vectors, band,
                       checkpoint_manifest, content_scores, distance_scores, embedding, explain, logit_parts, logits,
                       nearest, open_checkpoint, open_model, query_distance_scores, read, weigh,
                       write_sections, TextLayer, UnsupportedCharacter, MissingDerivationPolicy)
 
 __all__ = ["BlockModel", "Session", "StorySession", "StoryFeatures",
-           "open_checkpoint", "open_model", "TextLayer", "UnsupportedCharacter", "MissingDerivationPolicy",
+           "Composition", "ComposedSession",
+           "open_checkpoint", "open_model", "TextLayer", "SpellVocab", "UnsupportedCharacter", "MissingDerivationPolicy",
            "checkpoint_manifest", "CheckpointSections", "write_sections",
            "embedding", "address_vectors", "band", "content_scores", "distance_scores", "query_distance_scores",
            "weigh", "read", "logits", "nearest", "explain", "logit_parts"]

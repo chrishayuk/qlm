@@ -71,12 +71,6 @@ def test_unknown_name_is_an_attribute_error():
     assert not hasattr(qlm, "no_such_name")
 
 
-def test_transitional_says_so():
-    import qlm.transitional as t
-    assert t.__doc__.startswith("TRANSITIONAL")
-    assert "must not add private state" in t.__doc__
-
-
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
 
@@ -98,11 +92,16 @@ def test_a_graph_can_only_be_read():
         graph()
 
 
+def test_a_composition_comes_only_from_a_checkpoint():
+    for made in (qlm.block.Composition, qlm.block.ComposedSession):
+        with pytest.raises(TypeError):
+            made()
+
+
 def test_composed_sessions_reject_external_scorers_before_opening_a_document():
-    from qlm import transitional
     from qlm.session import Session
 
-    for namespace in (qlm, transitional, importlib.import_module("qlm.session")):
+    for namespace in (qlm, qlm.block, importlib.import_module("qlm.session")):
         for name in ("register_read_policy", "read_policies", "policy_for"):
             assert not hasattr(namespace, name)
 

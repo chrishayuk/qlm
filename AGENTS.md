@@ -101,7 +101,7 @@ The [Rust-only rule](docs/architecture/principles.md#rust-only-model-lifecycle) 
 pretraining, mid-training, checkpoints and execution, including experimental candidates.
 Python may curate datasets, orchestrate experiments, benchmark, report, bind Rust and verify
 independently. A prototype cannot supply model parameters, semantic state or decisions, even
-when Rust lacks the mechanism. Never build on `qlm.transitional`. Record removals in the
+when Rust lacks the mechanism. Record removals in the
 [Python debt register](docs/architecture/python-debt.md).
 
 ## Architectural principles

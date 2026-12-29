@@ -63,7 +63,7 @@ class Session:
 
     def trace(self):
         """The account of each value the numeric read emitted (generated or scored values; see
-        ``qlm.transitional.ComposedSession.trace``)."""
+        ``qlm.block.ComposedSession.trace``)."""
         return self._s.trace()
 
     def next_with_evidence(self):

@@ -9,11 +9,12 @@ substituted a fallback symbol on those inputs. For all representable inputs ever
 - words, encode, decode(encode) and Model.ids on the bench smoke texts (the smoke samples' arguments in
   $QLM_BENCH_ARTIFACTS/smoke), TinyStories validation stories (the local Hugging Face cache) and adversarial strings;
 - decode of random id sequences (base ids, END, SPELL, EOW, characters, ids past the vocabulary);
-- synthetic vocabularies (punctuation, ``<unk>`` inside a word, no ``<unk>``, repeated words) through qlm.block.TextLayer.
+- synthetic vocabularies (punctuation, ``<unk>`` inside a word, no ``<unk>``; a repeated word is refused) through qlm.block.TextLayer.
 
     HF_DATASETS_OFFLINE=1 .venv/bin/python python/tests/test_text_layer.py [CHECKPOINT ...]
 
-The checkpoint defaults to the cached published bc (closed), when present. The synthetic vocabularies cover the open one. Exits 1 on any mismatch.
+Without a checkpoint only the synthetic vocabularies are compared, closed and open, which needs no other files. Exits 1 on
+any mismatch.
 """
 import ast
 import glob
@@ -235,9 +236,11 @@ def compare_layer(rep, tag, eng, ref, texts, rng, research=None, model=None):
     for ids in random_ids(rng, eng, 2000):
         d = call(eng.decode, ids)
         rep.same(f"{tag} decode {ids[:12]}", d, call(ref.decode, ids))
-        if research is not None and research[1] is not None:
+        if research is None or (eng.open and max(ids) >= eng.n_ids):  # the research decoder drops an id that names nothing
+            continue
+        if research[1] is not None:
             rep.same(f"{tag} research OV decode {ids[:12]}", d, call(research[1].decode, ids))
-        elif research is not None:
+        else:
             rep.same(f"{tag} research decode {ids[:12]}", d, call(research[0].decode, ids))
     # refusals: ids past END (closed) and negative ids
     rep.same(f"{tag} decode [-1]", call(eng.decode, [-1])[0], "refused")
@@ -252,9 +255,13 @@ def synthetic(rep, texts, rng, research):
                       "-", "a", "1", "2"],
         "no-unk": ["the", "a", ".", "!", "\"", "dog"],
         "unk-inside": ["a<unk>b", "<unk>", "the", ".", "x"],
-        "repeated": ["the", "dog", "the", "<unk>", ".", "dog"],
         "space-words": ["a b", " (", ") ", "\n", "<unk>", "."],
     }
+    try:  # one form names one row, so a word given twice has no answer
+        TextLayer(["the", "dog", "the"])
+        rep.same("a repeated word", "accepted", "refused")
+    except ValueError as e:
+        rep.same("a repeated word", "duplicate" in str(e), True)
     for name, v in vocabs.items():
         eng = TextLayer(v)
         ref = R.ClosedVocab(v)
@@ -262,7 +269,7 @@ def synthetic(rep, texts, rng, research):
                       research_backends(research, v, eng) if research else None)
         if "<unk>" in v:
             unk = len(v) - 1 - v[::-1].index("<unk>")
-            sv = qlm.transitional.SpellVocab(len(v) + 1, unk, alpha, 36)
+            sv = qlm.block.SpellVocab(len(v) + 1, unk, alpha, 36)
             eng = TextLayer(v, sv, "sentences/1")
             cfg = {"text": "sentences/1", "unk": unk, "alphabet": alpha}
             ref = R.OpenVocab(v, _Sections(sv, cfg))
@@ -274,11 +281,11 @@ def main():
     rng = random.Random(20261208)
     research = research_reference()
     smoke, smoke_files = smoke_texts()
-    ts = tinystories()
+    ckpts = sys.argv[1:]
+    ts = tinystories() if ckpts else []  # only a checkpoint is compared on them
     print(f"texts: {len(smoke)} bench smoke ({len(smoke_files)} files), {len(ts)} TinyStories, "
           f"{len(ADVERSARIAL)} adversarial; research reference {'read from ' + ARCH if research else 'absent'}")
     texts = smoke + ts + ADVERSARIAL
-    ckpts = sys.argv[1:] or [p for p in (os.path.join(HOME, ".cache/qlm/bc"),) if os.path.isdir(p)]
     total_n, total_bad = 0, []
     for path in ckpts:
         rep = Report()
