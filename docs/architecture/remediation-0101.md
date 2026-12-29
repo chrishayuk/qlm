@@ -109,7 +109,7 @@ Knotrail's. Each part below says why QLM still has code there, and what would re
 | `mod`, `graph`, `node` | 355 | One session's Tokens, typed nodes, provenance, model references and budgets | `linked`, `attributes`, `postings` | Node kinds, provenance and Tokens are the model's. Holding the stores together is not | Kinds and provenance stay. The holding goes with U-2 |
 | `edges` | 177 | Typed writes of relations | `linked` | Each write is charged, checked and recorded for undo across several stores | U-2 |
 | `journal` | 202 | One undo across every store | `undo` | `undo` reverses one owner's edits. Five stores must reverse together | U-2 |
-| `validation` | 186 | A write plan checked before it starts, so a refusal changes nothing | none | It holds the model's refusals and budgets as well as structure | Refusals stay. The structure goes with U-2 |
+| `validation` | 186 | A cache of nodes that a reader has already proved eligible, dropped when one of their inputs changes | none | No reason established. It is derived state: without it, each reader proves eligibility again | Delete, or show by measurement why it is needed |
 | `region` | 193 | A scratch region, closed by keeping what the chosen results need | `rows`, `linked` | Keeping and renumbering must agree across every store | U-2 |
 | `dense` | 184 | Numeric vectors on nodes | `rows` | Numeric working memory, not graph structure | Stays |
 | `difference` | 148 | Two graphs compared by meaning, for replay checks | none | It names the model's kinds and provenance in its answer | Examine in wave 4 |
@@ -191,7 +191,7 @@ expected cost in time and memory.
   transaction, or closes one region, across several of them.
 - **QLM's use.** One typed write adds a node, its attributes and its relations. A refusal has to leave all of them as
   they were. A scratch region has to keep the same nodes, under the same new ids, in every structure.
-- **Workaround.** `qlm-block/src/state`: `edges`, `journal`, `region` and the structural half of `validation`.
+- **Workaround.** `qlm-block/src/state`: `edges`, `journal` and `region`.
 - **Proposed API.** A set of structures over one id space that the caller composes. It adds and removes a node in all of
   them, records one reversal, and closes a region from the kept roots with one renumbering that it returns. Costs are
   charged through the caller's budget. Node kinds and value types stay the caller's.
