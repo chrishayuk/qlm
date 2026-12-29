@@ -3,7 +3,7 @@
 //! temporary values, independent of the number of matching candidates.
 use super::{Candidate, IdentityReadError, IdentityReason, IDENTITY, IDENTITY_USE, REVISION_KIND};
 use crate::cycle::selection::names::DERIVED_FROM;
-use qlm_wgraph::{basics::NodeId, Graph};
+use crate::state::{Graph, NodeId};
 
 /// Whether `r` is an identity revision: of [`REVISION_KIND`], holding identity edges and the mention it belongs to.
 pub fn is_revision(g: &Graph, r: NodeId) -> bool {
@@ -27,14 +27,14 @@ fn inspect_revision(g: &Graph, r: NodeId, observe: bool) -> Option<RevisionLinks
     {
         return None;
     }
-    let mut candidates = g.relation_edges(r, id);
-    let mut owners = g.relation_edges(r, of);
+    let mut candidates = g.outgoing(r).of(id);
+    let mut owners = g.outgoing(r).of(of);
     if candidates.len() == 0 {
         return None;
     }
     let first = owners.next()?;
     let owner = (first.qualifier.is_none() && owners.len() == 0).then_some(first.dst);
-    let sole = (observe && owner.is_some() && g.out_degree(r) == 2)
+    let sole = (observe && owner.is_some() && g.outgoing(r).as_slice().len() == 2)
         .then(|| candidates.next().expect("one identity").dst);
     Some(RevisionLinks { owner, sole })
 }
@@ -137,7 +137,7 @@ pub(in crate::cycle) fn check_use<E: From<IdentityReadError>>(
             let extra = members.as_ref().map_or(0, |m| m.held) - before;
             for name in [DERIVED_FROM, IDENTITY_USE] {
                 if let Some(rel) = g.types.get(name) {
-                    for e in g.relation_visits(c, [Some(rel)]) {
+                    for e in g.outgoing(c).visits([Some(rel)], 0) {
                         visit(1, extra)?;
                         if e.is_some_and(|e| e.dst == mention) {
                             return Ok(true);
@@ -170,7 +170,7 @@ pub(in crate::cycle) fn check_use<E: From<IdentityReadError>>(
         return Ok(u.pinned(pins));
     }
     if let Some(from) = g.types.get(DERIVED_FROM) {
-        for e in g.relation_visits(c, [Some(from)]) {
+        for e in g.outgoing(c).visits([Some(from)], 0) {
             visit(1, held)?;
             if e.is_some_and(|e| pins.contains(&e.dst)) {
                 return Ok(true);
@@ -253,12 +253,12 @@ pub(crate) fn observed_history<E: From<IdentityReadError>>(
         return Ok(vec![]);
     };
     // A terminal node has no head. Its caller paid for the node visit.
-    if g.out_degree(mention) == 0 {
+    if g.outgoing(mention).as_slice().is_empty() {
         return Ok(vec![]);
     }
     let belongs = |r| owner(g, r) == Some(mention);
     let mut head = None;
-    let mut links = g.relation_edges(mention, rel);
+    let mut links = g.outgoing(mention).of(rel);
     // A miss also uses the index.
     if links.len() == 0 {
         visit(1, 0)?;
@@ -292,7 +292,7 @@ pub(crate) fn observed_history<E: From<IdentityReadError>>(
             belongs,
             |n, depth| {
                 let rel = g.types.get(crate::effects::state::names::VERSION_OF);
-                let edges = rel.map_or(0, |t| g.relation_edges(n, t).len().max(1)) as u64;
+                let edges = rel.map_or(0, |t| g.outgoing(n).of(t).len().max(1)) as u64;
                 let owner = if depth > 1 { revision_cost(g, n) } else { 0 };
                 visit(edges + owner, 2 * depth)
             },
@@ -364,7 +364,7 @@ pub(super) fn checked_candidates<E: From<IdentityReadError>>(
         .get(IDENTITY)
         .ok_or(IdentityReadError::Head { mention })?;
     let mut choices = vec![];
-    let mut links = g.relation_edges(r, rel);
+    let mut links = g.outgoing(r).of(rel);
     if links.len() == 0 {
         visit(1, 0)?;
     }

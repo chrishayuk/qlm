@@ -5,7 +5,7 @@
 
 use pyo3::prelude::*;
 use qlm_block::compose::reconstruct::Epoch;
-use qlm_wgraph::basics::NodeId;
+use qlm_block::state::NodeId;
 
 /// A node id and the reconstruction epoch it was taken in. It is never read as a bare number (no `__index__` or
 /// `__int__`: an id of an earlier epoch could name another node now): an edit request and a session's graph copy read

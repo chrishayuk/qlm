@@ -25,10 +25,10 @@
 
 use crate::invoke::{is_constant, state_features_of};
 use crate::quantity::graph::QuantityTypes;
+use crate::state::Graph;
+use crate::state::NodeId;
 use qlm_alu::Value;
 use qlm_program::template::{Kind, Ref, TemplateStep};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
 use std::cmp::Ordering;
 
 /// The goal attributes the `goal` family reads (by name, never by value): the goal's declared type. Every other

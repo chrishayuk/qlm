@@ -32,8 +32,8 @@ use crate::cycle::{apply_writes, AppliedWrites, GraphWrite, Place, WriteRefusal}
 use crate::slots::referents::{Referents, Referred};
 use crate::slots::versions::{BindingWrite, Retain};
 use crate::slots::{Pins, SlotConfig, SlotView, SlotWriteError};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, Provenance, StateError};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, Provenance, StateError};
 
 /// The role of a word a slot edit names (in its refusal's text).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

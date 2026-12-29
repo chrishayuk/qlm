@@ -2,13 +2,13 @@
 mod cycle_support;
 use cycle_support::*;
 use qlm_alu::Value;
+use qlm_block::state::{Graph, NodeKind};
 use qlm_block::{
     cycle::*,
     invoke::{invoke_step, operands, BindTable, Bindings, Invocable, InvokeConfig},
     Domain,
 };
 use qlm_program::contract::{Contract, Contracts, Input, Limits, Plan, Type};
-use qlm_wgraph::{Graph, NodeKind};
 use std::sync::Arc;
 
 fn accept(_: &Graph, _: &CycleTypes, _: &[usize], _: &Partial) -> Verdict {

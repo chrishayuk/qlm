@@ -5,8 +5,9 @@ use super::{
     When,
 };
 use crate::occurrence::ReadError;
-use qlm_wgraph::occurrence::Runs;
-use qlm_wgraph::{basics::NodeId, path, Graph};
+use crate::reads::path;
+use crate::state::runs::Runs;
+use crate::state::{Graph, NodeId};
 use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};

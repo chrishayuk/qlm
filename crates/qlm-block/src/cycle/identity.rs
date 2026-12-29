@@ -22,8 +22,8 @@ pub(crate) use revisions::{checked_history, observed_history, pin_owner};
 
 pub use super::selection::names::DEPENDENCY;
 use super::selection::names::{AWAITS, IDENTITY};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 
 /// The prefix of every identity edge qualifier ([`IdentityReason::qualifier`]).
 pub const IDENTITY_REASON_PREFIX: &str = "identity.reason/";
@@ -279,7 +279,7 @@ fn pending_checked<E: From<IdentityReadError>>(
         return Ok(vec![]);
     };
     let mut out = Vec::new();
-    let mut edges = g.relation_visits(node, [Some(rel)]);
+    let mut edges = g.outgoing(node).visits([Some(rel)], 0);
     for _ in 0..edges.len().max(1) {
         visit(1, 2 * (out.len() as u64 + 1))?;
         let Some(Some(e)) = edges.next() else {
@@ -459,10 +459,10 @@ pub(crate) fn shares(weights: &[f64]) -> Option<Vec<f64>> {
 /// Removes `node`'s pending edges of `role`, keeping its other roles in order; returns how many were removed. The
 /// caller has checked that `node` is writable.
 pub(crate) fn retire_pending(
-    g: &mut qlm_wgraph::TypedWrite<'_>,
+    g: &mut crate::state::TypedWrite<'_>,
     node: NodeId,
     role: PendingRole,
-) -> Result<usize, qlm_wgraph::StateError> {
+) -> Result<usize, crate::state::StateError> {
     let (Some(rel), Some(q)) = (g.types.get(AWAITS), g.types.get(role.qualifier())) else {
         return Ok(0);
     };

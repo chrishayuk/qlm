@@ -11,9 +11,9 @@ mod cycle_support;
 use cycle_support::*;
 use qlm_block::cycle::*;
 use qlm_block::invoke::Bindings;
+use qlm_block::state::NodeId;
+use qlm_block::state::{Graph, ModelRef, NodeKind, StateBudgets};
 use qlm_program::capability::Id;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, ModelRef, NodeKind, StateBudgets};
 
 type Test = dyn Fn(&Graph, &CycleTypes, &[NodeId], &Partial) -> Verdict;
 

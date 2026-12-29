@@ -325,7 +325,7 @@ fn comparison_primitives() {
         consume: false,
     };
     let mut mem = SlotMemory::new(
-        qlm_wgraph::StateBudgets {
+        qlm_block::state::StateBudgets {
             max_nodes: 64,
             max_edges: 16,
             max_dense_values: 0,

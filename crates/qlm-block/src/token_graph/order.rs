@@ -54,11 +54,11 @@ impl TokenGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::sequence::{IN_SENTENCE, PRECEDES};
     use crate::{
         bench_data::{model, Sizes},
         Policy, Session,
     };
-    use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
 
     #[test]
     fn order_borrows_only_a_known_chain() {

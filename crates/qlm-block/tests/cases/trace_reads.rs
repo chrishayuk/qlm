@@ -3,7 +3,7 @@
 //! with its own question's operands (mid-training's audit of 16 Dec needs the operand ids of every read).
 use super::*;
 use qlm_block::compose::read_log::ReadView;
-use qlm_wgraph::NodeKind;
+use qlm_block::state::NodeKind;
 
 type Session = ComposedSession<Arc<Model>>;
 
@@ -70,7 +70,7 @@ fn every_read_is_accounted_with_its_operands_results_and_sayings() {
     // the typed answer words were not produced by the session: the sayings' author is not a producing mode
     assert!(said
         .iter()
-        .all(|r| r.said[0].author != Some(qlm_wgraph::Mode::Statistical)));
+        .all(|r| r.said[0].author != Some(qlm_block::state::Mode::Statistical)));
 }
 
 #[test]

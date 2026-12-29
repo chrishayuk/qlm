@@ -6,7 +6,7 @@ use super::*;
 use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
 use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, RECORD_KEY};
 use qlm_block::compose::reconstruct::Epoch;
-use qlm_wgraph::basics::NodeId;
+use qlm_block::state::NodeId;
 
 type Session = ComposedSession<Arc<Model>>;
 
@@ -46,7 +46,9 @@ fn snapshot(s: &mut Session) -> (usize, Vec<usize>, Vec<Option<i64>>, Vec<u64>, 
         .collect();
     let (len, edges, words) = {
         let g = s.document().graph();
-        let edges = (0..g.len()).map(|n| g.out_edges(n).len()).collect();
+        let edges = (0..g.len())
+            .map(|n| g.outgoing(n).as_slice().len())
+            .collect();
         let words = g.token_nodes().iter().map(|&n| g.token(n)).collect();
         (g.len(), edges, words)
     };
@@ -296,7 +298,9 @@ fn a_graph_edit_that_fails_after_writing_is_rolled_back() {
     let mention = s.mentions()[0].node;
     let state = |s: &Session| {
         let g = s.document().graph();
-        let edges: Vec<usize> = (0..g.len()).map(|n| g.out_edges(n).len()).collect();
+        let edges: Vec<usize> = (0..g.len())
+            .map(|n| g.outgoing(n).as_slice().len())
+            .collect();
         (
             g.len(),
             edges,

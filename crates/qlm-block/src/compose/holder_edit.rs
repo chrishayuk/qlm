@@ -10,8 +10,8 @@ use crate::cycle::{
     ENTITY_WORD,
 };
 use crate::quantity::graph::names::HOLDER;
+use crate::state::{Graph, Mode, NodeId, NodeKind, Provenance};
 use qlm_alu::Value;
-use qlm_wgraph::{basics::NodeId, Graph, Mode, NodeKind, Provenance};
 use std::collections::BTreeSet;
 
 /// One supplied holder occurrence. Existing preserves an unresolved set.
@@ -88,7 +88,7 @@ pub(super) fn replace(
     })?;
     let mut old = Vec::new();
     if let Some(t) = g.types.get(HOLDER) {
-        let mut edges = g.relation_visits(mention, [Some(t)]);
+        let mut edges = g.outgoing(mention).visits([Some(t)], 0);
         for _ in 0..edges.len().max(1) {
             visit(1, old.len() as u64 + 1).map_err(refuse)?;
             if let Some(Some(e)) = edges.next() {

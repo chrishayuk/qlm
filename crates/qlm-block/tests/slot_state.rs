@@ -103,7 +103,7 @@ fn base_lp(pos: usize, v: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..v)
         .map(|j| 3.0 * (0.37 * j as f64 + 0.1 * pos as f64).sin())
         .collect();
-    let lz = qlm_wgraph::linalg::logsumexp(&raw);
+    let lz = qlm_block::maths::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
@@ -208,7 +208,7 @@ fn cfg(n: usize) -> SlotConfig {
 fn commit_overwrites_and_links_back() {
     let c = cfg(10);
     let mut m = SlotMemory::new(
-        qlm_wgraph::StateBudgets {
+        qlm_block::state::StateBudgets {
             max_nodes: 64,
             max_edges: 16,
             max_dense_values: 0,
@@ -241,7 +241,7 @@ fn commit_overwrites_and_links_back() {
 fn recency_and_successive_reads() {
     let mut c = cfg(10);
     let mut m = SlotMemory::new(
-        qlm_wgraph::StateBudgets {
+        qlm_block::state::StateBudgets {
             max_nodes: 64,
             max_edges: 16,
             max_dense_values: 0,
@@ -392,7 +392,7 @@ fn errors_and_limits() {
     assert!(s.push(3, &[]).is_err(), "budget");
     assert!(s.commit(None, true, &[]).is_err(), "no end token");
     assert!(SlotMemory::new(
-        qlm_wgraph::StateBudgets {
+        qlm_block::state::StateBudgets {
             max_nodes: 64,
             max_edges: 16,
             max_dense_values: 0,
@@ -409,7 +409,7 @@ fn errors_and_limits() {
 /// slots are edges; and its writes are bounded by the graph's budgets.
 #[test]
 fn the_memory_is_entity_nodes_and_slot_edges() {
-    use qlm_wgraph::{NodeKind, StateBudgets};
+    use qlm_block::state::{NodeKind, StateBudgets};
     let c = cfg(5);
     let mut m = SlotMemory::new(
         StateBudgets {
@@ -431,7 +431,7 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
         .first()
         .copied()
         .unwrap();
-    assert!(!g.out_edges(subject).is_empty());
+    assert!(!g.outgoing(subject).as_slice().is_empty());
     // Too few nodes for a subject and its values: the write is refused, not truncated.
     let mut small = SlotMemory::new(
         StateBudgets {
@@ -451,7 +451,7 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
 #[test]
 fn the_memory_shares_the_documents_graph() {
     use qlm_block::compose::Document;
-    use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+    use qlm_block::state::{Mode, NodeKind, Provenance, StateBudgets};
     let doc = Document::new(StateBudgets {
         max_nodes: 64,
         max_edges: 16,
@@ -509,7 +509,7 @@ fn the_memory_shares_the_documents_graph() {
 fn whole(m: &SlotMemory) -> (Vec<(u32, Vec<(u32, u32, u64)>)>, u64, usize, usize) {
     let g = m.graph();
     let typed: Vec<_> = (0..g.len()).filter(|&n| g.token(n).is_none()).collect();
-    let edges = typed.iter().map(|&n| g.out_edges(n).len()).sum();
+    let edges = typed.iter().map(|&n| g.outgoing(n).as_slice().len()).sum();
     (state_of(m), m.time(), typed.len(), edges)
 }
 
@@ -527,7 +527,7 @@ fn versions(m: &SlotMemory) -> usize {
 /// result holds; and the transition after a refused one takes the next clock value.
 #[test]
 fn a_refused_commit_leaves_the_memory_as_it_was() {
-    use qlm_wgraph::StateBudgets;
+    use qlm_block::state::StateBudgets;
     let c = cfg(10);
     let b = |max_nodes, max_edges| StateBudgets {
         max_nodes,
@@ -626,7 +626,7 @@ fn the_shared_refusal_cases_agree_byte_for_byte() {
         // The file's store counts the tokens it holds (max_nodes) and the slots of a key (max_edges). The engine also
         // holds one version node per slot write, so its node budget is the file's plus the versions the commits
         // write (on an unbounded memory): the file's token budget stays the one that runs short.
-        let free = qlm_wgraph::StateBudgets {
+        let free = qlm_block::state::StateBudgets {
             max_nodes: 1 << 20,
             max_edges: 1 << 20,
             max_dense_values: 0,
@@ -640,7 +640,7 @@ fn the_shared_refusal_cases_agree_byte_for_byte() {
         }
         let fixture_edges = c["budget"]["max_edges"].as_u64().unwrap() as usize;
         let mut m = SlotMemory::new(
-            qlm_wgraph::StateBudgets {
+            qlm_block::state::StateBudgets {
                 max_nodes: (c["budget"]["max_nodes"].as_u64().unwrap() as usize)
                     .saturating_add(versions(&unbounded)),
                 max_edges: fixture_edges,

@@ -201,7 +201,7 @@ pub(crate) fn write_sequence(
     previous: Option<NodeId>,
     membership: Option<(NodeId, usize)>,
 ) -> Result<AppliedWrites, WriteRefusal> {
-    use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
+    use crate::state::sequence::{IN_SENTENCE, PRECEDES};
     // Standalone stage documents have no sentence model. All pushes
     // link successive occurrences through the same transaction.
     let mut writes = vec![];
@@ -234,6 +234,45 @@ pub(crate) fn write_sequence(
         None,
         &[],
     )
+}
+
+/// Begins a sentence: a Sentence node (provenance `op`), ordered after the open one along
+/// [`crate::state::sequence::NEXT_SENTENCE`], so that it becomes the open sentence. The open sentence is read from
+/// the graph, never kept beside it. The relation is named on the graph with the first sentence, before anything is
+/// ordered along it: a document of one sentence has an order with nothing in it, which a reader must be able to tell
+/// from a relation that nothing writes. Refused (nothing written) beyond the budgets or inside an open region.
+pub fn begin_sentence(g: &mut Graph, op: &str) -> Result<NodeId, StateError> {
+    let open = g.room_for_sentence()?;
+    (g.types.try_id(crate::state::sequence::NEXT_SENTENCE))
+        .ok_or(StateError::Budget("type names"))?;
+    let mut writes = vec![GraphWrite::Node {
+        kind: NodeKind::Sentence,
+        provenance: Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: op.into(),
+        },
+    }];
+    writes.extend(open.map(|s| GraphWrite::Edge {
+        from: Place::Node(s),
+        relation: crate::state::sequence::NEXT_SENTENCE.into(),
+        to: Place::New(0),
+        weight: 1.0,
+    }));
+    let written = apply_writes(
+        &mut TypedWrite::direct(g),
+        None,
+        &writes,
+        &mut |_, _| Ok(()),
+        None,
+        &[],
+    )
+    .map_err(|refused| match refused {
+        WriteRefusal::Budget(limit) => StateError::Budget(limit),
+        WriteRefusal::State(e) => e,
+        _ => StateError::Malformed("a sentence's write list was refused"),
+    })?;
+    Ok(written.nodes[0].1)
 }
 
 /// Applies, as one list, what the engine's own writers plan for an occurrence beside its sequence: one list per
@@ -303,7 +342,7 @@ pub(super) fn check_row(
     values: &[f64],
     widths: &mut BTreeMap<String, usize>,
 ) -> Result<(), WriteRefusal> {
-    if qlm_wgraph::occurrence::FIELDS.contains(&name) {
+    if crate::state::runs::FIELDS.contains(&name) {
         return Err(WriteRefusal::ProtectedRelation(name.to_owned()));
     }
     if values.is_empty() || values.iter().any(|x| !x.is_finite()) {

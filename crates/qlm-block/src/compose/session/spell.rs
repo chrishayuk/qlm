@@ -1,7 +1,7 @@
 //! Spelling transitions in the composed document.
 use super::{SpellStep, Spelling};
 use crate::cycle::{AppliedWrites, Operator, Settlement};
-use qlm_wgraph::{Graph, Mode};
+use crate::state::{Graph, Mode};
 
 impl SpellStep {
     /// Check the mode before any transition. A completed word advances the base.

@@ -91,7 +91,7 @@ fn memory_checks_its_sources_against_current_sentence_origins() {
 
 #[test]
 fn filter_rows_depend_on_the_directed_prefix_even_when_words_match() {
-    use qlm_wgraph::sequence::PRECEDES;
+    use qlm_block::state::sequence::PRECEDES;
     for kind in [RoleKind::Static, RoleKind::Attended, RoleKind::Occurrence] {
         let m = common::roles::with_roles(false, &[kind], 21);
         let graph = new_graph(budgets(LIMITS.max_tokens, row_width(&m)));

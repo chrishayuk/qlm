@@ -18,9 +18,9 @@
 //! Goal a holder that never lets go: [`super::commit`] asks and commits together
 //! (see the test `asked_result_of_a_closed_goal_is_committed`).
 use super::{is_true, names};
+use crate::state::{Edge, Graph, NodeKind};
+use crate::state::{NodeId, TypeId};
 use knotrail::walk::{walk, Order, Step};
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Edge, Graph, NodeKind};
 use std::collections::HashSet;
 use std::convert::Infallible;
 
@@ -88,7 +88,7 @@ fn inverse<T, E>(
                 Step::Into(()) => Step::Into(
                     deps.iter()
                         .filter(|&&rel| Some(rel) != use_of)
-                        .flat_map(move |&rel| g.incoming_sources(n, rel)),
+                        .flat_map(move |&rel| g.arrivals(n).sources(rel)),
                 ),
             })
         },
@@ -147,7 +147,8 @@ pub(super) fn retiring(
             }
             let held = kept.contains(&n)
                 || super::is_held(g, n)
-                || g.incoming_sources(n, candidate)
+                || g.arrivals(n)
+                    .sources(candidate)
                     .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal));
             if held {
                 retained.push(n);

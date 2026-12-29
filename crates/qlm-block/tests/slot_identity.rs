@@ -3,8 +3,8 @@
 //! a pool or the first match). Every binding is a version node (C2): recency is the version's revision, never an edge
 //! weight.
 use qlm_block::slots::{commit_binding, Binding, SlotView, SlotWriteError};
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use qlm_block::SlotConfig;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 /// The live versions each slot keeps here.
 const VERSIONS: usize = 3;

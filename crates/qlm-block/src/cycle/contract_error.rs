@@ -2,8 +2,8 @@
 //! [`super::GoalTest`] contracts, typed. Each `Display` gives the message the contract has always reported.
 
 use super::ScorerError;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::StateError;
+use crate::state::NodeId;
+use crate::state::StateError;
 
 /// Why a transform refused to propose.
 #[derive(Clone, Debug, PartialEq)]

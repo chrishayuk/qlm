@@ -14,10 +14,10 @@ use crate::exact::ExactMemory;
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::route::Policy;
+use crate::state::NodeId;
+use crate::state::{Graph, StateBudgets};
 use crate::story::{StoryAdmission, StoryLimits, StorySession};
 use crate::token_graph;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, StateBudgets};
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -56,7 +56,7 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         for s in &self.stages {
             if let super::super::steps::StepOperator::Slots(step) = &s.op {
                 crate::slots::versions::declare_in(
-                    &mut qlm_wgraph::TypedWrite::direct(&mut graph.borrow_mut()),
+                    &mut crate::state::TypedWrite::direct(&mut graph.borrow_mut()),
                     &[step.declared()],
                 )
                 .map_err(|e| format!("slot declaration: {e:?}"))?;
@@ -396,7 +396,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 .collect::<Vec<_>>()
         };
         if names(&lg) != names(&sg) {
-            let d = qlm_wgraph::GraphDifference::Structure("type tables");
+            let d = crate::state::GraphDifference::Structure("type tables");
             return Ok(Some(ReplayDifference::Graph(d)));
         }
         Ok((self.base().first_store_difference(side.base())).map(ReplayDifference::Store))
@@ -406,7 +406,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 /// Where a session differs from its own reconstruction ([`ComposedSession::replay_difference`]).
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReplayDifference {
-    Graph(qlm_wgraph::GraphDifference),
+    Graph(crate::state::GraphDifference),
     Store(crate::story::IndexMismatch),
 }
 
@@ -560,7 +560,7 @@ pub(crate) fn check_adoption(
             }
         }
         let edges = |g: &Graph, keys: &KeyMap, x: NodeId| {
-            let mut v: Vec<(String, Option<LogicalKey>, u64)> = (g.out_edges(x).iter())
+            let mut v: Vec<(String, Option<LogicalKey>, u64)> = (g.outgoing(x).as_slice().iter())
                 // an authoritative relation joins authoritative nodes: one into a derived node (a slot version a
                 // read depended on) is rebuilt with that node
                 .filter(|e| {

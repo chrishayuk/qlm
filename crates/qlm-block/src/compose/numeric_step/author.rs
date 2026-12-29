@@ -2,8 +2,8 @@
 //! mention the Result they say. A word is produced when every one of its ids was pushed with a producing origin; a
 //! span is produced when every word of it is.
 
+use crate::state::Mode;
 use qlm_alu::Value;
-use qlm_wgraph::Mode;
 
 /// Integer attribute of a Token: who wrote its word, as a [`Mode`] (its [`code`]). The producing
 /// mode when every id of the word was produced, [`Mode::Observed`] when any was stated or pushed without an origin.

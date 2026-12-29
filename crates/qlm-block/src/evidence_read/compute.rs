@@ -2,11 +2,11 @@
 
 use super::{EvidenceParams, History};
 use crate::cycle::selection::{Empty, Opens, ReadProposal, Reduction, Scale, Selection};
+use crate::maths::pairwise_sum;
 use crate::select::Decay;
+use crate::state::Graph;
+use crate::state::NodeId;
 use crate::state_read::vec_mat;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::linalg::pairwise_sum;
-use qlm_wgraph::Graph;
 
 /// Σ a[i]·b[i], left to right.
 fn dot(a: &[f64], b: &[f64]) -> f64 {

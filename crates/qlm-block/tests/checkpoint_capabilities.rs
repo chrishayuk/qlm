@@ -14,12 +14,12 @@ use qlm_block::model_library::model_ref;
 use qlm_block::quantity::{Domain, NumeralTokens, Transform};
 use qlm_block::sections::{self, EntryPoint};
 use qlm_block::spell::SpellParams;
+use qlm_block::state::{Mode, NodeKind};
 use qlm_block::DerivationPolicy;
 use qlm_block::*;
 use qlm_format::{Array, Checkpoint};
 use qlm_program::capability::json::operation_from_json;
 use qlm_program::capability::{Id, Library};
-use qlm_wgraph::{Mode, NodeKind};
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -531,12 +531,12 @@ fn capability_nodes_are_written_and_resolve() {
     }
     assert!(lib.ids().any(|i| i == add));
     // a hash the library does not hold, and a node that is not a Capability node, resolve to nothing
-    assert!(l.resolve(qlm_wgraph::ModelRef([7; 32])).is_none());
+    assert!(l.resolve(qlm_block::state::ModelRef([7; 32])).is_none());
     assert!(l.resolve_node(&g, g.len()).is_none());
     drop(g);
     // bounded: the nodes take exactly the library's size from the budget, refused whole when it does not fit
-    let mut small = qlm_wgraph::Graph::new();
-    small.set_state_budgets(qlm_wgraph::StateBudgets {
+    let mut small = qlm_block::state::Graph::new();
+    small.set_state_budgets(qlm_block::state::StateBudgets {
         max_nodes: lib.len() - 1,
         max_edges: 1,
         max_dense_values: 0,
@@ -718,7 +718,7 @@ fn an_acquired_only_read_derives_through_its_capability_or_not_at_all() {
     )
     .unwrap();
     // the values the read's Results carry, with each Result's provenance
-    let derived = |max: u64| -> Vec<(Mode, Option<qlm_wgraph::ModelRef>, Value)> {
+    let derived = |max: u64| -> Vec<(Mode, Option<qlm_block::state::ModelRef>, Value)> {
         let c = base
             .clone()
             .with_execution_contracts(contracts(&lib, &[add], max))

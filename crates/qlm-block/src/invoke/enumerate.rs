@@ -5,8 +5,8 @@ use super::bind::BindTable;
 use super::step::{Bindings, CheckedOffer, Operand, StepCandidate};
 use crate::cycle::selection::{normalise_log, normalise_with_prior};
 use crate::cycle::LimitError;
+use crate::state::NodeId;
 use qlm_alu::{Alu, Value};
-use qlm_wgraph::basics::NodeId;
 
 /// The enumeration's bounds and switches (see [`super::InvokeConfig`]).
 pub(crate) struct Enumerate<'a> {

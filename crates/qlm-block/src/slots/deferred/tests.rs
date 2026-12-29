@@ -1,7 +1,7 @@
 //! Independent readiness, guarded writes, cancellation and admission.
 use super::*;
 use crate::compose::{StepCosts, StepLimits};
-use qlm_wgraph::StateBudgets;
+use crate::state::StateBudgets;
 
 // A readiness notification without an edit has no new destination.
 fn affected(
@@ -369,7 +369,7 @@ fn duplicate_notification_is_inert_and_stale_heads_cannot_feed_reads() {
     wake(&mut g, &mut costs);
     let (revision, mut inspected) = initial;
     // The single indexed owner link replaces seven physical arcs.
-    assert_eq!(g.out_degree(first.effect.unwrap()), 7);
+    assert_eq!(g.outgoing(first.effect.unwrap()).as_slice().len(), 7);
     inspected.nodes_read_bound += 3 + 5 + 1;
     assert_eq!((g.mutation_revision(), costs), (revision, inspected));
     assert_eq!(binding(&g, op).unwrap().unwrap(), first);

@@ -3,8 +3,8 @@
 
 use super::write;
 use crate::cycle::{GraphWrite, Place, Settlement};
+use crate::state::{Graph, StateBudgets};
 use qlm_alu::Value;
-use qlm_wgraph::{Graph, StateBudgets};
 
 const MARK: &str = "test/mark";
 const ROW: &str = "test/row";
@@ -80,7 +80,7 @@ fn settlements_are_written_in_order_and_recorded() {
 /// A settlement that adds one node of kind Result with provenance `op`, an edge from the Token to it, an
 /// attribute and a row on it: every write names the node by its own list's `New(0)`.
 fn adds_one(op: &str) -> Settlement {
-    use qlm_wgraph::{Mode, NodeKind, Provenance};
+    use crate::state::{Mode, NodeKind, Provenance};
     Settlement {
         rows: Vec::new(),
         writes: vec![
@@ -287,7 +287,7 @@ fn settlement_admits_each_writer_before_preparation_and_debits_only_success() {
 
 #[test]
 fn derived_occurrence_fields_refuse_before_any_settlement_writes() {
-    for name in qlm_wgraph::occurrence::FIELDS {
+    for name in crate::state::runs::FIELDS {
         for forged in [
             GraphWrite::Edge {
                 from: Place::Token,
@@ -338,8 +338,8 @@ fn preparation_includes_read_only_demand_without_running_its_settlement() {
         fn apply(&self, _: &Graph, _: usize, _: usize, _: &[f64]) -> Result<Output, String> {
             unreachable!()
         }
-        fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
-            Some(qlm_wgraph::occurrence::Demand {
+        fn occurrences(&self) -> Option<crate::state::runs::Demand> {
+            Some(crate::state::runs::Demand {
                 width: 9,
                 input_width: 9,
                 depth: self.depth,

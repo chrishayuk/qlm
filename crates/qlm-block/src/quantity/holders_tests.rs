@@ -4,7 +4,7 @@ use crate::cycle::identity::{
     posterior, IdentityReason, PendingRole, PosteriorError, ReweightPolicy,
 };
 use crate::cycle::{apply_writes, GraphWrite, Place};
-use qlm_wgraph::{Mode, Provenance, StateBudgets};
+use crate::state::{Mode, Provenance, StateBudgets};
 
 fn prov() -> Provenance {
     Provenance {

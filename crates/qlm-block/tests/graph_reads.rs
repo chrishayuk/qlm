@@ -15,10 +15,10 @@ mod common;
 use common::roles::with_roles;
 use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg, Sizes};
+use qlm_block::state::{NodeKind, StateBudgets, StateError};
 use qlm_block::story::StoryError;
 use qlm_block::token_graph::{self, EMBED, HEAD_VALUE, VALUE};
 use qlm_block::*;
-use qlm_wgraph::{NodeKind, StateBudgets, StateError};
 
 fn bits(x: &[f64]) -> Vec<u64> {
     x.iter().map(|v| v.to_bits()).collect()
@@ -293,8 +293,8 @@ fn a_story_on_a_document_graph_refuses_what_the_graph_cannot_hold() {
     let graph = token_graph::new_graph(token_graph::budgets(6, w));
     let limits = StoryLimits { max_tokens: 6 };
     let mut s = StorySession::on_graph(&m, Policy::Threshold, limits, graph.clone()).unwrap();
-    let other = qlm_wgraph::Provenance {
-        mode: qlm_wgraph::Mode::Observed,
+    let other = qlm_block::state::Provenance {
+        mode: qlm_block::state::Mode::Observed,
         by: None,
         op: "test.other".into(),
     };

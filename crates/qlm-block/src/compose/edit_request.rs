@@ -34,9 +34,9 @@ use super::reconstruct::{
     Epoch, EpochError, KeyMap, LoggedEdit, LogicalKey, ReconstructError, Transition,
 };
 use super::slot_edit::{clear_slot, move_slot, set_slot, SlotEditError};
+use crate::state::Graph;
+use crate::state::NodeId;
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
 
 /// Work inside a mention re-point, reported even after refusal. Writer
 /// dependency visits are included in admitted_reads. Inverse mutations
@@ -49,7 +49,7 @@ pub struct RepointWork {
     /// Writer dependency visits and peak scratch including prior undo.
     pub writer: crate::cycle::Physical,
     /// Reversible changes to the live graph. Excludes later log marking.
-    pub writes: qlm_wgraph::WriteWork,
+    pub writes: crate::state::WriteWork,
 }
 
 /// A graph edit, as a caller asks for it.
@@ -277,7 +277,11 @@ fn token_set_checked(
         return Err(GraphEditError::OpenSentence { node });
     }
     if let Some(m) = MentionTypes::lookup(g) {
-        if g.out_edges(node).iter().any(|e| e.rel == m.mentions) {
+        if g.outgoing(node)
+            .as_slice()
+            .iter()
+            .any(|e| e.rel == m.mentions)
+        {
             return Err(GraphEditError::MentionsQuantity { node });
         }
     }

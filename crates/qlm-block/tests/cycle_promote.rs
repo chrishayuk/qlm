@@ -10,13 +10,13 @@ use cycle_support::*;
 use qlm_alu::Value;
 use qlm_block::cycle::*;
 use qlm_block::invoke::{BindTable, Bindings, Invocable};
+use qlm_block::state::Graph;
+use qlm_block::state::NodeId;
 use qlm_block::Domain;
 use qlm_program::capability::Library;
 use qlm_synth::budget::Meter;
 use qlm_synth::compose::{from_template, CallBounds, Case, VerifyPlan};
 use qlm_synth::import::library_from_export;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
 
 type Test<'a> = dyn Fn(&Graph, &CycleTypes, &[NodeId], &Partial) -> Verdict + 'a;
 

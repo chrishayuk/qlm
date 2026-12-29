@@ -11,10 +11,11 @@ use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg};
 use qlm_block::compose::edit_request::GraphEditRequest;
 use qlm_block::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm, Target};
+use qlm_block::state::Mode;
+use qlm_block::state::NodeId;
+use qlm_block::story::{Admission, Admit};
 use qlm_block::story::{StorySplit, TermKind};
 use qlm_block::*;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Admission, Admit, Mode};
 use Mode::{Observed, Statistical};
 
 const LIMITS: StoryLimits = StoryLimits { max_tokens: 400 };

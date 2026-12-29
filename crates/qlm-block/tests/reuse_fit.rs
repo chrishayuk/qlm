@@ -8,9 +8,9 @@ use qlm_block::fit::native::{AtLimit, Limits};
 use qlm_block::fit::reuse::{fit, Kind, Parent, Refusal, Request, Scaled};
 use qlm_block::occurrence::gate::Input;
 use qlm_block::occurrence::reuse::Path as Use;
+use qlm_block::state::Mode;
 use qlm_block::{lexical, Model, Policy, Sections};
 use qlm_format::{sha256_hex, Checkpoint};
-use qlm_wgraph::Mode;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
@@ -302,7 +302,7 @@ fn a_declared_path_is_fitted_saved_and_reopened() {
 #[test]
 fn a_declared_path_follows_the_documents_sentence_membership() {
     use qlm_block::declared::{Feature, Origin, Path, Quantity, Reach, Shape, Step, When};
-    let sentence = || vec![Step::out(qlm_wgraph::sequence::IN_SENTENCE)];
+    let sentence = || vec![Step::out(qlm_block::state::sequence::IN_SENTENCE)];
     let together = Path::new(Origin::Subject, vec![Step::back(lexical::FORM)]).keeping(
         sentence(),
         When::Meets,
@@ -442,7 +442,7 @@ fn the_copy_run_terms_are_fitted_applied_and_admitted_at_the_token_limit() {
                     assert_eq!(
                         g.edges(
                             run.anchor().unwrap(),
-                            g.types.get(qlm_wgraph::occurrence::MATCH).unwrap()
+                            g.types.get(qlm_block::state::runs::MATCH).unwrap()
                         )
                         .len(),
                         g.token_nodes().len()

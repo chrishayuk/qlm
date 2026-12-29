@@ -7,7 +7,7 @@ use crate::declared::{
     Declarations, Measure, Origin, Pick, Quantity, Reach, Shape, Step, Undeclarable, When,
 };
 use crate::lexical::FORM;
-use qlm_wgraph::sequence::PRECEDES;
+use crate::state::sequence::PRECEDES;
 
 type Walk = crate::declared::Path;
 
@@ -19,7 +19,7 @@ const WORDS: [u32; 6] = [1, 0, 2, 1, 0, 1];
 /// In a layout, a Token that belongs to nothing.
 const NONE: usize = 3;
 /// A path that follows more edges than it may.
-const OVER: qlm_wgraph::StateError = qlm_wgraph::StateError::Budget("path links");
+const OVER: crate::state::StateError = crate::state::StateError::Budget("path links");
 
 fn part() -> Vec<Step> {
     vec![Step::out(PART)]

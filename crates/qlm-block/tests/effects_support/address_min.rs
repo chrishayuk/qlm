@@ -2,11 +2,11 @@
 //! and effect primitives. The tests prescribe the reads, never a fitted constructor.
 use super::*;
 use qlm_alu::Value;
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::Graph;
+use qlm_block::state::Graph;
+use qlm_block::state::{NodeId, TypeId};
 
 fn follow(g: &Graph, from: NodeId, rel: TypeId) -> Vec<NodeId> {
-    g.relation_edges(from, rel).map(|e| e.dst).collect()
+    g.outgoing(from).of(rel).map(|e| e.dst).collect()
 }
 
 /// Every other node whose `k` equals `from`'s `q`.

@@ -2,7 +2,7 @@ use super::*;
 use crate::compose::form_edit::link_form;
 use crate::compose::Document;
 use crate::lexical::{write_occurrence, FormLimits, LexicalIdentity};
-use qlm_wgraph::StateBudgets;
+use crate::state::StateBudgets;
 
 // a small vocabulary: two holders, two things, a linking word, a cut and a full stop
 const ANN: u32 = 0;

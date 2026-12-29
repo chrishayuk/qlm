@@ -4,10 +4,10 @@
 
 use qlm_alu::{Alu, AluOp, Limits};
 use qlm_block::effects::{observe, Bounds, EffectTypes, State};
+use qlm_block::state::NodeId;
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use qlm_program::effect::Term;
 use qlm_program::graph::StepBound;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 pub const STEPS: StepBound = StepBound {
     base: 16,
@@ -85,7 +85,7 @@ pub fn fingerprint(g: &Graph) -> String {
             g.kind(n),
             g.provenance(n),
             attrs,
-            g.out_edges(n)
+            g.outgoing(n).as_slice()
         );
     }
     s

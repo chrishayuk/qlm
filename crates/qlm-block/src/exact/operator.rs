@@ -5,13 +5,13 @@
 
 use super::ExactMemory;
 use crate::cycle::{Operator, Output, Physical};
+use crate::exact::Preceding;
 use crate::mix;
+use crate::reads::Address;
+use crate::state::NodeId;
+use crate::state::{Graph, StateError};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::policies::Preceding;
-use qlm_wgraph::Address;
-use qlm_wgraph::{Graph, StateError};
 use std::sync::Arc;
 
 /// The version of what an exact mix's content means. Part of its id.

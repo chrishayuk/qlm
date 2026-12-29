@@ -1,5 +1,5 @@
 use super::*;
-use qlm_wgraph::sequence::PRECEDES;
+use crate::state::sequence::PRECEDES;
 
 #[test]
 fn directed_order_survives_allocation_permutation_and_refuses_a_broken_chain() {

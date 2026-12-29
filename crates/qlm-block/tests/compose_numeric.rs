@@ -597,7 +597,7 @@ fn after_its_word_a_read_links_only_the_results_its_saying_holds() {
     let t = a.traces()[0].clone();
     let g = a.document().graph();
     assert_eq!(g.open_regions(), 0);
-    let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
+    let goals = g.nodes_of(qlm_block::state::NodeKind::Goal);
     assert!(!goals.is_empty());
     assert_eq!(t.read.goal, goals.last().copied());
     let ty = |n: &str| g.types.get(n).unwrap();
@@ -617,8 +617,11 @@ fn after_its_word_a_read_links_only_the_results_its_saying_holds() {
         .collect();
     assert_eq!(held.len(), 2);
     for &r in &held {
-        assert_eq!(g.kind(r), Some(qlm_wgraph::NodeKind::Result));
-        assert_eq!(g.provenance(r).unwrap().mode, qlm_wgraph::Mode::Supplied);
+        assert_eq!(g.kind(r), Some(qlm_block::state::NodeKind::Result));
+        assert_eq!(
+            g.provenance(r).unwrap().mode,
+            qlm_block::state::Mode::Supplied
+        );
         assert_eq!(g.attr(r, ty("value")), Some(&qlm_alu::Value::Int(7.into())));
         let ops: Vec<_> = g
             .edges(r, ty("derived_from"))
@@ -627,12 +630,12 @@ fn after_its_word_a_read_links_only_the_results_its_saying_holds() {
             .collect();
         assert_eq!(ops.len(), 2);
         for o in ops {
-            assert_eq!(g.kind(o), Some(qlm_wgraph::NodeKind::Quantity));
+            assert_eq!(g.kind(o), Some(qlm_block::state::NodeKind::Quantity));
         }
     }
     // every Result is held by a saying or expired with its offer: never both, none committed, none rejected,
     // and no offer is active once its word is pushed
-    let results = g.nodes_of(qlm_wgraph::NodeKind::Result);
+    let results = g.nodes_of(qlm_block::state::NodeKind::Result);
     assert!(results.len() > goals.len());
     let expressed = |r| !g.incoming(r, ty("expresses")).is_empty();
     for &r in &results {
@@ -648,7 +651,8 @@ fn after_its_word_a_read_links_only_the_results_its_saying_holds() {
     // V1: no edge of any Goal reaches an expired Result
     for &goal in &goals {
         assert!(g
-            .out_edges(goal)
+            .outgoing(goal)
+            .as_slice()
             .iter()
             .all(|e| !is(e.dst, "status/expired")));
     }
@@ -757,7 +761,7 @@ fn a_read_is_refused_while_the_caller_holds_a_region() {
     let outer = a
         .document()
         .graph_mut()
-        .open_region(qlm_wgraph::StateBudgets {
+        .open_region(qlm_block::state::StateBudgets {
             max_nodes: 100,
             max_edges: 100,
             max_dense_values: 100,
@@ -883,7 +887,7 @@ fn what_a_read_keeps_is_what_its_saying_holds() {
             g.types.get("value").unwrap(),
             g.types.get("candidate").unwrap(),
         );
-        (g.nodes_of(qlm_wgraph::NodeKind::Goal).last().iter())
+        (g.nodes_of(qlm_block::state::NodeKind::Goal).last().iter())
             .flat_map(|&&goal| g.edges(goal, candidate))
             .map(|e| match g.attr(e.dst, value) {
                 Some(qlm_alu::Value::Int(i)) => i.to_string(),
@@ -894,7 +898,7 @@ fn what_a_read_keeps_is_what_its_saying_holds() {
     // the Results the last read's Goal asked for: none, ever (deferred commitment)
     let asked = |a: &ComposedSession<Arc<Model>>| {
         let g = a.document().graph();
-        let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
+        let goal = *g.nodes_of(qlm_block::state::NodeKind::Goal).last().unwrap();
         g.edges(goal, g.types.get("asked").unwrap()).len()
     };
     // the values of the Results the newest Token holds
@@ -986,7 +990,7 @@ fn said_on_graph(
         (g.types.get(a)).is_some_and(|t| g.attr(n, t) == Some(&qlm_alu::Value::Bool(true)))
     };
     // deferred commitment: no read committed or rejected a Result (committed, rejected counts on the graph)
-    let results = g.nodes_of(qlm_wgraph::NodeKind::Result);
+    let results = g.nodes_of(qlm_block::state::NodeKind::Result);
     let status = (
         results
             .iter()
@@ -997,9 +1001,9 @@ fn said_on_graph(
     // The final occurrence also has exactly one structural membership and at most one lexical form (none where the
     // composition has no vocabulary to resolve a spelled word with).
     let sentence = g.sentence_of(token).unwrap();
-    let membership = ty(qlm_wgraph::sequence::IN_SENTENCE);
+    let membership = ty(qlm_block::state::sequence::IN_SENTENCE);
     let form = qlm_block::lexical::form_of(&g, token).ok();
-    let out = (g.out_edges(token).iter())
+    let out = (g.outgoing(token).as_slice().iter())
         .filter(|e| {
             if g.types.name(e.rel) == qlm_block::lexical::FORM {
                 assert_eq!((Some(e.dst), e.weight), (form, 1.0));
@@ -1020,7 +1024,7 @@ fn said_on_graph(
                 assert_eq!(e.dst, goal);
             } else {
                 // an `expresses` edge reaches a Result that produced the said value, whatever its status
-                assert_eq!(g.kind(e.dst), Some(qlm_wgraph::NodeKind::Result));
+                assert_eq!(g.kind(e.dst), Some(qlm_block::state::NodeKind::Result));
                 assert_eq!(g.attr(e.dst, ty("value")), g.attr(token, ty("said_value")));
             }
             (
@@ -1128,7 +1132,7 @@ fn a_said_value_that_is_a_record_of_the_question_expresses_no_result() {
 fn a_placed_evidence_read_runs_at_its_place_from_the_graph() {
     use qlm_block::compose::{PlacedStep, StepOperator};
     use qlm_block::evidence_read::{evidence, history, mix, state, EvidenceRead};
-    use qlm_wgraph::{Mode, NodeKind};
+    use qlm_block::state::{Mode, NodeKind};
     let m = model();
     let p = common::evidence::read_params(&m, false);
     let read = EvidenceRead::new(Arc::new(p.clone())).unwrap();
@@ -1165,13 +1169,13 @@ fn a_placed_evidence_read_runs_at_its_place_from_the_graph() {
         let below = b.base_log_probs().unwrap();
         let h = history(&a.document().graph(), p.end).unwrap();
         assert_eq!(h.uses.len(), i);
-        let mut scratch = qlm_wgraph::Graph::new();
-        scratch.set_state_budgets(qlm_wgraph::StateBudgets {
+        let mut scratch = qlm_block::state::Graph::new();
+        scratch.set_state_budgets(qlm_block::state::StateBudgets {
             max_nodes: 1,
             max_edges: 0,
             max_dense_values: m.width(),
         });
-        let prov = qlm_wgraph::Provenance {
+        let prov = qlm_block::state::Provenance {
             mode: Mode::Statistical,
             by: None,
             op: "position".into(),
@@ -1229,7 +1233,7 @@ fn a_placed_evidence_read_runs_at_its_place_from_the_graph() {
 fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
     use qlm_block::compose::{PlacedStep, StepOperator};
     use qlm_block::evidence_read::{history, EvidenceRead};
-    use qlm_wgraph::Mode;
+    use qlm_block::state::Mode;
     let m = model();
     let p = common::evidence::read_params(&m, false);
     let read = EvidenceRead::new(Arc::new(p.clone())).unwrap();
@@ -1560,10 +1564,10 @@ fn bound_session(largest: bool) -> (ComposedSession<Arc<Model>>, Arc<Model>) {
 fn newest_records(
     s: &ComposedSession<Arc<Model>>,
     n: usize,
-) -> Vec<(qlm_wgraph::NodeKind, Value, bool, Vec<(Value, f64)>)> {
+) -> Vec<(qlm_block::state::NodeKind, Value, bool, Vec<(Value, f64)>)> {
     let g = s.document().graph();
     let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g).unwrap();
-    let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
+    let goal = *g.nodes_of(qlm_block::state::NodeKind::Goal).last().unwrap();
     let c = g.types.get("candidate").unwrap();
     (g.edges(goal, c).iter().take(n))
         .map(|e| {
@@ -1592,13 +1596,13 @@ fn pushed_records(
     produced: Range<usize>,
     largest: bool,
     n: usize,
-) -> Vec<(qlm_wgraph::NodeKind, Value, bool, Vec<(Value, f64)>)> {
+) -> Vec<(qlm_block::state::NodeKind, Value, bool, Vec<(Value, f64)>)> {
     let (mut s, _) = bound_session(largest);
     for (i, &y) in ids.iter().enumerate() {
         s.next_log_probs().unwrap();
         let origin = match produced.contains(&i) {
-            true => qlm_wgraph::Mode::Statistical,
-            false => qlm_wgraph::Mode::Observed,
+            true => qlm_block::state::Mode::Statistical,
+            false => qlm_block::state::Mode::Observed,
         };
         s.push_unscored_from(y, origin).unwrap();
     }
@@ -1626,15 +1630,15 @@ fn a_later_read_computes_once_from_every_result_its_operand_may_be() {
     for (i, &y) in ids.iter().enumerate() {
         s.next_log_probs().unwrap();
         let origin = match i == seven {
-            true => qlm_wgraph::Mode::Statistical,
-            false => qlm_wgraph::Mode::Observed,
+            true => qlm_block::state::Mode::Statistical,
+            false => qlm_block::state::Mode::Observed,
         };
         s.push_unscored_from(y, origin).unwrap();
     }
     s.next_log_probs().unwrap();
     let g = s.document().graph();
     let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g).unwrap();
-    let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
+    let goal = *g.nodes_of(qlm_block::state::NodeKind::Goal).last().unwrap();
     let candidates: Vec<_> = g.edges(goal, t.candidate).iter().map(|e| e.dst).collect();
     // the operand standing for the said 7: a mention with two identity candidates, both held Results of 7
     let mention = *candidates
@@ -1649,7 +1653,7 @@ fn a_later_read_computes_once_from_every_result_its_operand_may_be() {
     }
     // the later read's derivations that use the 7 consume the one mention node (computed once, not per witness)
     let users: Vec<_> = (candidates.iter().copied())
-        .filter(|&r| g.kind(r) == Some(qlm_wgraph::NodeKind::Result))
+        .filter(|&r| g.kind(r) == Some(qlm_block::state::NodeKind::Result))
         .filter(|&r| g.edges(r, t.derived_from).iter().any(|e| e.dst == mention))
         .collect();
     assert!(!users.is_empty(), "a derivation from the said 7");
@@ -1669,7 +1673,7 @@ fn a_later_read_computes_once_from_every_result_its_operand_may_be() {
 /// accepted (a boolean) and ignored; it is never written; a non-boolean value and an unknown field are refused.
 #[test]
 fn a_mention_that_says_a_held_result_is_that_result() {
-    use qlm_wgraph::NodeKind::Quantity;
+    use qlm_block::state::NodeKind::Quantity;
     let (_, _, m) = pair(0.0);
     let end = m.end() as u32;
     let spell = m.v1() as u32;

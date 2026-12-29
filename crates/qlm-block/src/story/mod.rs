@@ -59,6 +59,7 @@ mod admission;
 mod features;
 mod load;
 mod read;
+mod rules;
 mod session;
 mod state;
 mod table;
@@ -66,6 +67,7 @@ mod table;
 pub use admission::StoryAdmission;
 pub use features::{story_features, FeatureRow};
 pub use read::{DistanceParts, StoryContext, StoryRead, StoryReadParts};
+pub use rules::{Admission, Admit};
 pub use session::{
     index_names, score_story, IndexMismatch, StorySession, StorySplit, TermKind, TermSplit,
     TERM_DECAYED, TERM_LOOKUP, UNTRACKED,

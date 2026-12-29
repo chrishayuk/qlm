@@ -8,11 +8,11 @@ use qlm_block::cycle::{
     Settlement,
 };
 use qlm_block::mix::Floor;
+use qlm_block::reads::walk::{EdgeScore, Relations, Walk};
+use qlm_block::reads::Address;
+use qlm_block::state::Graph;
 use qlm_block::{bench_data, Policy};
 use qlm_program::capability::Id;
-use qlm_wgraph::policies::{EdgeScore, Relations, Walk};
-use qlm_wgraph::Address;
-use qlm_wgraph::Graph;
 use std::sync::Arc;
 
 const LIVE: &str = "fixture/live";

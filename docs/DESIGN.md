@@ -16,7 +16,7 @@ whose semantics have stabilised, and it must reproduce the Python reference exac
 
 This document mixes three things, now kept apart. Details are in `docs/stocktake/`.
 - **Architecture at the stocktake** (`stocktake/02`). Three engines shared no state:
-  - the working graph (`qlm-wgraph`), then used by no shipped model;
+  - the working graph (then the crate `qlm-wgraph`), used by no shipped model;
   - the language model (`qlm-block`), with its own private stores and a fixed pipeline;
   - the computation crates (`qlm-alu` → `qlm-synth`).
 
@@ -37,13 +37,13 @@ This document mixes three things, now kept apart. Details are in `docs/stocktake
     of each.
 
 Sections below that describe intent rather than code are marked. The principle "No layer sequence is hard-coded"
-holds for `qlm-wgraph` only: `qlm-block` runs a fixed order (`model/execute.rs`).
+holds for the working graph only: the block runs a fixed order (`model/execute.rs`).
 
 ## Principles
 
 - **Port the machinery, not the architecture.** The engine provides operations
   (address, read, write, decode, count). The learned model says which operations run,
-  in what order, with which tables. No layer sequence is hard-coded (true of `qlm-wgraph`; not yet of
+  in what order, with which tables. No layer sequence is hard-coded (true of the working graph; not yet of
   `qlm-block`, see the status above).
 - **Limit computation, not context.** Stored context has no architectural limit. The caller supplies every budget.
 - **Two graphs with different lifecycles.**
@@ -60,7 +60,6 @@ holds for `qlm-wgraph` only: `qlm-block` runs a fixed order (`model/execute.rs`)
 
 | crate | responsibility | status |
 |---|---|---|
-| `qlm-wgraph` | working graph: Token occurrences and typed state (`graph`, `state`), the `Address` contract (`address`), dense rows (`dense`, `linalg`), scoped regions (`region`). Being dissolved: `architecture/remediation-0101.md` | implemented |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions; parity-tested to 1e-12); learning in `fit`: the base model and the acquired reads, as `qlm fit` and `qlm acquire` run them. The fits of the attention step, value tables, the interaction block, the story read and the HMM left the engine on 26 December 2026 | implemented, parity-tested |

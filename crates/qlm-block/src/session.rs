@@ -23,13 +23,13 @@ pub(crate) use batch::Position;
 
 pub use inspect::{Addressed, InspectedCandidate, Inspection};
 
+use crate::maths::logsumexp;
 use crate::model::Model;
 use crate::read_parts::ReadParts;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
+use crate::state::StateError;
 use crate::token_graph::{Appended, ReadPath, Reads, Table, TokenGraph};
-use qlm_wgraph::linalg::logsumexp;
-use qlm_wgraph::StateError;
 use std::ops::Deref;
 
 /// `M` is how the session holds its model: a borrow (`&Model`, the usual case) or a shared owner

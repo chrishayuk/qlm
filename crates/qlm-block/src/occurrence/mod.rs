@@ -7,12 +7,9 @@ use crate::cycle::{
     Selection, Settlement,
 };
 use crate::mix::Floor;
+use crate::reads::walk::{heaviest, EdgeScore, Relations, Walk};
+use crate::state::{Graph, NodeId};
 use qlm_program::capability::Id;
-use qlm_wgraph::{
-    basics::NodeId,
-    policies::{heaviest, EdgeScore, Relations, Walk},
-    Graph,
-};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -134,12 +131,12 @@ pub(crate) fn writes(nodes: &[NodeId], ds: impl Iterator<Item = usize>) -> Vec<G
 pub(crate) fn directed(
     g: &Graph,
     source: NodeId,
-    rel: qlm_wgraph::basics::TypeId,
+    rel: crate::state::TypeId,
     remaining: usize,
 ) -> Result<Option<NodeId>, ReadError> {
     // The writer and logged edits keep one destination per distance.
     // This also bounds saved paths by addresses times tokens.
-    let mut outgoing = g.relation_edges(source, rel);
+    let mut outgoing = g.outgoing(source).of(rel);
     if outgoing.next().is_some_and(|e| e.qualifier.is_some()) || outgoing.next().is_some() {
         return Err("ambiguous occurrence link".into());
     }
@@ -381,7 +378,7 @@ impl Read {
         for d in self.distances() {
             if let Some(t) = g.types.get(&relation(d)) {
                 for &source in &nodes {
-                    for e in g.relation_edges(source, t) {
+                    for e in g.outgoing(source).of(t) {
                         out.push((d, source, e.dst));
                     }
                 }

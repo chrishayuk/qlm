@@ -7,7 +7,7 @@ DEPENDENCY = {"name": "knotrail", "source": RELEASES, "req": "=0.10.1", "path": 
 GRAPH = {
     "workspace_members": ["q"],
     "packages": [
-        {"id": "q", "name": "qlm-wgraph", "version": "1.0.0", "source": None,
+        {"id": "q", "name": "qlm-block", "version": "1.0.0", "source": None,
          "dependencies": [DEPENDENCY]},
         {"id": "k", "name": "knotrail", "version": "0.10.1", "source": RELEASES,
          "dependencies": [{"name": "rusqlite", "source": RELEASES, "req": "^0.1", "path": None}]},

@@ -18,16 +18,16 @@ use crate::cycle::{Operator, Output, Physical};
 use crate::lexical::Rows;
 use crate::occurrence::reuse::{declared, Weighted};
 use crate::occurrence::ReadError;
+use crate::reads::path::WeightedPath;
+use crate::reads::Address;
+use crate::state::Graph;
+use crate::state::NodeId;
 pub use condition::{
     needs_slots, predicates_valid, strengths_valid, strongest, Conditions, Predicate, Real,
     MAX_PREDICATES,
 };
 pub use contribution::{Contribution, Evidence, Fitted, Form};
 use qlm_program::capability::Id;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::path::WeightedPath;
-use qlm_wgraph::Address;
-use qlm_wgraph::Graph;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 pub use slot_fit::{SlotRefusal, SlotTable, EMBEDDING};

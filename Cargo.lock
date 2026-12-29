@@ -712,7 +712,6 @@ version = "0.2.2"
 dependencies = [
  "qlm-block",
  "qlm-format",
- "qlm-wgraph",
  "serde",
  "serde_json",
 ]
@@ -733,7 +732,6 @@ dependencies = [
  "qlm-step",
  "qlm-store",
  "qlm-synth",
- "qlm-wgraph",
  "quote",
  "rayon",
  "serde",
@@ -800,7 +798,6 @@ dependencies = [
  "qlm-step",
  "qlm-store",
  "qlm-synth",
- "qlm-wgraph",
  "rayon",
  "serde_json",
 ]
@@ -839,15 +836,6 @@ dependencies = [
  "qlm-program",
  "qlm-step",
  "qlm-store",
- "serde_json",
-]
-
-[[package]]
-name = "qlm-wgraph"
-version = "0.2.2"
-dependencies = [
- "knotrail",
- "qlm-alu",
  "serde_json",
 ]
 

@@ -5,7 +5,7 @@ use crate::args::err;
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray2};
 use pyo3::prelude::*;
 use qlm_block::fit::relevance::{baseline_map, inputs, relevance, InputSpec, Inputs};
-use qlm_wgraph::linalg::Matrix;
+use qlm_block::maths::Matrix;
 
 fn matrix(a: &PyReadonlyArray2<'_, f64>) -> PyResult<Matrix> {
     let v = a.as_array();

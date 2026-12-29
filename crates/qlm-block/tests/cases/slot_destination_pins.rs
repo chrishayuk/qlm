@@ -5,7 +5,7 @@ use qlm_block::cycle::{
     apply_writes, identity::IdentityReason, selection::is_eligible, GraphWrite, Place, ENTITY_WORD,
 };
 use qlm_block::slots::{commit_binding, declare_relations, read_support, Binding};
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 #[test]
 fn changing_one_same_word_destination_leaves_its_sibling_eligible() {
@@ -86,7 +86,7 @@ fn changing_one_same_word_destination_leaves_its_sibling_eligible() {
         let writes = step.checked_writes(&g, 17).unwrap();
         g.add(17);
         let token = g.token_nodes()[1];
-        let order = g.types.id(qlm_wgraph::sequence::PRECEDES);
+        let order = g.types.id(qlm_block::state::sequence::PRECEDES);
         g.add_edge(mention, order, token, 1.).unwrap();
         apply_writes(&mut g, Some(token), &writes).unwrap();
         let before = read_support(&g, token);

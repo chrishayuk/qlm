@@ -4,8 +4,8 @@ use qlm_block::lexical::{
     cause, end_name, form_of, retirement, row_name, same_form, word_name, FormLimits,
     FormlessCause, Unresolved,
 };
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::NodeKind;
+use qlm_block::state::NodeId;
+use qlm_block::state::NodeKind;
 
 const KNOWN: u32 = 20;
 /// The base id of the word "3".

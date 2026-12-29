@@ -36,7 +36,7 @@ pub struct RowTable {
     pub data: Vec<f64>,
 }
 
-use qlm_wgraph::Mode;
+use crate::state::Mode;
 
 /// Where one part of a term's row comes from.
 #[derive(Clone, Debug, PartialEq)]

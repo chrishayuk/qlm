@@ -35,7 +35,7 @@ equivalence class with a reverse map to all compatible witnesses. Beam width lim
 cost without bounding omitted probability.
 
 The bounded region used for temporary computation cannot span a token append
-(qlm-wgraph/src/graph.rs). Promote only surviving descriptors and version references
+(qlm-block/src/state/graph.rs). Promote only surviving descriptors and version references
 through atomic settlement writes before releasing scratch state. Never keep a scratch
 node id alive by accident. Do not mark a surviving possibility as a committed Result.
 

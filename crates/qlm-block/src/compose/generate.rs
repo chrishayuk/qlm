@@ -3,7 +3,7 @@
 use super::ComposedSession;
 use crate::model::Model;
 use crate::sample::{greedy, Sampler};
-use qlm_wgraph::Mode;
+use crate::state::Mode;
 use std::ops::Deref;
 
 /// When generation ends, whatever was chosen: after `max_tokens` ids, or after the `ends`-th

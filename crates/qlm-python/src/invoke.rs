@@ -11,8 +11,8 @@ use pyo3::types::PyDict;
 use qlm_alu::{Alu, Limits};
 use qlm_block::invoke as iv;
 use qlm_block::quantity::graph::QuantityTypes;
+use qlm_block::state::NodeId;
 use qlm_block::Domain;
-use qlm_wgraph::basics::NodeId;
 use std::collections::HashMap;
 
 pub(crate) fn parse_domain(d: &str) -> PyResult<Domain> {

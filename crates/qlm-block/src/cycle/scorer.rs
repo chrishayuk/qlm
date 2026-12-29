@@ -13,7 +13,7 @@ use super::policy::PolicyError;
 use super::search::StepScore;
 use super::types::{CycleTypes, Partial};
 use super::PolicyIdentity;
-use qlm_wgraph::Graph;
+use crate::state::Graph;
 
 /// What a scorer is asked to score.
 #[derive(Clone, Copy)]
@@ -132,11 +132,11 @@ pub fn check_scores(scores: &[f64], want: usize, when: StepScore) -> Result<(), 
 pub enum ScorerError {
     /// A fixed derivation cannot silently drop or renumber a historical Result.
     IneligibleResult {
-        node: qlm_wgraph::basics::NodeId,
+        node: crate::state::NodeId,
     },
     /// A derivation's quantity that is no longer current ([`crate::slots::not_current`]): history, never an operand.
     NotCurrent {
-        node: qlm_wgraph::basics::NodeId,
+        node: crate::state::NodeId,
         cause: crate::slots::NotCurrentCause,
     },
     Eligibility(super::selection::EligibilityError),

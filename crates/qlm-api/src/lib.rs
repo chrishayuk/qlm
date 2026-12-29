@@ -26,8 +26,8 @@ pub type Session = qlm_block::compose::ComposedSession<std::sync::Arc<qlm_block:
 use qlm_block::compose::{Composition, Stop, ValueTrace};
 use qlm_block::sample::Sampler;
 use qlm_block::spell::TextLayer;
+use qlm_block::state::Mode;
 use qlm_block::{Model, Operand, Policy, Sections, StoryAdmission};
-use qlm_wgraph::Mode;
 use serde_json::{json, Map, Value};
 
 use std::sync::Arc;

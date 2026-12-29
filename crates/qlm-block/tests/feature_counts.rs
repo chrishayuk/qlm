@@ -38,7 +38,7 @@ fn reference(
         }
         scores.push(score);
     }
-    let z = qlm_wgraph::linalg::logsumexp(&scores);
+    let z = qlm_block::maths::logsumexp(&scores);
     scores.iter().map(|x| (x - z).to_bits()).collect()
 }
 

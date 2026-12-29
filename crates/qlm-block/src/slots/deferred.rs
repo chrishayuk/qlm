@@ -11,8 +11,8 @@ use crate::cycle::{
     selection::names::DERIVED_FROM,
     GraphWrite, Place,
 };
+use crate::state::{Graph, Mode, NodeId, NodeKind, Provenance, StateError};
 use qlm_alu::Value;
-use qlm_wgraph::{basics::NodeId, Graph, Mode, NodeKind, Provenance, StateError};
 
 use crate::cycle::identity::reference::ObservedHead;
 mod alternatives;
@@ -162,7 +162,7 @@ fn inspect(
         ALTERNATIVE,
     ]
     .map(|r| g.types.get(r));
-    let mut links = g.relation_visits(n, names);
+    let mut links = g.outgoing(n).visits(names, 0);
     for _ in 0..links.len() {
         // Debit before the predicate, retain only its matches.
         visit(false)?;
@@ -256,7 +256,7 @@ fn resume(
     cancel: &dyn Fn() -> bool,
 ) -> Result<(), Error> {
     resume_edit(
-        &mut qlm_wgraph::TypedWrite::direct(g),
+        &mut crate::state::TypedWrite::direct(g),
         (mention, from_identity),
         requests,
         max,
@@ -269,7 +269,7 @@ fn resume(
 
 #[allow(clippy::too_many_arguments)]
 fn resume_edit(
-    g: &mut qlm_wgraph::TypedWrite<'_>,
+    g: &mut crate::state::TypedWrite<'_>,
     (mention, from_identity): (NodeId, Option<NodeId>),
     requests: impl Into<Wake>,
     max: usize,
@@ -315,7 +315,7 @@ fn resume_edit(
     // between requests, never an endpoint eligibility verdict across writes.
     let settle = |decoded: &mut [wake::Decoded],
                   live: &mut u64,
-                  g: &mut qlm_wgraph::TypedWrite<'_>,
+                  g: &mut crate::state::TypedWrite<'_>,
                   writes: &[GraphWrite],
                   pins: &[ObservedHead],
                   costs: &mut crate::compose::StepCosts,
@@ -659,7 +659,7 @@ fn reserve(
         ) {
             return Err(Error::Sequence(StateError::Budget("binding effect")));
         }
-        state = g.incoming_sources(holder, r).len() as u64;
+        state = g.arrivals(holder).sources(r).len() as u64;
     }
     // Each state version may lead to a value. Count both endpoints.
     let footprint = 2 + 2 * state;

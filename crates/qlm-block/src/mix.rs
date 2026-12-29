@@ -20,13 +20,13 @@
 //! gated linear branch).
 
 use crate::cycle::selection::{Empty, Opens, ReadProposal, Reduction, Scale};
-use qlm_wgraph::Graph;
+use crate::state::Graph;
 
 /// Which of the token ids `0..n` are on `g`'s Token nodes (every pushed token, of any origin, the opening and END
 /// included): the document's seen set, which mask terms ([`MaskTerm`]) and filtered readout terms
 /// ([`crate::readout::rows::Target::UnseenInStory`]) both read; with the first Token node holding an id outside
 /// `0..n`, if any (a mask term refuses it; a readout filter leaves it out, as it is no outcome of the readout).
-pub fn seen_tokens(g: &Graph, n: usize) -> (Vec<bool>, Option<Option<qlm_wgraph::basics::Token>>) {
+pub fn seen_tokens(g: &Graph, n: usize) -> (Vec<bool>, Option<Option<crate::state::Token>>) {
     let mut seen = vec![false; n];
     let mut outside = None;
     for &node in g.token_nodes() {

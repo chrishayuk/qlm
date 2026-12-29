@@ -1,14 +1,14 @@
 //! One vocabulary for how a value was obtained, across execution and the working graph.
 //!
 //! An executed value is labelled by `qlm_program::modes::Mode` (supplied, acquired, verified,
-//! unverified-native); a node of the working graph by `qlm_wgraph::Mode`, which has the same four
+//! unverified-native); a node of the working graph by `crate::state::Mode`, which has the same four
 //! labels with the same names and meanings, and two more for values obtained without execution
 //! (statistical, observed). [`provenance`] is the one mapping from the first to the second: an
 //! executed value written to the graph keeps its label, so a substituted value is never recorded
 //! as supplied or acquired.
 
+use crate::state::Mode as Provenance;
 use qlm_program::modes::Mode as Execution;
-use qlm_wgraph::Mode as Provenance;
 
 /// The provenance of a node holding a value obtained by `mode`.
 pub fn provenance(mode: Execution) -> Provenance {

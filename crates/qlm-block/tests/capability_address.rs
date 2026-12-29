@@ -11,11 +11,11 @@ use cycle_support::*;
 use qlm_block::capability_address::*;
 use qlm_block::cycle::*;
 use qlm_block::invoke::{invoke_step, operands, BindTable, Bindings, Invocable, InvokeConfig};
+use qlm_block::reads::Address;
+use qlm_block::state::NodeId;
+use qlm_block::state::{Graph, NodeKind};
 use qlm_block::{Domain, ModelLibrary};
 use qlm_synth::import::library_from_export;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Address;
-use qlm_wgraph::{Graph, NodeKind};
 
 fn model_library() -> ModelLibrary {
     let v: serde_json::Value = serde_json::from_str(include_str!(
@@ -340,7 +340,8 @@ fn unknown_and_foreign_nodes_are_refused() {
     assert!(e.contains("not a Capability node"), "{e}");
     // a Capability node naming a capability the library does not hold
     let n = t.g.add_node(NodeKind::Capability, observed()).unwrap();
-    t.g.set_model_ref(n, qlm_wgraph::ModelRef([7; 32])).unwrap();
+    t.g.set_model_ref(n, qlm_block::state::ModelRef([7; 32]))
+        .unwrap();
     let e = capability_candidates(&t.g, &lib, None, Domain::Any, 1, 1).unwrap_err();
     assert!(e.contains("does not hold"), "{e}");
 }
@@ -580,7 +581,8 @@ fn the_address_over_capability_nodes_ranks_them_and_reads_nothing_else() {
     assert_eq!(out[0].0, t.cands.nodes[best]);
     // a graph whose nodes the library cannot resolve returns a candidate error
     let n = t.g.add_node(NodeKind::Capability, observed()).unwrap();
-    t.g.set_model_ref(n, qlm_wgraph::ModelRef([9; 32])).unwrap();
+    t.g.set_model_ref(n, qlm_block::state::ModelRef([9; 32]))
+        .unwrap();
     assert!(matches!(
         a.scores(&t.g, goal),
         Err(ScorerError::Candidates(_))

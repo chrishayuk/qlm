@@ -7,11 +7,11 @@ use super::search::{Cut, Dedup, OnStateRefusal, SearchError, StepScore};
 use super::template::{step_content, template_id};
 use super::types::*;
 use crate::effects::current_node;
+use crate::maths::logsumexp;
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 use qlm_alu::Value;
 use qlm_program::capability::Id;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::linalg::logsumexp;
-use qlm_wgraph::{Graph, NodeKind};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 

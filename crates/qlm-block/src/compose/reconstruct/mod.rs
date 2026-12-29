@@ -40,8 +40,8 @@ pub(crate) use replay::Recipe;
 pub use replay::ReplayDifference;
 
 use super::edit_request::GraphEditRequest;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Mode;
+use crate::state::Mode;
+use crate::state::NodeId;
 
 /// What kind of read a [`Transition::Read`] was: each runs steps that may write.
 #[derive(Clone, Debug, PartialEq, Eq)]

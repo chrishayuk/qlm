@@ -14,7 +14,7 @@ mod flat_copy;
 use super::*;
 use qlm_block::copy_read::{self, CopyParams, CopyRead};
 use qlm_block::cycle::Operator;
-use qlm_wgraph::Mode;
+use qlm_block::state::Mode;
 
 /// Model data over `m`, from a fixed arithmetic sequence; the gate's bias is `bias`.
 fn params(m: &Model, bias: f64) -> CopyParams {
@@ -112,7 +112,7 @@ fn held(
 }
 
 /// Each Token's lexical form, as the session's read tells words apart.
-fn forms(s: &ComposedSession<Arc<Model>>) -> Vec<Option<qlm_wgraph::basics::NodeId>> {
+fn forms(s: &ComposedSession<Arc<Model>>) -> Vec<Option<qlm_block::state::NodeId>> {
     let g = s.document().graph();
     (g.token_nodes().iter())
         .map(|&n| qlm_block::lexical::form_of(&g, n).ok())
@@ -616,7 +616,7 @@ mod reconstruction {
     #[test]
     fn ids_resolve_in_the_epoch_they_were_taken_in() {
         use qlm_block::compose::reconstruct::Epoch;
-        use qlm_wgraph::NodeKind;
+        use qlm_block::state::NodeKind;
         let m = model();
         let c = composition(&m, params(&m, 0.0));
         // the stories' words, closed by END, then a word: Tokens after the moved Result are in a completed sentence
@@ -763,20 +763,20 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
     let mut p = params(&m, 1.);
     p.gate[4] = 1.;
     let c = composition(&m, p.clone());
-    let build = |c: &Composition, reverse: Option<&qlm_wgraph::Graph>| {
+    let build = |c: &Composition, reverse: Option<&qlm_block::state::Graph>| {
         let mut s = session(c, &m);
         if let Some(source) = reverse {
             // Allocate the very same Forms in reverse before any Token.
             // The ordinary lexical writer then links each use.
             let mut g = s.document().graph_mut();
             for n in source
-                .nodes_of(qlm_wgraph::NodeKind::Form)
+                .nodes_of(qlm_block::state::NodeKind::Form)
                 .into_iter()
                 .rev()
             {
                 let node = g
                     .add_node(
-                        qlm_wgraph::NodeKind::Form,
+                        qlm_block::state::NodeKind::Form,
                         source.provenance(n).unwrap().clone(),
                     )
                     .unwrap();
@@ -835,7 +835,7 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
                 inspection
                     .prepare_runs(
                         qlm_block::lexical::FORM,
-                        qlm_wgraph::occurrence::Demand {
+                        qlm_block::state::runs::Demand {
                             width: p.words,
                             input_width: p.words,
                             limit: p.max_words,
@@ -854,7 +854,7 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
             if depth == 2 {
                 assert!(run.stored());
                 let anchor = run.anchor().unwrap();
-                let rel = g.types.get(qlm_wgraph::occurrence::MATCH).unwrap();
+                let rel = g.types.get(qlm_block::state::runs::MATCH).unwrap();
                 assert_eq!(g.edges(anchor, rel).len(), f.len());
             }
             for &j in &r.places {
@@ -889,7 +889,7 @@ fn copy_match_depends_on_the_addressed_pair_and_replays() {
         g.set_attr(t[2], unrelated, qlm_alu::Value::int(7)).unwrap();
         g.prepare_runs(
             qlm_block::lexical::FORM,
-            qlm_wgraph::occurrence::Demand {
+            qlm_block::state::runs::Demand {
                 width: p.words,
                 input_width: p.words,
                 limit: p.max_words,

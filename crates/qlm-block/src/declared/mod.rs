@@ -5,11 +5,11 @@
 //!
 //! The vocabulary is closed and names no linguistic unit and no task. Relations are named in the declaration and
 //! read from the working graph. A `relation` gives what an occurrence is an occurrence of: its target is a Form
-//! node ([`qlm_wgraph::Graph::token_form`]), and candidates are such nodes. Anything else a feature follows is a
+//! node ([`crate::state::Graph::token_form`]), and candidates are such nodes. Anything else a feature follows is a
 //! [`Path`]: relations in order, each with the way it is followed, so that what one read wrote another reads by
 //! declaring it (a declaration that follows the graph's sentence membership reads sentences; nothing here knows
 //! that). Two limits, each a stated restriction and not a default: a picked occurrence is a Token of the
-//! document, and the only match relation is the prepared one ([`qlm_wgraph::occurrence::MATCH`]).
+//! document, and the only match relation is the prepared one ([`crate::state::runs::MATCH`]).
 //!
 //! **No stacking.** A feature reads the graph and engine inputs only, never a scorer's or a gate's output. A
 //! product has two factors and neither is a product. A sum adds one feature over the nodes a path reaches, and
@@ -404,7 +404,7 @@ impl Feature {
             return Err(Undeclarable::Relation);
         }
         self.sited().try_for_each(|(path, site)| path.check(site))?;
-        match self.matches().find(|r| *r != qlm_wgraph::occurrence::MATCH) {
+        match self.matches().find(|r| *r != crate::state::runs::MATCH) {
             Some(other) => Err(Undeclarable::Match(other.into())),
             None => Ok(()),
         }

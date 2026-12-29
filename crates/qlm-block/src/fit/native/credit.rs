@@ -107,7 +107,7 @@ impl Conditional {
         gradient: Option<(f64, &mut f64)>,
     ) -> f64 {
         use crate::cycle::selection::Reduction;
-        use qlm_wgraph::linalg::logsumexp;
+        use crate::maths::logsumexp;
         let mut scores: Vec<_> = offers.clone().map(|(base, _)| base).collect();
         let Some(&base) = scores.get(hit) else {
             return f64::NAN;
@@ -145,7 +145,7 @@ impl Conditional {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlm_wgraph::linalg::logsumexp;
+    use crate::maths::logsumexp;
     #[test]
     fn both_frozen_offsets_and_local_credit_replay_in_original_order() {
         // Independent pre-consolidation formulae. Match bits, including

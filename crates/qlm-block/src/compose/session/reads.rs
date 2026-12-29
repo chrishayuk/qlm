@@ -219,7 +219,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub(crate) fn occurrence_input(&mut self) -> Result<Vec<f64>, String> {
         use crate::compose::steps::{PlacedStep, StepOperator};
         let row = std::cell::RefCell::new(None);
-        let observe = |_: &qlm_wgraph::Graph,
+        let observe = |_: &crate::state::Graph,
                        _,
                        _,
                        step: &PlacedStep,
@@ -245,7 +245,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub(crate) fn exact_inputs(&mut self) -> Result<(Vec<f64>, Vec<f64>), String> {
         use crate::compose::steps::{PlacedStep, StepOperator};
         let row = std::cell::RefCell::new(None);
-        let observe = |g: &qlm_wgraph::Graph,
+        let observe = |g: &crate::state::Graph,
                        at,
                        _,
                        step: &PlacedStep,

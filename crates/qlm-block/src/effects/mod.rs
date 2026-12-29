@@ -28,13 +28,13 @@ pub use state::{
 
 use crate::labelled::provenance;
 use crate::quantity::graph::write_result;
+use crate::state::NodeId;
+use crate::state::{Graph, ModelRef, NodeKind, Provenance, StateBudgets, StateError};
 use qlm_alu::{Alu, BigInt, Value};
 use qlm_program::capability::Id;
 use qlm_program::effect::{self, Effect, EffectError, Outcome, Written};
 use qlm_program::exec::{ExecError, Work};
 use qlm_program::modes::Mode as Execution;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, ModelRef, NodeKind, Provenance, StateBudgets, StateError};
 
 /// An effect offered for application: its content id (computed once) and the execution mode its values are
 /// labelled with (`Acquired` for an acquired effect, `Supplied` for a given one).

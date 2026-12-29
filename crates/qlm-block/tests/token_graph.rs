@@ -12,15 +12,16 @@ mod common;
 use common::roles::with_roles;
 use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, Sizes};
+use qlm_block::reads::Address;
+use qlm_block::state::{NodeKind, StateError};
 use qlm_block::token_graph::{KEY, POSITION};
 use qlm_block::*;
-use qlm_wgraph::{Address, NodeKind, StateError};
 
 fn bits(x: &[f64]) -> Vec<u64> {
     x.iter().map(|v| v.to_bits()).collect()
 }
 
-fn check_unresolved(g: &qlm_wgraph::Graph, expected: usize) {
+fn check_unresolved(g: &qlm_block::state::Graph, expected: usize) {
     use qlm_block::lexical::{cause, form_of, FormlessCause, Unresolved};
     let tokens = g.token_sequence().unwrap();
     assert_eq!(tokens.len(), expected);
@@ -624,7 +625,7 @@ fn batch_modes_keep_prefix_causality_and_match_the_frozen_array_reader() {
 }
 
 /// A sentence's END is refused before it is written when the open sentence has no room for the order edge out of
-/// it: the check before the END counts that edge, as Graph::begin_sentence does, so nothing is written.
+/// it: the check before the END counts that edge, as cycle::begin_sentence does, so nothing is written.
 #[test]
 fn an_end_is_refused_when_the_next_sentence_could_not_be_ordered() {
     let m = bench_data::model(Sizes::SMALL, false, 3);

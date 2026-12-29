@@ -8,9 +8,9 @@ use qlm_block::effects::{
     apply, current_node, current_state, observe, versions, Applied, EffectCapability, Refusal,
     State,
 };
+use qlm_block::state::{Mode, ModelRef, NodeKind, StateBudgets, StateError};
 use qlm_program::effect::{Effect, Term, Update};
 use qlm_program::modes::Mode as Execution;
-use qlm_wgraph::{Mode, ModelRef, NodeKind, StateBudgets, StateError};
 
 fn set(t: Term) -> Update {
     Update::Set(t.compile(2, STEPS).unwrap())
@@ -42,7 +42,11 @@ fn total() -> EffectCapability {
     EffectCapability::new(e, Execution::Acquired).unwrap()
 }
 
-fn states(g: &qlm_wgraph::Graph, t: &qlm_block::effects::EffectTypes, es: &[usize]) -> Vec<State> {
+fn states(
+    g: &qlm_block::state::Graph,
+    t: &qlm_block::effects::EffectTypes,
+    es: &[usize],
+) -> Vec<State> {
     es.iter()
         .map(|&e| current_state(g, t, e).unwrap())
         .collect()
@@ -370,7 +374,7 @@ fn observe_in_a_region_is_atomic() {
 /// does not, and is refused before anything is written.
 #[test]
 fn observe_needs_one_edge_for_a_first_state_and_two_after() {
-    let mut g = qlm_wgraph::Graph::new();
+    let mut g = qlm_block::state::Graph::new();
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 1,

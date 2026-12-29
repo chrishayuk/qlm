@@ -32,10 +32,10 @@ use super::rules::SlotRules;
 use crate::cycle::selection::Visit;
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::slots::{Pins, SlotConfig, SlotView, SlotWriteError};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, Provenance};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, Provenance};
 use std::sync::Arc;
 
 /// The version of what a slot step's content means. Part of its id. 5: every slot write is a version node
@@ -235,7 +235,7 @@ impl SlotStep {
         let Some(r) = g.types.get(relation) else {
             return Ok(None);
         };
-        match g.out_edges(from).iter().find(|e| e.rel == r) {
+        match g.outgoing(from).as_slice().iter().find(|e| e.rel == r) {
             Some(e) => Ok(Some((e.dst, Self::word(g, e.dst)?, e.weight))),
             None => Ok(None),
         }
@@ -259,7 +259,8 @@ impl SlotStep {
         let span_nodes = nodes[start..].to_vec();
         let span = (span_nodes.iter().map(|&n| Self::word(g, n))).collect::<Result<Vec<_>, _>>()?;
         let read = g.types.get(SLOT_READ);
-        let was_read = |n: NodeId| read.is_some_and(|r| g.out_edges(n).iter().any(|e| e.rel == r));
+        let was_read =
+            |n: NodeId| read.is_some_and(|r| g.outgoing(n).as_slice().iter().any(|e| e.rel == r));
         let used = (span_nodes.iter().zip(&span))
             .filter(|(&n, _)| was_read(n))
             .map(|(_, &w)| w)
@@ -559,7 +560,7 @@ fn support_writes(
         weight,
     };
     list.push(GraphWrite::Node {
-        kind: qlm_wgraph::NodeKind::Support,
+        kind: crate::state::NodeKind::Support,
         provenance: Provenance {
             mode: Mode::Statistical,
             by: None,

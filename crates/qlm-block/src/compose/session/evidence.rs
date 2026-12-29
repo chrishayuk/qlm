@@ -215,7 +215,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     ) -> Result<(Vec<f64>, PositionEvidence), EvidenceRefusal> {
         let records = std::cell::RefCell::new(Vec::new());
         let mismatch = std::cell::RefCell::new(None);
-        let observe = |g: &qlm_wgraph::Graph,
+        let observe = |g: &crate::state::Graph,
                        pos,
                        index,
                        step: &crate::compose::steps::PlacedStep,

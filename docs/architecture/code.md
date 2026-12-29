@@ -10,17 +10,15 @@ qlm-alu      shared identity (NodeId, Value::Ref), exact typed values, elementar
   │                 │          library and its JSON form, modes, effects, derivation templates
   │                 └── qlm-synth    capability acquisition: search, refinement, terms, staged search, selection,
   │                                  effect acquisition, promotion of cycle templates
-  └── qlm-wgraph   the working graph: typed state, regions, statistical and dense features, the Address contract,
-                   lift tables, the decoder
-qlm-block    language: representation, addressing kernels, token graph, reads, transforms, readout, learning (fit/),
+qlm-block    language: the working graph (state/, reads/) over Knotrail's stores, representation, addressing kernels, token graph, reads, transforms, readout, learning (fit/),
              the bounded cycle, effects on the graph, capability addressing, orchestration;
-             depends on qlm-wgraph, qlm-program and qlm-format
+             depends on qlm-program and qlm-format
 qlm-format   checkpoints · qlm-metrics observability · qlm-python (import qlm) · qlm-cli (the qlm command)
 ```
 
 Responsibilities:
 - `qlm-alu`: identity and typed values.
-- `qlm-wgraph`: state, addressing, reading and writing.
+- `qlm-block`'s `state` and `reads`: state, addressing, reading and writing.
 - `qlm-program`: executable capabilities and composition.
 - `qlm-step`: bounded execution.
 - `qlm-store`: memory.
@@ -39,7 +37,7 @@ Do not add a crate to solve fragmentation; connect the existing ones.
 ## Where code goes
 
 1. Machinery in Rust, knowledge as data ([principles.md](principles.md) §4).
-2. A new mechanism goes in the crate of its element: state and addressing in `qlm-wgraph`; execution in
+2. A new mechanism goes in the crate of its element: state and addressing in `qlm-block`'s `state` and `reads`; execution in
    `qlm-program`; acquisition in `qlm-synth`; language-side kernels, transforms, readout and learning in `qlm-block`.
 3. Small files (aim under ~500 lines). Names say what they are.
 

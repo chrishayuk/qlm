@@ -523,7 +523,7 @@ def criterion_run(name, tree, target_dir=None):
     shutil.rmtree(os.path.join(tdir, "criterion"), ignore_errors=True)
     env = {"CARGO_TARGET_DIR": target_dir} if target_dir else {}
     rec = check(f"perf: cargo bench ({name})", "perf",
-                "cargo bench -p qlm-wgraph -p qlm-block --bench graph --bench block -- --warm-up-time 1 --measurement-time 3 --noplot",
+                "cargo bench -p qlm-block --bench block -- --warm-up-time 1 --measurement-time 3 --noplot",
                 env=env, cwd=tree, timeout=3600)
     est = {}
     for p in glob.glob(os.path.join(tdir, "criterion", "**", "new", "estimates.json"), recursive=True):
@@ -569,7 +569,7 @@ def g_perf_and_determinism(built):
         common = sorted(set(e_base) & set(e_head))
         ratios = {b: e_head[b] / e_base[b] for b in common}
         slow = {b: round(r, 3) for b, r in ratios.items() if r > SLOWDOWN}
-        add("perf: criterion head/base", "perf", "cargo bench -p qlm-wgraph -p qlm-block (both trees)",
+        add("perf: criterion head/base", "perf", "cargo bench -p qlm-block (both trees)",
             ("flag" if slow else "pass") if common else "fail", 0.0,
             {"benchmarks": len(common), "geomean_ratio": round(statistics.geometric_mean(ratios.values()), 3) if ratios else None,
              "max_ratio": round(max(ratios.values()), 3) if ratios else None, "slower_than_5pct": slow,

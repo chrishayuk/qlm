@@ -204,7 +204,7 @@ impl CycleConfig {
     }
 }
 
-fn hash_budgets(h: &mut Hasher, b: &qlm_wgraph::StateBudgets) {
+fn hash_budgets(h: &mut Hasher, b: &crate::state::StateBudgets) {
     h.n(b.max_nodes as u64);
     h.n(b.max_edges as u64);
     h.n(b.max_dense_values as u64);

@@ -13,9 +13,9 @@ use qlm_block::cycle::{apply_writes, GraphWrite};
 use qlm_block::invoke::Invocable;
 use qlm_block::quantity::graph::QuantityOp;
 use qlm_block::quantity::graph::{self as qg, QuantityTypes};
+use qlm_block::state::NodeId;
+use qlm_block::state::NodeKind;
 use qlm_block::Domain;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::NodeKind;
 
 /// An acquired capability offered to `derive`: a library entry (JSON text; two inputs, one output)
 /// applied only inside its `domain` ("non_negative_integers" or "any"), each application bounded by

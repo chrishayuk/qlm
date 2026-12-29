@@ -212,9 +212,9 @@ def test_reads_by_id_refuse_cleanly():
         g.add(1)
     assert len(g) == 3
     g.discard_region()
-    assert (g.token(0), g.successor(0)) == (5, 3)
+    assert g.token(0) == 5
     # an id not in the graph reads as nothing, never a panic
-    assert g.token(99) is None and g.successor(99) is None
+    assert g.token(99) is None
 
 
 # --- capabilities

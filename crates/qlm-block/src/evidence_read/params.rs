@@ -1,7 +1,7 @@
 //! The element's model data and its shape checks.
 
+use crate::state::Mode;
 use crate::state_read::StateSpec;
-use qlm_wgraph::Mode;
 
 /// The weights of one origin mode, per sentence-distance bucket.
 #[derive(Clone, Debug, PartialEq)]

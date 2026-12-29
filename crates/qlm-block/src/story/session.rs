@@ -15,14 +15,14 @@
 
 use super::admission::AdmittedStory;
 use super::{SentenceTerms, StoryAdmission, StoryContext, StoryError, StoryLimits, StoryState};
+use crate::maths::logsumexp;
 use crate::model::Model;
 use crate::read_parts::ReadSource;
 use crate::readout::rows::DecayState;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
+use crate::state::{Mode, Provenance};
 use crate::token_graph::{Appended, ReadPath, TokenGraph};
-use qlm_wgraph::linalg::logsumexp;
-use qlm_wgraph::{Mode, Provenance};
 use std::cell::RefCell;
 use std::ops::Deref;
 
@@ -70,7 +70,7 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
 /// Inputs to the incremental fold. Reuse requires an exact prefix, including any
 /// origin read by the model. Node ids and revision counters are local to a graph.
 struct StoryDecay {
-    nodes: Vec<qlm_wgraph::basics::NodeId>,
+    nodes: Vec<crate::state::NodeId>,
     tokens: Vec<usize>,
     origins: Option<Vec<Option<Mode>>>,
     state: DecayState,
@@ -135,7 +135,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         model: M,
         policy: Policy,
         limits: StoryLimits,
-        graph: qlm_wgraph::SharedGraph,
+        graph: crate::state::SharedGraph,
     ) -> Result<Self, String> {
         Self::on_graph_with(model, policy, limits, graph, None)
     }
@@ -146,7 +146,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         model: M,
         policy: Policy,
         limits: StoryLimits,
-        graph: qlm_wgraph::SharedGraph,
+        graph: crate::state::SharedGraph,
         exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
     ) -> Result<Self, String> {
         let tg = TokenGraph::on(&model, graph, limits.max_tokens).map_err(|e| format!("{e:?}"))?;

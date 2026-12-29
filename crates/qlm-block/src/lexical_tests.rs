@@ -1,7 +1,7 @@
 //! The occurrence-to-form edge: one identity per surface, one writer, one resolver.
 use super::*;
 use crate::spell::{SpellVocab, TextLayer, SENTENCES_1};
-use qlm_wgraph::{Graph, NodeKind, StateBudgets};
+use crate::state::{Graph, NodeKind, StateBudgets};
 
 const LIMITS: FormLimits = FormLimits {
     max_forms: 8,

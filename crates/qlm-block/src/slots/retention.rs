@@ -4,7 +4,7 @@ use super::versions::Version;
 use super::SlotView;
 use crate::cycle::selection::{names::DERIVED_FROM, EligibilityError, Visit};
 use crate::cycle::{GraphWrite, Place};
-use qlm_wgraph::{basics::NodeId, StateError};
+use crate::state::{NodeId, StateError};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Why a slot version was refused: a read of a damaged or retired history, or an identity-bound write (a refused
@@ -223,8 +223,8 @@ impl Pins {
     /// non-maximal explanation. Bound distinct versions per assignment.
     pub(super) fn record(
         &mut self,
-        g: &qlm_wgraph::Graph,
-        path: qlm_wgraph::policies::WalkPath<'_>,
+        g: &crate::state::Graph,
+        path: crate::reads::walk::WalkPath<'_>,
         width: usize,
         marginal: bool,
     ) -> Result<(), StateError> {
@@ -263,7 +263,9 @@ impl Pins {
 impl SlotView<'_> {
     /// Whether a consumer depends on version `v` (an incoming `derived_from`). Stops at the first.
     fn pinned(&self, v: NodeId, charge: &mut Visit<'_>) -> Result<bool, SlotWriteError> {
-        let mut links = (self.g).incoming_visits(v, [self.g.types.get(DERIVED_FROM)]);
+        let mut links = (self.g)
+            .arrivals(v)
+            .visits([self.g.types.get(DERIVED_FROM)]);
         for _ in 0..links.len() {
             charge(1, 0).map_err(refused)?;
             if links.next().flatten().is_some() {
@@ -283,13 +285,13 @@ impl SlotView<'_> {
     ) -> Result<bool, SlotWriteError> {
         let done = [self.g.types.get(super::deferred::DONE)];
         let mut found = 0;
-        let mut links = self.g.incoming_visits(v, done);
+        let mut links = self.g.arrivals(v).visits(done);
         for _ in 0..links.len() {
             charge(1, 0).map_err(refused)?;
             let Some(request) = links.next().flatten() else {
                 continue;
             };
-            let mut effects = self.g.relation_visits(request, done).rev();
+            let mut effects = self.g.outgoing(request).visits(done, 0).rev();
             for _ in 0..effects.len() {
                 charge(1, 0).map_err(refused)?;
                 if let Some(last) = effects.next().flatten() {

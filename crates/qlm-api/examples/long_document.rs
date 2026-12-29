@@ -8,8 +8,8 @@
 //! ```
 use qlm_block::compose::Composition;
 use qlm_block::spell::TextLayer;
+use qlm_block::state::Mode;
 use qlm_block::{Model, Policy, Sections};
-use qlm_wgraph::Mode;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Instant;
@@ -68,7 +68,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mean = |x: &[f64]| x.iter().sum::<f64>() / x.len().max(1) as f64;
     let parts: Vec<f64> = push.chunks(tokens.div_ceil(PARTS)).map(mean).collect();
     let g = s.document().graph();
-    let edges: usize = (0..g.len()).map(|n| g.out_edges(n).len()).sum();
+    let edges: usize = (0..g.len()).map(|n| g.outgoing(n).as_slice().len()).sum();
     let report = json!({"checkpoint_id": ck.id, "ids": ids.len(), "tokens": g.token_nodes().len(),
         "nodes": g.len(), "edges": edges, "push_s": mean(&push), "push_s_by_part": parts,
         "prediction_s": mean(&predict)});

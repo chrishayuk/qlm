@@ -13,7 +13,7 @@ fn support_preserves_a_tiny_rival_and_every_occurrence_before_admission() {
         writer.write_selection(&mut g).unwrap();
         let last = *order.last().unwrap();
         let rel = g.types.get(SELECTS).unwrap();
-        let clauses = g.nodes_of(qlm_wgraph::NodeKind::Clause);
+        let clauses = g.nodes_of(crate::state::NodeKind::Clause);
         g.remove_edges(last, rel).unwrap();
         for (i, c) in clauses.into_iter().enumerate() {
             g.add_edge(last, rel, c, if i == 0 { 1. } else { rival })
@@ -116,7 +116,7 @@ fn swapping_members_swaps_support_and_output_at_fixed_selection() {
     writer.write_selection(&mut d.graph_mut()).unwrap();
     let order = d.graph().token_sequence().unwrap();
     let (left, right) = (order[2], order[6]);
-    let sources = d.graph().nodes_of(qlm_wgraph::NodeKind::Clause);
+    let sources = d.graph().nodes_of(crate::state::NodeKind::Clause);
     let member = d.graph().types.get(MEMBER).unwrap();
     let original: Vec<_> = sources
         .iter()
@@ -172,7 +172,7 @@ fn underflow_cannot_publish_a_partial_selection() {
         Err(ReadError::InvalidSelectionWeight)
     );
     assert_eq!(g.mutation_revision(), before);
-    assert!(g.nodes_of(qlm_wgraph::NodeKind::Clause).is_empty());
+    assert!(g.nodes_of(crate::state::NodeKind::Clause).is_empty());
     assert!(read(&[(Evidence::SharedOnce, 1.)], 0.5)
         .write_selection(&mut g)
         .unwrap());

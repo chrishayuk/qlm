@@ -39,7 +39,7 @@ fn maths_unlogged_bind_negative() {
         assert_eq!(
             diff,
             qlm_block::compose::reconstruct::ReplayDifference::Graph(
-                qlm_wgraph::GraphDifference::Structure("node counts")
+                qlm_block::state::GraphDifference::Structure("node counts")
             )
         );
         println!("CASE index={idx} reason={reason} entity={entity} owner={owner} pin={pin} target={target:?} diff={diff:?}");

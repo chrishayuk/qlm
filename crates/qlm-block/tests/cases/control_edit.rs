@@ -7,7 +7,7 @@ use super::*;
 use qlm_block::compose::control_edit::{ControlEditError, CONTROL_RELATION};
 use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
 use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, RECORD_KEY};
-use qlm_wgraph::basics::NodeId;
+use qlm_block::state::NodeId;
 
 type Session = ComposedSession<Arc<Model>>;
 

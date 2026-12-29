@@ -18,7 +18,7 @@ args=()
 for dir in "${dirs[@]}"; do
     args+=(-L "dependency=$dir")
 done
-for crate in qlm_block qlm_format qlm_wgraph serde_json rayon; do
+for crate in qlm_block qlm_format serde_json rayon; do
     files=()
     for dir in "${dirs[@]}"; do
         files+=("$dir"/lib"$crate"-*.rlib)

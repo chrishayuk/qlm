@@ -23,10 +23,10 @@
 use crate::execution_contracts::ExecutionContracts;
 use crate::invoke::Invocable;
 use crate::quantity::Domain;
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use qlm_program::capability::{Id, Library};
 use qlm_program::graph::Operation;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;

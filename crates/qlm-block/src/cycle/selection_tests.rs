@@ -183,13 +183,13 @@ fn the_posterior_is_the_bayes_update_of_the_mixture() {
 
 fn result_graph() -> (Graph, [NodeId; 5]) {
     let mut g = Graph::new();
-    g.set_state_budgets(qlm_wgraph::StateBudgets {
+    g.set_state_budgets(crate::state::StateBudgets {
         max_nodes: 32,
         max_edges: 32,
         max_dense_values: 0,
     });
-    let prov = || qlm_wgraph::Provenance {
-        mode: qlm_wgraph::Mode::Verified,
+    let prov = || crate::state::Provenance {
+        mode: crate::state::Mode::Verified,
         by: None,
         op: "test".into(),
     };
@@ -310,7 +310,7 @@ fn a_refused_expiry_leaves_the_graph() {
     g.add_edge(holder, held, goal, 1.).unwrap();
     let w = expire(&g, goal, holder, "test/held", &[]);
     let region = g
-        .open_region(qlm_wgraph::StateBudgets {
+        .open_region(crate::state::StateBudgets {
             max_nodes: 4,
             max_edges: 4,
             max_dense_values: 0,
@@ -429,8 +429,8 @@ fn asked_result_of_a_closed_goal_is_committed() {
     // a later Goal offering the same Result: it is committed, so it never retires, whoever still holds it
     let next = (g.add_node(
         NodeKind::Goal,
-        qlm_wgraph::Provenance {
-            mode: qlm_wgraph::Mode::Verified,
+        crate::state::Provenance {
+            mode: crate::state::Mode::Verified,
             by: None,
             op: "test".into(),
         },
@@ -449,8 +449,8 @@ fn asked_result_of_a_closed_goal_is_committed() {
 #[test]
 fn eligibility_follows_dependencies_and_separates_history_from_current() {
     let (mut g, [_, r1, r2, r3, r4]) = result_graph();
-    let prov = || qlm_wgraph::Provenance {
-        mode: qlm_wgraph::Mode::Verified,
+    let prov = || crate::state::Provenance {
+        mode: crate::state::Mode::Verified,
         by: None,
         op: "test".into(),
     };
@@ -608,8 +608,8 @@ fn irrelevant_prefix_is_charged_once_and_priority_still_beats_insertion_order() 
 /// retires; with `c` held by nothing, both retire.
 #[test]
 fn a_held_result_derived_through_an_unresolved_mention_holds_every_witness() {
-    let prov = || qlm_wgraph::Provenance {
-        mode: qlm_wgraph::Mode::Verified,
+    let prov = || crate::state::Provenance {
+        mode: crate::state::Mode::Verified,
         by: None,
         op: "test".into(),
     };

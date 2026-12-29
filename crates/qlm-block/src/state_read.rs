@@ -11,9 +11,9 @@
 //! Working state: none. The rows are graph data; the read is handed nothing but the node. Matrix products are
 //! plain ordered sums.
 
+use crate::state::Graph;
+use crate::state::NodeId;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
 
 /// One group of the state: `(v - mean) @ matrix`, where `v` is the node's dense row of type `row` (its `columns`
 /// only, when given), of width k; `matrix` is k × k, row-major.

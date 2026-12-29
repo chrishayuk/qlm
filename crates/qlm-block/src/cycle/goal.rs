@@ -8,8 +8,8 @@
 
 use super::types::{CycleTypes, Decision, GoalTest, Partial, Verdict};
 use super::GoalTestError;
-use qlm_wgraph::basics::{NodeId, TypeId};
-use qlm_wgraph::{Graph, NodeKind};
+use crate::state::{Graph, NodeKind};
+use crate::state::{NodeId, TypeId};
 
 /// Accept when the step's first Result is a node of `kind` and, if `carries` is given, has that exact attribute
 /// or dense row; otherwise continue. No stopping probability.

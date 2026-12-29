@@ -71,7 +71,7 @@ fn base_lp(pos: usize, v: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..v)
         .map(|j| 3.0 * (0.37 * j as f64 + 0.1 * pos as f64).sin())
         .collect();
-    let lz = qlm_wgraph::linalg::logsumexp(&raw);
+    let lz = qlm_block::maths::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
@@ -98,7 +98,7 @@ fn mask_evidence_matches_the_reference() {
         };
         for run in c["runs"].as_array().unwrap() {
             let s = MaskEvidence::new(cfg.clone(), mask.clone(), end).unwrap();
-            let mut d = Document::new(qlm_wgraph::StateBudgets {
+            let mut d = Document::new(qlm_block::state::StateBudgets {
                 max_nodes: 64,
                 max_edges: 64,
                 max_dense_values: 0,
@@ -116,7 +116,7 @@ fn mask_evidence_matches_the_reference() {
 }
 
 /// The Entity label type of a document's graph.
-fn label_of(d: &Document) -> qlm_wgraph::basics::TypeId {
+fn label_of(d: &Document) -> qlm_block::state::TypeId {
     d.graph().types.get(qlm_block::cycle::ENTITY_WORD).unwrap()
 }
 
@@ -250,7 +250,7 @@ fn state_of(entries: impl IntoIterator<Item = (u32, BTreeMap<u32, Fact>)>) -> Ve
 /// Verify atomicity before reserving one request per possible version.
 /// The extra room is local to this test document.
 fn settle_with_requests(
-    g: &mut qlm_wgraph::Graph,
+    g: &mut qlm_block::state::Graph,
     token: usize,
     writes: &[qlm_block::cycle::GraphWrite],
     exhausted: &mut usize,
@@ -298,7 +298,7 @@ fn the_slot_step_matches_the_reference() {
                 end,
             )
             .unwrap();
-            let mut d = Document::new(qlm_wgraph::StateBudgets {
+            let mut d = Document::new(qlm_block::state::StateBudgets {
                 max_nodes: 64,
                 max_edges: 64,
                 max_dense_values: 0,
@@ -362,7 +362,7 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                 end,
             )
             .unwrap();
-            let mut d = Document::new(qlm_wgraph::StateBudgets {
+            let mut d = Document::new(qlm_block::state::StateBudgets {
                 max_nodes: 64,
                 max_edges: 64,
                 max_dense_values: 0,
@@ -389,7 +389,7 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                 // only where the read raises the slot's value above the base (log-probabilities; the memory is addressed here)
                 let target = target.filter(|t| before[t.2 as usize] > lp[t.2 as usize]);
                 if let Some((k, class, old, new, _time)) = target {
-                    let ids = |g: &qlm_wgraph::Graph| -> Vec<String> {
+                    let ids = |g: &qlm_block::state::Graph| -> Vec<String> {
                         g.token_nodes()
                             .iter()
                             .map(|&n| format!("{:?}", g.token(n)))
@@ -412,7 +412,7 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                     let mut edit = |value: u32| {
                         let mut g2 = d.graph().clone();
                         use qlm_block::compose::slot_edit::{set_slot, SlotEditError};
-                        let write = |g: &mut qlm_wgraph::Graph| {
+                        let write = |g: &mut qlm_block::state::Graph| {
                             set_slot(g, &cfg, (4, &IDENTITY), k, class, value)
                         };
                         // The extra incidences can exhaust settlement before
@@ -479,7 +479,7 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
 #[test]
 fn slot_settlement_credits_the_actual_supporting_entities() {
     use qlm_block::cycle::{apply_writes, ENTITY_WORD};
-    use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+    use qlm_block::state::{Mode, NodeKind, Provenance, StateBudgets};
     let f = json(include_str!("fixtures/slot_state.json"));
     let c = &f["configs"]["learned_em"];
     let mut stage = SlotStageConfig {
@@ -534,7 +534,7 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
                 g.set_attr(n, label, qlm_alu::Value::int(w)).unwrap();
             }
             // each source's class-0 version at revision `t` (none at 0) and its class-1 version at revision 2
-            let bind = |g: &mut qlm_wgraph::Graph, source, class, target, revision| {
+            let bind = |g: &mut qlm_block::state::Graph, source, class, target, revision| {
                 let b = qlm_block::slots::Binding {
                     source,
                     class,
@@ -583,7 +583,7 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
 #[test]
 fn slot_support_at_width_and_beyond_is_all_or_nothing() {
     use qlm_block::cycle::{Operator, ENTITY_WORD};
-    use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+    use qlm_block::state::{Mode, NodeKind, Provenance, StateBudgets};
     let f = json(include_str!("fixtures/slot_state.json"));
     let c = &f["configs"]["learned_em"];
     let mut stage = SlotStageConfig {

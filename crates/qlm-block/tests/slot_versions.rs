@@ -6,8 +6,8 @@
 use qlm_block::slots::{
     self, commit_binding, is_current, is_version, Binding, SlotView, SlotWriteError,
 };
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use qlm_block::SlotConfig;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 /// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
 const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
@@ -258,7 +258,7 @@ fn only_the_head_version_is_current() {
     // a node never superseded is current, whatever its kind; supersede makes it not current and keeps its edges
     assert!(!is_version(&g, 2) && is_current(&g, 2));
     let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
-    let held = g.out_edges(2).len();
+    let held = g.outgoing(2).as_slice().len();
     qlm_block::cycle::apply_writes(
         &mut g,
         None,
@@ -271,7 +271,7 @@ fn only_the_head_version_is_current() {
     assert!(!is_current(&g, 2) && is_current(&g, 3));
     // decidable from the graph alone, for any id: a node not on the graph is not current
     assert!(!is_current(&g, g.len()) && !is_current(&g, usize::MAX));
-    assert_eq!(g.out_edges(2).len(), held);
+    assert_eq!(g.outgoing(2).as_slice().len(), held);
     assert!(
         g.attr(2, label).is_some(),
         "the superseded node keeps what it held"
@@ -297,7 +297,7 @@ fn a_binding_over_the_graph_budget_is_a_typed_write_refusal() {
     );
     assert_eq!(g.len(), before);
     assert!(
-        (0..g.len()).all(|n| g.out_edges(n).is_empty()),
+        (0..g.len()).all(|n| g.outgoing(n).as_slice().is_empty()),
         "nothing written"
     );
 }

@@ -3,8 +3,8 @@
 use super::driver::run_cycle;
 use super::error::CycleError;
 use super::types::*;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
+use crate::state::Graph;
+use crate::state::NodeId;
 use std::sync::atomic::AtomicBool;
 
 /// [`run_cycle`] inside one outer region (`scope.region`): when the cycle ends, only the best `scope.keep`

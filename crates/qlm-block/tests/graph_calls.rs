@@ -1,11 +1,11 @@
 //! Frozen programs and base. Only the declared composition or observations change.
+use qlm_block::state::Mode::{Observed, Statistical};
 use qlm_block::{
     compose::{ComposedSession, Composition},
     invoke::scoped::status,
     Model, Policy, Sections, TextLayer,
 };
 use qlm_format::Checkpoint;
-use qlm_wgraph::Mode::{Observed, Statistical};
 use serde_json::{json, Value};
 use std::{
     path::PathBuf,

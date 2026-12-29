@@ -3,9 +3,9 @@
 //! and answer. Keep both separate from the program id in a learned template.
 use super::Invocable;
 use crate::cycle::{GraphWrite, Place};
+use crate::state::Graph;
 use qlm_alu::{BigInt, Value};
 use qlm_program::{capability::Id, template::ContentHasher};
-use qlm_wgraph::Graph;
 
 /// A v1 checked execution over integer inputs and one integer output.
 /// As with provenance, this is evidence on the graph, not authentication

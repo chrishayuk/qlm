@@ -3,8 +3,8 @@
 use super::super::super::identity::IDENTITY_USE;
 use super::*;
 use crate::cycle::{GraphWrite, Place, REJECTED};
+use crate::state::{Mode, Provenance, StateBudgets};
 use qlm_alu::Value;
-use qlm_wgraph::{Mode, Provenance, StateBudgets};
 
 mod before {
     use super::*;
@@ -78,7 +78,7 @@ mod before {
                 if Some(rel) == use_of {
                     continue;
                 }
-                for child in g.incoming_sources(n, rel) {
+                for child in g.arrivals(n).sources(rel) {
                     add(child, &mut todo)?;
                 }
             }

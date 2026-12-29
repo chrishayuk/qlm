@@ -76,7 +76,7 @@ Collection and event state are built on this contract.
 qlm_program::effect
   Effect { roles: Vec<Role>, updates: Vec<Update>, query: Option<ProgramGraph> }   // content-addressed with the library
   Update = Keep | Unknown | Set(ProgramGraph)                                       // a program over role values + operands
-qlm_block::effects (or qlm_wgraph, if it stays free of block concerns)
+qlm_block::effects
   apply(g, effect, bindings: &[NodeId], operands, budgets) -> Result<EventId, Refusal>   // inside a region; commit or discard
 ```
 
@@ -175,7 +175,7 @@ hypothesis per role) becomes a stage of `qlm_synth`. It reuses term search, beca
 9. **Placement:**
    - effect definitions, with their content identity and serialisation, go in `qlm-program`;
    - graph application goes in `qlm-block` at first, since it binds roles from sentences;
-   - it can move down to `qlm-wgraph` once the trigger is the only language-specific part.
+   - it can move to `qlm_block::state` once the trigger is the only language-specific part.
 10. **Order of work.** Port SEM-001 with parity (`apply_effect`, then `acquire_effect`) before any new semantic
     behaviour.
 

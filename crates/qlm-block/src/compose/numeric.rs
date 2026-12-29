@@ -30,9 +30,9 @@ use crate::quantity::graph::{
 };
 use crate::quantity::scorer::TemplateScorer;
 use crate::quantity::{DeriveConfig, Expression, NumeralTokens, QuantityLexicon, QuantityState};
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind, StateBudgets};
 use qlm_alu::Alu;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind, StateBudgets};
 use std::sync::Arc;
 
 /// One score decomposition per item and one vector per source sentence (None for the question).
@@ -230,7 +230,7 @@ pub(super) fn offer_in_region(
 ) -> Result<Option<NodeId>, String> {
     use crate::cycle::{apply_writes, GraphWrite, Place};
     let state = &frame.state;
-    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    let e = |e: crate::state::StateError| format!("{e:?}");
     let t = QuantityTypes::intern(g);
     let kept = g.declare_dense(NUMERIC_KEPT, 1).map_err(e)?;
     let mut budget = question_budgets(state, &cfg.derive);

@@ -69,6 +69,8 @@ mod two_step;
 use super::{GraphWrite, Place};
 use crate::mix::Floor;
 use crate::slots::NotCurrentCause;
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 use eligibility::is_true;
 #[cfg(test)]
 pub(super) use eligibility::verify_writes;
@@ -76,8 +78,6 @@ pub(crate) use eligibility::{apply_verified, checked_value};
 pub use eligibility::{ineligibility, is_eligible, is_held, EligibilityError, Ineligible, Visit};
 pub(crate) use eligibility::{ineligibility_charged, Eligibility};
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
 pub(crate) use reduction::{
     add_dense, normalise_log, normalise_masked, normalise_with_prior, Reduction,
 };

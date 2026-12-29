@@ -5,7 +5,7 @@ use super::error::CycleError;
 use super::scorer::{score_checked, Scored};
 use super::search::SearchError;
 use super::types::{CycleTypes, Partial, Transform, Verdict};
-use qlm_wgraph::Graph;
+use crate::state::Graph;
 
 /// What a goal test's stopping probability adds to a derivation's score: log P(stop) for an accept, log(1 − P(stop))
 /// for a continue, nothing otherwise.

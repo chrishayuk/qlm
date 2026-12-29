@@ -16,8 +16,8 @@
 use super::Committed;
 use crate::compose::numeric_step::{MENTIONS, MENTION_OFFSET};
 use crate::cycle::ENTITY_WORD;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, ModelRef, NodeKind};
+use crate::state::NodeId;
+use crate::state::{Graph, ModelRef, NodeKind};
 use std::collections::HashMap;
 
 /// The anchor of nodes made before any transition (at construction).
@@ -135,7 +135,8 @@ impl KeyMap {
             NodeKind::Quantity => {
                 let offset = g.attr(n, g.types.get(MENTION_OFFSET)?)?.to_string();
                 let token = g
-                    .incoming_sources(n, g.types.get(MENTIONS)?)
+                    .arrivals(n)
+                    .sources(g.types.get(MENTIONS)?)
                     .find_map(index)?;
                 Some(LogicalKey::Mention { token, offset })
             }
@@ -277,7 +278,7 @@ impl Epochs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlm_wgraph::{Mode, Provenance, StateBudgets};
+    use crate::state::{Mode, Provenance, StateBudgets};
 
     #[test]
     fn requested_keys_match_full_map_including_namesakes_and_anchors() {

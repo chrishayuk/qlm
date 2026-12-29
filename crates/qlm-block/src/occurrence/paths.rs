@@ -4,8 +4,8 @@ use crate::declared::{
     EngineInput, Feature, Measure, Origin, Path as Walk, Pick, Quantity, Reach, Shape, Step,
 };
 use crate::lexical::FORM;
-use qlm_wgraph::occurrence::MATCH;
-use qlm_wgraph::sequence::{IN_SENTENCE, NEXT_SENTENCE};
+use crate::state::runs::MATCH;
+use crate::state::sequence::{IN_SENTENCE, NEXT_SENTENCE};
 use serde::{Deserialize, Serialize};
 
 /// What a candidate's uses in the document say about it.

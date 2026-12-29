@@ -7,7 +7,7 @@
 //! - what was written is returned in order.
 
 use qlm_block::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 fn graph(max_nodes: usize, max_edges: usize) -> (Graph, usize) {
     let mut g = Graph::new();
@@ -80,9 +80,11 @@ fn nodes_are_added_and_edges_added_or_moved() {
     let b = apply_writes(&mut g, Some(t), &again).unwrap();
     assert!(b.nodes.is_empty());
     let slot = g.types.get("slot/1").unwrap();
-    let out: Vec<_> = (g.out_edges(e3).iter()).filter(|e| e.rel == slot).collect();
+    let out: Vec<_> = (g.outgoing(e3).as_slice().iter())
+        .filter(|e| e.rel == slot)
+        .collect();
     assert_eq!((out.len(), out[0].dst, out[0].weight), (1, e3, 2.0));
-    assert_eq!(g.out_edges(t).len(), 2);
+    assert_eq!(g.outgoing(t).as_slice().len(), 2);
     assert!(apply_writes(&mut g, Some(t), &[]).unwrap().is_empty());
     // no word is being accepted: a write naming its Token is refused
     assert_eq!(
@@ -96,7 +98,7 @@ fn a_refused_list_names_its_cause_and_writes_nothing() {
     // the graph holds only its Token
     let unchanged = |g: &Graph, t| {
         assert_eq!(g.len(), 1);
-        assert!(g.out_edges(t).is_empty());
+        assert!(g.outgoing(t).as_slice().is_empty());
     };
     // nodes: one Entity fits (the budget counts typed nodes, not Tokens), a second does not
     let (mut g, t) = graph(1, 4);
@@ -146,7 +148,7 @@ fn a_refused_list_names_its_cause_and_writes_nothing() {
         edge(Token, "focus", New(0), 2.0),
     ];
     apply_writes(&mut g, Some(t), &over).unwrap();
-    assert_eq!(g.out_edges(t).len(), 1);
+    assert_eq!(g.outgoing(t).as_slice().len(), 1);
     // what is not there
     let (mut g, t) = graph(8, 4);
     for (list, cause) in [
@@ -214,7 +216,7 @@ fn removals_free_room_attributes_are_set_and_earlier_tokens_resolve() {
     );
     let offer = g.types.get("offer").unwrap();
     assert_eq!(g.edges(t, offer).len(), 1);
-    assert_eq!(g.out_edges(t).len(), 2);
+    assert_eq!(g.outgoing(t).as_slice().len(), 2);
     let mark = g.types.get("mark").unwrap();
     assert_eq!(g.attr(first, mark), Some(&qlm_alu::Value::Bool(true)));
     // added before the removal, the peak is over the budget: refused whole
@@ -225,12 +227,12 @@ fn removals_free_room_attributes_are_set_and_earlier_tokens_resolve() {
             relation: "offer".into(),
         },
     ];
-    let edges = g.out_edges(t).len();
+    let edges = g.outgoing(t).as_slice().len();
     assert_eq!(
         apply_writes(&mut g, Some(t), &late),
         Err(WriteRefusal::Budget("max_edges"))
     );
-    assert_eq!(g.out_edges(t).len(), edges, "nothing written");
+    assert_eq!(g.outgoing(t).as_slice().len(), edges, "nothing written");
     // a Token before the first, or none accepted, names no node
     for (token, back) in [(Some(t), 2), (None, 1), (Some(t), 0)] {
         let w = [GraphWrite::Attr {
@@ -269,9 +271,9 @@ fn attributes_are_checked_before_anything_is_written() {
         op: "test".into(),
     };
     let (a, b) = (
-        g.add_node(qlm_wgraph::NodeKind::Goal, prov.clone())
+        g.add_node(qlm_block::state::NodeKind::Goal, prov.clone())
             .unwrap(),
-        g.add_node(qlm_wgraph::NodeKind::Goal, prov).unwrap(),
+        g.add_node(qlm_block::state::NodeKind::Goal, prov).unwrap(),
     );
     let outside = [
         edge(Node(a), "link", Node(b), 1.0),
@@ -281,7 +283,7 @@ fn attributes_are_checked_before_anything_is_written() {
         apply_writes(&mut g, None, &outside),
         Err(WriteRefusal::State(_))
     ));
-    assert!(g.out_edges(a).is_empty(), "nothing written");
+    assert!(g.outgoing(a).as_slice().is_empty(), "nothing written");
     let dangling = [
         edge(Node(a), "link", Node(b), 1.0),
         attr(Node(a), "points", qlm_alu::Value::Ref(qlm_alu::NodeId(99))),
@@ -290,7 +292,7 @@ fn attributes_are_checked_before_anything_is_written() {
         apply_writes(&mut g, None, &dangling),
         Err(WriteRefusal::NoReference)
     );
-    assert!(g.out_edges(a).is_empty(), "nothing written");
+    assert!(g.outgoing(a).as_slice().is_empty(), "nothing written");
     // a reference to a node that is there is set
     let ok = [attr(
         Node(a),
@@ -443,7 +445,7 @@ fn rows_of_a_new_type_agree_and_new_nodes_rows_are_counted() {
     assert_eq!(g.len(), before, "nothing written");
 }
 
-fn node(kind: qlm_wgraph::NodeKind) -> GraphWrite {
+fn node(kind: qlm_block::state::NodeKind) -> GraphWrite {
     GraphWrite::Node {
         kind,
         provenance: Provenance {
@@ -457,7 +459,7 @@ fn node(kind: qlm_wgraph::NodeKind) -> GraphWrite {
 /// A list adds nodes: later writes name them `Place::New(i)`, and the record lists them in order.
 #[test]
 fn a_list_adds_nodes_that_later_writes_name() {
-    use qlm_wgraph::NodeKind::{Goal, Result};
+    use qlm_block::state::NodeKind::{Goal, Result};
     let (mut g, t) = graph(4, 4);
     let w = apply_writes(
         &mut g,
@@ -484,7 +486,7 @@ fn a_list_adds_nodes_that_later_writes_name() {
 /// Tokens, and may not be named before they are added.
 #[test]
 fn node_writes_are_checked_before_anything_is_written() {
-    use qlm_wgraph::NodeKind::{Goal, Token as TokenKind};
+    use qlm_block::state::NodeKind::{Goal, Token as TokenKind};
     let (mut g, t) = graph(2, 1);
     let before = g.len();
     let refused = |g: &mut Graph, w: &[GraphWrite]| apply_writes(g, Some(t), w).unwrap_err();

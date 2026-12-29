@@ -10,9 +10,9 @@ use crate::selected_read::{needs_slots, predicates_valid, Form, Predicate, SlotT
 use crate::selected_read::{
     Conditions, Contribution, Evidence, Real, SelectedRead, Source, VERSION,
 };
+use crate::state::Mode;
 use crate::{Composition, Model, Policy, Sections};
 use qlm_format::Checkpoint;
-use qlm_wgraph::Mode;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};

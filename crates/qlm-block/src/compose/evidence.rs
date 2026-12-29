@@ -14,10 +14,10 @@
 use super::config::MaskEvidenceConfig;
 use crate::cycle::{Operator, Output, Physical};
 use crate::mix::MaskTerm;
+use crate::state::Graph;
+use crate::state::NodeId;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
 use std::sync::Arc;
 
 /// The version of what a mask evidence step's content means. Part of its id.

@@ -48,9 +48,9 @@ use crate::cycle::identity::PendingRole;
 use crate::cycle::selection::{Eligibility, Visit};
 use crate::cycle::{GraphWrite, Place, ENTITY_WORD};
 use crate::select::{finite_nonneg, hop_weight, Decay};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind, Provenance};
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance};
 use referents::Referred;
 use std::collections::BTreeMap;
 
@@ -75,9 +75,9 @@ pub struct SlotConfig {
 
 /// The type names of a slot graph that do not depend on its classes: the document's order and a version's fields.
 const BESIDE_CLASSES: [&str; 8] = [
-    qlm_wgraph::sequence::PRECEDES,
-    qlm_wgraph::sequence::IN_SENTENCE,
-    qlm_wgraph::sequence::NEXT_SENTENCE,
+    crate::state::sequence::PRECEDES,
+    crate::state::sequence::IN_SENTENCE,
+    crate::state::sequence::NEXT_SENTENCE,
     versions::names::VALUE_OF,
     versions::names::REVISION,
     versions::names::RELATION,
@@ -98,7 +98,7 @@ impl SlotConfig {
 
     pub fn check(&self) -> Result<(), String> {
         // Every class through the maximum needs a relation name, beside the names that every slot graph has.
-        let room = u32::from(qlm_wgraph::basics::TypeId::MAX) + 1 - BESIDE_CLASSES.len() as u32;
+        let room = u32::from(crate::state::TypeId::MAX) + 1 - BESIDE_CLASSES.len() as u32;
         if self.slot_of.iter().any(|&c| c >= room) {
             return Err("slot classes exceed the type names budget".into());
         }
@@ -184,7 +184,7 @@ pub struct SlotView<'a> {
 // are invariant across assignments. Starts, paths, exclusions and support
 // must still be evaluated for each assignment, in their original order.
 struct CheckedHeads<'g> {
-    rows: qlm_wgraph::policies::NumberedRows<'g>,
+    rows: crate::reads::walk::NumberedRows<'g>,
     eligibility: Eligibility<'g>,
     targets: BTreeMap<NodeId, Option<NodeId>>,
     stale: std::collections::BTreeSet<NodeId>,
@@ -193,7 +193,7 @@ struct CheckedHeads<'g> {
 impl<'g> CheckedHeads<'g> {
     fn new(g: &'g Graph) -> Self {
         Self {
-            rows: qlm_wgraph::policies::NumberedRows::new(g, SLOT_PREFIX),
+            rows: crate::reads::walk::NumberedRows::new(g, SLOT_PREFIX),
             eligibility: Eligibility::new(g),
             targets: Default::default(),
             stale: Default::default(),
@@ -217,7 +217,7 @@ impl<'a> SlotView<'a> {
         &self,
         v: NodeId,
         mut projection: Option<(
-            &mut qlm_wgraph::policies::NumberedRows<'_>,
+            &mut crate::reads::walk::NumberedRows<'_>,
             &mut std::collections::BTreeSet<NodeId>,
         )>,
         eligibility: &mut Eligibility<'a>,
@@ -262,7 +262,7 @@ impl<'a> SlotView<'a> {
     /// not a labelled Entity, is refused: a malformed memory is never read as an empty one.
     fn slots_of(&self, n: NodeId) -> Result<BTreeMap<u32, Fact>, SlotWriteError> {
         let mut out = BTreeMap::new();
-        for (class, e) in qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX) {
+        for (class, e) in crate::reads::walk::numbered_edges(self.g, n, SLOT_PREFIX) {
             if let Some((target, time)) =
                 self.live_value(e.dst, None, &mut Eligibility::new(self.g), &mut |_, _| {
                     Ok(())
@@ -278,7 +278,7 @@ impl<'a> SlotView<'a> {
     /// The relation a version continues along to its value (none before any version was written).
     /// The relation a slot hop goes through (a version's `value_of`) and its clock (`revision`): none before the
     /// graph's first version (no slot can then hold a value); one without the other is refused.
-    pub(crate) fn version_types(&self) -> Result<Option<[qlm_wgraph::basics::TypeId; 2]>, String> {
+    pub(crate) fn version_types(&self) -> Result<Option<[crate::state::TypeId; 2]>, String> {
         let t = |name| self.g.types.get(name);
         match (t(versions::names::VALUE_OF), t(versions::names::REVISION)) {
             (Some(v), Some(r)) => Ok(Some([v, r])),
@@ -299,7 +299,7 @@ impl<'a> SlotView<'a> {
     /// a target; the checked read that follows refuses a malformed slot.
     pub(crate) fn has_source(&self, key: u32) -> bool {
         (self.candidates(key).into_iter())
-            .any(|n| !qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX).is_empty())
+            .any(|n| !crate::reads::walk::numbered_edges(self.g, n, SLOT_PREFIX).is_empty())
     }
     /// One-hop comparison candidates. A comparison asks for the newest
     /// matching value. If several classes point to one value only the newest
@@ -310,7 +310,7 @@ impl<'a> SlotView<'a> {
         };
         // the newest revision per value node, over the start's current slots
         let mut newest: BTreeMap<NodeId, u64> = BTreeMap::new();
-        for (_, e) in qlm_wgraph::policies::numbered_edges(self.g, start, SLOT_PREFIX) {
+        for (_, e) in crate::reads::walk::numbered_edges(self.g, start, SLOT_PREFIX) {
             if let Some((target, t)) =
                 self.live_value(e.dst, None, &mut Eligibility::new(self.g), &mut |_, _| {
                     Ok(())
@@ -457,10 +457,10 @@ impl<'a> SlotView<'a> {
         starts: &'b [NodeId],
         excluded: &'b [NodeId],
         cfg: &SlotConfig,
-        types: &'b [qlm_wgraph::basics::TypeId; 2],
+        types: &'b [crate::state::TypeId; 2],
         checked: &'b CheckedHeads<'a>,
-    ) -> qlm_wgraph::policies::Walk<'b> {
-        use qlm_wgraph::policies::{EdgeScore, Relations, Walk};
+    ) -> crate::reads::walk::Walk<'b> {
+        use crate::reads::walk::{EdgeScore, Relations, Walk};
         let [value_of, clock] = types;
         Walk {
             starts,
@@ -485,7 +485,7 @@ impl<'a> SlotView<'a> {
         cfg: &SlotConfig,
         exclude: &[NodeId],
         budget: usize,
-    ) -> Result<Vec<qlm_wgraph::policies::WalkPath<'a>>, String> {
+    ) -> Result<Vec<crate::reads::walk::WalkPath<'a>>, String> {
         if self.g.kind(source) != Some(NodeKind::Entity) {
             return Err("slot focus must be an entity".into());
         }

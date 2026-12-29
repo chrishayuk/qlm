@@ -3,7 +3,7 @@
 //! execution still visits every directed occurrence, including repeats.
 use super::{names, EligibilityError, Visit};
 use crate::cycle::identity::IDENTITY_USE;
-use qlm_wgraph::{basics::NodeId, Graph};
+use crate::state::{Graph, NodeId};
 use std::collections::BTreeSet;
 
 #[derive(Default)]
@@ -26,7 +26,7 @@ impl Uses {
             let Some(rel) = g.types.get(name) else {
                 continue;
             };
-            let mut edges = g.relation_edges(n, rel);
+            let mut edges = g.outgoing(n).of(rel);
             for _ in 0..edges.len() {
                 let keep = match name {
                     names::DERIVED_FROM => Some(&mut row.derived),

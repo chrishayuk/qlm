@@ -12,7 +12,7 @@
 use super::SelectionError;
 
 use super::Selection;
-use qlm_wgraph::linalg::LogTotal;
+use crate::maths::LogTotal;
 
 impl Selection {
     /// Score one set of outcomes with log evidence. By default the

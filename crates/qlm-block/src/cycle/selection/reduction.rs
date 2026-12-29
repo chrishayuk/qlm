@@ -1,8 +1,8 @@
 //! Reduce a read's ordered terms to one weight per outcome. Each read
 //! supplies its addressed contributions. The policy states their units and
 //! the original arithmetic order. No branch depends on the producing read.
+use crate::maths::{logsumexp, Total};
 use crate::mix::{log_add_exp, Floor};
-use qlm_wgraph::linalg::{logsumexp, softmax, Total};
 
 use super::{ReadProposal, Selection};
 
@@ -213,7 +213,13 @@ impl Reduction {
             }
             Self::PairwiseProbability => {
                 // no mass to share is no distribution (never a row of NaN)
-                row = softmax(&row, 1.0, Total::Pairwise)?;
+                let m = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                if row.iter().any(|x| x.is_nan()) || !(m.is_finite() || row.is_empty()) {
+                    return None;
+                }
+                row.iter_mut().for_each(|x| *x = (*x - m).exp());
+                let total = Total::Pairwise.sum(&row);
+                row.iter_mut().for_each(|x| *x /= total);
             }
             _ => {
                 let z = match self {
@@ -239,6 +245,23 @@ impl Reduction {
 mod tests {
     use super::super::{Empty, Opens};
     use super::*;
+    #[test]
+    fn a_pairwise_distribution_is_its_formula_and_refuses_rather_than_inventing_mass() {
+        const NEG: f64 = f64::NEG_INFINITY;
+        let of = |row: &[f64]| Reduction::PairwiseProbability.apply(row.to_vec(), [], None);
+        assert_eq!(of(&[]), Some(vec![]));
+        for none in [[NEG, NEG], [0.0, f64::INFINITY], [0.0, f64::NAN]] {
+            assert_eq!(of(&none), None);
+        }
+        assert_eq!(of(&[NEG, 0.0]), Some(vec![0.0, 1.0]));
+        // more terms than one block of the pairwise sum, whose order is part of the result
+        let z: Vec<f64> = (0..300).map(|i| (f64::from(i) * 0.7).sin() * 9.0).collect();
+        let m = z.iter().copied().fold(NEG, f64::max);
+        let e: Vec<f64> = z.iter().map(|x| (x - m).exp()).collect();
+        let total = crate::maths::pairwise_sum(&e);
+        let want: Vec<f64> = e.iter().map(|w| w / total).collect();
+        assert_eq!(of(&z), Some(want));
+    }
     #[test]
     fn conditional_scores_preserve_rounding_masks_and_subtotals() {
         let mut raw = [-0.3, -2.7, -1.5];
@@ -362,7 +385,7 @@ mod tests {
 
     #[test]
     fn summation_order_is_explicit() {
-        use qlm_wgraph::linalg::pairwise_sum;
+        use crate::maths::pairwise_sum;
         let s: Vec<f64> = vec![-200., 0.23, 9., -2., 0.01, 0.5, 4., -199., 1.];
         let e: Vec<f64> = s.iter().map(|&v| (v - 9.).exp()).collect();
         let z = pairwise_sum(&e);

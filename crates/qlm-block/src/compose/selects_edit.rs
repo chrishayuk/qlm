@@ -10,9 +10,9 @@
 use super::graph_edit::GraphEdit;
 use crate::clause_read::{READ_MADE, SELECTS};
 use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
 
 /// Why a selects edit was refused. Nothing was changed.
 #[derive(Clone, Debug, PartialEq)]

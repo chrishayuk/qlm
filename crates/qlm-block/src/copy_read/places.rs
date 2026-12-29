@@ -1,9 +1,9 @@
 //! The places a copy read may copy from, scored against the last Token.
 
-use qlm_wgraph::basics::{NodeId, Token, TypeId};
-use qlm_wgraph::linalg::pairwise_sum;
-use qlm_wgraph::occurrence::Path;
-use qlm_wgraph::{Graph, Mode, StateError};
+use crate::maths::pairwise_sum;
+use crate::state::runs::Path;
+use crate::state::{Graph, Mode, StateError};
+use crate::state::{NodeId, Token, TypeId};
 
 /// Each place whose follower may be copied, in document order, with minus the squared distance between its row of
 /// type `rows` and the last Token's. A place has a Token before it, and its follower comes no later than the last
@@ -52,7 +52,9 @@ fn is_copied(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlm_wgraph::{occurrence::FORM, sequence::PRECEDES, Provenance, StateBudgets};
+    use crate::state::runs::FORM;
+    use crate::state::sequence::PRECEDES;
+    use crate::state::{Provenance, StateBudgets};
 
     const WORDS: [Token; 7] = [1, 2, 0, 2, 0, 1, 2];
     const GENERATED: NodeId = 3;

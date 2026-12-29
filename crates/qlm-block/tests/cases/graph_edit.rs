@@ -11,8 +11,8 @@ use qlm_block::compose::graph_edit::{
 };
 use qlm_block::compose::{InvokeRowsConfig, RowPositions};
 use qlm_block::quantity::graph::{write_result, QuantityTypes};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Mode, NodeKind, Provenance};
+use qlm_block::state::NodeId;
+use qlm_block::state::{Mode, NodeKind, Provenance};
 
 type Session = ComposedSession<Arc<Model>>;
 
@@ -324,7 +324,7 @@ fn snapshot(
     let (len, edges) = {
         let g = s.document().graph();
         let edges = (0..g.len())
-            .map(|n| g.out_edges(n as NodeId).len())
+            .map(|n| g.outgoing(n as NodeId).as_slice().len())
             .collect();
         (g.len(), edges)
     };
@@ -398,7 +398,7 @@ fn an_edit_past_the_budget_is_refused_and_leaves_the_mention() {
         let mut g = s.document().graph_mut();
         let max = g.state_budgets().unwrap().max_edges;
         let rel = g.types.id("test/filler");
-        while g.out_edges(m).len() < max {
+        while g.outgoing(m).as_slice().len() < max {
             g.add_edge(m, rel, rs[0], 1.0).unwrap();
         }
     }
@@ -523,7 +523,7 @@ fn say_seven(middle: &str) -> Session {
 }
 
 /// The history an edit leaves on the graph beside its mark: the form of `word`, retired.
-fn retired_form(g: &mut qlm_wgraph::Graph, word: u32) {
+fn retired_form(g: &mut qlm_block::state::Graph, word: u32) {
     use qlm_block::lexical::{row_name, FORM, FORM_STATE};
     let said = Provenance {
         mode: Mode::Observed,

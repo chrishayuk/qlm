@@ -4,7 +4,7 @@
 //!
 //! - A [`Transform`] is one step kind: [`InvokeTransform`] (a capability called on bound operands, the logic of
 //!   [`crate::invoke::invoke_step`]), [`EffectTransform`] ([`crate::effects`]: an event writes new state versions,
-//!   or a query writes a Result) and [`DenseTransform`] (a content-addressed [`qlm_wgraph::Matrix`] map from one
+//!   or a query writes a Result) and [`DenseTransform`] (a content-addressed [`crate::maths::Matrix`] map from one
 //!   dense type to another, written as a NEW node). A transform proposes (log-probabilities normalised within its
 //!   kind) and applies.
 //! - The driver, [`run_cycle`], owns everything else: the beam, the budgets (expansions and work per kind,
@@ -70,13 +70,13 @@ pub(crate) use writes::{
     apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,
 };
 pub use writes::{
-    apply_operator_writes as apply_writes, join_scoped, AppliedWrites, GraphWrite, Place,
-    WriteRefusal, ENTITY_WORD,
+    apply_operator_writes as apply_writes, begin_sentence, join_scoped, AppliedWrites, GraphWrite,
+    Place, WriteRefusal, ENTITY_WORD,
 };
 
+use crate::state::Graph;
+use crate::state::NodeId;
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
 
 /// The attribute (value `true`) that marks a Result the goal test rejected. A rejected Result stays in the graph
 /// as evidence; it is never an operand later ([`crate::invoke::operands`] skips it too).

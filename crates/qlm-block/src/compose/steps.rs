@@ -15,8 +15,8 @@ use crate::cycle::{
     EffectBounds, InvokeBounds, Kind, Operator, Partial, Status, StepBounds, Verdict,
 };
 use crate::invoke::Bindings;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use std::sync::Arc;
 
 mod costs;
@@ -76,7 +76,7 @@ impl StepOperator {
         let op = self.operator();
         let mut names = op.derived_types();
         if op.occurrences().is_some() {
-            names.extend(qlm_wgraph::occurrence::FIELDS.map(String::from));
+            names.extend(crate::state::runs::FIELDS.map(String::from));
         }
         names
     }
@@ -363,7 +363,7 @@ fn run_chain(
         return Ok(lp);
     };
     let last_name = last.to_string();
-    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    let e = |e: crate::state::StateError| format!("{e:?}");
     // physical bounds first: nothing is written for a step that would traverse or hold more than allowed
     for s in &chain {
         costs.admit(g, s.name, s.op, limits)?;
@@ -469,9 +469,9 @@ fn prepare(
     g: &mut Graph,
     chain: &[DistributionStep<'_>],
     rows: &[(String, Vec<f64>)],
-    mut needs: impl Iterator<Item = qlm_wgraph::occurrence::Demand>,
+    mut needs: impl Iterator<Item = crate::state::runs::Demand>,
 ) -> Result<(), String> {
-    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    let e = |e: crate::state::StateError| format!("{e:?}");
     if let Some(mut demand) = needs.next() {
         for d in needs {
             if d.width != demand.width {
@@ -549,7 +549,7 @@ pub fn settle(
         rows,
         steps.iter().filter_map(|s| s.op.operator().occurrences()),
     )?;
-    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    let e = |e: crate::state::StateError| format!("{e:?}");
     for (name, row) in rows {
         declare(g, order, name, row.len())?;
     }

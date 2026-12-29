@@ -35,9 +35,7 @@ pub(super) fn num(g: &Graph, n: usize, k: &str) -> Result<u64, String> {
     }
 }
 pub(super) fn last(g: &Graph, n: usize, k: &str) -> Option<usize> {
-    g.relation_edges(n, g.types.get(k)?)
-        .next_back()
-        .map(|e| e.dst)
+    g.outgoing(n).of(g.types.get(k)?).next_back().map(|e| e.dst)
 }
 pub(super) const START: &str = "scope.start";
 pub(super) const NEED: &str = "scope.needs";

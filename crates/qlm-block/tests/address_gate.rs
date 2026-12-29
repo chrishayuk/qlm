@@ -757,7 +757,7 @@ mod context;
 /// A different allocation of the same text supplies the reference result.
 #[test]
 fn successor_order_controls_both_numeric_addresses() {
-    use qlm_wgraph::sequence::PRECEDES;
+    use qlm_block::state::sequence::PRECEDES;
     let m = model();
     let (word, graph) = compositions(&m);
     for c in [word, graph] {

@@ -3,8 +3,8 @@
 mod history;
 mod search;
 
+use crate::maths::dot;
 use history::Lbfgs;
-use qlm_wgraph::linalg::dot;
 use search::{backtrack, SearchError};
 
 fn norm(a: &[f64]) -> f64 {

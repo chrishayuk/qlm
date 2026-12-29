@@ -18,7 +18,7 @@
 //! budget.
 
 use crate::fit::factorise::{truncated_svd, Csr, FactoriseError, SvdBudget, MAX_VALUES};
-use qlm_wgraph::linalg::{pairwise_sum, Matrix};
+use crate::maths::{pairwise_sum, Matrix};
 
 /// The reference's floor under a singular value before its square root is divided by.
 pub const SINGULAR_FLOOR: f64 = 1e-12;

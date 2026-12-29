@@ -19,9 +19,9 @@
 
 use super::MentionTypes;
 use crate::quantity::graph::QuantityTypes;
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind};
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind};
 use serde_json::{json, Value as Json};
 
 /// The provenance a graph edit is recorded with.
@@ -258,7 +258,7 @@ fn mention(g: &Graph, n: NodeId) -> Result<(MentionTypes, QuantityTypes), String
     }
     let types = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g));
     let (m, q) = types.ok_or("no mentions written yet")?;
-    if g.incoming_sources(n, m.mentions).len() == 0 {
+    if g.arrivals(n).sources(m.mentions).len() == 0 {
         return Err(format!(
             "node {n} is not a mention (a Quantity no Token mentions)"
         ));
@@ -368,15 +368,16 @@ fn held_checked(
         // Preserve the earliest active offer in token and edge order.
         // A miss is still a lookup. Never materialise the whole edge row.
         for &token in g.token_nodes() {
-            let mut offers = g.relation_visits(token, [Some(offer)]);
+            let mut offers = g.outgoing(token).visits([Some(offer)], 0);
             for _ in 0..offers.len().max(1) {
                 visit(1, 1)?;
                 let Some(Some(link)) = offers.next() else {
                     continue;
                 };
                 let goal = link.dst;
-                let mut evidence =
-                    g.relation_visits(goal, [Some(q.candidate), Some(q.derived_from)]);
+                let mut evidence = g
+                    .outgoing(goal)
+                    .visits([Some(q.candidate), Some(q.derived_from)], 0);
                 for _ in 0..evidence.len().max(1) {
                     visit(1, 2)?;
                     if evidence.next().flatten().is_some_and(|e| e.dst == n) {
@@ -525,7 +526,7 @@ fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, 
     }
     // an identified mention was refused above, so it has no identity edge to leave behind
     let version_of = g.types.get(VERSION_OF);
-    for e in g.out_edges(n) {
+    for e in g.outgoing(n).as_slice() {
         if Some(e.rel) == version_of {
             continue;
         }
@@ -574,7 +575,7 @@ fn derives_from(
     g: &Graph,
     from: NodeId,
     target: NodeId,
-    derived_from: qlm_wgraph::basics::TypeId,
+    derived_from: crate::state::TypeId,
 ) -> bool {
     use knotrail::walk::{walk, Order, Step};
     let Ok(found) = walk(
@@ -599,7 +600,7 @@ fn derives_from(
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
     repoint_charged(
-        &mut qlm_wgraph::TypedWrite::direct(g),
+        &mut crate::state::TypedWrite::direct(g),
         n,
         to,
         &mut |_, _| Ok(()),
@@ -607,7 +608,7 @@ pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Mentio
     )
 }
 pub(crate) fn repoint_charged(
-    g: &mut qlm_wgraph::TypedWrite<'_>,
+    g: &mut crate::state::TypedWrite<'_>,
     n: NodeId,
     to: NodeId,
     charge: &mut dyn FnMut(u64, u64) -> Result<(), MentionEditError>,
@@ -636,7 +637,7 @@ pub(crate) fn repoint_charged(
 /// as its target. The enclosing session rechecks affected bindings before committing the edit.
 /// Refused while a read holds the mention, and for a target that is not an Entity; nothing is written then.
 fn repoint_slot_mention(
-    g: &mut qlm_wgraph::TypedWrite<'_>,
+    g: &mut crate::state::TypedWrite<'_>,
     n: NodeId,
     to: NodeId,
     charge: &mut dyn FnMut(u64, u64) -> Result<(), MentionEditError>,
@@ -659,7 +660,7 @@ fn repoint_slot_mention(
 // Slot and quantity edits validate their own target type first. Both
 // protect the same dependency closure before making an identity write.
 fn replace_identity(
-    g: &mut qlm_wgraph::TypedWrite<'_>,
+    g: &mut crate::state::TypedWrite<'_>,
     n: NodeId,
     to: NodeId,
     charge: &mut dyn FnMut(u64, u64) -> Result<(), MentionEditError>,
@@ -788,7 +789,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlm_wgraph::StateBudgets;
+    use crate::state::StateBudgets;
 
     fn bare() -> Graph {
         Graph::new()
@@ -807,7 +808,7 @@ mod tests {
         g.add(2);
         let t = g.token_nodes().to_vec();
         let (m, _) = (MentionTypes::intern(&mut g), QuantityTypes::intern(&mut g));
-        let prov = || qlm_wgraph::Provenance {
+        let prov = || crate::state::Provenance {
             mode: Mode::Observed,
             by: None,
             op: "test".into(),
@@ -853,7 +854,7 @@ mod tests {
             let entity = g
                 .add_node(
                     NodeKind::Entity,
-                    qlm_wgraph::Provenance {
+                    crate::state::Provenance {
                         mode: Mode::Supplied,
                         by: None,
                         op: "test".into(),

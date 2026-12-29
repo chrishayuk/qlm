@@ -20,7 +20,7 @@ fn story_err(e: b::story::StoryError) -> PyErr {
 /// None reader admitting everything; RULES maps provenance modes to "all" or a count (the most
 /// recent sentences of that mode), and a mode not named is not admitted.
 pub(crate) fn admission(o: Option<&Bound<'_, PyDict>>) -> PyResult<Option<b::StoryAdmission>> {
-    use qlm_wgraph::{Admission, Admit};
+    use qlm_block::story::{Admission, Admit};
     let Some(o) = o else { return Ok(None) };
     let mut out = b::StoryAdmission::default();
     for (reader, rules) in o.iter() {

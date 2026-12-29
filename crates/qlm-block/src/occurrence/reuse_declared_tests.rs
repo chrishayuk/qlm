@@ -3,7 +3,7 @@
 use super::tests::{base, bits, document, gated, END, UNKNOWN_ID, WIDTH};
 use super::*;
 use crate::declared::{Declarations, Measure, Pick, Quantity, Reach, Shape};
-use qlm_wgraph::occurrence::MATCH;
+use crate::state::runs::MATCH;
 
 /// The values as the engine computed them before any declaration existed: one arm per named type, written out
 /// against the document's Tokens. Kept here only to check the declarations; nothing in the engine calls it.

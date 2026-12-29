@@ -2,7 +2,7 @@
 //! operator's own kernels, checked against the output row in that region.
 use super::*;
 use crate::compose::steps::{PlacedStep, StepOperator};
-use qlm_wgraph::Graph;
+use crate::state::Graph;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecisionRecord {

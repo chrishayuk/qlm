@@ -2,7 +2,7 @@
 use super::*;
 use crate::cycle::selection::names;
 use crate::quantity::graph::write_result;
-use qlm_wgraph::{Mode, ModelRef, NodeKind, Provenance, StateBudgets};
+use crate::state::{Mode, ModelRef, NodeKind, Provenance, StateBudgets};
 
 fn equivalent(
     g: &Graph,

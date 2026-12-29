@@ -21,8 +21,8 @@
 use super::SlotWriteError;
 use crate::cycle::identity::{resolve, Resolution};
 use crate::cycle::selection::names::DERIVED_FROM;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 
 /// The declared type of a support node: an attribute holding the supported value's word.
 pub const SLOT_SUPPORT: &str = "slots.support";
@@ -129,7 +129,7 @@ pub(crate) fn focus_set_charged(
                     // Check all relations before classifying a detached head.
                     let mut detached = false;
                     charge(1, 0).map_err(SlotWriteError::Eligibility)?;
-                    let mut sources = g.incoming_sources(t, of);
+                    let mut sources = g.arrivals(t).sources(of);
                     for _ in 0..sources.len() {
                         charge(1, 0).map_err(SlotWriteError::Eligibility)?;
                         let v = sources.next().expect("exact reverse length");

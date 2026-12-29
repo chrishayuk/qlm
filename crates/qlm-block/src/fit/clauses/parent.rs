@@ -5,9 +5,9 @@ use super::{Control, Position, Refusal, Request, Result, Split};
 use crate::clause_read::{ClauseRead, Cuts, Data, Origin, Reading, VERSION};
 use crate::occurrence::reuse::Weighted;
 use crate::occurrence::ReadError;
+use crate::state::Mode;
 use crate::{ComposedSession, Composition, Model, Policy, Sections};
 use qlm_format::Checkpoint;
-use qlm_wgraph::Mode;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

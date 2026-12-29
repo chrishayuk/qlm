@@ -2,8 +2,8 @@
 //! same ordered uses and planned pairs, charging before each visit.
 use super::{BTreeSet, Graph, Source, DEPENDENCY, IDENTITY};
 use crate::cycle::selection::{EligibilityError, Visit};
+use crate::state::{NodeId, TypeId};
 use knotrail::acyclic;
-use qlm_wgraph::basics::{NodeId, TypeId};
 use std::cell::OnceCell;
 
 struct Live<'a> {
@@ -39,7 +39,8 @@ impl acyclic::Dependencies for Live<'_> {
     fn dependents(&self, n: NodeId) -> impl ExactSizeIterator<Item = Option<NodeId>> {
         let roles = self.roles();
         self.graph
-            .incoming_typed_visits(n, roles.types)
+            .arrivals(n)
+            .typed_visits(roles.types)
             .map(|entry| {
                 let (rel, src) = entry?;
                 (Some(rel) != roles.identity || !self.replaced.contains(&Source::Old(src)))
@@ -49,12 +50,12 @@ impl acyclic::Dependencies for Live<'_> {
 
     fn is_leaf<S>(&self, n: NodeId, visit: &mut impl FnMut() -> Result<(), S>) -> Result<bool, S> {
         visit()?;
-        if self.graph.out_degree(n) == 0 {
+        if self.graph.outgoing(n).as_slice().is_empty() {
             return Ok(true);
         }
         for rel in self.roles().types.into_iter().flatten() {
             visit()?;
-            if self.graph.relation_edges(n, rel).len() != 0 {
+            if self.graph.outgoing(n).of(rel).len() != 0 {
                 return Ok(false);
             }
         }
@@ -114,7 +115,7 @@ mod tests {
 
     #[test]
     fn reverse_cycle_check_matches_forward_reachability() {
-        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+        use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
         let mut seed = 72u64;
         let mut bit = || {
             seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -170,7 +171,8 @@ mod tests {
             let pairs = planned.iter().map(|&(a, _, b)| (a, b)).collect::<Vec<_>>();
             let expected = forward(&pairs, |a| {
                 let Source::Old(n) = a else { return vec![] };
-                g.out_edges(n)
+                g.outgoing(n)
+                    .as_slice()
                     .iter()
                     .filter(|e| {
                         let name = g.types.name(e.rel);
@@ -204,7 +206,7 @@ mod tests {
 
     #[test]
     fn local_ordinals_keep_fresh_and_resident_sources_distinct() {
-        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+        use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
         use Source::{Fresh, Old};
         let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
@@ -236,7 +238,7 @@ mod tests {
 
     #[test]
     fn leaf_proof_pays_before_access_and_falls_back_for_a_return_path() {
-        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+        use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
         let mut g = Graph::new();
         g.set_state_budgets(StateBudgets {
             max_nodes: 2,
@@ -283,7 +285,7 @@ mod tests {
 
     #[test]
     fn shared_predecessors_are_walked_once_only_for_the_same_destination() {
-        use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+        use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
         const N: usize = 64;
         let mut g = Graph::new();
         let sink = N * 2;

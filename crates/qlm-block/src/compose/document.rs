@@ -9,7 +9,7 @@
 //! ([`Document::with_token_nodes`]); a document on its own ([`Document::new`], a stage's tests) writes one per
 //! pushed token itself.
 
-use qlm_wgraph::{shared_graph, Graph, SharedGraph, StateBudgets};
+use crate::state::{shared_graph, Graph, SharedGraph, StateBudgets};
 
 /// A document's shared state. Its working graph is a [`SharedGraph`]: the slot memory of a
 /// composed session writes its entities into the same graph.
@@ -20,7 +20,7 @@ pub struct Document {
     accepted: usize,
     /// For a document that writes its own Tokens and was asked to keep sentences: the open
     /// sentence and how many Tokens it holds.
-    sentence: Option<(qlm_wgraph::basics::NodeId, usize)>,
+    sentence: Option<(crate::state::NodeId, usize)>,
     graph: SharedGraph,
 }
 
@@ -44,14 +44,15 @@ impl Document {
     }
 
     /// For a document that writes its own Tokens: begin a sentence as a session does
-    /// ([`Graph::begin_sentence`]), and from now on make each pushed Token its member. Refused
+    /// ([`crate::cycle::begin_sentence`]), and from now on make each pushed Token its member. Refused
     /// for a document whose Tokens a session writes (its sentences are the session's).
     pub fn begin_sentence(&mut self) -> Result<(), String> {
         if !self.writes_tokens {
             return Err("a session writes this document's sentences".into());
         }
-        let sentence = (self.graph.borrow_mut().begin_sentence("compose.sentence"))
-            .map_err(|e| format!("{e:?}"))?;
+        let sentence =
+            crate::cycle::begin_sentence(&mut self.graph.borrow_mut(), "compose.sentence")
+                .map_err(|e| format!("{e:?}"))?;
         self.sentence = Some((sentence, 0));
         Ok(())
     }

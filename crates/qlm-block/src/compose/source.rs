@@ -4,7 +4,7 @@
 //! They must never index a base model's vocabulary or dense parameters.
 
 use super::Document;
-use qlm_wgraph::{basics::NodeId, Graph, StateBudgets, StateError};
+use crate::state::{Graph, NodeId, StateBudgets, StateError};
 use std::cell::Ref;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -95,7 +95,7 @@ impl SourceText {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlm_wgraph::sequence::PRECEDES;
+    use crate::state::sequence::PRECEDES;
 
     fn source(text: &str) -> SourceText {
         SourceText::from_utf8(text.as_bytes(), text.len()).unwrap()

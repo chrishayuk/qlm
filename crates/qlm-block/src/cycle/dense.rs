@@ -7,9 +7,10 @@ use super::types::*;
 use super::writes::{apply_operator_writes, GraphWrite, Place};
 use super::{is_rejected, normalise, score_checked, Scored, Scorer, Selection};
 use super::{Defined, DefinitionError, LimitError, TransformError};
+use crate::maths::Matrix;
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use qlm_program::capability::Id;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Matrix, Mode, ModelRef, NodeKind, Provenance};
 
 /// The version of what a dense map's content means. Part of every map id.
 pub const DENSE_MAP_SEMANTICS: &str = "qlm-cycle/dense-map/1";
@@ -188,7 +189,8 @@ impl Transform for DenseTransform<'_> {
         if work > allowance {
             return Err(StepRefusal::new(RefusalReason::Spent));
         }
-        let y = (map.matrix.apply(&x)).map_err(|e| StepRefusal::new(RefusalReason::State(e)))?;
+        let y =
+            (map.matrix.row_times(&x)).map_err(|e| StepRefusal::new(RefusalReason::State(e)))?;
         let result = Place::New(0);
         let writes = [
             GraphWrite::Node {

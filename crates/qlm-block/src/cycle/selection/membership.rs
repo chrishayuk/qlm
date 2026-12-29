@@ -1,7 +1,7 @@
 //! Projection of Token evidence into words held by one source. A second
 //! occurrence in the same source is another witness. A different source
 //! makes the outcome ambiguous regardless of the two scores.
-use qlm_wgraph::basics::NodeId;
+use crate::state::NodeId;
 use std::collections::BTreeMap;
 
 /// Why an addressed occurrence can or cannot contribute at this projection.

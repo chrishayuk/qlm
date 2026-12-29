@@ -68,7 +68,7 @@ fn dump(s: &ComposedSession<Arc<Model>>) -> Vec<String> {
                     Some(format!("{}={bits:?}", g.types.name(t)))
                 })
                 .collect();
-            let e: Vec<String> = (g.out_edges(n).iter())
+            let e: Vec<String> = (g.outgoing(n).as_slice().iter())
                 .map(|e| {
                     format!(
                         "{}->{:?}@{}",
@@ -170,7 +170,7 @@ fn bits(x: &[f64]) -> Vec<u64> {
     x.iter().map(|y| y.to_bits()).collect()
 }
 
-fn flag(s: &ComposedSession<Arc<Model>>, n: qlm_wgraph::basics::NodeId, a: &str) -> bool {
+fn flag(s: &ComposedSession<Arc<Model>>, n: qlm_block::state::NodeId, a: &str) -> bool {
     let g = s.document().graph();
     (g.types.get(a)).is_some_and(|t| g.attr(n, t) == Some(&qlm_alu::Value::Bool(true)))
 }
@@ -251,7 +251,7 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
     let g = s.document().graph();
     let expresses = g.types.get("expresses").unwrap();
     for &n in &all {
-        if g.kind(n) != Some(qlm_wgraph::NodeKind::Result) {
+        if g.kind(n) != Some(qlm_block::state::NodeKind::Result) {
             continue;
         }
         let (h, x) = (
@@ -265,9 +265,10 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
         assert!(!flag(&s, n, "status/committed"));
         assert!(!flag(&s, n, "rejected"), "expiry is not rejection");
     }
-    for goal in g.nodes_of(qlm_wgraph::NodeKind::Goal) {
+    for goal in g.nodes_of(qlm_block::state::NodeKind::Goal) {
         assert!(g
-            .out_edges(goal)
+            .outgoing(goal)
+            .as_slice()
             .iter()
             .all(|e| !flag(&s, e.dst, "status/expired")));
     }
@@ -435,7 +436,7 @@ fn a_push_is_refused_whole_or_accepted_whole() {
                 let before = dump(&s);
                 s.document()
                     .graph_mut()
-                    .set_state_budgets(qlm_wgraph::StateBudgets {
+                    .set_state_budgets(qlm_block::state::StateBudgets {
                         max_dense_values: used + free,
                         ..full
                     });
@@ -475,7 +476,7 @@ fn a_push_is_refused_whole_or_accepted_whole() {
                 let mut free = 0;
                 loop {
                     let before = dump(&copy);
-                    let room = qlm_wgraph::StateBudgets {
+                    let room = qlm_block::state::StateBudgets {
                         max_dense_values: used + free,
                         ..full
                     };
@@ -511,7 +512,7 @@ fn a_push_is_refused_whole_or_accepted_whole() {
     let used = s.document().graph().dense_values();
     s.document()
         .graph_mut()
-        .set_state_budgets(qlm_wgraph::StateBudgets {
+        .set_state_budgets(qlm_block::state::StateBudgets {
             max_dense_values: used,
             ..full
         });
@@ -528,11 +529,13 @@ fn a_push_is_refused_whole_or_accepted_whole() {
     let (before, n) = (dump(&s), calls.get());
     let edges = {
         let g = s.document().graph();
-        g.out_edges(*g.token_nodes().last().unwrap()).len()
+        g.outgoing(*g.token_nodes().last().unwrap())
+            .as_slice()
+            .len()
     };
     s.document()
         .graph_mut()
-        .set_state_budgets(qlm_wgraph::StateBudgets {
+        .set_state_budgets(qlm_block::state::StateBudgets {
             max_edges: edges + 1,
             ..full
         });
@@ -569,11 +572,13 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
             committed.is_empty(),
             "commitment is deferred: nothing is committed"
         );
-        let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
+        let goals = g.nodes_of(qlm_block::state::NodeKind::Goal);
         let offered: Vec<_> = (goals.iter())
             .flat_map(|&goal| g.edges(goal, t.candidate))
             .map(|e| e.dst)
-            .filter(|n| g.kind(*n) == Some(qlm_wgraph::NodeKind::Result) && !committed.contains(n))
+            .filter(|n| {
+                g.kind(*n) == Some(qlm_block::state::NodeKind::Result) && !committed.contains(n)
+            })
             .collect();
         assert_eq!(
             !offered.is_empty(),
@@ -595,12 +600,13 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
         // an expired Result is reached by no edge of any node but what was derived from it, and the record of a
         // saying (`expresses`, from a Token): that is provenance, not an offer
         for n in 0..g.len() {
-            for e in g.out_edges(n) {
+            for e in g.outgoing(n).as_slice() {
                 let dst_expired = flag(s, e.dst, "status/expired");
                 assert!(
                     !dst_expired
                         || e.rel == t.derived_from && flag(s, n, "status/expired")
-                        || e.rel == t.expresses && g.kind(n) == Some(qlm_wgraph::NodeKind::Token)
+                        || e.rel == t.expresses
+                            && g.kind(n) == Some(qlm_block::state::NodeKind::Token)
                 );
             }
         }
@@ -641,7 +647,7 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
         "a saying expresses its supporting Results"
     );
     let committed = g.with_attr(t.committed, &qlm_alu::Value::Bool(true));
-    let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
+    let goals = g.nodes_of(qlm_block::state::NodeKind::Goal);
     let offer = g.types.get(NUMERIC_OFFER).unwrap();
     for &r in &expressed {
         assert!(
@@ -866,7 +872,10 @@ fn numeric_application_only_retains_requested_text() {
     );
     drop(g);
     let mut broken = s.document().graph_mut();
-    let rel = broken.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
+    let rel = broken
+        .types
+        .get(qlm_block::state::sequence::PRECEDES)
+        .unwrap();
     broken.remove_edges(order[254], rel).unwrap();
     assert!(broken.fold_tokens(0, |n, _| *n += 1).is_err());
     for step in [value, boolean] {

@@ -177,7 +177,7 @@ mod tests {
         };
         c.check(4).unwrap();
         let want = [0.5 + 0.5, -1.0 - 2.0, 2.0 - 1.0, 0.0 + 1.5 - 1.5];
-        let l = qlm_wgraph::linalg::logsumexp(&want);
+        let l = crate::maths::logsumexp(&want);
         let got = c.log_probs(z);
         for (g, w) in got.iter().zip(want) {
             assert!((g - (w - l)).abs() < 1e-15);

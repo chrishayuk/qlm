@@ -4,8 +4,8 @@ use super::evidence::{values, Link};
 use super::ClauseRead;
 use crate::lexical::FORM;
 use crate::occurrence::ReadError;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
+use crate::state::Graph;
+use crate::state::NodeId;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One clause of an earlier sentence: its Tokens in order, without the sentence end. Its first Token names it.
@@ -117,7 +117,7 @@ impl ClauseRead {
                 continue;
             }
             let earlier = |n: NodeId| clause_of.get(&n).map(|&c| (n, c));
-            let uses = g.incoming_sources(form, rel);
+            let uses = g.arrivals(form).sources(rel);
             let mut witnesses: Vec<_> = uses.filter_map(earlier).collect();
             if !witnesses.is_empty() {
                 witnesses.sort_unstable_by_key(|w| (w.1, w.0));

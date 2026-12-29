@@ -1,9 +1,9 @@
 //! Test-only graph surgery. Keep the text, model and physical rows fixed
 //! during each edit. Rebuild no numerical rows on the treatment or undo.
 use super::*;
-use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
+use qlm_block::state::sequence::{IN_SENTENCE, PRECEDES};
 
-fn chain(g: &mut qlm_wgraph::Graph, order: &[usize]) {
+fn chain(g: &mut qlm_block::state::Graph, order: &[usize]) {
     let next = g.types.get(PRECEDES).unwrap();
     for &n in order {
         g.remove_edges(n, next).unwrap();
@@ -67,8 +67,8 @@ fn allocation_permutation_and_relationship_controls() {
             let other = g
                 .add_node(
                     NodeKind::Sentence,
-                    qlm_wgraph::Provenance {
-                        mode: qlm_wgraph::Mode::Observed,
+                    qlm_block::state::Provenance {
+                        mode: qlm_block::state::Mode::Observed,
                         by: None,
                         op: "other".into(),
                     },
@@ -202,7 +202,7 @@ fn settlement_cannot_forge_or_clear_sequence() {
 #[test]
 fn documents_and_stories_record_one_reason_per_unresolved_occurrence() {
     use qlm_block::compose::Document;
-    use qlm_wgraph::{Mode, StateBudgets};
+    use qlm_block::state::{Mode, StateBudgets};
     let m = bench_data::model(Sizes::SMALL, false, 21);
     let stream = [2, 2, m.end(), 2, m.end()];
     let max_tokens = stream.len();

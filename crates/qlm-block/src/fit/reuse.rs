@@ -286,7 +286,7 @@ impl Parent {
                 branches: reading.branches,
             });
             session
-                .push_unscored_from(t, qlm_wgraph::Mode::Observed)
+                .push_unscored_from(t, crate::state::Mode::Observed)
                 .map_err(Refusal::Session)?;
         }
         Ok(out)

@@ -20,9 +20,9 @@ use super::types::*;
 use super::{
     DefinitionError, PolicyIdentity, Scored, Scorer, ScorerError, StepScore, TransformError,
 };
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use qlm_program::capability::Id;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
 pub(crate) use traversal::Traversal;
 
 /// The version of what a distribution step's identity means. Part of every step id.
@@ -59,7 +59,7 @@ pub trait Operator {
         (crate::compose::StepAllowance::STANDARD, 0)
     }
 
-    fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
+    fn occurrences(&self) -> Option<crate::state::runs::Demand> {
         None
     }
 
@@ -107,7 +107,7 @@ pub trait Operator {
     }
     /// Whether a word of origin `origin` may enter the document this operator reads (asked before the word is
     /// pushed, so a refusal changes nothing). An operator that reads no origins accepts everything.
-    fn accepts(&self, _origin: Option<qlm_wgraph::Mode>) -> Result<(), String> {
+    fn accepts(&self, _origin: Option<crate::state::Mode>) -> Result<(), String> {
         Ok(())
     }
     /// Dense rows this operator needs on the document's newest Token node before it reads, derived from the
@@ -146,7 +146,7 @@ pub trait Operator {
     fn accepts_evidence(
         &self,
         _g: &Graph,
-        _origin: Option<qlm_wgraph::Mode>,
+        _origin: Option<crate::state::Mode>,
         _word: u32,
         _width: usize,
         _v: &mut Visit<'_>,
@@ -222,7 +222,7 @@ pub trait Operator {
 /// What a pushed id is, for [`Operator::advance`]: the author of the word it ends (if it ends one), and the
 /// session's account of values said, which an operator that says values adds to.
 pub struct AdvanceAt<'a> {
-    pub author: Option<qlm_wgraph::Mode>,
+    pub author: Option<crate::state::Mode>,
     pub said: &'a mut Vec<crate::compose::ValueTrace>,
 }
 

@@ -9,8 +9,8 @@ use qlm_alu::{AluOp, Limits};
 use qlm_block::cycle::*;
 use qlm_block::invoke::Invocable;
 use qlm_block::quantity::supplied;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
+use qlm_block::state::Graph;
+use qlm_block::state::NodeId;
 use std::cell::RefCell;
 
 /// Scores each child by its value and records, per call, the children's values.
@@ -609,7 +609,7 @@ fn an_input_without_a_value_or_an_operation_that_is_not_binary_is_refused() {
     let (mut g, t) = graph();
     let mut inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
     inputs.push(
-        g.add_node(qlm_wgraph::NodeKind::Quantity, observed())
+        g.add_node(qlm_block::state::NodeKind::Quantity, observed())
             .unwrap(),
     );
     let caps = ops(&[AluOp::Add]);
@@ -694,7 +694,7 @@ fn a_result_names_its_operation_supplied_or_acquired_by_its_entry_id() {
     .unwrap();
     let n = out.chains[0].results[0][0];
     let p = g.provenance(n).unwrap();
-    assert_eq!(p.mode, qlm_wgraph::Mode::Supplied);
+    assert_eq!(p.mode, qlm_block::state::Mode::Supplied);
     assert_eq!(p.op, "ADD");
     assert_eq!(p.by.as_ref().unwrap().0, supplied_add[0].id.bytes());
     assert_eq!(g.attr(n, t.quantity.level), Some(&qlm_alu::Value::int(1)));
@@ -723,7 +723,7 @@ fn a_result_names_its_operation_supplied_or_acquired_by_its_entry_id() {
     )
     .unwrap();
     let p = g.provenance(out.chains[0].results[0][0]).unwrap();
-    assert_eq!(p.mode, qlm_wgraph::Mode::Acquired);
+    assert_eq!(p.mode, qlm_block::state::Mode::Acquired);
     assert_eq!(p.op, "arithmetic.add");
     assert_eq!(p.by.as_ref().unwrap().0, acquired[0].id.bytes());
 }
@@ -936,7 +936,7 @@ fn refused_with(reasons: Vec<RefusalReason>) -> CycleOutcome {
 #[test]
 fn every_refusal_is_an_evaluation_or_a_counted_cut() {
     use qlm_block::effects::Refusal as E;
-    use qlm_wgraph::StateError;
+    use qlm_block::state::StateError;
     let domain = || RefusalReason::Invalid("undefined on its operands".into());
     // control: evaluated refusals, a domain refusal and a non-integer, leave the search complete
     let out = refused_with(vec![
@@ -1111,7 +1111,7 @@ fn a_reused_result_is_held_to_the_reads_result_bound_as_a_fresh_one_is() {
         let (mut g, t) = graph();
         let (a, b) = (quantity(&mut g, &t, 2), quantity(&mut g, &t, 3));
         let r = held(&mut g, &t, a, b);
-        let results = g.nodes_of(qlm_wgraph::NodeKind::Result).len();
+        let results = g.nodes_of(qlm_block::state::NodeKind::Result).len();
         let scorer = ByValue::default();
         let bound = ResultBound {
             max_abs: qlm_alu::Value::int(max),
@@ -1137,7 +1137,7 @@ fn a_reused_result_is_held_to_the_reads_result_bound_as_a_fresh_one_is() {
             None,
         )
         .unwrap();
-        let added = g.nodes_of(qlm_wgraph::NodeKind::Result).len() - results;
+        let added = g.nodes_of(qlm_block::state::NodeKind::Result).len() - results;
         (out, r, added)
     };
     // the bound refuses both products: the fresh [b, a] and the held [a, b], one cut of two, as with nothing held
@@ -1190,14 +1190,17 @@ fn a_held_result_with_a_repeated_operand_is_reused_through_the_cycle() {
         (Some(6), vec![x, x])
     );
     commit(&mut g, r);
-    let results = g.nodes_of(qlm_wgraph::NodeKind::Result).len();
+    let results = g.nodes_of(qlm_block::state::NodeKind::Result).len();
     let again = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &accept, &cfg, None).unwrap();
     // before: refused as two retained Results (the reverse index met r once per edge), failing the read
     let [chain] = &again.chains[..] else {
         panic!("one candidate: {:?}", again.chains)
     };
     assert_eq!(last(chain), r);
-    assert_eq!(g.nodes_of(qlm_wgraph::NodeKind::Result).len(), results);
+    assert_eq!(
+        g.nodes_of(qlm_block::state::NodeKind::Result).len(),
+        results
+    );
     assert!(again.work_by_kind[Kind::Invoke.index()] < first.work_by_kind[Kind::Invoke.index()]);
     // reuse cuts nothing: the same report as the fresh run (only the accept at depth 1 stops it, E7)
     assert_eq!(again.completeness, first.completeness);

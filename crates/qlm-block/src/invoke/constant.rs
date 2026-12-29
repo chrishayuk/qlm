@@ -8,9 +8,9 @@
 
 use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
 use crate::quantity::graph::QuantityTypes;
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateError};
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError};
 
 /// The attribute that marks a Quantity node as a caller-declared constant (value `true`).
 pub const CONSTANT: &str = "constant";

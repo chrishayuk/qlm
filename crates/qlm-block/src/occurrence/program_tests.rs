@@ -1,12 +1,12 @@
 use super::*;
 use crate::compose::Document;
 use crate::lexical::{form_of, write_occurrence, FormLimits, LexicalIdentity, FORM};
+use crate::state::StateBudgets;
 use qlm_program::capability::Library;
 use qlm_program::lower::{lower, Exit, Frame};
 use qlm_program::parse_rules;
 use qlm_step::ParseLimits;
 use qlm_store::Reg;
-use qlm_wgraph::StateBudgets;
 
 const WIDTH: usize = 6;
 const LAST: u32 = WIDTH as u32 - 1;
@@ -135,7 +135,7 @@ fn only_the_order_links_decide_the_follower() {
     let mut g = d.graph_mut();
     assert_eq!(word(&r, &g), Ok(1));
     let t = g.token_sequence().unwrap();
-    let rel = g.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
+    let rel = g.types.get(crate::state::sequence::PRECEDES).unwrap();
     // 0 1 2 3 0 becomes 0 2 1 3 0
     let relink = |g: &mut Graph, order: [usize; 5]| {
         for &n in &t {

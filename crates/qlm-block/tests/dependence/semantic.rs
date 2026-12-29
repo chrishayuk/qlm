@@ -3,7 +3,7 @@ use super::*;
 use qlm_block::compose::edit_request::GraphEditRequest as R;
 use qlm_block::cycle::identity::candidates;
 use qlm_block::slots::{SlotView, SLOT_PREFIX};
-use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
+use qlm_block::state::sequence::{IN_SENTENCE, PRECEDES};
 mod permutation;
 mod score;
 use score::*;
@@ -152,7 +152,7 @@ fn ownership_history_and_family_removal() {
         {
             let mut g = s.document().graph_mut();
             for src in 0..g.len() {
-                let edges = g.out_edges(src).to_vec();
+                let edges = g.outgoing(src).as_slice().to_vec();
                 for e in &edges {
                     let name = g.types.name(e.rel);
                     let remove = match family {
@@ -184,7 +184,8 @@ fn ownership_history_and_family_removal() {
             if family == "all" {
                 for n in 0..g.len() {
                     assert!(g
-                        .out_edges(n)
+                        .outgoing(n)
+                        .as_slice()
                         .iter()
                         .all(|e| matches!(g.types.name(e.rel), PRECEDES | IN_SENTENCE)));
                 }
@@ -239,7 +240,8 @@ fn coreference_and_alternatives() {
         let established = set
             .iter()
             .filter(|c| {
-                g.out_edges(c.node)
+                g.outgoing(c.node)
+                    .as_slice()
                     .iter()
                     .any(|e| g.types.name(e.rel).starts_with(SLOT_PREFIX))
             })
@@ -382,7 +384,7 @@ fn detached_slot_ids_with_fixed_token_order() {
     let base = Composition::new(cfg, d, m.v1()).unwrap();
     let input = row(&mut session(&base, &m, &words));
     let g = s.document().graph();
-    let read = |g: &qlm_wgraph::Graph| {
+    let read = |g: &qlm_block::state::Graph| {
         measure(|| {
             (
                 vec![step.read(g, &input).unwrap()],
@@ -409,11 +411,11 @@ fn detached_slot_ids_with_fixed_token_order() {
             assert_eq!(g.kind(i), p.kind(j));
             assert_eq!(g.provenance(i), p.provenance(j));
             assert_eq!(g.token(i), p.token(j));
-            let mut edges = g.out_edges(i).to_vec();
+            let mut edges = g.outgoing(i).as_slice().to_vec();
             for e in &mut edges {
                 e.dst = map[e.dst];
             }
-            assert_eq!(edges, p.out_edges(j));
+            assert_eq!(edges, p.outgoing(j).as_slice());
         }
         let restored = permutation::relabel(&p, &inverse).unwrap();
         assert_eq!(

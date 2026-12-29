@@ -8,12 +8,12 @@
 //!   memory, the base pushes;
 //! - errors and limits.
 
+use qlm_block::state::{sequence, Graph, StateBudgets};
 use qlm_block::{
     compose::SpellStep,
     cycle::{apply_writes, GraphWrite, Operator, Place},
     CharNgram, SpellParams, SpellVocab,
 };
-use qlm_wgraph::{sequence, Graph, StateBudgets};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -21,7 +21,7 @@ fn base_lp(pos: usize, v: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..v)
         .map(|j| 3.0 * (0.37 * j as f64 + 0.1 * pos as f64).sin())
         .collect();
-    let lz = qlm_wgraph::linalg::logsumexp(&raw);
+    let lz = qlm_block::maths::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
@@ -257,7 +257,7 @@ fn errors_and_limits() {
 fn spelling_copy_uses_directed_occurrence_order_for_groups_and_age() {
     use qlm_block::compose::{spell_word, SpellStep, SPELL_LENGTH};
     use qlm_block::cycle::Operator;
-    use qlm_wgraph::{sequence, Graph, StateBudgets};
+    use qlm_block::state::{sequence, Graph, StateBudgets};
     let vocab = small();
     let ng = CharNgram::count(&[(vec![0], 1.), (vec![1], 1.)], 2, vocab.n_sym()).unwrap();
     let a = vocab.first_char_id() as usize;
@@ -487,9 +487,9 @@ fn spelling_fork_refuses_both_orders_before_read_write_or_settlement() {
     g.discard_region(&region).unwrap();
     let goal = g
         .add_node(
-            qlm_wgraph::NodeKind::Goal,
-            qlm_wgraph::Provenance {
-                mode: qlm_wgraph::Mode::Observed,
+            qlm_block::state::NodeKind::Goal,
+            qlm_block::state::Provenance {
+                mode: qlm_block::state::Mode::Observed,
                 by: None,
                 op: "spelling fork".into(),
             },

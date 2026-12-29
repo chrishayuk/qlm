@@ -31,9 +31,9 @@
 use super::fields::{bad, dec, floats, real, Out, Sec};
 use super::CompositionStage;
 use crate::evidence_read::{EvidenceParams, Trust};
+use crate::state::Mode;
 use crate::state_read::{Projection, StateSpec};
 use qlm_format::{Checkpoint, Error, Result};
-use qlm_wgraph::Mode;
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "steps";

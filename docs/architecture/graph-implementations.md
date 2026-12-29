@@ -87,16 +87,16 @@ tree that combines #388 and #392.
   Knotrail owns the queue and the marks. QLM resolves every plan first and
   refuses a contract that no program uses. A contract shared by several
   programs is now visited once and not once for each nesting.
-* **W02** [previous interning](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-wgraph/src/node.rs).
+* **W02** [previous interning](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-block/src/state/node.rs).
   Knotrail numbers names, takes the newest back and tells whether a number
   still means the same name in a clone. QLM sets the width of an id and
   refuses the name after the last one. The old code wrapped and gave that
   name the first id again.
-* **W04 and W05** [previous postings](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-wgraph/src/graph.rs).
+* **W04 and W05** [previous postings](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-block/src/state/graph.rs).
   Knotrail owns values, owners and first-seen order. QLM owns the weights,
   admission, pruning and the order of the sum. A pruned token value keeps
   its place and a released typed value does not.
-* **W06** [previous attribute index](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-wgraph/src/state.rs).
+* **W06** [previous attribute index](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-block/src/state/mod.rs).
   Knotrail owns the reverse lookup and drops values that nobody holds.
   QLM owns the attributes and reports each change, including undo and
   region closure.
@@ -107,17 +107,17 @@ tree that combines #388 and #392.
 * **L28 and L29** [previous commit walk](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-block/src/cycle/selection.rs)
   and [repoint guard](https://github.com/chrishayuk/qlm/blob/971b9946668f3c851a00b744bfa84f6f16304689/crates/qlm-block/src/compose/graph_edit.rs).
   QLM decides what a commitment writes and which target is refused.
-* **W07** [previous dense store](https://github.com/chrishayuk/qlm/blob/b4923d566b6d63cb09cd57f2121c7fad7a0dc432/crates/qlm-wgraph/src/dense.rs).
+* **W07** [previous dense store](https://github.com/chrishayuk/qlm/blob/b4923d566b6d63cb09cd57f2121c7fad7a0dc432/crates/qlm-block/src/state/dense.rs).
   Knotrail owns both directions of lookup and row storage. QLM sets width,
   value range, region lifetime, admission limits and reduction order. Verify
   missing rows, layout, bit identity, rollback and allocation on region close.
-* **W10** [previous chain](https://github.com/chrishayuk/qlm/blob/a323f1ec7d7457c56d288bc7a9f23492bab0f0da/crates/qlm-wgraph/src/sequence.rs).
+* **W10** [previous chain](https://github.com/chrishayuk/qlm/blob/a323f1ec7d7457c56d288bc7a9f23492bab0f0da/crates/qlm-block/src/state/sequence.rs).
   Knotrail finds the start, follows the links and checks coverage and
   multiplicity. QLM supplies the complete population and checks token kinds
   and unique membership. The original stronger goal of refusing malformed
   links before **any** visitor runs remains open. Both implementations can
   visit a prefix. A failed fold must discard it before using the result.
-* **W15** [previous journal](https://github.com/chrishayuk/qlm/blob/a323f1ec7d7457c56d288bc7a9f23492bab0f0da/crates/qlm-wgraph/src/state/journal.rs).
+* **W15** [previous journal](https://github.com/chrishayuk/qlm/blob/a323f1ec7d7457c56d288bc7a9f23492bab0f0da/crates/qlm-block/src/state/journal.rs).
   Knotrail owns the log, admission against reserved space, commit and
   reverse iteration. QLM owns graph marks, typed inverses, eligibility,
   charges and external receipts. The exit test remains atomic slot, rank
@@ -195,17 +195,17 @@ present evidence invalidates a proof of absence across rollback and ID reuse.
 | Persistence | 3 |
 | Traversal | 6 |
 
-## qlm-wgraph (8)
+## The working graph, `qlm_block::state` and `reads` (8)
 
 | ID | Area | Decision | Responsibility | Evidence required |
 |---|---|---|---|---|
-| W01 | Mutation | QLM | Admission of typed writes and regions: budgets, nesting, what a region may write, the write revision · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state.rs) | Refuse before a write with exact and one-short limits. A closed region and an undone write leave the graph as it was |
-| W03 | Index | Extend | Token sequence population. What follows a token is read from the next token · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/graph.rs) | Keep token positions distinct from allocation and preserve sentence counters |
-| W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/occurrence.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
-| W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies.rs) | Preserve first appearance and bitwise key equality including signed zero |
-| W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/policies/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |
-| W14 | Traversal | Shared | Weighted frontier and trace · [path.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/path.rs) | QLM owns convergence and duplicate policy. Compare path order, witnesses and cuts |
-| W17 | Dependencies | Extend | Subscribed graph proofs · [state/validation.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-wgraph/src/state/validation.rs) | Watch negative evidence, invalidate on matching new edges and restore on undo |
+| W01 | Mutation | QLM | Admission of typed writes and regions: budgets, nesting, what a region may write, the write revision · [state.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/state/mod.rs) | Refuse before a write with exact and one-short limits. A closed region and an undone write leave the graph as it was |
+| W03 | Index | Extend | Token sequence population. What follows a token is read from the next token · [graph.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/state/graph.rs) | Keep token positions distinct from allocation and preserve sentence counters |
+| W11 | Dependencies | Shared | Occurrence runs, pinned spans and repair · [occurrence.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/state/runs.rs) | QLM defines gaps and eligibility. Compare stale refusal and repair after edits |
+| W12 | Index | Shared | Typed sequence grouping · [policies.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/reads/walk.rs) | Preserve first appearance and bitwise key equality including signed zero |
+| W13 | Index | Shared | Numbered rows and clock · [policies/numbered.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/reads/walk/numbered.rs) | QLM owns functional absence and selection. Compare charges at every miss |
+| W14 | Traversal | Shared | Weighted frontier and trace · [path.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/reads/path.rs) | QLM owns convergence and duplicate policy. Compare path order, witnesses and cuts |
+| W17 | Dependencies | Extend | Subscribed graph proofs · [state/validation.rs](https://github.com/chrishayuk/qlm/blob/3855113b5b3b1817ce901636aa3ae6a15f21b02d/crates/qlm-block/src/state/validation.rs) | Watch negative evidence, invalidate on matching new edges and restore on undo |
 
 ## qlm-block (31)
 

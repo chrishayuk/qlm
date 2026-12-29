@@ -4,9 +4,9 @@
 use qlm_block::clause_read::{MEMBER, SELECTS};
 use qlm_block::compose::{ComposedSession, Composition};
 use qlm_block::sections::CompositionStage;
+use qlm_block::state::{Mode, NodeKind};
 use qlm_block::{Model, Policy, Sections};
 use qlm_format::Checkpoint;
-use qlm_wgraph::{Mode, NodeKind};
 use serde_json::json;
 
 struct Arm {
@@ -204,13 +204,13 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str, verify: bool) {
             let g = c.document().graph();
             let last = *g.token_sequence().unwrap().last().unwrap();
             let sel = g.types.get(SELECTS).unwrap();
-            let written: Vec<(qlm_wgraph::basics::NodeId, f64)> = g
+            let written: Vec<(qlm_block::state::NodeId, f64)> = g
                 .edges(last, sel)
                 .iter()
                 .map(|e| (e.dst, e.weight))
                 .collect();
             let member = g.types.get(MEMBER).unwrap();
-            let clauses: Vec<(qlm_wgraph::basics::NodeId, Vec<u32>)> =
+            let clauses: Vec<(qlm_block::state::NodeId, Vec<u32>)> =
                 (g.nodes_of(NodeKind::Clause).iter())
                     .map(|&n| {
                         (
@@ -235,7 +235,7 @@ fn arms(ck: &Checkpoint, text: &str, key: &str, labels: &str, verify: bool) {
             .iter()
             .map(|w| (w.0, 1.0 / written.len() as f64))
             .collect::<Vec<_>>();
-        let one_of = |n: Option<qlm_wgraph::basics::NodeId>| {
+        let one_of = |n: Option<qlm_block::state::NodeId>| {
             n.map(|n| {
                 assert!(written.iter().any(|e| e.0 == n));
                 let eps = 1e-12;

@@ -42,10 +42,10 @@ use crate::slots::versions::{
     names::{RETIRED, VALUE_OF},
     SlotRetirement,
 };
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateError, TypedWrite};
 use identity::REVISION_EXTRA_EDGES;
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError, TypedWrite};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod entry;
@@ -54,7 +54,7 @@ pub(super) use entry::apply_checked;
 pub(crate) use entry::{
     apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,
 };
-pub use entry::{apply_operator_writes, join_scoped};
+pub use entry::{apply_operator_writes, begin_sentence, join_scoped};
 use entry::{check_row, move_form_link};
 use list::{state, Source};
 pub use list::{AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD};
@@ -162,8 +162,8 @@ fn apply_writes(
     let existing = |g: &Graph, src: Source, relation: Option<&str>| match src {
         Source::Fresh(_) => 0,
         Source::Old(n) => match relation {
-            None => g.out_edges(n).len(),
-            Some(r) => (g.types.get(r)).map_or(0, |t| g.relation_edges(n, t).len()),
+            None => g.outgoing(n).as_slice().len(),
+            Some(r) => (g.types.get(r)).map_or(0, |t| g.outgoing(n).of(t).len()),
         },
     };
     for w in writes {
@@ -186,7 +186,7 @@ fn apply_writes(
             GraphWrite::Edge { relation: name, .. }
             | GraphWrite::RemoveEdges { relation: name, .. }
             | GraphWrite::Attr { name, .. }
-                if qlm_wgraph::occurrence::FIELDS.contains(&name.as_str()) =>
+                if crate::state::runs::FIELDS.contains(&name.as_str()) =>
             {
                 return Err(WriteRefusal::ProtectedRelation(name.clone()));
             }
@@ -380,7 +380,7 @@ fn apply_writes(
     let mut room: Vec<(NodeId, usize)> = touched.into_iter().map(|n| (n, 0)).collect();
     for (src, (_, peak)) in total {
         match src {
-            Source::Old(n) => room.push((n, peak.saturating_sub(g.out_edges(n).len()))),
+            Source::Old(n) => room.push((n, peak.saturating_sub(g.outgoing(n).as_slice().len()))),
             Source::Fresh(_) if peak > max_edges => return Err(WriteRefusal::Budget("max_edges")),
             Source::Fresh(_) => {}
         }

@@ -81,4 +81,4 @@ impl Readout {
     }
 }
 
-use qlm_wgraph::linalg::logsumexp;
+use crate::maths::logsumexp;

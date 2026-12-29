@@ -15,7 +15,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use qlm_block as b;
 use qlm_block::compose::reconstruct::Epoch;
-use qlm_wgraph::basics::NodeId;
+use qlm_block::state::NodeId;
 use std::ops::Deref;
 
 pyo3::create_exception!(

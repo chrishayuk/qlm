@@ -8,10 +8,10 @@ use super::reconstruct::{ReadKind, Transition};
 use super::steps::PlacedStep;
 use super::SpellStep;
 use crate::model::Model;
+use crate::state::NodeId;
+use crate::state::{Mode, StateBudgets};
 use crate::story::{StoryAdmission, StorySession, UNTRACKED};
 use crate::token_graph::BLOCK_PREFIX;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Mode, StateBudgets};
 use std::ops::Deref;
 
 mod evidence;
@@ -210,7 +210,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             }
         }
         let cycle_types = crate::cycle::CycleTypes::declare_in(
-            &mut qlm_wgraph::TypedWrite::direct(&mut doc.graph_mut()),
+            &mut crate::state::TypedWrite::direct(&mut doc.graph_mut()),
             SESSION_EFFECT_ROLES,
         )
         .map_err(|e| format!("cycle declaration: {e:?}"))?;
@@ -627,7 +627,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 /// story session had room for one more word when it began (asked then: it cannot be asked while the region is
 /// open, and nothing outside the region changes before the word ends).
 struct Spelling {
-    region: qlm_wgraph::Region,
+    region: crate::state::Region,
     goal: NodeId,
     room: Result<(), String>,
     /// How many regions were open once the word's was: its own is the innermost while this holds.

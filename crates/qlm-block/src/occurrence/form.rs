@@ -10,7 +10,7 @@ use super::program::{self, Program};
 use super::reuse::{self, Reuse};
 use super::{invalid_policy, Change, Read as Rules, ReadError, Refusal};
 use crate::cycle::Operator;
-use qlm_wgraph::{basics::NodeId, Graph};
+use crate::state::{Graph, NodeId};
 use serde_json::{json, Value};
 
 /// What evidence calls the rule form.

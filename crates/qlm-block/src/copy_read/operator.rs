@@ -8,12 +8,12 @@ use super::places::scored_places;
 use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::occurrence::{witness::sequence_in, ReadError};
+use crate::state::runs::Runs;
+use crate::state::runs::RUN_VALUES;
+use crate::state::Graph;
+use crate::state::NodeId;
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::occurrence::Runs;
-use qlm_wgraph::occurrence::RUN_VALUES;
-use qlm_wgraph::Graph;
 use std::sync::Arc;
 
 /// The version of what a copy read's content means. Part of its id. Version 2 matches words by lexical form: an
@@ -61,7 +61,7 @@ impl CopyRead {
     /// Missing form edges are unresolved. This inspection never writes to
     /// the graph or fills in missing preparation.
     /// A missing or stale projection returns
-    /// `ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)`.
+    /// `ReadError::Graph(crate::state::StateError::OccurrenceNotPrepared)`.
     pub fn reading(&self, g: &Graph, position: NodeId) -> Result<Option<Reading>, ReadError> {
         Ok(self.gather(g, position)?.reading.map(|(r, _)| r))
     }
@@ -112,8 +112,8 @@ impl CopyRead {
 }
 
 impl Operator for CopyRead {
-    fn occurrences(&self) -> Option<qlm_wgraph::occurrence::Demand> {
-        Some(qlm_wgraph::occurrence::Demand {
+    fn occurrences(&self) -> Option<crate::state::runs::Demand> {
+        Some(crate::state::runs::Demand {
             width: self.params.words,
             input_width: usize::MAX,
             limit: self.params.max_words,
@@ -182,7 +182,7 @@ impl Operator for CopyRead {
     }
 
     /// The read admits places by origin: a word without one is refused before it is pushed.
-    fn accepts(&self, origin: Option<qlm_wgraph::Mode>) -> Result<(), String> {
+    fn accepts(&self, origin: Option<crate::state::Mode>) -> Result<(), String> {
         (origin.map(|_| ())).ok_or_else(|| "copy read: a word needs its origin".to_string())
     }
 

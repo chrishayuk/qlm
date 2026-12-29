@@ -13,9 +13,9 @@ use qlm_block::quantity::graph::{
     answer_values, derive_on_graph, reject_result, result_status, said_writes, write_records,
     QuantityTypes,
 };
+use qlm_block::state::{Graph, Mode, ModelRef, NodeKind, Provenance, StateBudgets};
 use qlm_block::{derive, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform};
 use qlm_program::capability::Library;
-use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance, StateBudgets};
 use std::ops::Range;
 
 struct ByLevel;

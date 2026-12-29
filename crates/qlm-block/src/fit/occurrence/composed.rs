@@ -130,7 +130,7 @@ pub(super) fn fit_documents(
             )?;
             obs.push((f, y as usize, s.occurrence_input()?));
             if index != last {
-                s.push_unscored_from(y, qlm_wgraph::Mode::Observed)?;
+                s.push_unscored_from(y, crate::state::Mode::Observed)?;
             }
         }
     }

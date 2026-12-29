@@ -8,7 +8,7 @@ use crate::declared::{
     Feature, Frame, Origin, Outcome, Path, Quantity, Reach, Shape, Step, Subject, When,
 };
 use crate::lexical::FORM;
-use qlm_wgraph::sequence::IN_SENTENCE;
+use crate::state::sequence::IN_SENTENCE;
 
 pub(super) const MOST: usize = 16;
 /// The largest relative difference allowed between the two orders of summation.
@@ -108,7 +108,7 @@ fn documents(n: usize) -> Vec<Vec<u32>> {
 
 pub(super) fn clause_nodes(g: &Graph, clauses: &[Clause]) -> Vec<NodeId> {
     let member = g.types.get(MEMBER).unwrap();
-    let nodes = g.nodes_of(qlm_wgraph::NodeKind::Clause);
+    let nodes = g.nodes_of(crate::state::NodeKind::Clause);
     let of = |c: &Clause| {
         let holds = |&&n: &&NodeId| g.edges(n, member).iter().any(|e| e.dst == c.start());
         *nodes.iter().find(holds).unwrap()
@@ -252,7 +252,7 @@ fn the_sum_follows_its_edges_and_an_empty_reach_is_zero() {
     }
     let node = |c: usize| {
         let g = d.graph();
-        let nodes = g.nodes_of(qlm_wgraph::NodeKind::Clause);
+        let nodes = g.nodes_of(crate::state::NodeKind::Clause);
         if c == 0 {
             clause_0
         } else {
@@ -312,6 +312,6 @@ fn a_sum_spends_one_bound_for_all_its_walks() {
         let part = g.types.get(PART).unwrap();
         g.add_edge(order[2], part, order[10], 1.0).unwrap();
     }
-    let over = qlm_wgraph::StateError::Budget("path links");
+    let over = crate::state::StateError::Budget("path links");
     assert_eq!(value(&d), Err(ReadError::Graph(over)));
 }

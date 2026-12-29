@@ -8,9 +8,9 @@
 use super::contract_error::{GoalTestError, TransformError};
 use super::search::SearchError;
 use crate::slots::NotCurrentCause;
+use crate::state::NodeId;
+use crate::state::StateError;
 use qlm_program::template::DanglingStep;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::StateError;
 
 /// Why a cycle failed.
 #[derive(Clone, Debug, PartialEq)]

@@ -186,7 +186,7 @@ impl<'g> Scan<'g, '_> {
         // Target links follow the observation's write order. The last
         // matching link before this request is its predecessor, independent
         // of the allocation order of events and Entities.
-        let mut links = g.incoming_visits(b.target, [g.types.get(TARGET)]);
+        let mut links = g.arrivals(b.target).visits([g.types.get(TARGET)]);
         let mut after = false;
         for _ in 0..links.len() {
             self.pay(false, 0)?;

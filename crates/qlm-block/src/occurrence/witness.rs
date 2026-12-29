@@ -1,7 +1,7 @@
 //! Resolve the live graph at the read boundary. Only inspection follows a detached edge.
 use super::ReadError;
 use crate::lexical::{attached, detached_form, Rows};
-use qlm_wgraph::{basics::NodeId, Graph};
+use crate::state::{Graph, NodeId};
 
 /// Selection uses log weight. Absence is an omitted edge. A zero score,
 /// including one from underflow, cannot represent a live alternative.
@@ -17,7 +17,7 @@ pub(crate) fn sequence(
     g: &Graph,
     width: usize,
     limit: usize,
-) -> Result<qlm_wgraph::occurrence::Path<'_>, ReadError> {
+) -> Result<crate::state::runs::Path<'_>, ReadError> {
     sequence_of(g, crate::lexical::FORM, width, limit)
 }
 
@@ -27,13 +27,13 @@ pub(crate) fn sequence_of<'g>(
     relation: &str,
     width: usize,
     limit: usize,
-) -> Result<qlm_wgraph::occurrence::Path<'g>, ReadError> {
+) -> Result<crate::state::runs::Path<'g>, ReadError> {
     g.occurrences_in(relation, width, limit, width)
         .map_err(resolution)
 }
 
-fn resolution(e: qlm_wgraph::occurrence::Error) -> ReadError {
-    use qlm_wgraph::occurrence::Error;
+fn resolution(e: crate::state::runs::Error) -> ReadError {
+    use crate::state::runs::Error;
     match e {
         Error::Limit => ReadError::TokenLimit,
         Error::Graph(e) => ReadError::Graph(e),
@@ -48,7 +48,7 @@ pub(crate) fn sequence_in(
     width: usize,
     limit: usize,
     input_width: usize,
-) -> Result<qlm_wgraph::occurrence::Path<'_>, ReadError> {
+) -> Result<crate::state::runs::Path<'_>, ReadError> {
     g.occurrences_in(crate::lexical::FORM, width, limit, input_width)
         .map_err(resolution)
 }

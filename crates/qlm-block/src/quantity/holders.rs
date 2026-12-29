@@ -14,8 +14,8 @@
 
 use super::graph::names::{self, HOLDER};
 use crate::cycle::identity::{self, IdentityReadError, Resolution};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
+use crate::state::NodeId;
+use crate::state::{Graph, NodeKind};
 use std::collections::BTreeSet;
 
 /// One holder of a quantity: the Token its holder edge points at, and that Token's referents with their shares
@@ -175,7 +175,7 @@ mod tests;
 fn sources(
     g: &Graph,
     n: NodeId,
-    derived: Option<qlm_wgraph::basics::TypeId>,
+    derived: Option<crate::state::TypeId>,
     held: &mut BTreeSet<NodeId>,
     path: &mut BTreeSet<NodeId>,
 ) -> Result<(), HoldersError> {

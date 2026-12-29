@@ -23,10 +23,10 @@ use crate::cycle::{
     apply_writes, AppliedWrites, GraphWrite, Operator, Output, Physical, Place, Settlement,
 };
 use crate::spell::{kernel, CharNgram, SpellParams, SpellVocab};
+use crate::state::NodeId;
+use crate::state::{Graph, Mode, NodeKind, Provenance, Region, StateBudgets};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, Region, StateBudgets};
 use std::sync::Arc;
 
 /// The version of what a spelling step's content means. Part of its id.
@@ -165,7 +165,7 @@ impl SpellStep {
         let mut word = Vec::new();
         let mut at = goal;
         for _ in 0..g.len() {
-            let mut edges = g.relation_edges(at, next);
+            let mut edges = g.outgoing(at).of(next);
             let Some(edge) = edges.next() else {
                 return Ok((word, at));
             };
@@ -269,8 +269,8 @@ impl SpellStep {
         Ok(Some(word))
     }
 
-    fn candidates(g: &Graph) -> Option<qlm_wgraph::policies::Sequences<'static>> {
-        Some(qlm_wgraph::policies::Sequences {
+    fn candidates(g: &Graph) -> Option<crate::spell::remembered::Sequences<'static>> {
+        Some(crate::spell::remembered::Sequences {
             length: g.types.get(SPELL_LENGTH)?,
             rows: WORD_ROWS,
         })
@@ -337,7 +337,7 @@ impl SpellStep {
         origin: Option<Mode>,
         max_symbols: usize,
     ) -> Result<(Region, NodeId, AppliedWrites), String> {
-        let e = |e: qlm_wgraph::StateError| format!("the spelled word's state: {e:?}");
+        let e = |e: crate::state::StateError| format!("the spelled word's state: {e:?}");
         let now = g.token_nodes().len() as u64;
         let key = g.types.get(SPELL_KEY);
         let weights: Vec<f64> = (self.remembered_nodes(g)?.iter())
@@ -457,7 +457,8 @@ impl SpellStep {
         let (cur, _) = self.symbols(g, goal)?;
         let memory = self.remembered_nodes(g)?;
         let words: Vec<&[u16]> = memory.iter().map(|r| r.word.as_slice()).collect();
-        use qlm_wgraph::{policies::Typed, Address};
+        use crate::reads::Address;
+        use crate::spell::remembered::Typed;
         let mut weights = Vec::new();
         if !memory.is_empty() {
             let policy = Typed {

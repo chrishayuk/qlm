@@ -8,8 +8,8 @@
 use qlm_block::cycle::Operator;
 use qlm_block::exact::{ExactConfig, ExactMemory, ExactMixConfig, ExactMixStep};
 use qlm_block::mix;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets, StateError};
+use qlm_block::state::NodeId;
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets, StateError};
 use std::sync::Arc;
 
 const V: usize = 7;
@@ -40,7 +40,7 @@ fn graph(words: &[u32]) -> Graph {
         max_edges: 2,
         max_dense_values: 0,
     });
-    let next = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    let next = g.types.id(qlm_block::state::sequence::PRECEDES);
     words.iter().for_each(|&w| {
         let prev = g.current();
         g.add(w as i64);
@@ -149,7 +149,7 @@ fn exact_context_follows_edges_and_refuses_a_broken_chain() {
         unreachable!()
     };
     let at = pending(&mut g);
-    let next = g.types.get(qlm_wgraph::sequence::PRECEDES).unwrap();
+    let next = g.types.get(qlm_block::state::sequence::PRECEDES).unwrap();
     let before = op.read(&g, at).unwrap();
     assert_eq!((before.nodes, before.context), (vec![b, c], vec![1, 3]));
     g.remove_edges(a, next).unwrap();

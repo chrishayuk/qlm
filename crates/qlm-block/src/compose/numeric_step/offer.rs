@@ -25,7 +25,7 @@ impl NumericStep {
         self.target(g, newest)
     }
     fn target(&self, g: &Graph, newest: Option<NodeId>) -> Result<Option<NodeId>, String> {
-        let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
+        let e = |e: crate::state::StateError| format!("the numeric read's state: {e:?}");
         if self.spell.open(g).is_some() {
             return Ok(None);
         }
@@ -63,11 +63,11 @@ impl NumericStep {
             .types
             .get(NUMERIC_OFFER)
             .into_iter()
-            .flat_map(|t| g.relation_edges(n, t));
+            .flat_map(|t| g.outgoing(n).of(t));
         let link = links.next();
         if links.next().is_some()
             || link.is_some_and(|e| {
-                e.qualifier.is_some() || g.kind(e.dst) != Some(qlm_wgraph::NodeKind::Goal)
+                e.qualifier.is_some() || g.kind(e.dst) != Some(crate::state::NodeKind::Goal)
             })
         {
             return Err("numeric offer requires a unique Goal".into());
@@ -172,7 +172,7 @@ impl NumericStep {
     pub fn room(&self, g: &Graph) -> Result<(), String> {
         let b = g.state_budgets().ok_or(NO_ROOM)?;
         match sequence(g)?.last() {
-            Some(&n) if g.out_edges(n).len() + self.token_room().1 > b.max_edges => {
+            Some(&n) if g.outgoing(n).as_slice().len() + self.token_room().1 > b.max_edges => {
                 Err(format!("{NO_ROOM} (edges on the newest Token)"))
             }
             _ => Ok(()),
@@ -198,7 +198,7 @@ impl NumericStep {
         every: bool,
         written: &mut crate::cycle::AppliedWrites,
     ) -> Result<bool, String> {
-        let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
+        let e = |e: crate::state::StateError| format!("the numeric read's state: {e:?}");
         let nodes = sequence(g)?;
         let Some(newest) = self.target(g, nodes.last().copied())? else {
             return Ok(false);

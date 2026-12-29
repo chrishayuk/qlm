@@ -9,11 +9,11 @@ use qlm_alu::AluOp;
 use qlm_block::cycle::*;
 use qlm_block::effects::{current_node, current_state, observe, versions, EffectCapability, State};
 use qlm_block::invoke::{operands, state_features, BindTable, Bindings};
+use qlm_block::state::NodeId;
+use qlm_block::state::{Graph, NodeKind, StateBudgets};
 use qlm_program::effect::{Effect, Term, Update};
 use qlm_program::graph::StepBound;
 use qlm_program::modes::Mode as Execution;
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind, StateBudgets};
 
 const STEPS: StepBound = StepBound {
     base: 16,
@@ -208,8 +208,8 @@ fn a_rejected_effect_step_is_not_current_state() {
         let read = g
             .add_node(
                 NodeKind::Result,
-                qlm_wgraph::Provenance {
-                    mode: qlm_wgraph::Mode::Observed,
+                qlm_block::state::Provenance {
+                    mode: qlm_block::state::Mode::Observed,
                     by: None,
                     op: "test.read".into(),
                 },
@@ -570,7 +570,7 @@ fn a_full_graph_reports_its_search_cut() {
 
 #[test]
 fn late_engine_name_refusal_restores_the_callers_namespace() {
-    use qlm_wgraph::{StateError, WriteWork};
+    use qlm_block::state::{StateError, WriteWork};
     let mut graph = Graph::new();
     while graph.types.len() < u16::MAX as usize {
         graph

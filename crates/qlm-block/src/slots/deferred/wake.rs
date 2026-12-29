@@ -11,7 +11,7 @@ use crate::compose::{
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn repoint(
-    g: &mut qlm_wgraph::TypedWrite<'_>,
+    g: &mut crate::state::TypedWrite<'_>,
     writer: &mut crate::cycle::Physical,
     admitted: &mut u64,
     (mention, to): (NodeId, NodeId),
@@ -217,7 +217,7 @@ pub(super) fn affected(
     let mut requests = Vec::new();
     // A single scan for both roles. Charge even a miss. Only the
     // matching incidence list enters scratch or the logical fan-out.
-    let mut links = g.incoming_visits(mention, roles);
+    let mut links = g.arrivals(mention).visits(roles);
     for _ in 0..links.len() {
         if cancel() {
             return Err(Error::Cancelled);

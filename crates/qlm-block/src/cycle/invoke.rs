@@ -9,9 +9,9 @@ use super::{is_rejected, score_checked, Scored, Scorer};
 use super::{DefinitionError, LimitError, TransformError};
 use crate::invoke::enumerate::{candidates, Enumerate};
 use crate::invoke::{feature_operands, BindTable, Classified, Invocable, Operand};
+use crate::state::Graph;
+use crate::state::NodeId;
 use qlm_alu::{Alu, Value};
-use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
 
 /// The library's operations as a step kind: `caps` (supplied operations and acquired capabilities alike), bound as
 /// `binding` says, executed under `alu`.
@@ -55,7 +55,7 @@ fn equivalent_where(
     accepts: impl Fn(NodeId, &Value) -> bool,
     g: &Graph,
     t: &CycleTypes,
-    prov: &qlm_wgraph::Provenance,
+    prov: &crate::state::Provenance,
     operands: &[NodeId],
     level: Option<&Value>,
 ) -> Result<Option<NodeId>, StepRefusal> {
@@ -70,7 +70,7 @@ fn equivalent_where(
         if found == Some(r) {
             continue;
         }
-        if g.kind(r) != Some(qlm_wgraph::NodeKind::Result)
+        if g.kind(r) != Some(crate::state::NodeKind::Result)
             || g.provenance(r) != Some(prov)
             || g.attr(r, t.quantity.level) != level
             || !super::selection::is_held(g, r)
@@ -144,7 +144,7 @@ impl ResultBound {
 /// version is read as of its step, so a later version does not refuse it. The one check of operands a caller kept
 /// (a derivation's, a saved proposal's, [`crate::invoke::invoke_step`]'s).
 pub(crate) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::ScorerError> {
-    use qlm_wgraph::NodeKind;
+    use crate::state::NodeKind;
     match g.kind(node) {
         Some(NodeKind::Result)
             if !super::selection::is_eligible(g, node)

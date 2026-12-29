@@ -6,7 +6,9 @@ use feedback::{Map, Pair, Scope};
 pub(super) const PIN: &str = "scope.basis";
 fn subject(g: &Graph, n: usize, v: &mut Visit<'_>) -> Result<usize, String> {
     charge(v, 3, 158)?;
-    let mut incoming = g.incoming_sources(n, g.types.get(SUBJECT).ok_or("absent subject type")?);
+    let mut incoming = g
+        .arrivals(n)
+        .sources(g.types.get(SUBJECT).ok_or("absent subject type")?);
     if incoming.len() != 1 {
         return Err("ambiguous assertion subject".into());
     }
@@ -15,7 +17,9 @@ fn subject(g: &Graph, n: usize, v: &mut Visit<'_>) -> Result<usize, String> {
 pub(super) const ROLE: &str = "scope.role";
 pub(super) fn role(g: &Graph, n: usize, v: &mut Visit<'_>) -> Result<usize, String> {
     charge(v, 6, 128)?;
-    let mut edges = g.relation_edges(n, g.types.get(ROLE).ok_or("unregistered role")?);
+    let mut edges = g
+        .outgoing(n)
+        .of(g.types.get(ROLE).ok_or("unregistered role")?);
     let id = edges.next().ok_or("missing role")?.dst;
     if edges.next().is_some()
         || g.kind(id) != Some(NodeKind::Entity)
@@ -141,7 +145,7 @@ impl Map {
                 let key = fact[1 - pair.object()];
                 charge(v, 4, 158)?;
                 let relation = g.types.get(OBJECT).ok_or("missing object type")?;
-                let mut objects = g.relation_edges(key, relation);
+                let mut objects = g.outgoing(key).of(relation);
                 if objects.next().map(|e| e.dst) != Some(value) || objects.next().is_some() {
                     return Err("missing or ambiguous assertion object".into());
                 }
@@ -196,7 +200,9 @@ impl Map {
                 }));
             }
             let pending = first.ok_or("missing pending key")?;
-            let mut pins = g.relation_edges(pending, g.types.get(PIN).ok_or("absent pin type")?);
+            let mut pins = g
+                .outgoing(pending)
+                .of(g.types.get(PIN).ok_or("absent pin type")?);
             if subject(g, pending, v)? != anchor
                 || pins.next().map(|e| e.dst) != Some(pin)
                 || pins.next().is_some()

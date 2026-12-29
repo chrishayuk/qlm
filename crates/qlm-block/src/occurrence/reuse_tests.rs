@@ -2,7 +2,7 @@ use super::*;
 use crate::compose::form_edit::link_form;
 use crate::compose::Document;
 use crate::lexical::{write_occurrence, FormLimits, LexicalIdentity};
-use qlm_wgraph::StateBudgets;
+use crate::state::StateBudgets;
 
 pub(super) const UNKNOWN_ID: u32 = 4;
 pub(super) const END: u32 = 5;
@@ -76,7 +76,7 @@ pub(super) fn document(ids: &[u32]) -> Document {
 pub(super) fn prepare(g: &mut Graph) {
     g.prepare_runs(
         crate::lexical::FORM,
-        qlm_wgraph::occurrence::Demand {
+        crate::state::runs::Demand {
             width: WIDTH,
             input_width: WIDTH,
             limit: 16,

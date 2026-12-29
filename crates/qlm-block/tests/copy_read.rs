@@ -7,7 +7,7 @@
 mod flat_copy;
 use qlm_block::copy_read::{address, mix, project, settle, CopyParams, CopyRead, Reading};
 use qlm_block::evidence_read::{History, Use};
-use qlm_wgraph::Mode;
+use qlm_block::state::Mode;
 use serde_json::Value;
 
 fn fixture() -> Value {
@@ -31,7 +31,7 @@ fn read(
     let expected = flat_copy::read(p, h, &words, q, evidence, running)?;
     // Exercise the public graph read, including every field of the numpy
     // fixture. Only this test uses a distinct form per vocabulary id.
-    use qlm_wgraph::{Graph, NodeKind, Provenance, StateBudgets};
+    use qlm_block::state::{Graph, NodeKind, Provenance, StateBudgets};
     let n = h.uses.len();
     let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
@@ -40,7 +40,7 @@ fn read(
         max_dense_values: p.a * n + running.len() + evidence.len(),
     });
     let at = g.declare_dense(&p.row("address"), p.a).unwrap();
-    let next = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    let next = g.types.id(qlm_block::state::sequence::PRECEDES);
     let form = g.types.id(qlm_block::lexical::FORM);
     let mut forms = std::collections::BTreeMap::new();
     let mut previous = None;
@@ -82,7 +82,9 @@ fn read(
     if expected.is_some() {
         assert_eq!(
             engine.reading(&g, position).unwrap_err(),
-            qlm_block::occurrence::ReadError::Graph(qlm_wgraph::StateError::OccurrenceNotPrepared)
+            qlm_block::occurrence::ReadError::Graph(
+                qlm_block::state::StateError::OccurrenceNotPrepared
+            )
         );
         assert_eq!(g.mutation_revision(), revision);
     }
