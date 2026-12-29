@@ -175,14 +175,6 @@ DEPENDENCY	B4.2	cancel	refused(cancelled)	refused(cancelled)	refused(cancelled)	
 DEPENDENCY	B4.2	iterations	both	both	both	af05f3ac57974e02c0f6258b58a5b2b72c35ede1d4cd65c0a388778fd72aa4e2
 DEPENDENCY	B4.2	target	both	both	both	49fc56b0ee10dca51b8a240b076c8d64ce9153ca9fb6835efaf8ddedb04069a4
 DEPENDENCY	B4.2	upper	both	both	both	4ae7a7bc14019b0af89330b6024a03a9a7bb51dec264a6ebd0a9a6f06ced6570
-DEPENDENCY	B4.5	cancel	both	both	both	2d1013f839af97d075aa8fce7b350f9066f0c200d10f9a8c6e0be4e5c47e5316
-DEPENDENCY	B4.5	chunk	same	same	same	9b29a2584e99978fcc4a9ac43f18c767845ab996ca680d00f50617e9f6f46f10
-DEPENDENCY	B4.5	grad_tol	same	same	both	a62a508179e6910a90e3ec51ca5de21341fdc8108a2fd42415618f107e94b1b6
-DEPENDENCY	B4.5	init	both	both	both	e995a82b1ca121cf478aa7a8eead22bbda4c04506c8ba56125ef94b52e398271
-DEPENDENCY	B4.5	kkt_tol	intermediate	same	both	134e7906dcb5ba01ff8be15918ace5af527800d1d679902df8ffe5113a88dabe
-DEPENDENCY	B4.5	l2	both	both	both	6e49f5af915add40d94d298b18fc422b89739802b4320e0b36b6699c327abc3a
-DEPENDENCY	B4.5	max_iters	both	both	both	4270b981227e084dac7639f8cd18864284bea6717e84db883209bf45e8ba3ce5
-DEPENDENCY	B4.5	tol	same	same	both	33741cd8ec31ee96281bff9893a59ab2d6a4cc7550d72f4f395f372f0b50f73e
 DEPENDENCY	B4.6	documents	refused(Limit("documents"))	same	same	5157b2fceb1f543da279f857a7b6832d13da79594f1fccce4f75bd2263b70d5a
 DEPENDENCY	B4.6	paths	refused(Limit("codec"))	same	refused(Limit("paths"))	ffaf79b20d50bc2a4ee44cf1ddbf7ade2bb6f86027621c9114e58fc2e3d9ffaf
 DEPENDENCY	B4.6	positions	refused(Limit("positions"))	same	refused(Limit("positions"))	4dcced7e397086b7bb61af9d21c8e8a987ec5e5afa7f4a98df27d0d51096fa55

@@ -17,7 +17,7 @@ of implementation work. It grants no owner decision, retirement or training clea
 1. **Historical obligations.** Keep the [original ledger and exit tests](remediation-322.md).
    Of 43 entries, seven have retired. B1.2, B1.7, B4.3, B4.5, B5.2, B5.4 and B5.8 keep their
    IDs. The open counts are 12 decisions, 8 mixtures, 5 copy and reuse, 4 fitting
-   and 7 transitional entries. The [38-entry dependency panel](hidden-dependencies.md)
+   and 7 transitional entries. The [37-entry dependency panel](hidden-dependencies.md)
    still tests B1.2 and B5.2. Never remove their controls to align totals.
    B4.5 retired by deletion on 29 December 2026: nothing fits a constrained decoder, so its control has nothing to test.
 2. **Semantics.** Guardian classified nine operations as necessary and 27 as

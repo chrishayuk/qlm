@@ -51,9 +51,9 @@ word addressing.
 
 The [reference observations](hidden-dependencies.tsv) come from the Rust tests
 overlaid on `86c05313`. Each of 210 named probes runs three independent arms
-from the same baseline. The 38 identifiers overlap. A probe shared by several
+from the same baseline. The identifiers overlap. A probe shared by several
 entries counts once. A field tested in more than one mode counts once per mode.
-Since 26 December 2026 the register holds 202 probes and 38 identifiers: B4.4's
+Since 29 December 2026 the register holds 194 probes and 37 identifiers: B4.4's
 eight probes went with the value fit they probed.
 This is a supplied fixture audit. It cannot establish population coverage,
 capability acquisition, or the absence of other consumers.

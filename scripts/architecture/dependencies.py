@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 
 REGISTER = Path(__file__).resolve().parents[2] / "docs/architecture/hidden-dependencies.tsv"
+#: The panel's test binaries: qlm-block's library and the ten integration tests that the CI step names.
+BINARIES = 11
 IDS = {
     f"B{group}.{number}"
     for group, size in enumerate([14, 8, 5, 6, 10], 1)
@@ -75,8 +77,8 @@ def compare(actual, expected):
 
 
 def checked(text):
-    if "test result: FAILED" in text or len(re.findall(r"^test result: ok\.", text, re.M)) < 12:
-        raise ValueError("need successful output from all twelve test binaries")
+    if "test result: FAILED" in text or len(re.findall(r"^test result: ok\.", text, re.M)) < BINARIES:
+        raise ValueError(f"need successful output from all {BINARIES} test binaries")
     return records(text)
 
 
