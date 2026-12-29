@@ -3,8 +3,10 @@
 //! Each position's row, gate inputs and candidates come from a live composed session and from the read's own reader,
 //! so the fit and the model compute the same thing.
 mod loss;
+mod select;
 
 pub use loss::{shuffle, weights, Choice, Kind, Position, Step, Weights};
+pub use select::{Round, Select, Selection};
 
 use super::base::Split;
 use super::corpus::{self, Documents};
@@ -57,6 +59,10 @@ pub struct Request {
     /// otherwise (`Reuse::run_limit`). Absent from a request without them, which then fits as before.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_limit: Option<usize>,
+    /// Acquire which of the path types and declared paths the words step keeps (`select`), instead of keeping all
+    /// of them. Absent from a request without it, which then fits as before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub select: Option<Select>,
     pub ridge: f64,
     /// `values` bounds the stored path values of every candidate of every position.
     pub limits: Limits,
@@ -106,6 +112,12 @@ impl From<qlm_format::Error> for Refusal {
     }
 }
 type Result<T> = std::result::Result<T, Refusal>;
+
+/// Keeps the types whose place in `used` is true.
+fn keep<T>(evidence: &mut Vec<T>, used: &[bool]) {
+    let mut kept = used.iter();
+    evidence.retain(|_| *kept.next().expect("one flag a type"));
+}
 
 fn unfitted<T: Clone>(declared: &[Scaled<T>]) -> Vec<Weighted<T>> {
     let zero = |d: &Scaled<T>| Weighted {
@@ -306,6 +318,8 @@ pub struct Fitted {
     request: Request,
     pub gate: Estimate,
     pub words: Estimate,
+    /// What the selection admitted, when the request asked for one.
+    pub selection: Option<Selection>,
 }
 
 pub fn fit(
@@ -315,28 +329,62 @@ pub fn fit(
 ) -> Result<Fitted> {
     let mut parent = Parent::open(&request)?;
     let docs = parent.stories(&request.stories, 0, request.take, cancel)?;
-    let rows = parent.observe(&docs, request.limits.values)?;
-    let solve = |step, types: usize| {
-        let (ridge, limits) = (request.ridge, request.limits);
-        let progress = |p| report(step, p);
-        weights(
-            &rows,
-            step,
-            &vec![true; types],
-            ridge,
-            limits,
-            cancel,
-            &progress,
-        )
-        .map_err(Refusal::Fit)
-    };
+    let mut rows = parent.observe(&docs, request.limits.values)?;
     let added =
         |of: fn(&Declarations<Scaled<Named>>) -> usize| request.declared.as_ref().map_or(0, of);
-    let gate = solve(Step::Gate, request.gate.len() + added(|d| d.gate.len()))?;
-    let words = solve(Step::Words, request.paths.len() + added(|d| d.paths.len()))?;
+    // each step's types: its named ones, then its declarations, as the read's values are
+    let steps = [
+        (Step::Gate, request.gate.len(), added(|d| d.gate.len())),
+        (Step::Words, request.paths.len(), added(|d| d.paths.len())),
+    ];
+    let (ridge, limits) = (request.ridge, request.limits);
+    // which types each step keeps: all of them, or what the selection admits
+    let mut used = steps.map(|(_, named, declared)| vec![true; named + declared]);
+    let mut selection = None;
+    if let Some(select) = request.select {
+        let held = parent.stories(&request.stories, request.take, select.validate, cancel)?;
+        let mut judge = parent.observe(&held, limits.values)?;
+        if select.rotate {
+            shuffle(&mut rows);
+            shuffle(&mut judge);
+        }
+        let mut chosen = Selection {
+            gate: None,
+            words: Vec::new(),
+        };
+        for (i, (step, named, declared)) in steps.into_iter().enumerate() {
+            if step == Step::Gate && !select.gate {
+                continue;
+            }
+            let progress = |p| report(step, p);
+            let pool = named + declared;
+            let (kept, rounds) = select::admit(
+                &rows, &judge, step, pool, select, ridge, limits, cancel, &progress,
+            )
+            .map_err(Refusal::Fit)?;
+            if !kept.contains(&true) {
+                return Err(Refusal::Session(format!(
+                    "the selection admitted no evidence for the {} (held-out loss {} with none)",
+                    step.name(),
+                    rounds[0].loss
+                )));
+            }
+            used[i] = kept;
+            match step {
+                Step::Gate => chosen.gate = Some(rounds),
+                Step::Words => chosen.words = rounds,
+            }
+        }
+        selection = Some(chosen);
+    }
+    let solve = |i: usize, step: Step| {
+        let progress = |p| report(step, p);
+        weights(&rows, step, &used[i], ridge, limits, cancel, &progress).map_err(Refusal::Fit)
+    };
+    let gate = solve(0, Step::Gate)?;
+    let words = solve(1, Step::Words)?;
     let acts = rows.iter().filter(|p| p.gate.is_some());
     parent.read.fitted_words = acts.map(|p| p.distinct_words).max().unwrap_or(0);
-    // each step's parameters are its named types, then its declarations, as the read's values are
     let (named, declared_gate) = gate.parameters.split_at(request.gate.len());
     fitted(&mut parent.read.gate, named);
     let (named, declared_paths) = words.parameters.split_at(request.paths.len());
@@ -345,11 +393,32 @@ pub fn fit(
         fitted(&mut d.gate, declared_gate);
         fitted(&mut d.paths, declared_paths);
     }
+    // a type the selection did not admit leaves the read
+    let [gate_used, paths_used] = &used;
+    let (named, declared) = gate_used.split_at(request.gate.len());
+    keep(&mut parent.read.gate, named);
+    if let Some(d) = &mut parent.read.declared {
+        keep(&mut d.gate, declared);
+    }
+    let (named, declared) = paths_used.split_at(request.paths.len());
+    keep(&mut parent.read.paths, named);
+    if let Some(d) = &mut parent.read.declared {
+        keep(&mut d.paths, declared);
+    }
+    // what is left is spelled as a policy of its own: no empty declarations, no run budget nothing reads
+    let read = &mut parent.read;
+    if (read.declared.as_ref()).is_some_and(|d| d.gate.is_empty() && d.paths.is_empty()) {
+        (read.declared, read.version) = (None, VERSION);
+    }
+    if !read.reads_runs() {
+        read.run_limit = None;
+    }
     Ok(Fitted {
         parent,
         request,
         gate,
         words,
+        selection,
     })
 }
 
@@ -358,9 +427,13 @@ impl Fitted {
         &self.parent.read
     }
 
-    /// How each step's fit ended.
+    /// How each step's fit ended, and the selection's rounds when there was one.
     pub fn outcomes(&self) -> Value {
-        json!({Step::Gate.name(): super::base::outcome(&self.gate), Step::Words.name(): super::base::outcome(&self.words)})
+        let mut out = json!({Step::Gate.name(): super::base::outcome(&self.gate), Step::Words.name(): super::base::outcome(&self.words)});
+        if let Some(rounds) = &self.selection {
+            out["selection"] = json!(rounds);
+        }
+        out
     }
 
     pub fn weights(&self) -> Weights {
@@ -396,7 +469,10 @@ impl Fitted {
         };
         let mut provenance: BTreeMap<String, Value> = old.into_iter().collect();
         let r = &self.request;
-        let settings = json!({"take": r.take, "ridge": r.ridge, "limits": r.limits});
+        let mut settings = json!({"take": r.take, "ridge": r.ridge, "limits": r.limits});
+        if let Some(select) = &r.select {
+            settings["select"] = json!(select);
+        }
         provenance.insert(
             crate::occurrence::NAME.into(),
             json!({

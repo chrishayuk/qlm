@@ -122,6 +122,22 @@ impl Position {
         self.branches.observed(dot(&w.gate, x), self.target, member)
     }
 
+    /// This position's loss in `step` under that step's weights `x`, where the step had to choose.
+    pub(super) fn loss(&self, step: Step, x: &[f64]) -> Option<f64> {
+        let inputs = self.decided().filter(|_| self.counts(step))?;
+        Some(match (step, self.hit) {
+            (Step::Gate, hit) => {
+                let (used, new) = log_shares(dot(x, inputs));
+                -if hit.is_some() { used } else { new }
+            }
+            (Step::Words, Some(h)) => {
+                let (raised, total) = self.masses(x);
+                -(raised[h] / total).ln()
+            }
+            (Step::Words, None) => return None,
+        })
+    }
+
     /// Adds the gradient of this position's loss in `step` to `g`, and returns the loss.
     fn credit(&self, step: Step, x: &[f64], g: &mut [f64]) -> f64 {
         let (Some(inputs), hit) = (self.decided(), self.hit) else {
