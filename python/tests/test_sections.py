@@ -1,4 +1,4 @@
-"""Checkpoint sections from Python (qlm.write_sections, qlm.CheckpointSections, Model.encode/decode), on the
+"""Checkpoint sections from Python (qlm.block.write_sections, qlm.block.CheckpointSections, Model.encode/decode), on the
 checkpoint bench/compose/section_fixtures.rs writes for the frozen candidate ov-st-mix4em:
 
 1. backward compatibility: the candidate's base checkpoint loads as before (same id, no sections); its encode/decode

@@ -137,9 +137,8 @@ def published():
 
 
 def main():
-    # research API compatibility: the engine's names are re-exported by the package
     for n in ("BlockModel", "Session", "StorySession", "linear_logits", "checkpoint_manifest"):
-        check(hasattr(qlm, n), f"qlm.{n} is still exported")
+        check(not hasattr(qlm, n), f"qlm.{n} is served only by its own module")
     check(qlm.__version__ == qlm._engine.__version__, "version from the engine")
     check(qlm.tokenize("Lily's dog ran!") == ["lily", "'", "s", "dog", "ran", "!"], "tokenize (the CLI's tokenizer)")
     for bad, what in (([-np.inf, -np.inf], "no mass"), ([0.0, np.nan], "NaN"), ([0.0, np.inf], "+inf")):

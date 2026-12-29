@@ -1,4 +1,4 @@
-"""The native composition of the frozen candidate nr7-em (qlm.Composition with the computation
+"""The native composition of the frozen candidate nr7-em (qlm.transitional.Composition with the computation
 reads above the open vocabulary) against the research stack q-lm-arch v6/numread.py (with
 v6/boolread.py) over ov-st-mix4em, loaded by lamdev.load, unchanged.
 

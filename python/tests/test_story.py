@@ -36,7 +36,7 @@ def raises(f, what):
 
 
 rng = np.random.default_rng(1)
-m = qlm.BlockModel(args.ckpt)
+m = qlm.block.BlockModel(args.ckpt)
 _, _, vocab = ckpt.load(args.ckpt)
 V = len(vocab)
 V1, END = V + 1, V

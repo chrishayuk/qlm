@@ -268,7 +268,7 @@ impl PyLibrary {
 
     /// The provenance recorded when `id` was promoted into this library (`promote_template`), or None. A library
     /// loaded from a checkpoint (`qlm.load(path).capabilities`) carries the provenance its `capabilities` section
-    /// records, and `qlm.write_sections(..., capabilities=library)` writes it.
+    /// records, and `qlm.block.write_sections(..., capabilities=library)` writes it.
     fn provenance(&self, py: Python<'_>, id: &str) -> PyResult<Option<Py<PyAny>>> {
         (self.provenance.get(&self::id(id)?))
             .map(|v| crate::to_py_json(py, v))

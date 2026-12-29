@@ -55,7 +55,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     crate::compose_edit::register(m)
 }
 
-/// A read-only copy of the session's working graph now, as a `qlm.Graph` (use the interventions to change the
+/// A read-only copy of the session's working graph now, as a `qlm.graph.Graph` (use the interventions to change the
 /// session).
 pub(crate) fn snapshot<M: Deref<Target = b::Model> + Clone>(
     s: &b::ComposedSession<M>,

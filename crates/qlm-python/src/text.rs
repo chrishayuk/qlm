@@ -123,7 +123,7 @@ impl PyTextLayer {
     }
     fn __repr__(&self) -> String {
         format!(
-            "qlm.TextLayer({:?}, {} words, {})",
+            "qlm.block.TextLayer({:?}, {} words, {})",
             self.inner.name(),
             self.inner.vocab().len(),
             if self.open() { "open" } else { "closed" }

@@ -14,7 +14,7 @@ the functions the experiments use.
 **Method.**
 - The block is fitted with a small readout (`--ml-sents 300`), since parity does not need a
   good model.
-- It is saved with `v6/ckpt.py` and loaded by `qlm.BlockModel`, which also checks the
+- It is saved with `v6/ckpt.py` and loaded by `qlm.block.BlockModel`, which also checks the
   checkpoint format and its verification end to end.
 - 150 development sentences (dev 1000-1149), TinyStories at 10,000 training sentences.
 

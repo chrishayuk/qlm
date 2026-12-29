@@ -54,17 +54,17 @@ def loader(tmp):
     cid = json.load(open(os.path.join(out, "manifest.json")))["checkpoint_id"]
 
     # the base checkpoint loads as before
-    base = qlm.BlockModel(base_path)
-    check(base.id == plain.id, "the base checkpoint loads with qlm.BlockModel")
+    base = qlm.block.BlockModel(base_path)
+    check(base.id == plain.id, "the base checkpoint loads with qlm.block.BlockModel")
 
     # the base model loader refuses the composed checkpoint, naming what it would ignore and the ways to load it
-    refused(lambda: qlm.BlockModel(out), ["composed checkpoint refused", "exact-memory/1", "mixture/1", "composition/1",
+    refused(lambda: qlm.block.BlockModel(out), ["composed checkpoint refused", "exact-memory/1", "mixture/1", "composition/1",
                                           "session()", "base_only=True"],
-            "qlm.BlockModel refuses a composed checkpoint")
+            "qlm.block.BlockModel refuses a composed checkpoint")
 
     # an explicit base-only load: the base model, its predictions exactly the base checkpoint's
-    b = qlm.BlockModel(out, base_only=True)
-    check(b.id == cid and b.v == v, "qlm.BlockModel(path, base_only=True) loads the composed checkpoint's base")
+    b = qlm.block.BlockModel(out, base_only=True)
+    check(b.id == cid and b.v == v, "qlm.block.BlockModel(path, base_only=True) loads the composed checkpoint's base")
 
     # qlm.load: the model beside its sections; the session runs the composition
     m = qlm.load(out)
@@ -147,28 +147,28 @@ def published():
     words = [w for w in bc.vocab if w.isalpha()]
     alphabet = "abcdefghijklmnopqrstuvwxyz?"
     alphabet += "".join(sorted(set("".join(words)) - set(alphabet)))
-    voc = qlm.SpellVocab(v + 1, bc.index["<unk>"], alphabet, alphabet.index("?"))
-    ng = qlm.CharNgram.count(words, 3, voc)
+    voc = qlm.transitional.SpellVocab(v + 1, bc.index["<unk>"], alphabet, alphabet.index("?"))
+    ng = qlm.transitional.CharNgram.count(words, 3, voc)
     spell = qlm.block.SpellData(voc, ng, lam=0.5, half=2.0, beta=1.0, max_len=12)
     tmp = tempfile.mkdtemp()
     try:
         out = os.path.join(tmp, "composed")
         prov = {n: {"writer": "python/tests/test_composed_load.py", "sources": []} for n in ("spell", "composition")}
-        cid = qlm.write_sections(bc.path, out, "test", provenance=prov, composition=["spell"], spell=spell,
+        cid = qlm.block.write_sections(bc.path, out, "test", provenance=prov, composition=["spell"], spell=spell,
                                  spell_text="sentences/1")
 
         # the base checkpoint loads as before
-        base = qlm.BlockModel(bc.path)
-        check(base.id == bc.id, "the base checkpoint loads with qlm.BlockModel")
+        base = qlm.block.BlockModel(bc.path)
+        check(base.id == bc.id, "the base checkpoint loads with qlm.block.BlockModel")
 
         # the base model loader refuses the composed checkpoint, naming what it would ignore and the ways to load it
-        refused(lambda: qlm.BlockModel(out), ["composed checkpoint refused", "spell/1", "composition/1",
+        refused(lambda: qlm.block.BlockModel(out), ["composed checkpoint refused", "spell/1", "composition/1",
                                               "session()", "base_only=True"],
-                "qlm.BlockModel refuses a composed checkpoint")
+                "qlm.block.BlockModel refuses a composed checkpoint")
 
         # an explicit base-only load: the base model, its predictions exactly the base checkpoint's
-        b = qlm.BlockModel(out, base_only=True)
-        check(b.id == cid and b.v == v, "qlm.BlockModel(path, base_only=True) loads the composed checkpoint's base")
+        b = qlm.block.BlockModel(out, base_only=True)
+        check(b.id == cid and b.v == v, "qlm.block.BlockModel(path, base_only=True) loads the composed checkpoint's base")
 
         # qlm.load: the model beside its sections; the session runs the composition (the extended vocabulary)
         m = qlm.load(out)
@@ -199,7 +199,7 @@ def published():
         lib = qlm.capabilities.Library()
         add = lib.add(json.dumps(ADD))
         lout = os.path.join(tmp, "with-library")
-        lid = qlm.write_sections(bc.path, lout, "test", capabilities=lib,
+        lid = qlm.block.write_sections(bc.path, lout, "test", capabilities=lib,
                                  provenance={"capabilities": {"writer": "python/tests/test_composed_load.py",
                                                               "sources": []}})
         lm = qlm.load(lout)
@@ -209,7 +209,7 @@ def published():
               "a capability loaded from the checkpoint executes")
         check(lm.sections.config("capabilities")["version"] == 1, "the section is config.capabilities, version 1")
         check(lm.predict(TEXT, top=5) == bc.predict(TEXT, top=5), "the library leaves the base predictions unchanged")
-        refused(lambda: qlm.BlockModel(lout), ["capabilities/1"], "the base model loader refuses it (not run there)")
+        refused(lambda: qlm.block.BlockModel(lout), ["capabilities/1"], "the base model loader refuses it (not run there)")
         check(lm.capabilities.provenance(add) is None and lm.capability_address is None,
               "a library written without provenance has none; no capability address without the section")
 
@@ -225,7 +225,7 @@ def published():
                                                         families=["inputs.count"])
         pout = os.path.join(tmp, "with-provenance")
         w = {"writer": "python/tests/test_composed_load.py", "sources": []}
-        pid = qlm.write_sections(bc.path, pout, "test", capabilities=lib, capability_address=table,
+        pid = qlm.block.write_sections(bc.path, pout, "test", capabilities=lib, capability_address=table,
                                  provenance={"capabilities": w, "capability_address": w})
         pm = qlm.load(pout)
         check(pm.id == pid and sorted(pm.capabilities.ids()) == sorted(lib.ids()),
@@ -237,10 +237,10 @@ def published():
               "provenance sits outside the capabilities map (content ids unchanged)")
         check(pm.capability_address is not None and pm.capability_address.content_id == table.content_id,
               "qlm.load exposes the capability address (model.capability_address), its content id verified")
-        refused(lambda: qlm.BlockModel(pout), ["capability-address/1"], "the base model loader refuses it")
+        refused(lambda: qlm.block.BlockModel(pout), ["capability-address/1"], "the base model loader refuses it")
         lone = qlm.capabilities.Library()
         lone.add(json.dumps(ADD))
-        refused(lambda: qlm.write_sections(bc.path, os.path.join(tmp, "x"), "test", capabilities=lone,
+        refused(lambda: qlm.block.write_sections(bc.path, os.path.join(tmp, "x"), "test", capabilities=lone,
                                            capability_address=table,
                                            provenance={"capabilities": w, "capability_address": w}),
                 ["not in the capabilities section"], "an address naming a capability outside the library is refused")

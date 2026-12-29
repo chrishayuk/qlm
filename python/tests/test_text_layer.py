@@ -157,7 +157,7 @@ def tinystories():
 
 
 class _Sections:
-    """The two calls OpenVocab makes on qlm.CheckpointSections."""
+    """The two calls OpenVocab makes on qlm.block.CheckpointSections."""
 
     def __init__(self, sv, cfg):
         self.sv, self.cfg = sv, cfg

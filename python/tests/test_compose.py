@@ -1,4 +1,4 @@
-"""The native composition (qlm.Composition, qlm.ComposedSession) of the frozen candidate
+"""The native composition (qlm.transitional.Composition, qlm.transitional.ComposedSession) of the frozen candidate
 ov-st-mix4em, against the research stack q-lm-arch v6/openvocab.py over v6/state.py over
 v6/entcons.py over v6/ngram.py over v6/engine_candidate.py (loaded by lamdev.load, unchanged).
 

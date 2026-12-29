@@ -278,7 +278,7 @@ impl PyComposedSession {
         (self.inner.supplied_set().map(String::from)).map_err(PyValueError::new_err)
     }
 
-    /// A copy of the session's working graph now (a read-only `qlm.Graph`).
+    /// A copy of the session's working graph now (a read-only `qlm.graph.Graph`).
     fn graph(&self) -> PyResult<crate::graph::PyGraph> {
         crate::compose_graph::snapshot(&self.inner)
     }

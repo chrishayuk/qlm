@@ -31,7 +31,7 @@ fn f64s<'a>(a: &'a PyReadonlyArray1<'_, f64>, what: &str) -> PyResult<&'a [f64]>
 /// from the document's Token nodes).
 #[pyclass(name = "ExactMemory", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyExactMemory {
-    /// Shared with the compositions that read it (`qlm.Composition`).
+    /// Shared with the compositions that read it (`qlm.transitional.Composition`).
     pub(crate) inner: Arc<b::ExactMemory>,
 }
 

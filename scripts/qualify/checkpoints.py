@@ -8,12 +8,12 @@ Sub-checks (each printed, and all in one ``QUALIFY_JSON {"checks": [...]}`` line
 - ``tamper``: a copy of the base with one byte of one array changed is refused by ``qlm.load``, with an error that
   names the sha256 (or checkpoint id) mismatch;
 - ``roundtrip:composed``: the composed checkpoint's sections, read back through the API, written again onto its base
-  with the same created time, provenance and dependencies (``qlm.write_sections``): the same checkpoint id and every
+  with the same created time, provenance and dependencies (``qlm.block.write_sections``): the same checkpoint id and every
   file byte-identical;
 - ``published:<name>``: a published checkpoint already in the local cache (``$QLM_HOME`` or ~/.cache/qlm), opened
   offline (nothing is downloaded): its id equals the registry's checkpoint_id, and its file hashes as above. Skipped,
   with the reason, when not cached;
-- ``composed-refused``: the base model loader (``qlm.BlockModel``) refuses a composed checkpoint unless
+- ``composed-refused``: the base model loader (``qlm.block.BlockModel``) refuses a composed checkpoint unless
   ``base_only=True`` (the loader must not run the base alone and silently ignore the composition).
 """
 import argparse, hashlib, inspect, json, os, shutil, sys, tempfile
@@ -125,7 +125,7 @@ def check_roundtrip(base, composed):
             kw["story_params"] = s.story_params() if callable(s.story_params) else s.story_params
         if "numeric_read" in s.composition:
             kw["read_policy"] = s.read_policy()
-        cid = qlm.write_sections(base, out, man["created"], **kw)
+        cid = qlm.block.write_sections(base, out, man["created"], **kw)
         a, b = all_files(composed), all_files(out)
         diff = sorted(f for f in set(a) | set(b) if a.get(f) != b.get(f))
         ok = cid == c.id and not diff
@@ -139,18 +139,18 @@ def check_roundtrip(base, composed):
 
 
 def check_refusal(composed):
-    has_kw = "base_only" in (getattr(qlm.BlockModel, "__text_signature__", None) or "")
+    has_kw = "base_only" in (getattr(qlm.block.BlockModel, "__text_signature__", None) or "")
     try:
-        qlm.BlockModel(composed)
+        qlm.block.BlockModel(composed)
         record("composed-refused", "fail", {"base_only_supported": has_kw},
-               "qlm.BlockModel opened a composed checkpoint without base_only (the composition would be silently "
+               "qlm.block.BlockModel opened a composed checkpoint without base_only (the composition would be silently "
                "ignored); base_only is not in this build (PR #67, 77294ac on engine/repro-fixes, is not merged)"
-               if not has_kw else "qlm.BlockModel opened a composed checkpoint without base_only")
+               if not has_kw else "qlm.block.BlockModel opened a composed checkpoint without base_only")
         return
     except ValueError as e:
         refused = str(e)
     try:
-        b = qlm.BlockModel(composed, base_only=True)
+        b = qlm.block.BlockModel(composed, base_only=True)
         ok = "base_only" in refused
         record("composed-refused", "pass" if ok else "fail", {"base_only_supported": True},
                f"refused without base_only ({refused[:120]}); base_only=True opens {b.id[:12]}")

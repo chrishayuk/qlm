@@ -463,7 +463,7 @@ meaningful only on a quiet machine; `scripts/qualify.sh --skip perf` runs the re
 import qlm
 
 # the embedding-native block, from a checkpoint written by q-lm/v6/fblock_ckpt.py
-blk = qlm.BlockModel("ckpt/fblock-F3-10k")         # verified: format, hashes, id
+blk = qlm.block.BlockModel("ckpt/fblock-F3-10k")         # verified: format, hashes, id
 o = blk.run(seq)                                   # routes, states, memory keys, logits, logp
 e = blk.evaluate(dev_seqs)                         # parallel: nats, bits, coverage, reads, mass
 e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by another relevance
@@ -473,7 +473,7 @@ rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the cha
 # ask the engine for its state instead of rebuilding it
 s = blk.session()                                  # incremental: equals run() bit for bit
 lp = s.push(tok); z, route = s.next_logits(); s.sample(u01)
-Z = qlm.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
+Z = qlm.learn.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
 qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
 
 # stories: the block per sentence, sentence by sentence (qlm-block::story)
@@ -485,10 +485,10 @@ for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same fo
     b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
 ss.push_unscored(tok, "observed"); ss.push(tok, "statistical")              # origins, on the Token nodes
 
-m = qlm.Metrics()                            # sums only: merges exactly across workers
+m = qlm.observe.Metrics()                            # sums only: merges exactly across workers
 m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)
 print(m.report("model vs reference"))
-run = qlm.Run("runs/x", {"model": "block-s1"})   # watchable from outside
+run = qlm.observe.Run("runs/x", {"model": "block-s1"})   # watchable from outside
 run.event("iteration", {"dev_bits": 5.94}); run.status({"stage": "training"}, metrics=m)
 
 # capabilities and effects: qlm.capabilities (examples in python/tests/test_capability.py, test_effects.py,
@@ -506,4 +506,4 @@ python3 python/bin/qlm_watch.py RUN_DIR          # live view, redraws every 2 s
 python3 python/bin/qlm_watch.py RUN_DIR --once   # one snapshot
 ```
 
-Metrics are kept as sums (`qlm.Metrics`), so shards and workers merge exactly.
+Metrics are kept as sums (`qlm.observe.Metrics`), so shards and workers merge exactly.

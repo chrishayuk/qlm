@@ -193,7 +193,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// `sections_native` for the dict; `replace`, `label`, `numeric_read` and `numeric_address` need a base). `exact` is a
 /// qlm.learn.ExactMemory, and `exact_prefix` the token ids its history starts with at the start of a document (part of
 /// the composition section; empty for none); `mixture` a dict (see the module); `slots` qlm.block.SlotData (its data,
-/// parameters and tables; without tables, `slots_gamma` is the boost's strength); `spell` a qlm.SpellData with `spell_text` the text layer's name and, optionally,
+/// parameters and tables; without tables, `slots_gamma` is the boost's strength); `spell` a qlm.block.SpellData with `spell_text` the text layer's name and, optionally,
 /// `spell_max_words` the most spelled words a document may remember (the checkpoint's declared budget).
 /// `composition` lists the stages innermost first; `provenance` maps each section written to
 /// {"writer": str, "sources": [{"path", "sha256"}], ...}. Returns the new checkpoint id.
@@ -204,7 +204,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// supplied or inherited library. The parent supplies all other numeric data.
 /// `numeric_address` (a qlm.block.AddressTable, with `replace`): the parent's numeric read with that address table
 /// (native E3), the only section replaced; give the numeric_read provenance.
-/// `compose` (a qlm.Composition) persists a whole composition instead of the separate
+/// `compose` (a qlm.transitional.Composition) persists a whole composition instead of the separate
 /// composition sections: its data sections, the numeric read and the composition section
 /// with the exact prefix and the slot rules (`spell_text` names its text layer, default
 /// "sentences/1"); `read_policy` ({"name", "description", "params": {name: array}}) records a

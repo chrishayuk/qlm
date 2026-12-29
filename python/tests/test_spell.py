@@ -1,4 +1,4 @@
-"""The open vocabulary (qlm.SpellVocab, qlm.CharNgram, composed spelling) on the real engine
+"""The open vocabulary (qlm.transitional.SpellVocab, qlm.transitional.CharNgram, composed spelling) on the real engine
 candidate and the real character n-gram, against the research implementation q-lm-arch
 v6/openvocab.py (spec ov-engine: λ 0.9, half 1e9, β 40, order 5, max_len 24, skip 1000):
 
@@ -62,7 +62,7 @@ if unsupported:
     table = str.maketrans({c: O.FALLBACK for c in unsupported})
     words = [w.translate(table) for w in words]
     print(f"Historical training corpus includes {len(unsupported)} characters outside its alphabet")
-t0 = time.time(); ng = qlm.CharNgram.count(words, be.order, voc); t_count = time.time() - t0
+t0 = time.time(); ng = qlm.transitional.CharNgram.count(words, be.order, voc); t_count = time.time() - t0
 ref = be.ng
 got = ng.tables()
 same = set(got) == set(ref) and all(np.array_equal(got[k], ref[k]) for k in ref)

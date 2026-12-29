@@ -17,10 +17,10 @@ capability address.
   error. An engine without the feature refuses the checkpoint (`Checkpoint::check_requires`).
   A caller that cannot run what the checkpoint carries refuses it too: `Model::from_checkpoint`
   (the base model) refuses a checkpoint with composition sections
-  rather than run the base alone, and so do `qlm block` / `qlm story` and `qlm.BlockModel`. The
+  rather than run the base alone, and so do `qlm block` / `qlm story` and `qlm.block.BlockModel`. The
   composed session loads its base explicitly (`Model::from_checkpoint_base_only`, which
   `qlm.load(path)` uses, exposing the sections beside it); `qlm block --base-only` and
-  `qlm.BlockModel(path, base_only=True)` run the base model alone and say so.
+  `qlm.block.BlockModel(path, base_only=True)` run the base model alone and say so.
 - **Exact data.** Integer data (context keys, token ids, counts of the exact memory, masks,
   classes) are integer arrays. Reals in the manifest are decimal strings (Rust's shortest
   round-trip form), because hashed manifests hold no floats.
@@ -95,11 +95,11 @@ Rules checked on load and on write:
   constant by its index), so `constants`, the hash of the constant values, is part of the record. A
   checkpoint without the field loads exactly as before; an engine that predates it refuses the field
   (unknown field) instead of dropping it. Python: `qlm.load(path).capabilities.provenance(id)`;
-  `qlm.write_sections(..., capabilities=library)` writes the records the library holds.
+  `qlm.block.write_sections(..., capabilities=library)` writes the records the library holds.
 - `capability_address` holds one fitted capability address; its content id is required and verified on
   load (a tampered or id-less table is refused). It needs the `capabilities` section, and every capability
   it names is in that library. Rust: `Sections::capability_address`; Python:
-  `qlm.load(path).capability_address`, written by `qlm.write_sections(..., capability_address=table)`.
+  `qlm.load(path).capability_address`, written by `qlm.block.write_sections(..., capability_address=table)`.
 - `capabilities` is not a stage: a composed session writes one Capability node per capability into its
   document graph (`qlm_block::ModelLibrary`). The base model does not read it, so `Model::from_checkpoint`
   refuses a checkpoint with it, as for the composition sections; likewise `capability_address`.
@@ -165,18 +165,18 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
   new checkpoint: the base plus the sections. The base model (`Model`) accepts the section features
   without reading them.
 - **Python.**
-  - `qlm.write_sections(...)` writes sections (`dependencies=[{"path", "sha256"}]`), and
-    `qlm.CheckpointSections(path)` reads them and builds the mechanisms (`exact_memory`,
+  - `qlm.block.write_sections(...)` writes sections (`dependencies=[{"path", "sha256"}]`), and
+    `qlm.block.CheckpointSections(path)` reads them and builds the mechanisms (`exact_memory`,
     `exact_compose`, `mask_terms`, ...; `dependencies`).
-  - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.open_checkpoint`): `model.engine`
+  - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.block.open_checkpoint`): `model.engine`
     is the base model, and `model.sections` is set when the checkpoint has any.
     `model.capabilities` is the checkpoint's capability library (a `qlm.capabilities.Library`, every id
     verified, with the promotion provenance the section records), or None;
-    `qlm.write_sections(..., capabilities=library)` writes it. `model.capability_address` is the
-    checkpoint's fitted capability address, or None; `qlm.write_sections(..., capability_address=table)`
+    `qlm.block.write_sections(..., capabilities=library)` writes it. `model.capability_address` is the
+    checkpoint's fitted capability address, or None; `qlm.block.write_sections(..., capability_address=table)`
     writes it.
-  - `qlm.write_sections(base, out, created, compose=composition, read_policy={...}, ...)` persists
-    a whole `qlm.Composition` (and a named policy's parameters, with `read_templates={...}` its templates); `CheckpointSections.composed()`
+  - `qlm.block.write_sections(base, out, created, compose=composition, read_policy={...}, ...)` persists
+    a whole `qlm.transitional.Composition` (and a named policy's parameters, with `read_templates={...}` its templates); `CheckpointSections.composed()`
     builds it back, `CheckpointSections.read_policy()` returns the policy's parameters.
   - `model.session()` runs the checkpoint's whole composition: `push_text`, `generate`,
     `score_text`, `next_log_probs`, and `trace()`, the account of each value the numeric read

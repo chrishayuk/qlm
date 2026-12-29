@@ -1,4 +1,4 @@
-"""The exact-context memory (qlm.ExactMemory) and the log-linear mixture (qlm.mix_log_linear) on
+"""The exact-context memory (qlm.learn.ExactMemory) and the log-linear mixture (qlm.transitional.mix_log_linear) on
 the real tables and the real engine candidate, against the research implementation in q-lm-arch
 (v6/ngram5.py, v6/ngram.py NgramMixBackend, spec kn5ll-w0.3) and its parity fixtures
 (docs/tables/explore/port-fixtures-2026-12-07.json, arms `engine` and `kn5`):
@@ -64,7 +64,7 @@ for line in open(os.path.join(A, "data/ts/train.txt")):
 toks = np.array(toks, np.int64)
 t_enc = time.time() - t0
 t0 = time.time()
-mem = qlm.ExactMemory(toks, V, order=5, discount=0.75, floor=0.01)
+mem = qlm.learn.ExactMemory(toks, V, order=5, discount=0.75, floor=0.01)
 t_build = time.time() - t0
 z = np.load(spec["ngram"])
 same = int(z["V"]) == V

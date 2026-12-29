@@ -213,7 +213,7 @@ impl PyCheckpointSections {
         })
     }
 
-    /// The composition the sections describe (`qlm.Composition`; its sessions run over the
+    /// The composition the sections describe (`qlm.transitional.Composition`; its sessions run over the
     /// checkpoint's model). Needs a complete composition section (stage order, exact prefix,
     /// slot rules). The data are copied from the sections.
     fn composed(&self, py: Python<'_>) -> PyResult<PyComposition> {
@@ -275,8 +275,8 @@ impl PyCheckpointSections {
     }
 }
 
-/// A checkpoint opened and verified once: (its model, a qlm.BlockModel with its model sections
-/// applied; its sections, a qlm.CheckpointSections, or None without any). The sections are read
+/// A checkpoint opened and verified once: (its model, a qlm.block.BlockModel with its model sections
+/// applied; its sections, a qlm.block.CheckpointSections, or None without any). The sections are read
 /// first and the checkpoint's integer tables (used by sections only) are released before the
 /// model is built.
 #[pyfunction]
@@ -292,7 +292,7 @@ fn open_checkpoint(
 }
 
 /// `open_checkpoint` with the checkpoint's text layer: (model, sections or None, a
-/// qlm.TextLayer over the verified vocabulary, open when the checkpoint has a spell section).
+/// qlm.block.TextLayer over the verified vocabulary, open when the checkpoint has a spell section).
 #[pyfunction]
 #[pyo3(signature = (path, sparse=false))]
 fn open_model(

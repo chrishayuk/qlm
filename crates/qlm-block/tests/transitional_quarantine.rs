@@ -19,11 +19,11 @@ const TEST_ATTR: &str = "#[cfg(test)]";
 /// The crates scanned, relative to this crate's manifest directory.
 const CRATES: [&str; 3] = ["src", "../qlm-cli/src", "../qlm-python/src"];
 /// The one production use allowed, and why: the Python binding of the test-only constructor, served only through
-/// qlm.transitional.TEST_ONLY (python/tests/test_transitional_quarantine.py quarantines its Python users).
+/// qlm.transitional (python/tests/test_transitional_quarantine.py quarantines its Python users).
 const ALLOWED: [(&str, usize, &str); 1] = [(
     "../qlm-python/src/quantity.rs",
     1, // its one use: PyQuantityState's constructor
-    "the Python QuantityState, test-only (qlm.transitional.TEST_ONLY)",
+    "the Python QuantityState, test-only (qlm.transitional)",
 )];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

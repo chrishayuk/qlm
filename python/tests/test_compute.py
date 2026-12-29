@@ -23,7 +23,7 @@ from fractions import Fraction
 
 import numpy as np
 import qlm
-from qlm.transitional import QuantityState, derive  # the test-only route (TEST_ONLY), never the top level
+from qlm.transitional import QuantityState, derive
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -70,7 +70,7 @@ OPS = ["ADD", "SUB", "MUL", "DIV"]
 CAP = "1000000000"  # |v| ≤ 1e9: the reference's bound on depth ≥ 2 results and on said values
 
 # ---- the engine's data: lexicons, gates, answer table, comparison -----------------------------------
-lex = qlm.QuantityLexicon(
+lex = qlm.transitional.QuantityLexicon(
     number_words={w: str(Fraction(v)) for w, v in numop.NUMERAL.items()}, max_chars=400, prefixes=["$"],
     scale_after={"%": "1/100", "percent": "1/100"}, sentence_end=[".", "?", "!"], question_end=["?"],
     not_in_question=["half", "double", "twice", "triple"], frame_labels=["question", "q"], label_sep=":", frame_window=200)
@@ -82,10 +82,10 @@ t0 = time.time()
 num_gate = load_gate(be.stats, num_key, 4, vocab, be.lam_a, be.lam_b, be.min_lam)
 bool_gate = load_gate(be.bool, bool_key, 3, vocab, be.lam_a, be.lam_b, be.min_lam)
 t_gates = time.time() - t0
-table = qlm.AnswerTable({k: {a: float(c) for a, c in v.items()} for k, v in be.bool["tab"].items() if k is not None}, smoothing=0.5)
+table = qlm.transitional.AnswerTable({k: {a: float(c) for a, c in v.items()} for k, v in be.bool["tab"].items() if k is not None}, smoothing=0.5)
 state_be = ov.inner.be if hasattr(ov.inner, "be") else None
 probe = ov.session(8).inner
-cmp = qlm.Comparison(np.ascontiguousarray(BR._emb()), np.ascontiguousarray(probe.be.content, dtype=bool), tau=0.4, normalize=False)
+cmp = qlm.transitional.Comparison(np.ascontiguousarray(BR._emb()), np.ascontiguousarray(probe.be.content, dtype=bool), tau=0.4, normalize=False)
 base_words = {w: int(i) for w, i in ov.base_index.items()}
 inv = {i: w for w, i in ov.base_index.items()}
 
@@ -156,7 +156,7 @@ class Engine:
     def pnum(self):
         if self._pn is not None and self._pn[0] == len(self.words):
             return self._pn[1]
-        a, b = qlm.quantity_frame(self.words, lex)
+        a, b = qlm.transitional.quantity_frame(self.words, lex)
         fr = [w for w in self.words[a:b] if w != "\n"]
         D["frames"] += 1
         D["frame_diff"] += fr != [w for w in NR.frame(self.words) if w != "\n"]

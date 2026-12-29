@@ -1,4 +1,4 @@
-"""Parity: the native embedding-native block (qlm.BlockModel) against the Python reference.
+"""Parity: the native embedding-native block (qlm.block.BlockModel) against the Python reference.
 
 The reference is the research repo's own code: v6/t2r1.py's definitions (which execute
 v6/fblock.py to fit the block), so routes, states, memory activations, logits, matched-slot
@@ -69,9 +69,9 @@ def check(arm, report):
         os.chdir(old)
     man, arrays, vocab = ckpt.load(out)
     assert man["checkpoint_id"] == cid and vocab == list(G["inv"][i] for i in range(G["V"]))
-    assert qlm.checkpoint_manifest(out)["checkpoint_id"] == cid
-    m = qlm.BlockModel(out)
-    ms = qlm.BlockModel(out, sparse=True)
+    assert qlm.block.checkpoint_manifest(out)["checkpoint_id"] == cid
+    m = qlm.block.BlockModel(out)
+    ms = qlm.block.BlockModel(out, sparse=True)
     assert m.id == cid and m.arm == arm and m.width == G["D"]
 
     wid, dev, END = G["wid"], G["dev"], G["END"]
@@ -190,7 +190,7 @@ def check(arm, report):
     f_ref, g_ref = G["nll"](W.ravel())
     t_ref = time.time() - a
     a = time.time()
-    f_e, g_e = qlm.linear_nll_grad(Xs, Ys.astype(np.int64), np.ascontiguousarray(W))
+    f_e, g_e = qlm.learn.linear_nll_grad(Xs, Ys.astype(np.int64), np.ascontiguousarray(W))
     t_e = time.time() - a
     worst["nll"] = abs(f_e - f_ref) / abs(f_ref)
     worst["nll_grad"] = float(np.max(np.abs(g_e.ravel() - g_ref)) / max(1e-300, np.max(np.abs(g_ref))))
