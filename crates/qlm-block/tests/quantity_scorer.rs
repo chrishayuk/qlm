@@ -5,6 +5,7 @@ use qlm_alu::{Alu, AluOp, Limits, Value};
 use qlm_block::quantity::scorer::*;
 use qlm_block::quantity::{derive, Derivation, DeriveConfig, Operand};
 use qlm_block::quantity::{QuantityLexicon, QuantityState};
+use qlm_block::sections::{ReadPolicySection, ReadTemplates};
 use qlm_block::DerivationPolicy;
 use serde_json::Value as Json;
 use std::ops::Range;
@@ -424,33 +425,42 @@ fn an_operation_without_a_symbol_is_an_error() {
     assert!(e.err().unwrap().contains("no symbol for DIV"));
 }
 
-/// The whole frozen fixture with a checkpoint's own weights: QLM_SCORER_CKPT is the checkpoint,
+/// The scorer parameters of a frozen model, by the names its manifest gives them. They are read as arrays and not as
+/// the model's sections, so the check needs no engine that still runs that model.
+fn frozen_policy(ck: &qlm_format::Checkpoint) -> ReadPolicySection {
+    let policy = &ck.manifest["config"]["read_policy"];
+    let params = (policy["params"].as_array().unwrap().iter()).map(|p| {
+        let name = p["name"].as_str().unwrap();
+        let array = &ck.arrays[&format!("read_policy_{name}")];
+        assert_eq!(serde_json::json!(array.shape), p["shape"], "{name}");
+        (name.to_string(), array.clone())
+    });
+    ReadPolicySection {
+        name: policy["name"].as_str().unwrap().into(),
+        description: policy["description"].clone(),
+        params: params.collect(),
+    }
+}
+
+/// The whole frozen fixture with a frozen model's own weights: QLM_SCORER_CKPT is its folder,
 /// QLM_SCORER_FIXTURE the fixture's `expected.jsonl`, unpacked. The fixture is in the local research archive, at
 /// `qlm-archive/experiments/engine-readiness-2026-12-12/r17-fixture/expected.jsonl.gz` (sha256
 /// 9d85f6fbec880d9909f8cce573625231138b6ed4c69324fbe2613274c6b8bd75). It holds SVAMP text, for parity only. It was made
-/// with the weights of del1-nr7-em (cb96be91), which the engine refuses since slot stages must declare `max_versions`;
-/// checkpoint 97cd2d6f holds the same 91 arrays and declares it.
+/// with the weights of del1-nr7-em (cb96be91); checkpoint 97cd2d6f holds the same 91 arrays.
 #[test]
-#[ignore = "needs the archived fixture 9d85f6fb and checkpoint 97cd2d6f, named above"]
+#[ignore = "needs the archived fixture 9d85f6fb and the weights of cb96be91 or 97cd2d6f, named above"]
 fn the_full_fixture_is_reproduced() {
-    use qlm_block::sections::{ReadTemplates, Sections};
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
     let ck = qlm_format::Checkpoint::open(env("QLM_SCORER_CKPT")).unwrap();
-    let s = Sections::from_checkpoint(&ck).unwrap();
-    let (n, policy) = (s.numeric.unwrap(), s.read_policy.unwrap());
+    let policy = frozen_policy(&ck);
     let names = serde_json::json!({"theta": "theta", "dense": "w",
         "word_classes": "word_classes", "word_vectors": "word_embedding"});
     let t =
         ReadTemplates::from_json(&serde_json::json!({"params": names, "templates": templates()}));
-    let lex = &n.data.lexicon;
-    let data = t
-        .unwrap()
-        .scorer(&policy, &ck.vocab, lex.number_words.keys());
+    let lex = &lexicon();
+    let data = (t.unwrap()).scorer(&policy, &ck.vocab, lex.number_words.keys());
     let data = Arc::new(data.unwrap());
-    let (c, alu) = (
-        &n.config,
-        Alu::new(Limits::bounded(n.config.result_bits, n.config.work_bits)),
-    );
+    let (derive_config, alu) = (config(), alu());
     let (mut texts, mut items, mut ds, mut dp) = (0, 0, 0f64, 0f64);
     let (mut near, mut differ) = (0, Vec::new());
     for line in std::fs::read_to_string(env("QLM_SCORER_FIXTURE"))
@@ -471,7 +481,7 @@ fn the_full_fixture_is_reproduced() {
         let got = derive(
             &state,
             &mut TemplateScorer::new(data.clone()),
-            &c.derive,
+            &derive_config,
             &alu,
         )
         .unwrap();
