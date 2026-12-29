@@ -2,8 +2,10 @@
 //! operand node's row `x` of the input type, it writes a NEW Result node carrying `x · M` as its row of the output
 //! type (never in place), with a `derived_from` edge to the operand, so a later step addresses it.
 
+use super::selection::EligibilityError;
 use super::template::Hasher;
 use super::types::*;
+use super::writes::{apply_checked, GraphWrite, Place, WriteRefusal};
 use super::{is_rejected, normalise, score_checked, Scored, Scorer, Selection};
 use super::{Defined, DefinitionError, LimitError, TransformError};
 use crate::maths::Matrix;
@@ -172,7 +174,7 @@ impl Transform for DenseTransform<'_> {
         let map = (self.maps.iter())
             .find(|m| m.id == p.op)
             .ok_or_else(|| invalid("no dense map with the proposal's id"))?;
-        let (from, to) = map
+        let (from, _) = map
             .types(g)
             .ok_or_else(|| invalid("the map's types are not declared with its widths"))?;
         let [r] = p.operands[..] else {
@@ -188,17 +190,44 @@ impl Transform for DenseTransform<'_> {
         if work > allowance {
             return Err(StepRefusal::new(RefusalReason::Spent));
         }
-        let state = |e| StepRefusal::new(RefusalReason::State(e));
-        let prov = Provenance {
-            mode: Mode::Statistical,
-            by: Some(ModelRef(map.id.bytes())),
-            op: map.name.clone(),
+        let y = (map.matrix.apply(&x)).map_err(|e| StepRefusal::new(RefusalReason::State(e)))?;
+        let result = Place::New(0);
+        let writes = [
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: Provenance {
+                    mode: Mode::Statistical,
+                    by: Some(ModelRef(map.id.bytes())),
+                    op: map.name.clone(),
+                },
+            },
+            GraphWrite::Edge {
+                from: result.clone(),
+                relation: g.types.name(t.quantity.derived_from).to_string(),
+                to: Place::Node(src),
+                weight: 1.0,
+            },
+            GraphWrite::Row {
+                at: result,
+                name: map.to.clone(),
+                values: y,
+            },
+        ];
+        // the writer's reads of the operand's identity are paid from what the product left
+        let mut work = work;
+        let mut pay = |reads: u64, _| {
+            work = work.saturating_add(reads);
+            (work <= allowance)
+                .then_some(())
+                .ok_or(EligibilityError::Budget)
         };
-        let n = g.add_node(NodeKind::Result, prov).map_err(state)?;
-        g.add_edge(n, t.quantity.derived_from, src, 1.0)
-            .map_err(state)?;
-        let y = map.matrix.apply(&x).map_err(state)?;
-        g.set_dense(n, to, &y).map_err(state)?;
+        let written = apply_checked(g, None, &writes, &mut pay, None).map_err(|e| {
+            StepRefusal::new(match e {
+                WriteRefusal::Traversal(EligibilityError::Budget) => RefusalReason::Spent,
+                other => RefusalReason::Write(other),
+            })
+        })?;
+        let n = written.nodes[0].1;
         Ok(Applied {
             results: vec![n],
             event: None,
