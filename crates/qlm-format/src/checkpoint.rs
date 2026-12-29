@@ -5,15 +5,17 @@ use crate::assemble::{assemble, check_parts};
 use crate::canonical::{body_of, canonical};
 use crate::native::{self, VERSION_NATIVE};
 use crate::npy::{npy_parse_any, IntArray, NpyArray};
-use crate::{
-    bad, io, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT, VERSION, VERSION_INT,
-};
+use crate::{bad, io, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The dtype of a float array, as numpy names it, and those of the integer arrays.
+const FLOAT_DTYPE: &str = "<f8";
+const INT_DTYPES: [&str; 5] = ["|u1", "<u2", "<u4", "<u8", "<i8"];
 
 /// An opened, verified checkpoint.
 #[derive(Debug, Clone)]
@@ -24,7 +26,7 @@ pub struct Checkpoint {
     pub vocab: Vec<String>,
     /// The float64 arrays.
     pub arrays: BTreeMap<String, Array>,
-    /// The integer arrays (format version 2 only; empty in a version 1 checkpoint).
+    /// The integer arrays.
     pub ints: BTreeMap<String, IntArray>,
 }
 
@@ -42,8 +44,7 @@ fn inside(dir: &Path, file: &str, what: &str) -> Result<PathBuf> {
 impl Checkpoint {
     /// Open and verify a checkpoint: its format and version, its id, every file's sha256 (each a
     /// relative path inside the checkpoint), and every array's dtype and shape against the
-    /// manifest. Version 1 holds float64 arrays only; version 2 may also hold integer arrays,
-    /// each with its dtype in the manifest.
+    /// manifest, which gives every array's dtype.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         let mp = path.join("manifest.json");
@@ -54,20 +55,14 @@ impl Checkpoint {
             .ok_or(Error::Format("manifest is not an object".into()))?;
         let version = obj.get("format_version").and_then(Value::as_u64);
         if obj.get("format").and_then(Value::as_str) != Some(FORMAT)
-            || !matches!(
-                version,
-                Some(VERSION) | Some(VERSION_INT) | Some(VERSION_NATIVE)
-            )
+            || version != Some(VERSION_NATIVE)
         {
             return bad(format!(
-                "{}: not a {FORMAT} v{VERSION}, v{VERSION_INT} or v{VERSION_NATIVE} checkpoint",
+                "{}: not a {FORMAT} v{VERSION_NATIVE} checkpoint",
                 path.display()
             ));
         }
-        let typed = matches!(version, Some(VERSION_INT) | Some(VERSION_NATIVE));
-        if version == Some(VERSION_NATIVE) {
-            native::check_manifest(obj.get("config"), obj.get("provenance"))?;
-        }
+        native::check_manifest(obj.get("config"), obj.get("provenance"))?;
         let id = obj
             .get("checkpoint_id")
             .and_then(Value::as_str)
@@ -141,25 +136,11 @@ impl Checkpoint {
             .and_then(Value::as_object)
             .ok_or(Error::Format("manifest lacks arrays".into()))?
         {
-            let dtype = match (m.get("dtype"), typed) {
-                (None, false) => "<f8",
-                (Some(dt), _) if dt.as_str() == Some("<f8") => "<f8",
-                (Some(dt), true)
-                    if matches!(dt.as_str(), Some("|u1" | "<u2" | "<u4" | "<u8" | "<i8")) =>
-                {
-                    dt.as_str().unwrap_or_default()
-                }
-                (Some(dt), false) => {
-                    return bad(format!(
-                        "{name}: dtype {dt} (only \"<f8\" in a v{VERSION} checkpoint)"
-                    ))
-                }
-                (Some(dt), true) => return bad(format!("{name}: dtype {dt} is not supported")),
-                (None, true) => {
-                    return bad(format!(
-                        "{name}: a v{VERSION_INT} or v{VERSION_NATIVE} checkpoint gives every array's dtype"
-                    ))
-                }
+            let dtype = match m.get("dtype") {
+                Some(dt) => (dt.as_str())
+                    .filter(|d| *d == FLOAT_DTYPE || INT_DTYPES.contains(d))
+                    .ok_or_else(|| Error::Format(format!("{name}: dtype {dt} is not supported")))?,
+                None => return bad(format!("{name}: the manifest gives no dtype")),
             };
             let shape: Vec<usize> = m
                 .get("shape")
@@ -174,7 +155,7 @@ impl Checkpoint {
                 )))?;
             let a = npy_parse_any(&read_checked(m, name)?)?;
             let (got_dtype, got_shape) = match &a {
-                NpyArray::F8(a) => ("<f8", &a.shape),
+                NpyArray::F8(a) => (FLOAT_DTYPE, &a.shape),
                 NpyArray::Int(a) => (a.data.descr(), &a.shape),
             };
             if got_dtype != dtype {
@@ -202,15 +183,7 @@ impl Checkpoint {
         })
     }
 
-    /// The format version (1: float64 arrays only; 2: integer arrays too; 3: native, see [`crate::native`]).
-    pub fn format_version(&self) -> u64 {
-        self.manifest
-            .get("format_version")
-            .and_then(Value::as_u64)
-            .unwrap_or(VERSION)
-    }
-
-    /// An integer array (format version 2).
+    /// An integer array.
     pub fn int_array(&self, name: &str) -> Result<&IntArray> {
         self.ints.get(name).ok_or(Error::Format(format!(
             "checkpoint has no integer array {name:?}"
@@ -270,36 +243,10 @@ impl Checkpoint {
     }
 }
 
-/// Write a new checkpoint. Refuses an existing `out`. Returns the checkpoint id.
-/// `config`, `data` and `provenance` must not contain floats (they are hashed canonically).
-/// An object `provenance` without `engine_revision` gets this build's ([`ENGINE_REVISION`]).
-/// Float64 arrays only: a format version 1 checkpoint, exactly as before.
-pub fn write(
-    out: impl AsRef<Path>,
-    arrays: &BTreeMap<String, Array>,
-    vocab: &[String],
-    config: Value,
-    data: Value,
-    provenance: Value,
-    created: &str,
-) -> Result<String> {
-    write_typed(
-        out,
-        arrays,
-        &BTreeMap::new(),
-        vocab,
-        config,
-        data,
-        provenance,
-        created,
-    )
-}
-
-/// [`write`] with integer arrays too. Without any, the checkpoint is format version 1 (byte for
-/// byte what [`write`] gives); with some, format version 2, and every array's manifest entry
-/// gives its dtype. A name may not be both a float64 and an integer array.
+/// Write a checkpoint's checked parts at `out`, whose rules [`crate::native::write_native`] has applied. Refuses an
+/// existing `out` and what [`check_parts`] refuses. Returns the checkpoint id.
 #[allow(clippy::too_many_arguments)]
-pub fn write_typed(
+pub(crate) fn write_parts(
     out: impl AsRef<Path>,
     arrays: &BTreeMap<String, Array>,
     ints: &BTreeMap<String, IntArray>,
@@ -308,31 +255,6 @@ pub fn write_typed(
     data: Value,
     provenance: Value,
     created: &str,
-) -> Result<String> {
-    let version = if ints.is_empty() {
-        VERSION
-    } else {
-        VERSION_INT
-    };
-    write_versioned(
-        out, arrays, ints, vocab, config, data, provenance, created, version,
-    )
-}
-
-/// [`write_typed`] at an explicit format version (the native writer's route: [`crate::native::write_native`]
-/// checks its own rules first). Every refusal of [`write_typed`] is made here or by [`assemble`], which builds
-/// the manifest and gives each file to this writer.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn write_versioned(
-    out: impl AsRef<Path>,
-    arrays: &BTreeMap<String, Array>,
-    ints: &BTreeMap<String, IntArray>,
-    vocab: &[String],
-    config: Value,
-    data: Value,
-    provenance: Value,
-    created: &str,
-    version: u64,
 ) -> Result<String> {
     let out = out.as_ref();
     check_parts(arrays, ints, vocab)?;
@@ -344,7 +266,7 @@ pub(crate) fn write_versioned(
     }
     let tmp = partial(out)?;
     let r = write_into(
-        &tmp, out, arrays, ints, vocab, config, data, provenance, created, version,
+        &tmp, out, arrays, ints, vocab, config, data, provenance, created,
     );
     if r.is_err() {
         // only this call's own directory, made above
@@ -389,7 +311,6 @@ fn write_into(
     data: Value,
     provenance: Value,
     created: &str,
-    version: u64,
 ) -> Result<String> {
     io(tmp, fs::create_dir(tmp.join("arrays")))?;
     let (id, man) = assemble(
@@ -400,7 +321,6 @@ fn write_into(
         data,
         provenance,
         created,
-        version,
         &mut |path, bytes| {
             let fp = tmp.join(path);
             io(&fp, fs::write(&fp, bytes))

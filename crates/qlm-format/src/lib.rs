@@ -1,23 +1,19 @@
 //! Q-LM portable model format: immutable checkpoints.
 //!
-//! A checkpoint is a directory written once and never modified (the research repo's
-//! `q-lm/v6/ckpt.py` writes the same format):
+//! A checkpoint is a directory written once and never modified:
 //!
 //! ```text
 //! manifest.json   format, configuration, data identifiers, revisions, per-file sha256
 //! vocab.txt       the vocabulary in id order
-//! arrays/*.npy    little-endian float64, C order (format version 1); version 2 adds
-//!                 integer arrays (|u1, <u2, <u4, <u8, <i8), each with its dtype in the manifest
+//! arrays/*.npy    little-endian float64 or integers (|u1, <u2, <u4, <u8, <i8), C order
 //! ```
 //!
-//! **Versions.** A checkpoint with float64 arrays only is format version 1, written and hashed
-//! exactly as before; one with integer arrays is version 2 ([`write_typed`]). This engine opens
-//! both; an engine that knows only version 1 refuses a version 2 checkpoint by its version.
+//! There is one format version, [`VERSION_NATIVE`] ([`native`]). Every other version is refused.
 //!
 //! The checkpoint id is the sha256 of the manifest's canonical content (every key except
 //! `checkpoint_id` and `created`, keys sorted, no whitespace), so equal ids mean equal
 //! checkpoints. [`Checkpoint::open`] verifies the format, every file's hash and the id.
-//! [`write`] refuses an existing directory and writes through a temporary directory and a
+//! [`write_native`] refuses an existing directory and writes through a temporary directory and a
 //! rename, so a reader never sees a partial checkpoint.
 //!
 //! Layout: [`npy`] (array files), [`canonical`] (the hashed JSON form), [`checkpoint`]
@@ -25,9 +21,8 @@
 //!
 //! **Compatibility.** `config.requires` lists features whose meaning an engine must implement
 //! to execute the checkpoint ([`Checkpoint::check_requires`]); an engine refuses a checkpoint
-//! requiring one it lacks rather than silently ignoring a section. Checkpoints without it load
-//! as before. **Provenance** records the research revision (Python writer) and, from this
-//! version, the engine revision ([`ENGINE_REVISION`]).
+//! requiring one it lacks rather than silently ignoring a section. **Provenance** records the engine
+//! revision ([`ENGINE_REVISION`]).
 
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -42,15 +37,11 @@ pub mod pull;
 pub mod text;
 
 pub use canonical::canonical;
-pub use checkpoint::{write, write_typed, Checkpoint};
+pub use checkpoint::Checkpoint;
 pub use native::{unwritten_native, write_native, NativeHashes, NativeRefusal, VERSION_NATIVE};
 pub use npy::{npy_bytes, npy_bytes_int, npy_parse, npy_parse_any, IntArray, IntData, NpyArray};
 
 pub const FORMAT: &str = "qlm-fblock-checkpoint";
-/// Format version of a checkpoint with float64 arrays only.
-pub const VERSION: u64 = 1;
-/// Format version of a checkpoint that also holds integer arrays.
-pub const VERSION_INT: u64 = 2;
 
 /// The engine source revision this build was compiled from: `git describe`-style
 /// `<commit>[-dirty]`, or `unknown` outside a git checkout (set by `build.rs`).
@@ -123,8 +114,6 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
-    use std::fs;
 
     #[test]
     fn npy_round_trip() {
@@ -156,55 +145,5 @@ mod tests {
             )
         );
         assert!(canonical(&serde_json::json!({"x": 0.5})).is_err());
-    }
-
-    #[test]
-    fn write_open_verify_and_immutability() {
-        let dir = std::env::temp_dir().join(format!("qlm-format-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        let out = dir.join("ck");
-        fs::create_dir_all(&dir).unwrap();
-        let mut arrays = BTreeMap::new();
-        arrays.insert(
-            "w".to_string(),
-            Array::new(vec![2, 2], vec![1.0, -2.0, 3.5, 0.0]),
-        );
-        let vocab = vec!["a".to_string(), "b".to_string()];
-        let id = write(
-            &out,
-            &arrays,
-            &vocab,
-            serde_json::json!({"d": 2}),
-            serde_json::json!({}),
-            serde_json::json!({}),
-            "now",
-        )
-        .unwrap();
-        let ck = Checkpoint::open(&out).unwrap();
-        assert_eq!(ck.id, id);
-        assert_eq!(ck.vocab, vocab);
-        assert_eq!(ck.array("w").unwrap(), &arrays["w"]);
-        assert!(write(
-            &out,
-            &arrays,
-            &vocab,
-            serde_json::json!({}),
-            serde_json::json!({}),
-            serde_json::json!({}),
-            "now"
-        )
-        .is_err());
-        // tampering with an array is detected
-        let fp = out.join("arrays/w.npy");
-        let mut p = fs::metadata(&fp).unwrap().permissions();
-        #[allow(clippy::permissions_set_readonly_false)]
-        p.set_readonly(false);
-        fs::set_permissions(&fp, p).unwrap();
-        let mut b = fs::read(&fp).unwrap();
-        let k = b.len() - 1;
-        b[k] ^= 1;
-        fs::write(&fp, b).unwrap();
-        assert!(Checkpoint::open(&out).is_err());
-        let _ = fs::remove_dir_all(&dir);
     }
 }

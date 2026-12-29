@@ -1,15 +1,14 @@
-//! Integer arrays and format version 2:
+//! Integer arrays:
 //! - `.npy` bytes of every integer dtype equal numpy's `np.save` (sha256 of numpy's output
 //!   pinned), and parse back;
-//! - `write` (float64 only) still writes version 1, with the same checkpoint id as before
-//!   (pinned; computed independently with Python's json.dumps and hashlib);
-//! - `write_typed` with integer arrays writes version 2, which opens with identical arrays;
-//! - refusals: an integer dtype in a version 1 manifest, a version 2 array without a dtype, a
-//!   manifest dtype that differs from the file's, a name given twice.
+//! - a checkpoint with them opens with identical arrays, and equal content gives an equal id;
+//! - refusals: an array without a dtype, a manifest dtype that differs from the file's, a name given twice.
 
+mod common;
+use common::write;
 use qlm_format::{
-    npy_bytes_int, npy_parse, npy_parse_any, sha256_hex, write, write_typed, Array, Checkpoint,
-    IntArray, IntData, NpyArray,
+    npy_bytes_int, npy_parse, npy_parse_any, sha256_hex, Array, Checkpoint, IntArray, IntData,
+    NpyArray,
 };
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -98,45 +97,6 @@ fn vocab() -> Vec<String> {
     vec!["a".into(), "b".into()]
 }
 
-#[test]
-fn float_only_checkpoints_are_version_1_with_the_same_id() {
-    let t = tmp("v1");
-    let out = t.0.join("ck");
-    let prov = json!({"engine_revision": "fixed"});
-    let id = write(
-        &out,
-        &floats(),
-        &vocab(),
-        json!({"d": 2}),
-        json!({}),
-        prov.clone(),
-        "now",
-    )
-    .unwrap();
-    // json.dumps(body, sort_keys=True, separators=(",", ":")) hashed with hashlib, from the
-    // same files: the id write() gave before format version 2 existed
-    assert_eq!(
-        id,
-        "b0c99b9b67dfa9d3c26c397077c11517e6b294178a8f7b38544e736f4411b72d"
-    );
-    let ck = Checkpoint::open(&out).unwrap();
-    assert_eq!(ck.format_version(), 1);
-    assert!(ck.ints.is_empty());
-    let out2 = t.0.join("ck2");
-    let id2 = write_typed(
-        &out2,
-        &floats(),
-        &BTreeMap::new(),
-        &vocab(),
-        json!({"d": 2}),
-        json!({}),
-        prov,
-        "later",
-    )
-    .unwrap();
-    assert_eq!(id2, id, "write_typed without integers is write");
-}
-
 fn ints() -> BTreeMap<String, IntArray> {
     BTreeMap::from([
         (
@@ -156,7 +116,7 @@ fn ints() -> BTreeMap<String, IntArray> {
 
 fn typed(t: &Tmp, name: &str) -> (PathBuf, String) {
     let out = t.0.join(name);
-    let id = write_typed(
+    let id = write(
         &out,
         &floats(),
         &ints(),
@@ -171,12 +131,11 @@ fn typed(t: &Tmp, name: &str) -> (PathBuf, String) {
 }
 
 #[test]
-fn integer_arrays_make_version_2_and_round_trip() {
+fn integer_arrays_round_trip() {
     let t = tmp("v2");
     let (out, id) = typed(&t, "ck");
     let ck = Checkpoint::open(&out).unwrap();
     assert_eq!(ck.id, id);
-    assert_eq!(ck.format_version(), 2);
     assert_eq!(ck.ints, ints());
     assert_eq!(ck.arrays, floats());
     assert_eq!(ck.manifest["arrays"]["keys"]["dtype"], "<u8");
@@ -188,7 +147,7 @@ fn integer_arrays_make_version_2_and_round_trip() {
     // a name given twice
     let mut both = ints();
     both.insert("w".into(), IntArray::vector(IntData::U1(vec![0, 0, 0, 0])));
-    let e = write_typed(
+    let e = write(
         t.0.join("ck3"),
         &floats(),
         &both,
@@ -227,18 +186,13 @@ fn refused(ck: &Path, want: &str) {
 }
 
 #[test]
-fn version_and_dtype_refusals() {
+fn dtype_refusals() {
     let t = tmp("refuse");
-    let (a, _) = typed(&t, "a");
-    edit(&a, |m| {
-        m.insert("format_version".into(), 1.into());
-    });
-    refused(&a, "only \"<f8\" in a v1 checkpoint");
     let (b, _) = typed(&t, "b");
     edit(&b, |m| {
         m["arrays"]["keys"].as_object_mut().unwrap().remove("dtype");
     });
-    refused(&b, "gives every array's dtype");
+    refused(&b, "gives no dtype");
     let (c, _) = typed(&t, "c");
     edit(&c, |m| {
         m["arrays"]["keys"]["dtype"] = "<i8".into();

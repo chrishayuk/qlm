@@ -3,6 +3,7 @@
 
 use crate::canonical::canonical;
 use crate::checkpoint::Checkpoint;
+use crate::native::VERSION_NATIVE;
 use crate::npy::{npy_bytes, npy_bytes_int, IntArray};
 use crate::{bad, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT};
 use serde_json::{Map, Value};
@@ -51,7 +52,6 @@ pub(crate) fn unwritten(
     data: Value,
     provenance: Value,
     created: &str,
-    version: u64,
 ) -> Result<Checkpoint> {
     let (id, manifest) = assemble(
         &arrays,
@@ -61,7 +61,6 @@ pub(crate) fn unwritten(
         data,
         provenance,
         created,
-        version,
         &mut |_, _| Ok(()),
     )?;
     Ok(Checkpoint {
@@ -86,7 +85,6 @@ pub(crate) fn assemble(
     data: Value,
     provenance: Value,
     created: &str,
-    version: u64,
     file: &mut dyn FnMut(&str, &[u8]) -> Result<()>,
 ) -> Result<(String, Value)> {
     check_parts(arrays, ints, vocab)?;
@@ -112,7 +110,7 @@ pub(crate) fn assemble(
     file("vocab.txt", vt.as_bytes())?;
     let mut body = Map::new();
     body.insert("format".into(), FORMAT.into());
-    body.insert("format_version".into(), version.into());
+    body.insert("format_version".into(), VERSION_NATIVE.into());
     body.insert("config".into(), config);
     body.insert("data".into(), data);
     body.insert("provenance".into(), provenance);

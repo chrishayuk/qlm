@@ -2,9 +2,10 @@
 //! different model. Each case starts from a valid checkpoint and breaks one thing; manifest edits
 //! re-hash the id so that the check under test (not the id check) is the one that refuses.
 
-use qlm_format::{
-    canonical, npy_bytes, npy_parse, sha256_hex, write, Array, Checkpoint, ENGINE_REVISION,
-};
+mod common;
+use common::write;
+use qlm_format::native::{config_hash, HASHES, HASH_CONFIG};
+use qlm_format::{canonical, npy_bytes, npy_parse, sha256_hex, Array, Checkpoint, ENGINE_REVISION};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
@@ -48,6 +49,7 @@ fn valid(tag: &str) -> (Tmp, PathBuf) {
     write(
         &out,
         &arrays,
+        &BTreeMap::new(),
         &["a".to_string(), "b".to_string()],
         json!({"d": 2}),
         json!({"train": "x"}),
@@ -68,6 +70,12 @@ fn edit_manifest(ck: &Path, edit: impl FnOnce(&mut serde_json::Map<String, Value
     let mut m = manifest(ck);
     let obj = m.as_object_mut().unwrap();
     edit(obj);
+    if let (Some(c), Some(h)) = (
+        obj.get("config").cloned(),
+        obj["provenance"].get_mut(HASHES),
+    ) {
+        h[HASH_CONFIG] = config_hash(&c).unwrap().into();
+    }
     let body: serde_json::Map<String, Value> = obj
         .iter()
         .filter(|(k, _)| k.as_str() != "checkpoint_id" && k.as_str() != "created")
@@ -118,6 +126,7 @@ fn a_given_engine_revision_is_kept() {
     write(
         &out,
         &BTreeMap::new(),
+        &BTreeMap::new(),
         &[],
         json!({}),
         json!({}),
@@ -139,22 +148,14 @@ fn manifest_errors() {
             Box::new(|m| {
                 m.insert("format".into(), "other".into());
             }),
-            "not a qlm-fblock-checkpoint v1, v2 or v3",
+            "not a qlm-fblock-checkpoint v3",
         ),
         (
             "version",
             Box::new(|m| {
                 m.insert("format_version".into(), 4.into());
             }),
-            "not a qlm-fblock-checkpoint v1, v2 or v3",
-        ),
-        (
-            // a version 1 checkpoint relabelled native: refused by the version 3 rules, not read as version 1
-            "relabelled",
-            Box::new(|m| {
-                m.insert("format_version".into(), 3.into());
-            }),
-            "declares config.policies",
+            "not a qlm-fblock-checkpoint v3",
         ),
         (
             "novocab",
@@ -260,7 +261,7 @@ fn identity_and_content_errors() {
     // id mismatch: edit the manifest without re-hashing
     let (_t, ck) = valid("id");
     let mut m = manifest(&ck);
-    m["config"]["d"] = 3.into();
+    m["data"]["train"] = "y".into();
     fs::write(ck.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
     refused(&ck, "does not match its checkpoint id");
 
@@ -286,7 +287,7 @@ fn identity_and_content_errors() {
     // floats in hashed content
     let (_t, ck) = valid("float");
     let mut m = manifest(&ck);
-    m["config"]["t"] = json!(0.5);
+    m["data"]["t"] = json!(0.5);
     fs::write(ck.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
     refused(&ck, "floats are not allowed");
 
@@ -425,6 +426,7 @@ fn a_vocabulary_holds_one_word_per_line_and_no_more() {
     write(
         t.0.join("none"),
         &a,
+        &BTreeMap::new(),
         &[],
         json!({}),
         json!({}),
@@ -456,6 +458,7 @@ fn write_to(out: &Path, array: &str, word: &str, config: Value) -> Result<String
     write(
         out,
         &BTreeMap::from([(array.to_string(), a)]),
+        &BTreeMap::new(),
         &["a".to_string(), word.to_string()],
         config,
         json!({}),
@@ -521,6 +524,7 @@ fn array_names_that_one_file_could_hold_are_refused() {
     let e = write(
         t.0.join("two"),
         &two,
+        &BTreeMap::new(),
         &["a".to_string()],
         json!({}),
         json!({}),
@@ -555,6 +559,7 @@ fn duplicate_vocabulary_refused_before_write() {
     let out = tmp.0.join("duplicate");
     let error = write(
         &out,
+        &BTreeMap::new(),
         &BTreeMap::new(),
         &["a".into(), "a".into()],
         json!({}),

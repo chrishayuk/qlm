@@ -8,11 +8,11 @@
 //!   who built and drew them) and the config's (computed here from the canonical config, so it cannot disagree);
 //! - `provenance` names no base: no `sections_base` and no `derived_from` (rule 1: no inherited checkpoint).
 //!
-//! The checkpoint's own hash is its id. A version 3 checkpoint may hold integer arrays, with every dtype given, as
-//! version 2 does.
+//! The checkpoint's own hash is its id. It may hold integer arrays, and the manifest gives
+//! every array's dtype.
 
 use crate::canonical::canonical;
-use crate::checkpoint::{unwritten, write_versioned, Checkpoint};
+use crate::checkpoint::{unwritten, write_parts, Checkpoint};
 use crate::{sha256_hex, Array, Error, IntArray, Result};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -262,8 +262,7 @@ fn hashed(config: &Value, provenance: Map<String, Value>, hashes: &NativeHashes)
 
 /// Write a native (version 3) checkpoint from its parts: the arrays, the vocabulary, the config (with its policy
 /// block), data, provenance and the caller's [`NativeHashes`]. The config hash is computed and recorded with them in
-/// `provenance.hashes`. Refuses what [`check`] refuses, and everything [`crate::write_typed`] refuses (an existing
-/// `out` among them: checkpoints are immutable). Returns the checkpoint id.
+/// `provenance.hashes`. Refuses what [`check`] refuses, and an existing `out` (checkpoints are immutable). Returns the checkpoint id.
 #[allow(clippy::too_many_arguments)]
 pub fn write_native(
     out: impl AsRef<Path>,
@@ -277,17 +276,7 @@ pub fn write_native(
     created: &str,
 ) -> Result<String> {
     let provenance = hashed(&config, provenance, hashes)?;
-    write_versioned(
-        out,
-        arrays,
-        ints,
-        vocab,
-        config,
-        data,
-        provenance,
-        created,
-        VERSION_NATIVE,
-    )
+    write_parts(out, arrays, ints, vocab, config, data, provenance, created)
 }
 
 /// The checkpoint [`write_native`] would write from the same parts with the same `created`, assembled by the same
@@ -305,14 +294,5 @@ pub fn unwritten_native(
     created: &str,
 ) -> Result<Checkpoint> {
     let provenance = hashed(&config, provenance, hashes)?;
-    unwritten(
-        arrays,
-        ints,
-        vocab,
-        config,
-        data,
-        provenance,
-        created,
-        VERSION_NATIVE,
-    )
+    unwritten(arrays, ints, vocab, config, data, provenance, created)
 }

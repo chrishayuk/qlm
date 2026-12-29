@@ -2,19 +2,19 @@
 //! - `write_native` writes version 3 from parts alone, with no base, and it opens with identical arrays, its policy
 //!   block and its three identity hashes (the config hash computed by the writer and equal to the config's);
 //! - refusals at write: a policy group missing, a wrong type, an unknown group, no policy block, a base named in
-//!   provenance, hashes given by the caller, a malformed engine or population hash; and everything version 1 and 2
-//!   refuse (an existing output);
+//!   provenance, hashes given by the caller, a malformed engine or population hash, and an existing output;
 //! - refusals at open: a version 3 manifest edited to drop a policy group, to name a base or to carry a stale config
-//!   hash (each re-identified, so only the version 3 rule can refuse it), and a version 3 array without a dtype;
-//! - version 1 and 2 writers are unchanged (their version and id).
+//!   hash (each re-identified, so only that rule can refuse it), and an array without a dtype.
 
+mod common;
+use common::{hashes, ENGINE, POPULATION};
 use qlm_format::native::{
     config_hash, BASE_KEYS, HASHES, HASH_CONFIG, HASH_ENGINE, HASH_POPULATION, POLICIES,
     POLICY_KEYS,
 };
 use qlm_format::{
-    canonical, sha256_hex, write, write_native, write_typed, Array, Checkpoint, Error, IntArray,
-    IntData, NativeHashes, NativeRefusal, VERSION_NATIVE,
+    canonical, sha256_hex, write_native, Array, Checkpoint, Error, IntArray, IntData, NativeHashes,
+    NativeRefusal, VERSION_NATIVE,
 };
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -22,8 +22,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const CREATED: &str = "2026-12-19T00:00:00Z";
-const ENGINE: &str = "c9c09c733f57f02dce696c392d7676f105fc29096f1d6823d17314a47733fcd1";
-const POPULATION: &str = "faecc327389034a0ff778bb53f45d213ef03af08015ab340fe2c4cd8ececf54c";
 
 struct Tmp(PathBuf);
 impl Drop for Tmp {
@@ -53,13 +51,6 @@ fn tmp(tag: &str) -> Tmp {
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
     Tmp(d)
-}
-
-fn hashes() -> NativeHashes {
-    NativeHashes {
-        engine: ENGINE.to_string(),
-        population: POPULATION.to_string(),
-    }
 }
 
 fn policies() -> Value {
@@ -115,7 +106,7 @@ fn writes_version_3_from_parts_and_opens() {
     let id = native_at(&out, config.clone(), provenance()).unwrap();
     let c = Checkpoint::open(&out).unwrap();
     assert_eq!(c.id, id);
-    assert_eq!(c.format_version(), VERSION_NATIVE);
+    assert_eq!(c.manifest["format_version"], VERSION_NATIVE);
     assert_eq!(c.array("embed").unwrap().data, vec![0.5, -1.0, 2.0, 0.25]);
     assert_eq!(c.int_array("ids").unwrap().data, IntData::U4(vec![1, 2, 3]));
     assert_eq!(c.config(POLICIES), config.get(POLICIES));
@@ -140,7 +131,7 @@ fn refused(r: qlm_format::Result<String>, want: NativeRefusal) {
     }
 }
 
-/// A refusal of the format's older rules, shared by every version: its message.
+/// A refusal of the parts themselves: its message.
 fn refused_as_format(r: qlm_format::Result<String>, says: &str) {
     match r {
         Err(Error::Format(m)) => assert!(m.contains(says), "{m} does not say {says:?}"),
@@ -229,7 +220,7 @@ fn write_refuses_incomplete_or_inherited_declarations() {
     }
     // nothing was written by any refusal
     assert!(!out.exists());
-    // and the immutability rule of versions 1 and 2 holds
+    // and a written checkpoint is immutable
     native_at(&out, config_with(policies()), provenance()).unwrap();
     refused_as_format(
         native_at(&out, config_with(policies()), provenance()),
@@ -298,7 +289,7 @@ fn open_refuses_a_tampered_version_3() {
             Box::new(|m| {
                 m["arrays"]["ids"].as_object_mut().unwrap().remove("dtype");
             }),
-            Want::Format("gives every array's dtype"),
+            Want::Format("gives no dtype"),
         ),
     ];
     for (tag, edit, want) in cases {
@@ -313,18 +304,4 @@ fn open_refuses_a_tampered_version_3() {
             (r, _) => panic!("{tag}: {:?}", r.map(|c| c.id)),
         }
     }
-}
-
-#[test]
-fn versions_1_and_2_are_unchanged() {
-    let t = tmp("old");
-    let (a, i, v) = parts();
-    let c1 = t.0.join("v1");
-    write(&c1, &a, &v, json!({}), json!({}), json!({}), CREATED).unwrap();
-    assert_eq!(Checkpoint::open(&c1).unwrap().format_version(), 1);
-    let c2 = t.0.join("v2");
-    write_typed(&c2, &a, &i, &v, json!({}), json!({}), json!({}), CREATED).unwrap();
-    assert_eq!(Checkpoint::open(&c2).unwrap().format_version(), 2);
-    // a version 1 or 2 config may hold no policy block; the version 3 rules do not reach them
-    assert!(Checkpoint::open(&c2).unwrap().config(POLICIES).is_none());
 }
