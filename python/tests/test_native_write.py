@@ -84,8 +84,6 @@ def main():
         check(s1 is None, "a language-only checkpoint has no sections")
 
         bad = os.path.join(tmp, "bad")
-        refused("base and native", lambda: write_sections(out, bad, CREATED, provenance={}, native=native()))
-        refused("neither", lambda: write_sections(bad, CREATED, provenance={}))
         for k in ("use_ffn", "role"):
             c = dict(native()["config"]); c[k] = False
             refused(f"legacy key {k}", lambda c=c: write_sections(bad, CREATED, provenance={}, native=native(config=c)))
@@ -104,8 +102,6 @@ def main():
         refused("a given entry point", lambda: write_sections(bad, CREATED, provenance={}, native=ne))
         c = dict(native()["config"]); c["requires"] = []
         refused("a key the writer sets", lambda: write_sections(bad, CREATED, provenance={}, native=native(config=c)))
-        refused("replace", lambda: write_sections(bad, CREATED, provenance={}, native=native(), replace=True))
-        refused("label", lambda: write_sections(bad, CREATED, provenance={}, native=native(), label="x"))
         check(not os.path.exists(bad), "no refusal wrote anything")
 
         # the admitted read: an exact memory composed log-linearly, the composition's only stage

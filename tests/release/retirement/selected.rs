@@ -7,7 +7,7 @@ fn delivery_selected() {
     let g = d.graph();
     let last = *g.token_nodes().last().unwrap();
     let rel = g.types.get(SELECTS).unwrap();
-    let clauses = g.nodes_of(qlm_block::state::NodeKind::Clause);
+    let clauses = g.nodes_of(crate::state::NodeKind::Clause);
     for (arm, weights) in [
         [0., 0.],
         [1., 0.],
