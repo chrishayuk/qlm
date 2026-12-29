@@ -115,8 +115,6 @@ pub struct StepReads<'a> {
     pub policy: Option<&'a mut dyn crate::compose::numeric::ReadPolicy>,
     pub every: bool,
     pub made: usize,
-    /// What the reads wrote through [`crate::cycle::apply_writes`], in order.
-    pub written: crate::cycle::AppliedWrites,
 }
 
 /// The read phase of the steps in `range` (address, select, write: a step that reads a word start makes its read on

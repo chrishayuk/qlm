@@ -189,14 +189,11 @@ impl NumericStep {
     /// to make it. With
     /// `every`, the frame's derivations run whatever the gate's weight (for rows: a read below `min_lam` still enters
     /// no mixture, so the distribution is unchanged).
-    /// What the read wrote through [`crate::cycle::apply_writes`] (the selector's choice and the offer edge) is
-    /// added to `written`.
     pub(crate) fn read_with(
         &self,
         g: &mut Graph,
         policy: &mut dyn ReadPolicy,
         every: bool,
-        written: &mut crate::cycle::AppliedWrites,
     ) -> Result<bool, String> {
         let e = |e: crate::state::StateError| format!("the numeric read's state: {e:?}");
         let nodes = sequence(g)?;
@@ -244,7 +241,7 @@ impl NumericStep {
                 to: crate::cycle::Place::Node(goal),
                 weight: 1.0,
             }];
-            written.extend(crate::cycle::apply_writes(g, None, &held).map_err(|e| e.to_string())?);
+            crate::cycle::apply_writes(g, None, &held).map_err(|e| e.to_string())?;
         }
         Ok(ran)
     }

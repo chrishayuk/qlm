@@ -33,17 +33,6 @@ impl Position {
         s
     }
 
-    /// The word's log share of the members' total, given the clauses' log probabilities and step 2's weight.
-    pub fn log_share(&self, logp: &[f64], weight: f64) -> f64 {
-        Conditional::score(
-            self.members.iter().map(|&(base, c)| (base, logp[c])),
-            self.hit,
-            weight,
-            false,
-            None,
-        )
-    }
-
     fn clause_credit(&self, x: &[f64], g: &mut [f64]) -> f64 {
         let logp = self.clauses(x);
         for (c, v) in self.values.chunks_exact(x.len()).enumerate() {

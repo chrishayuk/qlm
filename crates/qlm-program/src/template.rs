@@ -99,19 +99,6 @@ impl Ref {
             _ => None,
         }
     }
-
-    /// Whether the reference reads a Result of its own derivation (a step's result, or a state version a step
-    /// wrote).
-    pub fn is_own_result(&self) -> bool {
-        matches!(
-            self,
-            Ref::Step { .. }
-                | Ref::State {
-                    version: Version::Step { .. },
-                    ..
-                }
-        )
-    }
 }
 
 /// One step of a template: what was applied, to what.

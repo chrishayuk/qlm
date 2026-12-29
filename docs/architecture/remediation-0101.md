@@ -17,6 +17,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-5 | Three ways to know the Token order: a private proof that any shared handle revoked for good (L01), and a full walk of the document in each of about six checks and reads of every word (DB-53) | `qlm-block/src/token_graph/order.rs`; every caller of `Graph::token_sequence` and `sentence_of` | The proof covered only a base session on its own graph. A composed session never had it | Partly `knotrail::chain`, which still decides every order that is not known | [U-1](#upstream-gaps) | Every single link removed, added or moved, a rolled back transaction and another type table, each against the walk. Debug builds repeat the walk at every read | The private proof, its revocation and its append check. **Consolidated, not retired:** one mark on the graph takes their place | see [Measurements](#measurements) | in review |
 | K-6 | Addressing that no model used: `Same`, `HasValue`, `Follow`, `Back`, the score normaliser, bilinear and dense addresses, unused query, key, candidate, bias and kernel variants, and a second address contract | `qlm-wgraph/src/{address,policies,path,dense_address,dense}.rs`; Python `Graph.address_dense`, `read_dense`, `set_dense_transformed`, `apply_matrix`, `normalise` | Written ahead of a model that would need them, then reached only from Python and tests. `Back`, `read_dense` and `set_dense_transformed` had one engine caller each | Those three callers: copying scores its own places, the attention reads its rows in place, and the dense transform applies its matrix before one ordinary write. The rest needed nothing | none | Copy scores against the old path in all 5,040 orders of its edges (20,160 cases); 1,000 recorded predictions; the retired contracts' error cases stay as tests of their new owners | The code, one of two address contracts and the crate's use of `indexmap`. About 80 lines moved to the callers | none measured: no hot path changed | in review |
 | K-7 | The crate `qlm-wgraph` and its interface: nine wrappers over edges, `successor`, `node_ref`, and its own copy of a column rename | `crates/qlm-wgraph` | QLM needed a graph engine before Knotrail existed, and its callers used its types | `linked::Outgoing` and `linked::Incoming`, lent directly to callers; `rows::rename_from` | [U-2](#upstream-gaps) for the aggregate that remains | 1,000 recorded predictions; the full Rust and Python suites; the crate's 62 contract tests now run against `qlm-block` | The crate, its wrappers and one hand-written rename. **Most of its code moved** and is not counted as retired | none expected: the same calls, one crate fewer | in review |
+| K-8 | Machinery with no production caller: program search over behaviour rows and over subgoals, the read's record of its own writes, run repair and its stamped node, `log_share`, `is_own_result` and `first_pass_read` | `qlm-synth/src/{rows,subgoal}.rs`; `qlm-block/src/{state/runs,occurrence,compose,story}` | Written for experiments that ended, then kept by their own tests | none needed | none | 1,000 recorded predictions; the full Rust and Python suites | The code and the tests that only it used | none: no production path ran it | in review |
 
 ## Clean break
 
@@ -52,7 +53,7 @@ The question for each: with Knotrail 0.10.1 available, would we create this crat
 | `qlm-store` | 330 | alu | CONSOLIDATE | Registers and memory that only program execution uses: into `qlm-program` |
 | `qlm-step` | 466 | alu, store | CONSOLIDATE | The instruction loop of the same executor: into `qlm-program` |
 | `qlm-program` | 4,494 | alu, store, step | RETAIN | What an acquired program is |
-| `qlm-synth` | 4,854 | program and below | RETAIN | How a program is acquired. `rows.rs` and `subgoal.rs` have no production caller |
+| `qlm-synth` | 4,854 | program and below | RETAIN | How a program is acquired. `rows.rs` and `subgoal.rs` had no production caller and are deleted (K-8) |
 | `qlm-wgraph` | 6,096 | knotrail, alu | DISSOLVED (K-7) | [Where it went](#dissolving-qlm-wgraph) |
 | `qlm-block` | 58,155 | all but synth | RETAIN, split later | The language model. Two thirds of the engine, so waves 4 and 5 decide its shape |
 | `qlm-format` | 1,431 | none | RETAIN | Checkpoint files. Wave 4 compares it with Knotrail's persistence |
@@ -103,11 +104,11 @@ Production Rust lines are counted as above. #432 is counted once it is merged.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 86,979 |
+| Production Rust lines | 89,949 | 86,598 |
 | of these in `qlm-wgraph` | 6,096 | 0 (2,210 remain as `qlm-block/src/state`) |
 | Crates | 13 | 12 |
 | Rust files over 800 lines | 23 | 23 |
-| Mechanisms retired | 0 | 3 (K-3, K-4, K-6) |
+| Mechanisms retired | 0 | 5 (K-3, K-4, K-6, and in K-8 two searches) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
 | Private value indexes in the graph | 2 | 0 |
 | Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
