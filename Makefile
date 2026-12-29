@@ -57,7 +57,6 @@ bench:            ## criterion microbenchmarks on synthetic stories (load averag
 	cargo bench -p qlm-block
 
 bench-py: build   ## engine against the reference on real data; JSON in bench/results/
-	$(PY) python/bench/bench_engine.py
 	$(PY) python/bench/bench_block.py --arm F3
 
 bench-block: build   ## the block against the reference on real data (evaluation, T2's measurement, readout objective)
