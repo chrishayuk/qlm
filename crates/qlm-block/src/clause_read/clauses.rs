@@ -57,6 +57,15 @@ pub fn own_clause(_: NodeId, clause: usize, _: usize) -> Option<usize> {
     Some(clause)
 }
 
+/// The document as one read sees it.
+struct Cut {
+    clauses: Vec<Clause>,
+    /// The form and row of each Token of `clauses`, in the same order. None as in [`ClauseRead::word`].
+    words: Vec<Option<(NodeId, u32)>>,
+    /// The Tokens of the current sentence.
+    here: Vec<NodeId>,
+}
+
 impl ClauseRead {
     /// The word of `token`: its form and vocabulary row. None: unresolved, or a word that is no outcome.
     pub(super) fn word(
@@ -67,13 +76,15 @@ impl ClauseRead {
         self.rows.member(g, token, self.width)
     }
 
-    /// The clauses of the completed sentences, and the Tokens of the current one.
-    fn cut(&self, g: &Graph) -> Result<(Vec<Clause>, Vec<NodeId>), ReadError> {
+    /// The clauses of the completed sentences and the Tokens of the current one. Each Token is resolved once, here.
+    fn cut(&self, g: &Graph) -> Result<Cut, ReadError> {
         let nodes = g.token_sequence().map_err(ReadError::Graph)?;
         if nodes.len() > self.max_tokens {
             return Err(ReadError::TokenLimit);
         }
         let end = self.width - 1;
+        let mut resolver = self.rows.members(g, self.width);
+        let mut words = Vec::with_capacity(nodes.len());
         let (mut clauses, mut here): (Vec<Clause>, Vec<NodeId>) = (vec![], vec![]);
         for n in nodes {
             if g.token(n).and_then(|t| usize::try_from(t).ok()) != Some(end) {
@@ -82,7 +93,9 @@ impl ClauseRead {
             }
             let mut open: Vec<NodeId> = vec![];
             for t in here.drain(..) {
-                let cuts = (self.word(g, t)?).is_some_and(|(_, w)| self.cuts.rows.contains(&w));
+                let word = resolver.member(t)?;
+                words.push(word);
+                let cuts = word.is_some_and(|(_, w)| self.cuts.rows.contains(&w));
                 if cuts && !open.is_empty() {
                     clauses.push(Clause {
                         tokens: std::mem::take(&mut open),
@@ -94,7 +107,11 @@ impl ClauseRead {
                 clauses.push(Clause { tokens: open });
             }
         }
-        Ok((clauses, here))
+        Ok(Cut {
+            clauses,
+            words,
+            here,
+        })
     }
 
     /// The earlier uses of each linking word of the current sentence, addressed through its form.
@@ -132,21 +149,21 @@ impl ClauseRead {
         Ok(out)
     }
 
-    fn members(&self, g: &Graph, clauses: &[Clause]) -> Result<Vec<Member>, ReadError> {
+    fn members(&self, cut: &Cut) -> Vec<Member> {
         let mut found = crate::cycle::selection::Members::new(self.unknown);
-        for (clause, c) in clauses.iter().enumerate() {
-            for &token in &c.tokens {
-                if let Some((form, word)) = self.word(g, token)? {
-                    found.offer(
-                        word,
-                        clause,
-                        || (form, vec![token]),
-                        |(_, tokens)| tokens.push(token),
-                    );
-                }
+        let tokens = (cut.clauses.iter().enumerate())
+            .flat_map(|(clause, c)| c.tokens.iter().map(move |&token| (clause, token)));
+        for ((clause, token), word) in tokens.zip(&cut.words) {
+            if let Some((form, word)) = *word {
+                found.offer(
+                    word,
+                    clause,
+                    || (form, vec![token]),
+                    |(_, tokens)| tokens.push(token),
+                );
             }
         }
-        Ok(found
+        found
             .eligible()
             .map(|(word, clause, (form, witnesses))| Member {
                 word,
@@ -154,7 +171,7 @@ impl ClauseRead {
                 form,
                 witnesses,
             })
-            .collect())
+            .collect()
     }
 
     pub fn read(&self, g: &Graph) -> Result<Reading, ReadError> {
@@ -164,14 +181,15 @@ impl ClauseRead {
     /// [`Self::read`] with the witnesses' clauses given by `place`, for a control. How many clauses hold a word stays
     /// what the text says.
     pub fn read_placed(&self, g: &Graph, place: &Place<'_>) -> Result<Reading, ReadError> {
-        let (clauses, here) = self.cut(g)?;
+        let cut = self.cut(g)?;
+        let clauses = &cut.clauses;
         if clauses.is_empty() {
             return Ok(Reading::default());
         }
         let clause_of = (clauses.iter().enumerate())
             .flat_map(|(i, c)| c.tokens.iter().map(move |&t| (t, i)))
             .collect();
-        let shared = self.shared(g, &here, &clause_of)?;
+        let shared = self.shared(g, &cut.here, &clause_of)?;
         let n = clauses.len();
         let link = |s: &Shared| {
             let own: BTreeSet<usize> = s.witnesses.iter().map(|w| w.1).collect();
@@ -190,8 +208,8 @@ impl ClauseRead {
             .collect();
         Ok(Reading {
             values: values(n, &links, &types),
-            members: self.members(g, &clauses)?,
-            clauses,
+            members: self.members(&cut),
+            clauses: cut.clauses,
             shared,
         })
     }

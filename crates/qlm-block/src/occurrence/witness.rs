@@ -2,6 +2,10 @@
 use super::ReadError;
 use crate::lexical::{attached, detached_form, Rows};
 use crate::state::{Graph, NodeId};
+use std::collections::HashMap;
+
+/// The refusal of a read whose composition carries no index of the rows its Forms name.
+const MISSING_ROWS: &str = "missing row index for the composition";
 
 /// Selection uses log weight. Absence is an omitted edge. A zero score,
 /// including one from underflow, cannot represent a live alternative.
@@ -93,9 +97,46 @@ impl Rows {
         let Some(form) = attached(g, token).map_err(ReadError::Identity)? else {
             return Ok((None, None));
         };
-        let rows = self
-            .checked(width)
-            .ok_or("missing row index for the composition")?;
+        let rows = self.checked(width).ok_or(MISSING_ROWS)?;
         Ok((Some(form), rows.row(g, form)))
+    }
+
+    /// [`Self::member`] for many Tokens of one graph: each Form's row is found once.
+    pub(crate) fn members<'a>(&'a self, g: &'a Graph, width: usize) -> Resolver<'a> {
+        Resolver {
+            rows: self,
+            g,
+            width,
+            found: HashMap::new(),
+        }
+    }
+}
+
+/// The outcomes of a document's Tokens, for the length of one read. The graph cannot change while it is borrowed here,
+/// so a Form's row cannot either. Nothing is kept after the read.
+pub(crate) struct Resolver<'a> {
+    rows: &'a Rows,
+    g: &'a Graph,
+    width: usize,
+    found: HashMap<NodeId, Option<u32>>,
+}
+
+impl Resolver<'_> {
+    /// What [`Rows::member`] answers for `token`, with the same refusals.
+    pub(crate) fn member(&mut self, token: NodeId) -> Result<Option<(NodeId, u32)>, ReadError> {
+        let Some(form) = attached(self.g, token).map_err(ReadError::Identity)? else {
+            return Ok(None);
+        };
+        let row = match self.found.get(&form) {
+            Some(&row) => row,
+            None => {
+                let row = (self.rows.checked(self.width))
+                    .ok_or(MISSING_ROWS)?
+                    .row(self.g, form);
+                self.found.insert(form, row);
+                row
+            }
+        };
+        Ok(row.map(|row| (form, row)))
     }
 }

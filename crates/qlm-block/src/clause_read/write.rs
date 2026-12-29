@@ -132,8 +132,9 @@ impl ClauseRead {
     fn word_set_writes(&self, g: &Graph, fresh: &mut usize) -> Result<Vec<GraphWrite>, ReadError> {
         let listed = g.types.get(LISTED);
         let mut forms = std::collections::BTreeMap::new();
+        let mut resolver = self.rows.members(g, self.width);
         for token in self.unlisted(g)? {
-            if let Some((form, word)) = self.word(g, token)? {
+            if let Some((form, word)) = resolver.member(token)? {
                 if listed.is_none_or(|mark| g.attr(form, mark).is_none()) {
                     forms.insert(form, word as usize);
                 }
