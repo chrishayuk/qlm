@@ -11,7 +11,7 @@
 //!   in bounded batches; `StorySession.inspect`, one position with its addressing);
 //! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
-//! - [`spell`]: the open vocabulary (`SpellVocab`);
+//! - [`spell`]: the refusal of a word that cannot be spelled;
 //! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
 //!   the stages above and the open vocabulary as one session);
 //! - [`call`]: capability execution (`call_operation`, `capability_id`, `Library`);

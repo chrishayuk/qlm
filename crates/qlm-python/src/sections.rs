@@ -8,7 +8,6 @@ use crate::block::PyBlockModel;
 use crate::call::PyLibrary;
 use crate::capability_address::PyCapabilityAddress;
 use crate::compose::PyComposition;
-use crate::spell::PySpellVocab;
 use crate::text::PyTextLayer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -25,10 +24,6 @@ pub struct PyCheckpointSections {
     id: String,
     config: serde_json::Value,
     provenance: serde_json::Value,
-}
-
-fn absent(name: &str) -> PyErr {
-    PyValueError::new_err(format!("the checkpoint has no {name} section"))
 }
 
 #[pymethods]
@@ -90,14 +85,6 @@ impl PyCheckpointSections {
             .and_then(|s| s.get(name))
             .map(|v| crate::to_py_json(py, v))
             .transpose()
-    }
-
-    /// The open vocabulary's token extension.
-    fn spell_vocab(&self) -> PyResult<PySpellVocab> {
-        let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
-        Ok(PySpellVocab {
-            inner: s.vocab.clone(),
-        })
     }
 
     /// The composition the sections describe (`qlm.block.Composition`; its sessions run over the

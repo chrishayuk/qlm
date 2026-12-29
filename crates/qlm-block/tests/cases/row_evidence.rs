@@ -130,6 +130,23 @@ fn rows_carry_each_candidates_scorer_terms() {
     }
     assert!(with_terms > 0, "some row has a read with derivations");
     assert!(dense_count > 0 && extended);
+    // the report of a position carries the same terms for the read that is open there, and looking commits nothing
+    let mut s = own.session(m.clone(), Policy::Threshold, 64).unwrap();
+    for &t in &ids[..ids.len() - 1] {
+        s.push_unscored(t).unwrap();
+    }
+    let lp = s.next_log_probs().unwrap();
+    let report = s.evidence(s.pushed()).unwrap();
+    assert!(report.covered.contains(&Family::Numeric));
+    let (goal, open) = report.numeric.expect("a read is open at the answer");
+    assert!(!open.candidates.is_empty());
+    for c in &open.candidates {
+        assert_eq!(c.evidence.check(c.score), Ok(()));
+    }
+    let read = s.reads().last().unwrap().clone();
+    assert_eq!(read.goal, goal);
+    assert!(read.committed.is_empty());
+    assert_eq!(s.next_log_probs().unwrap(), lp);
     assert_eq!(
         rows_of(Some(EvidenceCaps {
             max_rows: rows.len(),
