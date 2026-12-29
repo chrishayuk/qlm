@@ -78,7 +78,20 @@ impl Declaration {
             library: identity,
         })
     }
-    pub(crate) fn payload(&self) -> &Json {
+    /// The declaration as a saved model holds it: what it says, the library it is wired over, and the saved
+    /// model (`origin`) it came from.
+    pub fn saved(
+        payload: Json,
+        library: &ModelLibrary,
+        origin: String,
+    ) -> qlm_format::Result<Self> {
+        Ok(Self {
+            payload,
+            origin: Some(origin),
+            library: crate::sections::library_identity(library)?,
+        })
+    }
+    pub fn payload(&self) -> &Json {
         &self.payload
     }
     pub(crate) fn origin(&self) -> Option<&str> {

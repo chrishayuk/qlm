@@ -93,10 +93,11 @@ impl Loaded {
     /// The whole model of its base, its sections and its words, wherever they were kept.
     pub fn from_parts(
         model: Model,
-        sections: Sections,
+        mut sections: Sections,
         vocab: &[String],
         max_tokens: usize,
     ) -> Result<Loaded, Refusal> {
+        sections.attach_rows(vocab).map_err(|e| e.to_string())?;
         let text = TextLayer::for_sections(vocab.to_vec(), &sections)?;
         let occurrences = sections.occurrences.clone();
         let clauses = sections.clauses.clone();
