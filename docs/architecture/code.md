@@ -11,7 +11,7 @@ qlm-alu      shared identity (NodeId, Value::Ref), exact typed values, elementar
 qlm-block    language: the working graph (state/, reads/) over Knotrail's stores, representation, addressing kernels, token graph, reads, transforms, readout, learning (fit/),
              the bounded cycle, effects on the graph, capability addressing, orchestration;
              depends on qlm-program and qlm-format
-qlm-format   checkpoints · qlm-metrics observability · qlm-python (import qlm) · qlm-cli (the qlm command)
+qlm-format   checkpoints · qlm-python (import qlm) · qlm-cli (the qlm command)
 ```
 
 Responsibilities:

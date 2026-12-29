@@ -22,6 +22,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-10 | Three crates for one executor: `qlm-store` (its registers and memory) and `qlm-step` (its instruction loop) beside `qlm-program` | `crates/qlm-store`, `crates/qlm-step` | They were built and tested one layer at a time | none needed | none | The full Rust and Python suites; 1,000 recorded predictions; the crates' own tests run unchanged against `qlm-program` | Two crate boundaries. **The code moved** and is not counted as retired. The step's text identity `qlm-step/1` stays, because recorded programs carry it | none expected | in review |
 | K-11 | Interfaces with no user: three readout objectives, the logarithmic decay form, a scoped cycle entry, and Python's forwarding of 60 or so moved, deprecated and retired names | `qlm-block/src/readout`, `qlm-block/src/story`, `qlm-block/src/cycle`, `qlm/__init__.py`, `qlm/transitional.py` | Callers written before each name moved | none needed | none | Pending: the branch's own tests | 464 production lines, and the forwarding | none expected | in review |
 | K-12 | Comparisons with research models that this engine refuses to load, the programs that built their fixtures, the Python parameters only they supplied, and Python's second way to write a checkpoint | `python/tests`, `python/research`, `bench/compose`, `scripts/qualify`, `qlm-python/src/{quantity,compare,address_table,capability,spell,slots,sections_write}.rs` | Parity evidence for candidates before format 3 | none needed | none | Pending: the branch's own tests. The comparisons still run at `4e8b2ec7`. **On this engine there is no bulk comparison of the numeric read with the research code**: it was lost when #432 stopped loading those models. The Rust tests against its recorded fixtures remain | 1,387 production lines, the `numeric-read/1`, `"learned"` slot and `bind_said_results` forms (DB-86, in part), one of PY-07's two routes | none expected | in review |
+| K-13 | A metrics crate, its Python bindings and a script that watched run directories | `crates/qlm-metrics`, `qlm-python/src/metrics.rs`, `python/bin/qlm_watch.py` | Research fits that Python ran | none needed: a fit reports through `qlm fit`, and a file's hash is one line of Python's standard library | none | Pending: the branch's own tests | One crate, 491 lines and their bindings | none expected | in review |
 
 ### Structural allowances
 
@@ -78,7 +79,7 @@ The question for each: with Knotrail 0.10.1 available, would we create this crat
 | `qlm-wgraph` | 6,096 | knotrail, alu | DISSOLVED (K-7) | [Where it went](#dissolving-qlm-wgraph) |
 | `qlm-block` | 58,155 | all but synth | RETAIN, split later | The language model. Two thirds of the engine, so waves 4 and 5 decide its shape |
 | `qlm-format` | 1,431 | none | RETAIN | Checkpoint files. Wave 4 compares it with Knotrail's persistence |
-| `qlm-metrics` | 491 | none | to examine | Only the Python bindings use it |
+| `qlm-metrics` | 491 | none | DELETED (K-13) | Metrics, role statistics and run directories had no caller |
 | `qlm-api` | 606 | block, wgraph, format | RETAIN | The model-facing interface |
 | `qlm-server` | 380 | api | RETAIN | Transports |
 | `qlm-cli` | 1,389 | block, wgraph, format, api, server | RETAIN | It should reach the model through `qlm-api` only |

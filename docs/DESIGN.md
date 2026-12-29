@@ -60,10 +60,9 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
 
 | crate | responsibility | status |
 |---|---|---|
-| `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions; parity-tested to 1e-12); learning in `fit`: the base model and the acquired reads, as `qlm fit` and `qlm acquire` run them. The fits of the attention step, value tables, the interaction block, the story read and the HMM left the engine on 26 December 2026 | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `checkpoint_manifest` | implemented |
+| `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `BlockModel`, `linear_nll_grad`, `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `checkpoint_manifest` | implemented |
 | `qlm-alu` | exact values (including `Value::Ref(NodeId)`) and operations | implemented, parity-tested |
 | `qlm-program` | bounded memory (`store`) and steps (`step`), program graphs, exact execution (with traced calls, `exec::call_traced`), promotion to operations, content-addressed capability library and its JSON store form (`capability`, `capability::json`), execution modes, effects (`effect`), derivation templates (`template`) | implemented |
 | `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, behaviour rows, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
@@ -76,33 +75,11 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
 
 ## Observability
 
-Every run should explain itself, and be watchable from outside while it is going.
-
-**Rules.**
-- **Sufficient statistics only.** Metrics are counts and sums (tokens, summed bits, a
-  reference's summed bits, posterior mass, entropy sums, operation calls, time and items).
-  Averages are computed when reported. So workers, shards and runs merge exactly by
-  addition (`Metrics::merge`).
-- **Measurement is separate from computation.** Recording never changes what the engine
-  computes.
-- **Activity is not contribution.** An operation that fires often is not thereby useful.
-  Causal contribution needs controlled ablations.
-- **Levels:**
-  - `Off`: nothing recorded;
-  - `Basic`: loss and throughput;
-  - `Detailed`: the capability breakdown and operation counters.
-
-**Watching from outside:** `python/bin/qlm_watch.py RUN_DIR [--interval S] [--once]`. It shows state, heartbeat age (flagging STALE), resources, recent events and status. It uses
-the standard library only, so it can watch over a mount or on a copied directory.
-
-**Not yet built:**
-- traces of the other operations (the HMM, transformations);
-- checkpoints and resume;
-- a registry of runs, with lineage (which run produced which artefact);
-- remote aggregation of many machines' run directories into one view;
-- the native `qlm compare` command.
-
-The protocol comes first; dashboards of any kind read the same files.
+- **Measurement is separate from computation.** Recording never changes what the engine computes.
+- **Activity is not contribution.** An operation that fires often is not thereby useful. Causal contribution needs
+  controlled ablations.
+- **A prediction explains itself** from the graph: `qlm.block.explain`, a session's `inspect` and `trace`, and the
+  evidence each read reports.
 
 ## Phases
 

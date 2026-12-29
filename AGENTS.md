@@ -178,7 +178,7 @@ The element-by-element specification is `docs/architecture/`; the current/transi
   - `qlm-synth` is how programs are ACQUIRED: search, refinement, promotion of cycle templates (a
     functional test, not formal verification), and later rule induction and mining of recurring structure. A separate `qlm-schema` is deferred until a second kind of
     knowledge (semantic, grammatical) shares those mechanisms.
-- **Shared:** `qlm-format`, `qlm-metrics`. **Interfaces:** `qlm-python`, `qlm-cli`.
+- **Shared:** `qlm-format`. **Interfaces:** `qlm-python`, `qlm-cli`.
 
 ## Where code goes
 
