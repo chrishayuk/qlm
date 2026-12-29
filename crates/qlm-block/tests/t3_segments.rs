@@ -41,7 +41,7 @@ fn lex_from(v: &serde_json::Value) -> QuantityLexicon {
 }
 
 #[test]
-#[ignore]
+#[ignore = "needs a checkpoint manifest with a numeric read, and numeric texts"]
 fn frame_records_from_segments_equal_the_frame_parse() {
     let (Ok(man), Ok(texts)) = (
         std::env::var("QLM_T3_MANIFEST"),

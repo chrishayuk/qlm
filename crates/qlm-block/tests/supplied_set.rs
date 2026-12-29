@@ -51,7 +51,7 @@ const GOLDEN_SET: &str = "ea3d0595ebb218282e8d29f0f8b0ce874e39f5cea3db61fa16600c
 /// The per-read cost T1.2a removed: building every supplied program (as each read did before) against looking the
 /// built set up. A measurement, not a check: `cargo test --release --test supplied_set -- --ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "a measurement, not a check"]
 fn build_cost_before_and_after() {
     const READS: u32 = 2000;
     let ops: Vec<AluOp> = AluOp::ALL.into_iter().filter(|o| o.arity() == 2).collect();
