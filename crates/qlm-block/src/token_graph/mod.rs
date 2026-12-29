@@ -174,8 +174,7 @@ impl TokenGraph {
 
     /// As [`TokenGraph::new`], writing into an existing working graph (a composed session's
     /// document graph), whose budgets must cover its other contents and these tokens
-    /// ([`budgets`] of `max_tokens` and [`row_width`]). The graph should be made with the
-    /// model's END as its end token ([`new_graph`]). Refused: a graph without budgets, a
+    /// ([`budgets`] of `max_tokens` and [`row_width`]). Refused: a graph without budgets, a
     /// region open, row types declared with other widths, or no room for the first sentence.
     pub fn on(m: &Model, graph: SharedGraph, max_tokens: usize) -> Result<Self, StateError> {
         Self::with_rows(m, graph, max_tokens, row_width(m))

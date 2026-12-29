@@ -1,7 +1,8 @@
 """Check that QLM uses Knotrail as an ordinary external consumer.
 
 Every Knotrail package must be the released crate from crates.io, required by
-one exact version. No manifest or Cargo configuration may redirect a source,
+one exact version, with default features off and no feature that has not been
+reviewed (docs/architecture/knotrail.md). No manifest or Cargo configuration may redirect a source,
 and no QLM crate may reach storage below the API or include Knotrail's files.
 Rust's own visibility rules keep private items out of reach.
 """
@@ -15,6 +16,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 RELEASES = "registry+https://github.com/rust-lang/crates.io-index"
 STORAGE = {"rusqlite", "libsqlite3-sys", "sqlx", "sqlite", "diesel"}
+REVIEWED_FEATURES = set()  # a feature joins this set in the change that records its review in knotrail.md
 INCLUDED = re.compile(r'(?:include(?:_str|_bytes)?!\s*[(\[{]|#!?\[\s*path\s*=)[^;\]]*knotrail', re.I)
 
 
@@ -40,6 +42,16 @@ def in_graph(data):
                 yield f'{p["name"]} takes {d["name"]} from {d.get("path") or d["source"]}'
             if not re.fullmatch(r"=\d+\.\d+\.\d+", d["req"]):
                 yield f'{p["name"]} requires {d["name"]} {d["req"]}, not one exact version'
+            if d["uses_default_features"]:
+                yield f'{p["name"]} takes {d["name"]} with its default features'
+            for feature in sorted(set(d["features"]) - REVIEWED_FEATURES):
+                yield f'{p["name"]} enables {d["name"]}/{feature}, which has no review'
+    # what the build resolves to: a feature can also come from a QLM feature or from another package
+    names = {p["id"]: p["name"] for p in data["packages"] if is_knotrail(p["name"])}
+    for node in data["resolve"]["nodes"]:
+        if node["id"] in names:
+            for feature in sorted(set(node["features"]) - REVIEWED_FEATURES):
+                yield f'{names[node["id"]]} is built with {feature}, which has no review'
 
 
 def in_toml(name, text):
