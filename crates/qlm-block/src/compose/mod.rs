@@ -5,8 +5,8 @@
 //!  base model          stages over the base vocabulary, in configured order         open vocabulary
 //!  StorySession   ->   exact_log_linear -> mask_evidence -> slots           ->   spell
 //!  (sentence block,    (ExactMemory,      (MaskEvidence:    (SlotStep +          (SpellStep:   
-//!   story read and      log-linear mix)    g_new / g_old     SlotRules: the        SPELL, EOW,
-//!   story memory)                          over a mask)      learned read)         characters)
+//!   story memory)       log-linear mix)    g_new / g_old     SlotRules: the        SPELL, EOW,
+//!                                          over a mask)      learned read)         characters)
 //!
 //!  above the open vocabulary:         -> numeric_read (NumericStep: the Boolean read over the
 //!                                        slot memory, the value read over the quantity state)
@@ -100,9 +100,8 @@ pub use rules::SlotRules;
 pub const PREDICTION_PREFIX: &str = "prediction/";
 
 pub use session::{
-    AdmissionAfterPush, ComposedSession, DecisionRecord, EvidenceRefusal, Family, InvokeRowsConfig,
-    PositionEvidence, ReadEvidence, RowPositions, ValueTerm, BROKEN, RECORD_EPOCH,
-    SESSION_EFFECT_ROLES,
+    ComposedSession, DecisionRecord, EvidenceRefusal, Family, InvokeRowsConfig, PositionEvidence,
+    ReadEvidence, RowPositions, ValueTerm, BROKEN, RECORD_EPOCH, SESSION_EFFECT_ROLES,
 };
 pub use slot_step::{
     SlotStep, SLOT_CLOCK, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,

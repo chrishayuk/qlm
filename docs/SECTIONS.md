@@ -6,7 +6,7 @@ The exact memory, its mixture, the slot memory and the open vocabulary
 (`qlm-block` modules `exact`, `mix`, `slots`, `spell`) are data plus parameters. This
 note describes how a checkpoint carries them (`qlm_block::sections`, `qlm-format` version 2), and
 with them the numeric read and its policy, the composition, the capability library, a fitted
-capability address and the model sections.
+capability address.
 
 ## Principles
 
@@ -16,7 +16,7 @@ capability address and the model sections.
   `config.requires`. A section and its feature come together; either without the other is an
   error. An engine without the feature refuses the checkpoint (`Checkpoint::check_requires`).
   A caller that cannot run what the checkpoint carries refuses it too: `Model::from_checkpoint`
-  (the base model, its model sections applied) refuses a checkpoint with composition sections
+  (the base model) refuses a checkpoint with composition sections
   rather than run the base alone, and so do `qlm block` / `qlm story` and `qlm.BlockModel`. The
   composed session loads its base explicitly (`Model::from_checkpoint_base_only`, which
   `qlm.load(path)` uses, exposing the sections beside it); `qlm block --base-only` and
@@ -107,25 +107,6 @@ Rules checked on load and on write:
 `spell.text` names the text layer the ids were made with. The engine implements `sentences/1`
 (`qlm_block::spell::TextLayer`, bound as `qlm.block.TextLayer`) and refuses any other.
 
-### Model sections
-
-Four sections hold parts of the base model itself (`qlm_block::sections::model`). Unlike the
-composition sections, `Model::from_checkpoint` reads them: the checkpoint's model is the base
-model with them applied, in this order, exactly as `with_readout`, `with_story_read`,
-`with_interaction` and `with_story_params` compose it in memory. They are float64 only (a
-checkpoint with only model sections stays format version 1) and are not composition stages.
-
-| section | feature | config | arrays |
-|---|---|---|---|
-| `readout_refit` | `readout-refit/1` | din, vocab (V1) | `readout_refit_w` [din + 1, V1]; replaces the base's `w`, which stays in the checkpoint |
-| `story_read` | `story-read/1` | window, d, din, rank, rows (V + 2), distance | `story_read_values` [rows, d], `_q` [din, rank], `_k` [d, rank]; with distance: `_value_maps` [window, d, d], `_query_bias` [din, window], `_bias` [window] |
-| `interaction` | `interaction/1` | din, rank, dout, at | `interaction_mu`, `_sd` [din], `_p`, `_r` [din, rank], `_o` [rank, dout] |
-| `story_params` | `story-params/1` | the five story coefficients (decimal strings) | none; replaces `config.story.params`, which stays |
-
-The writer refuses model sections that do not fit the base's model (it builds the model and
-applies them before writing); the loader refuses the same, and distance arrays without
-`"distance": true`. A checkpoint without them loads exactly as before.
-
 ### Dependency manifest
 
 `provenance.dependencies` (optional) is the frozen manifest of every file a checkpoint was made
@@ -150,8 +131,7 @@ With `exact_prefix`, `slot_rules` and the stages it lists, the sections describe
 composition: `Composition::from_sections(sections, &vocab)` builds it, and
 `Composition::to_sections(&vocab, text)` gives the sections that persist one (one configuration,
 `ComposeConfig`, and one mask term, `MaskTerm`, serve both; the mask evidence stage runs the
-mixture section's `MaskTerm`). The base model is the checkpoint's model, its model sections
-applied (loaded with `Model::from_checkpoint_base_only`). Supported: the exact memory mixed log-linearly, one mask term, the slots with the learned
+mixture section's `MaskTerm`). The base model is the checkpoint's model (loaded with `Model::from_checkpoint_base_only`). Supported: the exact memory mixed log-linearly, one mask term, the slots with the learned
 read, the open vocabulary, the numeric read; refused otherwise (span copy, a linear mixture, the
 slot boost, a slot stage without rules, no open vocabulary).
 
@@ -162,7 +142,7 @@ and the checkpoint needs no code. Without templates, an otherwise readable
 legacy numeric section remains available for inspection. Both Python session
 constructors refuse to start that read. Supply a checkpoint with native templates.
 The `read_policy=` callback argument and registration API have been removed.
-Pass `admission` and `allowance` by keyword. No callback can change the meaning
+Pass `allowance` by keyword. No callback can change the meaning
 of a checkpoint during reconstruction.
 
 For a local parity check use an existing template-bearing format 1 or 2
@@ -181,18 +161,15 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
 
 ## Using them
 
-- **Rust.** `Sections::from_checkpoint(&ck)` reads the sections (`Sections::model` the model
-  sections). `sections::write(&base, out, &sections, &provenance, &dependencies, created)` writes a
-  new checkpoint: the base plus the sections. The base model (`Model`) applies the model sections
-  and accepts the other features without reading them.
+- **Rust.** `Sections::from_checkpoint(&ck)` reads the sections. `sections::write(&base, out, &sections, &provenance, &dependencies, created)` writes a
+  new checkpoint: the base plus the sections. The base model (`Model`) accepts the section features
+  without reading them.
 - **Python.**
-  - `qlm.write_sections(...)` writes sections (model sections: `readout_refit=`, `story_read=`,
-    `interaction=`, `story_params=`; `dependencies=[{"path", "sha256"}]`), and
+  - `qlm.write_sections(...)` writes sections (`dependencies=[{"path", "sha256"}]`), and
     `qlm.CheckpointSections(path)` reads them and builds the mechanisms (`exact_memory`,
-    `exact_compose`, `mask_terms`,
-    `story_read`, `interaction`, `readout_refit`, ...; `model_sections`, `dependencies`).
+    `exact_compose`, `mask_terms`, ...; `dependencies`).
   - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.open_checkpoint`): `model.engine`
-    has the model sections applied, and `model.sections` is set when the checkpoint has any.
+    is the base model, and `model.sections` is set when the checkpoint has any.
     `model.capabilities` is the checkpoint's capability library (a `qlm.capabilities.Library`, every id
     verified, with the promotion provenance the section records), or None;
     `qlm.write_sections(..., capabilities=library)` writes it. `model.capability_address` is the

@@ -92,8 +92,6 @@ replacement to remove its predecessor. See the [implementation status and regist
   the open vocabulary (spelling), the computation reads (numeric and Boolean), the provenance-weighted evidence read
   and the gated copy read. A native exact mixture can also run a terminal acquired occurrence read. The numeric read uses graph mentions for marked segments. It still parses
   open segments and can fall back to text when it cannot store a closed segment.
-- **Admission.** A caller can say which earlier sentences each story reader sees, by their origin: given text or the
-  model's own output.
 - **Still transitional.**
   - The base story session (token history, first-pass states, role filters, story context and counts) uses
     caches checked against Token nodes in debug builds. The token array read path remains available for parity.
@@ -140,6 +138,10 @@ Python 3.11 or later, on macOS (Apple Silicon), Linux (x86_64) or Windows:
 pip install qlm-engine
 ```
 
+The example below is the historical published checkpoint `fr`: it no longer loads with a current build (role
+blocks are not supported; formats 1 and 2 have left the engine), and its archive is the tag `archive/model/fr`. Run
+it with the engine revision of that tag.
+
 ```python
 >>> import qlm
 >>> model = qlm.load("fr")        # downloads a published TinyStories model once, and verifies its hash
@@ -158,7 +160,6 @@ Works* is in
 The `qlm` command is a prebuilt binary on the [releases page](https://github.com/chrishayuk/qlm/releases).
 
 ### Other engine features and historical examples
-- **Statistical learning:** the forward pass of an HMM of contextual roles.
 - **The embedding-native block (FBLOCK):** embeddings, bilinear addressing with distance
   bands and optional query-dependent band offsets, a configurable attention (candidates,
   selection, weighting: damped, unit-sum, softmax or uniform), read routes (the fitted
@@ -177,7 +178,7 @@ The `qlm` command is a prebuilt binary on the [releases page](https://github.com
 
 The research behind it lives in [`q-lm`](https://github.com/chrishayuk/q-lm). Its Python
 code is the engine's reference implementation: the working graph is bit-identical to it,
-the HMM matches it to 1e-12, and the embedding-native block matches it to 1e-12 (memory-
+and the embedding-native block matches it to 1e-12 (memory-
 dependent values to the reference's own measured floor) with identical routes and memory
 selections ([`docs/PARITY.md`](docs/PARITY.md)).
 - The reference revisions cited in the parity contract and the traces are published in
@@ -215,7 +216,7 @@ share the formats, observability and interfaces: the **language model** and **co
  ──────────────────────────────────────── import qlm (qlm-python) · qlm CLI ─────────────────────────────────────────────
  language model                                                │ computation
  qlm-block    represent → address → route → read → transform   │ qlm-synth    acquire programs from examples: exact-execution
-              → decode; trace + replay; contextual-role HMM    │              search, counterexample refinement, effect
+              → decode; trace + replay                         │              search, counterexample refinement, effect
               token_graph/: Token nodes; attention as Address  │              acquisition; promotion of cycle templates
               cycle/: bounded cycle over invoke, effect,       │ qlm-program  acquired programs as data: program graphs, their
               dense transforms; effects/: entity state         │              rule form and exact executor, traced calls,
@@ -333,6 +334,9 @@ the unpacked checkpoint is opened, which verifies every file and its id. It land
 qlm pull fr                       # then: qlm block predict fr "once upon a time" --top 5
 ```
 
+`fr` is listed for its archive only: it no longer loads with a current build (role blocks are not supported), and
+its engine revision is the tag `archive/model/fr`.
+
 **`explain`** shows the computation behind one next-word prediction, from the engine's own
 functions (`Model::explain`; its contract tests check every stage against the engine):
 - **where to look:** every earlier word's score, as content (q M k) + distance (the part that
@@ -380,7 +384,7 @@ For the local Rust API, Workbench JSON-RPC and the OpenAI-compatible HTTP subset
 ```
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
 crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
-                    state/ (the working graph) and reads/ (addressing, walks, paths); trace, replay, explain, the HMM of contextual roles; story/ and compose/ (sessions
+                    state/ (the working graph) and reads/ (addressing, walks, paths); trace, replay, explain; story/ and compose/ (sessions
                     over one working graph per document); token_graph/; cycle/, invoke/, effects/;
                     model_library.rs, capability_address/, sections/ (checkpoint sections); fit/
                     (the fits `qlm fit` and `qlm acquire` run) (+ bench_data, benches)
@@ -395,9 +399,8 @@ crates/qlm-program  program graphs (graph.rs), their rule form and executor (rul
                     and bounded memory with atomic writes (store/), budgeted traced instructions (step/); parity fixtures
 crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
                     bottom up; effect/: effect acquisition; compose/: promotion of cycle templates; import.rs: library import
-python/bin          qlm_watch.py (watch a run from outside), qlm_run_checkpoint.py,
-                    qlm_write_sections.py
-python/tests        parity with the Python reference (HMM, block)
+python/bin          qlm_watch.py (watch a run from outside), qlm_run_checkpoint.py
+python/tests        parity with the Python reference (block)
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
 
@@ -443,7 +446,7 @@ make bench        # criterion microbenchmarks on synthetic stories (no data need
 python3 -m venv --system-site-packages .venv
 make build        # maturin develop --release into .venv
 make test         # Rust contract tests
-make parity       # graph: bit-identity with q-lm/v4/wgraph.py; HMM: to 1e-12 with v5/hmm.py;
+make parity       # graph: bit-identity with q-lm/v4/wgraph.py;
                   # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
 make watch RUN=d  # watch a run directory from outside
 make bench        # criterion microbenchmarks on synthetic stories
@@ -459,9 +462,6 @@ meaningful only on a quiet machine; `scripts/qualify.sh --skip perf` runs the re
 ```python
 import qlm
 
-hmm = qlm.Hmm(pi, A, E)                      # contextual roles (numpy arrays)
-post, probs = hmm.forward(token_ids)         # role posteriors (T x K), token probabilities
-
 # the embedding-native block, from a checkpoint written by q-lm/v6/fblock_ckpt.py
 blk = qlm.BlockModel("ckpt/fblock-F3-10k")         # verified: format, hashes, id
 o = blk.run(seq)                                   # routes, states, memory keys, logits, logp
@@ -470,28 +470,20 @@ e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by anoth
 sw = blk.slot_sweep(fit_seqs)                      # every slot x every alternative occupant
 rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the change invalidates
 
-# ask the engine for its state instead of rebuilding it (python/tests/test_native_state.py)
-blk.roles()                                        # role blocks: kind, P, mu, scl, table / HMM
-u = blk.role_inputs(seq)                           # per block: HMM posteriors / table reads (T x K)
-g = blk.role_features(seq)                         # (u P - mu) * scl, the states' role columns
+# ask the engine for its state instead of rebuilding it
 s = blk.session()                                  # incremental: equals run() bit for bit
-lp = s.push(tok); z, route = s.next_logits(); s.role_state(); s.sample(u01)
+lp = s.push(tok); z, route = s.next_logits(); s.sample(u01)
 Z = qlm.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
 qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
 
-# stories: the block per sentence, story memory across sentences (qlm-block::story)
-blk.story()                                        # the story memory (params, status), or None
+# stories: the block per sentence, sentence by sentence (qlm-block::story)
 ss = blk.story_session(max_tokens=2000)            # a story token by token over Token nodes; END closes a sentence
 lp = ss.push(tok); ss.next_log_probs(); ss.sample(u01); ss.reset()
-x = ss.readout_input()                             # the vector the readout multiplies (state + story read)
+x = ss.readout_input()                             # the vector the readout multiplies
 i = ss.inspect()                                   # that position's reads: candidates, scores, routes, contributions
 for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same for a corpus, in bounded batches
     b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
-gen = blk.story_session(2000, admission={"story_read": {"observed": "all", "statistical": 1},  # what each reader sees
-                                         "memory": {"observed": "all"}})     # of earlier sentences, by origin
-gen.push_unscored(tok, "observed"); gen.push(tok, "statistical")             # given text; sampled text
-lps = blk.score_stories(stories, max_tokens=2000)  # full path, parallel; equals the session
-sec, arrays = qlm.story_section(params, stop, classes, 64, trigger_csr, signed_csr, "exploratory")
+ss.push_unscored(tok, "observed"); ss.push(tok, "statistical")              # origins, on the Token nodes
 
 m = qlm.Metrics()                            # sums only: merges exactly across workers
 m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)

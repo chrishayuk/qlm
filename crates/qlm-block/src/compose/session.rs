@@ -10,7 +10,7 @@ use super::SpellStep;
 use crate::model::Model;
 use crate::state::NodeId;
 use crate::state::{Mode, StateBudgets};
-use crate::story::{StoryAdmission, StorySession, UNTRACKED};
+use crate::story::{StorySession, UNTRACKED};
 use crate::token_graph::BLOCK_PREFIX;
 use std::ops::Deref;
 
@@ -123,25 +123,6 @@ pub(crate) struct Sources {
 
 /// Graph nodes a pushed token may bring with it (its Token, and the reads and Results it can start; the numeric read adds its own, mentions included).
 pub const NODES_PER_TOKEN: usize = 4;
-
-/// An admission policy given after the session's first push ([`ComposedSession::with_admission`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AdmissionAfterPush {
-    /// The ids pushed when it was given.
-    pub pushed: usize,
-}
-
-impl std::fmt::Display for AdmissionAfterPush {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "an admission policy after {} pushed ids: set it before the first push",
-            self.pushed
-        )
-    }
-}
-
-impl std::error::Error for AdmissionAfterPush {}
 
 /// The refusal of every read, push and edit once the session has ended: a failed request could not be rolled back to
 /// its committed transitions (an engine fault, never a valid input's: a step that panicked mid-request, or a replay of
@@ -330,28 +311,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The step allowance in force.
     pub fn allowance(&self) -> super::StepAllowance {
         self.allowance
-    }
-
-    /// The same (empty) session whose base model's story read and story memory see only the
-    /// sentences `admission` admits ([`StorySession::with_admission`]). Every id must then come
-    /// with its origin. The composed stages take no policy: they read the whole document. The policy is part of the
-    /// session's recipe: every reconstruction of it is made with it.
-    /// Refused, typed, once an id was pushed: the policy is part of how the session's whole log is read, so it is
-    /// set before the first push or not at all.
-    pub fn with_admission(mut self, admission: StoryAdmission) -> Result<Self, AdmissionAfterPush> {
-        if self.pushed > 0
-            || self
-                .log
-                .iter()
-                .any(|c| matches!(c.transition, Transition::Push { .. }))
-        {
-            return Err(AdmissionAfterPush {
-                pushed: self.pushed,
-            });
-        }
-        *self.recipe.admission.borrow_mut() = Some(admission.clone());
-        self.base = self.base.with_admission(admission);
-        Ok(self)
     }
 
     pub(super) fn with_sources(mut self, sources: Sources) -> Self {

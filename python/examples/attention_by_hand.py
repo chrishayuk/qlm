@@ -35,9 +35,8 @@ for w, c, d, b, a in zip(ctx.words, content, distance, by_query, weights):
 read = model.read(ctx.words, weights)
 print("\nread is closest to:", ", ".join(f"{w} {c:.2f}" for w, c in model.nearest(read, 5)))
 
-# 5. the prediction: the readout of [current word; read] (FR adds its role blocks: model.role_columns(text))
-roles = model.role_columns(text) if model.engine.roles() else None
-logits = model.readout(model.state(ctx.current, read, roles=roles))
+# 5. the prediction: the readout of [current word; read]
+logits = model.readout(model.state(ctx.current, read))
 probs = qlm.softmax(logits)
 print("prediction:", ", ".join(f"{w} {100 * p:.2f}%" for w, p in model.top(probs, k=3)))
 
@@ -48,5 +47,5 @@ print("engine:    ", ", ".join(f"{w} {100 * p:.2f}%" for w, p in engine))
 print("no read:   ", ", ".join(f"{w} {100 * p:.2f}%" for w, p in model.predict(text, top=3, read=False)))
 park = model.logit_parts(text, ["park"])[0]
 print(f"park's logit {park['logit']:+.3f} = current word {park['current']:+.3f} + read {park['read']:+.3f} "
-      f"+ roles {sum(park['roles']):+.3f} + bias {park['bias']:+.3f}")
-assert np.isclose(park["current"] + park["read"] + sum(park["roles"]) + park["bias"], park["logit"])
+      f"+ bias {park['bias']:+.3f}")
+assert np.isclose(park["current"] + park["read"] + park["bias"], park["logit"])

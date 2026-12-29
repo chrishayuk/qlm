@@ -1,4 +1,4 @@
-//! Story checkpoints for tests: a small sentence model with a story section, written after an edit.
+//! Checkpoints for tests: a small sentence model, written after an edit.
 
 use qlm_block::*;
 use qlm_format::{write, Array, Checkpoint};
@@ -13,11 +13,10 @@ pub fn tmp(tag: &str) -> std::path::PathBuf {
     dir
 }
 
-/// Write a sentence model with `mem` as its story section, after `edit`.
+/// Write a sentence model, after `edit`.
 pub fn checkpoint(
     dir: &std::path::Path,
     m: &Model,
-    mem: &StoryMemory,
     edit: impl FnOnce(&mut Value, &mut BTreeMap<String, Array>),
 ) -> std::path::PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
@@ -40,10 +39,7 @@ pub fn checkpoint(
         "w".into(),
         Array::new(vec![m.width() + 1, m.v1()], m.readout.w.clone()),
     );
-    let mut cfg = json!({"arm": "F1", "d": d, "dq": m.address.q1 - 1, "top": 4, "bands": [1, 3, 7], "use_att": true, "use_memory": false, "requires": ["story/1"]});
-    let (sec, arrays) = mem.to_checkpoint();
-    cfg["story"] = sec;
-    ar.extend(arrays);
+    let mut cfg = json!({"arm": "F1", "d": d, "dq": m.address.q1 - 1, "top": 4, "bands": [1, 3, 7], "use_att": true, "use_memory": false, "requires": []});
     edit(&mut cfg, &mut ar);
     let vocab: Vec<String> = (0..m.v).map(|i| format!("w{i}")).collect();
     let out = dir.join(format!("ck-{}", N.fetch_add(1, Ordering::SeqCst)));

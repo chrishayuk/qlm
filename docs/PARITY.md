@@ -5,23 +5,6 @@
 The working graph's lift prototype (`v4/wgraph.py`) left the engine on 29 December 2026. Revision `4e8b2ec7` still
 holds it with its parity test.
 
-## The HMM (`qlm_block::hmm`, `python/tests/test_hmm_parity.py`)
-
-Reference: `chrishayuk/q-lm` `v5/hmm.py`. The reference uses numpy's matrix products, whose
-summation order is BLAS's, so parity is **to a tolerance, not bit-identity**: 1e-12
-relative.
-
-Checked on TinyStories at 10,000 sentences, K = 257 states:
-- one Baum-Welch iteration on 1,000 sentences: transitions, emissions and start
-  distribution;
-- the forward pass on 200 development sentences: token probabilities and role posteriors;
-- a full distribution sums to 1.
-
-At the commit that introduced it, the worst relative difference was 9.9e-13.
-
-The parallel E-step merges per-chunk counts in chunk order, in bounded groups. The result is
-deterministic for a given chunk size. Different chunk sizes group the sums differently.
-
 ## The embedding-native block (`qlm-block`, `python/tests/test_block_parity.py`)
 
 **Reference.** `chrishayuk/q-lm` at commit `b94e7c5`: `v6/fblock.py` (the
@@ -80,10 +63,8 @@ Mechanisms ported later carry their own parity tests; their results are stated w
   `crates/qlm-synth/tests/effect_acquire_parity.rs`, `python/tests/test_effects.py`): `architecture/effects.md`;
 - dense node features against a seeded synthetic reference (`crates/qlm-block/tests/state/dense.rs`): `architecture/state.md`;
 - the graph read path against the array path, bit for bit (`crates/qlm-block/tests/token_graph.rs`,
-  `crates/qlm-block/tests/graph_reads.rs`, `python/tests/test_token_graph.py`): `architecture/state.md`;
+  `crates/qlm-block/tests/graph_reads.rs`): `architecture/state.md`;
 - one state times the readout against the matrix library, bit for bit on aarch64 (`crates/qlm-block/src/readout/linear/row.rs`);
-- a story session under an admission policy against the separate sessions it replaces, bit for bit
-  (`crates/qlm-block/tests/admission.rs`);
 - recorded reads against ablated sessions to 1e-12 (`architecture/status.md`, R16);
 - sessions after random pushes, refusals, reads, regions and resets against a clean run
   (`crates/qlm-block/tests/session_sequences.rs`);

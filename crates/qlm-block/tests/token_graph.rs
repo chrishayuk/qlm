@@ -9,8 +9,6 @@
 
 mod common;
 
-use common::roles::with_roles;
-use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, Sizes};
 use qlm_block::reads::Address;
 use qlm_block::state::{NodeKind, StateError};
@@ -38,7 +36,7 @@ fn graph_path(n: usize) -> ReadPath {
 }
 
 /// The synthetic model under several attention configurations (and with query-dependent band
-/// offsets, memory and role blocks).
+/// offsets and memory).
 fn models() -> Vec<(String, Model)> {
     let base = bench_data::model(Sizes::SMALL, false, 21);
     let mut out = vec![("legacy".to_string(), base.clone())];
@@ -92,10 +90,6 @@ fn models() -> Vec<(String, Model)> {
     qb.relevance.qb = Some((0..4 * q1).map(|_| bench_data::lcg(&mut s)).collect());
     out.push(("qb".into(), qb));
     out.push(("F3".into(), bench_data::model(Sizes::SMALL, true, 4)));
-    out.push((
-        "roles".into(),
-        with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4),
-    ));
     out
 }
 
@@ -321,108 +315,6 @@ fn routes_and_logits_are_equal_on_both_paths() {
     }
 }
 
-/// A second-pass model whose primary read and further head both add a contextual value: every position reads
-/// earlier first-pass states.
-fn context_model() -> Model {
-    let base = bench_data::model(Sizes::SMALL, false, 21);
-    let mut s = 7;
-    let mut r = |n: usize| -> Vec<f64> { (0..n).map(|_| 0.5 * bench_data::lcg(&mut s)).collect() };
-    let (rows, d) = (base.embed.rows(), base.d());
-    let mut m = base.clone().with_values(Embeddings::dense(d, r(rows * d)));
-    let din = m.first_pass_width();
-    let mut relevance = m.relevance.clone();
-    relevance.bb[1] += 3.0;
-    m.context = Some(qlm_block::heads::ContextValue::new(din, d, r(din * d)).unwrap());
-    m.heads = vec![Head {
-        relevance,
-        attention: AttentionConfig {
-            candidates: Candidates::default(),
-            selection: Selection::All,
-            weighting: Weighting::Softmax { temp: 1.0 },
-        },
-        values: Embeddings::dense(d, r(rows * d)),
-        context: Some(qlm_block::heads::ContextValue::new(din, d, r(din * d)).unwrap()),
-    }];
-    assert!(m.second_pass());
-    m
-}
-
-/// The first-pass states a contextual value reads are rows on the token graph's nodes (position p's on its query
-/// node: the sentence node, then the token before it), written as each token is taken, and read from there: the
-/// routes, logits and losses equal the array path's bit for bit.
-#[test]
-fn first_pass_states_are_rows_on_their_nodes_and_read_from_there() {
-    let m = context_model();
-    for seq in sentences(m.v) {
-        let a = trace(&m, &seq, &Policy::Threshold, ReadPath::Array);
-        assert_eq!(a, trace(&m, &seq, &Policy::Threshold, graph_path(64)));
-    }
-    let seq = &sentences(m.v)[0];
-    let mut s = Session::on_path(&m, Policy::Threshold, graph_path(64)).unwrap();
-    for &y in seq {
-        s.push(y);
-    }
-    let tg = s.token_graph().unwrap();
-    let g = tg.graph();
-    let g = g.borrow();
-    let first = g.types.get(qlm_block::token_graph::FIRST).unwrap();
-    let toks = g.token_nodes();
-    assert_eq!(toks.len(), seq.len());
-    // position 0's on the sentence node, position p's on token p - 1: every token but the last carries one
-    let nodes: Vec<_> = std::iter::once(tg.sentence())
-        .chain(toks[..toks.len() - 1].iter().copied())
-        .collect();
-    for n in nodes {
-        assert_eq!(
-            g.dense(n, first).map(|r| r.len()),
-            Some(m.first_pass_width()),
-            "node {n}"
-        );
-    }
-    assert!(g.dense(*toks.last().unwrap(), first).is_none());
-    // a model that keeps no first-pass states writes none
-    let plain = bench_data::model(Sizes::SMALL, false, 21);
-    assert!(!plain.second_pass());
-    let mut s = Session::on_path(&plain, Policy::Threshold, graph_path(64)).unwrap();
-    s.push(seq[0]);
-    let g = s.token_graph().unwrap().graph();
-    assert!(g
-        .borrow()
-        .types
-        .get(qlm_block::token_graph::FIRST)
-        .is_none());
-}
-
-#[test]
-fn second_pass_models_are_equal_on_both_paths() {
-    // further heads still address the token array; the primary route is the graph's
-    let m = {
-        let base = bench_data::model(Sizes::SMALL, false, 21);
-        let mut s = 5;
-        let mut r =
-            |n: usize| -> Vec<f64> { (0..n).map(|_| 0.5 * bench_data::lcg(&mut s)).collect() };
-        let (rows, d) = (base.embed.rows(), base.d());
-        let mut m = base.clone().with_values(Embeddings::dense(d, r(rows * d)));
-        let mut relevance = m.relevance.clone();
-        relevance.bb[1] += 3.0;
-        m.heads = vec![Head {
-            relevance,
-            attention: AttentionConfig {
-                candidates: Candidates::default(),
-                selection: Selection::All,
-                weighting: Weighting::Softmax { temp: 1.0 },
-            },
-            values: Embeddings::dense(d, r(rows * d)),
-            context: None,
-        }];
-        m
-    };
-    for seq in sentences(m.v) {
-        let a = trace(&m, &seq, &Policy::Threshold, ReadPath::Array);
-        assert_eq!(a, trace(&m, &seq, &Policy::Threshold, graph_path(64)));
-    }
-}
-
 fn argmax(z: &[f64]) -> usize {
     (0..z.len())
         .max_by(|&a, &b| z[a].total_cmp(&z[b]).then(b.cmp(&a)))
@@ -456,8 +348,7 @@ fn greedy_inputs(m: &Model, path: ReadPath, steps: usize, prompt: &[usize]) -> G
 
 #[test]
 fn greedy_generation_is_identical_for_200_steps() {
-    for (name, mut m) in models() {
-        m.story = Some(memory(m.v1(), PARAMS, 9));
+    for (name, m) in models() {
         let prompt = &bench_data::sentence(5, m.v, 1)[..5];
         let a = greedy(&m, ReadPath::Array, 200, prompt);
         let g = greedy(&m, graph_path(205), 200, prompt);
@@ -467,8 +358,7 @@ fn greedy_generation_is_identical_for_200_steps() {
 
 #[test]
 fn story_sessions_are_equal_on_both_paths_across_sentences() {
-    for (name, mut m) in models() {
-        m.story = Some(memory(m.v1(), PARAMS, 9));
+    for (name, m) in models() {
         let story: Vec<usize> = sentences(m.v).concat();
         let limits = StoryLimits {
             max_tokens: story.len(),
@@ -499,41 +389,6 @@ fn story_sessions_are_equal_on_both_paths_across_sentences() {
     let m = bench_data::model(Sizes::SMALL, false, 21);
     let limits = StoryLimits { max_tokens: 10 };
     assert!(StorySession::on_path(&m, Policy::Threshold, limits, graph_path(9)).is_err());
-}
-
-/// The role blocks' filters are rows on the Token nodes (an occurrence block's prediction and posterior after the
-/// node's token; an attended block keeps none), and the session reads them from there: its role state equals the
-/// array path's after every token.
-#[test]
-fn role_filters_are_rows_on_token_nodes() {
-    let m = with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4);
-    let k = m.roles[0].states();
-    let seq = &sentences(m.v)[0];
-    let mut a = Session::on_path(&m, Policy::Threshold, ReadPath::Array).unwrap();
-    let mut s = Session::on_path(&m, Policy::Threshold, graph_path(64)).unwrap();
-    let state =
-        |s: &Session<&Model>| -> Vec<Vec<u64>> { s.role_state().iter().map(|r| bits(r)).collect() };
-    assert_eq!(state(&a), state(&s));
-    for &y in seq {
-        a.push(y);
-        s.push(y);
-        assert_eq!(state(&a), state(&s));
-    }
-    let g = s.token_graph().unwrap().graph();
-    let g = g.borrow();
-    let occ = g
-        .types
-        .get(&format!("{}0", qlm_block::token_graph::ROLE))
-        .unwrap();
-    assert!(g
-        .types
-        .get(&format!("{}1", qlm_block::token_graph::ROLE))
-        .is_none());
-    for &n in g.token_nodes() {
-        assert_eq!(g.dense(n, occ).map(|r| r.len()), Some(2 * k));
-    }
-    // the sentence node carries none: a sentence starts from the model's start filters
-    assert!(g.dense(s.token_graph().unwrap().sentence(), occ).is_none());
 }
 
 /// The session's token list on the graph path is a derived index of its sentence's Token nodes: at every step of
@@ -589,9 +444,7 @@ fn sentence_constructor_binds_graph_and_preserves_state_at_the_exact_limit() {
 
 #[test]
 fn batch_modes_keep_prefix_causality_and_match_the_frozen_array_reader() {
-    let mut cases = models();
-    cases.push(("context".into(), context_model()));
-    for (name, m) in cases {
+    for (name, m) in models() {
         for seq in sentences(m.v) {
             for policy in [Policy::Threshold, matched(&m)] {
                 let mut oracle = Session::on_path(&m, policy.clone(), ReadPath::Array).unwrap();
@@ -647,4 +500,24 @@ fn an_end_is_refused_when_the_next_sentence_could_not_be_ordered() {
         (g.borrow().len(), g.borrow().dense_values(), tg.len()),
         before
     );
+}
+
+/// A session owning its model (over `Arc<Model>`) predicts as one borrowing it, bit for bit, on both read paths.
+#[test]
+fn a_session_owning_its_model_matches_a_borrowing_one() {
+    let m = bench_data::model(Sizes::SMALL, false, 21);
+    let seq = bench_data::sentence(12, Sizes::SMALL.v, 5);
+    let shared = std::sync::Arc::new(m.clone());
+    for path in [ReadPath::Array, graph_path(seq.len())] {
+        let mut a = Session::on_path(&m, Policy::Threshold, path).unwrap();
+        let mut b = Session::on_path(shared.clone(), Policy::Threshold, path).unwrap();
+        for &tok in &seq {
+            let (za, ra) = a.next_logits();
+            let (zb, rb) = b.next_logits();
+            assert_eq!((bits(&za), ra), (bits(&zb), rb), "{path:?}");
+            assert_eq!(a.push(tok).to_bits(), b.push(tok).to_bits(), "{path:?}");
+        }
+        assert_eq!(a.total_logp(), b.total_logp(), "{path:?}");
+        assert!(std::ptr::eq(b.model(), &*shared));
+    }
 }

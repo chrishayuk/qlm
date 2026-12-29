@@ -14,9 +14,6 @@ The forward pass for the next word after a text, written out (BC; see examples/a
     read     = model.read(ctx.words, weights)         # sum of weight x value
     state    = model.state(ctx.current, read)         # [embedding of the current word; read]
     probs    = qlm.softmax(model.readout(state))
-
-FR's state also has two role blocks; they are a separate, visible step: ``model.state(ctx.current, read,
-roles=model.role_columns(text))``.
 """
 import os
 from dataclasses import dataclass
@@ -142,7 +139,7 @@ class Model:
 
     def __init__(self, path, name=None):
         # One verified open gives the model, the sections and the text layer. The model sections (refitted readout,
-        # story read, interaction block, story coefficients) are part of ``self.engine``; the composition sections
+        # story coefficients) are part of ``self.engine``; the composition sections
         # (exact memory, mixture, slots, span copy, spell) are not: ``sections`` exposes them and the mechanisms built
         # from them. The text layer (``qlm.block.TextLayer``, "sentences/1") holds the verified vocabulary; it is open
         # (unknown words spelled) when the checkpoint has a spell section.
@@ -152,14 +149,6 @@ class Model:
         self.vocab = self.text.vocab
         self.index = {w: i for i, w in enumerate(self.vocab)}
         self.END = self.engine.v
-        # only the role blocks' sizes are kept (their tables stay in the engine, not copied into numpy)
-        self._role_dims = [r["dim"] for r in self.engine.roles()]
-
-    @property
-    def _roles(self):
-        """The role blocks as ``engine.roles()`` gives them (numpy copies of their tables), made when asked and not
-        held by the model."""
-        return self.engine.roles()
 
     # --- the model's capabilities
     @property
@@ -187,11 +176,10 @@ class Model:
             self._composition = self.sections.composed()
         return self._composition
 
-    def session(self, max_tokens=4096, *, admission=None, allowance=None):
+    def session(self, max_tokens=4096, *, allowance=None):
         """A document over the checkpoint's whole composition (a ``qlm.session.Session``): ``push_text``, ``generate``,
-        ``trace``. Numeric reads require the checkpoint's own Rust scorer and templates. ``admission`` (as
-        ``BlockModel.story_session``) says which earlier sentences the base model's story read and story memory see, by
-        origin: ``push_text`` is observed text, ``generate`` statistical. The other stages read the whole document.
+        ``trace``. Numeric reads require the checkpoint's own Rust scorer and templates. Origins are recorded on the
+        Token nodes: ``push_text`` is observed text, ``generate`` statistical.
         ``allowance`` is the step allowance, a dict of ``StepAllowance`` fields (``held_per_token`` and the rest); each
         field given replaces the standard one (3 and 2 nodes per token; 8 values per token, 4 per row value, 8 per
         width value). A larger one admits longer documents and changes nothing for a document the standard admits."""
@@ -199,14 +187,14 @@ class Model:
         comp = self.composition
         if comp is None:
             raise ValueError("the checkpoint has no composition section; use model.engine's sessions")
-        return Session(self, comp, max_tokens, admission=admission, allowance=allowance)
+        return Session(self, comp, max_tokens, allowance=allowance)
 
     def __repr__(self):
         sec = ""
         if self.sections is not None:
-            parts = list(self.sections.model_sections) + list(self.sections.composition)
+            parts = list(self.sections.composition)
             sec = f", sections {'+'.join(parts)}"
-        return f"qlm.Model({self.name or self.path!r}, id {self.id[:12]}…, arm {self.engine.arm}, roles {len(self._role_dims)}{sec})"
+        return f"qlm.Model({self.name or self.path!r}, id {self.id[:12]}…, arm {self.engine.arm}{sec})"
 
     # --- text and ids: the engine's text layer (``self.text``)
     def words(self, text):
@@ -245,8 +233,7 @@ class Model:
         return Attention(self, words, _engine.explain(self.engine, self.ids(words), self._route(words, attend)))
 
     def predict(self, text, top=5, read=True, attend=None):
-        """The top next words with probabilities. ``read=False``: the read removed (r = 0; FR's attended role reads
-        nothing). ``attend``: attention forced onto one earlier word (a 1-based position, or a word: its last
+        """The top next words with probabilities. ``read=False``: the read removed (r = 0). ``attend``: attention forced onto one earlier word (a 1-based position, or a word: its last
         occurrence), everything else unchanged."""
         words = self.words(text)
         e = _engine.explain(self.engine, self.ids(words), self._route(words, attend))
@@ -254,7 +241,7 @@ class Model:
         return self.top(p, k=top)
 
     def logit_parts(self, text, words, attend=None):
-        """For each word, its next-word logit split by source: current word, read, role blocks, bias (they sum to
+        """For each word, its next-word logit split by source: current word, read, bias (they sum to
         the logit). ``[p["read"] for p in model.logit_parts(text, ["lily", "tim"])]`` is what the read adds."""
         ws = self.words(text)
         parts = _engine.logit_parts(self.engine, self.ids(ws), self.ids(words), self._route(ws, attend))
@@ -300,23 +287,9 @@ class Model:
         """The input embedding of a word (the current word's block of the state)."""
         return _engine.embedding(self.engine, self.ids([word])[0])
 
-    def role_columns(self, text, attend=None):
-        """FR's role blocks at the next-word position, one array per block (empty list for BC): the occurrence
-        role of the current word, then the attended role (read through the same route as the read)."""
-        words = self.words(text)
-        g = _engine.explain(self.engine, self.ids(words), self._route(words, attend))["roles"]
-        out, at = [], 0
-        for dim in self._role_dims:
-            out.append(np.asarray(g[at:at + dim]))
-            at += dim
-        return out
-
-    def state(self, current, read, roles=None):
-        """The readout's input: [embedding of the current word; read; role blocks...]. A model with role blocks
-        needs them given (``model.role_columns(text)``)."""
-        if self._role_dims and roles is None:
-            raise ValueError("this model has role blocks: pass roles=model.role_columns(text)")
-        return np.concatenate([self.embed(current), np.asarray(read)] + [np.asarray(g) for g in (roles or [])])
+    def state(self, current, read):
+        """The readout's input: [embedding of the current word; read]."""
+        return np.concatenate([self.embed(current), np.asarray(read)])
 
     def readout(self, state):
         """The next-word logits of a state."""

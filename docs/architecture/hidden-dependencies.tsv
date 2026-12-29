@@ -129,11 +129,6 @@ DEPENDENCY	B2.3	beta	both	both	both	8c4b3b4e1d8d8fda7efde7a3dbbae195a64b407c0d7b
 DEPENDENCY	B2.3	half	refused(half must be > 0 and beta finite)	both	both	69a3768af59d54dbb6b4d398ddcce698b80bb1ba955ec1801dfd2e075e971fc7
 DEPENDENCY	B2.3	lam	both	both	both	5b2e6656185d2fc6f449906448135c2d9e02125cb384e8eb5923d940451c4243
 DEPENDENCY	B2.3	max_len	both	same	both	596d8d3f55f9bdfa9d22df31de8f83c214c60472dcb3057cceff80ac2d088cf2
-DEPENDENCY	B2.4,B3.2,B5.5	cache_content	both	both	both	d3a96d71626ecbb0eef65717a3fd18ddb2a5e665e5993ef5860c2f39bedc80e5
-DEPENDENCY	B2.4,B3.2,B5.5	cache_stop	both	both	both	9552d2f579993e48ce08aff4de24ee7f74462a6d900e070e139ce916d5d77cc8
-DEPENDENCY	B2.4,B3.2,B5.5	in_sentence	both	both	both	89a6861aaeda9cc109bffd2769070bbe37367bf10a9ad2d090e4b8cf54e943d6
-DEPENDENCY	B2.4,B3.2,B5.5	signed	both	both	both	580acde077857772a5ec2a3198c646140ada84988965a287a34c59a30c608347
-DEPENDENCY	B2.4,B3.2,B5.5	trigger	both	both	both	e9c37ecc84dbd67904c255cfe2ae316183a63ee8d309c755ef5a57fc2694e9b0
 DEPENDENCY	B2.5	bias	both	both	both	3a2ea885b3047b68f3bf62a9c16cfe5afa9c992447e7755375b04a4985c4afe8
 DEPENDENCY	B2.5	cleared	downstream	downstream	downstream	ab0aa01b1d5579d8b40caca74243c582ec3e59807294dcec5e5f6b301aa7e720
 DEPENDENCY	B2.5	context	both	both	both	e2d8faf515980c0565b9f03d2e8bbfdc16c9230359b4612d937a11e668ff646b

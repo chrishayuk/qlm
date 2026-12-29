@@ -55,11 +55,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// changes).
     pub(super) fn admissible(&self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         self.usable()?;
-        crate::readout::rows::token_origin(origin)?;
+        crate::token_graph::token_origin(origin)?;
         crate::compose::steps::accepts(&self.order, origin)?;
-        if origin.is_none() && self.base.needs_origin() {
-            return Err("an id without its origin under an admission policy".into());
-        }
         if self.pushed >= self.max_tokens {
             return Err(format!("the session is limited to {} ids", self.max_tokens));
         }

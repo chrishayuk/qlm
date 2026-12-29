@@ -18,15 +18,14 @@ class Session:
     """One document: ``push_text`` (a prompt, pushed unscored), ``generate`` (greedy), ``score_text`` (log-probability
     of a continuation), ``next_log_probs``, ``trace``. Ids are those of ``model.encode``."""
 
-    def __init__(self, model, composition, max_tokens, *, admission=None, allowance=None):
+    def __init__(self, model, composition, max_tokens, *, allowance=None):
         self.model = model
-        self._s = composition.session(model.engine, max_tokens, admission=admission,
-                                      allowance=allowance)
+        self._s = composition.session(model.engine, max_tokens, allowance=allowance)
         self.ids = []
 
     def push(self, tok, origin=None):
         """Push one id (scored); returns its log-probability (nats). ``origin`` says what produced it ("observed":
-        given text, "statistical": sampled from the model, ...); an admission policy needs it."""
+        given text, "statistical": sampled from the model, ...), recorded on its Token node."""
         lp = self._s.push(int(tok), origin)
         self.ids.append(int(tok))
         return lp
@@ -162,14 +161,12 @@ class Session:
 
     def story_diagnostics(self):
         """The story's stores at the current position, for diagnosis: {"indexes": None when every store the story keeps
-        beside its Token nodes is their index, else {"store", "error"}; "split": {"block", "terms": [{"kind":
-        "lookup" or "decayed", "contribution"}], "base", "corrected"}} (block plus the contributions, added in order,
-        is base bit for bit; corrected is the story corrections applied to base)."""
+        beside its Token nodes is their index, else {"store", "error"}; "replay"; "unclassified"}."""
         return self._s.story_diagnostics()
 
     def record(self):
-        """What produced this session's results, for a run's record: the model's id and changes, the engine revision and
-        the admission policy (or "off"), and what the model's id does not cover: the composition's checkpoint and the
+        """What produced this session's results, for a run's record: the model's id and changes, the engine revision,
+        and what the model's id does not cover: the composition's checkpoint and the
         numeric read's policy, "untracked" where that is Python code (a registered or given ``read_policy``)."""
         return self._s.record()
 

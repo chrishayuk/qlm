@@ -82,7 +82,6 @@ WAIVERS = {}  # flag id -> reason (--waive)
 CK_FR = (R, "ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR")
 NEEDS = {
     "test_identity.py": [],  # self-contained, as the last group
-    "test_api.py": [(R, "ckpt/fblock-F1-100k-att-learnBC"), CK_FR],
     "test_block_parity.py": [(R, "v6/fblock.py"), (R, "v6/t2r1.py"), (R, "data/ts/embed-10000-svd-32.npz")],
     "test_compose_checkpoint.py": [(A, "data/ts/dev.txt"), (A, "data/ts/dev.txt.story"), (A, "runs/explore/arch044-yn.txt"),
                                    (A, "runs/explore/arch045-numC-dev.jsonl"), (A, "docs/tables/explore/candidates/nr7-em.json")],
@@ -94,15 +93,13 @@ NEEDS = {
                         (A, "runs/explore/arch044-yn.txt"), (A, "docs/tables/explore/candidates/nr7-em.json")],
     "test_exact_memory.py": [(A, "data/ts/train.txt"), (A, "docs/tables/explore/candidates/kn5ll-w0.3.json"),
                              (A, "docs/tables/explore/port-fixtures-2026-12-07.json")],
-    "test_hmm_parity.py": [(R, "data/ts/train.txt"), (R, "v5")],
-    "test_native_state.py": [CK_FR, (R, "data/ts/dev.txt"), (R, "v5")],
     "test_sections.py": [(A, "data/ts/dev.txt.story"), (A, "docs/tables/explore/candidates/ov-st-mix4em.json")],
     "test_slot_state.py": [(A, "docs/tables/explore/candidates/dv3-ro100k-engine.json"), (A, "runs/explore/arch033-qa-full.txt"),
                            (A, "runs/explore/arch035-stats.pkl"), (A, "runs/explore/arch038-stats-em.pkl")],
     "test_spell.py": [(A, "data/ts/train.txt"), (A, "data/ts/dev.txt.story"), (A, "docs/tables/explore/candidates/ov-engine.json")],
     "test_story.py": [CK_FR, (R, "v6/ckpt.py")],
-    # self-contained (the published checkpoints from the local cache, offline)
-    "test_composed_load.py": [], "test_capability.py": [], "test_package_layout.py": [], "test_array_layout.py": [], "test_session_ids.py": [],
+    # self-contained (the small native model the suite writes, python/tests/native_fixture.py)
+    "test_api.py": [], "test_composed_load.py": [], "test_capability.py": [], "test_package_layout.py": [], "test_array_layout.py": [], "test_session_ids.py": [],
     "test_text_layer.py": [(A, "v6/engine_candidate.py"), (A, "v6/openvocab.py")],
 }
 NOT_SUITES = {"text_reference.py"}  # a module test_text_layer.py imports, not a suite
@@ -436,8 +433,8 @@ def g_parity_and_suites(built):
         if suite in covered or suite in NOT_SUITES:
             continue
         cmd = f"{shlex.quote(PY)} python/tests/{suite}"
-        if suite == "test_text_layer.py":  # the checkpoints given: nr7-em (open vocabulary; the verified copy), bc, fr
-            cks = [p for p in (nr7, os.path.join(CACHE, "bc"), os.path.join(CACHE, "fr")) if p and os.path.isdir(p)]
+        if suite == "test_text_layer.py":  # the checkpoints given: nr7-em (open vocabulary; the verified copy), bc (closed)
+            cks = [p for p in (nr7, os.path.join(CACHE, "bc")) if p and os.path.isdir(p)]
             cmd += " " + " ".join(shlex.quote(p) for p in cks)
         needs = NEEDS.get(suite)
         if needs is None:
@@ -447,11 +444,11 @@ def g_parity_and_suites(built):
         check(f"python: {suite}", "python", cmd, env=suite_env(), needs=needs,
               after_fail=None if built else "the Python extension did not build", parse=parse_suite)
         if suite == "test_api.py":
-            # the published checkpoints from the local cache, offline (nothing downloaded)
+            # the published checkpoint bc's pinned numbers, from the local cache, offline (nothing downloaded)
             cache = CACHE
-            check("python: test_api.py (published bc, fr from cache)", "python",
-                  f"QLM_BC=bc QLM_FR=fr QLM_HOME={shlex.quote(cache)} {cmd}", env=suite_env(),
-                  needs=[(cache, "bc/manifest.json"), (cache, "fr/manifest.json")],
+            check("python: test_api.py --published (bc from cache)", "python",
+                  f"QLM_OFFLINE=1 QLM_HOME={shlex.quote(cache)} {cmd} --published", env=suite_env(),
+                  needs=[(cache, "bc/manifest.json")],
                   after_fail=None if built else "the Python extension did not build", parse=parse_suite)
 
 

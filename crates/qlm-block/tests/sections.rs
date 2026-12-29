@@ -8,7 +8,7 @@
 //!   vocabulary, dtypes or mask values, an inconsistent composition, a write without provenance
 //!   or over an existing section.
 
-use qlm_block::sections::{self, CompositionStage as St, EntryPoint, FEATURES};
+use qlm_block::sections::{self, CompositionStage as St, Dependency, EntryPoint, FEATURES};
 use qlm_block::*;
 use qlm_format::{Array, Checkpoint};
 use serde_json::{json, Value};
@@ -71,7 +71,7 @@ fn base(t: &Tmp) -> Checkpoint {
         &p,
         &arrays,
         &vocab,
-        json!({"d": 2, "requires": ["story/1"]}),
+        json!({"d": 2, "requires": ["values/1"]}),
         json!({"corpus": "synthetic"}),
         json!({"engine_revision": "base"}),
         "then",
@@ -378,7 +378,6 @@ fn all(reverse: bool) -> Sections {
             label: Some(4),
             question: Some(5),
         }),
-        model: ModelSections::default(),
     }
 }
 
@@ -520,10 +519,10 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
     assert_eq!(ck.format_version(), 2);
     let got = Sections::from_checkpoint(&ck).unwrap();
     assert_eq!(got, want);
-    // the base's content is kept, requirements appended, provenance recorded
+    // the base's content is kept, requirements added, provenance recorded
     assert_eq!(ck.config("d"), Some(&json!(2)));
     let req = ck.requires().unwrap();
-    assert_eq!(req[0], "story/1");
+    assert_eq!(req[0], "values/1");
     for (_, f) in FEATURES {
         // The native readers require format 3. Graph calls require an exclusive
         // library and their own source receipt (see tests/graph_calls.rs).
@@ -627,6 +626,58 @@ fn the_id_depends_on_content_only() {
 }
 
 #[test]
+fn the_dependency_manifest_is_part_of_the_id() {
+    let t = tmp("deps");
+    let b = base(&t);
+    let s = Sections {
+        slots: Some(slots(false)),
+        composition: vec![St::Slots],
+        ..Default::default()
+    };
+    let prov = provenance(&s);
+    let dep = |path: &str, c: char| Dependency {
+        path: path.into(),
+        sha256: std::iter::repeat_n(c, 64).collect(),
+    };
+    let w = |n: &str, d: &[Dependency]| {
+        let out = t.0.join(n);
+        sections::write(&b, &out, &s, &prov, d, EntryPoint::PythonBinding, "now")
+            .map(|id| (out, id))
+    };
+    let (pa, a) = w("a", &[dep("x", 'a'), dep("y", 'b')]).unwrap();
+    let (_, bb) = w("b", &[dep("y", 'b'), dep("x", 'a')]).unwrap();
+    let (_, c) = w("c", &[dep("x", 'a'), dep("y", 'c')]).unwrap();
+    let (pe, e) = w("e", &[]).unwrap();
+    assert_eq!(a, bb, "order of the manifest does not matter");
+    assert_ne!(a, c, "a changed dependency changes the id");
+    assert_ne!(a, e);
+    assert_eq!(
+        Checkpoint::open(&pa).unwrap().provenance()["dependencies"],
+        json!([{"path": "x", "sha256": "a".repeat(64)}, {"path": "y", "sha256": "b".repeat(64)}])
+    );
+    assert!(Checkpoint::open(&pe)
+        .unwrap()
+        .provenance()
+        .get("dependencies")
+        .is_none());
+    for (d, want) in [
+        (vec![dep("x", 'a'), dep("x", 'b')], "repeated"),
+        (vec![dep("", 'a')], "empty"),
+        (vec![dep("x", 'A')], "hex"),
+        (
+            vec![Dependency {
+                path: "x".into(),
+                sha256: "ab".into(),
+            }],
+            "hex",
+        ),
+    ] {
+        let e = w("bad", &d).unwrap_err().to_string();
+        assert!(e.contains(want), "{want}: {e}");
+    }
+}
+
+#[test]
 fn checkpoints_without_sections_are_unchanged() {
     let t = tmp("compat");
     let b = base(&t);
@@ -643,7 +694,7 @@ fn checkpoints_without_sections_are_unchanged() {
     )
     .is_err());
     // the engine knows every section feature (Model::from_checkpoint then refuses the composition ones)
-    for (_, f) in FEATURES.iter().chain(sections::MODEL_FEATURES) {
+    for (_, f) in FEATURES {
         assert!(qlm_block::model::SUPPORTED.contains(f), "{f}");
     }
 }
@@ -658,8 +709,8 @@ fn an_engine_without_a_section_refuses_it() {
     };
     let (p, _) = write_all(&t, "ck", &s, "now");
     let ck = Checkpoint::open(&p).unwrap();
-    // an engine that knows story/1 only (the base's requirement) refuses slots/1
-    let e = ck.check_requires(&["story/1"]).unwrap_err().to_string();
+    // an engine that knows values/1 only (the base's requirement) refuses slots/1
+    let e = ck.check_requires(&["values/1"]).unwrap_err().to_string();
     assert!(e.contains("slots/1") && e.contains("composition/1"), "{e}");
     assert!(ck.check_requires(qlm_block::model::SUPPORTED).is_ok());
 }

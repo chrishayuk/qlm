@@ -176,19 +176,15 @@ impl PyComposition {
 
     /// A document over `model`'s story session (policy as `BlockModel.story_session`), at most
     /// `max_tokens` ids. Numeric reads require the checkpoint's native templates.
-    /// `admission` (as `BlockModel.story_session`) says which earlier sentences the base model's
-    /// story read and story memory see; the composed stages read the whole document.
-    #[pyo3(signature = (model, max_tokens, policy=None, *, admission=None, allowance=None))]
+    #[pyo3(signature = (model, max_tokens, policy=None, *, allowance=None))]
     fn session(
         &self,
         model: &PyBlockModel,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
-        admission: Option<&Bound<'_, PyDict>>,
         allowance: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<PyComposedSession> {
         let pol = parse_policy(policy, model.inner.address.q1)?;
-        let admission = crate::story::admission(admission)?;
         let s = (self.inner)
             .try_session(model.inner.clone(), pol, max_tokens)
             .map_err(|e| match e {
@@ -199,12 +195,7 @@ impl PyComposition {
             })?;
         let own = s.allowance();
         let s = s.with_allowance(step_allowance(own, allowance)?);
-        Ok(PyComposedSession {
-            inner: match admission {
-                None => s,
-                Some(a) => s.with_admission(a).map_err(err)?,
-            },
-        })
+        Ok(PyComposedSession { inner: s })
     }
 }
 
@@ -272,7 +263,7 @@ impl PyComposedSession {
     }
 
     /// What produced this session's results, for a run's record: {"model_id", "derivation" (None: the
-    /// checkpoint as it is), "engine_revision", "admission" (the policy, or "off"), "routes" ("model"),
+    /// checkpoint as it is), "engine_revision", "routes" ("model"),
     /// "composition" (the id of the checkpoint it was read from), "read_policy" ("composition": its own
     /// scorer, "none": no numeric read)}. Caller-supplied configuration can be untracked.
     fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -314,8 +305,8 @@ impl PyComposedSession {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }
 
-    /// The story's stores at the current position, for diagnosis (one entry point: the index check, the replay check
-    /// and the split together), keyed by `STORY_DIAGNOSTICS_KEYS`:
+    /// The story's stores at the current position, for diagnosis (one entry point: the index check and the replay
+    /// check together), keyed by `STORY_DIAGNOSTICS_KEYS`:
     /// - "indexes": None when every store the story keeps beside its Token nodes is their index (check_indexes), else
     ///   {"store", "error"} for the first that is not;
     /// - "replay": None when the session is its own reconstruction (its committed transitions run again from
@@ -323,10 +314,7 @@ impl PyComposedSession {
     ///   stores); else {"refused": the reconstruction's refusal kind} or {"where": "graph" or "store", "difference":
     ///   the first difference}. It runs the whole log again: a check for the end of a story, not for every position;
     /// - "unclassified": the type names on the document graph in neither category (authoritative or derived): a store
-    ///   with hidden authority; empty for a compliant composition;
-    /// - "split": {"block": the block's own logits, "terms": [{"kind": "lookup" or "decayed", "contribution"}] in order
-    ///   (block plus the contributions, added in order, is base bit for bit), "base": the base logits, "corrected":
-    ///   the story corrections applied to base}.
+    ///   with hidden authority; empty for a compliant composition.
     ///
     /// Transitional: it folds into the unified observation surface (INTROSPECT) by 2026-12-23; until then the only new
     /// Python method of the unification branch.
@@ -362,21 +350,6 @@ impl PyComposedSession {
             }
         }
         out.set_item(k::UNCLASSIFIED, self.inner.unclassified_types())?;
-        let s = story.story_split();
-        let split = PyDict::new(py);
-        split.set_item(k::BLOCK, s.block.into_pyarray(py))?;
-        let terms = (s.terms.into_iter())
-            .map(|t| {
-                let d = PyDict::new(py);
-                d.set_item(k::KIND, t.kind.name())?;
-                d.set_item(k::CONTRIBUTION, t.contribution.into_pyarray(py))?;
-                Ok(d)
-            })
-            .collect::<PyResult<Vec<_>>>()?;
-        split.set_item(k::TERMS, terms)?;
-        split.set_item(k::BASE, s.base.into_pyarray(py))?;
-        split.set_item(k::CORRECTED, s.corrected.into_pyarray(py))?;
-        out.set_item(k::SPLIT, split)?;
         Ok(out)
     }
 
@@ -387,7 +360,7 @@ impl PyComposedSession {
     }
 
     /// Push an id; returns its log-probability (nats). `origin`: what produced it, a provenance
-    /// mode, as `StorySession.push`; required under an admission policy.
+    /// mode, as `StorySession.push`.
     #[pyo3(signature = (tok, origin=None))]
     fn push(&mut self, tok: i64, origin: Option<&str>) -> PyResult<f64> {
         let t = ids(&[tok], "token")?[0];
@@ -592,19 +565,10 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add_class::<PyComposition>()?;
     m.add_class::<PyComposedSession>()?;
-    // the names story_diagnostics reports: the stores of check_indexes, the kinds of readout terms
+    // the names story_diagnostics reports: the stores of check_indexes
     use b::story::index_names as names;
-    let stores = [
-        names::STORE_COUNTS,
-        names::STORE_MEMORY,
-        names::STORE_TERMS,
-        names::STORE_STORY_READ,
-        names::STORE_DECAY,
-        names::STORE_ROLE_FILTER,
-    ];
+    let stores = [names::STORE_COUNTS];
     m.add("STORY_INDEX_STORES", stores.to_vec())?;
-    m.add("STORY_TERM_LOOKUP", b::story::TERM_LOOKUP)?;
-    m.add("STORY_TERM_DECAYED", b::story::TERM_DECAYED)?;
     let keys = PyDict::new(m.py());
     for (name, key) in diagnostics_keys::ALL {
         keys.set_item(name, key)?;
@@ -626,16 +590,9 @@ mod diagnostics_keys {
     pub const DIFFERENCE: &str = "difference";
     pub const IN_GRAPH: &str = "graph";
     pub const IN_STORE: &str = "store";
-    pub const SPLIT: &str = "split";
-    pub const BLOCK: &str = "block";
-    pub const TERMS: &str = "terms";
-    pub const KIND: &str = "kind";
-    pub const CONTRIBUTION: &str = "contribution";
-    pub const BASE: &str = "base";
-    pub const CORRECTED: &str = "corrected";
     pub const UNCLASSIFIED: &str = "unclassified";
     /// (name, key), for Python.
-    pub const ALL: [(&str, &str); 17] = [
+    pub const ALL: [(&str, &str); 10] = [
         ("indexes", INDEXES),
         ("store", STORE),
         ("error", ERROR),
@@ -645,13 +602,6 @@ mod diagnostics_keys {
         ("difference", DIFFERENCE),
         ("in_graph", IN_GRAPH),
         ("in_store", IN_STORE),
-        ("split", SPLIT),
-        ("block", BLOCK),
-        ("terms", TERMS),
-        ("kind", KIND),
-        ("contribution", CONTRIBUTION),
-        ("base", BASE),
-        ("corrected", CORRECTED),
         ("unclassified", UNCLASSIFIED),
     ];
 }

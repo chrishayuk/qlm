@@ -25,13 +25,12 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let ck = Checkpoint::open(&a[1]).unwrap();
     let max_tokens: usize = a[3].parse().unwrap();
-    let mut sections = Sections::from_checkpoint(&ck).unwrap();
+    let sections = Sections::from_checkpoint(&ck).unwrap();
     let text = TextLayer::for_sections(ck.vocab.clone(), &sections).unwrap();
-    let model_sections = std::mem::take(&mut sections.model);
     let composition = Composition::from_sections(sections, &ck.vocab)
         .unwrap()
         .of_checkpoint(&ck.id);
-    let model = Arc::new(Model::from_checkpoint_base_only_with(&ck, model_sections).unwrap());
+    let model = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
     for line in std::fs::read_to_string(&a[2]).unwrap().lines() {
         let row: Value = serde_json::from_str(line).unwrap();
         let ids = match text.encode_document(row["text"].as_str().unwrap()) {

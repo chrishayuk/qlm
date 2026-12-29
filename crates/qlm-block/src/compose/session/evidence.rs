@@ -331,11 +331,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         out.refused.push(EvidenceRefusal::NotCovered(BaseReadout));
         let inspection = self.base.inspect();
         for part in inspection.reads.parts {
-            let family = if part.source == ReadSource::Story {
-                Story
-            } else {
-                Block
-            };
+            let family = Block;
 
             let src = part.source;
             // F0 has no attention route. Its empty primary block cannot supply values.
@@ -378,36 +374,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                         .ok_or_else(missing)
                 };
                 let (value, offset) = match src {
-                    ReadSource::Story => {
-                        let r = self.base.model().story_read.as_ref().ok_or_else(missing)?;
-                        let distance = self
-                            .base
-                            .story_distances()
-                            .get(candidate.index)
-                            .ok_or_else(missing)?;
-                        let row = r.table_row(candidate.token);
-                        (row, (distance - 1) * row.len())
-                    }
                     ReadSource::Primary => (dense(Table::Values)?, 0),
-                    ReadSource::Head(i) => (dense(Table::Head(i))?, 0),
-                    ReadSource::PrimaryContext | ReadSource::HeadContext(_) => {
-                        if candidate.is_start() {
-                            candidates.push(ValueTerm {
-                                node,
-                                token: candidate.token,
-                                score: candidate.score,
-                                value: Vec::new(),
-                                offset: 0,
-                            });
-                            continue;
-                        }
-                        if candidate.index + 1 == inspection.position {
-                            (inspection.first.as_slice(), 0)
-                        } else {
-                            let t = g.types.get(crate::token_graph::FIRST).ok_or_else(missing)?;
-                            (g.dense(node, t).ok_or_else(missing)?, 0)
-                        }
-                    }
                 };
                 candidates.push(ValueTerm {
                     node,
@@ -425,11 +392,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let model = self.base.model();
             let policy = match src.addressed_by() {
                 ReadSource::Primary => model.attention.to_json(),
-                ReadSource::Head(i) => model.heads[i].attention.to_json(),
-                ReadSource::Story => {
-                    json!({"weighting":"softmax","window":model.story_read.as_ref().ok_or_else(missing)?.window()})
-                }
-                _ => return Err(missing()),
             };
             let ev = ReadEvidence {
                 source: src,

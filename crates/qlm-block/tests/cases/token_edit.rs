@@ -367,30 +367,15 @@ fn a_fact_written_outside_the_logged_route_is_refused_on_the_next_rebuild() {
 }
 
 #[test]
-fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
-    let m = (*model()).clone();
-    let d = m.d();
-    let din = m.first_pass_width();
-    let mut seed = 19;
-    let mut random = |n| (0..n).map(|_| bench_data::lcg(&mut seed)).collect();
-    let story = StoryRead::new(StoryReadParts {
-        window: 2,
-        d,
-        din,
-        rank: 2,
-        values: random(m.embed.rows() * d),
-        q: random(din * 2),
-        k: random(d * 2),
-        distance: None,
-    })
-    .unwrap();
-    let m = Arc::new(m.with_story_read(Some(story)).unwrap());
+fn historical_evidence_is_unchanged_after_an_edit() {
+    let m = model();
     let composition = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();
     let session = || {
         composition
             .session(m.clone(), Policy::Threshold, 64)
             .unwrap()
     };
+    // the edited session and its unedited control
     let mut s = session();
     let mut control = session();
     for w in DONE.iter().chain(&OPEN) {
@@ -423,21 +408,27 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
     let before = s.evidence(p).unwrap();
     assert_eq!(s.transitions().count(), count);
     assert_eq!(before.covered.len() + before.refused.len(), 15);
-    assert!(before.covered.contains(&Family::Story));
     assert!(matches!(
         s.evidence(p + 1),
         Err(EvidenceRefusal::Position { .. })
     ));
-    let mut corrupt = before
-        .reads
-        .iter()
-        .find(|r| r.source == ReadSource::Story)
-        .unwrap()
-        .clone();
+    let primary = |e: &PositionEvidence| {
+        e.reads
+            .iter()
+            .find(|r| r.source == ReadSource::Primary)
+            .expect("the primary read's evidence")
+            .clone()
+    };
+    // a retrieved value that is not its terms' sum is refused, naming the column
+    let mut corrupt = primary(&before);
+    corrupt.check().unwrap();
     corrupt.retrieved[0] = f64::from_bits(corrupt.retrieved[0].to_bits() ^ 1);
     assert!(matches!(
         corrupt.check(),
-        Err(EvidenceRefusal::Sum { column: 0, .. })
+        Err(EvidenceRefusal::Sum {
+            source: ReadSource::Primary,
+            column: 0
+        })
     ));
     for run in [&mut s, &mut control] {
         run.push_unscored(id("answer")).unwrap();
@@ -447,33 +438,46 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
     let record = s.record();
     assert_eq!(before, s.evidence(p).unwrap());
     let after = s.evidence(p + 1).unwrap();
-    let (_, live) = s.next_with_evidence().unwrap();
+    let (lp, live) = s.next_with_evidence().unwrap();
     assert_eq!(after, live);
     assert_eq!(live.epoch, 1);
+    // against the unedited control: the evidence carries the edited word at its Token, and nothing else differs. The
+    // primary read addresses the open sentence only, so its candidates, values and retrieved row are the control's,
+    // bit for bit (a node id belongs to its epoch, so each candidate is read as its Token's position), as is the
+    // distribution
     let plain = control.evidence(p + 1).unwrap();
-    let story = |e: &PositionEvidence| {
-        e.reads
-            .iter()
-            .find(|r| r.source == ReadSource::Story)
-            .unwrap()
-            .clone()
-    };
-    let (a, b) = (story(&after), story(&plain));
-    assert_eq!(a.candidates[0].node, node);
-    assert_ne!(a.candidates[0].value, b.candidates[0].value);
-    // the same later candidates, bit for bit, naming the same Tokens. A node id belongs to its epoch (the edit
-    // changes which words have forms before them), so each is read as its Token's position in its own session
-    let later = |s: &Session, r: &ReadEvidence| {
+    let words = |e: &PositionEvidence| e.tokens.iter().map(|&(_, w)| w).collect::<Vec<_>>();
+    let (edited, unedited) = (words(&after), words(&plain));
+    assert_ne!(edited, unedited);
+    assert_eq!((edited[0], unedited[0]), (id("and"), id("question")));
+    assert_eq!(edited[1..], unedited[1..]);
+    let (a, b) = (primary(&after), primary(&plain));
+    let read = |s: &Session, r: &ReadEvidence| {
         let tokens = s.document().graph().token_nodes().to_vec();
-        let mut v = r.candidates[1..].to_vec();
-        for c in &mut v {
-            c.node =
-                (tokens.iter().position(|&n| n == c.node)).expect("a story candidate is a Token");
-        }
-        v
+        let at = |n| {
+            tokens
+                .iter()
+                .position(|&t| t == n)
+                .expect("a primary candidate is a Token")
+        };
+        let candidates: Vec<_> = r
+            .candidates
+            .iter()
+            .map(|c| (at(c.node), c.token, c.value.clone()))
+            .collect();
+        (
+            candidates,
+            r.terms.clone(),
+            r.retrieved.clone(),
+            r.contribution.clone(),
+        )
     };
-    assert_eq!(later(&s, &a), later(&control, &b));
-    assert_ne!(a.retrieved, b.retrieved);
+    assert_eq!(read(&s, &a), read(&control, &b));
+    let unedited_lp = control.next_log_probs().unwrap();
+    assert_eq!(
+        lp.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+        unedited_lp.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    );
     assert_eq!(s.record(), record);
     assert_eq!(s.replay_difference().unwrap(), None);
 }

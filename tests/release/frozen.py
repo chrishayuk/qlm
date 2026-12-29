@@ -104,7 +104,7 @@ def main(q, binary, revision):
             200,
             n_id,
             "3964c6f4cb2448a72ac44717a4967dfad23bb633",
-            "cdc2fdfa1567e342f62031876277abb7aa836fe6fa619769fc6d98288bf756fa",
+            "0329af430262bc6ebe31f765e49182c28e7552d62366c8531a98aa2975c634e4",
         ),
         (
             composed,
@@ -112,7 +112,7 @@ def main(q, binary, revision):
             800,
             c_id,
             "138059bffeebeef9d2468fc4d73a021a2c33d526",
-            "8f3b96b77be5014998c77f6d9f4b8fb102112209d15f1383d9776652516a962b",
+            "36a9fcf3f8df2c158bfac4490e7216bd81ef3cc8544feeda18a815ae5b6aa2c3",
         ),
     ]:
         first = panel(binary, revision, model, body, count, cid, old)

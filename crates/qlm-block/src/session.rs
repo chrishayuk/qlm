@@ -8,13 +8,8 @@
 //! predictions equal full-prefix execution (checked bit for bit in the contract tests).
 //!
 //! A session predicts within one sentence (END ends it), as the model is sentence-level.
-//! With role blocks the session also carries their filters ([`crate::role::RoleFilter`]), started
-//! at the sentence start and advanced one token per append: the same steps as a full run. The
-//! role columns themselves are formed in the shared per-position code path (an attended block
-//! from the position's route), so they are identical too.
 //!
-//! Every prefix has a bounded token graph. The route, role filters,
-//! first-pass rows and inspection use its Token nodes. Tests retain
+//! Every prefix has a bounded token graph. The route and inspection use its Token nodes. Tests retain
 //! the pre-migration array store as an independent parity reference.
 
 mod batch;
@@ -26,10 +21,9 @@ pub use inspect::{Addressed, InspectedCandidate, Inspection};
 use crate::maths::logsumexp;
 use crate::model::Model;
 use crate::read_parts::ReadParts;
-use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
 use crate::state::StateError;
-use crate::token_graph::{Appended, ReadPath, Reads, Table, TokenGraph};
+use crate::token_graph::{Appended, ReadPath, Reads, TokenGraph};
 use std::ops::Deref;
 
 /// `M` is how the session holds its model: a borrow (`&Model`, the usual case) or a shared owner
@@ -42,9 +36,6 @@ pub struct Session<M: Deref<Target = Model>> {
     history: Vec<Option<(Route, f64)>>,
     /// A projection of one revision, never a substitute for the current graph.
     pending: std::cell::RefCell<Option<Prediction>>,
-    /// The story read's candidates for this sentence ([`crate::story::StoryRead`]); `None` for a
-    /// sentence on its own.
-    story: Option<crate::story::StoryContext>,
     prefix: Prefix,
 }
 
@@ -60,8 +51,6 @@ enum Prefix {
     #[cfg(feature = "reconstruct-fault")]
     Array {
         tokens: Vec<usize>,
-        roles: Vec<RoleFilter>,
-        first: std::cell::RefCell<Vec<Vec<f64>>>,
     },
 }
 
@@ -75,11 +64,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     pub fn on_path(model: M, policy: Policy, path: ReadPath) -> Result<Self, String> {
         let prefix = match path {
             #[cfg(feature = "reconstruct-fault")]
-            ReadPath::Array => Prefix::Array {
-                tokens: Vec::new(),
-                roles: model.role_filters(),
-                first: Default::default(),
-            },
+            ReadPath::Array => Prefix::Array { tokens: Vec::new() },
             ReadPath::Graph { max_tokens } => {
                 Prefix::Graph(TokenGraph::new(&model, max_tokens).map_err(|e| format!("{e:?}"))?)
             }
@@ -101,7 +86,6 @@ impl<M: Deref<Target = Model>> Session<M> {
             policy,
             history: Vec::new(),
             pending: Default::default(),
-            story: None,
             prefix,
         })
     }
@@ -151,15 +135,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     pub(crate) fn begin_sentence(&mut self) {
         match &mut self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array {
-                tokens,
-                roles,
-                first,
-            } => {
-                tokens.clear();
-                *roles = self.model.role_filters();
-                first.get_mut().clear();
-            }
+            Prefix::Array { tokens } => tokens.clear(),
             Prefix::Graph(g) => {
                 g.begin_sentence(&self.model)
                     .expect("within the story's limit");
@@ -167,12 +143,6 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
         self.history.clear();
         self.pending.get_mut().take();
-        self.story = None;
-    }
-
-    pub(crate) fn set_story_context(&mut self, story: Option<crate::story::StoryContext>) {
-        self.pending.get_mut().take();
-        self.story = story;
     }
 
     /// The route at the next position, on the session's read path.
@@ -185,44 +155,8 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
     }
 
-    /// The same (empty) session for a sentence inside a story: every position also reads the
-    /// story read's candidates `story` ([`Model::story_context`]).
-    pub fn in_story(mut self, story: Option<crate::story::StoryContext>) -> Self {
-        assert!(
-            self.with_reads(|reads| reads.len() == 0),
-            "set before the sentence begins"
-        );
-        self.pending.get_mut().take();
-        self.story = story;
-        self
-    }
-
     pub fn model(&self) -> &Model {
         &self.model
-    }
-
-    /// The story read's candidates this sentence reads ([`Session::in_story`]).
-    pub(crate) fn story_context(&self) -> Option<&crate::story::StoryContext> {
-        self.story.as_ref()
-    }
-
-    /// The role blocks' inputs u after the appended tokens, one vector per block: what the next
-    /// position's occurrence blocks read (static and attended blocks keep no filter state, so
-    /// theirs are empty).
-    pub fn role_state(&self) -> Vec<Vec<f64>> {
-        self.filters()
-            .iter()
-            .map(|f| f.posterior().to_vec())
-            .collect()
-    }
-
-    /// The role blocks' filters after the appended tokens: on the graph path read from the last Token node.
-    pub(crate) fn filters(&self) -> std::borrow::Cow<'_, [RoleFilter]> {
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { roles, .. } => std::borrow::Cow::Borrowed(roles),
-            Prefix::Graph(tg) => std::borrow::Cow::Owned(tg.role_filters(&self.model)),
-        }
     }
 
     /// The current sentence's words, read from its Token nodes at each call.
@@ -295,47 +229,27 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     fn position_state(&self, route: &Route, parts: Option<&mut ReadParts>) -> Position {
-        self.finished_position(route, self.story.as_ref(), false, parts)
+        self.finished_position(route, parts)
     }
 
     pub(crate) fn finished_position(
         &self,
         route: &Route,
-        story: Option<&crate::story::StoryContext>,
-        keep_first: bool,
         mut parts: Option<&mut ReadParts>,
     ) -> Position {
-        let mut p = self.position(
-            route,
-            keep_first || (story.is_some() && self.model.story_read.is_some()),
-            parts.as_deref_mut(),
-        );
-        self.model.finish_recorded(&mut p.x, &p.first, story, parts);
+        let p = self.position(route, parts.as_deref_mut());
+        self.model.finish_recorded(&p.x, parts);
         p
     }
 
-    /// Compute the position once, retaining the first pass when a consumer
-    /// (including the next graph append) needs it.
-    pub(crate) fn position(
-        &self,
-        route: &Route,
-        want_first: bool,
-        mut parts: Option<&mut ReadParts>,
-    ) -> Position {
+    /// Compute the position once.
+    pub(crate) fn position(&self, route: &Route, parts: Option<&mut ReadParts>) -> Position {
         let m = &self.model;
-        let filters = self.filters();
-        let mut position = |reads: Reads<'_>, first: &mut dyn crate::heads::FirstPassStore| {
+        let position = |reads: Reads<'_>| {
             let mut x = Vec::with_capacity(m.width());
-            let (read, activation, output) =
-                m.position_from(reads, route, &filters, first, &mut x, parts.as_deref_mut());
-            let first = if want_first || (parts.is_some() && m.second_pass()) {
-                m.first_pass_at_from(reads, route, &read, &x, first)
-            } else {
-                Vec::new()
-            };
+            let (read, activation, output) = m.position_from(reads, route, &mut x, parts);
             Position {
                 x,
-                first,
                 read,
                 activation,
                 output,
@@ -343,20 +257,12 @@ impl<M: Deref<Target = Model>> Session<M> {
         };
         match &self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { first, tokens, .. } => {
-                let mut first = first.borrow_mut();
-                let p = position(Reads::Array(tokens), &mut *first);
-                first.truncate(tokens.len());
-                p
-            }
-            Prefix::Graph(tg) => {
-                tg.with_reads(|reads| position(reads, &mut tg.first_rows(&tg.graph_ref())))
-            }
+            Prefix::Array { tokens, .. } => position(Reads::Array(tokens)),
+            Prefix::Graph(tg) => tg.with_reads(position),
         }
     }
 
-    /// The readout input at the next position: the state the readout multiplies (the position's state row
-    /// with the story read added and the interaction block applied), so that
+    /// The readout input at the next position: the state the readout multiplies (the position's state row), so that
     /// `readout.logits(next_state())` equals [`Session::next_logits`]. It is computed with, and cached
     /// beside, the next position's logits.
     pub fn next_state(&self) -> Vec<f64> {
@@ -383,11 +289,10 @@ impl<M: Deref<Target = Model>> Session<M> {
         if tok > self.model.v {
             return Err(StateError::Malformed("a token out of range"));
         }
-        self.check_token(tok)?;
+        self.check_token()?;
         let (z, route) = self.next_logits();
         let lp = z[tok] - logsumexp(&z);
         self.pending.borrow_mut().take();
-        self.keep_first_pass(&route);
         if let Some(node) = self.take(tok) {
             node.without_text();
         }
@@ -414,69 +319,27 @@ impl<M: Deref<Target = Model>> Session<M> {
         if tok > self.model.v {
             return Err(StateError::Malformed("a token out of range"));
         }
-        self.check_token(tok)?;
+        self.check_token()?;
         self.pending.borrow_mut().take();
-        if self.model.second_pass() {
-            let route = self.route();
-            self.keep_first_pass(&route);
-        }
         let node = self.take(tok);
         self.history.push(None);
         Ok(node)
     }
 
-    fn check_room(&self) -> Result<(), StateError> {
+    /// Whether a token can be appended: room on the token graph (graph path).
+    pub(crate) fn check_token(&self) -> Result<(), StateError> {
         self.token_graph().map_or(Ok(()), TokenGraph::check_token)
     }
 
-    /// Whether `tok` can be appended: room on the token graph (graph path), and every role filter
-    /// can read it ([`crate::role::Role::reads`]). A token no predicted role state emits would make
-    /// the filter's posterior 0/0, so it is refused (`StateError::Weight`), with nothing changed.
-    pub(crate) fn check_token(&self, tok: usize) -> Result<(), StateError> {
-        self.check_room()?;
-        let read = self.model.roles_read(&self.filters(), tok);
-        if read {
-            Ok(())
-        } else {
-            Err(StateError::Weight)
-        }
-    }
-
-    /// Advance the role filters and append the occurrence.
+    /// Append the occurrence.
     fn take(&mut self, tok: usize) -> Option<Appended> {
         match &mut self.prefix {
             #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { tokens, roles, .. } => {
-                self.model.advance_roles(roles, tok);
+            Prefix::Array { tokens } => {
                 tokens.push(tok);
                 None
             }
-            // the filters advance from the last node's rows and are written on the new one
-            Prefix::Graph(g) => {
-                let mut fs = g.role_filters(&self.model);
-                self.model.advance_roles(&mut fs, tok);
-                let n = g.append(&self.model, tok).expect("room checked");
-                g.set_role_filters(n.node(), &fs).expect("room checked");
-                Some(n)
-            }
-        }
-    }
-
-    /// Records the current position's first-pass state (before its token is appended).
-    fn keep_first_pass(&mut self, route: &Route) {
-        if !self.model.second_pass() {
-            return;
-        }
-        let m = &self.model;
-        let state = self.with_reads(|reads| {
-            let cols = m.role_columns(&self.filters(), reads, route);
-            let primary = m.read_from(reads, Table::Values, route);
-            m.first_pass_state(reads, route, &cols, &primary)
-        });
-        match &self.prefix {
-            #[cfg(feature = "reconstruct-fault")]
-            Prefix::Array { first, .. } => first.borrow_mut().push(state),
-            Prefix::Graph(tg) => tg.set_first(&state).expect("room checked"),
+            Prefix::Graph(g) => Some(g.append(&self.model, tok).expect("room checked")),
         }
     }
 

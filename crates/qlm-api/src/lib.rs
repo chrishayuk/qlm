@@ -27,7 +27,7 @@ use qlm_block::compose::{Composition, Stop, ValueTrace};
 use qlm_block::sample::Sampler;
 use qlm_block::spell::TextLayer;
 use qlm_block::state::Mode;
-use qlm_block::{Model, Operand, Policy, Sections, StoryAdmission};
+use qlm_block::{Model, Operand, Policy, Sections};
 use serde_json::{json, Map, Value};
 
 use std::sync::Arc;
@@ -43,7 +43,7 @@ pub struct Loaded {
 }
 
 pub const MAX_EDITS: usize = 64;
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 8] = [
     "edits",
     "distribution",
     "prompt",
@@ -51,7 +51,6 @@ const KEYS: [&str; 9] = [
     "ends",
     "close",
     "sample",
-    "admission",
     "derivations",
 ];
 
@@ -75,15 +74,12 @@ impl Loaded {
     /// The whole model of a checkpoint, written or not, and what it says of itself (its id, this engine's revision,
     /// its label and each section's exposure). The one route from a checkpoint to a model that answers.
     pub fn from_checkpoint(ck: &Checkpoint, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
-        let mut sections = Sections::from_checkpoint(ck).map_err(|e| e.to_string())?;
+        let sections = Sections::from_checkpoint(ck).map_err(|e| e.to_string())?;
         let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
-        // the model sections, read once with the others, build the model (the composition does not read them)
         let occurrences = sections.occurrences.clone();
         let clauses = sections.clauses.clone();
-        let model_sections = std::mem::take(&mut sections.model);
         let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
-        let model =
-            Model::from_checkpoint_base_only_with(ck, model_sections).map_err(|e| e.to_string())?;
+        let model = Model::from_checkpoint_base_only(ck).map_err(|e| e.to_string())?;
         let p = ck.provenance();
         let exposure: Map<String, Value> = (p["sections"].as_object().into_iter().flatten())
             .map(|(k, v)| (k.clone(), v["exposure"].clone()))
@@ -168,10 +164,6 @@ impl Loaded {
         let sample = field(r, "sample", sampler)?;
         let settings = json!({"max_tokens":n,"close":close,"ends":ends,"derivations":derivations,
             "sample":sample.as_ref().map(|(s,_)|json!({"temperature":s.temperature,"top":s.top}))});
-        let admission = (r.get("admission").filter(|a| !a.is_null()))
-            .map(StoryAdmission::from_json)
-            .transpose()
-            .map_err(Refusal::Invalid)?;
 
         // the session's step allowance is the one its graph reads need (compose::steps::needed): a document longer
         // than its token budget is refused before anything is written
@@ -196,9 +188,6 @@ impl Loaded {
             Policy::Threshold,
             runtime.max_tokens,
         )?;
-        if let Some(a) = admission {
-            s = s.with_admission(a).map_err(|e| e.to_string())?;
-        }
         let t1 = Instant::now();
         let end = runtime.text.end();
         let prompt_ids = if close {

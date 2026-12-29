@@ -27,3 +27,29 @@ research jobs running; 1-minute load at most 5.1. A measure is flagged when it i
   removing it makes such an experiment about 1.6 times faster, not 330.
 
 **Correctness of the same tree.** 39 of 39 checks of `scripts/qualify.sh --skip perf`; 810 Rust tests, 0 failed.
+
+## 27 December 2026: engine/retire-formats-1-2, score workload
+
+Engine revision 9f4240c2 (after the deletion of StoryAdmission and the story state's unread parts), measured on its
+own: there is no paired comparison build in this section.
+
+**Method.** `scripts/qualify/perf.py --ckpt del4-native-1 --score-stories N` (checkpoint d551bac5, format 3, its base
+model; the script has no option to run the score workload alone, so load and `story_greedy` ran too), with the
+package copied from this tree's `qlm-python` cdylib as `scripts/qualify/run.py` builds it. Three processes at
+`N = 64` and three at `N = 1`, alternated, under `/usr/bin/time -l`. One Apple silicon Mac with 16 cores, **heavily
+loaded**: the 1-minute load average was 22 to 25 throughout (other agents' builds and runs). The times are therefore
+only indicative; the instruction counts are the measure to compare.
+
+| measure | value |
+|---|---:|
+| score, tokens per run (64 copies of the fixed story) | 5,312 |
+| score, bits per token | 3.417252 |
+| score, tokens/s (best of two runs in a process; median of 3 processes, range 2,709 to 2,946) | 2,872 |
+| instructions retired, `N = 64` minus `N = 1` (63 stories × 2 runs × 83 tokens; median of 3 pairs, range 17.99e9 to 18.51e9) | 18.46e9 |
+| instructions per scored token (from that difference) | 1.77 million |
+
+- **Determinism.** The score sha256 is f382364beec62e0bbe7708922764870f05943202e16f26c0183abfbcbe99a94d in every
+  process at `N = 64` (3257eccab13a8dfedf59d65b4818777af1fc990ec8d5700fc2a884792d9bbdfb at `N = 1`), identical within
+  each process.
+- **Not comparable with the 12 December figures**, which scored another checkpoint (the research reference) on a quiet
+  machine.

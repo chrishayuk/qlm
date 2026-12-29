@@ -9,12 +9,10 @@ use crate::call::PyLibrary;
 use crate::capability_address::PyCapabilityAddress;
 use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
-use crate::interact::PyInteraction;
 use crate::slots::PySlotTables;
 use crate::spell::{PyCharNgram, PySpellVocab};
-use crate::story_read::PyStoryRead;
 use crate::text::PyTextLayer;
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1};
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -48,23 +46,6 @@ impl PyCheckpointSections {
         .map_err(err)
     }
 
-    /// Names of the model sections present (parts of the base model: readout_refit,
-    /// story_read, interaction, story_params), which `qlm.load`'s engine model already applies.
-    #[getter]
-    fn model_sections(&self) -> Vec<&'static str> {
-        let m = &self.s.model;
-        sections::MODEL_FEATURES
-            .iter()
-            .map(|(n, _)| *n)
-            .filter(|n| match *n {
-                "readout_refit" => m.readout.is_some(),
-                "story_read" => m.story_read.is_some(),
-                "interaction" => m.interaction.is_some(),
-                _ => m.story_params.is_some(),
-            })
-            .collect()
-    }
-
     /// The frozen dependency manifest (`provenance.dependencies`: [{"path", "sha256"}]), or None.
     #[getter]
     fn dependencies(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
@@ -72,48 +53,6 @@ impl PyCheckpointSections {
             .get("dependencies")
             .map(|v| crate::to_py_json(py, v))
             .transpose()
-    }
-
-    /// The refitted readout ((D + 1) x V1).
-    fn readout_refit<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        let r = self
-            .s
-            .model
-            .readout
-            .as_ref()
-            .ok_or_else(|| absent("readout_refit"))?;
-        crate::heads::arr(py, r.w.clone(), r.din + 1, r.v1)
-    }
-
-    /// The story read (a qlm.StoryRead).
-    fn story_read(&self) -> PyResult<PyStoryRead> {
-        let r = self.s.model.story_read.clone();
-        Ok(PyStoryRead {
-            inner: r.ok_or_else(|| absent("story_read"))?,
-        })
-    }
-
-    /// The interaction block (a qlm.Interaction).
-    fn interaction(&self) -> PyResult<PyInteraction> {
-        let x = self.s.model.interaction.clone();
-        Ok(PyInteraction {
-            inner: x.ok_or_else(|| absent("interaction"))?,
-        })
-    }
-
-    /// The replacing story coefficients (a dict), or None.
-    #[getter]
-    fn story_params<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
-        let Some(p) = self.s.model.story_params else {
-            return Ok(None);
-        };
-        let d = PyDict::new(py);
-        d.set_item("cache_content", p.cache_content)?;
-        d.set_item("cache_stop", p.cache_stop)?;
-        d.set_item("trigger", p.trigger)?;
-        d.set_item("signed", p.signed)?;
-        d.set_item("in_sentence", p.in_sentence)?;
-        Ok(Some(d))
     }
 
     /// The model's capability library (section `capabilities`; every content id verified on load), as a
@@ -146,12 +85,7 @@ impl PyCheckpointSections {
     /// A section's config object, or None.
     fn config(&self, py: Python<'_>, name: &str) -> PyResult<Option<Py<PyAny>>> {
         match self.config.get(name) {
-            Some(v)
-                if sections::FEATURES
-                    .iter()
-                    .chain(sections::MODEL_FEATURES)
-                    .any(|(n, _)| *n == name) =>
-            {
+            Some(v) if sections::FEATURES.iter().any(|(n, _)| *n == name) => {
                 Ok(Some(crate::to_py_json(py, v)?))
             }
             _ => Ok(None),
@@ -381,24 +315,16 @@ fn open(py: Python<'_>, path: &str, sparse: bool, with_text: bool) -> PyResult<O
     let (model, manifest, secs, text) = py
         .detach(|| -> qlm_format::Result<_> {
             let mut ck = qlm_format::Checkpoint::open(path)?;
-            let mut secs = PyCheckpointSections::of(&ck)?;
+            let secs = PyCheckpointSections::of(&ck)?;
             let text = with_text
                 .then(|| b::TextLayer::for_sections(ck.vocab.clone(), &secs.s))
                 .transpose()
                 .map_err(qlm_format::Error::Format)?;
             ck.ints.clear();
             let empty = secs.s.is_empty();
-            // the model sections, read once with the others, build the model. The readout terms move into it: the
-            // sections' accessors never read them (`model_sections` lists the other four), so they are not held
-            // twice. The other model sections stay readable through the sections' accessors.
-            let rows = secs.s.model.readout_rows.take();
-            let ms = b::sections::ModelSections {
-                readout_rows: rows,
-                ..secs.s.model.clone()
-            };
             // the composition sections are returned beside the model (`secs`), for the composed
             // session to run; the base model alone does not read them
-            let mut m = b::Model::from_checkpoint_base_only_with(&ck, ms)?;
+            let mut m = b::Model::from_checkpoint_base_only(&ck)?;
             if sparse {
                 m = m.with_sparse_embeddings();
             }

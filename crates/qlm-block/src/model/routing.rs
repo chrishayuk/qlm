@@ -3,7 +3,6 @@
 use super::Model;
 use crate::address::Relevance;
 use crate::attention::{slots, AttentionConfig, Detail};
-use crate::heads::Head;
 use crate::route::{matched_route, Policy, Route, START_NODE};
 
 impl Model {
@@ -20,8 +19,7 @@ impl Model {
         self.candidates_with(seq, t, &self.relevance, &self.attention)
     }
 
-    /// Every read candidate at position t under a relevance and attention configuration (the
-    /// primary head's, or a further head's).
+    /// Every read candidate at position t under a relevance and attention configuration.
     pub fn candidates_with(
         &self,
         seq: &[usize],
@@ -51,13 +49,6 @@ impl Model {
     /// The fitted policy's route at position t under the attention configuration.
     pub fn attention_route(&self, seq: &[usize], t: usize) -> Route {
         self.attention_at(seq, t).route
-    }
-
-    /// A further head's route at position t (its own relevance and rule; [`crate::heads`]).
-    pub fn head_route(&self, head: &Head, seq: &[usize], t: usize) -> Route {
-        let cand = self.candidates_with(seq, t, &head.relevance, &head.attention);
-        let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
-        slots(head.attention.weigh(&scores), |i| cand[i].0)
     }
 
     /// Position t's attention in full, for inspection: every candidate's score, the route, mass,
@@ -99,9 +90,9 @@ impl Model {
     /// Address and route every position under a policy.
     pub fn routes(&self, seq: &[usize], policy: &Policy) -> Vec<Route> {
         let mut rows = Vec::with_capacity(seq.len());
-        self.walk_prefix(seq, seq.len(), policy, false, |_, _, route| {
+        self.walk_prefix(seq, seq.len(), policy, |_, _, route| {
             rows.push(route.clone());
-            Ok(None)
+            Ok(())
         })
         .expect("invalid sentence or policy");
         rows
