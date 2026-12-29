@@ -58,7 +58,7 @@ programme deletes. Check it out to reproduce an earlier result. Models, datasets
 | 1 | Knotrail 0.10.1 | K-1 |
 | 2 | Delete legacy interfaces, formats and execution paths | #432, K-3 |
 | 3 | Dissolve `qlm-wgraph` | done: K-2 to K-7. [What remains](#what-remains-of-the-graph-state) |
-| 4 | Identity, mutation, history and persistence | persistence: [tested in a trial](persistence.md), not adopted |
+| 4 | Identity, mutation, history and persistence | persistence under investigation |
 | 5 | Computational execution and dependencies | not started |
 | 6 | Examine every remaining crate again | first answers below |
 | 7 | Scientific qualification and review | not started |
@@ -79,7 +79,7 @@ The question for each: with Knotrail 0.10.1 available, would we create this crat
 | `qlm-synth` | 4,854 | program and below | RETAIN | How a program is acquired. `rows.rs` and `subgoal.rs` had no production caller and are deleted (K-8) |
 | `qlm-wgraph` | 6,096 | knotrail, alu | DISSOLVED (K-7) | [Where it went](#dissolving-qlm-wgraph) |
 | `qlm-block` | 58,155 | all but synth | RETAIN, split later | The language model. Two thirds of the engine, so waves 4 and 5 decide its shape |
-| `qlm-format` | 1,431 | none | RETIRE, once fitting publishes revisions | [A saved model can be a Knotrail graph](persistence.md) |
+| `qlm-format` | 1,431 | none | PENDING | Checkpoint files. The owner is to decide whether Knotrail's persistence replaces them |
 | `qlm-metrics` | 491 | none | DELETED (K-13) | Metrics, role statistics and run directories had no caller |
 | `qlm-api` | 606 | block, wgraph, format | RETAIN | The model-facing interface |
 | `qlm-server` | 380 | api | RETAIN | Transports |

@@ -45,9 +45,6 @@ meaning and controls admission. See the [retirement register](knotrail.md#retire
 for the remaining boundaries and [execution history](execution-history.md)
 for what future reads and edits must be able to reconstruct.
 
-A saved model [could be a Knotrail graph](persistence.md), which would replace the checkpoint format. That is a tested
-proposal, not the current state.
-
 The [foundation scoreboard](foundation.md) says what must be finished before training resumes. A
 [supplied program](program-read.md) can already decide words through `qlm run`.
 
