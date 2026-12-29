@@ -167,7 +167,7 @@ fn factorial_sets() -> (Vec<Example>, Vec<Example>, Vec<Example>) {
 /// in-place block still needs 4 free nodes of scaffolding (initialise, count down, copy, clear).
 /// Run with `--ignored`. See q-lm `docs/mid/compute-010.md`.
 #[test]
-#[ignore]
+#[ignore = "an experiment with a recorded negative result: fails after about 10 minutes"]
 fn power_and_factorial_by_reusing_acquired_multiplication() {
     let mul = Entry {
         graph: acquired_multiplication(),
@@ -183,7 +183,7 @@ fn power_and_factorial_by_reusing_acquired_multiplication() {
 /// The control: the same tasks and budgets without the library. (2026-12-02: power not found;
 /// factorial "found" a 4-node program that fits n <= 5 and fails at n = 6.)
 #[test]
-#[ignore]
+#[ignore = "a control experiment that reports and asserts nothing"]
 fn power_and_factorial_without_library() {
     let (i, p, t) = power_sets();
     run("power, no library", &[], &i, &p, &t);
@@ -245,7 +245,7 @@ fn calls(g: &ProgramGraph) -> usize {
 /// only) acquirable: each is found as a 3-node graph that calls it, exact on held-out inputs.
 /// (2026-12-03: power 183 s, factorial 97 s.) Run with `--ignored`.
 #[test]
-#[ignore]
+#[ignore = "an acquisition of about 5 minutes"]
 fn power_and_factorial_by_calling_promoted_multiplication() {
     let t = task(4);
     let space = Space::with_operations(&t, &[promoted(acquired_multiplication())]).unwrap();
@@ -282,7 +282,7 @@ fn acquired_increment_sum() -> ProgramGraph {
 /// n = 6, so this test FAILS there, which is the result.) Run with `--ignored`; recorded in q-lm
 /// `docs/mid/compute-010.md`.
 #[test]
-#[ignore]
+#[ignore = "a control experiment that fails by design"]
 fn power_and_factorial_with_an_irrelevant_operation() {
     let t = task(4);
     let space = Space::with_operations(&t, &[promoted(acquired_increment_sum())]).unwrap();
