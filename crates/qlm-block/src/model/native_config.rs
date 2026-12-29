@@ -62,9 +62,8 @@ pub const UNADMITTED_MEMORY_STAGE: &str = "config.use_memory: true (the memory s
 const LOG_LINEAR: &str = "log_linear";
 
 /// The section `name` is admitted by name (a read of [`crate::sections::NATIVE_READS`]), or refused: the excluded
-/// mechanism as [`NativeRefusal::Excluded`], any other section of [`crate::sections::FEATURES`] or
-/// [`crate::sections::MODEL_FEATURES`] as [`NativeRefusal::UnwiredRead`], any other key outside [`ADMITTED_KEYS`] and
-/// [`WRITER_KEYS`] as [`NativeRefusal::UnknownKey`] (an allow-list, not a deny-list).
+/// mechanism as [`NativeRefusal::Excluded`], any other section of [`crate::sections::FEATURES`] as
+/// [`NativeRefusal::UnwiredRead`], any other key outside [`ADMITTED_KEYS`] and [`WRITER_KEYS`] as [`NativeRefusal::UnknownKey`] (an allow-list, not a deny-list).
 pub fn check_admitted_name(name: &str) -> Result<()> {
     if let Some(x) = EXCLUDED.iter().find(|x| **x == name) {
         return refuse(NativeRefusal::Excluded(x));
@@ -72,9 +71,7 @@ pub fn check_admitted_name(name: &str) -> Result<()> {
     if crate::sections::NATIVE_READS.contains(&name) {
         return Ok(());
     }
-    let sections = crate::sections::FEATURES
-        .iter()
-        .chain(crate::sections::MODEL_FEATURES);
+    let sections = crate::sections::FEATURES.iter();
     if let Some((n, _)) = sections.clone().find(|(n, _)| *n == name) {
         return refuse(NativeRefusal::UnwiredRead(n));
     }
@@ -339,7 +336,6 @@ mod tests {
     fn what_format_3_does_not_admit_is_refused() {
         for (name, feature) in crate::sections::FEATURES
             .iter()
-            .chain(crate::sections::MODEL_FEATURES)
             .filter(|(n, _)| !crate::sections::NATIVE_READS.contains(n))
         {
             let mut c = admitted();
@@ -355,6 +351,11 @@ mod tests {
                 refusal(&r),
                 NativeRefusal::UnadmittedFeature((*feature).into())
             );
+        }
+        for name in EXCLUDED {
+            let mut c = admitted();
+            c.insert((*name).into(), json!({}));
+            assert_eq!(refusal(&c), NativeRefusal::Excluded(name), "{name}");
         }
         let mut c = admitted();
         c.insert("a_future_read".into(), json!({}));

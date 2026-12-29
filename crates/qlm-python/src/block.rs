@@ -4,7 +4,7 @@
 use crate::args::{
     check_seq, err, parse_iv, parse_policies, parse_policy, slice2, sweep_columns, SweepRow,
 };
-use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray2};
+use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -329,68 +329,6 @@ impl PyBlockModel {
         (t, a.candidates.window.map(|w| w as i64).unwrap_or(-1))
     }
 
-    /// The read mechanism beyond one head: {"context", "heads": [{"values", "context"}],
-    /// "first_pass_width"} (see qlm_block::heads).
-    fn heads<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
-        crate::heads::heads(py, &self.inner)
-    }
-
-    /// The same model with the primary contextual value map (first-pass width x d) replaced,
-    /// or removed (None).
-    #[pyo3(signature = (u=None))]
-    fn with_context(&self, u: Option<PyReadonlyArray2<'_, f64>>) -> PyResult<Self> {
-        self.derived(crate::heads::with_context(&self.inner, u)?)
-    }
-
-    /// The same model with further head i's value table and/or context map replaced.
-    #[pyo3(signature = (i, values=None, context=None))]
-    fn with_head(
-        &self,
-        i: usize,
-        values: Option<PyReadonlyArray2<'_, f64>>,
-        context: Option<PyReadonlyArray2<'_, f64>>,
-    ) -> PyResult<Self> {
-        self.derived(crate::heads::with_head(&self.inner, i, values, context)?)
-    }
-
-    /// The same model with an interaction block applied to every finished state before the
-    /// readout (qlm.Interaction over the model's state width), or without one (None).
-    #[pyo3(signature = (block=None))]
-    fn with_interaction(
-        &self,
-        block: Option<PyRef<'_, crate::interact::PyInteraction>>,
-    ) -> PyResult<Self> {
-        self.derived(crate::interact::with_interaction(&self.inner, block)?)
-    }
-
-    /// The same model with a story read (qlm.StoryRead): in story execution every position also
-    /// reads the story's recent sentences into the read columns; None removes it.
-    #[pyo3(signature = (read=None))]
-    fn with_story_read(
-        &self,
-        read: Option<PyRef<'_, crate::story_read::PyStoryRead>>,
-    ) -> PyResult<Self> {
-        self.derived(crate::story_read::with_story_read(&self.inner, read)?)
-    }
-
-    /// The same model with readout terms over named rows (qlm_block::readout::rows), added to the logits in
-    /// story execution, or without them (None): {"before": token, "tables": {name: rows x width float64},
-    /// "terms": [{"parts": [(table, offset), ...], "w": width x V1 float64}]}. A part reads the table's row for
-    /// the story's token `offset` back (1: the last); before the story's first token, the row for `before`.
-    /// A term with `"target_filter": "unseen_in_story"` adds its logits only at outcomes not yet in the story (any
-    /// origin, the opening and END included; engine requirement 34).
-    #[pyo3(signature = (rows=None))]
-    fn with_readout_rows(&self, rows: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
-        let rows = rows
-            .map(|d| crate::readout::readout_rows(d, self.inner.v1()))
-            .transpose()?;
-        let m = (*self.inner)
-            .clone()
-            .with_readout_rows(rows)
-            .map_err(PyValueError::new_err)?;
-        self.derived(m)
-    }
-
     /// The same model with another readout W ((D + 1) x V1, the current shape).
     fn with_readout(&self, w: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
         let r = &self.inner.readout;
@@ -441,43 +379,6 @@ impl PyBlockModel {
         ))
     }
 
-    /// The role blocks, in state order (dicts: kind, dim, states, p, mu, scl, and table or the
-    /// HMM's pi, a, e as the kind has them). Empty for a model without role blocks.
-    fn roles<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
-        crate::state::roles(py, &self.inner)
-    }
-
-    /// Per role block, its inputs u (K role probabilities, before projection) at every position
-    /// of `seq` (len(seq) x K): the occurrence posterior, the static table row, or the attended
-    /// table read through the position's route under `policy`.
-    #[pyo3(signature = (seq, policy=None))]
-    fn role_inputs<'py>(
-        &self,
-        py: Python<'py>,
-        seq: Vec<usize>,
-        policy: Option<&Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, PyList>> {
-        check_seq(&self.inner, &seq)?;
-        let pol = parse_policy(policy, self.inner.address.q1)?;
-        pol.validate_positions(seq.len()).map_err(err)?;
-        crate::state::role_inputs(py, &self.inner, &seq, &pol)
-    }
-
-    /// The role columns g = (u P - mu) * scl of every block, at every position of `seq`
-    /// (len(seq) x the role width): the states' last columns.
-    #[pyo3(signature = (seq, policy=None))]
-    fn role_features<'py>(
-        &self,
-        py: Python<'py>,
-        seq: Vec<usize>,
-        policy: Option<&Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-        check_seq(&self.inner, &seq)?;
-        let pol = parse_policy(policy, self.inner.address.q1)?;
-        pol.validate_positions(seq.len()).map_err(err)?;
-        crate::state::role_features(py, &self.inner, &seq, &pol)
-    }
-
     /// An incremental session over one sentence (`qlm.Session`), under the threshold rule or a
     /// matched policy (explicit routes cover a whole sentence and cannot be used).
     /// The caller supplies `max_tokens` for the sentence's Token nodes.
@@ -493,80 +394,20 @@ impl PyBlockModel {
         crate::state::PySession::new(self.inner.clone(), pol, path)
     }
 
-    /// The story memory (dict: params, status, classes, table sizes), or None for a
-    /// sentence-level model.
-    fn story<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
-        crate::story::info(py, &self.inner)
-    }
-
-    /// The same model with other story-memory coefficients (keyword arguments among
-    /// cache_content, cache_stop, trigger, signed, in_sentence, and opening: the sentence-opening
-    /// operator's weight, where 0 removes the operator; the others are kept), for calibration. The tables and the sentence model are
-    /// unchanged; the model has its own `id`.
-    #[pyo3(signature = (**kw))]
-    fn with_story_params(&self, kw: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        let Some(story) = self.inner.story.as_ref() else {
-            return Err(PyValueError::new_err("this checkpoint has no story memory"));
-        };
-        let mut p = story.params;
-        let mut opening = story.opening.clone();
-        if let Some(kw) = kw {
-            for (k, v) in kw.iter() {
-                let k: String = k.extract()?;
-                let v: f64 = v.extract()?;
-                match k.as_str() {
-                    "cache_content" => p.cache_content = v,
-                    "cache_stop" => p.cache_stop = v,
-                    "trigger" => p.trigger = v,
-                    "signed" => p.signed = v,
-                    "in_sentence" => p.in_sentence = v,
-                    "opening" if v == 0.0 => opening = None,
-                    "opening" => match opening.as_mut() {
-                        Some(o) => o.weight = v,
-                        None => {
-                            return Err(PyValueError::new_err(
-                                "this checkpoint has no sentence-opening operator to weight",
-                            ))
-                        }
-                    },
-                    _ => {
-                        return Err(PyValueError::new_err(format!(
-                            "unknown story coefficient {k:?}"
-                        )))
-                    }
-                }
-            }
-        }
-        let mut inner = (*self.inner).clone();
-        let story = (story.with_params(p))
-            .and_then(|s| s.with_opening(opening))
-            .map_err(PyValueError::new_err)?;
-        inner.story = Some(story);
-        self.derived(inner)
-    }
-
     /// A story run one token at a time (`qlm.StorySession`), at most `max_tokens` tokens (END
-    /// included), under the threshold rule or a matched policy. Without story memory each
-    /// sentence has the block's own distribution. Reads address the Token nodes
-    /// of the story's working graph under the caller's `max_tokens`.
-    /// `admission` (default none: every reader sees every sentence) says which completed sentences
-    /// the story read and the story memory see, by origin, as if the others were not in the story:
-    /// `{"story_read": {"observed": "all", "statistical": 1}, "memory": {"observed": "all"}}` lets the
-    /// read see the given text and the last generated sentence, the memory only the given text. A
-    /// mode not named is not admitted; a reader not named admits everything. Every push then names
-    /// its `origin`.
-    #[pyo3(signature = (max_tokens, policy=None, read_path="graph", admission=None))]
+    /// included), under the threshold rule or a matched policy. Each sentence has the block's own
+    /// distribution. Reads address the Token nodes of the story's working graph under the caller's
+    /// `max_tokens`.
+    #[pyo3(signature = (max_tokens, policy=None, read_path="graph"))]
     fn story_session(
         &self,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
         read_path: &str,
-        admission: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<crate::story::PyStorySession> {
         let pol = parse_policy(policy, self.inner.address.q1)?;
         let path = crate::args::parse_read_path(read_path, Some(max_tokens))?;
-        let admission = crate::story::admission(admission)?;
-        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path, admission)
+        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path)
     }
 
     /// Every position's state and its separate reads, streamed: an iterator of dicts of arrays.
@@ -577,12 +418,10 @@ impl PyBlockModel {
     ///
     /// A row is the position before one token. `x` (n x D) is the readout input, equal to
     /// `StorySession.readout_input()`; `base` (n x D) the state with empty read columns;
-    /// `reads[name]` (n x d) what each read adds to columns d .. 2d; `interaction` (n x D; only with
-    /// a block) what the block adds last. base + reads + interaction = x up to rounding. Names:
+    /// `reads[name]` (n x d) what each read adds to columns d .. 2d. base + reads = x up to rounding. Names:
     /// `primary`, `primary.context`, `head0`, `head0.context`, ..., `story`, those the model has.
     /// Also `token` (the one predicted), `current` (the one before it; START = V + 1), `story`,
-    /// `sentence` (in the story), `position` (in the sentence: it restarts at 0). Computed in float64, stored as `dtype`. Story memory acts on the
-    /// distribution, not on these states.
+    /// `sentence` (in the story), `position` (in the sentence: it restarts at 0). Computed in float64, stored as `dtype`.
     #[pyo3(signature = (stories, max_rows, threads, dtype="float32", policy=None))]
     fn story_features(
         &self,
@@ -595,25 +434,6 @@ impl PyBlockModel {
         let pol = parse_policy(policy, self.inner.address.q1)?;
         let m = self.inner.clone();
         crate::features::PyStoryFeatures::new(m, stories, max_rows, threads, dtype, pol)
-    }
-
-    /// Per story (a list of sentences, each token ids ending in END), every token's
-    /// log-probability (nats) with story memory, by the full path; stories in parallel.
-    #[pyo3(signature = (stories, max_tokens, policy=None))]
-    fn score_stories<'py>(
-        &self,
-        py: Python<'py>,
-        stories: Vec<Vec<Vec<usize>>>,
-        max_tokens: usize,
-        policy: Option<&Bound<'py, PyAny>>,
-    ) -> PyResult<Vec<Bound<'py, PyArray1<f64>>>> {
-        let pol = parse_policy(policy, self.inner.address.q1)?;
-        if matches!(pol, b::Policy::Explicit(_)) {
-            return Err(PyValueError::new_err(
-                "explicit routes cover one sentence; stories need a threshold or matched policy",
-            ));
-        }
-        crate::story::score(py, &self.inner, &stories, &pol, max_tokens)
     }
 
     /// Run one sentence (token ids, END last): routes, reads, memory activations, states,

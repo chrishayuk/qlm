@@ -33,11 +33,6 @@
 //! rules, [`crate::compose::SlotRules`]). With them the sections are a complete composition:
 //! [`crate::compose::Composition::from_sections`].
 //!
-//! The **model sections** ([`model`]: `readout_refit`, `story_read`, `interaction`,
-//! `story_params`) are parts of the base model itself: [`crate::Model::from_checkpoint`] reads
-//! them, so the checkpoint's model is the base model with them applied. They are not stages of
-//! the composition.
-//!
 //! Provenance of every section (its sources' sha256 and its writer) is
 //! `provenance.sections.<name>`, required by [`write`]; `provenance.dependencies` is the
 //! frozen manifest of every file the checkpoint was made from (a list of `{"path", "sha256"}`,
@@ -60,28 +55,21 @@ mod dependency;
 pub mod exact;
 mod execution_contracts;
 mod fields;
-pub mod interaction;
 pub mod mixture;
-pub mod model;
 pub mod native;
 pub mod numeric;
 mod occurrences;
 pub mod policy;
 pub mod read_templates;
-pub mod readout_refit;
-pub mod readout_rows;
 pub(crate) mod selected;
 pub mod slots;
 pub mod spell;
 pub mod steps;
 mod steps_copy;
-pub mod story_params;
-pub mod story_read;
 mod write;
 
 pub use dependency::Dependency;
 pub use mixture::Mixture;
-pub use model::{ModelSections, MODEL_FEATURES};
 pub use native::{
     replace_native, unwritten_native, write_native, EntryPoint, NativeModel, ENTRY_POINT,
 };
@@ -103,8 +91,7 @@ use fields::{bad, Out};
 use qlm_format::{Checkpoint, Error, Result};
 use serde_json::Value;
 
-/// (section name, feature) of every composition section (the model sections are
-/// [`MODEL_FEATURES`]).
+/// (section name, feature) of every composition section.
 pub const FEATURES: &[(&str, &str)] = &[
     (crate::occurrence::NAME, crate::occurrence::FEATURE),
     (exact::NAME, "exact-memory/1"),
@@ -230,8 +217,6 @@ pub struct Sections {
     pub graph_calls: Option<crate::invoke::scoped::language::Declaration>,
     /// Distribution steps and their places in the composition's order (section `steps`).
     pub steps: Vec<StepSection>,
-    /// The model sections (parts of the base model, read by [`crate::Model`]).
-    pub model: ModelSections,
 }
 
 pub(crate) fn library_identity(library: &ModelLibrary) -> Result<String> {
@@ -261,7 +246,6 @@ impl Sections {
                 || self.slots.is_some()
                 || self.spell.is_some()
                 || self.numeric.is_some()
-                || !self.model.is_empty()
                 || !body.payload().is_object()
             {
                 return bad("graph calls require only the declared capability library and base");
@@ -511,7 +495,7 @@ impl Sections {
     /// without its feature in `config.requires` and a feature without its section.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Sections> {
         crate::model::native_config::check_checkpoint(ck)?;
-        model::check_features(ck, FEATURES)?;
+        check_features(ck, FEATURES)?;
         let v1 = ck.vocab.len() + 1;
         let get = |n: &str| ck.config(n);
         let capabilities = get(capabilities::NAME)
@@ -571,7 +555,6 @@ impl Sections {
                 .map(|v| steps::from_section(ck, v))
                 .transpose()?
                 .unwrap_or_default(),
-            model: ModelSections::from_checkpoint(ck)?,
         };
         let mut s = s;
         if let Some(v) = get(COMPOSITION) {
@@ -663,12 +646,7 @@ impl Sections {
             read_templates,
             capabilities,
             capability_address,
-            execution_contracts,
-            model.readout,
-            model.story_read,
-            model.interaction,
-            model.story_params,
-            model.readout_rows
+            execution_contracts
         );
         if new.graph_calls.is_some() {
             old.graph_calls = std::mem::replace(&mut self.graph_calls, new.graph_calls.clone());
@@ -713,22 +691,6 @@ impl Sections {
         }
         if let Some(r) = &self.selected {
             secs.push((crate::selected_read::NAME, selected::to_section(r, vocab)?));
-        }
-        let ms = &self.model;
-        if let Some(r) = &ms.readout {
-            secs.push((readout_refit::NAME, readout_refit::to_section(r, &mut out)));
-        }
-        if let Some(r) = &ms.story_read {
-            secs.push((story_read::NAME, story_read::to_section(r, &mut out)));
-        }
-        if let Some(b) = &ms.interaction {
-            secs.push((interaction::NAME, interaction::to_section(b, &mut out)));
-        }
-        if let Some(p) = &ms.story_params {
-            secs.push((story_params::NAME, story_params::to_section(p)));
-        }
-        if let Some(r) = &ms.readout_rows {
-            secs.push((readout_rows::NAME, readout_rows::to_section(r, &mut out)));
         }
         if let Some(m) = &self.exact {
             secs.push((exact::NAME, exact::to_section(m, &mut out)));
@@ -776,11 +738,31 @@ impl Sections {
     }
 }
 
-fn feature_of(name: &str) -> &'static str {
-    FEATURES
-        .iter()
-        .chain(MODEL_FEATURES)
-        .find(|(n, _)| *n == name)
-        .map(|(_, f)| *f)
-        .unwrap_or_default()
+/// A section and its feature in `config.requires` come together, for the `(name, feature)`s given.
+fn check_features(ck: &Checkpoint, features: &[(&str, &str)]) -> Result<()> {
+    let req = ck.requires()?;
+    for &(name, feature) in features {
+        let feature = if name == numeric::NAME && req.iter().any(|r| r == LEGACY_NUMERIC) {
+            if req.iter().any(|r| r == feature) {
+                return bad("numeric-read/1 requires only the legacy numeric_read section");
+            }
+            LEGACY_NUMERIC
+        } else {
+            feature
+        };
+        let (sec, wanted) = (ck.config(name).is_some(), req.iter().any(|r| r == feature));
+        if sec != wanted {
+            return bad(if sec {
+                format!("config.{name} without {feature} in config.requires (an engine without it would ignore it)")
+            } else {
+                format!("config.requires lists {feature} but there is no config.{name}")
+            });
+        }
+    }
+    Ok(())
+}
+
+/// The feature a composition section requires; none for a name that is not one.
+fn feature_of(name: &str) -> Option<&'static str> {
+    FEATURES.iter().find(|(n, _)| *n == name).map(|(_, f)| *f)
 }

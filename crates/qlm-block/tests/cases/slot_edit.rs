@@ -630,7 +630,7 @@ fn a_token_with_origin_intervention_is_refused() {
         .push_from(3, qlm_block::state::Mode::Intervention)
         .unwrap_err();
     assert!(
-        e.contains(qlm_block::readout::rows::NOT_A_TOKEN_ORIGIN),
+        e.contains(qlm_block::token_graph::NOT_A_TOKEN_ORIGIN),
         "{e}"
     );
     assert_eq!(s.document().tokens(), before);
@@ -638,7 +638,7 @@ fn a_token_with_origin_intervention_is_refused() {
         .push_unscored_from(3, qlm_block::state::Mode::Intervention)
         .unwrap_err();
     assert!(
-        e.contains(qlm_block::readout::rows::NOT_A_TOKEN_ORIGIN),
+        e.contains(qlm_block::token_graph::NOT_A_TOKEN_ORIGIN),
         "{e}"
     );
     s.push_from(3, qlm_block::state::Mode::Observed).unwrap();

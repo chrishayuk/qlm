@@ -3,13 +3,13 @@
 //!
 //! ```text
 //!   combined = base + Σ_parts contribution          (the read columns d .. 2d; additive)
-//!   x        = combined, then the interaction block  (what the readout decodes)
+//!   x        = combined                             (what the readout decodes)
 //! ```
 //!
 //! The parts are recorded by the one per-position code path (`Session::position`), from
 //! the values it already reads: nothing is recomputed by ablation, and the state is the same bit
 //! for bit with or without a record. `base + Σ contribution` equals `combined` up to the rounding
-//! of the summation order (the state adds each context map row by row into its running sum).
+//! of the summation order.
 //!
 //! `base` is the state with empty read columns. On a model with the memory stage the memory
 //! columns in it are the stage's output for the full read (the stage is not additive in the
@@ -23,25 +23,12 @@ use crate::route::Route;
 pub enum ReadSource {
     /// The primary head's value read.
     Primary,
-    /// The primary head's contextual value.
-    PrimaryContext,
-    /// Further head `i`'s value read.
-    Head(usize),
-    /// Further head `i`'s contextual value.
-    HeadContext(usize),
-    /// The story read.
-    Story,
 }
 
 impl ReadSource {
-    /// The read whose addressing supplies this one's route: a contextual value is read through
-    /// its head's route.
+    /// The read whose addressing supplies this one's route.
     pub fn addressed_by(self) -> ReadSource {
-        match self {
-            ReadSource::PrimaryContext => ReadSource::Primary,
-            ReadSource::HeadContext(i) => ReadSource::Head(i),
-            s => s,
-        }
+        self
     }
 }
 
@@ -49,10 +36,6 @@ impl std::fmt::Display for ReadSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ReadSource::Primary => write!(f, "primary"),
-            ReadSource::PrimaryContext => write!(f, "primary.context"),
-            ReadSource::Head(i) => write!(f, "head{i}"),
-            ReadSource::HeadContext(i) => write!(f, "head{i}.context"),
-            ReadSource::Story => write!(f, "story"),
         }
     }
 }
@@ -62,11 +45,9 @@ impl std::fmt::Display for ReadSource {
 pub struct ReadPart {
     pub source: ReadSource,
     /// The route read through. Nodes are positions of the sentence ([`crate::START_NODE`] for
-    /// START); for the story read they index the story's candidates ([`crate::story::StoryContext`]).
+    /// START).
     pub route: Route,
-    /// The weighted sum before projection: the values themselves (d) for a head; the first-pass
-    /// states (first-pass width) for a contextual value; per distance, the table rows (window x d)
-    /// for the story read. Zeros where nothing was read.
+    /// The weighted sum before projection: the values themselves (d). Zeros where nothing was read.
     pub retrieved: Vec<f64>,
     /// What the read adds to the state's read columns (d).
     pub contribution: Vec<f64>,
@@ -79,7 +60,7 @@ pub struct ReadParts {
     /// The state with empty read columns (D).
     pub base: Vec<f64>,
     pub parts: Vec<ReadPart>,
-    /// The state with every read added, before the interaction block (D).
+    /// The state with every read added (D).
     pub combined: Vec<f64>,
 }
 
@@ -106,13 +87,6 @@ impl Model {
         if !self.arm.attention {
             return Vec::new();
         }
-        let mut out = vec![ReadSource::Primary];
-        out.extend(self.context.as_ref().map(|_| ReadSource::PrimaryContext));
-        for (i, h) in self.heads.iter().enumerate() {
-            out.push(ReadSource::Head(i));
-            out.extend(h.context.as_ref().map(|_| ReadSource::HeadContext(i)));
-        }
-        out.extend(self.story_read.as_ref().map(|_| ReadSource::Story));
-        out
+        vec![ReadSource::Primary]
     }
 }

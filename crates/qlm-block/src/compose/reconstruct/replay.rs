@@ -10,13 +10,12 @@ use crate::compose::numeric_step::NumericStep;
 use crate::compose::session::Sources;
 use crate::compose::steps::PlacedStep;
 use crate::compose::{ComposedSession, Document, SpellStep};
-use crate::exact::ExactMemory;
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::route::Policy;
 use crate::state::NodeId;
 use crate::state::{Graph, StateBudgets};
-use crate::story::{StoryAdmission, StoryLimits, StorySession};
+use crate::story::{StoryLimits, StorySession};
 use crate::token_graph;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -32,16 +31,12 @@ pub struct Recipe<M: Deref<Target = Model> + Clone> {
     pub(crate) lexicon: crate::lexical::Lexicon,
     pub(crate) form_limits: crate::lexical::FormLimits,
     pub(crate) capabilities: Option<Arc<ModelLibrary>>,
-    pub(crate) exact: Option<Arc<ExactMemory>>,
     pub(crate) stages: Vec<PlacedStep>,
     pub(crate) complete: Vec<PlacedStep>,
     pub(crate) spell: Option<Arc<SpellStep>>,
     /// The numeric read, with its policy's initial state.
     pub(crate) numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
     pub(crate) sources: Sources,
-    /// The story's admission policy (stateless configuration), when the session was given one after construction
-    /// ([`ComposedSession::with_admission`]): part of how every reconstruction is made.
-    pub(crate) admission: std::cell::RefCell<Option<StoryAdmission>>,
 }
 
 impl<M: Deref<Target = Model> + Clone> Recipe<M> {
@@ -68,12 +63,11 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         let limits = StoryLimits {
             max_tokens: self.max_tokens,
         };
-        let base = StorySession::on_graph_with(
+        let base = StorySession::on_graph(
             self.model.clone(),
             self.policy.clone(),
             limits,
             graph.clone(),
-            self.exact.clone(),
         )?;
         let doc = Document::with_token_nodes(graph);
         let s = ComposedSession::with_order(
@@ -86,11 +80,6 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         )?;
         let s = match numeric {
             Some((step, p)) => s.with_numeric(step, p)?,
-            None => s,
-        };
-        let admission = self.admission.borrow().clone();
-        let s = match admission {
-            Some(a) => s.with_admission(a).map_err(|e| e.to_string())?,
             None => s,
         };
         Ok(s.with_complete(self.complete.clone())?

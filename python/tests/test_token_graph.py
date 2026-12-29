@@ -1,43 +1,17 @@
-"""Bounded Token graph reads through the bindings.
+"""Bounded Token graph reads through the bindings, on a small native model the Rust CLI fits for the test
+(native_fixture.fitted): routes, replay, refusals and budgets; it needs no published checkpoint.
 
-    QLM_HOME=~/.cache/qlm QLM_OFFLINE=1 python python/tests/test_token_graph.py
-
-Two parts. general(): the behaviour of the reads on a small native model the test writes (test_native_write.written); it needs
-no checkpoint. historical(): the same reads against the pre-migration array implementation on the historical bc and
-fr checkpoints; it leaves with them.
+    python python/tests/test_token_graph.py
 """
-import hashlib
-import json
-import os
-from pathlib import Path
-import platform
 import shutil
-import subprocess
 import sys
 import tempfile
 
 import numpy as np
 import qlm
-from test_native_write import V, written
+from native_fixture import fitted
 
-# 5cd4f92d, macOS arm64. Each trace includes the raw logits, routes and
-# scored/unscored history. Each continuation includes every token and score.
-ARRAY_REFERENCE = {
-    "bc": (
-        "32ac7e6b53c6f3bbb8c84ab6d9a0c26b81848309589e36ad13ff3ff39128d99d",
-        "5e4a21791bb8147bd589c5ca4612b0e43be59842f70d5e6c6eae465a9bd50e5a",
-    ),
-    "fr": (
-        "da163e1993b0ba15526019d92af19545011ea5219aa764daa82ad198885317bc",
-        "567e67969f2875fdbd6fa69c4389a585c6b8aa6f334e043b95cd5d1757f02401",
-    ),
-}
 FAILS = []
-
-
-def digest(data):
-    payload = json.dumps(data, separators=(",", ":"), sort_keys=True, allow_nan=False)
-    return hashlib.sha256(payload.encode()).hexdigest()
 
 
 def check(ok, what):
@@ -77,46 +51,6 @@ def greedy(eng, prompt, steps, **path):
     return out
 
 
-REVISION = "5cd4f92d035c6fe7a940428cdc7b5d0e39f0eeb3"
-
-
-def array_digests():
-    """Run only in a child process importing the frozen engine."""
-    root = Path(os.environ["QLM_ARRAY_REFERENCE"]).resolve()
-    if qlm.ENGINE_REVISION != REVISION or not Path(qlm.ENGINE_BINARY).resolve().is_relative_to(root):
-        raise RuntimeError(f"expected isolated {REVISION}, got {qlm.ENGINE_REVISION}")
-    results = {}
-    for name in ARRAY_REFERENCE:
-        model = qlm.load(name, offline=True)
-        ids = list(model.encode("the dog wanted to play with the cat , so the dog ran to the park ."))
-        prompt = model.encode("once upon a time")[:4]
-        rows, history = trace(model.engine, ids, read_path="array")
-        results[name] = [
-            digest([[(row.hex(), route) for row, route in rows], history]),
-            digest(greedy(model.engine, prompt, 200, read_path="array")),
-        ]
-    return results
-
-
-def references():
-    source = os.environ.get("QLM_ARRAY_REFERENCE")
-    pinned = (sys.platform, platform.machine()) == ("darwin", "arm64")
-    if not source:
-        if pinned:
-            return ARRAY_REFERENCE
-        raise RuntimeError("set QLM_ARRAY_REFERENCE to the frozen array build (docs/architecture/state.md)")
-    env = dict(os.environ, PYTHONPATH=str(Path(source).resolve()), QLM_OFFLINE="1")
-    response = subprocess.check_output(
-        [sys.executable, "-B", str(Path(__file__).resolve()), "--array-reference"],
-        env=env, timeout=240, text=True,
-    )
-    baseline = {k: tuple(v) for k, v in json.loads(response).items()}
-    print("array reference", REVISION, platform.system(), platform.machine(), baseline)
-    if set(baseline) != set(ARRAY_REFERENCE) or (pinned and baseline != ARRAY_REFERENCE):
-        raise RuntimeError("missing or changed frozen array reference")
-    return baseline
-
-
 def check_batch(eng, ids):
     seq = list(ids[:6])
     routes = eng.run(seq)["routes"]
@@ -137,8 +71,6 @@ def check_batch(eng, ids):
         policy = ("explicit", bad)
         raises(lambda: eng.run(seq, policy), "invalid supplied slot")
         raises(lambda: eng.replay(seq, [("route", 2, bad[2])]), "invalid route edit")
-        for f in (eng.role_inputs, eng.role_features):
-            raises(lambda: f(seq, policy), "invalid role route")
         for f in (eng.states, eng.evaluate, eng.slot_sweep):
             raises(lambda: f([seq, seq], [valid, policy]), "invalid second sentence")
     replace = ("route", 2, [(0, 0.25)])
@@ -154,11 +86,11 @@ def general():
     """On a small native model: routes, replay, refusals and budgets."""
     tmp = tempfile.mkdtemp(prefix="qlm-token-graph-")
     try:
-        eng = qlm.load(written(tmp)).engine
+        eng = qlm.load(fitted(tmp)).engine
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    ids = [(i * 5 + i // 4) % V for i in range(17)]
-    check(len(set(ids)) == V, "native: every word of the model is used")
+    ids = [(i * 5 + i // 4) % eng.v for i in range(31)]
+    check(len(set(ids)) == eng.v, "native: every word of the model is used")
     check_batch(eng, ids)
     g = trace(eng, ids, read_path="graph", max_tokens=len(ids))
     check(g == trace(eng, ids, read_path="graph", max_tokens=len(ids)), "native: cold replay is identical")
@@ -191,38 +123,11 @@ def general():
           "the refusal changes nothing")
 
 
-def historical():
-    """On bc and fr: every logit, route, history entry, greedy choice and score against the frozen array build."""
-    reference = references()
-    for name in ("bc", "fr"):
-        m = qlm.load(name, offline=True)
-        eng = m.engine
-        ids = [i for i in m.encode("the dog wanted to play with the cat , so the dog ran to the park .")]
-        check_batch(eng, ids)
-        expected_trace, expected_generation = reference[name]
-        g = trace(eng, ids, read_path="graph", max_tokens=len(ids))
-        rows, history = g
-        actual = digest([[(row.hex(), route) for row, route in rows], history])
-        check(actual == expected_trace, f"{name}: routes, logits and history match frozen array trace")
-        check(g == trace(eng, ids, max_tokens=len(ids)), f"{name}: default cold replay")
-        s = eng.session(max_tokens=len(ids))
-        check(s.read_path == "graph" and s.graph_tokens == 0, f"{name}: graph from the start")
-        prompt = m.encode("once upon a time")[:4]
-        gg = greedy(eng, prompt, 200)
-        print(name, "graph digests", actual, digest(gg))
-        check(digest(gg) == expected_generation, f"{name}: 200 greedy tokens and scores match array reference")
-        check(gg == greedy(eng, prompt, 200, read_path="graph"), f"{name}: story cold replay")
-
-
 def main():
     general()
-    historical()
     print(f"{len(FAILS)} failed")
     sys.exit(1 if FAILS else 0)
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["--array-reference"]:
-        print(json.dumps(array_digests()))
-    else:
-        main()
+    main()

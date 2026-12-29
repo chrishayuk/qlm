@@ -1,23 +1,18 @@
 //! Graph-addressed value reads and one graph per document ([`qlm_block::token_graph`]):
-//! - Token and Sentence nodes carry the value rows the reads sum (the value table's, the
-//!   embedding's where first-pass states read it, each further head's), START's on sentence
-//!   nodes;
-//! - a session's reads (primary, first-pass, further heads with their graph-addressed routes)
-//!   take those rows from the graph and equal the array path bit for bit: log-probabilities,
-//!   readout inputs and 200 greedy tokens, on a model with every read (value table, a further
-//!   head, a contextual value, role blocks, the story read, the interaction block, story memory)
-//!   and with sparse tables;
+//! - Token and Sentence nodes carry the value rows the reads sum (the value table's), START's on
+//!   sentence nodes;
+//! - a session's reads take those rows from the graph and equal the array path bit for bit:
+//!   log-probabilities, readout inputs and 200 greedy tokens, on a model with every read (value
+//!   table, story memory) and with sparse tables;
 //! - tokens are never written inside an open region, and a story on a document's graph refuses
 //!   a token the graph has no room for, with nothing changed.
 
 mod common;
 
-use common::roles::with_roles;
-use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg, Sizes};
 use qlm_block::state::{NodeKind, StateBudgets, StateError};
 use qlm_block::story::StoryError;
-use qlm_block::token_graph::{self, EMBED, HEAD_VALUE, VALUE};
+use qlm_block::token_graph::{self, VALUE};
 use qlm_block::*;
 
 fn bits(x: &[f64]) -> Vec<u64> {
@@ -29,58 +24,11 @@ fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
     (0..n).map(|_| scale * lcg(&mut s)).collect()
 }
 
-/// A model with every read: role blocks, a value table, a contextual value, a further head, the
-/// story read, the interaction block and story memory.
+/// A model with every read: a value table.
 fn every_read() -> Model {
-    let mut m = with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4);
+    let m = common::with_fresh_readout(false, 4);
     let (rows, d) = (m.embed.rows(), m.d());
-    m = m.with_values(Embeddings::dense(d, rand(rows * d, 0.5, 5)));
-    let din = m.first_pass_width();
-    m.context = Some(ContextValue::new(din, d, rand(din * d, 0.2, 6)).unwrap());
-    let mut relevance = m.relevance.clone();
-    relevance.bb[1] += 3.0;
-    m.heads = vec![Head {
-        relevance,
-        attention: AttentionConfig {
-            candidates: Candidates {
-                self_node: true,
-                start: true,
-                window: Some(4),
-            },
-            selection: Selection::All,
-            weighting: Weighting::Softmax { temp: 0.8 },
-        },
-        values: Embeddings::dense(d, rand(rows * d, 0.5, 7)),
-        context: None,
-    }];
-    let read = StoryRead::new(StoryReadParts {
-        window: 2,
-        d,
-        din,
-        rank: 2,
-        values: rand(rows * d, 0.5, 8),
-        q: rand(din * 2, 0.6, 9),
-        k: rand(d * 2, 0.6, 10),
-        distance: None,
-    })
-    .unwrap();
-    m = m.with_story_read(Some(read)).unwrap();
-    let w = m.width();
-    let block = Interaction::new(InteractionParts {
-        din: w,
-        rank: 3,
-        dout: 2 * d,
-        at: 0,
-        mu: rand(w, 0.3, 11),
-        sd: rand(w, 0.4, 12).iter().map(|x| 0.6 + x.abs()).collect(),
-        p: rand(w * 3, 0.4, 13),
-        r: rand(w * 3, 0.4, 14),
-        o: rand(3 * 2 * d, 0.4, 15),
-    })
-    .unwrap();
-    m = m.with_interaction(Some(block)).unwrap();
-    m.story = Some(memory(m.v1(), PARAMS, 9));
-    m
+    m.with_values(Embeddings::dense(d, rand(rows * d, 0.5, 5)))
 }
 
 /// The same model with every table in sparse storage.
@@ -88,9 +36,6 @@ fn sparse(m: &Model) -> Model {
     let mut s = m.clone();
     s.embed = s.embed.to_sparse();
     s.values = s.values.as_ref().map(Embeddings::to_sparse);
-    s.heads
-        .iter_mut()
-        .for_each(|h| h.values = h.values.to_sparse());
     s
 }
 
@@ -124,42 +69,22 @@ fn nodes_carry_the_rows_the_reads_sum() {
     let g = tg.graph();
     let g = g.borrow();
     let ty = |n: &str| g.types.get(n).unwrap();
-    let (value, embed, head) = (ty(VALUE), ty(EMBED), ty(&format!("{HEAD_VALUE}0")));
+    let value = ty(VALUE);
     assert_eq!(value, tg.value());
     let s = tg.sentence();
     let start = m.start();
     assert_eq!(g.dense(s, value).unwrap(), m.value_table().row(start));
-    assert_eq!(g.dense(s, embed).unwrap(), m.embed.row(start));
-    assert_eq!(g.dense(s, head).unwrap(), m.heads[0].values.row(start));
     for (&n, &y) in g.token_nodes().iter().zip(&seq) {
         assert_eq!(g.dense(n, value).unwrap(), m.value_table().row(y));
-        assert_eq!(g.dense(n, embed).unwrap(), m.embed.row(y));
-        assert_eq!(g.dense(n, head).unwrap(), m.heads[0].values.row(y));
     }
-    // a second-pass model's nodes also carry their first-pass state (written by the session as each token is
-    // taken, so not by these bare pushes)
     let w = token_graph::row_width(&m);
-    assert!(m.second_pass());
-    // and an occurrence role block's filter (its prediction and posterior) on each token node, also written by
-    // the session
-    let roles: usize = (m.roles.iter())
-        .filter(|r| r.kind == RoleKind::Occurrence && r.hmm.is_some())
-        .map(|r| 2 * r.states())
-        .sum();
-    assert_eq!(w, m.address.q1 + 3 * m.d() + m.first_pass_width() + roles);
-    assert_eq!(
-        g.dense_values(),
-        (seq.len() + 1) * (w - m.first_pass_width() - roles)
-    );
+    assert_eq!(w, m.address.q1 + m.d());
+    assert_eq!(g.dense_values(), (seq.len() + 1) * w);
     // route positions name the sentence's nodes; START is the sentence node
     assert_eq!(tg.node_at(&g, START_NODE), Ok(s));
     assert_eq!(tg.node_at(&g, 2), Ok(g.token_nodes()[2]));
     assert!(tg.node_at(&g, seq.len()).is_err());
-    // a model reading only its embedding carries no embedding or head rows
     let plain = bench_data::model(Sizes::SMALL, false, 21);
-    let tg = TokenGraph::new(&plain, 2).unwrap();
-    let g = tg.graph();
-    assert!(g.borrow().types.get(EMBED).is_none());
     assert_eq!(token_graph::row_width(&plain), plain.address.q1 + plain.d());
 }
 

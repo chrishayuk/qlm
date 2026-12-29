@@ -1,6 +1,6 @@
 //! A composed session's push is atomic: an id the base story session would refuse (an open region on the
 //! document graph, a spent budget) is refused before any stage, the open vocabulary, the word or the count
-//! changes; so is an id without its origin under an admission policy. And a document on the graph's Token nodes accepts exactly one new Token node per push.
+//! changes. And a document on the graph's Token nodes accepts exactly one new Token node per push.
 
 mod common;
 
@@ -144,39 +144,29 @@ fn a_document_on_token_nodes_accepts_one_new_node_per_push() {
     assert!(d.push(7).is_err());
 }
 
-fn c_free(m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
-    (spelled(m).session(m.clone(), Policy::Threshold, 50)).unwrap()
-}
-
-/// A composed session under an admission policy is its base story session under it: the origins
-/// reach the base, a spelled word is observed only if all its ids were, and an id without an
-/// origin changes nothing, inside a word too.
+/// A composed session gives its base story session the origins: a spelled word is observed only if all its ids
+/// were, and the base's Token and Sentence nodes record what a story session given the same tokens records.
 #[test]
-fn admission_and_origins_reach_the_base_session() {
+fn origins_reach_the_base_session() {
     use qlm_block::state::Mode;
-    use qlm_block::story::{Admission, Admit};
     use Mode::{Observed, Statistical};
-    // with a story memory, so that what is admitted changes what is predicted
-    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    m.story = Some(common::memory(m.v1(), common::PARAMS, 7));
-    let m = Arc::new(m);
+    let m = Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21));
     let end = m.end() as u32;
-    let mut free = c_free(&m);
-    let mut differs = false;
     let c = spelled(&m);
     let v = c.vocab().unwrap().clone();
     let (a, eow) = (v.first_char_id(), v.eow_id());
-    let prompt = Admission::new(vec![(Observed, Admit::All)]).unwrap();
-    let policy = StoryAdmission {
-        story_read: Some(prompt.clone()),
-        memory: Some(prompt),
+    let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
+    let mut base =
+        StorySession::new(m.clone(), Policy::Threshold, StoryLimits { max_tokens: 50 }).unwrap();
+    // per Token node, its mode and its Sentence node's
+    let modes = |st: &StorySession<Arc<Model>>| {
+        let g = st.token_graph_ref().unwrap().graph();
+        let g = g.borrow();
+        let mode = |n| g.provenance(n).unwrap().mode;
+        (g.token_nodes().iter())
+            .map(|&n| (mode(n), mode(g.sentence_of(n).unwrap())))
+            .collect::<Vec<_>>()
     };
-    let mut s = (c.session(m.clone(), Policy::Threshold, 50).unwrap())
-        .with_admission(policy.clone())
-        .unwrap();
-    let mut base = StorySession::new(m.clone(), Policy::Threshold, StoryLimits { max_tokens: 50 })
-        .unwrap()
-        .with_admission(policy);
     let ids = [
         (1, Observed, Some((1, Observed))),
         (end, Observed, Some((end, Observed))),
@@ -193,26 +183,28 @@ fn admission_and_origins_reach_the_base_session() {
         (2, Statistical, Some((2, Statistical))),
     ];
     for (id, origin, to_base) in ids {
-        free.push_unscored(id).unwrap();
-        let before = (state(&s), s.next_log_probs().unwrap());
-        assert!(s.push(id).is_err() && s.push_unscored(id).is_err());
-        assert_eq!((state(&s), s.next_log_probs().unwrap()), before);
-        assert_eq!(s.push_from(id, origin).unwrap(), before.1[id as usize]);
+        let before = s.next_log_probs().unwrap();
+        assert_eq!(s.push_from(id, origin).unwrap(), before[id as usize]);
         if let Some((t, o)) = to_base {
             base.push_unscored_from(t as usize, o).unwrap();
-            assert_eq!(s.base().memory_state(), base.memory_state());
+            assert_eq!(modes(s.base()), modes(&base));
             assert_eq!(s.base_log_probs().unwrap(), base.next_log_probs());
-            differs |= s.base_log_probs().unwrap() != free.base_log_probs().unwrap();
         }
     }
-    assert!(differs, "the policy changes a prediction (not vacuous)");
-    let seen = s.base().memory_state().story_words().to_vec();
+    let sentences: Vec<Mode> = modes(&base).iter().map(|m| m.1).collect();
     assert_eq!(
-        seen,
-        vec![1, v.unk as usize],
-        "the sentence with a sampled word is not admitted"
+        sentences,
+        [
+            Observed,
+            Observed,
+            Statistical,
+            Statistical,
+            Observed,
+            Observed,
+            Statistical
+        ],
+        "the sentence with a sampled word is not observed"
     );
-    assert_eq!(s.base().memory_state().sentences(), 2);
 }
 
 /// A step whose settlement fails after the word is on the graph (it names a node that is not there), or panics,
@@ -354,18 +346,6 @@ fn a_push_that_fails_part_way_is_rolled_back() {
         .unwrap_err()
         .contains("graph writes refused"));
     assert!(!s.broken());
-}
-
-/// An admission policy is part of how the whole log is read: given after the first push, it is refused, typed.
-#[test]
-fn admission_after_the_first_push_is_refused() {
-    use qlm_block::compose::AdmissionAfterPush;
-    let mut s = faulty(usize::MAX, usize::MAX, false);
-    s.push_unscored(4).unwrap();
-    match s.with_admission(StoryAdmission::default()) {
-        Err(e) => assert_eq!(e, AdmissionAfterPush { pushed: 1 }),
-        Ok(_) => panic!("an admission policy after a push is refused"),
-    }
 }
 
 /// A step that panics mid-push (an engine fault, never a valid input's: the panic a caller catches, as the Python

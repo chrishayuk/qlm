@@ -4,7 +4,6 @@
 
 use super::fields::bad;
 use super::{feature_of, Dependency, EntryPoint, Sections, COMPOSITION, ENTRY_POINT};
-use crate::Model;
 use qlm_format::{Checkpoint, Error, Result};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -43,10 +42,6 @@ pub fn write(
         return bad("no sections to write");
     }
     sections.check()?;
-    if !sections.model.is_empty() {
-        let m = Model::from_checkpoint_base_only(base)?;
-        sections.model.clone().apply(m)?;
-    }
     let deps = Dependency::manifest(dependencies)?;
     let parts = assemble(base, sections, provenance, |po, secs| {
         if po.contains_key("sections") || po.contains_key("sections_base") {
@@ -115,7 +110,6 @@ pub(super) fn replacement(
     if merged.occurrences.is_some() || merged.clauses.is_some() || merged.selected.is_some() {
         return bad(NATIVE_ONLY);
     }
-    merged.model = super::ModelSections::from_checkpoint(parent)?;
     let old = merged.take_replaced(sections);
     merged.check()?;
 
@@ -136,16 +130,12 @@ pub(super) fn replacement(
     if let Some(Value::Array(r)) = cfg.get_mut("requires") {
         r.retain(|f| {
             !gone.iter().any(|(n, _)| {
-                f.as_str() == Some(feature_of(n))
+                f.as_str().is_some() && f.as_str() == feature_of(n)
                     || (*n == super::numeric::NAME && f.as_str() == Some(super::LEGACY_NUMERIC))
             })
         });
     }
     let kept: Vec<String> = cfg.keys().cloned().collect();
-    if !sections.model.is_empty() {
-        let m = Model::from_checkpoint_base_only(&base)?;
-        sections.model.clone().apply(m)?;
-    }
     let replaced: Vec<&str> = gone.iter().map(|(n, _)| *n).collect();
     let (notes, provenance) =
         (provenance.clone().into_iter()).partition::<BTreeMap<_, _>, _>(|(n, _)| kept.contains(n));
@@ -227,7 +217,9 @@ pub(super) fn assemble(
     let mut req = base.requires()?;
     let mut prov_secs = Object::new();
     for (name, v) in secs {
-        if cfg.contains_key(name) || req.iter().any(|r| r == feature_of(name)) {
+        let feature = feature_of(name)
+            .ok_or_else(|| Error::Format(format!("{name} is not a composition section")))?;
+        if cfg.contains_key(name) || req.iter().any(|r| r == feature) {
             return bad(format!("the base checkpoint already has a {name} section"));
         }
         if name != COMPOSITION {
@@ -260,7 +252,7 @@ pub(super) fn assemble(
         }
         prov_secs.insert(name.into(), p);
         cfg.insert(name.into(), v);
-        req.push(feature_of(name).into());
+        req.push(feature.into());
     }
     if let Some(extra) = provenance.keys().find(|k| !prov_secs.contains_key(*k)) {
         return bad(format!("provenance for {extra}, which is not written"));

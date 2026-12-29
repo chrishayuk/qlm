@@ -4,7 +4,6 @@
 mod common;
 
 use common::story_ck::{checkpoint, load, tmp};
-use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg};
 use qlm_block::*;
 use qlm_format::Array;
@@ -14,14 +13,13 @@ use serde_json::json;
 fn a_value_table_round_trips_and_needs_its_requirement() {
     let dir = tmp("values");
     let base = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    let mem = memory(base.v1(), PARAMS, 13);
     let (rows, d) = (base.embed.rows(), base.d());
     let mut s = 5;
     let vals: Vec<f64> = (0..rows * d).map(|_| lcg(&mut s)).collect();
     let with = |req: bool, arr: Option<Vec<f64>>, shape: Vec<usize>| {
-        checkpoint(&dir, &base, &mem, move |cfg, ar| {
+        checkpoint(&dir, &base, move |cfg, ar| {
             if req {
-                cfg["requires"] = json!(["story/1", "values/1"]);
+                cfg["requires"] = json!(["values/1"]);
             }
             if let Some(a) = arr {
                 ar.insert("values".into(), Array::new(shape, a));

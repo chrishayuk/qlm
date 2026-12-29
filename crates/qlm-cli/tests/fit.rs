@@ -200,7 +200,7 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
 /// the engine) and what it answers (without the engine revision and the checkpoint id it reports). A change to fitting
 /// or inference that moves either fails here; re-pin only with evidence that the change is intended.
 const PINNED_CONTENT: &str = "d43bdfc035e66446a83b15f91ef240b38ead47d7b59d07163d1e928b2057db4d";
-const PINNED_ANSWERS: &str = "aeb9cb90da1ef8b009dace33cb412ba2500858aa60d521fe0afb19948750d8ed";
+const PINNED_ANSWERS: &str = "97018d3c15f00c963253bdb78d8d31828e0e89472baf60238cf04e907f1e0586";
 
 /// Every `engine_revision` removed and the checkpoint's id replaced, at any depth.
 fn normalise(v: &mut Value, id: &str) {

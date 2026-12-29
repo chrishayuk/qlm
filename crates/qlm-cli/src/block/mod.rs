@@ -137,30 +137,6 @@ pub fn main(args: &[String]) {
                 l.m.address.bands
             );
             println!("attention   {}", l.m.attention.to_json());
-            for r in &l.m.roles {
-                println!(
-                    "role        {} ({} HMM states projected to {} columns, scale {:.4e})",
-                    r.kind.name(),
-                    r.states(),
-                    r.dim,
-                    r.scl
-                );
-            }
-            if let Some(s) = &l.m.story {
-                let p = s.params;
-                println!(
-                    "story       {}: {} classes, trigger {} and signed {} table entries; cache {:.4}/{:.4}, trigger {:.4}, signed {:.4}, in-sentence {:.4}",
-                    s.status,
-                    s.classes.count(),
-                    s.trigger.nnz(),
-                    s.signed.nnz(),
-                    p.cache_content,
-                    p.cache_stop,
-                    p.trigger,
-                    p.signed,
-                    p.in_sentence
-                );
-            }
             if let Some(mem) = &l.m.memory {
                 println!(
                     "memory      semantics v{}, {} keys (max {}), retrieval {} nearest, tau {:.4e}",

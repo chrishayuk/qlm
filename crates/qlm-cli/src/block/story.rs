@@ -1,22 +1,21 @@
-//! `qlm story ...`: a block checkpoint run over whole stories, with its story memory.
+//! `qlm story ...`: a block checkpoint run over whole stories, sentence by sentence.
 //!
 //! ```text
-//! qlm story score    CKPT FILE --max-tokens N [--tokens OUT] [--session]
+//! qlm story score    CKPT FILE --max-tokens N [--tokens OUT]
 //! qlm story generate CKPT --max-tokens N [--prompt "first sentence . | second sentence ."]
 //!                         [--sentences 3] [--max 40] [--seed 42] [--samples 5]
 //! ```
 //!
 //! `score` reads stories as prepared text: one sentence per line (END is appended to each), a
 //! blank line between stories; it prints bits per token, and with `--tokens` every token's log2
-//! cost. The full path runs each sentence whole; `--session` appends one token at a time (equal
-//! bit for bit). `generate` appends the prompt's sentences (separated by `|`, unscored), then
+//! cost; a story session appends one token at a time. `generate` appends the prompt's sentences (separated by `|`, unscored), then
 //! samples `--sentences` more, each up to `--max` words, with seeded inverse-CDF sampling.
-//! `--max-tokens` bounds every story (END included); a checkpoint without story memory runs
-//! each sentence with the block's own distribution.
+//! `--max-tokens` bounds every story (END included); each sentence has the block's own
+//! distribution.
 
 use super::text::{ids, word};
 use super::{fail, load, value, Rng};
-use qlm_block::{score_story, Policy, StoryLimits, StorySession};
+use qlm_block::{Policy, StoryLimits, StorySession};
 use std::io::Write;
 
 pub fn main(args: &[String]) {
@@ -35,11 +34,6 @@ pub fn main(args: &[String]) {
     };
     let limits = StoryLimits {
         max_tokens: num("--max-tokens", None),
-    };
-    let memory = if l.m.story.is_some() {
-        "with story memory"
-    } else {
-        "no story memory: sentence by sentence"
     };
     match sub {
         "score" => {
@@ -66,19 +60,14 @@ pub fn main(args: &[String]) {
                     std::fs::File::create(&p).unwrap_or_else(|e| fail(&format!("{p}: {e}"))),
                 )
             });
-            let session = args.iter().any(|a| a == "--session");
             let (mut bits, mut n) = (0.0f64, 0usize);
             for st in &stories {
-                let lp: Vec<f64> = if session {
-                    let mut s = StorySession::new(&l.m, Policy::Threshold, limits).unwrap();
-                    st.iter()
-                        .flatten()
-                        .map(|&t| s.push(t).unwrap_or_else(|e| fail(&e.to_string())))
-                        .collect()
-                } else {
-                    score_story(&l.m, st, &Policy::Threshold, limits)
-                        .unwrap_or_else(|e| fail(&e.to_string()))
-                };
+                let mut s = StorySession::new(&l.m, Policy::Threshold, limits).unwrap();
+                let lp: Vec<f64> = st
+                    .iter()
+                    .flatten()
+                    .map(|&t| s.push(t).unwrap_or_else(|e| fail(&e.to_string())))
+                    .collect();
                 for x in &lp {
                     let b = -x / std::f64::consts::LN_2;
                     bits += b;
@@ -89,7 +78,7 @@ pub fn main(args: &[String]) {
                 n += lp.len();
             }
             println!(
-                "{} stories, {n} tokens (END included), {memory}: {:.6} bits per token",
+                "{} stories, {n} tokens (END included): {:.6} bits per token",
                 stories.len(),
                 bits / n.max(1) as f64
             );
@@ -105,7 +94,6 @@ pub fn main(args: &[String]) {
                 })
                 .unwrap_or_default();
             let (sentences, cap) = (num("--sentences", Some(3)), num("--max", Some(40)));
-            println!("({memory})");
             for _ in 0..num("--samples", Some(5)) {
                 let mut s = StorySession::new(&l.m, Policy::Threshold, limits).unwrap();
                 for sent in &prompt {

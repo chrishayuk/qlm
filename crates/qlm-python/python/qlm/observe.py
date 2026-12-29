@@ -30,8 +30,6 @@ from ._engine import (  # noqa: F401
     RECORD_EPOCH,
     STORY_DIAGNOSTICS_KEYS,
     STORY_INDEX_STORES,
-    STORY_TERM_DECAYED,
-    STORY_TERM_LOOKUP,
     AmbiguousIdentity,
     EndTokenEdit,
     GraphEditRefused,
@@ -69,5 +67,5 @@ __all__ = [
     "SpelledWordEdit", "TokenOutsideVocabulary", "TokenMentionsQuantity", "RegionOpenEdit",
     "TokenHeldByOpenRead", "StaleNodeId", "UnknownEpoch", "UnstampedId", "StampedNode", "RECORD_EPOCH", "ReconstructionRefused", "ReconstructionConflict",
     "AmbiguousIdentity", "RECONSTRUCTION_REFUSAL_KINDS",
-    "STORY_DIAGNOSTICS_KEYS", "STORY_INDEX_STORES", "STORY_TERM_LOOKUP", "STORY_TERM_DECAYED",
+    "STORY_DIAGNOSTICS_KEYS", "STORY_INDEX_STORES",
 ]

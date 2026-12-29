@@ -7,9 +7,7 @@
 //!   read      r = Σ weight · value: the blended vector the position reads
 //!   decode    logits = current-word part + read part + bias, per word
 //!   ablate    the same position decoded with the read set to zero: a recomputation of the
-//!             state and the readout, not a subtraction from the logits. With an attended role
-//!             block (FR's K4), the position is recomputed with an empty route, so that block
-//!             reads nothing either (its input u = 0); route-independent role blocks are kept
+//!             state and the readout, not a subtraction from the logits
 //! ```
 //!
 //! Everything is computed by the engine's own functions ([`Model::route_on_graph`],
@@ -17,9 +15,7 @@
 //! model predicts (tested against [`crate::Session`]).
 //!
 //! Only checkpoints without the memory (F0, F1) are explained: with the memory the transform
-//! depends on the read, so "the read's part" is not one additive term. Role blocks (occurrence,
-//! static, attended) are explained: their columns are part of the state, each block's part of a
-//! logit is reported, and an attended block counts as part of what the position reads.
+//! depends on the read, so "the read's part" is not one additive term.
 
 use crate::cycle::selection::Reduction;
 use crate::model::Model;
@@ -65,10 +61,6 @@ pub struct Explanation {
     pub logits: Vec<f64>,
     /// Logits with the read set to zero, recomputed from the state.
     pub logits_without_read: Vec<f64>,
-    /// The role columns g, every block's in state order (empty without role blocks).
-    pub roles: Vec<f64>,
-    /// The role columns recomputed with an empty route (attended blocks read nothing).
-    pub roles_without_read: Vec<f64>,
 }
 
 impl Model {
@@ -79,7 +71,7 @@ impl Model {
 
     /// Explain the prediction under an intervention on attention: `route` replaces the
     /// engine's route at this position (the scores are still reported as the engine computes
-    /// them; the weights, read, attended role blocks and prediction follow `route`). Every slot
+    /// them; the weights, read and prediction follow `route`). Every slot
     /// must be an earlier word (before the current word) with a finite, non-negative weight.
     /// The ablation (`logits_without_read`) is unchanged: it does not depend on the route.
     pub fn explain_with_route(
@@ -114,14 +106,6 @@ impl Model {
         prefix: &[usize],
         route: Option<&Route>,
     ) -> Result<Explanation, String> {
-        if !self.single_read() {
-            return Err(
-                "explain covers single-read models (no further heads, contextual values, story read or \
-                 interaction block)"
-                    .into(),
-            );
-        }
-
         if self.arm.memory {
             return Err(
                 "explain covers models without the memory (F0, F1): with the memory, the \
@@ -180,12 +164,11 @@ impl Model {
         candidates.sort_by_key(|c| c.node);
         let current = self.embed.row(query);
         let decode = |route: &Route| {
-            let p = session.position(route, false, None);
-            let roles = p.x[p.x.len() - self.role_width()..].to_vec();
-            (p.read, self.readout.logits(&p.x, 1), roles)
+            let p = session.position(route, None);
+            (p.read, self.readout.logits(&p.x, 1))
         };
-        let (read, logits, roles) = decode(&det.route);
-        let (_, logits_without_read, roles_without_read) = decode(&Route::new());
+        let (read, logits) = decode(&det.route);
+        let (_, logits_without_read) = decode(&Route::new());
         Ok(Explanation {
             t,
             query,
@@ -196,8 +179,6 @@ impl Model {
             read,
             logits,
             logits_without_read,
-            roles,
-            roles_without_read,
         })
     }
 }
@@ -238,27 +219,6 @@ impl Explanation {
             0.0
         };
         [part(0, &self.current), read, w[m.readout.din * v1 + c]]
-    }
-
-    /// Word `c`'s logit from the role columns, one value per block in state order (empty
-    /// without role blocks); with [`Explanation::contributions`] they sum to `logits[c]`.
-    pub fn role_contributions(&self, m: &Model, c: usize) -> Vec<f64> {
-        let (w, v1) = (&m.readout.w, m.readout.v1);
-        let mut lo = m.width() - m.role_width();
-        let mut at = 0;
-        m.roles
-            .iter()
-            .map(|r| {
-                let z = self.roles[at..at + r.dim]
-                    .iter()
-                    .enumerate()
-                    .map(|(i, x)| x * w[(lo + i) * v1 + c])
-                    .sum();
-                at += r.dim;
-                lo += r.dim;
-                z
-            })
-            .collect()
     }
 
     /// The `k` words (not END) whose value vectors are closest to the read, by cosine.

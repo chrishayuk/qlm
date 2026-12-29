@@ -8,8 +8,8 @@ output (greedy ids and the float64 bytes of every distribution), each workload r
 
 Workloads (all deterministic, no sampling):
 - ``load``: open and verify the base checkpoint (seconds);
-- ``score``: the story model's scoring path (``engine.score_stories``) on a fixed story repeated ``--score-stories``
-  times (stories in parallel); tokens per second, and bits per token;
+- ``score``: every token's log-probability through a story session (``engine.story_session`` pushes) on a fixed
+  story repeated ``--score-stories`` times; tokens per second, and bits per token;
 - ``story_greedy``: the base checkpoint's story session, a fixed prompt pushed unscored, then ``--tokens`` greedy
   steps (argmax of ``next_log_probs``, lowest id on ties); tokens per second;
 - ``composed_greedy``: the composed checkpoint's whole composition (``model.session()``, its numeric read policy
@@ -62,7 +62,7 @@ out = {"qlm_file": os.path.abspath(qlm.__file__), "engine_revision": getattr(qlm
 t0 = time.perf_counter(); m = qlm.load(args.ckpt); out["load_seconds"] = time.perf_counter() - t0
 out["checkpoint_id"] = m.id
 
-# score: the story model's full scoring path over fixed stories (every token's log-probability)
+# score: every token's log-probability over fixed stories, pushed through a story session
 def sentences(ids, end):
     out, cur = [], []
     for t in ids:
@@ -78,7 +78,10 @@ n_tok = sum(len(x) for x in story) * len(stories)
 runs = []
 for _ in range(2):
     t0 = time.perf_counter()
-    lps = m.engine.score_stories(stories, 4096)
+    lps = []
+    for st in stories:
+        s = m.engine.story_session(4096)
+        lps.append(np.array([s.push(t) for t in sum(st, [])], dtype=np.float64))
     dt = time.perf_counter() - t0
     h = hashlib.sha256()
     for a in lps:

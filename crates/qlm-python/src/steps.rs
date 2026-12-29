@@ -225,7 +225,7 @@ fn nearest(
 
 /// The engine's account of the prediction after `prefix` (token ids): per earlier word its
 /// content, distance and by-query scores, score and weight; the current word's vector, the
-/// read, role columns, and logits with and without the read. `route` ([(position, weight)],
+/// read, and logits with and without the read. `route` ([(position, weight)],
 /// positions 0-based) replaces the engine's route (an intervention).
 #[pyfunction]
 #[pyo3(signature = (model, prefix, route=None))]
@@ -294,11 +294,6 @@ fn explain<'py>(
     o.set_item("query", e.query)?;
     o.set_item("current", e.current.clone().into_pyarray(py))?;
     o.set_item("read", e.read.clone().into_pyarray(py))?;
-    o.set_item("roles", e.roles.clone().into_pyarray(py))?;
-    o.set_item(
-        "roles_without_read",
-        e.roles_without_read.clone().into_pyarray(py),
-    )?;
     o.set_item("logits", e.logits.clone().into_pyarray(py))?;
     o.set_item(
         "logits_without_read",
@@ -309,8 +304,8 @@ fn explain<'py>(
     Ok(o)
 }
 
-/// Each word's logit after `prefix`, split by where it comes from: {"current", "read", "bias",
-/// and for role blocks "roles" (one value per block, in state order)}; the parts sum to the logit.
+/// Each word's logit after `prefix`, split by where it comes from: {"current", "read", "bias"};
+/// the parts sum to the logit.
 /// `route` as in `explain`.
 #[pyfunction]
 #[pyo3(signature = (model, prefix, tokens, route=None))]
@@ -343,7 +338,6 @@ fn logit_parts<'py>(
             o.set_item("current", cur)?;
             o.set_item("read", rd)?;
             o.set_item("bias", bias)?;
-            o.set_item("roles", e.role_contributions(m, c))?;
             o.set_item("logit", e.logits[c])?;
             Ok(o)
         })

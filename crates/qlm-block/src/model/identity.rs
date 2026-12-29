@@ -10,14 +10,12 @@
 //! part's hash is the sha256 of its canonical JSON, with numbers as exact text and each array as
 //! its dtype, shape and the sha256 of its `.npy` file (the hash a checkpoint's manifest gives).
 //!
-//! The parts are those a model can be given anew: the value table, attention, relevance, context
-//! map, further heads, interaction block, story read, readout terms over named rows, readout, and the story memory's
-//! coefficients and sentence-opening operator. How a table is stored (sparse or dense) is no part.
+//! The parts are those a model can be given anew: the value table, attention, relevance and the
+//! readout. How a table is stored (sparse or dense) is no part.
 
 use super::Model;
 use crate::address::Relevance;
 use crate::embed::Embeddings;
-use crate::heads::ContextValue;
 use qlm_format::{canonical, npy_bytes, sha256_hex, Array};
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -63,12 +61,6 @@ impl<'a> Part<'a> {
         }
     }
 
-    fn context(&mut self, name: &str, c: &'a Option<ContextValue>) {
-        if let Some(c) = c {
-            self.add(name, &[c.din, c.d], &c.u);
-        }
-    }
-
     fn relevance(&mut self, name: &str, r: &'a Relevance) {
         self.add(&format!("{name}m"), &[r.m.len()], &r.m);
         self.add(&format!("{name}bb"), &[4], &r.bb[..]);
@@ -102,14 +94,9 @@ fn hash(v: &Value) -> String {
     sha256_hex(text.as_bytes())
 }
 
-/// A number's exact text.
-fn num(x: f64) -> Value {
-    format!("{x:?}").into()
-}
-
 type Read = for<'a> fn(&'a Model) -> Part<'a>;
 
-const PARTS: [(&str, Read); 10] = [
+const PARTS: [(&str, Read); 4] = [
     ("values", |m| {
         let mut p = Part::default();
         p.table("values", m.value_table());
@@ -124,122 +111,9 @@ const PARTS: [(&str, Read); 10] = [
         p.relevance("", &m.relevance);
         p
     }),
-    ("context", |m| {
-        let mut p = Part::default();
-        p.context("u", &m.context);
-        p
-    }),
-    ("heads", |m| {
-        let mut p = Part {
-            settings: m.heads.iter().map(|h| h.attention.to_json()).collect(),
-            ..Default::default()
-        };
-        for (i, h) in m.heads.iter().enumerate() {
-            p.relevance(&format!("{i}_"), &h.relevance);
-            p.table(&format!("{i}_values"), &h.values);
-            p.context(&format!("{i}_context"), &h.context);
-        }
-        p
-    }),
-    ("interaction", |m| {
-        let mut p = Part::default();
-        if let Some(b) = m.interaction.as_ref().map(|b| b.parts()) {
-            p.settings = json!({"at": b.at});
-            p.add("mu", &[b.din], b.mu);
-            p.add("sd", &[b.din], b.sd);
-            p.add("p", &[b.din, b.rank], b.p);
-            p.add("r", &[b.din, b.rank], b.r);
-            p.add("o", &[b.rank, b.dout], b.o);
-        }
-        p
-    }),
-    ("story_read", |m| {
-        let mut p = Part::default();
-        if let Some(r) = m.story_read.as_ref().map(|r| r.parts()) {
-            p.settings = json!({"window": r.window, "din": r.din, "d": r.d, "rank": r.rank});
-            p.add("values", &[r.values.len() / r.d, r.d], &r.values);
-            p.add("q", &[r.din, r.rank], &r.q);
-            p.add("k", &[r.d, r.rank], &r.k);
-            if let Some(d) = &r.distance {
-                p.add("value_maps", &[r.window, r.d, r.d], &d.value_maps);
-                p.add("query_bias", &[r.din, r.window], &d.query_bias);
-                p.add("bias", &[r.window], &d.bias);
-            }
-        }
-        p
-    }),
-    ("readout_rows", |m| {
-        let mut p = Part::default();
-        if let Some(r) = &m.readout_rows {
-            use crate::readout::rows::RowPart;
-            let tables: Vec<_> = r.tables.iter().map(|t| t.name.clone()).collect();
-            // a lookup part as [name, offset] (as it always was); a decayed mean as an object, decays by bits
-            let terms: Vec<Vec<serde_json::Value>> = (r.terms.iter())
-                .map(|t| {
-                    (t.parts.iter())
-                        .map(|p| match p {
-                            RowPart::Lookup { table, offset } => {
-                                json!([r.tables[*table].name, offset])
-                            }
-                            RowPart::DecayedMean {
-                                table,
-                                min_offset,
-                                decays,
-                                origins,
-                            } => {
-                                let mut v = json!({
-                                    "decayed_mean": r.tables[*table].name,
-                                    "min_offset": min_offset,
-                                    "decays": decays.iter().map(|l| l.to_bits()).collect::<Vec<_>>(),
-                                });
-                                // an origin policy (requirement 33), every weight by bits; absent as before
-                                if let Some(o) = origins {
-                                    v["origin_weight"] = (o.named())
-                                        .map(|(n, x)| (n.to_string(), json!(x.to_bits())))
-                                        .collect::<serde_json::Map<_, _>>()
-                                        .into();
-                                }
-                                v
-                            }
-                        })
-                        .collect()
-                })
-                .collect();
-            p.settings = json!({"before": r.before, "tables": tables, "terms": terms});
-            // target filters (requirement 34), one per term (null: every outcome); absent as before
-            if r.has_target_filter() {
-                p.settings["target_filters"] =
-                    json!(r.terms.iter().map(|t| t.target.name()).collect::<Vec<_>>());
-            }
-            // the recency brake, one count per term (0: none); absent as before
-            if r.exclude_reach() > 0 {
-                p.settings["exclude_recent"] =
-                    json!(r.terms.iter().map(|t| t.exclude_recent).collect::<Vec<_>>());
-            }
-            for t in &r.tables {
-                p.add(&format!("table_{}", t.name), &[t.rows, t.width], &t.data);
-            }
-            for (i, t) in r.terms.iter().enumerate() {
-                p.add(&format!("term_{i}"), &[t.w.len() / r.v1(), r.v1()], &t.w);
-            }
-        }
-        p
-    }),
     ("readout", |m| {
         let mut p = Part::default();
         p.add("w", &[m.readout.din + 1, m.readout.v1], &m.readout.w);
-        p
-    }),
-    ("story", |m| {
-        let mut p = Part::default();
-        if let Some(s) = &m.story {
-            let coefficients: Vec<Value> = s.params.as_array().map(num).to_vec();
-            let weight = s.opening.as_ref().map(|o| num(o.weight));
-            p.settings = json!({"coefficients": coefficients, "opening": weight});
-            if let Some(o) = &s.opening {
-                p.add("opening", &[o.delta.len()], &o.delta);
-            }
-        }
         p
     }),
 ];

@@ -2,18 +2,14 @@
 //!
 //! One module per bound area:
 //! - [`graph`]: a read-only copy of a session's working graph (`Graph`; conversions in [`graph_state`]);
-//! - [`hmm`]: the HMM of contextual roles (`Hmm`);
 //! - [`metrics`]: metrics and watchable run directories;
 //! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
 //!   counterfactual replay) and `checkpoint_manifest`; [`args`] converts its arguments;
 //! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
-//! - [`interact`]: the interaction block (`Interaction`);
-//! - [`state`]: execution state: incremental sessions (`Session`) and role-block state;
-//! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
-//!   section (`story_section`);
+//! - [`state`]: execution state: incremental sessions (`Session`);
+//! - [`story`]: story execution (`StorySession`);
 //! - [`features`]: every position's state and separate reads (`BlockModel.story_features`, streamed
 //!   in bounded batches; `StorySession.inspect`, one position with its addressing);
-//! - [`story_read`]: the story read (`StoryRead`: cross-sentence attention);
 //! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
 //! - [`slots`]: frozen slot parameters (`SlotData`, `SlotTables`).
@@ -59,9 +55,6 @@ mod exact;
 mod features;
 mod graph;
 mod graph_state;
-mod heads;
-mod hmm;
-mod interact;
 mod metrics;
 mod modes;
 mod native_fit;
@@ -78,7 +71,6 @@ mod stamped;
 mod state;
 mod steps;
 mod story;
-mod story_read;
 mod text;
 mod trace;
 
@@ -112,7 +104,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph_state::register(m)?;
     embed_fit::register(m)?;
     relevance_fit::register(m)?;
-    hmm::register(m)?;
     metrics::register(m)?;
     block::register(m)?;
     readout::register(m)?;
@@ -121,8 +112,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     story::register(m)?;
     features::register(m)?;
     steps::register(m)?;
-    interact::register(m)?;
-    story_read::register(m)?;
     exact::register(m)?;
     slots::register(m)?;
     spell::register(m)?;
