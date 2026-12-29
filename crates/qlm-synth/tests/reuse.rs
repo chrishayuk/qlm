@@ -83,18 +83,6 @@ fn factorial(n: i64) -> Example {
     example(&[(1, n)], (1..=n).product(), n as u64)
 }
 
-fn run(
-    name: &str,
-    library: &[Entry],
-    initial: &[Example],
-    pool: &[Example],
-    tests: &[Example],
-) -> Option<ProgramGraph> {
-    let t = task(4);
-    let space = Space::with_library(&t, library).unwrap();
-    run_in(name, &space, initial, pool, tests, 300_000_000)
-}
-
 fn run_in(
     name: &str,
     space: &Space,
@@ -162,35 +150,6 @@ fn factorial_sets() -> (Vec<Example>, Vec<Example>, Vec<Example>) {
     (initial, pool, tests)
 }
 
-/// EXPERIMENT (negative, 2026-12-02): with the acquired multiplication offered as a spliced block
-/// (24 bindings), power was NOT acquired within 300M expansions per query (about 10 min): the
-/// in-place block still needs 4 free nodes of scaffolding (initialise, count down, copy, clear).
-/// Run with `--ignored`. See q-lm `docs/mid/compute-010.md`.
-#[test]
-#[ignore]
-fn power_and_factorial_by_reusing_acquired_multiplication() {
-    let mul = Entry {
-        graph: acquired_multiplication(),
-        frame: task(3).frame,
-    };
-    let library = [mul];
-    let (i, p, t) = power_sets();
-    assert!(run("power, with library", &library, &i, &p, &t).is_some());
-    let (i, p, t) = factorial_sets();
-    assert!(run("factorial, with library", &library, &i, &p, &t).is_some());
-}
-
-/// The control: the same tasks and budgets without the library. (2026-12-02: power not found;
-/// factorial "found" a 4-node program that fits n <= 5 and fails at n = 6.)
-#[test]
-#[ignore]
-fn power_and_factorial_without_library() {
-    let (i, p, t) = power_sets();
-    run("power, no library", &[], &i, &p, &t);
-    let (i, p, t) = factorial_sets();
-    run("factorial, no library", &[], &i, &p, &t);
-}
-
 #[test]
 fn library_blocks_bind_by_constant_value() {
     let mul = Entry {
@@ -255,53 +214,4 @@ fn power_and_factorial_by_calling_promoted_multiplication() {
     let (i, p, tests) = factorial_sets();
     let g = run_in("factorial, promoted", &space, &i, &p, &tests, 100_000_000).expect("factorial");
     assert!(calls(&g) > 0, "factorial uses the acquired multiplication");
-}
-
-/// A program acquired for something else (r0 = r1 + r2 + 1), from ADD and SUB.
-fn acquired_increment_sum() -> ProgramGraph {
-    let t = task(3);
-    let f = |a: i64, b: i64| example(&[(1, a), (2, b)], a + b + 1, (a + b) as u64);
-    let initial = [f(0, 0), f(1, 2), f(3, 1), f(2, 5)];
-    let pool: Vec<Example> = (0..=6)
-        .flat_map(|a| (0..=6).map(move |b| f(a, b)))
-        .collect();
-    let a = acquire(
-        &t,
-        &Space::new(&t).unwrap(),
-        &initial,
-        &pool,
-        plan(3, 10_000_000),
-        None,
-    )
-    .unwrap();
-    a.program.expect("a + b + 1 acquired")
-}
-
-/// The control: an irrelevant promoted program in place of multiplication, the same budget.
-/// (2026-12-03: power not found; factorial "found" a 4-node program that fits n <= 5 and fails at
-/// n = 6, so this test FAILS there, which is the result.) Run with `--ignored`; recorded in q-lm
-/// `docs/mid/compute-010.md`.
-#[test]
-#[ignore]
-fn power_and_factorial_with_an_irrelevant_operation() {
-    let t = task(4);
-    let space = Space::with_operations(&t, &[promoted(acquired_increment_sum())]).unwrap();
-    let (i, p, tests) = power_sets();
-    run_in(
-        "power, irrelevant operation",
-        &space,
-        &i,
-        &p,
-        &tests,
-        100_000_000,
-    );
-    let (i, p, tests) = factorial_sets();
-    run_in(
-        "factorial, irrelevant operation",
-        &space,
-        &i,
-        &p,
-        &tests,
-        100_000_000,
-    );
 }
