@@ -18,6 +18,24 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | K-6 | Addressing that no model used: `Same`, `HasValue`, `Follow`, `Back`, the score normaliser, bilinear and dense addresses, unused query, key, candidate, bias and kernel variants, and a second address contract | `qlm-wgraph/src/{address,policies,path,dense_address,dense}.rs`; Python `Graph.address_dense`, `read_dense`, `set_dense_transformed`, `apply_matrix`, `normalise` | Written ahead of a model that would need them, then reached only from Python and tests. `Back`, `read_dense` and `set_dense_transformed` had one engine caller each | Those three callers: copying scores its own places, the attention reads its rows in place, and the dense transform applies its matrix before one ordinary write. The rest needed nothing | none | Copy scores against the old path in all 5,040 orders of its edges (20,160 cases); 1,000 recorded predictions; the retired contracts' error cases stay as tests of their new owners | The code, one of two address contracts and the crate's use of `indexmap`. About 80 lines moved to the callers | none measured: no hot path changed | in review |
 | K-7 | The crate `qlm-wgraph` and its interface: nine wrappers over edges, `successor`, `node_ref`, and its own copy of a column rename | `crates/qlm-wgraph` | QLM needed a graph engine before Knotrail existed, and its callers used its types | `linked::Outgoing` and `linked::Incoming`, lent directly to callers; `rows::rename_from` | [U-2](#upstream-gaps) for the aggregate that remains | 1,000 recorded predictions; the full Rust and Python suites; the crate's 62 contract tests now run against `qlm-block` | The crate, its wrappers and one hand-written rename. **Most of its code moved** and is not counted as retired | none expected: the same calls, one crate fewer | in review |
 | K-8 | Machinery with no production caller: program search over behaviour rows and over subgoals, the read's record of its own writes, run repair and its stamped node, `log_share`, `is_own_result` and `first_pass_read` | `qlm-synth/src/{rows,subgoal}.rs`; `qlm-block/src/{state/runs,occurrence,compose,story}` | Written for experiments that ended, then kept by their own tests | none needed | none | 1,000 recorded predictions; the full Rust and Python suites | The code and the tests that only it used | none: no production path ran it | in review |
+| K-9 | Python as a second writer of the working graph: node, edge, attribute and dense writers, a cycle driver, `invoke_step`, effect application and capability-node writers | `qlm-python/src/{cycle,invoke,graph_dense,quantity_graph}.rs`, most of `graph.rs`; `Graph::open_remaining_region` | Experiments drove the engine step by step from Python before Rust owned every step | A read-only copy of a session's graph | none | The full Rust and Python suites; 1,000 recorded predictions; each deleted Python test's contract has a Rust test | The bindings, and 9 allowances from the structural register. No Python code can make or change a graph | none: no production path ran it | in review |
+
+### Structural allowances
+
+The structural register lists every direct graph write, private softmax and execution entry that the
+[ratchet](guardian.md#structural-ratchet) finds, and a change may only remove lines. K-6 and K-7 first added 15,
+14 of them because `qlm-wgraph`, which the scan did not cover, became part of `qlm-block`. That was wrong: approval cannot clear
+an added line, and the rule forbids regenerating the register. The code changed instead, and no line is added now:
+
+- A dense step writes its Result as one list through the common write executor. It therefore also pins the identity
+  revision of an operand that has one, as every other derived Result does.
+- A new sentence and its place in the order go through the same executor. The state module no longer writes language
+  structure.
+- `maths::softmax` is gone. The shared reduction holds the one pairwise softmax.
+- Each store write has one primitive, which returns what undoes it. The direct and the reversible writer share it,
+  where each had its own copy of every operation.
+- `Matrix::apply` is now `row_times`, and the walk's `select` is `followed`. Neither applies a program nor selects by
+  score, and the constitution gives one name one meaning. These two lines went by renaming.
 
 ## Clean break
 
@@ -104,11 +122,11 @@ Production Rust lines are counted as above. #432 is counted once it is merged.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 86,598 |
+| Production Rust lines | 89,949 | 85,170 |
 | of these in `qlm-wgraph` | 6,096 | 0 (2,210 remain as `qlm-block/src/state`) |
 | Crates | 13 | 12 |
 | Rust files over 800 lines | 23 | 23 |
-| Mechanisms retired | 0 | 5 (K-3, K-4, K-6, and in K-8 two searches) |
+| Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
 | Private value indexes in the graph | 2 | 0 |
 | Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
