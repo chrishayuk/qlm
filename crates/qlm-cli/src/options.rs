@@ -28,7 +28,9 @@ impl Declared {
             let named = |all: &[&'static str]| all.iter().copied().find(|name| name == arg);
             let option = match (named(self.valued), named(self.switches)) {
                 (Some(name), _) => {
-                    let value = args.next().ok_or_else(|| format!("{name} takes a value"))?;
+                    let value = (args.next())
+                        .filter(|v| !self.declares(v))
+                        .ok_or_else(|| format!("{name} takes a value"))?;
                     (name, Some(value.clone()))
                 }
                 (None, Some(name)) => (name, None),
@@ -47,6 +49,10 @@ impl Declared {
             given.push(option);
         }
         Ok(Arguments { places, given })
+    }
+
+    fn declares(&self, arg: &str) -> bool {
+        self.valued.contains(&arg) || self.switches.contains(&arg)
     }
 
     fn unknown(&self, arg: &str) -> String {
@@ -121,9 +127,11 @@ mod tests {
     }
 
     #[test]
-    fn a_value_may_look_like_an_option() {
-        let a = read("model --tokens --session").unwrap();
-        assert_eq!(a.value("--tokens"), Some("--session"));
-        assert!(!a.has("--session"));
+    fn a_forgotten_value_does_not_take_the_next_option() {
+        for line in ["model --tokens --session", "model --tokens --max 3"] {
+            assert_eq!(read(line).unwrap_err(), "--tokens takes a value");
+        }
+        let a = read("model --tokens --odd-name").unwrap();
+        assert_eq!(a.value("--tokens"), Some("--odd-name"));
     }
 }
