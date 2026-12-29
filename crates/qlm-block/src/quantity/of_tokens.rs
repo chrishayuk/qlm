@@ -1,16 +1,11 @@
-//! TRANSITIONAL, test-only (T1.2c-b, 17 Dec 2026): a frame's quantity state built from its tokens alone, outside
-//! any session. No production path calls it (tests/transitional_quarantine.rs fails if one does). The numeric read
-//! takes its records from the graph's mentions (compose/numeric_step/frame_state.rs).
+//! Test support: a frame's quantity state built from its tokens alone, outside any session. It is compiled for tests
+//! only. The numeric read takes its records from the graph's mentions (compose/numeric_step/frame_state.rs).
 //!
-//! It is kept for two research-parity harnesses (Python `qlm.transitional.QuantityState` in python/tests/test_compute.py
-//! and test_graph_state.py) and the crate's own fixtures, because the scorer's Document facts (the tokens around a
-//! record, units, subjects) still come from a QuantityState.
-//!
-//! **Removal condition:** T2. When the scorer's Document facts come from the graph, the harnesses move to a composed
-//! session's read trace (`"derivations": true`), and this module is deleted.
+//! **Removal condition:** T2. When the scorer's Document facts (the tokens around a record, units, subjects) come from
+//! the graph, the tests build a session instead.
 
-use crate::quantity::mention::{self, FrameSegment};
-use crate::quantity::{QuantityLexicon, QuantityState};
+use super::mention::{self, FrameSegment};
+use super::{QuantityLexicon, QuantityState};
 use qlm_alu::Alu;
 
 /// The quantity state of `tokens`, read as one frame: the one segment parser ([`mention::parse_segment`]) over its

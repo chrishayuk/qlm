@@ -23,18 +23,18 @@ from native_fixture import CREATED, fitted, native
 
 
 def test_a_fortran_ordered_matrix_is_refused_and_its_c_ordered_copy_accepted():
-    emb = np.arange(12.0).reshape(4, 3)
-    content = np.ones(4, dtype=bool)
-    qlm.transitional.Comparison(emb, content, tau=0.4, normalize=False)
-    f = np.asfortranarray(emb)
+    x = np.arange(12.0).reshape(4, 3)
+    targets = np.array([0, 1, 0, 1])
+    weights = np.zeros((4, 2))
+    loss, _ = qlm.learn.linear_nll_grad(x, targets, weights)
+    f = np.asfortranarray(x)
     assert f.flags["F_CONTIGUOUS"] and not f.flags["C_CONTIGUOUS"]
     with pytest.raises(ValueError, match="C-contiguous"):
-        qlm.transitional.Comparison(f, content, tau=0.4, normalize=False)
+        qlm.learn.linear_nll_grad(f, targets, weights)
     # a transposed view is Fortran-ordered too
     with pytest.raises(ValueError, match="C-contiguous"):
-        qlm.transitional.Comparison(np.arange(12.0).reshape(3, 4).T, content, tau=0.4, normalize=False)
-    qlm.transitional.Comparison(np.ascontiguousarray(f), content, tau=0.4, normalize=False)
-
+        qlm.learn.linear_nll_grad(np.arange(12.0).reshape(3, 4).T, targets, weights)
+    assert qlm.learn.linear_nll_grad(np.ascontiguousarray(f), targets, weights)[0] == loss
 
 
 TABLES = ("ein", "eq1", "m", "w")

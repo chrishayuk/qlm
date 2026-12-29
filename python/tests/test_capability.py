@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from qlm.capabilities import Capability, Library, call_operation, capability_id
+from qlm.capabilities import Library, call_operation, capability_id
 
 STEPS = {"base": 6, "per_unit": 4, "max": 1000}
 # L(x, y) = x + y + 1 (qlm-synth's contract fixture)
@@ -44,12 +44,3 @@ def test_library_is_content_addressed():
         lib.call("0" * 64, [1, 2], 1000, **ALU)
     with pytest.raises(ValueError):
         lib.call("not-an-id", [1, 2], 1000, **ALU)
-
-
-def test_capability_contract():
-    c = Capability(PLUS1, name="plus1", domain="any", work=100, store_bits=1 << 16)
-    assert c.id == capability_id(PLUS1) and c.name == "plus1"
-    with pytest.raises(ValueError, match="domain"):
-        Capability(PLUS1, name="p", domain="reals", work=100, store_bits=1 << 16)
-    with pytest.raises(ValueError, match="binary"):
-        Capability(DOUBLE, name="double", domain="any", work=100, store_bits=1 << 16)

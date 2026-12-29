@@ -19,10 +19,11 @@ owns both reads and resource enforcement. No acquisition ID changes.
 
 ## Historical qualification inputs
 
-The section qualification target now uses the pinned Rust projection in
-`bench/compose/section_fixtures.rs`. It removes the qualification call to
-`python/bin/qlm_write_sections.py`, which has since been deleted with the
-interaction block. The Python parameter interfaces still exist. This does not close PY-07.
+Deleted on 29 Dec 2026 with everything that only they called: the comparisons on nr7-em and the ov-* fixtures, the Rust
+programs that wrote those fixtures, and the Python numeric parameters (`QuantityLexicon`, `QuantityState`, `derive`,
+`Derivations`, `Capability`, `CountedGate`, `Comparison`, `AnswerTable`, `AddressTable`, `Gate`, `mix_linear`,
+`mix_log_linear`, and the `numeric_read` and `numeric_address` arguments of `write_sections`). This engine refuses those
+checkpoints, and no format 3 checkpoint may hold a numeric read. Revision `4e8b2ec7` runs them. PY-07 stays open.
 
 ## PY-07 after the drivers' deletion
 

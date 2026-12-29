@@ -22,7 +22,6 @@
 //! - [`acquire`]: capability acquisition and library merging in-process (`acquire`, `merge`);
 //! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
 //!   acquired, verified or unverified-native, or refused, and the account by mode);
-//! - [`capability`]: capabilities offered to derivations (`Capability`);
 //! - [`sections`]: checkpoint sections (`write_sections`, `CheckpointSections`);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
@@ -37,13 +36,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 mod acquire;
-mod address_table;
 mod args;
 mod block;
 mod call;
-mod capability;
 mod capability_address;
-mod compare;
 mod compose;
 mod compose_edit;
 mod compose_edit_requests;
@@ -59,7 +55,6 @@ mod metrics;
 mod modes;
 mod native_fit;
 mod promote;
-mod quantity;
 mod readout;
 mod relevance_fit;
 mod sections;
@@ -99,7 +94,6 @@ fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph::register(m)?;
-    address_table::register(m)?;
     capability_address::register(m)?;
     graph_state::register(m)?;
     embed_fit::register(m)?;
@@ -116,13 +110,10 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     slots::register(m)?;
     spell::register(m)?;
     text::register(m)?;
-    quantity::register(m)?;
-    compare::register(m)?;
     sections::register(m)?;
     compose::register(m)?;
     call::register(m)?;
     acquire::register(m)?;
-    capability::register(m)?;
     modes::register(m)?;
     trace::register(m)?;
     effects::register(m)?;

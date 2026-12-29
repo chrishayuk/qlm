@@ -294,11 +294,7 @@ mod tests {
     #[test]
     fn decay_contract() {
         // age 0 has weight 1 (log-weight 0) under every decay
-        for d in [
-            Decay::Off,
-            Decay::PerStep(0.5),
-            Decay::HalfLife(3.0),
-        ] {
+        for d in [Decay::Off, Decay::PerStep(0.5), Decay::HalfLife(3.0)] {
             assert_eq!(d.check(), Ok(()));
             assert_eq!(d.weight(0), 1.0);
             // weights do not increase with age (base <= 1)

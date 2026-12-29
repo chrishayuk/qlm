@@ -286,24 +286,6 @@ the posterior and an explicit true continuation marker. Neither link
 accepts extra qualifiers. These checks reject data for which rounding,
 truncation or ignoring a field would select another computation.
 
-### Historical Python fixture boundary
-
-Qualification uses the four Rust section projections captured for
-the #340 review. Their IDs are pinned in scripts/qualify/run.py. A
-missing or failed writer, absent manifest, ID mismatch or incomplete
-parity verdict fails the affected suites. The qualification runner
-supplies its own Make variables for spelling and slot paths. Standalone
-Make invocations may still select exploratory paths. They cannot
-qualify the engine.
-
-The 62-document corpus has two supported originals and 60 documents
-containing the literal marker `<unk>`. Require exactly those 60
-alphabet refusals and compare the corresponding 60 supported controls
-with the research encoder. Compare all 62 original decodes, including
-partial words. The original unsupported strings have no claim of native
-encoding parity. Public CI runs the runner and output comparison tests.
-Historical model comparisons require the pinned private assets.
-
 ### DB-74 work reconciliation
 
 The frozen TSV stays unchanged. In the single pending request for

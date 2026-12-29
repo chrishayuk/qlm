@@ -399,7 +399,7 @@ crates/qlm-program  program graphs (graph.rs), their rule form and executor (rul
                     and bounded memory with atomic writes (store/), budgeted traced instructions (step/); parity fixtures
 crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
                     bottom up; effect/: effect acquisition; compose/: promotion of cycle templates; import.rs: library import
-python/bin          qlm_watch.py (watch a run from outside), qlm_run_checkpoint.py
+python/bin          qlm_watch.py (watch a run from outside)
 python/tests        parity with the Python reference (block)
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
@@ -437,7 +437,7 @@ make bench        # criterion microbenchmarks on synthetic stories (no data need
 
 **Needing the research repository and its TinyStories data** (`q-lm/data/ts`, prepared by
 `q-lm/tools/ts_prep.py`; set `RESEARCH=` or `QLM_RESEARCH=` to its path):
-- `make parity`: engine against the Python reference;
+- `make parity`: the block against the Python reference;
 - `make bench-py`: engine against the reference on real data;
 
 ## Build and test (all targets)
@@ -446,16 +446,15 @@ make bench        # criterion microbenchmarks on synthetic stories (no data need
 python3 -m venv --system-site-packages .venv
 make build        # maturin develop --release into .venv
 make test         # Rust contract tests
-make parity       # graph: bit-identity with q-lm/v4/wgraph.py;
-                  # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
+make parity       # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
 make watch RUN=d  # watch a run directory from outside
 make bench        # criterion microbenchmarks on synthetic stories
 make bench-py     # engine against the reference on TinyStories (block)
-make qualify      # every check before a release: Rust, Python, parity, checkpoints, timing against main, determinism
+make qualify      # format, lint, Rust and Python tests and the architecture rules
 ```
 
-`make qualify` needs the research checkouts and reference checkpoints named at the top of `scripts/qualify/run.py`. Its timing is
-meaningful only on a quiet machine; `scripts/qualify.sh --skip perf` runs the rest.
+A release also replays the recorded predictions ([tests/release](tests/release/README.md)) and compares what reading
+a document costs with the revision before (`scripts/qualify/cost.py`).
 
 ## Python
 

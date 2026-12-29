@@ -173,7 +173,7 @@ fn features_equal_the_frozen_scorers() {
     let mut chains = 0;
     for c in cases.as_array().unwrap() {
         let state =
-            qlm_block::transitional::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
+            qlm_block::quantity::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
                 .unwrap();
         let mut e = Expected {
             scorer: TemplateScorer::new(data.clone()),
@@ -226,7 +226,7 @@ fn every_items_evidence_makes_its_score_bit_for_bit() {
     let mut n = 0;
     for c in cases.as_array().unwrap() {
         let state =
-            qlm_block::transitional::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
+            qlm_block::quantity::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
                 .unwrap();
         n += evidence_reproduces_scores(&state, &config(), &mut s);
     }
@@ -259,7 +259,7 @@ fn a_capability_derivations_evidence_makes_its_score() {
     cfg.capabilities = vec![cap];
     let text = "tom had 6 pens . tom bought 3 pens . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let mut s = scorer(templates(), &["pens", "bought", "lost", "tom"]).unwrap();
     let d = derive(&state, &mut s, &cfg, &alu()).unwrap();
     assert!(
@@ -276,7 +276,7 @@ fn a_capability_derivations_evidence_makes_its_score() {
 fn evidence_out_of_the_scorers_order_or_off_by_a_bit_is_refused() {
     let text = "tom had 6 pens . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let mut s = scorer(templates(), &["pens", "lost", "tom"]).unwrap();
     let d = derive(&state, &mut s, &config(), &alu()).unwrap();
     let ev = s.evidence(&state, &d.items).unwrap();
@@ -304,7 +304,7 @@ fn a_score_is_the_sum_of_its_terms_and_the_earlier_results() {
     let vocab = ["pens", "books", "bought", "lost", "tom"];
     let text = "tom had 6 pens . tom bought 3 books . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let d = derive(
         &state,
         &mut scorer(templates(), &vocab).unwrap(),
@@ -351,7 +351,7 @@ fn a_scorer_starts_again_with_each_state() {
     let mut s = scorer(templates(), &["pens"]).unwrap();
     let read = |t: &str| {
         let w: Vec<&str> = t.split(' ').collect();
-        qlm_block::transitional::quantity_state(&w, &lexicon(), &alu()).unwrap()
+        qlm_block::quantity::quantity_state(&w, &lexicon(), &alu()).unwrap()
     };
     let (a, b) = (read("6 pens . 3 more . how many ?"), read("2 or 8 ?"));
     let first = derive(&a, &mut s, &config(), &alu()).unwrap().scores;
@@ -414,7 +414,7 @@ fn an_operation_without_a_symbol_is_an_error() {
     t.op_symbols.remove("DIV");
     t.dense.retain(|d| d.op != "/");
     let state =
-        qlm_block::transitional::quantity_state(&["6", "pens", "3"], &lexicon(), &alu()).unwrap();
+        qlm_block::quantity::quantity_state(&["6", "pens", "3"], &lexicon(), &alu()).unwrap();
     let e = derive(
         &state,
         &mut scorer(t, &["pens"]).unwrap(),
@@ -456,7 +456,7 @@ fn the_full_fixture_is_reproduced() {
         let e = json(line);
         texts += 1;
         let toks: Vec<String> = strings(&e["tokens"]);
-        let state = qlm_block::transitional::quantity_state(&toks, lex, &alu).unwrap();
+        let state = qlm_block::quantity::quantity_state(&toks, lex, &alu).unwrap();
         let want: Vec<&Json> = (e["levels"].as_array().unwrap().iter())
             .flat_map(|l| l.as_array().unwrap())
             .collect();
@@ -535,7 +535,7 @@ fn the_scorer_s_caches_are_derived_state_fresh_equals_cached() {
     let vocab = ["pens", "books", "bought", "lost", "tom"];
     let text = "tom had 6 pens . tom bought 3 books . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let d = derive(
         &state,
         &mut scorer(templates(), &vocab).unwrap(),
@@ -573,7 +573,7 @@ fn the_scorer_s_caches_are_derived_state_fresh_equals_cached() {
 fn a_read_names_its_search_and_its_policy() {
     let vocab = ["pens"];
     let tokens: Vec<&str> = "6 pens . 3 more . how many ?".split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     // given directly: no read_policy section, untracked
     let d = derive(
         &state,

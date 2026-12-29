@@ -145,14 +145,6 @@ The `read_policy=` callback argument and registration API have been removed.
 Pass `allowance` by keyword. No callback can change the meaning
 of a checkpoint during reconstruction.
 
-For a local parity check use an existing template-bearing format 1 or 2
-migration fixture and a fresh scratch directory. Compile
-`bench/compose/without_templates.rs` against the matching release
-`qlm_format` library. Run it with the source checkpoint and a new output path.
-It verifies that the negative fixture retains the array and vocabulary manifest.
-Run `python python/tests/native_session_policy.py QLM NEGATIVE SOURCE` with
-the extension and CLI from the same source. This checks rejection, all finite
-log-probability bits, exactly the same masked positions, greedy IDs and replay.
 The Rust comparison override `Composition::session_with` is restricted to
 the crate's test feature. `ComposedSession::with_numeric` is internal.
 Use `Composition::try_session` with the model's own scorer. It reports
@@ -186,81 +178,10 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
     (`model.text`, from the verified open `qlm.block.open_model`). With a spell
     section the vocabulary is open (unknown words spelled). Without one it is closed: unknown
     words are `<unk>` (refused if the vocabulary has none), as the research `CandidateBackend`.
-- **Historical section fixtures.** After `make sections-nr7`, run `make sections`
-  with the same `NR7_OUT`. The [Rust projector](../bench/compose/section_fixtures.rs)
-  checks the pinned native checkpoint ID, keeps the dv3 base and selects
-  the stage lists for `ov-engine`, `learned_em`, `learned_consume` and
-  `ov-st-mix4em`. The consume fixture enables consumption and omits the EM
-  overrides. Every retained array is checked against the parent on reload.
-  These fixtures use the explicit historical slot contract and are for
-  testing only. The original checkpoints stay unchanged.
-
-  `make parity-arch` and `make parity-sections` compare the composed
-  sessions with the isolated research backends. Set `SECTION_FIXTURES`
-  to the same fresh directory for all three targets. The comparison
-  reports literal `<unk>` refusals separately from supported text.
-  Historical character training types retain their original ranking and
-  use the research alphabet's explicit fallback in the test corpus only.
-  The native encoder still refuses unsupported input.
-- **nr7-em reference parity.** The frozen 040e2a43 model predates slot
-  limits, identity declarations and templates. Keep it unchanged. The
-  Rust example [nr7_fixture](../bench/compose/nr7_fixture.rs) verifies the
-  parent IDs and the SHA-256 of the archived R17 template declaration.
-  It writes a policy-only negative control (ab75cba8), a native fixture
-  (d6a69d3d), and a separate reference (97cd2d6f). The first two retain
-  all 91 original arrays and vocabulary. The last uses the independently
-  archived templates and four matching read-policy arrays of 5e915588.
-  Six of that archive's other arrays differ, so the reference runs its
-  stages over the independently loaded research base. The candidate uses
-  its own base. The separate nr7 research test compares to lamdev directly.
-
-**PR base reproduction for #334.** The fixture writer first landed in
-7493e987. A separate build used the clean PR base
-`87bd557be746c278e4b61f58d7b84712a561f355`. The writer source from
-12f372ef (SHA-256 `2f963e6af276e6272537633c418bbc230dedc94d7d08de02957836696206408e`)
-was the only file taken from the child. From the base checkout,
-`cargo build --locked -j 1 -p qlm-block --lib --message-format=json`
-provided the rlib paths for qlm_block, qlm_format, sha2 and serde_json.
-Compile the writer with `rustc --edition=2021`, one `--extern name=path`
-per library and `-L dependency=TARGET/debug/deps` in that base build.
-Run the resulting executable with the frozen nr7-em directory,
-`r17/templates.json`, `selfcontained-15facb9/ckpt` and a fresh output
-directory. A recursive byte comparison (`diff -qr`) against the three
-earlier fixture trees found no differences.
-
-| Directory | Checkpoint ID reproduced using the PR base |
-|---|---|
-| policy-only | `ab75cba859705b104f7ca68f6e27cd4a37e3adb233bc580b5439e669bba47f90` |
-| native | `d6a69d3d9467c992fb83962a77631a0d11ec16382ee350483e1370964455cd47` |
-| reference | `97cd2d6fe5d2875a3fea694fba893750c955faa432d49b9270dc5aabb9bec2c3` |
-
-This verifies fixture production. Archived execution parity covers
-16,182 open positions and 80 greedy continuations, with historical IDs
-for 46 unsupported encoding calls. The 1,634 arithmetic positions in
-the older 17,816-position report were excluded from this check.
-
-Run these commands with a new output directory. The archive input is the
-engine-readiness-2026-12-12 directory containing both r17/templates.json
-and selfcontained-15facb9/ckpt. The qualification harness uses the same
-Rust example and accepts QUALIFY_NR7_ARCHIVE for this directory.
-
-```sh
-make sections-nr7 ARCH="$QLM_ARCH" NR7_ARCHIVE="$archive" NR7_OUT="$out"
-make parity-checkpoint ARCH="$QLM_ARCH" NR7_OUT="$out"
-QLM_NR7_NATIVE="$out/native" QEXP_LOG=- .venv/bin/python python/tests/test_compose_nr7.py
-```
-
-All three fixtures declare one lexical Entity per word and 64 versions.
-A separate 16-version diagnostic (746981a0) refused TinyStories with
-`slot version budget 16 exhausted: every occurrence of 440/31 is required`.
-The 64-version panel starts from scratch at the same limit in both arms.
-There is no runtime retry, hidden default or equivalence claim at 16.
-Score historical IDs even when the current text layer rejects the raw
-string. Check exact IDs for representable text and report the refusals.
-The isolated process must run without reading any research source.
-
-The span copy section (`span_copy`, `span-copy/1`) was retired on 14 Dec 2026: no checkpoint used it, and an engine
-from then on refuses it as an unknown feature. The last engine that reads it is tagged `archive/span-copy-2026-12-14`.
+- **Comparison with the research backends.** Until 29 Dec 2026 `make parity-arch`, `make parity-checkpoint` and
+  `make parity-sections` compared composed sessions with the research code on nr7-em and the ov-* section fixtures. This
+  engine refuses those checkpoints, so the comparisons and the Rust programs that wrote their fixtures were deleted. They
+  run at revision `4e8b2ec7`, which also holds their commands and the pinned fixture ids.
 
 ## Slot and value reads
 

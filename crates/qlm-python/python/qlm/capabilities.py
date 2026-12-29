@@ -8,8 +8,6 @@
 - ``merge(documents) -> dict``: merge libraries of acquired programs (as ``qlm-synth merge FILE...``);
 - ``Library``: a content-addressed store (``add(entry) -> id``, ``call(id, args, work)``, ``ids()``); a checkpoint
   carries one as its ``capabilities/1`` section (``qlm.load(path).capabilities``, ``write_sections(..., capabilities=)``);
-- ``Capability(entry, name=, domain=, work=, store_bits=)``: a capability offered to derivations
-  (``qlm.transitional.derive(..., capabilities=[...])``), applied only inside its domain;
 Also ``trace_call`` (per-step execution records) and effects (``Effect``, ``acquire_effect``), described where they
 are imported below. Python executes and acquires programs. It does not run the model's cycle: Rust applies
 capabilities and effects to the working graph.
@@ -17,10 +15,10 @@ capabilities and effects to the working graph.
 Every bound is the caller's; a failed or over-budget call raises ``ValueError``, never a guess.
 """
 from ._engine import acquire, merge  # noqa: F401
-from ._engine import Capability, Library, call_operation, capability_id  # noqa: F401
+from ._engine import Library, call_operation, capability_id  # noqa: F401
 
 __all__ = [
-    "acquire", "merge", "call_operation", "capability_id", "Library", "Capability",
+    "acquire", "merge", "call_operation", "capability_id", "Library",
 ]
 
 

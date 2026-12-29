@@ -34,6 +34,8 @@ mod express;
 pub mod graph;
 pub mod holders;
 pub mod mention;
+#[cfg(any(test, feature = "reconstruct-fault"))]
+mod of_tokens;
 mod read;
 #[cfg(test)]
 mod read_tests;
@@ -52,6 +54,8 @@ mod transform;
 pub(crate) use derive::softmax;
 pub use derive::{derive, Derivation, Derivations, DeriveConfig, Operand};
 pub use express::Expression;
+#[cfg(any(test, feature = "reconstruct-fault"))]
+pub use of_tokens::quantity_state;
 pub use read::{AnswerRead, ValueRead, ValueReadConfig};
 pub(crate) use read::{ValueKernel, ValueReadState};
 pub use tokens::NumeralTokens;

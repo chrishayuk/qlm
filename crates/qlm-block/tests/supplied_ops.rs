@@ -135,7 +135,7 @@ fn a_derivations_refused_count_is_the_alus() {
     }
     .split("100000 and 300000 and 7 .");
     let small = Alu::new(Limits::bounded(20, 64));
-    let st = qlm_block::transitional::quantity_state(&toks, &lex, &small).unwrap();
+    let st = qlm_block::quantity::quantity_state(&toks, &lex, &small).unwrap();
     let ops = vec![AluOp::Add, AluOp::Sub, AluOp::Mul, AluOp::Div];
     let cfg = DeriveConfig {
         ops: ops.clone(),

@@ -190,7 +190,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 
 /// Write a new checkpoint at `out`: the checkpoint at `base` with sections added, or (with `native` in place of
 /// `base`, None) a format-3 checkpoint from a native model's parts and these sections, with no base (see
-/// `sections_native` for the dict; `replace`, `label`, `numeric_read` and `numeric_address` need a base). `exact` is a
+/// `sections_native` for the dict; `replace` and `label` need a base). `exact` is a
 /// qlm.learn.ExactMemory, and `exact_prefix` the token ids its history starts with at the start of a document (part of
 /// the composition section; empty for none); `mixture` a dict (see the module); `slots` qlm.block.SlotData (its data,
 /// parameters and tables; without tables, `slots_gamma` is the boost's strength); `spell` a qlm.block.SpellData with `spell_text` the text layer's name and, optionally,
@@ -200,10 +200,6 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// `dependencies` ([{"path", "sha256"}]) is
 /// recorded as provenance.dependencies, the frozen manifest of the files the checkpoint was
 /// made from (part of its id).
-/// `numeric_read` (with replace=True) replaces config.numeric_read.read, resolving ids against the
-/// supplied or inherited library. The parent supplies all other numeric data.
-/// `numeric_address` (a qlm.block.AddressTable, with `replace`): the parent's numeric read with that address table
-/// (native E3), the only section replaced; give the numeric_read provenance.
 /// `compose` (a qlm.transitional.Composition) persists a whole composition instead of the separate
 /// composition sections: its data sections, the numeric read and the composition section
 /// with the exact prefix and the slot rules (`spell_text` names its text layer, default
@@ -220,7 +216,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, exact_prefix=Vec::new(), mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, exact_prefix=Vec::new(), mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -245,8 +241,6 @@ pub(crate) fn write_sections(
     capabilities: Option<PyRef<'_, PyLibrary>>,
     capability_address: Option<PyRef<'_, PyCapabilityAddress>>,
     steps: Option<&Bound<'_, PyDict>>,
-    numeric_address: Option<PyRef<'_, crate::address_table::PyAddressTable>>,
-    numeric_read: Option<&Bound<'_, PyDict>>,
     replace: bool,
     label: Option<&str>,
 ) -> PyResult<String> {
@@ -360,52 +354,10 @@ pub(crate) fn write_sections(
         s.capabilities = Some(l.with_provenance(all).map_err(PyValueError::new_err)?);
     }
     s.capability_address = capability_address.map(|a| a.inner.clone());
-    if (numeric_read.is_some() || numeric_address.is_some() || replace || label.is_some())
-        && matches!(target, Target::Native(_))
-    {
+    if (replace || label.is_some()) && matches!(target, Target::Native(_)) {
         return Err(PyValueError::new_err(
-            "native: a new checkpoint has no parent (no replace, label, numeric_read or numeric_address)",
+            "native: a new checkpoint has no parent (no replace or label)",
         ));
-    }
-    if let Some(read) = numeric_read {
-        let ck = target.base()?;
-        if !replace || s.numeric.is_some() || numeric_address.is_some() {
-            return Err(PyValueError::new_err(
-                "numeric_read requires replace=True without compose or numeric_address",
-            ));
-        }
-        let parent = b::Sections::from_checkpoint(ck).map_err(err)?;
-        let mut section = parent
-            .numeric
-            .ok_or_else(|| PyValueError::new_err("parent has no numeric read"))?;
-        let library = s.capabilities.as_ref().or(parent.capabilities.as_ref());
-        let config = crate::from_py_json(py, read)?;
-        section.config =
-            b::compose::NumericReadConfig::from_json_with(&config, library).map_err(err)?;
-        s.numeric = Some(section);
-    }
-    // native E3: the parent's numeric read with this address table (only that section is replaced)
-    if let Some(t) = numeric_address {
-        let ck = target.base()?;
-        if !replace || s.numeric.is_some() {
-            return Err(PyValueError::new_err(
-                "numeric_address replaces the parent's numeric read: with replace=True and no other numeric read",
-            ));
-        }
-        // the class table covers the parent's whole id space (V1 = vocabulary + END), as the loader requires
-        let v1 = ck.vocab.len() + 1;
-        if t.inner.classes.len() != v1 {
-            return Err(PyValueError::new_err(format!(
-                "numeric_address: the class table has {} entries, the parent's id space {v1}",
-                t.inner.classes.len()
-            )));
-        }
-        let parent = b::Sections::from_checkpoint(ck).map_err(err)?;
-        let mut n = (parent.numeric).ok_or_else(|| {
-            PyValueError::new_err("numeric_address: the parent has no numeric read")
-        })?;
-        n.data.address = Some(t.inner.clone());
-        s.numeric = Some(n);
     }
     let mut prov = BTreeMap::new();
     for (k, v) in provenance.iter() {
@@ -451,14 +403,6 @@ impl Target {
         match self {
             Target::Base(ck) => &ck.vocab,
             Target::Native(n) => &n.model.vocab,
-        }
-    }
-
-    /// The base checkpoint, for the arguments that edit one.
-    fn base(&self) -> PyResult<&qlm_format::Checkpoint> {
-        match self {
-            Target::Base(ck) => Ok(ck),
-            Target::Native(_) => Err(PyValueError::new_err("native: no parent checkpoint")),
         }
     }
 }

@@ -42,5 +42,5 @@ try:
                                            "engine_revision": qlm.ENGINE_REVISION, "routes": "model"}
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
-# reached only after every assertion above held: the suite's verdict (scripts/qualify/run.py)
+# reached only after every assertion above held: the suite's verdict
 print("PASS 0 failures")

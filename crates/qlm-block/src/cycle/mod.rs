@@ -61,8 +61,8 @@ pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
     Applied, Chain, Completeness, CutBy, CycleConfig, CycleOutcome, CycleTypes, Decision,
     DenseBounds, EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref,
-    RefusalClass, RefusalReason, Rejection, Status, StepBounds, StepRecord, StepRefusal,
-    Template, TemplateStep, Transform, Undecided, Verdict, Version,
+    RefusalClass, RefusalReason, Rejection, Status, StepBounds, StepRecord, StepRefusal, Template,
+    TemplateStep, Transform, Undecided, Verdict, Version,
 };
 pub(crate) use writes::{
     apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,

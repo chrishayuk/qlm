@@ -5,8 +5,8 @@
 //!   mixture, a spelled value, the word stream and the post-answer end mixture;
 //! - the configuration's JSON form, errors and limits.
 //!
-//! Parity with the research reads (v6/numread.py, v6/boolread.py) on the frozen candidate:
-//! python/tests/test_compose_nr7.py.
+//! Parity with the research reads (v6/numread.py, v6/boolread.py) on the frozen candidate was measured at revision
+//! 4e8b2ec7, the last whose engine loads that candidate.
 
 use qlm_alu::{AluOp, Value};
 use qlm_block::DerivationPolicy;

@@ -68,8 +68,7 @@ fn the_graph_read_equals_the_derivation_set() {
     let lex = lexicon(&f);
     let mut cases = 0;
     for c in f["derive"].as_array().unwrap() {
-        let st =
-            qlm_block::transitional::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
+        let st = qlm_block::quantity::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
         let mut g = graph();
         let t = QuantityTypes::intern(&mut g);
         let recs = write_records(&st, &mut g, &t).unwrap();
@@ -111,8 +110,7 @@ fn the_graph_read_equals_the_derivation_set() {
 #[test]
 fn a_later_derivation_consumes_an_earlier_result_node() {
     let lex = lexicon(&fixture());
-    let st =
-        qlm_block::transitional::quantity_state(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
+    let st = qlm_block::quantity::quantity_state(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
     let mut g = graph();
     let t = QuantityTypes::intern(&mut g);
     let recs = write_records(&st, &mut g, &t).unwrap();
@@ -174,7 +172,7 @@ fn add_capability() -> Invocable {
 #[test]
 fn an_acquired_capability_is_a_transformation_with_its_identity() {
     let lex = lexicon(&fixture());
-    let st = qlm_block::transitional::quantity_state(&toks("7 and 12 ."), &lex, &alu()).unwrap();
+    let st = qlm_block::quantity::quantity_state(&toks("7 and 12 ."), &lex, &alu()).unwrap();
     let cap = add_capability();
     let mut only_alu = config(4, 1);
     only_alu.ops = vec![AluOp::Add];
@@ -251,8 +249,7 @@ fn a_capability_is_refused_outside_its_domain() {
 #[test]
 fn typed_writes_respect_the_budgets() {
     let lex = lexicon(&fixture());
-    let st =
-        qlm_block::transitional::quantity_state(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
+    let st = qlm_block::quantity::quantity_state(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
     let mut g = Graph::new();
     let t = QuantityTypes::intern(&mut g);
     assert!(write_records(&st, &mut g, &t).is_err()); // no budgets set
@@ -275,8 +272,7 @@ fn derivation_on_a_callers_graph_equals_derive_on_its_own_graph() {
     let f = fixture();
     let lex = lexicon(&f);
     for c in f["derive"].as_array().unwrap() {
-        let st =
-            qlm_block::transitional::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
+        let st = qlm_block::quantity::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
         let want = derive(&st, &mut ByLevel, &config(4, 2), &alu()).unwrap();
         let mut g = graph();
         let t = QuantityTypes::intern(&mut g);
@@ -304,8 +300,7 @@ fn derivation_on_a_callers_graph_equals_derive_on_its_own_graph() {
 #[test]
 fn transformations_consume_the_graph_state() {
     let lex = lexicon(&fixture());
-    let st =
-        qlm_block::transitional::quantity_state(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
+    let st = qlm_block::quantity::quantity_state(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
     let mut g = graph();
     let t = QuantityTypes::intern(&mut g);
     let recs = write_records(&st, &mut g, &t).unwrap();
@@ -404,7 +399,7 @@ fn expression_and_commitment_are_independent() {
 #[test]
 fn acquired_offer_changes_follow_the_search_and_the_reported_transform() {
     let lex = lexicon(&fixture());
-    let st = qlm_block::transitional::quantity_state(&toks("7 and 12 ."), &lex, &alu()).unwrap();
+    let st = qlm_block::quantity::quantity_state(&toks("7 and 12 ."), &lex, &alu()).unwrap();
     let mut cfg = config(4, 1);
     cfg.ops.clear();
     let cap = add_capability();
@@ -457,9 +452,8 @@ fn acquired_offer_changes_follow_the_search_and_the_reported_transform() {
 #[test]
 fn direct_invocation_cannot_append_another_distribution_to_a_numeric_read() {
     use qlm_block::invoke::{invoke_step, operands, BindTable, Bindings, InvokeConfig};
-    let st =
-        qlm_block::transitional::quantity_state(&toks("7 and 12 ."), &lexicon(&fixture()), &alu())
-            .unwrap();
+    let st = qlm_block::quantity::quantity_state(&toks("7 and 12 ."), &lexicon(&fixture()), &alu())
+        .unwrap();
     let mut g = graph();
     let t = QuantityTypes::intern(&mut g);
     let recs = write_records(&st, &mut g, &t).unwrap();
