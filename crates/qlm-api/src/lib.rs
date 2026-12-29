@@ -75,11 +75,8 @@ impl Loaded {
     /// its label and each section's exposure). The one route from a checkpoint to a model that answers.
     pub fn from_checkpoint(ck: &Checkpoint, max_tokens: usize) -> Result<(Loaded, Value), Refusal> {
         let sections = Sections::from_checkpoint(ck).map_err(|e| e.to_string())?;
-        let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
-        let occurrences = sections.occurrences.clone();
-        let clauses = sections.clauses.clone();
-        let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
         let model = Model::from_checkpoint_base_only(ck).map_err(|e| e.to_string())?;
+        let l = Self::from_parts(model, sections, &ck.vocab, max_tokens)?;
         let p = ck.provenance();
         let exposure: Map<String, Value> = (p["sections"].as_object().into_iter().flatten())
             .map(|(k, v)| (k.clone(), v["exposure"].clone()))
@@ -90,18 +87,31 @@ impl Loaded {
             "label": p["label"],
             "exposure": exposure,
         });
+        Ok((l, header))
+    }
+
+    /// The whole model of its base, its sections and its words, wherever they were kept.
+    pub fn from_parts(
+        model: Model,
+        sections: Sections,
+        vocab: &[String],
+        max_tokens: usize,
+    ) -> Result<Loaded, Refusal> {
+        let text = TextLayer::for_sections(vocab.to_vec(), &sections)?;
+        let occurrences = sections.occurrences.clone();
+        let clauses = sections.clauses.clone();
+        let composition = Composition::from_sections(sections, vocab)?.of_checkpoint(&model.id);
         let max_tokens = composition
             .graph_call_limit()
             .map_or(max_tokens, |n| max_tokens.min(n));
-        let l = Loaded {
+        Ok(Loaded {
             occurrences,
             clauses,
             model: Arc::new(model),
             composition,
             text,
             max_tokens,
-        };
-        Ok((l, header))
+        })
     }
 }
 

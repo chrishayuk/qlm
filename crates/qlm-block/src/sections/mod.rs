@@ -598,7 +598,9 @@ impl Sections {
         Ok(())
     }
 
-    pub(crate) fn attach_rows(&mut self, vocab: &[String]) -> Result<()> {
+    /// Names the outcome of each form for the reads that need it, from the model's own vocabulary. Sections made
+    /// without a checkpoint need it before [`crate::compose::Composition::from_sections`].
+    pub fn attach_rows(&mut self, vocab: &[String]) -> Result<()> {
         use crate::occurrence::Form;
         let reads = matches!(self.occurrences, Some(Form::Reuse(_) | Form::Program(_)));
         if !reads && self.clauses.is_none() && self.selected.is_none() {
