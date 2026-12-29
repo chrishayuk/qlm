@@ -21,6 +21,7 @@
 
 use crate::basics::{NodeId, TypeId};
 use crate::Graph;
+use knotrail::postings::Postings;
 use qlm_alu::Value as Exact;
 use std::collections::HashMap;
 
@@ -220,15 +221,17 @@ pub(crate) struct State {
     validation: Option<std::sync::Arc<validation::Validation>>,
     revision: u64,
     pub(crate) budgets: Option<StateBudgets>,
-    pub(crate) entities: usize,
+    /// The nodes of each kind, except Tokens, which the graph lists in order itself.
+    kinds: Postings<NodeKind, NodeId>,
+    /// The nodes that stand for each model-graph object.
+    named: Postings<ModelRef, NodeId>,
     /// Edges of every node in both directions, in insertion order and including repeats.
     pub(crate) links: knotrail::linked::Linked<Edge>,
     /// (attribute type, exact value) → nodes holding it.
     pub(crate) attrs: knotrail::attributes::Attributes<TypeId, Exact, Refs>,
     /// Statistical features written on typed nodes (`crate::typed_features`): type → value → nodes. Kept apart
     /// from the token index, so token prediction never reads them.
-    pub(crate) typed_index:
-        HashMap<TypeId, knotrail::postings::Postings<crate::basics::Value, NodeId>>,
+    pub(crate) typed_index: HashMap<TypeId, Postings<crate::basics::Value, NodeId>>,
     /// Open regions, innermost last (`crate::region`).
     pub(crate) regions: Vec<crate::region::OpenRegion>,
     pub(crate) next_region: u64,
@@ -313,15 +316,34 @@ impl Graph {
         });
         self.state.links.add();
         self.state.attrs.add();
-        self.state.entities += usize::from(kind == NodeKind::Entity);
+        self.index_node(n);
         self.mark_write();
         Ok(n)
+    }
+
+    /// Lists typed node `n` under its kind and the object it stands for. Every node is listed where it is made or
+    /// gets its final id, and unlisted before it goes.
+    pub(crate) fn index_node(&mut self, n: NodeId) {
+        let node = &self.nodes[n];
+        self.state.kinds.insert(node.kind, n);
+        if let Some(object) = node.model {
+            self.state.named.insert(object, n);
+        }
+    }
+
+    pub(crate) fn unindex_node(&mut self, n: NodeId) {
+        let node = &self.nodes[n];
+        self.state.kinds.remove(&node.kind, n);
+        if let Some(object) = node.model {
+            self.state.named.remove_and_release(object, n);
+        }
     }
 
     /// Number of Entity nodes in the current graph, including open regions.
     /// Equivalent to enumerating them for admission, without collecting IDs.
     pub fn entity_count(&self) -> usize {
-        self.state.entities
+        let entities = self.state.kinds.bucket(&NodeKind::Entity);
+        entities.map_or(0, |b| b.owners().len())
     }
 
     pub fn kind(&self, n: NodeId) -> Option<NodeKind> {
@@ -342,9 +364,17 @@ impl Graph {
 
     /// Nodes of a kind, in id order.
     pub fn nodes_of(&self, kind: NodeKind) -> Vec<NodeId> {
-        (0..self.nodes.len())
-            .filter(|&n| self.nodes[n].kind == kind)
-            .collect()
+        if kind == NodeKind::Token {
+            return self.token_nodes.clone();
+        }
+        let nodes = self.state.kinds.bucket(&kind);
+        nodes.map_or(vec![], |b| b.owners().collect())
+    }
+
+    /// Nodes that stand for model-graph object `m`, in id order.
+    pub fn nodes_named(&self, m: &ModelRef) -> impl Iterator<Item = NodeId> + '_ {
+        let nodes = self.state.named.bucket(m);
+        nodes.into_iter().flat_map(|b| b.owners())
     }
 
     // Derived occurrence fields have one writer. Arbitrary uninterned ids
@@ -700,7 +730,10 @@ impl Graph {
     /// Sets the model-graph object a node stands for (a capability occurrence).
     pub fn set_model_ref(&mut self, n: NodeId, m: ModelRef) -> Result<(), StateError> {
         self.writable(n)?;
-        self.nodes[n].model = Some(m);
+        if let Some(old) = self.nodes[n].model.replace(m) {
+            self.state.named.remove_and_release(old, n);
+        }
+        self.state.named.insert(m, n);
         self.mark_write();
         Ok(())
     }

@@ -20,7 +20,7 @@
 //!   ([`Unresolved::SharedUnknown`]) and gets no edge. That row stays what it is: a statistical prior.
 //! - **A form is not a referent.** Two people of one name share a form and stay two mentions: a form is not a kind an
 //!   identity candidate can have ([`crate::cycle::identity::CANDIDATE_KINDS`]).
-//! - **No map.** Forms are addressed as the set of Form nodes on the graph; nothing beside the graph holds them.
+//! - **No map.** Forms are found by name on the graph ([`Graph::nodes_named`]); nothing beside the graph holds them.
 
 use crate::cycle::{write_occurrence_lists, GraphWrite, Place, WriteRefusal};
 use crate::sections::Sections;
@@ -495,13 +495,15 @@ fn state(at: Place, code: u64) -> GraphWrite {
     }
 }
 
-/// Whether `limits` admit one more form beside `forms`.
-fn room(
-    g: &Graph,
-    forms: &[NodeId],
-    identity: &LexicalIdentity,
-    limits: FormLimits,
-) -> Result<(), FormRefusal> {
+/// The form of `identity`, if the graph has it.
+fn form_named(g: &Graph, identity: &LexicalIdentity) -> Option<NodeId> {
+    g.nodes_named(&identity.name)
+        .find(|&n| g.kind(n) == Some(NodeKind::Form) && identity.is_of(g, n))
+}
+
+/// Whether `limits` admit one more form.
+fn room(g: &Graph, identity: &LexicalIdentity, limits: FormLimits) -> Result<(), FormRefusal> {
+    let forms = g.nodes_of(NodeKind::Form);
     if forms.len() >= limits.max_forms {
         return Err(FormRefusal::Forms {
             limit: limits.max_forms,
@@ -529,9 +531,8 @@ pub(crate) fn retire_unused(
     identity: &LexicalIdentity,
     limits: FormLimits,
 ) -> Result<(), FormRefusal> {
-    let forms = g.nodes_of(NodeKind::Form);
     let retired = FormRetirement::NoOccurrence.code();
-    let writes = match forms.iter().copied().find(|&n| identity.is_of(g, n)) {
+    let writes = match form_named(g, identity) {
         Some(form) => {
             let used = (g.types.get(FORM)).is_some_and(|r| !g.incoming(form, r).is_empty());
             if used || retirement(g, form).is_some() {
@@ -540,7 +541,7 @@ pub(crate) fn retire_unused(
             vec![state(Place::Node(form), retired)]
         }
         None => {
-            room(g, &forms, identity, limits)?;
+            room(g, identity, limits)?;
             vec![
                 GraphWrite::Form(identity.clone()),
                 state(Place::New(0), retired),
@@ -567,8 +568,7 @@ pub(crate) fn occurrence_writes(
         Err(Unresolved::NotAnOccurrence(n)) => return Err(FormRefusal::NotAnOccurrence(n)),
         Err(e) => return Err(FormRefusal::Unresolved(e)),
     };
-    let forms = g.nodes_of(NodeKind::Form);
-    let found = forms.iter().copied().find(|&n| identity.is_of(g, n));
+    let found = form_named(g, identity);
     let mut writes = vec![];
     if let Some(old) = old {
         writes.push(GraphWrite::RemoveEdges {
@@ -583,7 +583,7 @@ pub(crate) fn occurrence_writes(
             Place::Node(form)
         }
         None => {
-            room(g, &forms, identity, limits)?;
+            room(g, identity, limits)?;
             writes.push(GraphWrite::Form(identity.clone()));
             Place::New(0)
         }

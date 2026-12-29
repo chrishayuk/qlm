@@ -1,6 +1,6 @@
 //! Differential checks for typed edit failure, including physical order.
 use super::*;
-use crate::{Mode, Predict, StateBudgets};
+use crate::{Mode, ModelRef, Predict, StateBudgets};
 
 struct Proof;
 
@@ -384,4 +384,101 @@ fn the_name_after_the_last_id_is_refused() {
     g.types.truncate(last);
     assert_eq!(g.types.id("another"), TypeId::MAX);
     assert!(!g.types.is_known(&stamp) && g.types.is_known(&base.types.stamp()));
+}
+
+/// Nodes by kind and by the object they stand for, against a scan of the nodes, through writes that stay, refused
+/// ones and nested regions that keep some of their nodes under new ids.
+#[test]
+fn the_node_index_is_a_scan_of_the_nodes_after_every_edit() {
+    const KINDS: [NodeKind; 4] = [
+        NodeKind::Token,
+        NodeKind::Entity,
+        NodeKind::Form,
+        NodeKind::Result,
+    ];
+    let object = |i: usize| ModelRef([i as u8; 32]);
+    let scan = |g: &Graph| {
+        for kind in KINDS {
+            let held: Vec<_> = (0..g.len()).filter(|&n| g.kind(n) == Some(kind)).collect();
+            assert_eq!(g.nodes_of(kind), held);
+        }
+        assert_eq!(g.entity_count(), g.nodes_of(NodeKind::Entity).len());
+        for m in (0..5).map(object) {
+            let held: Vec<_> = (0..g.len())
+                .filter(|&n| g.model_ref(n) == Some(m))
+                .collect();
+            assert_eq!(g.nodes_named(&m).collect::<Vec<_>>(), held);
+        }
+    };
+    let prov = || Provenance {
+        mode: Mode::Observed,
+        by: None,
+        op: String::new(),
+    };
+    let mut g = sample();
+    let wide = StateBudgets {
+        max_nodes: 4096,
+        max_edges: 64,
+        max_dense_values: 0,
+    };
+    g.set_state_budgets(wide);
+    let mut x = 11u64;
+    let mut next = |below: usize| {
+        x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (x >> 40) as usize % below
+    };
+    let mut open = vec![];
+    let (mut kept, mut refused, mut closed) = (0, 0, 0);
+    for step in 0..600 {
+        let adds: Vec<_> = (0..1 + next(3))
+            .map(|_| (KINDS[1 + next(3)], next(5)))
+            .collect();
+        let refuse = next(3) == 0;
+        let done = g.try_typed(4096, &mut WriteWork::default(), |mut w| {
+            for &(kind, _) in &adds {
+                w.add_node(kind, prov())?;
+            }
+            match refuse {
+                true => Err(StateError::Weight),
+                false => Ok(()),
+            }
+        });
+        assert_eq!(done.is_err(), refuse);
+        match refuse {
+            true => refused += 1,
+            false => {
+                kept += 1;
+                // named after the fact, and sometimes named again
+                for (i, &(_, m)) in adds.iter().enumerate() {
+                    let n = g.len() - 1 - i;
+                    g.set_model_ref(n, object(m)).unwrap();
+                    if next(4) == 0 {
+                        g.set_model_ref(n, object(next(5))).unwrap();
+                    }
+                }
+            }
+        }
+        scan(&g);
+        match step % 7 {
+            2 => open.push((g.open_region(wide).unwrap(), g.len())),
+            5 if open.len() > next(3) => {
+                let (region, start) = open.pop().unwrap();
+                let keep: Vec<_> = (start..g.len()).filter(|_| next(2) == 0).collect();
+                g.commit_region(&region, &keep).unwrap();
+                closed += 1;
+                scan(&g);
+            }
+            _ => {}
+        }
+        if open.is_empty() && next(5) == 0 {
+            g.add(1);
+            scan(&g);
+        }
+    }
+    assert!(
+        kept > 100 && refused > 100 && closed > 20,
+        "{kept} {refused} {closed}"
+    );
 }

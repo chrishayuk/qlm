@@ -11,6 +11,7 @@ Renaming, wrapping or moving an implementation does not count as retiring it.
 | ID | Historical mechanism | Source | Why it was kept | Replacement | Blockers | Evidence | Removed | Performance | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | K-1 | Knotrail pinned to a git revision (0.8.0, da17de7f) | `Cargo.toml` | 0.8.0 was adopted before its release | The crates.io release `=0.10.1`, default features off, and a check in CI | none | Every module that QLM uses has the same bytes in both versions | The git source | none expected | in review |
+| K-2 | A walk over every node to find those of one kind, and a hand-kept count of Entities (DB-55) | `qlm-wgraph/src/state.rs`, `qlm-block/src/lexical.rs` | No index existed. The count was added to spare one of the walks | `knotrail::postings::Postings`, keyed by kind and by model object | none | Compared with a scan after 600 random writes, refusals and region closures | The scan, the counter and its restoration on undo | see [Measurements](#measurements) | in review |
 
 ## Totals
 

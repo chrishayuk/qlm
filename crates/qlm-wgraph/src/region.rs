@@ -196,17 +196,18 @@ impl Graph {
         // Unindex every region node, then put the kept ones back under their new ids.
         for n in start..end {
             self.unindex_typed_features(n);
+            self.unindex_node(n);
         }
         let region: Vec<crate::node::Node> = self.nodes.drain(start..).collect();
         for (i, node) in region.into_iter().enumerate() {
             if remap.get(start + i).is_none() {
-                self.state.entities -= usize::from(node.kind == crate::NodeKind::Entity);
                 continue;
             }
             self.nodes.push(node);
         }
         for n in start..self.nodes.len() {
             self.index_typed_features(n);
+            self.index_node(n);
         }
         self.state.regions.pop();
         self.mark_write();
