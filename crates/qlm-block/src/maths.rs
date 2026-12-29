@@ -61,7 +61,7 @@ impl Matrix {
 
     /// `v · M` (a row vector times the matrix): `out[c] = Σ_r v[r] M[r][c]`, summed in row order. `v` must be `rows`
     /// long.
-    pub fn apply(&self, v: &[f64]) -> Result<Vec<f64>, StateError> {
+    pub fn row_times(&self, v: &[f64]) -> Result<Vec<f64>, StateError> {
         if v.len() != self.rows {
             return Err(StateError::Malformed(
                 "a vector whose length is not the matrix's rows",
@@ -196,27 +196,6 @@ impl Total {
     }
 }
 
-/// The softmax of `xs` at temperature `temp`: exp((x − max) / temp), each divided by their total. The one softmax
-/// (E4). No alternatives is the empty distribution. `None` when there are alternatives but no mass to share (every
-/// score −∞) or a score is +∞ or NaN: a caller says what that means, never a uniform or a guess. `temp` must be
-/// positive and finite (`None` otherwise).
-pub fn softmax(xs: &[f64], temp: f64, total: Total) -> Option<Vec<f64>> {
-    if !(temp > 0.0 && temp.is_finite()) || xs.iter().any(|x| x.is_nan() || *x == f64::INFINITY) {
-        return None;
-    }
-    if xs.is_empty() {
-        return Some(Vec::new());
-    }
-    let m = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    if !m.is_finite() {
-        return None;
-    }
-    let mut e: Vec<f64> = xs.iter().map(|x| ((x - m) / temp).exp()).collect();
-    let z = total.sum(&e);
-    e.iter_mut().for_each(|w| *w /= z);
-    Some(e)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,37 +255,11 @@ mod tests {
     }
 
     #[test]
-    fn softmax_refuses_rather_than_inventing_mass() {
-        let ninf = f64::NEG_INFINITY;
-        assert_eq!(softmax(&[], 1.0, Total::InOrder), Some(vec![]));
-        assert_eq!(softmax(&[ninf, ninf], 1.0, Total::InOrder), None);
-        assert_eq!(softmax(&[0.0, f64::INFINITY], 1.0, Total::InOrder), None);
-        assert_eq!(softmax(&[0.0, f64::NAN], 1.0, Total::InOrder), None);
-        assert_eq!(softmax(&[0.0], 0.0, Total::InOrder), None);
-        assert_eq!(softmax(&[0.0], f64::INFINITY, Total::InOrder), None);
-        assert_eq!(
-            softmax(&[ninf, 0.0], 1.0, Total::InOrder),
-            Some(vec![0.0, 1.0])
-        );
-        assert_eq!(
-            softmax(&[1.0, 1.0], 2.0, Total::Pairwise),
-            Some(vec![0.5, 0.5])
-        );
-        let p = softmax(&[0.1, 0.7, -0.4], 0.5, Total::InOrder).unwrap();
-        let e: Vec<f64> = [0.1f64, 0.7, -0.4]
-            .iter()
-            .map(|x| ((x - 0.7) / 0.5).exp())
-            .collect();
-        let z: f64 = e.iter().sum();
-        assert_eq!(p, e.iter().map(|w| w / z).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn apply_is_a_row_vector_times_the_matrix() {
+    fn row_times_is_a_row_vector_times_the_matrix() {
         let m = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
-        assert_eq!(m.apply(&[1.0, -1.0]).unwrap(), vec![-3.0, -3.0, -3.0]);
+        assert_eq!(m.row_times(&[1.0, -1.0]).unwrap(), vec![-3.0, -3.0, -3.0]);
         assert_eq!(m.row(1), &[4.0, 5.0, 6.0]);
-        assert!(m.apply(&[1.0]).is_err());
+        assert!(m.row_times(&[1.0]).is_err());
     }
 
     #[test]

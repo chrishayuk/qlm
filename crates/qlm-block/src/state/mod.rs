@@ -159,6 +159,10 @@ impl Graph {
     /// statistical features and is never the current position.
     /// Inside an open region the node belongs to the region.
     pub fn add_node(&mut self, kind: NodeKind, prov: Provenance) -> Result<NodeId, StateError> {
+        self.append_node(kind, prov)
+    }
+
+    fn append_node(&mut self, kind: NodeKind, prov: Provenance) -> Result<NodeId, StateError> {
         let s = self.scope()?;
         if kind == NodeKind::Token {
             return Err(StateError::Budget("tokens are added with Graph::add"));
@@ -250,8 +254,18 @@ impl Graph {
     /// Sets attribute `t` of node `n` to `v` (replacing a previous value) and indexes it. A [`Exact::Ref`] must
     /// name a node in the graph (as an edge's target must), so a region commit can keep and remap it.
     pub fn set_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
+        self.put_free_attr(n, t, v).map(drop)
+    }
+
+    /// [`Graph::set_attr`], returning what undoes it.
+    fn put_free_attr(
+        &mut self,
+        n: NodeId,
+        t: TypeId,
+        v: Exact,
+    ) -> Result<knotrail::attributes::Change<TypeId, Exact>, StateError> {
         self.editable_field(t)?;
-        self.put_attr(n, t, v)
+        self.exchange_attr(n, t, v)
     }
 
     pub(in crate::state) fn put_attr(

@@ -398,7 +398,7 @@ impl TokenGraph {
     pub fn check_token_then_sentence(&self) -> Result<(), StateError> {
         self.check_token()?;
         let g = self.graph.borrow();
-        // the new Sentence and the order edge out of the open one (Graph::begin_sentence)
+        // the new Sentence and the order edge out of the open one (crate::cycle::begin_sentence)
         g.room_for_sentence()?;
         self.check_row(&g, self.width)
     }
@@ -442,13 +442,13 @@ impl TokenGraph {
         ]
     }
 
-    /// Begins a sentence ([`Graph::begin_sentence`]: the Sentence node and its order after the
+    /// Begins a sentence ([`crate::cycle::begin_sentence`]: the Sentence node and its order after the
     /// previous one), carrying START's rows. Refused (nothing
     /// written) beyond the budgets or inside an open region.
     pub fn begin_sentence(&mut self, m: &Model) -> Result<NodeId, StateError> {
         let mut g = self.graph.borrow_mut();
         self.check_row(&g, 0)?;
-        let n = g.begin_sentence("block.sentence")?;
+        let n = crate::cycle::begin_sentence(&mut g, "block.sentence")?;
         self.write_rows(&mut g, m, n, m.start());
         self.sentence = n;
         self.len = 0;
