@@ -11,7 +11,7 @@ The stable API (``qlm.__all__``): text in, words out.
 The engine (``qlm._engine``, Rust) does every numerical step; this package wraps it, one submodule per concept of
 the architecture:
 
-- ``qlm.graph``: state and addressing (the working graph, typed state, the addressing contract);
+- ``qlm.graph``: state (a read-only copy of a session's working graph);
 - ``qlm.capabilities``: transformation by acquired capabilities, executed exactly (traced per step on request), and
   effects: capabilities whose output is a new version of working-graph state;
 - ``qlm.block``: the embedding-native block's steps, sessions and checkpoints;

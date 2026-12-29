@@ -296,7 +296,7 @@ and the slot session keeps its own short `recent` and `span` buffers.
 
 Implemented for quantities in `qlm_block::quantity::graph`:
 - `write_records`;
-- `derive_on_graph`, the one derivation path (also the Python binding `qlm.capabilities.derive_on_graph`), where the
+- `derive_on_graph`, the one derivation path, where the
   goal's `candidate` edges carry the derivation probabilities;
 - `answer_values`, which equals the derivation set's own distribution exactly.
 

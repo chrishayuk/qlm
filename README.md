@@ -500,9 +500,9 @@ print(m.report("model vs reference"))
 run = qlm.Run("runs/x", {"model": "block-s1"})   # watchable from outside
 run.event("iteration", {"dev_bits": 5.94}); run.status({"stage": "training"}, metrics=m)
 
-# capabilities, effects and the cycle: qlm.capabilities (examples in python/tests/test_cycle.py,
-# test_effects.py, test_promote.py, test_capability_address.py)
-from qlm.capabilities import run_cycle, apply_effect, promote_template, fit_capability_address
+# capabilities and effects: qlm.capabilities (examples in python/tests/test_capability.py, test_effects.py,
+# test_promote.py). The cycle and every write to the working graph are Rust's alone.
+from qlm.capabilities import acquire_effect, promote_template, fit_capability_address
 ```
 
 ## Watching a run

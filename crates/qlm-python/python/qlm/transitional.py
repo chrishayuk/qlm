@@ -5,7 +5,7 @@ These are per-mechanism interfaces that predate the shared graph. Most keep priv
 slot, numeric and spelling transitions on its document graph. Parameter
 interfaces remain because some historical checkpoints
 are built from them. **New experiments must not add private state alongside them**: new state goes on
-``qlm.graph.Graph`` (typed nodes, exact attributes, edges, provenance) and is transformed by ``qlm.capabilities``.
+the working graph in Rust (``qlm_block::state``).
 
 - slots: ``SlotTables``;
 - the open vocabulary: ``SpellVocab``, ``CharNgram``;
@@ -20,9 +20,9 @@ are built from them. **New experiments must not add private state alongside them
 (the Python-only derivation routes).
 
 **Test-only** (17 Dec 2026, see ``TEST_ONLY``): ``QuantityState``, a frame's quantity state built from its tokens
-outside any session. Only two research-parity harnesses use it (python/tests/test_compute.py, test_graph_state.py);
+outside any session. Only one research-parity harness uses it (python/tests/test_compute.py);
 python/tests/test_transitional_quarantine.py fails if anything else does. Removal condition: T2 (the scorer's
-Document facts come from the graph); the harnesses then move to a composed session's read trace.
+Document facts come from the graph); the harness then moves to a composed session's read trace.
 
 **Retired** (see ``RETIRED``): ``SpanCopySession`` (14 Dec 2026), the standalone span copy, which no checkpoint or
 experiment used; the copy read of a composed session replaces it. ``CountedGate.open`` (17 Dec 2026, S2.2): the gate's
@@ -43,7 +43,7 @@ DEPRECATED = {
     "Derivations": "the Result nodes a composed session's numeric read writes on the document graph",
 }
 
-# Test-only (T1.2c-b, 17 Dec 2026): kept for the two research-parity harnesses named above, nothing else.
+# Test-only (T1.2c-b, 17 Dec 2026): kept for the research-parity harness named above, nothing else.
 TEST_ONLY = {
     "QuantityState": "removed at T2, when the scorer's Document facts come from the graph; the harnesses then read a "
                      "composed session's read trace (\"derivations\": true)",

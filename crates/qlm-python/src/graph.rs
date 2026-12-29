@@ -1,31 +1,21 @@
-//! Bindings for the working graph (`qlm_block::state`): `Graph`.
-//! The graph's typed state and the addressing contract are bound in [`crate::graph_state`].
+//! `Graph`: what Python reads of a composed session's working graph (`qlm_block::state`). Conversions are in
+//! [`crate::graph_state`].
 
-use crate::graph_state::{
-    exact, kind, kind_name, mode_name, model_ref, model_ref_text, provenance, state_err, to_py,
-    write_err, PyNodeRef,
-};
-use indexmap::IndexMap;
-use pyo3::exceptions::PyValueError;
+use crate::graph_state::{exact, kind, kind_name, mode_name, model_ref_text, to_py, PyNodeRef};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use qlm_block::cycle::WriteRefusal;
 use qlm_block::state as g;
-use qlm_block::state::NodeId;
-
-/// Refused: a relation or attribute only the lexical writer writes ([`qlm_block::lexical`]). A graph copied from a
-/// session keeps the forms the session gave it.
-fn unreserved(name: &str) -> PyResult<()> {
-    match qlm_block::lexical::RESERVED.contains(&name) {
-        true => Err(write_err(WriteRefusal::ReservedLexical)),
-        false => Ok(()),
-    }
-}
+use qlm_block::state::{NodeId, TypeId};
 
 impl PyGraph {
     /// Node `n` as this graph hands it out: stamped with a session copy's epoch, else bare.
     fn id(&self, py: Python<'_>, n: NodeId) -> PyResult<Py<PyAny>> {
         crate::stamped::node_out(py, n, self.epoch)
+    }
+
+    /// The id of a type name if it was ever used (an unknown name holds nothing).
+    fn known(&self, name: &str) -> Option<TypeId> {
+        self.inner.types.get(name)
     }
 
     fn ids(&self, py: Python<'_>, ns: &[NodeId]) -> PyResult<Vec<Py<PyAny>>> {
@@ -40,31 +30,18 @@ impl PyGraph {
     }
 }
 
-/// The working graph of one story prefix: its Tokens and the typed state around them.
-#[pyclass(name = "Graph", module = "qlm", unsendable)]
+/// A read-only copy of a composed session's working graph: its Tokens and the typed state around them. A session
+/// makes it; the model's state is written in Rust alone.
+#[pyclass(name = "Graph", module = "qlm", frozen, unsendable)]
 pub(crate) struct PyGraph {
     pub(crate) inner: g::Graph,
-    /// Open regions, innermost last (closed in that order).
-    pub(crate) regions: Vec<g::Region>,
-    /// A composed session's copy: the reconstruction epoch its node ids are of. Its methods return node ids as
-    /// `StampedNode`s of that epoch (`crate::stamped`); `None` (any other graph): bare ids.
+    /// The reconstruction epoch its node ids are of. Its methods return node ids as `StampedNode`s of that epoch
+    /// (`crate::stamped`).
     pub(crate) epoch: Option<qlm_block::compose::reconstruct::Epoch>,
 }
 
 #[pymethods]
 impl PyGraph {
-    /// Adds a token node and returns its node id (refused while a region is open: a region holds typed nodes
-    /// only). Token and typed nodes share one id space, so the id is the only reliable handle on the token node.
-    fn add(&mut self, tok: i64) -> PyResult<usize> {
-        if !self.regions.is_empty() {
-            return Err(PyValueError::new_err(
-                "a token added while a region is open",
-            ));
-        }
-        self.inner.add(tok);
-        Ok(self.inner.current().expect("a token was just added"))
-    }
-
     /// The current (latest) token node's id, or None before the first token.
     fn current(&self) -> Option<usize> {
         self.inner.current()
@@ -76,116 +53,11 @@ impl PyGraph {
         Ok(self.inner.token(n))
     }
 
-    // --- typed state (`qlm_block::state`; conversions in `graph_state`). Typed writes need budgets
-    // first (`set_state_budgets`); there are no defaults, except `max_dense_values=0`, which refuses every dense
-    // write until a budget is stated.
-    /// An empty graph with its budgets set.
-    #[staticmethod]
-    #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]
-    fn typed(max_nodes: usize, max_edges: usize, max_dense_values: usize) -> PyGraph {
-        let mut inner = g::Graph::new();
-        inner.set_state_budgets(g::StateBudgets {
-            max_nodes,
-            max_edges,
-            max_dense_values,
-        });
-        PyGraph {
-            inner,
-            regions: Vec::new(),
-            epoch: None,
-        }
-    }
-
-    /// Opens a region (`qlm_block::state::region`) bounded by its own `max_nodes` (nodes made in it), `max_edges`
-    /// (edges out of one of its nodes) and `max_dense_values` (dense values on its nodes; 0, the default, refuses
-    /// dense writes in it). While it is open only its nodes can be written. Returns its start id.
-    #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]
-    fn open_region(
-        &mut self,
-        max_nodes: usize,
-        max_edges: usize,
-        max_dense_values: usize,
-    ) -> PyResult<NodeId> {
-        let r = (self.inner)
-            .open_region(g::StateBudgets {
-                max_nodes,
-                max_edges,
-                max_dense_values,
-            })
-            .map_err(state_err)?;
-        let start = r.start();
-        self.regions.push(r);
-        Ok(start)
-    }
-
-    /// Closes the innermost region, keeping `keep` and what they reach inside it; the rest is released.
-    /// Returns {old id: new id} for the kept nodes. A refusal leaves the graph and the region unchanged.
-    fn commit_region(&mut self, keep: Vec<NodeId>) -> PyResult<IndexMap<NodeId, NodeId>> {
-        let r = self
-            .regions
-            .last()
-            .ok_or_else(|| PyValueError::new_err("no region is open"))?;
-        let (start, end) = (r.start(), self.inner.len());
-        let m = self.inner.commit_region(r, &keep).map_err(state_err)?;
-        self.regions.pop();
-        Ok((start..end)
-            .filter_map(|n| m.get(n).map(|k| (n, k)))
-            .collect())
-    }
-
-    /// Releases every node of the innermost region.
-    fn discard_region(&mut self) -> PyResult<()> {
-        self.commit_region(Vec::new()).map(|_| ())
-    }
-
-    /// How many regions are open.
-    fn open_regions(&self) -> usize {
-        self.inner.open_regions()
-    }
-
-    // --- dense node features (`qlm_block::state::dense`; conversions in `graph_dense`).
-    /// Declares dense type `name` with `width` values per vector (the same width again is accepted; another is
-    /// refused).
-    fn declare_dense(&mut self, name: &str, width: usize) -> PyResult<()> {
-        self.declare_dense_(name, width)
-    }
-
-    /// Sets node `n`'s vector of dense type `t` (a list of floats or a 1-D array; any node kind, token nodes
-    /// included). Needs `max_dense_values` room in the current scope.
-    fn set_dense(&mut self, n: &Bound<'_, PyAny>, t: &str, v: &Bound<'_, PyAny>) -> PyResult<()> {
-        let n = self.node(n)?;
-        self.set_dense_(n, t, v)
-    }
-
     /// Node `n`'s vector of dense type `t`, or None.
     fn dense(&self, n: &Bound<'_, PyAny>, t: &str) -> PyResult<Option<Vec<f64>>> {
         let n = self.node(n)?;
-        Ok(self.dense_(n, t))
-    }
-
-    /// Sets the typed-state budgets: `max_nodes` nodes other than tokens, `max_edges` edges out of
-    /// one node, `max_dense_values` dense values stored (0, the default, refuses every dense write).
-    #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]
-    fn set_state_budgets(&mut self, max_nodes: usize, max_edges: usize, max_dense_values: usize) {
-        self.inner.set_state_budgets(g::StateBudgets {
-            max_nodes,
-            max_edges,
-            max_dense_values,
-        });
-    }
-
-    /// Adds a node of `kind` (not "token": tokens enter with `add`) with its provenance: `mode`
-    /// ("statistical", "supplied", "acquired", "verified", "observed"), `op` (the operation's name)
-    /// and `by` (the producing model-graph object's 64-hex id, or None). Returns its id.
-    #[pyo3(signature = (kind, *, mode, op, by=None))]
-    fn add_node(&mut self, kind: &str, mode: &str, op: &str, by: Option<&str>) -> PyResult<NodeId> {
-        let prov = provenance(mode, op, by)?;
-        if self::kind(kind)? == g::NodeKind::Form {
-            return Err(write_err(WriteRefusal::ReservedLexical));
-        }
-        self.inner
-            .add_node(self::kind(kind)?, prov)
-            .map_err(state_err)
+        let t = self.known(t);
+        Ok(t.and_then(|t| self.inner.dense(n, t)).map(<[f64]>::to_vec))
     }
 
     /// The kind of node `n` (None outside the graph).
@@ -216,30 +88,6 @@ impl PyGraph {
         Ok(Some(d))
     }
 
-    /// Records provenance on an existing node (e.g. a token node a read wrote state onto).
-    #[pyo3(signature = (n, *, mode, op, by=None))]
-    fn set_provenance(
-        &mut self,
-        n: &Bound<'_, PyAny>,
-        mode: &str,
-        op: &str,
-        by: Option<&str>,
-    ) -> PyResult<()> {
-        let n = self.node(n)?;
-        let prov = provenance(mode, op, by)?;
-        self.inner.set_provenance(n, prov).map_err(state_err)
-    }
-
-    /// Sets the model-graph object node `n` stands for (a capability occurrence; 64-hex id).
-    fn set_model_ref(&mut self, n: &Bound<'_, PyAny>, id: &str) -> PyResult<()> {
-        let n = self.node(n)?;
-        let m = model_ref(id)?;
-        if self.inner.kind(n) == Some(g::NodeKind::Form) {
-            return Err(write_err(WriteRefusal::ReservedLexical));
-        }
-        self.inner.set_model_ref(n, m).map_err(state_err)
-    }
-
     fn model_ref(&self, n: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
         let n = self.node(n)?;
         Ok(self.inner.model_ref(n).map(model_ref_text))
@@ -249,15 +97,6 @@ impl PyGraph {
     fn surface(&self, n: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
         let n = self.node(n)?;
         Ok(self.inner.surface(n).map(str::to_string))
-    }
-
-    /// Sets attribute `t` of node `n` to the exact value `v` (replacing a previous one).
-    fn set_attr(&mut self, n: &Bound<'_, PyAny>, t: &str, v: &Bound<'_, PyAny>) -> PyResult<()> {
-        let n = self.node(n)?;
-        let v = exact(v)?;
-        unreserved(t)?;
-        let t = self.tid(t)?;
-        self.inner.set_attr(n, t, v).map_err(state_err)
     }
 
     /// Attribute `t` of node `n` (None if unset).
@@ -276,52 +115,6 @@ impl PyGraph {
             .map(|t| self.inner.with_attr(t, &v))
             .unwrap_or_default();
         self.ids(py, &ns)
-    }
-
-    /// Adds an edge `src --rel--> dst` of a finite weight.
-    #[pyo3(signature = (src, rel, dst, weight=1.0))]
-    fn add_edge(
-        &mut self,
-        src: &Bound<'_, PyAny>,
-        rel: &str,
-        dst: &Bound<'_, PyAny>,
-        weight: f64,
-    ) -> PyResult<()> {
-        let src = self.node(src)?;
-        let dst = self.node(dst)?;
-        unreserved(rel)?;
-        let rel = self.tid(rel)?;
-        self.inner
-            .add_edge(src, rel, dst, weight)
-            .map_err(state_err)
-    }
-
-    /// Replaces every `rel` edge out of `src` by one edge to `dst` (an overwrite, as a slot).
-    #[pyo3(signature = (src, rel, dst, weight=1.0))]
-    fn set_edge(
-        &mut self,
-        src: &Bound<'_, PyAny>,
-        rel: &str,
-        dst: &Bound<'_, PyAny>,
-        weight: f64,
-    ) -> PyResult<()> {
-        let src = self.node(src)?;
-        let dst = self.node(dst)?;
-        unreserved(rel)?;
-        let rel = self.tid(rel)?;
-        self.inner
-            .set_edge(src, rel, dst, weight)
-            .map_err(state_err)
-    }
-
-    /// Removes every `rel` edge out of `src`; returns how many were removed.
-    fn remove_edges(&mut self, src: &Bound<'_, PyAny>, rel: &str) -> PyResult<usize> {
-        let src = self.node(src)?;
-        unreserved(rel)?;
-        match self.known(rel) {
-            Some(rel) => self.inner.remove_edges(src, rel).map_err(state_err),
-            None => Ok(0),
-        }
     }
 
     /// The `rel` edges out of `n`: [(target, weight)], in insertion order.

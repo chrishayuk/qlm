@@ -55,8 +55,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     crate::compose_edit::register(m)
 }
 
-/// A copy of the session's working graph now, as a `qlm.Graph`: reading it never changes the session, and
-/// writing to it does not reach the session (use the interventions for that).
+/// A read-only copy of the session's working graph now, as a `qlm.Graph` (use the interventions to change the
+/// session).
 pub(crate) fn snapshot<M: Deref<Target = b::Model> + Clone>(
     s: &b::ComposedSession<M>,
 ) -> PyResult<PyGraph> {
@@ -67,7 +67,6 @@ pub(crate) fn snapshot<M: Deref<Target = b::Model> + Clone>(
         .clone();
     Ok(PyGraph {
         inner: g,
-        regions: Vec::new(),
         epoch: Some(s.epoch()),
     })
 }

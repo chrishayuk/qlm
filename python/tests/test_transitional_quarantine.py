@@ -1,5 +1,5 @@
 """The test-only QuantityState (qlm.transitional.TEST_ONLY, T1.2c-b) is quarantined: nothing in the qlm package
-(outside qlm.transitional), the CLI, or the Python tree uses it except the two named research-parity harnesses."""
+(outside qlm.transitional), the CLI, or the Python tree uses it except the named research-parity harness."""
 import pathlib
 import re
 
@@ -7,7 +7,7 @@ import qlm.transitional as t
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 NAME = "QuantityState"
-HARNESSES = {"test_compute.py", "test_graph_state.py", pathlib.Path(__file__).name}
+HARNESSES = {"test_compute.py", pathlib.Path(__file__).name}
 
 
 def users(paths, allowed=()):
@@ -50,10 +50,9 @@ def test_the_cli_does_not_use_it():
 
 def test_the_harnesses_take_it_from_qlm_transitional():
     # through the top level it raises (above), so a harness that reached it there would fail on its first frame
-    for h in ("test_compute.py", "test_graph_state.py"):
-        src = (ROOT / "python/tests" / h).read_text()
-        assert re.search(r"^from qlm\.transitional import [^\n]*\bQuantityState\b", src, re.M), h
-        assert f"qlm.{NAME}(" not in src, h
+    src = (ROOT / "python/tests/test_compute.py").read_text()
+    assert re.search(r"^from qlm\.transitional import [^\n]*\bQuantityState\b", src, re.M)
+    assert f"qlm.{NAME}(" not in src
 
 
 def test_the_top_level_names_the_test_only_route():
