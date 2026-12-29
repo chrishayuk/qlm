@@ -36,12 +36,11 @@ def typed(n=16, e=4):
 TYPE_NAMES = 1 << 16
 
 
-def test_budgets_are_required_before_typed_writes():
-    g = Graph([], [], [], 0)
-    with pytest.raises(StateError, match="budgets"):
-        g.add_node("entity", mode="observed", op="x")
-    g.set_state_budgets(max_nodes=1, max_edges=1)
-    assert g.add_node("entity", mode="observed", op="x") == 0
+def test_a_graph_is_only_made_with_budgets():
+    with pytest.raises(TypeError):
+        Graph()
+    with pytest.raises(TypeError):
+        Graph.typed()
     assert issubclass(StateError, ValueError)
 
 
@@ -347,8 +346,6 @@ def test_deriving_on_the_graph_respects_budgets():
     st, _ = derived("tom has 3 apples and two pears . how many ?", [])
     with pytest.raises(StateError, match="max_nodes"):
         on_graph(typed(n=2, e=100), st, [])
-    with pytest.raises(StateError, match="budgets"):
-        on_graph(Graph([], [], [], 0), st, [])
 
 
 @pytest.mark.parametrize("nodes", range(1, 8))
