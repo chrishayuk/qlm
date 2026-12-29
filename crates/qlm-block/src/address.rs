@@ -94,17 +94,6 @@ impl Addressing {
         &self.eq1[tok * self.q1..(tok + 1) * self.q1]
     }
 
-    /// Relevance of every earlier node j < t - 1 at position t, for query token `cur`.
-    pub fn scores(&self, cur: usize, seq: &[usize], t: usize, rel: &Relevance) -> Vec<f64> {
-        if t < 2 {
-            return Vec::new();
-        }
-        let qy = self.query(self.vec(cur), rel);
-        (0..t - 1)
-            .map(|j| self.key_score(&qy, self.vec(seq[j]), t - 1 - j, rel))
-            .collect()
-    }
-
     /// A query's per-position terms: `q M` and `q . qb[band]` for every band. Computed once per
     /// position and shared by every earlier key ([`Addressing::key_score`]).
     pub fn query(&self, q: &[f64], rel: &Relevance) -> Query {
@@ -122,7 +111,7 @@ impl Addressing {
     }
 
     /// The relevance of key vector `k` at distance `dist` for a prepared query:
-    /// `(q M) . k + bb[band] + q . qb[band]`. The earlier words' scores ([`Addressing::scores`])
+    /// `(q M) . k + bb[band] + q . qb[band]`. The earlier words' scores
     /// and the working-graph attention (`crate::token_graph`) both compute it here, so they agree
     /// bit for bit.
     pub fn key_score(&self, qy: &Query, k: &[f64], dist: usize, rel: &Relevance) -> f64 {
@@ -138,7 +127,7 @@ impl Addressing {
     ///   ATTENTION-LEARN-003's B and BC, whose bb is 0, the band preference lives there);
     /// - query-dependent distance: the rest of `q · qb[band]`.
     ///
-    /// Their sum equals [`Addressing::score`] up to rounding (summed in a different order).
+    /// Their sum equals [`Addressing::pair_score`] up to rounding (summed in a different order).
     pub fn score_parts(&self, cur: usize, tok: usize, dist: usize, rel: &Relevance) -> [f64; 3] {
         let q = self.vec(cur);
         debug_assert_eq!(
@@ -159,13 +148,7 @@ impl Addressing {
         self.vec(tok)
     }
 
-    /// Relevance of one node token `tok` at distance `dist` for query token `cur` (the same
-    /// bilinear form; used for the optional self and START candidates).
-    pub fn score(&self, cur: usize, tok: usize, dist: usize, rel: &Relevance) -> f64 {
-        self.pair_score(self.vec(cur), self.vec(tok), dist, rel)
-    }
-
-    /// [`Addressing::score`] on addressing vectors: `Σ_a Σ_c q_a M[a, c] k_c + bb[band] +
+    /// Relevance of one key for one query (used for the optional self and START candidates): `Σ_a Σ_c q_a M[a, c] k_c + bb[band] +
     /// q . qb[band]`, summed in that order (the order the self and START candidates have always
     /// used; it differs in rounding from [`Addressing::key_score`]'s).
     pub fn pair_score(&self, q: &[f64], k: &[f64], dist: usize, rel: &Relevance) -> f64 {

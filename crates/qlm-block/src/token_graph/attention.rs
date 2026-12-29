@@ -2,11 +2,8 @@
 //!
 //! `s(q, j) = (q M) . k_j + bb[band(d)] + q . qb[band(d)]`, where `q` is the query node's
 //! [`super::KEY`] row, `k_j` a candidate's, and `d` their distance in the graph's token index
-//! (the sentence node, START, is one token before the sentence's first). This is the scoring of
-//! [`crate::Addressing::scores`] (earlier words) and [`crate::Addressing::score`] (self and START),
-//! computed by the same functions on rows read from the graph.
-//!
-//! The self and START candidates are summed in the order of [`crate::Addressing::pair_score`].
+//! (the sentence node, START, is one token before the sentence's first). The rows are read from the graph and scored by
+//! [`crate::Addressing::key_score`] (earlier words) and [`crate::Addressing::pair_score`] (self and START).
 
 use crate::address::{Addressing, Relevance};
 use crate::attention::{slots, Candidates};
@@ -147,8 +144,7 @@ impl Model {
     }
 
     /// The route at the token graph's next position: the policy's, with the candidates
-    /// addressed on the graph ([`BlockAttention`]) instead of the token array. Equal to it bit
-    /// for bit. Refused: an `Explicit` policy (a session never holds one) or a malformed graph.
+    /// addressed on the graph ([`BlockAttention`]). Refused: an `Explicit` policy (a session never holds one) or a malformed graph.
     pub fn route_on_graph(&self, tg: &TokenGraph, policy: &Policy) -> Result<Route, StateError> {
         self.route_recorded(tg, policy, None)
     }

@@ -3,6 +3,15 @@
 
 use qlm_block::*;
 
+#[path = "common/array_reader.rs"]
+mod array_reader;
+use array_reader::scores;
+
+/// The routes that a batch run read by.
+fn routes(m: &Model, seq: &[usize]) -> Vec<Route> {
+    m.run(seq, &Policy::Threshold).routes
+}
+
 fn models() -> Vec<Model> {
     let mut out = Vec::new();
     for mem in [false, true] {
@@ -199,13 +208,9 @@ fn the_legacy_configuration_is_the_fitted_rule() {
     let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     assert_eq!(m.attention, AttentionConfig::legacy(m.top));
     let seq = bench_data::sentence(40, m.v, 7);
-    for t in 0..seq.len() {
-        let s = m.scores(&seq, t, &m.relevance);
-        assert_eq!(
-            m.attention_route(&seq, t),
-            threshold_route(&s, m.top),
-            "t {t}"
-        );
+    for (t, route) in routes(&m, &seq).into_iter().enumerate() {
+        let s = scores(&m, &seq, t, &m.relevance);
+        assert_eq!(route, threshold_route(&s, m.top), "t {t}");
     }
 }
 
@@ -281,13 +286,13 @@ fn selection_weighting_and_candidates_behave_as_specified() {
         selection: Selection::All,
         weighting: soft,
     });
+    let all = [&m, &unit, &dense, &uni, &both, &win].map(|m| routes(m, &seq));
     for t in 0..seq.len() {
-        let base = m.attention_route(&seq, t);
+        let [base, u, d, un, b, w] = [0, 1, 2, 3, 4, 5].map(|i| all[i][t].clone());
         let unit_mass = |r: &Route| {
             r.is_empty() || (r.iter().map(|s| s.weight).sum::<f64>() - 1.0).abs() < 1e-12
         };
         // unit-sum: the fitted nodes, unit mass
-        let u = unit.attention_route(&seq, t);
         assert_eq!(
             u.iter().map(|s| s.node).collect::<Vec<_>>(),
             base.iter().map(|s| s.node).collect::<Vec<_>>()
@@ -295,24 +300,18 @@ fn selection_weighting_and_candidates_behave_as_specified() {
         assert!(unit_mass(&u));
         // dense softmax and uniform: every earlier word, unit mass; uniform weights equal
         let n = t.saturating_sub(1);
-        let (d, un) = (dense.attention_route(&seq, t), uni.attention_route(&seq, t));
         assert_eq!((d.len(), un.len()), (n, n));
         assert!(unit_mass(&d) && unit_mass(&un));
         assert!(un.iter().all(|s| (s.weight - 1.0 / n as f64).abs() < 1e-15));
         // self and START: two more candidates from position 1
-        let b = both.attention_route(&seq, t);
         assert_eq!(b.len(), if t == 0 { 0 } else { n + 2 }, "t {t}");
         if t >= 1 {
             assert!(b.iter().any(|s| s.node == t - 1) && b.iter().any(|s| s.node == START_NODE));
         }
         // a window of 3: only distances 1..=3
-        assert!(win
-            .attention_route(&seq, t)
-            .iter()
-            .all(|s| t - 1 - s.node <= 3));
-        // inspection reports the same route, its mass, and an effective count within bounds
-        let det = both.attention_at(&seq, t);
-        assert_eq!(det.route, b);
+        assert!(w.iter().all(|s| t - 1 - s.node <= 3));
+        // inspection reports the route's mass, and an effective count within bounds
+        let det = Detail::new(array_reader::candidates(&both, &seq, t), b);
         assert!(det.route.is_empty() || (det.mass - 1.0).abs() < 1e-12);
         assert!(det.effective_reads <= det.candidates.len() as f64 + 1e-9);
     }
@@ -332,8 +331,8 @@ fn query_dependent_band_offsets() {
     x.relevance.qb = Some(qb.clone());
     let vec = |tok: usize| m.address.eq1[tok * q1..(tok + 1) * q1].to_vec();
     for t in 2..seq.len() {
-        let base = m.scores(&seq, t, &m.relevance);
-        let with = x.scores(&seq, t, &x.relevance);
+        let base = scores(&m, &seq, t, &m.relevance);
+        let with = scores(&x, &seq, t, &x.relevance);
         let q = vec(seq[t - 1]);
         for j in 0..t - 1 {
             let b = m.address.band(t - 1 - j);
@@ -359,8 +358,8 @@ fn query_dependent_band_offsets() {
     }
     for t in 0..seq.len() {
         let (a, b) = (
-            y.scores(&seq, t, &y.relevance),
-            z.scores(&seq, t, &z.relevance),
+            scores(&y, &seq, t, &y.relevance),
+            scores(&z, &seq, t, &z.relevance),
         );
         assert!(a.iter().zip(&b).all(|(p, q)| (p - q).abs() < 1e-12));
     }

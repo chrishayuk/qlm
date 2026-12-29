@@ -1,14 +1,14 @@
 //! Token prediction over the working graph ([`qlm_block::token_graph`]):
 //! - token nodes are written with their positions and addressing rows, within budget, and a
 //!   refused write changes nothing;
-//! - the attention [`Address`] scores equal [`Addressing::scores`] and the candidates of
-//!   [`Model::candidates_with`] bit for bit (and the content term equals a direct product);
+//! - the attention [`Address`] scores and candidates equal the array reader's bit for bit (and the content term
+//!   equals a direct product);
 //! - routes and logits equal a reader of the token array, for every attention configuration and
 //!   policy, sessions and story sessions; greedy generation is identical for 200 steps; a
 //!   session is deterministic.
 
 mod common;
-use common::array_reader::ArrayReader;
+use common::array_reader::{candidates, scores, ArrayReader};
 
 use qlm_block::bench_data::{self, Sizes};
 use qlm_block::reads::Address;
@@ -207,24 +207,22 @@ fn the_address_scores_equal_the_array_addressing() {
                 let from = tg.query();
                 let g = tg.graph();
                 let g = g.borrow();
-                // earlier words only: Addressing::scores, every earlier word in position order
+                // earlier words only: the array reader's, every earlier word in position order
                 let words = m.graph_attention(&tg, &m.relevance, Candidates::default());
                 let got = words.scored(&g, from).unwrap();
                 assert_eq!(
                     bits(&got.iter().map(|x| x.1).collect::<Vec<_>>()),
-                    bits(&m.scores(&seq, t, &m.relevance)),
+                    bits(&scores(&m, &seq, t, &m.relevance)),
                     "{name} t {t}"
                 );
-                // with the configured candidates: Model::candidates_with, node for node
+                // with the configured candidates: the array reader's, node for node
                 let at = m.graph_attention(&tg, &m.relevance, m.attention.candidates);
                 let got: Vec<(usize, u64)> = (at.scored(&g, from).unwrap().iter())
                     .map(|&(n, s)| (tg.position_of(&g, n), s.to_bits()))
                     .collect();
-                let want: Vec<(usize, u64)> = (m
-                    .candidates_with(&seq, t, &m.relevance, &m.attention)
-                    .iter())
-                .map(|&(n, s)| (n, s.to_bits()))
-                .collect();
+                let want: Vec<(usize, u64)> = (candidates(&m, &seq, t).iter())
+                    .map(|&(n, s)| (n, s.to_bits()))
+                    .collect();
                 assert_eq!(got, want, "{name} t {t}");
                 // the Address contract: the same scores, highest first, ties by node id
                 let mut sorted = at.scored(&g, from).unwrap();
