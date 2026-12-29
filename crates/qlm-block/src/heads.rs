@@ -84,7 +84,7 @@ impl ContextValue {
         }
     }
 
-    /// Adds `acc U` to `r`, for `acc` a route's first-pass read ([`first_pass_read`]).
+    /// Adds `acc U` to `r`, for `acc` a route's first-pass read ([`first_pass_read_rows`]).
     pub fn add_aggregated(&self, acc: &[f64], r: &mut [f64]) {
         for (i, &a) in acc.iter().enumerate() {
             if a != 0.0 {
@@ -93,12 +93,6 @@ impl ContextValue {
             }
         }
     }
-}
-
-/// A route's first-pass read `Σ_slots w s(node)` (width `din`), with `first[n]` the first-pass
-/// state at position n (node j's at j + 1); `None` when every slot is START (no occurrence).
-pub fn first_pass_read(route: &Route, first: &[Vec<f64>], din: usize) -> Option<Vec<f64>> {
-    first_pass_read_rows(route, first, din)
 }
 
 /// First-pass states by sentence position (position p's is `row(p)`): an array (the parity reference and the
@@ -138,7 +132,8 @@ impl FirstPassStore for Vec<Vec<f64>> {
     }
 }
 
-/// [`first_pass_read`] over any [`FirstPassRows`]: the same sum, in slot order, from zero.
+/// A route's first-pass read `Σ_slots w s(node)` (width `din`), with row n the first-pass state at position n (node
+/// j's at j + 1), summed in slot order from zero; `None` when every slot is START (no occurrence).
 pub(crate) fn first_pass_read_rows<F: FirstPassRows + ?Sized>(
     route: &Route,
     first: &F,

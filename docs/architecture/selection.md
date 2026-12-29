@@ -19,7 +19,7 @@ helper remain forbidden. The historical site register accepts removals only.
   running log-add order. These policies still need separate parity checks.
 - **Posterior** uses the admitted proposal’s contribution to the observed token.
 - **Commit** (`selection::commit`): the choice (the `asked` edge and the commit marks) is ONE write list through
-  `cycle::apply_writes`, recorded (`ComposedSession::last_read_writes`).
+  `cycle::apply_writes`.
 - **Expiry** (`selection::expire`, from the read's settlement): close the holder's link to this Goal.
   A repeated closure is a no-op. Other Goals on the same holder keep their links and weights.
   Release the Goal's unasked candidates after its last holder on that relation closes. A Result can

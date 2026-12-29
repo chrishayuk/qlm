@@ -64,9 +64,6 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     kept: super::steps::Kept,
     /// The graph writes applied when the last word was accepted (for traces and replay).
     written: crate::cycle::AppliedWrites,
-    /// The graph writes the last read phase applied through the one write routine (the selector's choice, the offer
-    /// edge), under the ids they have on the document graph.
-    read_written: crate::cycle::AppliedWrites,
     /// What produced that word so far: the last of its ids' origins that was not observed.
     word_origin: Option<Mode>,
     /// Whether an id of the word so far was stated, or pushed without an origin; and whether any had an origin.
@@ -258,7 +255,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             cache: None,
             kept: Vec::new(),
             written: Default::default(),
-            read_written: Default::default(),
             word_origin: None,
             word_stated: false,
             word_any_origin: false,
@@ -481,18 +477,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// - each operator's `prepare` rows on the newest Token (`steps::prepare`; the copy read's projection row);
     /// - the read phase's rows on the newest Token (`NUMERIC_READ`, `NUMERIC_READ_KEY`, `NUMERIC_READ_BOOLEAN`), the
     ///   frame's quantity mentions (`frame_state`) and the Goal's `candidate` edges (`quantity::graph::link_candidates`);
-    ///   the read's choice and offer edge are in [`Self::last_read_writes`].
+    ///   the read's choice and offer edge go through the one write routine, in the read phase.
     ///
     /// Routing these through the one write list is a dated follow-up (unification-2 review, R4). Until then an audit
     /// or edit harness must not treat this record as the whole of a push.
     pub fn last_writes(&self) -> &crate::cycle::AppliedWrites {
         &self.written
-    }
-    /// The graph writes the last read phase that made a read applied through the one write routine: the numeric
-    /// read's choice (the `asked` edge and the commit marks, [`crate::cycle::selection::commit`]) and its offer edge,
-    /// in order, under the ids the read's region commit gave them.
-    pub fn last_read_writes(&self) -> &crate::cycle::AppliedWrites {
-        &self.read_written
     }
     /// The stages' kinds, in stack order (the open vocabulary as "spell").
     pub fn stage_kinds(&self) -> Vec<&'static str> {

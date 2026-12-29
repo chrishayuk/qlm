@@ -845,6 +845,9 @@ because a future intern could otherwise give an earlier write a reserved
 name. Change the source links to intervene. Their checked pins invalidate
 the projection on demand. Inspection cannot repair it.
 
+**29 December 2026:** `Graph::repair_runs`, described below, was deleted (K-8).
+No engine path called it. A damaged relation is still refused.
+
 Ordinary `Graph::prepare_runs`, including every composed preparation,
 propagates detected corruption. An absent or stale projection can still
 be prepared. For recovery, `Graph::repair_runs` validates the source

@@ -21,8 +21,8 @@
 //! once ([`crate::compose::steps::write`]): a later step's refused write leaves an earlier step's writes unmade. A
 //! spelled word's rows are written on its Goal, inside the word's region, after the spelling advances and before
 //! the word's settlements (the region, with them, is released when the word ends), and a read's choice is written in the read phase
-//! ([`crate::cycle::selection::commit`]); each is one list of its own, recorded
-//! ([`crate::compose::ComposedSession::last_writes`], [`crate::compose::ComposedSession::last_read_writes`]).
+//! ([`crate::cycle::selection::commit`]); each is one list of its own. The
+//! word's list is recorded ([`crate::compose::ComposedSession::last_writes`]).
 //!
 //! **Replay (`Place::Earlier`).** The session's log records the pushed ids, never a write list or a `k back`: a
 //! replay re-executes every push on the append-only Token sequence, so `Earlier(k)` resolves to the same Token node

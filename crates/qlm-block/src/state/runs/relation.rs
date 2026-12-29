@@ -116,27 +116,6 @@ impl Graph {
         Ok(true)
     }
 
-    /// Explicit recovery only. Report the detected fault on success. A valid,
-    /// absent or stale projection needs no repair and is left alone. The
-    /// caller must still prepare the requested depth before reading it.
-    pub fn repair_runs(&mut self, relation: &str, d: Demand) -> Result<Option<StateError>, Error> {
-        let path = self.occurrences_in(relation, d.width, d.limit, d.input_width)?;
-        let mut row = Row {
-            order: path.order,
-            ..Row::default()
-        };
-        match self.fill_relation(&mut row) {
-            Ok(()) => Ok(None),
-            Err(fault @ StateError::Malformed(_)) => {
-                row.depth = 0;
-                row.spans.clear();
-                self.write_runs(row, d.depth)?;
-                Ok(Some(fault))
-            }
-            Err(e) => Err(Error::Graph(e)),
-        }
-    }
-
     fn write_runs(&mut self, mut row: Row, depth: usize) -> Result<(), Error> {
         let Some(anchor) = row.order.last().map(|o| o.token) else {
             return Err(Error::Graph(StateError::Malformed(
@@ -423,11 +402,11 @@ mod tests {
         ambiguous.add_edge(last, link, form, 1.).unwrap();
         let revision = ambiguous.mutation_revision();
         assert_eq!(
-            ambiguous.repair_runs("form", demand),
+            ambiguous.prepare_runs("form", demand),
             Err(Error::Malformed(last))
         );
         assert_eq!(
-            ambiguous.repair_runs(
+            ambiguous.prepare_runs(
                 "form",
                 Demand {
                     limit: 1023,
@@ -466,21 +445,14 @@ mod tests {
             let before = tight.clone();
             let rev = tight.mutation_revision();
             assert_eq!(
-                tight.repair_runs("form", demand),
-                Err(Error::Graph(StateError::Budget("max_edges")))
+                tight.prepare_runs("form", demand),
+                Err(Error::Graph(fault.clone()))
             );
             assert_eq!(tight.mutation_revision(), rev);
             assert_eq!(tight.first_difference(&before, &|_| false), None);
-            assert_eq!(broken.repair_runs("form", demand), Ok(Some(fault)));
-            let repaired = broken.mutation_revision();
-            assert_eq!(broken.repair_runs("form", demand), Ok(None));
-            assert_eq!(broken.mutation_revision(), repaired);
-            assert_eq!(read(&broken), read(&g));
-            assert!(!broken.prepare_runs("form", demand).unwrap());
         }
         g.remove_edges(last, link).unwrap();
         let revision = g.mutation_revision();
-        assert_eq!(g.repair_runs("form", demand), Ok(None));
         assert!(matches!(
             g.occurrences("form", 4, 1024).unwrap().runs(8),
             Err(StateError::OccurrenceNotPrepared)

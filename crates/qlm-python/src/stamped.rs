@@ -1,4 +1,4 @@
-//! A node id with the reconstruction epoch it was taken in (`qlm_block::compose::reconstruct::StampedNode`): the one
+//! A node id with the reconstruction epoch it was taken in: the one
 //! value type a composed session hands out for a node (its mentions, reads, graph copy and refusals), and what an
 //! edit request names a node by. A bare int is read only while the session is at epoch 0; once a reconstruction was
 //! adopted it is refused (`UnstampedId`), never read as whatever holds that number now.
