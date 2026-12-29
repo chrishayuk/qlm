@@ -45,7 +45,7 @@ a weighted sum over the route's (node, weight) pairs, of the value rows stored o
 weighting (the block's own); the route still names sentence
 positions, mapped back to the sentence's nodes.
 
-**Acquisition-time selection** (`qlm_synth::address::select`, behaviour rows, sub-goal refutation) checks candidates
+**Acquisition-time selection** (`qlm_synth::address::select`) checks candidates
 against a task's examples. It is learning, not inference addressing. At inference there are no examples. The research
 result that selection works by executing candidates against the state (MID-ADDRESS: 38/48 sealed, against an oracle of
 39) carries over only through checks that need no gold answer.
