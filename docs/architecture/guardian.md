@@ -180,9 +180,88 @@ after edits, and generalises to unfamiliar words and situations. Report quality 
 against frozen B2Y separately. Beating B2Y is not a prerequisite for the architectural
 verdict. Until the harness runs, expected ablation outcomes remain hypotheses.
 
+## Computational authority
+
+For every research qualification and integration PR, answer the six public API questions
+at the end of the [template](../../.github/pull_request_template.md). Include the consumer
+dependency manifest, the public commands or calls used, and a trace from each learned
+decision to its native producer and checkpoint state. Follow [the authority rule](principles.md#public-api-and-computational-authority).
+Guardian independently verifies the exact revision and withholds QLM-native qualification
+for a violation or missing evidence. CI can check coverage. It cannot establish ownership.
+
+Record **interface integrity** and **computational authority** separately as demonstrated,
+failed or unverified, with supporting evidence for each. Either failure or missing evidence
+prevents native qualification. These checks do not replace the owner decision process.
+
+### Interface integrity
+
+Run `python3 scripts/architecture/public_api.py /path/to/consumer/Cargo.toml` on each
+external Rust package or workspace with its reviewed lockfile and cached dependencies.
+It checks the frozen Cargo resolution across features and targets, following intermediary
+packages. Only the reviewed checkout's `crates/qlm-api` ends a traversal. Check the same
+package again if reachable outside that boundary. For other facade sources, require
+source verification before extending this check. CI scans tracked manifests outside the
+root and direct engine crates. Review all other consumers, build configuration, optional
+paths absent from the resolution, dynamic loading and non-Rust code separately.
+
+### Computational authority evidence
+
+Trace the value delivered to the caller after the last application transformation. Capture
+the actual final result before comparing it with stock execution. An application returning
+a learned blend of public outputs fails even if all its dependencies pass. Inspect the
+fit path separately for externally supplied weights or policies. Replaying intermediate
+API responses alone cannot qualify the application.
+
+For successful distribution requests use the following cold comparison. The final JSONL
+contains one complete delivered response per request, without the startup header. Use
+the independently recorded stock revision and native checkpoint ID.
+
+```sh
+python3 scripts/architecture/check_replay.py "$CLI" "$MODEL" requests.jsonl final.jsonl \
+  --revision "$REV" --checkpoint "$ID" --timeout 60
+```
+
+The runner starts in a fresh directory with a copied executable and checkpoint. This is
+process isolation, not a filesystem sandbox. Verify component provenance independently.
+For a negative control perturb a nonwinning probability or a dependency witness while
+holding the predicted ID fixed. The comparison must fail. Keep refusal tests separate.
+
+1. Train from observations through a public surface. Record revisions, budgets, inputs,
+   checkpoint identity, predictions, full distributions and dependency witnesses. Separate
+   fitted parameters and acquired computations from researcher-supplied choices.
+2. Save a native checkpoint. Start the standard runtime in a clean environment with only
+   the checkpoint and new requests. Exclude the application, corpus, auxiliary state and
+   derived caches. Compare predictions, distributions and dependencies exactly. If only
+   post-save results are observable, explicitly leave pre-save parity unverified.
+3. Hold inputs and parameters fixed. Remove or redirect a responsible relationship,
+   test an unrelated edit and compare against the predicted changes. Exercise any warm
+   caches and prepared plans against cold execution after editing. Check restoration and
+   deterministic replay exactly. Every accelerator must rebuild from authoritative state.
+4. Attach commands, receipts, failed controls and unresolved API requirements. Identify
+   predictions that survive removal. An external comparison or a partial check must keep
+   its narrower label. Requalify after every change to computational authority.
+
+### Minimum occurrence control
+
+Run `python3 -B scripts/architecture/occurrence_control.py target/release/qlm`.
+The release CI subset uses seed 703 and three answer frequencies. It requires familiar-cue
+calibration, intact reload parity, causal removals, unrelated controls and exact undo with
+history. Preserve the renamed-cue preference for unequal targets. Report calibration
+and joint mass independently. Keep the known miss visible without requiring its persistence. Full qualification retains the nine fits and
+stale, redirection and generalisation controls. This control only covers post-save
+occurrence behaviour.
+
+For the [v0.7 milestone and fixtures](engine-requirements.md), first qualify two
+independently acquired programs in isolation.
+Supply both to QLM through a supported interface. Change only the relative evidence
+and demonstrate fitted probabilities change in the complete saved model. Require full
+pre-save and cold parity, separate interventions on each relationship, restoration,
+replay, unseen identities and warm-plan invalidation. A pair of rules within a single
+occurrence policy cannot satisfy this milestone.
+
 ## Production PR checklist
 
-Keep the seven headings in the [PR template](../../.github/pull_request_template.md).
+Keep all thirteen headings in the [PR template](../../.github/pull_request_template.md).
 The [constitution workflow](../../.github/workflows/constitution.yml) checks for answers.
 Documentation and test changes may use “n/a”. For production changes, explain any
 inapplicable item. Link the relevant code and executable checks.

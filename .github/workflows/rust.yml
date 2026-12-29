@@ -39,6 +39,12 @@ jobs:
       # that writes the graph past the logged edit route does not compile.
       - name: Build as shipped
         run: cargo build --workspace --release --locked --lib --bins
+      - name: Cold occurrence replay and cue transfer control
+        run: |
+          rustfmt --edition 2021 --check scripts/architecture/occurrence_metrics.rs
+          rustc --edition=2021 -Dwarnings --test scripts/architecture/occurrence_metrics.rs -o "$RUNNER_TEMP/occurrence-metrics"
+          "$RUNNER_TEMP/occurrence-metrics"
+          python3 -B scripts/architecture/occurrence_control.py target/release/qlm
       - name: Test
         run: cargo test --workspace --release --locked
       - name: Enforce all four slot admission panels at original caller limits

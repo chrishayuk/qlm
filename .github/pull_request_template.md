@@ -2,7 +2,7 @@
 
 <!-- At every major integration milestone, link the independent five-part review
 from docs/architecture/guardian.md#major-integration-review on the combined SHA.
-Record pending verdicts explicitly. Keep the seven headings. -->
+Record pending verdicts explicitly. Keep all thirteen headings. Use the final six for research qualification too. -->
 
 ## What did we unify?
 <!-- Architecture review. Which predictions still work without the graph relationships? -->
@@ -42,3 +42,24 @@ information, controlling edge, deletion and expected direction. Report relevant 
 interventions at fixed words and weights. Separate supplied fixtures from learned behaviour.
 Give held-out quality, generalisation, cost and regressions, or list gaps. A comparison with
 B2Y is a benchmark run from its archive tag, never a parity requirement. -->
+
+## Which public QLM APIs were used?
+<!-- Interface integrity. Give the separate finding, manifest, transitive dependency paths
+and supported commands for acquisition, save, reload, edits and replay. -->
+
+## What computational functionality exists outside QLM?
+<!-- Computational authority. Give the separate finding. Trace the actual final prediction
+and fitting decisions. Include a control where the top prediction stays fixed while
+probabilities or witnesses change. Distinguish external evaluation and supplied choices. -->
+
+## What learned state exists outside the checkpoint?
+<!-- Trace all learned quantities to declared state. Explain cache reconstruction. -->
+
+## Can the research application be deleted without losing inference?
+<!-- Link clean runtime parity, dependency, intervention, warm and cold restoration receipts. -->
+
+## Has any existing QLM mechanism been duplicated?
+<!-- Report the shared implementation, any parallel paths and removal evidence. -->
+
+## What public API gaps were discovered?
+<!-- List missing contracts, Engine handoffs, exit tests and blocked claims. -->

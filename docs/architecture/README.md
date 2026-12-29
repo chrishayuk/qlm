@@ -3,6 +3,10 @@
 > **QLM learns representations, relationships and executable transformations. It addresses and applies those
 > transformations over a working graph to produce predictions.**
 
+[Public API and computational authority](principles.md#public-api-and-computational-authority)
+apply to every consumer. See the [independent review criteria](guardian.md#computational-authority)
+and [Engine acceptance fixtures](engine-requirements.md).
+
 Start with the [roadmap](../../ROADMAP.md), [current implementation status](status.md)
 and [native acquisition example](occurrence-acquisition.md). The engine can learn
 and reload bounded occurrence procedures. Many ordinary predictions still rely on
