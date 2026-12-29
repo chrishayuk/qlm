@@ -175,7 +175,7 @@ impl<'g> NumberedRows<'g> {
 
 #[test]
 fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
-    use super::{select, Relations};
+    use super::{followed, Relations};
     use crate::state::{Mode, NodeKind, Provenance, StateBudgets};
     let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {
@@ -224,7 +224,7 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
     let skip = std::collections::BTreeSet::from([2]);
     let read = Relations::Prepared(&rows, &skip);
     assert_eq!(
-        (select(&g, 0, read).unwrap().iter())
+        (followed(&g, 0, read).unwrap().iter())
             .map(|e| e.dst)
             .collect::<Vec<_>>(),
         [3]
@@ -260,9 +260,9 @@ fn validate_then_walk_reuses_only_the_charged_graph_and_row() {
         assert!(std::ptr::eq(a, b));
     }
     let read = Relations::Prepared(&rows, &skip);
-    assert!(select(&g.clone(), 0, read).is_err());
-    assert!(select(&g, 2, read).is_err());
-    assert!(select(&g, usize::MAX, read).is_err());
+    assert!(followed(&g.clone(), 0, read).is_err());
+    assert!(followed(&g, 2, read).is_err());
+    assert!(followed(&g, usize::MAX, read).is_err());
 }
 
 #[test]

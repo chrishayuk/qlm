@@ -2,7 +2,17 @@
 //! No graph traversal, selection, position cache or model loading.
 use qlm_block::copy_read::{CopyParams, Reading};
 use qlm_block::evidence_read::History;
-use qlm_block::maths::{pairwise_sum, softmax, Total};
+use qlm_block::maths::pairwise_sum;
+/// exp(x − max) over its pairwise total: the reference's own shares, not the engine's reduction.
+fn shares(scores: &[f64]) -> Option<Vec<f64>> {
+    let m = scores.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if scores.iter().any(|x| x.is_nan()) || !m.is_finite() {
+        return None;
+    }
+    let e: Vec<f64> = scores.iter().map(|x| (x - m).exp()).collect();
+    let total = pairwise_sum(&e);
+    Some(e.into_iter().map(|w| w / total).collect())
+}
 pub(super) fn matched_forms<W: PartialEq>(
     words: &[Option<W>],
     at: usize,
@@ -87,8 +97,7 @@ pub(super) fn read<R: AsRef<[f64]>, W: PartialEq>(
         .iter()
         .map(|&j| matched_forms(words, j + 1, 2) == Some(2));
     let best = score.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let weights =
-        softmax(&score, 1., Total::Pairwise).ok_or("copy read: invalid address scores")?;
+    let weights = shares(&score).ok_or("copy read: invalid address scores")?;
     // the copy mass per word, words in order of their first place; `at` indexes it (the sums are taken in place
     // order, as before)
     let mut copy: Vec<(u32, f64)> = Vec::new();

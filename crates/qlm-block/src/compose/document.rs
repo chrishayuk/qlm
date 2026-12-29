@@ -44,14 +44,15 @@ impl Document {
     }
 
     /// For a document that writes its own Tokens: begin a sentence as a session does
-    /// ([`Graph::begin_sentence`]), and from now on make each pushed Token its member. Refused
+    /// ([`crate::cycle::begin_sentence`]), and from now on make each pushed Token its member. Refused
     /// for a document whose Tokens a session writes (its sentences are the session's).
     pub fn begin_sentence(&mut self) -> Result<(), String> {
         if !self.writes_tokens {
             return Err("a session writes this document's sentences".into());
         }
-        let sentence = (self.graph.borrow_mut().begin_sentence("compose.sentence"))
-            .map_err(|e| format!("{e:?}"))?;
+        let sentence =
+            crate::cycle::begin_sentence(&mut self.graph.borrow_mut(), "compose.sentence")
+                .map_err(|e| format!("{e:?}"))?;
         self.sentence = Some((sentence, 0));
         Ok(())
     }

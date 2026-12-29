@@ -33,27 +33,8 @@ impl Graph {
         }
     }
 
-    /// Begins a sentence: a Sentence node (provenance `op`), ordered after the open one along
-    /// [`NEXT_SENTENCE`], so that it becomes the open sentence. The open sentence is read from the
-    /// graph, never kept beside it. Refused (nothing written) beyond the budgets or inside an open
-    /// region.
-    pub fn begin_sentence(&mut self, op: &str) -> Result<NodeId, StateError> {
-        let open = self.room_for_sentence()?;
-        let next = (self.types.try_id(NEXT_SENTENCE)).ok_or(StateError::Budget("type names"))?;
-        let provenance = crate::state::Provenance {
-            mode: crate::state::Mode::Observed,
-            by: None,
-            op: op.into(),
-        };
-        let sentence = self.add_node(NodeKind::Sentence, provenance)?;
-        if let Some(s) = open {
-            self.add_edge(s, next, sentence, 1.0)?;
-        }
-        Ok(sentence)
-    }
-
     /// Whether a sentence can be begun now, writing nothing: outside any region, with room for its node and for the
-    /// order edge out of the open sentence. Returns the open sentence. [`Graph::begin_sentence`] makes this check, and
+    /// order edge out of the open sentence. Returns the open sentence. [`crate::cycle::begin_sentence`] makes this check, and
     /// a caller that must refuse before writing something else first (a sentence's END Token) makes it too.
     pub fn room_for_sentence(&self) -> Result<Option<NodeId>, StateError> {
         if self.open_regions() > 0 {
