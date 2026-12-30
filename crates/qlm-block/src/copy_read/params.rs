@@ -65,6 +65,9 @@ pub const FITTED_BEFORE_RECORDED: &str = "qlm-block/copy-read/1";
 /// What every recorded meaning of a copy read starts with.
 const SEMANTICS_PREFIX: &str = "qlm-block/copy-read/";
 
+/// The most probability that `tiny` may add over all words together.
+const MOST_ADDED: f64 = 1e-6;
+
 impl CopyParams {
     pub fn features(&self) -> usize {
         FIXED_FEATURES + self.rates.len()
@@ -136,9 +139,9 @@ impl CopyParams {
         {
             return Err("copy read: the floors and clips are positive".into());
         }
-        if self.tiny > f64::EPSILON {
+        if self.tiny * self.words as f64 > MOST_ADDED {
             return Err(
-                "copy read: tiny is added to every probability, and changes their sum".into(),
+                "copy read: tiny, added to every word, changes the sum of the probabilities".into(),
             );
         }
         if self.rates.iter().any(|r| !(0.0..=1.0).contains(r)) {

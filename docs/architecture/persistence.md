@@ -65,7 +65,8 @@ word. Pointing the rule at another word lowers that word's probability, and poin
 -1e300 and 1e300. Each is refused at opening, or every distribution still adds up to one. This found numbers that opened
 and then failed at a later word: a strength of 1e6 in the spelling memory, a copy weight outside [0, 1], an identity
 weight of zero. They are refused now. Weights on log-probabilities are at most 1e6, the spelling strength at most 700,
-and rates of decay lie in [0, 1]. One exception is a budget: a document can need more identity candidates than the model
+rates of decay lie
+in [0, 1], and what the copy step adds to every probability is at most 1e-6 over all words. One exception is a budget: a document can need more identity candidates than the model
 allows, and the read that reaches it is refused.
 
 The other tests refuse damage at 40 places of a pack, a missing pack, an unknown revision, a revision that holds something
