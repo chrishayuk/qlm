@@ -304,24 +304,27 @@ impl<'a> SlotView<'a> {
     /// One-hop comparison candidates. A comparison asks for the newest
     /// matching value. If several classes point to one value only the newest
     /// time for that value can win. Keep the node identity until after the walk.
-    pub(crate) fn timed_values(&self, key: u32) -> Result<Vec<(u32, u64)>, SlotWriteError> {
+    pub(crate) fn timed_values(&self, key: u32) -> Result<Vec<crate::compare::HeldValue>, SlotWriteError> {
         let Some(start) = self.referent(key)? else {
             return Ok(vec![]);
         };
-        // the newest revision per value node, over the start's current slots
-        let mut newest: BTreeMap<NodeId, u64> = BTreeMap::new();
-        for (_, e) in crate::reads::walk::numbered_edges(self.g, start, SLOT_PREFIX) {
+        // the newest revision per value node and slot class, over the start's current slots
+        let mut newest: BTreeMap<(NodeId, u32), u64> = BTreeMap::new();
+        for (class, e) in crate::reads::walk::numbered_edges(self.g, start, SLOT_PREFIX) {
             if let Some((target, t)) =
                 self.live_value(e.dst, None, &mut Eligibility::new(self.g), &mut |_, _| {
                     Ok(())
                 })?
             {
-                let at = newest.entry(target).or_insert(t);
+                let at = newest.entry((target, class)).or_insert(t);
                 *at = (*at).max(t);
             }
         }
         (newest.into_iter())
-            .map(|(dst, t)| Ok((self.word(dst).ok_or(SlotWriteError::NotEntity(dst))?, t)))
+            .map(|((dst, class), time)| {
+                let value = self.word(dst).ok_or(SlotWriteError::NotEntity(dst))?;
+                Ok(crate::compare::HeldValue { value, class, time })
+            })
             .collect()
     }
 

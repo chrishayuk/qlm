@@ -3,16 +3,18 @@
 //! - [`equal`] and [`member`]: equality and membership of items (numbers through the supplied `EQ` program,
 //!   exact and across integer/rational; tokens by identity).
 //! - [`Comparison::status`]: a question's words compared with the slot values of the entity it
-//!   mentions. Among the entity's values of the same kind as a question word (cosine over a
-//!   caller-supplied embedding matrix ≥ τ), the most recent decides: `Match` if it is that
-//!   word, else `Mismatch`; `Unknown` if no question word has a value of its kind; `None` if
-//!   the question mentions no entity with state.
+//!   mentions. Among the entity's values held in a slot of a question word's class (the class
+//!   on the slot edge, read from the graph), the most recent decides: `Match` if it is that
+//!   word, else `Mismatch`; `Unknown` if no question word has a value of its class; `None` if
+//!   the question mentions no entity with state. The class itself is the slots stage's class
+//!   of a word: a supplied table, not a learned relation.
 //! - [`AnswerTable`]: P(answer word | status), counts as data with additive smoothing.
 //!
-//! The comparison is SUPPLIED (the embedding, τ, which words are content); which words answer
+//! The comparison is SUPPLIED (which words are content, and the slot classes); which words answer
 //! and when to read are learned (the answer table, a [`crate::counted_gate::CountedGate`]).
 //!
-//! Reference: `q-lm-arch/v6/boolread.py` (`status`) and `v6/numread.py` (the answer read).
+//! Reference: `q-lm-arch/v6/boolread.py` (`status`, which compared kinds by embedding cosine; this engine compares
+//! the stored class instead) and `v6/numread.py` (the answer read).
 
 use crate::quantity::supplied::apply_op;
 use crate::slots::SlotView;
@@ -76,111 +78,69 @@ impl QuestionStatus {
     }
 }
 
-/// The kind comparison: unit-normalised embedding rows (`dim` columns), the content mask, τ.
+/// The kind comparison: which words are content words. A value's kind is the class of the slot that holds it, read
+/// from the graph. A question word's kind is its class in the slots stage. Nothing is compared by similarity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Comparison {
-    rows: Vec<f64>,
-    dim: usize,
     content: Vec<bool>,
-    tau: f64,
+}
+
+/// A value an entity holds now: the value's word, the class of the slot edge it is held through, and when it was
+/// written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldValue {
+    pub value: u32,
+    pub class: u32,
+    pub time: u64,
 }
 
 impl Comparison {
-    /// `emb` row-major (`emb.len() / dim` rows). With `normalize`, each row is divided by
-    /// max(‖row‖, 1e-9); otherwise the rows are used as given (already unit-normalised).
-    pub fn new(
-        emb: Vec<f64>,
-        dim: usize,
-        normalize: bool,
-        content: Vec<bool>,
-        tau: f64,
-    ) -> Result<Self, String> {
-        if dim == 0 || !emb.len().is_multiple_of(dim) {
-            return Err(format!("{} values are not rows of {dim}", emb.len()));
+    /// One flag per word of the vocabulary: true for a content word.
+    pub fn new(content: Vec<bool>) -> Result<Self, String> {
+        if content.is_empty() {
+            return Err("the content mask covers no word".into());
         }
-        if !tau.is_finite() {
-            return Err("tau must be finite".into());
-        }
-        let mut rows = emb;
-        if normalize {
-            for r in rows.chunks_mut(dim) {
-                let n = crate::maths::pairwise_sum(&r.iter().map(|x| x * x).collect::<Vec<_>>())
-                    .sqrt()
-                    .max(1e-9);
-                r.iter_mut().for_each(|x| *x /= n);
-            }
-        }
-        Ok(Comparison {
-            rows,
-            dim,
-            content,
-            tau,
-        })
+        Ok(Comparison { content })
     }
 
-    /// The rows as used (row-major), their width, the content mask and τ: the persisted form
-    /// (reopened with `normalize` false).
-    pub fn rows(&self) -> &[f64] {
-        &self.rows
-    }
-    pub fn dim(&self) -> usize {
-        self.dim
-    }
+    /// The content mask: the persisted form.
     pub fn content(&self) -> &[bool] {
         &self.content
     }
-    pub fn tau(&self) -> f64 {
-        self.tau
-    }
 
-    fn n_rows(&self) -> usize {
-        self.rows.len() / self.dim
-    }
-    fn row(&self, i: u32) -> &[f64] {
-        &self.rows[i as usize * self.dim..(i as usize + 1) * self.dim]
-    }
-    /// Cosine of two tokens' rows (both must be rows).
-    pub fn cosine(&self, a: u32, b: u32) -> f64 {
-        self.row(a)
-            .iter()
-            .zip(self.row(b))
-            .map(|(x, y)| x * y)
-            .sum()
-    }
-
-    /// The status of `question` (token ids) against state: `has_state(t)` says whether a token
-    /// is an entity with state, `values(e)` gives its slot values as (value, write time).
+    /// The status of `question` (token ids) against state: `has_state(t)` says whether a token is an entity with
+    /// state, `values(e)` gives the values it holds, and `class_of(w)` the slot class of a word (None outside the
+    /// slots stage's vocabulary).
     pub fn status(
         &self,
         question: &[u32],
         has_state: impl Fn(u32) -> bool,
-        values: impl Fn(u32) -> Vec<(u32, u64)>,
+        values: impl Fn(u32) -> Vec<HeldValue>,
+        class_of: impl Fn(u32) -> Option<u32>,
     ) -> Option<QuestionStatus> {
         let e = *question.iter().find(|&&t| has_state(t))?;
-        Some(self.compare_words(question.iter().copied(), e, &values(e)))
+        Some(self.compare_words(question.iter().copied(), e, &values(e), class_of))
     }
 
     fn compare_words(
         &self,
         question: impl Iterator<Item = u32>,
         e: u32,
-        vals: &[(u32, u64)],
+        held: &[HeldValue],
+        class_of: impl Fn(u32) -> Option<u32>,
     ) -> QuestionStatus {
-        let rows = self.n_rows();
         let mut res = QuestionStatus::Unknown;
         for w in question {
-            if w == e
-                || !self.content.get(w as usize).copied().unwrap_or(false)
-                || w as usize >= rows
-            {
+            if w == e || !self.content.get(w as usize).copied().unwrap_or(false) {
                 continue;
             }
-            // the most recent value of w's kind (latest time, then the larger id, as the reference's max)
-            let best = (vals.iter())
-                .filter(|&&(v, _)| (v as usize) < rows && self.cosine(v, w) >= self.tau)
-                .max_by_key(|&&(v, t)| (t, v));
-            let Some(&(v, _)) = best else { continue };
-            if v == w {
+            let Some(kind) = class_of(w) else { continue };
+            // the most recent value held in a slot of w's class (latest time, then the larger id)
+            let best = (held.iter())
+                .filter(|h| h.class == kind)
+                .max_by_key(|h| (h.time, h.value));
+            let Some(h) = best else { continue };
+            if h.value == w {
                 return QuestionStatus::Match;
             }
             res = QuestionStatus::Mismatch;
@@ -196,6 +156,7 @@ impl Comparison {
         &self,
         question: impl Iterator<Item = u32> + Clone,
         mem: &SlotView<'_>,
+        class_of: impl Fn(u32) -> Option<u32>,
     ) -> Result<Option<QuestionStatus>, crate::slots::SlotWriteError> {
         let mut first = None;
         for t in question.clone() {
@@ -204,7 +165,8 @@ impl Comparison {
             }
         }
         let Some(e) = first else { return Ok(None) };
-        Ok(Some(self.compare_words(question, e, &mem.timed_values(e)?)))
+        let held = mem.timed_values(e)?;
+        Ok(Some(self.compare_words(question, e, &held, class_of)))
     }
 }
 
