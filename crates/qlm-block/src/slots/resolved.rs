@@ -2,7 +2,7 @@
 //! aligned by row for inspection and the historical content ID. Neither
 //! the read nor the application of a proposal needs a source flag.
 use super::read::{Columns, ReadTables, Tables};
-use crate::select::{finite_nonneg, Rates};
+use crate::select::Rates;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedRead(pub(crate) Tables<Weights>);
@@ -26,27 +26,6 @@ const FIT: u8 = 4;
 impl Source {
     pub fn column(self, column: usize, weight: f64) -> Option<f64> {
         (self.fields & (1 << column) != 0).then(|| [self.counts[0], self.counts[1], weight][column])
-    }
-    fn verify(self, weight: f64, a: f64, b: f64) -> Result<(), String> {
-        if !(1..=7).contains(&self.fields) {
-            return Err("bad slot source flags".into());
-        }
-        for (i, &v) in self.counts.iter().enumerate() {
-            finite_nonneg(v, "count")?;
-            if self.fields & (1 << i) == 0 && v.to_bits() != 0 {
-                return Err("unmarked slot count".into());
-            }
-        }
-        if self.fields & FIT != 0 {
-            if !(0.0..=1.0).contains(&weight) {
-                return Err("fitted slot weight outside [0,1]".into());
-            }
-        } else if crate::select::rate(self.counts[1], self.counts[0], a, b).to_bits()
-            != weight.to_bits()
-        {
-            return Err("slot weight disagrees with its counts".into());
-        }
-        Ok(())
     }
 }
 
@@ -81,26 +60,6 @@ impl ReadTables {
 }
 
 impl ResolvedRead {
-    /// Read resolved data directly. Counts prove the original statistical
-    /// identity, without being used to select or replace a loaded weight.
-    pub(crate) fn load(
-        metadata: Tables<()>,
-        keys: &[i64],
-        weights: &[f64],
-        sources: Box<[Source]>,
-    ) -> Result<Self, String> {
-        let metadata = metadata.with_gate(Columns::default());
-        metadata.check()?;
-        if sources.len() != weights.len() {
-            return Err("slot source length".into());
-        }
-        for (src, &w) in sources.iter().zip(weights) {
-            src.verify(w, metadata.a, metadata.b)?;
-        }
-        let rates = Rates::load((metadata.a, metadata.b), metadata.context, keys, weights)?;
-        Ok(Self(metadata.with_gate(Weights { rates, sources })))
-    }
-
     pub fn weight(&self, key: &[i64]) -> f64 {
         self.0.gate.rates.at(Some(key))
     }

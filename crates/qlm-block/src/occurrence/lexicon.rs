@@ -33,7 +33,7 @@ pub struct Binding {
 
 /// The vocabulary of a form that binds each prompt's surfaces, under text policy `text`.
 pub(super) fn check_vocab(text: &str, vocab: &[String]) -> Result<(), ReadError> {
-    qlm_format::text::check_unique_vocabulary(vocab)
+    crate::spell::check_unique_vocabulary(vocab)
         .map_err(|_| ReadError::Invalid("duplicate vocabulary word"))?;
     if text == crate::spell::SENTENCES_1 {
         if vocab.iter().any(String::is_empty) {

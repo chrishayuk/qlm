@@ -6,7 +6,7 @@
 //! - The last Token gets one [`SELECTS`] edge to each earlier clause, weighted by p(clause): the read's choice for
 //!   the word after that Token, uncommitted. The edges stay on that Token as history.
 //! - Each of the read's word tables is one [`NodeKind::Collection`] node, written once: a set of words the model
-//!   supplied ([`LINKS`], [`COMMON`]). Its provenance's `op` is the name of the checkpoint array the table came
+//!   supplied ([`LINKS`], [`COMMON`]). Its provenance's `op` says which table it came
 //!   from. Every Form of the document whose word is in the table has one edge to it, so that a declared path can
 //!   ask whether a Form is in the set. Every Form the document has at the read is covered; a Form made later
 //!   has no edge until the next read. A Form is looked up once and marked ([`LISTED`]): an edit of its edges
@@ -20,7 +20,6 @@
 use super::ClauseRead;
 use crate::cycle::{apply_writes, GraphWrite, Place};
 use crate::occurrence::ReadError;
-use crate::sections::clauses::{COMMON as COMMON_ARRAY, LINKS as LINKS_ARRAY};
 use crate::state::NodeId;
 use crate::state::{Graph, Mode, NodeKind, Provenance, StateError};
 use qlm_alu::Value;
@@ -34,6 +33,9 @@ pub const READ_MADE: &str = "clause.read";
 /// From a Form to the set of the words that can link two clauses, and to the set of the common words.
 pub const LINKS: &str = "clause.links";
 pub const COMMON: &str = "clause.common";
+/// The provenance `op` of each set: which of the read's word tables it came from.
+pub(crate) const LINKS_ARRAY: &str = "clause_read_links";
+pub(crate) const COMMON_ARRAY: &str = "clause_read_common";
 /// The provenance `op` of a clause whose boundaries came from the supplied cut words.
 pub const CUTS_SUPPLIED: &str = "clause.cuts.supplied";
 

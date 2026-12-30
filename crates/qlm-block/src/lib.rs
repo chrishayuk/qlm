@@ -1,4 +1,4 @@
-//! The embedding-native block (FBLOCK), run natively from an immutable checkpoint.
+//! The embedding-native block (FBLOCK), run natively from a saved model.
 //!
 //! The code is laid out as the architecture. Each stage is a module with its own type, and
 //! the model ([`model::Model`]) is their composition:
@@ -30,7 +30,7 @@
 //!                       spell/: open vocabulary (SpellVocab: SPELL, EOW and character ids
 //!                               after the base's; CharNgram: Witten-Bell tables as data;
 //!                               SpellStep on the composed document
-//!                               graph with replayable transitions. TextLayer: the checkpoint's
+//!                               graph with replayable transitions. TextLayer: the model's
 //!                               text layer, "sentences/1", text to ids and back)
 //!                       compose/: Composition, ComposedSession (the story session, then
 //!                               the stages above in configured order, then the open
@@ -74,10 +74,15 @@
 //! Reference: `q-lm/v6/fblock.py` (the block as fitted) and `q-lm/v6/t2r1.py` (matched
 //! slots). f64 throughout; parity with numpy is to a stated tolerance, not bit-identity.
 
+/// The engine's source revision: the git commit it was built from ("-dirty" with local changes to the engine), or
+/// "unknown" outside a checkout. Every saved model records it.
+pub const ENGINE_REVISION: &str = env!("QLM_ENGINE_REVISION");
+
 pub mod address;
 pub mod attention;
 pub mod bench_data;
 mod bounds;
+pub mod canonical;
 pub mod capability_address;
 pub mod clause_read;
 pub mod compare;
@@ -145,8 +150,8 @@ pub use read_parts::{ReadPart, ReadParts, ReadSource};
 pub use readout::Readout;
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use sections::{
-    CompositionStage, Dependency, Mixture, NumericSection, ReadPolicySection, Sections, SlotRead,
-    SlotSection, SpellSection,
+    CompositionStage, Mixture, NumericSection, ReadPolicySection, Sections, SlotRead, SlotSection,
+    SpellSection,
 };
 pub use session::{Addressed, InspectedCandidate, Inspection, Session};
 pub use slots::{Fact, ReadTables, SlotConfig, SlotView};

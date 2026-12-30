@@ -109,7 +109,7 @@ impl Made {
 
     fn provenance(&self, by: Maker<'_>) -> Provenance {
         Provenance {
-            engine_revision: qlm_format::ENGINE_REVISION.into(),
+            engine_revision: crate::ENGINE_REVISION.into(),
             engine: by.engine,
             entry_point: by.by.name().into(),
             created: by.created.into(),

@@ -91,7 +91,7 @@ impl Loaded {
             .collect();
         let header = json!({
             "checkpoint_id": model.id,
-            "engine_revision": qlm_format::ENGINE_REVISION,
+            "engine_revision": qlm_block::ENGINE_REVISION,
             "label": provenance.label,
             "exposure": exposure,
         });

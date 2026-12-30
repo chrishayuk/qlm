@@ -293,30 +293,10 @@ impl Observation {
         .map_err(ReadError::Selection)
     }
 }
-pub(crate) fn invalid_policy() -> qlm_format::Error {
-    qlm_format::Error::Native(qlm_format::NativeRefusal::Unadmitted(
-        "config.occurrence_read: invalid or non-native policy",
-    ))
-}
+/// What a policy that does not check is refused with.
+pub(crate) const INVALID_POLICY: &str = "invalid occurrence read policy";
 
 impl Read {
-    pub(crate) fn admitted(
-        value: &serde_json::Value,
-        version: u64,
-        width: Option<usize>,
-    ) -> qlm_format::Result<Self> {
-        if version != qlm_format::VERSION_NATIVE {
-            return Err(invalid_policy());
-        }
-        let read: Self = serde_json::from_value(value.clone()).map_err(|_| invalid_policy())?;
-        read.check(width.unwrap_or(read.width))
-            .map_err(|_| invalid_policy())?;
-        if serde_json::to_value(&read).map_err(|_| invalid_policy())? != *value {
-            return Err(invalid_policy());
-        }
-        Ok(read)
-    }
-
     pub fn check(&self, width: usize) -> Result<(), ReadError> {
         let p = &self.policy;
         let symbols =

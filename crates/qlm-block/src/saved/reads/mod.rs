@@ -124,15 +124,15 @@ pub type Places = BTreeMap<&'static str, Option<Id>>;
 /// The sections `s` has, of those that a part's node can hold.
 fn held(s: &Sections, of: &[&'static str]) -> impl Iterator<Item = &'static str> {
     let absent = [
-        (s.read_policy.is_none(), sections::policy::NAME),
-        (s.read_templates.is_none(), sections::read_templates::NAME),
+        (s.read_policy.is_none(), sections::names::READ_POLICY),
+        (s.read_templates.is_none(), sections::names::READ_TEMPLATES),
         (
             s.capability_address.is_none(),
-            sections::capability_address::NAME,
+            sections::names::CAPABILITY_ADDRESS,
         ),
         (
             s.execution_contracts.is_none(),
-            sections::execution_contracts::NAME,
+            sections::names::EXECUTION_CONTRACTS,
         ),
     ];
     let of = of.to_vec();

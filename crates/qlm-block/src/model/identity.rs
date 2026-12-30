@@ -2,13 +2,13 @@
 //! has the checkpoint's id. One with a replaced part has its own:
 //!
 //! ```text
-//! id = sha256(canonical JSON of {"parent": the checkpoint's id, "change": {part: hash, ...}})
+//! id = hash of the revision's name, then of each changed part's name and hash
 //! ```
 //!
-//! over the parts that differ, bit for bit, from the checkpoint's. So a change that changes nothing
+//! over the parts that differ, bit for bit, from the saved ones. So a change that changes nothing
 //! keeps the id, undoing a change restores it, and the order of the changes does not matter. A
-//! part's hash is the sha256 of its canonical JSON, with numbers as exact text and each array as
-//! its dtype, shape and the sha256 of its `.npy` file (the hash a checkpoint's manifest gives).
+//! part's hash takes in its settings and the name, shape and bits of each of its arrays. The hashes are
+//! [`qlm_program::template::ContentHasher`]'s, under the names below.
 //!
 //! The parts are those a model can be given anew: the value table, attention, relevance and the
 //! readout. How a table is stored (sparse or dense) is no part.
@@ -16,22 +16,33 @@
 use super::Model;
 use crate::address::Relevance;
 use crate::embed::Embeddings;
-use qlm_format::{canonical, npy_bytes, sha256_hex, Array};
+use qlm_program::template::ContentHasher;
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-/// The checkpoint a model was made from and what was changed.
+/// The saved model that one was made from and what was changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Derivation {
-    /// The checkpoint's id.
+    /// The saved model's id.
     pub parent: String,
-    /// Per changed part, its hash in the checkpoint and now.
+    /// Per changed part, its hash as saved and now.
     pub change: BTreeMap<&'static str, (String, String)>,
 }
 
 impl Derivation {
-    /// `{"parent": id, "change": {part: hash}}`: what the model's id is the hash of.
+    /// The changed model's id.
+    fn id(&self) -> String {
+        let mut h = ContentHasher::new(CHANGED);
+        h.text(&self.parent);
+        for (part, (_, new)) in &self.change {
+            h.text(part);
+            h.text(new);
+        }
+        h.finish().to_string()
+    }
+
+    /// `{"parent": id, "change": {part: hash}}`: what the model's id names.
     pub fn to_json(&self) -> Value {
         let change: BTreeMap<_, _> = self.change.iter().map(|(k, (_, new))| (*k, new)).collect();
         json!({"parent": self.parent, "change": change})
@@ -72,20 +83,23 @@ impl<'a> Part<'a> {
     }
 
     fn hash(self) -> String {
-        let arrays: BTreeMap<String, Value> = (self.arrays.into_iter())
-            .map(|(n, shape, data)| {
-                let sha = sha256_hex(&npy_bytes(&Array::new(shape.clone(), data.into_owned())));
-                (n, json!({"dtype": "<f8", "shape": shape, "sha256": sha}))
-            })
-            .collect();
-        hash(&json!({"settings": self.settings, "arrays": arrays}))
+        let mut h = ContentHasher::new(PART);
+        h.text(&self.settings.to_string());
+        h.n(self.arrays.len() as u64);
+        for (name, shape, data) in &self.arrays {
+            h.text(name);
+            h.n(shape.len() as u64);
+            shape.iter().for_each(|&n| h.n(n as u64));
+            data.iter().for_each(|&x| h.f64(x));
+        }
+        h.finish().to_string()
     }
 }
 
-fn hash(v: &Value) -> String {
-    let text = canonical(v).expect("strings, integers, flags and lists only");
-    sha256_hex(text.as_bytes())
-}
+/// What a part's hash and a changed model's are, with what they take in.
+const PART: &str = "qlm.model.part/1: settings, then each array's name, shape and f64 bits";
+const CHANGED: &str =
+    "qlm.model.changed/1: the saved model's id, then each changed part's name and hash";
 
 type Read = for<'a> fn(&'a Model) -> Part<'a>;
 
@@ -136,7 +150,7 @@ impl Model {
         }
         (self.id, self.derivation) = match d.change.is_empty() {
             true => (d.parent, None),
-            false => (hash(&d.to_json()), Some(d)),
+            false => (d.id(), Some(d)),
         };
         self
     }
@@ -154,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_model_has_its_own_id_and_an_unchanged_one_its_checkpoints() {
+    fn a_changed_model_has_its_own_id_and_an_unchanged_one_the_saved_ones() {
         let m = model(Sizes::SMALL, false, 3);
         assert_eq!(changed(&m, |_| ()).id, m.id);
         // another way to store the same table
@@ -169,9 +183,9 @@ mod tests {
         assert_ne!(a.id, m.id);
         let d = a.derivation.as_ref().unwrap();
         assert_eq!((d.parent.as_str(), d.change.len()), (m.id.as_str(), 1));
-        assert_eq!(a.id, hash(&d.to_json()));
+        assert_eq!(a.id, d.id());
         assert!(a.id.len() == 64 && d.change.contains_key("readout"));
-        // the same change gives the same id, in any order; undone, the checkpoint's
+        // the same change gives the same id, in any order; undone, the saved model's
         assert_eq!(changed(&m, w).id, a.id);
         let (ab, ba) = (changed(&a, bb), changed(&changed(&m, bb), w));
         assert!(ab.id == ba.id && ab.id != a.id);
