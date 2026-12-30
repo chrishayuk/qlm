@@ -40,6 +40,12 @@ Set positive max_events up to 8,192, max_bytes up to 8 MiB and every at least 1.
 
 CLI trace files are private, create-new, one envelope per completed call. The profiling example streams one bounded envelope per demand to JSONL and syncs the file at batch end. Cancellation returns a refusal, without a partial success receipt. Raw text and evidence can be sensitive. A disk error after publication cannot roll back a commit. Read the returned result and check the head before retrying.
 
+## Comparing revisions and measuring learning
+
+Use [the investigation methods](runtime-wave2.md) with their pinned inputs. A position response verifies the selected story, then exposes its prediction, target mass and scoring credit. An evidence pair compares two observations. If either page is incomplete, use the truncation flag and leave matched uses unavailable. A delta between revisions includes every difference in the fitted policies. Only the explicit authority experiment tests withdrawal of the joint computation together with its dependent extension.
+
+For fit and append, captured `work.milestones` records elapsed time since the start of the operation. A discovery milestone includes earlier work. Use the learning-cost driver to separate fitting and evaluation processes. The model reports extension searches and qualification outcomes. Missing costs and reuse counts remain null. Use [the coverage register](roadmap.md) before interpreting absent measurements.
+
 ## Permanent regression and cost measurements
 
 [Case 133](../scripts/qualify/case133/README.md) includes a frozen COMPOSE export and a separate Foundation 2 receipt. The original export records aggregate support. The Foundation 2 run supplies the source slots. The extension versus pair difference compares intermediate results. The measured withdrawal changes both the pair and its dependent extension. The executable benchmark catalogue advertises the current scorer separately. [Capture costs](observer-cost.md) record the earlier Foundation 1 experiment. Use the source hashes and run the measurements again when the learner changes. This keeps archived diagnostics and current capabilities distinct.

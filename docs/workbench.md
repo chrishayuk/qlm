@@ -44,7 +44,7 @@ Click a starter or type your own prompt. Select a new model for the next reply. 
 
 In **Training**, use the synthetic lesson or select a UTF-8 file with one story per line. The worker enforces budgets of 3,000,000 tokens and 10,000 stories. The app saves each fit locally and reopens the published pin. Append the 20 synthetic examples to a locally trained lesson to create another pin. The parent remains available.
 
-In **Evaluation**, run the lesson checks or choose a file. **Benchmark catalogue** lists executable protocols, registered definitions and reasons for unavailability. The original integration check used `foundation.next.v1`. The five lesson checks reuse training material. Their 75 targets test reproduction and the interface. Use an independently reserved panel to measure generalisation. Check the population hash, vocabulary, protocol and scoring unit before drawing conclusions across revisions. Historical GPT-1, LT-94, QLM-CAP and maths definitions require their own scoring contracts.
+In **Evaluation**, run the lesson checks or choose a file. **Benchmark catalogue** lists executable protocols, registered definitions and reasons for unavailability. Four protocols can run with the checkout alone, including `foundation.next.v1` on the lesson. Five need the matching JSONL files. See the [file layout and extended checks](workbench-wave2.md). The five lesson checks reuse training material. Their 75 targets test reproduction and the interface. Use an independently reserved panel to measure generalisation. Check the population hash, vocabulary, protocol and scoring unit before drawing conclusions across revisions. Historical GPT-1, LT-94, QLM-CAP and maths definitions require their own scoring contracts.
 
 ## Three executable experiments
 

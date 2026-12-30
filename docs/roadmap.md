@@ -1,9 +1,14 @@
-# Open work
+# Capability register
 
-1. Extend clean-install and cross-interface replay beyond macOS. Verify recovery after interruption and Windows durability before publishing binaries.
-2. Bound cancellation latency during calibration, preparation and large scans. Measure peak memory and publication costs independently of warm inference. Current appends refit and reopen. Sharded preparation is experimental.
-3. Expose per-use interventions, corrections, qualification details and interactive comparisons of paired revision reports through the public API. Measure changes on unrelated examples.
-4. Investigate unfamiliar output identities, variable-distance relationships, trust and search priorities. Separate predictive usefulness from the cost of finding programs.
-5. Evaluate the same learner on TinyStories and mathematical tasks. Record supplied arithmetic separately from learned selection and reuse. Test interference before introducing new primitives.
+The [runtime audit](archive/runtime-parity.md) groups the historical workflows into 51 areas. The [Workbench acceptance register](workbench-acceptance.md) tracks 72 UI capabilities. The [catalogue](workbench-readiness.md) tracks 131 protocol definitions. These inventories overlap. Use the table below to locate the applicable evidence and owner.
 
-The current experiment caps input at 10,000 stories. Larger models require measured storage, memory, identity and cancellation budgets.
+| Area | Available in the combined checkout | Outstanding work and owner |
+|---|---|---|
+| Public execution | [Rust facade](api.md), ordinary Python wheel, CLI and local RPC. HTTP serves inference. | Runtime owns cross-platform recovery, failed publication costs and cancellation latency during preparation and large scans. |
+| Conversations and replay | [Literal completion and Chat](workbench.md), saved receipts, draw inspection and three notebooks | Workbench and Runtime own full-thread branching and remaining management actions. Context has no training effect. |
+| Benchmark execution | [Nine protocols](benchmarks.md), 4 usable with checkout data and 5 requiring external fixtures. Paired comparisons require matching identities. | Runtime and Workbench own additional protocols and report inspection. Foundation owns any required prediction semantics. The other 122 definitions remain unavailable for execution here. |
+| Prediction inspection | [Pinned context, evidence v2 and paired rows](runtime-wave2.md). Joint withdrawal includes the dependent extension. | Foundation owns individual-use controls and any pre-retrieval reference events. Runtime must preserve their provenance. Historical coordinate agreement alone does not prove retention. |
+| Learning efficiency | [Fit and evaluation costs](telemetry.md), extension candidates, qualified extensions, learning curves and whole-repository storage | Foundation owns isolated discovery and qualification instrumentation. Runtime owns reporting measured work separately from budgets. Reuse, compensation and individual causal effects remain unavailable. |
+| Model lifecycle | Trusted local repositories, explicit pins, continued learning and checkpoint selection | Foundation and Runtime own durable recovery and larger-scale resource qualification. Current limit is 10,000 stories. Workbench owns import, export and library management. |
+
+Keep earlier [Wave 1 acceptance](workbench-acceptance-wave1.md) and [catalogue](workbench-readiness-wave1.md) records as historical snapshots. The combined checkout uses the current registers above.

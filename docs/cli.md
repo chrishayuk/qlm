@@ -34,6 +34,8 @@ The catalogue includes historical definitions and reference scores. Only entries
 
 See [capture and verification](telemetry.md), [serving](serving.md) and [public API](api.md).
 
+For a catalogue entry marked `pinned_jsonl`, pass the suite ID and the original file via `--input`. See [the external panel and replay examples](runtime-wave2.md). A saved full report carries the ordered prompts and answers needed for offline comparison. A single-case comparison needs the original file.
+
 ## Embedded panels
 
 Use the model and limits from the lesson above. No external files or historical model loaders are needed. Omit `--case-id` for the complete selected panel. Discover entries with `executable=true` and `input="embedded"`. A panel needs a story budget covering both reopening and the selected case count, plus the listed per-request draw budget.

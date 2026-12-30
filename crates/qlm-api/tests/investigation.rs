@@ -53,6 +53,35 @@ fn replay_is_pinned_to_source_bytes_and_scoring() {
         bad[key] = value;
         assert!(a.execute("benchmark.position", bad, &|| false).is_err());
     }
+    // Preserve byte offsets across CRLF and multibyte characters.
+    let crlf = json!(["É Jo\r\n\r\nJo\thas  a\r\n"]);
+    let scores = run(&mut a, "model.evaluate", json!({"stories":crlf}));
+    let entry = run(
+        &mut a,
+        "benchmark.position",
+        json!({
+            "report":scores,"stories":crlf,"story":0,"line":2,"slot":2,"offset":0,"limit":1
+        }),
+    );
+    let prefix = "É Jo\r\n\r\nJo\thas";
+    assert_eq!(entry["prompt"], prefix);
+    assert_eq!(
+        entry["target_byte_range"],
+        json!([prefix.len() + 2, prefix.len() + 3])
+    );
+    assert_eq!(entry["target"], "a");
+
+    // An evaluable story can exceed the prediction context limit. Never
+    // silently shorten the prompt to fit a position investigation.
+    let long = json!([format!("{}Jo has", "Jo\n".repeat(4096))]);
+    let scores = run(&mut a, "model.evaluate", json!({"stories":long}));
+    let too_long = json!({"report":scores,"stories":long,"story":0,"line":4096,
+        "slot":1,"offset":0,"limit":1});
+    assert!(a
+        .execute("benchmark.position", too_long, &|| false)
+        .unwrap_err()
+        .contains("bounds"));
+
     let mut head = Runner::open(db.to_str().unwrap(), l).unwrap();
     assert!(head
         .execute("benchmark.position", params.clone(), &|| false)
@@ -70,6 +99,10 @@ fn replay_is_pinned_to_source_bytes_and_scoring() {
     )
     .unwrap();
     assert!(a.execute("benchmark.position", params, &|| false).is_err());
+    let footprint = run(&mut head, "model.resources", json!({}));
+    assert_eq!(footprint["selected_pin"], previous);
+    assert_eq!(footprint["head"], a.pin());
+    assert_eq!(footprint["total_bytes"], db.metadata().unwrap().len());
     let right = run(&mut a, "model.evaluate", json!({"stories":stories}));
     let updated = run(&mut a, "model.learning", json!({}));
     let first = json!({"report":panel,"learning":learning});

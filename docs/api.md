@@ -33,7 +33,13 @@ Use `Runner::train(path, limits, params, stop)` to create a model and `publish` 
 | model.evaluate | stories, optional suite | Position rows, metrics, ordered population digest, vocabulary pin and report fingerprint |
 | model.evaluate | Embedded suite ID in suite, optional case_id | Frozen prompt report with verdicts, row pins, coverage and fixture identity |
 | benchmark.catalogue | Empty object | Definitions, manifest provenance and eligibility |
-| benchmark.compare | left and right evaluation results | Paired target rows with right minus left bits and both scores, or paired case verdicts for embedded suites |
+| model.evaluate | External suite ID, fixture as original JSONL text, optional case_id | Greedy answer-prefix results, reasons and coverage |
+| benchmark.compare | left and right inner reports, fixture for single external cases | Paired target rows with right minus left bits and both scores, or paired case verdicts |
+| benchmark.position | report, ordered stories, story, line, slot, offset, limit | Checked prefix, original separator, target, credits, row pin and prediction |
+| experiment.evidence | previous_pin, prompt, outcome, limit | Distributions, policies, competing evidence and match completeness across revisions |
+| model.learning | Empty object | Extension search counts, qualified extensions and policy |
+| model.resources | Empty object | Selected pin and current repository head, database and pack lengths |
+| benchmark.curve | points with report and learning for each pin | Matched adjacent gains, losses and transitions across 2–32 training sizes |
 | experiment.turn | history, prompt, max_tokens, optional seed, limit | Opaque UTF-8 record and SHA-256 |
 | experiment.verify | Original record and sha256 | Exact replay or refusal |
 | experiment.step | receipt, zero-based index, offset and limit | Verified pre-draw prefix, original draw and initial prediction for that prefix |

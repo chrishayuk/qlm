@@ -1,6 +1,6 @@
 # Investigating a saved prediction
 
-Wave 2 is an isolated review change. Use `qlm catalogue` for the executable subset and `model.info` for versioned capabilities. The examples below use the public CLI and a new directory on macOS or Linux. Run from the repository root after `make cli`.
+Use `qlm catalogue` for the executable subset and `model.info` for versioned capabilities. The examples below use the public CLI and a new directory on macOS or Linux. Run from the repository root after `make cli`.
 
 ## Learning and cost
 
@@ -47,6 +47,10 @@ db="$folder/study/model.db@$(cat "$folder/study/pin")"
 | `experiment.evidence` | Previous pin, literal prompt, outcome ID and witness limit | Requires explicit pins and equal ordered forms. Each side includes distribution, ranking, row pin and evidence with policy, allocation, pooling, qualifications and competitors as supplied. A positive mass delta favours the right revision. |
 
 For two separate repositories use `right.evidence(&mut left, prompt, outcome, limit, stop)` in Rust. The ordered addresses, scope, definition, target and outcome identify candidate matches. Repeated witnesses remain separate. Equal historical coordinates alone cannot establish retention. Identical prompt occurrences can be checked directly. If either side exceeds the requested evidence bound, `truncated` is true and `matched_uses` is null. Use the pinned prediction pages to inspect further. Report fingerprints detect accidental edits. Re-execute to verify untrusted results.
+
+A scored position can exceed the prediction limit of 4,096 context tokens. In that case inspection refuses to shorten the prefix. The story and its digest remain intact. Archive the original bytes with the report, including tabs, CRLF and blank lines.
+
+Measure storage in a stable directory with a single writer. The selected pin can be historical. The reported head identifies the current repository snapshot. A second head read detects a concurrent head change but cannot detect path substitution. Keep the database and packs together and avoid replacing paths during a measurement.
 
 A paired observation cannot establish which change caused a gain or loss. The existing authority control changes the joint computation and its dependent extension together. No individual-use intervention is available. Pre-payload selection remains unavailable until a producer emits a sequenced reference before dereferencing it and links that event to the later read. Matching outputs cannot substitute for that event.
 
