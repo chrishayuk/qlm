@@ -1,8 +1,9 @@
-//! Bind one explicit program graph section to its checkpoint.
+//! Bind one explicit program graph section to its model.
 use super::*;
+use crate::saved::{digest_of, name_of, Made, Opened};
 use crate::{ModelLibrary, TextLayer};
 use qlm_format::Checkpoint;
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
 
 const WRITER: &str = "graph composition/1";
 
@@ -79,15 +80,15 @@ impl Declaration {
         })
     }
     /// The declaration as a saved model holds it: what it says, the library it is wired over, and the saved model
-    /// (`origin`) it came from.
-    pub(crate) fn saved(
+    /// (`origin`) it came from. A declaration that is not saved yet has none.
+    pub(crate) fn over(
         payload: Json,
         library: &ModelLibrary,
-        origin: String,
+        origin: Option<String>,
     ) -> qlm_format::Result<Self> {
         Ok(Self {
             payload,
-            origin: Some(origin),
+            origin,
             library: crate::sections::library_identity(library)?,
         })
     }
@@ -186,61 +187,26 @@ pub(crate) fn bind(
     Ok((graph, observed::placed(ops)?))
 }
 
-/// Save a supplied composition over a frozen language checkpoint carrying a
-/// capability library. Keep the program bytes, base and vocabulary unchanged.
-/// Replacing the wiring creates a new model, never an edit of a live session.
-/// Only a library alone, or a previously validated composition, can be its source.
-pub fn write_composition(
-    parent: impl AsRef<std::path::Path>,
-    declaration: &Json,
-    out: impl AsRef<std::path::Path>,
-    created: &str,
-) -> qlm_format::Result<String> {
-    use qlm_format::{Error, ENGINE_REVISION};
-    use serde_json::json;
-    let parent = parent.as_ref();
-    let file = parent.join("manifest.json");
-    let bytes = std::fs::read(&file).map_err(|e| Error::Io(file.clone(), e))?;
-    let ck = Checkpoint::open(parent)?;
-    if serde_json::from_slice::<Json>(&bytes).map_err(|e| Error::Format(e.to_string()))?
-        != ck.manifest
-    {
-        return Err(Error::Format(
-            "composition parent changed while loading".into(),
-        ));
-    }
-    let mut sections = crate::Sections::from_checkpoint(&ck)?;
-    let required = ck.requires()?;
-    if let Some(previous) = &sections.graph_calls {
-        bind(previous, &ck.vocab, sections.capabilities.as_ref()).map_err(Error::Format)?;
-    } else if required.len() != 1 || required[0] != "capabilities/1" {
-        return Err(Error::Format("expected a capability-only source".into()));
-    }
-    let mut config = ck.manifest["config"].clone();
-    config["requires"] = json!(["capabilities/1", "graph-calls/1"]);
-    config["graph_calls"] = declaration.clone();
-    let source =
-        json!({"path":format!("{}/manifest.json",ck.id),"sha256":qlm_format::sha256_hex(&bytes)});
-    let model = json!({"writer":WRITER,"sources":[source]});
-    let mut section = model.clone();
-    section["engine_revision"] = json!(ENGINE_REVISION);
-    let provenance = json!({"entry_point":WRITER,"model":model,"sections_base":ck.id,
-        "engine_revision":ENGINE_REVISION,"sections":{"graph_calls":section,"capabilities":section}});
-    // A source can decode into a canonical operation whose serialized node
-    // differs from the source bytes. Check the same library binding that
-    // a cold load requires, before creating any files.
-    sections.graph_calls = Some(Declaration::from_parent(declaration, &ck, None)?);
-    TextLayer::for_sections(ck.vocab.clone(), &sections).map_err(Error::Format)?;
-    crate::compose::Composition::from_sections(sections, &ck.vocab).map_err(Error::Format)?;
-    crate::Model::from_checkpoint_base_only(&ck)?;
-    qlm_format::write_typed(
-        out,
-        &ck.arrays,
-        &ck.ints,
-        &ck.vocab,
-        config,
-        ck.manifest["data"].clone(),
-        provenance,
-        created,
-    )
+/// A supplied composition over a finished model that has programs. The programs, the base and the vocabulary stay as
+/// they are. Replacing the wiring makes a new model, never an edit of a live session. The parent has programs alone, or
+/// an earlier composition of them, which the new one replaces.
+pub fn compose(parent: &Opened, declaration: &Json) -> crate::saved::Result<Made> {
+    let mut made = Made::over(parent);
+    let sections = &mut made.sections;
+    let library =
+        (sections.capabilities.as_ref()).ok_or("graph calls need a model with programs")?;
+    let calls = Declaration::over(declaration.clone(), library, None)?;
+    sections.graph_calls = Some(calls);
+    sections.check()?;
+    let text = TextLayer::for_sections(made.words.clone(), sections)?;
+    crate::compose::Composition::from_sections(sections.clone(), text.vocab())?;
+    let sha256 = name_of(&digest_of(qlm_format::canonical(declaration)?.as_bytes()));
+    let record = json!({"writer": WRITER, "sources": [{"path": "declaration", "sha256": sha256}]});
+    made.learned(crate::saved::schema::role::GRAPH_CALLS, &record)?;
+    made.population = digest_of(
+        json!([name_of(&made.population), sha256])
+            .to_string()
+            .as_bytes(),
+    );
+    Ok(made)
 }

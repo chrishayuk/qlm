@@ -3,8 +3,9 @@ use super::super::corpus::Source;
 use super::super::native::Limits;
 use super::super::request_json;
 use super::Refusal;
+use crate::saved::{digest_of, name_of};
 use crate::sections::CompositionStage;
-use qlm_format::sha256_hex;
+use knotrail::Pin;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -169,12 +170,12 @@ impl Request {
     pub(super) fn read(bytes: &[u8]) -> Result<(Self, String), Refusal> {
         let request: Self = request_json::read(bytes).map_err(Refusal::Request)?;
         request.model.check().map_err(Refusal::Shape)?;
-        Ok((request, sha256_hex(bytes)))
+        Ok((request, name_of(&digest_of(bytes))))
     }
 
     /// One digest of all the text the model saw: each split's role and manifest digest, in a fixed order.
-    pub(super) fn population(&self) -> String {
+    pub(super) fn population(&self) -> Pin {
         let splits = [&self.statistics, &self.readout, &self.heldout].map(|s| [&s.role, &s.sha256]);
-        sha256_hex(json!(splits).to_string().as_bytes())
+        digest_of(json!(splits).to_string().as_bytes())
     }
 }

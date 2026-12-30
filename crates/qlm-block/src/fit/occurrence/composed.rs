@@ -1,5 +1,5 @@
-//! Fit the last read on live upstream rows. No checkpoint or benchmark
-//! supplies scores. The ordinary native writer persists the returned read.
+//! Fit the last read on live upstream rows. No earlier model or benchmark
+//! supplies scores. The caller saves the returned read.
 use super::*;
 
 pub struct Estimate {
@@ -9,11 +9,12 @@ pub struct Estimate {
     pub stop: &'static str,
 }
 
-/// The supplied native parts and exact mixture stay fixed across candidates.
+/// The supplied base and exact mixture stay fixed across candidates.
 /// Their common description cost is excluded from the incremental objective.
 /// Input limits bound the cached score rows by positions × (symbols + 1).
 pub fn fit_on(
-    model: &NativeModel,
+    model: &Model,
+    words: &[String],
     upstream: &Sections,
     raw: &str,
     limits: Limits,
@@ -26,14 +27,14 @@ pub fn fit_on(
     {
         return Err(Refusal::InvalidPrior);
     }
-    upstream.check()?;
-    crate::sections::native::check_parts(model, upstream)?;
+    upstream.check().map_err(saved::Refusal::from)?;
     let docs: Vec<_> = raw
         .lines()
         .take(limits.documents.saturating_add(1))
         .collect();
     fit_documents(
         model,
+        words,
         upstream.clone(),
         docs,
         limits,
@@ -43,8 +44,10 @@ pub fn fit_on(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn fit_documents(
-    model: &NativeModel,
+    model: &Model,
+    words: &[String],
     mut upstream: Sections,
     docs: Vec<&str>,
     limits: Limits,
@@ -66,14 +69,11 @@ pub(super) fn fit_documents(
         return Err(Refusal::Limit("codec"));
     }
     let standalone = upstream.composition.is_empty();
-    let symbols = model.vocab.len().saturating_sub(usize::from(standalone));
+    let symbols = words.len().saturating_sub(usize::from(standalone));
     if symbols == 0 || symbols > limits.symbols {
         return Err(Refusal::Limit("symbols"));
     }
-    let width = model.vocab.len() + 1;
-    let m = Arc::new(Model::from_checkpoint_base_only(
-        &model.parts(Default::default(), policies()),
-    )?);
+    let width = words.len() + 1;
     let mut read = Read {
         version: 1,
         text: if standalone {
@@ -99,12 +99,12 @@ pub(super) fn fit_documents(
         .collect();
     upstream.composition.push(CompositionStage::Occurrences);
     upstream.occurrences = Some(read.clone().into());
-    let layer = crate::TextLayer::for_sections(model.vocab.clone(), &upstream)?;
-    let composition = Composition::from_sections(upstream, &model.vocab)?;
+    let layer = crate::TextLayer::for_sections(words.to_vec(), &upstream)?;
+    let composition = Composition::from_sections(upstream, words)?;
     let mut obs = Vec::new();
 
     for doc in docs {
-        let mut s = composition.session(m.clone(), crate::Policy::Threshold, limits.tokens)?;
+        let mut s = composition.session(model, crate::Policy::Threshold, limits.tokens)?;
         if cancel() {
             return Err(Refusal::Cancelled);
         }

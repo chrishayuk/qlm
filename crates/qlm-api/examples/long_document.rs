@@ -9,7 +9,7 @@
 use qlm_block::compose::Composition;
 use qlm_block::spell::TextLayer;
 use qlm_block::state::Mode;
-use qlm_block::{Model, Policy, Sections};
+use qlm_block::Policy;
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Instant;
@@ -36,11 +36,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = args.get(1).ok_or("no checkpoint")?;
     let tokens: usize = args.get(2).ok_or("no token count")?.parse()?;
     let every: usize = args.get(3).map_or(Ok(0), |s| s.parse())?;
-    let ck = qlm_format::Checkpoint::open(path)?;
-    let sections = Sections::from_checkpoint(&ck)?;
-    let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
-    let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
-    let model = Arc::new(Model::from_checkpoint_base_only(&ck)?);
+    let opened = qlm_block::saved::find(path)?;
+    let text = TextLayer::for_sections(opened.words.clone(), &opened.sections)?;
+    let model = Arc::new(opened.model);
+    let composition =
+        Composition::from_sections(opened.sections, &opened.words)?.of_checkpoint(&model.id);
     let mut ids = vec![];
     for i in 0.. {
         if ids.len() >= tokens {
@@ -52,7 +52,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     ids.truncate(tokens);
-    let mut s = composition.session(model, Policy::Threshold, tokens)?;
+    let mut s = composition.session(model.clone(), Policy::Threshold, tokens)?;
     let (mut push, mut predict) = (vec![], vec![]);
     let gap = (tokens / PREDICTIONS).max(1);
     for (i, &id) in ids.iter().enumerate() {
@@ -69,7 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let parts: Vec<f64> = push.chunks(tokens.div_ceil(PARTS)).map(mean).collect();
     let g = s.document().graph();
     let edges: usize = (0..g.len()).map(|n| g.outgoing(n).as_slice().len()).sum();
-    let report = json!({"checkpoint_id": ck.id, "ids": ids.len(), "tokens": g.token_nodes().len(),
+    let report = json!({"checkpoint_id": model.id, "ids": ids.len(), "tokens": g.token_nodes().len(),
         "nodes": g.len(), "edges": edges, "push_s": mean(&push), "push_s_by_part": parts,
         "prediction_s": mean(&predict)});
     println!("{report}");

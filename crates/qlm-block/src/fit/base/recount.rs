@@ -1,4 +1,4 @@
-//! A finished checkpoint with its exact memory counted again from another text, and the mixture fitted again over it.
+//! A finished model with its exact memory counted again from another text, and the mixture fitted again over it.
 //!
 //! The parent's vocabulary, arrays and settings stay as they are: a word it does not hold is its unknown word, and the
 //! memory's order, discount and floor and the mixture's floor are read from the parent, never declared again. A parent
@@ -8,16 +8,17 @@ use super::super::native::Limits;
 use super::super::request_json;
 use super::exact::{self, Heldout};
 use super::parent::{Opened, Parent};
+use super::record::records;
 use super::request::{Memory, Mix, Split, COMPOSITION};
 use super::{Event, Observer, Refusal, Stage};
 use crate::mix::ExactMix;
-use crate::sections::{replace_native, EntryPoint, Sections};
-use crate::{ExactMemory, Model};
-use qlm_format::{sha256_hex, Checkpoint, NativeHashes};
+use crate::saved::{self, digest_of, name_of, Made};
+use crate::sections::Sections;
+use crate::ExactMemory;
+use knotrail::Pin;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashSet};
-use std::path::Path;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// How to fit the two weights. Their floor is the parent's.
@@ -30,7 +31,7 @@ pub struct Weights {
     pub limits: Limits,
 }
 
-/// What to build over a finished checkpoint. A further stage is a further optional field, absent from both the request's
+/// What to build over a finished model. A further stage is a further optional field, absent from both the request's
 /// meaning and its [`Request::population`] when it is not declared.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -105,11 +106,11 @@ fn stages(sections: &Sections) -> Vec<&'static str> {
 
 impl Request {
     /// One digest of what the copy was made from: the parent, then each split's role and manifest digest in order.
-    fn population(&self) -> String {
+    fn population(&self) -> Pin {
         let split = |s: &Split| json!([s.role, s.sha256]);
         let text: Vec<Value> = self.text.iter().map(split).collect();
         let all = json!({"parent": self.parent.id, "text": text, "heldout": split(&self.heldout)});
-        sha256_hex(all.to_string().as_bytes())
+        digest_of(all.to_string().as_bytes())
     }
 }
 
@@ -117,8 +118,7 @@ impl Request {
 pub struct Prepared {
     request: Request,
     request_sha256: String,
-    parent: Checkpoint,
-    model: Model,
+    parent: saved::Opened,
     kept: Kept,
     text: encoded::Encoded,
     train: Vec<Vec<Vec<u32>>>,
@@ -127,16 +127,13 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn new(request: &[u8], cancel: &dyn Fn() -> bool) -> Result<Self, Refusal> {
-        let request_sha256 = sha256_hex(request);
+        let request_sha256 = name_of(&digest_of(request));
         let request: Request = request_json::read(request).map_err(Refusal::Request)?;
         let Opened {
-            checkpoint,
-            sections,
+            saved: parent,
             text: layer,
         } = request.parent.open()?;
-        let kept = kept(&sections, layer.end()).map_err(Refusal::Fixed)?;
-        drop(sections);
-        let model = Model::from_checkpoint_base_only(&checkpoint)?;
+        let kept = kept(&parent.sections, layer.end()).map_err(Refusal::Fixed)?;
         let mut seen = HashSet::new();
         let positions = request.mixture.limits.positions;
         let pool = request.heldout.source();
@@ -146,8 +143,7 @@ impl Prepared {
         Ok(Self {
             request,
             request_sha256,
-            parent: checkpoint,
-            model,
+            parent,
             kept,
             text,
             train,
@@ -159,8 +155,8 @@ impl Prepared {
     pub fn summary(&self) -> Value {
         let positions = super::prepared::positions;
         json!({
-            "parent": self.parent.id,
-            "vocabulary": self.parent.vocab.len(),
+            "parent": self.parent.model.id,
+            "vocabulary": self.parent.words.len(),
             "text": self.text.splits,
             "exact_memory_documents": self.text.documents.len(),
             "exact_memory_tokens": self.text.documents.tokens(),
@@ -174,7 +170,7 @@ impl Prepared {
         self,
         cancel: &dyn Fn() -> bool,
         report: &dyn Fn(Stage, Event),
-    ) -> Result<Recounted, Refusal> {
+    ) -> Result<Made, Refusal> {
         let observer = Observer { cancel, report };
         let (request, text) = (self.request, self.text);
 
@@ -183,7 +179,7 @@ impl Prepared {
         let documents = docs.len();
         let memory = Arc::new(ExactMemory::build_documents_until(
             &docs,
-            self.model.v1(),
+            self.parent.model.v1(),
             self.kept.memory.config(),
             cancel,
         )?);
@@ -203,7 +199,8 @@ impl Prepared {
             train: &self.train,
             check: &self.check,
         };
-        let (mix, measured) = exact::mix(&self.model, &memory, &settings, &heldout, observer)?;
+        let (mix, measured) =
+            exact::mix(&self.parent.model, &memory, &settings, &heldout, observer)?;
         let sources: Value = request.text.iter().map(Split::record).collect();
         let mut provenance = exact::provenance(
             [&sources, &json!([request.heldout.record()])],
@@ -219,51 +216,17 @@ impl Prepared {
         if cancel() {
             return Err(Refusal::Cancelled(Stage::Mixture));
         }
-        Ok(Recounted {
-            population: request.population(),
-            parent: self.parent,
-            sections: exact::composed(memory, mix, prefix),
-            provenance,
-        })
+        let mut made = Made::over(&self.parent);
+        made.sections = exact::composed(memory, mix, prefix);
+        made.records.extend(records(&provenance)?);
+        made.population = request.population();
+        Ok(made)
     }
 }
 
 /// Which documents the exact memory counts.
 const COUNTED_DOCUMENTS: &str =
     "every document of every split of the text, whole and in the order given";
-
-/// A parent with its new memory and mixture, not yet saved.
-pub struct Recounted {
-    parent: Checkpoint,
-    sections: Sections,
-    provenance: BTreeMap<String, Value>,
-    population: String,
-}
-
-impl Recounted {
-    /// Write the checkpoint and return its id. `engine` is the digest of the running program, and `by` its entry point.
-    pub fn save(
-        &self,
-        out: &Path,
-        by: EntryPoint,
-        engine: String,
-        created: &str,
-    ) -> Result<String, Refusal> {
-        let hashes = NativeHashes {
-            engine,
-            population: self.population.clone(),
-        };
-        Ok(replace_native(
-            &self.parent,
-            out,
-            &self.sections,
-            &self.provenance,
-            &hashes,
-            by,
-            created,
-        )?)
-    }
-}
 
 #[cfg(test)]
 #[path = "recount_tests.rs"]

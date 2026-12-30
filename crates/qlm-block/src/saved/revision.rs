@@ -1,7 +1,7 @@
 //! One revision of a saved model, and what has been read of it. A node, a property or a use that nobody reads would be
 //! part of the model and change nothing, so [`Revision::finish`] refuses a revision that has one.
 use crate::saved::{
-    schema::{ORIGIN, PORT, WEIGHT},
+    schema::{MAIN, ORIGIN, PORT, WEIGHT},
     Result,
 };
 use knotrail::{
@@ -14,6 +14,14 @@ use std::{cell::RefCell, collections::HashMap, path::Path};
 /// before anything is read. This is the only way in which a program here opens a model it does not change.
 pub fn look(repository: &Path) -> Result<Store<'static>> {
     Ok(Repository::look(repository, |from| from.load(Verify::Now))?)
+}
+/// The same, with the newest revision of the model in it.
+pub fn look_newest(repository: &Path) -> Result<(Store<'static>, Pin)> {
+    let read = |from: &Repository| Ok((from.load(Verify::Now)?, from.head(MAIN)?));
+    match Repository::look(repository, read)? {
+        (store, Some(pin)) => Ok((store, pin)),
+        (_, None) => Err(format!("{} holds no model", repository.display()).into()),
+    }
 }
 
 /// A repository to publish in, and its store. Everything is verified first here too, so that no revision is ever

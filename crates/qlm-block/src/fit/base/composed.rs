@@ -3,6 +3,8 @@
 //! that request's rules (unknown fields refused). A request without the field is a base fit or a recount, as before.
 use super::{Event, Refusal, Stage};
 use crate::fit::{clauses, reuse, selected};
+use crate::saved::{EntryPoint, Made, Maker};
+use knotrail::Pin;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::path::Path;
@@ -105,13 +107,28 @@ impl Composed {
 }
 
 impl Fitted {
-    /// Write the parent with the read added, and return the new checkpoint's id.
-    pub fn save(&self, out: &Path, engine: String, created: &str) -> Result<String, Refusal> {
+    /// The parent with the read added, as a new model.
+    fn made(&self) -> crate::saved::Result<Made> {
         match self {
-            Self::Reuse(f) => f.save(out, engine, created).map_err(Refusal::ReuseRead),
-            Self::Clauses(f) => f.save(out, engine, created).map_err(Refusal::ClauseRead),
-            Self::Selected(f) => f.save(out, engine, created).map_err(Refusal::SelectedRead),
+            Self::Reuse(f) => f.made(),
+            Self::Clauses(f) => f.made(),
+            Self::Selected(f) => f.made(),
         }
+    }
+
+    /// Publish it and name its revision.
+    pub fn save(&self, out: &Path, engine: Pin, created: &str) -> crate::saved::Result<Pin> {
+        let by = match self {
+            Self::Reuse(_) => EntryPoint::ReuseTask,
+            Self::Clauses(_) => EntryPoint::ClauseTask,
+            Self::Selected(_) => EntryPoint::SelectedTask,
+        };
+        let maker = Maker {
+            by,
+            engine,
+            created,
+        };
+        self.made()?.save(out, maker)
     }
 
     /// The fitted read and what its fit measured, as the final report gives them.

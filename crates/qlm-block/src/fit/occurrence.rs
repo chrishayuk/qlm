@@ -3,18 +3,18 @@
 //! ledger or policy decisions are input to the search.
 use super::native::scalar::minimum_by;
 use crate::occurrence::{
-    Condition, Observation, Policy, Read, ReadError, Rule, ADDRESSES, ARM, CONTEXT, EMPIRICAL,
-    END_MASS, NAME, PATH_LIMIT, RESIDUAL, RULE_LIMIT, SIDE, SPELLING, TOKEN_LIMIT, WEIGHTS,
+    Condition, Observation, Policy, Read, ReadError, Rule, ADDRESSES, CONTEXT, EMPIRICAL, END_MASS,
+    NAME, PATH_LIMIT, RESIDUAL, RULE_LIMIT, SIDE, SPELLING, TOKEN_LIMIT, WEIGHTS,
 };
-use crate::sections::{
-    unwritten_native, write_native, CompositionStage, EntryPoint, NativeModel, Sections,
-};
-use crate::{AttentionConfig, Composition, Model};
-use qlm_format::{native::POLICY_KEYS, Array, Checkpoint, NativeHashes};
+use crate::saved::{self, digest_of, name_of, provenance::BASE, Made, Maker};
+use crate::sections::{CompositionStage, Sections, COMPOSITION};
+use crate::{Addressing, Arm, AttentionConfig, Composition, Embeddings, Model, Readout, Relevance};
+use knotrail::Pin;
 use serde::Serialize;
-use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use serde_json::json;
+use std::{collections::BTreeMap, path::Path};
+
+const WRITER: &str = "occurrence-read/1";
 
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Limits {
@@ -54,8 +54,8 @@ impl From<String> for Refusal {
         Self::Engine(e)
     }
 }
-impl From<qlm_format::Error> for Refusal {
-    fn from(e: qlm_format::Error) -> Self {
+impl From<saved::Refusal> for Refusal {
+    fn from(e: saved::Refusal) -> Self {
         Self::Engine(e.to_string())
     }
 }
@@ -223,81 +223,29 @@ impl Search<'_> {
         }
     }
 }
-fn policies() -> Value {
-    Value::Object(
-        POLICY_KEYS
-            .iter()
-            .map(|&k| (k.into(), Value::Null))
-            .collect(),
-    )
-}
-fn sections(read: Read) -> Sections {
-    Sections {
-        occurrences: Some(read.into()),
-        composition: vec![CompositionStage::Occurrences],
-        ..Default::default()
-    }
-}
 pub struct Acquired {
-    model: NativeModel,
-    read: Read,
-    population: String,
+    made: Made,
     pub trials: usize,
     pub winner: Trial,
     pub stop: &'static str,
 }
 impl Acquired {
-    /// Write the acquired model at `out` as entry point `by`, recording `engine` (the sha256 of the program that
-    /// acquired it). Refuses an existing `out`, leaving it untouched. Returns the checkpoint id.
-    pub fn save(
-        &self,
-        out: &Path,
-        by: EntryPoint,
-        engine: String,
-        created: &str,
-    ) -> Result<String> {
-        let (sections, provenance, hashes) = self.parts(engine);
-        Ok(write_native(
-            &self.model,
-            &sections,
-            policies(),
-            &provenance,
-            &[],
-            &hashes,
-            by,
-            out,
-            created,
-        )?)
+    /// The acquired model, not yet saved.
+    pub fn made(&self) -> &Made {
+        &self.made
     }
-    /// The checkpoint [`Self::save`] would write with the same arguments, assembled by the same code and not written:
-    /// the same manifest and checkpoint id, with an empty path.
-    pub fn unsaved(&self, by: EntryPoint, engine: String, created: &str) -> Result<Checkpoint> {
-        let (sections, provenance, hashes) = self.parts(engine);
-        Ok(unwritten_native(
-            &self.model,
-            &sections,
-            policies(),
-            &provenance,
-            &[],
-            &hashes,
-            by,
-            created,
-        )?)
-    }
-    fn parts(&self, engine: String) -> (Sections, BTreeMap<String, Value>, NativeHashes) {
-        let p = self.model.provenance.clone();
-        let hashes = NativeHashes {
-            engine,
-            population: self.population.clone(),
-        };
-        let provenance = BTreeMap::from([(NAME.into(), p.clone()), ("composition".into(), p)]);
-        (sections(self.read.clone()), provenance, hashes)
+    /// Publish it in a new repository at `out` and name its revision. Refuses an existing `out`, leaving it untouched.
+    pub fn save(&self, out: &Path, by: Maker<'_>) -> Result<Pin> {
+        Ok(self.made.save(out, by)?)
     }
 }
 
+/// The distances at which address bands begin. This base attends to nothing, so no answer depends on them.
+const BANDS: [usize; 3] = [1, 3, 7];
+
 /// A bias-only F0 readout. Its empirical prior reserves one class for
 /// unenumerated spellings. No inherited parameters or attention.
-fn base(counts: &BTreeMap<String, usize>, provenance: Value) -> Result<NativeModel> {
+fn base(counts: &BTreeMap<String, usize>) -> Result<(Model, Vec<String>)> {
     let total = counts.values().sum::<usize>() as f64;
     let mut rest = SPELLING;
     let mut vocab = Vec::new();
@@ -317,21 +265,36 @@ fn base(counts: &BTreeMap<String, usize>, provenance: Value) -> Result<NativeMod
     let n = prior.len();
     let mut weights = vec![0.; n];
     weights.extend(prior);
-    let arrays = BTreeMap::from([
-        ("ein".into(), Array::new(vec![n + 1, 1], vec![0.; n + 1])),
-        ("eq1".into(), Array::new(vec![n + 1, 1], vec![0.; n + 1])),
-        ("m".into(), Array::new(vec![1, 1], vec![0.])),
-        ("bb".into(), Array::new(vec![4], vec![0.; 4])),
-        ("w".into(), Array::new(vec![2, n], weights)),
-    ]);
-    let config = json!({"arm":ARM,"d":1,"dq":0,"top":1,"bands":[1,3,7],"soft":1,"use_att":false,"use_memory":false,"memory_semantics":2,"attention":AttentionConfig::legacy(1).to_json()});
-    Ok(NativeModel {
-        vocab,
-        arrays,
-        ints: BTreeMap::new(),
-        config: config.as_object().unwrap().clone(),
-        provenance,
-    })
+    let model = Model {
+        id: String::new(),
+        derivation: None,
+        arm: Arm {
+            attention: false,
+            memory: false,
+        },
+        v: vocab.len(),
+        embed: Embeddings::dense(1, vec![0.; n + 1]),
+        values: None,
+        address: Addressing {
+            q1: 1,
+            eq1: vec![0.; n + 1],
+            bands: BANDS,
+        },
+        relevance: Relevance {
+            m: vec![0.],
+            bb: [0.; 4],
+            qb: None,
+        },
+        top: 1,
+        attention: AttentionConfig::legacy(1),
+        memory: None,
+        readout: Readout {
+            din: 1,
+            v1: n,
+            w: weights,
+        },
+    };
+    Ok((model, vocab))
 }
 pub fn acquire(
     raw: &str,
@@ -377,11 +340,11 @@ pub fn acquire(
         return Err(Refusal::Empty);
     }
     counts.insert(String::new(), docs.len());
-    let population = format!("{:x}", Sha256::digest(raw.as_bytes()));
-    let provenance = json!({"writer":"occurrence-read/1","sources":[{"path":"corpus","sha256":population}],"limits":limits});
-    let model = base(&counts, provenance)?;
+    let population = digest_of(raw.as_bytes());
+    let (model, words) = base(&counts)?;
     let fit = fit_documents(
         &model,
+        &words,
         Sections::default(),
         docs,
         limits,
@@ -389,10 +352,26 @@ pub fn acquire(
         cancel,
         record,
     )?;
-    Ok(Acquired {
+    let mut made = Made {
         model,
-        read: fit.read,
+        sections: Sections {
+            occurrences: Some(fit.read.into()),
+            composition: vec![CompositionStage::Occurrences],
+            ..Default::default()
+        },
+        words,
+        records: BTreeMap::new(),
         population,
+        label: None,
+        earlier: vec![],
+    };
+    let source = json!({"path": "corpus", "sha256": name_of(&population)});
+    let record = json!({"writer": WRITER, "sources": [source], "limits": limits});
+    for part in [BASE, NAME, COMPOSITION] {
+        made.learned(part, &record)?;
+    }
+    Ok(Acquired {
+        made,
         trials: fit.trials,
         winner: fit.winner,
         stop: fit.stop,

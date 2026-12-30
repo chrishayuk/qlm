@@ -6,18 +6,21 @@ use super::native::{credit::Conditional, scalar, Progress};
 use super::{base::decimals, clauses::Text, corpus};
 use crate::clause_read::Origin;
 use crate::occurrence::reuse::Weighted;
+use crate::saved::{self, digest_of, name_of, Made};
+use crate::sections::CompositionStage;
 use crate::selected_read::{needs_slots, predicates_valid, Form, Predicate, SlotTable};
 use crate::selected_read::{
     Conditions, Contribution, Evidence, Real, SelectedRead, Source, VERSION,
 };
 use crate::state::Mode;
-use crate::{Composition, Model, Policy, Sections};
-use qlm_format::Checkpoint;
+use crate::{Composition, Policy};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
+
+const WRITER: &str = concat!("qlm-block/fit/selected ", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -101,14 +104,10 @@ impl Stage {
 pub enum Refusal {
     /// The request is not a fit of this read: its populations, shares, limits or stage.
     Request(&'static str),
-    /// The parent on disk is not the one the request names.
-    Parent {
-        expected: String,
-        found: String,
-    },
     /// The parent cannot be the input of this stage (no clause writer, or the stage order).
     Composition(&'static str),
-    Format(qlm_format::Error),
+    /// The parent could not be opened.
+    Saved(saved::Refusal),
     Corpus(corpus::Refusal),
     /// A caller-supplied budget is exhausted: documents, positions or members.
     Budget(&'static str),
@@ -128,11 +127,8 @@ impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Request(e) => write!(f, "request: {e}"),
-            Self::Parent { expected, found } => {
-                write!(f, "parent: expected {expected}, found {found}")
-            }
             Self::Composition(e) => write!(f, "parent: {e}"),
-            Self::Format(e) => write!(f, "{e}"),
+            Self::Saved(e) => write!(f, "{e}"),
             Self::Corpus(e) => write!(f, "corpus: {e:?}"),
             Self::Budget(e) => write!(f, "budget: {e}"),
             Self::NoObservations => write!(f, "a population has no eligible observations"),
@@ -146,9 +142,9 @@ impl std::fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-impl From<qlm_format::Error> for Refusal {
-    fn from(e: qlm_format::Error) -> Self {
-        Self::Format(e)
+impl From<saved::Refusal> for Refusal {
+    fn from(e: saved::Refusal) -> Self {
+        Self::Saved(e)
     }
 }
 
@@ -463,9 +459,9 @@ fn choose(
     }
 }
 
-/// A fit retains the exact checkpoint it observed, including all upstream stages.
+/// A fit keeps the exact model it observed, including all upstream stages.
 pub struct Fitted {
-    parent: Checkpoint,
+    parent: saved::Opened,
     read: SelectedRead,
     record: Value,
 }
@@ -476,16 +472,19 @@ impl Fitted {
     pub fn record(&self) -> &Value {
         &self.record
     }
-    pub fn save(&self, out: &Path, engine: String, created: &str) -> Result<String> {
-        crate::sections::write_selected(
-            &self.parent,
-            self.read.clone(),
-            self.record.clone(),
-            engine,
-            out,
-            created,
-        )
-        .map_err(Refusal::Format)
+    /// The parent with the read added, or with the contribution added to its read, as a new model.
+    pub fn made(&self) -> saved::Result<Made> {
+        let mut made = Made::over(&self.parent);
+        if made.sections.selected.replace(self.read.clone()).is_none() {
+            made.sections.composition.push(CompositionStage::Selected);
+        }
+        let sources = &self.record["sources"];
+        let record = json!({"writer": WRITER, "sources": sources, "parent": self.parent.model.id,
+            "experiment": true, "fit": self.record});
+        made.learned(crate::selected_read::NAME, &record)?;
+        let before = name_of(&self.parent.provenance.population);
+        made.population = digest_of(json!([before, sources]).to_string().as_bytes());
+        Ok(made)
     }
 }
 
@@ -502,14 +501,8 @@ pub(crate) fn fit_recorded(
     if cancel() {
         return Err(Refusal::Cancelled);
     }
-    let parent = Checkpoint::open(&request.parent)?;
-    if parent.id != request.parent_id {
-        return Err(Refusal::Parent {
-            expected: request.parent_id.clone(),
-            found: parent.id.clone(),
-        });
-    }
-    let sections = Sections::from_checkpoint(&parent)?;
+    let parent = saved::open_named(&request.parent, &request.parent_id)?;
+    let (model, sections, words) = (&parent.model, &parent.sections, &parent.words);
     let writer = (sections.clauses.as_ref()).ok_or(Refusal::Composition("no clause writer"))?;
     let mut read = match (&request.stage, &sections.selected) {
         (
@@ -544,26 +537,25 @@ pub(crate) fn fit_recorded(
             ))
         }
     };
-    read.check(parent.vocab.len() + 1).map_err(session)?;
-    let model = Model::from_checkpoint_base_only(&parent)?;
+    read.check(words.len() + 1).map_err(session)?;
     if let Stage::Fitted { predicates, .. } = &request.stage {
         if needs_slots(predicates) {
             let table = SlotTable::of(&model.embed, read.width).map_err(Refusal::Slots)?;
             read.slots = Some(Arc::new(table));
         }
     }
-    let composition = Composition::from_sections(sections, &parent.vocab).map_err(session)?;
+    let composition = Composition::from_sections(sections.clone(), words).map_err(session)?;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(request.threads)
         .build()
         .map_err(session)?;
-    let end = parent.vocab.len() as u32;
+    let end = words.len() as u32;
     let mut populations = vec![];
     let mut remaining = request.max_positions;
     let members = std::sync::atomic::AtomicUsize::new(request.max_members);
     for text in &request.texts {
-        let all = corpus::documents(&text.split.source(), &parent.vocab, cancel)
-            .map_err(Refusal::Corpus)?;
+        let all =
+            corpus::documents(&text.split.source(), words, cancel).map_err(Refusal::Corpus)?;
         let docs = all
             .get(..text.take)
             .ok_or(Refusal::Budget("too few documents"))?;
@@ -582,7 +574,7 @@ pub(crate) fn fit_recorded(
                 .zip(&sizes)
                 .map(|(doc, &n)| {
                     let mut session = composition
-                        .session(&model, Policy::Threshold, n + 2)
+                        .session(model, Policy::Threshold, n + 2)
                         .map_err(session)?;
                     let mut sample = Sample {
                         positions: n,
