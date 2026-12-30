@@ -18,11 +18,7 @@ use std::{collections::BTreeMap, sync::Arc};
 pub fn joined() -> Whole {
     let data = joined::data();
     let made = joined::calling(&data["library"], &data["graph_calls"]).unwrap();
-    Whole {
-        model: made.model,
-        sections: made.sections,
-        words: made.words,
-    }
+    made.unsaved(joined::MAKER).unwrap().into()
 }
 /// The last distribution after a text whose words arrive unscored, as the fixture's own tests run it.
 pub fn last(w: Whole, text: &str) -> Result<Vec<u64>, String> {

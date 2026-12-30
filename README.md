@@ -120,7 +120,7 @@ exercise acquisition, checkpoint reload, combined prediction and graph edits.
 
 ```sh
 cargo test --locked -p qlm-cli --test occurrence
-cargo test --locked -p qlm-block --test native_write acquired_read_composes
+cargo test --locked -p qlm-block --test exact_memory_read acquired_read_composes
 cargo build --release --locked -p qlm-cli
 printf 'Lily has 3+5 apples. π × 2' | target/release/qlm source-check 128
 ```
