@@ -47,7 +47,7 @@
 //!
 //! # Text form
 //! Values print and parse canonically (`12`, `-7/3`, `true`, `@5` for a node reference, `?3` for an
-//! unknown); operations by name. The format is versioned by [`TEXT_FORMAT`].
+//! unknown); operations by name.
 
 mod alu;
 mod error;
@@ -61,11 +61,6 @@ pub use error::{AluError, ErrorClass};
 pub use limits::Limits;
 pub use op::{AluOp, ParseOpError};
 pub use value::{NodeId, ParseValueError, Ratio, SymbolId, Value, ValueKind};
-
-/// Version of the canonical text form of values ([`Value`]'s `Display`/`FromStr`) and operation
-/// names ([`AluOp::name`]). Bump on any change to either, so stored traces and rule files can be
-/// checked.
-pub const TEXT_FORMAT: &str = "qlm-alu/1";
 
 /// Re-exported so callers construct values with the same integer and rational types.
 pub use num_bigint::BigInt;

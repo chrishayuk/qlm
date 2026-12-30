@@ -60,7 +60,6 @@ fblock's `nll`.
 | summed evaluation (nats) | 1.2e-15 | 6.1e-16 |
 | readout objective / gradient | 1.8e-15 / 3.7e-14 | 1.3e-15 / 6.1e-14 |
 | the reference's own floor (memory logits) | — | 4.3e-12 |
-| sparse against dense embeddings | 0.0 | 0.0 |
 
 ## Further parity suites
 

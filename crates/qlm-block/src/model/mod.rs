@@ -63,12 +63,6 @@ pub struct Model {
 }
 
 impl Model {
-    /// The same model with sparse embedding storage (identical results).
-    pub fn with_sparse_embeddings(mut self) -> Self {
-        self.embed = self.embed.to_sparse();
-        self
-    }
-
     /// The last step of a position's state `x` (one state row), after the sentence's own reads: the state the
     /// readout decodes, recorded in `parts` when asked. Shared by every execution mode and by sessions.
     pub(crate) fn finish_recorded(

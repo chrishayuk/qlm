@@ -1,5 +1,5 @@
 //! Contracts of the embedding-native block on a synthetic model (no data needed):
-//! intervention equals a full re-run of the modified model; sparse and dense storage agree; matched
+//! intervention equals a full re-run of the modified model; matched
 //! slots ranked by the model's own relevance reproduce the threshold route; intervention recomputes
 //! only the invalidated stages.
 
@@ -81,20 +81,6 @@ fn matched_slots_keep_count_and_weights() {
     assert_eq!(Eval::of(&mt).mass, Eval::of(&t0).mass);
     assert_eq!(Eval::of(&mt).reads, Eval::of(&t0).reads);
     assert_eq!(Eval::of(&mt).covered, Eval::of(&t0).covered);
-}
-
-#[test]
-fn sparse_and_dense_embeddings_agree_exactly() {
-    for ffn in [false, true] {
-        let m = model(ffn, 5);
-        let sp = m.clone().with_sparse_embeddings();
-        assert!(sp.embed.is_sparse() && sp.embed.nnz() < m.embed.nnz());
-        let seq = sentence(20, m.v, 6);
-        let a = m.run(&seq, &Policy::Threshold);
-        let b = sp.run(&seq, &Policy::Threshold);
-        assert_eq!(a.logp, b.logp);
-        assert_eq!(a.x, b.x);
-    }
 }
 
 #[test]

@@ -425,6 +425,8 @@ fn both_symbol_allocations_round_up_independently() {
     let mut read = Program::new(config).unwrap();
     let rows = crate::lexical::closed_rows((0..4).map(|x| x.to_string()).collect());
     read.bind(rows, Some(&library)).unwrap();
+    // the library holds the program without the constants that no node reads
+    let op = library.library().get(id).unwrap();
     let frame = (op.data + op.constants.len()) as u64;
     assert_eq!(
         read.held(),

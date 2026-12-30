@@ -258,7 +258,7 @@ module with its own type, and the model is their composition:
 
 | stage | module | type | computes |
 |---|---|---|---|
-| represent | `embed.rs` | `Embeddings` (dense or sparse) | e(token) |
+| represent | `embed.rs` | `Embeddings` | e(token) |
 | address | `address.rs` | `Addressing`, `Relevance` | s(t, j) = (q M) . k_j + bb[band] + q . qb[band] |
 | route | `route.rs` | `Slot`, `Route`, `Policy` | which earlier nodes are read, with what weight |
 | read | `read.rs`, `token_graph/read.rs` | `Route`, `TokenGraph` | r = Σ weight · e(node), from the Token nodes' rows |

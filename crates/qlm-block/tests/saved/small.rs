@@ -64,7 +64,7 @@ pub fn bits(m: &Model) -> Vec<u64> {
             .chain(k.vals.clone())
             .chain(support)
     });
-    let values = m.values.iter().flat_map(|v| v.table().into_owned());
+    let values = m.values.iter().flat_map(|v| v.table().to_vec());
     let bands = m.relevance.qb.iter().flatten().copied();
     (m.embed.table().iter().copied())
         .chain(m.address.eq1.clone())

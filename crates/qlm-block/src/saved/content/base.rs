@@ -66,7 +66,7 @@ pub fn write(draft: &mut Draft, model: Id, words: Words<'_>, m: &Model) -> Resul
     let tables = [
         (
             role::EMBEDDING,
-            table::write(draft, EMBEDDING, words, d, embedding(&m.embed.table())?)?,
+            table::write(draft, EMBEDDING, words, d, embedding(m.embed.table())?)?,
         ),
         (
             role::ADDRESS_KEYS,
@@ -89,7 +89,7 @@ pub fn write(draft: &mut Draft, model: Id, words: Words<'_>, m: &Model) -> Resul
         draft.link(model, role, id)?;
     }
     if let Some(v) = &m.values {
-        let table = table::write(draft, EMBEDDING, words, d, embedding(&v.table())?)?;
+        let table = table::write(draft, EMBEDDING, words, d, embedding(v.table())?)?;
         draft.link(model, role::READ_VALUES, table)?;
     }
     if let Some(q) = &m.relevance.qb {
