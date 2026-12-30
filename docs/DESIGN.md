@@ -26,7 +26,7 @@ This document mixes three things, now kept apart. Details are in `docs/stocktake
   distribution steps over the graph (13 December 2026: every composed mechanism is a step of one ordered list). What
   remains transitional is in `architecture/status.md`.
 - **Transitional mechanisms.** These are kept until migrated, with parity:
-  - the base story session's per-session arrays, and the token array read path;
+  - the base story session's per-session arrays;
   - the numeric read's own derivation enumeration, beam and scoring;
   - the Python wrapper layers of research candidates.
 - **Target architecture** (`stocktake/03`, under review). Graph-native QLM:
@@ -65,7 +65,7 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
 | `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `BlockModel`, `linear_nll_grad`, `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `checkpoint_manifest` | implemented |
 | `qlm-alu` | exact values (including `Value::Ref(NodeId)`) and operations | implemented, parity-tested |
 | `qlm-program` | bounded memory (`store`) and steps (`step`), program graphs, exact execution (with traced calls, `exec::call_traced`), promotion to operations, content-addressed capability library and its JSON store form (`capability`, `capability::json`), execution modes, effects (`effect`), derivation templates (`template`) | implemented |
-| `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, behaviour rows, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
+| `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
 | `qlm-block` (further) | story layer, exact memory and mixtures, slots, span copy, spell, quantity, counted gate, compare, compose, sections, interaction, correction | implemented; **transitional** (private state, see status) |
 | `qlm-block` (graph-native) | token nodes and the block's attention as an `Address` (`token_graph`), capability invocation (`invoke`), effects on the graph (`effects`), the bounded cycle (`cycle`), the model's capability library (`model_library`), capability addressing (`capability_address`) | implemented (see `architecture/status.md`) |
 | `qlm-cli` | command line (`run`, `serve`, `fit`, `acquire`, `block ...`, `story`, `pull`) | implemented |

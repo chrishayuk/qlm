@@ -58,14 +58,14 @@ mod tests {
         let m = model(Sizes::SMALL, false, 21);
         let mut a = Session::new(&m, Policy::Threshold, 8).unwrap();
         let mut b = Session::new(&m, Policy::Threshold, 8).unwrap();
-        let handle = b.token_graph().unwrap().graph();
+        let handle = b.token_graph().graph();
         for token in [1, 1, 3, 4, 1, 3, 4, m.end()] {
             assert_eq!(a.next_logits(), b.next_logits());
             assert_eq!(
                 a.try_push(token).unwrap().to_bits(),
                 b.try_push(token).unwrap().to_bits()
             );
-            let tg = a.token_graph().unwrap();
+            let tg = a.token_graph();
             assert_eq!(
                 tg.graph_ref()
                     .first_difference(&handle.borrow(), &|_| false),
@@ -76,7 +76,7 @@ mod tests {
         assert_eq!(a.try_push(1), Err(StateError::Budget("max_tokens")));
         assert_eq!(before, a.next_logits());
         assert_eq!(before, b.next_logits());
-        let mut graph = a.into_token_graph().unwrap();
+        let mut graph = a.into_token_graph();
         graph.begin_sentence(&m).unwrap();
         assert!(graph.order(&graph.graph_ref()).unwrap().is_empty());
     }
@@ -88,7 +88,7 @@ mod tests {
         for token in [3, 3, 8, 2, 5] {
             session.try_push_unscored(token).unwrap();
         }
-        let tg = session.token_graph().unwrap();
+        let tg = session.token_graph();
         let handle = tg.graph();
         let ids = handle.borrow().token_nodes().to_vec();
         let route = vec![crate::Slot {

@@ -34,7 +34,8 @@ fn equal_names_leave_two_occurrences_and_no_unique_referent() {
     // Neither occurrence order gives the bare query a unique referent.
     for reverse in [false, true] {
         for i in 0..2 {
-            g.set_edge(tokens[i], denotes, toms[i ^ usize::from(reverse)], 1.)
+            g.remove_edges(tokens[i], denotes).unwrap();
+            g.add_edge(tokens[i], denotes, toms[i ^ usize::from(reverse)], 1.)
                 .unwrap();
             g.set_attr(tokens[i], occurrence, Value::int(17)).unwrap();
         }
@@ -53,7 +54,8 @@ fn equal_names_leave_two_occurrences_and_no_unique_referent() {
     // Supply, swap, then delete a discriminating role while keeping the words fixed.
     let role = g.types.id("speaker");
     for (i, &target) in toms.iter().enumerate() {
-        g.set_edge(tokens[2], role, target, 1.).unwrap();
+        g.remove_edges(tokens[2], role).unwrap();
+        g.add_edge(tokens[2], role, target, 1.).unwrap();
         let supported = follow(&g, tokens[2], role);
         assert_eq!(supported, [target]);
         assert_eq!(g.incoming(supported[0], denotes), [tokens[1 - i]]);

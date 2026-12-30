@@ -114,13 +114,15 @@ fn retain_real_witnesses_across_compaction_mutation_and_fork() {
                 g.remove_edges(1, earlier).unwrap();
             }
             3 => {
-                g.set_edge(1, earlier, 4, 0.3).unwrap();
+                g.remove_edges(1, earlier).unwrap();
+                g.add_edge(1, earlier, 4, 0.3).unwrap();
             }
             4 => {
                 g.remove_edges(1, link).unwrap();
             }
             5 => {
-                g.set_edge(1, link, 3, 0.9).unwrap();
+                g.remove_edges(1, link).unwrap();
+                g.add_edge(1, link, 3, 0.9).unwrap();
             }
             6 => {
                 g.add_edge(1, link, 2, 0.1).unwrap();

@@ -210,7 +210,8 @@ impl History {
                 old
             }
             2 => {
-                self.g.set_edge(from, t, to, 0.5).unwrap();
+                self.g.remove_edges(from, t).unwrap();
+                self.g.add_edge(from, t, to, 0.5).unwrap();
                 old.into_iter()
                     .chain([Edit::Edge(from, name, to)])
                     .collect()

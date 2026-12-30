@@ -111,7 +111,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         let done = edit(&mut g)?;
         // the edit is on the graph: the distributions already read at this position are not (they are read again)
         self.forget_position();
-        #[cfg(feature = "reconstruct-fault")]
+        #[cfg(feature = "test-support")]
         if std::mem::take(&mut self.mark_fault) {
             let nodes = done.nodes();
             let out = log_and_mark(&mut self.graph_edits, &mut g, done, |_, _, _| {

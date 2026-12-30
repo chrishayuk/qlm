@@ -211,16 +211,3 @@ pub(crate) fn sweep_columns<'py>(
     )?;
     Ok(o)
 }
-
-/// Both session bindings require bounded graph reads.
-pub(crate) fn parse_read_path(path: &str, max_tokens: Option<usize>) -> PyResult<b::ReadPath> {
-    use pyo3::exceptions::PyValueError;
-    if path != "graph" {
-        return Err(PyValueError::new_err(format!(
-            "unsupported read_path {path:?}, use graph with max_tokens"
-        )));
-    }
-    let max_tokens =
-        max_tokens.ok_or_else(|| PyValueError::new_err("a session needs max_tokens"))?;
-    Ok(b::ReadPath::Graph { max_tokens })
-}

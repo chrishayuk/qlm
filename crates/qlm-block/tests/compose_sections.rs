@@ -597,7 +597,7 @@ fn a_composed_session_keeps_one_document_graph() {
     // the document's tokens are the graph's Token nodes, one Sentence node per sentence and one
     assert_eq!(a.document().tokens(), g.document().tokens());
     let dg = g.document().graph();
-    let tg = g.base().token_graph_ref().unwrap();
+    let tg = g.base().token_graph();
     assert!(std::rc::Rc::ptr_eq(&tg.graph(), &g.document().shared()));
     assert_eq!(dg.token_nodes().len(), g.document().len());
     let ends = doc.iter().filter(|&&t| t == end).count();

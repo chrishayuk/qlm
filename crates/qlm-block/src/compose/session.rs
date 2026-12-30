@@ -96,14 +96,14 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     /// How deep the request in progress is nested (a scored push holds its read and its push): only the outermost
     /// request rolls back a failure ([`Self::transition`]).
     pub(super) depth: u32,
-    /// A reconstruction fault to inject at a transition (tests, feature `reconstruct-fault`).
-    #[cfg(feature = "reconstruct-fault")]
+    /// A reconstruction fault to inject at a transition (tests, feature `test-support`).
+    #[cfg(feature = "test-support")]
     pub(super) fault: Option<usize>,
-    /// Makes the next graph edit's marking fail after the edit was applied (tests, feature `reconstruct-fault`).
-    #[cfg(feature = "reconstruct-fault")]
+    /// Makes the next graph edit's marking fail after the edit was applied (tests, feature `test-support`).
+    #[cfg(feature = "test-support")]
     pub(super) mark_fault: bool,
-    /// How many replays this session ran (tests, feature `reconstruct-fault`).
-    #[cfg(feature = "reconstruct-fault")]
+    /// How many replays this session ran (tests, feature `test-support`).
+    #[cfg(feature = "test-support")]
     pub(super) replays: std::cell::Cell<usize>,
 }
 
@@ -164,9 +164,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         recipe: std::rc::Rc<super::reconstruct::Recipe<M>>,
     ) -> Result<Self, String> {
         {
-            let same = (base.token_graph_ref())
-                .is_some_and(|tg| std::rc::Rc::ptr_eq(&tg.graph(), &doc.shared()));
-            if !same {
+            if !std::rc::Rc::ptr_eq(&base.token_graph().graph(), &doc.shared()) {
                 return Err(
                     "a document whose tokens are graph nodes needs the base story session on its graph"
                         .into(),
@@ -256,11 +254,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             epochs: Default::default(),
             recipe,
             depth: 0,
-            #[cfg(feature = "reconstruct-fault")]
+            #[cfg(feature = "test-support")]
             fault: None,
-            #[cfg(feature = "reconstruct-fault")]
+            #[cfg(feature = "test-support")]
             mark_fault: false,
-            #[cfg(feature = "reconstruct-fault")]
+            #[cfg(feature = "test-support")]
             replays: Default::default(),
         })
     }
@@ -406,14 +404,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(self)
     }
 
-    /// What a Token edit is checked against ([`super::edit_request`]); `None` without a token graph.
-    pub(super) fn token_edit_bounds(&self) -> Option<super::edit_request::TokenBounds> {
-        let tg = self.base.token_graph_ref()?;
-        Some(super::edit_request::TokenBounds {
+    /// What a Token edit is checked against ([`super::edit_request`]).
+    pub(super) fn token_edit_bounds(&self) -> super::edit_request::TokenBounds {
+        super::edit_request::TokenBounds {
             end: self.base.model().end() as u32,
             spelled: self.spell.as_ref().map(|s| s.vocab().unk),
-            open_from: tg.sentence(),
-        })
+            open_from: self.base.token_graph().sentence(),
+        }
     }
 
     /// Value reads computed so far (derivations run), for diagnostics.

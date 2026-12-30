@@ -4,16 +4,10 @@
 //!
 //! The route's slots name sentence positions ([`crate::route::Slot::node`], or
 //! [`crate::START_NODE`]); each is the token node at that position of the current sentence (the
-//! sentence node for START). The read sums the rows in slot order with the same arithmetic as
-//! the array read (`read::read`: `out += w · x`, from zero), so the two agree bit for
-//! bit (a sparse table's skipped zeros add `±0`, which changes no sum).
+//! sentence node for START). The read sums the rows in slot order (`out += w · x`, from zero).
 
 use super::TokenGraph;
-#[cfg(feature = "reconstruct-fault")]
-use crate::embed::Embeddings;
 use crate::model::Model;
-#[cfg(feature = "reconstruct-fault")]
-use crate::read;
 use crate::route::{Route, START_NODE};
 use crate::state::{Graph, StateError};
 use crate::state::{NodeId, TypeId};
@@ -25,37 +19,24 @@ pub(crate) enum Table {
     Values,
 }
 
-/// Where a position's reads take their rows from: the
-/// token array (the parity reference), or a token graph and its borrowed graph.
+/// Where a position's reads take their rows from: a token graph, its borrowed graph and the sentence's order.
 #[derive(Clone, Copy)]
-pub(crate) enum Reads<'a> {
-    #[cfg(feature = "reconstruct-fault")]
-    Array(&'a [usize]),
-    Graph {
-        tg: &'a TokenGraph,
-        g: &'a Graph,
-        order: &'a [NodeId],
-    },
+pub(crate) struct Reads<'a> {
+    tg: &'a TokenGraph,
+    g: &'a Graph,
+    order: &'a [NodeId],
 }
 
 impl Reads<'_> {
     pub(crate) fn len(self) -> usize {
-        match self {
-            #[cfg(feature = "reconstruct-fault")]
-            Reads::Array(words) => words.len(),
-            Reads::Graph { order, .. } => order.len(),
-        }
+        self.order.len()
     }
 
     /// Resolve one position. Equal token ids never replace the addressed nodes.
     pub(crate) fn word(self, position: usize, start: usize) -> usize {
-        match self {
-            #[cfg(feature = "reconstruct-fault")]
-            Reads::Array(words) => crate::route::node_token(words, position, start),
-            Reads::Graph { .. } if position == START_NODE => start,
-            Reads::Graph { g, order, .. } => {
-                g.token(order[position]).expect("ordered token") as usize
-            }
+        match position {
+            START_NODE => start,
+            p => self.g.token(self.order[p]).expect("ordered token") as usize,
         }
     }
 }
@@ -65,7 +46,7 @@ impl TokenGraph {
     pub(crate) fn with_reads<T>(&self, f: impl FnOnce(Reads<'_>) -> T) -> T {
         let g = self.graph_ref();
         let order = self.order(&g).expect("valid sentence");
-        f(Reads::Graph {
+        f(Reads {
             tg: self,
             g: &g,
             order: &order,
@@ -179,22 +160,10 @@ impl Model {
         tg.read(&graph, Table::Values, route)
     }
 
-    #[cfg(feature = "reconstruct-fault")]
-    fn table(&self, table: Table) -> &Embeddings {
-        match table {
-            Table::Values => self.value_table(),
-        }
-    }
-
-    /// The weighted read of `table` through `route`: from the token array `seq`, or from the
-    /// rows on the token graph's nodes.
+    /// The weighted read of `table` through `route`, from the rows on the token graph's nodes.
     pub(crate) fn read_from(&self, reads: Reads<'_>, table: Table, route: &Route) -> Vec<f64> {
-        match reads {
-            #[cfg(feature = "reconstruct-fault")]
-            Reads::Array(words) => read::read(self.table(table), words, route),
-            Reads::Graph { tg, g, .. } => (tg.read(g, table, route))
-                .expect("a session's token graph holds the rows its routes address"),
-        }
+        (reads.tg.read(reads.g, table, route))
+            .expect("a session's token graph holds the rows its routes address")
     }
 }
 

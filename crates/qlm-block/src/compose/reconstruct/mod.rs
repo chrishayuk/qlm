@@ -172,7 +172,7 @@ pub enum ReconstructError {
     /// A node with no logical key (an engine invariant: every node of a session's graph has one), so it cannot be
     /// compared by identity.
     Unkeyed { node: NodeId },
-    /// A fault injected by a test (feature `reconstruct-fault`).
+    /// A fault injected by a test (feature `test-support`).
     Injected { at: usize },
 }
 

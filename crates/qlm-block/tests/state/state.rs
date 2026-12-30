@@ -77,7 +77,7 @@ fn attributes_set_replace_and_index() {
 }
 
 #[test]
-fn edges_add_set_remove_and_reverse() {
+fn edges_add_remove_and_reverse() {
     let mut g = graph();
     let e = g.add_node(NodeKind::Entity, prov("mary")).unwrap();
     let k = g.add_node(NodeKind::Entity, prov("kitchen")).unwrap();
@@ -85,7 +85,8 @@ fn edges_add_set_remove_and_reverse() {
     let at = g.types.id("at");
     g.add_edge(e, at, k, 1.0).unwrap();
     assert_eq!(g.incoming(k, at), vec![e]);
-    g.set_edge(e, at, h, 1.0).unwrap(); // a slot overwrite
+    g.remove_edges(e, at).unwrap();
+    g.add_edge(e, at, h, 1.0).unwrap();
     assert_eq!(g.edges(e, at).len(), 1);
     assert_eq!(g.edges(e, at)[0].dst, h);
     assert!(g.incoming(k, at).is_empty());
@@ -155,19 +156,15 @@ fn a_refused_overwrite_keeps_the_old_value() {
         g.add_node(NodeKind::Entity, prov("e")).unwrap(),
     );
     let (slot, other) = (g.types.id("slot/0"), g.types.id("other"));
-    g.set_edge(a, slot, b, 1.0).unwrap();
-    g.set_edge(a, slot, c, 2.0).unwrap(); // an overwrite within the budget
-    assert_eq!(g.edges(a, slot).len(), 1);
-    assert_eq!(g.edges(a, slot)[0].dst, c);
+    g.add_edge(a, slot, b, 1.0).unwrap();
     g.remove_edges(a, slot).unwrap();
     g.add_edge(a, other, b, 1.0).unwrap(); // the budget is now used by another relation
-    assert!(g.set_edge(a, slot, c, 3.0).is_err());
+    assert!(g.add_edge(a, slot, c, 3.0).is_err());
     assert_eq!(g.edges(a, other).len(), 1);
-    assert!(g.set_edge(a, other, c, f64::NAN).is_err());
     assert_eq!(
         g.edges(a, other)[0].dst,
         b,
-        "a refused overwrite keeps the old value"
+        "a refused edge changes nothing"
     );
     assert!(g.room_for(1, &[(b, 1)]).is_ok());
     assert!(g.room_for(2, &[]).is_err());

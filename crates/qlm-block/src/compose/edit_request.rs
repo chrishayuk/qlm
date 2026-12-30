@@ -124,8 +124,6 @@ pub enum GraphEditError {
     },
     /// A region is open on the graph.
     RegionOpen,
-    /// The session has no token graph (a Token edit needs one).
-    NoTokenGraph,
     /// The reconstruction that answers a Token edit refused (nothing was changed).
     Reconstruct(ReconstructError),
     /// A node id of an earlier reconstruction epoch that no longer names a node: the node it named then is derived
@@ -205,7 +203,6 @@ impl std::fmt::Display for GraphEditError {
                 super::graph_edit::HELD_BY_OPEN_READ
             ),
             GraphEditError::RegionOpen => f.write_str("a Token edit while a region is open"),
-            GraphEditError::NoTokenGraph => f.write_str("a Token edit needs the token graph"),
             GraphEditError::Reconstruct(e) => write!(f, "the Token edit's reconstruction refused: {e}"),
             GraphEditError::StaleNodeId { node, epoch } => write!(
                 f,
@@ -633,9 +630,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             }
             GraphEditRequest::Holders { mention, holders } => {
                 let limits = limits()?;
-                let bounds = self
-                    .token_edit_bounds()
-                    .ok_or(Mention(MentionEditError::Refused("no token graph".into())))?;
+                let bounds = self.token_edit_bounds();
                 let slot_model = self.slot_step().is_some();
                 self.edit_graph(|g| {
                     use crate::cycle::selection::EligibilityError;
@@ -753,9 +748,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// in whole. Refused, typed, with nothing changed.
     fn apply_token_set(&mut self, node: NodeId, token: u32) -> Result<(), GraphEditError> {
         self.editable()?;
-        let bounds = self
-            .token_edit_bounds()
-            .ok_or(GraphEditError::NoTokenGraph)?;
+        let bounds = self.token_edit_bounds();
         let (old, keys) = {
             let shared = self.document().shared();
             let g = (shared.try_borrow()).map_err(|_| EditRouteError::GraphBorrowed)?;

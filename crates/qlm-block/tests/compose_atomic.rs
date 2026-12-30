@@ -160,7 +160,7 @@ fn origins_reach_the_base_session() {
         StorySession::new(m.clone(), Policy::Threshold, StoryLimits { max_tokens: 50 }).unwrap();
     // per Token node, its mode and its Sentence node's
     let modes = |st: &StorySession<Arc<Model>>| {
-        let g = st.token_graph_ref().unwrap().graph();
+        let g = st.token_graph().graph();
         let g = g.borrow();
         let mode = |n| g.provenance(n).unwrap().mode;
         (g.token_nodes().iter())

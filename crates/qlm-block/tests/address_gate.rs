@@ -977,7 +977,8 @@ fn a_recorded_offer_cannot_silently_drop_trailing_mass_or_edge_weight() {
             let token = g.token_sequence().unwrap()[8];
             let offer = g.types.get(NUMERIC_OFFER).unwrap();
             let goal = g.edges(token, offer)[0].dst;
-            g.set_edge(token, offer, goal, 0.5).unwrap();
+            g.remove_edges(token, offer).unwrap();
+            g.add_edge(token, offer, goal, 0.5).unwrap();
         }
         let rev = s.document().graph().mutation_revision();
         let err = s.next_log_probs().unwrap_err().to_string();

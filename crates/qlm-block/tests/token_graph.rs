@@ -3,11 +3,12 @@
 //!   refused write changes nothing;
 //! - the attention [`Address`] scores equal [`Addressing::scores`] and the candidates of
 //!   [`Model::candidates_with`] bit for bit (and the content term equals a direct product);
-//! - routes and logits are equal on both read paths, for every attention configuration and
-//!   policy, sessions and story sessions; greedy generation is identical for 200 steps; the
-//!   graph path is deterministic.
+//! - routes and logits equal a reader of the token array, for every attention configuration and
+//!   policy, sessions and story sessions; greedy generation is identical for 200 steps; a
+//!   session is deterministic.
 
 mod common;
+use common::array_reader::ArrayReader;
 
 use qlm_block::bench_data::{self, Sizes};
 use qlm_block::reads::Address;
@@ -29,10 +30,6 @@ fn check_unresolved(g: &qlm_block::state::Graph, expected: usize) {
         assert_eq!(form_of(g, token), Err(Unresolved::NoForm(token)));
     }
     assert!(g.nodes_of(NodeKind::Form).is_empty());
-}
-
-fn graph_path(n: usize) -> ReadPath {
-    ReadPath::Graph { max_tokens: n }
 }
 
 /// The synthetic model under several attention configurations (and with query-dependent band
@@ -166,10 +163,10 @@ fn a_refused_token_changes_nothing() {
     );
 
     // a session refuses atomically: tokens, history and the next prediction are unchanged
-    let mut s = Session::on_path(&m, Policy::Threshold, graph_path(2)).unwrap();
+    let mut s = Session::new(&m, Policy::Threshold, 2).unwrap();
     s.push(5);
     s.push_unscored(6);
-    let before = s.token_graph().unwrap().graph_ref().mutation_revision();
+    let before = s.token_graph().graph_ref().mutation_revision();
     let (z, r) = s.next_logits();
     assert_eq!(s.try_push(7), Err(StateError::Budget("max_tokens")));
     assert_eq!(
@@ -178,7 +175,7 @@ fn a_refused_token_changes_nothing() {
     );
     assert_eq!(&s.tokens()[..], &[5, 6]);
     {
-        let tg = s.token_graph().unwrap().graph_ref();
+        let tg = s.token_graph().graph_ref();
         check_unresolved(&tg, 2);
         assert_eq!(tg.mutation_revision(), before);
     }
@@ -190,7 +187,7 @@ fn a_refused_token_changes_nothing() {
     assert_eq!(s.try_push_unscored(m.v + 1), out);
     assert_eq!(&s.tokens()[..], &[5, 6]);
     {
-        let tg = s.token_graph().unwrap().graph_ref();
+        let tg = s.token_graph().graph_ref();
         check_unresolved(&tg, 2);
         assert_eq!(tg.mutation_revision(), before);
     }
@@ -278,19 +275,23 @@ fn the_content_term_is_the_mapped_query_times_the_key() {
     }
 }
 
-/// Every position's route and logits, and the scored history, on one read path.
+/// Every position's logits and route, and the scored history.
 type Trace = (Vec<(Vec<u64>, Route)>, Vec<Option<(Route, u64)>>);
 
-fn trace(m: &Model, seq: &[usize], policy: &Policy, path: ReadPath) -> Trace {
-    let mut s = Session::on_path(m, policy.clone(), path).unwrap();
+/// Every third token is appended unscored.
+fn scored(position: usize) -> bool {
+    position % 3 != 2
+}
+
+fn trace(m: &Model, seq: &[usize], policy: &Policy) -> Trace {
+    let mut s = Session::new(m, policy.clone(), seq.len()).unwrap();
     let mut out = Vec::new();
     for (t, &y) in seq.iter().enumerate() {
         let (z, r) = s.next_logits();
         out.push((bits(&z), r));
-        if t % 3 == 2 {
-            s.push_unscored(y);
-        } else {
-            s.push(y);
+        match scored(t) {
+            true => drop(s.push(y)),
+            false => s.push_unscored(y),
         }
     }
     let (z, r) = s.next_logits();
@@ -301,15 +302,29 @@ fn trace(m: &Model, seq: &[usize], policy: &Policy, path: ReadPath) -> Trace {
     (out, h)
 }
 
+/// The same positions by the reference.
+fn reference(m: &Model, seq: &[usize], policy: &Policy) -> Trace {
+    let mut r = ArrayReader::new(m, policy.clone());
+    let (mut out, mut history) = (Vec::new(), Vec::new());
+    for (t, &y) in seq.iter().enumerate() {
+        let z = r.logits();
+        out.push((bits(&z), r.route()));
+        let logp = z[y] - qlm_block::maths::logsumexp(&z);
+        history.push(scored(t).then(|| (r.route(), logp.to_bits())));
+        r.append(y);
+    }
+    out.push((bits(&r.logits()), r.route()));
+    (out, history)
+}
+
 #[test]
-fn routes_and_logits_are_equal_on_both_paths() {
+fn routes_and_logits_equal_the_array_reference() {
     for (name, m) in models() {
         for policy in [Policy::Threshold, matched(&m)] {
             for seq in sentences(m.v) {
-                let a = trace(&m, &seq, &policy, ReadPath::Array);
-                let g = trace(&m, &seq, &policy, graph_path(64));
-                assert_eq!(a, g, "{name}");
-                assert_eq!(g, trace(&m, &seq, &policy, graph_path(64)), "deterministic");
+                let g = trace(&m, &seq, &policy);
+                assert_eq!(reference(&m, &seq, &policy), g, "{name}");
+                assert_eq!(g, trace(&m, &seq, &policy), "deterministic");
             }
         }
     }
@@ -321,19 +336,14 @@ fn argmax(z: &[f64]) -> usize {
         .unwrap()
 }
 
-/// Greedy generation in a story session: the tokens and the bits of every log-probability.
-fn greedy(m: &Model, path: ReadPath, steps: usize, prompt: &[usize]) -> Vec<(usize, u64)> {
-    greedy_inputs(m, path, steps, prompt).0
-}
+/// Greedy generation: each token, its log-probability's bits and the readout input's.
+type Greedy = Vec<(usize, u64, Vec<u64>)>;
 
-/// [`greedy`], and the bits of every generated step's readout input.
-type Greedy = (Vec<(usize, u64)>, Vec<Vec<u64>>);
-
-fn greedy_inputs(m: &Model, path: ReadPath, steps: usize, prompt: &[usize]) -> Greedy {
+fn greedy(m: &Model, steps: usize, prompt: &[usize]) -> Greedy {
     let limits = StoryLimits {
         max_tokens: steps + prompt.len(),
     };
-    let mut s = StorySession::on_path(m, Policy::Threshold, limits, path).unwrap();
+    let mut s = StorySession::new(m, Policy::Threshold, limits).unwrap();
     for &y in prompt {
         s.push_unscored(y).unwrap();
     }
@@ -341,78 +351,79 @@ fn greedy_inputs(m: &Model, path: ReadPath, steps: usize, prompt: &[usize]) -> G
         .map(|_| {
             let y = argmax(&s.next_log_probs());
             let x = bits(&s.readout_input());
-            ((y, s.push(y).unwrap().to_bits()), x)
+            (y, s.push(y).unwrap().to_bits(), x)
         })
-        .unzip()
+        .collect()
+}
+
+fn greedy_reference(m: &Model, steps: usize, prompt: &[usize]) -> Greedy {
+    let mut r = ArrayReader::new(m, Policy::Threshold);
+    prompt.iter().for_each(|&y| r.push(y));
+    (0..steps)
+        .map(|_| {
+            let (lp, x) = (r.log_probs(), bits(&r.state()));
+            let y = argmax(&lp);
+            r.push(y);
+            (y, lp[y].to_bits(), x)
+        })
+        .collect()
 }
 
 #[test]
 fn greedy_generation_is_identical_for_200_steps() {
     for (name, m) in models() {
         let prompt = &bench_data::sentence(5, m.v, 1)[..5];
-        let a = greedy(&m, ReadPath::Array, 200, prompt);
-        let g = greedy(&m, graph_path(205), 200, prompt);
-        assert_eq!(a, g, "{name}");
+        let a = greedy_reference(&m, 200, prompt);
+        assert_eq!(a, greedy(&m, 200, prompt), "{name}");
     }
 }
 
 #[test]
-fn story_sessions_are_equal_on_both_paths_across_sentences() {
+fn story_sessions_equal_the_reference_across_sentences() {
     for (name, m) in models() {
         let story: Vec<usize> = sentences(m.v).concat();
         let limits = StoryLimits {
             max_tokens: story.len(),
         };
-        let mut a = StorySession::on_path(&m, Policy::Threshold, limits, ReadPath::Array).unwrap();
-        let mut g =
-            StorySession::on_path(&m, Policy::Threshold, limits, graph_path(story.len())).unwrap();
+        let mut a = ArrayReader::new(&m, Policy::Threshold);
+        let mut g = StorySession::new(&m, Policy::Threshold, limits).unwrap();
         for &y in &story {
-            assert_eq!(
-                bits(&a.next_log_probs()),
-                bits(&g.next_log_probs()),
-                "{name}"
-            );
-            assert_eq!(a.push(y).unwrap().to_bits(), g.push(y).unwrap().to_bits());
+            let lp = a.log_probs();
+            assert_eq!(bits(&lp), bits(&g.next_log_probs()), "{name}");
+            assert_eq!(lp[y].to_bits(), g.push(y).unwrap().to_bits());
+            a.push(y);
         }
         // every token (END included) is a token node; one sentence node per sentence and one
-        let tg = g.token_graph_ref().unwrap().graph();
-        let tg = tg.borrow();
-        assert_eq!(tg.token_nodes().len(), story.len());
-        check_unresolved(&tg, story.len());
-        assert_eq!(tg.nodes_of(NodeKind::Sentence).len(), 6);
-        // the story's limit bounds both; reset begins a new graph
-        assert!(a.push(1).is_err() && g.push(1).is_err());
+        {
+            let tg = g.token_graph().graph();
+            let tg = tg.borrow();
+            assert_eq!(tg.token_nodes().len(), story.len());
+            check_unresolved(&tg, story.len());
+            assert_eq!(tg.nodes_of(NodeKind::Sentence).len(), 6);
+        }
+        // the story's limit bounds it; reset begins a new graph
+        assert!(g.push(1).is_err());
         g.reset().unwrap();
-        a.reset().unwrap();
-        assert_eq!(bits(&a.next_log_probs()), bits(&g.next_log_probs()));
+        let fresh = ArrayReader::new(&m, Policy::Threshold);
+        assert_eq!(bits(&fresh.log_probs()), bits(&g.next_log_probs()));
     }
-    let m = bench_data::model(Sizes::SMALL, false, 21);
-    let limits = StoryLimits { max_tokens: 10 };
-    assert!(StorySession::on_path(&m, Policy::Threshold, limits, graph_path(9)).is_err());
 }
 
-/// The session's token list on the graph path is a derived index of its sentence's Token nodes: at every step of
-/// every model's sentences it equals the walk over the nodes (and the array path's list), and it borrows rather
-/// than rebuilding. Transferring the graph consumes the session and preserves every Token node.
+/// The session's token list is a derived index of its sentence's Token nodes: at every step of every model's
+/// sentences it equals the walk over the nodes and the tokens pushed. Transferring the graph consumes the session
+/// and preserves every Token node.
 #[test]
-fn the_graph_paths_token_list_is_the_token_nodes_at_every_step() {
+fn the_token_list_is_the_token_nodes_at_every_step() {
     for (name, m) in models() {
         for s in sentences(m.v) {
-            let mut a =
-                Session::on_path(&m, Policy::Threshold, qlm_block::ReadPath::Array).unwrap();
-            let mut g = Session::on_path(&m, Policy::Threshold, graph_path(64)).unwrap();
-            for &t in &s {
-                let walked = g.token_graph().unwrap().sentence_tokens();
-                let got = g.tokens();
-                assert_eq!(&got[..], &walked[..], "{name}");
-                assert_eq!(&got[..], &a.tokens()[..], "{name}");
-                a.push_unscored(t);
-                g.push_unscored(t);
+            let mut g = Session::new(&m, Policy::Threshold, 64).unwrap();
+            for (t, &tok) in s.iter().enumerate() {
+                assert_eq!(g.tokens(), g.token_graph().sentence_tokens(), "{name}");
+                assert_eq!(g.tokens(), s[..t], "{name}");
+                g.push_unscored(tok);
             }
             assert_eq!(g.tokens().len(), s.len());
-            let tg = g.into_token_graph().unwrap();
-            assert_eq!(tg.sentence_tokens(), s);
-            assert_eq!(tg.sentence_tokens(), a.tokens(), "{name}");
+            assert_eq!(g.into_token_graph().sentence_tokens(), s);
         }
     }
 }
@@ -425,11 +436,12 @@ fn sentence_constructor_binds_graph_and_preserves_state_at_the_exact_limit() {
     let m = bench_data::model(Sizes::SMALL, false, 21);
     for limit in [0, 1, 8] {
         let mut s = Session::new(&m, Policy::Threshold, limit).unwrap();
-        assert_eq!(s.read_path(), graph_path(limit));
-        let mut reference = Session::on_path(&m, Policy::Threshold, ReadPath::Array).unwrap();
+        let mut reference = ArrayReader::new(&m, Policy::Threshold);
         for i in 0..limit {
-            assert_eq!(s.next_logits(), reference.next_logits());
-            assert_eq!(s.try_push(i), reference.try_push(i));
+            let z = reference.logits();
+            assert_eq!(s.next_logits(), (z.clone(), reference.route()));
+            assert_eq!(s.try_push(i), Ok(z[i] - qlm_block::maths::logsumexp(&z)));
+            reference.append(i);
         }
         let row = s.next_logits();
         let tokens = s.tokens();
@@ -438,26 +450,30 @@ fn sentence_constructor_binds_graph_and_preserves_state_at_the_exact_limit() {
         assert!(s.try_push_unscored(2).is_err());
         assert_eq!(s.next_logits(), row);
         assert_eq!(s.history(), history);
-        assert_eq!(s.into_token_graph().unwrap().sentence_tokens(), tokens);
+        assert_eq!(s.into_token_graph().sentence_tokens(), tokens);
     }
 }
 
 #[test]
-fn batch_modes_keep_prefix_causality_and_match_the_frozen_array_reader() {
+fn batch_modes_keep_prefix_causality_and_match_the_array_reference() {
     for (name, m) in models() {
         for seq in sentences(m.v) {
             for policy in [Policy::Threshold, matched(&m)] {
-                let mut oracle = Session::on_path(&m, policy.clone(), ReadPath::Array).unwrap();
+                let mut oracle = ArrayReader::new(&m, policy.clone());
                 let tr = m.try_run(&seq, &policy).unwrap();
                 for (t, &tok) in seq.iter().enumerate() {
-                    let (z, r) = oracle.next_logits();
+                    let (z, r) = (oracle.logits(), oracle.route());
                     assert_eq!(
                         bits(&z),
                         bits(&tr.z[t * m.v1()..(t + 1) * m.v1()]),
                         "{name} {t}"
                     );
                     assert_eq!(r, tr.routes[t]);
-                    assert_eq!(oracle.push(tok).to_bits(), tr.logp[t].to_bits());
+                    assert_eq!(
+                        (z[tok] - qlm_block::maths::logsumexp(&z)).to_bits(),
+                        tr.logp[t].to_bits()
+                    );
+                    oracle.append(tok);
                 }
                 let supplied = Policy::Explicit(tr.routes.clone());
                 for mode in [Mode::Fast, Mode::Inspect, Mode::Full] {
@@ -502,22 +518,20 @@ fn an_end_is_refused_when_the_next_sentence_could_not_be_ordered() {
     );
 }
 
-/// A session owning its model (over `Arc<Model>`) predicts as one borrowing it, bit for bit, on both read paths.
+/// A session owning its model (over `Arc<Model>`) predicts as one borrowing it, bit for bit.
 #[test]
 fn a_session_owning_its_model_matches_a_borrowing_one() {
     let m = bench_data::model(Sizes::SMALL, false, 21);
     let seq = bench_data::sentence(12, Sizes::SMALL.v, 5);
     let shared = std::sync::Arc::new(m.clone());
-    for path in [ReadPath::Array, graph_path(seq.len())] {
-        let mut a = Session::on_path(&m, Policy::Threshold, path).unwrap();
-        let mut b = Session::on_path(shared.clone(), Policy::Threshold, path).unwrap();
-        for &tok in &seq {
-            let (za, ra) = a.next_logits();
-            let (zb, rb) = b.next_logits();
-            assert_eq!((bits(&za), ra), (bits(&zb), rb), "{path:?}");
-            assert_eq!(a.push(tok).to_bits(), b.push(tok).to_bits(), "{path:?}");
-        }
-        assert_eq!(a.total_logp(), b.total_logp(), "{path:?}");
-        assert!(std::ptr::eq(b.model(), &*shared));
+    let mut a = Session::new(&m, Policy::Threshold, seq.len()).unwrap();
+    let mut b = Session::new(shared.clone(), Policy::Threshold, seq.len()).unwrap();
+    for &tok in &seq {
+        let (za, ra) = a.next_logits();
+        let (zb, rb) = b.next_logits();
+        assert_eq!((bits(&za), ra), (bits(&zb), rb));
+        assert_eq!(a.push(tok).to_bits(), b.push(tok).to_bits());
     }
+    assert_eq!(a.total_logp(), b.total_logp());
+    assert!(std::ptr::eq(b.model(), &*shared));
 }

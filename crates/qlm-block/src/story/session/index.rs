@@ -41,28 +41,23 @@ impl fmt::Display for IndexMismatch {
 impl std::error::Error for IndexMismatch {}
 
 impl<M: Deref<Target = Model> + Clone> StorySession<M> {
-    /// The story state rebuilt from the token graph's nodes; `None` on the array path (the arrays are the story).
-    fn rebuilt(&self) -> Result<Option<StoryState>, IndexMismatch> {
-        let Some(tg) = self.sentence.token_graph() else {
-            return Ok(None);
-        };
-        let shared = tg.graph();
+    /// The story state rebuilt from the token graph's nodes.
+    fn rebuilt(&self) -> Result<StoryState, IndexMismatch> {
+        let shared = self.sentence.token_graph().graph();
         let g = shared.borrow();
         let order = g.token_sequence().map_err(|_| IndexMismatch::Counts)?;
         let toks = order
             .iter()
             .map(|&n| g.token(n).expect("a token node") as usize);
-        let state = StoryState::of_tokens(self.model.end(), self.state.limits(), toks)
-            .map_err(IndexMismatch::NotAStory)?;
-        Ok(Some(state))
+        StoryState::of_tokens(self.model.end(), self.state.limits(), toks)
+            .map_err(IndexMismatch::NotAStory)
     }
 
-    /// Checks that the store the story keeps beside its token graph is an index of it (graph path; on the array path
-    /// the arrays are the story and there is nothing to check): rebuilt from the nodes and compared whole.
+    /// Checks that the store the story keeps beside its token graph is an index of it: rebuilt from the nodes and compared whole.
     pub fn check_indexes(&self) -> Result<(), IndexMismatch> {
-        match self.rebuilt()? {
-            Some(state) if state != self.state => Err(IndexMismatch::Counts),
-            _ => Ok(()),
+        match self.rebuilt()? == self.state {
+            true => Ok(()),
+            false => Err(IndexMismatch::Counts),
         }
     }
 

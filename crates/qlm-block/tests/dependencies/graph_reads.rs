@@ -7,8 +7,8 @@ fn dependency_graph_reads() {
     let m = models().remove(0).1;
     let prompt = bench_data::sentence(8, m.v, 4);
     let eval = |m: &Model| -> Result<Rows, String> {
-        let a = run(m, ReadPath::Array, &prompt, 12);
-        let g = run(m, ReadPath::Graph { max_tokens: 32 }, &prompt, 12);
+        let a = reference(m, &prompt, 12);
+        let g = run(m, &prompt, 12);
         assert_eq!(a, g);
         Ok((
             a.iter().flat_map(|x| x.1.clone()).collect(),

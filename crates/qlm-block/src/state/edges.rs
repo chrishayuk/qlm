@@ -138,30 +138,6 @@ impl Graph {
         Ok(())
     }
 
-    /// Replaces every `rel` edge out of `src` by one edge to `dst` (an overwrite, as a slot).
-    pub fn set_edge(
-        &mut self,
-        src: NodeId,
-        rel: TypeId,
-        dst: NodeId,
-        weight: f64,
-    ) -> Result<(), StateError> {
-        self.editable_field(rel)?;
-        let s = self.scope()?;
-        self.writable(src)?;
-        self.check(dst)?;
-        if !weight.is_finite() {
-            return Err(StateError::Weight);
-        }
-        // Checked before the old edges go, so a refusal keeps the old value.
-        let others = self.outgoing(src).as_slice().len() - self.outgoing(src).of(rel).len();
-        if others >= s.budgets.max_edges {
-            return Err(StateError::Budget("max_edges"));
-        }
-        self.erase_edges(src, rel)?;
-        self.append_edge(src, rel, dst, weight, None).map(drop)
-    }
-
     /// Removes every `rel` edge out of `src`; returns how many were removed (0 for a node not in the
     /// graph). Refused for a node outside the open region.
     pub fn remove_edges(&mut self, src: NodeId, rel: TypeId) -> Result<usize, StateError> {

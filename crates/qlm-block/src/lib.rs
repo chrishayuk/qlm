@@ -105,8 +105,6 @@ pub mod model_library;
 pub mod occurrence;
 pub mod provenance;
 pub mod quantity;
-#[cfg(feature = "reconstruct-fault")]
-mod read;
 pub mod read_parts;
 pub mod readout;
 pub mod reads;
@@ -153,7 +151,7 @@ pub use session::{Addressed, InspectedCandidate, Inspection, Session};
 pub use slots::{Fact, ReadTables, SlotConfig, SlotView};
 pub use spell::{CharNgram, Piece, SpellParams, SpellVocab, TextLayer, TextWord};
 pub use story::{story_features, FeatureRow, StoryLimits, StorySession, StoryState};
-pub use token_graph::{BlockAttention, ReadPath, TokenGraph};
+pub use token_graph::{BlockAttention, TokenGraph};
 
 #[cfg(test)]
 #[path = "../tests/dependencies/panel.rs"]

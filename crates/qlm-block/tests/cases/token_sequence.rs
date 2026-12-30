@@ -20,14 +20,14 @@ fn allocation_permutation_and_relationship_controls() {
     all.attention.selection = Selection::All;
     all.attention.weighting = Weighting::Softmax { temp: 1.0 };
     let run = |m: &Model, allocation: [usize; 5], active: bool| {
-        let mut s = Session::on_path(m, Policy::Threshold, graph_path(10)).unwrap();
+        let mut s = Session::new(m, Policy::Threshold, 10).unwrap();
         let text = [3, 11, 7, 3, 9];
         let mut order = [0; 5];
         for index in allocation {
             s.try_push_unscored(text[index]).unwrap();
-            order[index] = s.token_graph().unwrap().query();
+            order[index] = s.token_graph().query();
         }
-        let tg = s.token_graph().unwrap();
+        let tg = s.token_graph();
         let graph = tg.graph();
         {
             let mut g = graph.borrow_mut();
@@ -75,7 +75,8 @@ fn allocation_permutation_and_relationship_controls() {
                 )
                 .unwrap();
             let member = g.types.get(IN_SENTENCE).unwrap();
-            g.set_edge(order[0], member, other, 1.).unwrap();
+            g.remove_edges(order[0], member).unwrap();
+            g.add_edge(order[0], member, other, 1.).unwrap();
             (other, member)
         };
         assert_eq!(
@@ -92,10 +93,10 @@ fn allocation_permutation_and_relationship_controls() {
             // The threshold policy gave the deleted occurrence no support.
             assert_eq!(base, shortened);
         }
-        graph
-            .borrow_mut()
-            .set_edge(order[0], member, tg.sentence(), 1.)
-            .unwrap();
+        let mut g = graph.borrow_mut();
+        g.remove_edges(order[0], member).unwrap();
+        g.add_edge(order[0], member, tg.sentence(), 1.).unwrap();
+        drop(g);
         assert_eq!(base, bits(&s.next_logits_uncached()));
         // A relation outside the read's vocabulary on the same Token.
         {
@@ -164,9 +165,9 @@ fn malformed_sequence_and_edge_exhaustion_are_refused() {
 fn settlement_cannot_forge_or_clear_sequence() {
     use qlm_block::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
     let m = bench_data::model(Sizes::SMALL, false, 21);
-    let mut s = Session::on_path(&m, Policy::Threshold, graph_path(10)).unwrap();
+    let mut s = Session::new(&m, Policy::Threshold, 10).unwrap();
     s.try_push_unscored(3).unwrap();
-    let tg = s.token_graph().unwrap();
+    let tg = s.token_graph();
     let token = tg.query();
     let graph = tg.graph();
     let mut g = graph.borrow_mut();

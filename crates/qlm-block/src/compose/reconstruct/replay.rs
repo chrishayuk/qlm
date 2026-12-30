@@ -204,7 +204,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         end: usize,
         pending: Option<&Pending>,
     ) -> Result<Self, ReconstructError> {
-        #[cfg(feature = "reconstruct-fault")]
+        #[cfg(feature = "test-support")]
         self.replays.set(self.replays.get() + 1);
         let recipe = self.recipe.clone();
         let numeric = recipe.numeric_again();

@@ -406,17 +406,20 @@ fn spelling_successor_edit_recomputes_mass_and_rejects_cycles() {
     assert_eq!(g.remove_edges(q, rel).unwrap(), 1);
     assert_eq!(read(&g), empty);
     assert!(step.settle(&g, q, v.unk).is_err());
-    g.set_edge(q, rel, last, 1.).unwrap();
+    g.remove_edges(q, rel).unwrap();
+    g.add_edge(q, rel, last, 1.).unwrap();
     let edit = read(&g);
     assert_eq!(edit.0, cold.0);
     assert_eq!(edit, read(&g));
-    g.set_edge(q, rel, first, 1.).unwrap();
+    g.remove_edges(q, rel).unwrap();
+    g.add_edge(q, rel, first, 1.).unwrap();
     assert_eq!(read(&g), intact);
     assert_eq!(edit, cold);
     assert_ne!(edit.2, intact.2);
 
     // A cycle must neither hang the physical preflight nor admit another write.
-    g.set_edge(last, rel, first, 1.).unwrap();
+    g.remove_edges(last, rel).unwrap();
+    g.add_edge(last, rel, first, 1.).unwrap();
     let before = g.len();
     let _ = step.physical(&g);
     assert!(step.prefix(&g, q).is_err());
@@ -439,9 +442,11 @@ fn spelling_successor_edit_recomputes_mass_and_rejects_cycles() {
     g.set_dense(first, sym, &[0.]).unwrap();
     assert_eq!(read(&g), intact);
     assert!(step.prefix(&g, first).is_err());
-    g.set_edge(q, rel, n, 1.).unwrap();
+    g.remove_edges(q, rel).unwrap();
+    g.add_edge(q, rel, n, 1.).unwrap();
     assert!(step.apply(&g, q, q, &lp).is_err());
-    g.set_edge(q, rel, first, 1.).unwrap();
+    g.remove_edges(q, rel).unwrap();
+    g.add_edge(q, rel, first, 1.).unwrap();
     assert_eq!(read(&g), intact);
 
     for _ in 2..8 {
@@ -505,7 +510,8 @@ fn spelling_fork_refuses_both_orders_before_read_write_or_settlement() {
     let last = g.edges(first, next)[0].dst;
     let intact = step.prefix(&g, goal).unwrap();
     for (left, right) in [(first, last), (last, first)] {
-        g.set_edge(goal, next, left, 1.).unwrap();
+        g.remove_edges(goal, next).unwrap();
+        g.add_edge(goal, next, left, 1.).unwrap();
         assert_eq!(
             step.text(&g, goal).unwrap(),
             if left == first { "ab" } else { "b" }
@@ -519,7 +525,8 @@ fn spelling_fork_refuses_both_orders_before_read_write_or_settlement() {
         assert!(step.settle(&g, goal, v.unk).is_err());
         assert_eq!(before.mutation_revision(), g.mutation_revision());
         assert_eq!(before.first_difference(&g, &|_| false), None);
-        g.set_edge(goal, next, first, 1.).unwrap();
+        g.remove_edges(goal, next).unwrap();
+        g.add_edge(goal, next, first, 1.).unwrap();
         assert_eq!(step.prefix(&g, goal).unwrap(), intact);
     }
 }

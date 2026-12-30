@@ -691,7 +691,7 @@ frames. Their scratch and allocator overhead are separate obligations.
 | ID | Source | Required exit |
 |---|---|---|
 | 1 | E3 opt-in | Single graph source for the gate features, including a missing-feature refusal and intervention test. |
-| 2 | ReadPath::Array | Proposed [incremental path retirement](state.md#incremental-session-migration). Verify the shipped API, warm and cold interventions, exact graph limits and parent parity. Batch kernels still use arrays. |
+| 2 | ReadPath::Array | Deleted: [a session reads its token graph](state.md#a-sessions-reads). Batch kernels still use arrays. |
 | 3 | Source::Text | Closed segments must have recorded mentions or explicit pending state. Open segments need bounded provisional evidence. Exercise budget, boundary and edit cases. |
 | 4 | Single-word number test | Proposed retirement. The observed Token addresses a lexical class in the frozen word index. Only the reporting filter examines a future spelling. |
 | 5 | Story arrays | Recover sentence membership, origins and decayed evidence from edited graph state. Compare history rebuilds. |
@@ -1534,7 +1534,7 @@ capacity still matter. Removing a relation rebuilds its source's outgoing
 index once on undo. Restoring incoming ordinals can still shift multiple
 entries per edge.
 
-Run the shared-target test with `--features reconstruct-fault` to check
+Run the shared-target test with `--features test-support` to check
 the replay counter in addition to graph allocation, historical pins,
 transition count, revision, step costs, cancellation and cold equality.
 The public Rust method `apply_graph_edit_observed` exposes the successful
@@ -1589,7 +1589,7 @@ the original 73. The two-request cancellation sweep exercises 77 polls
 instead of 81. Each request saves five history visits and gains three
 event checks before the effect.
 
-Run `cargo test --locked -p qlm-block --features reconstruct-fault --lib --test compose_sections`.
+Run `cargo test --locked -p qlm-block --features test-support --lib --test compose_sections`.
 Check both directions, old and exact ceilings, one-short rollback,
 unchanged historical pins, graph identity, cancellation, replay and
 the four ordinary admission panels. DB-75 remains open for physical

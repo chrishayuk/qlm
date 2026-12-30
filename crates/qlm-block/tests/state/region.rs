@@ -197,7 +197,6 @@ fn only_the_regions_own_nodes_can_be_written() {
     let outside = Err(StateError::Malformed("a write outside the open region"));
     assert_eq!(g.set_attr(q, value, int(9)), outside);
     assert_eq!(g.add_edge(q, from, n, 1.0), outside);
-    assert_eq!(g.set_edge(q, from, n, 1.0), outside);
     assert_eq!(g.remove_edges(q, from), outside.clone().map(|_: ()| 0));
     assert_eq!(g.set_provenance(e, prov(Mode::Statistical, "y")), outside);
     assert_eq!(g.set_model_ref(e, ModelRef([1; 32])), outside);

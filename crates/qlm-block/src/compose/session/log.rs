@@ -179,7 +179,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         side.traces = std::mem::take(&mut self.traces);
         side.sources = std::mem::take(&mut self.sources);
         side.step_costs.set(self.step_costs.get());
-        #[cfg(feature = "reconstruct-fault")]
+        #[cfg(feature = "test-support")]
         side.replays.set(self.replays.get());
         *self = side;
     }
@@ -189,7 +189,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &self,
         _at: usize,
     ) -> Result<(), crate::compose::reconstruct::ReconstructError> {
-        #[cfg(feature = "reconstruct-fault")]
+        #[cfg(feature = "test-support")]
         if self.fault == Some(_at) {
             return Err(crate::compose::reconstruct::ReconstructError::Injected { at: _at });
         }
@@ -197,22 +197,22 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// Makes the next graph edit's marking fail after the edit is applied (a fault the request rolls back). A test hook,
-    /// built only with the feature `reconstruct-fault`.
-    #[cfg(feature = "reconstruct-fault")]
+    /// built only with the feature `test-support`.
+    #[cfg(feature = "test-support")]
     pub fn inject_mark_fault(&mut self) {
         self.mark_fault = true;
     }
 
     /// How many replays this session ran (reconstructions and roll-backs). A test hook, built only with the feature
-    /// `reconstruct-fault`.
-    #[cfg(feature = "reconstruct-fault")]
+    /// `test-support`.
+    #[cfg(feature = "test-support")]
     pub fn replays_run(&self) -> usize {
         self.replays.get()
     }
 
     /// Makes the next reconstruction fail at transition `at` (`None`: no fault). A test hook, built only with the
-    /// feature `reconstruct-fault`.
-    #[cfg(feature = "reconstruct-fault")]
+    /// feature `test-support`.
+    #[cfg(feature = "test-support")]
     pub fn inject_reconstruction_fault(&mut self, at: Option<usize>) {
         self.fault = at;
     }

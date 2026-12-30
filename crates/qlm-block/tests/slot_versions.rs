@@ -232,7 +232,8 @@ fn recency_is_the_revision_and_confidence_the_edge_weight() {
     // lowering the class-0 edge's confidence leaves its recency as it was
     let slot0 = g.types.get("slot/0").unwrap();
     let head = g.edges(0, slot0)[0].dst;
-    g.set_edge(0, slot0, head, 0.1).unwrap();
+    g.remove_edges(0, slot0).unwrap();
+    g.add_edge(0, slot0, head, 0.1).unwrap();
     assert_eq!(walk(&g), [(2, 0.25), (3, 1.)]);
     // a newer revision of class 1 is a new version: class 0 ages, no weight changes
     c.revision = 4;

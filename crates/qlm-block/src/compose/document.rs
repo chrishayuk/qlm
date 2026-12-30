@@ -101,23 +101,23 @@ impl Document {
     /// The working graph to write: the engine's own mechanisms only. A caller changes the graph through the logged
     /// edit route ([`super::ComposedSession::apply_graph_edit`]); a write outside it would be an unlogged
     /// intervention (and the next reconstruction refuses one that changed a Token's word: the words come from the
-    /// log). Public only to this crate's own tests (feature `reconstruct-fault`), which use it to set up states.
-    #[cfg(not(feature = "reconstruct-fault"))]
+    /// log). Public only to this crate's own tests (feature `test-support`), which use it to set up states.
+    #[cfg(not(feature = "test-support"))]
     pub(crate) fn graph_mut(&self) -> std::cell::RefMut<'_, Graph> {
         self.graph.borrow_mut()
     }
     /// See the build without the feature: public here only for this crate's own tests.
-    #[cfg(feature = "reconstruct-fault")]
+    #[cfg(feature = "test-support")]
     pub fn graph_mut(&self) -> std::cell::RefMut<'_, Graph> {
         self.graph.borrow_mut()
     }
     /// A handle to the working graph (for a mechanism of this crate that writes into it): as [`Self::graph_mut`].
-    #[cfg(not(feature = "reconstruct-fault"))]
+    #[cfg(not(feature = "test-support"))]
     pub(crate) fn shared(&self) -> SharedGraph {
         self.graph.clone()
     }
     /// See the build without the feature: public here only for this crate's own tests.
-    #[cfg(feature = "reconstruct-fault")]
+    #[cfg(feature = "test-support")]
     pub fn shared(&self) -> SharedGraph {
         self.graph.clone()
     }

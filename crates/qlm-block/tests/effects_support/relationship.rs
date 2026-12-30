@@ -67,9 +67,11 @@ fn one_role_edge_changes_only_the_bound_transfer() {
     base.add_edge(fact, to, people[1], 1.).unwrap();
     base.add_edge(fact, from, people[0], 1.).unwrap();
     let mut switched = base.clone();
-    switched.set_edge(fact, from, people[2], 1.).unwrap();
+    switched.remove_edges(fact, from).unwrap();
+    switched.add_edge(fact, from, people[2], 1.).unwrap();
     let mut restored = switched.clone();
-    restored.set_edge(fact, from, people[0], 1.).unwrap();
+    restored.remove_edges(fact, from).unwrap();
+    restored.add_edge(fact, from, people[0], 1.).unwrap();
     assert_eq!(fingerprint(&base), fingerprint(&restored));
     let cap = give(Execution::Supplied);
     let query = EffectCapability::new(total().effect, Execution::Supplied).unwrap();

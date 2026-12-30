@@ -186,7 +186,8 @@ fn a_proof_belongs_to_one_type_prefix_and_one_validation_rule() {
     let mut fork = g.clone();
     let original = std::mem::replace(&mut fork.types, alternate);
     assert!(!fork.checked(Read, 0));
-    fork.set_edge(0, other, 2, 1.).unwrap();
+    fork.remove_edges(0, other).unwrap();
+    fork.add_edge(0, other, 2, 1.).unwrap();
     fork.types = original;
     assert!(!fork.checked(Read, 0));
     let mut fork = g.clone();
@@ -200,7 +201,8 @@ fn a_proof_belongs_to_one_type_prefix_and_one_validation_rule() {
     assert!(!fork.checked(Read, 0));
     install(&mut fork);
     assert!(fork.checked(Read, 0));
-    fork.set_edge(0, read, 2, 1.).unwrap();
+    fork.remove_edges(0, read).unwrap();
+    fork.add_edge(0, read, 2, 1.).unwrap();
     assert!(!fork.checked(Read, 0));
     assert!(g.checked(Read, 0));
 }

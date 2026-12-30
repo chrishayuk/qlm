@@ -382,32 +382,28 @@ impl PyBlockModel {
     /// An incremental session over one sentence (`qlm.block.Session`), under the threshold rule or a
     /// matched policy (explicit routes cover a whole sentence and cannot be used).
     /// The caller supplies `max_tokens` for the sentence's Token nodes.
-    #[pyo3(signature = (policy=None, read_path="graph", max_tokens=None))]
+    #[pyo3(signature = (max_tokens, policy=None))]
     fn session(
         &self,
+        max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
-        read_path: &str,
-        max_tokens: Option<usize>,
     ) -> PyResult<crate::state::PySession> {
         let pol = parse_policy(policy, self.inner.address.q1)?;
-        let path = crate::args::parse_read_path(read_path, max_tokens)?;
-        crate::state::PySession::new(self.inner.clone(), pol, path)
+        crate::state::PySession::new(self.inner.clone(), pol, max_tokens)
     }
 
     /// A story run one token at a time (`qlm.block.StorySession`), at most `max_tokens` tokens (END
     /// included), under the threshold rule or a matched policy. Each sentence has the block's own
     /// distribution. Reads address the Token nodes of the story's working graph under the caller's
     /// `max_tokens`.
-    #[pyo3(signature = (max_tokens, policy=None, read_path="graph"))]
+    #[pyo3(signature = (max_tokens, policy=None))]
     fn story_session(
         &self,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
-        read_path: &str,
     ) -> PyResult<crate::story::PyStorySession> {
         let pol = parse_policy(policy, self.inner.address.q1)?;
-        let path = crate::args::parse_read_path(read_path, Some(max_tokens))?;
-        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path)
+        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens)
     }
 
     /// Every position's state and its separate reads, streamed: an iterator of dicts of arrays.

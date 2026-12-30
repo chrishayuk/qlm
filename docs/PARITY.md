@@ -62,7 +62,8 @@ Mechanisms ported later carry their own parity tests; their results are stated w
 - effects, application and acquisition, against MID-SEM-001 (`crates/qlm-block/tests/effects_parity.rs`,
   `crates/qlm-synth/tests/effect_acquire_parity.rs`, `python/tests/test_effects.py`): `architecture/effects.md`;
 - dense node features against a seeded synthetic reference (`crates/qlm-block/tests/state/dense.rs`): `architecture/state.md`;
-- the graph read path against the array path, bit for bit (`crates/qlm-block/tests/token_graph.rs`,
+- a session's reads against a reader of the same words as an array, bit for bit. The two share the engine's scoring and arithmetic (`crates/qlm-block/tests/token_graph.rs`,
+  whose reference is `tests/common/array_reader.rs`,
   `crates/qlm-block/tests/graph_reads.rs`): `architecture/state.md`;
 - one state times the readout against the matrix library, bit for bit on aarch64 (`crates/qlm-block/src/readout/linear/row.rs`);
 - recorded reads against ablated sessions to 1e-12 (`architecture/status.md`, R16);

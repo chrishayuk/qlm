@@ -6,7 +6,7 @@
 //! [`crate::Addressing::scores`] (earlier words) and [`crate::Addressing::score`] (self and START),
 //! computed by the same functions on rows read from the graph.
 //!
-//! The self and START candidates keep the array path's summation order ([`crate::Addressing::pair_score`]).
+//! The self and START candidates are summed in the order of [`crate::Addressing::pair_score`].
 
 use crate::address::{Addressing, Relevance};
 use crate::attention::{slots, Candidates};
@@ -40,7 +40,7 @@ fn row<'a>(rows: &DenseRows<'a>, n: NodeId) -> Result<&'a [f64], StateError> {
 }
 
 impl BlockAttention<'_> {
-    /// Every candidate for query node `from` with its score, in the array path's candidate
+    /// Every candidate for query node `from` with its score, in the candidates'
     /// order: the earlier token nodes of the sentence (within the window, if any) in token
     /// order, then `from` itself and the sentence node (START) when the candidates include them.
     /// The sentence node as query (a sentence's first position) addresses nothing.
@@ -146,7 +146,7 @@ impl Model {
         }
     }
 
-    /// The route at the token graph's next position: [`Model::route_at`] with the candidates
+    /// The route at the token graph's next position: the policy's, with the candidates
     /// addressed on the graph ([`BlockAttention`]) instead of the token array. Equal to it bit
     /// for bit. Refused: an `Explicit` policy (a session never holds one) or a malformed graph.
     pub fn route_on_graph(&self, tg: &TokenGraph, policy: &Policy) -> Result<Route, StateError> {

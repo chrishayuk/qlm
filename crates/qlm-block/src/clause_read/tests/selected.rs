@@ -192,9 +192,6 @@ fn the_selected_read_shares_each_word_one_clause_holds_by_that_clauses_weight() 
         (total(&row) - total(&base())).abs() < 1e-14,
         "the words' own total"
     );
-    // clause-read/1's step 2 over the same clauses, from the read's own state, gives the same row
-    let v1 = r.combine(&base(), &r.read(&g).unwrap()).unwrap();
-    assert!((row.iter().zip(&v1)).all(|(a, b)| a == b || (a - b).abs() < 1e-12));
     // relative to "ann", "ben" gets (p1 / p0)^0.5 times its share of the row
     let ratio =
         (row[BEN as usize] - row[ANN as usize]) - (base()[BEN as usize] - base()[ANN as usize]);

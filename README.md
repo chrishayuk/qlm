@@ -80,9 +80,8 @@ replacement to remove its predecessor. See the [implementation status and regist
 ## What runs today
 
 - **Token prediction.** Each sentence, story or composed session writes each token as a Token node on its working graph
-  (`qlm_block::state`). The block's attention addresses those nodes, and its value reads come from their rows. The token
-  array session exists only in parity tests. Use `Session::new(model, policy, max_tokens)` in Rust or
-  `BlockModel.session(max_tokens=n)` in Python. [Migration and limits](docs/architecture/state.md#incremental-session-migration).
+  (`qlm_block::state`). The block's attention addresses those nodes, and its value reads come from their rows. Use `Session::new(model, policy, max_tokens)` in Rust or
+  `BlockModel.session(max_tokens=n)` in Python. [Limits](docs/architecture/state.md#a-sessions-reads).
 - **Capabilities.** They live in the checkpoint (`capabilities/1`, with promotion provenance), appear as Capability
   nodes, and can be addressed by a counted table (`capability-address/1`). The composed numeric
   read does not yet use that table to choose newly admitted capabilities.
@@ -94,7 +93,7 @@ replacement to remove its predecessor. See the [implementation status and regist
   open segments and can fall back to text when it cannot store a closed segment.
 - **Still transitional.**
   - The base story session (token history, first-pass states, role filters, story context and counts) uses
-    caches checked against Token nodes in debug builds. The token array read path remains available for parity.
+    caches checked against Token nodes in debug builds.
   - Slot, value and spelling prediction now use the composed document. The old standalone
     APIs were removed. See [caller migration](docs/SECTIONS.md#slot-and-value-reads).
     `SpanCopySession` was retired on 14 Dec 2026 (tag `archive/span-copy-2026-12-14`).
@@ -255,7 +254,7 @@ module with its own type, and the model is their composition:
 | represent | `embed.rs` | `Embeddings` (dense or sparse) | e(token) |
 | address | `address.rs` | `Addressing`, `Relevance` | s(t, j) = (q M) . k_j + bb[band] + q . qb[band] |
 | route | `route.rs` | `Slot`, `Route`, `Policy` | which earlier nodes are read, with what weight |
-| read | `read.rs`, `token_graph/read.rs` | `ReadPath` | r = Σ weight · e(node), from the token array or from the Token nodes' rows |
+| read | `read.rs`, `token_graph/read.rs` | `Route`, `TokenGraph` | r = Σ weight · e(node), from the Token nodes' rows |
 | transform | `memory.rs` | `Memory`, `Activation` | f = Σ w v over the nearest keys of [e; r] |
 | decode | `readout/` | `Readout` (+ its objective in `readout/linear.rs`) | softmax(x W) |
 | provenance | `provenance.rs` | `Provenance`, `Intervention`, `Counterfactual`, `Stage` | what ran, and what an intervention invalidates (`Model::intervene`; Python's `BlockModel.replay`) |

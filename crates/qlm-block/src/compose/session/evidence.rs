@@ -354,7 +354,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 }
             }
             let missing = || EvidenceRefusal::MissingValue(src);
-            let tg = self.base.token_graph_ref().ok_or_else(missing)?;
+            let tg = self.base.token_graph();
             let addressed = inspection
                 .addressed
                 .iter()
@@ -367,7 +367,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let mut by_index = std::collections::BTreeMap::new();
             for candidate in &addressed.candidates {
                 by_index.insert(candidate.index, candidates.len());
-                let node = candidate.node.ok_or_else(missing)?;
+                let node = candidate.node;
                 let dense = |table| {
                     tg.table_type(table)
                         .and_then(|t| g.dense(node, t))

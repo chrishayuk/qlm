@@ -1,13 +1,14 @@
 //! Graph-addressed value reads and one graph per document ([`qlm_block::token_graph`]):
 //! - Token and Sentence nodes carry the value rows the reads sum (the value table's), START's on
 //!   sentence nodes;
-//! - a session's reads take those rows from the graph and equal the array path bit for bit:
+//! - a session's reads take those rows from the graph and equal a reader of the token array bit for bit:
 //!   log-probabilities, readout inputs and 200 greedy tokens, on a model with every read (value
 //!   table, story memory) and with sparse tables;
 //! - tokens are never written inside an open region, and a story on a document's graph refuses
 //!   a token the graph has no room for, with nothing changed.
 
 mod common;
+use common::array_reader::ArrayReader;
 
 use qlm_block::bench_data::{self, lcg, Sizes};
 use qlm_block::state::{NodeKind, StateBudgets, StateError};
@@ -94,18 +95,15 @@ fn argmax(z: &[f64]) -> usize {
         .unwrap()
 }
 
-/// A story session's every step: the bits of the log-probabilities, the readout input and the
-/// pushed token's log-probability, prompted then greedy for `steps` tokens.
-fn run(
-    m: &Model,
-    path: ReadPath,
-    prompt: &[usize],
-    steps: usize,
-) -> Vec<(Vec<u64>, Vec<u64>, usize, u64)> {
+/// A step: the bits of the log-probabilities and of the readout input, the token pushed and its log-probability's.
+type Step = (Vec<u64>, Vec<u64>, usize, u64);
+
+/// A story session's every step, prompted then greedy for `steps` tokens.
+fn run(m: &Model, prompt: &[usize], steps: usize) -> Vec<Step> {
     let limits = StoryLimits {
         max_tokens: prompt.len() + steps,
     };
-    let mut s = StorySession::on_path(m, Policy::Threshold, limits, path).unwrap();
+    let mut s = StorySession::new(m, Policy::Threshold, limits).unwrap();
     let mut out = Vec::new();
     for i in 0..prompt.len() + steps {
         let lp = s.next_log_probs();
@@ -117,16 +115,27 @@ fn run(
     out
 }
 
+/// The same steps by the reference.
+fn reference(m: &Model, prompt: &[usize], steps: usize) -> Vec<Step> {
+    let mut r = ArrayReader::new(m, Policy::Threshold);
+    (0..prompt.len() + steps)
+        .map(|i| {
+            let (lp, x) = (r.log_probs(), r.state());
+            let y = prompt.get(i).copied().unwrap_or_else(|| argmax(&lp));
+            r.push(y);
+            (bits(&lp), bits(&x), y, lp[y].to_bits())
+        })
+        .collect()
+}
+
 #[test]
 fn reads_from_the_graph_equal_the_array_reads_for_200_greedy_tokens() {
     for (name, m) in models() {
         let mut prompt = bench_data::sentence(5, m.v, 1);
         *prompt.last_mut().unwrap() = m.end();
         prompt.extend(&bench_data::sentence(4, m.v, 7)[..3]);
-        let n = prompt.len() + 200;
-        let a = run(&m, ReadPath::Array, &prompt, 200);
-        let g = run(&m, ReadPath::Graph { max_tokens: n }, &prompt, 200);
-        assert_eq!(a, g, "{name}");
+        let a = reference(&m, &prompt, 200);
+        assert_eq!(a, run(&m, &prompt, 200), "{name}");
         let ends = a.iter().filter(|x| x.2 == m.end()).count();
         assert!(ends >= 1, "{name}: across a sentence end ({ends})");
     }
@@ -139,20 +148,18 @@ fn sentence_sessions_read_from_the_graph_equal_the_array() {
             bench_data::sentence(9, m.v, 3),
             bench_data::sentence(4, m.v, 4),
         ] {
-            let mut a = Session::on_path(&m, Policy::Threshold, ReadPath::Array).unwrap();
-            let mut g = Session::on_path(&m, Policy::Threshold, ReadPath::Graph { max_tokens: 16 })
-                .unwrap();
+            let mut a = ArrayReader::new(&m, Policy::Threshold);
+            let mut g = Session::new(&m, Policy::Threshold, 16).unwrap();
             for (t, &y) in seq.iter().enumerate() {
-                let (za, ra) = a.next_logits();
-                let (zg, rg) = g.next_logits();
-                assert_eq!((bits(&za), ra), (bits(&zg), rg), "{name}");
-                assert_eq!(bits(&a.next_state()), bits(&g.next_state()), "{name}");
+                let (z, route) = g.next_logits();
+                assert_eq!((bits(&a.logits()), a.route()), (bits(&z), route), "{name}");
+                assert_eq!(bits(&a.state()), bits(&g.next_state()), "{name}");
                 if t % 2 == 0 {
-                    assert_eq!(a.push(y).to_bits(), g.push(y).to_bits());
+                    assert_eq!(a.log_probs()[y].to_bits(), g.push(y).to_bits());
                 } else {
-                    a.push_unscored(y);
                     g.push_unscored(y);
                 }
+                a.append(y);
             }
         }
     }

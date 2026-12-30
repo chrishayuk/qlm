@@ -37,10 +37,10 @@ impl PySession {
     pub(crate) fn new(
         model: Arc<b::Model>,
         policy: b::Policy,
-        path: b::ReadPath,
+        max_tokens: usize,
     ) -> PyResult<Self> {
         Ok(PySession {
-            inner: b::Session::on_path(model, policy, path).map_err(PyValueError::new_err)?,
+            inner: b::Session::new(model, policy, max_tokens).map_err(PyValueError::new_err)?,
         })
     }
 
@@ -108,16 +108,10 @@ impl PySession {
         self.inner.try_push_unscored(tok).map_err(refused)
     }
 
-    /// Incremental reads always address the bounded token graph.
-    #[getter]
-    fn read_path(&self) -> &'static str {
-        "graph"
-    }
-
     /// Token nodes in the session's working graph.
     #[getter]
-    fn graph_tokens(&self) -> Option<usize> {
-        (self.inner.token_graph()).map(|g| g.graph_ref().token_nodes().len())
+    fn graph_tokens(&self) -> usize {
+        self.inner.token_graph().graph_ref().token_nodes().len()
     }
 
     /// The next token drawn from the model's distribution by a uniform draw u in [0, 1).
