@@ -127,7 +127,7 @@ fn a_node_naming_a_unary_operation_is_refused() {
         json!({
             "frame": {"data": 2, "constants": []},
             "nodes": [[op, 1, 0, 0, 0, 0, [1, 1, 1]]],
-            "interface": {"inputs": [0], "output": 1, "steps": {"base": 4, "per_unit": 0, "max": 4}}
+            "interface": {"inputs": [0], "output": 1, "steps": {"base": 4, "per_unit": 0, "max": 4}, "memory": "none"}
         })
     };
     assert!(qlm_synth::json::operation_from_json(&doc("ADD")).is_ok());

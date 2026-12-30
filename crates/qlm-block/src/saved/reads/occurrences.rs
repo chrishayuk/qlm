@@ -35,6 +35,8 @@ const SYMBOL: &str = "symbol";
 #[serde(deny_unknown_fields)]
 struct RulesSet {
     text: String,
+    /// How many rules it has. One that is lost has to be missed, because the others would give other answers.
+    rules: usize,
     weights: [f64; 4],
     version: u32,
     max_tokens: usize,
@@ -46,9 +48,24 @@ struct ProgramSet {
     /// What the engine that saved it does with these settings.
     version: u32,
     text: String,
+    /// How many words it names. The program knows them by their place, so one that is lost would rename the rest.
+    symbols: usize,
     max_tokens: usize,
     weight: f64,
     limits: Limits,
+}
+
+/// What `owner` uses as `role`, in order: as many as it says it has.
+fn counted<'a>(saved: &Revision<'a>, owner: Id, role: &'a str, said: usize) -> Result<Vec<Id>> {
+    let found = saved.uses(owner, role)?;
+    if found.len() != said {
+        return Err(format!(
+            "node {owner} has {} of its {said} uses as {role}",
+            found.len()
+        )
+        .into());
+    }
+    Ok(found)
 }
 
 pub fn write(draft: &mut Draft, words: Words<'_>, form: &Form, programs: &Programs) -> Result<Id> {
@@ -116,6 +133,7 @@ fn write_rules(draft: &mut Draft, words: Words<'_>, r: &Read) -> Result<Id> {
     }
     let set = RulesSet {
         text: r.text.clone(),
+        rules: r.policy.rules.len(),
         weights: r.weights,
         version: r.version,
         max_tokens: r.max_tokens,
@@ -136,8 +154,9 @@ fn read_rules(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<Read> {
             symbol: words.row(word)?,
         }))
     };
+    let set: RulesSet = settings::of(saved, id)?;
     let mut policy = Policy::default();
-    for (i, rule) in saved.uses(id, RULE)?.into_iter().enumerate() {
+    for (i, rule) in counted(saved, id, RULE, set.rules)?.into_iter().enumerate() {
         let node = saved.node(rule, label::RULE)?;
         let (address, weight) = (field(&node, ADDRESS, uint)?, field(&node, WEIGHT, uint)?);
         policy.rules.push(Rule {
@@ -153,7 +172,6 @@ fn read_rules(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<Read> {
             }
         }
     }
-    let set: RulesSet = settings::of(saved, id)?;
     let read = Read {
         text: set.text,
         weights: set.weights,
@@ -198,6 +216,7 @@ fn write_program(
     let set = ProgramSet {
         version: PROGRAM_FORM,
         text: p.text,
+        symbols: p.symbols.len(),
         max_tokens: p.max_tokens,
         weight: p.weight,
         limits: p.limits,
@@ -231,8 +250,7 @@ fn read_program(saved: &Revision<'_>, id: Id, words: Words<'_>) -> Result<Progra
         capability: capability
             .parse()
             .map_err(|e| format!("{capability}: {e:?}"))?,
-        symbols: saved
-            .uses(id, SYMBOL)?
+        symbols: counted(saved, id, SYMBOL, set.symbols)?
             .into_iter()
             .map(word)
             .collect::<Result<_>>()?,

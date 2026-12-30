@@ -117,7 +117,7 @@ fn a_promoted_entry_with_several_results_is_read() {
         "frame": {"data": 4, "constants": []},
         "nodes": [["QUOT", 2, 0, 1, 0, 0, [1, 1, 1]], ["MOD", 3, 0, 1, 0, 0, [2, 2, 2]]],
         "interface": {"inputs": [0, 1], "outputs": [2, 3],
-                      "steps": {"base": 400, "per_unit": 0, "max": 400}}
+                      "steps": {"base": 400, "per_unit": 0, "max": 400}, "memory": "none"}
     });
     let merged = merge(&[json!({"library": [entry]})]).unwrap();
     let mut library = Library::new();
@@ -135,40 +135,46 @@ fn malformed_forms_are_refused() {
         merge(&[json!({"library": [e]})])
     };
     let nodes = || json!([["ADD", 2, 0, 1, 0, 0, [1, 1, 1]]]);
-    let ok = json!({"inputs": [0, 1], "output": 2, "steps": steps});
+    let ok = json!({"inputs": [0, 1], "output": 2, "steps": steps, "memory": "none"});
     assert!(entry(ok, nodes()).is_ok());
     for (what, interface) in [
         (
             "both",
-            json!({"inputs": [0, 1], "output": 2, "outputs": [2, 3], "steps": steps}),
+            json!({"inputs": [0, 1], "output": 2, "outputs": [2, 3], "steps": steps, "memory": "none"}),
         ),
-        ("neither", json!({"inputs": [0, 1], "steps": steps})),
+        (
+            "no word on memory",
+            json!({"inputs": [0, 1], "output": 2, "steps": steps}),
+        ),
+        (
+            "neither",
+            json!({"inputs": [0, 1], "steps": steps, "memory": "none"}),
+        ),
         (
             "a list of one",
-            json!({"inputs": [0, 1], "outputs": [2], "steps": steps}),
+            json!({"inputs": [0, 1], "outputs": [2], "steps": steps, "memory": "none"}),
         ),
         (
             "an empty list",
-            json!({"inputs": [0, 1], "outputs": [], "steps": steps}),
+            json!({"inputs": [0, 1], "outputs": [], "steps": steps, "memory": "none"}),
         ),
         (
             "not a list",
-            json!({"inputs": [0, 1], "outputs": 2, "steps": steps}),
+            json!({"inputs": [0, 1], "outputs": 2, "steps": steps, "memory": "none"}),
         ),
         (
             "twice",
-            json!({"inputs": [0, 1], "outputs": [2, 2], "steps": steps}),
+            json!({"inputs": [0, 1], "outputs": [2, 2], "steps": steps, "memory": "none"}),
         ),
         (
             "a constant",
-            json!({"inputs": [0, 1], "outputs": [2, 4], "steps": steps}),
+            json!({"inputs": [0, 1], "outputs": [2, 4], "steps": steps, "memory": "none"}),
         ),
         (
             "memory",
             json!({"inputs": [0, 1], "output": 2, "steps": steps, "memory": "all"}),
         ),
-        // declares a window and reads nothing is allowed; declares none and is fine; but a
-        // declaration must be one of the three words
+        // a window that nothing reads is allowed, but the word must be one of the three
         (
             "memory",
             json!({"inputs": [0, 1], "output": 2, "steps": steps, "memory": true}),
@@ -211,10 +217,10 @@ fn malformed_forms_are_refused() {
     // well formed as nodes, refused against the operation called: a window for an operation
     // that declares no memory, and two destinations for one result
     let inner = json!({"frame": {"data": 4, "constants": [1]}, "nodes": nodes(),
-                       "interface": {"inputs": [0, 1], "output": 2, "steps": steps}});
+                       "interface": {"inputs": [0, 1], "output": 2, "steps": steps, "memory": "none"}});
     let outer = |node: Value| {
         let e = json!({"frame": {"data": 4, "constants": [1]}, "nodes": [node],
-            "operations": [inner], "interface": {"inputs": [0, 1], "output": 2, "steps": steps}});
+            "operations": [inner], "interface": {"inputs": [0, 1], "output": 2, "steps": steps, "memory": "none"}});
         merge(&[json!({"library": [e]})])
     };
     assert!(outer(json!(["L0", 2, 0, 1, 0, 0, [1, 1, 1]])).is_ok());

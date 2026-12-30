@@ -22,6 +22,7 @@ mod programs;
 mod provenance;
 mod refusals;
 mod sections;
+mod settings;
 mod small;
 mod steps;
 mod tools;
