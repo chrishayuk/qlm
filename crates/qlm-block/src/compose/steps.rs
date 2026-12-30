@@ -41,7 +41,7 @@ pub enum StepOperator {
     Slots(Arc<super::SlotStep>),
     Spell(Arc<super::SpellStep>),
     Numeric(Arc<super::NumericStep>),
-    /// A call in a checked, checkpoint-bound graph of program uses.
+    /// A call in a checked, model-bound graph of program uses.
     Invocation(Arc<crate::invoke::scoped::Bound>),
     /// Any other operator of the cycle (the order is open to operators the engine does not name).
     Other(Arc<dyn Operator + Send + Sync>),

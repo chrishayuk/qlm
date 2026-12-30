@@ -240,7 +240,7 @@ pub(crate) const BOOLEAN_NEEDS_MEMORY: &str = "the Boolean read needs a slots st
 
 /// The Boolean read answers from the slot memory below it, so a Boolean read without one is refused when it is built
 /// or validated, never when its gate first opens. The one statement of this precondition: the composition's validation
-/// (a checkpoint is refused when written or loaded) and [`NumericStep::new`] (a step built directly) both call it.
+/// (a saved model is refused when written or loaded) and [`NumericStep::new`] (a step built directly) both call it.
 pub(crate) fn boolean_needs_memory(boolean: bool, memory: bool) -> Result<(), String> {
     match boolean && !memory {
         true => Err(BOOLEAN_NEEDS_MEMORY.into()),
@@ -285,7 +285,7 @@ impl NumericStep {
             post_mu: bound.post_mu,
         })?;
         // every parameter that changes behaviour: the configuration (its JSON form names them all), the gates'
-        // parameters, and the open vocabulary the read is said through. The tables are the checkpoint's sections.
+        // parameters, and the open vocabulary the read is said through. The tables are the model's sections.
         let mut h = ContentHasher::new(NUMERIC_STEP_SEMANTICS);
         h.text(&cfg.to_json().to_string());
         for x in bound.identity {

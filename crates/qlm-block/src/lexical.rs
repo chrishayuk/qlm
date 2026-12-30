@@ -5,13 +5,13 @@
 //! compare word ids, so two different words that share the unknown id never match.
 //!
 //! - **What a name binds to.** The name of a form ([`word_name`], the node's `ModelRef`) is the hash of the canonical
-//!   word's text, and of nothing else: no row number, no vocabulary, no checkpoint. The same word has the same name
+//!   word's text, and of nothing else: no row number, no vocabulary, no model. The same word has the same name
 //!   under two vocabularies; row 5 of two vocabularies does not. Whether a word has a row is a fact about the frozen
 //!   model, asked of its text layer ([`TextLayer::id`]), never of the form. Two things are not words and are named in
 //!   domains of their own: the sentence end ([`end_name`]) and, only in a composition made without a vocabulary
-//!   (never a checkpoint's), a bare row ([`row_name`]), comparable within that composition alone.
+//!   (never a saved model's), a bare row ([`row_name`]), comparable within that composition alone.
 //! - **One resolver.** [`TextLayer::lexical`] (a segmented word) and [`TextLayer::lexical_of_ids`] (what encoding made
-//!   of one) give the identity. The checkpoint's own text policy ([`TextLayer::tokens`], used for acquisition and for
+//!   of one) give the identity. The model's own text policy ([`TextLayer::tokens`], used for acquisition and for
 //!   live text) is the only canonicalisation: under `sentences/1` case variants share a form, under `document/1` they do
 //!   not. A surface the policy did not produce is refused, never folded a second way here.
 //! - **One writer.** [`write_occurrence`] finds or adds the form and links the Token, or moves the link when the word
@@ -169,7 +169,7 @@ pub(crate) fn closed_rows(vocab: Vec<String>) -> Arc<Rows> {
     Arc::new(Rows::of(&Lexicon::Text(Arc::new(layer)), width).expect("one form per row"))
 }
 
-/// How a session resolves the words it writes: the checkpoint's text layer, or the row ids alone where a
+/// How a session resolves the words it writes: the model's text layer, or the row ids alone where a
 /// composition was made without a vocabulary.
 #[derive(Clone, Debug)]
 pub enum Lexicon {
@@ -177,10 +177,10 @@ pub enum Lexicon {
     Rows { unknown: Option<u32> },
 }
 
-/// Why a checkpoint gives no lexicon: it is refused at load.
+/// Why a saved model gives no lexicon: it is refused at load.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LexiconError {
-    /// The checkpoint's configured unknown id is not the row its vocabulary shares among unknown words
+    /// The model's configured unknown id is not the row its vocabulary shares among unknown words
     /// (`vocabulary`; `None`: it names none).
     UnknownRow {
         configured: u32,
@@ -212,7 +212,7 @@ impl std::fmt::Display for LexiconError {
 impl std::error::Error for LexiconError {}
 
 impl Lexicon {
-    /// The lexicon of a checkpoint. Its configured unknown id and its vocabulary must name the same row: under two
+    /// The lexicon of a saved model. Its configured unknown id and its vocabulary must name the same row: under two
     /// definitions of it, unknown words would take one identity and match.
     pub fn for_sections(vocab: &[String], s: &Sections) -> Result<Self, LexiconError> {
         if let Some(configured) = s.spell.as_ref().map(|s| s.vocab.unk) {
@@ -259,7 +259,7 @@ impl Lexicon {
 pub enum Unresolved {
     /// Only the shared unknown row is known: which word it was is not.
     SharedUnknown,
-    /// A surface the checkpoint's text policy does not produce.
+    /// A surface the model's text policy does not produce.
     NotCanonical(String),
     /// A spelled word where the composition has no vocabulary or text policy to resolve it with.
     NoTextPolicy,

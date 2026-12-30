@@ -25,7 +25,7 @@ pub fn model() -> Arc<Model> {
     Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21))
 }
 
-/// The checkpoint vocabulary (V words; a few carry text the numeric read uses).
+/// The model vocabulary (V words; a few carry text the numeric read uses).
 pub fn vocab(m: &Model) -> Vec<String> {
     let mut w: Vec<String> = (0..m.v).map(|i| format!("x{i}")).collect();
     // the row the spell section configures as unknown ([`UNK`])

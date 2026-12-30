@@ -146,7 +146,7 @@ impl Selection {
     }
 }
 
-// The two equivalent expressions round differently. Checkpoints fix
+// The two equivalent expressions round differently. Models fix
 // their operation order, including for singletons and masked outcomes.
 #[derive(Clone, Copy)]
 enum Order {

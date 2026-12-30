@@ -61,7 +61,7 @@ pub struct SpellStep {
     vocab: SpellVocab,
     ngram: Arc<CharNgram>,
     params: SpellParams,
-    /// The most spelled words a document may remember (the checkpoint's declared budget), if declared.
+    /// The most spelled words a document may remember (the model's declared budget), if declared.
     max_words: Option<usize>,
     id: Id,
 }
@@ -143,7 +143,7 @@ impl SpellStep {
         match held < max {
             true => Ok(()),
             false => Err(format!(
-                "SPELL refused: the checkpoint's budget of {max} spelled words is spent"
+                "SPELL refused: the model's budget of {max} spelled words is spent"
             )),
         }
     }

@@ -1,5 +1,5 @@
 //! What each meaning name stands for: the answers of a small model whose parts have those meanings. An operation that
-//! changes gives other answers, and must get another name (`saved::meaning`, `sections::FEATURES`), or a revision
+//! changes gives other answers, and must get another name (`saved::meaning`, `MEANINGS`), or a revision
 //! saved before the change would open and answer otherwise in silence. Pin an entry again only with its new name, or
 //! when the small model itself was changed.
 use super::{

@@ -357,7 +357,7 @@ fn a_held_mention_is_editable_once_its_offer_expires() {
     s.next_log_probs().unwrap();
 }
 
-/// A checkpoint-declared budget of offered nodes: the read that would pass it is refused by name, nothing is
+/// A budget that the model declares, of offered nodes: the read that would pass it is refused by name, nothing is
 /// written, no region is left open and the session goes on.
 #[test]
 fn the_declared_budget_of_offered_nodes_refuses_the_read_by_name() {

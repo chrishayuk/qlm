@@ -14,7 +14,7 @@
 //! [`crate::Model::read_values`], [`crate::Readout::logits`]), so an explanation always matches what the
 //! model predicts (tested against [`crate::Session`]).
 //!
-//! Only checkpoints without the memory (F0, F1) are explained: with the memory the transform
+//! Only models without the memory (F0, F1) are explained: with the memory the transform
 //! depends on the read, so "the read's part" is not one additive term.
 
 use crate::cycle::selection::Reduction;
@@ -96,7 +96,7 @@ impl Model {
             }
         }
         if !self.arm.attention {
-            return Err("this checkpoint has no attention to intervene on".into());
+            return Err("this model has no attention to intervene on".into());
         }
         self.explain_routed(prefix, Some(route))
     }

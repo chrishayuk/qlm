@@ -1,5 +1,5 @@
-//! **The identity of a changed model** (engine requirement 21). A model as its checkpoint gives it
-//! has the checkpoint's id. One with a replaced part has its own:
+//! **The identity of a changed model** (engine requirement 21). A model as it was saved
+//! has the saved model's id. One with a replaced part has its own:
 //!
 //! ```text
 //! id = hash of the revision's name, then of each changed part's name and hash

@@ -1,10 +1,10 @@
-//! **A log-linear derivation scorer read from a checkpoint**: score(d) = Σ θ[hash(key)] over the
+//! **A log-linear derivation scorer read from a saved model**: score(d) = Σ θ[hash(key)] over the
 //! keys its [`Templates`] give for d, plus Σ W[op, role] · v(words) over its dense terms, v the
 //! normalised mean of the words' normalised vectors. A derivation's score is the score of the
 //! earlier result it extends plus its own terms.
 //!
 //! The facts come from the [`QuantityState`] and the derivations, never from the text again; the
-//! templates, word lists, weights and vectors are the checkpoint's data.
+//! templates, word lists, weights and vectors are the model's data.
 //!
 //! **Keys** are hashed as the fitted weights were: CRC-32 of the key written as a Python tuple
 //! (`('neg', 1, False, True)`), modulo `buckets`. Two keys may share a weight.

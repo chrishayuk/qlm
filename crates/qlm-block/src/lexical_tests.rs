@@ -150,7 +150,7 @@ fn the_shared_unknown_row_is_unresolved_and_takes_no_edge() {
 }
 
 #[test]
-fn the_checkpoint_policy_decides_whether_case_separates_forms() {
+fn the_model_policy_decides_whether_case_separates_forms() {
     let word = |t: &TextLayer, s: &str| t.lexical(&t.tokens(s)[0]).unwrap();
     assert_eq!(word(&closed(), "Marla"), word(&closed(), "marla"));
     assert_ne!(word(&document(), "Marla"), word(&document(), "marla"));
@@ -330,7 +330,7 @@ fn matching_does_not_depend_on_node_ids() {
     assert_eq!(matches(0), matches(5));
 }
 
-/// The sections of a checkpoint whose spell section says the unknown row is `configured`.
+/// The sections of a saved model whose spell section says the unknown row is `configured`.
 fn sections(configured: u32) -> Sections {
     let symbols: Vec<char> = "abc".chars().collect();
     let vocab = SpellVocab::new(4, configured, symbols, 0).unwrap();

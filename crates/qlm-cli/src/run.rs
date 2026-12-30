@@ -1,10 +1,10 @@
-//! `qlm run CKPT [FILE]`: a checkpoint's whole model answering requests, from the checkpoint alone.
+//! `qlm run CKPT [FILE]`: a saved model answering requests, from what it holds alone.
 //!
 //! Requests are read from FILE or standard input, one JSON object per line, and answered in order,
 //! one line each; the first line printed says what is answering. Every request is a new document.
 //!
 //! ```text
-//! request  {"prompt": "...",            text, encoded by the checkpoint's text layer, observed
+//! request  {"prompt": "...",            text, encoded by the model's text layer, observed
 //!           "max_tokens": 32,           how many ids to generate at most
 //!           "ends": 1,                  stop after this many sentence ends (0: never)
 //!           "close": false,             end the prompt's last sentence if it is open

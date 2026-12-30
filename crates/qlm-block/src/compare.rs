@@ -226,7 +226,7 @@ pub struct AnswerTable {
     smoothing: f64,
 }
 
-/// Counts are checkpoint evidence. Only the resolved row is consumed.
+/// Counts are model evidence. Only the resolved row is consumed.
 #[derive(Clone, Debug, PartialEq)]
 struct AnswerRow {
     counts: Vec<f64>,

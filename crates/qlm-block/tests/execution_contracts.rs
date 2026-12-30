@@ -1,4 +1,4 @@
-//! Execution contracts as checkpoint data (`qlm_block::execution_contracts`): the section's JSON form reads and
+//! Execution contracts as model data (`qlm_block::execution_contracts`): the section's JSON form reads and
 //! writes back, every id is verified, every contract resolves against the capability library, and qualification
 //! for delivery is told apart from being loadable.
 

@@ -1669,7 +1669,7 @@ fn a_later_read_computes_once_from_every_result_its_operand_may_be() {
 /// its saying holds (uncommitted: commitment is deferred). One held Result is the operand itself; here the saying
 /// holds two equal-valued Results (3 + 4 and 4 + 3; 3 * 4 and 4 * 3), so the mention keeps a weighted identity edge
 /// to each and stands for both, in digit form (a base word) and in spelled form. A mention that said nothing is a
-/// Quantity with no identity, and so is one whose equal value was stated in the input text. The retired `bind_said_results` key of a frozen checkpoint is
+/// Quantity with no identity, and so is one whose equal value was stated in the input text. The retired `bind_said_results` key of a frozen model is
 /// accepted (a boolean) and ignored; it is never written; a non-boolean value and an unknown field are refused.
 #[test]
 fn a_mention_that_says_a_held_result_is_that_result() {
@@ -1754,7 +1754,7 @@ fn a_mention_that_says_a_held_result_is_that_result() {
         mixed.iter().all(|r| r.0 == Quantity && r.3.is_empty()),
         "a word only partly produced is not a Result"
     );
-    // a checkpoint's numbers are read up to MAX_DIGITS decimal digits, and refused past it
+    // a saved model's numbers are read up to MAX_DIGITS decimal digits, and refused past it
     let mut j = numeric_cfg(0.0).to_json();
     let digits = qlm_block::execution_contracts::MAX_DIGITS;
     j["max_abs"] = "9".repeat(digits).into();

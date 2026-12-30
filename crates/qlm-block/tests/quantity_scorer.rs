@@ -153,7 +153,7 @@ impl DerivationPolicy for Expected<'_> {
 #[test]
 fn features_equal_the_frozen_scorers() {
     let cases = json(include_str!("fixtures/read_scorer/expected.json"));
-    // the classes of the words are data of the checkpoint; here every word has the class the
+    // the classes of the words are data of the model; here every word has the class the
     // expected ids were made with
     let words = json(include_str!("fixtures/read_scorer/classes.json"));
     let words = words.as_object().unwrap();
@@ -437,8 +437,12 @@ fn archived(path: &Path) -> Vec<f64> {
         header.contains("'<f8'") && header.contains("'fortran_order': False"),
         "{header}"
     );
-    let eight = |b: &[u8]| f64::from_le_bytes(b.try_into().unwrap());
-    numbers.chunks_exact(8).map(eight).collect()
+    numbers
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|x| eight(x))
+        .collect()
 }
 
 /// The scorer parameters of an archived model, by the names its manifest gives them, and its words. They are read as

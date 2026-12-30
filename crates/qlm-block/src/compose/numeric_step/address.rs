@@ -13,7 +13,7 @@
 //! - `c1`, `c2`: the acquired class of the word one or two back ("c<k>", "" for a word without a class; no
 //!   component before the start), from the table's class map (model data).
 //!
-//! Absent from a checkpoint: today's word-keyed gates, unchanged.
+//! Absent from a model: its gates are keyed by words.
 
 use crate::{CountedGate, GateParams};
 use std::sync::Arc;
@@ -126,7 +126,7 @@ impl AddressTable {
         Ok(table)
     }
 
-    /// Check again at model admission. Public checkpoint fields may
+    /// Check again at model admission. Public fields may
     /// have changed since construction, including the vocabulary.
     pub(in crate::compose) fn check(&self, v1: usize) -> Result<(), String> {
         let Self {

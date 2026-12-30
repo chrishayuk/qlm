@@ -1,7 +1,7 @@
 //! **Feature templates as data**: which facts of a derivation are joined into a feature's key, and
 //! how the words of its sentences are found. The engine knows the facts ([`Flag`], [`Count`]) and
 //! how to evaluate a template; the templates, the word lists and every window come from the
-//! checkpoint.
+//! model.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;

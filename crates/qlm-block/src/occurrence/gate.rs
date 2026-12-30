@@ -1,7 +1,7 @@
 //! What the reuse read's gate may look at. Every input describes the pending position: none names a word or a class.
 //!
 //! Each name is a supplied declaration ([`Input::declaration`]), evaluated by the one evaluator of declared
-//! features ([`crate::declared::Frame`]). The names stay because format 3 checkpoints spell their policy with them.
+//! features ([`crate::declared::Frame`]). A saved policy and its fitted weights use these names.
 use super::paths::open_sentence;
 use crate::declared::{EngineInput, Feature, Measure, Pick, Quantity, Reach, Shape};
 use crate::lexical::FORM;

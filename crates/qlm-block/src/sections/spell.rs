@@ -11,7 +11,6 @@ pub struct SpellSection {
     /// The text layer's name (e.g. "sentences/1").
     pub text: String,
     /// The most spelled words a document may remember (each keeps a key the width of the base vocabulary on
-    /// the working graph): the checkpoint's declared budget. `None`: bounded by the session's ids only. An
-    /// optional field (`max_words`), absent from checkpoints written before it existed.
+    /// the working graph): the model's declared budget. `None`: bounded by the session's ids only.
     pub max_words: Option<u64>,
 }
