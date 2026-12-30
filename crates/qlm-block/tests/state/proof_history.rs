@@ -4,17 +4,22 @@
 use qlm_alu::Value;
 use qlm_block::reads::walk::NumberedRows;
 use qlm_block::state::{
-    Graph, Mode, NodeKind, Provenance, Region, StateBudgets, StateError, WriteWork,
+    Graph, Mode, NodeKind, Provenance, Region, StateBudgets, StateError, Watched, WriteWork,
 };
 use qlm_block::state::{NodeId, TypeId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 struct Proof;
-/// Two watched relations, the watched reverse relation and one that nobody watches.
+/// Two watched relations, the watched reverse relation and one that nobody watches. As attributes, only the first is
+/// watched.
 const NAMES: [&str; 4] = ["a", "b", "before", "other"];
-const WATCH: &[&str] = &["a", "b"];
 const REVERSE: &str = "before";
+const WATCH: Watched = Watched {
+    edges: &["a", "b"],
+    reverse: REVERSE,
+    attributes: &["a"],
+};
 const BUDGETS: StateBudgets = StateBudgets {
     max_nodes: 4096,
     max_edges: 4096,
@@ -62,12 +67,12 @@ impl Group {
         let nodes: BTreeSet<_> = self.roots.keys().chain(&self.inputs).copied().collect();
         let attrs = nodes.iter().flat_map(|&n| {
             let of = |name| g.types.get(name).and_then(|t| g.attr(n, t)).cloned();
-            NAMES.map(|name| (n, name, of(name)))
+            (WATCH.attributes.iter()).map(move |&name| (n, name, of(name)))
         });
         let mut found = edges(g);
         found.retain(|(from, _, name, to, _)| {
             self.roots.get(from).is_some_and(Option::is_some)
-                || (WATCH.contains(&name.as_str()) && nodes.contains(from))
+                || (WATCH.edges.contains(&name.as_str()) && nodes.contains(from))
                 || (name == REVERSE && self.inputs.contains(to))
         });
         // A place in a row matters only where an edge was proved.
@@ -81,17 +86,17 @@ impl Group {
     fn concerns(&self, edit: &Edit) -> bool {
         let known = |n| self.roots.contains_key(n) || self.inputs.contains(n);
         match edit {
-            Edit::Attr(n) => known(n),
+            Edit::Attr(n, name) => WATCH.attributes.contains(name) && known(n),
             Edit::Edge(from, name, to) => {
                 self.roots.get(from).is_some_and(Option::is_some)
-                    || (WATCH.contains(name) && known(from))
+                    || (WATCH.edges.contains(name) && known(from))
                     || (*name == REVERSE && self.inputs.contains(to))
             }
         }
     }
 }
 enum Edit {
-    Attr(NodeId),
+    Attr(NodeId, &'static str),
     Edge(NodeId, &'static str, NodeId),
 }
 #[derive(Default)]
@@ -169,7 +174,7 @@ impl History {
             .map(|(&n, name)| (n, name.map(|name| self.g.types.get(name).unwrap())))
             .collect();
         self.g
-            .remember_checked(Proof, &ids, &inputs, WATCH, REVERSE, &current);
+            .remember_checked(Proof, &ids, &inputs, WATCH, &current);
         let taken = (edges(&self.g).iter()).any(|e| e.2 == REVERSE && current.contains(&e.3));
         if taken || self.g.open_regions() > 0 || self.g.types.is_empty() {
             return;
@@ -203,7 +208,7 @@ impl History {
             0 => {
                 let value = Value::int(random.below(3) as i64);
                 self.g.set_attr(from, t, value).unwrap();
-                vec![Edit::Attr(from)]
+                vec![Edit::Attr(from, name)]
             }
             1 => {
                 self.g.remove_edges(from, t).unwrap();
@@ -247,7 +252,7 @@ impl History {
                     match random.below(4) {
                         0 => {
                             w.set_attr(from, t, Value::int(random.below(3) as i64))?;
-                            edits.push(Edit::Attr(from));
+                            edits.push(Edit::Attr(from, name));
                         }
                         1 => {
                             let row: Vec<_> = w.outgoing(from).of(t).map(|e| e.dst).collect();
@@ -351,14 +356,7 @@ fn a_region_ends_a_proof_only_through_a_watched_use() {
         ("a", true),
     ] {
         let mut h = History::new(4);
-        h.g.remember_checked(
-            Proof,
-            &[(0, None)].into(),
-            &[1].into(),
-            WATCH,
-            REVERSE,
-            &[1].into(),
-        );
+        h.g.remember_checked(Proof, &[(0, None)].into(), &[1].into(), WATCH, &[1].into());
         let region = h.g.open_region(BUDGETS).unwrap();
         let n = h.g.add_node(NodeKind::Event, event()).unwrap();
         let t = h.g.types.get(name).unwrap();
@@ -391,8 +389,10 @@ fn renaming_an_edge_ends_proofs_about_either_name() {
             Proof,
             &[(token, None)].into(),
             &[].into(),
-            watch,
-            REVERSE,
+            Watched {
+                edges: watch,
+                ..WATCH
+            },
             &[].into(),
         );
         assert!(h.g.checked(Proof, token));
