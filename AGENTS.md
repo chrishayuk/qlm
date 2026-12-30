@@ -167,7 +167,7 @@ how parameters are learned.
 The element-by-element specification is `docs/architecture/`; the current/transitional/target status is
 `docs/architecture/status.md`. Two tracks over shared formats, observability and interfaces (diagram in `README.md`):
 - **Language model:** `qlm-block` (the block's inference stages and sessions; the bounded cycle, effects, and capability
-  invocation and addressing over the working graph; checkpoint sections; learning in `fit`). Its working graph is `state` (typed state, regions and dense rows over
+  invocation and addressing over the working graph; saved models in `saved`; learning in `fit`). Its working graph is `state` (typed state, regions and dense rows over
   Knotrail's stores) and `reads` (addressing, walks and paths).
   `qlm-grammar` (the closed grammar-induction experiments QLM-001 to QLM-005 on the Q-systems language) was
   removed on 2026-12-08; it is preserved at the tag `archive/qlm-grammar-2026-12-08`.

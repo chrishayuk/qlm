@@ -48,9 +48,9 @@ passed. K-17 deletes them. The engine's behaviour is tested in Rust where the ta
 | `test_position_evidence.py`, slots | The substage that a slot step reports | nothing |
 
 Three Python conversions have no test: an accepted slot edit, the fields of `HeldByOpenRead`, and
-`invoke_rows(evidence=...)`. **Owner:** Engine. **Exit test:** the first saved model that has slots and a numeric read
-runs one accepted edit of each kind, one held edit and one row evidence request from Python, and reads a slot step's
-evidence. DB-95 cannot close without it.
+`invoke_rows(evidence=...)`. This is DB-100.
+**Owner:** Engine. **Exit test:** a saved model that has slots and a numeric read runs one accepted edit of each kind, one held edit and one row evidence request from Python, and reads a slot step's
+evidence.
 
 ### Structural allowances
 
@@ -159,20 +159,20 @@ What is left of the old crate is live code in three parts. Nothing in it lacks a
 
 ## Totals
 
-Production Rust lines are counted as above. They are for the branch that joins this stack with #432, which removes formats 1 and 2 with every mechanism that only they used.
+Production Rust lines are counted as above. The last column is the branch that deletes `qlm-format`.
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 76,839 at `24048be6`, before K-14 |
+| Production Rust lines | 89,949 | 75,121 |
 | of these in `qlm-wgraph` | 6,096 | 0 (2,197 remain as `qlm-block/src/state`) |
-| Crates | 13 | 9 |
-| Rust files over 800 lines | 23 | 19 |
+| Crates | 13 | 8 |
+| Rust files over 800 lines, tests included | 23 | 14, all of them tests (DB-98) |
 | Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
 | Lines in the structural register | 115 | 91 |
 | Private value indexes in the graph | 2 | 0 |
 | Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
-| Dependencies removed | 0 | 0 (five crate-level declarations dropped) |
+| Packages in the lock file | 126 | 151: five of QLM's crates went, and saving in Knotrail brings SQLite and what builds it |
 
 ### Deleted, moved and merged
 

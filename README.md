@@ -41,7 +41,7 @@ retain separate positions, even when the source and destination are identical.
 Knotrail follows directed chains, checks proposed dependencies for cycles
 and journals reversible typed writes. QLM defines sentence membership,
 which edges carry dependencies, which changes are legal and how to reverse
-them. QLM owns the live graph, replay and checkpoint format. The
+them. QLM owns the live graph, replay and what a saved model means. Knotrail stores it. The
 [migration register](docs/architecture/knotrail.md) tracks what can move next
 and the tests required before removing each local implementation.
 
@@ -56,7 +56,7 @@ vocabulary 88 times. Redirecting the relevant links produced 88 strict reversals
 This [bounded experiment](docs/architecture/occurrence-acquisition.md#20-december-2026--native-relational-acquisition)
 used an empirical prior. A separate synthetic test shows that the same read can
 work alongside a native language model and exact memory. The next test is whether
-the model can add a procedure to a pretrained checkpoint while retaining existing
+the model can add a procedure to a pretrained model while retaining existing
 language skills. The first obstacle is a single word, `plum`, missing from both
 pretrained vocabularies.
 
@@ -82,7 +82,7 @@ replacement to remove its predecessor. See the [implementation status and regist
 - **Token prediction.** Each sentence, story or composed session writes each token as a Token node on its working graph
   (`qlm_block::state`). The block's attention addresses those nodes, and its value reads come from their rows. Use `Session::new(model, policy, max_tokens)` in Rust or
   `BlockModel.session(max_tokens=n)` in Python. [Limits](docs/architecture/state.md#a-sessions-reads).
-- **Capabilities.** They live in the checkpoint (`capabilities/1`, with promotion provenance), appear as Capability
+- **Capabilities.** They live in the saved model (Library and Program nodes, with promotion provenance), appear as Capability
   nodes, and can be addressed by a counted table (`capability-address/1`). The composed numeric
   read does not yet use that table to choose newly admitted capabilities.
 - **The cycle.** A bounded cycle (`qlm_block::cycle`) runs address → transform → write → re-address over
@@ -102,7 +102,7 @@ replacement to remove its predecessor. See the [implementation status and regist
 - **Expression and commitment.** A said number's `expresses` edges reach every Result that produced it, committed
   or not; saying never commits. (Fixed by #128; DEL3-B2, frozen before it, links committed Results only:
   [`docs/architecture/status.md`](docs/architecture/status.md#fixed-expression-was-tied-to-commitment-128).)
-- **Not yet safe to deliver.** Execution contracts are checked where the numeric read applies a checkpoint's
+- **Not yet safe to deliver.** Execution contracts are checked where the numeric read applies a model's
   acquired capabilities, but not on the cycle or `invoke` paths, and the supplied operations have no contracts; so
   no delivered model contains acquired programs ([`docs/architecture/capabilities.md`](docs/architecture/capabilities.md#validated-domains-built-in-part)).
 
@@ -225,7 +225,7 @@ share the formats, observability and interfaces: the **language model** and **co
               token_graph/: Token nodes; attention as Address  │              acquisition; promotion of cycle templates
               cycle/: bounded cycle over invoke, effect,       │ qlm-program  acquired programs as data: program graphs, their
               dense transforms; effects/: entity state         │              rule form and exact executor, traced calls,
-              model_library, capability_address/: checkpoint   │              templates, the capability JSON store form
+              model_library, capability_address/: the model    │              templates, the capability JSON store form
               capabilities and their counted addressing        │              step/, store/: the bounded machine; replay
               fit/: the base model and the acquired reads      │ qlm-alu      exact values and operations, explicit errors
               state/: the working graph, over Knotrail's       │
@@ -240,7 +240,7 @@ in process. It requires no database server, or extra Python package.
 
 **Where code goes** (the rules for both tracks; see `AGENTS.md`):
 1. **Machinery in Rust, knowledge as data.** Qualified mechanisms live here; what a model learns
-   (checkpoints, acquired programs) is loaded and stored as data, never compiled
+   (saved models, acquired programs) is loaded and stored as data, never compiled
    into Rust functions.
 2. **Nothing task-specific in a crate.** Tasks, examples and expected answers live in tests,
    fixtures or the research layer.
@@ -265,12 +265,12 @@ module with its own type, and the model is their composition:
 | transform | `memory.rs` | `Memory`, `Activation` | f = Σ w v over the nearest keys of [e; r] |
 | decode | `readout/` | `Readout` (+ its objective in `readout/linear.rs`) | softmax(x W) |
 | provenance | `provenance.rs` | `Provenance`, `Intervention`, `Counterfactual`, `Stage` | what ran, and what an intervention invalidates (`Model::intervene`; Python's `BlockModel.replay`) |
-| composition | `model/mod.rs` | `Model`, `Arm` | runs the stages; loads a checkpoint |
+| composition | `model/mod.rs` | `Model`, `Arm` | runs the stages |
 | inspection | `explain.rs` | `Explanation`, `Candidate` | one prediction, stage by stage, from the engine's own functions |
 | graph tokens | `token_graph/` | `TokenGraph`, `BlockAttention` | Token and Sentence nodes with their rows; the block's attention as an `Address` over them |
 | cycle | `cycle/` | `run_cycle`, `Transform`, `GoalTest` | address → transform → write → re-address over invoke, effect and dense transforms, with beams, budgets and regions |
 | effects | `effects/` | `current_state`, `apply_versions_counted` | versioned entity state and Event nodes |
-| capabilities | `model_library.rs`, `invoke/`, `capability_address/` | `ModelLibrary`, `Invocable`, `CapabilityAddress` | capabilities from the checkpoint, invoked on graph operands, addressed by a counted table |
+| capabilities | `model_library.rs`, `invoke/`, `capability_address/` | `ModelLibrary`, `Invocable`, `CapabilityAddress` | capabilities from the model, invoked on graph operands, addressed by a counted table |
 
 Attention routing and memory lookup share one selection rule (`address::top_k`).
 
@@ -327,7 +327,7 @@ qlm block bench    MODEL --sentences 500                    # session, Fast and 
 ```
 
 For the sentence-level block examples, text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
-stays one token, so prepared text scores as in the research layer). A block prefix starts one sentence. The composed runner uses the checkpoint’s own text policy.
+stays one token, so prepared text scores as in the research layer). A block prefix starts one sentence. The composed runner uses the model’s own text policy.
 
 `bc` and `fr`, the two models published with release 0.2.0, open with releases up to 0.2.2, which read
 `checkpoints.json` to download them. The tag `archive/model/fr` has the engine of `fr`.
@@ -339,7 +339,7 @@ functions (`Model::explain`; its contract tests check every stage against the en
   preference), and its attention weight;
 - **what it reads:** the weighted blend of those words' vectors, and the words closest to it;
 - **how it is used:** each top word's logit as current word + read + bias, plus each role
-  block's part for checkpoints with role blocks (FR: occurrence and attended);
+  block's part for models with role blocks (FR: occurrence and attended);
 - **without the read:** the same position with the read set to zero, recomputed through the
   readout (an intervention, not a subtraction). An attended role block reads through the same
   route, so it reads nothing too (its input u = 0); route-independent blocks are unchanged.
@@ -379,9 +379,9 @@ crates/qlm-block    the embedding-native block: one module per stage (readout/ w
                     model_library.rs, capability_address/, sections/ (the parts of a model), saved/ (a model as a Knotrail graph); fit/
                     (the fits `qlm fit` and `qlm acquire` run) (+ bench_data, benches)
 crates/qlm-python   Python bindings, one module per bound area: import qlm
-crates/qlm-api      shared checkpoint execution and document inspection
+crates/qlm-api      shared model execution and document inspection
 crates/qlm-server   local stdio and loopback HTTP transports
-crates/qlm-cli      the qlm command: run, serve, fit, acquire and inspect a checkpoint
+crates/qlm-cli      the qlm command: run, serve, fit, acquire and inspect a saved model
 crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
 crates/qlm-program  program graphs (graph.rs), their rule form and executor (rules.rs, exec.rs with traced calls), templates
                     (template.rs), capabilities and their JSON form (capability/), effects (effect/); the machine they run on: registers

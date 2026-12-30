@@ -21,7 +21,7 @@ This document mixes three things, now kept apart. Details are in `docs/stocktake
   - the computation crates (`qlm-alu` → `qlm-synth`).
 
   Since then the convergence has connected them: a composed session's document state is one working graph (Token,
-  Sentence, Entity and Capability nodes, the numeric read's regions), the capability library is a checkpoint section,
+  Sentence, Entity and Capability nodes, the numeric read's regions), the capability library is a part of the saved model,
   and the bounded cycle (`qlm_block::cycle`) runs capabilities, effects, dense maps and the composed session's
   distribution steps over the graph (13 December 2026: every composed mechanism is a step of one ordered list). What
   remains transitional is in `architecture/status.md`.
@@ -47,7 +47,7 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
   `qlm-block`, see the status above).
 - **Limit computation, not context.** Stored context has no architectural limit. The caller supplies every budget.
 - **Two graphs with different lifecycles.**
-  - The *model* (a checkpoint) is immutable and shared
+  - The *model* is immutable and shared
     across stories and threads.
   - The *working graph* (`Graph`) is per story and mutable.
 - **Compatible at the boundaries, independent at the core.** Python bindings, a portable
@@ -107,7 +107,7 @@ See [`architecture/status.md`](architecture/status.md) for the current list. Fro
 
 ## The embedding-native block (`qlm-block`)
 
-The FBLOCK architecture (research: `q-lm/v6/fblock.py`), run natively from a checkpoint. The
+The FBLOCK architecture (research: `q-lm/v6/fblock.py`), run natively from a saved model. The
 code is laid out as the architecture: each stage is a module with its own type, and
 `Model` is their composition.
 
@@ -238,7 +238,7 @@ is small against the candidates: a memory lookup of 4 keys from about 1,000. The
 score, ties by index) is total, so the result equals the full sort exactly. That is checked
 against `top_k_full_sort` on random, heavily tied and filtered inputs.
 
-**Parity of these changes with the published engine:** bit-identical on qualified checkpoints
+**Parity of these changes with the published engine:** bit-identical on the models qualified then
 (F1, F2 v2 and F3 v2 at 10k, 300 select sentences): log-probabilities, routes, memory keys,
 evaluation sums and slot sweeps.
 
@@ -248,7 +248,7 @@ assume one addressing operation and one transformation. Multiple heads and block
 - a `Head` as (addressing vectors, relevance, routing rule, budget);
 - a block as a list of heads, a read combiner (concatenation or a sum, its own block of the
   state) and a transformation;
-- a checkpoint section per head and block, versioned like the memory.
+- a part of the saved model per head and block, versioned like the memory.
 
 The per-position path (`position`) is the seam:
 - heads become a loop over route-and-read;
@@ -289,8 +289,8 @@ intervenable. It does not choose how they are learned.
 
 | kind | example | where it lives |
 |---|---|---|
-| static | the token embedding | a checkpoint table, indexed by token |
-| learned, operation-specific | query, key or value tables | checkpoint tables, indexed by token |
+| static | the token embedding | a table of the model, indexed by token |
+| learned, operation-specific | query, key or value tables | tables of the model, indexed by token |
 | computed | a read result, the memory's input and output | produced per position, recorded in the trace |
 | contextual | the representation of one token occurrence | produced per position; an operation reading it depends on that position's computation |
 | persistent | a state kept for later computation (depth) | the session's cache, with dependency-aware invalidation |
@@ -299,10 +299,10 @@ Only static and operation-specific tables are swapped by the table contract belo
 contextual representations are intervened on through the trace, as reads and memory are today.
 
 **The contract:**
-1. **A representation table** is an immutable, hashed array in the checkpoint, (V + 2) × d_rep. The
+1. **A representation table** is an immutable, array in the saved model, (V + 2) × d_rep. The
    manifest names which table each operation uses, so today's single `ein` is just every name
    bound to the same table.
-2. **Versioned binding.** A checkpoint without bindings is today's model, bit for bit, as memory
+2. **Versioned binding.** A model without bindings is today's model, bit for bit, as memory
    v1 and v2 are versioned now.
 3. **Shapes are per operation.** The value width can differ from the base width; the readout's
    read block then has the value width.
@@ -315,7 +315,7 @@ contextual representations are intervened on through the trace, as reads and mem
 5. **Attribution:** per table, the change in loss when the table is replaced by a control
    (shuffled rows, or the base table). It is measured with Fast-mode evaluation, and it
    measures predictive contribution without retraining.
-6. **Independent replacement:** a checkpoint can be derived by replacing only the value table,
+6. **Independent replacement:** a model can be derived by replacing only the value table,
    with addressing, routes and memory fixed. That lets an experiment isolate READ from FIND,
    without reopening routing credit.
 
@@ -345,14 +345,9 @@ at 10k with matched readout refits:
 - dense softmax over every candidate gains 0.120;
 - uniform weighting over every earlier word matches the best softmax.
 
-**Checkpoint form.** `config.attention` holds
-`{"selection", "k", "weighting", "temp", "self", "start", "window"}`. The temperature is a
-string, because checkpoint ids hash canonical JSON with no floats. It is validated on load: for
-example, damped and unit-sum weighting need positive selection.
-- A checkpoint without the section keeps the fitted rule (`AttentionConfig::legacy(top)`), bit
-  for bit. A test checks this against `threshold_route`.
-- `v6/ckpt.py derive` writes a derived checkpoint with an attention section and its matched
-  readout. `ckpt/fblock-F1-10k-att-soft2t` reloads to reproduce its recorded scores to 6.9e-13.
+**In a saved model** the attention settings are one Settings node: `selection`, `k`, `weighting`, `temp`, `self`,
+`start` and `window`. They are checked at opening. For example, damped and unit-sum weighting need positive selection.
+`AttentionConfig::damped_top(top)` is the rule of the first models. A test compares it with `threshold_route`.
 
 **Inspection.** `Model::explain(words)` (Python: `Model.attention(text)`) gives each candidate's score and its terms, and
 the weights of the route the engine used.

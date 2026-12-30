@@ -14,7 +14,7 @@ the least code that it needs until a release has it. CI runs
 [knotrail_boundary.py](../../scripts/architecture/knotrail_boundary.py), which refuses other sources, a range of
 versions, a redirected source, a direct SQLite dependency and an included Knotrail file.
 
-Apply the proposed [model, working state and execution-history contract](execution-history.md) to edits, checkpoints and replay.
+Apply the proposed [model, working state and execution-history contract](execution-history.md) to edits, saved models and replay.
 
 ## What a review must establish
 
@@ -169,7 +169,7 @@ appearance, occurrence positions and bitwise keys within the existing memory
 envelope, including the returned vectors.
 
 Knotrail [walk](https://github.com/chrishayuk/knotrail/blob/48b4537ee1825a1fa9531697b785ea0726e22099/src/walk.rs) finds the
-contracts that the programs of a checkpoint use. Of the modules that QLM uses,
+contracts that the programs of a model use. Of the modules that QLM uses,
 `chain`, `compact`, `incident`, `outgoing` and `postings` changed between 0.7.3
 and 0.7.7. QLM needed no change for them. Run `cargo test --locked -p qlm-block --test state policies`
 and `cargo test --locked -p qlm-block --test execution_contracts`.
