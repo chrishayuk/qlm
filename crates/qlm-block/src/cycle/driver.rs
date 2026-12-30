@@ -3,7 +3,7 @@
 use super::error::{ConfigError, CycleError, GoalError, ProposalError};
 use super::executed::{score_executed, stop_term};
 use super::invoke::check_operand;
-use super::search::{Cut, Dedup, OnStateRefusal, SearchError, StepScore};
+use super::search::{Search, SearchError};
 use super::template::{step_content, template_id};
 use super::types::*;
 use crate::effects::current_node;
@@ -66,17 +66,17 @@ pub fn run_cycle(
     cfg: &CycleConfig,
     cancel: Option<&AtomicBool>,
 ) -> Result<CycleOutcome, CycleError> {
-    if cfg.beam == 0 && cfg.search.cut == Cut::Applied {
+    if cfg.beam == 0 && cfg.search == Search::Proposal {
         return Err(SearchError::BeamZero.into());
     }
-    if cfg.search.score == StepScore::Executed && transforms.len() != 1 {
+    if cfg.search == Search::Exhaustive && transforms.len() != 1 {
         return Err(SearchError::Transforms(transforms.len()).into());
     }
-    if let Some(tr) = (transforms.iter()).find(|tr| tr.scorer().when() != cfg.search.score) {
+    if let Some(tr) = (transforms.iter()).find(|tr| tr.scorer().when() != cfg.search.score()) {
         return Err(SearchError::ScorerWhen {
             kind: tr.kind().name(),
             scores: tr.scorer().when(),
-            search: cfg.search.score,
+            search: cfg.search.score(),
         }
         .into());
     }
@@ -154,7 +154,7 @@ pub fn run_cycle(
             }
         }
         // scored at proposal: best first; scored after execution: applied in enumeration order
-        if cfg.search.score == StepScore::Proposal {
+        if cfg.search == Search::Proposal {
             cands.sort_by(|a, b| {
                 (b.total.total_cmp(&a.total))
                     .then(a.p.kind.cmp(&b.p.kind))
@@ -164,7 +164,7 @@ pub fn run_cycle(
                     .then(a.template.cmp(&b.template))
             });
         }
-        if cfg.search.dedup == Dedup::Template {
+        if cfg.search == Search::Proposal {
             let mut seen = HashSet::new();
             let before = cands.len();
             cands.retain(|c| seen.insert(c.template));
@@ -176,7 +176,7 @@ pub fn run_cycle(
         let (mut next, mut applied, mut reached) = (Vec::new(), 0, false);
         let offered = cands.len();
         for (ci, c) in cands.into_iter().enumerate() {
-            if cfg.search.cut == Cut::Applied && applied >= cfg.beam {
+            if cfg.search == Search::Proposal && applied >= cfg.beam {
                 cut.beam += offered - ci;
                 break;
             }
@@ -241,7 +241,7 @@ pub fn run_cycle(
                         }) => Some(format!("{e:?}")),
                         _ => None,
                     };
-                    if let (OnStateRefusal::Fail, Some(e)) = (cfg.search.state, written) {
+                    if let (Search::Exhaustive, Some(e)) = (cfg.search, written) {
                         return Err(SearchError::StateWrite(e).into());
                     }
                     refused[k] += 1;
@@ -363,7 +363,7 @@ pub fn run_cycle(
             }
             chains.push((child, verdict));
         }
-        if cfg.search.score == StepScore::Executed {
+        if cfg.search == Search::Exhaustive {
             next = score_executed(g, t, transforms[0], &mut chains[depth_start..])?;
         }
         if reached {
@@ -371,7 +371,7 @@ pub fn run_cycle(
             cut.stopped = Some(depth + 1);
             break;
         }
-        if cfg.search.cut == Cut::Parents {
+        if cfg.search == Search::Exhaustive {
             // the best `beam` continued children, by score (stable: ties in application order)
             next.sort_by(|a, b| {
                 (b.log_score.partial_cmp(&a.log_score)).unwrap_or(std::cmp::Ordering::Equal)

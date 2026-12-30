@@ -1,7 +1,7 @@
 //! The numeric read's derivations on the one cycle driver (T1.2c): the records are the cycle's inputs, the supplied
 //! operations and the acquired capabilities are one operation list (library entries, one identity), bound
 //! exhaustively ([`Binding::Exhaustive`]) and scored after execution by the derivation policy
-//! ([`Search::EXHAUSTIVE`]) through the cycle's policy hook ([`crate::cycle::PolicyHook`]). This module is the call.
+//! ([`Search::Exhaustive`]) through the cycle's policy hook ([`crate::cycle::PolicyHook`]). This module is the call.
 
 use super::derive::{softmax, Derivations, DeriveConfig};
 use super::graph::{link_candidates, QuantityTypes};
@@ -75,7 +75,7 @@ pub(crate) fn derivation_id(cfg: &DeriveConfig) -> Result<Id, String> {
 }
 
 /// The numeric read's derivation search: the one definition of its strategy.
-pub(crate) const DERIVATION_SEARCH: Search = Search::EXHAUSTIVE;
+pub(crate) const DERIVATION_SEARCH: Search = Search::Exhaustive;
 
 /// The derivation search as the driver's data: the one configuration the run uses and a read-back names. Expansions
 /// and work are the caller's (`DeriveConfig::max_expansions`, `max_work`), on the invoke account; the effect and
@@ -230,7 +230,7 @@ mod tests {
         let id = base().content_id();
         assert_eq!(base().content_id(), id);
         let changes: Vec<fn(&mut CycleConfig)> = vec![
-            |c| c.search = Search::PROPOSAL,
+            |c| c.search = Search::Proposal,
             |c| c.max_steps += 1,
             |c| c.beam += 1,
             |c| c.max_branches += 1,

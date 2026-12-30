@@ -222,7 +222,7 @@ fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
         .map(|s| s.op.work())
         .fold(0u64, u64::saturating_add);
     CycleConfig {
-        search: crate::cycle::Search::PROPOSAL,
+        search: crate::cycle::Search::Proposal,
         max_steps: chain.len(),
         beam: 1,
         max_branches: 1,

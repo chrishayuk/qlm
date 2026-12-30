@@ -31,7 +31,7 @@ impl Scorer for All {
 }
 fn search(g: &mut Graph, t: &CycleTypes, inputs: &[usize], offers: &[Invocable]) -> CycleOutcome {
     let mut cfg = config(1, 32, Bindings::Distinct);
-    cfg.search = Search::EXHAUSTIVE;
+    cfg.search = Search::Exhaustive;
     cfg.max_rejected_nodes = 0;
     let tr = InvokeTransform {
         caps: offers,

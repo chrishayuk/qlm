@@ -75,7 +75,7 @@ pub enum CutBy {
     /// Applications whose Result was beyond the caller's result bound ([`RefusalReason::ResultBound`]).
     ResultBound { refused: usize },
     /// Applications a budget refused ([`RefusalClass::Budget`]: graph state, write room, versions, program work),
-    /// under [`crate::cycle::OnStateRefusal::Refuse`].
+    /// under [`crate::cycle::Search::Proposal`].
     Budget { refused: usize },
     /// Applications whose value was beyond the effect state's 64 bits ([`RefusalClass::Range`]).
     Range { refused: usize },
