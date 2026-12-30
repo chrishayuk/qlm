@@ -343,6 +343,81 @@ fn identity_controls_word_prediction_without_a_numeric_stage() {
     check_repoint(&m, &c);
 }
 
+/// In a session whose graph an edit has numbered anew, the relation still decides: with one mention pointed at the other
+/// Entity and nothing else changed, the same words are predicted otherwise, and pointing it back restores every bit. The
+/// ids that the two Entities had before the edit are refused, never read as whichever nodes have those numbers now.
+#[test]
+fn in_an_edited_session_a_mention_pointed_elsewhere_and_back_changes_and_restores_the_answer() {
+    use qlm_block::compose::{
+        edit_request::{GraphEditError, GraphEditRequest as R},
+        reconstruct::Epoch,
+    };
+    // the word of the first span that is no name, no key and no value, and a word to put there
+    const EDITED: usize = 3;
+    const OTHER: u32 = 11;
+    let m = model();
+    let c = composition(&m, BESIDE);
+    let mut before = span(&m);
+    before.extend(span(&m));
+    let rest = span(&m);
+    // the waiting mention of a session, with the Entities it may mean
+    let waiting = |s: &Session| {
+        let g = s.document().graph();
+        let mention = *g.token_nodes().last().unwrap();
+        let set = candidates(&g, mention).unwrap();
+        (mention, set.iter().map(|c| c.node).collect::<Vec<_>>())
+    };
+    let at = (0..rest.len())
+        .find(|&i| {
+            let mut words = before.clone();
+            words.extend(&rest[..=i]);
+            let s = pushed(&c, &m, &words);
+            let (_, set) = waiting(&s);
+            let g = s.document().graph();
+            set.len() == 3
+                && (g.outgoing(set[0]).as_slice().iter())
+                    .any(|e| g.types.name(e.rel).starts_with("slot/"))
+        })
+        .expect("a waiting mention whose first Entity holds slots");
+    before.extend(&rest[..=at]);
+    let said = |to: &[usize]| {
+        let mut s = pushed(&c, &m, &before);
+        let (mention, old) = waiting(&s);
+        let node = s.document().graph().token_nodes()[EDITED];
+        s.apply_graph_edit(R::TokenSet { node, token: OTHER })
+            .unwrap();
+        let (now, set) = waiting(&s);
+        assert_eq!((s.epoch(), set.len()), (Epoch(1), old.len()));
+        assert!(mention != now && old[0] != set[0], "the ids moved");
+        let stale = R::MentionRepoint {
+            mention,
+            to: old[0],
+        };
+        assert!(matches!(
+            s.apply_graph_edit(stale.at(Epoch(0))),
+            Err(GraphEditError::StaleNodeId { .. })
+        ));
+        for &to in to {
+            let to = set[to];
+            let edit = R::MentionRepoint { mention: now, to };
+            s.apply_graph_edit(edit.at(s.epoch())).unwrap();
+            assert_eq!(waiting(&s), (now, vec![to]));
+        }
+        let mut rows = Vec::new();
+        for &w in &rest[at + 1..] {
+            rows.extend(s.next_log_probs().unwrap().iter().map(|x| x.to_bits()));
+            s.push(w).unwrap();
+        }
+        assert_eq!(s.replay_difference().unwrap(), None);
+        rows
+    };
+    const HOLDER: usize = 0;
+    const NEWCOMER: usize = 2;
+    let holder = said(&[HOLDER]);
+    assert_ne!(said(&[NEWCOMER]), holder);
+    assert_eq!(said(&[NEWCOMER, HOLDER]), holder);
+}
+
 fn check_repoint(m: &Arc<Model>, c: &Composition) {
     use qlm_block::compose::edit_request::GraphEditRequest as R;
     use qlm_block::slots::read_support;
