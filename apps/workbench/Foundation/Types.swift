@@ -22,6 +22,7 @@ struct RuntimeInfo: Decodable {
     struct Features: Decodable {
         let experiment_version, catalogue_version:Int
         let per_use:Bool
+        let position_version,storage_version,evidence_pair_version,curve_version,learning_version:Int?
         let evidence_version:Int
         let authority, benchmark:String
     }
@@ -125,6 +126,7 @@ struct Inspection {
     let raw:Data
 }
 struct Evaluation:Decodable {
+    let report_sha256:String
     let pin, population_sha256, vocabulary_pin, engine, version, `protocol`:String
     let bits,perplexity,top1,top5,top10:Double
     let targets,unknown,inspected:Int
@@ -132,16 +134,19 @@ struct Evaluation:Decodable {
 
 struct Definition: Decodable, Identifiable {
     let id,title:String
-    let metric,reason,source,population_sha256,overlap:String?
+    let metric,reason,source,population_sha256,overlap,input,compatibility,fixture_sha256,file:String?
     let count:Int?
     struct Reference:Decodable {
-        let score:String?, original:String?
+        struct Archived:Decodable {
+            let score,key,items,population_sha,gold_oov,checkpoint_id,engine_revision,harness_sha:String?
+        }
+        let archived:Archived?, original:String?
+        var score:String? { archived?.score }
         init(from decoder:Decoder) throws {
             let value = try decoder.singleValueContainer()
-            if let name = try? value.decode(String.self) { original = name; score = nil }
+            if let name = try? value.decode(String.self) { original = name; archived = nil }
             else {
-                struct Archived:Decodable { let score:String? }
-                original = nil; score = try value.decode(Archived.self).score
+                original = nil; archived = try value.decode(Archived.self)
             }
         }
     }

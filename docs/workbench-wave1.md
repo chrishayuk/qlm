@@ -4,7 +4,7 @@ This isolated macOS build uses Foundation/2 evidence version 2 at a709526d and R
 
 Keep **Models** and **Corpus** alongside the application. The review build uses its own application support directory, **QLM Workbench Wave 1**. It leaves earlier applications, conversations, model pins and reports in place. Open **Evaluation → Benchmark catalogue** for the current worker. The catalogue controls availability. A score archived under an old ID cannot enable a runner.
 
-[Readiness of all definitions](workbench-readiness.md) · [72-capability register](workbench-acceptance.md) · [General guide](workbench.md)
+[Wave 1 readiness](workbench-readiness-wave1.md) · [Wave 1 acceptance](workbench-acceptance-wave1.md) · [General guide](workbench.md)
 
 ## Run and inspect a benchmark
 
@@ -30,7 +30,7 @@ Choose **Learning curves → Compare three checkpoints**. Workbench verifies the
 |---:|---|---:|---:|---:|---:|---:|---:|---:|
 | 100 | 142668c5 | 5.7197 | 52.6997 | 18.97% | 37.20% | 44.73% | 13,774,750 | 217,088 |
 | 1,000 | aed76e84 | 4.5003 | 22.6320 | 24.16% | 47.15% | 56.28% | 39,510,750 | 1,990,656 |
-| 10,000 | c285c171 | 3.7289 | 13.2585 | 29.94% | 54.68% | 63.53% | 326,244,683 | 17,576,600 |
+| 10,000 | c285c171 | 3.7289 | 13.2585 | 29.94% | 54.68% | 63.53% | 326,244,683 | 17,575,600 |
 
 | Change | Lower target loss | Higher target loss | Equal |
 |---|---:|---:|---:|

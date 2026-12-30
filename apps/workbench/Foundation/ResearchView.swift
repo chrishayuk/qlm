@@ -116,7 +116,7 @@ struct Distribution:View {
 struct CurvesView:View {
     @ObservedObject var lab:Lab
     @State private var metric = "Bits"
-    @State private var pair = 2
+
     func y(_ point:Measurement) -> Double {
         switch metric {
         case "PPL":return point.score.perplexity
@@ -134,9 +134,9 @@ struct CurvesView:View {
             Button("Compare three checkpoints") { lab.runPanel(all:true) }.buttonStyle(.borderedProminent)
             Text("TinyStories validation 100–199 · frozen vocabulary").foregroundStyle(.secondary)
         }
-        if lab.measurements.count == 3,lab.pairs.indices.contains(pair) {
+        if lab.measurements.count == 3,lab.pairs.indices.contains(lab.curvePair) {
             let series = lab.measurements
-            let contrast = lab.pairs[pair]
+            let contrast = lab.pairs[lab.curvePair]
             Picker("Metric",selection:$metric) {
                 ForEach(["Bits","PPL","Top 1","Top 5","Top 10","Inspected","Seconds","Tokens"],id:\.self) { Text($0) }
             }.pickerStyle(.segmented).labelsHidden()
@@ -158,7 +158,7 @@ struct CurvesView:View {
                     }
                 }
             }.monospacedDigit().font(.callout)
-            Text("\(series[0].score.targets) paired targets · \(series[0].score.unknown) unknown · bucketed loss · time measures one evaluation · file sizes include packs").font(.callout).foregroundStyle(.secondary)
+            Text("\(series[0].score.targets) paired targets · \(series[0].score.unknown) unknown · bucketed loss · time measures one evaluation · whole repository including packs").font(.callout).foregroundStyle(.secondary)
             DisclosureGroup("Acquisition work and revisions") {
                 ForEach(series,id:\.score.pin) { m in
                     Text("\(m.model.pin.name) · \(m.model.info.tokens) tokens").bold()
@@ -167,19 +167,25 @@ struct CurvesView:View {
                         Text("Rule \(i+1) · \(r.candidates) candidates · \(r.scans) scans · \(r.active ? "active":"inactive")")
                     }
                 }
+                if let curve = lab.efficiency {
+                    ForEach(curve.pairs,id:\.right) { p in
+                        Text("\(p.left.prefix(8)) → \(p.right.prefix(8))  ·  \(number(p.net_bits_saved_per_added_story)) net held bits saved per added story").bold()
+                        Text("Full top-1 hits   \(p.full_top1_credit_retained) retained   ·   \(p.full_top1_credit_gained) gained   ·   \(p.full_top1_credit_lost) lost")
+                    }
+                }
                 Text("Separate fits. Reuse and training durations are unavailable. A larger loss alone does not establish forgetting.")
             }
             Divider()
             HStack {
                 Text("Target changes").font(.title3.bold())
-                Picker("Compare",selection:$pair) {
+                Picker("Compare",selection:$lab.curvePair) {
                     Text("100 → 1k").tag(0);Text("1k → 10k").tag(1);Text("100 → 10k").tag(2)
                 }.labelsHidden().frame(width:160)
                 Spacer()
                 Button("Case 133") { lab.investigate(sample:true) }
             }
             Text("\(contrast.improved) improved   ·   \(contrast.degraded) degraded   ·   \(contrast.unchanged) unchanged").font(.headline)
-            ChangesView(comparison:contrast).id(pair)
+            ChangesView(lab:lab,comparison:contrast).id(lab.curvePair).onChange(of:lab.curvePair) { _,_ in lab.curvePage = 0 }
         } else {
             ForEach(Panel.pins,id:\.self) { pin in
                 let model = lab.models.first { $0.id == pin }
@@ -191,28 +197,34 @@ struct CurvesView:View {
 }
 
 struct ChangesView:View {
+    @ObservedObject var lab:Lab
     let comparison:Comparison
-    @State private var filter = ""
-    @State private var page = 0
-    @State private var reversed = false
+    var page:Int { lab.curvePage }
+    var filter:String { lab.curveSearch }
+    var reversed:Bool { lab.curveGains }
     var body:some View {
+        if lab.measurements.contains(where:{ $0.model.info.capabilities.position_version != 1 }) {
+            Text("The worker does not expose target contexts. Case 133 has a separate verified prefix.").font(.caption)
+        }
         let changes = comparison.positions.filter { filter.isEmpty || String($0.story+100) == filter }
             .sorted { reversed ? $0.delta < $1.delta : $0.delta > $1.delta }
         HStack {
-            TextField("Story 100–199",text:$filter).frame(width:140).onChange(of:filter) { _,_ in page = 0 }
-            Toggle("Improvements first",isOn:$reversed).onChange(of:reversed) { _,_ in page = 0 }
+            TextField("Story 100–199",text:$lab.curveSearch).frame(width:140).onChange(of:filter) { _,_ in lab.curvePage = 0 }
+            Toggle("Improvements first",isOn:$lab.curveGains).onChange(of:reversed) { _,_ in lab.curvePage = 0 }
             Spacer()
-            Button("Previous") { page -= 1 }.disabled(page == 0)
-            Button("Next") { page += 1 }.disabled((page+1)*10 >= changes.count)
+            Button("Previous") { lab.curvePage -= 1 }.disabled(page == 0)
+            Button("Next") { lab.curvePage += 1 }.disabled((page+1)*10 >= changes.count)
         }
-        Grid(alignment:.leading,horizontalSpacing:18,verticalSpacing:6) {
-            GridRow { Text("Story");Text("Line");Text("Position");Text("ID");Text("Before");Text("After");Text("Δ bits");Text("Top 1 credit") }
+        Grid(alignment:.leading,horizontalSpacing:12,verticalSpacing:6) {
+            GridRow { Text("Story");Text("Line");Text("Position");Text("ID");Text("Before");Text("After");Text("Δ bits");Text("Top 1 credit");Text("") }
             ForEach(Array(changes.indices.dropFirst(page*10).prefix(10)),id:\.self) { i in
                 let c = changes[i]
                 GridRow {
                     Text("\(100+c.story)");Text("\(c.line)");Text("\(c.slot)");Text("\(c.outcome)")
                     Text(number(c.before[0])); Text(number(c.after[0]));Text(number(c.delta)).foregroundStyle(c.delta > 0 ? Color.orange:Color.teal)
                     Text("\(percent(c.before[1])) → \(percent(c.after[1]))")
+                    Button("Inspect") { lab.inspectChange(c,comparison:comparison) }
+                        .disabled(lab.measurements.contains { $0.model.info.capabilities.position_version != 1 })
                 }
             }
         }.monospacedDigit().font(.callout)

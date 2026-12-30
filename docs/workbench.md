@@ -2,7 +2,9 @@
 
 Workbench is a native SwiftUI client for the local QLM Runtime. Chat, Playground and Laboratory share the same checkpoint selection. The Foundation build uses the bundled public executable for model operations. It does not embed a Python bridge, open the engine's databases, reconstruct predictions or fall back to an archived worker.
 
-See the [Wave 1 review](workbench-wave1.md) for Learning Inspector, scale comparisons, benchmark coverage and signed application checks. The three embedded suites require the separate Wave 1 public Runtime.
+See the [Wave 2 review](workbench-wave2.md) for the nine current protocols, dataset layout, prediction comparisons and learning efficiency.
+
+See the [Wave 1 review](workbench-wave1.md) for Learning Inspector, scale comparisons, benchmark coverage and signed application checks. The three embedded suites ship in this checkout.
 
 ## Build and open on macOS
 
@@ -42,7 +44,7 @@ Click a starter or type your own prompt. Select a new model for the next reply. 
 
 In **Training**, use the synthetic lesson or select a UTF-8 file with one story per line. The worker enforces budgets of 3,000,000 tokens and 10,000 stories. The app saves each fit locally and reopens the published pin. Append the 20 synthetic examples to a locally trained lesson to create another pin. The parent remains available.
 
-In **Evaluation**, run the lesson checks or choose a file. **Benchmark catalogue** lists executable protocols, registered definitions and reasons for unavailability. The integrated worker used for this check advertised `foundation.next.v1`. The five lesson checks reuse training material. Their 75 targets test reproduction and the interface. Use an independently reserved panel to measure generalisation. Check the population hash, vocabulary, protocol and scoring unit before drawing conclusions across revisions. Historical GPT-1, LT-94, QLM-CAP and maths definitions require their own scoring contracts.
+In **Evaluation**, run the lesson checks or choose a file. **Benchmark catalogue** lists executable protocols, registered definitions and reasons for unavailability. The original integration check used `foundation.next.v1`. The five lesson checks reuse training material. Their 75 targets test reproduction and the interface. Use an independently reserved panel to measure generalisation. Check the population hash, vocabulary, protocol and scoring unit before drawing conclusions across revisions. Historical GPT-1, LT-94, QLM-CAP and maths definitions require their own scoring contracts.
 
 ## Three executable experiments
 

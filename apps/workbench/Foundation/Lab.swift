@@ -50,22 +50,61 @@ struct Observation:Codable {
     var drafts = [UUID:String]()
     @Published var models = [OpenModel]()
     @Published var selected = "" {
-        didSet { if oldValue != selected { inspection = nil; intervention = nil; suite = nil; definitions = []; note = "" } }
+        didSet { if oldValue != selected { inspection = nil; intervention = nil; dual = nil; analysisRun = nil; comparisonPin = ""; definitions = []; note = "" } }
     }
     @Published var inspection:Inspection?
     @Published var studyPrompt = "Jo has a red" {
-        didSet { if !studyPrompt.utf8.elementsEqual(oldValue.utf8) { intervention = nil; inspection = nil; note = "" } }
+        didSet { if !studyPrompt.utf8.elementsEqual(oldValue.utf8) { intervention = nil; dual = nil; inspection = nil; note = "" } }
     }
     @Published var status = ""
     @Published var problem = ""
     @Published var note = ""
     @Published var job:Task<Void,Never>?
     @Published var saved = [URL]()
+    var inputs = [String:URL]()
+    var datasets:URL { Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("Suites") }
+    func source(_ entry:Definition) -> URL? {
+        if let url = inputs[entry.id] { return url }
+        guard entry.pinned,let filename = entry.file else { return nil }
+        let url = datasets.appendingPathComponent(filename)
+        return FileManager.default.fileExists(atPath:url.path) ? url : nil
+    }
+    func requireSource(_ entry:Definition) throws -> URL? {
+        guard entry.pinned else { return nil }
+        guard let url = source(entry) ?? choose("Locate "+(entry.file ?? "dataset")) else { throw CancellationError() }
+        do { try entry.verifyInput(url) }
+        catch { inputs[entry.id] = nil; throw error }
+        inputs[entry.id] = url
+        return url
+    }
     @Published var suiteFiles = [URL]()
     @Published var panels = [Evaluation]()
     @Published var definitions = [Definition]()
-    @Published var suite:SuiteReport?
+    @Published var analysisRun:SuiteRun? {
+        didSet { caseComparison = nil; viewFilter = .all; viewQuery = ""; casePage = 0 }
+    }
+    var suite:SuiteReport? { analysisRun?.report }
+    @Published var caseComparison:SuiteContrast?
+    @Published var viewFilter:CaseFilter = .all
+    @Published var casePage = 0
+    @Published var viewQuery = ""
+    @Published var dual:RowComparison? {
+        didSet { positionDetails = []; matchedUses = nil }
+    }
+    @Published var comparisonPin = ""
+    @Published var focusOutcome:Int?
+    @Published var positionDetails:[PositionReport] = []
+    @Published var matchedUses:EvidencePair?
+    @Published var curvePair = 2
+    @Published var curveSearch = ""
+    @Published var curvePage = 0
+    @Published var curveGains = false
+    @Published var suiteQuery = ""
+    @Published var historical = false
+    @Published var suitePage = 0
+    @Published var readyOnly = false
     @Published var intervention:Intervention?
+    @Published var efficiency:Efficiency?
     @Published var measurements = [Measurement]()
     @Published var pairs = [Comparison]()
     @Published var panelURL:URL?
@@ -157,7 +196,7 @@ struct Observation:Codable {
     func inspect(offset:Int = 0, next:Bool = false) {
         guard let model = current else { return }
         let prefix = studyPrompt, prior = next ? inspection : nil
-        inspection = nil; intervention = nil
+        inspection = nil; intervention = nil; dual = nil
         perform("Reading the prediction…") { [self] in
             let result:Inspection
             if let receipt = prior?.receipt, let index = prior?.index {
@@ -236,7 +275,7 @@ extension Lab {
     }
     func runPanel(all:Bool) {
         guard let current, let input = getPanel() else { return }
-        measurements = []; pairs = []
+        measurements = []; pairs = []; efficiency = nil
         perform("Checking validation data…") { [self] in
             let data = try Panel.verified(input)
             panelURL = input
@@ -259,12 +298,13 @@ extension Lab {
                     contrasts.append(try await cli.compare(results[a],results[b]))
                 }
             }
+            let curve = all ? try await cli.efficiency(results) : nil
             try Task.checkCancellation()
             for point in results {
                 try point.original.write(to:cli.root.appendingPathComponent(UUID().uuidString+".score"),options:.atomic)
             }
             history()
-            measurements = results; pairs = contrasts
+            measurements = results; pairs = contrasts; efficiency = curve
             if all { page = .curves }
             if !all { return "TinyStories · \(results[0].score.bits.formatted()) bits · \(results[0].score.perplexity.formatted()) perplexity · saved" }
             return "TinyStories · \(results.count) revisions · \(results[0].score.targets) targets each"

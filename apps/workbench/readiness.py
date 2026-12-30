@@ -7,12 +7,15 @@ import sys
 
 def classify(k, e):
     if e["executable"]:
+        if e.get("input") == "pinned_jsonl":
+            return ("Input required", e["file"] + " · " + e["fixture_sha256"][:12],
+                    str(e["steps"]) + " greedy draws maximum", "Diagnostic only. No archived equivalence or candidate selection")
         return {
             "foundation.next.v1": ("Ready", "Ordered input file", "Bucketed loss, fractional credits", "Match all coordinates and vocabulary"),
             "foundation.lt.v1": ("Ready", "82 embedded", "First content and phrase only", "Exclude 10 interventions and two judged cases"),
             "foundation.cap.v1": ("Ready", "3 embedded", "Greedy ID, strict gold rank", "No verdict for missing gold. Two overlap development"),
             "foundation.arithmetic.v1": ("Ready", "1,000 embedded", "One greedy answer", "Absent forms miss. Separate from task means"),
-        }[k]
+        }.get(k, ("Review", e.get("input", "Unspecified"), "Validate consumer contract", "Worker advertises execution"))
     if k == "lt94":
         return "Adapted", "LT fixture recovered", "END and word mapping absent", "Archive choice, phrase and unrestricted separately"
     if k == "apple":
@@ -107,11 +110,14 @@ def render(items):
     print("# Benchmark readiness · Foundation/2")
     print()
     print(" · ".join(str(n) + " " + state.lower() for state, n in counts.items()))
+    print(f"\nThis worker advertises {sum(bool(e['executable']) for e in items)} protocols across {len(items)} entries.")
     print("""
 The baseline contains 123 definitions. Only foundation.next.v1 is executable there.
 The Wave 1 worker adds three distinct Foundation protocols. No archived ID changes meaning.
 The first column sets restoration priority. A task in a wave can still be blocked.
-Only **Ready** entries run on this worker.
+**Ready** entries have a supported path. **Input required** entries run with the exact JSONL
+file, whose digest Runtime also checks. Neither status establishes historical score parity.
+**Review** means an advertised contract needs validation by Workbench.
 
 **Adapted** indicates a distinct runnable protocol for related material. **Blocked** needs
 model operations, an adapter or both. **Registered** has a manifest without a validated

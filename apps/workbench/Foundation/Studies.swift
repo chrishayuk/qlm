@@ -108,21 +108,13 @@ extension WorkbenchCLI {
         }
         // Keep the exact compact result bytes. Re-encoding through NSNumber can invalidate a fingerprint.
         let result = raw.subdata(in:header.count..<end.lowerBound)
-        return Measurement(score:score,original:result,elapsed:reply.telemetry.elapsed_ns,model:model,
-                           fileBytes:try? bytes(artifacts(model.url)))
+        let size = try await storage(model)
+        return Measurement(score:score,original:result,elapsed:reply.telemetry.elapsed_ns,model:model,fileBytes:size)
     }
     func compare(_ l:Measurement,_ r:Measurement) async throws -> Comparison {
         try l.match(r)
-        guard l.original.count+r.original.count < 30_000_000 else { throw failure("Paired reports exceed the 30 MB input budget.") }
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at:path) }
-        let params = Data("{\"left\":".utf8) + l.original + Data(",\"right\":".utf8) + r.original + Data("}".utf8)
-        guard FileManager.default.createFile(atPath:path.path,contents:params,attributes:[.posixPermissions:0o600]) else {
-            throw failure("Could not stage comparison.")
-        }
+        let raw = try await pairedBytes(l.original,r.original,model:r.model)
         struct Reply:Decodable { let result:Comparison }
-        let args = ["call",r.model.reference,"--method","benchmark.compare","--params",path.path]
-        let raw = try await invoke(args+Self.limits,timeout:180,outputLimit:64_000_000)
         let c = try JSONDecoder().decode(Reply.self,from:raw).result
         guard c.left == l.model.id, c.right == r.model.id, c.positions.count == l.score.targets,
               c.improved+c.degraded+c.unchanged == c.positions.count else { throw failure("Pair coverage or identity changed.") }
@@ -187,26 +179,60 @@ extension WorkbenchCLI {
 }
 
 struct SuiteReport:Decodable {
-    struct Totals:Decodable { let total,known,scored,hits:Int; let accuracy:Double?,phrase_hits:Int? }
+    struct Totals:Decodable { let total,known,scored,hits:Int; let accuracy:Double?,phrase_hits,within_budget:Int? }
     struct Example:Decodable,Identifiable {
         let id,prompt,actual,expected,row_pin:String
+        let gold_id:Int?,reason:String?,within_budget:Bool?
         let known:Bool,hit:Bool?,phrase_hit:Bool?,rank:Int?,gold_mass:Double?,stop:String
     }
     let `protocol`,pin,engine,vocabulary_pin,population_sha256,report_sha256:String
+    let fixture_sha256,version:String
     let cases:[Example],summary:Totals
-    static let supported = ["foundation.lt.v1","foundation.cap.v1","foundation.arithmetic.v1"]
+
 }
 extension WorkbenchCLI {
-    func suite(_ entry:Definition,model:OpenModel) async throws -> (SuiteReport,Data) {
-        guard entry.executable, SuiteReport.supported.contains(entry.id) else { throw failure("Unavailable suite.") }
+    func suite(_ entry:Definition,model:OpenModel,source:URL? = nil) async throws -> (SuiteReport,Data) {
+        guard entry.runnable else { throw failure("Unavailable suite.") }
         struct Reply:Decodable { let result:SuiteReport }
-        let data = try await invoke(["evaluate",model.reference,"--suite",entry.id]+Self.limits,timeout:420,outputLimit:64_000_000)
+        var args = ["evaluate",model.reference,"--suite",entry.id]
+        if entry.pinned {
+            guard let source else { throw failure("This diagnostic requires the original pinned JSONL file.") }
+            try entry.verifyInput(source)
+            args += ["--input",source.path]
+        }
+        let data = try await invoke(args+Self.limits,timeout:420,outputLimit:64_000_000)
         let report = try JSONDecoder().decode(Reply.self,from:data).result
         guard report.protocol == entry.id, report.pin == model.id, report.engine == model.info.engine,
               report.vocabulary_pin == model.info.vocabulary_pin,report.population_sha256.count == 64,
+              report.version == model.info.version, report.fixture_sha256 == entry.fixture_sha256,
+              report.summary.total > 0, report.summary.total == entry.count,
+              !entry.pinned || (report.summary.within_budget != nil && report.cases.allSatisfy { $0.within_budget != nil && $0.reason != nil }),
+               (0...report.summary.total).contains(report.summary.known),
+              (0...report.summary.total).contains(report.summary.scored),
+              (0...report.summary.scored).contains(report.summary.hits),
+              (report.summary.scored == 0) == (report.summary.accuracy == nil),
               report.report_sha256.count == 64,report.summary.total == report.cases.count,
               Set(report.cases.map(\.id)).count == report.cases.count,
               report.cases.allSatisfy({ $0.row_pin.count == 64 }) else { throw failure("Invalid suite report.") }
         return (report,data)
+    }
+}
+
+extension WorkbenchCLI {
+    func pairedBytes(_ l:Data,_ r:Data,model:OpenModel) async throws -> Data {
+        guard l.count+r.count < 30_000_000 else { throw failure("Paired reports exceed the 30 MB input budget.") }
+        let params = Data("{\"left\":".utf8) + l + Data(",\"right\":".utf8) + r + Data("}".utf8)
+        return try await request("benchmark.compare",model:model,params:params)
+    }
+    func request(_ method:String,model:OpenModel,params:Data,limit:Int = 32) async throws -> Data {
+        guard ["benchmark.compare","benchmark.position","model.resources","experiment.evidence","model.learning","benchmark.curve"].contains(method),
+              (1...4096).contains(limit), params.count < 32_000_000 else { throw failure("Unsupported request or exceeded budget.") }
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:path) }
+        guard FileManager.default.createFile(atPath:path.path,contents:params,attributes:[.posixPermissions:0o600]) else {
+            throw failure("Could not stage comparison.")
+        }
+        let args = ["call",model.reference,"--method",method,"--params",path.path]
+        return try await invoke(args+Self.limits.dropLast()+[String(limit)],timeout:180,outputLimit:64_000_000)
     }
 }

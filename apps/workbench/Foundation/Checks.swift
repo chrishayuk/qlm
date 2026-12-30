@@ -71,6 +71,13 @@ import Foundation
         let left = try await client.measure(a,input:file,nul:false)
         let right = try await client.measure(b,input:file,nul:false)
         let c = try await client.compare(left,right)
+        let prompts = try await client.compareRows(a,b,prompt:"Jo has a red",label:"Continuation")
+        if b.info.capabilities.evidence_pair_version == 1 {
+            let match = try await client.evidence(prompts,id:prompts.first.prediction.ranked[0])
+            precondition(match.left.pin == a.id && match.right.pin == b.id)
+            precondition(!match.truncated && match.matched_uses != nil)
+            print("Revision evidence verified",match.matched_uses?.count ?? -1)
+        }
         precondition(c.positions.count == score.targets)
         for field in ["vocabulary_pin","population_sha256","protocol","engine","version"] {
             var altered = try object(right.original)
@@ -88,13 +95,46 @@ import Foundation
         let folder = URL(fileURLWithPath:args[4])
         let held = folder.appendingPathComponent("Corpus/held")
         let prompt = try Panel.prompt(held)
+        var baselines = [String:SuiteRun]()
+        var firstModel:OpenModel?
         var measurements = [Measurement]()
         for (index,name) in ["100","1000","10000"].enumerated() {
             let model = try await client.open(folder.appendingPathComponent("Models/\(name).db"))
             precondition(model.id == Panel.pins[index])
-            for entry in entries where entry.executable && SuiteReport.supported.contains(entry.id) {
-                let (report,raw) = try await client.suite(entry,model:model)
+            for entry in entries where entry.runnable {
+                let input = entry.file.map { folder.appendingPathComponent("Suites/"+$0) }
+                if entry.pinned {
+                    precondition((try? entry.verifyInput(held)) == nil)
+                }
+                let (report,raw) = try await client.suite(entry,model:model,source:input)
                 let example = report.cases[0]
+                let run = SuiteRun(report:report,envelope:raw)
+                if entry.id == "foundation.cap.v1" {
+                    precondition(report.summary.scored == 0 && report.summary.accuracy == nil)
+                    precondition(CaseFilter.unscored.includes(example,pair:nil) && !CaseFilter.miss.includes(example,pair:nil))
+                }
+                if entry.id == "foundation.arithmetic.v1" {
+                    precondition(report.summary.known == 0 && report.summary.scored == 1000)
+                    precondition(CaseFilter.absent.includes(example,pair:nil) && CaseFilter.miss.includes(example,pair:nil))
+                }
+                if let baseline = baselines[entry.id],let a = firstModel {
+                    let paired = try await client.compareSuites(baseline,run,model:model)
+                    precondition(paired.comparison.cases.count == report.summary.total)
+                    let original = baseline.report.cases[0]
+                    let pins = (original.row_pin,example.row_pin)
+                    let both = try await client.compareRows(a,model,prompt:example.prompt,label:example.id,target:example.gold_id,pins:pins)
+                    precondition(both.first.prediction.row_pin == original.row_pin && both.second.prediction.row_pin == example.row_pin)
+                    if name == "1000" && entry.id == "foundation.cap.v1" {
+                        do {
+                            _ = try await client.compareRows(a,model,prompt:example.prompt+" x",label:example.id,pins:pins)
+                            fatalError("Stale paired prompt accepted")
+                        } catch is RPCError {}
+                    }
+                    print("Matched suite",entry.id,name,paired.comparison.cases.count,paired.comparison.unscored)
+                } else {
+                    baselines[entry.id] = run
+                    firstModel = model
+                }
                 let row = try await client.inspect(model,prompt:example.prompt)
                 precondition(row.prediction.row_pin == example.row_pin)
                 try raw.write(to:client.root.appendingPathComponent("\(name)-\(entry.id).json"))
@@ -106,9 +146,24 @@ import Foundation
             for old in measurements {
                 let cmp = try await client.compare(old,measured)
                 print("paired",old.model.info.stories,name,cmp.improved,cmp.degraded,cmp.unchanged)
+                if model.info.capabilities.position_version == 1 && old.model.info.stories == 100 {
+                    guard let change = cmp.positions.first(where:{ $0.delta > 0 && $0.outcome != 0 }),
+                          let unknown = cmp.positions.first(where:{ $0.outcome == 0 && $0.delta < 0 }) else { fatalError() }
+                    let chosen = name == "1000" ? unknown:change
+                    let l = try await client.position(chosen,point:old,held:held,expected:chosen.before)
+                    let r = try await client.position(chosen,point:measured,held:held,expected:chosen.after)
+                    precondition(l.prompt.utf8.elementsEqual(r.prompt.utf8) && l.unknown == r.unknown)
+                    _ = try await client.compareRows(old.model,model,prompt:l.prompt,label:"Position",target:l.outcome,pins:(l.row_pin,r.row_pin))
+                    print("Position pair verified",name,l.story,l.line,l.slot,l.unknown)
+                }
             }
             measurements.append(measured)
             if name == "10000" {
+                if model.info.capabilities.curve_version == 1 {
+                    let curve = try await client.efficiency(measurements)
+                    precondition(curve?.pairs.count == 2 && curve?.pairs.first?.full_top1_credit_gained == 1428)
+                    print("PASS matched efficiency and strict credit changes")
+                }
                 let replay = try await client.intervene(model,prefix:prompt,expected:nil,isCase:true)
                 let sources = replay.before.evidence.items.filter { $0.definition == 103 }
                 precondition(sources.count == 1 && sources[0].target.story == 7460 && sources[0].outcome == 111)

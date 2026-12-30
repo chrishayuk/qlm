@@ -1,11 +1,15 @@
 # Benchmark readiness · Foundation/2
 
-4 ready · 44 blocked · 3 adapted · 16 measured · 10 reference · 3 frozen · 29 registered · 17 proposal
+4 ready · 5 input required · 44 blocked · 3 adapted · 16 measured · 10 reference · 3 frozen · 29 registered · 17 proposal
+
+This worker advertises 9 protocols across 131 entries.
 
 The baseline contains 123 definitions. Only foundation.next.v1 is executable there.
 The Wave 1 worker adds three distinct Foundation protocols. No archived ID changes meaning.
 The first column sets restoration priority. A task in a wave can still be blocked.
-Only **Ready** entries run on this worker.
+**Ready** entries have a supported path. **Input required** entries run with the exact JSONL
+file, whose digest Runtime also checks. Neither status establishes historical score parity.
+**Review** means an advertised contract needs validation by Workbench.
 
 **Adapted** indicates a distinct runnable protocol for related material. **Blocked** needs
 model operations, an adapter or both. **Registered** has a manifest without a validated
@@ -26,6 +30,11 @@ Regenerate with `python3 apps/workbench/readiness.py /path/to/qlm` using the rev
 | 1 | foundation.cap.v1 | Ready | 3 embedded | First generated ID and strict gold rank, absent gold unscored | Greedy ID, strict gold rank | No verdict for missing gold. Two overlap development |  (3) |
 | 1 | foundation.lt.v1 | Ready | 82 embedded | First content key in eight words and phrase prefix | First content and phrase only | Exclude 10 interventions and two judged cases |  (82) |
 | 1 | foundation.next.v1 | Ready | Ordered input file | bucketed bits, perplexity and fractional top1/5/10 | Bucketed loss, fractional credits | Match all coordinates and vocabulary |  |
+| 2 | foundation.arc_easy.prefix.v1 | Input required | arc_easy.jsonl · c6da2c2e21df | Exact greedy answer prefix, absent forms miss | 18 greedy draws maximum | Diagnostic only. No archived equivalence or candidate selection |  (400) |
+| 2 | foundation.babi.prefix.v1 | Input required | babi.jsonl · 346a0f2204c8 | Exact greedy answer prefix, absent forms miss | 2 greedy draws maximum | Diagnostic only. No archived equivalence or candidate selection |  (300) |
+| 2 | foundation.lambada.prefix.v1 | Input required | lambada.jsonl · 2c9c2717d115 | Exact greedy answer prefix, absent forms miss | 2 greedy draws maximum | Diagnostic only. No archived equivalence or candidate selection |  (600) |
+| 2 | foundation.prontoqa.prefix.v1 | Input required | prontoqa.jsonl · f559e73520c1 | Exact greedy answer prefix, absent forms miss | 1 greedy draws maximum | Diagnostic only. No archived equivalence or candidate selection |  (500) |
+| 2 | foundation.svamp.prefix.v1 | Input required | svamp.jsonl · c9def7cbfc3b | Exact greedy answer prefix, absent forms miss | 1 greedy draws maximum | Diagnostic only. No archived equivalence or candidate selection |  (300) |
 | 1 | apple | Blocked | 22 archived | final answer, casefold, trim .!? and map zero through twelve | Observe, Continue, Question | Four cases share prior context | stories.json (22) |
 | 1 | cap.009_clues | Blocked | Archived CAP development | first generated ID and gold rank (1 + strictly greater count) | Restore ID mapping and rank protocol | Slices reuse the same 845 cases | dv3c-ro100k-engine.json (8) |
 | 1 | cap.010_binding | Blocked | Archived CAP development | first generated ID and gold rank (1 + strictly greater count) | Restore ID mapping and rank protocol | Slices reuse the same 845 cases | dv3c-ro100k-engine.json (60) |

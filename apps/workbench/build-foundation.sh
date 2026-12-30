@@ -19,12 +19,12 @@ cp "$data"/{lesson,append,held}.txt "$res/"
 cd apps/workbench
 cp Info.plist "$app/Contents/"
 if [[ "${QLM_REVIEW:-0}" == 1 ]]; then
-    plutil -replace CFBundleIdentifier -string uk.chrishay.qlm-workbench.wave1 "$app/Contents/Info.plist"
-    plutil -insert QLMReview -string "QLM Workbench Wave 1" "$app/Contents/Info.plist"
+    plutil -replace CFBundleIdentifier -string uk.chrishay.qlm-workbench.wave2 "$app/Contents/Info.plist"
+    plutil -insert QLMReview -string "QLM Workbench Wave 2" "$app/Contents/Info.plist"
 fi
 flags=(-parse-as-library -swift-version 5 -module-cache-path "$base/FoundationNativeModules")
-shared=(Shared/{Transport,Threads}.swift Foundation/{Types,Runtime,Studies}.swift)
-bounded swiftc "${flags[@]}" "${shared[@]}" Shared/{ChatView,ChatActions}.swift Foundation/{Lab,Workbench,ResearchView,Suites}.swift -o "$bin/Workbench"
+shared=(Shared/{Transport,Threads}.swift Foundation/{Types,Runtime,Studies,Assessment,Positions}.swift)
+bounded swiftc "${flags[@]}" "${shared[@]}" Shared/{ChatView,ChatActions}.swift Foundation/{Lab,Workbench,ResearchView,Suites,Diagnostics,PredictionPair}.swift -o "$bin/Workbench"
 bounded swift -module-cache-path "$base/FoundationNativeModules" Icon.swift "$stage/QLM.iconset"
 iconutil -c icns -o "$res/QLM.icns" "$stage/QLM.iconset"
 codesign --force --sign - "$bin/qlm"

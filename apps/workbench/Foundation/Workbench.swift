@@ -30,7 +30,7 @@ struct Home:View {
                             case .models: models
                             case .training: training
                             case .curves: CurvesView(lab:lab)
-                            case .learning: LearningView(lab:lab)
+                            case .learning: InspectorWorkspace(lab:lab)
                             case .evaluation: evaluation
                             case .play,.graph,.notebook: inspector
                             case .history: history
@@ -101,6 +101,7 @@ struct Home:View {
         TextField("Exact prompt",text:$lab.studyPrompt,axis:.vertical).lineLimit(2...5).textFieldStyle(.roundedBorder).font(.title3)
         HStack {
             Button("Predict next word") { lab.inspect() }.disabled(lab.current == nil).buttonStyle(.borderedProminent)
+            if lab.suite != nil { Button("Return to results") { lab.page = .evaluation } }
             Button("Return to Chat") { lab.page = .chat }
         }
         if let item = lab.inspection, let current = lab.current, item.prediction.pin == current.id {
@@ -154,12 +155,15 @@ struct Home:View {
         }
     }
     @ViewBuilder var evaluation:some View {
+        if let report = lab.suite {
+            ResultView(lab:lab,report:report).id(report.report_sha256)
+        } else {
         Text("Next word by target and story").font(.title2.bold())
         HStack {
-            Button("Run lesson checks") { lab.score(nil) }.buttonStyle(.borderedProminent)
+            Button("Run lesson checks") { lab.score(nil) }
             Button("Evaluate text…") { if let url = lab.choose("Evaluate") { lab.score(url) } }
             Button("TinyStories · 100") { lab.runPanel(all:false) }
-            Button("Benchmark catalogue") { lab.catalogue() }
+            Button("Benchmark catalogue") { lab.catalogue() }.buttonStyle(.borderedProminent)
         }.disabled(lab.current == nil)
         Text("The five example stories overlap the synthetic lesson. Use independent data to assess generalisation.").foregroundStyle(.secondary)
         if !lab.panels.isEmpty {
@@ -179,6 +183,7 @@ struct Home:View {
             }
         }
         if !lab.definitions.isEmpty { CatalogueView(lab:lab) }
+        }
     }
     @ViewBuilder var history:some View {
         if !lab.suiteFiles.isEmpty {
