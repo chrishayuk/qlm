@@ -1,18 +1,18 @@
 //! Evaluation only. Score every observed token including sentence boundaries on the spent public panel.
-use qlm_block::{compose::Composition, Model, Policy, Sections, TextLayer};
-use qlm_format::Checkpoint;
-use qlm_block::state::Mode;
+use qlm_block::{compose::Composition, saved, state::Mode, Policy, TextLayer};
 use rayon::prelude::*;
 fn main() {
     let a: Vec<_> = std::env::args().collect();
-    let ck = Checkpoint::open(std::path::Path::new(&a[1])).unwrap();
-    let mut sections = Sections::from_checkpoint(&ck).unwrap();
-    let text = TextLayer::for_sections(ck.vocab.clone(), &sections).unwrap();
-    let model =
-        Model::from_checkpoint_base_only_with(&ck, std::mem::take(&mut sections.model)).unwrap();
-    let comp = Composition::from_sections(sections, &ck.vocab)
+    let saved::Opened {
+        model,
+        sections,
+        words: vocabulary,
+        ..
+    } = saved::find(&a[1]).unwrap();
+    let text = TextLayer::for_sections(vocabulary.clone(), &sections).unwrap();
+    let comp = Composition::from_sections(sections, &vocabulary)
         .unwrap()
-        .of_checkpoint(&ck.id);
+        .of_checkpoint(&model.id);
     let data = std::fs::read_to_string(&a[2]).unwrap();
     let inputs: Vec<_> = data.lines().collect();
     assert_eq!(inputs.len(), 320);
@@ -44,6 +44,6 @@ fn main() {
     let words = scored.iter().map(|v| v.1).sum::<usize>();
     println!(
         "{}",
-        serde_json::json!({"id":ck.id,"n":scored.len(),"words":words,"ppl":(nats/words as f64).exp(),"scores":scored})
+        serde_json::json!({"id":model.id,"n":scored.len(),"words":words,"ppl":(nats/words as f64).exp(),"scores":scored})
     );
 }
