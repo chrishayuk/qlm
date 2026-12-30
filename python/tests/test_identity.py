@@ -1,13 +1,27 @@
 """A changed model has its own id and a session says what produced it (engine requirements 18 and 21), on a small
 native model the Rust CLI fits for the test (native_fixture.fitted): no published checkpoint is needed."""
 import hashlib
-import json
 import shutil
 import tempfile
 
 import numpy as np
 import qlm
 from native_fixture import fitted
+
+# what a changed model's id takes in, as crates/qlm-block/src/model/identity.rs documents it
+CHANGED = "qlm.model.changed/1: the saved model's id, then each changed part's name and hash"
+
+
+def changed_id(derivation):
+    """The id computed again from the derivation alone: sha256 of each text with its length before it."""
+    texts = [CHANGED, derivation["parent"]]
+    for part, digest in sorted(derivation["change"].items()):
+        texts += [part, digest]
+    h = hashlib.sha256()
+    for text in texts:
+        h.update(len(text.encode()).to_bytes(8, "little") + text.encode())
+    return h.hexdigest()
+
 
 tmp = tempfile.mkdtemp(prefix="qlm-identity-")
 try:
@@ -18,7 +32,7 @@ try:
     def check_id(x):
         d = x.derivation
         assert d["parent"] == e.id and x.id != e.id
-        assert x.id == hashlib.sha256(json.dumps(d, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        assert x.id == changed_id(d)
         return x
 
     V = np.asarray(e.value_table())
