@@ -4,7 +4,9 @@
 //!   each of its Tokens, in their order. Its provenance's `op` ([`CUTS_SUPPLIED`]) says that its boundaries came
 //!   from the supplied cut words.
 //! - The last Token gets one [`SELECTS`] edge to each earlier clause, weighted by p(clause): the read's choice for
-//!   the word after that Token, uncommitted. The edges stay on that Token as history.
+//!   the word after that Token, uncommitted. It is the only learned choice on the graph: the list that writes it
+//!   removes the one before it, which nothing reads any more. What was chosen for an earlier word is read from the
+//!   document as it was then. An intervention stays where it was made.
 //! - Each of the read's word tables is one [`NodeKind::Collection`] node, written once: a set of words the model
 //!   supplied ([`LINKS`], [`COMMON`]). Its provenance's `op` says which table it came
 //!   from. Every Form of the document whose word is in the table has one edge to it, so that a declared path can
@@ -28,7 +30,7 @@ use qlm_alu::Value;
 pub const MEMBER: &str = "clause.member";
 /// The edge from a Token to each clause the read considers for the next word, weighted by p(clause).
 pub const SELECTS: &str = "clause.selects";
-/// On a Token: the number of selects edges the read wrote there.
+/// On a Token: the number of selects edges the read wrote there. It stays when a later choice takes their place.
 pub const READ_MADE: &str = "clause.read";
 /// From a Form to the set of the words that can link two clauses, and to the set of the common words.
 pub const LINKS: &str = "clause.links";
@@ -66,6 +68,21 @@ pub(crate) fn invalidate(g: &Graph, writes: &mut Vec<GraphWrite>) -> Result<(), 
         }
     }
     Ok(())
+}
+
+/// The Token before `last` whose learned choice is still on the graph.
+fn superseded(g: &Graph, last: NodeId) -> Result<Option<NodeId>, ReadError> {
+    let Some(selects) = g.types.get(SELECTS) else {
+        return Ok(None);
+    };
+    let tokens = g.token_sequence().map_err(ReadError::Graph)?;
+    let read = tokens.into_iter().rev().filter(|&t| t != last);
+    let before = read.map(|t| (t, marker(g, t))).find(|(_, m)| m.is_some());
+    Ok(before
+        .filter(|(t, m)| {
+            *m != Some(&Value::int(INTERVENTION)) && g.outgoing(*t).of(selects).next().is_some()
+        })
+        .map(|(t, _)| t))
 }
 
 /// The actual edge set, including explicit removal and the witnesses each edge reached.
@@ -241,6 +258,12 @@ impl ClauseRead {
         }
         // after the clauses: a first read numbers its Clause nodes as it did before the sets were written
         writes.extend(self.word_set_writes(g, &mut fresh)?);
+        if let Some(before) = superseded(g, last)? {
+            writes.push(GraphWrite::RemoveEdges {
+                from: Place::Node(before),
+                relation: SELECTS.into(),
+            });
+        }
         for (to, lp) in places.into_iter().zip(&logp) {
             writes.push(GraphWrite::Edge {
                 from: Place::Node(last),
