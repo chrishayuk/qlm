@@ -13,8 +13,10 @@
 //!
 //! The invariant: *authoritative nodes, their identities and committed state survive reconstruction; only invalidated
 //! derived state is regenerated.* Reconstruction builds a new session from the same construction recipe
-//! ([`Recipe`]) and runs the log through its public read, push and edit path (no rebuild executor), starting from
-//! the read policy's state at construction (never sampling: recorded ids only). The live session is never written
+//! ([`Recipe`]) and runs the log through the session's push and edit path (no rebuild executor), starting from the read
+//! policy's state at construction (never sampling: recorded ids only). A read is repeated for what it leaves on the
+//! graph, and its distribution is not computed ([`crate::compose::steps::make_ready`]). A distribution that the edited
+//! text cannot afford is therefore refused when it is asked for, and does not refuse the edit. The live session is never written
 //! while it runs: the result is checked against the live session's authoritative state ([`identity`]) and swapped
 //! in whole, or refused, typed ([`ReconstructError`]), with the live session unchanged (atomicity).
 //!
@@ -59,7 +61,9 @@ pub enum ReadKind {
 /// One committed transition of a session, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Transition {
-    /// A read at the current position.
+    /// A read at the current position: what it left on the graph was written here. It does not say that the
+    /// distribution can be computed from the words as they are now. After an edit it can be past its work limit, and is
+    /// refused if it is asked for.
     Read(ReadKind),
     /// An id pushed, with its origin (`None`: pushed without one). `token`: the Token index of the Token the push
     /// created from a word id; reconstruction pushes that Token's current word (a spelled word's ids are pushed as

@@ -21,12 +21,14 @@ use std::sync::Arc;
 
 mod costs;
 mod placement;
+mod ready;
 pub(super) use costs::needed;
 pub use costs::{StepAllowance, StepCosts, StepLimits};
 pub use placement::{
     check_order, make_reads, order_of, read_place, refuse_reads, stages_only, steps_of, Entry,
     PlacedStep, StepReads, BASE,
 };
+pub(crate) use ready::{make_ready, Position};
 
 /// The operator of a placed step: model data, shared by the sessions.
 #[derive(Clone)]
@@ -368,24 +370,7 @@ fn run_chain(
     for s in &chain {
         costs.admit(g, s.name, s.op, limits)?;
     }
-    prepare(
-        g,
-        &chain,
-        rows,
-        chain.iter().filter_map(|s| s.op.occurrences()),
-    )?;
-    // each step's input type has the width of what reaches it, its output type the width its operator gives
-    let (mut width, mut widest, mut total) = (lp.len(), lp.len(), lp.len());
-    for s in &chain {
-        g.declare_dense_log(s.from, width).map_err(e)?;
-        width = s.op.out_width(width);
-        g.declare_dense_log(s.to, width).map_err(e)?;
-        widest = widest.max(width);
-        total += width;
-    }
-    for (name, row) in rows {
-        declare(g, steps, name, row.len())?;
-    }
+    let ready::Widths { widest, total, .. } = ready::ready(g, steps, &chain, rows, &[], lp.len())?;
     let ty = |g: &Graph, name: &str| g.types.get(name).expect("declared above");
     let last = ty(g, last);
     let held: usize = rows.iter().map(|r| r.1.len()).sum();

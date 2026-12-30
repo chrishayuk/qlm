@@ -14,6 +14,9 @@ use qlm_format::{sha256_hex, Checkpoint};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+#[path = "common/histories.rs"]
+mod histories;
+
 const CREATED: &str = "2026-12-21T00:00:00Z";
 const TOKENS: usize = 64;
 
@@ -222,6 +225,25 @@ fn shares_out(before: &Opened, after: &Opened, r: &Request) {
         assert!(new.replay_difference().unwrap().is_none());
     }
     assert!(moved > 0);
+}
+
+/// Random histories on the saved reads: an edited session equals a new one given the edited words.
+fn edited_words(after: &Opened) {
+    let plan = histories::Plan {
+        histories: 8,
+        requests: 60,
+        pushed: after.ids("the the cat dog mat rug and sat saw . END END END"),
+        written: after.ids("the cat dog mat rug and"),
+        end: after.vocab.len() as u32,
+        unknown: None,
+        row: "block.x",
+    };
+    let new = || after.session();
+    let seen = histories::Check { plan, new: &new }.run();
+    assert!(
+        seen.word_edits > 8 && seen.link_edits > 8 && seen.evidence > 0,
+        "{seen:?}"
+    );
 }
 
 /// Through the session's own edit route: the evidence goes with the identity and comes back with it.
@@ -468,6 +490,7 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
         after.composition =
             Composition::from_sections(after.sections.clone(), &after.vocab).unwrap();
         shares_out(&before, &after, &r);
+        edited_words(&after);
         edits(&after);
         open_vocabulary(&after);
         assert!(acquire(req.clone(), &|| true).is_err());

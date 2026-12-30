@@ -3,13 +3,25 @@
 //! projection is reusable. Rankings, choices and witness paths are not.
 use super::{names, Eligibility, EligibilityError, Graph, NodeId, Visit};
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
-use crate::slots::versions::names::VALUE_OF;
+use crate::slots::versions::names::{RELATION, RETIRED, VALUE_OF};
+use crate::state::Watched;
 use std::collections::{BTreeMap, BTreeSet};
 
 struct Verified;
-const WATCH: &[&str] = &{
-    let [usage, source, identity] = names::DEPENDENCY;
-    [usage, source, identity, STATE_OF, VERSION_OF, VALUE_OF]
+/// Everything that eligibility reads by name.
+const WATCH: Watched = Watched {
+    edges: &{
+        let [usage, source, identity] = names::DEPENDENCY;
+        [usage, source, identity, STATE_OF, VERSION_OF, VALUE_OF]
+    },
+    reverse: VERSION_OF,
+    attributes: &[
+        names::COMMITTED,
+        names::EXPIRED,
+        crate::cycle::REJECTED,
+        RETIRED,
+        RELATION,
+    ],
 };
 pub(super) fn checked(g: &Graph, n: NodeId) -> bool {
     g.checked(Verified, n)
@@ -111,7 +123,7 @@ pub(in crate::cycle) fn verify_writes(
     visit(0, scratch)?;
     let links = projected(g, w, &roots);
     visit(links.values().flatten().count() as u64, scratch)?;
-    g.remember_checked(Verified, &links, &inputs, WATCH, VERSION_OF, current);
+    g.remember_checked(Verified, &links, &inputs, WATCH, current);
     Ok(())
 }
 
@@ -428,5 +440,115 @@ mod tests {
             let (g, dirty) = receipt(Some(status));
             assert!(!accepts(&g, &dirty), "{status}");
         }
+    }
+
+    /// A checked consumer of `source`, which stood in the graph before.
+    fn consumer_of(source: NodeKind, prepare: impl FnOnce(&mut Graph, NodeId)) -> (Graph, NodeId) {
+        let mut g = receipt(None).0;
+        let provenance = || Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: "receipt".into(),
+        };
+        let source = g.add_node(source, provenance()).unwrap();
+        prepare(&mut g, source);
+        let list = [
+            GraphWrite::Node {
+                kind: NodeKind::Event,
+                provenance: provenance(),
+            },
+            GraphWrite::Edge {
+                from: Place::New(0),
+                relation: names::DERIVED_FROM.into(),
+                to: Place::Node(source),
+                weight: 1.,
+            },
+            GraphWrite::Edge {
+                from: Place::New(0),
+                relation: IDENTITY_USE.into(),
+                to: Place::Node(g.token_nodes()[0]),
+                weight: 1.,
+            },
+        ];
+        let token = g.token_nodes()[0];
+        let w = apply_verified(&mut g, token, &list, &mut |_, _| Ok(())).unwrap();
+        (g, w.nodes[0].1)
+    }
+
+    /// Wherever a proof still stands after a write, a check made afresh on the same graph agrees with it. The names are
+    /// those the engine gives to attributes and one it does not know, never the list that a proof watches: a name
+    /// missing there is found here.
+    #[test]
+    fn a_standing_proof_agrees_with_a_fresh_check_after_any_attribute_is_written() {
+        use crate::slots::versions::names as versions;
+        let (mut said, w) = receipt(None);
+        verify_writes(&mut said, &w, &BTreeMap::new(), &mut |_, _| Ok(())).unwrap();
+        let superseded_elsewhere = |g: &mut Graph, n: NodeId| {
+            let relation = g.types.id(versions::RELATION);
+            g.set_attr(n, relation, Value::int(1)).unwrap();
+            let other = g.add_node(NodeKind::Event, g.provenance(n).unwrap().clone());
+            let version = g.types.id(VERSION_OF);
+            g.add_edge(other.unwrap(), version, n, 1.).unwrap();
+        };
+        let shapes = [
+            ("said", (said, w.nodes[0].1), true),
+            ("result", consumer_of(NodeKind::Result, |_, _| {}), true),
+            ("event", consumer_of(NodeKind::Event, |_, _| {}), true),
+            // a source that another relation's version points at is checked at every read: it takes no proof
+            (
+                "beside",
+                consumer_of(NodeKind::Event, superseded_elsewhere),
+                false,
+            ),
+        ];
+        let mark = crate::compose::graph_edit::NODE_MARK;
+        let engine = [
+            names::COMMITTED,
+            names::EXPIRED,
+            crate::cycle::REJECTED,
+            versions::RETIRED,
+            versions::RETIRED_AT,
+            versions::RELATION,
+            crate::cycle::ENTITY_WORD,
+            crate::effects::state::names::UNKNOWN,
+            crate::quantity::graph::names::VALUE,
+            crate::compose::SAID_AUTHOR,
+            crate::compose::WORD_AUTHOR,
+            mark,
+            "a name that no rule knows",
+        ];
+        let (mut kept, mut ended) = (0, 0);
+        for (shape, (g, root), proved) in shapes {
+            assert_eq!(checked(&g, root), proved, "{shape}");
+            let interned = (0..g.types.len()).map(|t| g.types.name(t as _).to_string());
+            let all: BTreeSet<_> = interned.chain(engine.map(String::from)).collect();
+            for name in &all {
+                for value in [Value::Bool(true), Value::Bool(false), Value::int(1)] {
+                    for n in 0..g.len() {
+                        let mut g = g.clone();
+                        let t = g.types.id(name);
+                        g.set_attr(n, t, value.clone()).unwrap();
+                        if !checked(&g, root) {
+                            ended += usize::from(proved);
+                            continue;
+                        }
+                        kept += 1;
+                        let fresh = Eligibility::new(&g).inspect(root, &mut |_, _| Ok(()));
+                        assert_eq!(fresh, Ok(None), "{shape}: {name} = {value:?} on {n}");
+                    }
+                }
+            }
+            let mut marked = g;
+            let t = marked.types.id(mark);
+            for n in 0..marked.len() {
+                marked.set_attr(n, t, Value::int(0)).unwrap();
+            }
+            assert_eq!(
+                checked(&marked, root),
+                proved,
+                "{shape}: the mark of an edit"
+            );
+        }
+        assert!(kept > 100 && ended > 20, "{kept} kept, {ended} ended");
     }
 }
