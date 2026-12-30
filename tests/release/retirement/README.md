@@ -56,7 +56,7 @@ path. Keep previously held checkpoints and qualification populations separate.
 
 The RULES comparison is a synthetic graph test. It constructs distance-one
 links and uses the rule reader’s checked edit entry. The session-level
-`OccurrenceLinks` edit in `crates/qlm-block/tests/native_write.rs` covers
+`OccurrenceLinks` edit in `crates/qlm-block/tests/exact_memory_read.rs` covers
 logged edits separately. The baseline intentionally fails if Reuse starts
 following the Rules link. A unified implementation must retain both
 configured behaviours, or present the semantic change for separate review.
