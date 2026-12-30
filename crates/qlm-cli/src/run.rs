@@ -40,28 +40,29 @@
 //! generated ids over `generate_s`). Times vary from run to run, so without the flag nothing printed
 //! changes and the output stays comparable line for line.
 
-use crate::fail;
+use crate::{fail, options::Declared};
 use qlm_api::load;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::time::Instant;
+const TIMINGS: &str = "--timings";
+const MAX_TOKENS: &str = "--max-tokens";
+const DEFAULT_MAX_TOKENS: usize = 4096;
+const DECLARED: Declared = Declared {
+    valued: &[MAX_TOKENS],
+    switches: &[TIMINGS],
+    places: 2,
+};
+
 pub fn main(args: &[String]) {
-    let timings = args.iter().any(|a| a == "--timings");
-    let at = args.iter().position(|a| a == "--max-tokens");
-    let max_tokens = match at.map(|i| args.get(i + 1).and_then(|n| n.parse().ok())) {
-        None => 4096,
-        Some(Some(n)) => n,
-        Some(None) => fail("--max-tokens takes a number"),
-    };
-    let files: Vec<&String> = (args.iter().enumerate())
-        .filter(|(i, _)| at.is_none_or(|a| *i != a && *i != a + 1))
-        .map(|(_, a)| a)
-        .filter(|a| *a != "--timings")
-        .collect();
-    let (path, requests) = match files[..] {
-        [c] if !c.starts_with("--") => (c, None),
-        [c, f] if !c.starts_with("--") && !f.starts_with("--") => (c, Some(f)),
-        _ => fail("qlm run CKPT [FILE] [--max-tokens N] [--timings]"),
+    let args = DECLARED.read(args).unwrap_or_else(|e| fail(&e));
+    let timings = args.has(TIMINGS);
+    let max_tokens = (args.number(MAX_TOKENS))
+        .unwrap_or_else(|e| fail(&e))
+        .unwrap_or(DEFAULT_MAX_TOKENS);
+    let (path, requests) = match args.place(0) {
+        Some(path) => (path, args.place(1)),
+        None => fail("qlm run CKPT [FILE] [--max-tokens N] [--timings]"),
     };
     let start = Instant::now();
     let (l, mut header) = load(path, max_tokens).unwrap_or_else(|e| fail(&format!("{path}: {e}")));

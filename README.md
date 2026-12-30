@@ -367,12 +367,7 @@ next word       logit = current word + read + bias
   with the read removed (state recomputed with r = 0): little 8.39%, bird 3.34%, end 3.07%
 ```
 
-`crates/qlm-cli/tests/block_bc.rs` runs `generate`, `trace`, `score` and `probe` on the checkpoint
-when `QLM_BC_CKPT` points at it, and is skipped otherwise. It no longer pins the numbers above:
-
-```
-QLM_BC_CKPT=../esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC cargo test -p qlm-cli --test block_bc
-```
+A command refuses an option that it does not declare, one that is given twice, and one without its value.
 
 ## Layout
 

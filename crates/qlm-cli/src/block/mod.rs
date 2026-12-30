@@ -13,7 +13,7 @@
 //!
 //! A checkpoint with composition sections (exact memory, slots, spell, numeric read, ...) is
 //! refused: this command runs the base model only, never a composed session. `--base-only`
-//! (after the positional arguments) runs its base model alone and says so on stderr.
+//! runs its base model alone and says so on stderr.
 //!
 //! Text is normalised as the training data was (`q-lm/tools/ts_prep.py`): lowercase; tokens are
 //! runs of letters, runs of digits, or single other characters; words outside the vocabulary
@@ -26,11 +26,40 @@ mod report;
 pub mod story;
 mod text;
 
+use crate::options::{Arguments, Declared};
 use qlm_block::{Mode, Model, Policy, Session};
 use qlm_format::Checkpoint;
 use report::{explain, probe};
 use std::time::Instant;
 use text::{ids, word};
+
+const BASE_ONLY: &str = "--base-only";
+const SUBCOMMANDS: &str =
+    "subcommands: inspect, predict, explain, probe, trace, score, generate, bench";
+
+/// What a subcommand takes after its name: the checkpoint, and at most one text or file.
+fn declared(sub: &str) -> Option<Declared> {
+    let (places, valued, switches): (_, &[_], &[_]) = match sub {
+        "inspect" => (1, &[], &[BASE_ONLY]),
+        "predict" => (2, &["--top"], &[BASE_ONLY]),
+        "explain" => (2, &["--top", "--attend"], &[BASE_ONLY]),
+        "probe" => (2, &["--arm", "--node"], &[BASE_ONLY]),
+        "trace" => (2, &[], &[BASE_ONLY]),
+        "generate" => (
+            1,
+            &["--prompt", "--seed", "--samples", "--max"],
+            &[BASE_ONLY],
+        ),
+        "score" => (2, &["--tokens"], &["--session", BASE_ONLY]),
+        "bench" => (1, &["--sentences", "--seed"], &[BASE_ONLY]),
+        _ => return None,
+    };
+    Some(Declared {
+        valued,
+        switches,
+        places,
+    })
+}
 
 pub(crate) fn fail(msg: &str) -> ! {
     eprintln!("qlm: {msg}");
@@ -47,9 +76,9 @@ pub(crate) struct Loaded {
 /// Open the checkpoint and its model. The CLI runs the base model only (no composed session), so a
 /// checkpoint with composition sections is refused unless `--base-only` is given, which says
 /// on stderr that the composition is not run.
-pub(crate) fn load(path: &str, args: &[String]) -> Loaded {
+pub(crate) fn load(path: &str, args: &Arguments) -> Loaded {
     let ck = Checkpoint::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    let base_only = args.iter().any(|a| a == "--base-only");
+    let base_only = args.has(BASE_ONLY);
     let m = if base_only {
         let comp = qlm_block::model::composition_features(&ck)
             .unwrap_or_else(|e| fail(&format!("{path}: {e}")));
@@ -89,28 +118,16 @@ impl Rng {
     }
 }
 
-pub(crate) fn value(args: &[String], f: &str) -> Option<String> {
-    args.iter()
-        .position(|a| a == f)
-        .and_then(|i| args.get(i + 1))
-        .cloned()
-}
-
 pub fn main(args: &[String]) {
-    let sub = args.first().map(String::as_str).unwrap_or("");
-    let Some(path) = args.get(1) else {
+    let (sub, rest) = args.split_first().unwrap_or_else(|| fail(SUBCOMMANDS));
+    let declared = declared(sub).unwrap_or_else(|| fail(SUBCOMMANDS));
+    let args = declared.read(rest).unwrap_or_else(|e| fail(&e));
+    let Some(path) = args.place(0) else {
         fail("give a checkpoint directory: qlm block inspect CKPT")
     };
-    let l = load(path, args);
-    let num = |f: &str, d: usize| {
-        value(args, f)
-            .map(|v| {
-                v.parse()
-                    .unwrap_or_else(|_| fail(&format!("{f} takes a number")))
-            })
-            .unwrap_or(d)
-    };
-    match sub {
+    let l = load(path, &args);
+    let num = |f: &str, d: usize| args.number(f).unwrap_or_else(|e| fail(&e)).unwrap_or(d);
+    match sub.as_str() {
         "inspect" => {
             let c = |k: &str| {
                 l.ck.config(k)
@@ -169,7 +186,7 @@ pub fn main(args: &[String]) {
             );
         }
         "predict" => {
-            let Some(text) = args.get(2).filter(|t| !t.starts_with("--")) else {
+            let Some(text) = args.place(1) else {
                 fail("give a prefix: qlm block predict CKPT \"once upon a\"")
             };
             let prefix = ids(&l, text);
@@ -209,28 +226,28 @@ pub fn main(args: &[String]) {
             }
         }
         "explain" => {
-            let Some(text) = args.get(2).filter(|t| !t.starts_with("--")) else {
+            let Some(text) = args.place(1) else {
                 fail("give a prefix: qlm block explain CKPT \"the girl named\"")
             };
-            let attend = value(args, "--attend").map(|v| {
+            let attend = args.value("--attend").map(|v| {
                 v.parse::<usize>()
                     .unwrap_or_else(|_| fail("--attend takes a 1-based position"))
             });
             explain(&l, &ids(&l, text), num("--top", 5), attend);
         }
         "probe" => {
-            let Some(text) = args.get(2).filter(|t| !t.starts_with("--")) else {
+            let Some(text) = args.place(1) else {
                 fail("give a prefix: qlm block probe CKPT \"the girl named\" --arm A2 --node 3")
             };
-            let arm = value(args, "--arm").unwrap_or_else(|| "A0".into());
-            let node = value(args, "--node").map(|v| {
+            let arm = args.value("--arm").unwrap_or("A0");
+            let node = args.value("--node").map(|v| {
                 v.parse::<usize>()
                     .unwrap_or_else(|_| fail("--node takes a 0-based position"))
             });
-            probe(&l, &ids(&l, text), &arm, node);
+            probe(&l, &ids(&l, text), arm, node);
         }
         "trace" => {
-            let Some(text) = args.get(2).filter(|t| !t.starts_with("--")) else {
+            let Some(text) = args.place(1) else {
                 fail("give a sentence: qlm block trace CKPT \"a girl named lily saw a cat .\"")
             };
             let mut seq = ids(&l, text);
@@ -274,8 +291,9 @@ pub fn main(args: &[String]) {
         }
         "generate" => {
             let mut rng = Rng(num("--seed", 42) as u64);
-            let prompt = value(args, "--prompt")
-                .map(|p| ids(&l, &p))
+            let prompt = args
+                .value("--prompt")
+                .map(|p| ids(&l, p))
                 .unwrap_or_default();
             for _ in 0..num("--samples", 5) {
                 let mut s =
@@ -305,21 +323,21 @@ pub fn main(args: &[String]) {
             // sentences, one per line (prepared text; END is appended to each), scored in
             // order on one thread; per-token log2 costs at full precision with --tokens;
             // --session scores by incremental execution (one token appended at a time)
-            let Some(file) = args.get(2).filter(|t| !t.starts_with("--")) else {
+            let Some(file) = args.place(1) else {
                 fail("give a file of sentences: qlm block score CKPT FILE [--tokens OUT]")
             };
             let text =
                 std::fs::read_to_string(file).unwrap_or_else(|e| fail(&format!("{file}: {e}")));
-            let mut out = value(args, "--tokens").map(|p| {
+            let mut out = args.value("--tokens").map(|p| {
                 std::io::BufWriter::new(
-                    std::fs::File::create(&p).unwrap_or_else(|e| fail(&format!("{p}: {e}"))),
+                    std::fs::File::create(p).unwrap_or_else(|e| fail(&format!("{p}: {e}"))),
                 )
             });
             let (mut bits, mut n, mut sents) = (0.0f64, 0usize, 0usize);
             for line in text.lines().filter(|l| !l.trim().is_empty()) {
                 let mut seq = ids(&l, line);
                 seq.push(l.m.end());
-                let lp = if args.iter().any(|a| a == "--session") {
+                let lp = if args.has("--session") {
                     let mut s = Session::new(&l.m, Policy::Threshold, seq.len())
                         .unwrap_or_else(|e| fail(&e));
                     seq.iter().map(|&t| s.push(t)).collect()
@@ -394,6 +412,6 @@ pub fn main(args: &[String]) {
                 e.bits()
             );
         }
-        _ => fail("subcommands: inspect, predict, explain, probe, trace, score, generate, bench"),
+        _ => fail(SUBCOMMANDS),
     }
 }
