@@ -1,471 +1,53 @@
-# qlm
+# QLM
 
-**QLM is an experimental engine for a language model that learns to compute over a graph of possibilities.**
-The graph holds facts, unresolved interpretations and computations that later evidence can change.
-The model learns through statistical estimation and local optimisation, without conventional neural
-networks or end-to-end neural training. Its operations run on a CPU. Training uses counts,
-expectation maximisation, matrix factorisation and local optimisation of individual components
-while their neighbours stay frozen. See the [learning constraints](docs/architecture/principles.md#3-learning-constraints-2026-12-08-tightened-the-same-day).
+**QLM is an experimental, non-neural, graph-native language learner built on Knotrail.** It learns which relationships between observations help predict a word. A qualified computation becomes an operand for the next search. You can reopen a saved revision, inspect the observations that contributed to a prediction and withdraw a computation to see what changes.
 
-[CLI](docs/CLI.md) · [Workbench](docs/WORKBENCH.md) · [Roadmap](ROADMAP.md) · [Architecture](docs/architecture/README.md) · [Status and debt](docs/architecture/status.md) · [Run the Rust example](docs/architecture/occurrence-acquisition.md#reproduce-with-synthetic-data)
+The research question is whether learning a computational vocabulary can make future learning more capable or less expensive. The current learner searches a small supplied relational vocabulary. On TinyStories its three-address model behaves like an interpolated four-gram with distinct input identities.
 
-**Next milestone · [DEL4 Stable](ROADMAP.md#del4-stable)**. Production work is focused on correctness, shared execution and reproducibility. Transfer and native-0b fitting are paused.
+## Try it locally
 
-## What graph-native means here
+From a checkout with stable Rust, Python 3.11 or later and a native build toolchain, run this Bash example. The small synthetic lesson exercises the interfaces without a corpus download. Each command is a new process. The saved revision is the input to the next command.
 
-A relationship can change a prediction while the text and learned parameters
-stay fixed. In the experiment below, swapping two links changed which food
-the model preferred. Restoring those links restored the original predictions
-in all 120 cases. This demonstrates graph-driven computation in one learned
-read. How much ordinary language prediction depends on semantic relationships
-remains an open question.
-
-QLM uses arrays and statistical weights to score alternatives. The architectural
-test is whether later computations can still address the right occurrence,
-interpretation and supporting evidence. Some reads still rely on word equality
-or allocation order. The [stabilisation plan](ROADMAP.md#stabilisation-first)
-covers those limits and the correctness findings from the latest review.
-
-### How QLM uses Knotrail
-
-[**Knotrail**](https://github.com/chrishayuk/knotrail) is an embedded Rust
-dependency of QLM. For ordinary occurrence and prepared slot reads using
-`Walk`, Knotrail visits the paths in order. QLM scores the edges,
-decides which evidence qualifies and keeps the identity of each occurrence.
-For example, a word excluded from the answer can still lead to useful evidence.
-
-Alongside [ordered traversal](docs/architecture/walk-rows.md), Knotrail
-indexes outgoing relationships by source slot and incoming relationships by
-destination arrival order on each working-graph node. Repeated uses
-retain separate positions, even when the source and destination are identical.
-Knotrail follows directed chains, checks proposed dependencies for cycles
-and journals reversible typed writes. QLM defines sentence membership,
-which edges carry dependencies, which changes are legal and how to reverse
-them. QLM owns the live graph, replay and what a saved model means. Knotrail stores it. The
-[migration register](docs/architecture/knotrail.md) tracks what can move next
-and the tests required before removing each local implementation.
-
-## Native relational acquisition
-
-On 20 December 2026, QLM acquired nine rules and one veto from 64 raw stories,
-saved them and ran them in a fresh process. On the
-120 development cases it preferred the expected answer over the paired alternative
-104 times. The expected answer was the unique top prediction across the entire
-vocabulary 88 times. Redirecting the relevant links produced 88 strict reversals.
-
-This [bounded experiment](docs/architecture/occurrence-acquisition.md#20-december-2026--native-relational-acquisition)
-used an empirical prior. A separate synthetic test shows that the same read can
-work alongside a native language model and exact memory. The next test is whether
-the model can add a procedure to a pretrained model while retaining existing
-language skills. The first obstacle is a single word, `plum`, missing from both
-pretrained vocabularies.
-
-## One graph, five decisions
-
-| Decision | What the model must learn |
-|---|---|
-| Address | Which occurrences and relationships matter here? |
-| Extend | Which possibilities deserve more computation now? |
-| Select | What should influence the next prediction? |
-| Commit | Which conclusions have enough support to settle? |
-| Retain | Which alternatives and dependencies might matter later? |
-
-The [architectural constitution](AGENTS.md#architectural-constitution) governs all five decisions.
-The [architecture guide](docs/architecture/README.md) describes the machinery and the
-[review criteria](docs/architecture/guardian.md) explain how to test it. B2Y remains the frozen
-behavioural reference with its own engine. DEL4 may break API and checkpoint compatibility.
-The [architectural reset](docs/architecture/principles.md#del4-architectural-reset) requires each
-replacement to remove its predecessor. See the [implementation status and registers](docs/architecture/status.md).
-
-## What runs today
-
-- **Token prediction.** Each sentence, story or composed session writes each token as a Token node on its working graph
-  (`qlm_block::state`). The block's attention addresses those nodes, and its value reads come from their rows. Use `Session::new(model, policy, max_tokens)` in Rust or
-  `BlockModel.session(max_tokens=n)` in Python. [Limits](docs/architecture/state.md#a-sessions-reads).
-- **Capabilities.** They live in the saved model (Library and Program nodes, with promotion provenance), appear as Capability
-  nodes, and can be addressed by a counted table (`capability-address/1`). The composed numeric
-  read does not yet use that table to choose newly admitted capabilities.
-- **The cycle.** A bounded cycle (`qlm_block::cycle`) runs address → transform → write → re-address over
-  capability, semantic-effect, dense and distribution-valued transforms, under caller budgets. A composed session's
-  prediction is one ordered list of distribution steps on that cycle: exact memory, mask evidence, the slot read,
-  the open vocabulary (spelling), the computation reads (numeric and Boolean), the provenance-weighted evidence read
-  and the gated copy read. A native exact mixture can also run a terminal acquired occurrence read. The numeric read uses graph mentions for marked segments. It still parses
-  open segments and can fall back to text when it cannot store a closed segment.
-- **Still transitional.**
-  - The base story session (token history, first-pass states, role filters, story context and counts) uses
-    caches checked against Token nodes in debug builds.
-  - Slot, value and spelling prediction now use the composed document. The old standalone
-    APIs were removed. See [caller migration](https://github.com/chrishayuk/qlm/blob/0979580a/docs/SECTIONS.md#slot-and-value-reads).
-    `SpanCopySession` was retired on 14 Dec 2026 (tag `archive/span-copy-2026-12-14`).
-  - The cycle runs numeric derivations. The numeric read retains its own scoring policy and lexical gate.
-  - Supplied rules remain (for example the slot read's `SlotRules`).
-- **Expression and commitment.** A said number's `expresses` edges reach every Result that produced it, committed
-  or not; saying never commits. (Fixed by #128; DEL3-B2, frozen before it, links committed Results only:
-  [`docs/architecture/status.md`](docs/architecture/status.md#fixed-expression-was-tied-to-commitment-128).)
-- **Not yet safe to deliver.** Execution contracts are checked where the numeric read applies a model's
-  acquired capabilities, but not on the cycle or `invoke` paths, and the supplied operations have no contracts; so
-  no delivered model contains acquired programs ([`docs/architecture/capabilities.md`](docs/architecture/capabilities.md#validated-domains-built-in-part)).
-
-Details and what comes next: [`docs/architecture/status.md`](docs/architecture/status.md). Measured speed:
-[`docs/benchmarks/ENGINE-BASELINE.md`](docs/benchmarks/ENGINE-BASELINE.md).
-
-It is a research engine. It is **not** a competitive language model: Q-LM's best TinyStories
-model is still short of a small transformer trained on the same data, and its stories are not
-yet coherent.
-
-## Quick start
-
-Build the current research engine from a checkout with Rust and Cargo. These tests
-exercise acquisition, saving and reopening, combined prediction and graph edits.
-
-```sh
-cargo test --locked -p qlm-cli --test occurrence
-cargo test --locked -p qlm-block --test exact_memory_read acquired_read_composes
-cargo build --release --locked -p qlm-cli
-printf 'Lily has 3+5 apples. π × 2' | target/release/qlm source-check 128
+```bash
+cargo build --locked --release -p qlm-cli
+bin=target/release/qlm
+db="$(mktemp -d)/lesson.db"
+limits=(--max-stories 10000 --max-tokens 3000000 --max-steps 32 --max-evidence 32)
+"$bin" fit "$db" --input examples/data/lesson.txt "${limits[@]}"
+"$bin" run "$db" --prompt 'Jo has a' --steps 0 --limit 4 "${limits[@]}"
+"$bin" run "$db" --prompt 'Jo has a' --steps 6 "${limits[@]}"
+"$bin" evaluate "$db" --input examples/data/held.txt "${limits[@]}"
+parent=$("$bin" info "$db" "${limits[@]}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["pin"])')
+"$bin" append "$db@$parent" --input examples/data/append.txt "${limits[@]}"
+"$bin" info "$db@$parent" "${limits[@]}"
 ```
 
-The last command reconstructs the input. It tests the standalone UTF-8 probe.
-The [acquisition walkthrough](docs/architecture/occurrence-acquisition.md) includes
-a complete training and inference example.
+The output contains a full distribution over ordered forms. Follow `result.evidence.items` from a vote to its address uses and target position. Use `authority` on a pinned model to withdraw the first joint computation and its dependents. See [evidence and restoration](docs/inspection.md).
 
-### Published Python package
+## Python and Workbench
 
-Python 3.11 or later, on macOS (Apple Silicon), Linux (x86_64) or Windows:
+Install the local wheel following [Python](docs/python.md). In the original shell, use the saved model.
 
-```
-pip install qlm-engine
-```
-
-The [README of the release](https://github.com/chrishayuk/qlm/blob/v0.2.2/README.md) describes that package and the
-models it downloads. The rest of this section is about a checkout.
-
-**On Windows a build of this checkout cannot save a model yet**, so `qlm fit` and `qlm acquire` fail there. It opens a model
-that macOS or Linux saved ([knotrail#163](https://github.com/chrishayuk/knotrail/issues/163)).
-
-### From Python
-
-`make build cli` builds the extension into `.venv` and the `qlm` command. The model here is fitted in a second from
-three tiny stories, so its answers say nothing about quality:
-
-```sh
-.venv/bin/python python/tests/native_fixture.py small     # runs `qlm fit`; saves small/model
+```bash
+.venv/bin/python - "$db" <<'PY'
+import qlm, sys
+limits = dict(max_stories=10000, max_tokens=3000000, max_steps=32, max_evidence=32)
+model = qlm.load(sys.argv[1], limits=limits)
+row = model.predict("Jo has a", evidence_limit=4)["result"]
+print([(row["forms"][i], row["mass"][i]) for i in row["ranked"][:5]])
+PY
 ```
 
-```python
->>> import qlm
->>> model = qlm.load("small/model")
->>> text = "the dog wanted to play with the cat , so the dog ran to the"
->>> model.predict(text, top=3)
-park 46.38%  dog 20.63%  boat 11.73%
->>> model.predict(text, top=3, attend="dog")      # force all of attention onto "dog"
-park 60.35%  dog 16.57%  boat 9.74%
-```
+The [native Workbench](docs/workbench.md) is the place to inspect a prediction, compare revisions and run experiments. Use a build matched to the Runtime contract. Run the [three notebooks](apps/workbench/notebooks/) to follow continued learning, a withdrawal and a computation dependency.
 
-The package is `qlm-engine` on PyPI and is imported as `qlm` (the PyPI name `qlm` is an unrelated project).
-[`python/examples/attention_by_hand.py`](python/examples/attention_by_hand.py) writes one prediction out step by
-step: scores, softmax, read, readout. Every step from the video *I Rebuilt AI Attention to Understand How It
-Works* is in
-[transformer-series](https://github.com/chrishayuk/transformer-series/blob/main/studies/01-attention/REPLICATE.md).
-The `qlm` command is a prebuilt binary on the [releases page](https://github.com/chrishayuk/qlm/releases).
+## Results and limits
 
-### Other engine features and historical examples
-- **The embedding-native block (FBLOCK):** embeddings, bilinear addressing with distance
-  bands and optional query-dependent band offsets, a configurable attention (candidates,
-  selection, weighting: damped, unit-sum, softmax or uniform), read routes (the fitted
-  threshold rule, matched slots, explicit routes), weighted reads, an
-  associative key-value memory and a linear-softmax readout, loaded from an immutable
-  checkpoint. Every run is traced, and **counterfactual replay** re-executes only what an
-  intervention invalidates (a read slot, a memory key or value, a decoder column). Any
-  prediction can be **explained** stage by stage: each earlier word's score by term, the
-  weights, the read, each word's logit by part, and the prediction with the read removed.
-- **Saved models:** a model is a revision of a [Knotrail](https://github.com/chrishayuk/knotrail) graph, named by its
-  content and verified when it is opened. An edit publishes another revision that shares what it did not change
-  ([`docs/architecture/persistence.md`](docs/architecture/persistence.md)).
-- **Observability:** verified per-pass computation traces.
+With 10,000 training stories, Foundation scored **13.2585** perplexity on 16,261 targets and **12.8184** on a second 14,026-target panel. These are fixed-vocabulary results. The model can distinguish unfamiliar input forms but emits only individually known forms and a pooled unknown. It stops generation on unknown. It cannot freely express numbers or resolve arbitrary dependencies. The [benchmark protocol](docs/benchmarks.md) explains the denominator and why these scores should not be ranked against open-vocabulary headline numbers.
 
-The research behind it lives in [`q-lm`](https://github.com/chrishayuk/q-lm). Its Python
-code is the engine's reference implementation: the working graph is bit-identical to it,
-and the embedding-native block matches it to 1e-12 (memory-
-dependent values to the reference's own measured floor) with identical routes and memory
-selections ([`docs/PARITY.md`](docs/PARITY.md)).
-- The reference revisions cited in the parity contract and the traces are published in
-  `chrishayuk/q-lm`, so the parity tests and the trace reproduction run from public code.
+## Explore
 
-Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases). Status: [`docs/architecture/status.md`](docs/architecture/status.md) (what is current, transitional and target).
-
-## Architecture
-
-> QLM learns representations, relationships and executable transformations. It addresses and applies those
-> transformations over a working graph to produce predictions.
-
-The specification, element by element, is [`docs/architecture/`](docs/architecture/README.md):
-- principles;
-- representation;
-- state (an immutable model graph, saved as a Knotrail revision, and a typed working graph);
-- addressing;
-- transformation;
-- capabilities;
-- readout;
-- learning;
-- processes;
-- code;
-- status.
-
-What follows describes the crates as they are today. Several mechanisms in `qlm-block` are transitional; see
-[`docs/architecture/status.md`](docs/architecture/status.md).
-
-Rust owns model mechanisms. Python provides optional bindings and experiment tooling. Two tracks
-share the formats, observability and interfaces: the **language model** and **computation**
-(executable knowledge acquired from examples).
-
-```
- research layer (Python, chrishayuk/q-lm)  experiments, task generators, analysis, references (Z3 learner, Lean proofs), comparators
- ──────────────────────────────────────── import qlm (qlm-python) · qlm CLI ─────────────────────────────────────────────
- language model                                                │ computation
- qlm-block    represent → address → route → read → transform   │ qlm-synth    acquire programs from examples: exact-execution
-              → decode; trace + replay                         │              search, counterexample refinement,
-              token_graph/: Token nodes; attention as Address  │              promotion of cycle templates
-              cycle/: bounded cycle over invoke and            │ qlm-program  acquired programs as data: program graphs, their
-              dense transforms                                 │              exact executor, traced calls,          
-              model_library, capability_address/: the model    │              templates, the capability JSON store form
-              capabilities and their counted addressing        │              step/, store/: the bounded machine; replay
-              fit/: the base model and the acquired reads      │ qlm-alu      exact values and operations, explicit errors
-              state/: the working graph, over Knotrail's       │
-              stores; reads/: addressing, walks and paths      │
-                                                               │
- ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- interfaces   qlm-python (import qlm) · qlm-cli (the qlm command)
-```
-
-`qlm_block::reads` supplies borrowed rows to `knotrail::visit`. The dependency runs
-in process. It requires no database server, or extra Python package.
-
-**Where code goes** (the rules for both tracks; see `AGENTS.md`):
-1. **Machinery in Rust, knowledge as data.** Qualified mechanisms live here; what a model learns
-   (saved models, acquired programs) is loaded and stored as data, never compiled
-   into Rust functions.
-2. **Nothing task-specific in a crate.** Tasks, examples and expected answers live in tests,
-   fixtures or the research layer.
-3. **A crate is an architectural responsibility, not a technique.** Sub-concerns are modules; a
-   new crate needs a real dependency boundary.
-4. **One implementation per mechanism.** Optimisations must preserve the same semantics.
-   A parity test alone cannot justify maintaining a superseded implementation.
-5. **Small files** (aim under ~500 lines), split by concern, and **names that say what**, with
-   no name meaning two things across the workspace.
-6. **Rust owns the complete model lifecycle.** Python may orchestrate, prepare data, report
-   and verify results independently. See the [remaining dependencies](docs/architecture/python-debt.md).
-
-**The code is laid out as the architecture.** In `qlm-block`, each stage of the block is a
-module with its own type, and the model is their composition:
-
-| stage | module | type | computes |
-|---|---|---|---|
-| represent | `embed.rs` | `Embeddings` | e(token) |
-| address | `address.rs` | `Addressing`, `Relevance` | s(t, j) = (q M) . k_j + bb[band] + q . qb[band] |
-| route | `route.rs` | `Slot`, `Route`, `Policy` | which earlier nodes are read, with what weight |
-| read | `read.rs`, `token_graph/read.rs` | `Route`, `TokenGraph` | r = Σ weight · e(node), from the Token nodes' rows |
-| transform | `memory.rs` | `Memory`, `Activation` | f = Σ w v over the nearest keys of [e; r] |
-| decode | `readout/` | `Readout` (+ its objective in `readout/linear.rs`) | softmax(x W) |
-| provenance | `provenance.rs` | `Provenance`, `Intervention`, `Counterfactual`, `Stage` | what ran, and what an intervention invalidates (`Model::intervene`; Python's `BlockModel.replay`) |
-| composition | `model/mod.rs` | `Model`, `Arm` | runs the stages |
-| inspection | `explain.rs` | `Explanation`, `Candidate` | one prediction, stage by stage, from the engine's own functions |
-| graph tokens | `token_graph/` | `TokenGraph`, `BlockAttention` | Token and Sentence nodes with their rows; the block's attention as an `Address` over them |
-| cycle | `cycle/` | `run_cycle`, `Transform`, `GoalTest` | address → transform → write → re-address over invoke and dense transforms, with beams, budgets and regions |
-| capabilities | `model_library.rs`, `invoke/`, `capability_address/` | `ModelLibrary`, `Invocable`, `CapabilityAddress` | capabilities from the model, invoked on graph operands, addressed by a counted table |
-
-Attention routing and memory lookup share one selection rule (`address::top_k`).
-
-**Acquisition.** Implement model learning and optimisation in Rust from the first fit.
-Apply the [learning constraints and Rust-only rule](docs/architecture/principles.md).
-See the [current Rust acquisition workflow](docs/architecture/occurrence-acquisition.md) and the [19 December audit](docs/architecture/native-acquisition.md).
-
-## CLI and Workbench
-
-Use the [CLI walkthrough](docs/CLI.md) to acquire a model, reload it and inspect a prediction.
-QLM Workbench is a macOS app for chatting with QLM checkpoints. No language model is published
-for it: it ships with a small built-in test model only, so you need a checkpoint you fit yourself to
-chat with a model of your own. Every reply comes from the bundled engine, or from one you start
-yourself on this Mac with `qlm serve`, through its local HTTP API. On a Mac with Apple silicon and
-macOS 14 or later, install it with:
-
-```sh
-curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-v0.2.0/install.sh | bash
-```
-
-The script checks that the download is intact and is this release's: it compares it with the SHA-256
-published in the same [release](https://github.com/chrishayuk/qlm/releases/tag/workbench-v0.2.0) and
-verifies the app's ad-hoc signature. These checks do not show who made it: the app is not notarised.
-It installs the app in `~/Applications`. Choose your own checkpoints under **Models**, or connect to an
-engine you run with `qlm serve`. See the [Workbench guide](docs/WORKBENCH.md) and the [app's README](apps/workbench/README.md).
-
-### The `qlm` command
-
-Prebuilt binaries of the last release (macOS arm64, Linux x86_64, Windows x86_64), or build that release from source:
-
-```
-curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-aarch64-apple-darwin.tar.gz | tar xz      # macOS arm64
-curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-x86_64-unknown-linux-gnu.tar.gz | tar xz  # Linux x86_64
-# Windows: qlm-x86_64-pc-windows-msvc.zip from the same release
-cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.2 qlm-cli                                       # from source
-```
-
-## The embedding-native block from the command line
-
-`qlm block` runs a saved model, `PATH` or `PATH@REVISION`:
-
-```
-qlm block inspect  MODEL                                   # configuration, provenance, parameters
-qlm block predict  MODEL "once upon a time , there was a little" --top 6
-qlm block explain  MODEL "the dog ran to the" --top 5      # one prediction, stage by stage
-qlm block explain  MODEL "the dog ran to the" --attend 2   # ... with attention replaced: weight 1 on word 2
-qlm block trace    MODEL "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
-qlm block score    MODEL sentences.txt --tokens bits.txt  # one thread; per-token log2 costs, full precision
-qlm story score    MODEL stories.txt --max-tokens 2000  # one sentence per line, a blank line between stories
-qlm story generate MODEL --max-tokens 2000 --prompt "first sentence . | second ." --sentences 3
-qlm run            MODEL requests.jsonl                 # a whole composed model, one JSON request per line
-qlm block generate MODEL --prompt "once upon a time" --seed 1 --samples 4   # reproducible
-qlm block bench    MODEL --sentences 500                    # session, Fast and parallel throughput
-```
-
-For the sentence-level block examples, text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
-stays one token, so prepared text scores as in the research layer). A block prefix starts one sentence. The composed runner uses the model’s own text policy.
-
-`bc` and `fr`, the two models published with release 0.2.0, open with releases up to 0.2.2, which read
-`checkpoints.json` to download them. The tag `archive/model/fr` has the engine of `fr`.
-
-**`explain`** shows the computation behind one next-word prediction, from the engine's own
-functions (`Model::explain`; its contract tests check every stage against the engine):
-- **where to look:** every earlier word's score, as content (q M k) + distance (the part that
-  depends only on the distance band) + by-query (how this query word shifts the band's
-  preference), and its attention weight;
-- **what it reads:** the weighted blend of those words' vectors, and the words closest to it;
-- **how it is used:** each top word's logit as current word + read + bias, plus each role
-  block's part for models with role blocks (FR: occurrence and attended);
-- **without the read:** the same position with the read set to zero, recomputed through the
-  readout (an intervention, not a subtraction). An attended role block reads through the same
-  route, so it reads nothing too (its input u = 0); route-independent blocks are unchanged.
-- **`--attend J`:** an intervention on attention (`Model::explain_with_route`): the engine's
-  route is replaced by weight 1 on earlier word J (1-based, as printed), and the read, the
-  attended role block and the prediction are recomputed; the un-intervened prediction is printed
-  for comparison. The scores are still the engine's.
-
-This is what an earlier engine printed for the learned-attention model of ATTENTION-SCALE-001 (BC-100k; select 4.6474
-bits). That model is a checkpoint of an earlier form and runs on release v0.2.2. The command is the same for a saved
-revision:
-
-```
-$ qlm block explain MODEL "the dog wanted to play with the cat , so the dog ran to the" --top 3
-  ...
-what it reads   the weighted blend of those words' vectors (length 0.515)
-  closest words to the blend (cosine): ran 0.61, hopped 0.59, to 0.59, could 0.58, walked 0.58, would 0.57
-
-next word       logit = current word + read + bias
-  word               p   current     read     bias  without read
-  park           9.88%   +12.310   +5.679  -16.024         0.07%
-  boat           2.57%   +12.262   +1.940  -13.582         0.79%
-  store          2.50%   +10.580   +3.802  -13.791         0.12%
-  with the read removed (state recomputed with r = 0): little 8.39%, bird 3.34%, end 3.07%
-```
-
-A command refuses an option that it does not declare, one that is given twice, and one without its value.
-
-## Layout
-
-For the local Rust API, Workbench JSON-RPC and the OpenAI-compatible HTTP subset, see the [local API guide](docs/LOCAL-API.md).
-
-```
-crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
-                    state/ (the working graph) and reads/ (addressing, walks, paths); trace, replay, explain; story/ and compose/ (sessions
-                    over one working graph per document); token_graph/; cycle/, invoke/, effects/;
-                    model_library.rs, capability_address/, sections/ (the parts of a model), saved/ (a model as a Knotrail graph); fit/
-                    (the fits `qlm fit` and `qlm acquire` run) (+ bench_data, benches)
-crates/qlm-python   Python bindings, one module per bound area: import qlm
-crates/qlm-api      shared model execution and document inspection
-crates/qlm-server   local stdio and loopback HTTP transports
-crates/qlm-cli      the qlm command: run, serve, fit, acquire and inspect a saved model
-crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
-crates/qlm-program  program graphs (graph.rs), their executor (exec.rs, with traced calls), templates
-                    (template.rs), capabilities and their JSON form (capability/), the machine they run on: registers
-                    and bounded memory with atomic writes (store/), budgeted traced instructions (step/); parity fixtures
-crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
-                    bottom up; compose/: promotion of cycle templates; import.rs: library import
-python/tests        parity with the Python reference (block)
-python/bench        engine against reference on real data (JSON results in bench/results/)
-```
-
-## Install
-
-**The Python package** is published on PyPI as `qlm-engine` and imported as `qlm` (the PyPI name `qlm` is an
-unrelated project):
-
-```
-pip install qlm-engine
-python -c "import qlm; print(qlm.__version__)"
-```
-
-**Building from source with Knotrail.** Cargo fetches the exact
-[Knotrail 0.6.0 commit](https://github.com/chrishayuk/knotrail/commit/32e9cc0c66f5e178f0288dcacf815edda4108015)
-pinned in the [workspace manifest](Cargo.toml) and [Cargo.lock](Cargo.lock).
-For an offline build, run `cargo fetch --locked` from the checkout while
-connected, then `cargo test --locked --offline -p qlm-block`. Optional
-Knotrail features are disabled.
-
-**From source.** Prerequisites:
-- Rust (stable, 2021 edition; tested with 1.98);
-- Python 3.11 or later, with numpy;
-- [maturin](https://www.maturin.rs) 1.7 or later.
-
-```
-git clone https://github.com/chrishayuk/qlm && cd qlm
-python3 -m venv --system-site-packages .venv
-.venv/bin/pip install maturin numpy
-make build        # builds the Rust crates and installs `import qlm` into .venv
-make test         # Rust contract tests (no data needed)
-make bench        # criterion microbenchmarks on synthetic stories (no data needed)
-```
-
-## Build and test (all targets)
-
-```
-python3 -m venv --system-site-packages .venv
-make build        # maturin develop --release into .venv
-make test         # Rust contract tests
-make bench        # criterion microbenchmarks on synthetic stories
-make qualify      # format, lint, Rust and Python tests and the architecture rules
-```
-
-A release also replays the recorded predictions ([tests/release](tests/release/README.md)) and compares what reading
-a document costs with the revision before (`scripts/qualify/cost.py`).
-
-## Python
-
-```python
-import qlm
-
-# the embedding-native block, from a saved model
-blk = qlm.load("models/small").engine                    # the newest revision, verified
-o = blk.run(seq)                                   # routes, states, memory keys, logits, logp
-e = blk.evaluate(dev_seqs)                         # parallel: nats, bits, coverage, reads, mass
-e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by another relevance
-rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the change invalidates
-
-# ask the engine for its state instead of rebuilding it
-s = blk.session(max_tokens=40)                               # incremental: equals run() bit for bit
-lp = s.push(tok); z, route = s.next_logits(); s.sample(u01)
-Z = qlm.learn.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
-qlm.ENGINE_REVISION                                # recorded in every saved model
-
-# stories: the block per sentence, sentence by sentence (qlm-block::story)
-ss = blk.story_session(max_tokens=2000)            # a story token by token over Token nodes; END closes a sentence
-lp = ss.push(tok); ss.next_log_probs(); ss.sample(u01); ss.reset()
-x = ss.readout_input()                             # the vector the readout multiplies
-i = ss.inspect()                                   # that position's reads: candidates, scores, routes, contributions
-for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same for a corpus, in bounded batches
-    b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
-ss.push_unscored(tok, "observed"); ss.push(tok, "statistical")              # origins, on the Token nodes
-
-# capabilities: qlm.capabilities (examples in python/tests/test_capability.py, test_promote.py). The cycle and every write to the working graph are Rust's alone.
-from qlm.capabilities import promote_template, fit_capability_address
-```
-
+- [Architecture](docs/architecture.md), [learning](docs/learning.md), [model format](docs/model.md)
+- [Training and TinyStories](docs/training.md), [inference](docs/inference.md), [inspection](docs/inspection.md)
+- [CLI](docs/cli.md), [Rust API](docs/api.md), [local serving](docs/serving.md), [telemetry](docs/telemetry.md), [Python](docs/python.md), [Workbench](docs/workbench.md)
+- [Research findings](docs/research.md), [roadmap](docs/roadmap.md), [scientific archive](docs/archive/README.md)
+- [Engineering guidelines](AGENTS.md) and [license](LICENSE)

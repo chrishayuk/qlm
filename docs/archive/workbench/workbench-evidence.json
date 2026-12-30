@@ -1,0 +1,797 @@
+{
+  "provenance": "Local archived results. No current learner scores.",
+  "archiveSHA256": {
+    "experiments/LT-BENCH/SPEC.md": "3b29369bdcac79fb355dcf48a7dc15f1644e5a0c6a5126dd49f835c72a4b3db6",
+    "experiments/LT-BENCH/scorer-v0.2/lt_scorer_v02.py": "2cda3264260c2274a5417109483d7bf2bf34a6ccb68639ec4d39dd940cf5389a",
+    "experiments/qlm-cap-design-2026-12-10/SPEC.md": "4831679f3d264b554373a5e8a1dfda23f884a380c597caaf1f5c9d4cbad4a43f",
+    "experiments/delivery-2026-12-12/capq/dev.jsonl": "5aea708b99a19aac353b41459d3357ebf8d08966f64892ef1c33ac9530328c4a",
+    "experiments/delivery-2026-12-12/capq/CONTRACT.md": "f90c14251decae139f90784014d938e39e60b94bcad6ceded09af927730e3653",
+    "experiments/delivery-2026-12-12/del3/native/b2pre/b2pre-cap.jsonl": "2e942553eced511d640633618b7dc52d7ef877f8e71c394720a6d8605d724176",
+    "experiments/delivery-2026-12-12/del3/b2-bench/SCORECARD-DEL3-B2.md": "c974729ff5330a2071b317ba45571010ced14129609f3d9755053f91d23ee36f",
+    "worktree-salvage-2026-12-21/qlm-workbench/untracked.tgz": "5cbf5dc0f73178d4d11d6578e48e018df2a966eb21e5b9707d1f88b013ba9ccd"
+  },
+  "reviewSHA256": {
+    "bench.py": "4f54b5c72bc71c242b0a6f08f145a0b013ea5992533d75caaa6f638e1d795371",
+    "native_lt.py": "e718f07208a1f425609e9559952932abf2e9b833db432504748267577a138cf9",
+    "stories.json": "fa71d55a1e4f3dd4a6e5a88ed744f1393d2f869ad4739f49004372205f276d03",
+    "registry/milestones.json": "26592130d1ec4926d11aa6b7a7345f4c268da7e5a0fe68237f32b5cede16b37a",
+    "registry/diagnostic-controls.json": "0a88081e10b61cf66278300ac6c4afb466ebce04428f2305f3e79f8fab921b41",
+    "qlm_bench/diagnostic.py": "b9a211d4c18852398275b5354dd95d0bc4d9a70c5a5cf564597ea5cbbda7f828"
+  },
+  "workbench": [
+    {
+      "id": "50DF39D2-C1C5-4342-8632-C09397842571",
+      "model": "DEL4 \u00b7 WRRU-004-D",
+      "version": "0.7",
+      "group": "LT-94",
+      "origin": {
+        "modelID": "c8e013cc9d18214e1b486475da3788734560b86ba7e4acc9205667f37ea445f4",
+        "scorer": "632716f6ab199e974686660c61c403ec6036746bb501050582b4c5a2559bc287",
+        "bridge": "750cb075474c8ec0677320713d2706ce3b16ad7bcf21acb8a9cfecbcdd05cf5f",
+        "binary": "dd75ac57d3e25b62f5f71f61cf44605bc75434c98ed69ae7db8ed0ffcee6cffc",
+        "dataset": "3b29369bdcac79fb355dcf48a7dc15f1644e5a0c6a5126dd49f835c72a4b3db6",
+        "manifest": "7734c03a9c12d91bc5028b555474b60ad63da92e08ec7da8a61e1cb1473d579a",
+        "engine": "4e7783ea9a3b18ee796f43519aa10a67b571f7d3"
+      },
+      "traceHashesChecked": 82,
+      "cases": 94,
+      "metrics": {
+        "hit": [
+          0,
+          82
+        ],
+        "choice": [
+          12,
+          82
+        ],
+        "phrase": [
+          0,
+          82
+        ]
+      },
+      "runDigest": "197bb30a5bb838f72bb11c1eb9bd7eb7dbf60c99f5807a88141d72170419ab47"
+    },
+    {
+      "id": "574DC23F-951C-43FA-BDAA-408103864E1A",
+      "model": "DEL4-base-3",
+      "version": "local",
+      "group": "Stories",
+      "origin": {
+        "dataset": "fa71d55a1e4f3dd4a6e5a88ed744f1393d2f869ad4739f49004372205f276d03",
+        "engine": "ef9570ade4647040163b0310a966e454a3c2a985",
+        "bridge": "70372ad68a0220cbc8779010a4c9ff39a8ed46a7dcd7ba5cc480ff386a8f4ea3",
+        "manifest": "ff35487c2b509bd2a61d8ebc5b8eec119459dddc15211bf010de3428ec5e3be9",
+        "scorer": "735fb6d41c86320858a4ee1359284316850b5e08a3d51c7dba633d2f6430d82c",
+        "modelID": "08a5777f4afab51d43a1bb564899469847040d88893584e5b70235fb76681229",
+        "binary": "8a015e93e2b9c1f0240d76ca982b903896ebbe8b0e773ba32d16499e63af5606"
+      },
+      "traceHashesChecked": 22,
+      "cases": 22,
+      "metrics": {
+        "hit": [
+          4,
+          22
+        ]
+      },
+      "runDigest": "a177bf0d4e4c95ca59f5fa2c2105ef1bc68b910712c642f9350df684ae3336a5"
+    },
+    {
+      "id": "8F44342B-9759-4B74-B715-8749B49A2C83",
+      "model": "DEL4 \u00b7 WRRU-004-D",
+      "version": "0.7",
+      "group": "LT-94",
+      "origin": {
+        "scorer": "a526d2fa7ce1329ab799f0e8b5083d8c83390efc54603df2b5b62da8a42c33cd",
+        "modelID": "c8e013cc9d18214e1b486475da3788734560b86ba7e4acc9205667f37ea445f4",
+        "manifest": "7734c03a9c12d91bc5028b555474b60ad63da92e08ec7da8a61e1cb1473d579a",
+        "dataset": "3b29369bdcac79fb355dcf48a7dc15f1644e5a0c6a5126dd49f835c72a4b3db6",
+        "bridge": "750cb075474c8ec0677320713d2706ce3b16ad7bcf21acb8a9cfecbcdd05cf5f",
+        "binary": "dd75ac57d3e25b62f5f71f61cf44605bc75434c98ed69ae7db8ed0ffcee6cffc",
+        "engine": "4e7783ea9a3b18ee796f43519aa10a67b571f7d3"
+      },
+      "traceHashesChecked": 82,
+      "cases": 94,
+      "metrics": {
+        "hit": [
+          0,
+          82
+        ],
+        "choice": [
+          12,
+          82
+        ],
+        "phrase": [
+          0,
+          82
+        ]
+      },
+      "runDigest": "b4713e2a38a5c36e1cbcc0253e0ed3893b026bd61f2092da9b33d9c98be67f25"
+    },
+    {
+      "id": "966B274A-156E-412F-8356-5EFB8F279E0F",
+      "model": "DEL4-base-3",
+      "version": "0.7",
+      "group": "LT-94",
+      "origin": {
+        "scorer": "4f54b5c72bc71c242b0a6f08f145a0b013ea5992533d75caaa6f638e1d795371",
+        "modelID": "08a5777f4afab51d43a1bb564899469847040d88893584e5b70235fb76681229",
+        "manifest": "ff35487c2b509bd2a61d8ebc5b8eec119459dddc15211bf010de3428ec5e3be9",
+        "binary": "8a015e93e2b9c1f0240d76ca982b903896ebbe8b0e773ba32d16499e63af5606",
+        "bridge": "750cb075474c8ec0677320713d2706ce3b16ad7bcf21acb8a9cfecbcdd05cf5f",
+        "dataset": "3b29369bdcac79fb355dcf48a7dc15f1644e5a0c6a5126dd49f835c72a4b3db6",
+        "engine": "ef9570ade4647040163b0310a966e454a3c2a985"
+      },
+      "traceHashesChecked": 82,
+      "cases": 94,
+      "metrics": {
+        "hit": [
+          6,
+          82
+        ],
+        "choice": [
+          18,
+          82
+        ],
+        "phrase": [
+          3,
+          82
+        ]
+      },
+      "runDigest": "7fb5c984be2b246ffe5ac5ee8529a26aab21daa7ac1ca70221ca6b63790e5c9d"
+    },
+    {
+      "id": "B8A4A577-5BA2-4C06-93CC-72DACA685CC2",
+      "model": "DEL3-B2",
+      "version": "local",
+      "group": "Stories",
+      "origin": {
+        "dataset": "fa71d55a1e4f3dd4a6e5a88ed744f1393d2f869ad4739f49004372205f276d03",
+        "engine": "ef9570ade4647040163b0310a966e454a3c2a985",
+        "bridge": "70372ad68a0220cbc8779010a4c9ff39a8ed46a7dcd7ba5cc480ff386a8f4ea3",
+        "scorer": "735fb6d41c86320858a4ee1359284316850b5e08a3d51c7dba633d2f6430d82c",
+        "manifest": "f158a0144d520f6bfcfffdb63d3c627cfeda079240513ee905e630593a8da61c",
+        "modelID": "c279e852ab045b2605a0c1136f9930bba7df5969f5b7105dedf6d431c647b76c",
+        "binary": "8a015e93e2b9c1f0240d76ca982b903896ebbe8b0e773ba32d16499e63af5606"
+      },
+      "traceHashesChecked": 22,
+      "cases": 22,
+      "metrics": {
+        "hit": [
+          4,
+          22
+        ]
+      },
+      "runDigest": "df2703793f57412552b2b952aff258ff35074ff397fa73482cd995345ecec118"
+    },
+    {
+      "id": "FEF6EE00-B0C1-421A-B748-C708ED0E4ABC",
+      "model": "DEL4 \u00b7 WRRU-004-D",
+      "version": "0.7",
+      "group": "LT-94",
+      "origin": {
+        "engine": "4e7783ea9a3b18ee796f43519aa10a67b571f7d3",
+        "bridge": "750cb075474c8ec0677320713d2706ce3b16ad7bcf21acb8a9cfecbcdd05cf5f",
+        "binary": "dd75ac57d3e25b62f5f71f61cf44605bc75434c98ed69ae7db8ed0ffcee6cffc",
+        "modelID": "c8e013cc9d18214e1b486475da3788734560b86ba7e4acc9205667f37ea445f4",
+        "scorer": "a526d2fa7ce1329ab799f0e8b5083d8c83390efc54603df2b5b62da8a42c33cd",
+        "manifest": "7734c03a9c12d91bc5028b555474b60ad63da92e08ec7da8a61e1cb1473d579a",
+        "dataset": "3b29369bdcac79fb355dcf48a7dc15f1644e5a0c6a5126dd49f835c72a4b3db6"
+      },
+      "traceHashesChecked": 82,
+      "cases": 94,
+      "metrics": {
+        "hit": [
+          0,
+          82
+        ],
+        "choice": [
+          12,
+          82
+        ],
+        "phrase": [
+          0,
+          82
+        ]
+      },
+      "runDigest": "a97402ea5780a9be668b9a09dbbfd333aeef841e3b3deeda12791154860468e1"
+    }
+  ],
+  "DEL3_B2": [
+    {
+      "task": "pinned_arc_easy",
+      "split": "full",
+      "dataset_revision": {
+        "pinned_arc_easy": {
+          "dataset_path": "allenai/ai2_arc",
+          "pinned": true,
+          "revision": "210d026faf9955653af8916fad021475a3f00453",
+          "splits": {
+            "test": {
+              "fingerprint": "b019ca21ba59e1f3",
+              "rows": 2376
+            },
+            "train": {
+              "fingerprint": "3f0efa3624a04562",
+              "rows": 2251
+            },
+            "validation": {
+              "fingerprint": "85bbde565a00cd05",
+              "rows": 570
+            }
+          }
+        }
+      },
+      "n_shot": {
+        "pinned_arc_easy": 0
+      },
+      "n_samples": {
+        "pinned_arc_easy": {
+          "effective": 2376,
+          "original": 2376
+        }
+      },
+      "results": {
+        "pinned_arc_easy": {
+          "acc,none": 0.26052188552188554,
+          "acc_norm,none": 0.24831649831649832,
+          "acc_norm_stderr,none": 0.008865199020661001,
+          "acc_stderr,none": 0.00900643589033641,
+          "alias": "pinned_arc_easy",
+          "name": "pinned_arc_easy",
+          "sample_len": 2376
+        }
+      },
+      "samples_sha256": "a68ac0256be9eb4dee2e9bee24d3cc998536d20a25b06d721f3267890dca16ae",
+      "sampleHashChecked": true,
+      "resultDigest": "79f366961502c644167c260c8c605d862cc37cfcc59e56c23dfef8b52b550054"
+    },
+    {
+      "task": "pinned_arithmetic",
+      "split": "full",
+      "dataset_revision": {
+        "pinned_arithmetic_1dc": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "9ab70970478b3282",
+              "rows": 2000
+            }
+          }
+        },
+        "pinned_arithmetic_2da": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "036cfb792850a6f5",
+              "rows": 2000
+            }
+          }
+        },
+        "pinned_arithmetic_2dm": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "73babfc4b71c6c77",
+              "rows": 2000
+            }
+          }
+        },
+        "pinned_arithmetic_2ds": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "d7ad2aa0396c844f",
+              "rows": 2000
+            }
+          }
+        },
+        "pinned_arithmetic_3da": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "77cdd2d8ddea2c17",
+              "rows": 2000
+            }
+          }
+        },
+        "pinned_arithmetic_3ds": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "9098d980d0e50e3e",
+              "rows": 2000
+            }
+          }
+        },
+        "pinned_arithmetic_4da": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "0a86510e48971ce6",
+              "rows": 2000
+            }
+          }
+        },
+        "pinned_arithmetic_4ds": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "b903094ade65d8b7",
+              "rows": 2000
+            }
+          }
+        },
+        "pinned_arithmetic_5da": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "0f16230009862d17",
+              "rows": 2000
+            }
+          }
+        },
+        "pinned_arithmetic_5ds": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+          "splits": {
+            "validation": {
+              "fingerprint": "8c236617c8dd5c44",
+              "rows": 2000
+            }
+          }
+        }
+      },
+      "n_shot": {
+        "pinned_arithmetic": 0,
+        "pinned_arithmetic_1dc": 0,
+        "pinned_arithmetic_2da": 0,
+        "pinned_arithmetic_2dm": 0,
+        "pinned_arithmetic_2ds": 0,
+        "pinned_arithmetic_3da": 0,
+        "pinned_arithmetic_3ds": 0,
+        "pinned_arithmetic_4da": 0,
+        "pinned_arithmetic_4ds": 0,
+        "pinned_arithmetic_5da": 0,
+        "pinned_arithmetic_5ds": 0
+      },
+      "n_samples": {
+        "pinned_arithmetic_1dc": {
+          "effective": 2000,
+          "original": 2000
+        },
+        "pinned_arithmetic_2da": {
+          "effective": 2000,
+          "original": 2000
+        },
+        "pinned_arithmetic_2dm": {
+          "effective": 2000,
+          "original": 2000
+        },
+        "pinned_arithmetic_2ds": {
+          "effective": 2000,
+          "original": 2000
+        },
+        "pinned_arithmetic_3da": {
+          "effective": 2000,
+          "original": 2000
+        },
+        "pinned_arithmetic_3ds": {
+          "effective": 2000,
+          "original": 2000
+        },
+        "pinned_arithmetic_4da": {
+          "effective": 2000,
+          "original": 2000
+        },
+        "pinned_arithmetic_4ds": {
+          "effective": 2000,
+          "original": 2000
+        },
+        "pinned_arithmetic_5da": {
+          "effective": 2000,
+          "original": 2000
+        },
+        "pinned_arithmetic_5ds": {
+          "effective": 2000,
+          "original": 2000
+        }
+      },
+      "results": {
+        "pinned_arithmetic": {
+          "alias": "pinned_arithmetic",
+          "name": "pinned_arithmetic"
+        },
+        "pinned_arithmetic_1dc": {
+          "acc,none": 0.032,
+          "acc_stderr,none": 0.003936463879414743,
+          "alias": "pinned_arithmetic_1dc",
+          "name": "pinned_arithmetic_1dc",
+          "sample_len": 2000
+        },
+        "pinned_arithmetic_2da": {
+          "acc,none": 1.0,
+          "acc_stderr,none": 0.0,
+          "alias": "pinned_arithmetic_2da",
+          "name": "pinned_arithmetic_2da",
+          "sample_len": 2000
+        },
+        "pinned_arithmetic_2dm": {
+          "acc,none": 1.0,
+          "acc_stderr,none": 0.0,
+          "alias": "pinned_arithmetic_2dm",
+          "name": "pinned_arithmetic_2dm",
+          "sample_len": 2000
+        },
+        "pinned_arithmetic_2ds": {
+          "acc,none": 1.0,
+          "acc_stderr,none": 0.0,
+          "alias": "pinned_arithmetic_2ds",
+          "name": "pinned_arithmetic_2ds",
+          "sample_len": 2000
+        },
+        "pinned_arithmetic_3da": {
+          "acc,none": 1.0,
+          "acc_stderr,none": 0.0,
+          "alias": "pinned_arithmetic_3da",
+          "name": "pinned_arithmetic_3da",
+          "sample_len": 2000
+        },
+        "pinned_arithmetic_3ds": {
+          "acc,none": 1.0,
+          "acc_stderr,none": 0.0,
+          "alias": "pinned_arithmetic_3ds",
+          "name": "pinned_arithmetic_3ds",
+          "sample_len": 2000
+        },
+        "pinned_arithmetic_4da": {
+          "acc,none": 1.0,
+          "acc_stderr,none": 0.0,
+          "alias": "pinned_arithmetic_4da",
+          "name": "pinned_arithmetic_4da",
+          "sample_len": 2000
+        },
+        "pinned_arithmetic_4ds": {
+          "acc,none": 1.0,
+          "acc_stderr,none": 0.0,
+          "alias": "pinned_arithmetic_4ds",
+          "name": "pinned_arithmetic_4ds",
+          "sample_len": 2000
+        },
+        "pinned_arithmetic_5da": {
+          "acc,none": 1.0,
+          "acc_stderr,none": 0.0,
+          "alias": "pinned_arithmetic_5da",
+          "name": "pinned_arithmetic_5da",
+          "sample_len": 2000
+        },
+        "pinned_arithmetic_5ds": {
+          "acc,none": 1.0,
+          "acc_stderr,none": 0.0,
+          "alias": "pinned_arithmetic_5ds",
+          "name": "pinned_arithmetic_5ds",
+          "sample_len": 2000
+        }
+      },
+      "samples_sha256": "e6588a1704593e198ddf883cf14cdaff9299e97af1f9407caa40916e46e9a672",
+      "sampleHashChecked": true,
+      "resultDigest": "0b42b45f12f8d89d1918e13a9bab752ccf4db5592fd137d0966f8ff4bdff5e3a"
+    },
+    {
+      "task": "pinned_babi",
+      "split": "full",
+      "dataset_revision": {
+        "pinned_babi": {
+          "dataset_path": "Muennighoff/babi",
+          "pinned": true,
+          "revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667",
+          "splits": {
+            "test": {
+              "fingerprint": "12c6fa3e66720326",
+              "rows": 20000
+            },
+            "train": {
+              "fingerprint": "515c2df2315d5103",
+              "rows": 18013
+            },
+            "validation": {
+              "fingerprint": "8eaa1a9048cd3541",
+              "rows": 1987
+            }
+          }
+        }
+      },
+      "n_shot": {
+        "pinned_babi": 0
+      },
+      "n_samples": {
+        "pinned_babi": {
+          "effective": 20000,
+          "original": 20000
+        }
+      },
+      "results": {
+        "pinned_babi": {
+          "alias": "pinned_babi",
+          "exact_match,none": 0.3495,
+          "exact_match_stderr,none": 0.0033716547721843898,
+          "name": "pinned_babi",
+          "sample_len": 20000
+        }
+      },
+      "samples_sha256": "f793b5018be14117224ef019106d4262f7c226c679c3e5fb374a44029f14e850",
+      "sampleHashChecked": false,
+      "resultDigest": "933c28079aaefb883ffd43ff8c1fa2f236b5a2d571b5122549badc8829249a2b"
+    },
+    {
+      "task": "pinned_gsm8k",
+      "split": "full",
+      "dataset_revision": {
+        "pinned_gsm8k": {
+          "dataset_path": "openai/gsm8k",
+          "pinned": true,
+          "revision": "740312add88f781978c0658806c59bc2815b9866",
+          "splits": {
+            "test": {
+              "fingerprint": "59ec1b7f9357c7a2",
+              "rows": 1319
+            },
+            "train": {
+              "fingerprint": "c6f812ae33c9159d",
+              "rows": 7473
+            }
+          }
+        }
+      },
+      "n_shot": {
+        "pinned_gsm8k": 5
+      },
+      "n_samples": {
+        "pinned_gsm8k": {
+          "effective": 1319,
+          "original": 1319
+        }
+      },
+      "results": {
+        "pinned_gsm8k": {
+          "alias": "pinned_gsm8k",
+          "exact_match,flexible-extract": 0.013646702047005308,
+          "exact_match,strict-match": 0.0,
+          "exact_match_stderr,flexible-extract": 0.0031957470754807975,
+          "exact_match_stderr,strict-match": 0.0,
+          "name": "pinned_gsm8k",
+          "sample_len": 1319
+        }
+      },
+      "samples_sha256": "0e879f5c38b773bbfd378fc3116b33c118fa11b5eecfc83bd5e9d4656b065a45",
+      "sampleHashChecked": true,
+      "resultDigest": "de229ccbb4af5dd8e7cf753402624c8c27ae70cae394eb0f580e7a0eaed293e8"
+    },
+    {
+      "task": "pinned_lambada_openai",
+      "split": "full",
+      "dataset_revision": {
+        "pinned_lambada_openai": {
+          "dataset_path": "EleutherAI/lambada_openai",
+          "pinned": true,
+          "revision": "900124bf3b8235c6daf21033af9948b3f07346c4",
+          "splits": {
+            "test": {
+              "fingerprint": "b7a20cd35991215a",
+              "rows": 5153
+            }
+          }
+        }
+      },
+      "n_shot": {
+        "pinned_lambada_openai": 0
+      },
+      "n_samples": {
+        "pinned_lambada_openai": {
+          "effective": 5153,
+          "original": 5153
+        }
+      },
+      "results": {
+        "pinned_lambada_openai": {
+          "acc,none": 0.0840287211333204,
+          "acc_stderr,none": 0.0038651546727169203,
+          "alias": "pinned_lambada_openai",
+          "name": "pinned_lambada_openai",
+          "perplexity,none": 1374.517872529046,
+          "perplexity_stderr,none": 110.2511801897044,
+          "sample_len": 5153
+        }
+      },
+      "samples_sha256": "a358ff518c19590514f719aa57297fb55eff8cc5e0bcbad83acbe01bd083db43",
+      "sampleHashChecked": true,
+      "resultDigest": "0b219f605662e96ed43f904061e53d46f039d15e3c23e9f133f00525b0d140ec"
+    },
+    {
+      "task": "qlm_clutrr",
+      "split": "full",
+      "dataset_revision": {
+        "qlm_clutrr": {
+          "dataset_path": "parquet",
+          "pinned": true,
+          "revision": "6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722",
+          "splits": {
+            "test": {
+              "fingerprint": "6949947483f6b8c3",
+              "rows": 1048
+            },
+            "train": {
+              "fingerprint": "49d78d9f6934ff0f",
+              "rows": 12064
+            }
+          }
+        }
+      },
+      "n_shot": {
+        "qlm_clutrr": 0
+      },
+      "n_samples": {
+        "qlm_clutrr": {
+          "effective": 1048,
+          "original": 1048
+        }
+      },
+      "results": {
+        "qlm_clutrr": {
+          "acc,none": 0.05820610687022901,
+          "acc_norm,none": 0.05820610687022901,
+          "acc_norm_stderr,none": 0.007235838587886874,
+          "acc_stderr,none": 0.007235838587886874,
+          "alias": "qlm_clutrr",
+          "name": "qlm_clutrr",
+          "sample_len": 1048
+        }
+      },
+      "samples_sha256": "b7c855f3d5f33961d2150f5d2dc24857a85a06a2106a8411bb494dc3d89a765b",
+      "sampleHashChecked": true,
+      "resultDigest": "f6df4f0d468e47b72efcf76b2cbb6c2c09f836b36e10694a36389161ed03848d"
+    },
+    {
+      "task": "qlm_prontoqa",
+      "split": "full",
+      "dataset_revision": {
+        "qlm_prontoqa": {
+          "dataset_path": "json",
+          "pinned": true,
+          "revision": "6f3e03863ce763efd1f9cd11aacf4caff1b7af02",
+          "splits": {
+            "validation": {
+              "fingerprint": "6487eedeeb41acce",
+              "rows": 500
+            }
+          }
+        }
+      },
+      "n_shot": {
+        "qlm_prontoqa": 0
+      },
+      "n_samples": {
+        "qlm_prontoqa": {
+          "effective": 500,
+          "original": 500
+        }
+      },
+      "results": {
+        "qlm_prontoqa": {
+          "acc,none": 0.516,
+          "acc_stderr,none": 0.022371610982580396,
+          "alias": "qlm_prontoqa",
+          "name": "qlm_prontoqa",
+          "sample_len": 500
+        }
+      },
+      "samples_sha256": "f1800fe066cc1cbd13fda46eacd05752a18eb7889ffd0e0730c290c5b2479687",
+      "sampleHashChecked": true,
+      "resultDigest": "3259b49cd1dc5a4971c847ab7244b1de58e240cb5d5091767c5dca7e067b9177"
+    },
+    {
+      "task": "qlm_svamp",
+      "split": "full",
+      "dataset_revision": {
+        "qlm_svamp": {
+          "dataset_path": "parquet",
+          "pinned": true,
+          "revision": "5e0bf1e5e7c0e9c4bc39180d224f41f3f801b7ef",
+          "splits": {
+            "test": {
+              "fingerprint": "a17f89ad6e77ebe5",
+              "rows": 300
+            },
+            "train": {
+              "fingerprint": "1e439caa6f7d4ea9",
+              "rows": 700
+            }
+          }
+        }
+      },
+      "n_shot": {
+        "qlm_svamp": 5
+      },
+      "n_samples": {
+        "qlm_svamp": {
+          "effective": 300,
+          "original": 300
+        }
+      },
+      "results": {
+        "qlm_svamp": {
+          "alias": "qlm_svamp",
+          "answer_found,none": 0.99,
+          "answer_found_stderr,none": 0.005754160919975785,
+          "exact_match,none": 0.17333333333333334,
+          "exact_match_stderr,none": 0.021891255175071542,
+          "name": "qlm_svamp",
+          "sample_len": 300
+        }
+      },
+      "samples_sha256": "3c4abd46e853de9eb3064a33c16bfc01ae16766f55bb1a82c947b4ec3fb39c2d",
+      "sampleHashChecked": true,
+      "resultDigest": "aa1bf069acbc857909e7e274efd93b5897601b743076207a7c206b0dbb14363d"
+    },
+    {
+      "task": "qlm_tinystories",
+      "split": "full",
+      "dataset_revision": {
+        "qlm_tinystories": {
+          "dataset_path": "parquet",
+          "pinned": true,
+          "revision": "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64",
+          "splits": {
+            "validation": {
+              "fingerprint": "1271a49ea5aa347d",
+              "rows": 21990
+            }
+          }
+        }
+      },
+      "n_shot": {
+        "qlm_tinystories": 0
+      },
+      "n_samples": {
+        "qlm_tinystories": {
+          "effective": 21990,
+          "original": 21990
+        }
+      },
+      "results": {
+        "qlm_tinystories": {
+          "alias": "qlm_tinystories",
+          "bits_per_byte,none": 0.8809503112125057,
+          "bits_per_byte_stderr,none": "N/A",
+          "byte_perplexity,none": 1.8415879660025976,
+          "byte_perplexity_stderr,none": "N/A",
+          "name": "qlm_tinystories",
+          "sample_len": 21990,
+          "word_perplexity,none": 22.790961303519968,
+          "word_perplexity_stderr,none": "N/A"
+        }
+      },
+      "samples_sha256": "66e562b457982306ee7841e157608cb443e7282750da3051478c5e679a760b97",
+      "sampleHashChecked": false,
+      "resultDigest": "1450cd406befcb4a29b393788ae55f299b9d63fe03d9c07b324df010d8fc815a"
+    }
+  ]
+}
