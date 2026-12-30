@@ -85,7 +85,7 @@ pub struct ExecutionContracts {
 }
 
 fn sha256(text: &str) -> String {
-    qlm_format::sha256_hex(text.as_bytes())
+    crate::canonical::sha256_hex(text.as_bytes())
 }
 
 fn decimal(v: &Value) -> Option<u64> {
@@ -128,7 +128,7 @@ fn check_evidence(id: &str, v: &Value) -> Result<ContractId, String> {
     if let Some(k) = texts.iter().find(|k| !o[**k].is_string()) {
         return Err(e(&format!("{k} must be a string")));
     }
-    let canonical = qlm_format::canonical(v).map_err(|x| e(&format!("{x:?}")))?;
+    let canonical = crate::canonical::canonical(v).map_err(|x| e(&format!("{x:?}")))?;
     if sha256(&canonical) != id {
         return Err(e("is not stored under its id"));
     }

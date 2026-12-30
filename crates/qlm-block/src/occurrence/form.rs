@@ -6,9 +6,9 @@
 //! language model's document length; then delete the rule form and its search. DB-41 tracks this
 //! exit. The destination mask has already been removed. [`Program`] states such relations as model data, but no search
 //! acquires one yet, so it does not meet the exit test.
-use super::program::{self, Program};
-use super::reuse::{self, Reuse};
-use super::{invalid_policy, Change, Read as Rules, ReadError, Refusal};
+use super::program::Program;
+use super::reuse::Reuse;
+use super::{Change, Read as Rules, ReadError, Refusal};
 use crate::cycle::Operator;
 use crate::state::{Graph, NodeId};
 use serde_json::{json, Value};
@@ -24,39 +24,6 @@ pub enum Form {
 }
 
 impl Form {
-    /// The policy a section's config states. A reuse policy's rarity table is an array, read by the caller.
-    pub(crate) fn admitted(
-        value: &Value,
-        version: u64,
-        width: Option<usize>,
-    ) -> qlm_format::Result<Self> {
-        let form = value.get("version").and_then(Value::as_u64);
-        let found = match form {
-            Some(v)
-                if [reuse::VERSION, reuse::VERSION_DECLARED]
-                    .map(u64::from)
-                    .contains(&v) =>
-            {
-                Reuse::header(value).map(Form::Reuse)
-            }
-            Some(v) if v == u64::from(program::VERSION) => {
-                Program::header(value).map(Form::Program)
-            }
-            _ => return Rules::admitted(value, version, width).map(Form::Rules),
-        };
-        found
-            .filter(|f| {
-                version == qlm_format::VERSION_NATIVE && width.is_none_or(|w| w == f.width())
-            })
-            .ok_or_else(invalid_policy)
-    }
-    pub(crate) fn to_value(&self) -> serde_json::Result<Value> {
-        match self {
-            Form::Rules(r) => serde_json::to_value(r),
-            Form::Reuse(r) => serde_json::to_value(r),
-            Form::Program(r) => serde_json::to_value(r),
-        }
-    }
     pub fn rules(&self) -> Option<&Rules> {
         match self {
             Form::Rules(r) => Some(r),
@@ -67,10 +34,6 @@ impl Form {
     /// leaves a new one unresolved instead.
     pub(crate) fn binds(&self) -> bool {
         !matches!(self, Form::Reuse(_))
-    }
-    /// Whether the form runs an operation of the checkpoint's capability library.
-    pub(crate) fn runs_a_capability(&self) -> bool {
-        matches!(self, Form::Program(_))
     }
     pub(crate) fn width(&self) -> usize {
         match self {

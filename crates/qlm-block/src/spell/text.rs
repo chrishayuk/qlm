@@ -4,7 +4,7 @@
 //! `v6/engine_candidate.py` `CandidateBackend.words/encode/decode` under `v6/openvocab.py`
 //! `OVBackend.encode/decode`):
 //!
-//! - **words:** ts_prep's tokenizer ([`qlm_format::text::tokenize`]), with a sentence end
+//! - **words:** ts_prep's tokenizer ([`super::tokenize`]), with a sentence end
 //!   after `.`, `!` or `?` when a word follows (not a closing quote), and after a closing
 //!   quote that follows one of them when a word follows;
 //! - **encode:** a word is its base id and a sentence end is END (= V). Over a closed
@@ -78,7 +78,7 @@ impl TextLayer {
                         return Err("invalid occurrence text layer".into());
                     }
                     read.check_vocab(&vocab)?;
-                    return Self::of_checkpoint(vocab, Some(spell));
+                    return Self::of_spelling(vocab, Some(spell));
                 }
                 read.check_vocab(&vocab)?;
                 let mut layer = Self::closed_named(vocab, read.text())?;
@@ -91,7 +91,7 @@ impl TextLayer {
                 }
                 Ok(layer)
             }
-            None => Self::of_checkpoint(vocab, sections.spell.as_ref()),
+            None => Self::of_spelling(vocab, sections.spell.as_ref()),
         }
     }
 
@@ -112,7 +112,7 @@ impl TextLayer {
                 vocab.len()
             ));
         }
-        qlm_format::text::check_unique_vocabulary(&vocab)?;
+        super::check_unique_vocabulary(&vocab)?;
         let index: HashMap<String, u32> = vocab
             .iter()
             .enumerate()
@@ -158,7 +158,7 @@ impl TextLayer {
     }
 
     /// The layer of a checkpoint: open with a spell section (named by its `text`), else closed.
-    pub fn of_checkpoint(
+    pub fn of_spelling(
         vocab: Vec<String>,
         spell: Option<&crate::sections::SpellSection>,
     ) -> Result<Self, String> {
@@ -209,7 +209,7 @@ impl TextLayer {
         if self.name == Self::DOCUMENT_1 {
             document_tokens(text)
         } else {
-            qlm_format::text::tokenize(text)
+            super::tokenize(text)
         }
     }
 
@@ -352,7 +352,7 @@ fn document_tokens(text: &str) -> Vec<String> {
 /// The words of `text` with a sentence end after `.`, `!` or `?` when a word other than a
 /// closing quote follows, and after a quote that follows one of them when a word follows.
 pub fn sentence_words(text: &str) -> Vec<TextWord> {
-    let ws = qlm_format::text::tokenize(text);
+    let ws = super::tokenize(text);
     let mut out = Vec::with_capacity(ws.len() + ws.len() / 8);
     for (i, w) in ws.iter().enumerate() {
         let next = ws.get(i + 1);

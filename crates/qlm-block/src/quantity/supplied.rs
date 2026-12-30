@@ -28,7 +28,7 @@ impl SuppliedSet {
             .collect::<Result<Vec<_>, String>>()?;
         let bytes: Vec<u8> = entries.iter().flat_map(|(_, e)| e.id.bytes()).collect();
         Ok(SuppliedSet {
-            id: qlm_format::sha256_hex(&bytes),
+            id: crate::canonical::sha256_hex(&bytes),
             entries,
         })
     }

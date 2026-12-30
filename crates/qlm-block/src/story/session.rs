@@ -86,7 +86,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         serde_json::json!({
             "model_id": self.model.id,
             "derivation": self.model.derivation.as_ref().map(|d| d.to_json()),
-            "engine_revision": qlm_format::ENGINE_REVISION,
+            "engine_revision": crate::ENGINE_REVISION,
             "routes": match self.policy {
                 Policy::Threshold => "model",
                 Policy::Matched(_) | Policy::Explicit(_) => UNTRACKED,

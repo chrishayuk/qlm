@@ -66,7 +66,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 /// The caller's lexicons for reading quantities. All data; nothing here is built in.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct QuantityLexicon {
     /// Number words and their values (matched whole).
     pub number_words: HashMap<String, Value>,

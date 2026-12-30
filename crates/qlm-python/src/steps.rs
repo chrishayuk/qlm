@@ -36,7 +36,7 @@ fn need_len(v: &[f64], n: usize, what: &str) -> PyResult<()> {
 /// and single other characters.
 #[pyfunction]
 fn tokenize(text: &str) -> Vec<String> {
-    qlm_format::text::tokenize(text)
+    qlm_block::spell::tokenize(text)
 }
 
 /// exp(z - logsumexp(z)).
