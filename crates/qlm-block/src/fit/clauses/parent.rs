@@ -2,11 +2,12 @@
 
 use super::super::{corpus, corpus::Documents, native};
 use super::{Control, Position, Refusal, Request, Result, Split};
-use crate::clause_read::{ClauseRead, Cuts, Data, Origin, Reading, VERSION};
+use crate::clause_read::{ClauseRead, Cuts, Data, Origin, VERSION};
 use crate::occurrence::reuse::Weighted;
 use crate::occurrence::ReadError;
 use crate::state::Mode;
-use crate::{saved, ComposedSession, Composition, Model, Policy};
+use crate::text::{clauses, Limits, Session};
+use crate::{saved, Composition, Model};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -126,11 +127,15 @@ impl Parent {
         Ok(docs)
     }
 
-    fn session(&self, tokens: usize) -> Result<ComposedSession<&Model>> {
-        let s = self
-            .composition
-            .session(&self.saved.model, Policy::Threshold, tokens);
-        Ok(s.map_err(Refusal::Session)?.with_candidate(&self.read))
+    fn session(&self, tokens: usize) -> Result<Session<&Model>> {
+        let limits = Limits {
+            max_tokens: tokens,
+            // one story, whose length the caller has checked, and nothing here goes back
+            max_bytes: usize::MAX,
+        };
+        let (model, read) = (&self.saved.model, Some(&self.read));
+        Session::with_candidate(model, &self.composition, self.vocab(), limits, read)
+            .map_err(Refusal::Session)
     }
 
     /// Every position of `docs` whose next word stands in exactly one earlier clause, in document order, as the
@@ -160,20 +165,21 @@ impl Parent {
         let mut s = self.session(doc.iter().map(|s| s.len() + 1).sum())?;
         let mut out = vec![];
         for t in doc.iter().flat_map(|s| s.iter().copied().chain([end])) {
-            let found = self.found(&s, document, control)?;
-            if let Some(m) = found.members.iter().find(|m| m.word == t) {
-                let clause = m.clause;
+            let seen = s.seen().map_err(Refusal::Session)?;
+            let found = clauses::members(self.read.unknown, &seen);
+            if let Some(&(_, clause)) = found.iter().find(|m| m.0 == t) {
                 let row = s.next_log_probs().map_err(Refusal::Session)?;
                 let mut members = vec![];
                 let mut hit = None;
-                for m in &found.members {
-                    let base = row[m.word as usize];
+                for (word, clause) in found {
+                    let base = row[word as usize];
                     if base.is_finite() {
-                        hit = hit.or((m.word == t).then_some(members.len()));
-                        members.push((base, m.clause));
+                        hit = hit.or((word == t).then_some(members.len()));
+                        members.push((base, clause));
                     }
                 }
-                let evidence = found.values.concat();
+                let place = |at, own, clauses| control.place(document, at, own, clauses);
+                let evidence = clauses::evidence(&self.read, &seen, place).concat();
                 let added = evidence.len() + members.len();
                 if held.fetch_add(added, Ordering::Relaxed) + added > limit {
                     return Err(Refusal::Fit(native::Refusal::Limit));
@@ -190,37 +196,9 @@ impl Parent {
                     });
                 }
             }
-            s.push_unscored_from(t, Mode::Observed)
+            s.push(t as usize, Mode::Observed)
                 .map_err(Refusal::Session)?;
         }
         Ok(out)
-    }
-
-    fn found(
-        &self,
-        s: &ComposedSession<&Model>,
-        document: usize,
-        control: Control,
-    ) -> Result<Reading> {
-        let place = |t, own, clauses| control.place(document, t, own, clauses);
-        let g = s.document().graph();
-        self.read.read_placed(&g, &place).map_err(session)
-    }
-
-    /// The parent's own row after `tokens` (END included as its id), and what the read finds there. `document` keys a
-    /// control's draws.
-    pub fn after(
-        &self,
-        tokens: &[u32],
-        document: usize,
-        control: Control,
-    ) -> Result<(Vec<f64>, Reading)> {
-        let mut s = self.session(tokens.len() + 1)?;
-        for &t in tokens {
-            s.push_unscored_from(t, Mode::Observed)
-                .map_err(Refusal::Session)?;
-        }
-        let row = s.next_log_probs().map_err(Refusal::Session)?;
-        Ok((row, self.found(&s, document, control)?))
     }
 }

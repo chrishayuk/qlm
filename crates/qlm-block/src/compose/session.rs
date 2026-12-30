@@ -198,7 +198,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 op: super::steps::StepOperator::Spell(s.clone()),
             });
         }
-        let allowance = super::steps::needed(&order, None);
+        let allowance = super::steps::needed(&order);
         Ok(ComposedSession {
             base,
             below,
@@ -274,13 +274,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             rows.push((format!("{BLOCK_PREFIX}read.{}", p.source), p.contribution));
         }
         rows
-    }
-
-    /// Reserve work for a candidate evaluated beside the frozen parent.
-    /// Placing it in the order would also change the parent predictions.
-    pub(crate) fn with_candidate(mut self, candidate: &dyn crate::cycle::Operator) -> Self {
-        self.allowance = super::steps::needed(&self.order, Some(candidate));
-        self
     }
 
     /// The session with step allowance `allowance` (see [`super::StepAllowance`]): the coefficients of the physical

@@ -1,6 +1,7 @@
 use super::*;
-use crate::compose::edit_request::GraphEditRequest;
-use crate::{bench_data, ExactConfig};
+use crate::state::Mode;
+use crate::{bench_data, ExactConfig, Policy};
+use knotrail::ordered2::{Body, Edit, Value};
 
 const LIMITS: Limits = Limits {
     positions: 20,
@@ -79,18 +80,32 @@ fn every_observation_matches_execution_including_end_reset_edit_and_replay() {
     }
     assert_eq!(acquired[0].memory, mem.dist(&[end]).unwrap());
     assert_eq!(acquired[0].memory, acquired[5].memory);
-    let mut s = c.session(&m, Policy::Threshold, 8).unwrap();
-    for t in [1, end] {
-        s.push_unscored_from(t, crate::state::Mode::Observed)
-            .unwrap();
+    let limits = text::Limits {
+        max_tokens: 8,
+        max_bytes: 1 << 20,
+    };
+    let mut s = Session::new(&m, &c, &[], limits).unwrap();
+    for t in [1, m.end()] {
+        s.push(t, Mode::Observed).unwrap();
     }
-    let node = s.document().graph().token_nodes()[0];
-    s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 2 })
-        .unwrap();
-    let (_, after) = s.exact_inputs().unwrap();
+    let (before, step) = (s.text.at(), ExactMixStep::new(mem.clone(), p).unwrap());
+    let first = seen_tokens(&s)[0];
+    let word = [(text::WORD, Value::Uint(2))];
+    let edit = Edit::PutNode(first, Body::new("Token", first, &word).unwrap());
+    s.text.revise(&[edit]).unwrap();
+    let after = s.exact_memory(&step).unwrap();
     assert_ne!(after, acquired[2].memory);
     assert_eq!(after, mem.dist(&[2, end]).unwrap());
-    assert_eq!(s.replay_difference().unwrap(), None);
+    s.text.go_to(before).unwrap();
+    assert_eq!(s.exact_memory(&step).unwrap(), acquired[2].memory);
+}
+
+fn seen_tokens(s: &Session<&Model>) -> Vec<knotrail::Id> {
+    let g = s.text.graph().unwrap();
+    let sentences = g.row(text::TEXT).unwrap();
+    let held = sentences.uses().iter().map(|u| g.row(u.target).unwrap());
+    held.flat_map(|row| row.uses().iter().map(|u| u.target).collect::<Vec<_>>())
+        .collect()
 }
 
 #[test]
@@ -230,12 +245,11 @@ fn readout_features_match_every_frozen_reference_row_before_push() {
         (LIMITS, model.width()),
         &|| false,
         |s, t| {
-            let g = s.document().graph();
-            assert_eq!(g.token_nodes().len(), s.pushed());
-            if s.pushed() >= 2 {
-                assert_ne!(g.token_nodes()[0], g.token_nodes()[1]);
+            let tokens = seen_tokens(s);
+            if tokens.len() >= 2 {
+                assert_ne!(tokens[0], tokens[1]);
             }
-            seen.push((t, s.base().readout_input()));
+            seen.push((t, s.readout_input()?));
             Ok(())
         },
     )

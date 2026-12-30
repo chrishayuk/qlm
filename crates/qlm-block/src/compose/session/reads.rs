@@ -292,38 +292,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         })
     }
 
-    /// Observe one ordinary exact-only transition. The same graph lookup
-    /// and reduction must reproduce the actual output at every position.
-    pub(crate) fn exact_inputs(&mut self) -> Result<(Vec<f64>, Vec<f64>), String> {
-        use crate::compose::steps::{PlacedStep, StepOperator};
-        let row = std::cell::RefCell::new(None);
-        let observe = |g: &crate::state::Graph,
-                       at,
-                       _,
-                       step: &PlacedStep,
-                       input: &[f64],
-                       output: &[f64],
-                       _: &crate::cycle::Traversal<'_>| {
-            let StepOperator::ExactMix(x) = &step.op else {
-                return Err("expected the exact step".into());
-            };
-            if row.borrow().is_some() {
-                return Err("multiple exact steps".into());
-            }
-            let read = x.read(g, at)?;
-            if x.mix(input, &read)? != output {
-                return Err("exact evidence differs from execution".into());
-            }
-            row.replace(Some((input.to_vec(), read.memory)));
-            Ok(())
-        };
-        self.usable()?;
-        self.transition(|s| {
-            s.next_observed(Some(&observe), &|| false)?;
-            row.take().ok_or_else(|| "no fresh exact evidence".into())
-        })
-    }
-
     pub(super) fn read_recorded(
         &mut self,
         observe: Option<&crate::compose::steps::Observer<'_>>,

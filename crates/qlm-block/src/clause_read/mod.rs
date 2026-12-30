@@ -20,7 +20,7 @@ pub(crate) mod evidence;
 mod write;
 pub(crate) use write::{invalidate, INTERVENTION};
 
-pub use clauses::{own_clause, Clause, Member, Place, Reading, Shared};
+pub use clauses::{Clause, Member, Reading, Shared};
 pub use evidence::Evidence;
 pub use write::{word_set, COMMON, CUTS_SUPPLIED, LINKS, LISTED, MEMBER, READ_MADE, SELECTS};
 

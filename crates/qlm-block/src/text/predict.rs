@@ -1,9 +1,9 @@
 //! What a model says comes next in a text. Every step reads the commit it is given and returns numbers. The one that
 //! chooses Clauses writes its choice, and the step after it reads what was written.
+use super::clauses;
 use super::features::{scaled, Features, Subject};
 use super::seen::{form, named, row_of, Seen};
 use super::{last_words, words, Lexis, Text, SELECTS};
-use crate::clause_read::evidence::{values, Link};
 use crate::clause_read::ClauseRead;
 use crate::compose::steps::StepOperator;
 use crate::compose::{Composition, Stop};
@@ -11,19 +11,18 @@ use crate::cycle::selection::Members;
 use crate::cycle::Selection;
 use crate::exact::ExactMixStep;
 use crate::lexical::Rows;
-use crate::occurrence::reuse::{total, Reuse};
+use crate::occurrence::reuse::Reuse;
 use crate::occurrence::{paths, Form};
 use crate::selected_read::SelectedRead;
 use crate::state::Mode;
 use crate::Model;
 use knotrail::ordered2::Graph;
 use std::cell::RefCell;
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::ops::Deref;
 
 /// A text and the model that reads it.
-pub struct Session {
-    model: Arc<Model>,
+pub struct Session<M> {
+    model: M,
     steps: Vec<StepOperator>,
     lexis: Lexis,
     limits: Limits,
@@ -43,13 +42,24 @@ fn said(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
 }
 
-impl Session {
+impl<M: Deref<Target = Model>> Session<M> {
     /// Refuses a composition with a step that this runtime does not have, rather than leaving the step out.
     pub fn new(
-        model: Arc<Model>,
+        model: M,
         composition: &Composition,
         vocab: &[String],
         limits: Limits,
+    ) -> Result<Self, String> {
+        Self::with_candidate(model, composition, vocab, limits, None)
+    }
+
+    /// The same, written as `candidate` cuts Clauses: a read being fitted, whose step the composition does not have.
+    pub(crate) fn with_candidate(
+        model: M,
+        composition: &Composition,
+        vocab: &[String],
+        limits: Limits,
+        candidate: Option<&ClauseRead>,
     ) -> Result<Self, String> {
         let (below, complete) = composition.order();
         let mut lexis = Lexis {
@@ -76,6 +86,10 @@ impl Session {
                 lexis.named = named(rows, vocab);
             }
             steps.push(step.op);
+        }
+        if let Some(read) = candidate {
+            lexis.cuts = read.cuts.rows.clone();
+            lexis.named = named(&read.rows, vocab);
         }
         let text = Text::new().map_err(said)?;
         Ok(Session {
@@ -124,21 +138,47 @@ impl Session {
         Ok(out)
     }
 
+    /// The words of the open Sentence, which are all that the base model reads.
+    fn sentence(&self) -> Result<Vec<usize>, String> {
+        let open = self.text.open().map_err(said)?;
+        words(&self.text.graph().map_err(said)?, open.sentence).map_err(said)
+    }
+
+    /// The whole text as the next prediction reads it.
+    pub(crate) fn seen(&self) -> Result<Seen, String> {
+        Seen::read(&self.text.graph().map_err(said)?).map_err(said)
+    }
+
+    /// What the base model's readout multiplies at the next position.
+    pub fn readout_input(&self) -> Result<Vec<f64>, String> {
+        Ok(self.model.state_after(&self.sentence()?))
+    }
+
+    /// The base model's own log-probability of each word next.
+    pub fn base_log_probs(&self) -> Result<Vec<f64>, String> {
+        let mut row = self.model.logits_after(&self.sentence()?);
+        crate::cycle::selection::normalise_log(&mut row);
+        Ok(row)
+    }
+
+    /// What the exact memory says of each word next.
+    pub fn exact_memory(&self, step: &ExactMixStep) -> Result<Vec<f64>, String> {
+        exact(step, &self.text.graph().map_err(said)?)
+    }
+
     /// The log-probability of each word next.
     pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
-        let open = self.text.open().map_err(said)?;
-        let held = words(&self.text.graph().map_err(said)?, open.sentence).map_err(said)?;
-        let mut row = self.model.logits_after(&held);
-        crate::cycle::selection::normalise_log(&mut row);
+        let mut row = self.base_log_probs()?;
         let reads = |s: &StepOperator| !matches!(s, StepOperator::ExactMix(_));
         let seen = match self.steps.iter().any(reads) {
-            true => Some(Seen::read(&self.text.graph().map_err(said)?).map_err(said)?),
+            true => Some(self.seen()?),
             false => None,
         };
         for i in 0..self.steps.len() {
             row = match (self.steps[i].clone(), &seen) {
                 (StepOperator::ExactMix(x), _) => {
-                    exact(&x, &self.text.graph().map_err(said)?, &row)?
+                    let (memory, p) = (self.exact_memory(&x)?, x.params());
+                    crate::mix::log_linear(&row, &memory, p.k_base, p.w, p.floor)?
                 }
                 (StepOperator::Occurrences(read), Some(seen)) => match &*read {
                     Form::Reuse(r) => reuse(r, seen, &row)?,
@@ -146,7 +186,7 @@ impl Session {
                 },
                 (StepOperator::Clauses(c), Some(seen)) => {
                     if self.text.choice().map_err(said)?.is_none() && !seen.clauses.is_empty() {
-                        let weights = choose(&c, seen)?;
+                        let weights = clauses::choose(&c, seen)?;
                         self.text.choose(&weights).map_err(said)?;
                     }
                     row
@@ -196,16 +236,14 @@ impl Session {
     }
 }
 
-fn exact(step: &ExactMixStep, g: &Graph<'_>, row: &[f64]) -> Result<Vec<f64>, String> {
+fn exact(step: &ExactMixStep, g: &Graph<'_>) -> Result<Vec<f64>, String> {
     let reach = step.memory().config().order.saturating_sub(1);
     let last = last_words(g, reach).map_err(said)?;
     let prefix = &step.params().prefix;
     let from_prefix = (reach - last.len()).min(prefix.len());
     let mut context = prefix[prefix.len() - from_prefix..].to_vec();
     context.extend(last.iter().map(|&w| w as u32));
-    let memory = step.memory().dist(&context)?;
-    let p = step.params();
-    crate::mix::log_linear_recorded(row, &memory, p.k_base, p.w, p.floor, |_, _| {})
+    step.memory().dist(&context)
 }
 
 /// The words the text has used, each weighed by what its uses say of it.
@@ -260,47 +298,4 @@ fn reuse(read: &Reuse, seen: &Seen, base: &[f64]) -> Result<Vec<f64>, String> {
         }
     };
     Selection::partition(support, odds).map_err(said)
-}
-
-/// How much of the next word comes from each Clause: by where it stands and which words of the open Sentence it has.
-fn choose(read: &ClauseRead, seen: &Seen) -> Result<Vec<(knotrail::Id, f64)>, String> {
-    let mut asked = BTreeSet::new();
-    let mut links = vec![];
-    let held: Vec<BTreeSet<_>> = {
-        let form_of: std::collections::BTreeMap<_, _> =
-            seen.tokens.iter().map(|t| (t.id, t.form)).collect();
-        let forms = |c: &(_, Vec<_>)| {
-            c.1.iter()
-                .filter_map(|t| form_of.get(t).copied().flatten())
-                .collect()
-        };
-        seen.clauses.iter().map(forms).collect()
-    };
-    for token in &seen.tokens[seen.open..] {
-        let Some((form, word)) = token.form.and_then(|f| Some((f, row_of(f)? as usize))) else {
-            continue;
-        };
-        if !read.data.links[word] || !asked.insert(form) {
-            continue;
-        }
-        let clauses: Vec<usize> = (0..held.len())
-            .filter(|&c| held[c].contains(&form))
-            .collect();
-        if !clauses.is_empty() {
-            links.push(Link {
-                common: read.data.common[word],
-                held_by: clauses.len(),
-                clauses,
-            });
-        }
-    }
-    let types: Vec<_> = read.clause.iter().map(|w| (w.evidence, w.scale)).collect();
-    let scores = values(held.len(), &links, &types)
-        .iter()
-        .map(|v| total(&read.clause, v))
-        .collect();
-    let chosen = crate::cycle::selection::Reduction::LogScore.apply(scores, [], None);
-    let chosen = chosen.ok_or("the clause scores leave no mass")?;
-    let ids = seen.clauses.iter().map(|c| c.0);
-    Ok(ids.zip(chosen.into_iter().map(f64::exp)).collect())
 }

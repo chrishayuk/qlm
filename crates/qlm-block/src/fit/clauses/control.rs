@@ -1,8 +1,6 @@
 //! Controls: the same read, with the shared words' earlier uses counted for other clauses than their own. How often a
 //! word occurs, how recent each clause is and which words are members stay as they are, so only the relation between
 //! the current sentence and its clause is lost.
-use crate::state::NodeId;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Control {
     /// The read itself.
@@ -22,11 +20,11 @@ fn mix(mut z: u64) -> u64 {
 }
 
 impl Control {
-    /// The clause that use `token` of clause `own` counts for in `document`, of the `clauses` before the sentence.
+    /// The clause that the use at place `token` of the text, of clause `own`, counts for in `document`, of the `clauses` before the sentence.
     pub(super) fn place(
         self,
         document: usize,
-        token: NodeId,
+        token: usize,
         own: usize,
         clauses: usize,
     ) -> Option<usize> {

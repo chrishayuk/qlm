@@ -9,6 +9,7 @@ use knotrail::ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store, V
 use knotrail::{Error, Id, Pin};
 
 mod block;
+pub(crate) mod clauses;
 mod features;
 mod predict;
 mod seen;

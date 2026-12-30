@@ -49,14 +49,6 @@ pub struct Reading {
     pub members: Vec<Member>,
 }
 
-/// Where a shared word's witness counts, given its Token, its own clause and the number of clauses. The model always
-/// uses [`own_clause`]; a control moves the witnesses instead.
-pub type Place<'a> = dyn Fn(NodeId, usize, usize) -> Option<usize> + Sync + 'a;
-
-pub fn own_clause(_: NodeId, clause: usize, _: usize) -> Option<usize> {
-    Some(clause)
-}
-
 /// The document as one read sees it.
 struct Cut {
     clauses: Vec<Clause>,
@@ -175,12 +167,6 @@ impl ClauseRead {
     }
 
     pub fn read(&self, g: &Graph) -> Result<Reading, ReadError> {
-        self.read_placed(g, &own_clause)
-    }
-
-    /// [`Self::read`] with the witnesses' clauses given by `place`, for a control. How many clauses hold a word stays
-    /// what the text says.
-    pub fn read_placed(&self, g: &Graph, place: &Place<'_>) -> Result<Reading, ReadError> {
         let cut = self.cut(g)?;
         let clauses = &cut.clauses;
         if clauses.is_empty() {
@@ -193,13 +179,10 @@ impl ClauseRead {
         let n = clauses.len();
         let link = |s: &Shared| {
             let own: BTreeSet<usize> = s.witnesses.iter().map(|w| w.1).collect();
-            let placed: BTreeSet<usize> = (s.witnesses.iter())
-                .filter_map(|&(t, c)| place(t, c, n).filter(|&c| c < n))
-                .collect();
             Link {
                 common: self.data.common[s.word as usize],
                 held_by: own.len(),
-                clauses: placed.into_iter().collect(),
+                clauses: own.into_iter().collect(),
             }
         };
         let links: Vec<Link> = shared.iter().map(link).collect();

@@ -112,14 +112,11 @@ impl StepAllowance {
     }
 }
 
-/// Combine the placed operators with a candidate whose output is excluded from the parent row.
-pub(in crate::compose) fn needed(
-    order: &[PlacedStep],
-    candidate: Option<&dyn Operator>,
-) -> StepAllowance {
+/// What the placed operators need together.
+pub(in crate::compose) fn needed(order: &[PlacedStep]) -> StepAllowance {
     let mut total = StepAllowance::STANDARD;
     let mut growth = 0;
-    for op in order.iter().map(|s| s.op.operator()).chain(candidate) {
+    for op in order.iter().map(|s| s.op.operator()) {
         let (read, added) = op.requirements();
         total = total.max(read);
         growth += added;

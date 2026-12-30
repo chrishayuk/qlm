@@ -81,8 +81,6 @@ fn missing_observer_output_never_commits_a_read() {
     let before = s.log.clone();
     assert!(s.occurrence_input().is_err());
     assert_eq!(s.log, before);
-    assert!(s.exact_inputs().is_err());
-    assert_eq!(s.log, before);
     assert_eq!(s.replay_difference().unwrap(), None);
 }
 

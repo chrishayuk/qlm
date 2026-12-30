@@ -1,11 +1,13 @@
 //! Frozen graph observations for the native linear readout and exact mixture.
-//! One document owns one composed session. Rows are observations before a
+//! One document owns one text. Rows are observations before a
 //! push, never an alternative execution path. Only local parameters vary.
 pub(super) mod credit;
 use crate::fit::descent;
 pub(super) mod scalar;
 use crate::compose::{ExactMixConfig, StageConfig};
-use crate::{ComposeConfig, ComposeData, ComposedSession, Composition, ExactMemory, Model, Policy};
+use crate::exact::ExactMixStep;
+use crate::text::{self, Session};
+use crate::{ComposeConfig, ComposeData, Composition, ExactMemory, Model};
 use std::sync::Arc;
 
 #[derive(Debug, PartialEq)]
@@ -126,7 +128,7 @@ fn walk(
     docs: &Documents,
     budget: (Limits, usize),
     cancel: &dyn Fn() -> bool,
-    mut observe: impl FnMut(&mut ComposedSession<&Model>, usize) -> Result<(), String>,
+    mut observe: impl FnMut(&mut Session<&Model>, usize) -> Result<(), String>,
 ) -> Result<(), Refusal> {
     let (limits, width) = budget;
     limits.validate()?;
@@ -173,9 +175,13 @@ fn walk(
     };
     let composition = Composition::new(config, data, model.v1()).map_err(Refusal::Execution)?;
     for (doc, size) in docs.iter().zip(sizes) {
-        let mut session = composition
-            .session(model, Policy::Threshold, size)
-            .map_err(Refusal::Execution)?;
+        let limits = text::Limits {
+            max_tokens: size,
+            // the document is what the limit on positions lets through, and nothing here goes back
+            max_bytes: usize::MAX,
+        };
+        let mut session =
+            Session::new(model, &composition, &[], limits).map_err(Refusal::Execution)?;
         for sentence in doc {
             for t in sentence.iter().copied().chain(std::iter::once(end)) {
                 if cancel() {
@@ -183,7 +189,7 @@ fn walk(
                 }
                 observe(&mut session, t as usize).map_err(Refusal::Execution)?;
                 session
-                    .push_unscored_from(t, crate::state::Mode::Observed)
+                    .push(t as usize, crate::state::Mode::Observed)
                     .map_err(Refusal::Execution)?;
             }
         }
@@ -318,7 +324,7 @@ pub fn readout(
         (limits, d),
         cancel,
         |session, target| {
-            let row = session.base().readout_input();
+            let row = session.readout_input()?;
             if row.len() != d {
                 return Err("unexpected graph readout width".into());
             }
@@ -375,6 +381,7 @@ fn rows(
     report: &dyn Fn(Progress),
 ) -> Result<Vec<Row>, Refusal> {
     let mut rows = vec![];
+    let step = ExactMixStep::new(mem.clone(), params.clone()).map_err(Refusal::Execution)?;
     let data = ComposeData {
         exact: Some(mem),
         ..Default::default()
@@ -387,7 +394,7 @@ fn rows(
         (limits, 2 * model.v1()),
         cancel,
         |s, target| {
-            let (base, memory) = s.exact_inputs()?;
+            let (base, memory) = (s.base_log_probs()?, s.exact_memory(&step)?);
             rows.push(Row {
                 base,
                 memory,
