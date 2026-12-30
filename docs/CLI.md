@@ -112,9 +112,7 @@ printf '%s\n' '{"prompt":"A x B y A","max_tokens":3,"ends":1}' > "$d/requests.js
 |---|---|---|
 | Fit a base model from prepared text | `"$qlm" fit REQUEST OUT PROGRESS CREATED` | One arm and one composition. See [above](#fit-a-base-model). |
 | Verify text survives the source probe | `printf '3+5 π' \| "$qlm" source-check 128` | Byte limit on UTF-8 input. This tests reconstruction only. |
-| Fetch a published checkpoint | `"$qlm" pull NAME` | Use a downloadable entry from [the registry](../checkpoints.json). The archive and unpacked files are verified. `fr` no longer loads with a current build (role blocks are not supported); its archive is the tag `archive/model/fr`. |
 | Execute the whole composition | `"$qlm" run CKPT requests.jsonl` | The checkpoint determines the text policy and active reads. |
 | Inspect a block or score stories | [Block and story examples](../README.md#the-embedding-native-block-from-the-command-line) | These select individual parts of a model. |
-| Explore the historical counted operation | `"$qlm" trace "a girl named lily saw a cat ." --read after` | The built-in WG-001 demonstration uses no checkpoint. |
 
 For the complete request fields, see [the Rust runner](../crates/qlm-cli/src/run.rs).

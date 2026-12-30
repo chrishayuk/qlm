@@ -15,28 +15,11 @@ The forward pass for the next word after a text, written out (see examples/atten
     state    = model.state(ctx.current, read)         # [embedding of the current word; read]
     probs    = qlm.softmax(model.readout(state))
 """
-import os
 from dataclasses import dataclass
 
 import numpy as np
 
 from . import _engine
-
-
-def _cache():
-    return os.environ.get("QLM_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "qlm")
-
-
-def pull(name, dir=None, registry=None, verbose=True):
-    """Download published checkpoint ``name`` (or re-verify an existing copy) into ``dir`` (default the cache,
-    ``$QLM_HOME`` or ``~/.cache/qlm``); returns its path. With ``verbose``, prints the verified checkpoint id and
-    its licence and attribution."""
-    dir = dir or os.path.join(_cache(), name)
-    path, cid, licence, attribution = _engine.pull(name, dir, registry)
-    if verbose:
-        print(f"qlm: {name}: checkpoint {cid} verified at {path}")
-        print(f"qlm: licence: {licence}; attribution: {attribution}")
-    return path
 
 
 def load(place):

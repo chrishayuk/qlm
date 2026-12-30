@@ -38,7 +38,6 @@ pub mod canonical;
 pub mod checkpoint;
 pub mod native;
 pub mod npy;
-pub mod pull;
 pub mod text;
 
 pub use canonical::canonical;
