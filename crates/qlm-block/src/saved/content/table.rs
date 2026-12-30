@@ -97,6 +97,17 @@ pub struct Shape {
 fn is_words(row_is: &str) -> bool {
     [axis::WORDS, axis::OUTCOMES, axis::INPUTS].contains(&row_is)
 }
+/// Whether `n` numbers are `rows` whole rows of `width`, and one for each word where the rows are about words.
+fn fits(shape: Shape, words: Words<'_>, n: usize, rows: usize, width: usize) -> bool {
+    let special = match shape.row_is {
+        axis::OUTCOMES => 1,
+        axis::INPUTS => 2,
+        _ => 0,
+    };
+    width > 0
+        && rows.checked_mul(width) == Some(n)
+        && (!is_words(shape.row_is) || rows == words.words.len() + special)
+}
 
 /// `values` in rows of `width`.
 pub fn write<T: Number>(
@@ -107,10 +118,19 @@ pub fn write<T: Number>(
     values: &[T],
 ) -> Result<Id> {
     sound(values)?;
+    let n = values.len();
+    let rows = n.checked_div(width).unwrap_or(0);
+    if !fits(shape, words, n, rows, width) {
+        return Err(format!(
+            "{n} numbers are no {rows} rows of {width}, by {}",
+            shape.row_is
+        )
+        .into());
+    }
     let table = draft.node(
         label::TABLE,
         &[
-            (name::ROWS, Value::Uint((values.len() / width) as u64)),
+            (name::ROWS, Value::Uint(rows as u64)),
             (name::ROW_IS, Value::Text(shape.row_is)),
             (name::PLACE_IS, Value::Text(shape.place_is)),
             (name::ELEMENT, Value::Text(T::NAME)),
@@ -154,18 +174,13 @@ pub fn read<T: Number>(
     if is_words(shape.row_is) {
         words.check(saved, table)?;
     }
-    let special = match shape.row_is {
-        axis::OUTCOMES => 1,
-        axis::INPUTS => 2,
-        _ => 0,
-    };
-    let mut out = Vec::with_capacity(rows * width);
+    let mut out = Vec::new();
     for id in saved.uses(table, role::BLOCK)? {
         let block = saved.node(id, label::BLOCK)?;
         out.extend(decode::<T>(whole(&block, name::VALUES, T::SIZE)?));
     }
     sound(&out)?;
-    if out.len() != rows * width || is_words(shape.row_is) && rows != words.words.len() + special {
+    if !fits(shape, words, out.len(), rows, width) {
         return Err(format!(
             "table {table} has {} numbers in {rows} rows of {width}",
             out.len()
