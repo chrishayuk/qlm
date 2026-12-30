@@ -5,6 +5,7 @@
 mod common;
 
 mod base;
+mod broken;
 mod cold;
 mod composed;
 mod damage;
