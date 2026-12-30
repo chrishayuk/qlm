@@ -280,12 +280,10 @@ mod tests {
         assert_eq!(tight.mutation_revision(), before.mutation_revision());
         assert!(g.prepare_runs("form", d).unwrap());
         let read = g.occurrences("form", 4, 6).unwrap().runs(3).unwrap();
-        assert!(read.stored());
         let span = read.at(3).unwrap().1;
         assert_eq!((span.length, span.forms), (3, 1));
         let short = g.occurrences("form", 4, 6).unwrap().runs(1).unwrap();
         assert!(!short.at(3).unwrap().1.crosses_end());
-        assert!(short.stored());
         assert!(!g.prepare_runs("form", d).unwrap());
     }
 
@@ -348,8 +346,7 @@ mod tests {
                 .sum();
             assert_eq!(edges, i + 1);
             let runs = g.occurrences("form", 4, 1024).unwrap().runs(8).unwrap();
-            assert!(runs.stored());
-            assert_eq!(runs.anchor(), Some(newest));
+            assert_eq!(runs.sources().last().map(|o| o.token), Some(newest));
             assert_eq!(runs.at(0).unwrap().1.length, 0);
             assert_eq!(runs.at(i).unwrap().1.length, i.min(8));
             for (place, e) in g.outgoing(newest).of(rel).enumerate() {
@@ -459,11 +456,11 @@ mod tests {
         assert_eq!(g.mutation_revision(), revision);
         assert!(g.prepare_runs("form", demand).unwrap());
         let edited = g.occurrences("form", 4, 1024).unwrap().runs(8).unwrap();
-        assert_eq!(edited.witness(last).unwrap().length, 0);
+        assert_eq!(edited.at(1023).unwrap().1.length, 0);
         assert_eq!(edited.sources()[1023].form, None);
         g.add_edge(last, link, form, 1.).unwrap();
         assert!(g.prepare_runs("form", demand).unwrap());
         let restored = g.occurrences("form", 4, 1024).unwrap().runs(8).unwrap();
-        assert_eq!(restored.witness(last).unwrap().length, 8);
+        assert_eq!(restored.at(1023).unwrap().1.length, 8);
     }
 }

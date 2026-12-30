@@ -455,10 +455,9 @@ fn the_copy_run_terms_are_fitted_applied_and_admitted_at_the_token_limit() {
                         .unwrap()
                         .runs(8)
                         .unwrap();
-                    assert!(run.stored());
                     assert_eq!(
                         g.edges(
-                            run.anchor().unwrap(),
+                            run.sources().last().unwrap().token,
                             g.types.get(qlm_block::state::runs::MATCH).unwrap()
                         )
                         .len(),

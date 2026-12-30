@@ -79,7 +79,7 @@ does the same for capabilities proposed by addressing.
 
 Sentence, story and composed sessions write each accepted token to the working graph.
 - a **Token node** through the token index (`Graph::add`: the token stream's order, with its word),
-  carrying the exact attribute `block.position` (its position in its sentence) and dense rows:
+  a member of its sentence (its position there is its place in the sentence's order) and carrying dense rows:
   - `block.address` (width q1): the token's addressing vector, what the attention reads as query and key;
   - `block.value` (width d): the token's row of the value table, what the primary read sums;
   - where the model reads them, `block.embed` (the embedding, read by first-pass states on a model with a value

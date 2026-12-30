@@ -32,10 +32,6 @@ fn allocation_permutation_and_relationship_controls() {
         {
             let mut g = graph.borrow_mut();
             chain(&mut g, &order);
-            for (i, &n) in order.iter().enumerate() {
-                g.set_attr(n, tg.position_type(), qlm_alu::Value::int(i as u64))
-                    .unwrap();
-            }
             assert_eq!(g.token_sequence().unwrap(), order);
             assert_eq!(g.sentence_order(tg.sentence()).unwrap()[..], order);
         }
