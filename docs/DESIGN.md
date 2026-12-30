@@ -60,7 +60,6 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
 
 | crate | responsibility | status |
 |---|---|---|
-| `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions; parity-tested to 1e-12); learning in `fit`: the base model and the acquired reads, as `qlm fit` and `qlm acquire` run them. The fits of the attention step, value tables, the interaction block, the story read and the HMM left the engine on 26 December 2026 | implemented, parity-tested |
 | `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Hmm`, `BlockModel`, `linear_nll_grad`, `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `checkpoint_manifest` | implemented |
 | `qlm-alu` | exact values (including `Value::Ref(NodeId)`) and operations | implemented, parity-tested |
@@ -70,7 +69,6 @@ holds for the working graph only: the block runs a fixed order (`model/execute.r
 | `qlm-block` (graph-native) | token nodes and the block's attention as an `Address` (`token_graph`), capability invocation (`invoke`), effects on the graph (`effects`), the bounded cycle (`cycle`), the model's capability library (`model_library`), capability addressing (`capability_address`) | implemented (see `architecture/status.md`) |
 | `qlm-cli` | command line (`run`, `serve`, `fit`, `acquire`, `block ...`, `story`) | implemented |
 | `qlm-grammar` | QLM-001..005 grammar experiments | removed 2026-12-08 (closed experiments); preserved at the tag `archive/qlm-grammar-2026-12-08` |
-| `qlm-format` (further) | capabilities as sections | implemented (`capabilities/1`, `capability-address/1`, `docs/SECTIONS.md`) |
 | `qlm-ir`, `qlm-distributed`, `qlm-server` | declarative operations, sharded counting, inference API | later |
 
 ## Observability
@@ -152,35 +150,9 @@ position that sees the token.
 embedding-intervention policies and every other learning rule. The engine supplies their raw
 material: `slot_sweep` (every slot × every alternative occupant) and `replay`.
 
-## Checkpoints (`qlm-format`)
+## Saved models
 
-An FBLOCK checkpoint is a directory, written once:
-- `manifest.json`: the format and version, the configuration (arm, sizes, bands, budgets,
-  the embedding file's hash), the data identifiers (training-sentence count; sha256 of the
-  train, dev and vocabulary files), provenance (producer, arguments, the producer's hash, the
-  research commit and whether it was dirty), and a sha256 per file;
-- `vocab.txt`;
-- `arrays/*.npy`: float64, C order (version 2 adds integer arrays, `docs/SECTIONS.md`).
-
-**The checkpoint id** is the sha256 of the manifest's canonical JSON (keys sorted, no
-whitespace, ASCII escapes; Python's `json.dumps(sort_keys=True, separators=(",", ":"))`),
-excluding `checkpoint_id` and `created`. Floats are not allowed in the hashed content
-(their text form is not portable), so continuous values live only in arrays.
-
-**Immutability.**
-- The writers (Rust `qlm_format::write`, Python `q-lm/v6/ckpt.py`) refuse an existing
-  directory, write through a temporary directory and a rename, and mark files read-only.
-- `Checkpoint::open` verifies the format, every file's hash and the id.
-
-Experiments load one checkpoint instead of refitting the base in every arm, so arms differ
-only in their learning mechanisms (`q-lm/v6/fblock_ckpt.py` writes one).
-
-**Sections and format version 2.** The ported research mechanisms (exact memory, mixture, slots,
-span copy, spell, the numeric read and its policy), the composition, the capability library and a
-fitted capability address are optional, versioned checkpoint sections; those with integer arrays
-make the checkpoint format version 2. The model sections (readout refit, story read, interaction,
-story parameters) are float64 only. A checkpoint without sections is version 1 and unchanged. See
-`docs/SECTIONS.md`.
+A model is one revision of a Knotrail graph. See [persistence](architecture/persistence.md).
 
 ## The linear-softmax readout (`qlm_block::readout::linear`)
 
