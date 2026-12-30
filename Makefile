@@ -20,7 +20,6 @@ test-py: build cli  ## the Python tests
 	$(PY) python/tests/test_array_layout.py
 	$(PY) python/tests/test_graph_view.py
 	$(PY) python/tests/test_api.py
-	$(PY) python/tests/test_identity.py
 	$(PY) python/tests/test_token_graph.py
 	$(PY) python/tests/test_text_layer.py
 	$(PY) python/tests/test_story_features.py

@@ -1,45 +1,25 @@
 //! Bindings for the embedding-native block (`qlm-block`): `BlockModel`.
 
-use crate::args::{
-    check_seq, err, parse_iv, parse_policies, parse_policy, slice2, sweep_columns, SweepRow,
-};
-use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2};
-use pyo3::exceptions::PyValueError;
+use crate::args::{check_seq, err, parse_iv, parse_policies, parse_policy};
+use numpy::{IntoPyArray, PyArray2};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use qlm_block as b;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-/// A base model: the one a saved model holds (`SavedModel.base`), or that with parts replaced.
+/// A base model: the one a saved model holds (`SavedModel.base`).
 #[pyclass(name = "BlockModel", module = "qlm", skip_from_py_object)]
 pub struct PyBlockModel {
     pub(crate) inner: Arc<b::Model>,
 }
 
-impl PyBlockModel {
-    /// This model with parts replaced, under its own id.
-    fn derived(&self, m: b::Model) -> PyResult<Self> {
-        Ok(PyBlockModel {
-            inner: Arc::new(m.derived_from(&self.inner)),
-        })
-    }
-}
-
 #[pymethods]
 impl PyBlockModel {
-    /// The saved revision's name, or a changed model's own id (`derivation`).
+    /// The saved revision's name.
     #[getter]
     fn id(&self) -> String {
         self.inner.id.clone()
-    }
-    /// For a model with replaced parts, {"parent": the revision's name, "change": {part: hash}},
-    /// whose canonical JSON's sha256 is `id`; None for a model as it was saved.
-    #[getter]
-    fn derivation(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
-        (self.inner.derivation.as_ref())
-            .map(|d| crate::to_py_json(py, &d.to_json()))
-            .transpose()
     }
     #[getter]
     fn arm(&self) -> String {
@@ -76,198 +56,6 @@ impl PyBlockModel {
                 .map_err(err)?
                 .into_pyarray(py),
         )
-    }
-
-    /// The same model with another value table (rows x d, the embedding's shape). Addressing
-    /// still uses the embedding, so routes are unchanged.
-    fn with_values(&self, vals: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
-        let (r, d) = vals.as_array().dim();
-        if (r, d) != (self.inner.embed.rows(), self.inner.d()) {
-            return Err(PyValueError::new_err(
-                "a value table has the embedding's shape",
-            ));
-        }
-        let data = slice2(&vals, "values")?.to_vec();
-        if data.iter().any(|x| !x.is_finite()) {
-            return Err(PyValueError::new_err("values must be finite"));
-        }
-        let values = b::Embeddings::dense(d, data);
-        self.derived((*self.inner).clone().with_values(values))
-    }
-
-    /// The same model with another attention configuration (the saved form, as a dict:
-    /// selection "all" | "positive" | "top_k" | "positive_top_k" with k; weighting "damped" |
-    /// "unit_sum" | "softmax" (temp, a string or number) | "uniform"; self, start, window).
-    fn with_attention(&self, py: Python<'_>, config: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let json = py
-            .import("json")?
-            .call_method1("dumps", (config,))?
-            .extract::<String>()?;
-        let mut v: serde_json::Value = serde_json::from_str(&json).map_err(err)?;
-        if let Some(t) = v.get("temp").and_then(|t| t.as_f64()) {
-            v["temp"] = serde_json::Value::String(format!("{t:?}"));
-        }
-        let cfg = b::AttentionConfig::from_json(&v).map_err(err)?;
-        let mut inner = (*self.inner).clone();
-        inner.attention = cfg;
-        self.derived(inner)
-    }
-
-    /// The fitted relevance as (M (q1 x q1), bb (4,)): the original interface.
-    fn relevance<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyArray2<f64>>, Vec<f64>)> {
-        let r = &self.inner.relevance;
-        let q1 = self.inner.address.q1;
-        Ok((
-            numpy::ndarray::Array2::from_shape_vec((q1, q1), r.m.clone())
-                .map_err(err)?
-                .into_pyarray(py),
-            r.bb.to_vec(),
-        ))
-    }
-
-    /// The query-dependent band offsets qb (4 x q1, flat, row-major), or None.
-    fn relevance_qb(&self) -> Option<Vec<f64>> {
-        self.inner.relevance.qb.clone()
-    }
-
-    /// The same model with another relevance (M q1 x q1, bb of 4 band biases, optional qb of
-    /// 4 x q1 query-dependent band offsets): s = q M k + bb[band] + q · qb[band].
-    #[pyo3(signature = (m, bb, qb=None))]
-    fn with_relevance(
-        &self,
-        m: PyReadonlyArray2<'_, f64>,
-        bb: Vec<f64>,
-        qb: Option<PyReadonlyArray2<'_, f64>>,
-    ) -> PyResult<Self> {
-        let q1 = self.inner.address.q1;
-        if m.as_array().dim() != (q1, q1) || bb.len() != 4 {
-            return Err(PyValueError::new_err(format!(
-                "M must be {q1} x {q1} and bb 4 values"
-            )));
-        }
-        let mv = slice2(&m, "M")?.to_vec();
-        let qv = match &qb {
-            Some(a) => {
-                if a.as_array().dim() != (4, q1) {
-                    return Err(PyValueError::new_err(format!("qb must be 4 x {q1}")));
-                }
-                Some(slice2(a, "qb")?.to_vec())
-            }
-            None => None,
-        };
-        if mv
-            .iter()
-            .chain(&bb)
-            .chain(qv.iter().flatten())
-            .any(|x| !x.is_finite())
-        {
-            return Err(PyValueError::new_err("relevance must be finite"));
-        }
-        let mut inner = (*self.inner).clone();
-        inner.relevance = b::Relevance {
-            m: mv,
-            bb: [bb[0], bb[1], bb[2], bb[3]],
-            qb: qv,
-        };
-        self.derived(inner)
-    }
-
-    /// The attention configuration (the saved form).
-    fn attention_config(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        crate::to_py_json(py, &self.inner.attention.to_json())
-    }
-
-    /// Diagnostics shorthand onto the attention configuration (kept for the existing experiment
-    /// scripts): `top` (-1: every candidate), `window` (-1: the whole prefix), `weighting`
-    /// "damped" | "unit" | "softmax" (with `temp`) | "uniform", `read_self`, `read_start`.
-    /// Damped and unit-sum select the positive top k; softmax and uniform the top k of any sign.
-    #[pyo3(signature = (top=None, window=None, weighting=None, temp=1.0, read_self=None, read_start=None))]
-    #[allow(clippy::too_many_arguments)]
-    fn with_reads(
-        &self,
-        top: Option<i64>,
-        window: Option<i64>,
-        weighting: Option<&str>,
-        temp: f64,
-        read_self: Option<bool>,
-        read_start: Option<bool>,
-    ) -> PyResult<Self> {
-        let mut a = self.inner.attention;
-        let mut k = match a.selection {
-            b::Selection::All | b::Selection::Positive => usize::MAX,
-            b::Selection::TopK(k) | b::Selection::PositiveTopK(k) => k,
-        };
-        if let Some(t) = top {
-            k = match t {
-                t if t < 0 => usize::MAX,
-                0 => return Err(PyValueError::new_err("top >= 1 or -1")),
-                t => t as usize,
-            };
-        }
-        if let Some(w) = weighting {
-            a.weighting = match w {
-                "damped" => b::Weighting::Damped,
-                "unit" => b::Weighting::UnitSum,
-                "softmax" => b::Weighting::Softmax { temp },
-                "uniform" => b::Weighting::Uniform,
-                _ => {
-                    return Err(PyValueError::new_err(
-                        "weighting is damped, unit, softmax or uniform",
-                    ))
-                }
-            };
-        }
-        let positive = matches!(a.weighting, b::Weighting::Damped | b::Weighting::UnitSum);
-        a.selection = match (positive, k == usize::MAX) {
-            (true, true) => b::Selection::Positive,
-            (true, false) => b::Selection::PositiveTopK(k),
-            (false, true) => b::Selection::All,
-            (false, false) => b::Selection::TopK(k),
-        };
-        if let Some(w) = window {
-            a.candidates.window = match w {
-                w if w < 0 => None,
-                0 => return Err(PyValueError::new_err("window >= 1 or -1")),
-                w => Some(w as usize),
-            };
-        }
-        if let Some(x) = read_self {
-            a.candidates.self_node = x;
-        }
-        if let Some(x) = read_start {
-            a.candidates.start = x;
-        }
-        a.validate().map_err(err)?;
-        let mut inner = (*self.inner).clone();
-        inner.attention = a;
-        self.derived(inner)
-    }
-
-    /// The read budget and window as (top, window), -1 for unlimited.
-    fn reads(&self) -> (i64, i64) {
-        let a = &self.inner.attention;
-        let t = match a.selection {
-            b::Selection::All | b::Selection::Positive => -1,
-            b::Selection::TopK(k) | b::Selection::PositiveTopK(k) => k as i64,
-        };
-        (t, a.candidates.window.map(|w| w as i64).unwrap_or(-1))
-    }
-
-    /// The same model with another readout W ((D + 1) x V1, the current shape).
-    fn with_readout(&self, w: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
-        let r = &self.inner.readout;
-        if w.as_array().dim() != (r.din + 1, r.v1) {
-            return Err(PyValueError::new_err(
-                "the readout keeps its shape, (D + 1) x V1",
-            ));
-        }
-        let data = slice2(&w, "W")?.to_vec();
-        if data.iter().any(|x| !x.is_finite()) {
-            return Err(PyValueError::new_err("W must be finite"));
-        }
-        let mut inner = (*self.inner).clone();
-        inner.readout.w = data;
-        self.derived(inner)
     }
 
     /// States (N x D, the readout's input) and targets for sentences under a policy (default the
@@ -451,46 +239,6 @@ impl PyBlockModel {
         o.set_item("reads", e.reads)?;
         o.set_item("mass", e.mass)?;
         Ok(o)
-    }
-
-    /// For every sentence, position and read slot: the target log-probability with each
-    /// alternative occupant in that slot (every earlier node not in another slot, the
-    /// occupant included). Flat arrays: sent, pos, slot, weight, occupant, node, logp, base
-    /// (base = the recorded log-probability). Parallel over sentences; in sentence order.
-    /// `policy` is one policy, or a list with one per sentence.
-    #[pyo3(signature = (seqs, policy=None))]
-    fn slot_sweep<'py>(
-        &self,
-        py: Python<'py>,
-        seqs: Vec<Vec<usize>>,
-        policy: Option<&Bound<'py, PyAny>>,
-    ) -> PyResult<Bound<'py, PyDict>> {
-        for s in &seqs {
-            check_seq(&self.inner, s)?;
-        }
-        let pols = parse_policies(policy, self.inner.address.q1, &seqs)?;
-        let m = &self.inner;
-        type Row = SweepRow;
-        let rows: Vec<Vec<Row>> = py.detach(|| {
-            seqs.par_iter()
-                .enumerate()
-                .map(|(si, s)| {
-                    let tr = m.run(s, &pols[si]);
-                    let mut out = Vec::new();
-                    for t in 0..s.len() {
-                        for (k, sl) in tr.routes[t].iter().enumerate() {
-                            let (nodes, lps) = m.slot_alternatives(&tr, t, k);
-                            for (j, lp) in nodes.into_iter().zip(lps) {
-                                out.push((si, t, k, sl.weight, sl.node, j, lp, tr.logp[t]));
-                            }
-                        }
-                    }
-                    out
-                })
-                .collect()
-        });
-        let flat: Vec<Row> = rows.into_iter().flatten().collect();
-        sweep_columns(py, &flat)
     }
 
     // Python keeps the name `replay`; in Rust this is `Model::intervene`.

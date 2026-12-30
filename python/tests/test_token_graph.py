@@ -71,7 +71,7 @@ def check_batch(eng, ids):
         policy = ("explicit", bad)
         raises(lambda: eng.run(seq, policy), "invalid supplied slot")
         raises(lambda: eng.replay(seq, [("route", 2, bad[2])]), "invalid route edit")
-        for f in (eng.states, eng.evaluate, eng.slot_sweep):
+        for f in (eng.states, eng.evaluate):
             raises(lambda: f([seq, seq], [valid, policy]), "invalid second sentence")
     replace = ("route", 2, [(0, 0.25)])
     edit = ("weight", 2, 0, 0.5)

@@ -102,12 +102,6 @@ impl PyStorySession {
         self.inner.reset().map_err(story_err)
     }
 
-    /// Summed log-probability of the appended tokens; None if any was unscored.
-    #[getter]
-    fn total_logp(&self) -> Option<f64> {
-        self.inner.total_logp()
-    }
-
     /// Per appended token, its log-probability, or None where appended unscored.
     fn history(&self) -> Vec<Option<f64>> {
         self.inner.history().to_vec()
