@@ -1,13 +1,22 @@
 //! Exercise the public request boundary with the same model as the Rust engine tests.
 use qlm_api::Engine;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[path = "../../qlm-block/tests/common/joined.rs"]
+mod joined;
 
 fn open(n: usize) -> Engine {
-    let ck = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../qlm-block/tests/fixtures/graph_calls/join"
-    );
-    Engine::open(ck, n).unwrap()
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("qlm-invocations-{}-{next}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let (data, at) = (joined::data(), dir.join("model"));
+    let made = joined::calling(&data["library"], &data["graph_calls"]).unwrap();
+    made.save(&at, joined::MAKER).unwrap();
+    let engine = Engine::open(at.to_str().unwrap(), n).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    engine
 }
 fn call(engine: &mut Engine, id: u64, reads: u64, scratch: u64, bytes: u64) -> Value {
     let req = json!({"jsonrpc":"2.0","id":1,"method":"graph.invocations",

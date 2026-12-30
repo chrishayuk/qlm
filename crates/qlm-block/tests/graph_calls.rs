@@ -1,95 +1,55 @@
 //! Frozen programs and base. Only the declared composition or observations change.
+#[path = "common/joined.rs"]
+mod joined;
+use joined::{calling, data, MAKER};
 use qlm_block::state::Mode::{Observed, Statistical};
 use qlm_block::{
     compose::{ComposedSession, Composition},
     invoke::scoped::status,
-    Model, Policy, Sections, TextLayer,
+    saved::{Opened, Result as Saved},
+    Model, Policy, TextLayer,
 };
-use qlm_format::Checkpoint;
 use serde_json::{json, Value};
-use std::{
-    path::PathBuf,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    },
-};
+use std::{path::PathBuf, sync::Arc};
 
 type Session = ComposedSession<Arc<Model>>;
 const OPEN: &str = "B holds D . A holds B . final A holds";
 
-fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/graph_calls")
+fn declared() -> Value {
+    data()["graph_calls"].clone()
 }
-fn frozen() -> Checkpoint {
-    Checkpoint::open(fixture().join("join")).unwrap()
+fn frozen() -> Opened {
+    reissue(declared())
 }
 fn variant(key: &str) -> Value {
-    serde_json::from_slice(&std::fs::read(fixture().join(format!("{key}.json"))).unwrap()).unwrap()
+    let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/graph_calls");
+    serde_json::from_slice(&std::fs::read(at.join(format!("{key}.json"))).unwrap()).unwrap()
 }
-fn reissue(graph: Value) -> Checkpoint {
-    let base = frozen();
-    let mut cfg = base.manifest["config"].clone();
-    cfg["graph_calls"] = graph;
-    let ck = issue_config(&base, cfg);
-    assert_eq!(ck.config("capabilities"), base.config("capabilities"));
-    ck
+/// The model with this declaration, as it is after saving and opening it.
+fn issue(graph: &Value) -> Saved<Opened> {
+    calling(&data()["library"], graph)?.unsaved(MAKER)
 }
-fn issue_config(base: &Checkpoint, cfg: Value) -> Checkpoint {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let path = std::env::temp_dir().join(format!(
-        "qlm-graph-test-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir(&path).unwrap();
-    let src = json!({"path":format!("{}/manifest.json",base.id),"sha256":qlm_format::sha256_hex(&std::fs::read(fixture().join("join/manifest.json")).unwrap())});
-    let receipt = json!({"writer":"graph composition/1","sources":[src]});
-    let mut section = receipt.clone();
-    section["engine_revision"] = json!("local intervention");
-    let provenance = json!({"entry_point":"graph composition/1","model":receipt,"sections_base":base.id,
- "engine_revision":"local intervention","sections":{"graph_calls":section,"capabilities":section}});
-    let out = path.join("case");
-    qlm_format::write(
-        &out,
-        &base.arrays,
-        &base.vocab,
-        cfg,
-        json!({}),
-        provenance,
-        "2026-12-25T12:40:00Z",
-    )
-    .unwrap();
-    let ck = Checkpoint::open(&out).unwrap();
-    assert_eq!(ck.manifest["arrays"], base.manifest["arrays"]);
-    std::fs::remove_dir_all(path).unwrap();
-    ck
+fn reissue(graph: Value) -> Opened {
+    issue(&graph).unwrap()
 }
-fn prepare(ck: &Checkpoint, n: usize) -> (Session, TextLayer) {
-    let parts = Sections::from_checkpoint(ck).unwrap();
-    assert!(Model::from_checkpoint(ck).is_err());
-    let text = TextLayer::for_sections(ck.vocab.clone(), &parts).unwrap();
-    let model = Model::from_checkpoint_base_only(ck).unwrap();
-    let graph = Composition::from_sections(parts.clone(), &ck.vocab)
+fn prepare(o: &Opened, n: usize) -> (Session, TextLayer) {
+    let text = TextLayer::for_sections(o.words.clone(), &o.sections).unwrap();
+    let graph = Composition::from_sections(o.sections.clone(), &o.words)
         .unwrap()
-        .of_checkpoint(&ck.id);
+        .of_checkpoint(&o.model.id);
     assert_eq!(
-        graph.to_sections(&ck.vocab, TextLayer::DOCUMENT_1).unwrap(),
-        parts
+        graph.to_sections(&o.words, TextLayer::DOCUMENT_1).unwrap(),
+        o.sections
     );
-    (
-        graph
-            .session(Arc::new(model), Policy::Threshold, n)
-            .unwrap(),
-        text,
-    )
+    let model = Arc::new(o.model.clone());
+    (graph.session(model, Policy::Threshold, n).unwrap(), text)
 }
 fn append(s: &mut Session, text: &TextLayer, p: &str) {
     for w in text.encode(p).unwrap() {
         s.push_unscored_from(w, Observed).unwrap()
     }
 }
-fn opening(ck: &Checkpoint, n: usize) -> (Session, TextLayer) {
+fn opening(ck: &Opened, n: usize) -> (Session, TextLayer) {
     let (mut s, text) = prepare(ck, n);
     append(&mut s, &text, OPEN);
     (s, text)
@@ -113,13 +73,12 @@ fn scores(s: &mut Session, winner: usize) -> Vec<u64> {
 
 #[test]
 fn same_revision_reactivates_each_consumer_before_the_join() {
-    let parent = frozen();
     let mut reference = None;
     for slot in [1, 2] {
         for scope in ["historical", "current"] {
             for reverse in [false, true] {
                 for swap in [false, true] {
-                    let mut g = parent.config("graph_calls").unwrap().clone();
+                    let mut g = declared();
                     g["ordinal"]["scope"] = json!(scope);
                     if reverse {
                         g["ordinal"]["stream"] = json!("value_key");
@@ -214,7 +173,7 @@ fn ordered_receipts_survive_reactivation_and_replay() {
     let c = frozen();
     let (mut s, t) = opening(&c, 24);
     let pending = receipts(&s);
-    assert_eq!(pending["model"], c.id);
+    assert_eq!(pending["model"], c.model.id);
     let first = pending["calls"][1]["attempts"][0].clone();
     assert_eq!(first["blocked"], true);
     let next = waits(&s).demands[0].address;
@@ -319,15 +278,7 @@ fn removed_or_cyclic_dependencies_cannot_fall_back_to_base() {
     for value in [json!(0), json!(99), Value::Null] {
         let mut d = variant("serial-control");
         d["wiring"]["calls"][0]["operands"][0] = json!({"step":value,"output":0});
-        let c = reissue(d);
-        assert!(Model::from_checkpoint(&c).is_err());
-        assert!(
-            Sections::from_checkpoint(&c)
-                .and_then(
-                    |s| Composition::from_sections(s, &c.vocab).map_err(qlm_format::Error::Format)
-                )
-                .is_err()
-        );
+        assert!(issue(&d).is_err());
     }
 }
 
@@ -563,8 +514,8 @@ mod reuse;
 mod expression;
 
 /// The frozen composition with its calls' simultaneous store capacity replaced.
-fn with_store_bits(store_bits: u64) -> Checkpoint {
-    let mut graph = frozen().manifest["config"]["graph_calls"].clone();
+fn with_store_bits(store_bits: u64) -> Opened {
+    let mut graph = declared();
     graph["wiring"]["store_bits"] = json!(store_bits);
     reissue(graph)
 }

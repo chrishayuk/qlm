@@ -1,5 +1,6 @@
 //! Acquired programs, their address and contracts, and the graph calls that run them.
 use super::{
+    common::joined,
     small::{model, words},
     tools::{edited, open, revision, stored, with_property, Whole, MOST_WORDS},
 };
@@ -8,22 +9,19 @@ use qlm_block::{
     compose::Composition,
     saved::schema::{label, name, role, MODEL_ID, ORIGIN},
     state::Mode,
-    Model, ModelLibrary, Policy, Sections, TextLayer,
+    ModelLibrary, Policy, Sections, TextLayer,
 };
-use qlm_format::Checkpoint;
 use serde_json::json;
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc};
 
-const JOIN: &str = "tests/fixtures/graph_calls/join";
-
-/// The engine's own frozen fixture.
+/// The small model whose answers come from graph calls.
 pub fn joined() -> Whole {
-    let ck = Checkpoint::open(Path::new(env!("CARGO_MANIFEST_DIR")).join(JOIN)).unwrap();
-    let model = Model::from_checkpoint_base_only(&ck).unwrap();
+    let data = joined::data();
+    let made = joined::calling(&data["library"], &data["graph_calls"]).unwrap();
     Whole {
-        model,
-        sections: Sections::from_checkpoint(&ck).unwrap(),
-        words: ck.vocab.clone(),
+        model: made.model,
+        sections: made.sections,
+        words: made.words,
     }
 }
 /// The last distribution after a text whose words arrive unscored, as the fixture's own tests run it.
