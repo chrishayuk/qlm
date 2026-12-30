@@ -15,11 +15,14 @@ of implementation work. It grants no owner decision, retirement or training clea
 ## Three measurements
 
 1. **Historical obligations.** Keep the [original ledger and exit tests](remediation-322.md).
-   Of 43 entries, seven have retired. B1.2, B1.7, B4.3, B4.5, B5.2, B5.4 and B5.8 keep their
-   IDs. The open counts are 12 decisions, 8 mixtures, 5 copy and reuse, 4 fitting
-   and 7 transitional entries. The [37-entry dependency panel](hidden-dependencies.md)
+   Of 43 entries, 11 have retired. B1.2, B1.7, B2.4, B3.2, B4.3, B4.4, B4.5, B5.2, B5.4, B5.5 and B5.8 keep their
+   IDs. The open counts are 12 decisions, 7 mixtures, 4 copy and reuse, 3 fitting
+   and 6 transitional entries, 32 in all. The [37-entry dependency panel](hidden-dependencies.md)
    still tests B1.2 and B5.2. Never remove their controls to align totals.
    B4.5 retired by deletion on 29 December 2026: nothing fits a constrained decoder, so its control has nothing to test.
+   This page counted B2.4, B3.2, B4.4 and B5.5 as open until 30 December, although their mechanisms were deleted on 26
+   and 27 December: the value fit, and the story memory corrections with their history indexes. The dependency panel
+   had already dropped them.
 2. **Semantics.** Guardian classified nine operations as necessary and 27 as
    distinct meanings that can share execution or require migration. Zero have
    evidence for unconditional deletion. A necessary operation can still have
@@ -59,23 +62,23 @@ proposed convergence test. No present implementation is grandfathered.
 | B2.1 | Share | Exact memory mixture | Preserve floor placement, units and zero and unit endpoints. |
 | B2.2 | Share | Seen and unseen mask | Keep an empty open mask distinct from a closed gate. |
 | B2.3 | Share | Spelling alternatives | Sum colliding outcomes and forbid word end at the empty prefix. |
-| B2.4 | Share | Story adjustment | Preserve each class total and the arithmetic order of shifted signed terms. |
+| B2.4 | Share | Story adjustment | Retired by deletion, 27 December. |
 | B2.5 | Share | Accumulated evidence | Preserve cleared terms, flooring and ordered log addition. |
 | B2.6 | Share | Reuse mass allocation | Test transfer between a singleton and its complement separately from B1.13. |
 | B2.7 | Necessary | Clause evidence links | Write B1.12 weights onto references. Check the vocabulary row passes through. |
 | B2.8 | Share | Selected evidence | Preserve the dependency of the global offer on the local member row. |
 | B3.1 | Share | Copy successors | Traverse occurrences once. Keep provenance, unknown exclusion and lexical match depth. |
-| B3.2 | Share | Sentence reuse | Reconstruct repetitions, origin and admission from edited sentence membership. |
+| B3.2 | Share | Sentence reuse | Retired by deletion, 27 December. |
 | B3.3 | Necessary | Directed relationship traversal | Follow independent destination edits and vetoes without losing paths or conflating suffix matches. |
 | B3.4 | Share | Best run per form | Preserve structural spans, later ties and evidence from output-ineligible occurrences. |
 | B3.5 | Necessary | Source and membership traversal | Retain competing sources and distinguish repeated members within a source. |
 | B4.1 | Share | Golden-section optimisation | Use the common fitting lifecycle. Preserve objective call order and tie handling. |
 | B4.2 | Share | Penalised bisection | Keep derivative signs, sparse cells, endpoints and cancellation distinct. |
-| B4.4 | Share | Value optimisation | Preserve curvature, history, line search and work accounting for L-BFGS. |
+| B4.4 | Share | Value optimisation | Retired by deletion, 26 December. |
 | B4.6 | Necessary | Discrete structure search | Search executable graph choices with bounded trials, tie order, vetoes and cancellation. |
 | B5.1 | Share | Numeric feature source | Replace the lexical alternative with declared graph observations. Preserve unknown, absent, zero and END. |
 | B5.3 | Share | Open and closed numeric evidence | Use bounded provisional graph evidence and pending state. Never parse past a damaged closed mention. |
-| B5.5 | Share | Story history indexes | Drop and rebuild counts, scope, origins and decay after edits. |
+| B5.5 | Share | Story history indexes | Retired by deletion, 27 December. |
 | B5.6 | Share | Sentence order and history | Invalidate on exported mutation. Compare live routes and cold reads under boundary and role edits. |
 | B5.7 | Necessary | Reference lifetime | Keep references addressable past region disposal through two deferred consumers. Materialise on demand. |
 | B5.9 | Share | Historical fitting meaning | Migrate explicit provenance without changing the source. Refuse missing declarations in the new contract. |
@@ -93,7 +96,7 @@ different producer. A refusal or pending marker produces no substitute value.
 | [Numeric keys](../../crates/qlm-block/src/compose/numeric_step/bind.rs) · B5.1, B1.10 | 2 | Lexical keys and declared frame projections share statistical lookup. Boolean lookup can still request a separate lexical key. | Derive each query from the graph, including a missing-feature refusal and a separately addressed Boolean read. |
 | [Numeric mentions](../../crates/qlm-block/src/compose/numeric_step/frame_state.rs) · B5.3 | 2 | Text parsing and graph mention lookup. A pending segment uses the parser before writing. | Provisional evidence survives edits and replay until closure. An invalid closed segment refuses. |
 | [Occurrence execution](../../crates/qlm-block/src/occurrence/form.rs) · B5.10, B3.3, B3.4 | 2 | Rules and Reuse still invoke different interpreters. Their outputs are semantically distinct. | Execute both through shared relationships. Test the 64-token rule package and 4,096-token reuse configurations, including veto, redirection, ties and old limits. |
-| [Copy provenance](https://github.com/chrishayuk/qlm/blob/0979580a/crates/qlm-block/src/sections/steps_copy.rs) · B5.9 | 2 | The loader reads a declaration or infers the old fitting meaning on omission. Both feed the same inference reader. | Preserve immutable source and historical identity. Make the current reader require a declaration after explicit versioned migration. |
+| [Copy provenance](https://github.com/chrishayuk/qlm/blob/0979580a/crates/qlm-block/src/sections/steps_copy.rs) · B5.9 | 2, now 1 | The old loader inferred the fitting meaning when it was left out. That loader is deleted. A saved copy step must state `fitted_under` (`saved/reads/steps.rs`), and an unknown one is refused. | The exit is met by the code. Guardian has not reviewed the retirement, so the entry still counts as open. |
 | Story history · B5.5 | Deleted by K-18 | Nothing read the count, order and last-sentence indexes. The Token nodes are the only history. | Edited stories equal fresh ones (`tests/story_edits.rs`). |
 | [Sentence history](../../crates/qlm-block/src/token_graph/mod.rs) · B5.6 | Unverified | A position index can accelerate a graph read. The test-only array comparator supplies no production route. | Compare directed order after edits, invalidation, reconstruction and renumbering. |
 | [Region disposal](../../crates/qlm-block/src/compose/steps.rs) · B5.7 | Lifetime test | Reference retention affects future reads. It is not an alternative producer. | Follow an ordinary produced reference through two wakes, rollback and cold reconstruction. |

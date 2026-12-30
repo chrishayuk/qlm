@@ -154,9 +154,6 @@ impl PyComposedSession {
     ///   log again: a check for the end of a story, not for every position;
     /// - "unclassified": the type names on the document graph in neither category (authoritative or derived): a store
     ///   with hidden authority; empty for a compliant composition.
-    ///
-    /// Transitional: it folds into the unified observation surface (INTROSPECT) by 2026-12-23; until then the only new
-    /// Python method of the unification branch.
     fn story_diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         use diagnostics_keys as k;
         let out = PyDict::new(py);

@@ -40,7 +40,7 @@ Engine owns the QLM side. Knotrail owns reusable structural contracts. Delivery 
 The [implementation inventory](graph-implementations.md) starts after the Walk transfer.
 W09 and W08 left 69 implementations. W10 and W15 left 67. L16 left 66. W07 left 65. W02, W04, W05 and W06
 left 61. L19, L20, L28 and L29 leave 57. L02, L34 and W12 leave 54.
-The 37 historical obligations count behaviors and remain unchanged.
+The historical obligations count behaviors ([32 open](completion.md)) and are not retired by a change of structure.
 
 ### Dense row ownership
 
@@ -82,7 +82,7 @@ Engine owns each QLM exception below. These are migration questions for existing
 | [Mutation journal](../../crates/qlm-block/src/state/journal.rs), [regions](../../crates/qlm-block/src/state/region.rs), [session log](../../crates/qlm-block/src/compose/session/log.rs), DB-75 | Decide what is valid, pending, retained or committed and what inputs reproduce it | A single structural transaction covers graph and index changes. Test every cancellation and budget cut, including rollback work. QLM must still reconstruct semantic state from observations and logged decisions. |
 | [Persistence](../../crates/qlm-block/src/saved/mod.rs), [program graph](../../crates/qlm-program/src/graph.rs), B5.9 | Interpret versioned model declarations, acquired programs, numerical contracts and historical provenance | Cold reconstruction preserves identities, ordered dependencies, typed values, source revisions and refusal of unsupported declarations. Physical indexing alone cannot resolve ambiguous legacy semantics. |
 
-These rows overlap. Moving a loop, replacing an allocation or wrapping a second producer does not retire a policy. The 37 historical obligations still include nine necessary operations and 28 shareable or transitional semantics.
+These rows overlap. Moving a loop, replacing an allocation or wrapping a second producer does not retire a policy. The 32 open historical obligations still include nine necessary operations and 23 shareable or transitional semantics.
 
 ## Worked example · B5.6
 
@@ -329,12 +329,12 @@ values and do not measure these physical shifts. DB-75 remains open.
 |---|---|---|
 | Decisions (12) | A common read can supply candidates to B1.5, B1.8 and B1.12. | The model determines addresses, competition and eligibility. Moving a read cannot retire its decision. |
 | Mixtures (8) | An ordered visit can supply B2.5–8 with the same evidence and witnesses. | Preserve normalisation, mass constraints, numerical reduction order and influence from disallowed outputs. |
-| Copy and reuse (5) | B3.3 uses shared expansion. B3.1, B3.2, B3.4 and B3.5 could share indexes and directed uses. | The five readers have different provenance, scope, matching and membership requirements. Test each after edits. |
+| Copy and reuse (4) | B3.3 uses shared expansion. B3.1, B3.4 and B3.5 could share indexes and directed uses. | The five readers have different provenance, scope, matching and membership requirements. Test each after edits. |
 | Fitting (5) | A shared graph can supply the same evidence during fitting and inference. | No optimiser or objective is replaced by traversal. Preserve lifecycle, cancellation and reproducible fits. |
-| Transitional (7) | B5.5 and B5.6 can share order and incidence indexes. B5.7 needs versioned uses. B5.10 can use common relations. | QLM must still resolve B5.1 feature authority, B5.3 mention state and B5.9 provenance. Historical references and interpretation remain semantic obligations. |
+| Transitional (6) | B5.6 can use order and incidence indexes. B5.7 needs versioned uses. B5.10 can use common relations. | QLM must still resolve B5.1 feature authority, B5.3 mention state and B5.9 provenance. Historical references and interpretation remain semantic obligations. |
 
 The first removal is one private path expansion loop. B3.3 is a necessary operation.
-The 37 historical entries include nine necessary operations and 28 shareable or
+The 32 open historical entries include nine necessary operations and 23 shareable or
 transitional semantics. Independent review against each original exit test governs
 any future change to those counts.
 

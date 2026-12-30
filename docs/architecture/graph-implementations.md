@@ -1,6 +1,6 @@
 # Graph implementation inventory
 
-The [historical register](completion.md) counts 37 overlapping behaviors.
+The [historical register](completion.md) counts 43 overlapping behaviors, 32 of them open.
 This separate census counts QLM-owned graph algorithms and stores. A row needs
 a distinct invariant, test and removal criterion. Group aliases and callers with
 their implementation. Exclude pure numerical decisions, transport, tests and
@@ -57,7 +57,7 @@ their invalidation events and the surviving read after disabling one producer.
 For independent execution paths, count separate dispatch and completion rules.
 For schedulers, identify who orders ready work and decides whether to resume.
 For transactions, identify each owner of publication and rollback. Scheduling and the semantics
-of an inverse remain with QLM. The 37 historical obligations remain open.
+of an inverse remain with QLM. 32 of the 43 historical obligations remain open.
 
 ## Deleted responsibilities
 

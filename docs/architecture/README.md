@@ -33,7 +33,7 @@ acceptance test. Rewire a dependency with the binary fixed and verify the
 first changed computation, its consumers and replay.
 
 The [completion register](completion.md) separates necessary operations,
-independent execution routes and open findings for the 37 active obligations.
+independent execution routes and open findings for the 32 open obligations.
 
 [Knotrail](knotrail.md) is the preferred graph infrastructure. Its
 [ordered visitor](walk-rows.md) expands borrowed rows. Its indexes preserve outgoing
@@ -74,6 +74,7 @@ Read the [native acquisition assessment](native-acquisition.md) and
 | processes | [processes.md](processes.md) | pre-training, mid-training and inference as processes on the architecture |
 | code | [code.md](code.md) | crates and their layering, where code goes, optional Python interfaces |
 | status | [status.md](status.md) | what is implemented, transitional or still target; the migration and its gates |
+| state audit | [state-audit.md](state-audit.md) | everything a model and a session keep, what is learned, derived or duplicated, and the choices that only the code makes |
 | dependence on ordinary text | [dependence-on-text.md](dependence-on-text.md) | whether cutting a relation of the graph changes predictions on held-out stories |
 | review | [review-2026-12-08.md](review-2026-12-08.md) | the independent post-convergence review: findings, fixes, remaining compromises and readiness |
 

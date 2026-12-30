@@ -14,10 +14,9 @@ use std::sync::OnceLock;
 /// built once per process and shared. Each entry's identity is its program's content id, the same in every build of
 /// one engine revision; a Result of a supplied operation names that id (`Provenance::by`), as a Result of an acquired
 /// capability names its own, so there is one operation identity. The set is engine machinery, never persisted: its
-/// content is fixed by the engine revision, which every run records, and [`SuppliedSet::id`] hashes it for checking.
+/// content is fixed by the engine revision, which every run records.
 pub struct SuppliedSet {
     entries: Vec<(AluOp, Invocable)>,
-    id: String,
 }
 
 impl SuppliedSet {
@@ -26,11 +25,7 @@ impl SuppliedSet {
             .filter(|op| op.arity() == PRIMITIVE_ARITY)
             .map(|op| Ok((op, supplied(op)?)))
             .collect::<Result<Vec<_>, String>>()?;
-        let bytes: Vec<u8> = entries.iter().flat_map(|(_, e)| e.id.bytes()).collect();
-        Ok(SuppliedSet {
-            id: crate::canonical::sha256_hex(&bytes),
-            entries,
-        })
+        Ok(SuppliedSet { entries })
     }
 
     /// The entry of `op` (None: not an operation a derivation can be offered).
@@ -43,16 +38,6 @@ impl SuppliedSet {
         (self.entries.iter())
             .find(|e| &e.1.id.bytes() == id)
             .map(|e| e.0)
-    }
-
-    /// A content hash of the set (SHA-256 of its entries' ids, in operation order).
-    pub fn id(&self) -> &str {
-        &self.id
-    }
-
-    /// The operations, in order.
-    pub fn ops(&self) -> impl Iterator<Item = AluOp> + '_ {
-        self.entries.iter().map(|e| e.0)
     }
 }
 

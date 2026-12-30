@@ -256,7 +256,7 @@ to K-24 on top, which took 491 production lines (75,121 before them).
 | Crates | 13 | 8 |
 | Rust files over 800 lines, tests included | 23 | 12, all of them tests (DB-98) |
 | Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
-| Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
+| Behavioural obligations retired | 6 of 43 | 11 of 43 (B4.5 here; B2.4, B3.2, B4.4 and B5.5 were deleted on 26 and 27 December and not counted) |
 | Lines in the structural register | 115 | 91 |
 | Private value indexes in the graph | 2 | 0 |
 | Knotrail capabilities newly adopted | 0 | 1 (`postings` for node kinds and model objects) |
