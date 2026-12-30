@@ -208,14 +208,15 @@ Knotrail operation makes is seen from the next tick. So QLM keeps its chain, and
 
 ## Totals
 
-Production Rust lines are counted as above. The last column is the branch that deletes `qlm-format`.
+Production Rust lines are counted as above. The last column is the branch that deletes `qlm-format`, with K-21
+to K-24 on top, which took 491 production lines (75,121 before them).
 
 | Measure | Baseline `4e8b2ec7` | Now |
 |---|---:|---:|
-| Production Rust lines | 89,949 | 75,121 |
+| Production Rust lines | 89,949 | 74,630 |
 | of these in `qlm-wgraph` | 6,096 | 0 (2,197 remain as `qlm-block/src/state`) |
 | Crates | 13 | 8 |
-| Rust files over 800 lines, tests included | 23 | 14, all of them tests (DB-98) |
+| Rust files over 800 lines, tests included | 23 | 12, all of them tests (DB-98) |
 | Mechanisms retired | 0 | 6 (K-3, K-4, K-6, in K-8 two searches, and K-9) |
 | Behavioural obligations retired | 6 of 43 | 7 of 43 (B4.5, by deletion) |
 | Lines in the structural register | 115 | 91 |
@@ -229,9 +230,9 @@ A line that moved is still a line of this engine. These figures separate the two
 
 | Outcome | What |
 |---|---|
-| Deleted | Formats 1 and 2 with their mechanisms (#432), K-3, K-4 but for the factorisation, K-6 but for 80 lines, K-8, K-9, K-11 to K-14 |
+| Deleted | Formats 1 and 2 with their mechanisms (#432), K-3, K-4 but for the factorisation, K-6 but for 80 lines, K-8, K-9, K-11 to K-14, K-21 to K-23 |
 | Relocated | 2,197 lines of graph state and 870 of typed reads from `qlm-wgraph`; its factorisation, decay and linear algebra; `qlm-store` and `qlm-step`; `transitional.rs`, now test support in `quantity/of_tokens.rs` |
-| Consolidated | K-5: three ways to know the Token order into one mark |
+| Consolidated | K-5: three ways to know the Token order into one mark. K-24: two holders of the story's model into one |
 | Remaining | [The graph state](#what-remains-of-the-graph-state), and waves 4 to 6 |
 
 ## Measurements
