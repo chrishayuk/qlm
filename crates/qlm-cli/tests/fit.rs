@@ -324,7 +324,7 @@ fn an_undeclared_choice_or_changed_source_is_refused_before_a_fit() {
     let mut r = request.clone();
     r["memory_budget"] = json!(1);
     refused(&r, "unknown-key", "memory_budget");
-    // format 3 admits only null policies, so there is none to declare
+    // the fit has one identity and one rule for END, and a request cannot name another
     let mut r = request.clone();
     r["policies"] = json!({"identity": {}});
     refused(&r, "policy", "policies");

@@ -1,6 +1,6 @@
 [package]
 name = "qlm-cli"
-description = "The qlm command: run, fit and inspect Q-LM checkpoints"
+description = "The qlm command: run, fit and inspect saved Q-LM models"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

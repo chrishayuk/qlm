@@ -1,9 +1,22 @@
 //! The slot memory's learned read: what was observed at a context comes back, whether or not anything was fitted there,
 //! and the operator that reads it keeps its name.
-use crate::common::reopened::reopened;
+use crate::{
+    common::reopened::reopened,
+    composed::stage,
+    small::model_over,
+    tools::{edited, open, plus, revision, stored, way, with_property},
+};
+use knotrail::{
+    ordered2::{Edit, Value},
+    Id,
+};
 use qlm_block::{
     compose::{IdentityPolicy, SlotRulesConfig, SlotStageConfig, SlotStep},
     cycle::Operator,
+    saved::{
+        revision::Revision,
+        schema::{name, role},
+    },
     sections::{CompositionStage, SlotRead, SlotSection},
     slots::ReadTables,
     Sections, SlotConfig,
@@ -47,9 +60,9 @@ fn rules() -> SlotRulesConfig {
         question: Some(1),
     }
 }
-/// The slot memory with this read, over a vocabulary of one word, after saving and opening it.
-fn back(read: ReadTables) -> SlotSection {
-    let sections = Sections {
+/// A model of one word whose slot memory has this read.
+fn with(read: ReadTables) -> Sections {
+    Sections {
         slots: Some(SlotSection {
             config: SlotConfig {
                 slot_of: vec![0, 1],
@@ -66,9 +79,15 @@ fn back(read: ReadTables) -> SlotSection {
         slot_rules: Some(rules()),
         composition: vec![CompositionStage::Slots],
         ..Sections::default()
-    };
-    let word = ["word".to_string()];
-    let opened = reopened(&crate::small::model_over(1), &sections, &word).unwrap();
+    }
+}
+fn word() -> [String; 1] {
+    ["word".to_string()]
+}
+/// The slot memory with this read after saving and opening it.
+fn back(read: ReadTables) -> SlotSection {
+    let sections = with(read);
+    let opened = reopened(&model_over(1), &sections, &word()).unwrap();
     assert!(opened.sections == sections);
     opened.sections.slots.unwrap()
 }
@@ -139,4 +158,80 @@ fn the_operator_keeps_its_name_and_every_observation_is_part_of_it() {
         let step = SlotStep::new(section.config, table, &stage, 1).unwrap();
         assert_eq!(format!("{:?}", step.content()), id);
     }
+}
+
+/// The block that holds one of the read's tables. `seen` has the contexts 1, 3, 5 and 7, and `fitted` 4 to 7.
+fn block(s: &Revision<'_>, table: &'static str) -> Id {
+    way(
+        s,
+        stage(s, "slots"),
+        &["content", "read", table, role::BLOCK],
+    )
+}
+fn bytes<const N: usize>(numbers: [[u8; 8]; N]) -> Vec<u8> {
+    numbers.concat()
+}
+
+/// A saved table that no fit makes. A weight is worked out from what was observed when the model is opened, so no row
+/// can hold one that disagrees with its counts, and no row says where its weight comes from.
+#[test]
+fn a_table_with_impossible_numbers_or_disordered_keys_is_refused() {
+    let sections = with(observations());
+    let numbers = |table, of: [f64; 4]| {
+        move |s: &Revision<'_>| {
+            let values = bytes(of.map(f64::to_le_bytes));
+            with_property(s, block(s, table), name::VALUES, Value::Bytes(&values))
+        }
+    };
+    let keys = |of: [i64; 4]| {
+        move |s: &Revision<'_>| {
+            let keys = bytes(of.map(i64::to_le_bytes));
+            with_property(s, block(s, "seen"), "keys", Value::Bytes(&keys))
+        }
+    };
+    type Change = Box<dyn Fn(&Revision<'_>) -> Edit>;
+    let cases: Vec<(&str, &str, Change)> = vec![
+        (
+            "a weight that is no number",
+            "finite",
+            Box::new(numbers("fitted", [0., f64::NAN, 0.75, 0.75])),
+        ),
+        (
+            "a weight above one",
+            "1.5",
+            Box::new(numbers("fitted", [0., 1.5, 0.75, 0.75])),
+        ),
+        (
+            "a negative count",
+            "-1",
+            Box::new(numbers("seen", [-1., 3., 3., 3.])),
+        ),
+        ("a key twice", "in key order", Box::new(keys([1, 1, 5, 7]))),
+        (
+            "keys in another order",
+            "in key order",
+            Box::new(keys([7, 5, 3, 1])),
+        ),
+        (
+            "keys of two words",
+            "in key order",
+            Box::new(|s| {
+                let table = way(s, stage(s, "slots"), &["content", "read", "seen"]);
+                with_property(s, table, "key_width", Value::Uint(2))
+            }),
+        ),
+        (
+            "a column nobody reads",
+            "source",
+            Box::new(|s| plus(s, block(s, "seen"), "source", Value::Uint(1))),
+        ),
+    ];
+    let (mut store, at) = stored(&model_over(1), &sections, &word());
+    for (what, says, change) in cases {
+        let edit = change(&revision(&store, at));
+        let next = edited(&mut store, at, &[edit]);
+        let said = open(&store, next).map_or_else(|e| e.to_string(), |_| "it opened".into());
+        assert!(said.contains(says), "{what}: {said}");
+    }
+    assert!(open(&store, at).unwrap().sections == sections);
 }
