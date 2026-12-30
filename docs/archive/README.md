@@ -1,6 +1,6 @@
 # Scientific archive
 
-The [integration review](integration.md) records responsibilities, line counts and tests. This directory identifies historical evidence. Run historical checkpoints only with their own archived revision in an isolated checkout. The active runtime contains no historical loader.
+The [integration review](integration.md) records responsibilities, line counts and tests. The [51-group Runtime restoration backlog](runtime-parity.md) tracks historical workflows alongside the separate [Workbench audit](workbench/workbench-acceptance.md). This directory identifies historical evidence. Run historical checkpoints only with their own archived revision in an isolated checkout. The active runtime contains no historical loader.
 
 - [Final historical implementation](https://github.com/chrishayuk/qlm/tree/legacy/qlm-final) at `aac28890ae3bc833c07106b542d14efa2d90c629`. It includes the learner, graph engine, specialized reads, benchmarks, fixtures, release tests and former governance.
 - [Qualified baseline](https://github.com/chrishayuk/qlm/tree/baseline/foundation-1a-2026-12-30) at `c4333566`. Use its [release reproduction instructions](https://github.com/chrishayuk/qlm/blob/baseline/foundation-1a-2026-12-30/tests/release/README.md) with the matching qualification archive.

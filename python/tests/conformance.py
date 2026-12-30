@@ -61,10 +61,27 @@ def check(db):
     receipt = chat["result"]
     record = json.loads(receipt["record"])
     assert record["prediction"] == run["result"] and record["context"] == prompt
-    prior = dict(user=prompt, assistant=record["prediction"]["continuation"],
-                 checkpoint_id=pin, sha256=receipt["sha256"])
-    nxt = model.chat("then", history=[prior], steps=2)
-    assert json.loads(nxt["result"]["record"])["context"].endswith(" then")
+    # Use an actual continuation, even on a lesson where the story starter draws UNK.
+    first = model.chat("Jo has a", history=[], steps=3, limit=4)["result"]
+    answer = json.loads(first["record"])["prediction"]["continuation"]
+    assert answer
+    earlier = dict(user="Jo has a", assistant=answer, checkpoint_id=pin, sha256=first["sha256"])
+    history = [earlier]
+    current = "  Jo likes\n\nJo has a"
+    context = "Jo has a " + answer + " " + current
+    nxt = model.chat(current, history=history, steps=3, seed=9, limit=32)["result"]
+    turn = json.loads(nxt["record"])
+    assert turn["context"] == context
+    assert turn["prediction"] == model.generate(context, steps=3, seed=9, evidence_limit=32)["result"]
+    history_file = db.parent/"history.json"
+    history_file.write_text(json.dumps(history), encoding="utf-8")
+    assert nxt == cli("chat", loc, "--prompt", current, "--history", history_file,
+                      "--steps", "3", "--seed", "9")["result"]
+    plain = model.chat(current, history=[], steps=3, seed=9, limit=32)["result"]
+    assert json.loads(plain["record"])["context"] == current
+    assert json.loads(plain["record"])["prediction"] == cli(
+        "generate",loc,"--prompt",current,"--steps","3","--seed","9")["result"]
+    refuse(lambda: model.chat(current, history=[earlier]*33, steps=1))
     assert model.info()["result"]["pin"] == pin
     assert model.call("experiment.verify", **receipt)["result"]["verified"]
     refuse(lambda: model.call("experiment.verify", **dict(receipt, sha256="bad")))
@@ -102,8 +119,11 @@ def check(db):
         assert read()["result"] == run
         send("observation.verify",dict(telemetry=disk["telemetry"],input=params))
         assert read()["result"]["result"]["verified"]
-        send("experiment.verify",receipt)
-        assert read()["result"]["result"]["verified"]
+        for saved in (receipt, first, nxt):
+            send("experiment.verify", saved)
+            assert read()["result"]["result"]["verified"]
+        send("experiment.turn", json.loads(nxt["record"])["request"])
+        assert read()["result"]["result"] == nxt
         send("model.run",dict(params,evidence_limit=33))
         assert read()["error"]["code"] == -32602
         send("model.evaluate",dict(stories=cases*500),2)

@@ -34,6 +34,8 @@ Use `Runner::train(path, limits, params, stop)` to create a model and `publish` 
 
 Evaluation rows are grouped by story and contain line, within-line position, outcome ID and a tuple of bits and top-1/5/10 fractional credits. Unknowns count in loss and receive zero accuracy credit. Never treat equal credit as equal winning IDs. Paired reports require matching engine, version, protocol, vocabulary, population and eligible coordinates. Fingerprints detect accidental changes and do not authenticate a sender.
 
+Complete text supplies the exact prompt to the learner with no earlier turns. Chat uses the [literal transcript framing](cli.md). Workbench and CLI clients supply history explicitly. The first prediction row belongs to the original context. A generated step stores the row pin before its draw. The continuation excludes the prompt, the first separator and any unknown stop. A trailing newline can therefore change the active context even when the visible words match.
+
 A turn record binds literal context, request, limits, version, model, row, evidence page and draws. Store its original string. Cross-revision comparison uses a recorded baseline. First verify that baseline on the source pin. A replay reuses the original seed and budget. Expanding a draw requires exact row-pin agreement. Edited contexts need a new turn.
 
 [CLI examples](cli.md) · [Telemetry](telemetry.md) · [Python](python.md)

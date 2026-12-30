@@ -40,6 +40,6 @@ CLI trace files are private, create-new, one envelope per completed call. The pr
 
 ## Permanent regression and cost measurements
 
-[Case 133](../scripts/qualify/case133/README.md) is a frozen research export. The executable benchmark catalogue advertises the current scorer separately. [Capture costs](observer-cost.md) measure the integrated learner. This keeps archived diagnostics and current capabilities distinct.
+[Case 133](../scripts/qualify/case133/README.md) includes a frozen COMPOSE export and a separate Foundation 2 receipt. The original export records aggregate support. The Foundation 2 run supplies the source slots. The extension versus pair difference compares intermediate results. The measured withdrawal changes both the pair and its dependent extension. The executable benchmark catalogue advertises the current scorer separately. [Capture costs](observer-cost.md) record the earlier Foundation 1 experiment. Use the source hashes and run the measurements again when the learner changes. This keeps archived diagnostics and current capabilities distinct.
 
 Current limits include no per-use edits, no automatic compensation measurement, no complete rejection log, no standalone target mass for every intermediate stage, no internal graph-operation timings and no stream of individual discoveries during a running call. Evaluate on the original ordered population. Pasting its last line into a new conversation can lose earlier local evidence.
