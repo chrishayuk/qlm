@@ -90,14 +90,19 @@ So this graph relation has authority over the prediction, and that authority is 
 ### The same relation where a question asks who or what
 
 512 made-up questions of the kind this read was built for ("the plane was brown . the bike was red . the color of the plane
-was"), not ordinary text. The relation is `clause.selects`, from the last word to the earlier clauses. The design and its
-prediction were committed before the run.
+was"), not ordinary text. The relation is `clause.selects`, from the last word to the earlier clauses. The arms are fitted
+weights, the same weights dealt to other clauses in eight random orders other than the fitted one, and no relation. The
+design and its prediction were committed at 04:42:33 UTC on 30 December, as `ff6f305` of the trial's own repository
+(outside this one). The run wrote its answers between 04:43:34 and 04:43:41, and the result was committed at 04:43:50.
+
+**The prediction:** the fitted weights beat the dealt ones by more than 0.5 bits in both halves, refuted in a half whose
+interval reaches 0. **It held** in both halves (first row of the table).
 
 | | Question straight after the facts (256, two clauses) | After four filler sentences (256, six clauses) |
 |---|---|---|
 | Bits on the answer: fitted weights over the same ones dealt to other clauses | +3.27 [+3.11, +3.43] | +1.15 [+1.08, +1.23] |
 | Bits on the answer: fitted weights over no relation | +2.77 [+2.70, +2.83] | +1.45 [+1.38, +1.53] |
-| Right first choice: fitted, dealt, none | 156, 4, 0 | 22, 3.4, 0 |
+| Right first choice: fitted, dealt (mean over the eight orders), none | 156, 4, 0 | 22, 3.4, 0 |
 | Questions in which the clause that states the fact weighs most | 256 | 192 |
 
 - **Here the fitted weights choose.** Removing the relation shows only that the answer depends on it. The dealt weights show
