@@ -99,12 +99,12 @@ A relationship edit can invalidate a later query whose own occurrence never move
 [PR #377](https://github.com/chrishayuk/qlm/pull/377) separates row ownership from expansion.
 [PR #378](https://github.com/chrishayuk/qlm/pull/378) replaces the private expansion loop with
 [Knotrail 0.2.0](https://github.com/chrishayuk/knotrail/commit/7c1eaf7fa4d69e5c1c8a79b1775e2419e9916009).
-QLM pins [Knotrail 0.10.1](https://crates.io/crates/knotrail/0.10.1) from crates.io, by exact version and by the
-checksum in `Cargo.lock`, with default features disabled. The former pin was 0.8.0 at
-`da17de7f90a6431fc90a43d95a83e1405257ef31`. Every module that QLM uses (`linked` with its two halves, `attributes`,
-`undo`, `rows`, `chain`, `postings`, `names`, `compact`, `acyclic`, `walk`) has the same source bytes in both, and so
-have `identity` and `visit`. Check `cargo tree --locked -e features -i knotrail` and
-`cargo tree --locked -e normal -p knotrail` when updating it. No optional feature or additional runtime crate is
+QLM pins [Knotrail 0.10.2](https://crates.io/crates/knotrail/0.10.2) from crates.io, by exact version and by the
+checksum in `Cargo.lock`, with default features disabled. The former pin was 0.10.1. With no feature enabled, the only
+source that differs is one item in `lib.rs` that Knotrail's own tests use. The rest is in `compute` and `ordered2`.
+Every module that QLM uses (`linked` with its two halves, `attributes`, `undo`, `rows`, `chain`, `postings`, `names`,
+`compact`, `acyclic`, `walk`) has the same source bytes in both, and so has the function `visit` in `lib.rs`. Check
+`cargo tree --locked -e features -i knotrail` and `cargo tree --locked -e normal -p knotrail` when updating it. No optional feature or additional runtime crate is
 enabled. `compute`, `ordered2` and `digest` add `sha2`, and `sqlite` adds `rusqlite`; each needs its own review.
 
 QLM builds and scores the rows and controls exclusion, reuse and path charges.
