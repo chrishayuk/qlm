@@ -95,7 +95,7 @@ def main(q, binary, revision):
         "panel drift",
     )
     print("binary", sha(binary), "revision", revision, flush=True)
-    for model, pin, body, count, cid, old, target in [
+    for model, pin, body, count, cid, old, target, names in [
         (
             native,
             n_pin,
@@ -104,6 +104,7 @@ def main(q, binary, revision):
             n_id,
             "3964c6f4cb2448a72ac44717a4967dfad23bb633",
             "0329af430262bc6ebe31f765e49182c28e7552d62366c8531a98aa2975c634e4",
+            400,
         ),
         (
             composed,
@@ -117,6 +118,7 @@ def main(q, binary, revision):
     ]:
         first = panel(binary, revision, model, body, count, pin, cid, old)
         print(pin, count, *first, flush=True)
+        require(first[2] == names, "the model's name stands elsewhere than recorded")
         require(first[1] == target, "an answer differs in more than the two names")
         require(
             first == panel(binary, revision, model, body, count, pin, cid, old),
