@@ -12,14 +12,14 @@ qlm-block | 55,113 | 0
 qlm-alu | 672 | 0
 qlm-program | 4,214 | 0
 qlm-synth | 3,753 | 0
-qlm-foundation | 0 | 1,337
+qlm-foundation | 0 | 1,339
 qlm-api | 604 | 744
 qlm-cli | 1,056 | 319
 qlm-python | 4,036 | 52
 qlm-server | 380 | 130
-Total | 69,828 | 2,582
+Total | 69,828 | 2,584
 
-Four crates leave, one enters and four retain their interface responsibilities. The net difference is 67,246 production Rust lines (96.3%). [Counting script](../../scripts/count.py) follows the historical handover. Run `python3 scripts/count.py` at this revision and pass the root of a checkout of the historical tag as its optional argument. It counts nonblank lines outside line comments in crate source files, excluding designated test files and inline test tails. This excludes build scripts, examples, Python, Swift, fixtures, dependencies and documentation. It measures scope. The two implementations have substantially different capabilities.
+Four crates leave, one enters and four retain their interface responsibilities. The net difference is 67,244 production Rust lines (96.3%). [Counting script](../../scripts/count.py) follows the historical handover. Run `python3 scripts/count.py` at this revision and pass the root of a checkout of the historical tag as its optional argument. It counts nonblank lines outside line comments in crate source files, excluding designated test files and inline test tails. This excludes build scripts, examples, Python, Swift, fixtures, dependencies and documentation. It measures scope. The two implementations have substantially different capabilities.
 
 ## Which checks changed
 
@@ -33,4 +33,4 @@ The [inventory](inventory.md) classifies 133 documents, fixtures and engineering
 
 ## Limits of this review
 
-This is a bounded experimental learner. Appends refit, preparation is disposable and retention is limited by explicit input budgets. Cancellation is cooperative. Simultaneous publication, recovery from interrupted writes, Windows durability and model sizes beyond 10,000 stories require further qualification. Treat the current model repository as single-writer. The fixed alphabet, validation reuse, limited search and lack of a distinct output for arbitrary unseen names or numbers constrain scientific claims. The [roadmap](../roadmap.md) tracks the outstanding work.
+This is a bounded experimental learner. Appends refit, preparation is disposable and retention is limited by explicit input budgets. Cancellation is cooperative. Simultaneous publication, recovery from interrupted writes, Windows durability for companion packs and model sizes beyond 10,000 stories require further qualification. Treat the current model repository as single-writer. The fixed alphabet, validation reuse, limited search and lack of a distinct output for arbitrary unseen names or numbers constrain scientific claims. The [roadmap](../roadmap.md) tracks the outstanding work.

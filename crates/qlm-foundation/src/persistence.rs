@@ -232,6 +232,8 @@ impl Model {
         let c = commit(&store, &[tip], &e).map_err(err)?;
         check(stop)?;
         let id = r.publish(BRANCH, &c, &[]).map_err(err)?;
+        // Close the writer before the independent pinned reopen.
+        drop(r);
         *self = Self::open(&self.path, Some(&hex(id)), limits)?;
         Ok(self.info())
     }
@@ -309,5 +311,7 @@ fn publish(
     }
     let c = commit(&store, parents.as_slice(), &edits).map_err(err)?;
     let id = r.publish(BRANCH, &c, &[]).map_err(err)?;
+    // Close the writer before the independent pinned reopen.
+    drop(r);
     Model::open(path, Some(&hex(id)), l)
 }
