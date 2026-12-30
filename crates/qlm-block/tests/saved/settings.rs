@@ -287,6 +287,36 @@ fn all_sections() -> Whole {
         words: made::words(),
     }
 }
+/// A program knows its words by their place, and the rules of a read answer together. Whichever one is lost, the read is
+/// refused, and the refusal says which use is missing.
+#[test]
+fn a_word_of_a_program_or_a_rule_that_is_lost_is_missed() {
+    for (form, label, role) in [
+        (PROGRAM, "ProgramRead", "symbol"),
+        (RULES, "RulesRead", "rule"),
+    ] {
+        let was = frozen(form);
+        let (mut store, at) = stored(&was.model, &was.sections, &was.words);
+        let saved = revision(&store, at);
+        let all = reached(&saved);
+        let owner = all.keys().copied().find(|&id| kind(&saved, id) == label);
+        let owner = owner.unwrap();
+        let row = saved.graph.row(owner).unwrap();
+        let named = row.uses().iter().filter(|u| u.record.label == role);
+        let cuts: Vec<_> = named.map(|u| without(&saved, u.id, &all)).collect();
+        assert!(cuts.len() > 1, "{label} needs more than one {role}");
+        let missed = format!(
+            "has {} of its {} uses as {role}",
+            cuts.len() - 1,
+            cuts.len()
+        );
+        for edits in cuts {
+            let next = edited(&mut store, at, &edits);
+            let refused = open(&store, next).err().unwrap().to_string();
+            assert!(refused.contains(&missed), "{refused}");
+        }
+    }
+}
 macro_rules! asked_for {
     ($($test:ident: $model:expr, $($options:ident)*;)*) => {
         $(#[test]
