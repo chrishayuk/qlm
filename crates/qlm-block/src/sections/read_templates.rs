@@ -19,7 +19,7 @@ use qlm_format::{Array, Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-pub(super) const NAME: &str = "read_templates";
+pub(crate) const NAME: &str = "read_templates";
 
 /// The `read_policy` parameters that hold the scorer's, by name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

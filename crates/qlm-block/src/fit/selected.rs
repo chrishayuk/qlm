@@ -545,13 +545,13 @@ pub(crate) fn fit_recorded(
         }
     };
     read.check(parent.vocab.len() + 1).map_err(session)?;
+    let model = Model::from_checkpoint_base_only(&parent)?;
     if let Stage::Fitted { predicates, .. } = &request.stage {
         if needs_slots(predicates) {
-            let table = SlotTable::of(&parent, read.width).map_err(Refusal::Slots)?;
+            let table = SlotTable::of(&model.embed, read.width).map_err(Refusal::Slots)?;
             read.slots = Some(Arc::new(table));
         }
     }
-    let model = Model::from_checkpoint_base_only(&parent)?;
     let composition = Composition::from_sections(sections, &parent.vocab).map_err(session)?;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(request.threads)

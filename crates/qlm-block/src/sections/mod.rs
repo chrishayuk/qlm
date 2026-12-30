@@ -48,12 +48,12 @@
 //! (a composed session loads its base with [`crate::Model::from_checkpoint_base_only`]).
 
 mod capabilities;
-mod capability_address;
+pub(crate) mod capability_address;
 pub(crate) mod clauses;
 mod composition;
 mod dependency;
 pub mod exact;
-mod execution_contracts;
+pub(crate) mod execution_contracts;
 mod fields;
 pub mod mixture;
 pub mod native;
@@ -561,7 +561,10 @@ impl Sections {
         }
         s.check()?;
         s.attach_rows(&ck.vocab)?;
-        s.attach_slots(ck)?;
+        if s.selected.is_some() {
+            let table = ck.array("ein")?;
+            s.attach_slots(&crate::Embeddings::dense(table.cols(), table.data.clone()))?;
+        }
         Ok(s)
     }
 
@@ -578,9 +581,9 @@ impl Sections {
         Ok(std::sync::Arc::new(rows))
     }
 
-    /// The selected read's slot table, from the checkpoint's own embedding, when one of its predicates needs it: a
+    /// The selected read's slot table, from the model's own input embedding, when one of its predicates needs it: a
     /// cache of the frozen model, never part of the section.
-    pub fn attach_slots(&mut self, ck: &Checkpoint) -> Result<()> {
+    pub fn attach_slots(&mut self, embed: &crate::Embeddings) -> Result<()> {
         use crate::selected_read::{needs_slots, Evidence, SlotTable};
         let Some(read) = &mut self.selected else {
             return Ok(());
@@ -591,7 +594,7 @@ impl Sections {
             _ => return Ok(()),
         };
         if needs_slots(predicates) {
-            let table = SlotTable::of(ck, read.width)
+            let table = SlotTable::of(embed, read.width)
                 .map_err(|e| Error::Format(format!("the slot table: {e}")))?;
             read.slots = Some(std::sync::Arc::new(table));
         }

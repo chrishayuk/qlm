@@ -16,7 +16,7 @@ use crate::capability_address::CapabilityAddress;
 use qlm_format::{Error, Result};
 use serde_json::{json, Value};
 
-pub(super) const NAME: &str = "capability_address";
+pub(crate) const NAME: &str = "capability_address";
 
 pub(super) fn to_section(a: &CapabilityAddress) -> Value {
     json!({"version": 1, "address": a.to_json()})

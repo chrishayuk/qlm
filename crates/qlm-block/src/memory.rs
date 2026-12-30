@@ -24,6 +24,15 @@ pub struct Memory {
     pub soft: usize,
     /// Memory semantics version (1 or 2).
     pub semantics: u32,
+    /// The training positions behind each key, where they were recorded. Version 2 asks for them of a saved model.
+    pub support: Option<Support>,
+}
+
+/// How many training positions each key was fitted on, and how many were assigned in all.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Support {
+    pub counts: Vec<f64>,
+    pub positions: f64,
 }
 
 /// A memory activation: the selected keys (nearest first) and their weights.
@@ -56,6 +65,7 @@ impl Memory {
             tau,
             soft,
             semantics: 1,
+            support: None,
         }
     }
 
@@ -63,6 +73,13 @@ impl Memory {
     pub fn v2(mut self) -> Self {
         self.semantics = 2;
         self
+    }
+
+    /// The same memory with its keys' support, held to version 2's contract ([`Memory::validate_v2`]).
+    pub fn supported(mut self, support: Support) -> Result<Self, String> {
+        self.validate_v2(&support.counts, support.positions)?;
+        self.support = Some(support);
+        Ok(self)
     }
 
     /// What any activation needs: a key, a positive retrieval budget, and tau positive and finite.

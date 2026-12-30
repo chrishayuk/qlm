@@ -109,6 +109,7 @@ pub mod readout;
 pub mod reads;
 pub mod route;
 pub mod sample;
+pub mod saved;
 pub mod sections;
 pub mod select;
 pub mod selected_read;

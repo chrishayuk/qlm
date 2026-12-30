@@ -9,7 +9,7 @@ use crate::model_library::ModelLibrary;
 use qlm_format::{Error, Result};
 use serde_json::Value;
 
-pub(super) const NAME: &str = "execution_contracts";
+pub(crate) const NAME: &str = "execution_contracts";
 
 pub(super) fn to_section(c: &ExecutionContracts) -> Value {
     c.to_json()
