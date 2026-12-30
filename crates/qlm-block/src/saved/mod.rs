@@ -110,6 +110,9 @@ pub fn commit_in(parts: Parts<'_>, block_bytes: usize) -> Result<Commit> {
 
 /// Publishes a model in a new repository at `to` and names its revision. Refuses a path that is taken.
 pub fn save(parts: Parts<'_>, to: &Path) -> Result<Pin> {
+    if to.symlink_metadata().is_ok() {
+        return Err(Refusal::Taken(to.into()));
+    }
     let commit = commit(parts)?;
     let mut repository = Repository::create(to, Durability::Device)?;
     Ok(repository.publish_packed(MAIN, &commit, &[])?)

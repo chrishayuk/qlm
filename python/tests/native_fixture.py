@@ -1,17 +1,14 @@
-"""The small native (format 3) model the self-contained Python tests run. Rust fits it: the fixture writes a tiny corpus
+"""The small model the self-contained Python tests run. Rust fits it: the fixture writes a tiny corpus
 and a fit request (data, which Python may curate) and runs the Rust CLI's `qlm fit` on them; the tests only load the
-result. No published checkpoint, no research data, and no model parameter, decision or state made in Python. Every
+result. No published model, no research data, and no model parameter, decision or state made in Python. Every
 test that needs a model takes it from here, so there is one builder.
 
-- fitted(folder, name): the fitted checkpoint in a new directory NAME of FOLDER; its path. It is an F1 base with an
+- fitted(folder, name): the fitted model saved as NAME in FOLDER; its path. It is an F1 base with an
   exact memory mixed log-linearly as its composition's only stage (the composition `qlm fit` builds). Its vocabulary
   is the corpus's words seen at least twice (WORDS, by descending count) and <unk>; END's id is their number.
-- native(path, **change): the parts of that checkpoint's base, read back from its files: the dict
-  qlm.block.write_sections(out, created, native=...) takes, for the tests of that writer.
 - binary(): the qlm binary the fit runs ($QLM_BIN, else the release build under $CARGO_TARGET_DIR or target/).
 
-A format 3 checkpoint holds no open vocabulary (spell) section and no Rust route writes one, so no fixture composes
-one; the spell stage is covered by the Rust tests.
+`qlm fit` makes no open vocabulary (spell), so the spell stage is covered by the Rust tests.
 """
 import hashlib
 import json
@@ -21,7 +18,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CREATED = "2026-12-19T00:00:00Z"
-POLICY_KEYS = ["search", "versions", "identity", "commit", "reweight", "wake", "retention"]
 
 # The corpus: three stories. "plum" is seen once, so its count goes to <unk>.
 PARK = "the dog ran to the park .\nshe had a ball .\nthe cat sat on the mat ."
@@ -31,10 +27,6 @@ RARE = "the plum sat on a mat .\nthe dog saw the mat ."
 # the fitted vocabulary, in its order (ids 0 to 23), then END (24)
 WORDS = ["the", ".", "dog", "cat", "to", "ran", "mat", "park", "a", "on", "sat", "saw", ",", "and", "ball", "big",
          "boat", "had", "play", "she", "so", "wanted", "with", "<unk>"]
-# the base model's own arrays, and the config keys that are not the base's (its sections and the keys the writer sets)
-BASE_ARRAYS = ("ein", "eq1", "m", "bb", "w")
-NOT_BASE = ("composition", "exact_memory", "mixture", "policies", "requires")
-
 
 def binary():
     """The qlm binary: $QLM_BIN, else the release build under $CARGO_TARGET_DIR (or target/)."""
@@ -79,8 +71,8 @@ def request(digest):
 
 
 def fitted(folder, name="model"):
-    """Fit the model with `qlm fit` into a new directory NAME of FOLDER (its corpus and request beside it, in
-    NAME.fit); its path."""
+    """Fit the model with `qlm fit` and save it as NAME in FOLDER (its corpus and request beside it, in NAME.fit); its
+    path."""
     out = Path(folder, name).resolve()
     work = out.with_name(name + ".fit")
     work.mkdir(parents=True)
@@ -93,26 +85,4 @@ def fitted(folder, name="model"):
                          capture_output=True, text=True, timeout=300)
     if run.returncode != 0:
         raise RuntimeError(f"qlm fit failed ({run.returncode}): {run.stderr.strip()}")
-    vocab = (out / "vocab.txt").read_text().splitlines()
-    if vocab != WORDS:
-        raise RuntimeError(f"the fitted vocabulary is not the fixture's: {vocab}")
     return str(out)
-
-
-def native(path, **change):
-    """The parts of the base of the fitted checkpoint at PATH, read back from its files: the dict
-    qlm.block.write_sections(out, created, native=...) takes. The values are the Rust fit's; CHANGE replaces
-    parts."""
-    import numpy as np
-    man = json.loads(Path(path, "manifest.json").read_text())
-    n = {
-        "vocab": Path(path, "vocab.txt").read_text().splitlines(),
-        "arrays": {k: np.load(Path(path, man["arrays"][k]["file"])) for k in BASE_ARRAYS},
-        "ints": {},
-        "config": {k: v for k, v in man["config"].items() if k not in NOT_BASE},
-        "model_provenance": {"writer": "python/tests/native_fixture.py", "sources": []},
-        "policies": dict(man["config"]["policies"]),
-        "hashes": {k: man["provenance"]["hashes"][k] for k in ("engine", "population")},
-    }
-    n.update(change)
-    return n

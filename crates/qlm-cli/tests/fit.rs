@@ -1,13 +1,20 @@
 //! `qlm fit` end to end on a small corpus without an unknown marker: fit, save, exit, then load in a new process.
 use qlm_api::base::{fit as fit_model, request::Unbuildable, Prepared, Refusal, Stage};
 use qlm_block::fit::corpus;
-use qlm_format::{sha256_hex, Checkpoint};
+use qlm_block::mix::ExactMix;
+use qlm_block::saved;
+use qlm_format::sha256_hex;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 const CREATED: &str = "2026-12-21T00:00:00Z";
+
+/// The model that a fit saved in the folder.
+fn opened(dir: &Path, model: &str) -> saved::Opened {
+    saved::find(dir.join(model).to_str().unwrap()).unwrap()
+}
 
 struct Dir(PathBuf);
 impl Drop for Dir {
@@ -103,7 +110,7 @@ fn answer(dir: &Path, model: &str) -> Vec<Value> {
     let out = child.wait_with_output().unwrap();
     assert!(out.status.success());
     let text = String::from_utf8(out.stdout).unwrap();
-    // the first line is the header, which names the checkpoint
+    // the first line is the header, which names the revision
     text.lines()
         .skip(1)
         .map(|l| serde_json::from_str(l).unwrap())
@@ -111,7 +118,7 @@ fn answer(dir: &Path, model: &str) -> Vec<Value> {
 }
 
 #[test]
-fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
+fn a_corpus_becomes_a_model_that_a_new_process_reads() {
     let (dir, request) = corpus("ok");
     let dir = &dir.0;
     std::fs::write(dir.join("plan.json"), request.to_string()).unwrap();
@@ -151,26 +158,24 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
         (&json!(8), &json!(true))
     );
 
-    let ck = Checkpoint::open(dir.join("model")).unwrap();
-    assert_eq!(report["checkpoint_id"], ck.id);
-    assert_eq!(ck.provenance()["entry_point"], "qlm fit");
-    assert!(ck.vocab.iter().any(|w| w == "<unk>"));
-    assert!(!ck.vocab.iter().any(|w| w == "plum" || w == "zorbin"));
-    let settings = &ck.provenance()["model"]["settings"];
+    let ck = opened(dir, "model");
+    assert_eq!(report["checkpoint_id"], ck.model.id);
+    assert_eq!(ck.provenance.entry_point, "qlm fit");
+    assert!(ck.words.iter().any(|w| w == "<unk>"));
+    assert!(!ck.words.iter().any(|w| w == "plum" || w == "zorbin"));
+    let base = &ck.provenance.records[saved::provenance::BASE].detail;
+    let settings = &base["settings"];
     assert_eq!(settings["min_count"], 2);
     let read = std::fs::read(dir.join("model.json")).unwrap();
-    assert_eq!(
-        ck.provenance()["model"]["request_sha256"],
-        sha256_hex(&read)
-    );
+    assert_eq!(base["request_sha256"], sha256_hex(&read));
     assert_eq!(
         settings["model"],
         json!({"arm": "F1", "composition": ["exact_memory"]})
     );
-    let counted = &ck.provenance()["sections"]["exact_memory"]["counted"];
+    let counted = &ck.provenance.records["exact_memory"].detail["counted"];
     assert_eq!(counted["documents"], 8, "five statistics, three readout");
     assert!(counted["rule"].as_str().unwrap().contains("every document"));
-    let rows = &ck.provenance()["model"]["readout_rows"];
+    let rows = &base["readout_rows"];
     assert_eq!(
         (&rows["sentences"], &rows["documents"]),
         (&json!(8), &json!(3))
@@ -190,19 +195,19 @@ fn a_corpus_becomes_a_checkpoint_that_a_new_process_reads() {
     let rows = answer(dir, "model");
     assert_eq!(rows.len(), 3);
     assert!(rows.iter().all(|r| r["error"].is_null()), "{rows:?}");
-    // the same request gives the same checkpoint
+    // the same request gives the same revision
     let again = fit(dir, &request, "again");
     let again: Value = serde_json::from_slice(&again.stdout).unwrap();
     assert_eq!(again["checkpoint_id"], report["checkpoint_id"]);
 }
 
-/// A fitted checkpoint pinned: its learned content (config, vocabulary and every array, not the provenance, which names
-/// the engine) and what it answers (without the engine revision and the checkpoint id it reports). A change to fitting
-/// or inference that moves either fails here; re-pin only with evidence that the change is intended.
-const PINNED_CONTENT: &str = "d43bdfc035e66446a83b15f91ef240b38ead47d7b59d07163d1e928b2057db4d";
+/// A fitted model pinned: what it learned (saved under a fixed record of where it comes from, since the real one names
+/// the engine) and what it answers (without the engine revision and the model's name). A change to fitting, inference or
+/// the saved form that moves either fails here; re-pin only with evidence that the change is intended.
+const PINNED_CONTENT: &str = "0ca2dd4cd7b3e3fd72dd0cec26d155ff08699e6d359f5246891341fbbc2c8ff1";
 const PINNED_ANSWERS: &str = "97018d3c15f00c963253bdb78d8d31828e0e89472baf60238cf04e907f1e0586";
 
-/// Every `engine_revision` removed and the checkpoint's id replaced, at any depth.
+/// Every `engine_revision` removed and the revision's name replaced, at any depth.
 fn normalise(v: &mut Value, id: &str) {
     match v {
         Value::Object(m) => {
@@ -216,7 +221,7 @@ fn normalise(v: &mut Value, id: &str) {
 }
 
 #[test]
-fn a_fitted_checkpoint_and_its_answers_are_pinned() {
+fn a_fitted_model_and_its_answers_are_pinned() {
     let (dir, request) = corpus("pin");
     let dir = &dir.0;
     let out = fit(dir, &request, "model");
@@ -225,26 +230,32 @@ fn a_fitted_checkpoint_and_its_answers_are_pinned() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let ck = Checkpoint::open(dir.join("model")).unwrap();
-    let m = &ck.manifest;
-    let arrays: Vec<(String, Value)> = (m["arrays"].as_object().unwrap().iter())
-        .map(|(k, v)| (k.clone(), v["sha256"].clone()))
-        .collect();
-    let content = json!({"config": m["config"], "vocab": m["vocab"]["sha256"], "arrays": arrays});
+    let mut ck = opened(dir, "model");
     let mut rows = json!(answer(dir, "model"));
-    // what names the build or this checkpoint (whose id covers the provenance) is not what the model answers
-    normalise(&mut rows, &ck.id);
-    let got = (
-        sha256_hex(content.to_string().as_bytes()),
-        sha256_hex(rows.to_string().as_bytes()),
-    );
+    // what names the build or this revision is not what the model answers
+    normalise(&mut rows, &ck.model.id);
+    let from = &mut ck.provenance;
+    from.engine_revision = "pinned".into();
+    from.engine = [0; 32];
+    for record in from.records.values_mut() {
+        record.writer = "pinned".into();
+        record.detail.clear();
+    }
+    let parts = saved::Parts {
+        model: &ck.model,
+        sections: &ck.sections,
+        words: &ck.words,
+        provenance: from,
+    };
+    let content = saved::of_commit(saved::commit(parts).unwrap()).unwrap();
+    let got = (content.model.id, sha256_hex(rows.to_string().as_bytes()));
     assert_eq!(
         (got.0.as_str(), got.1.as_str()),
         (PINNED_CONTENT, PINNED_ANSWERS)
     );
 }
 
-/// The checkpoint records the reals the request file spells, not a neighbour of them.
+/// The model records the reals the request file spells, not a neighbour of them.
 #[test]
 fn a_request_real_is_recorded_as_declared() {
     let (dir, request) = corpus("reals");
@@ -258,13 +269,14 @@ fn a_request_real_is_recorded_as_declared() {
     let out = qlm(dir, &["fit", "reals.json", "model", "progress", CREATED]);
     let error = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{error}");
-    let ck = Checkpoint::open(dir.join("model")).unwrap();
-    let sections = &ck.provenance()["sections"];
-    assert_eq!(sections["exact_memory"]["settings"]["discount"], discount);
-    let config = |section| ck.config(section).unwrap();
-    assert_eq!(config("exact_memory")["discount"], discount);
-    assert_eq!(sections["mixture"]["settings"]["floor"], "1e-30");
-    assert_eq!(config("mixture")["exact"]["floor"], "1e-30");
+    let ck = opened(dir, "model");
+    let recorded = |part: &str| ck.provenance.records[part].detail["settings"].clone();
+    assert_eq!(recorded("exact_memory")["discount"], discount);
+    assert_eq!(recorded("mixture")["floor"], "1e-30");
+    let memory = ck.sections.exact.as_ref().unwrap();
+    assert_eq!(memory.config().discount, discount.parse::<f64>().unwrap());
+    let mixture = ck.sections.mixture.as_ref().unwrap();
+    assert!(matches!(mixture.exact, Some(ExactMix::LogLinear { floor, .. }) if floor == 1e-30));
 }
 
 #[test]
@@ -284,8 +296,8 @@ fn an_exhausted_fit_is_kept_only_when_asked_and_says_so() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let ck = Checkpoint::open(dir.join("kept")).unwrap();
-    let recorded = &ck.provenance()["model"]["readout"];
+    let ck = opened(dir, "kept");
+    let recorded = &ck.provenance.records[saved::provenance::BASE].detail["readout"];
     assert_eq!(
         (&recorded["converged"], &recorded["iterations"]),
         (&json!(false), &json!(2))

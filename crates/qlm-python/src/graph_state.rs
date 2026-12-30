@@ -12,7 +12,7 @@ use qlm_alu::{NodeId as RefId, Value};
 use qlm_block::state as g;
 
 /// The longest decimal text of a Python number given to an edit or a lookup (an int's or a Fraction's). Wider than a
-/// checkpoint reader's `MAX_DIGITS` (4096) on purpose: research scripts pass large exact values, and this only
+/// saved form's `MAX_DIGITS` (4096) on purpose: research scripts pass large exact values, and this only
 /// guards against an unbounded parse.
 const PY_VALUE_MAX_DIGITS: usize = 1 << 16;
 

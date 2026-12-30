@@ -4,13 +4,14 @@
 use super::{
     content::settings,
     draft::Draft,
+    name_of,
     reads::Places,
     revision::{digest, field, maybe_field, text, Revision},
     schema::{label, name, role},
     Refusal, Result,
 };
 use knotrail::{ordered2::Value as Property, Id, Pin};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use std::collections::{btree_map::Entry, BTreeMap};
 
 /// The record of the base model's own stages. Every other record has a section's name.
@@ -28,6 +29,7 @@ const POPULATION: &str = "population_sha256";
 const LABEL: &str = "label";
 /// A record of what one part learned, and from what.
 const RECORD: &str = "record";
+const RECORDS: &str = "records";
 /// The part that a record is about.
 const ABOUT: &str = "about";
 const SOURCE: &str = "source";
@@ -96,6 +98,27 @@ impl Record {
             }),
             _ => refused("a record names its writer, and each source by path and sha256".into()),
         }
+    }
+}
+
+impl Provenance {
+    /// All of it as plain data, for a caller to show.
+    pub fn to_json(&self) -> Value {
+        let source = |s: &Source| json!({PATH: s.path, SHA256: name_of(&s.sha256)});
+        let record = |r: &Record| {
+            let mut all = r.detail.clone();
+            all.insert(WRITER.into(), json!(r.writer));
+            all.insert(SOURCES.into(), r.sources.iter().map(source).collect());
+            Value::Object(all)
+        };
+        let records: Map<String, Value> = (self.records.iter())
+            .map(|(part, r)| (part.clone(), record(r)))
+            .collect();
+        json!({
+            ENGINE_REVISION: self.engine_revision, ENGINE: name_of(&self.engine), ENTRY_POINT: self.entry_point,
+            CREATED: self.created, POPULATION: name_of(&self.population), LABEL: self.label,
+            RECORDS: records, EARLIER: self.earlier,
+        })
     }
 }
 

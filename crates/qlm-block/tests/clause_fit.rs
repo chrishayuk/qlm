@@ -1,4 +1,4 @@
-//! The clause read from fit to checkpoint: the live session applies what was fitted, over the native row and over the
+//! The clause read from fit to saved model: the live session applies what was fitted, over the native row and over the
 //! occurrence read, and shares out only what it may.
 use qlm_block::clause_read::{Evidence, Source};
 use qlm_block::compose::edit_request::GraphEditRequest as Edit;
@@ -8,14 +8,33 @@ use qlm_block::fit::clauses::{estimate, fit, Common, Control, Parent, Refusal, R
 use qlm_block::fit::native::{AtLimit, Limits};
 use qlm_block::fit::reuse::{self, Scaled};
 use qlm_block::occurrence::{gate::Input, reuse::Path as Use};
+use qlm_block::saved::{self, name_of, EntryPoint, Made, Maker};
 use qlm_block::state::Mode;
 use qlm_block::{Model, Policy, Sections};
-use qlm_format::{sha256_hex, Checkpoint};
+use qlm_format::sha256_hex;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 const CREATED: &str = "2026-12-21T00:00:00Z";
 const TOKENS: usize = 64;
+const ENGINE: saved::Pin = [0xab; 32];
+
+/// Saves what a fit made, and names the revision.
+fn save(made: saved::Result<Made>, by: EntryPoint, out: &Path) -> String {
+    let by = Maker {
+        by,
+        engine: ENGINE,
+        created: CREATED,
+    };
+    name_of(&made.unwrap().save(out, by).unwrap())
+}
+
+/// Everything the base model holds, but for its name.
+fn base_of(model: &Model) -> String {
+    let mut model = model.clone();
+    model.id.clear();
+    format!("{model:?}")
+}
 
 fn split(dir: &Path, name: &str, first: usize, stories: &[&str]) -> Value {
     let ids = |i: usize, s: &&str| vec![(first + i).to_string(); s.lines().count()].join("\n");
@@ -63,15 +82,8 @@ fn parent(dir: &Path) -> (PathBuf, String, impl Fn(&str) -> Split) {
     let never = || false;
     let prepared = base::Prepared::new(&serde_json::to_vec(&request).unwrap(), &never).unwrap();
     let out = dir.join("parent");
-    let id = base::fit(prepared, &never, &|_, _| ())
-        .unwrap()
-        .save(
-            &out,
-            qlm_block::sections::EntryPoint::FitCommand,
-            "cd".repeat(32),
-            CREATED,
-        )
-        .unwrap();
+    let made = base::fit(prepared, &never, &|_, _| ()).unwrap();
+    let id = save(Ok(made), EntryPoint::FitCommand, &out);
     let role = move |r: &str| serde_json::from_value(source(r)).unwrap();
     (out, id, role)
 }
@@ -137,7 +149,7 @@ fn bits(row: &[f64]) -> Vec<u64> {
     row.iter().map(|x| x.to_bits()).collect()
 }
 
-/// A checkpoint as a later process opens it.
+/// A saved model as a later process opens it.
 struct Opened {
     model: Model,
     composition: Composition,
@@ -146,13 +158,12 @@ struct Opened {
 }
 
 fn opened(path: &Path) -> Opened {
-    let ck = Checkpoint::open(path).unwrap();
-    let sections = Sections::from_checkpoint(&ck).unwrap();
+    let whole = saved::find(path.to_str().unwrap()).unwrap();
     Opened {
-        model: Model::from_checkpoint_base_only(&ck).unwrap(),
-        composition: Composition::from_sections(sections.clone(), &ck.vocab).unwrap(),
-        sections,
-        vocab: ck.vocab,
+        composition: Composition::from_sections(whole.sections.clone(), &whole.words).unwrap(),
+        model: whole.model,
+        sections: whole.sections,
+        vocab: whole.words,
     }
 }
 
@@ -335,7 +346,7 @@ fn refusals(r: &Request, fitted: (PathBuf, String), role: &impl Fn(&str) -> Spli
         fit(r, &|| false, &|_, _| ()).err().unwrap()
     };
     let wrong = refused(&|r| r.parent_id = "0".repeat(64));
-    assert!(matches!(wrong, Refusal::Parent { .. }));
+    assert!(matches!(wrong, Refusal::Saved(_)));
     let many = refused(&|r| r.texts[0].take = 100);
     assert!(matches!(many, Refusal::TooFewStories { asked: 100, .. }));
     let cut = refused(&|r| r.cuts.push("absent".into()));
@@ -347,36 +358,6 @@ fn refusals(r: &Request, fitted: (PathBuf, String), role: &impl Fn(&str) -> Spli
     assert!(matches!(small, Refusal::Fit(_)));
     let short = refused(&|r| r.longest = 1);
     assert!(matches!(short, Refusal::Fit(_)));
-    // a section fitted under clause-read/1 (it records no semantics) is refused, typed, never run as a writer; so is
-    // one that names another semantics
-    let manifest = || sha256_hex(&std::fs::read(fitted.0.join("manifest.json")).unwrap());
-    let before = manifest();
-    let saved = Checkpoint::open(&fitted.0).unwrap();
-    for recorded in [None, Some("clause-read/1")] {
-        let mut old = saved.clone();
-        let section = old.manifest["config"]["clause_read"]
-            .as_object_mut()
-            .unwrap();
-        match recorded {
-            None => drop(section.remove("semantics")),
-            Some(s) => drop(section.insert("semantics".into(), json!(s))),
-        }
-        match Sections::from_checkpoint(&old) {
-            Err(qlm_format::Error::Native(qlm_format::NativeRefusal::FittedUnder {
-                section,
-                recorded: r,
-                runs,
-            })) => {
-                assert_eq!(section, qlm_block::clause_read::NAME);
-                assert_eq!(r.as_deref(), recorded);
-                assert_eq!(runs, qlm_block::clause_read::SEMANTICS);
-            }
-            other => panic!("not refused as fitted under other semantics: {other:?}"),
-        }
-    }
-    assert!(Sections::from_checkpoint(&saved).is_ok());
-    // the refusal reads the section and writes nothing
-    assert_eq!(manifest(), before);
     let again = request(fitted.0, fitted.1, role);
     let twice = fit(again, &|| false, &|_, _| ()).err().unwrap();
     assert!(matches!(twice, Refusal::Composition(_)));
@@ -402,17 +383,15 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
         limits: limits(),
     };
     let reused = dir.join("reuse");
-    let reused_id = reuse::fit(below, &|| false, &|_, _| ())
-        .unwrap()
-        .save(&reused, "ab".repeat(32), CREATED)
-        .unwrap();
+    let fitted = reuse::fit(below, &|| false, &|_, _| ()).unwrap();
+    let reused_id = save(fitted.made(), EntryPoint::ReuseTask, &reused);
     for (name, path, id) in [("native", native, id), ("over", reused, reused_id)] {
         let r = request(path.clone(), id, &role);
         let fitted = fit(r.clone(), &|| false, &|_, _| ()).unwrap();
         assert!(fitted.estimates.clause.criterion.converged());
         assert!(fitted.estimates.word.criterion.converged());
         let out = dir.join(name);
-        let new = fitted.save(&out, "ab".repeat(32), CREATED).unwrap();
+        let new = save(fitted.made(), EntryPoint::ClauseTask, &out);
         let (before, after) = (opened(&path), opened(&out));
         assert_eq!(after.sections.clauses.as_ref(), Some(fitted.read()));
         // what the composition holds is what the sections say
@@ -424,15 +403,10 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
                 .clauses,
             after.sections.clauses
         );
-        // the parent's own arrays, bit for bit
-        let (old, ck) = (
-            Checkpoint::open(&path).unwrap(),
-            Checkpoint::open(&out).unwrap(),
-        );
-        for (name, a) in &old.arrays {
-            assert_eq!(ck.arrays[name].data.to_vec(), a.data.to_vec(), "{name}");
-        }
-        let recorded = &ck.provenance()["sections"]["clause_read"];
+        // the parent's own model, bit for bit
+        assert_eq!(base_of(&after.model), base_of(&before.model));
+        let whole = saved::open_named(&out, &new).unwrap();
+        let recorded = &whole.provenance.records["clause_read"].detail;
         assert_eq!(
             recorded["settings"]["cuts"],
             json!({"words": ["and"], "origin": "supplied"})
@@ -510,7 +484,7 @@ fn the_saved_read_shares_out_over_the_native_row_and_over_the_occurrence_read() 
             assert!(counts.windows(2).all(|pair| pair[0] < pair[1]));
             assert_eq!(&product.report().unwrap()["fit"], acquired.record());
             let folder = out.with_extension(step);
-            req.parent_id = acquired.save(&folder, "ab".repeat(32), CREATED).unwrap();
+            req.parent_id = save(acquired.made(), EntryPoint::SelectedTask, &folder);
             mixed = mixed.or(Some((folder.clone(), req.parent_id.clone())));
             let loaded = opened(&folder);
             assert_eq!(loaded.sections.selected.as_ref(), Some(acquired.read()));
@@ -581,7 +555,7 @@ fn fitted_strengths(
         assert!((0..f.cells()).all(|k| (0. ..=6.).contains(&f.strength(k))));
         assert_eq!(matches!(f.form, Form::Table { .. }), kind == FitForm::Table);
         let folder = out.with_extension(form);
-        acquired.save(&folder, "ab".repeat(32), CREATED).unwrap();
+        save(acquired.made(), EntryPoint::SelectedTask, &folder);
         let loaded = opened(&folder);
         let back = loaded.sections.selected.as_ref().unwrap();
         assert_eq!(back.contribution, read.contribution);

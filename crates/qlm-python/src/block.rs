@@ -1,5 +1,4 @@
-//! Bindings for the embedding-native block (`qlm-block`) and checkpoints (`qlm-format`):
-//! `BlockModel`, `checkpoint_manifest`.
+//! Bindings for the embedding-native block (`qlm-block`): `BlockModel`.
 
 use crate::args::{
     check_seq, err, parse_iv, parse_policies, parse_policy, slice2, sweep_columns, SweepRow,
@@ -12,69 +11,30 @@ use qlm_block as b;
 use rayon::prelude::*;
 use std::sync::Arc;
 
-/// An FBLOCK model loaded from an immutable checkpoint (verified on load).
+/// A base model: the one a saved model holds (`SavedModel.base`), or that with parts replaced.
 #[pyclass(name = "BlockModel", module = "qlm", skip_from_py_object)]
 pub struct PyBlockModel {
     pub(crate) inner: Arc<b::Model>,
-    manifest: serde_json::Value,
 }
 
 impl PyBlockModel {
-    pub(crate) fn of(m: b::Model, manifest: serde_json::Value) -> Self {
-        PyBlockModel {
-            inner: Arc::new(m),
-            manifest,
-        }
-    }
-
     /// This model with parts replaced, under its own id.
     fn derived(&self, m: b::Model) -> PyResult<Self> {
         Ok(PyBlockModel {
             inner: Arc::new(m.derived_from(&self.inner)),
-            manifest: self.manifest.clone(),
         })
     }
 }
 
 #[pymethods]
 impl PyBlockModel {
-    /// The checkpoint's model. A checkpoint with composition sections is refused (this model
-    /// does not run them; `qlm.load(path).session()` does) unless `base_only=True` asks for its
-    /// base model alone.
-    #[new]
-    #[pyo3(signature = (path, sparse=false, base_only=false))]
-    fn new(path: &str, sparse: bool, base_only: bool) -> PyResult<Self> {
-        let ck = qlm_format::Checkpoint::open(path).map_err(err)?;
-        let mut inner = if base_only {
-            b::Model::from_checkpoint_base_only(&ck)
-        } else {
-            b::Model::from_checkpoint(&ck)
-        }
-        .map_err(|e| {
-            let hint = if e.to_string().contains(b::model::COMPOSED_REFUSED) {
-                "; in Python, qlm.load(path).session() runs the composition and \
-                 qlm.block.BlockModel(path, base_only=True) the base model alone"
-            } else {
-                ""
-            };
-            PyValueError::new_err(format!("{e}{hint}"))
-        })?;
-        if sparse {
-            inner = inner.with_sparse_embeddings();
-        }
-        Ok(PyBlockModel {
-            inner: Arc::new(inner),
-            manifest: ck.manifest,
-        })
-    }
-
-    /// The checkpoint's id, or a changed model's own (`derivation`).
+    /// The saved revision's name, or a changed model's own id (`derivation`).
     #[getter]
     fn id(&self) -> String {
         self.inner.id.clone()
     }
-    /// For a model with replaced parts, {"parent": the checkpoint's id, "change": {part: hash}},
-    /// whose canonical JSON's sha256 is `id`; None for a model as its checkpoint gives it.
+    /// For a model with replaced parts, {"parent": the revision's name, "change": {part: hash}},
+    /// whose canonical JSON's sha256 is `id`; None for a model as it was saved.
     #[getter]
     fn derivation(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
         (self.inner.derivation.as_ref())
@@ -97,11 +57,6 @@ impl PyBlockModel {
     fn width(&self) -> usize {
         self.inner.width()
     }
-    #[getter]
-    fn manifest(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        crate::to_py_json(py, &self.manifest)
-    }
-
     /// The value table reads take their vectors from (the embedding unless replaced), rows x d.
     fn value_table<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<f64>>> {
         let t = self.inner.value_table();
@@ -140,7 +95,7 @@ impl PyBlockModel {
         self.derived((*self.inner).clone().with_values(values))
     }
 
-    /// The same model with another attention configuration (the checkpoint form, as a dict:
+    /// The same model with another attention configuration (the saved form, as a dict:
     /// selection "all" | "positive" | "top_k" | "positive_top_k" with k; weighting "damped" |
     /// "unit_sum" | "softmax" (temp, a string or number) | "uniform"; self, start, window).
     fn with_attention(&self, py: Python<'_>, config: &Bound<'_, PyAny>) -> PyResult<Self> {
@@ -217,7 +172,7 @@ impl PyBlockModel {
         self.derived(inner)
     }
 
-    /// The attention configuration (the checkpoint form).
+    /// The attention configuration (the saved form).
     fn attention_config(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         crate::to_py_json(py, &self.inner.attention.to_json())
     }
@@ -581,15 +536,7 @@ impl PyBlockModel {
     }
 }
 
-/// Open and verify a checkpoint; returns its manifest (raises if anything fails verification).
-#[pyfunction]
-pub fn checkpoint_manifest(py: Python<'_>, path: &str) -> PyResult<Py<PyAny>> {
-    let ck = qlm_format::Checkpoint::open(path).map_err(err)?;
-    crate::to_py_json(py, &ck.manifest)
-}
-
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBlockModel>()?;
-    m.add_function(wrap_pyfunction!(checkpoint_manifest, m)?)?;
     Ok(())
 }

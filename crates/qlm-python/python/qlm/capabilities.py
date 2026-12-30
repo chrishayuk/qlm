@@ -6,8 +6,8 @@
 - ``acquire(request) -> dict``: acquire a program from examples, in-process (a ``qlm-synth`` request as a dict,
   with its own budgets; the result as the binary prints it; the GIL released while it searches);
 - ``merge(documents) -> dict``: merge libraries of acquired programs (as ``qlm-synth merge FILE...``);
-- ``Library``: a content-addressed store (``add(entry) -> id``, ``call(id, args, work)``, ``ids()``); a checkpoint
-  carries one as its ``capabilities/1`` section (``qlm.load(path).capabilities``, ``write_sections(..., capabilities=)``);
+- ``Library``: a content-addressed store (``add(entry) -> id``, ``call(id, args, work)``, ``ids()``); a model
+  can hold one (``qlm.load(path).capabilities``);
 Also ``trace_call`` (per-step execution records) and effects (``Effect``, ``acquire_effect``), described where they
 are imported below. Python executes and acquires programs. It does not run the model's cycle: Rust applies
 capabilities and effects to the working graph.

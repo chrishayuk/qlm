@@ -1,6 +1,6 @@
 //! The block's computational steps, one call each, on a loaded `BlockModel` (the engine is the
 //! only implementation; the `qlm` Python package composes these into the forward pass):
-//! `tokenize`, `pull`, `softmax`, `address_vectors`, `band`, `content_scores`, `distance_scores`,
+//! `tokenize`, `softmax`, `address_vectors`, `band`, `content_scores`, `distance_scores`,
 //! `query_distance_scores`, `weigh`, `read`, `logits`, `nearest`, and `explain` (the engine's
 //! account of one prediction, optionally under an intervened route).
 
@@ -158,7 +158,7 @@ fn query_distance_scores<'py>(
     Ok(out.into_pyarray(py))
 }
 
-/// The checkpoint's attention rule applied to candidate scores: one weight per candidate (zero
+/// The model's attention rule applied to candidate scores: one weight per candidate (zero
 /// where the rule does not keep it).
 #[pyfunction]
 fn weigh<'py>(

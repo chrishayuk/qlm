@@ -1,14 +1,14 @@
-"""``Model.session()``: a document over a checkpoint's whole composition (the base model, the stages of its
+"""``Model.session()``: a document over a model's whole composition (the base model, the stages of its
 composition section and the stages above the open vocabulary), with text in and text out.
 
     import qlm
-    model = qlm.load(path)                  # a checkpoint with a composition section
+    model = qlm.load(path)                  # a model with parts above its base
     s = model.session()
     s.push_text("Question: What is 23 minus 45?\\nAnswer:")
     s.generate(max_tokens=20)               # greedy, up to the end of the line
     s.trace()                               # the account of each value the numeric read emitted
 
-The Rust session runs the checkpoint's scorer. A numeric read requires both
+The Rust session runs the model's scorer. A numeric read requires both
 read_policy data and read_templates. Python factories cannot participate in prediction or replay.
 """
 import numpy as np
@@ -166,7 +166,7 @@ class Session:
 
     def record(self):
         """What produced this session's results, for a run's record: the model's id and changes, the engine revision,
-        and what the model's id does not cover: the composition's checkpoint and the
+        and what the model's id does not cover: the composition's revision and the
         numeric read's policy, "untracked" where that is Python code (a registered or given ``read_policy``)."""
         return self._s.record()
 

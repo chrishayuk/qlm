@@ -1,16 +1,14 @@
-"""Attention by hand on a real checkpoint: the next-word prediction after a sentence, one engine step at a time,
+"""Attention by hand on a saved model: the next-word prediction after a sentence, one engine step at a time,
 then checked against the engine's own account.
 
-    pip install qlm-engine     # imported as qlm; or: make build (from a checkout)
-    python python/examples/attention_by_hand.py            # downloads and verifies BC once (about 12 MB)
-    python python/examples/attention_by_hand.py PATH       # a checkpoint directory instead
+    python python/examples/attention_by_hand.py MODEL       # built by make build
 """
 import sys
 
 import numpy as np
 import qlm
 
-model = qlm.load(sys.argv[1] if len(sys.argv) > 1 else "bc")
+model = qlm.load(sys.argv[1])
 text = "the dog wanted to play with the cat , so the dog ran to the"
 
 # 1. the context: the earlier words attention can read, and the current word
@@ -25,7 +23,7 @@ distance = model.distance_scores(ctx.distances)              # how far back they
 by_query = model.query_distance_scores(q, ctx.distances)     # how far back, as this query prefers
 scores = content + distance + by_query
 
-# 3. weights: the checkpoint's rule (softmax over every earlier word)
+# 3. weights: the model's rule
 weights = model.attention_rule(scores)
 print("\n  word        content  distance  by query   weight")
 for w, c, d, b, a in zip(ctx.words, content, distance, by_query, weights):

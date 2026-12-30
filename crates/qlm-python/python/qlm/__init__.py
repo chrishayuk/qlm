@@ -3,10 +3,10 @@
 The stable API (``qlm.__all__``): text in, words out.
 
     import qlm
-    model = qlm.load("bc")                       # downloaded and verified once, then cached
+    model = qlm.load("model")                    # a saved model, or "model@REVISION"
     model.predict("the dog ran to the", top=3)   # [('park', 0.0988), ...]
     ids = model.encode("the dog ran ."); model.decode(ids)
-    s = model.session()                          # a checkpoint with a composition section: push_text, generate
+    s = model.session()                          # the whole model: push_text, generate
 
 The engine (``qlm._engine``, Rust) does every numerical step; this package wraps it, one submodule per concept of
 the architecture:
@@ -14,7 +14,7 @@ the architecture:
 - ``qlm.graph``: state (a read-only copy of a session's working graph);
 - ``qlm.capabilities``: transformation by acquired capabilities, executed exactly (traced per step on request), and
   effects: capabilities whose output is a new version of working-graph state;
-- ``qlm.block``: the embedding-native block's steps, sessions and checkpoints;
+- ``qlm.block``: the embedding-native block's steps, sessions and saved models;
 - ``qlm.learn``: learning (readout fits, local credit, EM, counting), separate from inference;
 - ``qlm.observe``: a session's graph view, its edits and their refusals.
 
