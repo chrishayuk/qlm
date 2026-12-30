@@ -120,6 +120,7 @@ pub mod spell;
 pub mod state;
 pub mod state_read;
 pub mod story;
+pub mod text;
 pub mod token_graph;
 
 pub use address::{top_k, Addressing, Relevance};

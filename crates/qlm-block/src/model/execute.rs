@@ -130,7 +130,7 @@ impl Model {
         })
     }
 
-    pub(super) fn transform(
+    pub(crate) fn transform(
         &self,
         mem: Option<&Memory>,
         ce: &[f64],
@@ -151,7 +151,7 @@ impl Model {
         }
     }
 
-    pub(super) fn state(&self, ce: &[f64], r: &[f64], f: &[f64]) -> Vec<f64> {
+    pub(crate) fn state(&self, ce: &[f64], r: &[f64], f: &[f64]) -> Vec<f64> {
         let mut x = ce.to_vec();
         if self.arm.attention {
             x.extend_from_slice(r);
