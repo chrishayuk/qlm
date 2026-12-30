@@ -121,6 +121,10 @@ fn promoted_programs_their_address_and_their_contracts_come_back() {
     assert_eq!(library.provenance(promoted), Some(&record));
     let found = back.capability_address.unwrap();
     assert_eq!(found.content_id(), address().content_id());
+    // what a caller does with the two: the address chooses a program, which the library gives them
+    let scores = found.log_scores(&["n:1".into()], &[add, promoted]);
+    assert!(scores[1] > scores[0]);
+    assert!(library.get(promoted).is_some());
 }
 #[test]
 fn programs_without_a_record_of_their_promotion_come_back_without_one() {

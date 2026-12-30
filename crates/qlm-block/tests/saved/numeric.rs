@@ -105,7 +105,7 @@ pub fn sections(offer: bool, address: bool) -> Sections {
     let config = NumericReadConfig::from_json_with(&config, Some(&library)).unwrap();
     Sections {
         numeric: Some(NumericSection { config, data }),
-        capabilities: Some(library),
+        capabilities: offer.then_some(library),
         composition: vec![CompositionStage::Spell, CompositionStage::NumericRead],
         spell: Some(spelling()),
         ..Sections::default()

@@ -6,6 +6,18 @@ const INVALID_CLAUSES: &str = "invalid clause read policy";
 const INVALID_SELECTED: &str = "invalid selected read policy";
 
 impl Sections {
+    /// Whether a composition leaves the model's programs unused: neither its occurrence read nor its numeric read runs
+    /// one, and there is no fitted address by which a caller chooses one. Programs with no composition are what graph
+    /// calls are composed over ([`crate::invoke::scoped::language::compose`]).
+    fn has_idle_programs(&self) -> bool {
+        let offers = |n: &super::NumericSection| !n.config.derive.capabilities.is_empty();
+        self.capabilities.is_some()
+            && !self.composition.is_empty()
+            && !matches!(self.occurrences, Some(crate::occurrence::Form::Program(_)))
+            && !self.numeric.as_ref().is_some_and(offers)
+            && self.capability_address.is_none()
+    }
+
     /// Each section's consistency with the others and with the composition.
     pub fn check(&self) -> Result<()> {
         if let Some(body) = &self.graph_calls {
@@ -167,6 +179,9 @@ impl Sections {
             .is_some_and(ModelLibrary::is_empty)
         {
             return bad("an empty capabilities section");
+        }
+        if self.has_idle_programs() {
+            return bad("a library of programs that nothing in the composition uses");
         }
         if let Some(a) = &self.capability_address {
             let Some(l) = &self.capabilities else {

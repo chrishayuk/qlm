@@ -3,6 +3,7 @@
 use crate::saved::{
     content::vocabulary,
     draft::Draft,
+    refusal::narrowed,
     revision::{bytes, digest, field, text, uint, Node, Revision},
     schema::{axis, label, name, role},
     Refusal, Result,
@@ -71,9 +72,8 @@ impl<'a> Words<'a> {
     /// The row of the word at `node`.
     pub fn row(&self, node: Id) -> Result<u32> {
         let row = self.nodes.iter().position(|&n| n == node);
-        Ok(row
-            .ok_or_else(|| format!("node {node} is no word of this vocabulary"))?
-            .try_into()?)
+        let row = row.ok_or_else(|| format!("node {node} is no word of this vocabulary"))?;
+        narrowed("a word's row", row)
     }
     /// Refuses a table that was written for another vocabulary, or for these words in another order.
     pub fn check(&self, saved: &Revision<'_>, table: Id) -> Result<()> {

@@ -345,7 +345,7 @@ as a passing production test. Keep quality, generalisation and efficiency in del
 ### Structural ratchet
 
 The [Rust visitor](../../crates/qlm-block/tests/architecture_structure.rs) parses production
-source under qlm-block, qlm-format, qlm-cli and qlm-python. It checks selected direct mutations,
+source under qlm-block, qlm-cli and qlm-python. It checks selected direct mutations,
 execution and selection entry points, loader defaults, compatibility names and the visibility
 of writable graph handles. The [inventory](../../scripts/architecture/sites.txt) records each
 matched site at the initial baseline `1c9bbe76` by rule, path, function, primitive, syntax hash

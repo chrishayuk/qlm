@@ -22,7 +22,11 @@ through its public interface only. The owner authorised this on 30 December 2026
 
 **Nothing in a revision goes unread.** Opening notes every node, property and use that a reader asked for, and refuses the
 model if anything is left over. No list of known names is kept beside the readers. A use with another port, weight or
-origin is refused too, and so are settings that say more than their type takes in.
+origin is refused too, and so are settings that say more than their type takes in. Programs beside a composition
+that uses none of them are refused too. Two kinds of model hold programs that `qlm run` does not run, each for a caller:
+one with programs and no composition, over which `qlm_block::invoke::scoped::language::compose` declares graph calls (`qlm
+run` refuses it), and one with a fitted address, by which a Python caller chooses a program
+(`qlm.load(PATH).capability_address` and `.capabilities`).
 
 A document's slot versions and other working state are not part of a saved model, and are not in it.
 

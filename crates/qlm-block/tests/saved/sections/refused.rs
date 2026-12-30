@@ -107,6 +107,30 @@ fn a_record_of_a_promotion_is_about_its_program() {
     refused(promoted, less, "constants");
 }
 
+#[test]
+fn a_library_beside_a_read_that_runs_no_program_is_refused_when_saving_and_when_opening() {
+    const SAYS: &str = "nothing in the composition uses";
+    let chosen = Sections {
+        capabilities: Some(library().0),
+        capability_address: Some(address()),
+        ..crate::numeric::sections(false, false)
+    };
+    // saved with the address that chooses from it, which an edit then takes away
+    let said = after(&chosen, |s| {
+        let programs = s.one(MODEL_ID, role::CAPABILITIES).unwrap();
+        let row = s.graph.row(programs).unwrap();
+        let mut uses = row.uses().iter();
+        Edit::RemoveEdge(uses.find(|u| u.record.label == "address").unwrap().id)
+    });
+    assert!(said.contains(SAYS), "{said}");
+    let idle = Sections {
+        capability_address: None,
+        ..chosen
+    };
+    let said = reopen(&idle).unwrap_err().to_string();
+    assert!(said.contains(SAYS), "{said}");
+}
+
 /// What opening says when this edit has changed the saved model with these sections.
 fn after(sections: &Sections, edit: impl Fn(&Revision<'_>) -> Edit) -> String {
     let (mut store, at) = stored(&model(), sections, &words());
@@ -154,7 +178,7 @@ fn values_that_no_writer_makes_are_refused() {
         let rules = way(s, stage(s, "slots"), &[CONTENT, "rules"]);
         with_property(s, rules, "max_versions", Value::Uint(0))
     });
-    refused("out of range", &|s| {
+    refused("max_versions cannot be 4294967296", &|s| {
         let rules = way(s, stage(s, "slots"), &[CONTENT, "rules"]);
         with_property(s, rules, "max_versions", Value::Uint(1 << 32))
     });

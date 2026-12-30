@@ -6,6 +6,7 @@ use crate::saved::{
     content::settings,
     draft::Draft,
     reads::programs::Programs,
+    refusal::narrowed,
     revision::{field, text, uint, Revision},
     schema::{label, name, role},
     Result,
@@ -141,7 +142,7 @@ pub fn read(
 ) -> Result<NumericReadConfig> {
     let offer = |id: Id| -> Result<Invocable> {
         let node = saved.node(id, label::OFFER)?;
-        let n = |name| -> Result<u64> { Ok(field(&node, name, uint)?.try_into()?) };
+        let n = |name| -> Result<u64> { narrowed(name, field(&node, name, uint)?) };
         let domain = field(&node, OFFER_NAMES[1], text)?;
         let domain =
             Domain::from_name(domain).ok_or_else(|| format!("no program works on {domain}"))?;
