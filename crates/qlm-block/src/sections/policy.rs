@@ -77,6 +77,10 @@ impl ReadPolicySection {
         {
             return bad(format!("read policy parameter {n} is not finite"));
         }
+        let fills = |a: &Parameter| a.shape.iter().product::<usize>() == a.data.len();
+        if let Some((n, _)) = self.params.iter().find(|(_, a)| !fills(a)) {
+            return bad(format!("read policy parameter {n} does not fill its shape"));
+        }
         Ok(())
     }
 
