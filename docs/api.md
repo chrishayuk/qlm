@@ -2,11 +2,18 @@
 
 Applications depend on `qlm-api`. Only that facade calls Foundation. CLI, HTTP, stdio RPC and the installed Python wheel use the same Runner. A prepared Runner owns a selected revision. Reopening reconstructs its disposable state from Knotrail through Foundation. Use one mutable handle per execution stream.
 
+[Run this example](../crates/qlm-api/examples/quickstart.rs) with `cargo run --locked --release -p qlm-api --example quickstart -- MODEL_PATH` using a saved lesson model.
+
 ```rust
 use qlm_api::{Limits, Runner};
 use serde_json::json;
 fn main() -> Result<(), String> {
-    let limits = Limits { max_stories: 10000, max_tokens: 3000000, max_steps: 32, max_evidence: 32 };
+    let limits = Limits {
+        max_stories: 10000,
+        max_tokens: 3000000,
+        max_steps: 32,
+        max_evidence: 32,
+    };
     let path = std::env::args().nth(1).ok_or("model path required")?;
     let mut model = Runner::open(&path, limits)?;
     let params = json!({"prompt":"Jo has a","steps":5,"seed":7,

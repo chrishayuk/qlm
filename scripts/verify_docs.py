@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 import re
 import subprocess
-import tempfile
 
 def blocks(path, language="bash"):
     parts = re.findall(r"```" + language + r"\n(.*?)```", Path(path).read_text(), re.S)
@@ -36,21 +35,12 @@ def run():
     db = lines.pop()
     if "result" not in json.loads(lines[-1]):
         raise ValueError("RPC example failed")
-    # Exercise the Rust snippet as an external consumer with the workspace lock.
-    with tempfile.TemporaryDirectory() as directory:
-        tmp = Path(directory)
-        src = tmp/"example.rs"
-        src.write_text("\n".join(blocks("docs/api.md", "rust")))
-        build = subprocess.check_output(["cargo", "build", "--locked", "--release", "-p",
-                                         "qlm-api", "--message-format=json"], timeout=180)
-        args = ["rustc", "--edition=2021", str(src), "-o", str(tmp/"example"),
-                "-L", "dependency=target/release/deps"]
-        for record in map(json.loads, build.splitlines()):
-            if record["reason"] == "compiler-artifact" and record["target"]["name"] in {"qlm_api", "serde_json"}:
-                lib = next(f for f in record["filenames"] if f.endswith(".rlib"))
-                args.extend(["--extern", record["target"]["name"] + "=" + lib])
-        subprocess.run(args, check=True, timeout=60)
-        subprocess.run([tmp/"example", db], check=True, timeout=30)
+    # Cargo owns artifact paths and dependency resolution on each toolchain.
+    source, = blocks("docs/api.md", "rust")
+    if Path("crates/qlm-api/examples/quickstart.rs").read_text() != source:
+        raise ValueError("docs/api.md differs from the executable Rust quickstart")
+    subprocess.run(["cargo", "run", "--locked", "--release", "-p", "qlm-api",
+                    "--example", "quickstart", "--", db], check=True, timeout=180)
     subprocess.run([".venv/bin/python", "python/examples/observe.py"], check=True, timeout=60)
     print("Checked links, README, inspection, CLI, telemetry, RPC, Rust and Python examples")
 
