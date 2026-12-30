@@ -72,7 +72,7 @@ impl Composition {
     ) -> Result<ComposedSession<M>, NumericConfigError> {
         let max_tokens = if let Some(graph) = &self.graph_calls {
             if graph.declaration.origin() != Some(model.id.as_str())
-                || self.checkpoint.as_deref() != Some(model.id.as_str())
+                || self.saved_as.as_deref() != Some(model.id.as_str())
                 || model.id.is_empty()
                 || model.derivation.is_some()
             {
@@ -141,7 +141,7 @@ impl Composition {
             return Err("a derivation policy for a composition without a numeric read".into());
         }
         let sources = session::Sources {
-            composition: self.checkpoint.clone(),
+            composition: self.saved_as.clone(),
             own_policy,
             acquired_execution: self.acquired_execution(),
             contracts: (self.top.iter())

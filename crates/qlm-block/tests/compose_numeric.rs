@@ -837,7 +837,7 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
     assert_eq!(a.record()["composition"], "untracked");
     let named = own
         .clone()
-        .of_checkpoint("c1")
+        .of_model("c1")
         .session(m.clone(), Policy::Threshold, 8);
     assert_eq!(named.unwrap().record()["composition"], "c1");
     let no_read = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();

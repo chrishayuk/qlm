@@ -28,7 +28,7 @@ fn main() {
     let text = TextLayer::for_sections(opened.words.clone(), &sections).unwrap();
     let composition = Composition::from_sections(sections, &opened.words)
         .unwrap()
-        .of_checkpoint(&opened.model.id);
+        .of_model(&opened.model.id);
     let model = Arc::new(opened.model.clone());
     for line in std::fs::read_to_string(&a[2]).unwrap().lines() {
         let row: Value = serde_json::from_str(line).unwrap();

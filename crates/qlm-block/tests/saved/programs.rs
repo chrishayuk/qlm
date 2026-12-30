@@ -24,7 +24,7 @@ pub fn joined() -> Whole {
 /// The last distribution after a text whose words arrive unscored, as the fixture's own tests run it.
 pub fn last(w: Whole, text: &str) -> Result<Vec<u64>, String> {
     let layer = TextLayer::for_sections(w.words.clone(), &w.sections).unwrap();
-    let c = Composition::from_sections(w.sections, &w.words)?.of_checkpoint(&w.model.id);
+    let c = Composition::from_sections(w.sections, &w.words)?.of_model(&w.model.id);
     let mut s = c
         .session(Arc::new(w.model), Policy::Threshold, MOST_WORDS)
         .map_err(|e| format!("{e:?}"))?;
