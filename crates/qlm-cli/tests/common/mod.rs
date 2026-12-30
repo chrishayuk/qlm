@@ -60,7 +60,7 @@ pub fn with(mut made: Made, sections: Sections, more: &Value) -> Made {
 /// Saves it, and names its revision.
 pub fn save(made: &Made, to: &Path) -> String {
     let by = Maker {
-        by: EntryPoint::PythonBinding,
+        by: EntryPoint::FitCommand,
         engine: [2; 32],
         created: "then",
     };

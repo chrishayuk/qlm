@@ -1,9 +1,9 @@
 //! `qlm fit` end to end on a small corpus without an unknown marker: fit, save, exit, then load in a new process.
 use qlm_api::base::{fit as fit_model, request::Unbuildable, Prepared, Refusal, Stage};
+use qlm_block::canonical::sha256_hex;
 use qlm_block::fit::corpus;
 use qlm_block::mix::ExactMix;
 use qlm_block::saved;
-use qlm_format::sha256_hex;
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};

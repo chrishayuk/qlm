@@ -132,9 +132,12 @@ fn scalar(v: &Value) -> Result<Property<'_>> {
 
 /// The settings at `id`, as the type that wrote them. A field that the type does not take in is refused.
 pub fn read<T: Serialize + DeserializeOwned>(saved: &Revision<'_>, id: Id) -> Result<T> {
-    let found = value(saved, id)?;
-    let read = T::deserialize(&found)?;
-    whole(&found, serde_json::to_value(&read)?)?;
+    taken(&value(saved, id)?)
+}
+/// These settings as their type, if it takes in all that they say.
+pub fn taken<T: Serialize + DeserializeOwned>(found: &Value) -> Result<T> {
+    let read = T::deserialize(found)?;
+    whole(found, serde_json::to_value(&read)?)?;
     Ok(read)
 }
 /// Refuses settings of which something was not taken in: `again` is how what was read would be saved.

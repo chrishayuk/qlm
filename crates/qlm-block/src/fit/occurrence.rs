@@ -2,7 +2,6 @@
 //! prefix graph and occurrence selection serve every candidate. No model,
 //! ledger or policy decisions are input to the search.
 use super::native::scalar::minimum_by;
-use crate::attention::{Candidates, Selection, Weighting};
 use crate::occurrence::{
     Condition, Observation, Policy, Read, ReadError, Rule, ADDRESSES, CONTEXT, EMPIRICAL, END_MASS,
     NAME, PATH_LIMIT, RESIDUAL, RULE_LIMIT, SIDE, SPELLING, TOKEN_LIMIT, WEIGHTS,
@@ -287,12 +286,7 @@ fn base(counts: &BTreeMap<String, usize>) -> Result<(Model, Vec<String>)> {
             qb: None,
         },
         top: 1,
-        // the base attends to nothing: every word is read alike
-        attention: AttentionConfig {
-            candidates: Candidates::default(),
-            selection: Selection::PositiveTopK(1),
-            weighting: Weighting::Damped,
-        },
+        attention: AttentionConfig::damped_top(1),
         memory: None,
         readout: Readout {
             din: 1,

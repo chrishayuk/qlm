@@ -1,56 +1,17 @@
 //! What every test here needs: a record of where a model comes from, a store with one revision, and edits of it.
+pub use super::common::reopened::{provenance, Dir};
 use knotrail::{
     ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store, Value},
     Id, Pin,
 };
 use qlm_block::{
     compose::Composition,
-    saved::{
-        self,
-        provenance::{Provenance, Record, Source, BASE},
-        revision::Revision,
-        schema::ORIGIN,
-        Opened, Parts, Result,
-    },
+    saved::{self, revision::Revision, schema::ORIGIN, Opened, Parts, Result},
     state::Mode,
     Model, Policy, Sections,
 };
-use serde_json::json;
-use std::{path::PathBuf, sync::Arc};
+use std::sync::Arc;
 
-pub const NOBODY: &str = "tests/saved";
-
-/// A record for every part. They all read one text, and the base model another one too.
-pub fn provenance(sections: &Sections) -> Provenance {
-    let source = |path: &str, byte| Source {
-        path: path.into(),
-        sha256: [byte; 32],
-    };
-    let record = |sources| Record {
-        writer: NOBODY.into(),
-        sources,
-        detail: json!({"lines": 3, "share": 0.5})
-            .as_object()
-            .unwrap()
-            .clone(),
-    };
-    let all = source("all.txt", 1);
-    let above = saved::parts(sections).into_iter();
-    let mut records: std::collections::BTreeMap<_, _> = above
-        .map(|part| (part.to_string(), record(vec![all.clone()])))
-        .collect();
-    records.insert(BASE.into(), record(vec![source("base.txt", 2), all]));
-    Provenance {
-        engine_revision: "a test".into(),
-        engine: [3; 32],
-        entry_point: "test".into(),
-        created: "2026-12-30T00:00:00Z".into(),
-        population: [4; 32],
-        label: None,
-        records,
-        earlier: vec![],
-    }
-}
 /// The model's first revision, in a store.
 pub fn stored(model: &Model, sections: &Sections, words: &[String]) -> (Store<'static>, Pin) {
     let provenance = &provenance(sections);
@@ -144,22 +105,4 @@ pub fn run(w: Whole, text: &[u32]) -> Vec<Vec<u64>> {
     all.into_iter()
         .map(|p| p.into_iter().map(f64::to_bits).collect())
         .collect()
-}
-/// An empty directory that is removed with its content at the end.
-pub struct Dir(pub PathBuf);
-impl Dir {
-    pub fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("qlm-saved-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir(&dir).unwrap();
-        Dir(dir)
-    }
-    pub fn file(&self) -> PathBuf {
-        self.0.join("model.kt")
-    }
-}
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }

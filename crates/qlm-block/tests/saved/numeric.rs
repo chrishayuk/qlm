@@ -141,5 +141,5 @@ fn an_offer_of_a_program_that_the_model_does_not_have_is_refused() {
         provenance: &provenance(&without),
     };
     let said = saved::commit(parts).err().unwrap().to_string();
-    assert!(said.contains("capabilities"), "{said}");
+    assert!(said.contains("which the model does not have"), "{said}");
 }
