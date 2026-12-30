@@ -20,8 +20,6 @@ use std::ops::Deref;
 pub const UNTRACKED: &str = "untracked";
 
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
-    model: M,
-    policy: Policy,
     limits: StoryLimits,
     sentence: Session<M>,
     /// Log-probability (nats) of every scored token, `None` where appended unscored.
@@ -37,8 +35,8 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// An empty story under a threshold or matched policy, bounded by `limits` (END included), its attention
     /// addressed over the story's token graph.
     pub fn new(model: M, policy: Policy, limits: StoryLimits) -> Result<Self, String> {
-        let sentence = Session::new(model.clone(), policy.clone(), limits.max_tokens)?;
-        Self::with_graph(model, policy, limits, sentence, false)
+        let sentence = Session::new(model, policy, limits.max_tokens)?;
+        Ok(Self::with_graph(limits, sentence, false))
     }
 
     /// As [`StorySession::new`], writing the story's Token and Sentence nodes and their rows into
@@ -56,26 +54,18 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         graph: crate::state::SharedGraph,
     ) -> Result<Self, String> {
         let tg = TokenGraph::on(&model, graph, limits.max_tokens).map_err(|e| format!("{e:?}"))?;
-        let sentence = Session::on_tokens(model.clone(), policy.clone(), tg)?;
-        Self::with_graph(model, policy, limits, sentence, true)
+        let sentence = Session::on_tokens(model, policy, tg)?;
+        Ok(Self::with_graph(limits, sentence, true))
     }
 
-    fn with_graph(
-        model: M,
-        policy: Policy,
-        limits: StoryLimits,
-        sentence: Session<M>,
-        shared: bool,
-    ) -> Result<Self, String> {
-        Ok(StorySession {
-            model,
-            policy,
+    fn with_graph(limits: StoryLimits, sentence: Session<M>, shared: bool) -> Self {
+        StorySession {
             limits,
             sentence,
             history: Vec::new(),
             shared,
             mode: Some(Mode::Observed),
-        })
+        }
     }
 
     /// What produced this session's results, for a run's record: the model's id and what was
@@ -84,10 +74,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// for a policy the caller gave, which nothing here identifies.
     pub fn record(&self) -> serde_json::Value {
         serde_json::json!({
-            "model_id": self.model.id,
-            "derivation": self.model.derivation.as_ref().map(|d| d.to_json()),
+            "model_id": self.model().id,
+            "derivation": self.model().derivation.as_ref().map(|d| d.to_json()),
             "engine_revision": crate::ENGINE_REVISION,
-            "routes": match self.policy {
+            "routes": match self.sentence.policy() {
                 Policy::Threshold => "model",
                 Policy::Matched(_) | Policy::Explicit(_) => UNTRACKED,
             },
@@ -100,7 +90,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     pub fn model(&self) -> &Model {
-        &self.model
+        self.sentence.model()
     }
     /// The tokens the story holds, END included.
     pub fn tokens(&self) -> usize {
@@ -150,10 +140,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// region). [`StorySession::push`] and [`StorySession::push_unscored`] refuse exactly when
     /// this does, so a caller can check before changing state of its own.
     pub fn check_push(&self, tok: usize) -> Result<(), StoryError> {
-        if tok > self.model.end() {
+        if tok > self.model().end() {
             return Err(StoryError::Token {
                 tok,
-                end: self.model.end(),
+                end: self.model().end(),
             });
         }
         let max_tokens = self.limits.max_tokens;
@@ -161,7 +151,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             return Err(StoryError::Full { max_tokens });
         }
         let g = self.sentence.token_graph();
-        let room = match tok == self.model.end() {
+        let room = match tok == self.model().end() {
             true => g.check_token_then_sentence(),
             false => g.check_token(),
         };
@@ -173,7 +163,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         // checked first, so a token refused (out of range, past the limit, or by the token
         // graph: a document graph's budgets or an open region) changes nothing
         self.check_push(tok)?;
-        let closed = tok == self.model.end();
+        let closed = tok == self.model().end();
         self.mode = match origin {
             Some(Mode::Observed) => self.mode,
             Some(m) => Some(m),
@@ -229,10 +219,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     fn scored(&mut self, tok: usize, origin: Option<Mode>) -> Result<f64, StoryError> {
-        if tok > self.model.end() {
+        if tok > self.model().end() {
             return Err(StoryError::Token {
                 tok,
-                end: self.model.end(),
+                end: self.model().end(),
             });
         }
         let lp = self.next_log_probs()[tok];
@@ -279,9 +269,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             ));
         }
         self.mode = Some(Mode::Observed);
-        let max_tokens = self.limits.max_tokens;
-        self.sentence = Session::new(self.model.clone(), self.policy.clone(), max_tokens)
-            .expect("accepted at the start");
+        self.sentence.restart(self.limits.max_tokens);
         self.history.clear();
         Ok(())
     }
