@@ -415,6 +415,71 @@ fn costs() {
     }
 }
 
+/// Every named path and gate input of the reuse read, copy runs and shuffled controls included, over the composed
+/// model with weights made up for this test: the text says what the present engine says, bit for bit.
+#[test]
+#[ignore]
+fn every_named_path_reads_the_same() {
+    use crate::occurrence::{gate::Input, reuse::Path, reuse::Weighted, Form};
+    let place = std::env::var("QLM_MODELS").unwrap();
+    let crate::saved::Opened {
+        model,
+        mut sections,
+        words,
+        ..
+    } = crate::saved::find(&format!("{place}/composed/model.qlm")).unwrap();
+    let layer = crate::spell::TextLayer::for_sections(words, &sections).unwrap();
+    let Some(Form::Reuse(read)) = &mut sections.occurrences else {
+        panic!("the composed model reads reuse");
+    };
+    let weight = |i: usize| 0.3 + 0.07 * i as f64;
+    let paths = Path::ALL.iter().enumerate();
+    read.paths = paths
+        .map(|(i, &evidence)| Weighted {
+            evidence,
+            scale: 1.5,
+            weight: weight(i),
+        })
+        .collect();
+    let gate = Input::ALL.iter().enumerate();
+    read.gate = gate
+        .map(|(i, &evidence)| Weighted {
+            evidence,
+            scale: 4.0,
+            weight: weight(i),
+        })
+        .collect();
+    read.run_limit = Some(6);
+    let c = crate::compose::Composition::from_sections(sections, layer.vocab()).unwrap();
+    let mut old = c.session(&model, Policy::Threshold, 4096).unwrap();
+    let mut new = Session::new(&model, &c, layer.vocab(), LIMITS).unwrap();
+    let story = "the cat sat on the mat . the cat sat on the mat . the dog sat on the mat and the cat ran . \
+        tom saw the cat . the cat sat on the zzqx mat . tom saw the dog . the cat sat on the zzqx";
+    let ids = layer.encode(story).unwrap();
+    let (mut before, mut after) = (0., 0.);
+    for (i, &id) in ids.iter().chain(&ids).chain(&ids).enumerate() {
+        let t = std::time::Instant::now();
+        let a = old.next_log_probs().unwrap();
+        before += t.elapsed().as_secs_f64();
+        let t = std::time::Instant::now();
+        let b = new.next_log_probs().unwrap();
+        after += t.elapsed().as_secs_f64();
+        assert!(
+            a.iter().zip(&b).all(|(a, b)| a.to_bits() == b.to_bits()),
+            "{i}"
+        );
+        old.push_unscored(id).unwrap();
+        new.push(id as usize, Mode::Observed).unwrap();
+    }
+    let us = |s: f64| s * 1e6 / (3 * ids.len()) as f64;
+    println!(
+        "{} words with copy runs: prediction {:.0} -> {:.0} us",
+        3 * ids.len(),
+        us(before),
+        us(after)
+    );
+}
+
 /// On the composed model: moving, removing and restoring one use of the choice changes the prediction, and putting it
 /// back gives the first prediction again.
 #[test]

@@ -34,8 +34,9 @@ own: it says what a text is made of, writes lists of Knotrail's `Edit`, and read
 | Saved, and opened in a store of its own | same state, same occurrences; a damaged copy and an identity that is gone are refused, and no identity is given out twice |
 | Letting history go | same state, same identities; going back past it is refused |
 
-The recorded answers were read in one process for each model. Not covered by the first two rows: the evidence, identity links and edits that `qlm run` also prints. They name nodes
-of the present working graph, so their form has to change when the API moves.
+The recorded answers were read in one process for each model. Not covered by the first two rows: the evidence, identity
+links and edits that `qlm run` also prints. They name nodes of the present working graph, so their form has to change
+when the API moves.
 
 ## What it costs
 
@@ -50,8 +51,8 @@ One run on one machine that was also doing other work, so times are approximate.
 
 Each prediction reads the whole text, so its cost grows with length. The present text alone is about 1.1 MB at 2,000
 words. Knotrail's `compact` keeps every ancestor, and no public call drops them, so `Text::forget_history` writes the
-present text as the first commit of a new store (about 6 ms at 2,000 words). That is a workaround for an upstream gap ([U-7](persistence.md#upstream-gaps)).
-A commit from before it can no longer be returned to.
+present text as the first commit of a new store (about 6 ms at 2,000 words). That is a workaround for an upstream gap
+([U-7](persistence.md#upstream-gaps)). A commit from before it can no longer be returned to.
 
 ## What moved and what is left
 
@@ -66,8 +67,10 @@ reduction until the callers move and the old path goes in the same pull request.
 A model must be fitted and run on the same graph (rule 7), so the switch of the fits does not land alone: steps 1 to 3 are
 one pull request.
 
-1. The reuse fit: declared paths, copy runs and shuffled controls have to be read from the text. No fitted model uses
-   them, so a fixture has to show and measure them, or their owner retires them.
+1. The reuse fit. The text reads every named path and gate input, copy runs and shuffled controls included, as the
+   present engine does (bit for bit over 165 words, with weights made up for the test). Paths that a request declares
+   beside the named ones are refused: they name relations of the working graph. No kept model has one, so either
+   declarations name the text's own roles, or their owner retires them.
 2. `qlm run`, the API and Python: edits as Knotrail edits, evidence that names occurrences of the text, one format change.
 3. Delete what those callers held up: `token_graph`, `story`, the working graph's order, regions, journal and
    difference, and replay of a session from its log.

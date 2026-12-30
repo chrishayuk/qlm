@@ -17,6 +17,7 @@ use crate::selected_read::{Predicate, SelectedRead};
 use crate::state::Mode;
 use crate::Model;
 use knotrail::ordered2::Graph;
+use knotrail::Id;
 use std::cell::RefCell;
 use std::ops::Deref;
 
@@ -72,7 +73,9 @@ impl<M: Deref<Target = Model>> Session<M> {
             let rows: Option<&Rows> = match &step.op {
                 StepOperator::ExactMix(_) => None,
                 StepOperator::Occurrences(read) => match &**read {
-                    Form::Reuse(r) if r.plan().iter().all(|p| !p.control) => Some(&r.rows),
+                    Form::Reuse(r) if r.features().is_empty() && r.gate_features().is_empty() => {
+                        Some(&r.rows)
+                    }
                     _ => return Err("this occurrence read is not in the text runtime".into()),
                 },
                 StepOperator::Clauses(c) => {
@@ -286,8 +289,13 @@ fn reuse(read: &Reuse, seen: &Seen, base: &[f64]) -> Result<Vec<f64>, String> {
         later: paths::sentences_after(),
         picked: RefCell::new(None),
     };
+    // a control reads its value at the next word in order of first use, the first after the last
+    let mut forms: Vec<Id> = uses.keys().copied().collect();
+    if read.reads_runs() {
+        forms.sort_unstable_by_key(|f| uses[f][0]);
+    }
     let mut scores = vec![];
-    for &form in uses.keys() {
+    for (i, &form) in forms.iter().enumerate() {
         let word = row_of(form).ok_or("a form of another vocabulary")?;
         let at = word as usize;
         if !base[at].is_finite() || read.unknown == Some(word) {
@@ -299,14 +307,20 @@ fn reuse(read: &Reuse, seen: &Seen, base: &[f64]) -> Result<Vec<f64>, String> {
             base: Some(base[at]),
             native_odds: None,
         };
-        let each = plan
-            .iter()
-            .map(|p| Ok(scaled(features.value(&p.feature, &subject)?, p.scale)));
+        let neighbour = Subject {
+            form: Some(forms[(i + 1) % forms.len()]),
+            ..subject
+        };
+        let each = plan.iter().map(|p| {
+            let of = if p.control { &neighbour } else { &subject };
+            Ok(scaled(features.value(&p.feature, of)?, p.scale))
+        });
         let values = each
             .collect::<Result<Vec<f64>, crate::occurrence::ReadError>>()
             .map_err(said)?;
         scores.push((at, read.score(&values)));
     }
+    scores.sort_unstable_by_key(|s| s.0);
     let support = Selection::support(base, scores.into_iter(), Some(&read.kept())).map_err(said)?;
     let odds = match support.branches().native_odds() {
         None => None,
