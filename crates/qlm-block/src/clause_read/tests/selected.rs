@@ -342,7 +342,9 @@ fn result_edges_can_supply_the_same_consumer_without_a_clause() {
     read.members = vec!["witness".into()];
     let alone = serde_json::to_value(&read).unwrap();
     assert!(alone.get("contribution").is_none());
-    assert_eq!(taken::<SelectedRead>(&alone).unwrap(), read);
+    // its rows are of the vocabulary, and no setting
+    let back = taken::<SelectedRead>(&alone).unwrap();
+    assert_eq!(serde_json::to_value(&back).unwrap(), alone);
     read.contribution = Some(Contribution::additive(2.));
     let mut g = d.graph_mut();
     let tokens = g.token_nodes().to_vec();

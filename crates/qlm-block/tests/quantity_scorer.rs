@@ -438,10 +438,10 @@ fn archived(path: &Path) -> Vec<f64> {
         "{header}"
     );
     numbers
-        .as_chunks::<8>()
+        .as_chunks()
         .0
         .iter()
-        .map(|x| eight(x))
+        .map(|x| f64::from_le_bytes(*x))
         .collect()
 }
 

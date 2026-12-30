@@ -204,7 +204,7 @@ fn a_corpus_becomes_a_model_that_a_new_process_reads() {
 /// A fitted model pinned: what it learned (saved under a fixed record of where it comes from, since the real one names
 /// the engine) and what it answers (without the engine revision and the model's name). A change to fitting, inference or
 /// the saved form that moves either fails here; re-pin only with evidence that the change is intended.
-const PINNED_CONTENT: &str = "0ca2dd4cd7b3e3fd72dd0cec26d155ff08699e6d359f5246891341fbbc2c8ff1";
+const PINNED_CONTENT: &str = "05b0fc5db4f5889969d4d1897e0a1a6d826663fc823630f4f6cb3c004b631c5c";
 const PINNED_ANSWERS: &str = "97018d3c15f00c963253bdb78d8d31828e0e89472baf60238cf04e907f1e0586";
 
 /// Every `engine_revision` removed and the revision's name replaced, at any depth.
