@@ -79,8 +79,8 @@ def main(q, binary, revision):
     pre = base / "pretrain"
     native = q / "revisions-20261230/native/model.qlm"
     composed = q / "revisions-20261230/composed/model.qlm"
-    n_pin = "d0bf7f7de4bcd143a99e5c6b38395823dfd806a7b18f0565d6103ad925495482"
-    c_pin = "41bb1b9d4ccbaa9c75f24b7bb82a2ba00da6257406ededc4c8cc4c1154a348fc"
+    n_pin = "71959c43d768260a799585eb2d3355e0e72c2d352760ab2ec542f015b0a41bcc"
+    c_pin = "2ff0742664d12906d761e4fd5cca8f630dfd38ffa9b9c85bd42ef7ce46d612a4"
     n_id = "d551bac50c11cc6148c335a0dbe4ad9f513e04fd1d3abc6f7113d68b30231a45"
     c_id = "6148019aa330b35f61826ef8f7bcc4230c8e7f1aab952c7625d98102b3a94394"
     items = read(pre / "items.json")[:600]
