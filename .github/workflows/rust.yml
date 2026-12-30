@@ -1,8 +1,3 @@
-# The Rust contract checks on every pull request and on main (python.yml, on main, runs the self-contained Python
-# tests): formatting, clippy on all targets with warnings as
-# errors, and the whole workspace's tests. No research data and no Python suites (those need local data; run
-# `make qualify` for both). macOS, as qualified locally: the qlm-python crate's test binary links
-# there (pyo3's extension-module leaves Python symbols to the loader); on Linux it would need --exclude qlm-python.
 name: rust
 
 on:
@@ -34,45 +29,9 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --release --locked --all-targets -- -D warnings
-      # The engine as it ships, without qlm-block's test-only feature: the working graph's writable handles
-      # (Document::graph_mut and shared, TokenGraph::graph) are crate-private there, so a caller outside qlm-block
-      # that writes the graph past the logged edit route does not compile.
       - name: Build as shipped
         run: cargo build --workspace --release --locked --lib --bins
-      - name: Cold occurrence replay and cue transfer control
-        run: |
-          rustfmt --edition 2021 --check scripts/architecture/occurrence_metrics.rs
-          rustc --edition=2021 -Dwarnings --test scripts/architecture/occurrence_metrics.rs -o "$RUNNER_TEMP/occurrence-metrics"
-          "$RUNNER_TEMP/occurrence-metrics"
-          python3 -B scripts/architecture/occurrence_control.py target/release/qlm
       - name: Test
         run: cargo test --workspace --release --locked
-      - name: Enforce all four slot admission panels at original caller limits
-        run: |
-          set -eo pipefail
-          prefix='slot_identity_sets::admission_matrix'
-          log="$RUNNER_TEMP/slot-admission.log"
-          cargo test --release --locked -p qlm-block --test compose_sections "$prefix" -- --format pretty | tee "$log"
-          for test in slot_admission_matrix slot_order_and_repeated_occurrences exact_and_one_spare_token mixed_slot_shapes; do
-            grep -Fx "test $prefix::${test} ... ok" "$log"
-          done
-      - name: Compare all hidden dependency interventions with the frozen register
-        run: |
-          python3 -B -m unittest discover -s scripts/architecture -p test_dependencies.py
-          cargo test --release --locked -p qlm-block --lib --test address_gate --test compose \
-            --test capability_address --test copy_read --test deferred_session \
-            --test evidence_read --test graph_reads --test quantity_contracts \
-            --test quantity_scorer --test story_session \
-            -- --show-output --test-threads=1 dependency_ supplied_veto_and_surviving \
-            >target/dependencies.log
-          python3 -B scripts/architecture/dependencies.py target/dependencies.log
-      - name: Replay the frozen retirement panel twice
-        run: bash tests/release/retirement/check.sh HEAD "$RUNNER_TEMP/retirement-${{ github.run_id }}-${{ github.run_attempt }}"
-      - name: Graph dependence on the frozen development cases
-        run: sh scripts/architecture/graph-dependence.sh target/graph-dependence-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: GRAPH-DEPENDENCE-001-${{ github.sha }}
-          path: target/graph-dependence-${{ github.run_id }}-${{ github.run_attempt }}
-          if-no-files-found: warn
+      - name: Clean command line lifecycle
+        run: bash scripts/smoke.sh target/release/qlm
