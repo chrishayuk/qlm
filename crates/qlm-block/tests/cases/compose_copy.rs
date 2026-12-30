@@ -11,6 +11,8 @@
 
 #[path = "flat_copy.rs"]
 mod flat_copy;
+#[path = "replay_reads.rs"]
+mod replay_reads;
 use super::*;
 use qlm_block::copy_read::{self, CopyParams, CopyRead};
 use qlm_block::cycle::Operator;

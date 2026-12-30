@@ -1,6 +1,13 @@
 use qlm_block::reads::walk::{EdgeScore, NumberedRows, Relations, Walk};
-use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets, Watched};
+
 struct OwnCheck;
+const LINK: Watched = Watched {
+    edges: &["value_of"],
+    reverse: "version_of",
+    attributes: &[],
+};
+
 #[test]
 fn custom_markers_cannot_invent_a_walk_destination() {
     for actual in [None, Some(2), Some(3)] {
@@ -31,8 +38,7 @@ fn custom_markers_cannot_invent_a_walk_destination() {
             OwnCheck,
             &[(1, Some(link))].into(),
             &[0].into(),
-            &["value_of"],
-            "version_of",
+            LINK,
             &Default::default(),
         );
         let mut rows = NumberedRows::new(&g, "slot/");
@@ -99,8 +105,7 @@ fn retain_real_witnesses_across_compaction_mutation_and_fork() {
             OwnCheck,
             &[(1, Some(link))].into(),
             &[0].into(),
-            &["value_of"],
-            "version_of",
+            LINK,
             &Default::default(),
         );
         let base = g.clone();

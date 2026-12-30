@@ -96,9 +96,7 @@ pub(crate) fn check_inputs<'a, T>(
 impl crate::copy_read::CopyParams {
     pub(crate) fn position_inputs(&self) -> impl Iterator<Item = &str> {
         // The evidence must always be a distribution, never a block feature.
-        std::iter::once(self.state_row.as_str())
-            .filter(|r| !r.starts_with(crate::token_graph::BLOCK_PREFIX))
-            .chain(std::iter::once(self.evidence_row.as_str()))
+        std::iter::once(self.evidence_row.as_str())
     }
 }
 

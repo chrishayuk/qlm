@@ -154,6 +154,58 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         made
     }
 
+    /// What a committed read left on the graph, made again: the word start's read, and what
+    /// [`crate::compose::steps::make_ready`] does. The distribution is not computed.
+    pub(in crate::compose) fn repeat_read(&mut self, asked: &ReadKind) -> Result<(), String> {
+        let start = self.transition_start();
+        self.ready_position(matches!(asked, ReadKind::Next))?;
+        self.commit(Transition::Read(asked.clone()), start);
+        Ok(())
+    }
+
+    /// The graph's side of a read, in the order [`Self::read_recorded`] has: the stack below the open vocabulary, and
+    /// for a `whole` read the steps above it.
+    fn ready_position(&mut self, whole: bool) -> Result<(), String> {
+        use crate::compose::steps::{make_ready, Position};
+        let reads = self.read_range();
+        if !reads.is_empty() && reads.end <= self.below {
+            self.make_reads()?;
+        }
+        let rows = match self.order.iter().any(|s| s.rows) {
+            false => Vec::new(),
+            true => self.position_rows(),
+        };
+        let (order, kept) = (self.order.clone(), self.kept.clone());
+        let mut at = match &self.cache {
+            // a stack that is already computed left its side when it was
+            Some(stack) => Position::computed(&rows, stack.len(), &kept),
+            None => {
+                let mut at = Position::new(&order, &rows, self.base.model().v1());
+                make_ready(&mut self.doc.graph_mut(), &order, 0..self.below, &mut at)?;
+                at
+            }
+        };
+        if !whole {
+            return Ok(());
+        }
+        if let Some(spell) = self.spell_at {
+            make_ready(&mut self.doc.graph_mut(), &order, spell..spell + 1, &mut at)?;
+        }
+        if !reads.is_empty() && reads.end > self.below {
+            self.make_reads()?;
+            make_ready(&mut self.doc.graph_mut(), &order, reads, &mut at)?;
+        }
+        if !self.spelling() {
+            make_ready(
+                &mut self.doc.graph_mut(),
+                &order,
+                self.complete..order.len(),
+                &mut at,
+            )?;
+        }
+        Ok(())
+    }
+
     pub(super) fn make_reads(&mut self) -> Result<bool, String> {
         let range = self.read_range();
         if range.is_empty() {
