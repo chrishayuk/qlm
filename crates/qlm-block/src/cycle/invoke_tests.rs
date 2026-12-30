@@ -126,7 +126,7 @@ fn only_retained_and_eligible_results_are_reused() {
     );
     let p = g.provenance(a).unwrap().clone();
     let a2 = g.add_node(NodeKind::Quantity, p).unwrap();
-    let v = g.types.id(crate::effects::state::names::VERSION_OF);
+    let v = g.types.id(crate::slots::versions::names::VERSION_OF);
     g.add_edge(a2, v, a, 1.0).unwrap();
     assert_eq!(
         equivalent(&g, &t, &prov(1), &[a, b], one.as_ref()),

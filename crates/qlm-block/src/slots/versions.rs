@@ -31,21 +31,27 @@
 use super::{
     relation as slot_relation_name,
     retention::{Again, RetirementReason},
-    SlotView, SlotWriteError, Visibility,
+    SlotView, SlotWriteError,
 };
 use crate::cycle::{apply_writes, selection::Visit, GraphWrite, Place};
-use crate::effects::state::names::{STATE_OF, VERSION_OF};
 use crate::state::{Graph, Mode, NodeKind, Provenance};
 use crate::state::{NodeId, TypeId};
 use qlm_alu::Value;
 use std::collections::BTreeSet;
 
+mod history;
 mod plan;
 pub(crate) use plan::BindingWrite;
 pub use plan::{commit_binding, SlotRetirement, BINDING};
 
 /// The graph names of version nodes.
 pub mod names {
+    /// Version node → the node whose state it is.
+    pub const STATE_OF: &str = "state_of";
+    /// Version node → the version it supersedes.
+    pub const VERSION_OF: &str = "version_of";
+    /// A version whose value is not known.
+    pub const UNKNOWN: &str = "unknown";
     /// Version node → the value it holds (absent once retired).
     pub const VALUE_OF: &str = "value_of";
     /// A version node's exact revision (its recency clock).
@@ -59,7 +65,13 @@ pub mod names {
     /// The relation of an entity's state (its count, [`crate::effects`]).
     pub const ENTITY_STATE: &str = "state/count";
 }
-use names::{RELATION, RETIRED, RETIRED_AT, REVISION, VALUE_OF};
+use names::{RELATION, RETIRED, RETIRED_AT, REVISION, STATE_OF, UNKNOWN, VALUE_OF, VERSION_OF};
+
+/// Whether `n` is a version of some node's state: it has a `state_of` edge. Such a node is not a quantity of the
+/// text, so the operands and the state features skip it.
+pub fn is_state_node(g: &Graph, n: NodeId) -> bool {
+    (g.types.get(STATE_OF)).is_some_and(|of| !g.edges(n, of).is_empty())
+}
 
 /// The kind of a version node: a stated relation is an event of the text (or of an intervention).
 pub const VERSION_KIND: NodeKind = NodeKind::Event;
@@ -461,7 +473,7 @@ pub fn value(g: &Graph, v: NodeId) -> Result<Option<VersionValue>, VersionError>
 
 fn value_from(g: &Graph, v: NodeId, nodes: Target) -> Result<Option<VersionValue>, VersionError> {
     let exact = (g.types.get(crate::quantity::graph::names::VALUE)).and_then(|t| g.attr(v, t));
-    let unknown = (g.types.get(crate::effects::state::names::UNKNOWN)).and_then(|t| g.attr(v, t));
+    let unknown = (g.types.get(UNKNOWN)).and_then(|t| g.attr(v, t));
     let held = usize::from(!matches!(nodes, Target::Absent))
         + usize::from(exact.is_some())
         + usize::from(unknown.is_some());
@@ -729,69 +741,5 @@ impl SlotView<'_> {
             return Err(SlotWriteError::Incomplete);
         }
         Ok(out)
-    }
-
-    /// Latest version no later than an inclusive revision. Reject damaged
-    /// histories and retired occurrences: what they held cannot be claimed.
-    pub fn binding_at(
-        &self,
-        source: NodeId,
-        class: u32,
-        at: u64,
-    ) -> Result<Option<Binding>, SlotWriteError> {
-        match self.visibility_at(source, class, at)? {
-            Visibility::Absent => Ok(None),
-            Visibility::Live(b) => Ok(Some(b)),
-            Visibility::Retired { revision, .. } => Err(SlotWriteError::Retired { revision }),
-        }
-    }
-
-    /// The newest version (in chain order) no later than the snapshot, retired ones included. Never falls back
-    /// across a retired version. An as-of read is history: it never asks whether the version is current.
-    pub fn visibility_at(
-        &self,
-        source: NodeId,
-        class: u32,
-        at: u64,
-    ) -> Result<Visibility, SlotWriteError> {
-        let chain = self.chain(source, class)?;
-        Ok(match chain.into_iter().find(|v| v.revision <= at) {
-            None => Visibility::Absent,
-            Some(Version {
-                target: Some(target),
-                revision,
-                ..
-            }) => Visibility::Live(Binding {
-                source,
-                class,
-                target,
-                revision,
-            }),
-            Some(Version {
-                revision,
-                retired: Some((reason, at_token)),
-                ..
-            }) => Visibility::Retired {
-                source,
-                class,
-                revision,
-                at_token,
-                reason,
-            },
-            Some(_) => return Err(SlotWriteError::Incomplete),
-        })
-    }
-
-    /// The version node `source`'s slot `class` held at revision `at` (retired or not): what a dependency on that
-    /// occurrence points at.
-    pub fn version_at(
-        &self,
-        source: NodeId,
-        class: u32,
-        at: u64,
-    ) -> Result<Option<NodeId>, SlotWriteError> {
-        Ok((self.chain(source, class)?.into_iter())
-            .find(|v| v.revision <= at)
-            .map(|v| v.node))
     }
 }

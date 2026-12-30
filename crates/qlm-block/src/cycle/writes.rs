@@ -36,8 +36,8 @@ use super::identity::{
     PENDING_SCOPE_KINDS,
 };
 use super::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
-use crate::effects::state::names::{STATE_OF, VERSION_OF};
 use crate::lexical::{LexicalIdentity, RESERVED};
+use crate::slots::versions::names::{STATE_OF, VERSION_OF};
 use crate::slots::versions::{
     names::{RETIRED, VALUE_OF},
     SlotRetirement,

@@ -86,10 +86,10 @@ pub const DERIVED_TYPES: [&str; 53] = [
     quantity::RECORDS,
     // the effects' and invocations' state (crate::effects, crate::invoke::constant)
     effect::NUMBER,
-    effect::UNKNOWN,
     effect::AFTER,
-    effect::STATE_OF,
-    effect::VERSION_OF,
+    crate::slots::versions::names::UNKNOWN,
+    crate::slots::versions::names::STATE_OF,
+    crate::slots::versions::names::VERSION_OF,
     crate::invoke::CONSTANT,
     crate::quantity::graph::uses::PARENTS,
     // the slot memory's Entity identity (crate::cycle::writes::ENTITY_WORD) and its reads (compose::slot_step)

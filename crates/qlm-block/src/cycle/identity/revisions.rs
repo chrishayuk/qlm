@@ -21,7 +21,7 @@ fn revision_links(g: &Graph, r: NodeId) -> Option<RevisionLinks> {
 }
 fn inspect_revision(g: &Graph, r: NodeId, observe: bool) -> Option<RevisionLinks> {
     let id = g.types.get(IDENTITY)?;
-    let of = g.types.get(crate::effects::state::names::STATE_OF)?;
+    let of = g.types.get(crate::slots::versions::names::STATE_OF)?;
     if g.kind(r) != Some(REVISION_KIND)
         || crate::slots::versions::relation(g, r) != Ok(crate::slots::versions::RelationKey(id))
     {
@@ -291,7 +291,7 @@ pub(crate) fn observed_history<E: From<IdentityReadError>>(
             Some(head),
             belongs,
             |n, depth| {
-                let rel = g.types.get(crate::effects::state::names::VERSION_OF);
+                let rel = g.types.get(crate::slots::versions::names::VERSION_OF);
                 let edges = rel.map_or(0, |t| g.outgoing(n).of(t).len().max(1)) as u64;
                 let owner = if depth > 1 { revision_cost(g, n) } else { 0 };
                 visit(edges + owner, 2 * depth)

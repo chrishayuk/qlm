@@ -3,10 +3,10 @@
 use super::constant::is_constant;
 use crate::cycle::selection::{is_eligible, EligibilityError};
 use crate::cycle::DefinitionError;
-use crate::effects::is_state_node;
 use crate::quantity::graph::QuantityTypes;
 use crate::quantity::{Domain, Transform};
 use crate::slots::is_current;
+use crate::slots::versions::is_state_node;
 use crate::state::NodeId;
 use crate::state::{Graph, NodeKind};
 #[cfg(test)]
@@ -364,7 +364,7 @@ pub(crate) fn operand_nodes(
 ///
 /// each followed by `extra(node)`. Only a current node ([`is_current`]) is an operand: not one the cycle's goal test
 /// rejected (`crate::cycle::REJECTED`), nor a mention an edit has superseded (it stays readable as history). Nor
-/// is an entity's state version (a Quantity node with a `state_of` edge, [`crate::effects::is_state_node`]): entity
+/// is an entity's state version (a Quantity node with a `state_of` edge, [`crate::slots::versions::is_state_node`]): entity
 /// state is read through effects, not as a problem quantity.
 pub fn operands(
     g: &Graph,

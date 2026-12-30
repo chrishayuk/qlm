@@ -150,7 +150,7 @@ pub(super) fn effect_error(e: crate::cycle::WriteRefusal) -> Error {
     }
 }
 pub(super) fn preserves_chain(writes: &[GraphWrite], chain: &[NodeId], mention: NodeId) -> bool {
-    use crate::effects::state::names::VERSION_OF;
+    use crate::slots::versions::names::VERSION_OF;
     writes.iter().all(|w| match w {
         GraphWrite::Node { .. }
         | GraphWrite::Attr {

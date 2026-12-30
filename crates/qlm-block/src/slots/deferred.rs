@@ -644,7 +644,7 @@ fn reserve(
     cancel: &dyn Fn() -> bool,
 ) -> Result<u64, Error> {
     let mut state = 0;
-    if let Some(r) = g.types.get(crate::effects::state::names::STATE_OF) {
+    if let Some(r) = g.types.get(crate::slots::versions::names::STATE_OF) {
         // Only the number of versions enters the reservation. Debit
         // the index lookup once, then the full footprint below.
         if cancel() {

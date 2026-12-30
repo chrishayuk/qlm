@@ -522,8 +522,8 @@ fn node_writes_are_checked_before_anything_is_written() {
 #[test]
 fn generic_clears_cannot_remove_version_or_dependency_edges() {
     use qlm_block::cycle::selection::names::DERIVED_FROM;
-    use qlm_block::effects::state::names::{STATE_OF, VERSION_OF};
     use qlm_block::slots::versions::names::VALUE_OF;
+    use qlm_block::slots::versions::names::{STATE_OF, VERSION_OF};
     use Place::*;
     for relation in [VALUE_OF, VERSION_OF, STATE_OF, DERIVED_FROM] {
         let (mut g, token) = graph(10, 8);

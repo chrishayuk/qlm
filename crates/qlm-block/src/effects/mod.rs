@@ -22,9 +22,7 @@
 
 pub mod state;
 
-pub use state::{
-    current_node, current_state, is_state_node, observe, versions, EffectTypes, State,
-};
+pub use state::{current_node, current_state, observe, versions, EffectTypes, State};
 
 use crate::labelled::provenance;
 use crate::quantity::graph::write_result;

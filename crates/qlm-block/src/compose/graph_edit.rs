@@ -474,7 +474,7 @@ fn protect_commitment(
 
 fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, String> {
     use crate::cycle::{apply_writes, GraphWrite, Place};
-    use crate::effects::state::names::VERSION_OF;
+    use crate::slots::versions::names::VERSION_OF;
     let (m, q) = mention(g, n)?;
     if !matches!(v, Value::Int(_) | Value::Rat(_)) {
         return Err(format!("a mention's value must be a number, not {v}"));

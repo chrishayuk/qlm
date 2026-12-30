@@ -1794,7 +1794,7 @@ fn ambiguous_equal_holders_can_bind_to_distinct_entities() {
     let g = s.document().graph();
     let held = g
         .types
-        .get(qlm_block::effects::state::names::STATE_OF)
+        .get(qlm_block::slots::versions::names::STATE_OF)
         .unwrap();
     for i in [1, 2] {
         let op = requests(&s)

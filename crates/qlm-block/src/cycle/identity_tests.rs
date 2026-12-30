@@ -665,8 +665,8 @@ fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() 
 
 #[test]
 fn a_detached_identity_blocks_older_namesakes_in_focus_and_exclusion() {
-    use crate::effects::state::names::STATE_OF;
     use crate::slots::support::read_scope;
+    use crate::slots::versions::names::STATE_OF;
     let (mut g, [_, _, _, older, _]) = graph(32);
     let latest = g.add_node(NodeKind::Entity, prov()).unwrap();
     let label = g.types.id(crate::cycle::ENTITY_WORD);
@@ -772,7 +772,7 @@ fn a_detached_identity_blocks_older_namesakes_in_focus_and_exclusion() {
 
 #[test]
 fn detached_history_checks_both_revisions_in_either_arc_order() {
-    use crate::effects::state::names::STATE_OF;
+    use crate::slots::versions::names::STATE_OF;
     use crate::slots::{
         support::read_scope, versions::names::RELATION, SlotWriteError, VersionError,
     };
@@ -842,7 +842,7 @@ fn detached_history_checks_both_revisions_in_either_arc_order() {
 #[test]
 fn revisions_are_readable_only_under_their_own_mentions() {
     use crate::cycle::selection::{is_eligible, EligibilityError};
-    use crate::effects::state::names::{STATE_OF, VERSION_OF};
+    use crate::slots::versions::names::{STATE_OF, VERSION_OF};
     let (mut g, [a, x, y, _, _]) = graph(12);
     let b = g.add_node(NodeKind::Quantity, prov()).unwrap();
     let bind = |m, t| set(m, &[(Place::Node(t), 1., IdentityReason::Said)]);
@@ -932,7 +932,7 @@ fn latest_mixed_identity_blocks_namesakes_and_labels_until_entity_binding() {
 
 #[test]
 fn revision_metadata_cannot_be_mutated_before_a_dependency_write() {
-    use crate::effects::state::names::{STATE_OF, VERSION_OF};
+    use crate::slots::versions::names::{STATE_OF, VERSION_OF};
     let (mut g, [m, r, c, ..]) = graph(8);
     apply_writes(
         &mut g,
@@ -1040,7 +1040,7 @@ fn generic_removal_cannot_retire_a_pending_role() {
 #[test]
 fn validating_the_incoming_use_never_licenses_a_sibling_or_an_any_candidate() {
     use crate::cycle::selection::{ineligibility, EligibilityError};
-    use crate::effects::state::names::STATE_OF;
+    use crate::slots::versions::names::STATE_OF;
     let (mut g, [a, end, other, _, _]) = graph(32);
     let mut make = || g.add_node(NodeKind::Quantity, prov()).unwrap();
     let b = make();
@@ -1329,7 +1329,7 @@ fn assert_settled_eligibility(fresh: bool) {
     use crate::cycle::selection::{ineligibility, verify_writes, Eligibility, EligibilityError};
     let (mut g, [m, r, other, ..]) = graph(30);
     let rejected = g.types.id(crate::cycle::REJECTED);
-    let prior = g.types.id(crate::effects::state::names::VERSION_OF);
+    let prior = g.types.id(crate::slots::versions::names::VERSION_OF);
     let marker = g.types.id("test unrelated");
     apply_writes(
         &mut g,
@@ -1606,7 +1606,7 @@ fn a_leaf_only_needs_currency_after_a_directed_use() {
     use crate::cycle::selection::{apply_verified, ineligibility, Eligibility};
     let (mut g, [m, r, other, ..]) = graph(24);
     let token = g.token_nodes()[0];
-    let version = g.types.id(crate::effects::state::names::VERSION_OF);
+    let version = g.types.id(crate::slots::versions::names::VERSION_OF);
     g.add_edge(other, version, r, 1.).unwrap();
     apply_writes(
         &mut g,
