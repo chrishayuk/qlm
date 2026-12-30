@@ -1,7 +1,7 @@
 //! Derivation templates: what a cycle derivation applied, to what, as data that replays on fresh inputs.
 //!
 //! A [`Template`] is a list of steps. Each step names its kind (an acquired capability called on operands, a
-//! semantic effect, or a statistical dense map), the content id of what it applied, and its operands as references
+//! semantic effect, or a distribution step), the content id of what it applied, and its operands as references
 //! RELATIVE to the derivation ([`Ref`]): the cycle's `k`-th input, its `c`-th constant, an earlier step's output, or
 //! an entity's state at a version. The cycle driver (`qlm_block::cycle`) writes templates; `qlm_synth::compose`
 //! compiles an invoke-only one into a program. This module knows no task and executes nothing.
@@ -105,7 +105,7 @@ impl Ref {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TemplateStep {
     pub kind: Kind,
-    /// The capability's, effect's or dense map's content id.
+    /// The capability's, effect's or distribution step's content id.
     pub op: Id,
     pub operands: Vec<Ref>,
 }
@@ -117,7 +117,7 @@ pub struct Template {
 }
 
 /// SHA-256 over a semantics tag and length-prefixed fields: the content hashing of templates, and of other
-/// content-addressed data that is not a program (a dense map).
+/// content-addressed data that is not a program (a cycle's configuration).
 pub struct ContentHasher(Sha256);
 
 impl ContentHasher {

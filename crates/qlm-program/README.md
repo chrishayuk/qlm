@@ -21,7 +21,7 @@ ACQUIRED is `qlm-synth`. (Formerly `qlm-rule`.)
   can serve is refused and counted.
 - `effect`: capabilities whose output is a change of state (per role `Keep`, `Unknown` or `Set` by a
   program, or a read-only query), read from one snapshot, content-addressed with their programs.
-- `template`: what a cycle derivation applied, to what (capabilities, effects or dense maps by
+- `template`: what a cycle derivation applied, to what (capabilities, effects or distribution steps by
   content id, operands relative to the derivation), with order-free content identity and a JSON
   form. Data only: `qlm_block::cycle` writes templates, and `qlm_synth::compose::from_template`
   compiles an invoke-only one into a program.

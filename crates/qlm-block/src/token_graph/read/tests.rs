@@ -30,7 +30,7 @@ fn node(g: &mut Graph) -> NodeId {
 
 fn matrix(v: &Value) -> Matrix {
     let rows: Vec<Vec<f64>> = serde_json::from_value(v.clone()).unwrap();
-    Matrix::from_rows(&rows).unwrap()
+    Matrix::new(rows.len(), rows[0].len(), rows.concat()).unwrap()
 }
 
 fn assert_near(got: &[f64], want: &[f64]) {
@@ -65,7 +65,10 @@ fn successive_reads_and_transforms_match_the_reference() {
         let reversed: Vec<_> = weighted.into_iter().rev().collect();
         assert_near(&weighted_rows(&g, &reversed, first).unwrap(), read.row(i));
         let n = node(&mut g);
-        g.set_dense(n, second, &map.row_times(&x).unwrap()).unwrap();
+        let mapped: Vec<f64> = (0..map.cols())
+            .map(|c| x.iter().enumerate().map(|(r, v)| v * map.row(r)[c]).sum())
+            .collect();
+        g.set_dense(n, second, &mapped).unwrap();
         assert_near(g.dense(n, second).unwrap(), output.row(i));
         written.push(n);
     }

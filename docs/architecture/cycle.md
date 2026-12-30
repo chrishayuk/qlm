@@ -15,7 +15,7 @@ Rust alone; Python has no binding of it.
   |---|---|---|---|
   | Invoke | `InvokeTransform`: `invoke_step`'s logic (address, arity / domain / definedness filter, counted binding, reuse, constants, exact execution) | the capability's content id | one Result node (`derived_from` the operands in slot order; provenance Acquired) |
   | Effect | `EffectTransform`: `effects::apply_versions_counted` | the effect's content id | an update: the new state nodes in role order, `Keep` roles omitted (the Event node is written, not an output); a query: its Result |
-  | Dense | `DenseTransform`: a `DenseMap` (`linalg::Matrix`) from one dense type to another | the map's content id | one NEW Result node carrying `x · M` (never in place; `derived_from` the operand; provenance Statistical) |
+  | Dense | `DistributionSteps`: a chain of named operators, each from one distribution row to the next | the step's content id | one NEW Result node carrying the row (never in place; `derived_from` the node it read; provenance names the model data) |
 
 - **`run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel)`**: the driver owns the beam, budgets,
   regions, templates, goal tests, deduplication and determinism. At most one transform per kind.
@@ -59,7 +59,7 @@ different ids.
 
 | | `Search::PROPOSAL` | `Search::EXHAUSTIVE` |
 |---|---|---|
-| used by | invocation, effects, dense maps, the distribution-step chain, Python `run_cycle` | the numeric read's derivations (`quantity::derive_on_graph`) |
+| used by | invocation, effects, the distribution-step chain | the numeric read's derivations (`quantity::derive_on_graph`) |
 | cut (`Cut`) | `Applied`: at most `beam` proposals applied per depth, best first | `Parents`: every proposal applied, in enumeration order; the best `beam` continued children are the next depth's parents |
 | scored (`StepScore`) | `Proposal`: by each transform's log-probabilities, before application | `Executed`: by the transform's scorer, after execution, all children of a depth at once; needs exactly one transform |
 | dedup (`Dedup`) | `Template`: one candidate per template id, before the cut | `None`: every candidate kept (equal templates are distinct derivations of the reference) |
@@ -127,12 +127,12 @@ The driver's own refusals are typed (`SearchError`).
 - **Budgets.** All explicit: `max_steps`, `beam` (under `Cut::Applied`, applications per depth, refusals not
   counted; under `Cut::Parents`, the parents extended), `max_branches`,
   `max_rejected_nodes`, `max_expansions` and `max_work` per kind, and per-kind step bounds (`InvokeBounds`,
-  `EffectBounds`, `DenseBounds`; enumeration past a bound is refused with an error, never truncated). An expansion
+  `EffectBounds`; enumeration past a bound is refused with an error, never truncated). An expansion
   account is spent when the next application of that kind would pass it.
   - **What `max_work` charges** (`work_by_kind`): EVERY execution of the kind. (1) Proposing: the invoke kind executes
     each candidate binding (`Invocable::apply_within`) and the effect kind evaluates each role binding and number
     (`Effect::evaluate_on`) to test definedness; their program steps are charged. (2) Applying: the step's own
-    execution (program steps; a dense map's multiply-adds), whether it is applied or refused (`StepRefusal.work`),
+    execution (program steps; a distribution step's declared work), whether it is applied or refused (`StepRefusal.work`),
     and whether or not a later commit succeeds. A candidate applied after it was proposed is executed, and charged,
     twice.
   - **The bound limits the work done.** Each execution (proposing or applying) runs with

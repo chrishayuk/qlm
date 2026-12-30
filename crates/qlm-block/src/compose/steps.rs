@@ -11,8 +11,8 @@
 //! earlier distribution of the position names the step that made it ([`PlacedStep::reads`]).
 
 use crate::cycle::{
-    run_cycle, CycleConfig, CycleTypes, DenseBounds, DistributionStep, DistributionSteps,
-    EffectBounds, InvokeBounds, Kind, Operator, Partial, Status, StepBounds, Verdict,
+    run_cycle, CycleConfig, CycleTypes, DistributionStep, DistributionSteps, EffectBounds,
+    InvokeBounds, Kind, Operator, Partial, Status, StepBounds, Verdict,
 };
 use crate::invoke::Bindings;
 use crate::state::NodeId;
@@ -243,10 +243,6 @@ fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
                 store_bits: 0,
                 work: 0,
                 region,
-            },
-            dense: DenseBounds {
-                top_maps: 1,
-                max_operands: 1,
             },
         },
     }

@@ -60,7 +60,7 @@
 //! or a read-only query. Content-addressed with the programs it runs; executed by [`exec`].
 //!
 //! # Templates ([`template`])
-//! What a cycle derivation applied, to what (capabilities, effects or dense maps by content id, operands relative to
+//! What a cycle derivation applied, to what (capabilities, effects or distribution steps by content id, operands relative to
 //! the derivation), with order-free content identity and a JSON form. Data only: an invoke-only template is compiled
 //! into a program by `qlm_synth::compose`.
 //!

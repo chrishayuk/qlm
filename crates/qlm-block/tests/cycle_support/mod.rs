@@ -98,10 +98,6 @@ pub fn config(max_steps: usize, beam: usize, bindings: Bindings) -> CycleConfig 
                 work: 64,
                 region: REGION,
             },
-            dense: DenseBounds {
-                top_maps: 8,
-                max_operands: 16,
-            },
         },
     }
 }

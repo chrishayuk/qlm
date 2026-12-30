@@ -32,15 +32,6 @@ impl Matrix {
         Ok(Matrix { rows, cols, data })
     }
 
-    /// A matrix from a list of equal-length rows.
-    pub fn from_rows(rows: &[Vec<f64>]) -> Result<Self, StateError> {
-        let cols = rows.first().map_or(0, |r| r.len());
-        if rows.iter().any(|r| r.len() != cols) {
-            return Err(StateError::Malformed("matrix rows of different lengths"));
-        }
-        Matrix::new(rows.len(), cols, rows.concat())
-    }
-
     pub fn rows(&self) -> usize {
         self.rows
     }
@@ -57,23 +48,6 @@ impl Matrix {
     /// Row `i`.
     pub fn row(&self, i: usize) -> &[f64] {
         &self.data[i * self.cols..(i + 1) * self.cols]
-    }
-
-    /// `v · M` (a row vector times the matrix): `out[c] = Σ_r v[r] M[r][c]`, summed in row order. `v` must be `rows`
-    /// long.
-    pub fn row_times(&self, v: &[f64]) -> Result<Vec<f64>, StateError> {
-        if v.len() != self.rows {
-            return Err(StateError::Malformed(
-                "a vector whose length is not the matrix's rows",
-            ));
-        }
-        let mut out = vec![0.0; self.cols];
-        for (r, &x) in v.iter().enumerate() {
-            for (o, &m) in out.iter_mut().zip(self.row(r)) {
-                *o += x * m;
-            }
-        }
-        Ok(out)
     }
 }
 
@@ -255,24 +229,14 @@ mod tests {
     }
 
     #[test]
-    fn row_times_is_a_row_vector_times_the_matrix() {
-        let m = Matrix::new(2, 3, vec![1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
-        assert_eq!(m.row_times(&[1.0, -1.0]).unwrap(), vec![-3.0, -3.0, -3.0]);
-        assert_eq!(m.row(1), &[4.0, 5.0, 6.0]);
-        assert!(m.row_times(&[1.0]).is_err());
-    }
-
-    #[test]
     fn malformed_matrices_are_refused() {
         assert!(Matrix::new(0, 2, vec![]).is_err());
         assert!(Matrix::new(2, 2, vec![1.0; 3]).is_err());
         assert_eq!(Matrix::new(1, 1, vec![f64::NAN]), Err(StateError::Weight));
-        assert!(Matrix::from_rows(&[vec![1.0], vec![1.0, 2.0]]).is_err());
-        assert!(Matrix::from_rows(&[]).is_err());
-        let m = Matrix::from_rows(&[vec![1.0, 2.0], vec![3.0, 4.0]]).unwrap();
+        let m = Matrix::new(2, 2, vec![1.0, 2.0, 3.0, 4.0]).unwrap();
         assert_eq!(
-            (m.rows(), m.cols(), m.data()),
-            (2, 2, &[1.0, 2.0, 3.0, 4.0][..])
+            (m.rows(), m.cols(), m.data(), m.row(1)),
+            (2, 2, &[1.0, 2.0, 3.0, 4.0][..], &[3.0, 4.0][..])
         );
     }
 }

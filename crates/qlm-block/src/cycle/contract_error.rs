@@ -26,7 +26,7 @@ pub enum TransformError {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DefinitionError {
     /// Its id is not its content id.
-    ContentId { name: String, of: Defined },
+    ContentId { name: String },
     /// A capability without inputs, or without exactly one output, or one that is not valid.
     CapabilityShape { name: String },
     /// A capability that reads memory.
@@ -45,35 +45,11 @@ pub enum DefinitionError {
     TypeRewritten { step: String, writes: String },
 }
 
-/// What a content id belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Defined {
-    /// A dense map ([`super::DenseMap`]).
-    Map,
-    /// A capability's program ([`crate::invoke::Invocable`]).
-    Program,
-}
-
-impl Defined {
-    pub fn name(self) -> &'static str {
-        match self {
-            Defined::Map => "map",
-            Defined::Program => "program",
-        }
-    }
-}
-
 /// Proposing would exceed a declared bound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LimitError {
     /// More operands than `max_operands`.
     Operands { found: usize, limit: usize },
-    /// More operands of a dense map's input type `from` than `max_operands`.
-    MapOperands {
-        found: usize,
-        from: String,
-        limit: usize,
-    },
     /// More than `limit` bindings of `slots` slots over `operands` operands.
     Bindings {
         limit: usize,
@@ -121,12 +97,8 @@ impl std::fmt::Display for TransformError {
 impl std::fmt::Display for DefinitionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            DefinitionError::ContentId { name, of } => {
-                write!(
-                    f,
-                    "{name}: an id that is not the {}'s content id",
-                    of.name()
-                )
+            DefinitionError::ContentId { name } => {
+                write!(f, "{name}: an id that is not the program's content id")
             }
             DefinitionError::CapabilityShape { name } => {
                 write!(f, "{name}: a capability with inputs and one output")
@@ -160,9 +132,6 @@ impl std::fmt::Display for LimitError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             LimitError::Operands { found, limit } => write!(f, "{found} operands, at most {limit}"),
-            LimitError::MapOperands { found, from, limit } => {
-                write!(f, "{found} operands of {from}, at most {limit}")
-            }
             LimitError::Bindings {
                 limit,
                 slots,
