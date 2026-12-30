@@ -326,6 +326,43 @@ experiment must answer these questions before it is built:
 A mechanism that cannot answer these questions may still be explored as a **labelled spike**, but it is not merged
 into a model, a candidate or the engine until it does. A spike cannot fit a model in Python or supply candidate parameters.
 
+### Public API and computational authority
+
+Both requirements apply to research, training, benchmarking, Workbench integrations
+and model development tools. Record each result separately.
+
+1. **Interface integrity.** Consumers use the supported QLM CLI, service, public bindings
+   or `qlm-api`. Build Rust consumers outside the engine workspace. Every model-facing
+   dependency path, including application libraries, must enter through the supported
+   facade. An exported symbol in an internal crate does not establish a supported API.
+2. **Computational authority.** QLM learns, saves and executes the complete predictive
+   computation through the shared graph and declared state. A consumer that calls only
+   public APIs and then learns mixture weights, reranks candidates or forms the final
+   distribution externally fails this requirement. Evaluation may score sealed outputs.
+   Its calculations cannot influence fitted state, selection or returned predictions.
+
+- Knotrail supplies generic graph infrastructure. Only QLM uses it for model computation.
+  QLM owns acquisition, addressing, evidence, selection, execution and persistence.
+  The acquired model holds the learned relationships, weights, knowledge and declared state.
+- Training supplies observations, supervision, curriculum and budgets. Research designs
+  and evaluates experiments. Workbench interacts, inspects and visualises. Consumers may
+  request declared interventions. They must never manipulate engine internals, directly
+  edit checkpoint contents, call Knotrail for model work, duplicate a mechanism, fit or
+  select predictions on the side, or keep independent authoritative state.
+- If blocked, stop the dependent experiment. Record the missing capability, the closest
+  existing contract and an acceptance test. Raise it with Engine. Engine extends shared
+  machinery where possible, exposes and qualifies the supported API. Resume through that
+  API. A gap cannot justify a consumer implementation.
+- Label standalone mathematics, references, baselines and exploratory prototypes **external**.
+  Keep them isolated from model state and decisions. They cannot earn native qualification.
+  Engine implementation and internal contract tests may inspect internals. Only public
+  consumer evidence qualifies a model.
+
+For every native claim, apply the [Guardian checks](guardian.md#computational-authority).
+Demonstrating that a selected program runs establishes execution of that program. A claim
+about learning its selector, distribution or stopping policy requires separate evidence
+for that decision. Report supplied policy separately from acquired behaviour.
+
 ## 6. Public language
 
 | claim | defensible? |

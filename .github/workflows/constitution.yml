@@ -41,6 +41,12 @@ jobs:
               "What did we unify?", "What did we remove?", "Which principle does this advance?",
               "Where is semantic identity preserved?", "Relationship-only intervention",
               "Missing, ambiguous or exhausted", "Behaviour against the base",
+              "Which public QLM APIs were used?",
+              "What computational functionality exists outside QLM?",
+              "What learned state exists outside the checkpoint?",
+              "Can the research application be deleted without losing inference?",
+              "Has any existing QLM mechanism been duplicated?",
+              "What public API gaps were discovered?",
           }
           current = None
           for line in body.splitlines():

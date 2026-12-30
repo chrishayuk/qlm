@@ -14,7 +14,7 @@ GUARDED = (
     "crates/qlm-cli/tests/", "crates/qlm-block/tests/dependence/",
     "crates/qlm-block/tests/compose_numeric.rs", "crates/qlm-block/tests/compose_sections.rs",
     "crates/qlm-block/tests/cases/graph_edit.rs", "crates/qlm-block/tests/cases/d2_reuse.rs",
-    "bench/graph-dependence-001/population.tsv",
+    "apps/", "bench/", "benchmarks/", "research/", "training/", "tools/",
     "crates/qlm-synth/tests/acquire.rs", "crates/qlm-block/tests/native_write.rs",
     "crates/qlm-block/tests/checkpoint_capabilities.rs", "crates/qlm-block/tests/exact_mix.rs",
     "crates/qlm-block/tests/architecture.rs",
@@ -40,6 +40,8 @@ def review_required(base):
     for path in paths:
         if path == REGISTER:  # removals are checked against actual syntax by Rust
             continue
+        if path.endswith("/Cargo.toml") or (path.endswith(".rs") and not path.startswith("crates/")):
+            return True
         if path == "Makefile" or path.endswith(".py") or path.startswith(GUARDED) or (path.startswith("crates/") and
                                         ("/src/" in path or path.endswith(("Cargo.toml", "build.rs")))):
             return True
