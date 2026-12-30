@@ -59,7 +59,7 @@ fn bind(
         Some(nodes[0]),
         0,
         Place::Node(nodes[revision]),
-        Retain::Span {
+        Retain {
             max: MAX,
             pins,
             restate: &[],

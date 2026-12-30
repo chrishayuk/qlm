@@ -3,14 +3,13 @@
 //!   exact `revision`; the holder's slot edge points at the current version;
 //! - recency is the revision, the slot edge's weight is confidence: one never stands in for the other (LI-8);
 //! - as-of reads follow the chain, never eligibility; a retired version holds no value and is never claimed.
-use qlm_block::slots::{
-    self, commit_binding, is_current, is_version, Binding, SlotView, SlotWriteError,
-};
-use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
-use qlm_block::SlotConfig;
+use crate::slots::versions::commit_binding;
+use crate::slots::{self, is_current, is_version, Binding, SlotView, SlotWriteError};
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use crate::SlotConfig;
 
 /// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
-const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+const IDENTITY: crate::compose::IdentityPolicy = crate::compose::IdentityPolicy {
     lexical: 1.0,
     introduced: 1.0,
     introduced_beside: 0.0,
@@ -25,8 +24,8 @@ fn fixture(max_edges: usize) -> Graph {
         max_dense_values: 0,
     });
     // the classes these tests bind (0 and 1); class 2 stays undeclared
-    qlm_block::slots::declare_relations(&mut g, &[qlm_block::slots::Declared::SlotClasses(2)]);
-    let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
+    crate::slots::versions::declare_relations(&mut g, &[crate::slots::Declared::SlotClasses(2)]);
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
     for w in [1, 1, 2, 2, 3] {
         let n = g
             .add_node(
@@ -74,7 +73,7 @@ fn identities_versions_and_current_inverse_are_independent_of_labels() {
     );
     let current = |g: &Graph, holder: usize| g.edges(g.edges(holder, rel)[0].dst, value_of)[0].dst;
     assert_eq!((current(&g, 0), current(&g, 1)), (2, 3));
-    let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
     g.set_attr(0, label, qlm_alu::Value::int(6)).unwrap();
     let view = SlotView::of(&g);
     assert_eq!(view.binding_at(0, 0, 0).unwrap(), None);
@@ -99,23 +98,20 @@ fn identities_versions_and_current_inverse_are_independent_of_labels() {
     let writes = view.transition(6, &[3], &cfg(), 6, (3, &IDENTITY)).unwrap();
     assert!(writes
         .iter()
-        .any(|w| matches!(w, qlm_block::cycle::GraphWrite::Node { .. })));
+        .any(|w| matches!(w, crate::cycle::GraphWrite::Node { .. })));
 }
 #[test]
 fn refused_update_keeps_current_and_prior_occurrences() {
-    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    let mut g = fixture(crate::slots::VERSION_EDGES);
     commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
     // a revision is exact and must follow the newest: 0 and a restatement of 1 are refused (no float limit)
     for rev in [0, 1] {
         assert!(commit_binding(&mut g, fact(0, 4, rev), 2).is_err())
     }
-    // an explicit binding keeps its hard bound: only the span policy retires, and only an unpinned occurrence
-    assert!(commit_binding(&mut g, fact(0, 4, 2), 1).is_err());
+    // a slot that may hold no version takes none
     assert!(commit_binding(&mut g, fact(0, 4, 2), 0).is_err());
     assert!(commit_binding(&mut g, fact(0, 99, 2), 2).is_err());
     commit_binding(&mut g, fact(0, 4, 2), 2).unwrap();
-    // the hard bound holds: a third live version under a bound of two is refused, nothing retired
-    assert!(commit_binding(&mut g, fact(0, 2, 3), 2).is_err());
     let view = SlotView::of(&g);
     assert_eq!(view.binding_at(0, 0, 1).unwrap(), Some(fact(0, 2, 1)));
     assert_eq!(view.binding_at(0, 0, 3).unwrap(), Some(fact(0, 4, 2)));
@@ -150,9 +146,9 @@ fn aliases_and_self_edges_cannot_split_current_and_historical_reads() {
 
 #[test]
 fn interventions_are_versions_and_keep_bound_history() {
-    use qlm_block::compose::slot_edit::{clear_slot, move_slot, set_slot};
-    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
-    let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
+    use crate::compose::slot_edit::{clear_slot, move_slot, set_slot};
+    let mut g = fixture(crate::slots::VERSION_EDGES);
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
     for n in 0..5 {
         g.set_attr(n, label, qlm_alu::Value::int(n as i64)).unwrap();
     }
@@ -179,7 +175,7 @@ fn interventions_are_versions_and_keep_bound_history() {
         .is_none_or(|s| s.is_empty()));
     // each cause a node is not current for, told apart: the cleared version is superseded and keeps its value
     {
-        use qlm_block::slots::{not_current, NotCurrentCause as Cause};
+        use crate::slots::{not_current, NotCurrentCause as Cause};
         let class0 = g.types.get("slot/0").unwrap();
         let version_of = g.types.get("version_of").unwrap();
         let value_of = g.types.get("value_of").unwrap();
@@ -191,7 +187,7 @@ fn interventions_are_versions_and_keep_bound_history() {
         assert_eq!(g.edges(cleared, value_of)[0].dst, 4);
         assert_eq!(not_current(&g, g.len()), Some(Cause::Absent));
         assert_eq!(not_current(&g, 4), None);
-        let rejected = g.types.id(qlm_block::cycle::REJECTED);
+        let rejected = g.types.id(crate::cycle::REJECTED);
         let evidence = g
             .add_node(NodeKind::Goal, g.provenance(4).unwrap().clone())
             .unwrap();
@@ -210,7 +206,7 @@ fn interventions_are_versions_and_keep_bound_history() {
 /// either leaves the other's reading unchanged.
 #[test]
 fn recency_is_the_revision_and_confidence_the_edge_weight() {
-    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    let mut g = fixture(crate::slots::VERSION_EDGES);
     commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
     let mut c = Binding {
         class: 1,
@@ -246,7 +242,7 @@ fn recency_is_the_revision_and_confidence_the_edge_weight() {
 /// and are read as of their revision, never as current. The same definition holds for any kind.
 #[test]
 fn only_the_head_version_is_current() {
-    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    let mut g = fixture(crate::slots::VERSION_EDGES);
     commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
     let slot0 = g.types.get("slot/0").unwrap();
     let first = g.edges(0, slot0)[0].dst;
@@ -258,14 +254,14 @@ fn only_the_head_version_is_current() {
     assert!(is_current(&g, second));
     // a node never superseded is current, whatever its kind; supersede makes it not current and keeps its edges
     assert!(!is_version(&g, 2) && is_current(&g, 2));
-    let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
     let held = g.outgoing(2).as_slice().len();
-    qlm_block::cycle::apply_writes(
+    crate::cycle::apply_writes(
         &mut g,
         None,
-        &[qlm_block::slots::supersede(
-            qlm_block::cycle::Place::Node(2),
-            qlm_block::cycle::Place::Node(3),
+        &[crate::slots::supersede(
+            crate::cycle::Place::Node(2),
+            crate::cycle::Place::Node(3),
         )],
     )
     .unwrap();
@@ -286,8 +282,8 @@ fn only_the_head_version_is_current() {
 /// resource exhaustion stays distinguishable from a malformed history, and nothing is written.
 #[test]
 fn a_binding_over_the_graph_budget_is_a_typed_write_refusal() {
-    use qlm_block::cycle::WriteRefusal;
-    use qlm_block::slots::SlotWriteError;
+    use crate::cycle::WriteRefusal;
+    use crate::slots::SlotWriteError;
     // no edge budget at all (max_edges counts per node)
     let mut g = fixture(0);
     let before = g.len();
@@ -307,7 +303,7 @@ fn a_binding_over_the_graph_budget_is_a_typed_write_refusal() {
 /// nothing written, never interned by the write.
 #[test]
 fn an_undeclared_class_is_refused_at_plan_time() {
-    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    let mut g = fixture(crate::slots::VERSION_EDGES);
     let (nodes, types) = (g.len(), g.types.len());
     let b = Binding {
         class: 2,
@@ -325,7 +321,7 @@ fn an_undeclared_class_is_refused_at_plan_time() {
 /// valid id of an undeclared name (an edge type, a non-canonical slot name) has no relation.
 #[test]
 fn a_relation_id_of_an_undeclared_name_is_refused() {
-    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    let mut g = fixture(crate::slots::VERSION_EDGES);
     commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
     let slot0 = g.types.get("slot/0").unwrap();
     let v = g.edges(0, slot0)[0].dst;
@@ -349,7 +345,7 @@ fn a_relation_id_of_an_undeclared_name_is_refused() {
 /// of a second holder) the head each holder's slot edge points at is the one current version of that relation.
 #[test]
 fn the_slot_head_is_always_the_derived_current_version() {
-    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    let mut g = fixture(crate::slots::VERSION_EDGES);
     let writes = [
         fact(0, 2, 1),
         fact(0, 3, 2),
@@ -373,7 +369,7 @@ fn the_slot_head_is_always_the_derived_current_version() {
                 .collect();
                 let head = (g.edges(holder, g.types.get(&name).unwrap()).first()).map(|e| e.dst);
                 assert_eq!(
-                    slots::current_of(&g, &members).unwrap(),
+                    slots::versions::current_of(&g, &members).unwrap(),
                     head,
                     "{holder}/{class}"
                 );
@@ -387,7 +383,7 @@ fn the_slot_head_is_always_the_derived_current_version() {
 
 #[test]
 fn a_cyclic_dependency_is_preserved_as_the_cause_of_a_failed_current_read() {
-    use qlm_block::cycle::selection::{names::DERIVED_FROM, EligibilityError};
+    use crate::cycle::selection::{names::DERIVED_FROM, EligibilityError};
     let mut g = fixture(slots::VERSION_EDGES + 1);
     commit_binding(&mut g, fact(4, 2, 1), 3).unwrap();
     let v = SlotView::of(&g).version_at(4, 0, 1).unwrap().unwrap();
@@ -499,7 +495,7 @@ fn an_absent_dependency_blocks_only_the_answers_that_select_it() {
 /// now, and a version that the cycle rejected does not count.
 #[test]
 fn an_equal_value_does_not_make_a_superseded_version_current() {
-    use qlm_block::cycle::selection::{is_eligible, names::DERIVED_FROM};
+    use crate::cycle::selection::{is_eligible, names::DERIVED_FROM};
     let mut g = fixture(slots::VERSION_EDGES);
     let slot = g.types.get("slot/0").unwrap();
     let mut said = vec![];
@@ -519,7 +515,7 @@ fn an_equal_value_does_not_make_a_superseded_version_current() {
     let holds = |v| slots::version_value(&g, v).unwrap();
     assert_eq!(holds(said[0]), holds(said[2]));
     assert_eq!(current(&g), [false, false, true]);
-    let rejected = g.types.id(qlm_block::cycle::REJECTED);
+    let rejected = g.types.id(crate::cycle::REJECTED);
     g.set_attr(said[2], rejected, qlm_alu::Value::Bool(true))
         .unwrap();
     assert_eq!(current(&g), [false, true, false]);

@@ -2,50 +2,6 @@
 
 use super::*;
 
-/// Apply a resolved binding immediately. Revisions must increase per
-/// (source,class). The caller declares the maximum retained occurrences.
-/// Refuse over budget before changing anything. Use one graph
-/// snapshot throughout. Revisions are also recency clocks, so use a
-/// common time scale across classes. Raw graph mutations bypass these guarantees.
-/// Node ids are not portable between reconstructions.
-pub fn commit_binding(
-    g: &mut Graph,
-    next: Binding,
-    max_versions: usize,
-) -> Result<(), SlotWriteError> {
-    let Binding {
-        source,
-        class,
-        target,
-        revision,
-    } = next;
-    let view = SlotView::of(g);
-    view.endpoint(source)?;
-    view.endpoint(target)?;
-    let writes = view.plan_binding(
-        Place::Node(source),
-        Some(source),
-        class,
-        Place::Node(target),
-        Retain::Hard(max_versions),
-        BindingWrite {
-            revision,
-            new: 0,
-            observed_at: None,
-            provenance: Provenance {
-                mode: Mode::Supplied,
-                by: None,
-                op: BINDING.into(),
-            },
-        },
-    )?;
-    apply_writes(g, None, &writes)?;
-    Ok(())
-}
-
-/// The provenance op of a version node an explicit binding wrote.
-pub const BINDING: &str = "slot.binding";
-
 /// Where a planned binding is written: the index its version node takes in the list (the list's
 /// [`nodes_added`] so far), the observation that retires a version (None outside a push) and the version
 /// node's provenance.
@@ -120,39 +76,26 @@ impl SlotView<'_> {
         let live = chain.iter().filter(|v| v.target.is_some()).count();
         let current = chain.first().map(|v| v.node);
         let newest = chain.first().map(|v| v.revision);
-        let (max, span, restate, again) = match retain {
-            Retain::Hard(max) => (max, None, false, false),
-            Retain::Span {
-                max,
-                pins,
-                restate,
-                again,
-                charge,
-            } => (
-                max,
-                Some((pins, charge)),
-                current.is_some_and(|v| restate.contains(&v)),
-                again,
-            ),
-        };
+        let Retain { max, pins, .. } = retain;
+        let restate = current.is_some_and(|v| retain.restate.contains(&v));
         let follows = |r: u64| if restate { revision >= r } else { revision > r };
         if revision == 0 || newest.is_some_and(|r| !follows(r)) {
             return Err(SlotWriteError::Revision);
         }
-        if live > max || (live == max && (span.is_none() || max == 0)) {
+        if live > max || max == 0 {
             return Err(SlotWriteError::Bound { limit: max });
         }
         let mut writes = Vec::new();
         if live == max {
-            let (Some(source), Some((pins, charge))) = (existing, span) else {
+            let Some(source) = existing else {
                 return Err(SlotWriteError::Bound { limit: max });
             };
-            let again = again && restate && newest == Some(revision);
+            let again = retain.again && restate && newest == Some(revision);
             let again = again.then(|| match &to {
                 Place::Node(t) if chain[0].target == Some(*t) => Again::Unchanged,
                 _ => Again::Corrected,
             });
-            let victim = self.victim((source, class), &chain, max, pins, again, charge)?;
+            let victim = self.victim((source, class), &chain, max, pins, again, retain.charge)?;
             writes.push(GraphWrite::RetireSlot(SlotRetirement {
                 version: Place::Node(victim),
                 reason: RetirementReason::VersionBudget,

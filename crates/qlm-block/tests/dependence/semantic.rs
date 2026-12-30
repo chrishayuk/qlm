@@ -280,7 +280,7 @@ fn coreference_and_alternatives() {
                 s.push(w).unwrap();
                 let g = s.document().graph();
                 let t = g.current().unwrap();
-                for r in qlm_block::slots::read_support(&g, t) {
+                for r in crate::common::slots::read_support(&g, t) {
                     if r.identities
                         .iter()
                         .any(|&(n, e, _)| n == mention && e == holder)

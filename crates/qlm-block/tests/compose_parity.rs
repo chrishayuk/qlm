@@ -4,6 +4,9 @@
 //! (fixtures/slot_state.json: the reference's own decisions at every position, its output
 //! distributions and its final state). Sessions, contracts, errors and limits: compose.rs.
 
+#[path = "common/slots.rs"]
+mod slots;
+
 use qlm_block::compose::*;
 use qlm_block::slots::read::Key;
 use qlm_block::*;
@@ -303,7 +306,7 @@ fn the_slot_step_matches_the_reference() {
                 max_edges: 64,
                 max_dense_values: 0,
             });
-            qlm_block::slots::declare_relations(&mut d.graph_mut(), &[s.declared()]);
+            slots::declare_relations(&mut d.graph_mut(), &[s.declared()]);
             for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
                 // everything the step reads is on the document's graph: its Token nodes, the memory, and the
                 // edges earlier settlements wrote
@@ -367,7 +370,7 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                 max_edges: 64,
                 max_dense_values: 0,
             });
-            qlm_block::slots::declare_relations(&mut d.graph_mut(), &[s.declared()]);
+            slots::declare_relations(&mut d.graph_mut(), &[s.declared()]);
             for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
                 let lp = base_lp(pos, v);
                 let before = s.read(&d.graph(), &lp).unwrap();
@@ -512,7 +515,7 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
             max_edges: 8,
             max_dense_values: 0,
         });
-        qlm_block::slots::declare_relations(&mut d.graph_mut(), &[step.declared()]);
+        slots::declare_relations(&mut d.graph_mut(), &[step.declared()]);
         d.push(1).unwrap();
         {
             let mut g = d.graph_mut();
@@ -541,7 +544,7 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
                     target,
                     revision,
                 };
-                qlm_block::slots::commit_binding(g, b, 2).unwrap();
+                slots::first_binding(g, b);
             };
             for (src, dst, t) in [(1, 3, left), (2, 4, right)] {
                 if t > 0 {
@@ -615,7 +618,7 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
         max_dense_values: 0,
     });
     // this test binds every class up to the vocabulary's width, and one beyond it
-    qlm_block::slots::declare_relations(
+    slots::declare_relations(
         &mut d.graph_mut(),
         &[qlm_block::slots::Declared::SlotClasses(width as u32 + 1)],
     );
@@ -648,7 +651,7 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
             target: n,
             revision: 1,
         };
-        qlm_block::slots::commit_binding(&mut g, b, 1).unwrap();
+        slots::first_binding(&mut g, b);
         if i + 1 == width {
             // one read edge per supported value, each with its dependency on the version it went through
             let w = step.writes(&g, 2).unwrap();

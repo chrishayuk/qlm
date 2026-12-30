@@ -305,7 +305,7 @@ fn a_restatement_must_name_the_actual_head_even_at_the_same_tick() {
             Some(holder),
             1,
             Place::Node(holder + 1),
-            Retain::Span {
+            Retain {
                 max: 4,
                 pins: &Pins::default(),
                 restate: allowed,
@@ -418,7 +418,7 @@ fn an_unchanged_write_never_retires_another_observation() {
             Some(holder),
             1,
             Place::Node(value),
-            Retain::Span {
+            Retain {
                 max: 2,
                 pins: &Pins::default(),
                 restate: &[head],

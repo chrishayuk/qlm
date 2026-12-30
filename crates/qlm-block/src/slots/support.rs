@@ -15,12 +15,11 @@
 //! [`NodeKind::Support`] node per assignment and supported destination: `slots.support` (the value's word),
 //! `slots.support.value → v` (weight `offer_a(v)`), `slots.support.via → e` for each unresolved mention's candidate
 //! (weight its share), `derived_from` only the versions leading to that destination and the mentions whose identity it used;
-//! the reading Token is `derived_from` each. They are derived (rebuilt by replay, never authoritative) and nothing
-//! but [`read_support`] reads them. A resolved read writes none: its support is its pins.
+//! the reading Token is `derived_from` each. They are derived (rebuilt by replay, never authoritative). The
+//! engine follows only their `derived_from`; the rest is for whoever inspects the graph. A resolved read writes none: its support is its pins.
 
 use super::SlotWriteError;
 use crate::cycle::identity::{resolve, Resolution};
-use crate::cycle::selection::names::DERIVED_FROM;
 use crate::state::NodeId;
 use crate::state::{Graph, NodeKind};
 
@@ -246,132 +245,4 @@ pub(crate) fn read_scope_charged(
         assignments,
         exclude: excluded,
     })
-}
-
-/// One support of a settled read: per support node of a read that marginalised, or per read edge of a resolved one.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ReadSupport {
-    /// The support node (None: a resolved read, whose support is its pins).
-    pub node: Option<NodeId>,
-    /// The value node supported and the assignment's own offer for it.
-    pub value: NodeId,
-    pub offer: f64,
-    /// Each identity edge the support went through: (mention, candidate, share).
-    pub identities: Vec<(NodeId, NodeId, f64)>,
-    /// The version nodes its walk went through.
-    pub versions: Vec<NodeId>,
-}
-
-/// The support of the read settled at Token `t`, from the graph alone (replay rebuilds it equal):
-/// - a read that marginalised: one entry per support node it is derived from, each with the identity edges its
-///   assignment went through;
-/// - a resolved read: one entry per `slots.read` edge, with the versions it pinned that reach the value and the
-///   identity edge of the holder it started from: the latest identified mention before `t` whose set holds that
-///   holder (the mention the read resolved, [`focus_set`]).
-pub fn read_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
-    let marginal = marginal_support(g, t);
-    if !marginal.is_empty() {
-        return marginal;
-    }
-    resolved_support(g, t)
-}
-
-fn resolved_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
-    use super::versions::names::VALUE_OF;
-    use crate::slots::versions::names::STATE_OF;
-    let (Some(read), Some(from), Some(value_of), Some(state_of)) = (
-        g.types.get(crate::compose::SLOT_READ),
-        g.types.get(DERIVED_FROM),
-        g.types.get(VALUE_OF),
-        g.types.get(STATE_OF),
-    ) else {
-        return Vec::new();
-    };
-    let one = |n: NodeId, rel| g.edges(n, rel).first().map(|e| e.dst);
-    let pinned: Vec<NodeId> = (g.edges(t, from).iter())
-        .map(|e| e.dst)
-        .filter(|&n| super::versions::is_version(g, n))
-        .collect();
-    let mut out = Vec::new();
-    for e in g.edges(t, read) {
-        let mut versions = Vec::new();
-        let mut identities = Vec::new();
-        for &d in pinned.iter().filter(|&&d| one(d, value_of) == Some(e.dst)) {
-            versions.push(d);
-            // a second hop: the first hop's version holds the holder this one starts from
-            let holder = one(d, state_of);
-            let first = pinned
-                .iter()
-                .copied()
-                .find(|&f| holder.is_some() && one(f, value_of) == holder);
-            if let Some(f) = first {
-                versions.push(f);
-            }
-            let Some(h) = first.and_then(|f| one(f, state_of)).or(holder) else {
-                continue;
-            };
-            let mention = (g.token_nodes().iter().rev())
-                .copied()
-                .filter(|&m| m < t)
-                .find(|&m| crate::cycle::identity::targets(g, m).contains(&h));
-            if let Some(m) = mention {
-                if let Ok(Resolution::Identified(set)) = resolve(g, m) {
-                    if let Some(&(_, share)) = set.iter().find(|x| x.0 == h) {
-                        if !identities.contains(&(m, h, share)) {
-                            identities.push((m, h, share));
-                        }
-                    }
-                }
-            }
-        }
-        out.push(ReadSupport {
-            node: None,
-            value: e.dst,
-            offer: e.weight,
-            identities,
-            versions,
-        });
-    }
-    out
-}
-
-fn marginal_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
-    let (Some(from), Some(value), Some(via)) = (
-        g.types.get(DERIVED_FROM),
-        g.types.get(SUPPORT_VALUE),
-        g.types.get(SUPPORT_VIA),
-    ) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    for e in g.edges(t, from) {
-        let s = e.dst;
-        if g.kind(s) != Some(NodeKind::Support) {
-            continue;
-        }
-        let Some(v) = g.edges(s, value).first().map(|e| (e.dst, e.weight)) else {
-            continue;
-        };
-        let mentions: Vec<NodeId> = (g.edges(s, from).iter())
-            .map(|e| e.dst)
-            .filter(|&n| g.kind(n) == Some(NodeKind::Token))
-            .collect();
-        // the i-th via edge is the i-th mention's candidate (written in that order), so the account survives a later
-        // re-point that replaces the mention's identity set
-        let identities = (mentions.iter().zip(g.edges(s, via)))
-            .map(|(&m, e)| (m, e.dst, e.weight))
-            .collect();
-        let versions = (g.edges(s, from).iter())
-            .map(|e| e.dst)
-            .filter(|&n| super::versions::is_version(g, n))
-            .collect();
-        out.push(ReadSupport {
-            node: Some(s),
-            value: v.0,
-            offer: v.1,
-            identities,
-            versions,
-        });
-    }
-    out
 }

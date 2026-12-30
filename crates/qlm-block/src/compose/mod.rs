@@ -118,7 +118,7 @@ pub use trace::{Node, ReadRecord, ValueTrace};
 
 use crate::exact::ExactMemory;
 use crate::execution_contracts::ExecutionContracts;
-use crate::lexical::{FormLimits, Lexicon};
+use crate::lexical::Lexicon;
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::quantity::scorer::{ScorerData, TemplateScorer};
@@ -187,17 +187,9 @@ pub struct Composition {
     saved_as: Option<String>,
     /// How its sessions resolve a word's lexical identity.
     lexicon: Lexicon,
-    /// The caller's bounds on a session's forms; `None`: what its token limit can need.
-    form_limits: Option<FormLimits>,
 }
 
 impl Composition {
-    /// Bounds the lexical forms of every session made from here on ([`crate::lexical`]).
-    pub fn with_form_limits(mut self, limits: FormLimits) -> Self {
-        self.form_limits = Some(limits);
-        self
-    }
-
     /// Names the saved model this composition was read from, unchanged, for the record of its
     /// sessions ([`ComposedSession::record`]). Whoever opened the model says so; nothing here
     /// checks it.
@@ -436,7 +428,6 @@ impl Composition {
             contracts: None,
             saved_as: None,
             lexicon,
-            form_limits: None,
         };
         // the order's sequences are chains, and what a step reads by name is made before it
         let (below, complete) = c.order();

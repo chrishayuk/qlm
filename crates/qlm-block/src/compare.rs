@@ -189,16 +189,7 @@ impl Comparison {
     }
 
     /// [`Comparison::status`] against a slot memory on a graph (an entity is a key with slots); refused for a
-    /// malformed memory.
-    pub fn status_in(
-        &self,
-        question: &[u32],
-        mem: &SlotView<'_>,
-    ) -> Result<Option<QuestionStatus>, crate::slots::SlotWriteError> {
-        self.status_words(question.iter().copied(), mem)
-    }
-
-    /// Replay the borrowed word iterator for comparison. Even after finding
+    /// malformed memory. Replay the borrowed word iterator for comparison. Even after finding
     /// the first entity, validate the entire question before returning an
     /// answer. Only the selected entity needs a materialised value list.
     pub(crate) fn status_words(
@@ -294,3 +285,7 @@ impl AnswerTable {
         )
     }
 }
+
+#[cfg(test)]
+#[path = "compare_tests.rs"]
+mod tests;

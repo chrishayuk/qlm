@@ -242,23 +242,9 @@ pub fn write_records_bound(
         .collect())
 }
 
-/// Writes a computed value as a **Result** node: provenance `prov`, the exact value as attribute `types.0`
-/// (`value`), and a `types.1` (`derived_from`) edge to each node in `from`, in order. The one writer of Result
-/// nodes for derivations, and invoked capabilities; a caller adds what is its own (a level, a
-/// goal's `candidate` edge) and checks room first when it needs the write to be atomic.
-pub fn write_result(
-    g: &mut Graph,
-    types: (TypeId, TypeId),
-    value: Value,
-    from: &[NodeId],
-    prov: Provenance,
-) -> Result<NodeId, WriteRefusal> {
-    let applied = apply_writes(g, None, &result_writes(g, types, value, from, prov))?;
-    Ok(applied.nodes[0].1)
-}
-
-/// The writes of [`write_result`]: the Result node (the list's [`Place::New`] 0), its value, and its `derived_from`
-/// edges, for a caller that adds its own writes (a level, a goal's `candidate` edge) to the same list.
+/// The writes of a computed value as a **Result** node (the list's [`Place::New`] 0): provenance `prov`, the exact
+/// value as attribute `types.0` (`value`), and a `types.1` (`derived_from`) edge to each node in `from`, in order.
+/// A caller adds its own writes (a level, a goal's `candidate` edge) to the same list.
 pub fn result_writes(
     g: &Graph,
     types: (TypeId, TypeId),
@@ -394,4 +380,17 @@ pub fn answer_values(g: &Graph, goal: NodeId, t: &QuantityTypes) -> Vec<(Value, 
         }
     }
     out
+}
+
+#[cfg(test)]
+/// Writes a computed value as a Result node on its own.
+pub(crate) fn write_result(
+    g: &mut Graph,
+    types: (TypeId, TypeId),
+    value: Value,
+    from: &[NodeId],
+    prov: Provenance,
+) -> Result<NodeId, WriteRefusal> {
+    let writes = result_writes(g, types, value, from, prov);
+    Ok(apply_writes(g, None, &writes)?.nodes[0].1)
 }

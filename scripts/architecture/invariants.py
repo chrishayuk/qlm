@@ -22,8 +22,8 @@ CASES = {
         ("qlm_block", "copy_read::identity_tests::successor_admission_and_form_evidence_vary_independently"),
         ("qlm_block", "occurrence::reuse::tests::a_masked_form_can_supply_run_evidence_without_receiving_mass"),
         ("qlm_block", "occurrence::reuse::tests::masked_evidence_can_move_the_split_at_fixed_reuse_mass"),
-        ("slot_identity", "bound_slot_paths_follow_identity_before_word_projection"),
-        ("slot_versions", "identities_versions_and_current_inverse_are_independent_of_labels"),
+        ("qlm_block", "slots::versions::tests::bindings::bound_slot_paths_follow_identity_before_word_projection"),
+        ("qlm_block", "slots::versions::tests::chain::identities_versions_and_current_inverse_are_independent_of_labels"),
     ],
     "ARCH-03": [
         ("deferred_session", "rare_witness_survives_live_pushes_edit_and_replay"),

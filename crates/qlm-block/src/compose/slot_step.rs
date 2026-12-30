@@ -573,7 +573,7 @@ fn support_writes(
         value: qlm_alu::Value::int(word),
     });
     list.push(edge(&s, SUPPORT_VALUE, Place::Node(value), offer));
-    // the i-th via edge and the i-th mention dependency name one identity edge (read_support pairs them)
+    // the i-th via edge and the i-th mention dependency name one identity edge (a reader of the support pairs them)
     for &(_, e, share) in &a.via {
         list.push(edge(&s, SUPPORT_VIA, Place::Node(e), share));
     }

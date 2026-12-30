@@ -41,7 +41,7 @@ pub enum SlotWriteError {
     Retired {
         revision: u64,
     },
-    /// An explicit binding over its hard bound (only the span policy retires).
+    /// The slot may hold no version, or holds more than its bound allows.
     Bound {
         limit: usize,
     },
@@ -73,7 +73,7 @@ pub enum SlotWriteError {
         count: usize,
         max: usize,
     },
-    /// A slot class the stage did not declare ([`super::versions::declare_relations`]): a relation is model data,
+    /// A slot class the stage did not declare (`super::versions::declare_in`): a relation is model data,
     /// never minted by a write.
     Undeclared {
         class: u32,
@@ -312,7 +312,7 @@ impl SlotView<'_> {
     /// newer one, and so does a correction, so no observation is lost. `again`: the request that wrote the head is
     /// writing its next effect in this same list. If it says the same value and no restated version can go, the
     /// write is refused: an edit that changes nothing never costs another observation. Otherwise the oldest.
-    /// Only the span policy may retire; an explicit binding keeps its hard bound. A dependency on a retired version
+    /// A dependency on a retired version
     /// is malformed.
     /// Every link read is debited before it is followed, so a refusal has chosen and written nothing.
     pub(super) fn victim(

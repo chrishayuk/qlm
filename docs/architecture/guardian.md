@@ -417,7 +417,7 @@ below are existing regressions. Their scope matters.
 | Check | What it establishes | What still needs separate evidence |
 |---|---|---|
 | [Composed slot move and inverse](../../crates/qlm-block/tests/cases/slot_edit.rs) | Moving a relationship changes a composed prediction and reversal restores it | Construction of the intended relationship from language |
-| [Identity](../../crates/qlm-block/tests/slot_identity.rs) and [versions](../../crates/qlm-block/tests/slot_versions.rs) | Supplied namesakes and as-of bindings can be distinguished | Autonomous resolution, including genuinely ambiguous input |
+| [Identity](../../crates/qlm-block/src/slots/versions/tests/bindings.rs) and [versions](../../crates/qlm-block/src/slots/versions/tests/chain.rs) | Supplied namesakes and as-of bindings can be distinguished | Autonomous resolution, including genuinely ambiguous input |
 | [Deferred session](../../crates/qlm-block/tests/deferred_session.rs) | A rare alternative survives live pushes, edits and replay under a supplied operator | Retention and reweighting by ordinary production reads |
 | [Graph writes](../../crates/qlm-block/tests/graph_writes.rs) | Refused write lists preserve state | Every production mutation follows the transactional path |
 

@@ -507,7 +507,7 @@ fn resume_edit(
                 Some(h),
                 op.class,
                 Place::Node(target),
-                Retain::Span {
+                Retain {
                     max,
                     pins: &Pins::default(),
                     restate,

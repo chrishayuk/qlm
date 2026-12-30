@@ -6,13 +6,12 @@
 //!   the read's tables;
 //! - errors and limits.
 
-#[path = "common/slot_reference.rs"]
-mod slot_reference;
+mod common;
+use common::slot_reference::SlotMemory;
+use common::slot_reference::SlotReference;
 use qlm_block::slots::{read::Key, Fact};
 use qlm_block::{ReadTables, SlotConfig};
 use serde_json::Value;
-use slot_reference::SlotMemory;
-use slot_reference::SlotReference;
 use std::collections::{BTreeMap, HashMap};
 
 /// The live versions each slot keeps: every write is a version, and the oldest unpinned one retires at the bound,

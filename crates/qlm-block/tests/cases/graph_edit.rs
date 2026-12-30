@@ -3,6 +3,7 @@
 //! read as the direct graph edits do (identity.rs); unused, the record is unchanged; an edited session makes no
 //! fitting rows.
 use super::*;
+use crate::common::results::write_result;
 use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
 use qlm_block::compose::edit_route::EditRouteError;
 use qlm_block::compose::graph_edit::{
@@ -10,7 +11,7 @@ use qlm_block::compose::graph_edit::{
     RECORD_KEY,
 };
 use qlm_block::compose::{InvokeRowsConfig, RowPositions};
-use qlm_block::quantity::graph::{write_result, QuantityTypes};
+use qlm_block::quantity::graph::QuantityTypes;
 use qlm_block::state::NodeId;
 use qlm_block::state::{Mode, NodeKind, Provenance};
 

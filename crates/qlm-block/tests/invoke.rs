@@ -2,6 +2,8 @@
 //! filter by arity/domain/definedness, bind, execute, write; a later step consumes an earlier result node.
 //! Capabilities: MID-CURRICULUM-001's frozen library (qlm-synth fixture).
 
+#[path = "common/results.rs"]
+mod common_results;
 mod cycle_support;
 use cycle_support::counted::{start, Counted};
 use cycle_support::{caps, observed};
@@ -446,11 +448,11 @@ fn identify(g: &mut Graph, owner: usize, targets: &[usize]) {
 
 #[test]
 fn each_consumer_role_keeps_its_revision_and_shared_results_remain_eligible() {
+    use common_results::write_result;
     use qlm_block::cycle::{
         identity::{reference, revision},
         selection::is_eligible,
     };
-    use qlm_block::quantity::graph::write_result;
     let (mut g, t, _, _) = setup(&[]);
     let t = t.quantity;
     let supplied = || Provenance {
@@ -572,11 +574,11 @@ fn reference_pin_and_dependency_exhaustion_are_atomic() {
 /// the ordinary ones. No producer or choice is inferred from this fixture.
 #[test]
 fn changing_a_pin_changes_the_acquired_double_and_excludes_the_old_use() {
+    use common_results::write_result;
     use qlm_block::cycle::{
         identity::{reference, revision},
         selection::is_eligible,
     };
-    use qlm_block::quantity::graph::write_result;
     let (mut g, types, _, _) = setup(&[]);
     let t = types.quantity;
     let by = || Provenance {

@@ -2,9 +2,6 @@
 //! errors and limits. Parity with the research code: tests/quantity.rs.
 
 mod common;
-#[path = "common/slot_reference.rs"]
-mod slot_reference;
-use slot_reference::SlotMemory;
 
 use common::quantity::*;
 use qlm_alu::{Alu, AluOp, Limits, Value};
@@ -12,19 +9,10 @@ use qlm_block::compare::{equal, member, Item};
 use qlm_block::quantity::Record;
 use qlm_block::{
     derive, AnswerTable, Comparison, CountedGate, Derivation, DerivationPolicy, Expression,
-    GateParams, Operand, QuantityLexicon, QuantityState, QuestionStatus, SlotConfig,
+    GateParams, Operand, QuantityLexicon, QuantityState, QuestionStatus,
 };
 use std::collections::HashMap;
 use std::ops::Range;
-
-/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
-const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
-    lexical: 1.0,
-    introduced: 1.0,
-    introduced_beside: 0.0,
-    max_candidates: 1,
-    max_assignments: 1,
-};
 
 fn toks(s: &str) -> Vec<String> {
     s.split(' ').map(|x| x.to_string()).collect()
@@ -301,66 +289,7 @@ fn comparison_primitives() {
     assert!(equal(&a, &n(2), &Item::Token(2)).is_err());
     assert!(member(&a, &n(3), &[Item::Token(3), n(1), n(3)]).unwrap());
     assert!(!member(&a, &Item::Token(1), &[n(1)]).unwrap());
-    // status against a SlotMemory: an entity with a value of the question word's kind
-    let emb = vec![1.0, 0.0, 0.0, 1.0, 1.0, 0.1, 0.9, 0.2, 0.0, 1.0];
-    let content = vec![true; 5];
-    let cmp = Comparison::new(emb, 2, true, content, 0.8).unwrap();
-    let cfg = SlotConfig {
-        slot_of: vec![0, 1, 0, 0, 1],
-        value: vec![false, false, true, true, true],
-        addressable: vec![false; 5],
-        recency: 0.0,
-        rho: 0.0,
-        carry: false,
-        consume: false,
-    };
-    let mut mem = SlotMemory::new(
-        qlm_block::state::StateBudgets {
-            max_nodes: 64,
-            max_edges: 16,
-            max_dense_values: 0,
-        },
-        4,
-        IDENTITY,
-        cfg.declared(),
-    );
-    mem.commit(0, &[2], &cfg).unwrap();
-    let graph = mem.graph().clone();
-    // The first holder supplies the answer. A later holder still has
-    // to be valid, even when none of its values would be selected.
-    mem.commit(1, &[4], &cfg).unwrap();
-    let mut two = mem.graph().clone();
-    let view = qlm_block::SlotView::of(&two);
-    assert_eq!(
-        cmp.status_in(&[0, 2, 1], &view).unwrap(),
-        Some(QuestionStatus::Match)
-    );
-    let late = view.referent(4).unwrap().unwrap();
-    let word = two.types.get(qlm_block::cycle::ENTITY_WORD).unwrap();
-    two.set_attr(late, word, Value::Bool(true)).unwrap();
-    let view = qlm_block::SlotView::of(&two);
-    assert_eq!(
-        cmp.status_in(&[0, 2], &view).unwrap(),
-        Some(QuestionStatus::Match)
-    );
-    assert_eq!(
-        cmp.status_in(&[0, 2, 1], &view),
-        Err(qlm_block::slots::SlotWriteError::NotEntity(late))
-    );
-    let mem = qlm_block::SlotView::of(&graph);
-    assert_eq!(
-        cmp.status_in(&[0, 2], &mem).unwrap(),
-        Some(QuestionStatus::Match)
-    );
-    assert_eq!(
-        cmp.status_in(&[0, 3], &mem).unwrap(),
-        Some(QuestionStatus::Mismatch)
-    );
-    assert_eq!(
-        cmp.status_in(&[0, 1], &mem).unwrap(),
-        Some(QuestionStatus::Unknown)
-    );
-    assert_eq!(cmp.status_in(&[1, 2], &mem).unwrap(), None);
+    // the status against a slot memory: crate::compare's own tests
     assert!(Comparison::new(vec![1.0; 5], 2, true, vec![], 0.4).is_err());
     // the answer table: smoothing over every answer; no entry, no read
     let t = AnswerTable::new(

@@ -1,8 +1,7 @@
 //! The lexical form of every Token of a composed session ([`qlm_block::lexical`]).
 use super::*;
 use qlm_block::lexical::{
-    cause, end_name, form_of, retirement, row_name, same_form, word_name, FormLimits,
-    FormlessCause, Unresolved,
+    cause, end_name, form_of, retirement, row_name, same_form, word_name, FormlessCause, Unresolved,
 };
 use qlm_block::state::NodeId;
 use qlm_block::state::NodeKind;
@@ -71,24 +70,6 @@ fn every_resolved_token_has_one_form_and_replay_makes_the_same() {
         assert_eq!(g.nodes_of(NodeKind::Form).len(), 5);
     }
     assert_eq!(s.replay_difference().unwrap(), None);
-}
-
-#[test]
-fn a_spent_form_limit_refuses_the_word_and_the_session_goes_on() {
-    let m = model();
-    let c = composition(&m).with_form_limits(FormLimits {
-        max_forms: 1,
-        max_surface_bytes: 64,
-    });
-    let mut s = session(&c, &m);
-    s.push_unscored(KNOWN).unwrap();
-    let before = s.document().graph().clone();
-    let e = s.push_unscored(KNOWN + 5).unwrap_err();
-    assert!(e.contains("more than 1 lexical forms"), "{e}");
-    let same = before.first_difference(&s.document().graph(), &|_| false);
-    assert_eq!(same, None, "the refused word left nothing");
-    s.push_unscored(KNOWN).unwrap();
-    assert_eq!(s.document().graph().nodes_of(NodeKind::Form).len(), 1);
 }
 
 #[test]
@@ -175,23 +156,6 @@ fn a_retired_form_said_again_is_in_use_again_and_replays() {
     s.push_unscored(THREE).unwrap();
     assert_eq!(in_use(&s, "3"), Some(true));
     assert_eq!(s.replay_difference().unwrap(), None);
-}
-
-/// Room for "x20", "3" and END, and for no replaced word: the edit is refused whole.
-#[test]
-fn an_edit_whose_replaced_form_finds_no_room_changes_nothing() {
-    let m = model();
-    let c = composition(&m).with_form_limits(FormLimits {
-        max_forms: 3,
-        max_surface_bytes: 64,
-    });
-    let mut s = sentence(&c, &m);
-    let before = s.document().graph().clone();
-    let e = set(&mut s, 1, KNOWN + 5).unwrap_err();
-    assert!(e.contains("more than 3 lexical forms"), "{e}");
-    let same = before.first_difference(&s.document().graph(), &|_| false);
-    assert_eq!(same, None);
-    s.push_unscored(KNOWN).unwrap();
 }
 
 #[test]
