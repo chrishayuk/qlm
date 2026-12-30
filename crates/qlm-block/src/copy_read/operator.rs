@@ -186,10 +186,6 @@ impl Operator for CopyRead {
         (origin.map(|_| ())).ok_or_else(|| "copy read: a word needs its origin".to_string())
     }
 
-    fn prepares_from(&self) -> Option<&str> {
-        Some(&self.params.state_row)
-    }
-
     /// The newest Token's projection and address rows, from the position's state row (once).
     fn prepare(
         &self,

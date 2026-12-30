@@ -210,12 +210,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.replays.get()
     }
 
-    /// How this session's replays repeat its reads. A test hook, built only with the feature `test-support`.
-    #[cfg(feature = "test-support")]
-    pub fn replay_reads(&mut self, how: crate::compose::reconstruct::ReplayedReads) {
-        self.replayed_reads = how;
-    }
-
     /// Makes the next reconstruction fail at transition `at` (`None`: no fault). A test hook, built only with the
     /// feature `test-support`.
     #[cfg(feature = "test-support")]

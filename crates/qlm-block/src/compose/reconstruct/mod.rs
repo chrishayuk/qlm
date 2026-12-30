@@ -58,24 +58,12 @@ pub enum ReadKind {
     WordStart { refused: bool },
 }
 
-/// How a replay repeats a read a caller asked for: a test's reference and its planted fault, beside what the engine
-/// does. Built only with the feature `test-support`.
-#[cfg(feature = "test-support")]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ReplayedReads {
-    /// As the engine does: what the read leaves on the graph, without its distribution.
-    #[default]
-    Ready,
-    /// The whole read, its distribution computed and dropped.
-    Computed,
-    /// Nothing: a fault.
-    Skipped,
-}
-
 /// One committed transition of a session, in order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Transition {
-    /// A read at the current position.
+    /// A read at the current position: what it left on the graph was written here. It does not say that the
+    /// distribution can be computed from the words as they are now. After an edit it can be past its work limit, and is
+    /// refused if it is asked for.
     Read(ReadKind),
     /// An id pushed, with its origin (`None`: pushed without one). `token`: the Token index of the Token the push
     /// created from a word id; reconstruction pushes that Token's current word (a spelled word's ids are pushed as

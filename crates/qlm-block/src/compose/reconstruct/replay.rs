@@ -215,8 +215,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         // A failed side reconstruction is discarded as a whole. Do not run
         // another rollback recursively while evaluating its transitions.
         side.depth = 1;
-        #[cfg(feature = "test-support")]
-        side.replay_reads(self.replayed_reads);
         let words = self.logged_words(end, pending);
         let live = KeyMap::of(&self.document().graph(), &self.log);
         let total = end + usize::from(pending.is_some());

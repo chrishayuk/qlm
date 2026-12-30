@@ -2,11 +2,8 @@
 //! asks for (`next_log_probs`, `base_log_probs`'s stack, `position_row`).
 
 use super::ComposedSession;
-#[cfg(feature = "test-support")]
-use crate::compose::reconstruct::ReplayedReads;
 use crate::compose::reconstruct::{ReadKind, Transition};
 use crate::model::Model;
-use crate::token_graph::BLOCK_PREFIX;
 use std::ops::Deref;
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
@@ -158,29 +155,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// What a committed read left on the graph, made again: the word start's read, and what
-    /// [`crate::compose::steps::make_ready`] does. The distribution is not computed, unless a row that the graph keeps
-    /// is made from one.
+    /// [`crate::compose::steps::make_ready`] does. The distribution is not computed.
     pub(in crate::compose) fn repeat_read(&mut self, asked: &ReadKind) -> Result<(), String> {
         let start = self.transition_start();
-        let whole = matches!(asked, ReadKind::Next);
-        let from_distribution = |s: &crate::compose::steps::PlacedStep| {
-            (s.op.operator().prepares_from()).is_some_and(|row| !row.starts_with(BLOCK_PREFIX))
-        };
-        let compute = self.order.iter().any(from_distribution);
-        #[cfg(feature = "test-support")]
-        let compute = match self.replayed_reads {
-            ReplayedReads::Ready => compute,
-            ReplayedReads::Computed => true,
-            ReplayedReads::Skipped => {
-                self.commit(Transition::Read(asked.clone()), start);
-                return Ok(());
-            }
-        };
-        match (compute, whole) {
-            (true, true) => drop(self.read_recorded(None, &|| false)?),
-            (true, false) => drop(self.stack_log_probs()?),
-            (false, _) => self.ready_position(whole)?,
-        }
+        self.ready_position(matches!(asked, ReadKind::Next))?;
         self.commit(Transition::Read(asked.clone()), start);
         Ok(())
     }
