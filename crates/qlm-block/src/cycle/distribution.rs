@@ -10,8 +10,7 @@
 //! every depth: the cycle runs it with a beam of one and nothing to choose, under the same regions, budgets, work
 //! accounts and provenance as every other step. A fixed order needs no search, and gets none.
 //!
-//! These are steps of the existing Dense kind ([`super::DenseTransform`] is the special case whose operator is a
-//! matrix): the step vocabulary shared with acquisition is unchanged.
+//! These are the steps of the Dense kind ([`super::Kind`]), which the step vocabulary shared with acquisition names.
 
 mod traversal;
 use super::selection::Visit;

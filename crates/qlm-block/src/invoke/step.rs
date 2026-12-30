@@ -6,8 +6,8 @@ use super::enumerate::{candidates, Enumerate};
 #[cfg(doc)]
 use super::keys::CountedKeys;
 use crate::cycle::selection::{is_eligible, EligibilityError};
+use crate::cycle::DefinitionError;
 use crate::cycle::{apply_writes, check_operand, join_scoped, GraphWrite, Place};
-use crate::cycle::{Defined, DefinitionError};
 use crate::effects::is_state_node;
 use crate::quantity::graph::{result_writes, QuantityTypes};
 use crate::quantity::{Domain, Transform};
@@ -91,12 +91,7 @@ impl Invocable {
         }
         match qlm_program::capability::id(&self.op) {
             Ok(id) if id == self.id => {}
-            _ => {
-                return Err(DefinitionError::ContentId {
-                    name: name(),
-                    of: Defined::Program,
-                })
-            }
+            _ => return Err(DefinitionError::ContentId { name: name() }),
         }
         match &self.contract {
             Some(p) if !p.matches(&self.op) => {

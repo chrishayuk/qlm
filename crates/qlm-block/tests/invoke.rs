@@ -482,10 +482,7 @@ fn an_invocable_whose_id_is_not_its_programs_is_refused() {
     c[0].id = c[1].id;
     assert!(matches!(
         c[0].check().unwrap_err(),
-        qlm_block::cycle::DefinitionError::ContentId {
-            of: qlm_block::cycle::Defined::Program,
-            ..
-        }
+        qlm_block::cycle::DefinitionError::ContentId { .. }
     ));
     let (mut g, t, goal) = setup(&[8, 0]);
     let ops = operands(&g, &t, &|_| vec![]).unwrap();

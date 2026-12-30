@@ -7,9 +7,8 @@ use super::derive::{softmax, Derivations, DeriveConfig};
 use super::graph::{link_candidates, QuantityTypes};
 use super::QuantityState;
 use crate::cycle::{
-    run_cycle, Binding, CycleConfig, CycleTypes, DenseBounds, DerivationPolicy, EffectBounds,
-    InvokeBounds, InvokeTransform, Kind, Partial, PolicyHook, ResultBound, Search, Status,
-    StepBounds, Verdict,
+    run_cycle, Binding, CycleConfig, CycleTypes, DerivationPolicy, EffectBounds, InvokeBounds,
+    InvokeTransform, Kind, Partial, PolicyHook, ResultBound, Search, Status, StepBounds, Verdict,
 };
 use crate::invoke::{Bindings, Invocable};
 use crate::state::NodeId;
@@ -80,7 +79,7 @@ pub(crate) const DERIVATION_SEARCH: Search = Search::EXHAUSTIVE;
 
 /// The derivation search as the driver's data: the one configuration the run uses and a read-back names. Expansions
 /// and work are the caller's (`DeriveConfig::max_expansions`, `max_work`), on the invoke account; the effect and
-/// dense kinds do not run and their accounts are 0. The invoke, effect and dense step bounds are unused by exhaustive
+/// dense kinds do not run and their accounts are 0. The invoke and effect step bounds are unused by exhaustive
 /// binding and stated as zero.
 pub(crate) fn derivation_config(cfg: &DeriveConfig) -> CycleConfig {
     let by_invoke = |n: u64| {
@@ -121,10 +120,6 @@ pub(crate) fn derivation_config(cfg: &DeriveConfig) -> CycleConfig {
                     max_edges: 0,
                     max_dense_values: 0,
                 },
-            },
-            dense: DenseBounds {
-                top_maps: 0,
-                max_operands: 0,
             },
         },
     }
@@ -257,8 +252,6 @@ mod tests {
             |c| c.step.effect.store_bits += 1,
             |c| c.step.effect.work += 1,
             |c| c.step.effect.region.max_nodes += 1,
-            |c| c.step.dense.top_maps += 1,
-            |c| c.step.dense.max_operands += 1,
         ];
         for (i, change) in changes.iter().enumerate() {
             let mut c = base();

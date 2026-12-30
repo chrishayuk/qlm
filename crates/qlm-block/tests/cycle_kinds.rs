@@ -1,5 +1,5 @@
-//! The bounded cycle driver with effect and dense steps, alone and mixed with invocations (`qlm_block::cycle`).
-//! Goal tests here are value-free (the kind of node a step wrote, the dense type it carries, the depth).
+//! The bounded cycle driver with effect steps, alone and mixed with invocations (`qlm_block::cycle`).
+//! Goal tests here are value-free (the kind of node a step wrote, the depth).
 
 mod cycle_support;
 
@@ -8,9 +8,8 @@ use qlm_alu::AluOp;
 use qlm_block::cycle::*;
 use qlm_block::effects::{current_state, observe, EffectCapability, State};
 use qlm_block::invoke::{BindTable, Bindings};
-use qlm_block::maths::Matrix;
 use qlm_block::state::NodeId;
-use qlm_block::state::{Graph, Mode, ModelRef, NodeKind};
+use qlm_block::state::{Graph, NodeKind};
 use qlm_program::effect::{Effect, Term, Update};
 use qlm_program::graph::StepBound;
 use qlm_program::modes::Mode as Execution;
@@ -219,94 +218,6 @@ fn the_effect_transform_s_top_k_is_a_counted_cut() {
     };
     assert_eq!(top(1), Some(CutBy::TopK { unexamined: 1 }));
     assert_eq!(top(2), None);
-}
-
-fn maps() -> [DenseMap; 2] {
-    let up = Matrix::from_rows(&[vec![1.0, 0.0, 2.0], vec![0.0, 1.0, -1.0]]).unwrap();
-    let down = Matrix::from_rows(&[vec![1.0, 0.0], vec![0.0, 1.0], vec![1.0, 1.0]]).unwrap();
-    [
-        DenseMap::new("up", "emb", "role", up),
-        DenseMap::new("down", "role", "emb", down),
-    ]
-}
-
-#[test]
-fn a_dense_map_writes_a_new_node_a_later_step_addresses() {
-    let (mut g, t) = graph();
-    let emb = g.declare_dense("emb", 2).unwrap();
-    let role = g.declare_dense("role", 3).unwrap();
-    let x = g.add_node(NodeKind::Entity, observed()).unwrap();
-    g.set_dense(x, emb, &[1.0, 2.0]).unwrap();
-    let m = maps();
-    let score = uniform(2);
-    let tr = DenseTransform {
-        maps: &m,
-        score: &score,
-    };
-    let test: Box<Test> = Box::new(|g, _, r, at| {
-        let emb = g.types.get("emb").unwrap();
-        match (at.depth(), g.dense(r[0], emb)) {
-            (2, Some(_)) => Verdict::Accept,
-            (1, _) => Verdict::Continue,
-            _ => Verdict::Reject,
-        }
-    });
-    let cfg = config(2, 8, Bindings::Distinct);
-    let out = run_cycle(&mut g, &t, None, &[x], &[], &[&tr], &test, &cfg, None).unwrap();
-    assert_eq!(out.status, Status::Reached);
-    let c = &out.chains[0];
-    assert_eq!(c.verdict, Verdict::Accept);
-    let r: Vec<NodeId> = c.results.iter().map(|s| s[0]).collect();
-    assert_eq!(
-        c.template.steps,
-        [
-            TemplateStep {
-                kind: Kind::Dense,
-                op: m[0].id,
-                operands: vec![Ref::Input(0)]
-            },
-            TemplateStep {
-                kind: Kind::Dense,
-                op: m[1].id,
-                operands: vec![Ref::Step { step: 0, output: 0 }]
-            }
-        ]
-    );
-    // x · up = [1, 2, 0]; then · down = [1, 2]; new nodes, the input untouched
-    assert_eq!(g.dense(r[0], role).unwrap(), &[1.0, 2.0, 0.0]);
-    assert_eq!(g.dense(r[1], emb).unwrap(), &[1.0, 2.0]);
-    assert_eq!(g.dense(x, emb).unwrap(), &[1.0, 2.0]);
-    assert!(g.dense(x, role).is_none());
-    assert_eq!(derived_from(&g, &t, r[1]), [r[0]]);
-    assert_eq!(derived_from(&g, &t, r[0]), [x]);
-    let p = g.provenance(r[0]).unwrap();
-    assert_eq!(
-        (p.mode, p.by, g.kind(r[0])),
-        (
-            Mode::Statistical,
-            Some(ModelRef(m[0].id.bytes())),
-            Some(NodeKind::Result)
-        )
-    );
-    assert_eq!(out.work_by_kind, [0, 0, 12]);
-}
-
-#[test]
-fn a_dense_map_is_identified_by_its_content() {
-    let [up, _] = maps();
-    let renamed = DenseMap::new("other", "emb", "role", up.matrix.clone());
-    assert_eq!(renamed.id, up.id);
-    let mut data = up.matrix.data().to_vec();
-    data[0] += 1e-9;
-    let moved = DenseMap::new("up", "emb", "role", Matrix::new(2, 3, data).unwrap());
-    assert_ne!(moved.id, up.id);
-    assert_ne!(
-        DenseMap::new("up", "emb", "role2", up.matrix.clone()).id,
-        up.id
-    );
-    let mut forged = up.clone();
-    forged.id = moved.id;
-    assert!(forged.check().is_err() && up.check().is_ok());
 }
 
 #[test]

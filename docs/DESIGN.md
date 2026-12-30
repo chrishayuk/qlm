@@ -22,7 +22,7 @@ This document mixes three things, now kept apart. Details are in `docs/stocktake
 
   Since then the convergence has connected them: a composed session's document state is one working graph (Token,
   Sentence, Entity and Capability nodes, the numeric read's regions), the capability library is a part of the saved model,
-  and the bounded cycle (`qlm_block::cycle`) runs capabilities, effects, dense maps and the composed session's
+  and the bounded cycle (`qlm_block::cycle`) runs capabilities, effects and the composed session's
   distribution steps over the graph (13 December 2026: every composed mechanism is a step of one ordered list). What
   remains transitional is in `architecture/status.md`.
 - **Transitional mechanisms.** These are kept until migrated, with parity:
