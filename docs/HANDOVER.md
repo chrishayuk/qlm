@@ -39,8 +39,8 @@ Read [AGENTS.md](../AGENTS.md) first: the ten rules, and the [principles](archit
 The order of dependence is `qlm-alu` → `qlm-program` → `qlm-synth` → `qlm-block` → `qlm-api` → the interfaces. The
 crates `qlm-wgraph`, `qlm-format`, `qlm-store`, `qlm-step` and `qlm-metrics` are gone. Production Rust went from 89,949
 lines and 13 crates to 69,828 lines and 8 crates at the qualified revision. Counted per revision over `.rs` files under
-`crates/*/src`, leaving out files and folders named `test`, `tests` or `*_tests`, everything after a final
-`#[cfg(test)] mod … {`, blank lines and lines that start with `//`. The counting script is not in this repository; this is
+`crates/*/src`, leaving out files and folders named `test`, `tests` or `*_tests`, everything from the first
+`#[cfg(test)]` line directly followed by an inline `mod name {` block (a bare `#[cfg(test)] mod name;` is not a cut), blank lines and lines that start with `//`. The counting script is not in this repository; this is
 its whole rule.
 
 ## Commands
