@@ -215,5 +215,12 @@ stays in the engine.
   with `Verify::Now`, which is the right choice there and not a stopgap. They plan a fix or a corrected sentence after 0.10.2,
   which is as slow: 860 to 1,060 ms, against 127 to 159 ms after `Verify::Now`.
   *Reproduction:* `repro/look-on-read` in the trial, public calls only.
+- **U-6: Windows.** Knotrail lists Windows as not yet shown. *Shown here with 0.10.2, on GitHub's `windows-2022` runner:*
+  `publish_packed` fails with "Access is denied", because it syncs the folder by opening it as a file. A model that Linux
+  saved opens and gives the same probabilities. That opening leaves `-wal` and `-shm` files beside the model, which it does
+  not on Linux. *Expected by Knotrail's maintainers from the source, not shown:* a model does not open while a writer has it
+  open or was stopped, nor in a folder that cannot be written. *Workaround:* none. On Windows, open a complete copy with its
+  pack, made after the writer closed, in a folder that can be written. *Proposed:* publication and `look` on Windows, with a
+  stated guarantee and the repository's tests run there. *It would close* DB-101.
 - **Resources outside the graph** are named by digest and length but neither stored nor verified. QLM does not need them
   while its numbers are in the graph, so this is not a request.

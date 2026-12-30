@@ -65,12 +65,24 @@ jobs:
         with:
           name: small-model
           path: ${{ runner.temp }}/linux
-      # Saving on Windows waits for Knotrail (DB-101)
       - name: Fit and save the same model on this system
         if: runner.os != 'Windows'
         run: |
           cargo build --release --locked -p qlm-cli
           python python/tests/native_fixture.py "$RUNNER_TEMP/here"
+      # Knotrail cannot publish on Windows yet (DB-101). When this step fails because the model was saved, delete it and
+      # let the step above run on Windows too.
+      - name: Saving is refused on Windows, and says so
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo build --release --locked -p qlm-cli
+          if said=$(QLM_BIN=target/release/qlm.exe python python/tests/native_fixture.py "$RUNNER_TEMP/refused" 2>&1); then
+            echo "a model was saved on Windows: close DB-101"; exit 1
+          fi
+          echo "$said"
+          grep -q 'the repository: a file or other destination failed: Access is denied' <<<"$said"
+          test ! -e "$RUNNER_TEMP/refused/model" || echo "it leaves a file behind"
       - name: Clean install and smoke test (3.11 and 3.13)
         shell: bash
         run: |
