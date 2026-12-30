@@ -146,10 +146,10 @@ impl From<Option<Longest>> for Run {
 }
 
 /// One value the read evaluates: a declaration, its scale, and whether it is read at the neighbouring candidate.
-struct Planned<'a> {
-    feature: std::borrow::Cow<'a, Feature>,
-    scale: f64,
-    control: bool,
+pub(crate) struct Planned<'a> {
+    pub(crate) feature: std::borrow::Cow<'a, Feature>,
+    pub(crate) scale: f64,
+    pub(crate) control: bool,
 }
 
 impl Planned<'_> {
@@ -376,7 +376,7 @@ impl Reuse {
         self.paths.len() + self.features().len()
     }
 
-    fn plan(&self) -> Vec<Planned<'_>> {
+    pub(crate) fn plan(&self) -> Vec<Planned<'_>> {
         let named = self.paths.iter().map(|w| {
             let control = w.evidence.control();
             let read = control.unwrap_or(w.evidence).declaration();
@@ -391,7 +391,7 @@ impl Reuse {
         named.chain(planned(self.features())).collect()
     }
 
-    fn gate_plan(&self) -> Vec<Planned<'_>> {
+    pub(crate) fn gate_plan(&self) -> Vec<Planned<'_>> {
         let named = self.gate.iter().map(|w| Planned {
             feature: std::borrow::Cow::Owned(w.evidence.declaration()),
             scale: w.scale,
@@ -409,7 +409,7 @@ impl Reuse {
         }
     }
 
-    fn log_odds(&self, values: &[f64]) -> f64 {
+    pub(crate) fn log_odds(&self, values: &[f64]) -> f64 {
         let (named, declared) = values.split_at(self.gate.len());
         match self.gate_features().is_empty() {
             true => total(&self.gate, named),

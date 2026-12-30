@@ -18,7 +18,7 @@ mod edit;
 mod form;
 pub mod gate;
 mod lexicon;
-mod paths;
+pub(crate) mod paths;
 pub mod program;
 pub mod reuse;
 pub(crate) mod witness;

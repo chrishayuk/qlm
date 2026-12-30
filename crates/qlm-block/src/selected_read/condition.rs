@@ -115,8 +115,23 @@ impl SelectedRead {
         base: &[f64],
         found: &[(u32, f64)],
     ) -> Result<usize, ReadError> {
+        if g.token_nodes().len() > self.max_tokens {
+            return Err("invalid conditional read".into());
+        }
+        self.cell(predicates, base, found, |id, tokens| {
+            self.recent(g, id, tokens)
+        })
+    }
+
+    /// [`Self::condition`] where `recent` says whether a word is one of the last so many.
+    pub(crate) fn cell(
+        &self,
+        predicates: &[Predicate],
+        base: &[f64],
+        found: &[(u32, f64)],
+        recent: impl Fn(u32, usize) -> Result<bool, ReadError>,
+    ) -> Result<usize, ReadError> {
         if base.len() != self.width
-            || g.token_nodes().len() > self.max_tokens
             || found
                 .iter()
                 .any(|&(i, w)| i as usize >= base.len() || !w.is_finite() || w <= 0.)
@@ -143,7 +158,7 @@ impl SelectedRead {
                 Predicate::PeakAbove { weight } => peak > weight.0,
                 Predicate::WeightsVary => found.iter().any(|e| e.1 != peak),
                 Predicate::AtMostWords { count } => found.len() <= count,
-                Predicate::StrongestRecent { tokens } => self.recent(g, id, tokens)?,
+                Predicate::StrongestRecent { tokens } => recent(id, tokens)?,
                 Predicate::SlotFit { below } => self.slot_fit(base, id, &mut expected)? < below.0,
             };
             key |= usize::from(holds) << i;
@@ -190,6 +205,15 @@ impl SelectedRead {
         found: &[(u32, f64)],
         c: &Contribution,
     ) -> Result<Contribution, ReadError> {
+        self.resolved(c, |predicates| self.condition(predicates, g, base, found))
+    }
+
+    /// [`Self::resolve`] where `cell` gives the cell of the present state.
+    pub(crate) fn resolved(
+        &self,
+        c: &Contribution,
+        cell: impl Fn(&[Predicate]) -> Result<usize, ReadError>,
+    ) -> Result<Contribution, ReadError> {
         if !c.valid() {
             return Err("invalid contribution".into());
         }
@@ -200,11 +224,11 @@ impl SelectedRead {
         };
         match &c.evidence {
             Evidence::Conditional { conditions, cells } => {
-                let key = self.condition(&conditions.predicates, g, base, found)?;
+                let key = cell(&conditions.predicates)?;
                 Ok(additive(conditions.strengths[usize::from(cells[key])].0))
             }
             Evidence::Fitted(f) => {
-                let key = self.condition(&f.predicates, g, base, found)?;
+                let key = cell(&f.predicates)?;
                 Ok(additive(f.strength(key)))
             }
             Evidence::Additive => Ok(c.clone()),

@@ -24,7 +24,7 @@ pub enum Evidence {
 
 /// One word the current sentence shares with earlier clauses, as the evidence counts it.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Link {
+pub(crate) struct Link {
     pub common: bool,
     /// How many earlier clauses hold the word.
     pub held_by: usize,
@@ -75,7 +75,7 @@ impl Evidence {
 }
 
 /// One row of values per clause, in the order of `types` (each with its scale).
-pub(super) fn values(clauses: usize, links: &[Link], types: &[(Evidence, f64)]) -> Vec<Vec<f64>> {
+pub(crate) fn values(clauses: usize, links: &[Link], types: &[(Evidence, f64)]) -> Vec<Vec<f64>> {
     let mut shared = vec![Shared::default(); clauses];
     for l in links {
         let w = 1.0 / l.held_by as f64;

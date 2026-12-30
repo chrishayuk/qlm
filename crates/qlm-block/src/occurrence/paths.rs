@@ -44,12 +44,12 @@ pub enum Path {
 }
 
 /// The Tokens of the open sentence: those the pending position's sentence holds.
-pub(super) fn open_sentence() -> Reach {
+pub(crate) fn open_sentence() -> Reach {
     Reach::Path(Walk::new(Origin::Open, vec![Step::back(IN_SENTENCE)]))
 }
 
 /// From an occurrence: the sentences begun after its own, the open one included.
-fn sentences_after() -> Measure {
+pub(crate) fn sentences_after() -> Measure {
     let later = vec![Step::out(IN_SENTENCE), Step::out(NEXT_SENTENCE).any()];
     Measure::Reached {
         path: Walk::new(Origin::Picked, later),

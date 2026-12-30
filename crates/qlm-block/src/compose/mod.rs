@@ -64,7 +64,7 @@ pub mod slot_edit;
 mod slot_step;
 pub mod source;
 mod spell_step;
-mod steps;
+pub(crate) mod steps;
 mod trace;
 
 pub use config::IdentityPolicy;
@@ -443,7 +443,7 @@ impl Composition {
 
     /// The order as a session applies it: the steps below the open vocabulary (the stages, each a step of the
     /// cycle, and the steps among them), and the steps on the complete distribution.
-    fn order(&self) -> (Vec<PlacedStep>, Vec<PlacedStep>) {
+    pub(crate) fn order(&self) -> (Vec<PlacedStep>, Vec<PlacedStep>) {
         let stage = |i: usize| {
             let s = &self.config.stages[i];
             PlacedStep {

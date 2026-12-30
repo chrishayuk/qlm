@@ -4,15 +4,27 @@
 //!
 //! This module has no graph of its own: it says which occurrences and uses a text is made of, and hands out
 //! [`knotrail::ordered2::Graph`].
-use knotrail::ordered2::{commit, Body, EdgeDecl, Edit, Graph, Store, Value};
+use knotrail::ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store, Value};
 use knotrail::{Error, Id, Pin};
 
 mod block;
+mod features;
+mod predict;
+mod seen;
+
+pub use predict::Session;
 
 /// The one Text of a session.
 pub const TEXT: Id = 1;
 /// A Text's use of a Sentence, and a Sentence's of a Token.
 pub const HOLDS: &str = "holds";
+/// A Sentence's use of a Clause of it.
+pub const CLAUSE: &str = "clause";
+/// A Token's use of the Form it is an occurrence of.
+pub const IS: &str = "is";
+/// The last Token's use of the choice made after it, and that Choice's of a Clause, with the weight it has.
+pub const CHOICE: &str = "choice";
+pub const SELECTS: &str = "selects";
 /// A Token's word.
 pub const WORD: &str = "word";
 
@@ -38,7 +50,7 @@ impl Text {
         let edits = [
             Edit::PutNode(TEXT, Body::new("Text", TEXT, &[])?),
             Edit::PutNode(2, Body::new("Sentence", 2, &[])?),
-            Edit::InsertEdge(TEXT, 0, holds(3, 2)?),
+            Edit::InsertEdge(TEXT, 0, used(3, HOLDS, 2)?),
         ];
         let at = commit(&store, &[], &edits)?.admit(&mut store)?;
         Ok(Text { store, at, next: 4 })
@@ -57,38 +69,183 @@ impl Text {
         Ok(Open { sentence, tokens })
     }
 
-    /// Adds `word` to the open Sentence, and begins the next one if the word `ends` it.
-    pub fn push(&mut self, word: usize, ends: bool) -> Result<Id, Error> {
-        let open = self.open()?;
-        let token = self.next;
-        let mut edits = vec![
-            Edit::PutNode(
-                token,
-                Body::new("Token", token, &[(WORD, Value::Uint(word as u64))])?,
-            ),
-            Edit::InsertEdge(open.sentence, open.tokens, holds(token + 1, token)?),
-        ];
-        if ends {
-            let sentence = token + 2;
-            let place = self.graph()?.row(TEXT)?.uses().len();
-            edits.push(Edit::PutNode(
-                sentence,
-                Body::new("Sentence", sentence, &[])?,
-            ));
-            edits.push(Edit::InsertEdge(
-                TEXT,
-                place,
-                holds(sentence + 1, sentence)?,
-            ));
-        }
+    /// Adds `word` to the open Sentence, and begins the next one if the word ends it. The words of a Sentence that is
+    /// complete are held a second time by its Clauses. The choice made for the text as it was is let go.
+    pub fn push(&mut self, word: usize, lexis: &Lexis) -> Result<Id, Error> {
+        let (edits, token, next) = self.pushed(word, lexis)?;
         self.at = commit(&self.store, &[self.at], &edits)?.admit(&mut self.store)?;
-        self.next += 2 * (1 + u64::from(ends));
+        self.next = next;
         Ok(token)
+    }
+
+    fn pushed(&self, word: usize, lexis: &Lexis) -> Result<(Vec<Edit>, Id, Id), Error> {
+        let g = self.graph()?;
+        let mut new = New {
+            next: self.next,
+            edits: vec![],
+        };
+        let text = g.row(TEXT)?;
+        let sentence = text.uses().last().ok_or(Error::Missing)?.target;
+        let row = g.row(sentence)?;
+        let last = match row.uses().last() {
+            Some(held) => Some(held.target),
+            None => previous(&g, text.uses())?,
+        };
+        if let Some(choice) = last.map(|t| chosen(&g, t)).transpose()?.flatten() {
+            let let_go = [
+                Edit::RemoveEdge(choice.0),
+                Edit::SetRow(choice.1, vec![]),
+                Edit::RemoveNode(choice.1),
+            ];
+            new.edits.extend(let_go);
+        }
+        let token = new.node("Token", &[(WORD, Value::Uint(word as u64))])?;
+        new.insert(sentence, row.uses().len(), HOLDS, token)?;
+        if let Some(form) = lexis.form(word) {
+            if g.get(form).is_err() {
+                new.edits
+                    .push(Edit::PutNode(form, Body::new("Form", form, &[])?));
+            }
+            new.insert(token, 0, IS, form)?;
+        }
+        if word == lexis.end {
+            let held = words_of(&g, row.uses())?;
+            for (slot, clause) in (row.uses().len() + 1..).zip(cut(&held, &lexis.cuts)) {
+                let id = new.node("Clause", &[])?;
+                for (at, &(token, _)) in clause.iter().enumerate() {
+                    new.insert(id, at, HOLDS, token)?;
+                }
+                new.insert(sentence, slot, CLAUSE, id)?;
+            }
+            let next = new.node("Sentence", &[])?;
+            new.insert(TEXT, text.uses().len(), HOLDS, next)?;
+        }
+        Ok((new.edits, token, new.next))
+    }
+
+    /// Writes how much the next position takes from each Clause. It stands for the text as it is now, and an edit of
+    /// one of its uses changes what is read ([`Text::revise`]).
+    pub fn choose(&mut self, weights: &[(Id, f64)]) -> Result<(), Error> {
+        let last = self.last()?.ok_or(Error::Missing)?;
+        let mut new = New {
+            next: self.next,
+            edits: vec![],
+        };
+        let choice = new.node("Choice", &[])?;
+        for (at, &(clause, weight)) in weights.iter().enumerate() {
+            let id = new.id();
+            let used = EdgeDecl {
+                weight,
+                ..used(id, SELECTS, clause)?
+            };
+            new.edits.push(Edit::InsertEdge(choice, at, used));
+        }
+        let slot = self.graph()?.row(last)?.uses().len();
+        new.insert(last, slot, CHOICE, choice)?;
+        self.at = commit(&self.store, &[self.at], &new.edits)?.admit(&mut self.store)?;
+        self.next = new.next;
+        Ok(())
+    }
+
+    /// The choice that stands for the text as it is now, if one was made.
+    pub fn choice(&self) -> Result<Option<Id>, Error> {
+        let g = self.graph()?;
+        let last = self.last()?.map(|t| chosen(&g, t)).transpose()?;
+        Ok(last.flatten().map(|c| c.1))
+    }
+
+    fn last(&self) -> Result<Option<Id>, Error> {
+        let g = self.graph()?;
+        previous(&g, g.row(TEXT)?.uses())
+    }
+
+    /// Any other change, as Knotrail's own edits: one commit, or nothing.
+    pub fn revise(&mut self, edits: &[Edit]) -> Result<(), Error> {
+        self.at = commit(&self.store, &[self.at], edits)?.admit(&mut self.store)?;
+        Ok(())
+    }
+
+    /// Where the text is, to go back to with [`Text::go_to`].
+    pub fn at(&self) -> Pin {
+        self.at
+    }
+
+    /// Goes on from a commit of this text. Identities given out since are not given out again.
+    pub fn go_to(&mut self, at: Pin) -> Result<(), Error> {
+        Graph::open(&self.store, at)?;
+        self.at = at;
+        Ok(())
     }
 }
 
-fn holds(id: Id, target: Id) -> Result<EdgeDecl, Error> {
-    let body = Body::new(HOLDS, id, &[])?;
+/// What the model says of its words when a text is written.
+pub struct Lexis {
+    /// Which rows have a lexical identity. The shared unknown row has none.
+    pub named: Vec<bool>,
+    /// The words that begin a Clause.
+    pub cuts: Vec<u32>,
+    pub end: usize,
+}
+
+impl Lexis {
+    fn form(&self, word: usize) -> Option<Id> {
+        let named = word != self.end && self.named.get(word) == Some(&true);
+        named.then(|| seen::form(word as u32))
+    }
+}
+
+/// Changes being put together for one commit.
+struct New {
+    next: Id,
+    edits: Vec<Edit>,
+}
+
+impl New {
+    fn id(&mut self) -> Id {
+        self.next += 1;
+        self.next - 1
+    }
+    fn node(&mut self, kind: &str, props: &[(&str, Value)]) -> Result<Id, Error> {
+        let id = self.id();
+        self.edits
+            .push(Edit::PutNode(id, Body::new(kind, id, props)?));
+        Ok(id)
+    }
+    fn insert(&mut self, owner: Id, slot: usize, role: &str, target: Id) -> Result<(), Error> {
+        let id = self.id();
+        self.edits
+            .push(Edit::InsertEdge(owner, slot, used(id, role, target)?));
+        Ok(())
+    }
+}
+
+/// The last Token of the Sentences of a Text.
+fn previous(g: &Graph<'_>, sentences: &[Outgoing<'_>]) -> Result<Option<Id>, Error> {
+    for sentence in sentences.iter().rev() {
+        let row = g.row(sentence.target)?;
+        let last = seen::targets(row.uses(), HOLDS).last();
+        if last.is_some() {
+            return Ok(last);
+        }
+    }
+    Ok(None)
+}
+
+/// The Choice a Token has, after the use of it.
+fn chosen(g: &Graph<'_>, token: Id) -> Result<Option<(Id, Id)>, Error> {
+    let row = g.row(token)?;
+    let found = row.uses().iter().find(|u| u.record.label == CHOICE);
+    Ok(found.map(|u| (u.id, u.target)))
+}
+
+/// A Sentence's words cut into Clauses: each word of `cuts` begins one.
+fn cut<'a>(held: &'a [(Id, usize)], cuts: &'a [u32]) -> impl Iterator<Item = &'a [(Id, usize)]> {
+    let begins = |w: usize| cuts.iter().any(|&c| c as usize == w);
+    held.chunk_by(move |_, next| !begins(next.1))
+}
+
+fn used(id: Id, role: &str, target: Id) -> Result<EdgeDecl, Error> {
+    let body = Body::new(role, id, &[])?;
     Ok(EdgeDecl {
         id,
         target,
@@ -100,13 +257,28 @@ fn holds(id: Id, target: Id) -> Result<EdgeDecl, Error> {
 
 /// The words a Sentence holds, in order.
 pub fn words(g: &Graph<'_>, sentence: Id) -> Result<Vec<usize>, Error> {
-    let row = g.row(sentence)?;
-    let held = row.uses().iter().filter(|u| u.record.label == HOLDS);
-    held.map(|u| match g.get(u.target)?.record.get(WORD) {
-        Some(Value::Uint(word)) => usize::try_from(word).map_err(|_| Error::Invalid),
+    let held = words_of(g, g.row(sentence)?.uses())?;
+    Ok(held.into_iter().map(|(_, word)| word).collect())
+}
+
+fn words_of(g: &Graph<'_>, uses: &[Outgoing<'_>]) -> Result<Vec<(Id, usize)>, Error> {
+    let word = |token| match g.get(token)?.record.get(WORD) {
+        Some(Value::Uint(word)) => Ok((token, usize::try_from(word).map_err(|_| Error::Invalid)?)),
         _ => Err(Error::Invalid),
-    })
-    .collect()
+    };
+    seen::targets(uses, HOLDS).map(word).collect()
+}
+
+/// The last `most` words of the Text, in order.
+pub fn last_words(g: &Graph<'_>, most: usize) -> Result<Vec<usize>, Error> {
+    let mut last = vec![];
+    for sentence in g.row(TEXT)?.uses().iter().rev() {
+        if last.len() >= most {
+            break;
+        }
+        last.splice(..0, words(g, sentence.target)?);
+    }
+    Ok(last.split_off(last.len().saturating_sub(most)))
 }
 
 #[cfg(test)]

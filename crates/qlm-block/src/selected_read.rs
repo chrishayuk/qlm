@@ -263,7 +263,11 @@ impl SelectedRead {
         Ok((self.member_row(base, &found)?, found))
     }
 
-    fn member_row(&self, base: &[f64], found: &[(u32, f64)]) -> Result<Vec<f64>, ReadError> {
+    pub(crate) fn member_row(
+        &self,
+        base: &[f64],
+        found: &[(u32, f64)],
+    ) -> Result<Vec<f64>, ReadError> {
         if base.len() != self.width {
             return Err("selected read row width".into());
         }

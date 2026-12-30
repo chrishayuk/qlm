@@ -47,4 +47,9 @@ impl Model {
         let (_, transformed) = self.transform(self.memory.as_ref(), &last, &read);
         self.state(&last, &read, &transformed)
     }
+
+    /// The score of each word at the next position.
+    pub(crate) fn logits_after(&self, words: &[usize]) -> Vec<f64> {
+        self.readout.logits(&self.state_after(words), 1)
+    }
 }

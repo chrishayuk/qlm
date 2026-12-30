@@ -1,6 +1,14 @@
 use super::*;
 use crate::{bench_data, Policy, StoryLimits, StorySession};
 
+fn lexis(end: usize) -> Lexis {
+    Lexis {
+        named: vec![true; end],
+        cuts: vec![],
+        end,
+    }
+}
+
 /// Bit for bit what the present runtime gives, over sentences of every length up to 40.
 #[test]
 fn the_base_prediction_equals_the_present_one() {
@@ -29,9 +37,150 @@ fn the_base_prediction_equals_the_present_one() {
                 left - 1
             };
             old.push_unscored(word).unwrap();
-            text.push(word, word == m.end()).unwrap();
+            text.push(word, &lexis(m.end())).unwrap();
         }
         knotrail::ordered2::verify_history(&text.store, text.at, 1 << 30).unwrap();
+    }
+}
+
+/// Two Sentences, the first cut in two by word 3: words 1 2 | 3 1, then 1 so far.
+fn cut_text() -> Text {
+    let lexis = Lexis {
+        named: vec![true, true, true, true, false],
+        cuts: vec![3],
+        end: 5,
+    };
+    let mut text = Text::new().unwrap();
+    for word in [1, 2, 3, 1, 5, 1] {
+        text.push(word, &lexis).unwrap();
+    }
+    text
+}
+
+#[test]
+fn equal_words_are_two_occurrences_of_one_form_and_clauses_hold_them() {
+    let text = cut_text();
+    let seen = seen::Seen::read(&text.graph().unwrap()).unwrap();
+    let ones: Vec<_> = (seen.tokens.iter())
+        .filter(|t| t.form == Some(seen::form(1)))
+        .collect();
+    assert_eq!(ones.len(), 3);
+    assert!(ones[0].id != ones[1].id && ones[1].id != ones[2].id);
+    let held: Vec<_> = seen.clauses.iter().map(|c| c.1.clone()).collect();
+    let ids: Vec<_> = seen.tokens.iter().map(|t| t.id).collect();
+    assert_eq!(held, [ids[0..2].to_vec(), ids[2..4].to_vec()]);
+    assert_eq!((seen.open, seen.sentences), (5, 2));
+}
+
+/// Each use of a choice can be redirected, removed and put back, and going back to a commit undoes all of it.
+#[test]
+fn a_choice_can_be_changed_and_taken_back() {
+    let mut text = cut_text();
+    let clauses: Vec<_> = seen::Seen::read(&text.graph().unwrap()).unwrap().clauses;
+    text.choose(&[(clauses[0].0, 0.25), (clauses[1].0, 0.75)])
+        .unwrap();
+    let made = text.at();
+    let choice = text.choice().unwrap().unwrap();
+    let read = |text: &Text| -> Vec<(Id, f64)> {
+        let g = text.graph().unwrap();
+        let row = g.row(choice).unwrap();
+        row.uses().iter().map(|u| (u.target, u.weight)).collect()
+    };
+    let first = text.graph().unwrap().row(choice).unwrap().uses()[0].id;
+    let to_second = EdgeDecl {
+        weight: 0.25,
+        ..used(first, SELECTS, clauses[1].0).unwrap()
+    };
+    text.revise(&[Edit::ReplaceEdge(to_second)]).unwrap();
+    assert_eq!(read(&text), [(clauses[1].0, 0.25), (clauses[1].0, 0.75)]);
+    text.revise(&[Edit::RemoveEdge(first)]).unwrap();
+    assert_eq!(read(&text), [(clauses[1].0, 0.75)]);
+    text.go_to(made).unwrap();
+    assert_eq!(read(&text), [(clauses[0].0, 0.25), (clauses[1].0, 0.75)]);
+}
+
+#[test]
+fn a_refused_change_changes_nothing() {
+    let mut text = cut_text();
+    let (at, counts) = (text.at(), text.graph().unwrap().counts().unwrap());
+    let nowhere = used(900, SELECTS, 901).unwrap();
+    let edits = [
+        Edit::PutNode(800, Body::new("Clause", 800, &[]).unwrap()),
+        Edit::InsertEdge(800, 0, nowhere),
+    ];
+    assert!(text.revise(&edits).is_err());
+    assert_eq!(text.at(), at);
+    assert_eq!(text.graph().unwrap().counts().unwrap(), counts);
+}
+
+/// A push lets the choice before it go: it was made for a text that is no longer the present one.
+#[test]
+fn a_push_lets_the_choice_go() {
+    let mut text = cut_text();
+    let clause = seen::Seen::read(&text.graph().unwrap()).unwrap().clauses[0].0;
+    text.choose(&[(clause, 1.0)]).unwrap();
+    let choice = text.choice().unwrap().unwrap();
+    text.push(2, &lexis(5)).unwrap();
+    assert_eq!(text.choice().unwrap(), None);
+    assert!(text.graph().unwrap().get(choice).is_err());
+}
+
+/// The saved models named by `QLM_MODELS` say the same, bit for bit, through the present session and through the text.
+#[test]
+#[ignore]
+fn saved_models_predict_the_same() {
+    use std::{sync::Arc, time::Instant};
+    let (place, stories) = (
+        std::env::var("QLM_MODELS").unwrap(),
+        std::env::var("QLM_TEXTS").unwrap(),
+    );
+    let most: usize = std::env::var("QLM_MOST").map_or(400, |n| n.parse().unwrap());
+    let stories = std::fs::read_to_string(stories).unwrap();
+    for name in ["native", "reuse-400", "clause-W", "mixed", "composed"] {
+        let crate::saved::Opened {
+            model,
+            sections,
+            words,
+            ..
+        } = crate::saved::find(&format!("{place}/{name}/model.qlm")).unwrap();
+        let layer = crate::spell::TextLayer::for_sections(words, &sections).unwrap();
+        let c = crate::compose::Composition::from_sections(sections, layer.vocab()).unwrap();
+        let model = Arc::new(model);
+        let mut old = c.session(model.clone(), Policy::Threshold, 4096).unwrap();
+        let mut new = Session::new(model, &c, layer.vocab(), 4096).unwrap();
+        let mut ids = vec![];
+        for line in stories.lines() {
+            let line: serde_json::Value = serde_json::from_str(line).unwrap();
+            ids.extend(
+                layer
+                    .encode_document(line["prompt"].as_str().unwrap())
+                    .unwrap(),
+            );
+            ids.push(layer.end());
+        }
+        let (mut before, mut after, mut push, mut done) = (0., 0., 0., 0);
+        for (i, &id) in ids.iter().take(most).enumerate() {
+            let t = Instant::now();
+            let a = old.next_log_probs().unwrap();
+            before += t.elapsed().as_secs_f64();
+            let t = Instant::now();
+            let b = new.next_log_probs().unwrap();
+            after += t.elapsed().as_secs_f64();
+            let differ = a
+                .iter()
+                .zip(&b)
+                .position(|(a, b)| a.to_bits() != b.to_bits());
+            assert_eq!((a.len(), differ), (b.len(), None), "{name} at {i}");
+            old.push_unscored(id).unwrap();
+            let t = Instant::now();
+            new.push(id as usize).unwrap();
+            push += t.elapsed().as_secs_f64();
+            done = i + 1;
+        }
+        let us = |s: f64| s * 1e6 / done as f64;
+        println!("{name}: {done} words equal; prediction {:.0} -> {:.0} us, push {:.0} us, store {} KB, {:?}",
+            us(before), us(after), us(push), new.text.store.in_memory() / 1000, new.text.graph().unwrap().counts());
+        knotrail::ordered2::verify_history(&new.text.store, new.text.at, 1 << 34).unwrap();
     }
 }
 
@@ -44,7 +193,8 @@ fn costs() {
     let (mut push, mut read) = (0., 0.);
     for i in 1..=4000usize {
         let t = Instant::now();
-        text.push(i % 700, i % 14 == 0).unwrap();
+        text.push(if i % 14 == 0 { 700 } else { i % 700 }, &lexis(700))
+            .unwrap();
         push += t.elapsed().as_secs_f64();
         let t = Instant::now();
         let s = text.open().unwrap().sentence;

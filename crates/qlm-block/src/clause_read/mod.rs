@@ -16,7 +16,7 @@
 //! prediction ([`clauses`]), so an edit of that edge changes the evidence and its undo gives it back. The words that
 //! cut a clause are supplied model data ([`Cuts`]).
 mod clauses;
-mod evidence;
+pub(crate) mod evidence;
 mod write;
 pub(crate) use write::{invalidate, INTERVENTION};
 
