@@ -3,18 +3,17 @@
 #
 #   curl -fsSL https://github.com/chrishayuk/qlm/releases/download/workbench-vVERSION/install.sh | bash
 #
-# The copy attached to a release installs that release. A copy run from the source tree installs
-# the newest published release. The app is downloaded with its published SHA-256 and checked
+# The copy attached to a release installs that release. A source copy requires an explicit version. The app is downloaded with its published SHA-256 and checked
 # before anything is unpacked. Settings, all optional:
-#   QLM_WORKBENCH_VERSION=0.2.0   install this release instead
+#   QLM_WORKBENCH_VERSION=X.Y.Z   install this release instead
 #   QLM_WORKBENCH_DIR=/Applications   install here instead of ~/Applications
 #   QLM_WORKBENCH_OPEN=1          open the app when installed
 set -euo pipefail
 
 repo=chrishayuk/qlm
 prefix=workbench-v
-app="QLM Workbench Stable Preview.app"
-bundle=uk.chrishay.qlm-workbench.stable-preview
+app="QLM Workbench.app"
+bundle=uk.chrishay.qlm-workbench.foundation
 dir=${QLM_WORKBENCH_DIR:-$HOME/Applications}
 # release.sh writes the release's own version here in the copy it publishes.
 release=""
@@ -31,17 +30,7 @@ if [ -n "${QLM_WORKBENCH_VERSION:-}" ]; then
 elif [ -n "$release" ]; then
     tag="$prefix$release"
 else
-    # The newest published release whose tag starts with workbench-v. Engine releases (v*) are skipped.
-    list=$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$repo/releases?per_page=100") \
-        || fail "could not list the releases of $repo."
-    tag=""
-    i=0
-    while name=$(printf '%s' "$list" | plutil -extract "$i.tag_name" raw -o - - 2>/dev/null); do
-        pre=$(printf '%s' "$list" | plutil -extract "$i.prerelease" raw -o - - 2>/dev/null || echo false)
-        case "$name" in "$prefix"*) [ "$pre" = true ] || { tag=$name; break; } ;; esac
-        i=$((i + 1))
-    done
-    [ -n "$tag" ] || fail "no QLM Workbench release is published yet."
+    fail "Use the installer attached to a reviewed Workbench release."
 fi
 version=${tag#"$prefix"}
 zip="QLM-Workbench-$version-macos-arm64.zip"
@@ -69,6 +58,5 @@ if [ -e "$dir/$app" ]; then mv "$dir/$app" "$work/previous"; fi
 mv "$new" "$dir/$app" || { [ -e "$work/previous" ] && mv "$work/previous" "$dir/$app"; fail "could not write to $dir."; }
 
 echo "Installed QLM Workbench $version in $dir."
-echo "It is ad-hoc signed, not notarised by Apple. It ships with a small built-in test model;"
-echo "choose your own checkpoints under Models, or connect to your own engine under Settings."
+echo "This build is ad-hoc signed. It uses the bundled Foundation worker."
 if [ "${QLM_WORKBENCH_OPEN:-0}" = 1 ]; then open "$dir/$app"; else echo "Open it with: open \"$dir/$app\""; fi

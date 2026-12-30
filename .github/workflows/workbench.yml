@@ -3,24 +3,25 @@ on:
   pull_request:
     paths:
       - 'apps/workbench/**'
+      - 'crates/qlm-api/**'
+      - 'crates/qlm-cli/**'
+      - 'crates/qlm-foundation/**'
+      - 'examples/data/**'
       - '.github/workflows/workbench.yml'
 permissions:
   contents: read
 jobs:
   swift:
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Typecheck the app and its integration checks without model data
-        working-directory: apps/workbench
+      - name: Build public Runtime from this checkout
+        run: perl -e 'alarm 900; exec @ARGV' cargo build --release --locked -p qlm-cli -j 2
+      - name: Package the Foundation app and test its signed worker
         run: |
-          bash -n build.sh
-          plutil -lint Info.plist
-          plutil -extract engine raw -o - preview.json
-          source ./sources.sh
-          swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" "${views[@]}"
-          swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" NativeChecks.swift
-          swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" ServerChecks.swift
-          swiftc -swift-version 5 -parse-as-library "${common[@]}" FaultChecks.swift -o "$RUNNER_TEMP/FaultChecks"
-          perl -e 'alarm 60; exec @ARGV' "$RUNNER_TEMP/FaultChecks"
+          bash -n apps/workbench/build-foundation.sh
+          export QLM_NATIVE_CLI="$PWD/target/release/qlm"
+          perl -e 'alarm 600; exec @ARGV' bash apps/workbench/build-foundation.sh
+      - name: Replay all three public examples
+        run: perl -e 'alarm 240; exec @ARGV' python3 -B apps/workbench/notebooks/check.py

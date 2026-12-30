@@ -1,0 +1,38 @@
+# Pull requests only. Packaging checks have no publishing permissions.
+name: workbench-package-check
+
+on:
+  pull_request:
+    paths:
+      - 'crates/**'
+      - 'Cargo.*'
+      - 'apps/workbench/**'
+      - '.github/workflows/workbench-package-check.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+      - name: Build the public worker from the same revision
+        run: cargo build --release --locked -p qlm-cli
+      - name: Read the local package version
+        run: |
+          v=$(plutil -extract CFBundleShortVersionString raw -o - apps/workbench/Info.plist)
+          printf 'WORKBENCH_VERSION=%s\n' "$v" >> "$GITHUB_ENV"
+      - name: Build, check and package the app
+        env:
+          QLM_NATIVE_CLI: ${{ github.workspace }}/target/release/qlm
+        run: apps/workbench/release.sh "$WORKBENCH_VERSION" "$RUNNER_TEMP/dist"
+      - name: Check the install script against the packaged app
+        run: |
+          bash -n "$RUNNER_TEMP/dist/install.sh"
+          grep -qx "release=\"$WORKBENCH_VERSION\"" "$RUNNER_TEMP/dist/install.sh"
+          cd "$RUNNER_TEMP/dist" && shasum -a 256 -c ./*.sha256

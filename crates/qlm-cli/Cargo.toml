@@ -1,20 +1,18 @@
 [package]
 name = "qlm-cli"
-description = "The qlm command: run, fit and inspect saved Q-LM models"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[dependencies]
+serde_json = {version="1",features=["float_roundtrip"]}
+qlm-api = {path="../qlm-api"}
+qlm-server = {path="../qlm-server"}
+libc = "0.2"
 
 [[bin]]
 name = "qlm"
 path = "src/main.rs"
 
-[dependencies]
-qlm-block.workspace = true
-serde_json = "1"
-libc = "0.2"
-qlm-api = { path = "../qlm-api" }
-qlm-server = { path = "../qlm-server" }
-
-[dev-dependencies]
-qlm-program.workspace = true
+[lints]
+workspace = true

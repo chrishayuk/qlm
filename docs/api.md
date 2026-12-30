@@ -1,0 +1,52 @@
+# Public Rust API
+
+Applications depend on `qlm-api`. Only that facade calls Foundation. CLI, HTTP, stdio RPC and the installed Python wheel use the same Runner. A prepared Runner owns a selected revision. Reopening reconstructs its disposable state from Knotrail through Foundation. Use one mutable handle per execution stream.
+
+[Run this example](../crates/qlm-api/examples/quickstart.rs) with `cargo run --locked --release -p qlm-api --example quickstart -- MODEL_PATH` using a saved lesson model.
+
+```rust
+use qlm_api::{Limits, Runner};
+use serde_json::json;
+fn main() -> Result<(), String> {
+    let limits = Limits {
+        max_stories: 10000,
+        max_tokens: 3000000,
+        max_steps: 32,
+        max_evidence: 32,
+    };
+    let path = std::env::args().nth(1).ok_or("model path required")?;
+    let mut model = Runner::open(&path, limits)?;
+    let params = json!({"prompt":"Jo has a","steps":5,"seed":7,
+                        "evidence_offset":0,"evidence_limit":4});
+    let out = model.execute("model.run", params, &|| false)?;
+    println!("{}", out["result"]["continuation"]);
+    Ok(())
+}
+```
+
+Use `Runner::train(path, limits, params, stop)` to create a model and `publish` for explicit edits. Training and append take `stories`, an array of UTF-8 strings. Authority takes `enabled`. Supply a cooperative cancellation closure. A commit already accepted by Foundation is durable. No automatic retry or graph editing occurs in adapters. The typed `predict` method returns Foundation's complete Prediction. Use `execute` for an instrumented public response with `result` and optional `telemetry`.
+
+| Read method | Parameters | Result |
+|---|---|---|
+| model.info | Empty object | Schema, engine, version, limits, capabilities, pin, vocabulary pin, counts, authority and policy |
+| model.run | prompt, steps, optional seed, evidence_offset, evidence_limit | Ordered forms, mass, ranked IDs, initial row_pin, steps, stop, continuation, evidence and model pin |
+| model.evaluate | stories, optional suite | Position rows, metrics, ordered population digest, vocabulary pin and report fingerprint |
+| benchmark.catalogue | Empty object | Definitions, manifest provenance and eligibility |
+| benchmark.compare | left and right evaluation results | Paired target rows with right minus left bits and both scores |
+| experiment.turn | history, prompt, max_tokens, optional seed, limit | Opaque UTF-8 record and SHA-256 |
+| experiment.verify | Original record and sha256 | Exact replay or refusal |
+| experiment.step | receipt, zero-based index, offset and limit | Verified pre-draw prefix, original draw and initial prediction for that prefix |
+| experiment.compare | Original record and sha256 | Another pinned run on identical context with recorded baseline checks |
+| observation.verify | telemetry and input excluding capture | Exact result digest and deterministic observation verification |
+
+Evaluation rows are grouped by story and contain line, within-line position, outcome ID and a tuple of bits and top-1/5/10 fractional credits. Unknowns count in loss and receive zero accuracy credit. Never treat equal credit as equal winning IDs. Paired reports require matching engine, version, protocol, vocabulary, population and eligible coordinates. Fingerprints detect accidental changes and do not authenticate a sender.
+
+Complete text supplies the exact prompt to the learner with no earlier turns. Chat uses the [literal transcript framing](cli.md). Workbench and CLI clients supply history explicitly. The first prediction row belongs to the original context. A generated step stores the row pin before its draw. The continuation excludes the prompt, the first separator and any unknown stop. A trailing newline can therefore change the active context even when the visible words match.
+
+A turn record binds literal context, request, limits, version, model, row, evidence page and draws. Store its original string. Cross-revision comparison uses a recorded baseline. First verify that baseline on the source pin. A replay reuses the original seed and budget. Expanding a draw requires exact row-pin agreement. Edited contexts need a new turn.
+
+[CLI examples](cli.md) · [Telemetry](telemetry.md) · [Python](python.md)
+
+## Prediction evidence
+
+Check `capabilities.evidence_version` on model info. Version 2 returns `evidence.total` as the count of all matches for paging. The same number appears as `matched` and equals `admitted + excluded`. Each item has a Boolean `admitted`. Stage counts `historical` and `local` are matches before allocation. See [inspection](inspection.md) for a reproducible example.

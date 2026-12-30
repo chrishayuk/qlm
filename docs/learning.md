@@ -1,0 +1,11 @@
+# Learning a relationship
+
+An observation is an ordered token occurrence in a line of a story. For each occurrence, a window contains that form and up to three successors in the same line. The learner can address any two distinct slots of the window. There are twelve supplied directed choices. The operation code is four times the source slot plus the destination slot.
+
+The first 60 stories fix the output alphabet and supply initial evidence. The following 12 select an address and a weight against a uniform reference. Eight check it on separate labels. Admission requires more than six discovery bits and positive check gain. A run without a qualified first address is refused.
+
+The final 20 stories for runs below 200, otherwise the final 100, form the allocation and extension panel. It splits 60/40 in order. The allocator tests local inclusion, input pooling, three background weights and nine interpolation choices. It retains the simple initial allocation when qualification fails.
+
+A joint candidate extends the final-word computation with a second earlier address. Both must land on the same occurrence. The search tries both remaining lags and all twelve directions. A qualified pair becomes the parent of twelve possible third-address extensions. Qualification requires more than 12 discovery bits and positive check gain. The checks are shared across these decisions. Only additional held-out stories measure generalization.
+
+The 10k run chose source slot zero to destinations one, two and three, using prompt lags one, two and three respectively. The model learned this choice within a supplied family. Neither an unrestricted program search nor general linguistic reasoning has been demonstrated.

@@ -1,0 +1,94 @@
+{
+  "engine": "qlm-foundation/2",
+  "parent": "c285c1712bc0f249647d0ccdd521904e80b1539b23e0d842e497d2316e11f181",
+  "disabled": "32e4714bfa3cda22968bdeb546bcc051809001699ece2b0e2b045f95524474c4",
+  "restored": "646b4ead82bc02c70149201f5b1ec09a869c2b9e06bba5003f4f73e435272636",
+  "row_pin": "0c55af82b831ed0fea8815c408e1c18d40dc64c05e22d181aa02d6c6f41f0ba4",
+  "outcomes": 1593,
+  "witness_count": 1458,
+  "stages": [
+    {
+      "active": true,
+      "definition": 101,
+      "historical": 1327,
+      "local": 0,
+      "probability": 0.7736297074355859,
+      "qualification": 201,
+      "top": 177,
+      "matched": 1327,
+      "admitted": 1327,
+      "excluded": 0
+    },
+    {
+      "active": true,
+      "definition": 102,
+      "historical": 130,
+      "local": 0,
+      "probability": 0.6008468563097334,
+      "qualification": 202,
+      "top": 177,
+      "matched": 130,
+      "admitted": 130,
+      "excluded": 0
+    },
+    {
+      "active": true,
+      "definition": 103,
+      "historical": 1,
+      "local": 0,
+      "probability": 0.45063514223230006,
+      "qualification": 203,
+      "top": 177,
+      "matched": 1,
+      "admitted": 1,
+      "excluded": 0
+    }
+  ],
+  "extension_witness": {
+    "definition": 103,
+    "index": 1457,
+    "outcome": 111,
+    "scope": "historical",
+    "target": {
+      "line": 6,
+      "slot": 43,
+      "story": 7460
+    },
+    "uses": [
+      {
+        "direction": 1,
+        "lag": 1,
+        "prompt_slot": 93,
+        "source": {
+          "line": 6,
+          "slot": 42,
+          "story": 7460
+        }
+      },
+      {
+        "direction": 2,
+        "lag": 2,
+        "prompt_slot": 92,
+        "source": {
+          "line": 6,
+          "slot": 41,
+          "story": 7460
+        }
+      },
+      {
+        "direction": 3,
+        "lag": 3,
+        "prompt_slot": 91,
+        "source": {
+          "line": 6,
+          "slot": 40,
+          "story": 7460
+        }
+      }
+    ],
+    "admitted": true
+  },
+  "outcome_form": "that",
+  "withdrawal_probability": 0.7736297074355859,
+  "exact_restoration": true
+}

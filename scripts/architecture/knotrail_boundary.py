@@ -2,7 +2,7 @@
 
 Every Knotrail package must be the released crate from crates.io, required by
 one exact version, with default features off and no feature that has not been
-reviewed (docs/architecture/knotrail.md). No manifest or Cargo configuration may redirect a source,
+reviewed (docs/architecture.md). No manifest or Cargo configuration may redirect a source,
 and no QLM crate may reach storage below the API or include Knotrail's files.
 Rust's own visibility rules keep private items out of reach.
 """
@@ -16,7 +16,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 RELEASES = "registry+https://github.com/rust-lang/crates.io-index"
 STORAGE = {"rusqlite", "libsqlite3-sys", "sqlx", "sqlite", "diesel"}
-# a feature joins this set in the change that records its review in knotrail.md; `sqlite` turns the other two on
+# a feature joins this set in the change that records its review in docs/architecture.md; `sqlite` turns the other two on
 REVIEWED_FEATURES = {"sqlite", "ordered2", "digest"}
 INCLUDED = re.compile(r'(?:include(?:_str|_bytes)?!\s*[(\[{]|#!?\[\s*path\s*=)[^;\]]*knotrail', re.I)
 
