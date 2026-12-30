@@ -75,6 +75,7 @@ Read the [native acquisition assessment](native-acquisition.md) and
 | code | [code.md](code.md) | crates and their layering, where code goes, optional Python interfaces |
 | status | [status.md](status.md) | what is implemented, transitional or still target; the migration and its gates |
 | state audit | [state-audit.md](state-audit.md) | everything a model and a session keep, what is learned, derived or duplicated, and the choices that only the code makes |
+| native text | [native-text.md](native-text.md) | a session's text held directly as a Knotrail graph: what was checked, what it costs, what is left, and the decision on slots, the numeric read and spelling |
 | dependence on ordinary text | [dependence-on-text.md](dependence-on-text.md) | whether cutting a relation of the graph changes predictions on held-out stories |
 | review | [review-2026-12-08.md](review-2026-12-08.md) | the independent post-convergence review: findings, fixes, remaining compromises and readiness |
 
