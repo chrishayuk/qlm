@@ -99,9 +99,6 @@ impl Sections {
         }
     }
 
-    /// Give each read that turns a form into an outcome the row index of `vocab` (its words and END), made once through
-    /// the one resolver (`Lexicon::of_id`). It is a cache of the frozen model, rebuilt at every load and never saved.
-    /// Two rows that resolve to one form are refused.
     /// The row index of `vocab` under these sections' lexicon.
     pub fn rows_for(&self, vocab: &[String]) -> Result<std::sync::Arc<crate::lexical::Rows>> {
         let refused = |e: String| format!("the row index: {e}");
@@ -132,6 +129,9 @@ impl Sections {
         Ok(())
     }
 
+    /// Give each read that turns a form into an outcome the row index of `vocab` (its words and END), made once through
+    /// the one resolver (`Lexicon::of_id`). It is a cache of the frozen model, rebuilt at every load and never saved.
+    /// Two rows that resolve to one form are refused.
     pub(crate) fn attach_rows(&mut self, vocab: &[String]) -> Result<()> {
         use crate::occurrence::Form;
         let reads = matches!(self.occurrences, Some(Form::Reuse(_) | Form::Program(_)));
