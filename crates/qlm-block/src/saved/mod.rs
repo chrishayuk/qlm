@@ -21,6 +21,7 @@ pub mod revision;
 pub mod schema;
 
 pub use provenance::Provenance;
+pub use reads::parts;
 pub use refusal::{Refusal, Result};
 
 use crate::{Model, Sections};

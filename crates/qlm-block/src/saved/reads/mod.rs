@@ -18,7 +18,7 @@ use crate::{
 };
 use knotrail::{ordered2::Value, Id};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 mod numeric;
 mod occurrences;
@@ -181,11 +181,25 @@ fn note(places: &mut Places, s: &Sections, of: &[&'static str], node: Id) {
     }
 }
 
+/// The parts of a model above the base, by name. Each needs a record of what it learned from.
+pub fn parts(s: &Sections) -> BTreeSet<&'static str> {
+    let mut of: Vec<&[&str]> = (s.composition.iter())
+        .map(|stage| meaning::of_stage(*stage))
+        .collect();
+    of.extend(s.capabilities.is_some().then_some(meaning::PROGRAMS));
+    of.extend(s.graph_calls.is_some().then_some(meaning::GRAPH_CALLS));
+    of.extend((!s.steps.is_empty()).then_some(meaning::STEP));
+    let mut all: BTreeSet<_> = of.into_iter().flat_map(|of| held(s, of)).collect();
+    all.extend((!s.composition.is_empty()).then_some(sections::COMPOSITION));
+    all
+}
+
 /// Writes every part above the base, and says where each section is.
 pub fn write(draft: &mut Draft, model: Id, words: Words<'_>, s: &Sections) -> Result<Places> {
     if let Some(what) = unsaved(s) {
         return Err(what.into());
     }
+    s.check()?;
     let mut places = Places::new();
     let mut programs = Programs::new();
     if let Some((library, nodes)) = programs::write(draft, s)? {
