@@ -5,6 +5,10 @@
 
 use qlm_block::*;
 
+#[path = "common/array_reader.rs"]
+mod array_reader;
+use array_reader::scores;
+
 fn model(memory: bool, seed: u64) -> Model {
     bench_data::model(bench_data::Sizes::SMALL, memory, seed)
 }
@@ -31,7 +35,7 @@ fn threshold_routes_have_the_fitted_rule() {
         if t < 2 {
             assert!(r.is_empty());
         }
-        let sc = m.scores(&seq, t, &m.relevance);
+        let sc = scores(&m, &seq, t, &m.relevance);
         let pos: f64 = r.iter().map(|s| sc[s.node]).sum();
         for (i, s) in r.iter().enumerate() {
             assert!(s.node + 1 < t && sc[s.node] > 0.0);

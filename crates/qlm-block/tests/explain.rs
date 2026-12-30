@@ -46,9 +46,9 @@ fn explanation_matches_the_engine() {
                     );
                 }
                 // scores: the terms add up, and equal the engine's scores
-                let det = m.attention_at(prefix, t);
-                assert_eq!(e.candidates.len(), det.candidates.len());
-                let engine = m.scores(prefix, t, &m.relevance);
+                let route = fitted_route(&m, prefix, t);
+                let engine = scores(&m, prefix, t, &m.relevance);
+                assert_eq!(e.candidates.len(), engine.len());
                 for c in &e.candidates {
                     assert_eq!(c.score, engine[c.node]);
                     assert_eq!(c.dist, t - 1 - c.node);
@@ -56,7 +56,7 @@ fn explanation_matches_the_engine() {
                 }
                 // weights are the routed weights
                 let total: f64 = e.candidates.iter().map(|c| c.weight).sum();
-                let routed: f64 = det.route.iter().map(|s| s.weight).sum();
+                let routed: f64 = route.iter().map(|s| s.weight).sum();
                 assert!((total - routed).abs() < 1e-12);
                 if softmax && t >= 2 {
                     assert!((total - 1.0).abs() < 1e-12, "softmax weights sum to one");
@@ -138,6 +138,7 @@ fn nearest_to_read_is_ranked_cosine() {
 }
 
 mod common;
+use common::array_reader::{fitted_route, scores};
 
 #[test]
 fn an_intervened_route_is_decoded_as_the_engine_decodes() {
@@ -147,7 +148,7 @@ fn an_intervened_route_is_decoded_as_the_engine_decodes() {
     for t in 2..seq.len() {
         let prefix = &seq[..t];
         // the engine's own route reproduces the plain explanation exactly
-        let own = m.attention_route(prefix, t);
+        let own = fitted_route(&m, prefix, t);
         let a = m.explain(prefix).unwrap();
         let b = m.explain_with_route(prefix, &own).unwrap();
         assert_eq!(a.logits, b.logits);
