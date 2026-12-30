@@ -16,7 +16,7 @@ use qlm_block::compose::graph_edit::MentionView;
 use qlm_block::compose::Composition;
 use qlm_block::spell::TextLayer;
 use qlm_block::state::{Graph, Mode};
-use qlm_block::{Model, Policy, Sections};
+use qlm_block::Policy;
 use serde_json::{json, Value};
 use std::io::BufRead;
 use std::sync::Arc;
@@ -70,12 +70,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let max_tokens: usize = max_tokens.parse()?;
     let mut engine = Engine::open(path, max_tokens)?;
-    // the engine keeps its session to itself: an edit is made on one opened here, from the same checkpoint
-    let ck = qlm_format::Checkpoint::open(path)?;
-    let sections = Sections::from_checkpoint(&ck)?;
-    let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
-    let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
-    let model = Arc::new(Model::from_checkpoint_base_only(&ck)?);
+    // the engine keeps its session to itself: an edit is made on one opened here, from the same model
+    let opened = qlm_block::saved::find(path)?;
+    let text = TextLayer::for_sections(opened.words.clone(), &opened.sections)?;
+    let model = Arc::new(opened.model);
+    let composition =
+        Composition::from_sections(opened.sections, &opened.words)?.of_checkpoint(&model.id);
     for (i, line) in std::io::stdin().lock().lines().enumerate() {
         let mut request: Value = serde_json::from_str(&line?)?;
         let edits: Vec<(usize, u32)> =

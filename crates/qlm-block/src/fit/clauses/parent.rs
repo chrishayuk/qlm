@@ -1,4 +1,4 @@
-//! A parent checkpoint opened for the fit, the unfitted read over it, and what the text shows of both.
+//! A parent opened for the fit, the unfitted read over it, and what the text shows of both.
 
 use super::super::{corpus, corpus::Documents, native};
 use super::{Control, Position, Refusal, Request, Result, Split};
@@ -6,15 +6,12 @@ use crate::clause_read::{ClauseRead, Cuts, Data, Origin, Reading, VERSION};
 use crate::occurrence::reuse::Weighted;
 use crate::occurrence::ReadError;
 use crate::state::Mode;
-use crate::{ComposedSession, Composition, Model, Policy, Sections};
-use qlm_format::Checkpoint;
+use crate::{saved, ComposedSession, Composition, Model, Policy};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub struct Parent {
-    pub(super) checkpoint: Checkpoint,
-    pub(super) sections: Sections,
-    model: Model,
+    pub(super) saved: saved::Opened,
     composition: Composition,
     pub read: ClauseRead,
 }
@@ -33,18 +30,11 @@ fn unfitted<T: Copy>(s: &super::Scaled<T>) -> Weighted<T> {
 
 impl Parent {
     pub fn open(request: &Request, cancel: &dyn Fn() -> bool) -> Result<Self> {
-        let checkpoint = Checkpoint::open(&request.parent)?;
-        if checkpoint.id != request.parent_id {
-            return Err(Refusal::Parent {
-                expected: request.parent_id.clone(),
-                found: checkpoint.id,
-            });
-        }
-        let sections = Sections::from_checkpoint(&checkpoint)?;
+        let saved = saved::open_named(&request.parent, &request.parent_id)?;
+        let (sections, vocab) = (&saved.sections, &saved.words);
         if sections.clauses.is_some() {
             return Err(Refusal::Composition("it already has a clause read"));
         }
-        let vocab = &checkpoint.vocab;
         let row = |w: &String| {
             let at = vocab.iter().position(|v| v == w);
             at.map(|i| i as u32).ok_or_else(|| Refusal::Cut(w.clone()))
@@ -69,15 +59,12 @@ impl Parent {
         // the rows of the composition the read joins, through the one resolver
         let mut joint = sections.clone();
         joint.clauses = Some(read.clone());
-        read.rows = joint.rows_for(vocab)?;
+        read.rows = joint.rows_for(vocab).map_err(saved::Refusal::from)?;
         read.check(vocab.len() + 1).map_err(session)?;
         let composition =
             Composition::from_sections(sections.clone(), vocab).map_err(Refusal::Session)?;
-        let model = Model::from_checkpoint_base_only(&checkpoint)?;
         Ok(Self {
-            checkpoint,
-            sections,
-            model,
+            saved,
             composition,
             read,
         })
@@ -116,7 +103,7 @@ impl Parent {
     }
 
     pub fn vocab(&self) -> &[String] {
-        &self.checkpoint.vocab
+        &self.saved.words
     }
 
     pub fn documents(
@@ -126,7 +113,7 @@ impl Parent {
         take: usize,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Documents> {
-        let docs = corpus::documents(&split.source(), &self.checkpoint.vocab, cancel)
+        let docs = corpus::documents(&split.source(), &self.saved.words, cancel)
             .map_err(Refusal::Corpus)?;
         let found = docs.len();
         let docs: Documents = docs.into_iter().skip(skip).take(take).collect();
@@ -142,7 +129,7 @@ impl Parent {
     fn session(&self, tokens: usize) -> Result<ComposedSession<&Model>> {
         let s = self
             .composition
-            .session(&self.model, Policy::Threshold, tokens);
+            .session(&self.saved.model, Policy::Threshold, tokens);
         Ok(s.map_err(Refusal::Session)?.with_candidate(&self.read))
     }
 
@@ -169,7 +156,7 @@ impl Parent {
         held: &AtomicUsize,
         limit: usize,
     ) -> Result<Vec<Position>> {
-        let end = self.model.end() as u32;
+        let end = self.saved.model.end() as u32;
         let mut s = self.session(doc.iter().map(|s| s.len() + 1).sum())?;
         let mut out = vec![];
         for t in doc.iter().flat_map(|s| s.iter().copied().chain([end])) {

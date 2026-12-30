@@ -19,6 +19,6 @@ pub(crate) fn word(l: &Loaded, i: usize) -> &str {
     } else if i == l.m.end() {
         "END"
     } else {
-        &l.ck.vocab[i]
+        &l.text.vocab()[i]
     }
 }

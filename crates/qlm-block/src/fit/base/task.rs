@@ -1,9 +1,10 @@
 //! The requests `qlm fit` takes. A composed read's fit names its `task` ([`super::composed`]); otherwise the one that
-//! builds on a finished checkpoint names a `parent`, and a base model has none.
+//! builds on a finished model names a `parent`, and a base model has none.
 use super::composed::{self, Composed};
-use super::recount::{self, Recounted};
-use super::{fit, Event, Fitted, Prepared, Refusal, Stage};
-use crate::sections::EntryPoint;
+use super::recount;
+use super::{fit, Event, Prepared, Refusal, Stage};
+use crate::saved::{EntryPoint, Made, Maker};
+use knotrail::Pin;
 use serde::de::IgnoredAny;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -17,12 +18,12 @@ pub enum Task {
 
 /// A finished fit, not yet saved.
 pub enum Product {
-    Base(Box<Fitted>),
-    Recount(Box<Recounted>),
+    Base(Box<Made>),
+    Recount(Box<Made>),
     Composed(Box<composed::Fitted>),
 }
 
-/// The field that only a request over a finished checkpoint has.
+/// The field that only a request over a finished model has.
 const PARENT: &str = "parent";
 
 impl Task {
@@ -64,15 +65,20 @@ impl Task {
 }
 
 impl Product {
-    /// Write the checkpoint and return its id. `engine` is the digest of the running program. The entry point recorded
+    /// Publish the model and name its revision. `engine` is the digest of the running program. The entry point recorded
     /// is the product's own: `qlm fit` for a base model, `qlm fit` with a parent for a recount, and the task for a
     /// composed read; no caller can supply another.
-    pub fn save(&self, out: &Path, engine: String, created: &str) -> Result<String, Refusal> {
-        match self {
-            Self::Base(f) => f.save(out, EntryPoint::FitCommand, engine, created),
-            Self::Recount(r) => r.save(out, EntryPoint::RecountCommand, engine, created),
-            Self::Composed(c) => c.save(out, engine, created),
-        }
+    pub fn save(&self, out: &Path, engine: Pin, created: &str) -> Result<Pin, Refusal> {
+        let maker = |by| Maker {
+            by,
+            engine,
+            created,
+        };
+        Ok(match self {
+            Self::Base(m) => m.save(out, maker(EntryPoint::FitCommand))?,
+            Self::Recount(m) => m.save(out, maker(EntryPoint::RecountCommand))?,
+            Self::Composed(c) => c.save(out, engine, created)?,
+        })
     }
 
     /// What a composed read's fit measured, for the final report; None for a base fit or a recount.

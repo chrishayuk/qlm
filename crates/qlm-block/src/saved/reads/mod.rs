@@ -335,7 +335,7 @@ pub fn read(
         let node = saved.node(calls, label::GRAPH_CALLS)?;
         meaning::check(&node, &meaning::now(meaning::GRAPH_CALLS)?)?;
         let payload = settings::of(saved, calls)?;
-        s.graph_calls = Some(Declaration::saved(payload, library, base.id.clone())?);
+        s.graph_calls = Some(Declaration::over(payload, library, Some(base.id.clone()))?);
         at.push((meaning::GRAPH_CALLS, calls));
     }
     for id in saved.uses(model, role::STEP)? {

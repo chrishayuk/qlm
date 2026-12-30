@@ -27,8 +27,9 @@ pub mod story;
 mod text;
 
 use crate::options::{Arguments, Declared};
+use qlm_block::saved::{find, name_of, parts, provenance::BASE, Provenance};
+use qlm_block::spell::TextLayer;
 use qlm_block::{Mode, Model, Policy, Session};
-use qlm_format::Checkpoint;
 use report::{explain, probe};
 use std::time::Instant;
 use text::{ids, word};
@@ -67,43 +68,34 @@ pub(crate) fn fail(msg: &str) -> ! {
 }
 
 pub(crate) struct Loaded {
-    ck: Checkpoint,
     m: Model,
-    /// The engine's text layer over the checkpoint's vocabulary (closed: `<unk>` for unknown words).
-    text: qlm_block::spell::TextLayer,
+    provenance: Provenance,
+    /// The engine's text layer over the model's vocabulary (closed: `<unk>` for unknown words).
+    text: TextLayer,
 }
 
-/// Open the checkpoint and its model. The CLI runs the base model only (no composed session), so a
-/// checkpoint with composition sections is refused unless `--base-only` is given, which says
-/// on stderr that the composition is not run.
-pub(crate) fn load(path: &str, args: &Arguments) -> Loaded {
-    let ck = Checkpoint::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    let base_only = args.has(BASE_ONLY);
-    let m = if base_only {
-        let comp = qlm_block::model::composition_features(&ck)
-            .unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-        if !comp.is_empty() {
-            eprintln!(
-                "qlm: --base-only: running the base model alone; the composition ({}) is not run",
-                comp.join(", ")
-            );
+/// Open the model. These commands run the base model only (no composed session), so a model with parts above its base is
+/// refused unless `--base-only` is given, which says on stderr that they are not run.
+pub(crate) fn load(place: &str, args: &Arguments) -> Loaded {
+    let refuse = |e: &dyn std::fmt::Display| -> ! { fail(&format!("{place}: {e}")) };
+    let opened = find(place).unwrap_or_else(|e| refuse(&e));
+    let above = parts(&opened.sections);
+    if !above.is_empty() {
+        let above = above.into_iter().collect::<Vec<_>>().join(", ");
+        if !args.has(BASE_ONLY) {
+            refuse(&format!(
+                "it is composed of a base model and {above}, and this command runs only a base model. Use qlm run, or \
+                 pass {BASE_ONLY}"
+            ));
         }
-        Model::from_checkpoint_base_only(&ck)
-    } else {
-        Model::from_checkpoint(&ck)
+        eprintln!("qlm: {BASE_ONLY}: running the base model alone; {above} not run");
     }
-    .unwrap_or_else(|e| {
-        let hint = if e.to_string().contains(qlm_block::model::COMPOSED_REFUSED) {
-            "; the qlm command runs no composed session (use qlm.load(CKPT).session() in Python), \
-             or pass --base-only to run its base model alone"
-        } else {
-            ""
-        };
-        fail(&format!("{path}: {e}{hint}"))
-    });
-    let text = qlm_block::spell::TextLayer::closed(ck.vocab.clone())
-        .unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    Loaded { ck, m, text }
+    let text = TextLayer::closed(opened.words.clone()).unwrap_or_else(|e| refuse(&e));
+    Loaded {
+        m: opened.model,
+        provenance: opened.provenance,
+        text,
+    }
 }
 
 /// splitmix64: a small deterministic generator for reproducible sampling.
@@ -129,12 +121,7 @@ pub fn main(args: &[String]) {
     let num = |f: &str, d: usize| args.number(f).unwrap_or_else(|e| fail(&e)).unwrap_or(d);
     match sub.as_str() {
         "inspect" => {
-            let c = |k: &str| {
-                l.ck.config(k)
-                    .map(|v| v.to_string())
-                    .unwrap_or_else(|| "-".into())
-            };
-            println!("checkpoint  {}", l.ck.id);
+            println!("checkpoint  {}", l.m.id);
             println!(
                 "arm         {} (attention {}, memory {})",
                 l.m.arm.name(),
@@ -156,34 +143,24 @@ pub fn main(args: &[String]) {
             println!("attention   {}", l.m.attention.to_json());
             if let Some(mem) = &l.m.memory {
                 println!(
-                    "memory      semantics v{}, {} keys (max {}), retrieval {} nearest, tau {:.4e}",
+                    "memory      semantics v{}, {} keys, retrieval {} nearest, tau {:.4e}",
                     mem.semantics,
                     mem.len(),
-                    c("kmem"),
                     mem.soft,
                     mem.tau
                 );
             }
-            let params: usize =
-                l.ck.arrays
-                    .iter()
-                    .filter(|(k, _)| k.as_str() != "a_map")
-                    .map(|(_, a)| a.data.len())
-                    .sum();
-            println!("parameters  {params} (f64)");
-            let m = &l.ck.manifest;
-            println!(
-                "data        {} training sentences; train {}",
-                m["data"]["train_sentences"],
-                m["data"]["train_sha256"].as_str().unwrap_or("-")
-            );
-            println!(
-                "provenance  {} at research {}",
-                m["provenance"]["producer"].as_str().unwrap_or("-"),
-                m["provenance"]["research_revision"]["commit"]
-                    .as_str()
-                    .unwrap_or("-")
-            );
+            println!("made by     {}", l.provenance.entry_point);
+            println!("engine      {}", l.provenance.engine_revision);
+            for source in l
+                .provenance
+                .records
+                .get(BASE)
+                .iter()
+                .flat_map(|r| &r.sources)
+            {
+                println!("source      {} {}", name_of(&source.sha256), source.path);
+            }
         }
         "predict" => {
             let Some(text) = args.place(1) else {

@@ -3,6 +3,7 @@
 //! setting and budget.
 use crate::interrupt;
 use qlm_api::base::{Event, Refusal, Stage, Task};
+use qlm_api::saved::name_of;
 use serde_json::{json, Value};
 use std::{cell::RefCell, fs, io::Write, path::Path, time::Instant};
 
@@ -71,7 +72,7 @@ impl Log {
     }
 }
 
-/// Why no checkpoint was written, and the event the progress log ends with.
+/// Why no model was saved, and the event the progress log ends with.
 struct Stopped {
     event: &'static str,
     reason: String,
@@ -109,7 +110,7 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
         let observe = |stage, event| log.borrow_mut().event(stage, event);
         let fitted = task.fit(&interrupt::requested, &observe)?;
         let report = fitted.report();
-        let id = fitted.save(out, engine.clone(), created)?;
+        let id = name_of(&fitted.save(out, engine, created)?);
         drop(fitted);
         // the model that was written, as a later process will read it
         qlm_api::load(&out.to_string_lossy(), 1).map_err(|e| Stopped {
@@ -130,7 +131,7 @@ fn train(request: &[u8], out: &Path, progress: &str, created: &str) -> Result<()
     let lost = log.error.map(text);
     println!(
         "{}",
-        json!({"checkpoint_id": id, "engine": engine, "corpus": corpus, "stages": log.stages,
+        json!({"checkpoint_id": id, "engine": name_of(&engine), "corpus": corpus, "stages": log.stages,
             "result": report, "progress_error": lost})
     );
     Ok(())

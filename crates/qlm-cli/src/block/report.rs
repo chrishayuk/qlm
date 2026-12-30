@@ -225,7 +225,7 @@ pub(super) fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>
         "# arm {arm}; node {}; weight on node {}; checkpoint {}",
         node.map(|j| j.to_string()).unwrap_or("-".into()),
         w_node.map(|w| format!("{w:.6}")).unwrap_or("-".into()),
-        l.ck.id
+        l.m.id
     );
     println!("word\tp\tcurrent\tread\tbias");
     let p = probs(e.probs());

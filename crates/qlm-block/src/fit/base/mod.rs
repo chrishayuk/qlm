@@ -1,32 +1,24 @@
 //! The base model from prepared text: embedding, relevance, exact memory, readout and mixture, each by its own
-//! acquisition procedure, saved as one format-3 checkpoint.
+//! acquisition procedure, saved as one revision.
 //!
 //! The caller's [`Request`] declares every setting and budget, and the shape of the model; nothing here supplies one.
 //! The stages are the ones [`super::embed`], [`super::relevance`] and [`super::native`] define, and this module only
 //! orders them. No stage receives credit through another: the readout is fitted over frozen inputs, and the mixture over
 //! both.
 //!
-//! **Policies are not in the request.** Format 3 requires all seven policy groups and admits only an explicit null for
-//! each, because no read it admits consumes one ([`qlm_format::native::NativeRefusal::UnreadPolicy`]). There is nothing
-//! to choose, so a request that names a policy is refused as an unknown field and the checkpoint states the nulls. When
-//! a read consumes a group, that group becomes a declared field here.
-//!
-//! A second request, [`recount`], counts another text's exact memory over a finished checkpoint and fits only the
+//! A second request, [`recount`], counts another text's exact memory over a finished model and fits only the
 //! mixture. [`Task`] is either request.
 //!
-//! Layout: [`request`] (what is asked for), [`prepared`] (its verified text), [`parent`] (a finished checkpoint to build
-//! on), `exact` (the stages both requests share), `record` (config and provenance), `refusal` (why not).
+//! Layout: [`request`] (what is asked for), [`prepared`] (its verified text), [`parent`] (a finished model to build
+//! on), `exact` (the stages both requests share), `record` (provenance), `refusal` (why not).
 use super::embed::{embedding, ppmi, PpmiSpec};
 use super::native::{readout, Progress};
 use super::relevance::{baseline_map, inputs, relevance, InputSpec};
 use crate::fit::factorise::SvdBudget;
-use crate::sections::{write_native, EntryPoint, NativeModel, Sections};
-use crate::{ExactMemory, Model};
-use qlm_format::{Array, NativeHashes};
+use crate::saved::{provenance::BASE, Made};
+use crate::{Addressing, Arm, AttentionConfig, Embeddings, ExactMemory, Model, Readout};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 pub mod composed;
@@ -46,7 +38,7 @@ pub use request::Request;
 pub use task::{Product, Task};
 
 use exact::Heldout;
-use record::{config, policies, recorded, table, MEMORY_DOCUMENTS, READOUT_ROWS, WRITER};
+use record::{recorded, records, MEMORY_DOCUMENTS, READOUT_ROWS, WRITER};
 pub use request::Split;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,21 +112,13 @@ impl Observer<'_> {
     }
 }
 
-/// A fitted base model, not yet saved.
-pub struct Fitted {
-    model: NativeModel,
-    sections: Sections,
-    provenance: BTreeMap<String, Value>,
-    population: String,
-}
-
 /// Fit every stage in order. `report` observes; it cannot change a result. `cancel` is asked at every row the readout and
 /// the mixture read and before every other stage, whose kernels run to their end once started.
 pub fn fit(
     prepared: Prepared,
     cancel: &dyn Fn() -> bool,
     report: &dyn Fn(Stage, Event),
-) -> Result<Fitted, Refusal> {
+) -> Result<Made, Refusal> {
     let Prepared {
         request,
         request_sha256,
@@ -197,28 +181,45 @@ pub fn fit(
 
     let splits = [&request.statistics, &request.readout];
     let sources = json!(splits.map(Split::record));
-    let mut model = NativeModel {
-        vocab: base.vocab,
-        arrays: BTreeMap::from([
-            ("ein".into(), table(tables.ein())),
-            ("eq1".into(), table(tables.eq1())),
-            ("m".into(), table(&read.m)),
-            (
-                "bb".into(),
-                Array::new(vec![read.bb.len()], read.bb.to_vec()),
-            ),
-        ]),
-        ints: BTreeMap::new(),
-        config: config(&request),
-        provenance: Value::Null,
+    let v = base.vocab.len();
+    let din = 2 * words.cols();
+    let mut model = Model {
+        id: String::new(),
+        derivation: None,
+        arm: Arm {
+            attention: true,
+            memory: false,
+        },
+        v,
+        embed: Embeddings::dense(words.cols(), tables.ein().data().to_vec()),
+        values: None,
+        address: Addressing {
+            q1: r.dq + 1,
+            eq1: tables.eq1().data().to_vec(),
+            bands: r.bands,
+        },
+        relevance: crate::Relevance {
+            m: read.m.data().to_vec(),
+            bb: read.bb,
+            qb: None,
+        },
+        top: request.read.top,
+        attention: AttentionConfig::from_json(&request.read.attention)
+            .map_err(|e| Refusal::Saved(e.into()))?,
+        memory: None,
+        // before its fit the readout prefers no word
+        readout: Readout {
+            din,
+            v1: v + 1,
+            w: vec![0.0; (din + 1) * (v + 1)],
+        },
     };
 
     start(Stage::Readout)?;
     let progress = |p| report(Stage::Readout, Event::Progress(p));
-    let blank = model.clone().before_readout(policies())?;
     let f = &request.readout_fit;
     let head = readout(
-        &blank,
+        &model,
         &base.readout,
         [f.lam_w, f.lam_b],
         f.limits,
@@ -227,12 +228,8 @@ pub fn fit(
     )
     .map_err(Refusal::of(Stage::Readout))?;
     let head_outcome = outcome(&head);
-    let shape = vec![blank.width() + 1, blank.v1()];
-    drop(blank);
-    model
-        .arrays
-        .insert("w".into(), Array::new(shape, head.parameters));
-    model.provenance = json!({
+    model.readout.w = head.parameters;
+    let learned = json!({
         "writer": WRITER, "sources": sources, "request_sha256": request_sha256,
         "settings": recorded(json!({"model": request.model, "min_count": request.min_count, "embedding": e, "relevance": r,
             "read": request.read, "readout": f})),
@@ -243,15 +240,14 @@ pub fn fit(
     done(Stage::Readout, head_outcome);
 
     start(Stage::Mixture)?;
-    let live = Model::from_checkpoint_base_only(&model.parts(PathBuf::new(), policies()))?;
     let x = &request.mixture;
     let heldout = Heldout {
         prefix: &held.prefix,
         train: &held.train,
         check: &held.check,
     };
-    let (mix, measured) = exact::mix(&live, &memory, x, &heldout, observer)?;
-    let provenance = exact::provenance(
+    let (mix, measured) = exact::mix(&model, &memory, x, &heldout, observer)?;
+    let mut parts = exact::provenance(
         [&sources, &json!([request.heldout.record()])],
         m,
         json!({"rule": MEMORY_DOCUMENTS, "documents": docs.len()}),
@@ -263,37 +259,14 @@ pub fn fit(
     if cancel() {
         return Err(Refusal::Cancelled(Stage::Mixture));
     }
-    Ok(Fitted {
+    parts.insert(BASE.into(), learned);
+    Ok(Made {
         model,
         sections,
-        provenance,
+        words: base.vocab,
+        records: records(&parts)?,
         population: request.population(),
+        label: None,
+        earlier: vec![],
     })
-}
-
-impl Fitted {
-    /// Write the checkpoint and return its id. `engine` is the digest of the running program, and `by` its entry point.
-    pub fn save(
-        &self,
-        out: &Path,
-        by: EntryPoint,
-        engine: String,
-        created: &str,
-    ) -> Result<String, Refusal> {
-        let hashes = NativeHashes {
-            engine,
-            population: self.population.clone(),
-        };
-        Ok(write_native(
-            &self.model,
-            &self.sections,
-            policies(),
-            &self.provenance,
-            &[],
-            &hashes,
-            by,
-            out,
-            created,
-        )?)
-    }
 }

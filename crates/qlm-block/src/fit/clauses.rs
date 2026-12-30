@@ -18,14 +18,11 @@ use super::corpus;
 use super::native::{self, Estimate, Limits, Progress};
 use super::reuse::Scaled;
 use crate::clause_read::{ClauseRead, Evidence, Source};
-use crate::sections::native::MODEL_PROVENANCE;
-use crate::sections::{write_native, CompositionStage, NativeModel};
-use qlm_format::native::{HASH_POPULATION, POLICIES};
-use qlm_format::{sha256_hex, NativeHashes};
+use crate::saved::{self, digest_of, name_of, Made};
+use crate::sections::CompositionStage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
-use std::path::{Path as File, PathBuf};
+use std::path::PathBuf;
 
 const WRITER: &str = concat!("qlm-block/fit/clauses ", env!("CARGO_PKG_VERSION"));
 
@@ -71,12 +68,9 @@ pub struct Request {
 
 #[derive(Debug)]
 pub enum Refusal {
-    Format(qlm_format::Error),
-    Parent {
-        expected: String,
-        found: String,
-    },
-    /// The parent already has a clause read, or is no native checkpoint.
+    /// The parent could not be opened.
+    Saved(saved::Refusal),
+    /// The parent already has a clause read.
     Composition(&'static str),
     Corpus(corpus::Refusal),
     TooFewStories {
@@ -94,10 +88,7 @@ pub enum Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Format(e) => write!(f, "{e}"),
-            Self::Parent { expected, found } => {
-                write!(f, "parent {found}, but the request expects {expected}")
-            }
+            Self::Saved(e) => write!(f, "{e}"),
             Self::Composition(e) => write!(f, "parent: {e}"),
             Self::Corpus(e) => write!(f, "text: {e:?}"),
             Self::TooFewStories { asked, found } => {
@@ -115,9 +106,9 @@ impl std::fmt::Display for Refusal {
     }
 }
 impl std::error::Error for Refusal {}
-impl From<qlm_format::Error> for Refusal {
-    fn from(e: qlm_format::Error) -> Self {
-        Self::Format(e)
+impl From<saved::Refusal> for Refusal {
+    fn from(e: saved::Refusal) -> Self {
+        Self::Saved(e)
     }
 }
 type Result<T> = std::result::Result<T, Refusal>;
@@ -233,27 +224,12 @@ impl Fitted {
         &self.parent.read
     }
 
-    /// Write the parent's model and sections with the read added, and return the new checkpoint's id.
-    pub fn save(&self, out: &File, engine: String, created: &str) -> Result<String> {
-        let (checkpoint, sections) = (&self.parent.checkpoint, &self.parent.sections);
-        let recorded = |keys: &[&str]| {
-            let mut v = checkpoint.manifest.get("provenance");
-            for k in keys {
-                v = v.and_then(|v| v.get(k));
-            }
-            v.cloned()
-        };
-        let native = Refusal::Composition("it is not a native checkpoint");
-        let (Some(Value::Object(old)), Some(population), Some(policies), Some(_)) = (
-            recorded(&["sections"]),
-            recorded(&["hashes", HASH_POPULATION]),
-            checkpoint.config(POLICIES).cloned(),
-            recorded(&[MODEL_PROVENANCE]),
-        ) else {
-            return Err(native);
-        };
-        let mut provenance: BTreeMap<String, Value> = old.into_iter().collect();
-        let r = &self.request;
+    /// The parent with the read added, as a new model.
+    pub fn made(&self) -> saved::Result<Made> {
+        let (parent, r) = (&self.parent.saved, &self.request);
+        let mut made = Made::over(parent);
+        made.sections.clauses = Some(self.read().clone());
+        made.sections.composition.push(CompositionStage::Clauses);
         let texts: Vec<Value> = (r.texts.iter())
             .map(|t| json!({"role": t.split.role, "take": t.take, "share": t.share}))
             .collect();
@@ -262,34 +238,13 @@ impl Fitted {
         let settings = json!({"texts": texts, "longest": r.longest, "ridge": r.ridge, "limits": r.limits,
             "cuts": {"words": r.cuts, "origin": self.read().cuts.origin},
             "common": {"words": r.common.words, "role": r.common.text.role}, "links": "letters only"});
-        provenance.insert(
-            crate::clause_read::NAME.into(),
-            json!({"writer": WRITER, "sources": sources, "parent": checkpoint.id, "experiment": true,
-                "identity": crate::lexical::FORM, "settings": decimals(settings),
-                "fit": decimals(self.estimates.outcomes())}),
-        );
-        let mut joint = sections.clone();
-        joint.clauses = Some(self.read().clone());
-        joint.composition.push(CompositionStage::Clauses);
-        let model = NativeModel::of_checkpoint(checkpoint, sections)?;
-        let mut seen = vec![population];
+        let record = json!({"writer": WRITER, "sources": sources, "parent": parent.model.id, "experiment": true,
+            "identity": crate::lexical::FORM, "settings": decimals(settings),
+            "fit": decimals(self.estimates.outcomes())});
+        made.learned(crate::clause_read::NAME, &record)?;
+        let mut seen = vec![json!(name_of(&parent.provenance.population))];
         seen.extend((r.texts.iter()).map(|t| json!([t.split.role, t.split.sha256])));
-        let hashes = NativeHashes {
-            engine,
-            population: sha256_hex(json!(seen).to_string().as_bytes()),
-        };
-        let deps = &[];
-        let id = write_native(
-            &model,
-            &joint,
-            policies,
-            &provenance,
-            deps,
-            &hashes,
-            crate::sections::EntryPoint::ClauseTask,
-            out,
-            created,
-        )?;
-        Ok(id)
+        made.population = digest_of(json!(seen).to_string().as_bytes());
+        Ok(made)
     }
 }
