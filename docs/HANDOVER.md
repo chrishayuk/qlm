@@ -1,7 +1,8 @@
 # Handover: the QLM engine at the Foundation 1A integrated baseline
 
 Written for whoever continues the engine, on 30 December 2026. Qualified at `c43335667b9af34f2f52b85a4a65709fcb7b15b7`
-(tag `baseline/foundation-1a-2026-12-30`); later commits change only this file.
+(tag `baseline/foundation-1a-2026-12-30`); later commits change only documents: this file and
+`docs/architecture/state-audit.md` (#477).
 
 On a fresh clone at that commit (tree `9926fefb`, Rust 1.101.0, macOS arm64), Integration's run passed all 17 steps: 1,718
 Rust tests passed with 5 ignored, and the 1,000 recorded answers replayed exactly in a new process (200 native,
