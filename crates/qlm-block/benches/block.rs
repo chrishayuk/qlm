@@ -57,9 +57,6 @@ fn bench(c: &mut Criterion) {
     g.bench_function("nll + gradient", |b| {
         b.iter(|| linear::nll_grad(black_box(&x), &y, dd, &w, v))
     });
-    g.bench_function("nll only", |b| {
-        b.iter(|| linear::nll(black_box(&x), &y, dd, &w, v))
-    });
     g.finish();
 }
 

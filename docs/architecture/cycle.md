@@ -19,12 +19,6 @@ Rust alone; Python has no binding of it.
 
 - **`run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel)`**: the driver owns the beam, budgets,
   regions, templates, goal tests, deduplication and determinism. At most one transform per kind.
-- **`run_cycle_scoped(..., scope)`**: the same cycle
-  inside ONE outer region (`scope.region`). When it ends, only the best `scope.keep` ACCEPTED chains are committed:
-  every step's Results, Event nodes and state versions (and what they were derived from inside the region).
-  Everything else is released: continued derivations, sibling state versions, rejected evidence. The outcome reports
-  only the kept chains (under their committed ids); rejection records keep `results: None`. A refused outer commit
-  keeps nothing, status `Full`; an error discards the outer region.
 - `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`) as the cycle's COUNTED
   binding, so its callers and tests are unchanged. The exhaustive binding (below) does not use it.
 
@@ -96,10 +90,8 @@ The driver's own refusals are typed (`SearchError`).
   `Step { step, output }`. An effect step records the version it read, so replay is defined.
 - **Effect state per derivation.** An effect reads the version its own derivation holds
   (`effects::apply_versions_counted`) and writes a new version superseding it. Two derivations that change one entity write
-  sibling versions. **Unscoped** (`run_cycle`), they all stay in the graph, so that entity's global `current_node` is
-  refused as branched (never resolved by a guess). **Scoped** (`run_cycle_scoped`), only the kept chains' versions
-  are committed, so the entity has one current state again; a scoped cycle without an accept leaves the graph as it
-  was. Each chain reports its steps' Event nodes (`Chain.events`).
+  sibling versions. They all stay in the graph, so that entity's global `current_node` is refused as branched (never
+  resolved by a guess). Each chain reports its steps' Event nodes (`Chain.events`).
 - **State versions are not problem quantities.** A state version is a Quantity node with a `state_of` edge
   (`effects::is_state_node`). The whole-graph scans (`invoke::operands`, `invoke::state_features`,
   `CapabilityAddress::score_graph`) skip it: entity state is read through effects.
@@ -153,8 +145,7 @@ The driver's own refusals are typed (`SearchError`).
   as an evaluation control must accept only at its target depth, or it stops shallower derivations from being
   extended). `Exhausted`, `Spent`, `Cancelled`, and `Full` (the graph refused to commit an accepted or continued
   step; chains already committed are reported). An error (a malformed argument or proposal, a bound refusal in
-  enumeration, a goal test's error) returns `Err`; steps already applied stay committed (the scoped route discards
-  its outer region).
+  enumeration, a goal test's error) returns `Err`; steps already applied stay committed.
 
 ## Goal tests and stopping
 
@@ -214,5 +205,4 @@ result_bits, work_bits, max_steps)` takes the JSON form of a chain's template.
 - The composed session's stages (`compose::ComposedSession`) do not yet run under the cycle; qualifying the driver by
   parity against `ComposedSession` is next ([status.md](status.md)).
 - Python: no cancellation handle; no per-operand binding features (`extra`).
-- Rejected and last-depth evidence is released only by the scoped route; unscoped, it stays (bounded by
-  `max_rejected_nodes`).
+- Rejected and last-depth evidence stays in the graph (bounded by `max_rejected_nodes`).

@@ -23,18 +23,18 @@ from native_fixture import CREATED, fitted, native
 
 
 def test_a_fortran_ordered_matrix_is_refused_and_its_c_ordered_copy_accepted():
-    emb = np.arange(12.0).reshape(4, 3)
-    content = np.ones(4, dtype=bool)
-    qlm.transitional.Comparison(emb, content, tau=0.4, normalize=False)
-    f = np.asfortranarray(emb)
+    x = np.arange(12.0).reshape(4, 3)
+    targets = np.array([0, 1, 0, 1])
+    weights = np.zeros((4, 2))
+    loss, _ = qlm.learn.linear_nll_grad(x, targets, weights)
+    f = np.asfortranarray(x)
     assert f.flags["F_CONTIGUOUS"] and not f.flags["C_CONTIGUOUS"]
     with pytest.raises(ValueError, match="C-contiguous"):
-        qlm.transitional.Comparison(f, content, tau=0.4, normalize=False)
+        qlm.learn.linear_nll_grad(f, targets, weights)
     # a transposed view is Fortran-ordered too
     with pytest.raises(ValueError, match="C-contiguous"):
-        qlm.transitional.Comparison(np.arange(12.0).reshape(3, 4).T, content, tau=0.4, normalize=False)
-    qlm.transitional.Comparison(np.ascontiguousarray(f), content, tau=0.4, normalize=False)
-
+        qlm.learn.linear_nll_grad(np.arange(12.0).reshape(3, 4).T, targets, weights)
+    assert qlm.learn.linear_nll_grad(np.ascontiguousarray(f), targets, weights)[0] == loss
 
 
 TABLES = ("ein", "eq1", "m", "w")
@@ -58,7 +58,7 @@ def test_a_native_write_stores_a_table_of_any_order_exactly():
             if name != "C":
                 assert not any(model["arrays"][k].flags["C_CONTIGUOUS"] for k in TABLES)
             out = os.path.join(tmp, name.replace(" ", "-"))
-            ids[name] = qlm.block.write_sections(None, out, CREATED, provenance={}, native=model)
+            ids[name] = qlm.block.write_sections(out, CREATED, provenance={}, native=model)
             for k in TABLES:
                 stored = np.load(os.path.join(out, "arrays", k + ".npy"))
                 assert np.array_equal(stored, source[k]), f"{name}: {k} is stored value for value"
@@ -68,7 +68,7 @@ def test_a_native_write_stores_a_table_of_any_order_exactly():
         # the check can fail: a table whose values differ is another checkpoint
         other = native(base)
         other["arrays"]["ein"] = np.ascontiguousarray(other["arrays"]["ein"].T.reshape(other["arrays"]["ein"].shape))
-        changed = qlm.block.write_sections(None, os.path.join(tmp, "other"), CREATED, provenance={}, native=other)
+        changed = qlm.block.write_sections(os.path.join(tmp, "other"), CREATED, provenance={}, native=other)
         assert changed != ids["C"]
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

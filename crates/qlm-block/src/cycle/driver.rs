@@ -53,7 +53,7 @@ struct Candidate {
 /// error) returns `Err`; steps already applied stay committed.
 ///
 /// Derivations that change one entity write sibling state versions, which stay in the graph (that entity's
-/// `current_node` is then refused as branched). [`run_cycle_scoped`] keeps only the chosen derivations.
+/// `current_node` is then refused as branched). A caller that keeps one derivation runs the cycle on a copy.
 #[allow(clippy::too_many_arguments)]
 pub fn run_cycle(
     g: &mut Graph,

@@ -36,7 +36,6 @@ pub const SUPPORTED: &[&str] = &[
     "mixture/1",
     "slots/1",
     "spell/1",
-    crate::sections::LEGACY_NUMERIC,
     "numeric-read/2",
     "read-policy/1",
     "read-templates/1",
@@ -57,10 +56,7 @@ pub fn composition_features(ck: &Checkpoint) -> Result<Vec<String>> {
     Ok(ck
         .requires()?
         .into_iter()
-        .filter(|r| {
-            r == crate::sections::LEGACY_NUMERIC
-                || crate::sections::FEATURES.iter().any(|(_, f)| f == r)
-        })
+        .filter(|r| crate::sections::FEATURES.iter().any(|(_, f)| f == r))
         .collect())
 }
 

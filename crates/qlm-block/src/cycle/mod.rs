@@ -34,7 +34,6 @@ pub mod identity;
 mod invoke;
 pub(crate) use invoke::check_operand;
 mod policy;
-mod scoped;
 mod scorer;
 mod search;
 pub mod selection;
@@ -55,7 +54,6 @@ pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use identity::{IdentityReason, IdentityRefusal, PendingRole, Resolution, DEPENDENCY};
 pub use invoke::{Binding, InvokeTransform, ResultBound};
 pub use policy::{DerivationPolicy, Inconsistency, PolicyError, PolicyHook, PolicyIdentity};
-pub use scoped::run_cycle_scoped;
 pub use scorer::{check, check_scores, score_checked, Scored, Scorer, ScorerError};
 pub use search::{Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEARCH_SEMANTICS};
 pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
@@ -63,8 +61,8 @@ pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
     Applied, Chain, Completeness, CutBy, CycleConfig, CycleOutcome, CycleTypes, Decision,
     DenseBounds, EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref,
-    RefusalClass, RefusalReason, Rejection, Scope, Status, StepBounds, StepRecord, StepRefusal,
-    Template, TemplateStep, Transform, Undecided, Verdict, Version,
+    RefusalClass, RefusalReason, Rejection, Status, StepBounds, StepRecord, StepRefusal, Template,
+    TemplateStep, Transform, Undecided, Verdict, Version,
 };
 pub(crate) use writes::{
     apply_edit, inspect_head, token_row_size, write_occurrence_lists, write_sequence,

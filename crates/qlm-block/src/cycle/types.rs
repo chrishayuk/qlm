@@ -327,16 +327,6 @@ pub struct Chain {
     pub verdict: Verdict,
 }
 
-/// The scoped route ([`super::run_cycle_scoped`]): the whole cycle runs inside one outer region, and only the
-/// best `keep` accepted chains are committed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Scope {
-    /// The outer region's budgets (every step's region commits into it).
-    pub region: StateBudgets,
-    /// How many accepted chains to keep, best first (0 keeps nothing).
-    pub keep: usize,
-}
-
 /// The compact record every rejection keeps, whether or not its Results are still stored.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rejection {

@@ -122,7 +122,6 @@ pub mod state;
 pub mod state_read;
 pub mod story;
 pub mod token_graph;
-pub mod transitional;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};

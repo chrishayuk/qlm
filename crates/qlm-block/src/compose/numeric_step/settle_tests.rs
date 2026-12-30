@@ -24,7 +24,7 @@ fn a_candidate_that_is_not_its_record_is_refused() {
         ..Default::default()
     };
     let alu = Alu::new(Limits::bounded(4096, 1 << 16));
-    let st = crate::transitional::quantity_state(&toks, &lex, &alu).unwrap();
+    let st = crate::quantity::quantity_state(&toks, &lex, &alu).unwrap();
     assert_eq!(st.records.len(), 2);
     let nodes = write_records_bound(&st, &mut g, &t, &[]).unwrap();
     check_record(&g, &t, nodes[0], &st.records[0], None, 0).unwrap();
@@ -80,7 +80,7 @@ fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
         ..Default::default()
     };
     let alu = Alu::new(Limits::bounded(4096, 1 << 16));
-    let st = crate::transitional::quantity_state(&toks, &lex, &alu).unwrap();
+    let st = crate::quantity::quantity_state(&toks, &lex, &alu).unwrap();
     let recs = write_records_bound(&st, &mut g, &t, &[]).unwrap();
     let add = set().unwrap().get(AluOp::Add).unwrap().id.bytes();
     let read_with =
@@ -226,7 +226,7 @@ fn repeated_result_occurrences_recover_the_live_policy_parent() {
     let t = QuantityTypes::intern(&mut g);
     let alu = Alu::new(Limits::bounded(256, 4096));
     let tokens = ["2", "3", "7", "."].map(String::from);
-    let state = crate::transitional::quantity_state(
+    let state = crate::quantity::quantity_state(
         &tokens,
         &QuantityLexicon {
             max_chars: 40,

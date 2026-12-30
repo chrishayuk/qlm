@@ -834,13 +834,12 @@ fn a_cut_is_reported_once_in_declaration_order() {
     assert_eq!(Completeness::from_cuts(vec![]), Completeness::Complete);
     assert_eq!(
         (
-            CutBy::Keep { released: 3 }.name(),
-            CutBy::Keep { released: 3 }.count()
+            CutBy::Parents { dropped: 3 }.name(),
+            CutBy::Parents { dropped: 3 }.count()
         ),
-        ("keep", 3)
+        ("parents", 3)
     );
     assert_eq!((CutBy::Spent.name(), CutBy::Spent.count()), ("spent", 0));
-    // the name Python's cycle outcome reports (qlm-python cycle.rs maps every cut through name and count)
     assert_eq!(
         (
             CutBy::Undecided { refused: 2 }.name(),

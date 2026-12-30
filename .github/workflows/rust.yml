@@ -1,7 +1,7 @@
 # The Rust contract checks on every pull request and on main (python.yml, on main, runs the self-contained Python
 # tests): formatting, clippy on all targets with warnings as
 # errors, and the whole workspace's tests. No research data and no Python suites (those need local data; run
-# `make qualify` for the full qualification). macOS, as qualified locally: the qlm-python crate's test binary links
+# `make qualify` for both). macOS, as qualified locally: the qlm-python crate's test binary links
 # there (pyo3's extension-module leaves Python symbols to the loader); on Linux it would need --exclude qlm-python.
 name: rust
 

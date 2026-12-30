@@ -50,6 +50,10 @@ collection reads) are counting, EM and convex log-linear fits (A).
 
 ### Readout (A)
 
+**Update, 2026-12-29:** `nll_grad_input`, `grouped_nll_grad_l2` and `grouped_tied_nll_grad` are deleted, with their Python
+bindings: nothing in the engine called them. The readout keeps `nll_grad` and `nll_grad_l2`, driven by `crate::fit`, and
+no kernel exports credit to another component. The entries below describe the engine as it was audited.
+
 - `linear.rs:199` `nll_grad`, `:230` `nll_grad_l2`, `:275` `grouped_nll_grad_l2` and `:363` `grouped_tied_nll_grad`
   are the gradients of the readout's own penalised log-likelihood with respect to W. The tied form also returns
   d/dβ of its own penalty.

@@ -6,7 +6,7 @@ The controlled measurements a later engine change is compared with. Add a sectio
 
 The tree that was measured (0eee0512) is identical to main's. It is compared with e955b97, whose engine code is the same as main's before the merge of #97 to #101 and #103.
 
-**Method.** `scripts/qualify.sh` (perf and determinism): three rounds per build, alternated, medians; an Apple silicon Mac with no other
+**Method.** `scripts/qualify.sh` at revision `4e8b2ec7` or earlier (since replaced by `scripts/qualify/cost.py`) (perf and determinism): three rounds per build, alternated, medians; an Apple silicon Mac with no other
 research jobs running; 1-minute load at most 5.1. A measure is flagged when it is more than 5% worse.
 
 | measure | before | 9b21fdd | ratio |

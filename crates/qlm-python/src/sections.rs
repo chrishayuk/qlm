@@ -1,5 +1,5 @@
-//! Bindings for checkpoint sections (qlm_block::sections): `write_sections` (a base checkpoint
-//! plus sections, as a new checkpoint; in `sections_write`), `CheckpointSections` (the sections of a checkpoint,
+//! Bindings for checkpoint sections (qlm_block::sections): `write_sections` (a native
+//! checkpoint from its parts; in `sections_write`), `CheckpointSections` (the sections of a checkpoint,
 //! and sessions built from them) and `open_checkpoint` (the model and its sections from one
 //! verified open; `open_model`, the same with the checkpoint's text layer).
 
@@ -8,14 +8,10 @@ use crate::block::PyBlockModel;
 use crate::call::PyLibrary;
 use crate::capability_address::PyCapabilityAddress;
 use crate::compose::PyComposition;
-use crate::exact::PyExactMemory;
-use crate::slots::PySlotTables;
-use crate::spell::{PyCharNgram, PySpellVocab};
+use crate::spell::PySpellVocab;
 use crate::text::PyTextLayer;
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
 use qlm_block as b;
 use qlm_block::sections;
 
@@ -73,10 +69,6 @@ impl PyCheckpointSections {
     fn id(&self) -> String {
         self.id.clone()
     }
-    #[getter]
-    fn is_empty(&self) -> bool {
-        self.s.is_empty()
-    }
     /// Stage names, innermost first.
     #[getter]
     fn composition(&self) -> Vec<&'static str> {
@@ -100,102 +92,6 @@ impl PyCheckpointSections {
             .transpose()
     }
 
-    /// The exact memory (its tables shared with the sections, not copied).
-    fn exact_memory(&self) -> PyResult<PyExactMemory> {
-        let m = self.s.exact.clone().ok_or_else(|| absent("exact_memory"))?;
-        Ok(PyExactMemory { inner: m })
-    }
-
-    /// The exact memory's composition with base log-probabilities after `history`.
-    fn exact_compose<'py>(
-        &self,
-        py: Python<'py>,
-        base_lp: PyReadonlyArray1<'_, f64>,
-        history: Vec<u32>,
-    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let m = self
-            .s
-            .exact
-            .as_ref()
-            .ok_or_else(|| absent("exact_memory"))?;
-        let mix = self
-            .s
-            .mixture
-            .as_ref()
-            .and_then(|x| x.exact.as_ref())
-            .ok_or_else(|| absent("mixture.exact"))?;
-        let lp = base_lp.as_slice().map_err(err)?;
-        Ok(mix.apply(lp, m, &history).map_err(err)?.into_pyarray(py))
-    }
-
-    /// The mask terms applied in order to lp, given the tokens seen (`seen[t]`).
-    fn mask_terms<'py>(
-        &self,
-        py: Python<'py>,
-        lp: PyReadonlyArray1<'_, f64>,
-        seen: PyReadonlyArray1<'_, bool>,
-    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let m = self.s.mixture.as_ref().ok_or_else(|| absent("mixture"))?;
-        let seen = seen.as_slice().map_err(err)?;
-        let mut out = lp.as_slice().map_err(err)?.to_vec();
-        for t in &m.mask_terms {
-            out = t.apply(&out, seen).map_err(err)?;
-        }
-        Ok(out.into_pyarray(py))
-    }
-
-    /// The mask terms' data: [(mask, g_unseen, g_seen, after_end)].
-    #[allow(clippy::type_complexity)]
-    fn mask_term_data<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<Vec<(Bound<'py, PyArray1<bool>>, f64, f64, Option<u32>)>> {
-        let m = self.s.mixture.as_ref().ok_or_else(|| absent("mixture"))?;
-        Ok(m.mask_terms
-            .iter()
-            .map(|t| {
-                (
-                    t.mask.clone().into_pyarray(py),
-                    t.g_unseen,
-                    t.g_seen,
-                    t.after_end,
-                )
-            })
-            .collect())
-    }
-
-    /// The slot memory's data: (slot_of, value, addressable, end).
-    #[allow(clippy::type_complexity)]
-    fn slot_data<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<(
-        Bound<'py, PyArray1<u32>>,
-        Bound<'py, PyArray1<bool>>,
-        Bound<'py, PyArray1<bool>>,
-        u32,
-    )> {
-        let s = self.s.slots.as_ref().ok_or_else(|| absent("slots"))?;
-        let c = &s.config;
-        Ok((
-            c.slot_of.clone().into_pyarray(py),
-            c.value.clone().into_pyarray(py),
-            c.addressable.clone().into_pyarray(py),
-            s.end,
-        ))
-    }
-
-    /// The slot memory's learned read tables (None for the boost read).
-    fn slot_tables(&self) -> PyResult<Option<PySlotTables>> {
-        let s = self.s.slots.as_ref().ok_or_else(|| absent("slots"))?;
-        Ok(match &s.read {
-            b::SlotRead::Learned(t) => Some(PySlotTables {
-                inner: t.observations(),
-            }),
-            b::SlotRead::Boost { .. } => None,
-        })
-    }
-
     /// The open vocabulary's token extension.
     fn spell_vocab(&self) -> PyResult<PySpellVocab> {
         let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
@@ -204,16 +100,7 @@ impl PyCheckpointSections {
         })
     }
 
-    /// The character n-gram.
-    fn char_ngram(&self) -> PyResult<PyCharNgram> {
-        let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
-        Ok(PyCharNgram {
-            inner: (*s.ngram).clone(),
-            vocab: s.vocab.clone(),
-        })
-    }
-
-    /// The composition the sections describe (`qlm.Composition`; its sessions run over the
+    /// The composition the sections describe (`qlm.transitional.Composition`; its sessions run over the
     /// checkpoint's model). Needs a complete composition section (stage order, exact prefix,
     /// slot rules). The data are copied from the sections.
     fn composed(&self, py: Python<'_>) -> PyResult<PyComposition> {
@@ -225,41 +112,6 @@ impl PyCheckpointSections {
         Ok(PyComposition {
             inner: std::sync::Arc::new(c),
         })
-    }
-
-    /// Compare independently built open-vocabulary stages in the checkpoint vocabulary.
-    /// Composition::to_sections excludes the model and policy sections. The
-    /// caller must check those separately. No session or parameter export.
-    fn _same_stages(&self, py: Python<'_>, other: &PyComposition) -> PyResult<bool> {
-        let loaded = self.composed(py)?;
-        let text = &self.s.spell.as_ref().ok_or_else(|| absent("spell"))?.text;
-        let stages = |c: &PyComposition| c.inner.to_sections(&self.vocab, text).map_err(err);
-        Ok(stages(&loaded)? == stages(other)?)
-    }
-
-    /// The read policy section: {"name", "description", "params": {name: array}}, or None.
-    fn read_policy<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
-        let Some(p) = &self.s.read_policy else {
-            return Ok(None);
-        };
-        let d = PyDict::new(py);
-        d.set_item("name", &p.name)?;
-        d.set_item("description", crate::to_py_json(py, &p.description)?)?;
-        let ps = PyDict::new(py);
-        for (n, a) in &p.params {
-            let x = numpy::ndarray::ArrayD::from_shape_vec(a.shape.clone(), a.data.clone())
-                .map_err(err)?;
-            ps.set_item(n, x.into_pyarray(py))?;
-        }
-        d.set_item("params", ps)?;
-        Ok(Some(d))
-    }
-
-    /// The read templates section's JSON (the engine then runs the read policy itself), or None.
-    fn read_templates(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
-        (self.s.read_templates.as_ref())
-            .map(|t| crate::to_py_json(py, &t.to_json().map_err(err)?))
-            .transpose()
     }
 }
 
@@ -275,8 +127,8 @@ impl PyCheckpointSections {
     }
 }
 
-/// A checkpoint opened and verified once: (its model, a qlm.BlockModel with its model sections
-/// applied; its sections, a qlm.CheckpointSections, or None without any). The sections are read
+/// A checkpoint opened and verified once: (its model, a qlm.block.BlockModel with its model sections
+/// applied; its sections, a qlm.block.CheckpointSections, or None without any). The sections are read
 /// first and the checkpoint's integer tables (used by sections only) are released before the
 /// model is built.
 #[pyfunction]
@@ -292,7 +144,7 @@ fn open_checkpoint(
 }
 
 /// `open_checkpoint` with the checkpoint's text layer: (model, sections or None, a
-/// qlm.TextLayer over the verified vocabulary, open when the checkpoint has a spell section).
+/// qlm.block.TextLayer over the verified vocabulary, open when the checkpoint has a spell section).
 #[pyfunction]
 #[pyo3(signature = (path, sparse=false))]
 fn open_model(

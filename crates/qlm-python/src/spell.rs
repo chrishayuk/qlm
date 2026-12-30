@@ -1,12 +1,9 @@
-//! Bindings for the open vocabulary (qlm_block::spell): `SpellVocab`, `CharNgram`,
-//! `SpellData`.
+//! Bindings for the open vocabulary (qlm_block::spell): `SpellVocab`.
 
 use crate::args::err;
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use qlm_block as b;
-use std::collections::HashMap;
 
 pyo3::create_exception!(qlm.block, UnsupportedCharacter, PyValueError);
 
@@ -76,161 +73,11 @@ impl PySpellVocab {
     }
 }
 
-fn context(v: &b::SpellVocab, s: &str) -> PyResult<Vec<u16>> {
-    s.chars()
-        .map(|c| {
-            if c == '^' {
-                Ok(b::CharNgram::BOW)
-            } else {
-                v.symbol(c).map(|k| k as u16).map_err(encode_error)
-            }
-        })
-        .collect()
-}
-
-/// Witten-Bell character n-gram tables over a vocabulary's symbols.
-#[pyclass(name = "CharNgram", module = "qlm", frozen, skip_from_py_object)]
-#[derive(Clone)]
-pub struct PyCharNgram {
-    pub(crate) inner: b::CharNgram,
-    pub(crate) vocab: b::SpellVocab,
-}
-
-#[pymethods]
-impl PyCharNgram {
-    /// Count the tables from word spellings (each with weight 1 unless `weights` is given).
-    #[staticmethod]
-    #[pyo3(signature = (words, order, vocab, weights=None))]
-    fn count(
-        words: Vec<String>,
-        order: usize,
-        vocab: &PySpellVocab,
-        weights: Option<Vec<f64>>,
-    ) -> PyResult<Self> {
-        let w = weights.unwrap_or_else(|| vec![1.0; words.len()]);
-        if w.len() != words.len() {
-            return Err(PyValueError::new_err("one weight per word"));
-        }
-        let v = &vocab.inner;
-        let ws: Vec<(Vec<u16>, f64)> = words
-            .iter()
-            .zip(w)
-            .map(|(s, n)| {
-                Ok((
-                    s.chars()
-                        .map(|c| v.symbol(c).map(|k| k as u16))
-                        .collect::<Result<_, _>>()
-                        .map_err(encode_error)?,
-                    n,
-                ))
-            })
-            .collect::<PyResult<_>>()?;
-        Ok(PyCharNgram {
-            inner: b::CharNgram::count(&ws, order, v.n_sym()).map_err(err)?,
-            vocab: v.clone(),
-        })
-    }
-
-    /// Tables as given: {context string ('^' starts a word): counts over n_sym symbols}.
-    #[staticmethod]
-    fn from_tables(
-        order: usize,
-        vocab: &PySpellVocab,
-        tables: HashMap<String, PyReadonlyArray1<'_, f64>>,
-    ) -> PyResult<Self> {
-        let v = &vocab.inner;
-        let mut entries = Vec::with_capacity(tables.len());
-        for (k, c) in tables {
-            entries.push((context(v, &k)?, c.as_array().to_vec()));
-        }
-        Ok(PyCharNgram {
-            inner: b::CharNgram::from_tables(order, v.n_sym(), entries).map_err(err)?,
-            vocab: v.clone(),
-        })
-    }
-
-    /// P(symbol | start of word + prefix) over the n_sym symbols (end-of-word last).
-    fn cond<'py>(&self, py: Python<'py>, prefix: &str) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let p: Vec<u16> = prefix
-            .chars()
-            .map(|c| self.vocab.symbol(c).map(|k| k as u16))
-            .collect::<Result<_, _>>()
-            .map_err(encode_error)?;
-        Ok(self.inner.cond(&p).into_pyarray(py))
-    }
-
-    /// {context string: counts}.
-    fn tables<'py>(&self, py: Python<'py>) -> HashMap<String, Bound<'py, PyArray1<f64>>> {
-        self.inner
-            .entries()
-            .map(|(k, c)| {
-                let s: String = k
-                    .iter()
-                    .map(|&x| {
-                        if x == b::CharNgram::BOW {
-                            '^'
-                        } else {
-                            self.vocab.symbols[x as usize]
-                        }
-                    })
-                    .collect();
-                (s, c.clone().into_pyarray(py))
-            })
-            .collect()
-    }
-
-    #[getter]
-    fn nbytes(&self) -> usize {
-        self.inner.nbytes()
-    }
-    fn __len__(&self) -> usize {
-        self.inner.len()
-    }
-}
-
-/// Validated, immutable spelling data for write_sections.
-#[pyclass(name = "SpellData", module = "qlm", frozen)]
-pub struct PySpellData {
-    pub(crate) inner: b::compose::SpellStep,
-}
-
-#[pymethods]
-impl PySpellData {
-    #[new]
-    #[pyo3(signature = (vocab, ngram, *, lam, half, beta, max_len))]
-    fn new(
-        vocab: &PySpellVocab,
-        ngram: &PyCharNgram,
-        lam: f64,
-        half: f64,
-        beta: f64,
-        max_len: usize,
-    ) -> PyResult<Self> {
-        let p = b::SpellParams {
-            lam,
-            half,
-            beta,
-            max_len,
-        };
-        Ok(PySpellData {
-            inner: b::compose::SpellStep::new(
-                vocab.inner.clone(),
-                ngram.inner.clone().into(),
-                p,
-                None,
-            )
-            .map_err(err)?,
-        })
-    }
-}
-
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add(
         "UnsupportedCharacter",
         m.py().get_type::<UnsupportedCharacter>(),
     )?;
     m.add_class::<PySpellVocab>()?;
-    m.add_class::<PyCharNgram>()?;
-    m.add_class::<PySpellData>()?;
     Ok(())
 }

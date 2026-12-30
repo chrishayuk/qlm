@@ -13,8 +13,7 @@ substituted a fallback symbol on those inputs. For all representable inputs ever
 
     HF_DATASETS_OFFLINE=1 .venv/bin/python python/tests/test_text_layer.py [CHECKPOINT ...]
 
-Checkpoints default to those present of: $QLM_NR7_CKPT (default ../qlm-nr7/target-ckpt/nr7-em; open vocabulary) and the
-cached published bc (closed). Exits 1 on any mismatch.
+The checkpoint defaults to the cached published bc (closed), when present. The synthetic vocabularies cover the open one. Exits 1 on any mismatch.
 """
 import ast
 import glob
@@ -157,7 +156,7 @@ def tinystories():
 
 
 class _Sections:
-    """The two calls OpenVocab makes on qlm.CheckpointSections."""
+    """The two calls OpenVocab makes on qlm.block.CheckpointSections."""
 
     def __init__(self, sv, cfg):
         self.sv, self.cfg = sv, cfg
@@ -279,9 +278,7 @@ def main():
     print(f"texts: {len(smoke)} bench smoke ({len(smoke_files)} files), {len(ts)} TinyStories, "
           f"{len(ADVERSARIAL)} adversarial; research reference {'read from ' + ARCH if research else 'absent'}")
     texts = smoke + ts + ADVERSARIAL
-    ckpts = sys.argv[1:] or [p for p in (os.environ.get("QLM_NR7_CKPT", os.path.join(PARENT, "qlm-nr7", "target-ckpt", "nr7-em")),
-                                         os.path.join(HOME, ".cache/qlm/bc"))
-                             if os.path.isdir(p)]
+    ckpts = sys.argv[1:] or [p for p in (os.path.join(HOME, ".cache/qlm/bc"),) if os.path.isdir(p)]
     total_n, total_bad = 0, []
     for path in ckpts:
         rep = Report()

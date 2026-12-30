@@ -294,18 +294,11 @@ mod tests {
     #[test]
     fn decay_contract() {
         // age 0 has weight 1 (log-weight 0) under every decay
-        for d in [
-            Decay::Off,
-            Decay::PerStep(0.5),
-            Decay::HalfLife(3.0),
-            Decay::LogRate(0.7),
-        ] {
+        for d in [Decay::Off, Decay::PerStep(0.5), Decay::HalfLife(3.0)] {
             assert_eq!(d.check(), Ok(()));
             assert_eq!(d.weight(0), 1.0);
-            assert_eq!(d.log_weight(0), 0.0);
-            // weight and log-weight agree; weights do not increase with age (base <= 1)
+            // weights do not increase with age (base <= 1)
             for age in 1..20u64 {
-                assert!((d.weight(age).ln() - d.log_weight(age)).abs() < 1e-12);
                 assert!(d.weight(age) <= d.weight(age - 1));
             }
         }
@@ -314,12 +307,9 @@ mod tests {
         assert_eq!(Decay::PerStep(1.0).weight(1000), 1.0);
         assert_eq!(Decay::HalfLife(2.0).weight(4), 0.25);
         assert_eq!(Decay::HalfLife(f64::INFINITY).weight(1 << 40), 1.0);
-        assert_eq!(Decay::LogRate(0.0).log_weight(5), 0.0);
-        assert_eq!(Decay::LogRate(0.5).log_weight(3), -1.5);
         // a very old item underflows to weight 0, never NaN
         assert_eq!(Decay::PerStep(0.5).weight(u64::MAX), 0.0);
         assert_eq!(Decay::HalfLife(1.0).weight(u64::MAX), 0.0);
-        assert_eq!(Decay::LogRate(1.0).weight(u64::MAX), 0.0);
     }
 
     #[test]
@@ -328,8 +318,6 @@ mod tests {
         for &(x, age) in &[(0.3, 7u64), (0.9, 1), (0.123456789, 1234), (2.5, 3)] {
             assert_eq!(Decay::PerStep(x).weight(age), x.powf(age as f64));
             assert_eq!(Decay::HalfLife(x).weight(age), 2f64.powf(-(age as f64) / x));
-            let m = 1.7;
-            assert_eq!(m + Decay::LogRate(x).log_weight(age), m - x * age as f64);
         }
     }
 
@@ -343,9 +331,6 @@ mod tests {
             Decay::HalfLife(0.0),
             Decay::HalfLife(-1.0),
             Decay::HalfLife(f64::NAN),
-            Decay::LogRate(-0.1),
-            Decay::LogRate(f64::INFINITY),
-            Decay::LogRate(f64::NAN),
         ] {
             assert!(d.check().is_err(), "{d:?}");
         }

@@ -5,6 +5,7 @@ use qlm_alu::{Alu, AluOp, Limits, Value};
 use qlm_block::quantity::scorer::*;
 use qlm_block::quantity::{derive, Derivation, DeriveConfig, Operand};
 use qlm_block::quantity::{QuantityLexicon, QuantityState};
+use qlm_block::sections::{ReadPolicySection, ReadTemplates};
 use qlm_block::DerivationPolicy;
 use serde_json::Value as Json;
 use std::ops::Range;
@@ -173,7 +174,7 @@ fn features_equal_the_frozen_scorers() {
     let mut chains = 0;
     for c in cases.as_array().unwrap() {
         let state =
-            qlm_block::transitional::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
+            qlm_block::quantity::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
                 .unwrap();
         let mut e = Expected {
             scorer: TemplateScorer::new(data.clone()),
@@ -226,7 +227,7 @@ fn every_items_evidence_makes_its_score_bit_for_bit() {
     let mut n = 0;
     for c in cases.as_array().unwrap() {
         let state =
-            qlm_block::transitional::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
+            qlm_block::quantity::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
                 .unwrap();
         n += evidence_reproduces_scores(&state, &config(), &mut s);
     }
@@ -259,7 +260,7 @@ fn a_capability_derivations_evidence_makes_its_score() {
     cfg.capabilities = vec![cap];
     let text = "tom had 6 pens . tom bought 3 pens . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let mut s = scorer(templates(), &["pens", "bought", "lost", "tom"]).unwrap();
     let d = derive(&state, &mut s, &cfg, &alu()).unwrap();
     assert!(
@@ -276,7 +277,7 @@ fn a_capability_derivations_evidence_makes_its_score() {
 fn evidence_out_of_the_scorers_order_or_off_by_a_bit_is_refused() {
     let text = "tom had 6 pens . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let mut s = scorer(templates(), &["pens", "lost", "tom"]).unwrap();
     let d = derive(&state, &mut s, &config(), &alu()).unwrap();
     let ev = s.evidence(&state, &d.items).unwrap();
@@ -304,7 +305,7 @@ fn a_score_is_the_sum_of_its_terms_and_the_earlier_results() {
     let vocab = ["pens", "books", "bought", "lost", "tom"];
     let text = "tom had 6 pens . tom bought 3 books . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let d = derive(
         &state,
         &mut scorer(templates(), &vocab).unwrap(),
@@ -351,7 +352,7 @@ fn a_scorer_starts_again_with_each_state() {
     let mut s = scorer(templates(), &["pens"]).unwrap();
     let read = |t: &str| {
         let w: Vec<&str> = t.split(' ').collect();
-        qlm_block::transitional::quantity_state(&w, &lexicon(), &alu()).unwrap()
+        qlm_block::quantity::quantity_state(&w, &lexicon(), &alu()).unwrap()
     };
     let (a, b) = (read("6 pens . 3 more . how many ?"), read("2 or 8 ?"));
     let first = derive(&a, &mut s, &config(), &alu()).unwrap().scores;
@@ -414,7 +415,7 @@ fn an_operation_without_a_symbol_is_an_error() {
     t.op_symbols.remove("DIV");
     t.dense.retain(|d| d.op != "/");
     let state =
-        qlm_block::transitional::quantity_state(&["6", "pens", "3"], &lexicon(), &alu()).unwrap();
+        qlm_block::quantity::quantity_state(&["6", "pens", "3"], &lexicon(), &alu()).unwrap();
     let e = derive(
         &state,
         &mut scorer(t, &["pens"]).unwrap(),
@@ -424,33 +425,42 @@ fn an_operation_without_a_symbol_is_an_error() {
     assert!(e.err().unwrap().contains("no symbol for DIV"));
 }
 
-/// The whole frozen fixture with a checkpoint's own weights: QLM_SCORER_CKPT is the checkpoint,
+/// The scorer parameters of a frozen model, by the names its manifest gives them. They are read as arrays and not as
+/// the model's sections, so the check needs no engine that still runs that model.
+fn frozen_policy(ck: &qlm_format::Checkpoint) -> ReadPolicySection {
+    let policy = &ck.manifest["config"]["read_policy"];
+    let params = (policy["params"].as_array().unwrap().iter()).map(|p| {
+        let name = p["name"].as_str().unwrap();
+        let array = &ck.arrays[&format!("read_policy_{name}")];
+        assert_eq!(serde_json::json!(array.shape), p["shape"], "{name}");
+        (name.to_string(), array.clone())
+    });
+    ReadPolicySection {
+        name: policy["name"].as_str().unwrap().into(),
+        description: policy["description"].clone(),
+        params: params.collect(),
+    }
+}
+
+/// The whole frozen fixture with a frozen model's own weights: QLM_SCORER_CKPT is its folder,
 /// QLM_SCORER_FIXTURE the fixture's `expected.jsonl`, unpacked. The fixture is in the local research archive, at
 /// `qlm-archive/experiments/engine-readiness-2026-12-12/r17-fixture/expected.jsonl.gz` (sha256
 /// 9d85f6fbec880d9909f8cce573625231138b6ed4c69324fbe2613274c6b8bd75). It holds SVAMP text, for parity only. It was made
-/// with the weights of del1-nr7-em (cb96be91), which the engine refuses since slot stages must declare `max_versions`;
-/// checkpoint 97cd2d6f holds the same 91 arrays and declares it.
+/// with the weights of del1-nr7-em (cb96be91); checkpoint 97cd2d6f holds the same 91 arrays.
 #[test]
-#[ignore = "needs the archived fixture 9d85f6fb and checkpoint 97cd2d6f, named above"]
+#[ignore = "needs the archived fixture 9d85f6fb and the weights of cb96be91 or 97cd2d6f, named above"]
 fn the_full_fixture_is_reproduced() {
-    use qlm_block::sections::{ReadTemplates, Sections};
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
     let ck = qlm_format::Checkpoint::open(env("QLM_SCORER_CKPT")).unwrap();
-    let s = Sections::from_checkpoint(&ck).unwrap();
-    let (n, policy) = (s.numeric.unwrap(), s.read_policy.unwrap());
+    let policy = frozen_policy(&ck);
     let names = serde_json::json!({"theta": "theta", "dense": "w",
         "word_classes": "word_classes", "word_vectors": "word_embedding"});
     let t =
         ReadTemplates::from_json(&serde_json::json!({"params": names, "templates": templates()}));
-    let lex = &n.data.lexicon;
-    let data = t
-        .unwrap()
-        .scorer(&policy, &ck.vocab, lex.number_words.keys());
+    let lex = &lexicon();
+    let data = (t.unwrap()).scorer(&policy, &ck.vocab, lex.number_words.keys());
     let data = Arc::new(data.unwrap());
-    let (c, alu) = (
-        &n.config,
-        Alu::new(Limits::bounded(n.config.result_bits, n.config.work_bits)),
-    );
+    let (derive_config, alu) = (config(), alu());
     let (mut texts, mut items, mut ds, mut dp) = (0, 0, 0f64, 0f64);
     let (mut near, mut differ) = (0, Vec::new());
     for line in std::fs::read_to_string(env("QLM_SCORER_FIXTURE"))
@@ -460,7 +470,7 @@ fn the_full_fixture_is_reproduced() {
         let e = json(line);
         texts += 1;
         let toks: Vec<String> = strings(&e["tokens"]);
-        let state = qlm_block::transitional::quantity_state(&toks, lex, &alu).unwrap();
+        let state = qlm_block::quantity::quantity_state(&toks, lex, &alu).unwrap();
         let want: Vec<&Json> = (e["levels"].as_array().unwrap().iter())
             .flat_map(|l| l.as_array().unwrap())
             .collect();
@@ -471,7 +481,7 @@ fn the_full_fixture_is_reproduced() {
         let got = derive(
             &state,
             &mut TemplateScorer::new(data.clone()),
-            &c.derive,
+            &derive_config,
             &alu,
         )
         .unwrap();
@@ -539,7 +549,7 @@ fn the_scorer_s_caches_are_derived_state_fresh_equals_cached() {
     let vocab = ["pens", "books", "bought", "lost", "tom"];
     let text = "tom had 6 pens . tom bought 3 books . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let d = derive(
         &state,
         &mut scorer(templates(), &vocab).unwrap(),
@@ -577,7 +587,7 @@ fn the_scorer_s_caches_are_derived_state_fresh_equals_cached() {
 fn a_read_names_its_search_and_its_policy() {
     let vocab = ["pens"];
     let tokens: Vec<&str> = "6 pens . 3 more . how many ?".split(' ').collect();
-    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::quantity::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     // given directly: no read_policy section, untracked
     let d = derive(
         &state,

@@ -25,12 +25,9 @@ tracked file differed from it or ``crates/`` held an untracked file); ``qlm.ENGI
 (``qlm.observe.file_sha256(qlm.ENGINE_BINARY)``) as the identity of the build it ran: a revision names sources, the
 hash names the binary.
 
-Every name of the engine is exposed in exactly one of these (or here). Top-level access to a moved name
-(``qlm.BlockModel``) still works for one release, with a DeprecationWarning naming its new home.
+Every name of the engine is exposed in exactly one of these (or here).
 """
-import importlib as _importlib
 import os as _os
-import warnings as _warnings
 
 from . import _engine as _engine_module
 from ._engine import ENGINE_REVISION, __version__, softmax, tokenize
@@ -44,23 +41,3 @@ __all__ = ["load", "pull", "Model", "Attention", "Context", "Ranked", "Row", "to
 SUBMODULES = ("graph", "capabilities", "block", "learn", "observe", "transitional")
 
 from . import block, capabilities, graph, learn, observe, transitional  # noqa: E402,F401
-
-_MOVED = {n: m for m in SUBMODULES for n in _importlib.import_module(f"{__name__}.{m}").__all__}
-
-
-def __getattr__(name):
-    """A moved name, from its new module, with a DeprecationWarning (kept for one release)."""
-    m = _MOVED.get(name)
-    if m is None and name in transitional.RETIRED:
-        raise AttributeError(f"qlm.{name} was retired on {transitional.RETIRED[name]}")
-    if m is None and name in transitional.TEST_ONLY:
-        raise AttributeError(f"qlm.{name} is test-only and not served here: from qlm.transitional import {name} "
-                             f"(qlm.transitional.TEST_ONLY: {transitional.TEST_ONLY[name]})")
-    if m is None:
-        raise AttributeError(f"module 'qlm' has no attribute {name!r}")
-    _warnings.warn(f"qlm.{name} is deprecated; use qlm.{m}.{name}", DeprecationWarning, stacklevel=2)
-    return getattr(globals()[m], name)
-
-
-def __dir__():
-    return sorted(set(globals()) | set(_MOVED))

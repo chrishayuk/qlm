@@ -11,9 +11,6 @@ pub enum Decay {
     PerStep(f64),
     /// Weight `2^(-age / half)` (`half` > 0, possibly infinite). The spelling copy memory.
     HalfLife(f64),
-    /// Log-weight `-rate · age` (`rate` finite and >= 0), added to a score before its softmax.
-    /// The span copy's match penalty.
-    LogRate(f64),
 }
 
 impl Decay {
@@ -25,7 +22,6 @@ impl Decay {
             Decay::PerStep(b) => Err(format!("decay base {b} must be finite and > 0")),
             Decay::HalfLife(h) if h > 0.0 => Ok(()),
             Decay::HalfLife(h) => Err(format!("half-life {h} must be > 0")),
-            Decay::LogRate(r) => finite_nonneg(r, "decay rate"),
         }
     }
 
@@ -36,19 +32,6 @@ impl Decay {
             Decay::Off => 1.0,
             Decay::PerStep(b) => b.powf(age as f64),
             Decay::HalfLife(h) => 2f64.powf(-(age as f64) / h),
-            Decay::LogRate(r) => (-(r * age as f64)).exp(),
-        }
-    }
-
-    /// The log-weight at `age` (the natural log of [`Decay::weight`], up to rounding; exact
-    /// for [`Decay::Off`] and [`Decay::LogRate`]).
-    #[inline]
-    pub fn log_weight(&self, age: u64) -> f64 {
-        match *self {
-            Decay::Off => 0.0,
-            Decay::PerStep(b) => age as f64 * b.ln(),
-            Decay::HalfLife(h) => -(age as f64) / h * std::f64::consts::LN_2,
-            Decay::LogRate(r) => -(r * age as f64),
         }
     }
 }

@@ -367,7 +367,7 @@ def part4(make):
 
 
 def part5(ck):
-    """A Token edit through qlm.Session on a delivered checkpoint (QLM_BASE_CK, e.g. DEL4-base-1's 08a5777f): its
+    """A Token edit through qlm.block.Session on a delivered checkpoint (QLM_BASE_CK, e.g. DEL4-base-1's 08a5777f): its
     numeric read's policy (the checkpoint's own: read templates, or a registered factory) gives its initial state, so
     the edit is reconstructed, and the edited session reads as one given the edited text."""
     m = qlm.load(ck)

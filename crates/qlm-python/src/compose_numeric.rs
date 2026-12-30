@@ -1,51 +1,8 @@
-//! Numeric read data and inspection for composed sessions. The checkpoint
-//! supplies the derivation scorer through the normal Rust session builder.
+//! A composed session's numeric values as Python dicts (see `ComposedSession.trace`).
 
-use crate::compare::{PyAnswerTable, PyComparison, PyCountedGate};
-use crate::quantity::PyQuantityLexicon;
-use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use qlm_block as b;
-use qlm_block::compose::{BooleanData, NumericData};
-use std::sync::Arc;
-
-/// The numeric read's data from its Python objects (all or none of the Boolean read's).
-pub(crate) fn numeric_data(
-    lexicon: Option<PyRef<'_, PyQuantityLexicon>>,
-    value_gate: Option<PyRef<'_, PyCountedGate>>,
-    bool_gate: Option<PyRef<'_, PyCountedGate>>,
-    comparison: Option<PyRef<'_, PyComparison>>,
-    answer_table: Option<PyRef<'_, PyAnswerTable>>,
-) -> PyResult<Option<NumericData>> {
-    let boolean = match (bool_gate, comparison, answer_table) {
-        (None, None, None) => None,
-        (Some(g), Some(c), Some(t)) => Some(BooleanData {
-            gate: Arc::new(g.inner.clone()),
-            comparison: Arc::new(c.inner.clone()),
-            table: Arc::new(t.inner.clone()),
-        }),
-        _ => {
-            return Err(PyValueError::new_err(
-                "the Boolean read needs bool_gate, comparison and answer_table",
-            ))
-        }
-    };
-    match (lexicon, value_gate) {
-        (None, None) if boolean.is_none() => Ok(None),
-        (Some(l), Some(g)) => Ok(Some(NumericData {
-            address: None,
-            lexicon: Arc::new(l.inner.clone()),
-            end_prior: b::compose::EndPrior::new(g.inner.params().a, g.inner.params().b)
-                .map_err(PyValueError::new_err)?,
-            value_gate: Arc::new(g.inner.clone()),
-            boolean,
-        })),
-        _ => Err(PyValueError::new_err(
-            "the numeric read needs quantity_lexicon and value_gate",
-        )),
-    }
-}
 
 fn node<'py>(py: Python<'py>, n: &b::compose::Node) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);

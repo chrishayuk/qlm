@@ -74,7 +74,7 @@ fn a_scale_the_alu_refuses_drops_the_mention() {
     let t = toks("1000000000000000000000000000000 % .");
     assert!(parse_segment(&t, &lex(), &tight).unwrap().is_empty());
     assert_eq!(
-        qlm_block::transitional::quantity_state(&t, &lex(), &tight)
+        qlm_block::quantity::quantity_state(&t, &lex(), &tight)
             .unwrap()
             .records
             .len(),
@@ -135,7 +135,7 @@ fn assembled_records_equal_the_whole_parse_on_every_prefix() {
         let all = toks(text);
         for n in 0..=all.len() {
             let t = &all[..n];
-            let whole = qlm_block::transitional::quantity_state(t, &lex(), &alu()).unwrap();
+            let whole = qlm_block::quantity::quantity_state(t, &lex(), &alu()).unwrap();
             let ranges = sentences(t, &lex());
             let mentions: Vec<_> = ranges
                 .iter()

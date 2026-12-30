@@ -53,7 +53,7 @@ impl PyBlockModel {
         .map_err(|e| {
             let hint = if e.to_string().contains(b::model::COMPOSED_REFUSED) {
                 "; in Python, qlm.load(path).session() runs the composition and \
-                 qlm.BlockModel(path, base_only=True) the base model alone"
+                 qlm.block.BlockModel(path, base_only=True) the base model alone"
             } else {
                 ""
             };
@@ -379,7 +379,7 @@ impl PyBlockModel {
         ))
     }
 
-    /// An incremental session over one sentence (`qlm.Session`), under the threshold rule or a
+    /// An incremental session over one sentence (`qlm.block.Session`), under the threshold rule or a
     /// matched policy (explicit routes cover a whole sentence and cannot be used).
     /// The caller supplies `max_tokens` for the sentence's Token nodes.
     #[pyo3(signature = (policy=None, read_path="graph", max_tokens=None))]
@@ -394,7 +394,7 @@ impl PyBlockModel {
         crate::state::PySession::new(self.inner.clone(), pol, path)
     }
 
-    /// A story run one token at a time (`qlm.StorySession`), at most `max_tokens` tokens (END
+    /// A story run one token at a time (`qlm.block.StorySession`), at most `max_tokens` tokens (END
     /// included), under the threshold rule or a matched policy. Each sentence has the block's own
     /// distribution. Reads address the Token nodes of the story's working graph under the caller's
     /// `max_tokens`.

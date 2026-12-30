@@ -25,8 +25,7 @@ fn records_and_frames_match_the_reference() {
     let f = fixture();
     let lex = lexicon(&f);
     for c in f["parse"].as_array().unwrap() {
-        let st =
-            qlm_block::transitional::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
+        let st = qlm_block::quantity::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
         let lens: Vec<u64> = st.sentences.iter().map(|r| r.len() as u64).collect();
         let want: Vec<u64> = c["sentences"]
             .as_array()
@@ -115,8 +114,7 @@ fn derivations_match_the_reference() {
     let f = fixture();
     let lex = lexicon(&f);
     for c in f["derive"].as_array().unwrap() {
-        let st =
-            qlm_block::transitional::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
+        let st = qlm_block::quantity::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
         let items = c["items"].as_array().unwrap();
         let mut pol = Lookup(
             items

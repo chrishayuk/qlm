@@ -399,7 +399,7 @@ crates/qlm-program  program graphs (graph.rs), their rule form and executor (rul
                     and bounded memory with atomic writes (store/), budgeted traced instructions (step/); parity fixtures
 crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
                     bottom up; effect/: effect acquisition; compose/: promotion of cycle templates; import.rs: library import
-python/bin          qlm_watch.py (watch a run from outside), qlm_run_checkpoint.py
+python/bin          qlm_watch.py (watch a run from outside)
 python/tests        parity with the Python reference (block)
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
@@ -437,7 +437,7 @@ make bench        # criterion microbenchmarks on synthetic stories (no data need
 
 **Needing the research repository and its TinyStories data** (`q-lm/data/ts`, prepared by
 `q-lm/tools/ts_prep.py`; set `RESEARCH=` or `QLM_RESEARCH=` to its path):
-- `make parity`: engine against the Python reference;
+- `make parity`: the block against the Python reference;
 - `make bench-py`: engine against the reference on real data;
 
 ## Build and test (all targets)
@@ -446,16 +446,15 @@ make bench        # criterion microbenchmarks on synthetic stories (no data need
 python3 -m venv --system-site-packages .venv
 make build        # maturin develop --release into .venv
 make test         # Rust contract tests
-make parity       # graph: bit-identity with q-lm/v4/wgraph.py;
-                  # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
+make parity       # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
 make watch RUN=d  # watch a run directory from outside
 make bench        # criterion microbenchmarks on synthetic stories
 make bench-py     # engine against the reference on TinyStories (block)
-make qualify      # every check before a release: Rust, Python, parity, checkpoints, timing against main, determinism
+make qualify      # format, lint, Rust and Python tests and the architecture rules
 ```
 
-`make qualify` needs the research checkouts and reference checkpoints named at the top of `scripts/qualify/run.py`. Its timing is
-meaningful only on a quiet machine; `scripts/qualify.sh --skip perf` runs the rest.
+A release also replays the recorded predictions ([tests/release](tests/release/README.md)) and compares what reading
+a document costs with the revision before (`scripts/qualify/cost.py`).
 
 ## Python
 
@@ -463,7 +462,7 @@ meaningful only on a quiet machine; `scripts/qualify.sh --skip perf` runs the re
 import qlm
 
 # the embedding-native block, from a checkpoint written by q-lm/v6/fblock_ckpt.py
-blk = qlm.BlockModel("ckpt/fblock-F3-10k")         # verified: format, hashes, id
+blk = qlm.block.BlockModel("ckpt/fblock-F3-10k")         # verified: format, hashes, id
 o = blk.run(seq)                                   # routes, states, memory keys, logits, logp
 e = blk.evaluate(dev_seqs)                         # parallel: nats, bits, coverage, reads, mass
 e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by another relevance
@@ -473,7 +472,7 @@ rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the cha
 # ask the engine for its state instead of rebuilding it
 s = blk.session()                                  # incremental: equals run() bit for bit
 lp = s.push(tok); z, route = s.next_logits(); s.sample(u01)
-Z = qlm.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
+Z = qlm.learn.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
 qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
 
 # stories: the block per sentence, sentence by sentence (qlm-block::story)
@@ -485,10 +484,10 @@ for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same fo
     b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
 ss.push_unscored(tok, "observed"); ss.push(tok, "statistical")              # origins, on the Token nodes
 
-m = qlm.Metrics()                            # sums only: merges exactly across workers
+m = qlm.observe.Metrics()                            # sums only: merges exactly across workers
 m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)
 print(m.report("model vs reference"))
-run = qlm.Run("runs/x", {"model": "block-s1"})   # watchable from outside
+run = qlm.observe.Run("runs/x", {"model": "block-s1"})   # watchable from outside
 run.event("iteration", {"dev_bits": 5.94}); run.status({"stage": "training"}, metrics=m)
 
 # capabilities and effects: qlm.capabilities (examples in python/tests/test_capability.py, test_effects.py,
@@ -506,4 +505,4 @@ python3 python/bin/qlm_watch.py RUN_DIR          # live view, redraws every 2 s
 python3 python/bin/qlm_watch.py RUN_DIR --once   # one snapshot
 ```
 
-Metrics are kept as sums (`qlm.Metrics`), so shards and workers merge exactly.
+Metrics are kept as sums (`qlm.observe.Metrics`), so shards and workers merge exactly.

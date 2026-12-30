@@ -1,82 +1,16 @@
 """TRANSITIONAL: the per-mechanism sessions and components that the graph-native convergence will replace.
 
 These are per-mechanism interfaces that predate the shared graph. Most keep private state beside the working graph
-(gates, quantity records, comparison tables). The composed session owns
+(slot and spelling tables). The composed session owns
 slot, numeric and spelling transitions on its document graph. Parameter
 interfaces remain because some historical checkpoints
 are built from them. **New experiments must not add private state alongside them**: new state goes on
 the working graph in Rust (``qlm_block::state``).
 
 - slots: ``SlotTables``;
-- the open vocabulary: ``SpellVocab``, ``CharNgram``;
-- the exact-context memory's mixtures: ``Gate``, ``mix_log_linear``, ``mix_linear`` (the memory itself, ``ExactMemory``,
-  is learning: ``qlm.learn.ExactMemory``, since 19 Dec 2026, when format 3 admitted it);
-- the native composition: ``Composition``, ``ComposedSession``;
-- quantities and derivations: ``QuantityLexicon``, ``quantity_frame``, ``derive``,
-  ``Derivations``;
-- computation reads: ``CountedGate``, ``Comparison``, ``AnswerTable``, ``compare_equal``, ``compare_member``.
-
-**Deprecated** (14 Dec 2026; using one warns, see ``DEPRECATED``): ``derive``, ``Derivations``
-(the Python-only derivation routes).
-
-**Test-only** (17 Dec 2026, see ``TEST_ONLY``): ``QuantityState``, a frame's quantity state built from its tokens
-outside any session. Only one research-parity harness uses it (python/tests/test_compute.py);
-python/tests/test_transitional_quarantine.py fails if anything else does. Removal condition: T2 (the scorer's
-Document facts come from the graph); the harness then moves to a composed session's read trace.
-
-**Retired** (see ``RETIRED``): ``SpanCopySession`` (14 Dec 2026), the standalone span copy, which no checkpoint or
-experiment used; the copy read of a composed session replaces it. ``CountedGate.open`` (17 Dec 2026, S2.2): the gate's
-open test is decided once, by the numeric read's configuration through the selection contract.
+- the open vocabulary: ``SpellVocab``;
+- the native composition: ``Composition``, ``ComposedSession``.
 """
-import warnings as _warnings
+from ._engine import ComposedSession, Composition, SlotTables, SpellVocab  # noqa: F401
 
-from . import _engine
-from ._engine import (AnswerTable, CharNgram, Comparison, ComposedSession, Composition, CountedGate,  # noqa: F401
-                      Gate, QuantityLexicon, SlotTables,
-                      SpellVocab, compare_equal, compare_member,
-                      mix_linear, mix_log_linear, quantity_frame)
-
-# Deprecated (owner, 14 Dec 2026): the Python-only derivation routes. Each still works unchanged; using it warns.
-# They are retired once their consumers are audited. What replaces each:
-DEPRECATED = {
-    "derive": "a checkpoint's numeric read in a composed session (qlm.load(...).session()), which derives natively",
-    "Derivations": "the Result nodes a composed session's numeric read writes on the document graph",
-}
-
-# Test-only (T1.2c-b, 17 Dec 2026): kept for the research-parity harness named above, nothing else.
-TEST_ONLY = {
-    "QuantityState": "removed at T2, when the scorer's Document facts come from the graph; the harnesses then read a "
-                     "composed session's read trace (\"derivations\": true)",
-}
-
-# Retired: gone from the engine. Naming one says what replaced it and where to find its last source.
-RETIRED = {
-    "SlotSession": "23 Dec 2026. Use the composed session for inference and qlm.block.SlotData for writing. Last source 345a495e",
-    "ValueReadSession": "23 Dec 2026. Use a checkpoint's numeric read in qlm.load(...).session(). Last source 345a495e",
-    "SpellSession": "23 Dec 2026. Use the composed session for inference and qlm.block.SpellData for writing. Last source 345a495e",
-    "SpanCopySession": "14 Dec 2026; use the copy read, a distribution step of a composed session "
-                       "(qlm_block::copy_read); the last engine with it is the tag archive/span-copy-2026-12-14",
-    # a method, listed so the removal is recorded where the module's retirements are
-    "CountedGate.open": "17 Dec 2026 (S2.2); the gate's open test is decided once, by the numeric read's "
-                        "configuration through the selection contract (qlm_block::cycle::selection); a CountedGate "
-                        "keeps its counts; the last engine with it is the tag archive/counted-gate-open-2026-12-17",
-}
-
-
-def __getattr__(name):
-    if name in DEPRECATED:
-        _warnings.warn(f"qlm.transitional.{name} is deprecated and will be retired: use {DEPRECATED[name]}",
-                       DeprecationWarning, stacklevel=2)
-        return getattr(_engine, name)
-    if name in TEST_ONLY:
-        return getattr(_engine, name)
-    if name in RETIRED:
-        raise AttributeError(f"qlm.transitional.{name} was retired on {RETIRED[name]}")
-    raise AttributeError(f"module 'qlm.transitional' has no attribute '{name}'")
-
-__all__ = ["SlotTables",
-           "SpellVocab", "CharNgram",
-           "Gate", "mix_log_linear", "mix_linear",
-           "Composition", "ComposedSession",
-           "QuantityLexicon", "quantity_frame", "derive", "Derivations",
-           "CountedGate", "Comparison", "AnswerTable", "compare_equal", "compare_member"]
+__all__ = ["SlotTables", "SpellVocab", "Composition", "ComposedSession"]

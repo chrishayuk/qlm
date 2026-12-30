@@ -21,12 +21,9 @@ fn dependency_quantity_scorer() {
         let mut scores = vec![];
         let mut mass = vec![];
         for c in cases.as_array().unwrap().iter().take(4) {
-            let state = qlm_block::transitional::quantity_state(
-                &strings::<Vec<_>>(&c["tokens"]),
-                &lex,
-                &alu(),
-            )
-            .unwrap();
+            let state =
+                qlm_block::quantity::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
+                    .unwrap();
             let d = derive(&state, &mut s, &config(), &alu()).unwrap();
             scores.extend(panel::bits(&d.scores));
             mass.extend(panel::bits(&d.probs));

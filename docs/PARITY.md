@@ -14,7 +14,7 @@ the functions the experiments use.
 **Method.**
 - The block is fitted with a small readout (`--ml-sents 300`), since parity does not need a
   good model.
-- It is saved with `v6/ckpt.py` and loaded by `qlm.BlockModel`, which also checks the
+- It is saved with `v6/ckpt.py` and loaded by `qlm.block.BlockModel`, which also checks the
   checkpoint format and its verification end to end.
 - 150 development sentences (dev 1000-1149), TinyStories at 10,000 training sentences.
 
@@ -68,5 +68,5 @@ Mechanisms ported later carry their own parity tests; their results are stated w
 - recorded reads against ablated sessions to 1e-12 (`architecture/status.md`, R16);
 - sessions after random pushes, refusals, reads, regions and resets against a clean run
   (`crates/qlm-block/tests/session_sequences.rs`);
-- checkpoint sections and composed checkpoints against the research-built compositions (`make parity-sections`,
-  `make parity-checkpoint`): `SECTIONS.md`.
+- checkpoint sections and composed checkpoints against the research-built compositions, at revision `4e8b2ec7` only: this
+  engine refuses their checkpoints (`SECTIONS.md`).
