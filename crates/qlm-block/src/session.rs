@@ -52,6 +52,17 @@ impl<M: Deref<Target = Model>> Session<M> {
         Self::start(model, policy, graph)
     }
 
+    /// Drops everything taken and begins again on a new token graph of its own, under the same model and policy.
+    pub(crate) fn restart(&mut self, max_tokens: usize) {
+        self.prefix = TokenGraph::new(&self.model, max_tokens).expect("accepted at the start");
+        self.history.clear();
+        *self.pending.get_mut() = None;
+    }
+
+    pub(crate) fn policy(&self) -> &Policy {
+        &self.policy
+    }
+
     pub(crate) fn on_tokens(model: M, policy: Policy, graph: TokenGraph) -> Result<Self, String> {
         debug_assert!(graph.is_empty());
         Self::start(model, policy, graph)
