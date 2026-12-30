@@ -6,6 +6,7 @@ use qlm_block::compose::edit_request::GraphEditRequest;
 mod histories;
 use histories::{Check, Plan, PAST_ITS_LIMIT};
 use qlm_block::compose::{StepAllowance, SAID_AUTHOR};
+use std::ops::Range;
 
 type Session = ComposedSession<Arc<Model>>;
 
