@@ -257,12 +257,7 @@ impl ReadPolicy for Fault {
 #[test]
 fn rejects_faulty_policy_evidence() {
     let m = model();
-    let top = Composition::new(
-        config(&m, Some(numeric_cfg(0.))),
-        data(&m, true),
-        m.v1(),
-    )
-    .unwrap();
+    let top = Composition::new(config(&m, Some(numeric_cfg(0.))), data(&m, true), m.v1()).unwrap();
     let ids = ["question", ":", "3", "and", "4", "?", "answer"].map(id);
     let run = |fault: Fault| {
         top.session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(fault)))

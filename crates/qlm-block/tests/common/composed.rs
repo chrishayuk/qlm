@@ -68,7 +68,12 @@ pub fn tables(v1: usize) -> ReadTables {
 fn numeric_read() -> compose::NumericReadConfig {
     let most: qlm_alu::Value = "1000000000".parse().unwrap();
     let mut derive = quantity::DeriveConfig {
-        ops: vec![qlm_alu::AluOp::Add, qlm_alu::AluOp::Sub, qlm_alu::AluOp::Mul, qlm_alu::AluOp::Div],
+        ops: vec![
+            qlm_alu::AluOp::Add,
+            qlm_alu::AluOp::Sub,
+            qlm_alu::AluOp::Mul,
+            qlm_alu::AluOp::Div,
+        ],
         depth: 1,
         beam: 20,
         max_abs: Some(most.clone()),

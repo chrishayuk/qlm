@@ -66,10 +66,7 @@ impl IdentityPolicy {
     /// Checks every field: `lexical` and `introduced` finite and above zero, `introduced_beside` finite and not
     /// negative, `max_candidates` and `max_assignments` at least one.
     pub fn check(&self) -> Result<(), PolicyError> {
-        let positive = [
-            ("lexical", self.lexical),
-            ("introduced", self.introduced),
-        ];
+        let positive = [("lexical", self.lexical), ("introduced", self.introduced)];
         for (name, value) in positive {
             if !(value.is_finite() && value > 0.0) {
                 return Err(PolicyError::Weight { name, value });

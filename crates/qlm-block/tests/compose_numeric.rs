@@ -1374,12 +1374,7 @@ fn invoke_rows_are_the_sessions_own_reads() {
 fn a_read_written_before_the_chain_refuses_is_rolled_back() {
     // the numeric stage alone on the model: nothing below it is checked against the allowance
     let m = model();
-    let c = Composition::new(
-        config(&m, Some(numeric_cfg(0.0))),
-        data(&m, true),
-        m.v1(),
-    )
-    .unwrap();
+    let c = Composition::new(config(&m, Some(numeric_cfg(0.0))), data(&m, true), m.v1()).unwrap();
     let session = |allowance| {
         let s = (c.session_with(
             m.clone(),
@@ -1525,12 +1520,7 @@ impl DerivationPolicy for Largest {
 /// A session over the numeric fixture with the policy `largest` or flat.
 fn bound_session(largest: bool) -> (ComposedSession<Arc<Model>>, Arc<Model>) {
     let m = model();
-    let top = Composition::new(
-        config(&m, Some(numeric_cfg(0.0))),
-        data(&m, true),
-        m.v1(),
-    )
-    .unwrap();
+    let top = Composition::new(config(&m, Some(numeric_cfg(0.0))), data(&m, true), m.v1()).unwrap();
     let pol: Box<dyn ReadPolicy> = if largest {
         Box::new(Largest)
     } else {

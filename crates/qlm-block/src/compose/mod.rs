@@ -70,8 +70,8 @@ mod trace;
 pub use config::IdentityPolicy;
 pub use config::{
     ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
-    SpellStageConfig, StageConfig, NONPOSITIVE_MAX_VERSIONS,
-    UNK_WITHOUT_SPELL, UNK_WITHOUT_SPELL_MISSING,
+    SpellStageConfig, StageConfig, NONPOSITIVE_MAX_VERSIONS, UNK_WITHOUT_SPELL,
+    UNK_WITHOUT_SPELL_MISSING,
 };
 pub use document::Document;
 pub use evidence::{evidence_config, mask_term, MaskEvidence, MASK_EVIDENCE_SEMANTICS};

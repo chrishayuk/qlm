@@ -17,7 +17,11 @@ fn pushed(c: &Composition, m: &Arc<Model>, words: &[u32]) -> Session {
 }
 
 fn pushed_within(c: &Composition, m: &Arc<Model>, words: &[u32], bound: usize) -> Session {
-    let scorer = c.config().numeric.is_some().then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
+    let scorer = c
+        .config()
+        .numeric
+        .is_some()
+        .then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
     let mut s = c
         .session_with(m.clone(), Policy::Threshold, bound, scorer)
         .unwrap();
@@ -1513,8 +1517,11 @@ fn a_shared_target_reuses_only_the_unchanged_covering_scan() {
         for (redirect, before) in prior.into_iter().enumerate() {
             let polls = std::cell::Cell::new(0usize);
             let run = |limit: u64, short: bool| {
-                let scorer =
-                    c.config().numeric.is_some().then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
+                let scorer = c
+                    .config()
+                    .numeric
+                    .is_some()
+                    .then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
                 let bound = if limit == 602 {
                     200
                 } else {

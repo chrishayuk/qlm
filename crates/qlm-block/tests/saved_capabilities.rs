@@ -7,7 +7,7 @@
 //! - a model without programs has no Capability node.
 
 mod common;
-use common::reopened::reopened;
+use common::{described::sections_of, reopened::reopened};
 use qlm_alu::{AluOp, Value};
 use qlm_block::bench_data;
 use qlm_block::compose::*;
@@ -243,7 +243,7 @@ impl DerivationPolicy for Flat {
 /// The model with this composition, after saving and opening it.
 fn reopen(c: &Composition, m: &Model) -> Opened {
     let words = vocab(m);
-    let sections = c.to_sections(&words, "sentences/1").unwrap();
+    let sections = sections_of(c, "sentences/1");
     let back = reopened(m, &sections, &words).unwrap();
     assert!(back.sections == sections);
     back
@@ -275,7 +275,7 @@ fn a_saved_model_carries_its_library_and_what_the_read_offers() {
 fn the_numeric_read_refuses_ids_it_cannot_resolve() {
     let m = model();
     let (c, _, add) = composition(&m);
-    let sections = c.to_sections(&vocab(&m), "sentences/1").unwrap();
+    let sections = sections_of(&c, "sentences/1");
     // a program that the library does not hold, and any program without a library
     let mut other = Library::new();
     other.insert(&difference()).unwrap();

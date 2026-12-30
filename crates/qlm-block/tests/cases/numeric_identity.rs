@@ -290,12 +290,8 @@ fn mentions_fit_the_documents_budget_at_capacity() {
     words.push("?");
     let ids: Vec<u32> = words.iter().map(|w| id(w)).collect();
     let make = |max: usize| {
-        let top = Composition::new(
-            config(&m, Some(numeric_cfg(0.0))),
-            data(&m, true),
-            m.v1(),
-        )
-        .unwrap();
+        let top =
+            Composition::new(config(&m, Some(numeric_cfg(0.0))), data(&m, true), m.v1()).unwrap();
         top.session_with(
             m.clone(),
             Policy::Threshold,

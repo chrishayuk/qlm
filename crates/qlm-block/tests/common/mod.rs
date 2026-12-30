@@ -3,6 +3,7 @@
 
 pub mod array_reader;
 pub mod composed;
+pub mod described;
 pub mod evidence;
 pub mod joined;
 pub mod plain;
