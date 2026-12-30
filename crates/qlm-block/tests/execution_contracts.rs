@@ -2,6 +2,7 @@
 //! writes back, every id is verified, every contract resolves against the capability library, and qualification
 //! for delivery is told apart from being loadable.
 
+use qlm_block::canonical::{canonical, sha256_hex};
 use qlm_block::execution_contracts::{ExecutionContracts, EVIDENCE_FORMAT};
 use qlm_block::ModelLibrary;
 use qlm_program::capability::json::operation_from_json;
@@ -27,7 +28,7 @@ fn library(names: &[&str]) -> (ModelLibrary, Vec<Id>) {
 }
 
 fn id_of(v: &Value) -> String {
-    qlm_format::sha256_hex(qlm_format::canonical(v).unwrap().as_bytes())
+    sha256_hex(canonical(v).unwrap().as_bytes())
 }
 
 fn evidence(contract: &str, enforcement: &str, failures: u64, explanation: &str) -> Value {

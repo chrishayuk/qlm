@@ -6,6 +6,7 @@
 mod cycle_support;
 use cycle_support::*;
 use qlm_alu::{Alu, Value};
+use qlm_block::canonical::{canonical, sha256_hex};
 use qlm_block::capability_address::capability_candidates;
 use qlm_block::execution_contracts::{ExecutionContracts, EVIDENCE_FORMAT};
 use qlm_block::{Domain, ModelLibrary};
@@ -50,7 +51,7 @@ fn contracts(lib: &ModelLibrary, ids: &[Id]) -> ExecutionContracts {
             "drawn": "all inputs of the box", "most_steps": "1", "most_steps_at": ["0", "1"], "nested": "none",
             "engine": "test", "enforcement": "checked"})
     };
-    let id = |v: &Json| qlm_format::sha256_hex(qlm_format::canonical(v).unwrap().as_bytes());
+    let id = |v: &Json| sha256_hex(canonical(v).unwrap().as_bytes());
     let (eq, em) = (ev(&q.0), ev(&m.0));
     let v = json!({"version": 1, "policy": "execution-qualification/1",
         "top": {ids[0].to_string(): q.0, ids[1].to_string(): m.0},

@@ -5,6 +5,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[path = "../../qlm-block/tests/common/joined.rs"]
 mod joined;
+#[path = "../../qlm-block/tests/common/plain.rs"]
+#[allow(dead_code)] // the read forms are the block tests' own
+mod plain;
 
 fn open(n: usize) -> Engine {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -13,7 +16,7 @@ fn open(n: usize) -> Engine {
     std::fs::create_dir(&dir).unwrap();
     let (data, at) = (joined::data(), dir.join("model"));
     let made = joined::calling(&data["library"], &data["graph_calls"]).unwrap();
-    made.save(&at, joined::MAKER).unwrap();
+    made.save(&at, plain::MAKER).unwrap();
     let engine = Engine::open(at.to_str().unwrap(), n).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
     engine

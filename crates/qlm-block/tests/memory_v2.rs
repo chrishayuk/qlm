@@ -1,10 +1,11 @@
 //! Memory semantics v2: edge-case contracts (specification: q-lm/docs/qlm-block-parity-001-plan.md,
 //! "Memory semantics v2").
 
+mod common;
+
+use common::reopened::reopened;
+use qlm_block::memory::Support;
 use qlm_block::*;
-use qlm_format::{write, Array, Checkpoint};
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn mem(keys: Vec<Vec<f64>>, vals: Vec<Vec<f64>>, tau: f64, soft: usize) -> Memory {
     let din = keys[0].len();
@@ -189,192 +190,88 @@ fn v2_memory_intervention_equals_a_full_rerun() {
     assert_eq!(rp.recomputed[Stage::Transform as usize], seq.len());
 }
 
-/// A complete F3 checkpoint from the synthetic model, with the given memory fields.
-struct Ck {
-    semantics: Option<serde_json::Value>,
-    dup_key: bool,
-    counts: Option<Vec<f64>>,
-    positions: Option<u64>,
-    tau: Vec<f64>,
+/// The synthetic model after saving and opening it, with this change of its memory.
+fn saved(edit: impl Fn(&mut Memory)) -> saved::Result<Model> {
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, true, 3);
+    edit(m.memory.as_mut().unwrap());
+    let words: Vec<String> = (0..m.v).map(|i| format!("w{i}")).collect();
+    Ok(reopened(&m, &Sections::default(), &words)?.model)
 }
-
-fn checkpoint(dir: &std::path::Path, c: Ck) -> std::path::PathBuf {
-    static N: AtomicUsize = AtomicUsize::new(0);
-    let m = bench_data::model(bench_data::Sizes::SMALL, true, 3);
-    let mm = m.memory.as_ref().unwrap();
-    let mut keys = mm.keys.clone();
-    if c.dup_key {
-        let (a, b) = keys.split_at_mut(mm.din);
-        b[..mm.din].copy_from_slice(a);
-    }
-    let Embeddings::Dense { data, .. } = &m.embed else {
-        unreachable!()
-    };
-    let d = m.d();
-    let mut ar = BTreeMap::new();
-    ar.insert("ein".into(), Array::new(vec![m.v + 2, d], data.clone()));
-    ar.insert(
-        "eq1".into(),
-        Array::new(vec![m.v + 2, m.address.q1], m.address.eq1.clone()),
-    );
-    ar.insert(
-        "m".into(),
-        Array::new(vec![m.address.q1, m.address.q1], m.relevance.m.clone()),
-    );
-    ar.insert("bb".into(), Array::new(vec![4], m.relevance.bb.to_vec()));
-    ar.insert("keys".into(), Array::new(vec![mm.len(), mm.din], keys));
-    ar.insert(
-        "vals".into(),
-        Array::new(vec![mm.len(), d], mm.vals.clone()),
-    );
-    ar.insert("tau".into(), Array::new(vec![c.tau.len()], c.tau));
-    ar.insert(
-        "w".into(),
-        Array::new(vec![m.width() + 1, m.v1()], m.readout.w.clone()),
-    );
-    if let Some(k) = c.counts {
-        ar.insert("key_counts".into(), Array::new(vec![k.len()], k));
-    }
-    let vocab: Vec<String> = (0..m.v).map(|i| format!("w{i}")).collect();
-    let mut cfg = serde_json::json!({"arm": "F3", "d": d, "dq": m.address.q1 - 1, "top": 4, "bands": [1, 3, 7], "soft": mm.soft, "use_att": true, "use_ffn": true});
-    if let Some(s) = c.semantics {
-        cfg["memory_semantics"] = s;
-    }
-    if let Some(p) = c.positions {
-        cfg["memory_positions"] = p.into();
-    }
-    let out = dir.join(format!("ck-{}", N.fetch_add(1, Ordering::SeqCst)));
-    write(
-        &out,
-        &ar,
-        &vocab,
-        cfg,
-        serde_json::json!({}),
-        serde_json::json!({}),
-        "test",
-    )
-    .unwrap();
-    out
+/// The memory at version 2, where each key has the support `counts` of `positions` positions.
+fn supported(m: &mut Memory, counts: Vec<f64>, positions: f64) {
+    m.semantics = 2;
+    m.support = Some(Support { counts, positions });
 }
 
 #[test]
-fn the_loader_enforces_the_version_and_the_v2_contract() {
-    let dir = std::env::temp_dir().join(format!("qlm-memv2-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let base = bench_data::model(bench_data::Sizes::SMALL, true, 3)
-        .memory
-        .unwrap();
-    let (k, tau) = (base.len(), base.tau);
-    let v2 = |counts: Option<Vec<f64>>, positions: Option<u64>| Ck {
-        semantics: Some(2.into()),
-        dup_key: false,
-        counts,
-        positions,
-        tau: vec![tau],
+fn a_saved_memory_keeps_its_version_and_the_contract_of_the_second() {
+    let semantics = |m: Model| m.memory.unwrap().semantics;
+    assert_eq!(semantics(saved(|_| ()).unwrap()), 1);
+    let each = |m: &mut Memory, n: f64, more: f64| {
+        let k = m.len();
+        supported(m, vec![n; k], n * k as f64 + more);
     };
-    let load = |p: std::path::PathBuf| Model::from_checkpoint(&Checkpoint::open(p).unwrap());
-    let err = |c: Ck| load(checkpoint(&dir, c)).unwrap_err().to_string();
-    // v1 (no field) loads as v1; a complete v2 loads with its contract checked
-    let v1 = Ck {
-        semantics: None,
-        dup_key: false,
-        counts: None,
-        positions: None,
-        tau: vec![tau],
+    assert_eq!(semantics(saved(|m| each(m, 2., 0.)).unwrap()), 2);
+    let refused = |edit: &dyn Fn(&mut Memory), want: &str| {
+        let said = saved(edit).unwrap_err().to_string();
+        assert!(said.contains(want), "{want}: {said}");
     };
-    assert_eq!(
-        load(checkpoint(&dir, v1))
-            .unwrap()
-            .memory
-            .unwrap()
-            .semantics,
-        1
+    refused(
+        &|m| {
+            each(m, 2., 0.);
+            m.semantics = 3;
+        },
+        "version",
     );
-    let total = 2 * k as u64;
-    assert_eq!(
-        load(checkpoint(&dir, v2(Some(vec![2.0; k]), Some(total))))
-            .unwrap()
-            .memory
-            .unwrap()
-            .semantics,
-        2
+    // the second version asks for the support of every key, and the first has none
+    refused(&|m| m.semantics = 2, "support");
+    refused(
+        &|m| {
+            each(m, 2., 0.);
+            m.semantics = 1;
+        },
+        "support",
     );
-    // refused
-    assert!(err(Ck {
-        semantics: Some(3.into()),
-        ..v2(Some(vec![2.0; k]), Some(total))
-    })
-    .contains("not implemented"));
-    assert!(err(Ck {
-        semantics: Some("2".into()),
-        ..v2(Some(vec![2.0; k]), Some(total))
-    })
-    .contains("malformed"));
-    assert!(err(v2(None, Some(total))).contains("key_counts"));
-    assert!(err(v2(Some(vec![2.0; k]), None)).contains("memory_positions"));
-    assert!(err(v2(Some(vec![2.0; k]), Some(total + 1))).contains("sum to"));
-    assert!(err(Ck {
-        dup_key: true,
-        ..v2(Some(vec![2.0; k]), Some(total))
-    })
-    .contains("identical"));
-    let mut c = vec![2.0; k];
-    c[1] = 0.0;
-    assert!(err(v2(Some(c), Some(total - 2))).contains("support"));
-    assert!(err(Ck {
-        tau: vec![tau, tau],
-        ..v2(Some(vec![2.0; k]), Some(total))
-    })
-    .contains("tau must hold one value"));
-    let _ = std::fs::remove_dir_all(&dir);
+    refused(&|m| each(m, 2., 1.), "sum to");
+    refused(
+        &|m| {
+            each(m, 2., 0.);
+            let (first, rest) = m.keys.split_at_mut(m.din);
+            rest[..first.len()].copy_from_slice(first);
+        },
+        "identical",
+    );
+    refused(
+        &|m| {
+            let mut counts = vec![2.; m.len()];
+            counts[1] = 0.;
+            let sum = counts.iter().sum();
+            supported(m, counts, sum);
+        },
+        "support",
+    );
 }
 
-/// A v1 memory that no activation could use is refused: it would panic or give no distribution.
+/// A memory that no activation could use is refused: it would panic or give no distribution.
 #[test]
-fn a_broken_v1_memory_is_refused() {
-    let dir = std::env::temp_dir().join(format!("qlm-memv1-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let v1 = Ck {
-        semantics: None,
-        dup_key: false,
-        counts: None,
-        positions: None,
-        tau: vec![0.5],
+fn a_broken_first_version_memory_is_refused() {
+    assert!(saved(|_| ()).is_ok());
+    let refused = |edit: &dyn Fn(&mut Memory), want: &str| {
+        let said = saved(edit).unwrap_err().to_string();
+        assert!(said.contains(want), "{want}: {said}");
     };
-    let good = Checkpoint::open(checkpoint(&dir, v1)).unwrap();
-    assert!(Model::from_checkpoint(&good).is_ok());
-    let err = |edit: &dyn Fn(&mut Checkpoint)| {
-        let mut ck = good.clone();
-        edit(&mut ck);
-        Model::from_checkpoint(&ck).unwrap_err().to_string()
-    };
-    for tau in [0.0, -1.0] {
-        let e = err(&|c| c.arrays.get_mut("tau").unwrap().data[0] = tau);
-        assert!(e.contains("not positive"), "{e}");
+    for tau in [0., -1.] {
+        refused(&|m| m.tau = tau, "not positive");
     }
-    for name in ["tau", "keys", "vals"] {
-        let e = err(&|c| c.arrays.get_mut(name).unwrap().data[0] = f64::NAN);
-        assert!(e.contains("non-finite") && e.contains(name), "{e}");
-    }
-    assert!(err(&|c| c.manifest["config"]["soft"] = 0.into()).contains("budget"));
-    let none = err(&|c| {
-        for name in ["keys", "vals"] {
-            let cols = c.arrays[name].cols();
-            c.arrays
-                .insert(name.into(), Array::new(vec![0, cols], vec![]));
-        }
-    });
-    assert!(none.contains("no keys"), "{none}");
-    // a band that is not a whole number is refused, not dropped
-    for bands in [
-        serde_json::json!([1, null, 2, 3]),
-        serde_json::json!([1, -5, 2, 3]),
-        serde_json::json!([1, 2, 3.5]),
-    ] {
-        let e = err(&|c| c.manifest["config"]["bands"] = bands.clone());
-        assert!(e.contains("bands"), "{e}");
-    }
-    let _ = std::fs::remove_dir_all(&dir);
+    assert!(saved(|m| m.tau = f64::NAN).is_err());
+    refused(&|m| m.keys[0] = f64::NAN, "not finite");
+    refused(&|m| m.vals[0] = f64::NAN, "not finite");
+    refused(&|m| m.soft = 0, "budget");
+    refused(
+        &|m| {
+            m.keys.clear();
+            m.vals.clear();
+        },
+        "no keys",
+    );
 }

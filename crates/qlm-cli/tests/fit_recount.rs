@@ -1,9 +1,9 @@
 //! `qlm fit` over a finished model: its exact memory counted from another text, and the mixture fitted again.
 use qlm_api::base::parent::Parent;
 use qlm_api::base::{Refusal, Stage, Task};
+use qlm_block::canonical::sha256_hex;
 use qlm_block::saved::{find, provenance::BASE, Opened};
 use qlm_block::Model;
-use qlm_format::sha256_hex;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

@@ -17,10 +17,9 @@ use qlm_block::{
         schema::{role, MODEL_ID},
         Opened, Parts,
     },
-    sections::{CompositionStage as Stage, Mixture, ReadPolicySection, ReadTemplates},
+    sections::{CompositionStage as Stage, Mixture, Parameter, ReadPolicySection, ReadTemplates},
     AnswerTable, Comparison, ExactConfig, ExactMemory, ExactMix, QuestionStatus, Sections,
 };
-use qlm_format::Array;
 use serde_json::json;
 use std::{collections::HashMap, sync::Arc};
 
@@ -200,14 +199,15 @@ pub fn scored() -> Opened {
     let mut templates: Templates =
         serde_json::from_str(include_str!("../fixtures/read_scorer/templates.json")).unwrap();
     templates.buckets = BUCKETS;
-    let table = |rows: usize| Array::new(vec![rows, WIDTH], some(rows * WIDTH));
+    let parameter = |shape, data| Parameter { shape, data };
+    let table = |rows: usize| parameter(vec![rows, WIDTH], some(rows * WIDTH));
     let params = [
         (
             "theta",
-            Array::new(vec![BUCKETS as usize], some(BUCKETS as usize)),
+            parameter(vec![BUCKETS as usize], some(BUCKETS as usize)),
         ),
         ("dense", table(templates.dense.len())),
-        ("classes", Array::new(vec![v], vec![3.; v])),
+        ("classes", parameter(vec![v], vec![3.; v])),
         ("vectors", table(v)),
     ];
     o.sections.read_policy = Some(ReadPolicySection {
@@ -216,8 +216,10 @@ pub fn scored() -> Opened {
         params: params.map(|(n, a)| (n.to_string(), a)).into(),
     });
     let names = json!({"theta": "theta", "dense": "dense", "word_classes": "classes", "word_vectors": "vectors"});
-    o.sections.read_templates =
-        Some(ReadTemplates::from_json(&json!({"params": names, "templates": templates})).unwrap());
+    o.sections.read_templates = Some(ReadTemplates {
+        params: serde_json::from_value(names).unwrap(),
+        templates,
+    });
     let numeric = &mut o.sections.numeric.as_mut().unwrap().data;
     let answers = |yes, no| HashMap::from([("x5".to_string(), yes), ("x7".to_string(), no)]);
     let all = [

@@ -36,7 +36,7 @@ fn check_unresolved(g: &qlm_block::state::Graph, expected: usize) {
 /// offsets and memory).
 fn models() -> Vec<(String, Model)> {
     let base = bench_data::model(Sizes::SMALL, false, 21);
-    let mut out = vec![("legacy".to_string(), base.clone())];
+    let mut out = vec![("damped top".to_string(), base.clone())];
     let cfgs = [
         (
             Candidates::default(),

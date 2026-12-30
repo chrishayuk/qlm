@@ -2,6 +2,7 @@ use super::*;
 use crate::compose::form_edit::link_form;
 use crate::compose::Document;
 use crate::lexical::{write_occurrence, FormLimits, LexicalIdentity};
+use crate::saved::content::settings::taken;
 use crate::state::StateBudgets;
 
 // a small vocabulary: two holders, two things, a linking word, a cut and a full stop
@@ -249,12 +250,13 @@ fn a_document_over_the_limit_is_refused() {
 fn a_policy_has_one_spelling_and_no_silent_defaults() {
     let r = read(&[(Evidence::SharedOnce, 2.0)], 0.5);
     let good = serde_json::to_value(&r).unwrap();
-    assert!(ClauseRead::header(&good).is_some());
+    let sound = |v: &Value| taken::<ClauseRead>(v).is_ok_and(|r| r.check_policy().is_ok());
+    assert!(sound(&good));
     assert_eq!(good["cuts"]["origin"], "supplied");
     let with = |change: &dyn Fn(&mut Value)| {
         let mut v = good.clone();
         change(&mut v);
-        ClauseRead::header(&v).is_none()
+        !sound(&v)
     };
     assert!(with(&|v| v["version"] = json!(2)));
     assert!(with(&|v| v["semantics"] = json!("clause-read/1")));

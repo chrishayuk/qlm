@@ -1,134 +1,34 @@
-//! A composition persisted as checkpoint sections (Composition::to_sections, sections::write,
-//! Sections::from_checkpoint, Composition::from_sections):
-//! - round trip: the reopened composition has the same configuration and gives identical
-//!   distributions at every position of a document (every stage: exact memory, mask term,
-//!   slots with their rules, open vocabulary, numeric read);
-//! - loading: the base model loader refuses the composed checkpoint (it would ignore the
-//!   composition); the composed session loads it (its base model explicitly, and the sections)
-//!   with identical distributions;
-//! - refusals: a word stream that is not the checkpoint vocabulary, sections the composed
-//!   session cannot run (a linear exact mixture, two mask terms, the slot boost, the
-//!   slot stage without its rules, no open vocabulary).
+//! A composition as the sections of a saved model (`Composition::to_sections`, `saved::save`, `saved::open`,
+//! `Composition::from_sections`):
+//! - round trip: the reopened composition has the same configuration and gives identical distributions at every
+//!   position of a document (every stage: exact memory, mask term, slots with their rules, open vocabulary, numeric
+//!   read);
+//! - refusals: a word stream that is not the model's vocabulary, sections the composed session cannot run (a linear
+//!   exact mixture, two mask terms, the slot boost, the slot stage without its rules, no open vocabulary).
 
 mod common;
-use common::composed::*;
+use common::{composed::*, reopened::reopened};
 
 use qlm_block::compose::*;
-use qlm_block::sections::{self, CompositionStage as St, EntryPoint};
+use qlm_block::saved::Opened;
+use qlm_block::sections::CompositionStage as St;
 use qlm_block::*;
-use qlm_format::{Array, Checkpoint};
 use serde_json::json;
-use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-struct Tmp(PathBuf);
-impl Drop for Tmp {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-fn write(c: &Composition, m: &Model, tag: &str) -> (Tmp, PathBuf) {
-    let t = Tmp(std::env::temp_dir().join(format!("qlm-compose-sec-{tag}-{}", std::process::id())));
-    let _ = std::fs::remove_dir_all(&t.0);
-    let base = t.0.join("base");
-    write_model(m, &base);
-    let s = c.to_sections(&vocab(m), "sentences/1").unwrap();
-    let names = [
-        "exact_memory",
-        "mixture",
-        "slots",
-        "spell",
-        "numeric_read",
-        "composition",
-    ];
-    let steps = (!s.steps.is_empty()).then_some("steps");
-    let prov = names
-        .iter()
-        .chain(&steps)
-        .map(|n| (n.to_string(), json!({"writer": "test", "sources": []})))
-        .collect();
-    let out = t.0.join("ck");
-    let b = Checkpoint::open(&base).unwrap();
-    sections::write(&b, &out, &s, &prov, &[], EntryPoint::PythonBinding, "now").unwrap();
-    (t, out)
-}
-
-/// `m` as a base model checkpoint (the arrays and options `Model::from_checkpoint` reads).
-fn write_model(m: &Model, out: &std::path::Path) {
-    let Embeddings::Dense { data, .. } = &m.embed else {
-        unreachable!()
-    };
-    let (v, d, q1) = (m.v, m.d(), m.address.q1);
-    let arrays = BTreeMap::from([
-        ("ein".to_string(), Array::new(vec![v + 2, d], data.clone())),
-        (
-            "eq1".to_string(),
-            Array::new(vec![v + 2, q1], m.address.eq1.clone()),
-        ),
-        (
-            "m".to_string(),
-            Array::new(vec![q1, q1], m.relevance.m.clone()),
-        ),
-        (
-            "bb".to_string(),
-            Array::new(vec![4], m.relevance.bb.to_vec()),
-        ),
-        (
-            "w".to_string(),
-            Array::new(vec![m.width() + 1, m.v1()], m.readout.w.clone()),
-        ),
-    ]);
-    let b = m.address.bands;
-    let cfg = json!({"arm": m.arm.name(), "d": d, "dq": q1 - 1, "top": m.top,
-        "bands": [b[0], b[1], b[2]], "use_att": true, "use_memory": false, "requires": []});
-    qlm_format::write(out, &arrays, &vocab(m), cfg, json!({}), json!({}), "then").unwrap();
+/// The model with this composition, after saving and opening it.
+fn reopen(c: &Composition, m: &Model) -> Opened {
+    let words = vocab(m);
+    let sections = c.to_sections(&words, "sentences/1").unwrap();
+    reopened(m, &sections, &words).unwrap()
 }
 
 #[test]
-fn the_base_loader_refuses_a_composed_checkpoint_and_a_composed_session_loads_it() {
+fn a_composition_comes_back_from_a_saved_model() {
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
-    let (t, p) = write(&c, &m, "load");
-    // the base checkpoint loads as before, with the model's arrays
-    let base = Checkpoint::open(t.0.join("base")).unwrap();
-    assert!(model::composition_features(&base).unwrap().is_empty());
-    let bm = Model::from_checkpoint(&base).unwrap();
-    assert_eq!(bm.readout.w, m.readout.w);
-    // the composed checkpoint: the base loader refuses it, naming the composition features
-    let ck = Checkpoint::open(&p).unwrap();
-    let e = Model::from_checkpoint(&ck).unwrap_err().to_string();
-    assert!(
-        e.contains(model::COMPOSED_REFUSED) && e.contains("composition/1"),
-        "{e}"
-    );
-    assert!(model::composition_features(&ck)
-        .unwrap()
-        .contains(&"composition/1".to_string()));
-    // the composed session loads it: its base model, explicitly, and the composition
-    let cm = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
-    let r = Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
-    let mut a = c
-        .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
-        .unwrap();
-    let mut b = r
-        .session_with(cm, Policy::Threshold, 200, Some(Box::new(Flat)))
-        .unwrap();
-    let end = m.end() as u32;
-    for t in [20, 5, 7, 22, 9, end, 10, 11, 12, 13, 14, end, 11] {
-        assert_eq!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
-        assert_eq!(a.push(t).unwrap(), b.push(t).unwrap());
-    }
-}
-
-#[test]
-fn a_composition_round_trips_through_a_checkpoint() {
-    let m = model();
-    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
-    let (_t, p) = write(&c, &m, "round");
-    let ck = Checkpoint::open(&p).unwrap();
-    let s = Sections::from_checkpoint(&ck).unwrap();
+    let saved = reopen(&c, &m);
+    let s = saved.sections;
     assert_eq!(
         s.composition,
         [
@@ -141,13 +41,18 @@ fn a_composition_round_trips_through_a_checkpoint() {
     );
     assert_eq!(s.exact_prefix, [m.end() as u32]);
     assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
-    let r = Composition::from_sections(s, &ck.vocab).unwrap();
+    let r = Composition::from_sections(s, &saved.words).unwrap();
     assert_eq!(r.config(), c.config());
     let mut a = c
         .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
         .unwrap();
     let mut b = r
-        .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+        .session_with(
+            Arc::new(saved.model),
+            Policy::Threshold,
+            200,
+            Some(Box::new(Flat)),
+        )
         .unwrap();
     let end = m.end() as u32;
     let spell = m.v1() as u32;
@@ -170,7 +75,7 @@ fn incomplete_or_unsupported_sections_are_refused() {
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let v = vocab(&m);
     let s = c.to_sections(&v, "sentences/1").unwrap();
-    // the word stream must be the checkpoint vocabulary
+    // the word stream must be the model's vocabulary
     let mut other = v.clone();
     other[4] = "renamed".into();
     assert!(c.to_sections(&other, "t").is_err());
@@ -412,90 +317,11 @@ fn a_composed_session_keeps_one_document_graph() {
     assert!(s.reset().is_err());
 }
 
-/// Every base array and configuration value of a checkpoint broken in turn (its files and hashes consistent, as a
-/// writer's mistake would leave them): the loader refuses it with an error, or gives a model that
-/// predicts; it never panics, and never predicts a distribution that is not one.
-#[test]
-fn a_broken_base_checkpoint_is_refused_never_a_panic() {
-    let (t, _) = write(
-        &Composition::new(config(&model()), data(&model()), model().v1()).unwrap(),
-        &model(),
-        "broken",
-    );
-    let good = Checkpoint::open(t.0.join("base")).unwrap();
-    let outcome = |ck: &Checkpoint, what: &str| -> Option<String> {
-        let r = std::panic::catch_unwind(|| match Model::from_checkpoint(ck) {
-            Err(e) => Some(e.to_string()),
-            Ok(m) => {
-                let mut s = Session::new(&m, Policy::Threshold, 3).unwrap();
-                for t in [1, 2, 1] {
-                    let p: f64 = s.next_log_probs().iter().map(|l| l.exp()).sum();
-                    assert!((p - 1.0).abs() < 1e-9, "{what}: probabilities sum to {p}");
-                    s.push(t);
-                }
-                None
-            }
-        });
-        r.unwrap_or_else(|_| panic!("{what}: a panic, not an error"))
-    };
-    assert_eq!(outcome(&good, "valid"), None);
-    for name in ["ein", "eq1", "m", "bb", "w"] {
-        let with = |f: &dyn Fn(&mut Array)| {
-            let mut ck = good.clone();
-            f(ck.arrays.get_mut(name).unwrap());
-            ck
-        };
-        for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            let last = with(&|a| *a.data.last_mut().unwrap() = x);
-            let e = outcome(&last, name).unwrap_or_else(|| panic!("{name} with {x} loaded"));
-            assert!(e.contains("non-finite") && e.contains(name), "{e}");
-        }
-        for shape in [
-            vec![],
-            vec![0],
-            vec![0, 0],
-            vec![1],
-            vec![1, 1],
-            vec![0, 5],
-            vec![2, 3, 4],
-        ] {
-            let n = shape.iter().product();
-            let ck = with(&|a| *a = Array::new(shape.clone(), vec![0.5; n]));
-            assert!(
-                outcome(&ck, name).is_some(),
-                "{name} of shape {shape:?} loaded"
-            );
-        }
-        let mut ck = good.clone();
-        ck.arrays.remove(name);
-        assert!(outcome(&ck, name).is_some(), "loaded without {name}");
-    }
-    for key in ["d", "dq", "top", "bands", "use_att", "use_memory"] {
-        let big = u64::MAX;
-        for x in [
-            json!(null),
-            json!(-1),
-            json!(0),
-            json!(1),
-            json!(big),
-            json!("2"),
-            json!([0, 0, 0]),
-            json!([1, big, 3]),
-            json!([1, 2]),
-            json!(true),
-        ] {
-            let mut ck = good.clone();
-            ck.manifest["config"][key] = x.clone();
-            outcome(&ck, &format!("config.{key} = {x}"));
-        }
-    }
-}
-
-/// A composition with a distribution step round-trips: the `steps` section holds the step's place, its dense
-/// types and every item of the read's model data; the session read back predicts the same, with the read's
+/// A composition with a distribution step comes back: a saved model holds the step's place, its dense types and
+/// every item of the read's model data; the session read back predicts the same, with the read's
 /// content id unchanged; and a step following a stage the composition lacks is refused.
 #[test]
-fn a_placed_step_round_trips_through_a_checkpoint() {
+fn a_placed_step_comes_back_from_a_saved_model() {
     use qlm_block::cycle::Operator;
     use qlm_block::evidence_read::EvidenceRead;
     let m = model();
@@ -520,12 +346,9 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
             ..data(&m)
         };
         let c = Composition::new(config(&m), d, m.v1()).unwrap();
-        let (_t, p) = write(&c, &m, &format!("steps{after}"));
-        let ck = Checkpoint::open(&p).unwrap();
-        assert!(qlm_block::model::composition_features(&ck)
-            .unwrap()
-            .contains(&"steps/1".to_string()));
-        let s = Sections::from_checkpoint(&ck).unwrap();
+        let Opened {
+            sections: s, words, ..
+        } = reopen(&c, &m);
         assert_eq!(s.steps.len(), 1);
         assert_eq!(s.steps[0].after, stage);
         assert_eq!(
@@ -545,7 +368,7 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
             lower.name = "lower".into();
             lower.after = StepPlace::Base;
             out_of_place.steps.push(lower);
-            let Err(e) = Composition::from_sections(out_of_place, &ck.vocab) else {
+            let Err(e) = Composition::from_sections(out_of_place, &words) else {
                 panic!("an out-of-place step was accepted")
             };
             assert!(
@@ -553,7 +376,7 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
                 "{e}"
             );
         }
-        let r = Composition::from_sections(s, &ck.vocab).unwrap();
+        let r = Composition::from_sections(s, &words).unwrap();
         // the step comes back in the order where it stood: after that many stages
         let order = &r.data().order;
         let at = (order.iter())
