@@ -128,36 +128,13 @@ fn direct_counted_call_rejects_a_mismatched_program_body() {
     assert_eq!(out, (None, false, 0));
 }
 #[test]
-fn supplied_primitive_provenance_agrees_with_the_cycle() {
+fn a_supplied_primitive_is_recorded_by_its_id_and_own_name() {
     let mut c = qlm_block::quantity::supplied::supplied(qlm_alu::AluOp::Add).unwrap();
     c.name = "observed.alias".into();
     c.check().unwrap();
     let (mut g, t) = graph();
     let ins = [quantity(&mut g, &t, 7), quantity(&mut g, &t, 5)];
-    let mut other = g.clone();
     let bind = BindTable::new(0.5).unwrap();
-    let input = operands(&other, &t.quantity, &|_| vec![]).unwrap();
-    let goal = other.add_node(NodeKind::Goal, observed()).unwrap();
-    let cfg = InvokeConfig {
-        top_caps: 8,
-        max_operands: 16,
-        max_bindings: 256,
-        bindings: Bindings::Distinct,
-        require: None,
-        write: true,
-    };
-    let writer = invoke_step(
-        &mut other,
-        &t.quantity,
-        goal,
-        std::slice::from_ref(&c),
-        &[0.],
-        &bind,
-        &input,
-        &cfg,
-        &alu(),
-    )
-    .unwrap();
     let address = by_depth(vec![vec![0.]]);
     let tr = InvokeTransform {
         caps: std::slice::from_ref(&c),
@@ -181,11 +158,12 @@ fn supplied_primitive_provenance_agrees_with_the_cycle() {
     )
     .unwrap();
     let n = last(&cycle.chains[0]);
-    let w = writer
-        .iter()
-        .find(|w| w.operands == derived_from(&g, &t, n))
-        .unwrap();
-    assert_eq!(g.provenance(n), other.provenance(w.node.unwrap()));
+    let made = Provenance {
+        mode: Mode::Supplied,
+        by: Some(ModelRef(c.id.bytes())),
+        op: "ADD".into(),
+    };
+    assert_eq!(g.provenance(n), Some(&made));
 }
 
 #[test]

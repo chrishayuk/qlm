@@ -13,18 +13,17 @@ Rust alone; Python has no binding of it.
 
   | kind | transform | op id | outputs (in order) |
   |---|---|---|---|
-  | Invoke | `InvokeTransform`: `invoke_step`'s logic (address, arity / domain / definedness filter, counted binding, reuse, constants, exact execution) | the capability's content id | one Result node (`derived_from` the operands in slot order; provenance Acquired) |
+  | Invoke | `InvokeTransform`: address, arity / domain / definedness filter, counted binding, reuse, constants, exact execution | the capability's content id | one Result node (`derived_from` the operands in slot order; provenance Acquired) |
   | Effect | `EffectTransform`: `effects::apply_versions_counted` | the effect's content id | an update: the new state nodes in role order, `Keep` roles omitted (the Event node is written, not an output); a query: its Result |
   | Dense | `DistributionSteps`: a chain of named operators, each from one distribution row to the next | the step's content id | one NEW Result node carrying the row (never in place; `derived_from` the node it read; provenance names the model data) |
 
 - **`run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel)`**: the driver owns the beam, budgets,
   regions, templates, goal tests, deduplication and determinism. At most one transform per kind.
-- `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`) as the cycle's COUNTED
-  binding, so its callers and tests are unchanged. The exhaustive binding (below) does not use it.
+- The COUNTED binding enumerates with `invoke::enumerate`. The exhaustive binding (below) does not use it. There is no
+  other way to invoke a capability on a working graph.
 
 - **The invoke address** is the caller's explicit choice: its own `Scorer` (a score function or vector), or the
-  graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (an `AddressScorer`, for `invoke_step`,
-  `score_graph`): a fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
+  graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (an `AddressScorer`): a fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
   ([capabilities.md](capabilities.md)), named by the table's content id.
 
 ## Scoring

@@ -2,8 +2,7 @@
 //! transform → write → re-address, common to acquired capabilities, semantic effects and statistical (dense)
 //! transformations. The contract is `docs/architecture/cycle.md`.
 //!
-//! - A [`Transform`] is one step kind: [`InvokeTransform`] (a capability called on bound operands, the logic of
-//!   [`crate::invoke::invoke_step`]), [`EffectTransform`] ([`crate::effects`]: an event writes new state versions,
+//! - A [`Transform`] is one step kind: [`InvokeTransform`] (a capability called on bound operands), [`EffectTransform`] ([`crate::effects`]: an event writes new state versions,
 //!   or a query writes a Result) and [`DistributionSteps`] (a distribution row computed from the one before it,
 //!   written on a NEW node). A transform proposes (log-probabilities normalised within its
 //!   kind) and applies.
@@ -31,7 +30,6 @@ mod executed;
 mod goal;
 pub mod identity;
 mod invoke;
-pub(crate) use invoke::check_operand;
 mod policy;
 mod scorer;
 mod search;

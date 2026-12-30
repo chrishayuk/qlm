@@ -1,15 +1,15 @@
 //! Effects applied to the working graph: an event writes new versions of state, never overwrites.
 //!
-//! [`apply`] takes an effect (`qlm_program::effect`), the entity nodes bound to its roles (binding is the
-//! caller's: role selection is not done here), the event's number and the caller's bounds, and:
-//! 1. reads every role's **current** state first, as one pre-event snapshot ([`state`]);
+//! [`apply_versions_counted`] takes an effect (`qlm_program::effect`), the entity nodes bound to its roles (binding is the
+//! caller's: role selection is not done here), the state version each role reads, the event's number and the caller's bounds, and:
+//! 1. reads every role's state at that version first, as one pre-event snapshot ([`state`]);
 //! 2. evaluates the effect on that snapshot through `qlm_program::exec` (`Effect::evaluate`), so the order of a
 //!    multi-role event's updates cannot change its result;
 //! 3. opens a region and writes, for an update, an **Event** node (provenance: the effect's id and the
 //!    execution mode given; `number` = n; a `role:<i>` edge to each bound entity) and one new state node per
 //!    non-`Keep` role (`value`, or marked `unknown`), each with an `after` edge from the Event and a
 //!    `version_of` edge to the state it supersedes; for a query, a **Result** node with the answer's `value`
-//!    and a `derived_from` edge to every role's current state node (a query writes no state).
+//!    and a `derived_from` edge to every role's state node (a query writes no state).
 //!    With [`EffectNumber::Node`], the Event or Result has one additional `derived_from`
 //!    edge to the bound number. The region must have room for that edge.
 //! 4. commits the region, or discards it and returns a [`Refusal`].
@@ -39,7 +39,7 @@ use qlm_program::modes::Mode as Execution;
 /// An effect offered for application: its content id (computed once) and the execution mode its values are
 /// labelled with (`Acquired` for an acquired effect, `Supplied` for a given one).
 ///
-/// The fields are public, so [`apply`] checks them again: the id must be the effect's own content id, and the
+/// The fields are public, so [`apply_versions_counted`] checks them again: the id must be the effect's own content id, and the
 /// mode `Acquired` or `Supplied`. `Verified` and `UnverifiedNative` label a primitive standing in for a program;
 /// an effect is always run as its own programs, so they have no meaning here.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,31 +174,12 @@ impl From<Option<i64>> for EffectNumber {
 }
 
 /// Applies `cap` to the entities `bindings` (one per role, in role order) with number `n` (see the module
-/// documentation).
-pub fn apply(
-    g: &mut Graph,
-    t: &EffectTypes,
-    cap: &EffectCapability,
-    bindings: &[NodeId],
-    n: impl Into<EffectNumber>,
-    bounds: Bounds<'_>,
-) -> Result<Applied, Refusal> {
-    cap.check()?;
-    check_bindings(g, t, &cap.effect, bindings)?;
-    let mut previous = Vec::with_capacity(bindings.len());
-    for &b in bindings {
-        previous.push(current_node(g, t, b).map_err(Refusal::State)?);
-    }
-    apply_versions_counted(g, t, cap, bindings, &previous, n, bounds, &mut 0)
-}
-
-/// [`apply`] reading, for each role, the state version `previous[i]` (a state node of `bindings[i]`, or `None`
-/// for no state) instead of the entity's current one, so a caller that keeps several hypothetical histories
-/// (the cycle's derivations, `crate::cycle`) reads and extends its own. The new state node supersedes
-/// `previous[i]`; `max_versions` bounds the length of that version's chain. `n` may be absent (a program that
-/// reads it is then refused, [`qlm_program::effect::Refusal::NoNumber`], and the Event carries no `number`).
-/// [`apply`] is this with the current versions. Sets `used` to the steps the programs used whether or not the
-/// application is refused (a caller charging work counts a refused evaluation too).
+/// documentation), reading for each role the state version `previous[i]`: a state node of `bindings[i]`, or `None`
+/// for no state. A caller that keeps several hypothetical histories (the cycle's derivations, `crate::cycle`) so
+/// reads and extends its own. The new state node supersedes `previous[i]`; `max_versions` bounds the length of that
+/// version's chain. `n` may be absent (a program that reads it is then refused,
+/// [`qlm_program::effect::Refusal::NoNumber`], and the Event carries no `number`). Sets `used` to the steps the
+/// programs used whether or not the application is refused (a caller charging work counts a refused evaluation too).
 #[allow(clippy::too_many_arguments)]
 pub fn apply_versions_counted(
     g: &mut Graph,

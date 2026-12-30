@@ -1,7 +1,7 @@
 //! The invoke transform: an operation of the capability library (a supplied operation or an acquired capability,
 //! one identity: its content id) called on bound operands, executed exactly, its value written as a Result node.
-//! How operands are bound is the transform's data ([`Binding`]): counted binding ([`crate::invoke::invoke_step`]'s
-//! logic: address, arity/domain/definedness filter, a bind table) or exhaustive binding (the numeric read's
+//! How operands are bound is the transform's data ([`Binding`]): counted binding (an
+//! address, the arity/domain/definedness filter and a bind table) or exhaustive binding (the numeric read's
 //! derivations).
 
 use super::types::*;
@@ -23,8 +23,8 @@ pub struct InvokeTransform<'a> {
 
 /// How an invoke step binds its operands and is scored: declared data on the one transform.
 pub enum Binding<'a> {
-    /// `address` scores `caps` (one log-score each, −∞ masks); `bind` is indexed by position in `caps`, as for
-    /// `invoke_step`; `extra` adds binding features to an operand node. Scored at proposal
+    /// `address` scores `caps` (one log-score each, −∞ masks); `bind` is indexed by position in `caps`;
+    /// `extra` adds binding features to an operand node. Scored at proposal
     /// ([`StepScore::Proposal`]).
     Counted {
         address: &'a dyn Scorer,
@@ -142,8 +142,8 @@ impl ResultBound {
 /// Whether node `n`, given to an application, may still supply it: a Result must be eligible
 /// ([`super::selection::is_eligible`]), a problem quantity current ([`crate::slots::is_current`]). An entity's state
 /// version is read as of its step, so a later version does not refuse it. The one check of operands a caller kept
-/// (a derivation's, a saved proposal's, [`crate::invoke::invoke_step`]'s).
-pub(crate) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::ScorerError> {
+/// (a derivation's, a saved proposal's).
+pub(super) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::ScorerError> {
     use crate::state::NodeKind;
     match g.kind(node) {
         Some(NodeKind::Result)
@@ -261,7 +261,6 @@ impl Transform for InvokeTransform<'_> {
             top_caps: b.invoke.top_caps,
             max_bindings: b.invoke.max_bindings,
             bindings: b.invoke.bindings,
-            require: None,
             allowance,
         };
         let operands: Vec<Operand> = ops.iter().map(|(_, o, _)| o.clone()).collect();
@@ -274,12 +273,12 @@ impl Transform for InvokeTransform<'_> {
                 .expect("an operand node")
         };
         let proposals = (found.found.into_iter())
-            .map(|(c, log_prob)| Proposal {
+            .map(|c| Proposal {
                 kind: Kind::Invoke,
                 op: self.caps[c.cap].id,
                 offer: Some(offers[c.cap].id()),
                 operands: c.operands.iter().map(|&n| refs(n)).collect(),
-                log_prob,
+                log_prob: c.log_prob,
             })
             .collect();
         Ok(Proposed {

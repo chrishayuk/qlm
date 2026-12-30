@@ -11,11 +11,12 @@
 //!   counted P(features of the operand | capability, slot). [`Bindings`] says whether one operand may fill
 //!   several slots (`square = multiply(x, x)`).
 //! - **Transform**: the capability runs exactly by [`qlm_program::exec`] under stated bounds.
-//! - **Write**: each executed candidate becomes a Result node (value, `derived_from` edges to the
-//!   bound nodes in slot order, provenance Acquired with the capability's content id), linked from the
-//!   goal by its probability; a later step reads it as an operand (re-address).
+//! - **Write**: an applied candidate becomes a Result node (value, `derived_from` edges to the
+//!   bound nodes in slot order, provenance Acquired with the capability's content id); a later step of the
+//!   derivation reads it as an operand (re-address).
 //!
-//! Every bound is the caller's ([`InvokeConfig`]); every learned table is data with counts.
+//! The steps run in the bounded cycle ([`crate::cycle::InvokeTransform`]). Every bound is the caller's
+//! ([`crate::cycle::InvokeBounds`]); every learned table is data with counts.
 
 mod bind;
 mod constant;
@@ -30,8 +31,7 @@ pub use bind::BindTable;
 pub use constant::{is_constant, write_constant, CONSTANT};
 pub use keys::CountedKeys;
 pub use step::{
-    invoke_step, operands, state_features, state_features_of, Applied, Bindings, Classified,
-    Invocable, InvokeConfig, Operand, StepCandidate,
+    operands, state_features, state_features_of, Applied, Bindings, Classified, Invocable, Operand,
 };
 
 pub mod scoped;

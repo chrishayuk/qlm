@@ -5,8 +5,7 @@ mod effects_support;
 use effects_support::*;
 use qlm_alu::AluOp;
 use qlm_block::effects::{
-    apply, current_node, current_state, observe, versions, Applied, EffectCapability, Refusal,
-    State,
+    current_node, current_state, observe, versions, Applied, EffectCapability, Refusal, State,
 };
 use qlm_block::state::{Mode, ModelRef, NodeKind, StateBudgets, StateError};
 use qlm_program::effect::{Effect, Term, Update};

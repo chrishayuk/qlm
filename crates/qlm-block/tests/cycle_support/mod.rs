@@ -2,6 +2,8 @@
 //! fingerprint of the whole graph for "nothing changed" checks.
 #![allow(dead_code)]
 
+pub mod counted;
+
 use qlm_alu::{Alu, Limits, Value};
 use qlm_block::cycle::*;
 use qlm_block::invoke::{write_constant, Bindings, Invocable};
