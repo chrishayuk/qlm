@@ -68,7 +68,7 @@ The code marks these itself, with a condition for their deletion.
 | What | Its condition | Now |
 |---|---|---|
 | `NUMERIC_READ_MAX_EXPANSIONS`: the search limit of a numeric read, fixed in code | The next saved form of the read states it | **Met.** The saved form was replaced and the constant stayed. Reaching the limit is refused, so no answer is cut short in silence |
-| `min_lam` of the counted gate and of the address table: hashed into the step's identity, never used to decide | The models in use are saved without them | Open. Of the kept models, only the stand-in for `97cd2d6f` has a numeric read |
+| `min_lam` of the counted gate and of the address table: hashed into the step's identity, never used to decide | The models in use are saved without them | Open. Of the kept models, only `97cd2d6f` (its learned slots, spelling and numeric read over a base nobody fitted) has a numeric read |
 
 Both change the saved form of the numeric read. They belong in one change with the first row of the next table, so that
 the kept model is published again only once.
@@ -108,9 +108,10 @@ gone.
 On 30 December the owner said that the graph-native form comes first, and that lower predictive quality is acceptable
 when a shortcut is removed on purpose and the loss is measured. These were proposals for the owner, who decided on them the same day (below).
 
-Of the kept models, only the stand-in for `97cd2d6f` runs a numeric read or slots, and nobody fitted its base. So rows 1 to
-4 cost nothing on the delivered composed models. Their loss can only be measured on a model fitted by the commands that
-DB-96 asks for.
+Of the kept models, only `97cd2d6f` runs a numeric read or slots: its learned slots, spelling and numeric read, over a
+base nobody fitted. So rows 1 to 4 retire learned behaviour, not unused code. They cost nothing on the delivered composed
+models, which have none of these parts. Their loss on ordinary text can only be measured on a model fitted by the
+commands that DB-96 asks for, because the base under `97cd2d6f`'s learned parts is not a fitted one.
 
 | # | Mechanism | What is wrong with it | A graph-native form now | Proposal |
 |---|---|---|---|---|
@@ -132,8 +133,8 @@ relation between the question and a quantity. It removes the word key, but it is
 
 | Group | Rows |
 |---|---|
-| Can go now, and no kept model loses an answer | 6 and 9 (the policies and constants become model data: step ids change, answers do not, and the stand-in for `97cd2d6f` is published again), 8 (no kept model edits by word, but the Rust and Python edit requests by word change) |
-| Can go now, contribution not measured | 2, 3 and 4, which only the stand-in runs, whose numbers nobody fitted. 5 can be measured now on all six kept models, and should be before any decision: on texts fixed in advance and kept apart from every text a model was fitted on, with the loss with and without the memory for each of the six |
+| Can go now, and no kept model loses an answer | 6 and 9 (the policies and constants become model data: step ids change, answers do not, and `97cd2d6f` is published again), 8 (no kept model edits by word, but the Rust and Python edit requests by word change) |
+| Can go now, contribution not measured | 2, 3 and 4, which only `97cd2d6f` runs: learned slots, spelling and numeric read over a base nobody fitted. 5 can be measured now on all six kept models, and should be before any decision: on texts fixed in advance and kept apart from every text a model was fitted on, with the loss with and without the memory for each of the six |
 | Waits for DB-96 or for 1B | 1, 2b (a new fit of the scorer) and 7 |
 
 **The owner's decision, 30 December.** Items 2, 3, 4, 6, 8 and 9 are authorised, one PR each, through the usual review.
