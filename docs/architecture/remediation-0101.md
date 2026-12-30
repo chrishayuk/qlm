@@ -340,6 +340,20 @@ expected cost in time and memory.
 
 ### U-7: an identity for a large value without hashing it
 
+Reported as [knotrail#164](https://github.com/chrishayuk/knotrail/issues/164), with a complete benchmark. Measured on 30 December
+2026 with 0.10.2 on an Apple M3 Max, in microseconds an input (median of 5, one worker, load average about 6). The chain has 12
+operations, 11 of which make a row:
+
+| Row width | Loop | Session, SHA-256 | Session, BLAKE3 | Session, identity from one number |
+|---:|---:|---:|---:|---:|
+| 1,000 | 4.4 | 82.7 | 109.0 | 40.2 |
+| 4,000 | 17.0 | 225.4 | 267.6 | 54.8 |
+| 12,000 | 61.8 | 616.1 | 704.9 | 94.4 |
+
+`Dependence::History` costs the same as `Dependence::Value`: the session asks for 13 identities an input with both. The last column
+breaks Knotrail's contract and shows only where the time goes. QLM has no `compute` session in use, so nothing here measures one on a
+real document. A session that computed an identity only when something asks for it might meet the need without a declaration.
+
 - **Capability.** `compute::Operations::identity` must name a value by its content, and a session asks for it many times.
   For a row of 12,000 numbers the hash costs more than the operation that made the row.
 - **QLM's use.** Every distribution step makes a new row of that size at each word.

@@ -235,7 +235,7 @@ stays in the engine.
   with `Verify::Now`, which is the right choice there and not a stopgap. They plan a fix or a corrected sentence after 0.10.2,
   which is as slow: 860 to 1,060 ms, against 127 to 159 ms after `Verify::Now`.
   *Reproduction:* `repro/look-on-read` in the trial, public calls only.
-- **U-6: Windows.** Knotrail lists Windows as not yet shown. *Shown here with 0.10.2, on GitHub's `windows-2022` runner:*
+- **U-6: Windows** ([knotrail#163](https://github.com/chrishayuk/knotrail/issues/163)). Knotrail lists Windows as not yet shown. *Shown here with 0.10.2, on GitHub's `windows-2022` runner:*
   `publish_packed` fails with "Access is denied", because it syncs the folder by opening it as a file. It leaves a repository without a revision behind. A model that Linux
   saved opens and gives the same probabilities. That opening leaves `-wal` and `-shm` files beside the model, which it does
   not on Linux. *Expected by Knotrail's maintainers from the source, not shown:* a model does not open while a writer has it
