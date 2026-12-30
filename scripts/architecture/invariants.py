@@ -53,8 +53,8 @@ CASES = {
     ],
     "ARCH-08": [
         ("architecture", "unseen_program_is_addressed_by_content_and_executed"),
-        ("checkpoint_capabilities", "a_checkpoint_loaded_session_executes_the_acquired_capability"),
-        ("checkpoint_capabilities", "the_numeric_read_refuses_ids_it_cannot_resolve"),
+        ("saved_capabilities", "a_reopened_session_executes_the_acquired_capability"),
+        ("saved_capabilities", "the_numeric_read_refuses_ids_it_cannot_resolve"),
     ],
     "ARCH-09": [
         ("exact_memory_read", "graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries"),

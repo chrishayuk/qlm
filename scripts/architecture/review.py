@@ -16,7 +16,7 @@ GUARDED = (
     "crates/qlm-block/tests/cases/graph_edit.rs", "crates/qlm-block/tests/cases/d2_reuse.rs",
     "docs/architecture/engine-requirements.md", "apps/", "bench/", "benchmarks/", "research/", "training/", "tools/",
     "crates/qlm-synth/tests/acquire.rs", "crates/qlm-block/tests/exact_memory_read.rs",
-    "crates/qlm-block/tests/checkpoint_capabilities.rs", "crates/qlm-block/tests/exact_mix.rs",
+    "crates/qlm-block/tests/saved_capabilities.rs", "crates/qlm-block/tests/exact_mix.rs",
     "crates/qlm-block/tests/architecture.rs",
     "crates/qlm-block/tests/architecture_structure.rs",
 )
