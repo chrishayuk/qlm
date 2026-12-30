@@ -101,6 +101,13 @@ impl CopyParams {
         if self.state_row.is_empty() || self.evidence_row.is_empty() || self.label.is_empty() {
             return Err("copy read: the row names and the label are not empty".into());
         }
+        // the rows it keeps on the Tokens are made from it, and those never depend on a distribution
+        if !self.state_row.starts_with(crate::token_graph::BLOCK_PREFIX) {
+            return Err(format!(
+                "copy read: its state row {:?} is not a row of the block",
+                self.state_row
+            ));
+        }
         if self.unknown as usize >= self.words {
             return Err("copy read: the unknown word is one of the words".into());
         }

@@ -233,9 +233,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let rep = |message: String| ReconstructError::Replay { at, message };
             match step {
                 Step::Committed(Transition::Read(k)) => match k {
-                    ReadKind::Next => side.next_log_probs().map(drop),
-                    ReadKind::Base => side.base_log_probs().map(drop),
-                    ReadKind::Row(name) => side.position_row(name).map(drop),
                     &ReadKind::WordStart { refused } => match side.word_start_read() {
                         Ok(_) if !refused => Ok(()),
                         Err(_) if refused => Ok(()),
@@ -246,6 +243,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                             "the word start's read was made, and refused on replay: {e}"
                         )),
                     },
+                    asked => side.repeat_read(asked),
                 }
                 .map_err(rep)?,
                 Step::Committed(&Transition::Push { id, origin, token }) => {
