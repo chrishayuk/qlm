@@ -66,7 +66,7 @@ impl Group {
     fn look(&self, g: &Graph) -> Seen {
         let nodes: BTreeSet<_> = self.roots.keys().chain(&self.inputs).copied().collect();
         let attrs = nodes.iter().flat_map(|&n| {
-            let of = |name| g.types.get(name).and_then(|t| g.attr(n, t)).cloned();
+            let of = move |name: &str| g.types.get(name).and_then(|t| g.attr(n, t)).cloned();
             (WATCH.attributes.iter()).map(move |&name| (n, name, of(name)))
         });
         let mut found = edges(g);
