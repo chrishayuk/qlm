@@ -41,13 +41,14 @@ a prediction made elsewhere cannot meet that goal.
    No reduction may destroy distinctions required by a subsequent computation.
 9. **Consolidate and delete.** Name the mechanism being replaced and the condition for removal.
    Record every temporary exception, its owner and its exit test.
-10. **DEL4 learns from its own graph.** A model becomes historical only once its engine revision
-    has a verified archive tag (`archive/model/*`) and its artifacts are stored outside the engine.
-    `main` need not load or reproduce a historical model. `main` must load every other model,
-    which today means every format 3 checkpoint, DEL4 native 1 (`d551bac5`) included. Require exact parity for declared equivalence and all unaffected
-    behaviour against the PR base revision. Verify deterministic replay exactly. Never add or
-    keep a path to reproduce a historical model. Measure semantic changes with causal controls,
-    held-out quality, generalisation and cost. B2Y remains the benchmark to beat, run from its archive.
+10. **DEL4 learns from its own graph.** Historical research must remain reproducible through archived
+    engine revisions and preserved model artefacts. The current engine is responsible for its current
+    native model representation only. A model becomes historical once its engine revision has a verified
+    archive tag (`archive/model/*`) and its artifacts are stored outside the engine. Never add or keep a
+    path to load or reproduce one. Require exact parity for declared equivalence and all unaffected
+    behaviour against the PR base revision. Verify deterministic replay exactly. Measure semantic changes
+    with causal controls, held-out quality, generalisation and cost. B2Y remains the benchmark to beat,
+    run from its archive.
 
 DEL4 acceptance includes packed alternatives, structural sharing, non-destructive updates,
 deferred commitment, incremental reweighting, marginal prediction, independent retention

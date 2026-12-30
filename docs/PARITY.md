@@ -70,4 +70,4 @@ Mechanisms ported later carry their own parity tests; their results are stated w
 - sessions after random pushes, refusals, reads, regions and resets against a clean run
   (`crates/qlm-block/tests/session_sequences.rs`);
 - checkpoint sections and composed checkpoints against the research-built compositions, at revision `4e8b2ec7` only: this
-  engine refuses their checkpoints (`SECTIONS.md`).
+  engine cannot open their checkpoints.

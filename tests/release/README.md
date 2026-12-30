@@ -23,7 +23,7 @@ perl -e 'alarm 120; exec @ARGV' python3 -B scripts/architecture/test_python_boun
 perl -e 'alarm 1800; exec @ARGV' sh scripts/architecture/graph-dependence.sh target/relationship-check
 ```
 
-Run the base revision's architecture review and Python boundary checks in CI, including the Rust-only job. The story scorer compares 320 observed-prefix costs (55,336 words), including internal sentence boundaries with no extra final END. The Native 1 panel uses 200 greedy openings. COMPOSE-005 uses 600 spent factual requests with distributions and evidence plus 200 openings. For each panel compare the ordered SHA-256 digests of every raw response after substituting only engine_revision fields. Repeat in a fresh process and require identical raw bytes including the header. The original response references are 3964c6f4 and 138059bf respectively. A declared semantic change requires separate causal review and results, never silently changing a baseline.
+Run the base revision's architecture review and Python boundary checks in CI, including the Rust-only job. The story scorer compares 320 observed-prefix costs (55,336 words), including internal sentence boundaries with no extra final END. The Native 1 panel uses 200 greedy openings. COMPOSE-005 uses 600 spent factual requests with distributions and evidence plus 200 openings. `frozen.py` opens both models from their saved revisions. For each panel it compares the ordered SHA-256 digests of every raw response after substituting only the engine_revision fields and the name of the model, and it counts those names. Repeat in a fresh process and require identical raw bytes including the header. The original response references are 3964c6f4 and 138059bf respectively. A declared semantic change requires separate causal review and results, never silently changing a baseline.
 
 `frozen.py` pins a digest of whole responses, and a response's evidence reports node numbers. A change that makes a node in the middle of a session (as the clause read's two word-set nodes do, at the first read that finds a clause) numbers every later node higher and so changes the digest with no prediction changed. Expect it: compare the two revisions' responses field by field, show that only node numbers moved, by one constant amount, and that no probability or predicted id did, then re-pin with that evidence after the guardian's assessment.
 
@@ -40,27 +40,15 @@ cmp target/panel.causal "$D/review322/combined/main.causal"
 
 Check the original inputs against arms.sha256 in the review322/combined archive. The reference has 512 changed removal distributions, 512 exact irrelevant controls, 512 restorations and 512 replays. The corresponding first choices fall from 156 immediate and 22 delayed to zero on both panels. This diagnostic uses supplied edits and no qualification data.
 
-## Frozen refits
+## Registered fits
 
-With only Q supplied, the following audit checks the nine request, baseline manifest and output triples in refits.json, plus their parent vocabularies and arrays. It performs no fits. On mains power only, use the second command to reproduce the same registered fits sequentially for a release head. Allow space for nine separate checkpoint directories. Each request uses its original immutable parent. Preserve exact input files and timestamps. Archive the outputs, progress and binary digest. The script checks the recorded revision and binary, array bytes, vocabulary, fit result, corpus and manifest. It excludes the derived checkpoint ID and the current writer's engine metadata from cross-build equality.
+Nine registered fits, each repeated from a saved revision of its original parent. `refits.json` pins the request and the recorded output of each, and `refits.py` names the parents, which are in `qualify/revisions-20261230`. Every number a fit reports that it learned must equal the recorded one, and the fitted model must answer in a process of its own. Run it on mains power, for a release head. Without names it runs all nine.
 
 ```sh
-perl -e 'alarm 180; exec @ARGV' python3 -B tests/release/refits.py "$Q"
-perl -e 'alarm 49000; exec @ARGV' python3 -B tests/release/refits.py "$Q" target/release/qlm "$head" target/refits reuse clause mixed additive regulated linear table 2-full 7-control_b
+perl -e 'alarm 49000; exec @ARGV' python3 -B tests/release/refits.py "$Q" target/release/qlm target/refits
 ```
 
 For B2Y, run the archived package's SHA256SUMS verification, qlm-chat info and the documented greedy opening in that package only (source: tag `archive/model/del3-b2y`). Require checkpoint 08a5777f and engine fcfcf2c. Workbench must use its normal load and request path against the actual release binary. Report the installed engine and candidate separately.
-
-## Copy with spelling
-
-Set DEL4_S2B to the existing delivery-2026-12-12/del3/b2y-mv16-s2b migration fixture. Supply absolute paths to separately built CLI binaries. The runner checks the checkpoint ID and every array and requires ordinary copy evidence and exact output across independent processes. Each binary must also match the archived digest. Keep historical B2Y separate.
-
-```sh
-perl -e 'alarm 800; exec @ARGV' python3 -B tests/release/open_vocab.py "$DEL4_S2B" \
-  "$MAIN_CLI" 42a37bc8433e3009d3fd6e8c053c3624831fa14e \
-  "$REVIEW_CLI" 29cf333c7b52a6f74e100337e9d6732b2be92724 \
-  "$ORIGINAL_CLI" e35cecbd3986ef78ada9bf59745ed27e36bb9d60
-```
 
 ## Custody and deferred reference checks
 

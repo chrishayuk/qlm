@@ -131,7 +131,7 @@ On c5381ab4 an isolated Rust probe used the public format reader and writer.
 It supplied the historical fitting meaning recorded in DB-59 for DEL4 fixture
 `df079e6c` and wrote a separate format-2 derivative `82140de6`. All 127 arrays
 and the vocabulary matched by digest. All five [registered copy and spelling
-responses](../../tests/release/open_vocab.py) reported fitting under
+responses](https://github.com/chrishayuk/qlm/blob/0979580a/tests/release/open_vocab.py) reported fitting under
 `qlm-block/copy-read/1` and execution under `qlm-block/copy-read/2`. At the
 same revision, 6,494,007 bytes matched after mapping only the new checkpoint
 ID. Raw cold repeats matched within each identity. The probe refused a wrong

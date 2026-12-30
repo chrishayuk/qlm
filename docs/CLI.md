@@ -25,7 +25,7 @@ printf '%s\n' '{"prompt":"A x B y A","max_tokens":0,"distribution":true}' \
 cat "$d/predictions.jsonl"
 ```
 
-The fit exits before the second process opens the checkpoint. Only the model
+The fit exits before the second process opens the model. Only the model
 directory and request are needed for inference. The trial ledger records the
 search for audit. This example uses synthetic data. The [64-story result](architecture/occurrence-acquisition.md#20-december-2026--native-relational-acquisition)
 was a separate experiment.
@@ -38,7 +38,7 @@ must be reported as incomplete. See the [acquisition contract](architecture/occu
 ## Fit a base model
 
 `qlm fit` builds the DEL4 base model from prepared text: embedding, relevance, exact memory, readout and mixture, in
-that order, saved as one [format 3 checkpoint](architecture/del4-native-format.md#fitted-by-the-command).
+that order, saved as [one revision of a Knotrail graph](architecture/persistence.md).
 
 ```sh
 "$qlm" fit request.json --plan
@@ -72,10 +72,10 @@ process at once.
 ### Count a finished base's exact memory from another text
 
 A request with a `parent` takes a finished base instead of fitting one. It counts the exact memory from the splits in
-`text`, fits the two mixture weights on `heldout` and saves a new checkpoint. Everything else is the parent's. The
+`text`, fits the two mixture weights on `heldout` and saves a new model. Everything else is the parent's. The
 command and `--plan` are the same. Start from [its example](examples/fit-recount-request.json).
 
-* **Parent.** `path` and the `id` you expect it to have. It must be a format 3 checkpoint whose composition is
+* **Parent.** `path` and the `id` you expect it to have. It must be a saved model whose composition is
   `["exact_memory"]`. A stage over the memory was fitted to the memory this replaces, so such a parent is refused.
 * **Settings.** The memory's order, discount and floor and the mixture's floor are the parent's. The request cannot
   state them.

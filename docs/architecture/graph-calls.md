@@ -7,26 +7,17 @@ change nor evidence that the language model learned a scheduling strategy.
 Use this contract only for the bounded observation and response protocol
 below. A plain invocation still rejects memory, as does an unsupported view.
 
-## Reproduce with one executable
-
-From the repository root, build once with
-`cargo build --locked --release -p qlm-cli`. The small frozen model in
-`crates/qlm-block/tests/fixtures/graph_calls/join` contains a word model,
-a vocabulary, the library and the declaration. No Python or server is needed.
+## Reproduce
 
 ```sh
-ck=crates/qlm-block/tests/fixtures/graph_calls/join
-target/release/qlm rpc "$ck" --max-tokens 128 <<'JSON'
-{"jsonrpc":"2.0","id":1,"method":"model.info"}
-{"jsonrpc":"2.0","id":2,"method":"session.open","params":{"prompt":"B holds D . A holds B . final A holds","max_tokens":0}}
-{"jsonrpc":"2.0","id":3,"method":"graph.invocations","params":{"session":1,"max_reads":100000,"max_scratch":4096,"max_evidence_bytes":100000}}
-{"jsonrpc":"2.0","id":4,"method":"session.open","params":{"prompt":"B holds D . A holds B . final A holds D F","max_tokens":0}}
-{"jsonrpc":"2.0","id":5,"method":"graph.invocations","params":{"session":2,"max_reads":100000,"max_scratch":4096,"max_evidence_bytes":100000}}
-{"jsonrpc":"2.0","id":6,"method":"session.open","params":{"prompt":"B holds D . A holds B . final A holds D F F C","max_tokens":1,"distribution":true}}
-{"jsonrpc":"2.0","id":7,"method":"graph.invocations","params":{"session":3,"max_reads":100000,"max_scratch":4096,"max_evidence_bytes":100000}}
-{"jsonrpc":"2.0","id":8,"method":"session.replay","params":{"session":3}}
-JSON
+cargo test -p qlm-block --test graph_calls
+cargo test -p qlm-api --test invocations
+cargo test -p qlm-program --test projected
 ```
+
+The tests make a small word model, a vocabulary and a library of programs, and add the declaration
+`crates/qlm-block/tests/fixtures/graph_calls/join.json`. No checked-in model is needed. For the prefixes
+`B holds D . A holds B . final A holds`, the same with `D F`, and the same with `D F F C`:
 
 Each open reconstructs the complete ordered prefix in a new session. The
 first prefix needs a link on the occurrence for D. The second resolves that
@@ -35,9 +26,7 @@ resolves the second wait. The two results contribute to a join and column
 8 wins. The former sessions now refuse inspection. The in-process tests
 also append each word to a single session and compare with cold replay.
 
-Run `cargo test -p qlm-block --test graph_calls`,
-`cargo test -p qlm-api --test invocations` and
-`cargo test -p qlm-program --test projected`. The controls keep the
+The controls keep the
 program library, vocabulary and base fixed. Reversing the physical
 declaration order with consistent edge remapping preserves the normalized
 use history. Rewiring the operands changes the computation. Cyclic or
@@ -112,16 +101,10 @@ policy, refusal and replay.
 
 ## Saving a declaration
 
-Use `qlm_block::invoke::scoped::language::write_composition` with an
-existing capability-only checkpoint or a verified graph composition, the
-complete declaration, a fresh destination and a creation time. It keeps
-the parent and its arrays intact. The new model binds the source ID,
-manifest digest, engine revision and canonical library identity. Open the
-new checkpoint before invocation. A generic section replacement must not
-silently change the provenance of this model. Source receipts are
-consistency checks, not signatures. Historical research declarations
-require an explicit conversion and new identity. No change is made to
-their recorded numerical or execution semantics on load.
+`qlm_block::invoke::scoped::language::compose` takes an opened model that has programs and nothing else above its base,
+and the complete declaration. It returns the parts of a new model, which `qlm_block::saved::save` publishes. The parent
+is unchanged. The new model's provenance names the parent's revision, and what its calls report as their origin is the
+revision that was opened. Open the new model before invocation.
 
 ## Remaining acceptance criteria
 

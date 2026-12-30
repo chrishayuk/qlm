@@ -48,7 +48,7 @@ and the tests required before removing each local implementation.
 ## Native relational acquisition
 
 On 20 December 2026, QLM acquired nine rules and one veto from 64 raw stories,
-saved them in a format-3 checkpoint and ran them in a fresh process. On the
+saved them and ran them in a fresh process. On the
 120 development cases it preferred the expected answer over the paired alternative
 104 times. The expected answer was the unique top prediction across the entire
 vocabulary 88 times. Redirecting the relevant links produced 88 strict reversals.
@@ -449,8 +449,8 @@ a document costs with the revision before (`scripts/qualify/cost.py`).
 ```python
 import qlm
 
-# the embedding-native block, from a checkpoint written by q-lm/v6/fblock_ckpt.py
-blk = qlm.block.BlockModel("ckpt/fblock-F3-10k")         # verified: format, hashes, id
+# the embedding-native block, from a saved model
+blk = qlm.block.BlockModel("models/small")               # the newest revision, verified
 o = blk.run(seq)                                   # routes, states, memory keys, logits, logp
 e = blk.evaluate(dev_seqs)                         # parallel: nats, bits, coverage, reads, mass
 e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by another relevance
@@ -461,7 +461,7 @@ rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the cha
 s = blk.session()                                  # incremental: equals run() bit for bit
 lp = s.push(tok); z, route = s.next_logits(); s.sample(u01)
 Z = qlm.learn.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
-qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
+qlm.ENGINE_REVISION                                # recorded in every saved model
 
 # stories: the block per sentence, sentence by sentence (qlm-block::story)
 ss = blk.story_session(max_tokens=2000)            # a story token by token over Token nodes; END closes a sentence

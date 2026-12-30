@@ -114,6 +114,7 @@ def main(q, binary, revision):
             c_id,
             "138059bffeebeef9d2468fc4d73a021a2c33d526",
             "36a9fcf3f8df2c158bfac4490e7216bd81ef3cc8544feeda18a815ae5b6aa2c3",
+            2800,
         ),
     ]:
         first = panel(binary, revision, model, body, count, pin, cid, old)

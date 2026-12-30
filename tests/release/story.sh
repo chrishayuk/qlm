@@ -18,7 +18,7 @@ args=()
 for dir in "${dirs[@]}"; do
     args+=(-L "dependency=$dir")
 done
-for crate in qlm_block qlm_format serde_json rayon; do
+for crate in qlm_block serde_json rayon; do
     files=()
     for dir in "${dirs[@]}"; do
         files+=("$dir"/lib"$crate"-*.rlib)
@@ -33,6 +33,11 @@ done
 rustc --edition 2021 -O "${args[@]}" tests/release/story.rs -o "$out/story"
 items="$q/bench-run-20261221/data/items/tinystories.jsonl"
 shasum -a 256 "$out/story" "$items" >>"$out/inputs"
-"$out/story" "$q/run-20261221/final/del4-native-1" "$items" 2 >"$out/A.story"
+# DEL4 native 1 as a saved revision, and the name its checkpoint had when these scores were recorded
+revision=71959c43d768260a799585eb2d3355e0e72c2d352760ab2ec542f015b0a41bcc
+recorded=d551bac50c11cc6148c335a0dbe4ad9f513e04fd1d3abc6f7113d68b30231a45
+"$out/story" "$q/revisions-20261230/native/model.qlm@$revision" "$items" 2 >"$out/scored"
+grep -q "\"id\":\"$revision\"" "$out/scored"
+sed "s/\"id\":\"$revision\"/\"id\":\"$recorded\"/" "$out/scored" >"$out/A.story"
 cmp "$out/A.story" "$q/native2-20261222/delivery/matrix/A.story"
 shasum -a 256 "$out/A.story"

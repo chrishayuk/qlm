@@ -1,6 +1,7 @@
 # Checkpoint sections for the ported mechanisms
 
-> This guide covers format 2. See the [format-3 contract](architecture/del4-native-format.md). For the format-3 research read, see [native occurrence acquisition](architecture/occurrence-acquisition.md).
+> This guide describes the checkpoint format 2, which no command, binding or release test uses any more. A model is
+> saved as [a Knotrail graph](architecture/persistence.md). The next change deletes the format and this guide.
 
 The exact memory, its mixture, the slot memory and the open vocabulary
 (`qlm-block` modules `exact`, `mix`, `slots`, `spell`) are data plus parameters. This
@@ -156,24 +157,13 @@ Python raises `qlm._engine.MissingDerivationPolicy`, a ValueError subtype.
 - **Rust.** `Sections::from_checkpoint(&ck)` reads the sections. `sections::write(&base, out, &sections, &provenance, &dependencies, created)` writes a
   new checkpoint: the base plus the sections. The base model (`Model`) accepts the section features
   without reading them.
-- **Python.**
-  - `qlm.block.write_sections(out, created, native=parts, ...)` writes a format 3 checkpoint from a native model's
-    parts with an exact memory, its mixture and a capability library: the sections that format admits from Python.
-    `qlm.block.CheckpointSections(path)` reads any checkpoint's sections (`config`, `provenance`, `dependencies`).
-  - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.block.open_checkpoint`): `model.engine`
-    is the base model, and `model.sections` is set when the checkpoint has any.
-    `model.capabilities` is the checkpoint's capability library (a `qlm.capabilities.Library`, every id
-    verified, with the promotion provenance the section records), or None. `model.capability_address` is the
-    checkpoint's fitted capability address, or None.
-  - `CheckpointSections.composed()` builds the composition the sections describe.
-  - `model.session()` runs the checkpoint's whole composition: `push_text`, `generate`,
-    `score_text`, `next_log_probs`, and `trace()`, the account of each value the numeric read
-    emitted (the frame and its records, the gate's λ, the posterior, every derivation with its
-    probability, the most probable derivation of the value as a tree).
-  - `model.encode(text)` / `model.decode(ids)` are the engine's text layer `sentences/1`
-    (`model.text`, from the verified open `qlm.block.open_model`). With a spell
-    section the vocabulary is open (unknown words spelled). Without one it is closed: unknown
-    words are `<unk>` (refused if the vocabulary has none), as the research `CandidateBackend`.
+- **Python.** It opens models and cannot save one.
+  - `qlm.load(place)` opens and verifies a saved model once, named as `PATH` or `PATH@REVISION`. `model.capabilities` is
+    its library of programs, and `model.capability_address` its fitted address, or None.
+  - `model.session()` runs the whole composition: `push_text`, `generate`, `score_text`, `next_log_probs` and `trace()`,
+    the account of each value the numeric read emitted.
+  - `model.encode(text)` and `model.decode(ids)` are the engine's text layer. With spelling, the vocabulary is open.
+    Without it, unknown words are `<unk>`, and refused if the vocabulary has none.
 - **Comparison with the research backends.** Until 29 Dec 2026 `make parity-arch`, `make parity-checkpoint` and
   `make parity-sections` compared composed sessions with the research code on nr7-em and the ov-* section fixtures. This
   engine refuses those checkpoints, so the comparisons and the Rust programs that wrote their fixtures were deleted. They
