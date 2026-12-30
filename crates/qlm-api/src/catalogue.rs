@@ -43,8 +43,11 @@ pub fn catalogue() -> Result<Value, Refusal> {
         entries.push(json!({"id":id,"title":id,"executable":false,"reason":"Frozen TS-001 requires the research worker at f776fe74. Use foundation.next.v1 for current scoring."}));
     }
     entries.push(json!({"id":crate::SUITE,"title":"Next word by target and story","executable":true,"metric":"bucketed bits, perplexity and fractional top1/5/10","input":"ordered stories"}));
+    entries.extend(crate::panels::entries()?);
+    entries.extend(crate::panels::external::entries()?);
     Ok(
         json!({"schema":"qlm.catalogue.v1","entries":entries,"manifests":manifests,
+        "inspection":crate::investigation::capabilities(),
         "sources":history["sources"],"targets_only":read(include_str!("targets.json"))?}),
     )
 }
@@ -55,8 +58,8 @@ fn frozen_suite_variants_are_distinct_and_only_available_operations_can_run() {
     let ids: std::collections::BTreeSet<_> =
         items.iter().map(|i| i["id"].as_str().unwrap()).collect();
     assert_eq!(ids.len(), items.len());
-    assert_eq!(items.iter().filter(|i| i["executable"] == true).count(), 1);
-    assert_eq!(items.len(), 123);
+    assert_eq!(items.iter().filter(|i| i["executable"] == true).count(), 9);
+    assert_eq!(items.len(), 131);
     for item in items.iter().filter(|i| i["executable"] == false) {
         assert!(item["reason"].is_string());
     }

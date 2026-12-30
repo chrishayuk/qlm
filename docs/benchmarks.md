@@ -1,4 +1,26 @@
-# Foundation validation
+# Benchmark catalogue and validation
+
+## Executable catalogue
+
+Run `target/release/qlm catalogue` or call `benchmark.catalogue` for the machine-readable inventory. Of 131 definitions, 122 are reference entries without a runner. [Readiness](workbench-readiness.md) records the status and compatibility of each definition. Keep each scorer and denominator with the result.
+
+| Protocol | Population | Acceptance rule |
+|---|---|---|
+| `foundation.next.v1` | Ordered stories | Teacher-forced bits per target, perplexity and fractional top-1/5/10 |
+| `foundation.lt.v1` | 82 embedded prompts | First eligible word plus a separate phrase check |
+| `foundation.cap.v1` | 3 embedded prompts | Exact generated ID among representable targets. No scored targets gives null accuracy |
+| `foundation.arithmetic.v1` | 1,000 embedded prompts | Exact decimal continuation. Absent answers miss |
+| `foundation.babi.prefix.v1` | 300 external cases | Greedy answer prefix within 2 draws |
+| `foundation.svamp.prefix.v1` | 300 external cases | Greedy answer prefix within 1 draw |
+| `foundation.lambada.prefix.v1` | 600 external cases | Greedy answer prefix within 2 draws |
+| `foundation.prontoqa.prefix.v1` | 500 external cases | Greedy answer prefix within 1 draw |
+| `foundation.arc_easy.prefix.v1` | 400 external cases | Greedy answer prefix within 18 draws |
+
+The [embedded examples](cli.md#embedded-panels) run without a download. The five external entries require the exact UTF-8 JSONL files identified by the [manifest](../benchmarks/wave2/prefix.json). Follow the [qualification commands](runtime-wave2.md#five-external-panels) to run single cases, complete panels and paired comparisons. The original prompts remain distinct from archived execution protocols. The new tests do not reproduce restricted choice or likelihood ranking.
+
+At 100, 1,000 and 10,000 stories, 197 of 2,100 reference answers were expressible within the vocabulary and draw budget. No answer received exact prefix credit. Report all 2,100 cases alongside the representable subset. Availability of a spelling cannot establish why it lost. [Workbench](workbench-wave2.md) breaks down coverage and failure reasons.
+
+## Foundation validation
 
 The same learner is used for fitting, reopening, prediction and scoring. These are experimental results from the 10k graph revision `0799815cea084827bf48316aa35fcec7389da208495c86f5f60a8a86a60c40a9`. Rust and cold CLI scoring agreed on all aggregate measures below.
 

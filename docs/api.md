@@ -31,8 +31,15 @@ Use `Runner::train(path, limits, params, stop)` to create a model and `publish` 
 | model.info | Empty object | Schema, engine, version, limits, capabilities, pin, vocabulary pin, counts, authority and policy |
 | model.run | prompt, steps, optional seed, evidence_offset, evidence_limit | Ordered forms, mass, ranked IDs, initial row_pin, steps, stop, continuation, evidence and model pin |
 | model.evaluate | stories, optional suite | Position rows, metrics, ordered population digest, vocabulary pin and report fingerprint |
+| model.evaluate | Embedded suite ID in suite, optional case_id | Frozen prompt report with verdicts, row pins, coverage and fixture identity |
 | benchmark.catalogue | Empty object | Definitions, manifest provenance and eligibility |
-| benchmark.compare | left and right evaluation results | Paired target rows with right minus left bits and both scores |
+| model.evaluate | External suite ID, fixture as original JSONL text, optional case_id | Greedy answer-prefix results, reasons and coverage |
+| benchmark.compare | left and right inner reports, fixture for single external cases | Paired target rows with right minus left bits and both scores, or paired case verdicts |
+| benchmark.position | report, ordered stories, story, line, slot, offset, limit | Checked prefix, original separator, target, credits, row pin and prediction |
+| experiment.evidence | previous_pin, prompt, outcome, limit | Distributions, policies, competing evidence and match completeness across revisions |
+| model.learning | Empty object | Extension search counts, qualified extensions and policy |
+| model.resources | Empty object | Selected pin and current repository head, database and pack lengths |
+| benchmark.curve | points with report and learning for each pin | Matched adjacent gains, losses and transitions across 2–32 training sizes |
 | experiment.turn | history, prompt, max_tokens, optional seed, limit | Opaque UTF-8 record and SHA-256 |
 | experiment.verify | Original record and sha256 | Exact replay or refusal |
 | experiment.step | receipt, zero-based index, offset and limit | Verified pre-draw prefix, original draw and initial prediction for that prefix |
@@ -47,6 +54,10 @@ A turn record binds literal context, request, limits, version, model, row, evide
 
 [CLI examples](cli.md) · [Telemetry](telemetry.md) · [Python](python.md)
 
+See the [embedded panel contract](cli.md#embedded-panels) for protocol names and denominators. Compare two unmodified inner results, keeping the report fingerprints. The digest detects accidental edits. It does not authenticate a producer. Replay against the original model to verify an untrusted result.
+
 ## Prediction evidence
 
 Check `capabilities.evidence_version` on model info. Version 2 returns `evidence.total` as the count of all matches for paging. The same number appears as `matched` and equals `admitted + excluded`. Each item has a Boolean `admitted`. Stage counts `historical` and `local` are matches before allocation. See [inspection](inspection.md) for a reproducible example.
+
+See [Wave 2 investigation and learning costs](runtime-wave2.md) for pinned positions, paired evidence, acquisition measurements and external diagnostics.

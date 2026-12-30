@@ -176,6 +176,28 @@ impl Model {
             evidence,
         })
     }
+    /// Locate an evaluation target in the exact UTF-8 story. The prompt ends
+    /// after the preceding form. Preserve the original separating bytes separately.
+    pub fn target_span(
+        &self,
+        story: &str,
+        line: usize,
+        slot: usize,
+    ) -> Result<(usize, usize, usize)> {
+        if story.len() > 60000 || slot == 0 || slot >= 2048 || story.contains('\0') {
+            return Err("invalid story or target slot".into());
+        }
+        let text = story.split('\n').nth(line).ok_or("line outside story")?;
+        let mut forms = text.split_ascii_whitespace();
+        let previous = forms.nth(slot - 1).ok_or("missing preceding form")?;
+        let target = forms.next().ok_or("slot outside line")?;
+        let offset = |s: &str| s.as_ptr() as usize - story.as_ptr() as usize;
+        Ok((
+            offset(previous) + previous.len(),
+            offset(target),
+            offset(target) + target.len(),
+        ))
+    }
     pub fn evaluate(
         &mut self,
         docs: &[String],

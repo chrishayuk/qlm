@@ -1,0 +1,67 @@
+[
+  {
+    "id": "foundation.babi.prefix.v1",
+    "title": "bAbI · greedy prefix",
+    "reference": "dec21.babi",
+    "metric": "Exact greedy answer prefix, absent forms miss",
+    "input": "pinned_jsonl",
+    "file": "babi.jsonl",
+    "fixture_sha256": "346a0f2204c81101369c92a43526cc478ae91aaf6026aefcc611a7c89c1875df",
+    "count": 300,
+    "steps": 2,
+    "compatibility": "Diagnostic only. Different vocabulary, generation and scoring. No archived comparison or restricted choice.",
+    "ordered_cases_sha256": "444944e0acfd8ac8141a30bdc7aa8b30cd71446f117e9b264b12a68938a7cbb0"
+  },
+  {
+    "id": "foundation.svamp.prefix.v1",
+    "title": "SVAMP · greedy prefix",
+    "reference": "dec21.svamp",
+    "metric": "Exact greedy answer prefix, absent forms miss",
+    "input": "pinned_jsonl",
+    "file": "svamp.jsonl",
+    "fixture_sha256": "c9def7cbfc3b931ea6e5a23a35c11bb3e98453c251452f3e9f67811a709d0a54",
+    "count": 300,
+    "steps": 1,
+    "compatibility": "Diagnostic only. Different vocabulary, generation and scoring. No archived comparison or restricted choice.",
+    "ordered_cases_sha256": "2887f1ff1caff7fe742a80142385aac3c990e270d5981f4dffa7af1ddad21469"
+  },
+  {
+    "id": "foundation.lambada.prefix.v1",
+    "title": "LAMBADA · greedy prefix",
+    "reference": "dec21.lambada",
+    "metric": "Exact greedy answer prefix, absent forms miss",
+    "input": "pinned_jsonl",
+    "file": "lambada.jsonl",
+    "fixture_sha256": "2c9c2717d1154b19111a2ae569cfcfd6a0d3caeb1e17d931c35e8c45c7c7d15f",
+    "count": 600,
+    "steps": 2,
+    "compatibility": "Diagnostic only. Different vocabulary, generation and scoring. No archived comparison or restricted choice.",
+    "ordered_cases_sha256": "853f6edb75ba09453cbfbb5c17231992a45b1e5c2b0ce4e6486966bcd546331f"
+  },
+  {
+    "id": "foundation.prontoqa.prefix.v1",
+    "title": "PrOntoQA · greedy prefix",
+    "reference": "dec21.prontoqa",
+    "metric": "Exact greedy answer prefix, absent forms miss",
+    "input": "pinned_jsonl",
+    "file": "prontoqa.jsonl",
+    "fixture_sha256": "f559e73520c1d60e337a0c7e4683cedf2577810ce8850922e7212fe518b5d7ac",
+    "count": 500,
+    "steps": 1,
+    "compatibility": "Diagnostic only. Different vocabulary, generation and scoring. No archived comparison or restricted choice.",
+    "ordered_cases_sha256": "d1f61bc6013b0f3e8bfc3c504fd277fa90ca89419c53472d7684ae8cae753146"
+  },
+  {
+    "id": "foundation.arc_easy.prefix.v1",
+    "title": "ARC-Easy · greedy prefix",
+    "reference": "dec21.arc_easy",
+    "metric": "Exact greedy answer prefix, absent forms miss",
+    "input": "pinned_jsonl",
+    "file": "arc_easy.jsonl",
+    "fixture_sha256": "c6da2c2e21df6a9e8b15f97cd07e3e5abd4688fe950de52026ec58c90a596f14",
+    "count": 400,
+    "steps": 18,
+    "compatibility": "Diagnostic only. Different vocabulary, generation and scoring. No archived comparison or restricted choice.",
+    "ordered_cases_sha256": "819d9ded665e3b7508674dcf93ca103e113028dbe47cd7dca3565bf2879fde51"
+  }
+]

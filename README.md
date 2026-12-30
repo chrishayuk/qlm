@@ -40,6 +40,14 @@ PY
 
 The [native Workbench](docs/workbench.md) is the place to inspect a prediction, compare revisions and run experiments. Use a build matched to the Runtime contract. Run the [three notebooks](apps/workbench/notebooks/) to follow continued learning, a withdrawal and a computation dependency.
 
+## Inspect and compare
+
+Choose **Complete text** to continue the literal prompt. **Chat** supplies prior turns as context. Neither mode trains the model. Save the turn to inspect a draw later against the original revision.
+
+Run `target/release/qlm catalogue` to see 131 entries. Nine have a Foundation runner. The checkout includes the lesson for next-word evaluation and three embedded panels. Five other [diagnostics](docs/benchmarks.md#executable-catalogue) require separately supplied datasets. Historical definitions retain their original semantics.
+
+Use [pinned positions and evidence](docs/runtime-wave2.md) to reopen an evaluation failure, compare distributions and inspect admitted observations. The same guide runs a two-revision learning curve with wall time, peak memory and storage including companion packs. See the [capability register](docs/roadmap.md) for gaps.
+
 ## Results and limits
 
 With 10,000 training stories, Foundation scored **13.2585** perplexity on 16,261 targets and **12.8184** on a second 14,026-target panel. These are fixed-vocabulary results. The model can distinguish unfamiliar input forms but emits only individually known forms and a pooled unknown. It stops generation on unknown. It cannot freely express numbers or resolve arbitrary dependencies. The [benchmark protocol](docs/benchmarks.md) explains the denominator and why these scores should not be ranked against open-vocabulary headline numbers.

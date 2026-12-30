@@ -1,0 +1,6011 @@
+{
+  "cases": [
+    {
+      "expected": "48",
+      "group": "1dc",
+      "id": "1dc-8",
+      "prompt": "Question: What is (2 * 4) * 6?\nAnswer:"
+    },
+    {
+      "expected": "-10",
+      "group": "1dc",
+      "id": "1dc-40",
+      "prompt": "Question: What is (1 - 9) - 2?\nAnswer:"
+    },
+    {
+      "expected": "3",
+      "group": "1dc",
+      "id": "1dc-79",
+      "prompt": "Question: What is (7 - 7) + 3?\nAnswer:"
+    },
+    {
+      "expected": "-45",
+      "group": "1dc",
+      "id": "1dc-81",
+      "prompt": "Question: What is (2 - 7) * 9?\nAnswer:"
+    },
+    {
+      "expected": "1",
+      "group": "1dc",
+      "id": "1dc-100",
+      "prompt": "Question: What is (6 - 3) - 2?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "1dc",
+      "id": "1dc-102",
+      "prompt": "Question: What is (7 + 2) - 4?\nAnswer:"
+    },
+    {
+      "expected": "512",
+      "group": "1dc",
+      "id": "1dc-113",
+      "prompt": "Question: What is (8 * 8) * 8?\nAnswer:"
+    },
+    {
+      "expected": "-6",
+      "group": "1dc",
+      "id": "1dc-124",
+      "prompt": "Question: What is (4 - 6) * 3?\nAnswer:"
+    },
+    {
+      "expected": "8",
+      "group": "1dc",
+      "id": "1dc-182",
+      "prompt": "Question: What is (9 - 7) * 4?\nAnswer:"
+    },
+    {
+      "expected": "-7",
+      "group": "1dc",
+      "id": "1dc-189",
+      "prompt": "Question: What is (3 - 4) - 6?\nAnswer:"
+    },
+    {
+      "expected": "39",
+      "group": "1dc",
+      "id": "1dc-203",
+      "prompt": "Question: What is (6 + 7) * 3?\nAnswer:"
+    },
+    {
+      "expected": "-9",
+      "group": "1dc",
+      "id": "1dc-213",
+      "prompt": "Question: What is (4 - 7) * 3?\nAnswer:"
+    },
+    {
+      "expected": "8",
+      "group": "1dc",
+      "id": "1dc-219",
+      "prompt": "Question: What is (6 - 2) + 4?\nAnswer:"
+    },
+    {
+      "expected": "8",
+      "group": "1dc",
+      "id": "1dc-266",
+      "prompt": "Question: What is (4 + 5) - 1?\nAnswer:"
+    },
+    {
+      "expected": "25",
+      "group": "1dc",
+      "id": "1dc-284",
+      "prompt": "Question: What is (1 + 4) * 5?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "1dc",
+      "id": "1dc-312",
+      "prompt": "Question: What is (2 - 1) + 4?\nAnswer:"
+    },
+    {
+      "expected": "54",
+      "group": "1dc",
+      "id": "1dc-370",
+      "prompt": "Question: What is (7 - 1) * 9?\nAnswer:"
+    },
+    {
+      "expected": "32",
+      "group": "1dc",
+      "id": "1dc-382",
+      "prompt": "Question: What is (4 * 9) - 4?\nAnswer:"
+    },
+    {
+      "expected": "7",
+      "group": "1dc",
+      "id": "1dc-402",
+      "prompt": "Question: What is (2 * 2) + 3?\nAnswer:"
+    },
+    {
+      "expected": "-9",
+      "group": "1dc",
+      "id": "1dc-461",
+      "prompt": "Question: What is (7 - 9) - 7?\nAnswer:"
+    },
+    {
+      "expected": "-14",
+      "group": "1dc",
+      "id": "1dc-483",
+      "prompt": "Question: What is (4 - 9) - 9?\nAnswer:"
+    },
+    {
+      "expected": "12",
+      "group": "1dc",
+      "id": "1dc-496",
+      "prompt": "Question: What is (2 + 6) + 4?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "1dc",
+      "id": "1dc-507",
+      "prompt": "Question: What is (7 * 1) - 2?\nAnswer:"
+    },
+    {
+      "expected": "0",
+      "group": "1dc",
+      "id": "1dc-522",
+      "prompt": "Question: What is (7 - 3) - 4?\nAnswer:"
+    },
+    {
+      "expected": "22",
+      "group": "1dc",
+      "id": "1dc-537",
+      "prompt": "Question: What is (8 * 3) - 2?\nAnswer:"
+    },
+    {
+      "expected": "13",
+      "group": "1dc",
+      "id": "1dc-545",
+      "prompt": "Question: What is (9 - 3) + 7?\nAnswer:"
+    },
+    {
+      "expected": "6",
+      "group": "1dc",
+      "id": "1dc-577",
+      "prompt": "Question: What is (5 + 2) - 1?\nAnswer:"
+    },
+    {
+      "expected": "66",
+      "group": "1dc",
+      "id": "1dc-617",
+      "prompt": "Question: What is (4 + 7) * 6?\nAnswer:"
+    },
+    {
+      "expected": "4",
+      "group": "1dc",
+      "id": "1dc-668",
+      "prompt": "Question: What is (5 - 6) + 5?\nAnswer:"
+    },
+    {
+      "expected": "-1",
+      "group": "1dc",
+      "id": "1dc-785",
+      "prompt": "Question: What is (1 + 5) - 7?\nAnswer:"
+    },
+    {
+      "expected": "-3",
+      "group": "1dc",
+      "id": "1dc-789",
+      "prompt": "Question: What is (4 - 4) - 3?\nAnswer:"
+    },
+    {
+      "expected": "-3",
+      "group": "1dc",
+      "id": "1dc-801",
+      "prompt": "Question: What is (3 + 3) - 9?\nAnswer:"
+    },
+    {
+      "expected": "33",
+      "group": "1dc",
+      "id": "1dc-827",
+      "prompt": "Question: What is (3 * 9) + 6?\nAnswer:"
+    },
+    {
+      "expected": "7",
+      "group": "1dc",
+      "id": "1dc-833",
+      "prompt": "Question: What is (2 + 5) * 1?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "1dc",
+      "id": "1dc-879",
+      "prompt": "Question: What is (8 - 1) - 2?\nAnswer:"
+    },
+    {
+      "expected": "10",
+      "group": "1dc",
+      "id": "1dc-885",
+      "prompt": "Question: What is (8 * 1) + 2?\nAnswer:"
+    },
+    {
+      "expected": "243",
+      "group": "1dc",
+      "id": "1dc-888",
+      "prompt": "Question: What is (9 * 3) * 9?\nAnswer:"
+    },
+    {
+      "expected": "-3",
+      "group": "1dc",
+      "id": "1dc-892",
+      "prompt": "Question: What is (6 * 1) - 9?\nAnswer:"
+    },
+    {
+      "expected": "40",
+      "group": "1dc",
+      "id": "1dc-900",
+      "prompt": "Question: What is (3 + 5) * 5?\nAnswer:"
+    },
+    {
+      "expected": "13",
+      "group": "1dc",
+      "id": "1dc-915",
+      "prompt": "Question: What is (9 + 3) + 1?\nAnswer:"
+    },
+    {
+      "expected": "-1",
+      "group": "1dc",
+      "id": "1dc-934",
+      "prompt": "Question: What is (1 * 5) - 6?\nAnswer:"
+    },
+    {
+      "expected": "2",
+      "group": "1dc",
+      "id": "1dc-948",
+      "prompt": "Question: What is (3 - 8) + 7?\nAnswer:"
+    },
+    {
+      "expected": "120",
+      "group": "1dc",
+      "id": "1dc-967",
+      "prompt": "Question: What is (8 + 7) * 8?\nAnswer:"
+    },
+    {
+      "expected": "1",
+      "group": "1dc",
+      "id": "1dc-974",
+      "prompt": "Question: What is (4 + 2) - 5?\nAnswer:"
+    },
+    {
+      "expected": "49",
+      "group": "1dc",
+      "id": "1dc-1003",
+      "prompt": "Question: What is (9 * 6) - 5?\nAnswer:"
+    },
+    {
+      "expected": "2",
+      "group": "1dc",
+      "id": "1dc-1022",
+      "prompt": "Question: What is (9 - 8) * 2?\nAnswer:"
+    },
+    {
+      "expected": "39",
+      "group": "1dc",
+      "id": "1dc-1060",
+      "prompt": "Question: What is (9 * 4) + 3?\nAnswer:"
+    },
+    {
+      "expected": "22",
+      "group": "1dc",
+      "id": "1dc-1062",
+      "prompt": "Question: What is (7 + 9) + 6?\nAnswer:"
+    },
+    {
+      "expected": "48",
+      "group": "1dc",
+      "id": "1dc-1099",
+      "prompt": "Question: What is (8 * 6) * 1?\nAnswer:"
+    },
+    {
+      "expected": "0",
+      "group": "1dc",
+      "id": "1dc-1100",
+      "prompt": "Question: What is (4 - 1) - 3?\nAnswer:"
+    },
+    {
+      "expected": "3",
+      "group": "1dc",
+      "id": "1dc-1109",
+      "prompt": "Question: What is (2 - 2) + 3?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "1dc",
+      "id": "1dc-1111",
+      "prompt": "Question: What is (3 + 9) - 7?\nAnswer:"
+    },
+    {
+      "expected": "0",
+      "group": "1dc",
+      "id": "1dc-1120",
+      "prompt": "Question: What is (8 - 2) - 6?\nAnswer:"
+    },
+    {
+      "expected": "54",
+      "group": "1dc",
+      "id": "1dc-1183",
+      "prompt": "Question: What is (6 * 8) + 6?\nAnswer:"
+    },
+    {
+      "expected": "9",
+      "group": "1dc",
+      "id": "1dc-1229",
+      "prompt": "Question: What is (3 - 2) + 8?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "1dc",
+      "id": "1dc-1250",
+      "prompt": "Question: What is (9 - 7) + 3?\nAnswer:"
+    },
+    {
+      "expected": "8",
+      "group": "1dc",
+      "id": "1dc-1252",
+      "prompt": "Question: What is (1 * 8) * 1?\nAnswer:"
+    },
+    {
+      "expected": "71",
+      "group": "1dc",
+      "id": "1dc-1270",
+      "prompt": "Question: What is (9 * 8) - 1?\nAnswer:"
+    },
+    {
+      "expected": "14",
+      "group": "1dc",
+      "id": "1dc-1272",
+      "prompt": "Question: What is (4 + 9) + 1?\nAnswer:"
+    },
+    {
+      "expected": "13",
+      "group": "1dc",
+      "id": "1dc-1277",
+      "prompt": "Question: What is (7 + 6) * 1?\nAnswer:"
+    },
+    {
+      "expected": "45",
+      "group": "1dc",
+      "id": "1dc-1307",
+      "prompt": "Question: What is (1 + 4) * 9?\nAnswer:"
+    },
+    {
+      "expected": "8",
+      "group": "1dc",
+      "id": "1dc-1309",
+      "prompt": "Question: What is (5 + 6) - 3?\nAnswer:"
+    },
+    {
+      "expected": "18",
+      "group": "1dc",
+      "id": "1dc-1312",
+      "prompt": "Question: What is (5 - 3) * 9?\nAnswer:"
+    },
+    {
+      "expected": "24",
+      "group": "1dc",
+      "id": "1dc-1320",
+      "prompt": "Question: What is (7 - 1) * 4?\nAnswer:"
+    },
+    {
+      "expected": "30",
+      "group": "1dc",
+      "id": "1dc-1321",
+      "prompt": "Question: What is (7 + 8) * 2?\nAnswer:"
+    },
+    {
+      "expected": "10",
+      "group": "1dc",
+      "id": "1dc-1326",
+      "prompt": "Question: What is (5 + 3) + 2?\nAnswer:"
+    },
+    {
+      "expected": "22",
+      "group": "1dc",
+      "id": "1dc-1343",
+      "prompt": "Question: What is (5 * 6) - 8?\nAnswer:"
+    },
+    {
+      "expected": "7",
+      "group": "1dc",
+      "id": "1dc-1357",
+      "prompt": "Question: What is (3 - 5) + 9?\nAnswer:"
+    },
+    {
+      "expected": "-2",
+      "group": "1dc",
+      "id": "1dc-1368",
+      "prompt": "Question: What is (1 * 7) - 9?\nAnswer:"
+    },
+    {
+      "expected": "44",
+      "group": "1dc",
+      "id": "1dc-1370",
+      "prompt": "Question: What is (7 + 4) * 4?\nAnswer:"
+    },
+    {
+      "expected": "45",
+      "group": "1dc",
+      "id": "1dc-1396",
+      "prompt": "Question: What is (9 + 6) * 3?\nAnswer:"
+    },
+    {
+      "expected": "-14",
+      "group": "1dc",
+      "id": "1dc-1421",
+      "prompt": "Question: What is (1 - 3) * 7?\nAnswer:"
+    },
+    {
+      "expected": "12",
+      "group": "1dc",
+      "id": "1dc-1422",
+      "prompt": "Question: What is (9 - 5) + 8?\nAnswer:"
+    },
+    {
+      "expected": "60",
+      "group": "1dc",
+      "id": "1dc-1423",
+      "prompt": "Question: What is (9 + 6) * 4?\nAnswer:"
+    },
+    {
+      "expected": "13",
+      "group": "1dc",
+      "id": "1dc-1462",
+      "prompt": "Question: What is (3 + 5) + 5?\nAnswer:"
+    },
+    {
+      "expected": "11",
+      "group": "1dc",
+      "id": "1dc-1481",
+      "prompt": "Question: What is (9 + 8) - 6?\nAnswer:"
+    },
+    {
+      "expected": "3",
+      "group": "1dc",
+      "id": "1dc-1484",
+      "prompt": "Question: What is (9 + 2) - 8?\nAnswer:"
+    },
+    {
+      "expected": "-8",
+      "group": "1dc",
+      "id": "1dc-1512",
+      "prompt": "Question: What is (2 - 1) - 9?\nAnswer:"
+    },
+    {
+      "expected": "42",
+      "group": "1dc",
+      "id": "1dc-1513",
+      "prompt": "Question: What is (7 - 1) * 7?\nAnswer:"
+    },
+    {
+      "expected": "6",
+      "group": "1dc",
+      "id": "1dc-1557",
+      "prompt": "Question: What is (2 - 3) + 7?\nAnswer:"
+    },
+    {
+      "expected": "-24",
+      "group": "1dc",
+      "id": "1dc-1591",
+      "prompt": "Question: What is (3 - 9) * 4?\nAnswer:"
+    },
+    {
+      "expected": "24",
+      "group": "1dc",
+      "id": "1dc-1613",
+      "prompt": "Question: What is (4 * 2) * 3?\nAnswer:"
+    },
+    {
+      "expected": "3",
+      "group": "1dc",
+      "id": "1dc-1623",
+      "prompt": "Question: What is (7 - 5) + 1?\nAnswer:"
+    },
+    {
+      "expected": "10",
+      "group": "1dc",
+      "id": "1dc-1629",
+      "prompt": "Question: What is (9 + 8) - 7?\nAnswer:"
+    },
+    {
+      "expected": "-4",
+      "group": "1dc",
+      "id": "1dc-1665",
+      "prompt": "Question: What is (2 - 7) + 1?\nAnswer:"
+    },
+    {
+      "expected": "10",
+      "group": "1dc",
+      "id": "1dc-1678",
+      "prompt": "Question: What is (5 - 3) + 8?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "1dc",
+      "id": "1dc-1727",
+      "prompt": "Question: What is (2 * 1) + 3?\nAnswer:"
+    },
+    {
+      "expected": "16",
+      "group": "1dc",
+      "id": "1dc-1741",
+      "prompt": "Question: What is (8 + 8) * 1?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "1dc",
+      "id": "1dc-1751",
+      "prompt": "Question: What is (8 - 4) + 1?\nAnswer:"
+    },
+    {
+      "expected": "-1",
+      "group": "1dc",
+      "id": "1dc-1766",
+      "prompt": "Question: What is (3 * 2) - 7?\nAnswer:"
+    },
+    {
+      "expected": "64",
+      "group": "1dc",
+      "id": "1dc-1783",
+      "prompt": "Question: What is (9 * 7) + 1?\nAnswer:"
+    },
+    {
+      "expected": "8",
+      "group": "1dc",
+      "id": "1dc-1807",
+      "prompt": "Question: What is (5 * 3) - 7?\nAnswer:"
+    },
+    {
+      "expected": "13",
+      "group": "1dc",
+      "id": "1dc-1866",
+      "prompt": "Question: What is (6 * 1) + 7?\nAnswer:"
+    },
+    {
+      "expected": "20",
+      "group": "1dc",
+      "id": "1dc-1876",
+      "prompt": "Question: What is (7 - 2) * 4?\nAnswer:"
+    },
+    {
+      "expected": "47",
+      "group": "1dc",
+      "id": "1dc-1885",
+      "prompt": "Question: What is (6 * 9) - 7?\nAnswer:"
+    },
+    {
+      "expected": "4",
+      "group": "1dc",
+      "id": "1dc-1903",
+      "prompt": "Question: What is (2 - 4) + 6?\nAnswer:"
+    },
+    {
+      "expected": "10",
+      "group": "1dc",
+      "id": "1dc-1933",
+      "prompt": "Question: What is (7 - 2) + 5?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "1dc",
+      "id": "1dc-1981",
+      "prompt": "Question: What is (4 + 4) - 3?\nAnswer:"
+    },
+    {
+      "expected": "6",
+      "group": "1dc",
+      "id": "1dc-1982",
+      "prompt": "Question: What is (9 - 8) + 5?\nAnswer:"
+    },
+    {
+      "expected": "21",
+      "group": "1dc",
+      "id": "1dc-1984",
+      "prompt": "Question: What is (5 * 4) + 1?\nAnswer:"
+    },
+    {
+      "expected": "98",
+      "group": "2da",
+      "id": "2da-27",
+      "prompt": "Question: What is 80 plus 18?\nAnswer:"
+    },
+    {
+      "expected": "113",
+      "group": "2da",
+      "id": "2da-73",
+      "prompt": "Question: What is 49 plus 64?\nAnswer:"
+    },
+    {
+      "expected": "151",
+      "group": "2da",
+      "id": "2da-79",
+      "prompt": "Question: What is 93 plus 58?\nAnswer:"
+    },
+    {
+      "expected": "109",
+      "group": "2da",
+      "id": "2da-120",
+      "prompt": "Question: What is 61 plus 48?\nAnswer:"
+    },
+    {
+      "expected": "134",
+      "group": "2da",
+      "id": "2da-129",
+      "prompt": "Question: What is 97 plus 37?\nAnswer:"
+    },
+    {
+      "expected": "102",
+      "group": "2da",
+      "id": "2da-144",
+      "prompt": "Question: What is 99 plus 3?\nAnswer:"
+    },
+    {
+      "expected": "41",
+      "group": "2da",
+      "id": "2da-147",
+      "prompt": "Question: What is 29 plus 12?\nAnswer:"
+    },
+    {
+      "expected": "42",
+      "group": "2da",
+      "id": "2da-172",
+      "prompt": "Question: What is 8 plus 34?\nAnswer:"
+    },
+    {
+      "expected": "109",
+      "group": "2da",
+      "id": "2da-191",
+      "prompt": "Question: What is 71 plus 38?\nAnswer:"
+    },
+    {
+      "expected": "114",
+      "group": "2da",
+      "id": "2da-224",
+      "prompt": "Question: What is 23 plus 91?\nAnswer:"
+    },
+    {
+      "expected": "103",
+      "group": "2da",
+      "id": "2da-232",
+      "prompt": "Question: What is 96 plus 7?\nAnswer:"
+    },
+    {
+      "expected": "120",
+      "group": "2da",
+      "id": "2da-233",
+      "prompt": "Question: What is 83 plus 37?\nAnswer:"
+    },
+    {
+      "expected": "78",
+      "group": "2da",
+      "id": "2da-261",
+      "prompt": "Question: What is 53 plus 25?\nAnswer:"
+    },
+    {
+      "expected": "105",
+      "group": "2da",
+      "id": "2da-266",
+      "prompt": "Question: What is 97 plus 8?\nAnswer:"
+    },
+    {
+      "expected": "109",
+      "group": "2da",
+      "id": "2da-267",
+      "prompt": "Question: What is 73 plus 36?\nAnswer:"
+    },
+    {
+      "expected": "125",
+      "group": "2da",
+      "id": "2da-269",
+      "prompt": "Question: What is 58 plus 67?\nAnswer:"
+    },
+    {
+      "expected": "83",
+      "group": "2da",
+      "id": "2da-298",
+      "prompt": "Question: What is 44 plus 39?\nAnswer:"
+    },
+    {
+      "expected": "131",
+      "group": "2da",
+      "id": "2da-339",
+      "prompt": "Question: What is 48 plus 83?\nAnswer:"
+    },
+    {
+      "expected": "73",
+      "group": "2da",
+      "id": "2da-360",
+      "prompt": "Question: What is 19 plus 54?\nAnswer:"
+    },
+    {
+      "expected": "84",
+      "group": "2da",
+      "id": "2da-384",
+      "prompt": "Question: What is 40 plus 44?\nAnswer:"
+    },
+    {
+      "expected": "65",
+      "group": "2da",
+      "id": "2da-401",
+      "prompt": "Question: What is 54 plus 11?\nAnswer:"
+    },
+    {
+      "expected": "102",
+      "group": "2da",
+      "id": "2da-403",
+      "prompt": "Question: What is 52 plus 50?\nAnswer:"
+    },
+    {
+      "expected": "85",
+      "group": "2da",
+      "id": "2da-426",
+      "prompt": "Question: What is 1 plus 84?\nAnswer:"
+    },
+    {
+      "expected": "70",
+      "group": "2da",
+      "id": "2da-452",
+      "prompt": "Question: What is 11 plus 59?\nAnswer:"
+    },
+    {
+      "expected": "31",
+      "group": "2da",
+      "id": "2da-473",
+      "prompt": "Question: What is 2 plus 29?\nAnswer:"
+    },
+    {
+      "expected": "135",
+      "group": "2da",
+      "id": "2da-499",
+      "prompt": "Question: What is 58 plus 77?\nAnswer:"
+    },
+    {
+      "expected": "175",
+      "group": "2da",
+      "id": "2da-545",
+      "prompt": "Question: What is 94 plus 81?\nAnswer:"
+    },
+    {
+      "expected": "97",
+      "group": "2da",
+      "id": "2da-569",
+      "prompt": "Question: What is 96 plus 1?\nAnswer:"
+    },
+    {
+      "expected": "37",
+      "group": "2da",
+      "id": "2da-570",
+      "prompt": "Question: What is 6 plus 31?\nAnswer:"
+    },
+    {
+      "expected": "187",
+      "group": "2da",
+      "id": "2da-581",
+      "prompt": "Question: What is 96 plus 91?\nAnswer:"
+    },
+    {
+      "expected": "102",
+      "group": "2da",
+      "id": "2da-592",
+      "prompt": "Question: What is 82 plus 20?\nAnswer:"
+    },
+    {
+      "expected": "90",
+      "group": "2da",
+      "id": "2da-658",
+      "prompt": "Question: What is 72 plus 18?\nAnswer:"
+    },
+    {
+      "expected": "126",
+      "group": "2da",
+      "id": "2da-667",
+      "prompt": "Question: What is 85 plus 41?\nAnswer:"
+    },
+    {
+      "expected": "64",
+      "group": "2da",
+      "id": "2da-668",
+      "prompt": "Question: What is 51 plus 13?\nAnswer:"
+    },
+    {
+      "expected": "13",
+      "group": "2da",
+      "id": "2da-683",
+      "prompt": "Question: What is 10 plus 3?\nAnswer:"
+    },
+    {
+      "expected": "111",
+      "group": "2da",
+      "id": "2da-685",
+      "prompt": "Question: What is 46 plus 65?\nAnswer:"
+    },
+    {
+      "expected": "99",
+      "group": "2da",
+      "id": "2da-728",
+      "prompt": "Question: What is 45 plus 54?\nAnswer:"
+    },
+    {
+      "expected": "113",
+      "group": "2da",
+      "id": "2da-776",
+      "prompt": "Question: What is 97 plus 16?\nAnswer:"
+    },
+    {
+      "expected": "151",
+      "group": "2da",
+      "id": "2da-788",
+      "prompt": "Question: What is 89 plus 62?\nAnswer:"
+    },
+    {
+      "expected": "127",
+      "group": "2da",
+      "id": "2da-828",
+      "prompt": "Question: What is 44 plus 83?\nAnswer:"
+    },
+    {
+      "expected": "62",
+      "group": "2da",
+      "id": "2da-831",
+      "prompt": "Question: What is 26 plus 36?\nAnswer:"
+    },
+    {
+      "expected": "128",
+      "group": "2da",
+      "id": "2da-833",
+      "prompt": "Question: What is 92 plus 36?\nAnswer:"
+    },
+    {
+      "expected": "73",
+      "group": "2da",
+      "id": "2da-857",
+      "prompt": "Question: What is 25 plus 48?\nAnswer:"
+    },
+    {
+      "expected": "102",
+      "group": "2da",
+      "id": "2da-860",
+      "prompt": "Question: What is 83 plus 19?\nAnswer:"
+    },
+    {
+      "expected": "46",
+      "group": "2da",
+      "id": "2da-876",
+      "prompt": "Question: What is 1 plus 45?\nAnswer:"
+    },
+    {
+      "expected": "82",
+      "group": "2da",
+      "id": "2da-880",
+      "prompt": "Question: What is 15 plus 67?\nAnswer:"
+    },
+    {
+      "expected": "144",
+      "group": "2da",
+      "id": "2da-886",
+      "prompt": "Question: What is 78 plus 66?\nAnswer:"
+    },
+    {
+      "expected": "56",
+      "group": "2da",
+      "id": "2da-906",
+      "prompt": "Question: What is 0 plus 56?\nAnswer:"
+    },
+    {
+      "expected": "13",
+      "group": "2da",
+      "id": "2da-964",
+      "prompt": "Question: What is 12 plus 1?\nAnswer:"
+    },
+    {
+      "expected": "98",
+      "group": "2da",
+      "id": "2da-972",
+      "prompt": "Question: What is 64 plus 34?\nAnswer:"
+    },
+    {
+      "expected": "157",
+      "group": "2da",
+      "id": "2da-1025",
+      "prompt": "Question: What is 73 plus 84?\nAnswer:"
+    },
+    {
+      "expected": "125",
+      "group": "2da",
+      "id": "2da-1052",
+      "prompt": "Question: What is 42 plus 83?\nAnswer:"
+    },
+    {
+      "expected": "107",
+      "group": "2da",
+      "id": "2da-1055",
+      "prompt": "Question: What is 17 plus 90?\nAnswer:"
+    },
+    {
+      "expected": "99",
+      "group": "2da",
+      "id": "2da-1057",
+      "prompt": "Question: What is 11 plus 88?\nAnswer:"
+    },
+    {
+      "expected": "140",
+      "group": "2da",
+      "id": "2da-1067",
+      "prompt": "Question: What is 42 plus 98?\nAnswer:"
+    },
+    {
+      "expected": "169",
+      "group": "2da",
+      "id": "2da-1090",
+      "prompt": "Question: What is 88 plus 81?\nAnswer:"
+    },
+    {
+      "expected": "55",
+      "group": "2da",
+      "id": "2da-1091",
+      "prompt": "Question: What is 10 plus 45?\nAnswer:"
+    },
+    {
+      "expected": "183",
+      "group": "2da",
+      "id": "2da-1092",
+      "prompt": "Question: What is 87 plus 96?\nAnswer:"
+    },
+    {
+      "expected": "110",
+      "group": "2da",
+      "id": "2da-1125",
+      "prompt": "Question: What is 89 plus 21?\nAnswer:"
+    },
+    {
+      "expected": "66",
+      "group": "2da",
+      "id": "2da-1129",
+      "prompt": "Question: What is 18 plus 48?\nAnswer:"
+    },
+    {
+      "expected": "156",
+      "group": "2da",
+      "id": "2da-1204",
+      "prompt": "Question: What is 94 plus 62?\nAnswer:"
+    },
+    {
+      "expected": "96",
+      "group": "2da",
+      "id": "2da-1212",
+      "prompt": "Question: What is 28 plus 68?\nAnswer:"
+    },
+    {
+      "expected": "10",
+      "group": "2da",
+      "id": "2da-1220",
+      "prompt": "Question: What is 8 plus 2?\nAnswer:"
+    },
+    {
+      "expected": "141",
+      "group": "2da",
+      "id": "2da-1225",
+      "prompt": "Question: What is 83 plus 58?\nAnswer:"
+    },
+    {
+      "expected": "51",
+      "group": "2da",
+      "id": "2da-1258",
+      "prompt": "Question: What is 46 plus 5?\nAnswer:"
+    },
+    {
+      "expected": "15",
+      "group": "2da",
+      "id": "2da-1285",
+      "prompt": "Question: What is 14 plus 1?\nAnswer:"
+    },
+    {
+      "expected": "118",
+      "group": "2da",
+      "id": "2da-1291",
+      "prompt": "Question: What is 53 plus 65?\nAnswer:"
+    },
+    {
+      "expected": "129",
+      "group": "2da",
+      "id": "2da-1303",
+      "prompt": "Question: What is 86 plus 43?\nAnswer:"
+    },
+    {
+      "expected": "101",
+      "group": "2da",
+      "id": "2da-1337",
+      "prompt": "Question: What is 63 plus 38?\nAnswer:"
+    },
+    {
+      "expected": "151",
+      "group": "2da",
+      "id": "2da-1348",
+      "prompt": "Question: What is 63 plus 88?\nAnswer:"
+    },
+    {
+      "expected": "77",
+      "group": "2da",
+      "id": "2da-1387",
+      "prompt": "Question: What is 51 plus 26?\nAnswer:"
+    },
+    {
+      "expected": "122",
+      "group": "2da",
+      "id": "2da-1420",
+      "prompt": "Question: What is 31 plus 91?\nAnswer:"
+    },
+    {
+      "expected": "152",
+      "group": "2da",
+      "id": "2da-1471",
+      "prompt": "Question: What is 68 plus 84?\nAnswer:"
+    },
+    {
+      "expected": "40",
+      "group": "2da",
+      "id": "2da-1478",
+      "prompt": "Question: What is 29 plus 11?\nAnswer:"
+    },
+    {
+      "expected": "165",
+      "group": "2da",
+      "id": "2da-1492",
+      "prompt": "Question: What is 79 plus 86?\nAnswer:"
+    },
+    {
+      "expected": "92",
+      "group": "2da",
+      "id": "2da-1526",
+      "prompt": "Question: What is 72 plus 20?\nAnswer:"
+    },
+    {
+      "expected": "111",
+      "group": "2da",
+      "id": "2da-1562",
+      "prompt": "Question: What is 28 plus 83?\nAnswer:"
+    },
+    {
+      "expected": "66",
+      "group": "2da",
+      "id": "2da-1572",
+      "prompt": "Question: What is 14 plus 52?\nAnswer:"
+    },
+    {
+      "expected": "75",
+      "group": "2da",
+      "id": "2da-1573",
+      "prompt": "Question: What is 28 plus 47?\nAnswer:"
+    },
+    {
+      "expected": "152",
+      "group": "2da",
+      "id": "2da-1647",
+      "prompt": "Question: What is 53 plus 99?\nAnswer:"
+    },
+    {
+      "expected": "54",
+      "group": "2da",
+      "id": "2da-1663",
+      "prompt": "Question: What is 31 plus 23?\nAnswer:"
+    },
+    {
+      "expected": "120",
+      "group": "2da",
+      "id": "2da-1697",
+      "prompt": "Question: What is 24 plus 96?\nAnswer:"
+    },
+    {
+      "expected": "44",
+      "group": "2da",
+      "id": "2da-1699",
+      "prompt": "Question: What is 37 plus 7?\nAnswer:"
+    },
+    {
+      "expected": "40",
+      "group": "2da",
+      "id": "2da-1726",
+      "prompt": "Question: What is 13 plus 27?\nAnswer:"
+    },
+    {
+      "expected": "78",
+      "group": "2da",
+      "id": "2da-1736",
+      "prompt": "Question: What is 41 plus 37?\nAnswer:"
+    },
+    {
+      "expected": "126",
+      "group": "2da",
+      "id": "2da-1762",
+      "prompt": "Question: What is 86 plus 40?\nAnswer:"
+    },
+    {
+      "expected": "137",
+      "group": "2da",
+      "id": "2da-1781",
+      "prompt": "Question: What is 78 plus 59?\nAnswer:"
+    },
+    {
+      "expected": "176",
+      "group": "2da",
+      "id": "2da-1784",
+      "prompt": "Question: What is 84 plus 92?\nAnswer:"
+    },
+    {
+      "expected": "83",
+      "group": "2da",
+      "id": "2da-1792",
+      "prompt": "Question: What is 2 plus 81?\nAnswer:"
+    },
+    {
+      "expected": "156",
+      "group": "2da",
+      "id": "2da-1799",
+      "prompt": "Question: What is 85 plus 71?\nAnswer:"
+    },
+    {
+      "expected": "189",
+      "group": "2da",
+      "id": "2da-1823",
+      "prompt": "Question: What is 97 plus 92?\nAnswer:"
+    },
+    {
+      "expected": "107",
+      "group": "2da",
+      "id": "2da-1825",
+      "prompt": "Question: What is 80 plus 27?\nAnswer:"
+    },
+    {
+      "expected": "142",
+      "group": "2da",
+      "id": "2da-1826",
+      "prompt": "Question: What is 50 plus 92?\nAnswer:"
+    },
+    {
+      "expected": "81",
+      "group": "2da",
+      "id": "2da-1874",
+      "prompt": "Question: What is 44 plus 37?\nAnswer:"
+    },
+    {
+      "expected": "114",
+      "group": "2da",
+      "id": "2da-1875",
+      "prompt": "Question: What is 34 plus 80?\nAnswer:"
+    },
+    {
+      "expected": "153",
+      "group": "2da",
+      "id": "2da-1884",
+      "prompt": "Question: What is 70 plus 83?\nAnswer:"
+    },
+    {
+      "expected": "43",
+      "group": "2da",
+      "id": "2da-1936",
+      "prompt": "Question: What is 42 plus 1?\nAnswer:"
+    },
+    {
+      "expected": "163",
+      "group": "2da",
+      "id": "2da-1939",
+      "prompt": "Question: What is 91 plus 72?\nAnswer:"
+    },
+    {
+      "expected": "70",
+      "group": "2da",
+      "id": "2da-1978",
+      "prompt": "Question: What is 42 plus 28?\nAnswer:"
+    },
+    {
+      "expected": "69",
+      "group": "2da",
+      "id": "2da-1996",
+      "prompt": "Question: What is 21 plus 48?\nAnswer:"
+    },
+    {
+      "expected": "2635",
+      "group": "2dm",
+      "id": "2dm-8",
+      "prompt": "Question: What is 31 times 85?\nAnswer:"
+    },
+    {
+      "expected": "80",
+      "group": "2dm",
+      "id": "2dm-47",
+      "prompt": "Question: What is 40 times 2?\nAnswer:"
+    },
+    {
+      "expected": "770",
+      "group": "2dm",
+      "id": "2dm-48",
+      "prompt": "Question: What is 77 times 10?\nAnswer:"
+    },
+    {
+      "expected": "64",
+      "group": "2dm",
+      "id": "2dm-56",
+      "prompt": "Question: What is 64 times 1?\nAnswer:"
+    },
+    {
+      "expected": "48",
+      "group": "2dm",
+      "id": "2dm-57",
+      "prompt": "Question: What is 4 times 12?\nAnswer:"
+    },
+    {
+      "expected": "72",
+      "group": "2dm",
+      "id": "2dm-77",
+      "prompt": "Question: What is 24 times 3?\nAnswer:"
+    },
+    {
+      "expected": "4582",
+      "group": "2dm",
+      "id": "2dm-79",
+      "prompt": "Question: What is 79 times 58?\nAnswer:"
+    },
+    {
+      "expected": "2904",
+      "group": "2dm",
+      "id": "2dm-97",
+      "prompt": "Question: What is 66 times 44?\nAnswer:"
+    },
+    {
+      "expected": "988",
+      "group": "2dm",
+      "id": "2dm-166",
+      "prompt": "Question: What is 19 times 52?\nAnswer:"
+    },
+    {
+      "expected": "126",
+      "group": "2dm",
+      "id": "2dm-170",
+      "prompt": "Question: What is 7 times 18?\nAnswer:"
+    },
+    {
+      "expected": "420",
+      "group": "2dm",
+      "id": "2dm-177",
+      "prompt": "Question: What is 84 times 5?\nAnswer:"
+    },
+    {
+      "expected": "4324",
+      "group": "2dm",
+      "id": "2dm-180",
+      "prompt": "Question: What is 46 times 94?\nAnswer:"
+    },
+    {
+      "expected": "432",
+      "group": "2dm",
+      "id": "2dm-196",
+      "prompt": "Question: What is 48 times 9?\nAnswer:"
+    },
+    {
+      "expected": "3213",
+      "group": "2dm",
+      "id": "2dm-205",
+      "prompt": "Question: What is 51 times 63?\nAnswer:"
+    },
+    {
+      "expected": "297",
+      "group": "2dm",
+      "id": "2dm-206",
+      "prompt": "Question: What is 11 times 27?\nAnswer:"
+    },
+    {
+      "expected": "396",
+      "group": "2dm",
+      "id": "2dm-219",
+      "prompt": "Question: What is 11 times 36?\nAnswer:"
+    },
+    {
+      "expected": "0",
+      "group": "2dm",
+      "id": "2dm-221",
+      "prompt": "Question: What is 0 times 50?\nAnswer:"
+    },
+    {
+      "expected": "4788",
+      "group": "2dm",
+      "id": "2dm-228",
+      "prompt": "Question: What is 76 times 63?\nAnswer:"
+    },
+    {
+      "expected": "39",
+      "group": "2dm",
+      "id": "2dm-231",
+      "prompt": "Question: What is 1 times 39?\nAnswer:"
+    },
+    {
+      "expected": "2300",
+      "group": "2dm",
+      "id": "2dm-238",
+      "prompt": "Question: What is 46 times 50?\nAnswer:"
+    },
+    {
+      "expected": "3102",
+      "group": "2dm",
+      "id": "2dm-242",
+      "prompt": "Question: What is 33 times 94?\nAnswer:"
+    },
+    {
+      "expected": "2016",
+      "group": "2dm",
+      "id": "2dm-301",
+      "prompt": "Question: What is 42 times 48?\nAnswer:"
+    },
+    {
+      "expected": "1300",
+      "group": "2dm",
+      "id": "2dm-385",
+      "prompt": "Question: What is 26 times 50?\nAnswer:"
+    },
+    {
+      "expected": "665",
+      "group": "2dm",
+      "id": "2dm-401",
+      "prompt": "Question: What is 7 times 95?\nAnswer:"
+    },
+    {
+      "expected": "1612",
+      "group": "2dm",
+      "id": "2dm-406",
+      "prompt": "Question: What is 52 times 31?\nAnswer:"
+    },
+    {
+      "expected": "1428",
+      "group": "2dm",
+      "id": "2dm-407",
+      "prompt": "Question: What is 17 times 84?\nAnswer:"
+    },
+    {
+      "expected": "0",
+      "group": "2dm",
+      "id": "2dm-436",
+      "prompt": "Question: What is 89 times 0?\nAnswer:"
+    },
+    {
+      "expected": "7052",
+      "group": "2dm",
+      "id": "2dm-463",
+      "prompt": "Question: What is 82 times 86?\nAnswer:"
+    },
+    {
+      "expected": "704",
+      "group": "2dm",
+      "id": "2dm-492",
+      "prompt": "Question: What is 22 times 32?\nAnswer:"
+    },
+    {
+      "expected": "1020",
+      "group": "2dm",
+      "id": "2dm-494",
+      "prompt": "Question: What is 12 times 85?\nAnswer:"
+    },
+    {
+      "expected": "882",
+      "group": "2dm",
+      "id": "2dm-502",
+      "prompt": "Question: What is 21 times 42?\nAnswer:"
+    },
+    {
+      "expected": "920",
+      "group": "2dm",
+      "id": "2dm-526",
+      "prompt": "Question: What is 10 times 92?\nAnswer:"
+    },
+    {
+      "expected": "925",
+      "group": "2dm",
+      "id": "2dm-565",
+      "prompt": "Question: What is 25 times 37?\nAnswer:"
+    },
+    {
+      "expected": "4256",
+      "group": "2dm",
+      "id": "2dm-571",
+      "prompt": "Question: What is 56 times 76?\nAnswer:"
+    },
+    {
+      "expected": "497",
+      "group": "2dm",
+      "id": "2dm-599",
+      "prompt": "Question: What is 71 times 7?\nAnswer:"
+    },
+    {
+      "expected": "1116",
+      "group": "2dm",
+      "id": "2dm-601",
+      "prompt": "Question: What is 18 times 62?\nAnswer:"
+    },
+    {
+      "expected": "693",
+      "group": "2dm",
+      "id": "2dm-620",
+      "prompt": "Question: What is 7 times 99?\nAnswer:"
+    },
+    {
+      "expected": "195",
+      "group": "2dm",
+      "id": "2dm-628",
+      "prompt": "Question: What is 13 times 15?\nAnswer:"
+    },
+    {
+      "expected": "912",
+      "group": "2dm",
+      "id": "2dm-629",
+      "prompt": "Question: What is 57 times 16?\nAnswer:"
+    },
+    {
+      "expected": "150",
+      "group": "2dm",
+      "id": "2dm-636",
+      "prompt": "Question: What is 75 times 2?\nAnswer:"
+    },
+    {
+      "expected": "1024",
+      "group": "2dm",
+      "id": "2dm-664",
+      "prompt": "Question: What is 16 times 64?\nAnswer:"
+    },
+    {
+      "expected": "640",
+      "group": "2dm",
+      "id": "2dm-665",
+      "prompt": "Question: What is 16 times 40?\nAnswer:"
+    },
+    {
+      "expected": "2254",
+      "group": "2dm",
+      "id": "2dm-679",
+      "prompt": "Question: What is 98 times 23?\nAnswer:"
+    },
+    {
+      "expected": "836",
+      "group": "2dm",
+      "id": "2dm-707",
+      "prompt": "Question: What is 11 times 76?\nAnswer:"
+    },
+    {
+      "expected": "256",
+      "group": "2dm",
+      "id": "2dm-721",
+      "prompt": "Question: What is 8 times 32?\nAnswer:"
+    },
+    {
+      "expected": "2838",
+      "group": "2dm",
+      "id": "2dm-756",
+      "prompt": "Question: What is 86 times 33?\nAnswer:"
+    },
+    {
+      "expected": "1281",
+      "group": "2dm",
+      "id": "2dm-759",
+      "prompt": "Question: What is 61 times 21?\nAnswer:"
+    },
+    {
+      "expected": "164",
+      "group": "2dm",
+      "id": "2dm-760",
+      "prompt": "Question: What is 4 times 41?\nAnswer:"
+    },
+    {
+      "expected": "4272",
+      "group": "2dm",
+      "id": "2dm-806",
+      "prompt": "Question: What is 48 times 89?\nAnswer:"
+    },
+    {
+      "expected": "67",
+      "group": "2dm",
+      "id": "2dm-817",
+      "prompt": "Question: What is 67 times 1?\nAnswer:"
+    },
+    {
+      "expected": "7644",
+      "group": "2dm",
+      "id": "2dm-844",
+      "prompt": "Question: What is 84 times 91?\nAnswer:"
+    },
+    {
+      "expected": "512",
+      "group": "2dm",
+      "id": "2dm-872",
+      "prompt": "Question: What is 8 times 64?\nAnswer:"
+    },
+    {
+      "expected": "1800",
+      "group": "2dm",
+      "id": "2dm-877",
+      "prompt": "Question: What is 45 times 40?\nAnswer:"
+    },
+    {
+      "expected": "2183",
+      "group": "2dm",
+      "id": "2dm-889",
+      "prompt": "Question: What is 59 times 37?\nAnswer:"
+    },
+    {
+      "expected": "2340",
+      "group": "2dm",
+      "id": "2dm-902",
+      "prompt": "Question: What is 78 times 30?\nAnswer:"
+    },
+    {
+      "expected": "1520",
+      "group": "2dm",
+      "id": "2dm-939",
+      "prompt": "Question: What is 76 times 20?\nAnswer:"
+    },
+    {
+      "expected": "5415",
+      "group": "2dm",
+      "id": "2dm-954",
+      "prompt": "Question: What is 57 times 95?\nAnswer:"
+    },
+    {
+      "expected": "2475",
+      "group": "2dm",
+      "id": "2dm-958",
+      "prompt": "Question: What is 45 times 55?\nAnswer:"
+    },
+    {
+      "expected": "720",
+      "group": "2dm",
+      "id": "2dm-965",
+      "prompt": "Question: What is 36 times 20?\nAnswer:"
+    },
+    {
+      "expected": "120",
+      "group": "2dm",
+      "id": "2dm-981",
+      "prompt": "Question: What is 24 times 5?\nAnswer:"
+    },
+    {
+      "expected": "760",
+      "group": "2dm",
+      "id": "2dm-982",
+      "prompt": "Question: What is 19 times 40?\nAnswer:"
+    },
+    {
+      "expected": "12",
+      "group": "2dm",
+      "id": "2dm-993",
+      "prompt": "Question: What is 2 times 6?\nAnswer:"
+    },
+    {
+      "expected": "135",
+      "group": "2dm",
+      "id": "2dm-1007",
+      "prompt": "Question: What is 3 times 45?\nAnswer:"
+    },
+    {
+      "expected": "316",
+      "group": "2dm",
+      "id": "2dm-1037",
+      "prompt": "Question: What is 4 times 79?\nAnswer:"
+    },
+    {
+      "expected": "1518",
+      "group": "2dm",
+      "id": "2dm-1079",
+      "prompt": "Question: What is 66 times 23?\nAnswer:"
+    },
+    {
+      "expected": "180",
+      "group": "2dm",
+      "id": "2dm-1091",
+      "prompt": "Question: What is 20 times 9?\nAnswer:"
+    },
+    {
+      "expected": "1189",
+      "group": "2dm",
+      "id": "2dm-1100",
+      "prompt": "Question: What is 41 times 29?\nAnswer:"
+    },
+    {
+      "expected": "6716",
+      "group": "2dm",
+      "id": "2dm-1146",
+      "prompt": "Question: What is 92 times 73?\nAnswer:"
+    },
+    {
+      "expected": "312",
+      "group": "2dm",
+      "id": "2dm-1181",
+      "prompt": "Question: What is 12 times 26?\nAnswer:"
+    },
+    {
+      "expected": "1078",
+      "group": "2dm",
+      "id": "2dm-1242",
+      "prompt": "Question: What is 49 times 22?\nAnswer:"
+    },
+    {
+      "expected": "1702",
+      "group": "2dm",
+      "id": "2dm-1247",
+      "prompt": "Question: What is 23 times 74?\nAnswer:"
+    },
+    {
+      "expected": "2418",
+      "group": "2dm",
+      "id": "2dm-1251",
+      "prompt": "Question: What is 78 times 31?\nAnswer:"
+    },
+    {
+      "expected": "1064",
+      "group": "2dm",
+      "id": "2dm-1313",
+      "prompt": "Question: What is 56 times 19?\nAnswer:"
+    },
+    {
+      "expected": "88",
+      "group": "2dm",
+      "id": "2dm-1384",
+      "prompt": "Question: What is 4 times 22?\nAnswer:"
+    },
+    {
+      "expected": "7743",
+      "group": "2dm",
+      "id": "2dm-1397",
+      "prompt": "Question: What is 87 times 89?\nAnswer:"
+    },
+    {
+      "expected": "1550",
+      "group": "2dm",
+      "id": "2dm-1440",
+      "prompt": "Question: What is 25 times 62?\nAnswer:"
+    },
+    {
+      "expected": "4902",
+      "group": "2dm",
+      "id": "2dm-1461",
+      "prompt": "Question: What is 57 times 86?\nAnswer:"
+    },
+    {
+      "expected": "340",
+      "group": "2dm",
+      "id": "2dm-1464",
+      "prompt": "Question: What is 20 times 17?\nAnswer:"
+    },
+    {
+      "expected": "1785",
+      "group": "2dm",
+      "id": "2dm-1477",
+      "prompt": "Question: What is 85 times 21?\nAnswer:"
+    },
+    {
+      "expected": "0",
+      "group": "2dm",
+      "id": "2dm-1504",
+      "prompt": "Question: What is 0 times 7?\nAnswer:"
+    },
+    {
+      "expected": "1920",
+      "group": "2dm",
+      "id": "2dm-1507",
+      "prompt": "Question: What is 40 times 48?\nAnswer:"
+    },
+    {
+      "expected": "3432",
+      "group": "2dm",
+      "id": "2dm-1515",
+      "prompt": "Question: What is 66 times 52?\nAnswer:"
+    },
+    {
+      "expected": "3720",
+      "group": "2dm",
+      "id": "2dm-1573",
+      "prompt": "Question: What is 60 times 62?\nAnswer:"
+    },
+    {
+      "expected": "2310",
+      "group": "2dm",
+      "id": "2dm-1584",
+      "prompt": "Question: What is 33 times 70?\nAnswer:"
+    },
+    {
+      "expected": "1335",
+      "group": "2dm",
+      "id": "2dm-1595",
+      "prompt": "Question: What is 15 times 89?\nAnswer:"
+    },
+    {
+      "expected": "1880",
+      "group": "2dm",
+      "id": "2dm-1635",
+      "prompt": "Question: What is 47 times 40?\nAnswer:"
+    },
+    {
+      "expected": "330",
+      "group": "2dm",
+      "id": "2dm-1659",
+      "prompt": "Question: What is 33 times 10?\nAnswer:"
+    },
+    {
+      "expected": "432",
+      "group": "2dm",
+      "id": "2dm-1669",
+      "prompt": "Question: What is 16 times 27?\nAnswer:"
+    },
+    {
+      "expected": "700",
+      "group": "2dm",
+      "id": "2dm-1688",
+      "prompt": "Question: What is 28 times 25?\nAnswer:"
+    },
+    {
+      "expected": "476",
+      "group": "2dm",
+      "id": "2dm-1719",
+      "prompt": "Question: What is 28 times 17?\nAnswer:"
+    },
+    {
+      "expected": "588",
+      "group": "2dm",
+      "id": "2dm-1740",
+      "prompt": "Question: What is 42 times 14?\nAnswer:"
+    },
+    {
+      "expected": "5037",
+      "group": "2dm",
+      "id": "2dm-1801",
+      "prompt": "Question: What is 73 times 69?\nAnswer:"
+    },
+    {
+      "expected": "741",
+      "group": "2dm",
+      "id": "2dm-1847",
+      "prompt": "Question: What is 13 times 57?\nAnswer:"
+    },
+    {
+      "expected": "4823",
+      "group": "2dm",
+      "id": "2dm-1910",
+      "prompt": "Question: What is 53 times 91?\nAnswer:"
+    },
+    {
+      "expected": "300",
+      "group": "2dm",
+      "id": "2dm-1956",
+      "prompt": "Question: What is 10 times 30?\nAnswer:"
+    },
+    {
+      "expected": "4386",
+      "group": "2dm",
+      "id": "2dm-1959",
+      "prompt": "Question: What is 86 times 51?\nAnswer:"
+    },
+    {
+      "expected": "7654",
+      "group": "2dm",
+      "id": "2dm-1977",
+      "prompt": "Question: What is 86 times 89?\nAnswer:"
+    },
+    {
+      "expected": "2162",
+      "group": "2dm",
+      "id": "2dm-1978",
+      "prompt": "Question: What is 23 times 94?\nAnswer:"
+    },
+    {
+      "expected": "3486",
+      "group": "2dm",
+      "id": "2dm-1988",
+      "prompt": "Question: What is 83 times 42?\nAnswer:"
+    },
+    {
+      "expected": "7920",
+      "group": "2dm",
+      "id": "2dm-1994",
+      "prompt": "Question: What is 88 times 90?\nAnswer:"
+    },
+    {
+      "expected": "-89",
+      "group": "2ds",
+      "id": "2ds-17",
+      "prompt": "Question: What is 5 minus 94?\nAnswer:"
+    },
+    {
+      "expected": "-1",
+      "group": "2ds",
+      "id": "2ds-34",
+      "prompt": "Question: What is 6 minus 7?\nAnswer:"
+    },
+    {
+      "expected": "-46",
+      "group": "2ds",
+      "id": "2ds-57",
+      "prompt": "Question: What is 36 minus 82?\nAnswer:"
+    },
+    {
+      "expected": "45",
+      "group": "2ds",
+      "id": "2ds-69",
+      "prompt": "Question: What is 71 minus 26?\nAnswer:"
+    },
+    {
+      "expected": "33",
+      "group": "2ds",
+      "id": "2ds-76",
+      "prompt": "Question: What is 54 minus 21?\nAnswer:"
+    },
+    {
+      "expected": "34",
+      "group": "2ds",
+      "id": "2ds-83",
+      "prompt": "Question: What is 99 minus 65?\nAnswer:"
+    },
+    {
+      "expected": "-2",
+      "group": "2ds",
+      "id": "2ds-106",
+      "prompt": "Question: What is 48 minus 50?\nAnswer:"
+    },
+    {
+      "expected": "43",
+      "group": "2ds",
+      "id": "2ds-148",
+      "prompt": "Question: What is 44 minus 1?\nAnswer:"
+    },
+    {
+      "expected": "-30",
+      "group": "2ds",
+      "id": "2ds-217",
+      "prompt": "Question: What is 64 minus 94?\nAnswer:"
+    },
+    {
+      "expected": "11",
+      "group": "2ds",
+      "id": "2ds-223",
+      "prompt": "Question: What is 13 minus 2?\nAnswer:"
+    },
+    {
+      "expected": "39",
+      "group": "2ds",
+      "id": "2ds-232",
+      "prompt": "Question: What is 60 minus 21?\nAnswer:"
+    },
+    {
+      "expected": "-29",
+      "group": "2ds",
+      "id": "2ds-233",
+      "prompt": "Question: What is 40 minus 69?\nAnswer:"
+    },
+    {
+      "expected": "-13",
+      "group": "2ds",
+      "id": "2ds-247",
+      "prompt": "Question: What is 0 minus 13?\nAnswer:"
+    },
+    {
+      "expected": "-35",
+      "group": "2ds",
+      "id": "2ds-323",
+      "prompt": "Question: What is 26 minus 61?\nAnswer:"
+    },
+    {
+      "expected": "-9",
+      "group": "2ds",
+      "id": "2ds-379",
+      "prompt": "Question: What is 66 minus 75?\nAnswer:"
+    },
+    {
+      "expected": "-67",
+      "group": "2ds",
+      "id": "2ds-382",
+      "prompt": "Question: What is 18 minus 85?\nAnswer:"
+    },
+    {
+      "expected": "-86",
+      "group": "2ds",
+      "id": "2ds-388",
+      "prompt": "Question: What is 7 minus 93?\nAnswer:"
+    },
+    {
+      "expected": "22",
+      "group": "2ds",
+      "id": "2ds-393",
+      "prompt": "Question: What is 37 minus 15?\nAnswer:"
+    },
+    {
+      "expected": "38",
+      "group": "2ds",
+      "id": "2ds-453",
+      "prompt": "Question: What is 96 minus 58?\nAnswer:"
+    },
+    {
+      "expected": "51",
+      "group": "2ds",
+      "id": "2ds-459",
+      "prompt": "Question: What is 95 minus 44?\nAnswer:"
+    },
+    {
+      "expected": "-28",
+      "group": "2ds",
+      "id": "2ds-475",
+      "prompt": "Question: What is 53 minus 81?\nAnswer:"
+    },
+    {
+      "expected": "10",
+      "group": "2ds",
+      "id": "2ds-487",
+      "prompt": "Question: What is 48 minus 38?\nAnswer:"
+    },
+    {
+      "expected": "33",
+      "group": "2ds",
+      "id": "2ds-505",
+      "prompt": "Question: What is 84 minus 51?\nAnswer:"
+    },
+    {
+      "expected": "-43",
+      "group": "2ds",
+      "id": "2ds-521",
+      "prompt": "Question: What is 19 minus 62?\nAnswer:"
+    },
+    {
+      "expected": "-30",
+      "group": "2ds",
+      "id": "2ds-545",
+      "prompt": "Question: What is 1 minus 31?\nAnswer:"
+    },
+    {
+      "expected": "45",
+      "group": "2ds",
+      "id": "2ds-576",
+      "prompt": "Question: What is 67 minus 22?\nAnswer:"
+    },
+    {
+      "expected": "-20",
+      "group": "2ds",
+      "id": "2ds-651",
+      "prompt": "Question: What is 0 minus 20?\nAnswer:"
+    },
+    {
+      "expected": "-70",
+      "group": "2ds",
+      "id": "2ds-652",
+      "prompt": "Question: What is 2 minus 72?\nAnswer:"
+    },
+    {
+      "expected": "16",
+      "group": "2ds",
+      "id": "2ds-669",
+      "prompt": "Question: What is 54 minus 38?\nAnswer:"
+    },
+    {
+      "expected": "0",
+      "group": "2ds",
+      "id": "2ds-679",
+      "prompt": "Question: What is 22 minus 22?\nAnswer:"
+    },
+    {
+      "expected": "-14",
+      "group": "2ds",
+      "id": "2ds-698",
+      "prompt": "Question: What is 16 minus 30?\nAnswer:"
+    },
+    {
+      "expected": "-4",
+      "group": "2ds",
+      "id": "2ds-700",
+      "prompt": "Question: What is 69 minus 73?\nAnswer:"
+    },
+    {
+      "expected": "31",
+      "group": "2ds",
+      "id": "2ds-712",
+      "prompt": "Question: What is 74 minus 43?\nAnswer:"
+    },
+    {
+      "expected": "-26",
+      "group": "2ds",
+      "id": "2ds-716",
+      "prompt": "Question: What is 68 minus 94?\nAnswer:"
+    },
+    {
+      "expected": "7",
+      "group": "2ds",
+      "id": "2ds-717",
+      "prompt": "Question: What is 86 minus 79?\nAnswer:"
+    },
+    {
+      "expected": "-45",
+      "group": "2ds",
+      "id": "2ds-724",
+      "prompt": "Question: What is 43 minus 88?\nAnswer:"
+    },
+    {
+      "expected": "-48",
+      "group": "2ds",
+      "id": "2ds-749",
+      "prompt": "Question: What is 10 minus 58?\nAnswer:"
+    },
+    {
+      "expected": "36",
+      "group": "2ds",
+      "id": "2ds-757",
+      "prompt": "Question: What is 52 minus 16?\nAnswer:"
+    },
+    {
+      "expected": "-56",
+      "group": "2ds",
+      "id": "2ds-790",
+      "prompt": "Question: What is 39 minus 95?\nAnswer:"
+    },
+    {
+      "expected": "51",
+      "group": "2ds",
+      "id": "2ds-813",
+      "prompt": "Question: What is 55 minus 4?\nAnswer:"
+    },
+    {
+      "expected": "-75",
+      "group": "2ds",
+      "id": "2ds-816",
+      "prompt": "Question: What is 15 minus 90?\nAnswer:"
+    },
+    {
+      "expected": "3",
+      "group": "2ds",
+      "id": "2ds-852",
+      "prompt": "Question: What is 81 minus 78?\nAnswer:"
+    },
+    {
+      "expected": "-11",
+      "group": "2ds",
+      "id": "2ds-876",
+      "prompt": "Question: What is 59 minus 70?\nAnswer:"
+    },
+    {
+      "expected": "-73",
+      "group": "2ds",
+      "id": "2ds-883",
+      "prompt": "Question: What is 4 minus 77?\nAnswer:"
+    },
+    {
+      "expected": "-13",
+      "group": "2ds",
+      "id": "2ds-894",
+      "prompt": "Question: What is 72 minus 85?\nAnswer:"
+    },
+    {
+      "expected": "-59",
+      "group": "2ds",
+      "id": "2ds-931",
+      "prompt": "Question: What is 37 minus 96?\nAnswer:"
+    },
+    {
+      "expected": "-13",
+      "group": "2ds",
+      "id": "2ds-933",
+      "prompt": "Question: What is 21 minus 34?\nAnswer:"
+    },
+    {
+      "expected": "19",
+      "group": "2ds",
+      "id": "2ds-971",
+      "prompt": "Question: What is 33 minus 14?\nAnswer:"
+    },
+    {
+      "expected": "65",
+      "group": "2ds",
+      "id": "2ds-1020",
+      "prompt": "Question: What is 72 minus 7?\nAnswer:"
+    },
+    {
+      "expected": "-16",
+      "group": "2ds",
+      "id": "2ds-1043",
+      "prompt": "Question: What is 13 minus 29?\nAnswer:"
+    },
+    {
+      "expected": "19",
+      "group": "2ds",
+      "id": "2ds-1066",
+      "prompt": "Question: What is 83 minus 64?\nAnswer:"
+    },
+    {
+      "expected": "15",
+      "group": "2ds",
+      "id": "2ds-1069",
+      "prompt": "Question: What is 61 minus 46?\nAnswer:"
+    },
+    {
+      "expected": "59",
+      "group": "2ds",
+      "id": "2ds-1075",
+      "prompt": "Question: What is 88 minus 29?\nAnswer:"
+    },
+    {
+      "expected": "72",
+      "group": "2ds",
+      "id": "2ds-1084",
+      "prompt": "Question: What is 75 minus 3?\nAnswer:"
+    },
+    {
+      "expected": "-39",
+      "group": "2ds",
+      "id": "2ds-1115",
+      "prompt": "Question: What is 13 minus 52?\nAnswer:"
+    },
+    {
+      "expected": "54",
+      "group": "2ds",
+      "id": "2ds-1128",
+      "prompt": "Question: What is 76 minus 22?\nAnswer:"
+    },
+    {
+      "expected": "68",
+      "group": "2ds",
+      "id": "2ds-1134",
+      "prompt": "Question: What is 74 minus 6?\nAnswer:"
+    },
+    {
+      "expected": "-27",
+      "group": "2ds",
+      "id": "2ds-1175",
+      "prompt": "Question: What is 17 minus 44?\nAnswer:"
+    },
+    {
+      "expected": "-67",
+      "group": "2ds",
+      "id": "2ds-1216",
+      "prompt": "Question: What is 26 minus 93?\nAnswer:"
+    },
+    {
+      "expected": "-8",
+      "group": "2ds",
+      "id": "2ds-1235",
+      "prompt": "Question: What is 84 minus 92?\nAnswer:"
+    },
+    {
+      "expected": "12",
+      "group": "2ds",
+      "id": "2ds-1242",
+      "prompt": "Question: What is 50 minus 38?\nAnswer:"
+    },
+    {
+      "expected": "18",
+      "group": "2ds",
+      "id": "2ds-1255",
+      "prompt": "Question: What is 47 minus 29?\nAnswer:"
+    },
+    {
+      "expected": "-36",
+      "group": "2ds",
+      "id": "2ds-1273",
+      "prompt": "Question: What is 51 minus 87?\nAnswer:"
+    },
+    {
+      "expected": "-9",
+      "group": "2ds",
+      "id": "2ds-1279",
+      "prompt": "Question: What is 43 minus 52?\nAnswer:"
+    },
+    {
+      "expected": "-23",
+      "group": "2ds",
+      "id": "2ds-1310",
+      "prompt": "Question: What is 35 minus 58?\nAnswer:"
+    },
+    {
+      "expected": "-26",
+      "group": "2ds",
+      "id": "2ds-1311",
+      "prompt": "Question: What is 5 minus 31?\nAnswer:"
+    },
+    {
+      "expected": "83",
+      "group": "2ds",
+      "id": "2ds-1319",
+      "prompt": "Question: What is 99 minus 16?\nAnswer:"
+    },
+    {
+      "expected": "-6",
+      "group": "2ds",
+      "id": "2ds-1352",
+      "prompt": "Question: What is 19 minus 25?\nAnswer:"
+    },
+    {
+      "expected": "-35",
+      "group": "2ds",
+      "id": "2ds-1396",
+      "prompt": "Question: What is 32 minus 67?\nAnswer:"
+    },
+    {
+      "expected": "15",
+      "group": "2ds",
+      "id": "2ds-1399",
+      "prompt": "Question: What is 75 minus 60?\nAnswer:"
+    },
+    {
+      "expected": "-41",
+      "group": "2ds",
+      "id": "2ds-1401",
+      "prompt": "Question: What is 16 minus 57?\nAnswer:"
+    },
+    {
+      "expected": "-23",
+      "group": "2ds",
+      "id": "2ds-1440",
+      "prompt": "Question: What is 32 minus 55?\nAnswer:"
+    },
+    {
+      "expected": "16",
+      "group": "2ds",
+      "id": "2ds-1443",
+      "prompt": "Question: What is 22 minus 6?\nAnswer:"
+    },
+    {
+      "expected": "46",
+      "group": "2ds",
+      "id": "2ds-1465",
+      "prompt": "Question: What is 71 minus 25?\nAnswer:"
+    },
+    {
+      "expected": "30",
+      "group": "2ds",
+      "id": "2ds-1469",
+      "prompt": "Question: What is 81 minus 51?\nAnswer:"
+    },
+    {
+      "expected": "3",
+      "group": "2ds",
+      "id": "2ds-1504",
+      "prompt": "Question: What is 52 minus 49?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "2ds",
+      "id": "2ds-1512",
+      "prompt": "Question: What is 75 minus 70?\nAnswer:"
+    },
+    {
+      "expected": "24",
+      "group": "2ds",
+      "id": "2ds-1518",
+      "prompt": "Question: What is 79 minus 55?\nAnswer:"
+    },
+    {
+      "expected": "32",
+      "group": "2ds",
+      "id": "2ds-1523",
+      "prompt": "Question: What is 51 minus 19?\nAnswer:"
+    },
+    {
+      "expected": "-12",
+      "group": "2ds",
+      "id": "2ds-1529",
+      "prompt": "Question: What is 13 minus 25?\nAnswer:"
+    },
+    {
+      "expected": "-44",
+      "group": "2ds",
+      "id": "2ds-1573",
+      "prompt": "Question: What is 14 minus 58?\nAnswer:"
+    },
+    {
+      "expected": "44",
+      "group": "2ds",
+      "id": "2ds-1595",
+      "prompt": "Question: What is 90 minus 46?\nAnswer:"
+    },
+    {
+      "expected": "-14",
+      "group": "2ds",
+      "id": "2ds-1639",
+      "prompt": "Question: What is 21 minus 35?\nAnswer:"
+    },
+    {
+      "expected": "-39",
+      "group": "2ds",
+      "id": "2ds-1662",
+      "prompt": "Question: What is 40 minus 79?\nAnswer:"
+    },
+    {
+      "expected": "44",
+      "group": "2ds",
+      "id": "2ds-1671",
+      "prompt": "Question: What is 96 minus 52?\nAnswer:"
+    },
+    {
+      "expected": "-57",
+      "group": "2ds",
+      "id": "2ds-1695",
+      "prompt": "Question: What is 27 minus 84?\nAnswer:"
+    },
+    {
+      "expected": "56",
+      "group": "2ds",
+      "id": "2ds-1734",
+      "prompt": "Question: What is 89 minus 33?\nAnswer:"
+    },
+    {
+      "expected": "21",
+      "group": "2ds",
+      "id": "2ds-1846",
+      "prompt": "Question: What is 49 minus 28?\nAnswer:"
+    },
+    {
+      "expected": "-37",
+      "group": "2ds",
+      "id": "2ds-1848",
+      "prompt": "Question: What is 8 minus 45?\nAnswer:"
+    },
+    {
+      "expected": "47",
+      "group": "2ds",
+      "id": "2ds-1862",
+      "prompt": "Question: What is 76 minus 29?\nAnswer:"
+    },
+    {
+      "expected": "-51",
+      "group": "2ds",
+      "id": "2ds-1872",
+      "prompt": "Question: What is 44 minus 95?\nAnswer:"
+    },
+    {
+      "expected": "12",
+      "group": "2ds",
+      "id": "2ds-1892",
+      "prompt": "Question: What is 75 minus 63?\nAnswer:"
+    },
+    {
+      "expected": "-18",
+      "group": "2ds",
+      "id": "2ds-1913",
+      "prompt": "Question: What is 49 minus 67?\nAnswer:"
+    },
+    {
+      "expected": "8",
+      "group": "2ds",
+      "id": "2ds-1939",
+      "prompt": "Question: What is 51 minus 43?\nAnswer:"
+    },
+    {
+      "expected": "28",
+      "group": "2ds",
+      "id": "2ds-1942",
+      "prompt": "Question: What is 58 minus 30?\nAnswer:"
+    },
+    {
+      "expected": "5",
+      "group": "2ds",
+      "id": "2ds-1952",
+      "prompt": "Question: What is 31 minus 26?\nAnswer:"
+    },
+    {
+      "expected": "-3",
+      "group": "2ds",
+      "id": "2ds-1954",
+      "prompt": "Question: What is 28 minus 31?\nAnswer:"
+    },
+    {
+      "expected": "15",
+      "group": "2ds",
+      "id": "2ds-1956",
+      "prompt": "Question: What is 91 minus 76?\nAnswer:"
+    },
+    {
+      "expected": "43",
+      "group": "2ds",
+      "id": "2ds-1982",
+      "prompt": "Question: What is 48 minus 5?\nAnswer:"
+    },
+    {
+      "expected": "37",
+      "group": "2ds",
+      "id": "2ds-1987",
+      "prompt": "Question: What is 89 minus 52?\nAnswer:"
+    },
+    {
+      "expected": "1714",
+      "group": "3da",
+      "id": "3da-19",
+      "prompt": "Question: What is 893 plus 821?\nAnswer:"
+    },
+    {
+      "expected": "1111",
+      "group": "3da",
+      "id": "3da-34",
+      "prompt": "Question: What is 774 plus 337?\nAnswer:"
+    },
+    {
+      "expected": "1667",
+      "group": "3da",
+      "id": "3da-43",
+      "prompt": "Question: What is 876 plus 791?\nAnswer:"
+    },
+    {
+      "expected": "188",
+      "group": "3da",
+      "id": "3da-44",
+      "prompt": "Question: What is 181 plus 7?\nAnswer:"
+    },
+    {
+      "expected": "1287",
+      "group": "3da",
+      "id": "3da-60",
+      "prompt": "Question: What is 672 plus 615?\nAnswer:"
+    },
+    {
+      "expected": "1747",
+      "group": "3da",
+      "id": "3da-98",
+      "prompt": "Question: What is 847 plus 900?\nAnswer:"
+    },
+    {
+      "expected": "1161",
+      "group": "3da",
+      "id": "3da-104",
+      "prompt": "Question: What is 949 plus 212?\nAnswer:"
+    },
+    {
+      "expected": "652",
+      "group": "3da",
+      "id": "3da-108",
+      "prompt": "Question: What is 439 plus 213?\nAnswer:"
+    },
+    {
+      "expected": "1238",
+      "group": "3da",
+      "id": "3da-137",
+      "prompt": "Question: What is 391 plus 847?\nAnswer:"
+    },
+    {
+      "expected": "575",
+      "group": "3da",
+      "id": "3da-139",
+      "prompt": "Question: What is 405 plus 170?\nAnswer:"
+    },
+    {
+      "expected": "979",
+      "group": "3da",
+      "id": "3da-195",
+      "prompt": "Question: What is 952 plus 27?\nAnswer:"
+    },
+    {
+      "expected": "1240",
+      "group": "3da",
+      "id": "3da-233",
+      "prompt": "Question: What is 786 plus 454?\nAnswer:"
+    },
+    {
+      "expected": "1078",
+      "group": "3da",
+      "id": "3da-235",
+      "prompt": "Question: What is 571 plus 507?\nAnswer:"
+    },
+    {
+      "expected": "1263",
+      "group": "3da",
+      "id": "3da-246",
+      "prompt": "Question: What is 503 plus 760?\nAnswer:"
+    },
+    {
+      "expected": "726",
+      "group": "3da",
+      "id": "3da-269",
+      "prompt": "Question: What is 243 plus 483?\nAnswer:"
+    },
+    {
+      "expected": "1009",
+      "group": "3da",
+      "id": "3da-270",
+      "prompt": "Question: What is 899 plus 110?\nAnswer:"
+    },
+    {
+      "expected": "1317",
+      "group": "3da",
+      "id": "3da-286",
+      "prompt": "Question: What is 693 plus 624?\nAnswer:"
+    },
+    {
+      "expected": "364",
+      "group": "3da",
+      "id": "3da-293",
+      "prompt": "Question: What is 284 plus 80?\nAnswer:"
+    },
+    {
+      "expected": "1183",
+      "group": "3da",
+      "id": "3da-315",
+      "prompt": "Question: What is 751 plus 432?\nAnswer:"
+    },
+    {
+      "expected": "1153",
+      "group": "3da",
+      "id": "3da-320",
+      "prompt": "Question: What is 382 plus 771?\nAnswer:"
+    },
+    {
+      "expected": "1082",
+      "group": "3da",
+      "id": "3da-401",
+      "prompt": "Question: What is 588 plus 494?\nAnswer:"
+    },
+    {
+      "expected": "1005",
+      "group": "3da",
+      "id": "3da-402",
+      "prompt": "Question: What is 414 plus 591?\nAnswer:"
+    },
+    {
+      "expected": "1138",
+      "group": "3da",
+      "id": "3da-413",
+      "prompt": "Question: What is 499 plus 639?\nAnswer:"
+    },
+    {
+      "expected": "834",
+      "group": "3da",
+      "id": "3da-509",
+      "prompt": "Question: What is 753 plus 81?\nAnswer:"
+    },
+    {
+      "expected": "858",
+      "group": "3da",
+      "id": "3da-552",
+      "prompt": "Question: What is 320 plus 538?\nAnswer:"
+    },
+    {
+      "expected": "700",
+      "group": "3da",
+      "id": "3da-553",
+      "prompt": "Question: What is 472 plus 228?\nAnswer:"
+    },
+    {
+      "expected": "1057",
+      "group": "3da",
+      "id": "3da-562",
+      "prompt": "Question: What is 804 plus 253?\nAnswer:"
+    },
+    {
+      "expected": "1219",
+      "group": "3da",
+      "id": "3da-599",
+      "prompt": "Question: What is 699 plus 520?\nAnswer:"
+    },
+    {
+      "expected": "709",
+      "group": "3da",
+      "id": "3da-632",
+      "prompt": "Question: What is 473 plus 236?\nAnswer:"
+    },
+    {
+      "expected": "717",
+      "group": "3da",
+      "id": "3da-652",
+      "prompt": "Question: What is 458 plus 259?\nAnswer:"
+    },
+    {
+      "expected": "1153",
+      "group": "3da",
+      "id": "3da-653",
+      "prompt": "Question: What is 719 plus 434?\nAnswer:"
+    },
+    {
+      "expected": "734",
+      "group": "3da",
+      "id": "3da-688",
+      "prompt": "Question: What is 2 plus 732?\nAnswer:"
+    },
+    {
+      "expected": "631",
+      "group": "3da",
+      "id": "3da-724",
+      "prompt": "Question: What is 104 plus 527?\nAnswer:"
+    },
+    {
+      "expected": "910",
+      "group": "3da",
+      "id": "3da-731",
+      "prompt": "Question: What is 526 plus 384?\nAnswer:"
+    },
+    {
+      "expected": "450",
+      "group": "3da",
+      "id": "3da-752",
+      "prompt": "Question: What is 144 plus 306?\nAnswer:"
+    },
+    {
+      "expected": "1025",
+      "group": "3da",
+      "id": "3da-764",
+      "prompt": "Question: What is 487 plus 538?\nAnswer:"
+    },
+    {
+      "expected": "1717",
+      "group": "3da",
+      "id": "3da-796",
+      "prompt": "Question: What is 869 plus 848?\nAnswer:"
+    },
+    {
+      "expected": "869",
+      "group": "3da",
+      "id": "3da-848",
+      "prompt": "Question: What is 321 plus 548?\nAnswer:"
+    },
+    {
+      "expected": "1134",
+      "group": "3da",
+      "id": "3da-858",
+      "prompt": "Question: What is 431 plus 703?\nAnswer:"
+    },
+    {
+      "expected": "1807",
+      "group": "3da",
+      "id": "3da-859",
+      "prompt": "Question: What is 978 plus 829?\nAnswer:"
+    },
+    {
+      "expected": "1050",
+      "group": "3da",
+      "id": "3da-862",
+      "prompt": "Question: What is 192 plus 858?\nAnswer:"
+    },
+    {
+      "expected": "1054",
+      "group": "3da",
+      "id": "3da-919",
+      "prompt": "Question: What is 329 plus 725?\nAnswer:"
+    },
+    {
+      "expected": "836",
+      "group": "3da",
+      "id": "3da-969",
+      "prompt": "Question: What is 34 plus 802?\nAnswer:"
+    },
+    {
+      "expected": "1053",
+      "group": "3da",
+      "id": "3da-991",
+      "prompt": "Question: What is 67 plus 986?\nAnswer:"
+    },
+    {
+      "expected": "1296",
+      "group": "3da",
+      "id": "3da-997",
+      "prompt": "Question: What is 908 plus 388?\nAnswer:"
+    },
+    {
+      "expected": "705",
+      "group": "3da",
+      "id": "3da-1003",
+      "prompt": "Question: What is 313 plus 392?\nAnswer:"
+    },
+    {
+      "expected": "452",
+      "group": "3da",
+      "id": "3da-1011",
+      "prompt": "Question: What is 224 plus 228?\nAnswer:"
+    },
+    {
+      "expected": "1954",
+      "group": "3da",
+      "id": "3da-1018",
+      "prompt": "Question: What is 976 plus 978?\nAnswer:"
+    },
+    {
+      "expected": "596",
+      "group": "3da",
+      "id": "3da-1031",
+      "prompt": "Question: What is 419 plus 177?\nAnswer:"
+    },
+    {
+      "expected": "596",
+      "group": "3da",
+      "id": "3da-1034",
+      "prompt": "Question: What is 464 plus 132?\nAnswer:"
+    },
+    {
+      "expected": "1110",
+      "group": "3da",
+      "id": "3da-1038",
+      "prompt": "Question: What is 644 plus 466?\nAnswer:"
+    },
+    {
+      "expected": "849",
+      "group": "3da",
+      "id": "3da-1040",
+      "prompt": "Question: What is 616 plus 233?\nAnswer:"
+    },
+    {
+      "expected": "934",
+      "group": "3da",
+      "id": "3da-1068",
+      "prompt": "Question: What is 750 plus 184?\nAnswer:"
+    },
+    {
+      "expected": "1339",
+      "group": "3da",
+      "id": "3da-1081",
+      "prompt": "Question: What is 508 plus 831?\nAnswer:"
+    },
+    {
+      "expected": "1011",
+      "group": "3da",
+      "id": "3da-1141",
+      "prompt": "Question: What is 396 plus 615?\nAnswer:"
+    },
+    {
+      "expected": "1474",
+      "group": "3da",
+      "id": "3da-1173",
+      "prompt": "Question: What is 958 plus 516?\nAnswer:"
+    },
+    {
+      "expected": "1056",
+      "group": "3da",
+      "id": "3da-1183",
+      "prompt": "Question: What is 158 plus 898?\nAnswer:"
+    },
+    {
+      "expected": "234",
+      "group": "3da",
+      "id": "3da-1240",
+      "prompt": "Question: What is 162 plus 72?\nAnswer:"
+    },
+    {
+      "expected": "746",
+      "group": "3da",
+      "id": "3da-1259",
+      "prompt": "Question: What is 4 plus 742?\nAnswer:"
+    },
+    {
+      "expected": "1199",
+      "group": "3da",
+      "id": "3da-1262",
+      "prompt": "Question: What is 945 plus 254?\nAnswer:"
+    },
+    {
+      "expected": "673",
+      "group": "3da",
+      "id": "3da-1281",
+      "prompt": "Question: What is 229 plus 444?\nAnswer:"
+    },
+    {
+      "expected": "1019",
+      "group": "3da",
+      "id": "3da-1294",
+      "prompt": "Question: What is 44 plus 975?\nAnswer:"
+    },
+    {
+      "expected": "1191",
+      "group": "3da",
+      "id": "3da-1315",
+      "prompt": "Question: What is 196 plus 995?\nAnswer:"
+    },
+    {
+      "expected": "779",
+      "group": "3da",
+      "id": "3da-1350",
+      "prompt": "Question: What is 223 plus 556?\nAnswer:"
+    },
+    {
+      "expected": "1406",
+      "group": "3da",
+      "id": "3da-1360",
+      "prompt": "Question: What is 779 plus 627?\nAnswer:"
+    },
+    {
+      "expected": "765",
+      "group": "3da",
+      "id": "3da-1398",
+      "prompt": "Question: What is 126 plus 639?\nAnswer:"
+    },
+    {
+      "expected": "1158",
+      "group": "3da",
+      "id": "3da-1428",
+      "prompt": "Question: What is 289 plus 869?\nAnswer:"
+    },
+    {
+      "expected": "1129",
+      "group": "3da",
+      "id": "3da-1441",
+      "prompt": "Question: What is 450 plus 679?\nAnswer:"
+    },
+    {
+      "expected": "1110",
+      "group": "3da",
+      "id": "3da-1451",
+      "prompt": "Question: What is 995 plus 115?\nAnswer:"
+    },
+    {
+      "expected": "1190",
+      "group": "3da",
+      "id": "3da-1516",
+      "prompt": "Question: What is 313 plus 877?\nAnswer:"
+    },
+    {
+      "expected": "815",
+      "group": "3da",
+      "id": "3da-1517",
+      "prompt": "Question: What is 120 plus 695?\nAnswer:"
+    },
+    {
+      "expected": "703",
+      "group": "3da",
+      "id": "3da-1523",
+      "prompt": "Question: What is 472 plus 231?\nAnswer:"
+    },
+    {
+      "expected": "1517",
+      "group": "3da",
+      "id": "3da-1529",
+      "prompt": "Question: What is 878 plus 639?\nAnswer:"
+    },
+    {
+      "expected": "1329",
+      "group": "3da",
+      "id": "3da-1534",
+      "prompt": "Question: What is 724 plus 605?\nAnswer:"
+    },
+    {
+      "expected": "1029",
+      "group": "3da",
+      "id": "3da-1537",
+      "prompt": "Question: What is 284 plus 745?\nAnswer:"
+    },
+    {
+      "expected": "1112",
+      "group": "3da",
+      "id": "3da-1543",
+      "prompt": "Question: What is 894 plus 218?\nAnswer:"
+    },
+    {
+      "expected": "1328",
+      "group": "3da",
+      "id": "3da-1557",
+      "prompt": "Question: What is 455 plus 873?\nAnswer:"
+    },
+    {
+      "expected": "1319",
+      "group": "3da",
+      "id": "3da-1575",
+      "prompt": "Question: What is 340 plus 979?\nAnswer:"
+    },
+    {
+      "expected": "1160",
+      "group": "3da",
+      "id": "3da-1601",
+      "prompt": "Question: What is 973 plus 187?\nAnswer:"
+    },
+    {
+      "expected": "1254",
+      "group": "3da",
+      "id": "3da-1633",
+      "prompt": "Question: What is 536 plus 718?\nAnswer:"
+    },
+    {
+      "expected": "1454",
+      "group": "3da",
+      "id": "3da-1641",
+      "prompt": "Question: What is 894 plus 560?\nAnswer:"
+    },
+    {
+      "expected": "740",
+      "group": "3da",
+      "id": "3da-1682",
+      "prompt": "Question: What is 37 plus 703?\nAnswer:"
+    },
+    {
+      "expected": "1391",
+      "group": "3da",
+      "id": "3da-1684",
+      "prompt": "Question: What is 750 plus 641?\nAnswer:"
+    },
+    {
+      "expected": "1297",
+      "group": "3da",
+      "id": "3da-1699",
+      "prompt": "Question: What is 326 plus 971?\nAnswer:"
+    },
+    {
+      "expected": "1369",
+      "group": "3da",
+      "id": "3da-1737",
+      "prompt": "Question: What is 485 plus 884?\nAnswer:"
+    },
+    {
+      "expected": "573",
+      "group": "3da",
+      "id": "3da-1755",
+      "prompt": "Question: What is 339 plus 234?\nAnswer:"
+    },
+    {
+      "expected": "740",
+      "group": "3da",
+      "id": "3da-1803",
+      "prompt": "Question: What is 205 plus 535?\nAnswer:"
+    },
+    {
+      "expected": "299",
+      "group": "3da",
+      "id": "3da-1816",
+      "prompt": "Question: What is 53 plus 246?\nAnswer:"
+    },
+    {
+      "expected": "750",
+      "group": "3da",
+      "id": "3da-1818",
+      "prompt": "Question: What is 107 plus 643?\nAnswer:"
+    },
+    {
+      "expected": "1376",
+      "group": "3da",
+      "id": "3da-1820",
+      "prompt": "Question: What is 705 plus 671?\nAnswer:"
+    },
+    {
+      "expected": "965",
+      "group": "3da",
+      "id": "3da-1845",
+      "prompt": "Question: What is 624 plus 341?\nAnswer:"
+    },
+    {
+      "expected": "854",
+      "group": "3da",
+      "id": "3da-1874",
+      "prompt": "Question: What is 10 plus 844?\nAnswer:"
+    },
+    {
+      "expected": "747",
+      "group": "3da",
+      "id": "3da-1899",
+      "prompt": "Question: What is 686 plus 61?\nAnswer:"
+    },
+    {
+      "expected": "475",
+      "group": "3da",
+      "id": "3da-1901",
+      "prompt": "Question: What is 372 plus 103?\nAnswer:"
+    },
+    {
+      "expected": "656",
+      "group": "3da",
+      "id": "3da-1908",
+      "prompt": "Question: What is 234 plus 422?\nAnswer:"
+    },
+    {
+      "expected": "1659",
+      "group": "3da",
+      "id": "3da-1944",
+      "prompt": "Question: What is 920 plus 739?\nAnswer:"
+    },
+    {
+      "expected": "767",
+      "group": "3da",
+      "id": "3da-1963",
+      "prompt": "Question: What is 228 plus 539?\nAnswer:"
+    },
+    {
+      "expected": "236",
+      "group": "3da",
+      "id": "3da-1964",
+      "prompt": "Question: What is 27 plus 209?\nAnswer:"
+    },
+    {
+      "expected": "1089",
+      "group": "3da",
+      "id": "3da-1974",
+      "prompt": "Question: What is 765 plus 324?\nAnswer:"
+    },
+    {
+      "expected": "812",
+      "group": "3da",
+      "id": "3da-1981",
+      "prompt": "Question: What is 281 plus 531?\nAnswer:"
+    },
+    {
+      "expected": "711",
+      "group": "3ds",
+      "id": "3ds-8",
+      "prompt": "Question: What is 965 minus 254?\nAnswer:"
+    },
+    {
+      "expected": "-789",
+      "group": "3ds",
+      "id": "3ds-13",
+      "prompt": "Question: What is 204 minus 993?\nAnswer:"
+    },
+    {
+      "expected": "-51",
+      "group": "3ds",
+      "id": "3ds-25",
+      "prompt": "Question: What is 895 minus 946?\nAnswer:"
+    },
+    {
+      "expected": "155",
+      "group": "3ds",
+      "id": "3ds-33",
+      "prompt": "Question: What is 506 minus 351?\nAnswer:"
+    },
+    {
+      "expected": "-189",
+      "group": "3ds",
+      "id": "3ds-41",
+      "prompt": "Question: What is 162 minus 351?\nAnswer:"
+    },
+    {
+      "expected": "-570",
+      "group": "3ds",
+      "id": "3ds-71",
+      "prompt": "Question: What is 320 minus 890?\nAnswer:"
+    },
+    {
+      "expected": "-317",
+      "group": "3ds",
+      "id": "3ds-82",
+      "prompt": "Question: What is 243 minus 560?\nAnswer:"
+    },
+    {
+      "expected": "-102",
+      "group": "3ds",
+      "id": "3ds-90",
+      "prompt": "Question: What is 559 minus 661?\nAnswer:"
+    },
+    {
+      "expected": "-670",
+      "group": "3ds",
+      "id": "3ds-130",
+      "prompt": "Question: What is 147 minus 817?\nAnswer:"
+    },
+    {
+      "expected": "389",
+      "group": "3ds",
+      "id": "3ds-141",
+      "prompt": "Question: What is 966 minus 577?\nAnswer:"
+    },
+    {
+      "expected": "174",
+      "group": "3ds",
+      "id": "3ds-143",
+      "prompt": "Question: What is 895 minus 721?\nAnswer:"
+    },
+    {
+      "expected": "-10",
+      "group": "3ds",
+      "id": "3ds-150",
+      "prompt": "Question: What is 381 minus 391?\nAnswer:"
+    },
+    {
+      "expected": "234",
+      "group": "3ds",
+      "id": "3ds-170",
+      "prompt": "Question: What is 338 minus 104?\nAnswer:"
+    },
+    {
+      "expected": "22",
+      "group": "3ds",
+      "id": "3ds-189",
+      "prompt": "Question: What is 964 minus 942?\nAnswer:"
+    },
+    {
+      "expected": "422",
+      "group": "3ds",
+      "id": "3ds-215",
+      "prompt": "Question: What is 903 minus 481?\nAnswer:"
+    },
+    {
+      "expected": "216",
+      "group": "3ds",
+      "id": "3ds-269",
+      "prompt": "Question: What is 714 minus 498?\nAnswer:"
+    },
+    {
+      "expected": "293",
+      "group": "3ds",
+      "id": "3ds-274",
+      "prompt": "Question: What is 480 minus 187?\nAnswer:"
+    },
+    {
+      "expected": "534",
+      "group": "3ds",
+      "id": "3ds-336",
+      "prompt": "Question: What is 799 minus 265?\nAnswer:"
+    },
+    {
+      "expected": "616",
+      "group": "3ds",
+      "id": "3ds-399",
+      "prompt": "Question: What is 715 minus 99?\nAnswer:"
+    },
+    {
+      "expected": "423",
+      "group": "3ds",
+      "id": "3ds-400",
+      "prompt": "Question: What is 608 minus 185?\nAnswer:"
+    },
+    {
+      "expected": "-534",
+      "group": "3ds",
+      "id": "3ds-419",
+      "prompt": "Question: What is 184 minus 718?\nAnswer:"
+    },
+    {
+      "expected": "136",
+      "group": "3ds",
+      "id": "3ds-431",
+      "prompt": "Question: What is 904 minus 768?\nAnswer:"
+    },
+    {
+      "expected": "-720",
+      "group": "3ds",
+      "id": "3ds-438",
+      "prompt": "Question: What is 251 minus 971?\nAnswer:"
+    },
+    {
+      "expected": "148",
+      "group": "3ds",
+      "id": "3ds-463",
+      "prompt": "Question: What is 981 minus 833?\nAnswer:"
+    },
+    {
+      "expected": "451",
+      "group": "3ds",
+      "id": "3ds-464",
+      "prompt": "Question: What is 850 minus 399?\nAnswer:"
+    },
+    {
+      "expected": "870",
+      "group": "3ds",
+      "id": "3ds-485",
+      "prompt": "Question: What is 990 minus 120?\nAnswer:"
+    },
+    {
+      "expected": "328",
+      "group": "3ds",
+      "id": "3ds-488",
+      "prompt": "Question: What is 953 minus 625?\nAnswer:"
+    },
+    {
+      "expected": "377",
+      "group": "3ds",
+      "id": "3ds-509",
+      "prompt": "Question: What is 960 minus 583?\nAnswer:"
+    },
+    {
+      "expected": "-182",
+      "group": "3ds",
+      "id": "3ds-541",
+      "prompt": "Question: What is 663 minus 845?\nAnswer:"
+    },
+    {
+      "expected": "-4",
+      "group": "3ds",
+      "id": "3ds-552",
+      "prompt": "Question: What is 240 minus 244?\nAnswer:"
+    },
+    {
+      "expected": "-672",
+      "group": "3ds",
+      "id": "3ds-569",
+      "prompt": "Question: What is 302 minus 974?\nAnswer:"
+    },
+    {
+      "expected": "-156",
+      "group": "3ds",
+      "id": "3ds-579",
+      "prompt": "Question: What is 658 minus 814?\nAnswer:"
+    },
+    {
+      "expected": "-628",
+      "group": "3ds",
+      "id": "3ds-588",
+      "prompt": "Question: What is 239 minus 867?\nAnswer:"
+    },
+    {
+      "expected": "39",
+      "group": "3ds",
+      "id": "3ds-625",
+      "prompt": "Question: What is 485 minus 446?\nAnswer:"
+    },
+    {
+      "expected": "-123",
+      "group": "3ds",
+      "id": "3ds-626",
+      "prompt": "Question: What is 66 minus 189?\nAnswer:"
+    },
+    {
+      "expected": "178",
+      "group": "3ds",
+      "id": "3ds-659",
+      "prompt": "Question: What is 986 minus 808?\nAnswer:"
+    },
+    {
+      "expected": "9",
+      "group": "3ds",
+      "id": "3ds-670",
+      "prompt": "Question: What is 946 minus 937?\nAnswer:"
+    },
+    {
+      "expected": "97",
+      "group": "3ds",
+      "id": "3ds-674",
+      "prompt": "Question: What is 608 minus 511?\nAnswer:"
+    },
+    {
+      "expected": "-674",
+      "group": "3ds",
+      "id": "3ds-693",
+      "prompt": "Question: What is 51 minus 725?\nAnswer:"
+    },
+    {
+      "expected": "35",
+      "group": "3ds",
+      "id": "3ds-696",
+      "prompt": "Question: What is 177 minus 142?\nAnswer:"
+    },
+    {
+      "expected": "-34",
+      "group": "3ds",
+      "id": "3ds-697",
+      "prompt": "Question: What is 9 minus 43?\nAnswer:"
+    },
+    {
+      "expected": "483",
+      "group": "3ds",
+      "id": "3ds-762",
+      "prompt": "Question: What is 730 minus 247?\nAnswer:"
+    },
+    {
+      "expected": "-69",
+      "group": "3ds",
+      "id": "3ds-787",
+      "prompt": "Question: What is 696 minus 765?\nAnswer:"
+    },
+    {
+      "expected": "-101",
+      "group": "3ds",
+      "id": "3ds-814",
+      "prompt": "Question: What is 428 minus 529?\nAnswer:"
+    },
+    {
+      "expected": "-289",
+      "group": "3ds",
+      "id": "3ds-821",
+      "prompt": "Question: What is 596 minus 885?\nAnswer:"
+    },
+    {
+      "expected": "-128",
+      "group": "3ds",
+      "id": "3ds-838",
+      "prompt": "Question: What is 602 minus 730?\nAnswer:"
+    },
+    {
+      "expected": "261",
+      "group": "3ds",
+      "id": "3ds-841",
+      "prompt": "Question: What is 427 minus 166?\nAnswer:"
+    },
+    {
+      "expected": "128",
+      "group": "3ds",
+      "id": "3ds-869",
+      "prompt": "Question: What is 772 minus 644?\nAnswer:"
+    },
+    {
+      "expected": "-60",
+      "group": "3ds",
+      "id": "3ds-872",
+      "prompt": "Question: What is 523 minus 583?\nAnswer:"
+    },
+    {
+      "expected": "416",
+      "group": "3ds",
+      "id": "3ds-895",
+      "prompt": "Question: What is 794 minus 378?\nAnswer:"
+    },
+    {
+      "expected": "-66",
+      "group": "3ds",
+      "id": "3ds-897",
+      "prompt": "Question: What is 476 minus 542?\nAnswer:"
+    },
+    {
+      "expected": "10",
+      "group": "3ds",
+      "id": "3ds-926",
+      "prompt": "Question: What is 936 minus 926?\nAnswer:"
+    },
+    {
+      "expected": "141",
+      "group": "3ds",
+      "id": "3ds-964",
+      "prompt": "Question: What is 778 minus 637?\nAnswer:"
+    },
+    {
+      "expected": "-407",
+      "group": "3ds",
+      "id": "3ds-1044",
+      "prompt": "Question: What is 453 minus 860?\nAnswer:"
+    },
+    {
+      "expected": "-20",
+      "group": "3ds",
+      "id": "3ds-1048",
+      "prompt": "Question: What is 170 minus 190?\nAnswer:"
+    },
+    {
+      "expected": "440",
+      "group": "3ds",
+      "id": "3ds-1145",
+      "prompt": "Question: What is 832 minus 392?\nAnswer:"
+    },
+    {
+      "expected": "-558",
+      "group": "3ds",
+      "id": "3ds-1167",
+      "prompt": "Question: What is 238 minus 796?\nAnswer:"
+    },
+    {
+      "expected": "-104",
+      "group": "3ds",
+      "id": "3ds-1182",
+      "prompt": "Question: What is 44 minus 148?\nAnswer:"
+    },
+    {
+      "expected": "-283",
+      "group": "3ds",
+      "id": "3ds-1188",
+      "prompt": "Question: What is 423 minus 706?\nAnswer:"
+    },
+    {
+      "expected": "-13",
+      "group": "3ds",
+      "id": "3ds-1221",
+      "prompt": "Question: What is 708 minus 721?\nAnswer:"
+    },
+    {
+      "expected": "248",
+      "group": "3ds",
+      "id": "3ds-1244",
+      "prompt": "Question: What is 930 minus 682?\nAnswer:"
+    },
+    {
+      "expected": "-385",
+      "group": "3ds",
+      "id": "3ds-1269",
+      "prompt": "Question: What is 221 minus 606?\nAnswer:"
+    },
+    {
+      "expected": "464",
+      "group": "3ds",
+      "id": "3ds-1276",
+      "prompt": "Question: What is 987 minus 523?\nAnswer:"
+    },
+    {
+      "expected": "-20",
+      "group": "3ds",
+      "id": "3ds-1277",
+      "prompt": "Question: What is 150 minus 170?\nAnswer:"
+    },
+    {
+      "expected": "-449",
+      "group": "3ds",
+      "id": "3ds-1282",
+      "prompt": "Question: What is 304 minus 753?\nAnswer:"
+    },
+    {
+      "expected": "-83",
+      "group": "3ds",
+      "id": "3ds-1367",
+      "prompt": "Question: What is 285 minus 368?\nAnswer:"
+    },
+    {
+      "expected": "494",
+      "group": "3ds",
+      "id": "3ds-1386",
+      "prompt": "Question: What is 983 minus 489?\nAnswer:"
+    },
+    {
+      "expected": "411",
+      "group": "3ds",
+      "id": "3ds-1428",
+      "prompt": "Question: What is 606 minus 195?\nAnswer:"
+    },
+    {
+      "expected": "257",
+      "group": "3ds",
+      "id": "3ds-1456",
+      "prompt": "Question: What is 949 minus 692?\nAnswer:"
+    },
+    {
+      "expected": "208",
+      "group": "3ds",
+      "id": "3ds-1464",
+      "prompt": "Question: What is 489 minus 281?\nAnswer:"
+    },
+    {
+      "expected": "110",
+      "group": "3ds",
+      "id": "3ds-1486",
+      "prompt": "Question: What is 201 minus 91?\nAnswer:"
+    },
+    {
+      "expected": "295",
+      "group": "3ds",
+      "id": "3ds-1497",
+      "prompt": "Question: What is 524 minus 229?\nAnswer:"
+    },
+    {
+      "expected": "479",
+      "group": "3ds",
+      "id": "3ds-1505",
+      "prompt": "Question: What is 831 minus 352?\nAnswer:"
+    },
+    {
+      "expected": "147",
+      "group": "3ds",
+      "id": "3ds-1510",
+      "prompt": "Question: What is 512 minus 365?\nAnswer:"
+    },
+    {
+      "expected": "-226",
+      "group": "3ds",
+      "id": "3ds-1550",
+      "prompt": "Question: What is 271 minus 497?\nAnswer:"
+    },
+    {
+      "expected": "-205",
+      "group": "3ds",
+      "id": "3ds-1594",
+      "prompt": "Question: What is 349 minus 554?\nAnswer:"
+    },
+    {
+      "expected": "455",
+      "group": "3ds",
+      "id": "3ds-1598",
+      "prompt": "Question: What is 516 minus 61?\nAnswer:"
+    },
+    {
+      "expected": "-789",
+      "group": "3ds",
+      "id": "3ds-1636",
+      "prompt": "Question: What is 18 minus 807?\nAnswer:"
+    },
+    {
+      "expected": "-427",
+      "group": "3ds",
+      "id": "3ds-1637",
+      "prompt": "Question: What is 236 minus 663?\nAnswer:"
+    },
+    {
+      "expected": "-181",
+      "group": "3ds",
+      "id": "3ds-1666",
+      "prompt": "Question: What is 143 minus 324?\nAnswer:"
+    },
+    {
+      "expected": "41",
+      "group": "3ds",
+      "id": "3ds-1672",
+      "prompt": "Question: What is 396 minus 355?\nAnswer:"
+    },
+    {
+      "expected": "156",
+      "group": "3ds",
+      "id": "3ds-1695",
+      "prompt": "Question: What is 383 minus 227?\nAnswer:"
+    },
+    {
+      "expected": "510",
+      "group": "3ds",
+      "id": "3ds-1739",
+      "prompt": "Question: What is 579 minus 69?\nAnswer:"
+    },
+    {
+      "expected": "197",
+      "group": "3ds",
+      "id": "3ds-1773",
+      "prompt": "Question: What is 753 minus 556?\nAnswer:"
+    },
+    {
+      "expected": "-429",
+      "group": "3ds",
+      "id": "3ds-1776",
+      "prompt": "Question: What is 171 minus 600?\nAnswer:"
+    },
+    {
+      "expected": "30",
+      "group": "3ds",
+      "id": "3ds-1793",
+      "prompt": "Question: What is 452 minus 422?\nAnswer:"
+    },
+    {
+      "expected": "-1",
+      "group": "3ds",
+      "id": "3ds-1799",
+      "prompt": "Question: What is 934 minus 935?\nAnswer:"
+    },
+    {
+      "expected": "-570",
+      "group": "3ds",
+      "id": "3ds-1804",
+      "prompt": "Question: What is 233 minus 803?\nAnswer:"
+    },
+    {
+      "expected": "-156",
+      "group": "3ds",
+      "id": "3ds-1807",
+      "prompt": "Question: What is 721 minus 877?\nAnswer:"
+    },
+    {
+      "expected": "-241",
+      "group": "3ds",
+      "id": "3ds-1825",
+      "prompt": "Question: What is 116 minus 357?\nAnswer:"
+    },
+    {
+      "expected": "-35",
+      "group": "3ds",
+      "id": "3ds-1842",
+      "prompt": "Question: What is 788 minus 823?\nAnswer:"
+    },
+    {
+      "expected": "232",
+      "group": "3ds",
+      "id": "3ds-1850",
+      "prompt": "Question: What is 641 minus 409?\nAnswer:"
+    },
+    {
+      "expected": "139",
+      "group": "3ds",
+      "id": "3ds-1854",
+      "prompt": "Question: What is 316 minus 177?\nAnswer:"
+    },
+    {
+      "expected": "-780",
+      "group": "3ds",
+      "id": "3ds-1866",
+      "prompt": "Question: What is 41 minus 821?\nAnswer:"
+    },
+    {
+      "expected": "513",
+      "group": "3ds",
+      "id": "3ds-1874",
+      "prompt": "Question: What is 978 minus 465?\nAnswer:"
+    },
+    {
+      "expected": "26",
+      "group": "3ds",
+      "id": "3ds-1876",
+      "prompt": "Question: What is 412 minus 386?\nAnswer:"
+    },
+    {
+      "expected": "-389",
+      "group": "3ds",
+      "id": "3ds-1887",
+      "prompt": "Question: What is 255 minus 644?\nAnswer:"
+    },
+    {
+      "expected": "271",
+      "group": "3ds",
+      "id": "3ds-1925",
+      "prompt": "Question: What is 722 minus 451?\nAnswer:"
+    },
+    {
+      "expected": "226",
+      "group": "3ds",
+      "id": "3ds-1934",
+      "prompt": "Question: What is 264 minus 38?\nAnswer:"
+    },
+    {
+      "expected": "306",
+      "group": "3ds",
+      "id": "3ds-1982",
+      "prompt": "Question: What is 332 minus 26?\nAnswer:"
+    },
+    {
+      "expected": "12174",
+      "group": "4da",
+      "id": "4da-9",
+      "prompt": "Question: What is 7974 plus 4200?\nAnswer:"
+    },
+    {
+      "expected": "12171",
+      "group": "4da",
+      "id": "4da-47",
+      "prompt": "Question: What is 8698 plus 3473?\nAnswer:"
+    },
+    {
+      "expected": "11794",
+      "group": "4da",
+      "id": "4da-60",
+      "prompt": "Question: What is 4362 plus 7432?\nAnswer:"
+    },
+    {
+      "expected": "15245",
+      "group": "4da",
+      "id": "4da-86",
+      "prompt": "Question: What is 6688 plus 8557?\nAnswer:"
+    },
+    {
+      "expected": "10174",
+      "group": "4da",
+      "id": "4da-87",
+      "prompt": "Question: What is 3750 plus 6424?\nAnswer:"
+    },
+    {
+      "expected": "13404",
+      "group": "4da",
+      "id": "4da-152",
+      "prompt": "Question: What is 4705 plus 8699?\nAnswer:"
+    },
+    {
+      "expected": "11336",
+      "group": "4da",
+      "id": "4da-182",
+      "prompt": "Question: What is 4215 plus 7121?\nAnswer:"
+    },
+    {
+      "expected": "8022",
+      "group": "4da",
+      "id": "4da-209",
+      "prompt": "Question: What is 5853 plus 2169?\nAnswer:"
+    },
+    {
+      "expected": "6867",
+      "group": "4da",
+      "id": "4da-219",
+      "prompt": "Question: What is 6134 plus 733?\nAnswer:"
+    },
+    {
+      "expected": "13123",
+      "group": "4da",
+      "id": "4da-236",
+      "prompt": "Question: What is 5161 plus 7962?\nAnswer:"
+    },
+    {
+      "expected": "10267",
+      "group": "4da",
+      "id": "4da-242",
+      "prompt": "Question: What is 1152 plus 9115?\nAnswer:"
+    },
+    {
+      "expected": "12133",
+      "group": "4da",
+      "id": "4da-250",
+      "prompt": "Question: What is 6068 plus 6065?\nAnswer:"
+    },
+    {
+      "expected": "9792",
+      "group": "4da",
+      "id": "4da-254",
+      "prompt": "Question: What is 4350 plus 5442?\nAnswer:"
+    },
+    {
+      "expected": "9715",
+      "group": "4da",
+      "id": "4da-282",
+      "prompt": "Question: What is 37 plus 9678?\nAnswer:"
+    },
+    {
+      "expected": "10673",
+      "group": "4da",
+      "id": "4da-349",
+      "prompt": "Question: What is 4140 plus 6533?\nAnswer:"
+    },
+    {
+      "expected": "9933",
+      "group": "4da",
+      "id": "4da-363",
+      "prompt": "Question: What is 8588 plus 1345?\nAnswer:"
+    },
+    {
+      "expected": "9978",
+      "group": "4da",
+      "id": "4da-366",
+      "prompt": "Question: What is 6796 plus 3182?\nAnswer:"
+    },
+    {
+      "expected": "13674",
+      "group": "4da",
+      "id": "4da-416",
+      "prompt": "Question: What is 8025 plus 5649?\nAnswer:"
+    },
+    {
+      "expected": "15574",
+      "group": "4da",
+      "id": "4da-421",
+      "prompt": "Question: What is 9467 plus 6107?\nAnswer:"
+    },
+    {
+      "expected": "11379",
+      "group": "4da",
+      "id": "4da-424",
+      "prompt": "Question: What is 2292 plus 9087?\nAnswer:"
+    },
+    {
+      "expected": "13555",
+      "group": "4da",
+      "id": "4da-460",
+      "prompt": "Question: What is 4807 plus 8748?\nAnswer:"
+    },
+    {
+      "expected": "6233",
+      "group": "4da",
+      "id": "4da-470",
+      "prompt": "Question: What is 3931 plus 2302?\nAnswer:"
+    },
+    {
+      "expected": "11530",
+      "group": "4da",
+      "id": "4da-479",
+      "prompt": "Question: What is 4886 plus 6644?\nAnswer:"
+    },
+    {
+      "expected": "14898",
+      "group": "4da",
+      "id": "4da-555",
+      "prompt": "Question: What is 8760 plus 6138?\nAnswer:"
+    },
+    {
+      "expected": "12396",
+      "group": "4da",
+      "id": "4da-560",
+      "prompt": "Question: What is 4177 plus 8219?\nAnswer:"
+    },
+    {
+      "expected": "12611",
+      "group": "4da",
+      "id": "4da-575",
+      "prompt": "Question: What is 5572 plus 7039?\nAnswer:"
+    },
+    {
+      "expected": "8349",
+      "group": "4da",
+      "id": "4da-605",
+      "prompt": "Question: What is 8147 plus 202?\nAnswer:"
+    },
+    {
+      "expected": "8098",
+      "group": "4da",
+      "id": "4da-645",
+      "prompt": "Question: What is 5693 plus 2405?\nAnswer:"
+    },
+    {
+      "expected": "11603",
+      "group": "4da",
+      "id": "4da-655",
+      "prompt": "Question: What is 6739 plus 4864?\nAnswer:"
+    },
+    {
+      "expected": "2794",
+      "group": "4da",
+      "id": "4da-683",
+      "prompt": "Question: What is 2426 plus 368?\nAnswer:"
+    },
+    {
+      "expected": "7242",
+      "group": "4da",
+      "id": "4da-688",
+      "prompt": "Question: What is 4557 plus 2685?\nAnswer:"
+    },
+    {
+      "expected": "11101",
+      "group": "4da",
+      "id": "4da-718",
+      "prompt": "Question: What is 8776 plus 2325?\nAnswer:"
+    },
+    {
+      "expected": "7236",
+      "group": "4da",
+      "id": "4da-737",
+      "prompt": "Question: What is 7041 plus 195?\nAnswer:"
+    },
+    {
+      "expected": "10837",
+      "group": "4da",
+      "id": "4da-751",
+      "prompt": "Question: What is 9060 plus 1777?\nAnswer:"
+    },
+    {
+      "expected": "9429",
+      "group": "4da",
+      "id": "4da-759",
+      "prompt": "Question: What is 2209 plus 7220?\nAnswer:"
+    },
+    {
+      "expected": "2447",
+      "group": "4da",
+      "id": "4da-794",
+      "prompt": "Question: What is 703 plus 1744?\nAnswer:"
+    },
+    {
+      "expected": "5351",
+      "group": "4da",
+      "id": "4da-811",
+      "prompt": "Question: What is 3940 plus 1411?\nAnswer:"
+    },
+    {
+      "expected": "9598",
+      "group": "4da",
+      "id": "4da-815",
+      "prompt": "Question: What is 8974 plus 624?\nAnswer:"
+    },
+    {
+      "expected": "3296",
+      "group": "4da",
+      "id": "4da-832",
+      "prompt": "Question: What is 2262 plus 1034?\nAnswer:"
+    },
+    {
+      "expected": "7109",
+      "group": "4da",
+      "id": "4da-857",
+      "prompt": "Question: What is 16 plus 7093?\nAnswer:"
+    },
+    {
+      "expected": "11718",
+      "group": "4da",
+      "id": "4da-859",
+      "prompt": "Question: What is 7615 plus 4103?\nAnswer:"
+    },
+    {
+      "expected": "11345",
+      "group": "4da",
+      "id": "4da-880",
+      "prompt": "Question: What is 6912 plus 4433?\nAnswer:"
+    },
+    {
+      "expected": "17231",
+      "group": "4da",
+      "id": "4da-886",
+      "prompt": "Question: What is 8778 plus 8453?\nAnswer:"
+    },
+    {
+      "expected": "6445",
+      "group": "4da",
+      "id": "4da-890",
+      "prompt": "Question: What is 149 plus 6296?\nAnswer:"
+    },
+    {
+      "expected": "16990",
+      "group": "4da",
+      "id": "4da-894",
+      "prompt": "Question: What is 7328 plus 9662?\nAnswer:"
+    },
+    {
+      "expected": "16560",
+      "group": "4da",
+      "id": "4da-926",
+      "prompt": "Question: What is 7069 plus 9491?\nAnswer:"
+    },
+    {
+      "expected": "9980",
+      "group": "4da",
+      "id": "4da-933",
+      "prompt": "Question: What is 9882 plus 98?\nAnswer:"
+    },
+    {
+      "expected": "11630",
+      "group": "4da",
+      "id": "4da-961",
+      "prompt": "Question: What is 6937 plus 4693?\nAnswer:"
+    },
+    {
+      "expected": "13958",
+      "group": "4da",
+      "id": "4da-970",
+      "prompt": "Question: What is 6943 plus 7015?\nAnswer:"
+    },
+    {
+      "expected": "5544",
+      "group": "4da",
+      "id": "4da-984",
+      "prompt": "Question: What is 3964 plus 1580?\nAnswer:"
+    },
+    {
+      "expected": "15860",
+      "group": "4da",
+      "id": "4da-1000",
+      "prompt": "Question: What is 9606 plus 6254?\nAnswer:"
+    },
+    {
+      "expected": "16553",
+      "group": "4da",
+      "id": "4da-1030",
+      "prompt": "Question: What is 7069 plus 9484?\nAnswer:"
+    },
+    {
+      "expected": "10024",
+      "group": "4da",
+      "id": "4da-1031",
+      "prompt": "Question: What is 3129 plus 6895?\nAnswer:"
+    },
+    {
+      "expected": "11101",
+      "group": "4da",
+      "id": "4da-1036",
+      "prompt": "Question: What is 7470 plus 3631?\nAnswer:"
+    },
+    {
+      "expected": "12686",
+      "group": "4da",
+      "id": "4da-1054",
+      "prompt": "Question: What is 5972 plus 6714?\nAnswer:"
+    },
+    {
+      "expected": "7558",
+      "group": "4da",
+      "id": "4da-1072",
+      "prompt": "Question: What is 2431 plus 5127?\nAnswer:"
+    },
+    {
+      "expected": "5529",
+      "group": "4da",
+      "id": "4da-1098",
+      "prompt": "Question: What is 3673 plus 1856?\nAnswer:"
+    },
+    {
+      "expected": "6640",
+      "group": "4da",
+      "id": "4da-1128",
+      "prompt": "Question: What is 3813 plus 2827?\nAnswer:"
+    },
+    {
+      "expected": "1764",
+      "group": "4da",
+      "id": "4da-1150",
+      "prompt": "Question: What is 551 plus 1213?\nAnswer:"
+    },
+    {
+      "expected": "8538",
+      "group": "4da",
+      "id": "4da-1151",
+      "prompt": "Question: What is 2180 plus 6358?\nAnswer:"
+    },
+    {
+      "expected": "11222",
+      "group": "4da",
+      "id": "4da-1156",
+      "prompt": "Question: What is 4658 plus 6564?\nAnswer:"
+    },
+    {
+      "expected": "5974",
+      "group": "4da",
+      "id": "4da-1166",
+      "prompt": "Question: What is 479 plus 5495?\nAnswer:"
+    },
+    {
+      "expected": "5193",
+      "group": "4da",
+      "id": "4da-1178",
+      "prompt": "Question: What is 5092 plus 101?\nAnswer:"
+    },
+    {
+      "expected": "6470",
+      "group": "4da",
+      "id": "4da-1180",
+      "prompt": "Question: What is 3638 plus 2832?\nAnswer:"
+    },
+    {
+      "expected": "4986",
+      "group": "4da",
+      "id": "4da-1192",
+      "prompt": "Question: What is 3893 plus 1093?\nAnswer:"
+    },
+    {
+      "expected": "3456",
+      "group": "4da",
+      "id": "4da-1196",
+      "prompt": "Question: What is 1866 plus 1590?\nAnswer:"
+    },
+    {
+      "expected": "14208",
+      "group": "4da",
+      "id": "4da-1201",
+      "prompt": "Question: What is 8294 plus 5914?\nAnswer:"
+    },
+    {
+      "expected": "17459",
+      "group": "4da",
+      "id": "4da-1255",
+      "prompt": "Question: What is 8109 plus 9350?\nAnswer:"
+    },
+    {
+      "expected": "12862",
+      "group": "4da",
+      "id": "4da-1345",
+      "prompt": "Question: What is 6093 plus 6769?\nAnswer:"
+    },
+    {
+      "expected": "10576",
+      "group": "4da",
+      "id": "4da-1364",
+      "prompt": "Question: What is 8961 plus 1615?\nAnswer:"
+    },
+    {
+      "expected": "6309",
+      "group": "4da",
+      "id": "4da-1441",
+      "prompt": "Question: What is 456 plus 5853?\nAnswer:"
+    },
+    {
+      "expected": "9190",
+      "group": "4da",
+      "id": "4da-1449",
+      "prompt": "Question: What is 2100 plus 7090?\nAnswer:"
+    },
+    {
+      "expected": "13320",
+      "group": "4da",
+      "id": "4da-1499",
+      "prompt": "Question: What is 7575 plus 5745?\nAnswer:"
+    },
+    {
+      "expected": "8577",
+      "group": "4da",
+      "id": "4da-1506",
+      "prompt": "Question: What is 4111 plus 4466?\nAnswer:"
+    },
+    {
+      "expected": "11958",
+      "group": "4da",
+      "id": "4da-1514",
+      "prompt": "Question: What is 8956 plus 3002?\nAnswer:"
+    },
+    {
+      "expected": "11302",
+      "group": "4da",
+      "id": "4da-1544",
+      "prompt": "Question: What is 5806 plus 5496?\nAnswer:"
+    },
+    {
+      "expected": "11093",
+      "group": "4da",
+      "id": "4da-1564",
+      "prompt": "Question: What is 6332 plus 4761?\nAnswer:"
+    },
+    {
+      "expected": "3316",
+      "group": "4da",
+      "id": "4da-1569",
+      "prompt": "Question: What is 2875 plus 441?\nAnswer:"
+    },
+    {
+      "expected": "6002",
+      "group": "4da",
+      "id": "4da-1587",
+      "prompt": "Question: What is 4693 plus 1309?\nAnswer:"
+    },
+    {
+      "expected": "7837",
+      "group": "4da",
+      "id": "4da-1628",
+      "prompt": "Question: What is 2824 plus 5013?\nAnswer:"
+    },
+    {
+      "expected": "12870",
+      "group": "4da",
+      "id": "4da-1636",
+      "prompt": "Question: What is 7804 plus 5066?\nAnswer:"
+    },
+    {
+      "expected": "14999",
+      "group": "4da",
+      "id": "4da-1660",
+      "prompt": "Question: What is 7725 plus 7274?\nAnswer:"
+    },
+    {
+      "expected": "11871",
+      "group": "4da",
+      "id": "4da-1663",
+      "prompt": "Question: What is 4397 plus 7474?\nAnswer:"
+    },
+    {
+      "expected": "3361",
+      "group": "4da",
+      "id": "4da-1717",
+      "prompt": "Question: What is 134 plus 3227?\nAnswer:"
+    },
+    {
+      "expected": "13865",
+      "group": "4da",
+      "id": "4da-1745",
+      "prompt": "Question: What is 7365 plus 6500?\nAnswer:"
+    },
+    {
+      "expected": "2399",
+      "group": "4da",
+      "id": "4da-1754",
+      "prompt": "Question: What is 1412 plus 987?\nAnswer:"
+    },
+    {
+      "expected": "4476",
+      "group": "4da",
+      "id": "4da-1812",
+      "prompt": "Question: What is 4170 plus 306?\nAnswer:"
+    },
+    {
+      "expected": "13643",
+      "group": "4da",
+      "id": "4da-1827",
+      "prompt": "Question: What is 9226 plus 4417?\nAnswer:"
+    },
+    {
+      "expected": "9036",
+      "group": "4da",
+      "id": "4da-1831",
+      "prompt": "Question: What is 1510 plus 7526?\nAnswer:"
+    },
+    {
+      "expected": "13724",
+      "group": "4da",
+      "id": "4da-1836",
+      "prompt": "Question: What is 4543 plus 9181?\nAnswer:"
+    },
+    {
+      "expected": "2687",
+      "group": "4da",
+      "id": "4da-1849",
+      "prompt": "Question: What is 237 plus 2450?\nAnswer:"
+    },
+    {
+      "expected": "12478",
+      "group": "4da",
+      "id": "4da-1851",
+      "prompt": "Question: What is 7926 plus 4552?\nAnswer:"
+    },
+    {
+      "expected": "15021",
+      "group": "4da",
+      "id": "4da-1877",
+      "prompt": "Question: What is 7827 plus 7194?\nAnswer:"
+    },
+    {
+      "expected": "10281",
+      "group": "4da",
+      "id": "4da-1881",
+      "prompt": "Question: What is 3336 plus 6945?\nAnswer:"
+    },
+    {
+      "expected": "10977",
+      "group": "4da",
+      "id": "4da-1883",
+      "prompt": "Question: What is 8979 plus 1998?\nAnswer:"
+    },
+    {
+      "expected": "15237",
+      "group": "4da",
+      "id": "4da-1934",
+      "prompt": "Question: What is 7017 plus 8220?\nAnswer:"
+    },
+    {
+      "expected": "9973",
+      "group": "4da",
+      "id": "4da-1959",
+      "prompt": "Question: What is 252 plus 9721?\nAnswer:"
+    },
+    {
+      "expected": "3403",
+      "group": "4da",
+      "id": "4da-1970",
+      "prompt": "Question: What is 917 plus 2486?\nAnswer:"
+    },
+    {
+      "expected": "6772",
+      "group": "4da",
+      "id": "4da-1986",
+      "prompt": "Question: What is 1965 plus 4807?\nAnswer:"
+    },
+    {
+      "expected": "6204",
+      "group": "4da",
+      "id": "4da-1989",
+      "prompt": "Question: What is 1927 plus 4277?\nAnswer:"
+    },
+    {
+      "expected": "1254",
+      "group": "4ds",
+      "id": "4ds-5",
+      "prompt": "Question: What is 2187 minus 933?\nAnswer:"
+    },
+    {
+      "expected": "4810",
+      "group": "4ds",
+      "id": "4ds-22",
+      "prompt": "Question: What is 8656 minus 3846?\nAnswer:"
+    },
+    {
+      "expected": "-1271",
+      "group": "4ds",
+      "id": "4ds-47",
+      "prompt": "Question: What is 1793 minus 3064?\nAnswer:"
+    },
+    {
+      "expected": "-1340",
+      "group": "4ds",
+      "id": "4ds-71",
+      "prompt": "Question: What is 5261 minus 6601?\nAnswer:"
+    },
+    {
+      "expected": "4753",
+      "group": "4ds",
+      "id": "4ds-73",
+      "prompt": "Question: What is 5138 minus 385?\nAnswer:"
+    },
+    {
+      "expected": "1940",
+      "group": "4ds",
+      "id": "4ds-84",
+      "prompt": "Question: What is 2961 minus 1021?\nAnswer:"
+    },
+    {
+      "expected": "-1448",
+      "group": "4ds",
+      "id": "4ds-91",
+      "prompt": "Question: What is 5552 minus 7000?\nAnswer:"
+    },
+    {
+      "expected": "-2400",
+      "group": "4ds",
+      "id": "4ds-96",
+      "prompt": "Question: What is 231 minus 2631?\nAnswer:"
+    },
+    {
+      "expected": "1823",
+      "group": "4ds",
+      "id": "4ds-100",
+      "prompt": "Question: What is 4493 minus 2670?\nAnswer:"
+    },
+    {
+      "expected": "-7958",
+      "group": "4ds",
+      "id": "4ds-114",
+      "prompt": "Question: What is 513 minus 8471?\nAnswer:"
+    },
+    {
+      "expected": "7536",
+      "group": "4ds",
+      "id": "4ds-117",
+      "prompt": "Question: What is 8736 minus 1200?\nAnswer:"
+    },
+    {
+      "expected": "48",
+      "group": "4ds",
+      "id": "4ds-132",
+      "prompt": "Question: What is 4453 minus 4405?\nAnswer:"
+    },
+    {
+      "expected": "-5618",
+      "group": "4ds",
+      "id": "4ds-165",
+      "prompt": "Question: What is 1236 minus 6854?\nAnswer:"
+    },
+    {
+      "expected": "2906",
+      "group": "4ds",
+      "id": "4ds-180",
+      "prompt": "Question: What is 4594 minus 1688?\nAnswer:"
+    },
+    {
+      "expected": "-4436",
+      "group": "4ds",
+      "id": "4ds-193",
+      "prompt": "Question: What is 3847 minus 8283?\nAnswer:"
+    },
+    {
+      "expected": "-1489",
+      "group": "4ds",
+      "id": "4ds-226",
+      "prompt": "Question: What is 7178 minus 8667?\nAnswer:"
+    },
+    {
+      "expected": "8013",
+      "group": "4ds",
+      "id": "4ds-229",
+      "prompt": "Question: What is 8624 minus 611?\nAnswer:"
+    },
+    {
+      "expected": "-3283",
+      "group": "4ds",
+      "id": "4ds-267",
+      "prompt": "Question: What is 2024 minus 5307?\nAnswer:"
+    },
+    {
+      "expected": "4627",
+      "group": "4ds",
+      "id": "4ds-290",
+      "prompt": "Question: What is 5410 minus 783?\nAnswer:"
+    },
+    {
+      "expected": "2857",
+      "group": "4ds",
+      "id": "4ds-302",
+      "prompt": "Question: What is 4120 minus 1263?\nAnswer:"
+    },
+    {
+      "expected": "-5104",
+      "group": "4ds",
+      "id": "4ds-348",
+      "prompt": "Question: What is 4400 minus 9504?\nAnswer:"
+    },
+    {
+      "expected": "5400",
+      "group": "4ds",
+      "id": "4ds-423",
+      "prompt": "Question: What is 9225 minus 3825?\nAnswer:"
+    },
+    {
+      "expected": "-7231",
+      "group": "4ds",
+      "id": "4ds-431",
+      "prompt": "Question: What is 1365 minus 8596?\nAnswer:"
+    },
+    {
+      "expected": "2207",
+      "group": "4ds",
+      "id": "4ds-432",
+      "prompt": "Question: What is 9405 minus 7198?\nAnswer:"
+    },
+    {
+      "expected": "9065",
+      "group": "4ds",
+      "id": "4ds-443",
+      "prompt": "Question: What is 9400 minus 335?\nAnswer:"
+    },
+    {
+      "expected": "3366",
+      "group": "4ds",
+      "id": "4ds-449",
+      "prompt": "Question: What is 3712 minus 346?\nAnswer:"
+    },
+    {
+      "expected": "3746",
+      "group": "4ds",
+      "id": "4ds-477",
+      "prompt": "Question: What is 6795 minus 3049?\nAnswer:"
+    },
+    {
+      "expected": "207",
+      "group": "4ds",
+      "id": "4ds-494",
+      "prompt": "Question: What is 3411 minus 3204?\nAnswer:"
+    },
+    {
+      "expected": "-4014",
+      "group": "4ds",
+      "id": "4ds-531",
+      "prompt": "Question: What is 1705 minus 5719?\nAnswer:"
+    },
+    {
+      "expected": "-3629",
+      "group": "4ds",
+      "id": "4ds-532",
+      "prompt": "Question: What is 2699 minus 6328?\nAnswer:"
+    },
+    {
+      "expected": "287",
+      "group": "4ds",
+      "id": "4ds-539",
+      "prompt": "Question: What is 9561 minus 9274?\nAnswer:"
+    },
+    {
+      "expected": "385",
+      "group": "4ds",
+      "id": "4ds-542",
+      "prompt": "Question: What is 4943 minus 4558?\nAnswer:"
+    },
+    {
+      "expected": "-3596",
+      "group": "4ds",
+      "id": "4ds-551",
+      "prompt": "Question: What is 381 minus 3977?\nAnswer:"
+    },
+    {
+      "expected": "-2474",
+      "group": "4ds",
+      "id": "4ds-581",
+      "prompt": "Question: What is 2405 minus 4879?\nAnswer:"
+    },
+    {
+      "expected": "1926",
+      "group": "4ds",
+      "id": "4ds-597",
+      "prompt": "Question: What is 4912 minus 2986?\nAnswer:"
+    },
+    {
+      "expected": "2614",
+      "group": "4ds",
+      "id": "4ds-608",
+      "prompt": "Question: What is 6947 minus 4333?\nAnswer:"
+    },
+    {
+      "expected": "-1311",
+      "group": "4ds",
+      "id": "4ds-625",
+      "prompt": "Question: What is 3768 minus 5079?\nAnswer:"
+    },
+    {
+      "expected": "-5541",
+      "group": "4ds",
+      "id": "4ds-671",
+      "prompt": "Question: What is 2970 minus 8511?\nAnswer:"
+    },
+    {
+      "expected": "-7127",
+      "group": "4ds",
+      "id": "4ds-673",
+      "prompt": "Question: What is 1782 minus 8909?\nAnswer:"
+    },
+    {
+      "expected": "-8829",
+      "group": "4ds",
+      "id": "4ds-687",
+      "prompt": "Question: What is 297 minus 9126?\nAnswer:"
+    },
+    {
+      "expected": "4147",
+      "group": "4ds",
+      "id": "4ds-711",
+      "prompt": "Question: What is 9219 minus 5072?\nAnswer:"
+    },
+    {
+      "expected": "-765",
+      "group": "4ds",
+      "id": "4ds-714",
+      "prompt": "Question: What is 6969 minus 7734?\nAnswer:"
+    },
+    {
+      "expected": "1140",
+      "group": "4ds",
+      "id": "4ds-720",
+      "prompt": "Question: What is 9012 minus 7872?\nAnswer:"
+    },
+    {
+      "expected": "-2967",
+      "group": "4ds",
+      "id": "4ds-730",
+      "prompt": "Question: What is 4725 minus 7692?\nAnswer:"
+    },
+    {
+      "expected": "7675",
+      "group": "4ds",
+      "id": "4ds-752",
+      "prompt": "Question: What is 9253 minus 1578?\nAnswer:"
+    },
+    {
+      "expected": "992",
+      "group": "4ds",
+      "id": "4ds-756",
+      "prompt": "Question: What is 4162 minus 3170?\nAnswer:"
+    },
+    {
+      "expected": "-6692",
+      "group": "4ds",
+      "id": "4ds-769",
+      "prompt": "Question: What is 2029 minus 8721?\nAnswer:"
+    },
+    {
+      "expected": "4172",
+      "group": "4ds",
+      "id": "4ds-788",
+      "prompt": "Question: What is 9145 minus 4973?\nAnswer:"
+    },
+    {
+      "expected": "7033",
+      "group": "4ds",
+      "id": "4ds-791",
+      "prompt": "Question: What is 8988 minus 1955?\nAnswer:"
+    },
+    {
+      "expected": "1531",
+      "group": "4ds",
+      "id": "4ds-793",
+      "prompt": "Question: What is 2286 minus 755?\nAnswer:"
+    },
+    {
+      "expected": "908",
+      "group": "4ds",
+      "id": "4ds-859",
+      "prompt": "Question: What is 9851 minus 8943?\nAnswer:"
+    },
+    {
+      "expected": "-437",
+      "group": "4ds",
+      "id": "4ds-889",
+      "prompt": "Question: What is 2236 minus 2673?\nAnswer:"
+    },
+    {
+      "expected": "-3108",
+      "group": "4ds",
+      "id": "4ds-911",
+      "prompt": "Question: What is 2505 minus 5613?\nAnswer:"
+    },
+    {
+      "expected": "-1142",
+      "group": "4ds",
+      "id": "4ds-917",
+      "prompt": "Question: What is 2648 minus 3790?\nAnswer:"
+    },
+    {
+      "expected": "1692",
+      "group": "4ds",
+      "id": "4ds-922",
+      "prompt": "Question: What is 5792 minus 4100?\nAnswer:"
+    },
+    {
+      "expected": "-3455",
+      "group": "4ds",
+      "id": "4ds-935",
+      "prompt": "Question: What is 4864 minus 8319?\nAnswer:"
+    },
+    {
+      "expected": "4162",
+      "group": "4ds",
+      "id": "4ds-952",
+      "prompt": "Question: What is 7470 minus 3308?\nAnswer:"
+    },
+    {
+      "expected": "-3109",
+      "group": "4ds",
+      "id": "4ds-974",
+      "prompt": "Question: What is 718 minus 3827?\nAnswer:"
+    },
+    {
+      "expected": "-2477",
+      "group": "4ds",
+      "id": "4ds-985",
+      "prompt": "Question: What is 4656 minus 7133?\nAnswer:"
+    },
+    {
+      "expected": "5035",
+      "group": "4ds",
+      "id": "4ds-1077",
+      "prompt": "Question: What is 8431 minus 3396?\nAnswer:"
+    },
+    {
+      "expected": "-788",
+      "group": "4ds",
+      "id": "4ds-1109",
+      "prompt": "Question: What is 8450 minus 9238?\nAnswer:"
+    },
+    {
+      "expected": "-836",
+      "group": "4ds",
+      "id": "4ds-1120",
+      "prompt": "Question: What is 7244 minus 8080?\nAnswer:"
+    },
+    {
+      "expected": "-811",
+      "group": "4ds",
+      "id": "4ds-1137",
+      "prompt": "Question: What is 5938 minus 6749?\nAnswer:"
+    },
+    {
+      "expected": "-4755",
+      "group": "4ds",
+      "id": "4ds-1142",
+      "prompt": "Question: What is 211 minus 4966?\nAnswer:"
+    },
+    {
+      "expected": "-2316",
+      "group": "4ds",
+      "id": "4ds-1154",
+      "prompt": "Question: What is 2031 minus 4347?\nAnswer:"
+    },
+    {
+      "expected": "3755",
+      "group": "4ds",
+      "id": "4ds-1162",
+      "prompt": "Question: What is 5685 minus 1930?\nAnswer:"
+    },
+    {
+      "expected": "-4371",
+      "group": "4ds",
+      "id": "4ds-1176",
+      "prompt": "Question: What is 1881 minus 6252?\nAnswer:"
+    },
+    {
+      "expected": "3996",
+      "group": "4ds",
+      "id": "4ds-1184",
+      "prompt": "Question: What is 9784 minus 5788?\nAnswer:"
+    },
+    {
+      "expected": "-5537",
+      "group": "4ds",
+      "id": "4ds-1188",
+      "prompt": "Question: What is 3745 minus 9282?\nAnswer:"
+    },
+    {
+      "expected": "6639",
+      "group": "4ds",
+      "id": "4ds-1193",
+      "prompt": "Question: What is 7828 minus 1189?\nAnswer:"
+    },
+    {
+      "expected": "-8560",
+      "group": "4ds",
+      "id": "4ds-1204",
+      "prompt": "Question: What is 939 minus 9499?\nAnswer:"
+    },
+    {
+      "expected": "25",
+      "group": "4ds",
+      "id": "4ds-1231",
+      "prompt": "Question: What is 5079 minus 5054?\nAnswer:"
+    },
+    {
+      "expected": "-6637",
+      "group": "4ds",
+      "id": "4ds-1308",
+      "prompt": "Question: What is 2773 minus 9410?\nAnswer:"
+    },
+    {
+      "expected": "1761",
+      "group": "4ds",
+      "id": "4ds-1423",
+      "prompt": "Question: What is 7106 minus 5345?\nAnswer:"
+    },
+    {
+      "expected": "-3807",
+      "group": "4ds",
+      "id": "4ds-1431",
+      "prompt": "Question: What is 2805 minus 6612?\nAnswer:"
+    },
+    {
+      "expected": "3905",
+      "group": "4ds",
+      "id": "4ds-1433",
+      "prompt": "Question: What is 4045 minus 140?\nAnswer:"
+    },
+    {
+      "expected": "2696",
+      "group": "4ds",
+      "id": "4ds-1452",
+      "prompt": "Question: What is 5525 minus 2829?\nAnswer:"
+    },
+    {
+      "expected": "-3695",
+      "group": "4ds",
+      "id": "4ds-1475",
+      "prompt": "Question: What is 3582 minus 7277?\nAnswer:"
+    },
+    {
+      "expected": "-1667",
+      "group": "4ds",
+      "id": "4ds-1485",
+      "prompt": "Question: What is 6117 minus 7784?\nAnswer:"
+    },
+    {
+      "expected": "504",
+      "group": "4ds",
+      "id": "4ds-1486",
+      "prompt": "Question: What is 8311 minus 7807?\nAnswer:"
+    },
+    {
+      "expected": "4392",
+      "group": "4ds",
+      "id": "4ds-1640",
+      "prompt": "Question: What is 9626 minus 5234?\nAnswer:"
+    },
+    {
+      "expected": "3112",
+      "group": "4ds",
+      "id": "4ds-1661",
+      "prompt": "Question: What is 9445 minus 6333?\nAnswer:"
+    },
+    {
+      "expected": "-2896",
+      "group": "4ds",
+      "id": "4ds-1674",
+      "prompt": "Question: What is 6263 minus 9159?\nAnswer:"
+    },
+    {
+      "expected": "2427",
+      "group": "4ds",
+      "id": "4ds-1699",
+      "prompt": "Question: What is 7571 minus 5144?\nAnswer:"
+    },
+    {
+      "expected": "3351",
+      "group": "4ds",
+      "id": "4ds-1700",
+      "prompt": "Question: What is 6319 minus 2968?\nAnswer:"
+    },
+    {
+      "expected": "209",
+      "group": "4ds",
+      "id": "4ds-1703",
+      "prompt": "Question: What is 6549 minus 6340?\nAnswer:"
+    },
+    {
+      "expected": "-3816",
+      "group": "4ds",
+      "id": "4ds-1748",
+      "prompt": "Question: What is 699 minus 4515?\nAnswer:"
+    },
+    {
+      "expected": "-3033",
+      "group": "4ds",
+      "id": "4ds-1774",
+      "prompt": "Question: What is 1927 minus 4960?\nAnswer:"
+    },
+    {
+      "expected": "-4425",
+      "group": "4ds",
+      "id": "4ds-1784",
+      "prompt": "Question: What is 4056 minus 8481?\nAnswer:"
+    },
+    {
+      "expected": "5063",
+      "group": "4ds",
+      "id": "4ds-1818",
+      "prompt": "Question: What is 5819 minus 756?\nAnswer:"
+    },
+    {
+      "expected": "5875",
+      "group": "4ds",
+      "id": "4ds-1832",
+      "prompt": "Question: What is 9583 minus 3708?\nAnswer:"
+    },
+    {
+      "expected": "-4253",
+      "group": "4ds",
+      "id": "4ds-1848",
+      "prompt": "Question: What is 5588 minus 9841?\nAnswer:"
+    },
+    {
+      "expected": "2451",
+      "group": "4ds",
+      "id": "4ds-1857",
+      "prompt": "Question: What is 5725 minus 3274?\nAnswer:"
+    },
+    {
+      "expected": "-1757",
+      "group": "4ds",
+      "id": "4ds-1879",
+      "prompt": "Question: What is 6303 minus 8060?\nAnswer:"
+    },
+    {
+      "expected": "6688",
+      "group": "4ds",
+      "id": "4ds-1882",
+      "prompt": "Question: What is 8280 minus 1592?\nAnswer:"
+    },
+    {
+      "expected": "4208",
+      "group": "4ds",
+      "id": "4ds-1892",
+      "prompt": "Question: What is 4743 minus 535?\nAnswer:"
+    },
+    {
+      "expected": "-2130",
+      "group": "4ds",
+      "id": "4ds-1902",
+      "prompt": "Question: What is 363 minus 2493?\nAnswer:"
+    },
+    {
+      "expected": "-959",
+      "group": "4ds",
+      "id": "4ds-1911",
+      "prompt": "Question: What is 2806 minus 3765?\nAnswer:"
+    },
+    {
+      "expected": "-4925",
+      "group": "4ds",
+      "id": "4ds-1913",
+      "prompt": "Question: What is 3022 minus 7947?\nAnswer:"
+    },
+    {
+      "expected": "-9402",
+      "group": "4ds",
+      "id": "4ds-1915",
+      "prompt": "Question: What is 192 minus 9594?\nAnswer:"
+    },
+    {
+      "expected": "93931",
+      "group": "5da",
+      "id": "5da-11",
+      "prompt": "Question: What is 14127 plus 79804?\nAnswer:"
+    },
+    {
+      "expected": "130266",
+      "group": "5da",
+      "id": "5da-55",
+      "prompt": "Question: What is 66940 plus 63326?\nAnswer:"
+    },
+    {
+      "expected": "40103",
+      "group": "5da",
+      "id": "5da-68",
+      "prompt": "Question: What is 12012 plus 28091?\nAnswer:"
+    },
+    {
+      "expected": "134904",
+      "group": "5da",
+      "id": "5da-70",
+      "prompt": "Question: What is 71457 plus 63447?\nAnswer:"
+    },
+    {
+      "expected": "33454",
+      "group": "5da",
+      "id": "5da-117",
+      "prompt": "Question: What is 16920 plus 16534?\nAnswer:"
+    },
+    {
+      "expected": "64773",
+      "group": "5da",
+      "id": "5da-154",
+      "prompt": "Question: What is 5305 plus 59468?\nAnswer:"
+    },
+    {
+      "expected": "85834",
+      "group": "5da",
+      "id": "5da-156",
+      "prompt": "Question: What is 64436 plus 21398?\nAnswer:"
+    },
+    {
+      "expected": "106357",
+      "group": "5da",
+      "id": "5da-172",
+      "prompt": "Question: What is 94801 plus 11556?\nAnswer:"
+    },
+    {
+      "expected": "107952",
+      "group": "5da",
+      "id": "5da-181",
+      "prompt": "Question: What is 43556 plus 64396?\nAnswer:"
+    },
+    {
+      "expected": "97089",
+      "group": "5da",
+      "id": "5da-207",
+      "prompt": "Question: What is 69525 plus 27564?\nAnswer:"
+    },
+    {
+      "expected": "158316",
+      "group": "5da",
+      "id": "5da-217",
+      "prompt": "Question: What is 99865 plus 58451?\nAnswer:"
+    },
+    {
+      "expected": "161203",
+      "group": "5da",
+      "id": "5da-220",
+      "prompt": "Question: What is 69745 plus 91458?\nAnswer:"
+    },
+    {
+      "expected": "132508",
+      "group": "5da",
+      "id": "5da-230",
+      "prompt": "Question: What is 94458 plus 38050?\nAnswer:"
+    },
+    {
+      "expected": "43432",
+      "group": "5da",
+      "id": "5da-249",
+      "prompt": "Question: What is 11676 plus 31756?\nAnswer:"
+    },
+    {
+      "expected": "35758",
+      "group": "5da",
+      "id": "5da-269",
+      "prompt": "Question: What is 12841 plus 22917?\nAnswer:"
+    },
+    {
+      "expected": "87281",
+      "group": "5da",
+      "id": "5da-282",
+      "prompt": "Question: What is 5731 plus 81550?\nAnswer:"
+    },
+    {
+      "expected": "106440",
+      "group": "5da",
+      "id": "5da-310",
+      "prompt": "Question: What is 18836 plus 87604?\nAnswer:"
+    },
+    {
+      "expected": "73472",
+      "group": "5da",
+      "id": "5da-332",
+      "prompt": "Question: What is 31848 plus 41624?\nAnswer:"
+    },
+    {
+      "expected": "166248",
+      "group": "5da",
+      "id": "5da-369",
+      "prompt": "Question: What is 82100 plus 84148?\nAnswer:"
+    },
+    {
+      "expected": "144278",
+      "group": "5da",
+      "id": "5da-390",
+      "prompt": "Question: What is 83660 plus 60618?\nAnswer:"
+    },
+    {
+      "expected": "109977",
+      "group": "5da",
+      "id": "5da-399",
+      "prompt": "Question: What is 93237 plus 16740?\nAnswer:"
+    },
+    {
+      "expected": "101791",
+      "group": "5da",
+      "id": "5da-401",
+      "prompt": "Question: What is 46519 plus 55272?\nAnswer:"
+    },
+    {
+      "expected": "75243",
+      "group": "5da",
+      "id": "5da-412",
+      "prompt": "Question: What is 56304 plus 18939?\nAnswer:"
+    },
+    {
+      "expected": "134818",
+      "group": "5da",
+      "id": "5da-428",
+      "prompt": "Question: What is 90541 plus 44277?\nAnswer:"
+    },
+    {
+      "expected": "14792",
+      "group": "5da",
+      "id": "5da-442",
+      "prompt": "Question: What is 14295 plus 497?\nAnswer:"
+    },
+    {
+      "expected": "9417",
+      "group": "5da",
+      "id": "5da-463",
+      "prompt": "Question: What is 1045 plus 8372?\nAnswer:"
+    },
+    {
+      "expected": "149139",
+      "group": "5da",
+      "id": "5da-494",
+      "prompt": "Question: What is 70414 plus 78725?\nAnswer:"
+    },
+    {
+      "expected": "98224",
+      "group": "5da",
+      "id": "5da-509",
+      "prompt": "Question: What is 90945 plus 7279?\nAnswer:"
+    },
+    {
+      "expected": "35175",
+      "group": "5da",
+      "id": "5da-514",
+      "prompt": "Question: What is 475 plus 34700?\nAnswer:"
+    },
+    {
+      "expected": "156772",
+      "group": "5da",
+      "id": "5da-527",
+      "prompt": "Question: What is 84638 plus 72134?\nAnswer:"
+    },
+    {
+      "expected": "98277",
+      "group": "5da",
+      "id": "5da-540",
+      "prompt": "Question: What is 51254 plus 47023?\nAnswer:"
+    },
+    {
+      "expected": "134225",
+      "group": "5da",
+      "id": "5da-549",
+      "prompt": "Question: What is 55163 plus 79062?\nAnswer:"
+    },
+    {
+      "expected": "59229",
+      "group": "5da",
+      "id": "5da-552",
+      "prompt": "Question: What is 17294 plus 41935?\nAnswer:"
+    },
+    {
+      "expected": "26059",
+      "group": "5da",
+      "id": "5da-591",
+      "prompt": "Question: What is 18743 plus 7316?\nAnswer:"
+    },
+    {
+      "expected": "34445",
+      "group": "5da",
+      "id": "5da-632",
+      "prompt": "Question: What is 24868 plus 9577?\nAnswer:"
+    },
+    {
+      "expected": "145789",
+      "group": "5da",
+      "id": "5da-638",
+      "prompt": "Question: What is 80375 plus 65414?\nAnswer:"
+    },
+    {
+      "expected": "44120",
+      "group": "5da",
+      "id": "5da-659",
+      "prompt": "Question: What is 21138 plus 22982?\nAnswer:"
+    },
+    {
+      "expected": "165921",
+      "group": "5da",
+      "id": "5da-720",
+      "prompt": "Question: What is 69848 plus 96073?\nAnswer:"
+    },
+    {
+      "expected": "142619",
+      "group": "5da",
+      "id": "5da-750",
+      "prompt": "Question: What is 84905 plus 57714?\nAnswer:"
+    },
+    {
+      "expected": "168855",
+      "group": "5da",
+      "id": "5da-756",
+      "prompt": "Question: What is 99770 plus 69085?\nAnswer:"
+    },
+    {
+      "expected": "77720",
+      "group": "5da",
+      "id": "5da-766",
+      "prompt": "Question: What is 25650 plus 52070?\nAnswer:"
+    },
+    {
+      "expected": "146144",
+      "group": "5da",
+      "id": "5da-767",
+      "prompt": "Question: What is 64123 plus 82021?\nAnswer:"
+    },
+    {
+      "expected": "93015",
+      "group": "5da",
+      "id": "5da-864",
+      "prompt": "Question: What is 24174 plus 68841?\nAnswer:"
+    },
+    {
+      "expected": "142896",
+      "group": "5da",
+      "id": "5da-865",
+      "prompt": "Question: What is 48035 plus 94861?\nAnswer:"
+    },
+    {
+      "expected": "122478",
+      "group": "5da",
+      "id": "5da-871",
+      "prompt": "Question: What is 66876 plus 55602?\nAnswer:"
+    },
+    {
+      "expected": "78062",
+      "group": "5da",
+      "id": "5da-913",
+      "prompt": "Question: What is 11507 plus 66555?\nAnswer:"
+    },
+    {
+      "expected": "172332",
+      "group": "5da",
+      "id": "5da-952",
+      "prompt": "Question: What is 82719 plus 89613?\nAnswer:"
+    },
+    {
+      "expected": "98476",
+      "group": "5da",
+      "id": "5da-971",
+      "prompt": "Question: What is 47810 plus 50666?\nAnswer:"
+    },
+    {
+      "expected": "45012",
+      "group": "5da",
+      "id": "5da-982",
+      "prompt": "Question: What is 7984 plus 37028?\nAnswer:"
+    },
+    {
+      "expected": "74871",
+      "group": "5da",
+      "id": "5da-1017",
+      "prompt": "Question: What is 15730 plus 59141?\nAnswer:"
+    },
+    {
+      "expected": "89579",
+      "group": "5da",
+      "id": "5da-1019",
+      "prompt": "Question: What is 37670 plus 51909?\nAnswer:"
+    },
+    {
+      "expected": "29750",
+      "group": "5da",
+      "id": "5da-1029",
+      "prompt": "Question: What is 10896 plus 18854?\nAnswer:"
+    },
+    {
+      "expected": "56225",
+      "group": "5da",
+      "id": "5da-1061",
+      "prompt": "Question: What is 49283 plus 6942?\nAnswer:"
+    },
+    {
+      "expected": "75723",
+      "group": "5da",
+      "id": "5da-1066",
+      "prompt": "Question: What is 28406 plus 47317?\nAnswer:"
+    },
+    {
+      "expected": "113717",
+      "group": "5da",
+      "id": "5da-1076",
+      "prompt": "Question: What is 88772 plus 24945?\nAnswer:"
+    },
+    {
+      "expected": "127535",
+      "group": "5da",
+      "id": "5da-1079",
+      "prompt": "Question: What is 31812 plus 95723?\nAnswer:"
+    },
+    {
+      "expected": "195142",
+      "group": "5da",
+      "id": "5da-1124",
+      "prompt": "Question: What is 98995 plus 96147?\nAnswer:"
+    },
+    {
+      "expected": "92680",
+      "group": "5da",
+      "id": "5da-1149",
+      "prompt": "Question: What is 62613 plus 30067?\nAnswer:"
+    },
+    {
+      "expected": "26237",
+      "group": "5da",
+      "id": "5da-1190",
+      "prompt": "Question: What is 26120 plus 117?\nAnswer:"
+    },
+    {
+      "expected": "191614",
+      "group": "5da",
+      "id": "5da-1203",
+      "prompt": "Question: What is 97133 plus 94481?\nAnswer:"
+    },
+    {
+      "expected": "74839",
+      "group": "5da",
+      "id": "5da-1204",
+      "prompt": "Question: What is 19309 plus 55530?\nAnswer:"
+    },
+    {
+      "expected": "116564",
+      "group": "5da",
+      "id": "5da-1205",
+      "prompt": "Question: What is 72103 plus 44461?\nAnswer:"
+    },
+    {
+      "expected": "121155",
+      "group": "5da",
+      "id": "5da-1267",
+      "prompt": "Question: What is 41611 plus 79544?\nAnswer:"
+    },
+    {
+      "expected": "81465",
+      "group": "5da",
+      "id": "5da-1268",
+      "prompt": "Question: What is 52912 plus 28553?\nAnswer:"
+    },
+    {
+      "expected": "164530",
+      "group": "5da",
+      "id": "5da-1275",
+      "prompt": "Question: What is 68647 plus 95883?\nAnswer:"
+    },
+    {
+      "expected": "84988",
+      "group": "5da",
+      "id": "5da-1312",
+      "prompt": "Question: What is 9013 plus 75975?\nAnswer:"
+    },
+    {
+      "expected": "137088",
+      "group": "5da",
+      "id": "5da-1352",
+      "prompt": "Question: What is 48817 plus 88271?\nAnswer:"
+    },
+    {
+      "expected": "16964",
+      "group": "5da",
+      "id": "5da-1375",
+      "prompt": "Question: What is 8500 plus 8464?\nAnswer:"
+    },
+    {
+      "expected": "161692",
+      "group": "5da",
+      "id": "5da-1378",
+      "prompt": "Question: What is 79810 plus 81882?\nAnswer:"
+    },
+    {
+      "expected": "40005",
+      "group": "5da",
+      "id": "5da-1394",
+      "prompt": "Question: What is 5254 plus 34751?\nAnswer:"
+    },
+    {
+      "expected": "95358",
+      "group": "5da",
+      "id": "5da-1452",
+      "prompt": "Question: What is 62833 plus 32525?\nAnswer:"
+    },
+    {
+      "expected": "159269",
+      "group": "5da",
+      "id": "5da-1455",
+      "prompt": "Question: What is 85279 plus 73990?\nAnswer:"
+    },
+    {
+      "expected": "66591",
+      "group": "5da",
+      "id": "5da-1465",
+      "prompt": "Question: What is 29622 plus 36969?\nAnswer:"
+    },
+    {
+      "expected": "109985",
+      "group": "5da",
+      "id": "5da-1475",
+      "prompt": "Question: What is 89850 plus 20135?\nAnswer:"
+    },
+    {
+      "expected": "81193",
+      "group": "5da",
+      "id": "5da-1484",
+      "prompt": "Question: What is 77451 plus 3742?\nAnswer:"
+    },
+    {
+      "expected": "93089",
+      "group": "5da",
+      "id": "5da-1529",
+      "prompt": "Question: What is 9781 plus 83308?\nAnswer:"
+    },
+    {
+      "expected": "64637",
+      "group": "5da",
+      "id": "5da-1554",
+      "prompt": "Question: What is 42105 plus 22532?\nAnswer:"
+    },
+    {
+      "expected": "115036",
+      "group": "5da",
+      "id": "5da-1563",
+      "prompt": "Question: What is 23505 plus 91531?\nAnswer:"
+    },
+    {
+      "expected": "94565",
+      "group": "5da",
+      "id": "5da-1566",
+      "prompt": "Question: What is 94532 plus 33?\nAnswer:"
+    },
+    {
+      "expected": "118605",
+      "group": "5da",
+      "id": "5da-1589",
+      "prompt": "Question: What is 96661 plus 21944?\nAnswer:"
+    },
+    {
+      "expected": "80462",
+      "group": "5da",
+      "id": "5da-1624",
+      "prompt": "Question: What is 61447 plus 19015?\nAnswer:"
+    },
+    {
+      "expected": "92303",
+      "group": "5da",
+      "id": "5da-1662",
+      "prompt": "Question: What is 51191 plus 41112?\nAnswer:"
+    },
+    {
+      "expected": "142111",
+      "group": "5da",
+      "id": "5da-1670",
+      "prompt": "Question: What is 59719 plus 82392?\nAnswer:"
+    },
+    {
+      "expected": "92726",
+      "group": "5da",
+      "id": "5da-1674",
+      "prompt": "Question: What is 8847 plus 83879?\nAnswer:"
+    },
+    {
+      "expected": "20301",
+      "group": "5da",
+      "id": "5da-1751",
+      "prompt": "Question: What is 4781 plus 15520?\nAnswer:"
+    },
+    {
+      "expected": "113797",
+      "group": "5da",
+      "id": "5da-1759",
+      "prompt": "Question: What is 19830 plus 93967?\nAnswer:"
+    },
+    {
+      "expected": "61442",
+      "group": "5da",
+      "id": "5da-1837",
+      "prompt": "Question: What is 7454 plus 53988?\nAnswer:"
+    },
+    {
+      "expected": "133874",
+      "group": "5da",
+      "id": "5da-1838",
+      "prompt": "Question: What is 73430 plus 60444?\nAnswer:"
+    },
+    {
+      "expected": "23836",
+      "group": "5da",
+      "id": "5da-1847",
+      "prompt": "Question: What is 4522 plus 19314?\nAnswer:"
+    },
+    {
+      "expected": "104273",
+      "group": "5da",
+      "id": "5da-1854",
+      "prompt": "Question: What is 54972 plus 49301?\nAnswer:"
+    },
+    {
+      "expected": "40195",
+      "group": "5da",
+      "id": "5da-1882",
+      "prompt": "Question: What is 3795 plus 36400?\nAnswer:"
+    },
+    {
+      "expected": "104998",
+      "group": "5da",
+      "id": "5da-1899",
+      "prompt": "Question: What is 32824 plus 72174?\nAnswer:"
+    },
+    {
+      "expected": "73440",
+      "group": "5da",
+      "id": "5da-1902",
+      "prompt": "Question: What is 71180 plus 2260?\nAnswer:"
+    },
+    {
+      "expected": "83382",
+      "group": "5da",
+      "id": "5da-1911",
+      "prompt": "Question: What is 18394 plus 64988?\nAnswer:"
+    },
+    {
+      "expected": "128316",
+      "group": "5da",
+      "id": "5da-1925",
+      "prompt": "Question: What is 54827 plus 73489?\nAnswer:"
+    },
+    {
+      "expected": "16856",
+      "group": "5da",
+      "id": "5da-1928",
+      "prompt": "Question: What is 2434 plus 14422?\nAnswer:"
+    },
+    {
+      "expected": "93746",
+      "group": "5da",
+      "id": "5da-1957",
+      "prompt": "Question: What is 77090 plus 16656?\nAnswer:"
+    },
+    {
+      "expected": "144385",
+      "group": "5da",
+      "id": "5da-1972",
+      "prompt": "Question: What is 50984 plus 93401?\nAnswer:"
+    },
+    {
+      "expected": "115106",
+      "group": "5da",
+      "id": "5da-1986",
+      "prompt": "Question: What is 76742 plus 38364?\nAnswer:"
+    },
+    {
+      "expected": "83909",
+      "group": "5da",
+      "id": "5da-1998",
+      "prompt": "Question: What is 27345 plus 56564?\nAnswer:"
+    },
+    {
+      "expected": "-45238",
+      "group": "5ds",
+      "id": "5ds-2",
+      "prompt": "Question: What is 21851 minus 67089?\nAnswer:"
+    },
+    {
+      "expected": "-3636",
+      "group": "5ds",
+      "id": "5ds-3",
+      "prompt": "Question: What is 23935 minus 27571?\nAnswer:"
+    },
+    {
+      "expected": "-43617",
+      "group": "5ds",
+      "id": "5ds-8",
+      "prompt": "Question: What is 49097 minus 92714?\nAnswer:"
+    },
+    {
+      "expected": "35279",
+      "group": "5ds",
+      "id": "5ds-21",
+      "prompt": "Question: What is 93949 minus 58670?\nAnswer:"
+    },
+    {
+      "expected": "21969",
+      "group": "5ds",
+      "id": "5ds-22",
+      "prompt": "Question: What is 52786 minus 30817?\nAnswer:"
+    },
+    {
+      "expected": "-28474",
+      "group": "5ds",
+      "id": "5ds-38",
+      "prompt": "Question: What is 40715 minus 69189?\nAnswer:"
+    },
+    {
+      "expected": "53139",
+      "group": "5ds",
+      "id": "5ds-59",
+      "prompt": "Question: What is 77196 minus 24057?\nAnswer:"
+    },
+    {
+      "expected": "-1143",
+      "group": "5ds",
+      "id": "5ds-85",
+      "prompt": "Question: What is 5706 minus 6849?\nAnswer:"
+    },
+    {
+      "expected": "-7877",
+      "group": "5ds",
+      "id": "5ds-93",
+      "prompt": "Question: What is 39349 minus 47226?\nAnswer:"
+    },
+    {
+      "expected": "73704",
+      "group": "5ds",
+      "id": "5ds-94",
+      "prompt": "Question: What is 75409 minus 1705?\nAnswer:"
+    },
+    {
+      "expected": "15347",
+      "group": "5ds",
+      "id": "5ds-103",
+      "prompt": "Question: What is 47176 minus 31829?\nAnswer:"
+    },
+    {
+      "expected": "-31963",
+      "group": "5ds",
+      "id": "5ds-127",
+      "prompt": "Question: What is 35482 minus 67445?\nAnswer:"
+    },
+    {
+      "expected": "23499",
+      "group": "5ds",
+      "id": "5ds-166",
+      "prompt": "Question: What is 64086 minus 40587?\nAnswer:"
+    },
+    {
+      "expected": "60151",
+      "group": "5ds",
+      "id": "5ds-206",
+      "prompt": "Question: What is 87775 minus 27624?\nAnswer:"
+    },
+    {
+      "expected": "-49958",
+      "group": "5ds",
+      "id": "5ds-209",
+      "prompt": "Question: What is 40914 minus 90872?\nAnswer:"
+    },
+    {
+      "expected": "13526",
+      "group": "5ds",
+      "id": "5ds-228",
+      "prompt": "Question: What is 87644 minus 74118?\nAnswer:"
+    },
+    {
+      "expected": "-34625",
+      "group": "5ds",
+      "id": "5ds-262",
+      "prompt": "Question: What is 18222 minus 52847?\nAnswer:"
+    },
+    {
+      "expected": "44681",
+      "group": "5ds",
+      "id": "5ds-271",
+      "prompt": "Question: What is 97974 minus 53293?\nAnswer:"
+    },
+    {
+      "expected": "-1489",
+      "group": "5ds",
+      "id": "5ds-274",
+      "prompt": "Question: What is 78512 minus 80001?\nAnswer:"
+    },
+    {
+      "expected": "35097",
+      "group": "5ds",
+      "id": "5ds-311",
+      "prompt": "Question: What is 93876 minus 58779?\nAnswer:"
+    },
+    {
+      "expected": "-43725",
+      "group": "5ds",
+      "id": "5ds-317",
+      "prompt": "Question: What is 28069 minus 71794?\nAnswer:"
+    },
+    {
+      "expected": "-74778",
+      "group": "5ds",
+      "id": "5ds-338",
+      "prompt": "Question: What is 747 minus 75525?\nAnswer:"
+    },
+    {
+      "expected": "-4598",
+      "group": "5ds",
+      "id": "5ds-345",
+      "prompt": "Question: What is 53896 minus 58494?\nAnswer:"
+    },
+    {
+      "expected": "-4372",
+      "group": "5ds",
+      "id": "5ds-352",
+      "prompt": "Question: What is 16058 minus 20430?\nAnswer:"
+    },
+    {
+      "expected": "-5624",
+      "group": "5ds",
+      "id": "5ds-356",
+      "prompt": "Question: What is 67247 minus 72871?\nAnswer:"
+    },
+    {
+      "expected": "-88456",
+      "group": "5ds",
+      "id": "5ds-363",
+      "prompt": "Question: What is 4887 minus 93343?\nAnswer:"
+    },
+    {
+      "expected": "21988",
+      "group": "5ds",
+      "id": "5ds-365",
+      "prompt": "Question: What is 78267 minus 56279?\nAnswer:"
+    },
+    {
+      "expected": "-8659",
+      "group": "5ds",
+      "id": "5ds-386",
+      "prompt": "Question: What is 30556 minus 39215?\nAnswer:"
+    },
+    {
+      "expected": "-12700",
+      "group": "5ds",
+      "id": "5ds-392",
+      "prompt": "Question: What is 72840 minus 85540?\nAnswer:"
+    },
+    {
+      "expected": "-60384",
+      "group": "5ds",
+      "id": "5ds-402",
+      "prompt": "Question: What is 32980 minus 93364?\nAnswer:"
+    },
+    {
+      "expected": "-62870",
+      "group": "5ds",
+      "id": "5ds-409",
+      "prompt": "Question: What is 35108 minus 97978?\nAnswer:"
+    },
+    {
+      "expected": "14052",
+      "group": "5ds",
+      "id": "5ds-415",
+      "prompt": "Question: What is 33000 minus 18948?\nAnswer:"
+    },
+    {
+      "expected": "-77901",
+      "group": "5ds",
+      "id": "5ds-446",
+      "prompt": "Question: What is 8660 minus 86561?\nAnswer:"
+    },
+    {
+      "expected": "-12576",
+      "group": "5ds",
+      "id": "5ds-450",
+      "prompt": "Question: What is 43173 minus 55749?\nAnswer:"
+    },
+    {
+      "expected": "-41741",
+      "group": "5ds",
+      "id": "5ds-454",
+      "prompt": "Question: What is 39549 minus 81290?\nAnswer:"
+    },
+    {
+      "expected": "56941",
+      "group": "5ds",
+      "id": "5ds-458",
+      "prompt": "Question: What is 72716 minus 15775?\nAnswer:"
+    },
+    {
+      "expected": "4157",
+      "group": "5ds",
+      "id": "5ds-476",
+      "prompt": "Question: What is 41938 minus 37781?\nAnswer:"
+    },
+    {
+      "expected": "-3513",
+      "group": "5ds",
+      "id": "5ds-485",
+      "prompt": "Question: What is 76597 minus 80110?\nAnswer:"
+    },
+    {
+      "expected": "-29954",
+      "group": "5ds",
+      "id": "5ds-525",
+      "prompt": "Question: What is 10030 minus 39984?\nAnswer:"
+    },
+    {
+      "expected": "52825",
+      "group": "5ds",
+      "id": "5ds-545",
+      "prompt": "Question: What is 58052 minus 5227?\nAnswer:"
+    },
+    {
+      "expected": "-73564",
+      "group": "5ds",
+      "id": "5ds-552",
+      "prompt": "Question: What is 4528 minus 78092?\nAnswer:"
+    },
+    {
+      "expected": "-39375",
+      "group": "5ds",
+      "id": "5ds-648",
+      "prompt": "Question: What is 916 minus 40291?\nAnswer:"
+    },
+    {
+      "expected": "1609",
+      "group": "5ds",
+      "id": "5ds-651",
+      "prompt": "Question: What is 54728 minus 53119?\nAnswer:"
+    },
+    {
+      "expected": "5558",
+      "group": "5ds",
+      "id": "5ds-680",
+      "prompt": "Question: What is 76161 minus 70603?\nAnswer:"
+    },
+    {
+      "expected": "-39584",
+      "group": "5ds",
+      "id": "5ds-689",
+      "prompt": "Question: What is 27791 minus 67375?\nAnswer:"
+    },
+    {
+      "expected": "-4978",
+      "group": "5ds",
+      "id": "5ds-713",
+      "prompt": "Question: What is 65058 minus 70036?\nAnswer:"
+    },
+    {
+      "expected": "-2682",
+      "group": "5ds",
+      "id": "5ds-740",
+      "prompt": "Question: What is 93996 minus 96678?\nAnswer:"
+    },
+    {
+      "expected": "29416",
+      "group": "5ds",
+      "id": "5ds-772",
+      "prompt": "Question: What is 70394 minus 40978?\nAnswer:"
+    },
+    {
+      "expected": "-51082",
+      "group": "5ds",
+      "id": "5ds-837",
+      "prompt": "Question: What is 26185 minus 77267?\nAnswer:"
+    },
+    {
+      "expected": "-10193",
+      "group": "5ds",
+      "id": "5ds-841",
+      "prompt": "Question: What is 33224 minus 43417?\nAnswer:"
+    },
+    {
+      "expected": "46107",
+      "group": "5ds",
+      "id": "5ds-891",
+      "prompt": "Question: What is 94369 minus 48262?\nAnswer:"
+    },
+    {
+      "expected": "-13833",
+      "group": "5ds",
+      "id": "5ds-929",
+      "prompt": "Question: What is 44214 minus 58047?\nAnswer:"
+    },
+    {
+      "expected": "-68459",
+      "group": "5ds",
+      "id": "5ds-984",
+      "prompt": "Question: What is 3172 minus 71631?\nAnswer:"
+    },
+    {
+      "expected": "-55110",
+      "group": "5ds",
+      "id": "5ds-1015",
+      "prompt": "Question: What is 19623 minus 74733?\nAnswer:"
+    },
+    {
+      "expected": "88220",
+      "group": "5ds",
+      "id": "5ds-1019",
+      "prompt": "Question: What is 90586 minus 2366?\nAnswer:"
+    },
+    {
+      "expected": "-19224",
+      "group": "5ds",
+      "id": "5ds-1020",
+      "prompt": "Question: What is 20832 minus 40056?\nAnswer:"
+    },
+    {
+      "expected": "34312",
+      "group": "5ds",
+      "id": "5ds-1024",
+      "prompt": "Question: What is 98672 minus 64360?\nAnswer:"
+    },
+    {
+      "expected": "-61567",
+      "group": "5ds",
+      "id": "5ds-1042",
+      "prompt": "Question: What is 34307 minus 95874?\nAnswer:"
+    },
+    {
+      "expected": "-39328",
+      "group": "5ds",
+      "id": "5ds-1044",
+      "prompt": "Question: What is 28632 minus 67960?\nAnswer:"
+    },
+    {
+      "expected": "-39684",
+      "group": "5ds",
+      "id": "5ds-1111",
+      "prompt": "Question: What is 53250 minus 92934?\nAnswer:"
+    },
+    {
+      "expected": "34954",
+      "group": "5ds",
+      "id": "5ds-1116",
+      "prompt": "Question: What is 55311 minus 20357?\nAnswer:"
+    },
+    {
+      "expected": "5881",
+      "group": "5ds",
+      "id": "5ds-1127",
+      "prompt": "Question: What is 8291 minus 2410?\nAnswer:"
+    },
+    {
+      "expected": "-21832",
+      "group": "5ds",
+      "id": "5ds-1139",
+      "prompt": "Question: What is 72296 minus 94128?\nAnswer:"
+    },
+    {
+      "expected": "44386",
+      "group": "5ds",
+      "id": "5ds-1175",
+      "prompt": "Question: What is 61225 minus 16839?\nAnswer:"
+    },
+    {
+      "expected": "16498",
+      "group": "5ds",
+      "id": "5ds-1176",
+      "prompt": "Question: What is 67623 minus 51125?\nAnswer:"
+    },
+    {
+      "expected": "89282",
+      "group": "5ds",
+      "id": "5ds-1182",
+      "prompt": "Question: What is 93844 minus 4562?\nAnswer:"
+    },
+    {
+      "expected": "42553",
+      "group": "5ds",
+      "id": "5ds-1191",
+      "prompt": "Question: What is 60557 minus 18004?\nAnswer:"
+    },
+    {
+      "expected": "19126",
+      "group": "5ds",
+      "id": "5ds-1206",
+      "prompt": "Question: What is 36007 minus 16881?\nAnswer:"
+    },
+    {
+      "expected": "-54051",
+      "group": "5ds",
+      "id": "5ds-1215",
+      "prompt": "Question: What is 40628 minus 94679?\nAnswer:"
+    },
+    {
+      "expected": "-10181",
+      "group": "5ds",
+      "id": "5ds-1219",
+      "prompt": "Question: What is 7675 minus 17856?\nAnswer:"
+    },
+    {
+      "expected": "-23882",
+      "group": "5ds",
+      "id": "5ds-1234",
+      "prompt": "Question: What is 75720 minus 99602?\nAnswer:"
+    },
+    {
+      "expected": "-24392",
+      "group": "5ds",
+      "id": "5ds-1268",
+      "prompt": "Question: What is 43014 minus 67406?\nAnswer:"
+    },
+    {
+      "expected": "-83752",
+      "group": "5ds",
+      "id": "5ds-1271",
+      "prompt": "Question: What is 3352 minus 87104?\nAnswer:"
+    },
+    {
+      "expected": "15993",
+      "group": "5ds",
+      "id": "5ds-1277",
+      "prompt": "Question: What is 55182 minus 39189?\nAnswer:"
+    },
+    {
+      "expected": "10282",
+      "group": "5ds",
+      "id": "5ds-1309",
+      "prompt": "Question: What is 29557 minus 19275?\nAnswer:"
+    },
+    {
+      "expected": "48933",
+      "group": "5ds",
+      "id": "5ds-1316",
+      "prompt": "Question: What is 90740 minus 41807?\nAnswer:"
+    },
+    {
+      "expected": "82376",
+      "group": "5ds",
+      "id": "5ds-1339",
+      "prompt": "Question: What is 89111 minus 6735?\nAnswer:"
+    },
+    {
+      "expected": "-58061",
+      "group": "5ds",
+      "id": "5ds-1342",
+      "prompt": "Question: What is 24987 minus 83048?\nAnswer:"
+    },
+    {
+      "expected": "55766",
+      "group": "5ds",
+      "id": "5ds-1356",
+      "prompt": "Question: What is 70691 minus 14925?\nAnswer:"
+    },
+    {
+      "expected": "28578",
+      "group": "5ds",
+      "id": "5ds-1397",
+      "prompt": "Question: What is 54364 minus 25786?\nAnswer:"
+    },
+    {
+      "expected": "89580",
+      "group": "5ds",
+      "id": "5ds-1400",
+      "prompt": "Question: What is 95953 minus 6373?\nAnswer:"
+    },
+    {
+      "expected": "5202",
+      "group": "5ds",
+      "id": "5ds-1408",
+      "prompt": "Question: What is 47726 minus 42524?\nAnswer:"
+    },
+    {
+      "expected": "12901",
+      "group": "5ds",
+      "id": "5ds-1482",
+      "prompt": "Question: What is 15935 minus 3034?\nAnswer:"
+    },
+    {
+      "expected": "5295",
+      "group": "5ds",
+      "id": "5ds-1566",
+      "prompt": "Question: What is 64939 minus 59644?\nAnswer:"
+    },
+    {
+      "expected": "-56608",
+      "group": "5ds",
+      "id": "5ds-1585",
+      "prompt": "Question: What is 21053 minus 77661?\nAnswer:"
+    },
+    {
+      "expected": "8379",
+      "group": "5ds",
+      "id": "5ds-1647",
+      "prompt": "Question: What is 33060 minus 24681?\nAnswer:"
+    },
+    {
+      "expected": "77699",
+      "group": "5ds",
+      "id": "5ds-1743",
+      "prompt": "Question: What is 83656 minus 5957?\nAnswer:"
+    },
+    {
+      "expected": "93247",
+      "group": "5ds",
+      "id": "5ds-1792",
+      "prompt": "Question: What is 98717 minus 5470?\nAnswer:"
+    },
+    {
+      "expected": "-7059",
+      "group": "5ds",
+      "id": "5ds-1795",
+      "prompt": "Question: What is 89333 minus 96392?\nAnswer:"
+    },
+    {
+      "expected": "555",
+      "group": "5ds",
+      "id": "5ds-1799",
+      "prompt": "Question: What is 51842 minus 51287?\nAnswer:"
+    },
+    {
+      "expected": "59903",
+      "group": "5ds",
+      "id": "5ds-1803",
+      "prompt": "Question: What is 80512 minus 20609?\nAnswer:"
+    },
+    {
+      "expected": "5610",
+      "group": "5ds",
+      "id": "5ds-1805",
+      "prompt": "Question: What is 75278 minus 69668?\nAnswer:"
+    },
+    {
+      "expected": "-49220",
+      "group": "5ds",
+      "id": "5ds-1816",
+      "prompt": "Question: What is 6756 minus 55976?\nAnswer:"
+    },
+    {
+      "expected": "-16458",
+      "group": "5ds",
+      "id": "5ds-1826",
+      "prompt": "Question: What is 79478 minus 95936?\nAnswer:"
+    },
+    {
+      "expected": "-30475",
+      "group": "5ds",
+      "id": "5ds-1854",
+      "prompt": "Question: What is 731 minus 31206?\nAnswer:"
+    },
+    {
+      "expected": "41407",
+      "group": "5ds",
+      "id": "5ds-1867",
+      "prompt": "Question: What is 78535 minus 37128?\nAnswer:"
+    },
+    {
+      "expected": "-18126",
+      "group": "5ds",
+      "id": "5ds-1884",
+      "prompt": "Question: What is 63933 minus 82059?\nAnswer:"
+    },
+    {
+      "expected": "16321",
+      "group": "5ds",
+      "id": "5ds-1944",
+      "prompt": "Question: What is 34824 minus 18503?\nAnswer:"
+    },
+    {
+      "expected": "-33760",
+      "group": "5ds",
+      "id": "5ds-1958",
+      "prompt": "Question: What is 14664 minus 48424?\nAnswer:"
+    },
+    {
+      "expected": "24209",
+      "group": "5ds",
+      "id": "5ds-1968",
+      "prompt": "Question: What is 32354 minus 8145?\nAnswer:"
+    }
+  ],
+  "id": "foundation.arithmetic.v1",
+  "metric": "Exact greedy answer, missing gold counts wrong",
+  "reference": "dec21.arithmetic",
+  "rule": "exact",
+  "source_sha256": "20a2304707574ffd2cdd7669b3abba655223c57bd8d4d7e8540652f386f46e6b",
+  "steps": 1,
+  "title": "Arithmetic • December 21 prompts"
+}

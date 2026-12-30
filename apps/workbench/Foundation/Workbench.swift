@@ -8,7 +8,6 @@ import Charts
 }
 struct Home:View {
     @StateObject private var lab = Lab()
-    @State private var query = ""
     var body:some View {
         NavigationSplitView {
             WorkbenchSidebar(lab:lab)
@@ -30,6 +29,8 @@ struct Home:View {
                             switch lab.page {
                             case .models: models
                             case .training: training
+                            case .curves: CurvesView(lab:lab)
+                            case .learning: InspectorWorkspace(lab:lab)
                             case .evaluation: evaluation
                             case .play,.graph,.notebook: inspector
                             case .history: history
@@ -100,6 +101,7 @@ struct Home:View {
         TextField("Exact prompt",text:$lab.studyPrompt,axis:.vertical).lineLimit(2...5).textFieldStyle(.roundedBorder).font(.title3)
         HStack {
             Button("Predict next word") { lab.inspect() }.disabled(lab.current == nil).buttonStyle(.borderedProminent)
+            if lab.suite != nil { Button("Return to results") { lab.page = .evaluation } }
             Button("Return to Chat") { lab.page = .chat }
         }
         if let item = lab.inspection, let current = lab.current, item.prediction.pin == current.id {
@@ -111,6 +113,7 @@ struct Home:View {
             Text("Row \(p.row_pin)").font(.caption.monospaced()).textSelection(.enabled)
             HStack {
                 Button("Graph") { lab.page = .graph }
+                Button("Learning Inspector") { lab.page = .learning }
                 Button("Experiment") { lab.page = .notebook }
                 Button("Save observation") { lab.save(item) }.disabled(lab.temporary)
             }
@@ -134,10 +137,10 @@ struct Home:View {
                     GroupBox {
                         VStack(alignment:.leading,spacing:6) {
                             Text("Definition \(witness.definition) · \(witness.scope) · \(p.forms[witness.outcome])").font(.headline)
-                            Text(witness.admitted ? "Admitted by allocation" : "Excluded by allocation")
+                            Text(witness.admitted ? "Admitted by allocation" : "Excluded by allocation").font(.caption)
                             ForEach(witness.uses.indices,id:\.self) { j in
                                 let use = witness.uses[j]
-                                Text("Prompt slot \(use.prompt_slot) · \(use.source.label) → \(witness.target.label) · lag \(use.lag) · direction \(use.direction)")
+                                Text("Prompt slot \(use.prompt_slot) · \(use.source.label(witness.scope)) → \(witness.target.label(witness.scope)) · lag \(use.lag) · direction \(use.direction)")
                             }
                         }.frame(maxWidth:.infinity,alignment:.leading).padding(6)
                     }
@@ -152,14 +155,19 @@ struct Home:View {
         }
     }
     @ViewBuilder var evaluation:some View {
+        if let report = lab.suite {
+            ResultView(lab:lab,report:report).id(report.report_sha256)
+        } else {
         Text("Next word by target and story").font(.title2.bold())
         HStack {
-            Button("Run lesson checks") { lab.score(nil) }.buttonStyle(.borderedProminent)
+            Button("Run lesson checks") { lab.score(nil) }
             Button("Evaluate text…") { if let url = lab.choose("Evaluate") { lab.score(url) } }
-            Button("Benchmark catalogue") { lab.catalogue() }
+            Button("TinyStories · 100") { lab.runPanel(all:false) }
+            Button("Benchmark catalogue") { lab.catalogue() }.buttonStyle(.borderedProminent)
         }.disabled(lab.current == nil)
         Text("The five example stories overlap the synthetic lesson. Use independent data to assess generalisation.").foregroundStyle(.secondary)
         if !lab.panels.isEmpty {
+            DisclosureGroup("Recent scorecards · \(lab.panels.count)") {
             Grid(alignment:.leading,horizontalSpacing:15,verticalSpacing:9) {
                 GridRow { Text("Revision"); Text("Panel"); Text("Targets"); Text("Bits"); Text("PPL"); Text("Top 1"); Text("Top 5"); Text("Top 10") }
                 ForEach(lab.panels.indices,id:\.self) { i in
@@ -172,19 +180,23 @@ struct Home:View {
                 }
             }.monospacedDigit()
             Text("Individual Runtime reports. Compare only with matched vocabulary, protocol and population.").font(.callout)
-        }
-        if !lab.definitions.isEmpty {
-            TextField("Search definitions",text:$query).textFieldStyle(.roundedBorder)
-            ForEach(lab.definitions.filter { query.isEmpty || ($0.id+" "+$0.title).localizedCaseInsensitiveContains(query) }) { entry in
-                VStack(alignment:.leading) {
-                    Text(entry.title).bold()
-                    if let metric = entry.metric { Text(metric) }
-                    Text(entry.reason ?? (entry.executable ? "Available":"Unavailable")).foregroundStyle(.secondary)
-                }
             }
+        }
+        if !lab.definitions.isEmpty { CatalogueView(lab:lab) }
         }
     }
     @ViewBuilder var history:some View {
+        if !lab.suiteFiles.isEmpty {
+            Text("Benchmark runs").font(.title2.bold())
+            ForEach(lab.suiteFiles,id:\.self) { file in
+                HStack {
+                    Text(file.modified.formatted())
+                    Text(String(file.deletingPathExtension().lastPathComponent.dropLast(37))).font(.callout.monospaced())
+                    Spacer()
+                    Button("Verify run") { lab.replaySuite(file) }
+                }
+            }
+        }
         Text("Saved experiments").font(.title2.bold())
         if lab.saved.isEmpty { Text("Choose a generated word or run a prediction in Playground, then save the observation.") }
         ForEach(lab.saved,id:\.self) { file in

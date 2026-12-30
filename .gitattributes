@@ -1,0 +1,2 @@
+benchmarks/**/*.json text eol=lf
+crates/qlm-api/src/*.json text eol=lf

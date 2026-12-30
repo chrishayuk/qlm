@@ -105,6 +105,8 @@ extension Lab {
         }
     }
     func inspectWord(_ message:MessagePair, index:Int) {
+        guard !busy else { return }
+        inspection = nil; intervention = nil; note = ""
         guard let model = models.first(where:{ $0.pin == message.model }) else {
             problem = "Open the original checkpoint and worker to inspect this message."
             return

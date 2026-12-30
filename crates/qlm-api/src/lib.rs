@@ -1,6 +1,9 @@
 //! Sole model-facing boundary. All numerical and evidence decisions belong to Foundation.
 mod catalogue;
 mod experiment;
+mod investigation;
+mod learning;
+mod panels;
 mod verification;
 pub use verification::compare;
 mod observe;
@@ -83,6 +86,7 @@ pub fn locator(s: &str) -> Result<(&Path, Option<&str>)> {
 }
 /// A prepared model. The handle retains the selected revision until explicit publication.
 pub struct Runner {
+    path: std::path::PathBuf,
     model: Model,
     l: Limits,
     pinned: bool,
@@ -92,6 +96,7 @@ impl Runner {
         limits(&l)?;
         let (path, pin) = locator(source)?;
         Ok(Self {
+            path: path.to_owned(),
             model: Model::open(path, pin, &l)?,
             l,
             pinned: pin.is_some(),
@@ -112,6 +117,7 @@ impl Runner {
         let docs: Vec<String> = parse(params["stories"].clone())?;
         let model = Model::train(path, &docs, &l, stop, &|e| obs.progress(e))?;
         let runner = Self {
+            path: path.to_owned(),
             model,
             l,
             pinned: true,
@@ -122,6 +128,17 @@ impl Runner {
         Ok((runner, reply))
     }
     pub fn info(&self) -> Value {
+        let mut metadata = self.receipt_info();
+        metadata["capabilities"]
+            .as_object_mut()
+            .unwrap()
+            .extend(investigation::capabilities());
+        metadata
+    }
+
+    // The exact model metadata sealed into qlm.turn.v2 is stable. Adding a
+    // read operation must not invalidate an earlier transcript.
+    fn receipt_info(&self) -> Value {
         let mut v = self.model.info();
         v["schema"] = json!("qlm.runtime.v1");
         v["engine"] = json!(ENGINE);
@@ -166,19 +183,36 @@ impl Runner {
                 only(&p, &[])?;
                 catalogue()?
             }
+            "model.learning" => {
+                only(&p, &[])?;
+                self.learning()?
+            }
+            "benchmark.curve" => self.curve(&p, stop)?,
+            "benchmark.position" => self.position(&p, stop)?,
+            "experiment.evidence" => self.prior_evidence(&p, stop)?,
+            "model.resources" => {
+                only(&p, &[])?;
+                let mut storage = self.model.storage()?;
+                storage["selected_pin"] = json!(self.pin());
+                storage
+            }
             "model.run" => self.prediction(p.clone(), stop)?,
             "observation.verify" => self.verify_trace(&p, stop)?,
+            "benchmark.compare" if p.get("fixture").is_some() => {
+                only(&p, &["left", "right", "fixture"])?;
+                verification::check_report(&p["left"])?;
+                verification::check_report(&p["right"])?;
+                panels::compare(&p["left"], &p["right"], p.get("fixture"))?
+            }
             "benchmark.compare" => {
                 only(&p, &["left", "right"])?;
                 compare(&p["left"], &p["right"])?
             }
+            "model.evaluate" if p.get("suite").is_some_and(|s| s != SUITE) => {
+                self.panel(&p, &o, stop)?
+            }
             "model.evaluate" => {
                 only(&p, &["stories", "suite"])?;
-                if p.get("suite").is_some_and(|s| s != SUITE) {
-                    return Err(format!(
-                        "incompatible scorer, use {SUITE} or the archived harness"
-                    ));
-                }
                 let docs: Vec<String> = parse(p["stories"].clone())?;
                 let mut panel = self
                     .model

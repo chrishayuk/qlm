@@ -37,6 +37,7 @@ struct Buffer {
     omitted: usize,
     dropped: usize,
     progress: usize,
+    fit: Vec<Value>,
 }
 struct Active {
     c: Capture,
@@ -113,6 +114,16 @@ impl Observer {
     pub fn progress(&self, v: Value) {
         if let Some(a) = &self.0 {
             a.buf.borrow_mut().progress += 1;
+            if matches!(
+                v["stage"].as_str(),
+                Some("direction" | "discovery" | "publish")
+            ) {
+                let mut b = a.buf.borrow_mut();
+                if b.fit.len() < 3 {
+                    b.fit
+                        .push(json!({"elapsed_ns":a.start.elapsed().as_nanos() as u64,"event":v}));
+                }
+            }
             self.event(Level::Profile, "progress", || v)
         }
     }
@@ -209,6 +220,9 @@ impl Observer {
         let mut observation = json!({"schema":"qlm.observation.v1","operation":op,"engine":ENGINE,"version":VERSION,"capture":c,"pin":pin,"parent":parent,"input_sha256":digest(request),"result_sha256":digest(&result),"elapsed_ns":ns,"progress_events":b.progress,
      "work":{"inspected":ev.get("inspected").or_else(||result.get("inspected")),"targets":result.get("targets"),"total_witnesses":ev["total"],"matched":ev["matched"],"admitted":ev["admitted"],"excluded":ev["excluded"],"page_offset":ev["offset"],"returned":ev["items"].as_array().map(Vec::len),"steps":run["steps"].as_array().map(Vec::len)},
      "matched":b.matched,"sampled_out":b.omitted,"truncated":b.dropped>0,"dropped":b.dropped,"event_bytes":b.bytes});
+        if matches!(op, "model.train" | "model.append") {
+            observation["work"]["milestones"] = Value::Array(std::mem::take(&mut b.fit));
+        }
         observation["events"] = Value::Array(std::mem::take(&mut b.events));
         let mut reply = json!({});
         reply["result"] = result;

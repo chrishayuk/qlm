@@ -18,15 +18,19 @@ cp "$QLM_NATIVE_CLI" "$bin/qlm"
 cp "$data"/{lesson,append,held}.txt "$res/"
 cd apps/workbench
 cp Info.plist "$app/Contents/"
+if [[ "${QLM_REVIEW:-0}" == 1 ]]; then
+    plutil -replace CFBundleIdentifier -string uk.chrishay.qlm-workbench.wave2 "$app/Contents/Info.plist"
+    plutil -insert QLMReview -string "QLM Workbench Wave 2" "$app/Contents/Info.plist"
+fi
 flags=(-parse-as-library -swift-version 5 -module-cache-path "$base/FoundationNativeModules")
-shared=(Shared/{Transport,Threads}.swift Foundation/{Types,Runtime}.swift)
-bounded swiftc "${flags[@]}" "${shared[@]}" Shared/{ChatView,ChatActions}.swift Foundation/{Lab,Workbench}.swift -o "$bin/Workbench"
+shared=(Shared/{Transport,Threads}.swift Foundation/{Types,Runtime,Studies,Assessment,Positions}.swift)
+bounded swiftc "${flags[@]}" "${shared[@]}" Shared/{ChatView,ChatActions}.swift Foundation/{Lab,Workbench,ResearchView,Suites,Diagnostics,PredictionPair}.swift -o "$bin/Workbench"
 bounded swift -module-cache-path "$base/FoundationNativeModules" Icon.swift "$stage/QLM.iconset"
 iconutil -c icns -o "$res/QLM.icns" "$stage/QLM.iconset"
 codesign --force --sign - "$bin/qlm"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
-bounded swiftc "${flags[@]}" "${shared[@]}" Foundation/Checks.swift -o "$stage/checks"
+bounded swiftc "${flags[@]}" "${shared[@]}" Shared/ChatActions.swift Foundation/{Lab,Checks}.swift -o "$stage/checks"
 bounded "$stage/checks" "$bin/qlm" "$stage/test" "$res"
 bounded "$bin/qlm" fit "$stage/Models/lesson.db" --input "$res/lesson.txt" --max-tokens 3000000 --max-stories 10000 --max-steps 32 --max-evidence 32 > "$stage/lesson.json"
 echo "$app"
