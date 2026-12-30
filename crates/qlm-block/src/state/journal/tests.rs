@@ -350,8 +350,9 @@ fn the_attribute_index_is_a_scan_of_the_nodes_after_every_edit() {
         g.set_attr(n, types[0], Exact::int(i as i64)).unwrap();
     }
     scan(&g);
-    g.commit_region(&region, &[nodes[2], nodes[0]]).unwrap();
-    assert_eq!(g.len(), 8);
+    let kept = g.len();
+    g.keep_region(&region).unwrap();
+    assert_eq!(g.len(), kept);
     scan(&g);
 }
 
@@ -466,11 +467,13 @@ fn the_node_index_is_a_scan_of_the_nodes_after_every_edit() {
         }
         scan(&g);
         match step % 7 {
-            2 => open.push((g.open_region(wide).unwrap(), g.len())),
+            2 => open.push(g.open_region(wide).unwrap()),
             5 if open.len() > next(3) => {
-                let (region, start) = open.pop().unwrap();
-                let keep: Vec<_> = (start..g.len()).filter(|_| next(2) == 0).collect();
-                g.commit_region(&region, &keep).unwrap();
+                let region = open.pop().unwrap();
+                match next(2) {
+                    0 => g.keep_region(&region).unwrap(),
+                    _ => g.discard_region(&region).unwrap(),
+                }
                 closed += 1;
                 scan(&g);
             }

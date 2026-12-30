@@ -1,6 +1,6 @@
-//! Use a small Boolean reachability oracle independent of traversal and remapping.
+//! Closing a region, over every small graph: a kept one is exactly what was written, a discarded one leaves nothing.
 use qlm_alu::{NodeId as Reference, Value};
-use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets, StateError};
+use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 fn budgets(max_nodes: usize) -> StateBudgets {
     StateBudgets {
@@ -22,21 +22,22 @@ fn add(g: &mut Graph) -> usize {
 }
 
 #[test]
-fn every_three_node_closure_keeps_distinct_owners_and_rebuilds_incidence() {
+fn every_three_node_region_is_kept_exactly_or_leaves_nothing() {
     for edges in 0usize..512 {
         let mut g = Graph::new();
         g.set_state_budgets(budgets(4));
         let link = g.types.id("link");
         let field = g.types.id("source");
+        let key = g.types.id("member");
         let row = g.declare_dense("sample", 2).unwrap();
         let outer = add(&mut g);
-        let key = g.types.id("member");
         let member = Value::int(2);
-        g.set_attr(outer, key, Value::int(1)).unwrap();
+        g.set_attr(outer, key, member.clone()).unwrap();
+        g.set_dense(outer, row, &[1., 2.]).unwrap();
+        let start = g.clone();
         let region = g.open_region(budgets(3)).unwrap();
         let ids = [add(&mut g), add(&mut g), add(&mut g)];
-        // Insert owners in reverse order. Commit rebuilds incident rows in
-        // source-slot order, while dense rows retain their write order.
+        // Owners are written in reverse order, so the order of arrival is not the order of ids.
         for (i, &n) in ids.iter().enumerate().rev() {
             g.set_attr(n, key, member.clone()).unwrap();
             g.set_dense(n, row, &[-0., i as f64]).unwrap();
@@ -53,74 +54,30 @@ fn every_three_node_closure_keeps_distinct_owners_and_rebuilds_incidence() {
             }
             g.add_edge(n, link, outer, 1.).unwrap();
         }
-        for roots in 0usize..8 {
-            let mut kept = roots;
-            for _ in 0..3 {
-                for i in 0..3 {
-                    if kept & (1 << i) != 0 {
-                        kept |= (edges >> (3 * i)) & 7;
-                    }
-                }
-            }
-            let mut edit = g.clone();
-            let starts: Vec<_> = ids
-                .iter()
-                .enumerate()
+        let written = g.clone();
+        let mut kept = g.clone();
+        kept.keep_region(&region).unwrap();
+        assert_eq!(kept.first_difference(&written, &|_| false), None);
+        assert_eq!(kept.with_attr(key, &member), [outer, 1, 2, 3]);
+        assert_eq!(kept.dense_nodes(row), [outer, 1, 2, 3]);
+        assert_eq!(kept.incoming(outer, link), [3, 2, 1]);
+        for (j, &n) in ids.iter().enumerate().skip(1) {
+            let sources: Vec<_> = (0..3)
                 .rev()
-                .filter(|(i, _)| roots & (1 << i) != 0)
-                .flat_map(|(_, n)| [*n, *n])
+                .filter(|i| edges & (1 << (3 * i + j)) != 0)
+                .map(|i| ids[i])
                 .collect();
-            let mut bad = starts.clone();
-            bad.push(outer);
-            assert!(matches!(
-                edit.commit_region(&region, &bad),
-                Err(StateError::Malformed(_))
-            ));
-            assert_eq!(edit.open_regions(), 1);
-            let m = edit.commit_region(&region, &starts).unwrap();
-            let count = kept.count_ones() as usize;
-            assert_eq!((m.kept(), m.released()), (count, 3 - count));
-            assert_eq!(m.get(outer), Some(outer));
-            assert_eq!(m.get(4), None);
-            let dest = |i: usize| {
-                (kept & (1 << i) != 0).then(|| 1 + (kept & ((1 << i) - 1)).count_ones() as usize)
-            };
-            // A stale posting may still point to a valid, reassigned owner.
-            assert_eq!(
-                edit.with_attr(key, &member),
-                (1..=count).collect::<Vec<_>>()
-            );
-            assert_eq!(edit.dense_nodes(row), (1..=count).collect::<Vec<_>>());
-            let layout = edit.dense_rows(row).unwrap();
-            assert_eq!(
-                (0..layout.len())
-                    .map(|i| layout.owner(i).unwrap())
-                    .collect::<Vec<_>>(),
-                (0..3).rev().filter_map(dest).collect::<Vec<_>>()
-            );
-            assert_eq!(edit.incoming(outer, link), (1..=count).collect::<Vec<_>>());
-            for (i, &old) in ids.iter().enumerate() {
-                assert_eq!(m.get(old), dest(i));
-                let Some(n) = dest(i) else {
-                    continue;
-                };
-                assert_eq!(
-                    edit.dense(n, row)
-                        .unwrap()
-                        .iter()
-                        .map(|v| v.to_bits())
-                        .collect::<Vec<_>>(),
-                    [(-0.0f64).to_bits(), (i as f64).to_bits()]
-                );
-                let expected = (edges & (1 << (3 * i)) != 0)
-                    .then(|| Value::Ref(Reference::from_index(dest(0).unwrap())));
-                assert_eq!(edit.attr(n, field), expected.as_ref());
-                let sources = (0..3)
-                    .filter(|s| i != 0 && edges & (1 << (3 * s + i)) != 0)
-                    .filter_map(dest)
-                    .collect::<Vec<_>>();
-                assert_eq!(edit.incoming(n, link), sources);
-            }
+            assert_eq!(kept.incoming(n, link), sources);
         }
+        g.discard_region(&region).unwrap();
+        assert_eq!(g.first_difference(&start, &|_| false), None);
+        assert_eq!(g.with_attr(key, &member), [outer]);
+        assert_eq!((g.dense_nodes(row), g.dense_values()), (vec![outer], 2));
+        assert!(g.incoming(outer, link).is_empty());
+        // The ids are free again, and nothing of their old nodes comes back.
+        let n = add(&mut g);
+        assert_eq!(n, ids[0]);
+        assert!(g.attr(n, key).is_none() && g.dense(n, row).is_none());
+        assert!(g.incoming(n, link).is_empty() && g.outgoing(n).as_slice().is_empty());
     }
 }

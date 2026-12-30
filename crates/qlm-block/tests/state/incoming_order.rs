@@ -118,7 +118,7 @@ fn reverse_order_survives_mixed_commits_and_refusals() {
     assert_eq!(count, [3840, 10368, 22272]);
 }
 #[test]
-fn region_close_reindexes_survivors_in_source_order() {
+fn a_kept_region_leaves_the_order_of_arrival() {
     let mut g = graph();
     let d = node(&mut g);
     let r = g.types.id("edge");
@@ -129,8 +129,6 @@ fn region_close_reindexes_survivors_in_source_order() {
         g.add_edge(s, r, d, 1.).unwrap();
     }
     assert_eq!(g.incoming(d, r), [b, a]);
-    let map = g.commit_region(&scope, &[a, b]).unwrap();
-    assert_eq!(map.get(a), Some(a));
-    assert_eq!(map.get(b), Some(b));
-    assert_eq!(g.incoming(d, r), [a, b]);
+    g.keep_region(&scope).unwrap();
+    assert_eq!(g.incoming(d, r), [b, a]);
 }

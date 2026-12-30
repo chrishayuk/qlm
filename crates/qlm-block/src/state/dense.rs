@@ -12,8 +12,7 @@
 //! - writes need budgets; the values stored count against [`StateBudgets::max_dense_values`] of the current scope
 //!   (the innermost open region's, or the graph's);
 //! - inside an open region only the region's nodes can be written;
-//! - a region's discard releases its nodes' rows; a commit keeps the rows of kept nodes under their new ids and
-//!   releases the others;
+//! - discarding a region releases its nodes' rows, and keeping it leaves them where they are;
 //! - a refused write changes nothing;
 //! - values are finite. A type declared with [`Graph::declare_dense_log`] holds log-values, which may also be
 //!   −∞ (the log of zero): a reader that sums or scores rows refuses such a type ([`Graph::dense_is_log`]).
@@ -21,7 +20,6 @@
 //! [`StateBudgets::max_dense_values`]: crate::state::StateBudgets::max_dense_values
 
 use crate::state::Graph;
-use crate::state::Remap;
 use crate::state::StateError;
 use crate::state::{NodeId, TypeId};
 use std::collections::HashMap;
@@ -31,34 +29,6 @@ use std::collections::HashMap;
 pub(in crate::state) struct DenseStore {
     log: bool,
     rows: knotrail::rows::Rows<NodeId, f64>,
-}
-
-impl DenseStore {
-    /// The index of the first row of a node from `start` on: the rows of the nodes of a region opened at `start`
-    /// are the last ones, since nothing before a region can be written while it is open and its nodes did not exist
-    /// before it opened. Found from the end, so it visits the region's rows only.
-    fn region_rows(&self, start: NodeId) -> usize {
-        let cut = self.rows.len()
-            - self
-                .rows
-                .owners()
-                .iter()
-                .rev()
-                .take_while(|&&o| o >= start)
-                .count();
-        debug_assert!(
-            self.rows.owners()[cut..].iter().all(|&o| o >= start)
-                && self.rows.owners()[..cut].iter().all(|&o| o < start),
-            "a region's rows are the last ones"
-        );
-        cut
-    }
-
-    /// Releases the rows of nodes from `start` on that `remap` drops, and renames the kept ones.
-    fn close_region(&mut self, start: NodeId, remap: &Remap) {
-        let cut = self.region_rows(start);
-        self.rows.rename_from(cut, |owner| remap.get(owner));
-    }
 }
 
 /// The rows of one dense type, read-only ([`Graph::dense_rows`]): row `i` is the `i`-th row written (a discarded
@@ -108,28 +78,14 @@ impl DenseState {
         (self.stores.iter()).flat_map(|(&t, s)| s.rows.iter().map(move |(n, row)| (t, n, row)))
     }
 
-    /// Values stored on nodes `n` with `keep(n)`.
-    /// The values held by the rows of nodes from `start` on (a region's) that `keep` keeps. Visits those rows only
-    /// ([`DenseStore::region_rows`]).
-    pub(in crate::state) fn values_of(
-        &self,
-        start: NodeId,
-        keep: impl Fn(NodeId) -> bool,
-    ) -> usize {
-        (self.stores.values())
-            .map(|s| {
-                let cut = s.region_rows(start);
-                s.rows.owners()[cut..].iter().filter(|&&o| keep(o)).count() * s.rows.width()
-            })
-            .sum()
-    }
-
-    /// Closes a region on the dense rows (see [`DenseStore::close_region`]).
-    pub(in crate::state) fn close_region(&mut self, start: NodeId, remap: &Remap) {
-        for s in self.stores.values_mut() {
-            s.close_region(start, remap);
+    /// Releases the rows of the nodes from `start` on, a region's: the last ones of each type.
+    pub(in crate::state) fn release_from(&mut self, start: NodeId) {
+        for store in self.stores.values_mut() {
+            while store.rows.owners().last().is_some_and(|&o| o >= start) {
+                store.rows.pop();
+                self.values -= store.rows.width();
+            }
         }
-        self.values = self.stores.values().map(|s| s.rows.values().len()).sum();
     }
 }
 

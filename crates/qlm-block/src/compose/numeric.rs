@@ -284,13 +284,17 @@ pub(super) fn offer_in_region(
             }
         }
         g.set_dense(goal, kept, &[count as f64]).map_err(e)?;
+        debug_assert!(
+            (region.start()..g.len()).all(|n| n == goal || nodes.contains(&n)),
+            "a kept offer holds its Goal and its items, and nothing else"
+        );
         Ok(Some(goal))
     })();
     match made {
-        Ok(Some(goal)) => match g.commit_region(&region, &[goal]) {
-            Ok(m) => Ok(m.get(goal)),
+        Ok(Some(goal)) => match g.keep_region(&region) {
+            Ok(()) => Ok(Some(goal)),
             Err(x) => {
-                // a refused commit leaves the region open: release it, then report the refusal
+                // a refusal leaves the region open: release it, then report the refusal
                 g.discard_region(&region).map_err(e)?;
                 Err(format!("numeric read refused: {x:?}"))
             }
