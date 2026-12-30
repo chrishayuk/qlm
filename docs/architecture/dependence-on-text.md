@@ -1,13 +1,13 @@
 # Does a prediction on ordinary text depend on the graph?
 
-**Status: two relations of one model, measured on 30 December 2026 in a trial outside this repository. Guardian has
-repeated one figure of the second. The rest nobody else has repeated yet.** This part is about the first relation; the second has its own section. The model is the
+**Status: two relations of one model, measured on 30 December 2026 in a trial outside this repository. Guardian repeated
+most of it with separate code and positions, and predictions written first ([below](#repeated-by-guardian)).** This part is about the first relation; the second has its own section. The model is the
 composed `6148019a`, the engine `bd2a4a1b`, and every request went through `qlm run`. 336 held-out stories. No word and no
 weight changes between any two runs that are compared: only links of the working graph do.
 
 **Finding.** The links from a word's occurrences to their shared identity change what the model predicts. They matter
-clearly where a word comes back. Over ordinary positions they are worth about a tenth of a bit, and at most positions they
-cost a little.
+clearly where a word comes back. Over ordinary positions they are worth close to nothing: about a tenth of a bit, with an
+interval that nearly touches zero. At most positions they cost a little.
 
 ## At random positions inside a sentence, with every word's link cut
 
@@ -86,6 +86,25 @@ positions, equal weights give what the model gives without the selected read, to
 not used 431, gives +0.0016 bits [-0.010, +0.015] for the read against no read.
 
 So this graph relation has authority over the prediction, and that authority is worth nothing measurable on ordinary text.
+
+## Repeated by Guardian
+
+On the same model, at positions of Guardian's own choice. The record is `qualify/guardian-dependence-2026-12-30` on the
+machine that ran it.
+
+| | This page | Guardian, stories not used here (220) | Guardian, stories also used here |
+|---|---|---|---|
+| Earlier uses lose their link | +3.55 [+3.36, +3.74] | +3.28 [+3.04, +3.51] | +3.26 [+2.89, +3.62] (80) |
+| Random positions, every link cut | +0.13 [+0.03, +0.24] | +0.09 [-0.03, +0.23] | all 280 together: +0.13 [+0.02, +0.26] |
+
+- The control costs nothing on the true word, and acts on its own word. Every cut that was undone restored the distribution
+  bit for bit.
+- At sentence starts the true word had a median probability of eight in a million or less before any cut. So leaving them
+  out is right, though it was decided here after seeing results.
+- The clause read against no read, on 767 stories: +0.0016 bits [-0.010, +0.015].
+- All 220 stories share a sentence of twelve or more words with a text that a part of the model was fitted on, which is why
+  they were left out here. The others do not.
+- **Not repeated:** the dealt weights, and pointing the clause relation at another clause.
 
 ## What this does not show
 
