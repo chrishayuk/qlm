@@ -1,6 +1,7 @@
 # Does a prediction on ordinary text depend on the graph?
 
-**Status: one relation of one model, measured on 30 December 2026 in a trial outside this repository.** The model is the
+**Status: two relations of one model, measured on 30 December 2026 in a trial outside this repository. Not repeated by
+anyone else yet.** This part is about the first relation; the second has its own section. The model is the
 composed `6148019a`, the engine `bd2a4a1b`, and every request went through `qlm run`. 336 held-out stories. No word and no
 weight changes between any two runs that are compared: only links of the working graph do.
 
@@ -50,10 +51,36 @@ text end and not by their losses.
 
 The ten largest losses at random positions were all of this kind.
 
+## Pointing a relation somewhere else
+
+The second relation runs from the last word to each earlier clause, with a weight that was fitted. The design, with what
+would refute it, was committed before the run. It uses 336 stories and one random position in each, and sentence starts were left out
+beforehand. The words and the model's numbers stay the same.
+
+**The target decides which words gain.** With the relation pointing only at the clause the model weighs most, and then only
+at another one drawn at random (330 stories in which each clause has a word of its own):
+
+| Words that stand only in | Median probability, first clause selected | Median, other clause selected | Moved as predicted |
+|---|---|---|---|
+| The other clause | 0.6% | 3.7% | 325 of 330 |
+| The first clause | 7.2% | 1.5% | 325 of 330 |
+
+Putting the relation back restored the distribution bit for bit in all 336.
+
+**The fitted weights were worth nothing that this could measure.** The prediction that they would beat unfitted ones is refuted:
+
+| Weights replaced by | Bits lost on the true next word: mean [95%] |
+|---|---|
+| Equal ones | +0.002 [-0.013, +0.017] |
+| The same ones, dealt to other clauses | +0.009 [-0.008, +0.025] |
+
+Selecting one clause alone costs about 0.2 bits, whichever clause it is. So this graph relation has authority over the
+prediction, and what was learned about *which* clause to select does not show on ordinary text.
+
 ## What this does not show
 
-- **That the link says which word is meant.** That needs a link moved to another word's identity, and probability moving with
-  it. `qlm run` cannot make that edit, so it is untested.
-- **That the use was learned.** A fixed rule that copies old words would pass too. Unfitted weights were not compared.
+- **That an identity link says which word is meant.** That needs the link moved to another word's identity, and no edit of
+  the engine does that. The clause relation was moved, the identity link only cut.
+- **That the use of identity links was learned.** A fixed rule that copies old words would pass too.
 - **Anything about other relations or models.** The selected clause also reads these links, and the loss is not divided
   between the reads. The base model and the exact memory read words and not links, and still predict after the cut.
