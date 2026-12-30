@@ -1,10 +1,9 @@
-//! What the copy read finds at every position of a checkpoint's texts, for comparing two engines (PR #297: the
-//! copy read matches words by lexical form). Evidence only: it writes no checkpoint.
-//! copy_identity_report CK TEXTS MAX_TOKENS     TEXTS: {"id", "text"} a line; one JSON line a position
+//! What the copy read finds at every position of some texts, for comparing two engines (PR #297: the
+//! copy read matches words by lexical form). Evidence only: it writes no model.
+//! copy_identity_report MODEL TEXTS MAX_TOKENS     TEXTS: {"id", "text"} a line; one JSON line a position
 use qlm_block::compose::Composition;
 use qlm_block::state::Mode;
-use qlm_block::{Model, Policy, Sections, TextLayer};
-use qlm_format::Checkpoint;
+use qlm_block::{saved, Policy, TextLayer};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -23,14 +22,14 @@ fn copies(v: &Value, out: &mut Vec<Value>) {
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let ck = Checkpoint::open(&a[1]).unwrap();
+    let opened = saved::find(&a[1]).unwrap();
     let max_tokens: usize = a[3].parse().unwrap();
-    let sections = Sections::from_checkpoint(&ck).unwrap();
-    let text = TextLayer::for_sections(ck.vocab.clone(), &sections).unwrap();
-    let composition = Composition::from_sections(sections, &ck.vocab)
+    let sections = opened.sections.clone();
+    let text = TextLayer::for_sections(opened.words.clone(), &sections).unwrap();
+    let composition = Composition::from_sections(sections, &opened.words)
         .unwrap()
-        .of_checkpoint(&ck.id);
-    let model = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
+        .of_checkpoint(&opened.model.id);
+    let model = Arc::new(opened.model.clone());
     for line in std::fs::read_to_string(&a[2]).unwrap().lines() {
         let row: Value = serde_json::from_str(line).unwrap();
         let ids = match text.encode_document(row["text"].as_str().unwrap()) {

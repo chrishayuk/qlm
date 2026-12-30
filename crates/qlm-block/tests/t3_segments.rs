@@ -41,13 +41,13 @@ fn lex_from(v: &serde_json::Value) -> QuantityLexicon {
 }
 
 #[test]
-#[ignore = "needs a checkpoint manifest with a numeric read, and numeric texts"]
+#[ignore = "needs the manifest of an archived model with a numeric read, and numeric texts"]
 fn frame_records_from_segments_equal_the_frame_parse() {
     let (Ok(man), Ok(texts)) = (
         std::env::var("QLM_T3_MANIFEST"),
         std::env::var("QLM_T3_TEXTS"),
     ) else {
-        panic!("set QLM_T3_MANIFEST (a checkpoint manifest with a numeric read) and QLM_T3_TEXTS (jsonl paths)");
+        panic!("set QLM_T3_MANIFEST (the manifest of an archived model with a numeric read) and QLM_T3_TEXTS (jsonl paths)");
     };
     let m: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(man).unwrap()).unwrap();
