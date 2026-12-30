@@ -78,7 +78,7 @@ Require 296 prefix admissions and 512 ordered layouts at the smallest tested
 limit, plus both larger controls. Also require 2,720 exact and one-spare
 token cases and 1,152 mixed shapes. A missing or ignored panel fails Rust CI.
 For changes to placed or retained rows, run the [copy and spelling
-fixture](../release/README.md#copy-with-spelling) against the archived
+fixture](https://github.com/chrishayuk/qlm/blob/0979580a/tests/release/README.md#copy-with-spelling) against the archived
 digest as well as testing conflicting declarations. A refusal to load a
 previously supported declaration is a regression even if arrays match.
 

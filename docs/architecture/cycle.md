@@ -192,7 +192,7 @@ The lifecycle is **acquire → compose → verify (functional) → promote → r
    verification record. An identical program is not duplicated. Any refusal (an Effect or Dense step, "not
    executable as a program yet"; a bad reference; an unknown id; an arity mismatch; a one-step wrapper that passes
    its inputs unchanged to its callee; a failing case) leaves the library unchanged. The provenance is persisted
-   with the library (the `capabilities/1` section's optional `provenance`, [SECTIONS.md](../SECTIONS.md)).
+   with the library ([persistence](persistence.md)).
 5. **Reuse.** As an `Invocable`, the promoted capability is one invoke step of a later cycle: triangular, three steps
    when composed, is reached in one.
 
