@@ -2,9 +2,7 @@
 //! errors and limits. Parity with the research code: tests/quantity.rs.
 
 mod common;
-#[path = "common/slot_reference.rs"]
-mod slot_reference;
-use slot_reference::SlotMemory;
+use common::slot_reference::SlotMemory;
 
 use common::quantity::*;
 use qlm_alu::{Alu, AluOp, Limits, Value};
@@ -332,7 +330,7 @@ fn comparison_primitives() {
     let mut two = mem.graph().clone();
     let view = qlm_block::SlotView::of(&two);
     assert_eq!(
-        cmp.status_in(&[0, 2, 1], &view).unwrap(),
+        cmp.status_words([0, 2, 1].into_iter(), &view).unwrap(),
         Some(QuestionStatus::Match)
     );
     let late = view.referent(4).unwrap().unwrap();
@@ -340,27 +338,27 @@ fn comparison_primitives() {
     two.set_attr(late, word, Value::Bool(true)).unwrap();
     let view = qlm_block::SlotView::of(&two);
     assert_eq!(
-        cmp.status_in(&[0, 2], &view).unwrap(),
+        cmp.status_words([0, 2].into_iter(), &view).unwrap(),
         Some(QuestionStatus::Match)
     );
     assert_eq!(
-        cmp.status_in(&[0, 2, 1], &view),
+        cmp.status_words([0, 2, 1].into_iter(), &view),
         Err(qlm_block::slots::SlotWriteError::NotEntity(late))
     );
     let mem = qlm_block::SlotView::of(&graph);
     assert_eq!(
-        cmp.status_in(&[0, 2], &mem).unwrap(),
+        cmp.status_words([0, 2].into_iter(), &mem).unwrap(),
         Some(QuestionStatus::Match)
     );
     assert_eq!(
-        cmp.status_in(&[0, 3], &mem).unwrap(),
+        cmp.status_words([0, 3].into_iter(), &mem).unwrap(),
         Some(QuestionStatus::Mismatch)
     );
     assert_eq!(
-        cmp.status_in(&[0, 1], &mem).unwrap(),
+        cmp.status_words([0, 1].into_iter(), &mem).unwrap(),
         Some(QuestionStatus::Unknown)
     );
-    assert_eq!(cmp.status_in(&[1, 2], &mem).unwrap(), None);
+    assert_eq!(cmp.status_words([1, 2].into_iter(), &mem).unwrap(), None);
     assert!(Comparison::new(vec![1.0; 5], 2, true, vec![], 0.4).is_err());
     // the answer table: smoothing over every answer; no entry, no read
     let t = AnswerTable::new(

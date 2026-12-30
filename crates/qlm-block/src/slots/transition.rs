@@ -198,7 +198,7 @@ impl SlotView<'_> {
                     existing,
                     class,
                     target,
-                    versions::Retain::Span {
+                    versions::Retain {
                         max: max as usize,
                         pins,
                         restate: &[],

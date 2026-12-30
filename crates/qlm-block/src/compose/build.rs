@@ -1,6 +1,7 @@
 //! Sessions of a composition: the document graph's budgets and the composed session over a model.
 
 use super::*;
+use crate::lexical::FormLimits;
 
 /// Quantity mentions a pushed id may bring (one per token; a word of several number tokens is bounded by the fallback:
 /// a segment with no room is parsed for its read).
@@ -173,8 +174,7 @@ impl Composition {
     }
 
     fn form_limits(&self, max_tokens: usize) -> FormLimits {
-        (self.form_limits)
-            .unwrap_or_else(|| FormLimits::for_document(max_tokens, self.lexicon.longest_word()))
+        FormLimits::for_document(max_tokens, self.lexicon.longest_word())
     }
 
     /// The budgets of a session's document graph over `model`, for `max_tokens` pushed ids: the base story's, each

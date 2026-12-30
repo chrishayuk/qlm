@@ -3,6 +3,7 @@
 //! fixtures/slot_state.json and fixtures/slot_commit_refusals.jsonl.
 //! It has no model writer or production entry point.
 #![allow(dead_code)]
+use super::slots;
 use qlm_block::compose::IdentityPolicy;
 use qlm_block::cycle::apply_writes;
 use qlm_block::slots::{
@@ -410,7 +411,7 @@ impl SlotMemory {
         identity: IdentityPolicy,
         declared: versions::Declared,
     ) -> Self {
-        versions::declare_relations(&mut g.borrow_mut(), &[declared]);
+        slots::declare_relations(&mut g.borrow_mut(), &[declared]);
         SlotMemory {
             g,
             time: 0,

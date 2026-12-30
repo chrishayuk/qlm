@@ -4,10 +4,11 @@
 //! next distribution. Re-writing the same value changes nothing, and so does editing a mention outside the frame
 //! (same node type, not an operand). Edits take effect at the next read: a word start is read once.
 use super::*;
+use crate::common::results::write_result;
 use qlm_block::compose::author;
 use qlm_block::compose::{MentionTypes, MENTIONS, SAID_AUTHOR};
 use qlm_block::cycle::{apply_writes, GraphWrite, IdentityReason, Place};
-use qlm_block::quantity::graph::{write_result, QuantityTypes};
+use qlm_block::quantity::graph::QuantityTypes;
 use qlm_block::state::NodeId;
 use qlm_block::state::{Graph, Mode, NodeKind, Provenance};
 

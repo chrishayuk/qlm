@@ -203,7 +203,7 @@ fn version(
             existing,
             class,
             value.clone(),
-            Retain::Span {
+            Retain {
                 max: max_versions as usize,
                 pins: &pins,
                 restate: head.as_slice(),

@@ -9,6 +9,9 @@ pub mod joined;
 pub mod plain;
 pub mod quantity;
 pub mod reopened;
+pub mod results;
+pub mod slot_reference;
+pub mod slots;
 
 use qlm_block::bench_data;
 use qlm_block::{Model, Readout};

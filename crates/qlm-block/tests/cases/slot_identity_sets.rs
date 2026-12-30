@@ -265,7 +265,8 @@ fn three_spans(c: &Composition, m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
 
 #[test]
 fn a_read_over_two_candidates_is_their_marginal_and_records_its_support() {
-    use qlm_block::slots::{read_support, SLOT_SUPPORT};
+    use crate::common::slots::read_support;
+    use qlm_block::slots::SLOT_SUPPORT;
     let m = model();
     let c = composition(&m, BESIDE);
     let s = three_spans(&c, &m);
@@ -409,8 +410,8 @@ fn in_an_edited_session_a_mention_pointed_elsewhere_and_back_changes_and_restore
 }
 
 fn check_repoint(m: &Arc<Model>, c: &Composition) {
+    use crate::common::slots::read_support;
     use qlm_block::compose::edit_request::GraphEditRequest as R;
-    use qlm_block::slots::read_support;
     let mut two = span(m);
     two.extend(span(m));
     // the third span's key mention: unresolved between the two earlier Entities and one introduced beside them
@@ -610,7 +611,7 @@ fn committed_reference_uses_protect_the_slot_mention() {
                 )
                 .unwrap();
             let types = qlm_block::quantity::graph::QuantityTypes::intern(&mut g);
-            let consumer = qlm_block::quantity::graph::write_result(
+            let consumer = crate::common::results::write_result(
                 &mut g,
                 (types.value, types.derived_from),
                 qlm_alu::Value::int(1),
@@ -648,10 +649,10 @@ fn committed_reference_uses_protect_the_slot_mention() {
 /// eligible, while its trace still names the identity edges it went through. Replay is equal.
 #[test]
 fn a_repoint_makes_a_slot_read_made_before_it_ineligible() {
+    use crate::common::slots::read_support;
     use qlm_block::compose::edit_request::GraphEditRequest as R;
     use qlm_block::cycle::identity::{history, revision};
     use qlm_block::cycle::selection::is_eligible;
-    use qlm_block::slots::read_support;
     let m = model();
     let c = composition(&m, BESIDE);
     let mut s = three_spans(&c, &m);

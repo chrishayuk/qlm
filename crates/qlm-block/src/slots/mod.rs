@@ -26,7 +26,7 @@
 pub mod read;
 pub(crate) mod referents;
 pub mod support;
-pub use support::{read_support, ReadSupport, SLOT_SUPPORT, SUPPORT_VALUE, SUPPORT_VIA};
+pub use support::{SLOT_SUPPORT, SUPPORT_VALUE, SUPPORT_VIA};
 mod retention;
 pub(crate) use retention::Pins;
 pub use retention::{RetirementReason, SlotWriteError, Visibility};
@@ -34,9 +34,9 @@ pub mod deferred;
 mod transition;
 pub mod versions;
 pub use versions::{
-    commit_binding, current_of, declare_relations, history, is_current, is_version, not_current,
-    relation as version_relation, supersede, value as version_value, Binding, Declared,
-    NotCurrentCause, RelationKey, VersionError, VERSION_EDGES,
+    history, is_current, is_version, not_current, relation as version_relation, supersede,
+    value as version_value, Binding, Declared, NotCurrentCause, RelationKey, VersionError,
+    VERSION_EDGES,
 };
 
 pub(crate) mod resolved;

@@ -2,14 +2,15 @@
 //! Entity (`paths_from`). A word-keyed read of a word several Entities carry is refused (C3, S2a: one referent, never
 //! a pool or the first match). Every binding is a version node (C2): recency is the version's revision, never an edge
 //! weight.
-use qlm_block::slots::{commit_binding, Binding, SlotView, SlotWriteError};
-use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
-use qlm_block::SlotConfig;
+use crate::slots::versions::commit_binding;
+use crate::slots::{Binding, SlotView, SlotWriteError};
+use crate::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use crate::SlotConfig;
 
 /// The live versions each slot keeps here.
 const VERSIONS: usize = 3;
 /// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
-const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+const IDENTITY: crate::compose::IdentityPolicy = crate::compose::IdentityPolicy {
     lexical: 1.0,
     introduced: 1.0,
     introduced_beside: 0.0,
@@ -42,12 +43,12 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     // five entities and one version node per binding (four); per node at most its two slots, or a version's edges
     g.set_state_budgets(StateBudgets {
         max_nodes: 9,
-        max_edges: qlm_block::slots::VERSION_EDGES,
+        max_edges: crate::slots::VERSION_EDGES,
         max_dense_values: 0,
     });
     // the classes this test binds (0 and 1): declared relations, as a stage declares its own
-    qlm_block::slots::declare_relations(&mut g, &[qlm_block::slots::Declared::SlotClasses(2)]);
-    let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
+    crate::slots::versions::declare_relations(&mut g, &[crate::slots::Declared::SlotClasses(2)]);
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
     g.add(1);
     g.set_attr(0, label, qlm_alu::Value::int(1)).unwrap();
     for w in [1, 1, 2, 2, 3] {
@@ -126,7 +127,7 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
 /// demand to the namesake. A raw graph edit models a damaged link.
 #[test]
 fn removing_the_only_identity_never_reads_the_namesakes_value() {
-    use qlm_block::cycle::{
+    use crate::cycle::{
         apply_writes,
         identity::{revision, IdentityReason},
         GraphWrite, Place,
@@ -146,10 +147,10 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
         max_edges: 40,
         max_dense_values: 0,
     });
-    qlm_block::slots::declare_relations(&mut g, &[qlm_block::slots::Declared::SlotClasses(1)]);
+    crate::slots::versions::declare_relations(&mut g, &[crate::slots::Declared::SlotClasses(1)]);
     g.add(1);
     let mention = g.token_nodes()[0];
-    let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
+    let label = g.types.id(crate::cycle::ENTITY_WORD);
     for w in 1..=5 {
         let n = g
             .add_node(
@@ -205,7 +206,7 @@ fn removing_the_only_identity_never_reads_the_namesakes_value() {
         let mut bad = g.clone();
         let field = bad
             .types
-            .get(qlm_block::slots::versions::names::RELATION)
+            .get(crate::slots::versions::names::RELATION)
             .unwrap();
         bad.set_attr(head, field, qlm_alu::Value::int(raw)).unwrap();
         assert!(

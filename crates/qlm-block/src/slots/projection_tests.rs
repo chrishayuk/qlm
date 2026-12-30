@@ -84,7 +84,8 @@ fn ranked_and_distinct_offers_preserve_their_bits() {
 
 #[test]
 fn settlement_pins_losing_and_tied_paths_but_never_an_excluded_destination() {
-    use super::{commit_binding, versions, Binding, SlotConfig, SlotView};
+    use super::versions::commit_binding;
+    use super::{versions, Binding, SlotConfig, SlotView};
     use crate::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
     let mut g = Graph::new();
     g.set_state_budgets(StateBudgets {

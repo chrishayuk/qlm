@@ -167,3 +167,45 @@ fn changed_push_anchor_refuses_before_history_adoption() {
     s.log = original;
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+fn allow_forms(s: &mut ComposedSession<Arc<Model>>, max: usize) {
+    let recipe = std::rc::Rc::get_mut(&mut s.recipe).expect("the session's own recipe");
+    recipe.form_limits.max_forms = max;
+}
+
+#[test]
+fn a_spent_form_limit_refuses_the_word_and_the_session_goes_on() {
+    use crate::state::NodeKind;
+    let mut s = session();
+    assert_eq!(s.document().graph().nodes_of(NodeKind::Form).len(), 1);
+    // a session's own limit always has room for its tokens, so only a planted one can be spent
+    allow_forms(&mut s, 1);
+    let before = s.document().graph().clone();
+    let e = s.push_unscored(2).unwrap_err();
+    assert!(e.contains("more than 1 lexical forms"), "{e}");
+    let same = before.first_difference(&s.document().graph(), &|_| false);
+    assert_eq!(same, None, "the refused word left nothing");
+    s.push_unscored(1).unwrap();
+    assert_eq!(s.document().graph().nodes_of(NodeKind::Form).len(), 1);
+}
+
+/// An edit builds the document again with the new word, and then keeps the form of the word it replaced. Without room
+/// for that one, the edit is refused whole.
+#[test]
+fn an_edit_whose_replaced_form_finds_no_room_changes_nothing() {
+    use crate::{compose::edit_request::GraphEditRequest, state::NodeKind};
+    let mut s = session();
+    let end = s.recipe.model.end() as u32;
+    s.push_unscored(end).unwrap();
+    let before = s.document().graph().clone();
+    let forms = before.nodes_of(NodeKind::Form).len();
+    allow_forms(&mut s, forms);
+    let node = before.token_nodes()[0];
+    let edit = GraphEditRequest::TokenSet { node, token: 2 };
+    let e = s.apply_graph_edit(edit.at(s.epoch())).unwrap_err();
+    let said = format!("more than {forms} lexical forms");
+    assert!(e.to_string().contains(&said), "{e}");
+    let same = before.first_difference(&s.document().graph(), &|_| false);
+    assert_eq!(same, None);
+    s.push_unscored(1).unwrap();
+}

@@ -1,10 +1,11 @@
 //! LI-12. Two different destinations within a single assignment can
 //! realise one word. Keep support local to the paths that reach each.
 use super::*;
+use crate::common::slots::{declare_relations, first_binding, read_support};
 use qlm_block::cycle::{
     apply_writes, identity::IdentityReason, selection::is_eligible, GraphWrite, Place, ENTITY_WORD,
 };
-use qlm_block::slots::{commit_binding, declare_relations, read_support, Binding};
+use qlm_block::slots::Binding;
 use qlm_block::state::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 
 #[test]
@@ -49,7 +50,7 @@ fn changing_one_same_word_destination_leaves_its_sibling_eligible() {
             std::mem::swap(&mut x, &mut y);
         }
         let write = |g: &mut Graph, source, class, target, revision| {
-            commit_binding(
+            first_binding(
                 g,
                 Binding {
                     source,
@@ -57,10 +58,7 @@ fn changing_one_same_word_destination_leaves_its_sibling_eligible() {
                     target,
                     revision,
                 },
-                4,
             )
-            .unwrap();
-            g.edges(source, g.types.get(&format!("slot/{class}")).unwrap())[0].dst
         };
         // Direct paths and two weaker explanations with a shared first hop.
         let vx = write(&mut g, a, 0, x, 1);
@@ -129,7 +127,6 @@ fn changing_one_same_word_destination_leaves_its_sibling_eligible() {
 fn replay_retains_separate_same_word_support_after_a_single_identity_correction() {
     use qlm_block::compose::edit_request::GraphEditRequest::MentionRepoint;
     use qlm_block::cycle::{identity::candidates, selection::is_eligible};
-    use qlm_block::slots::read_support;
     let m = model();
     let end = m.end() as u32;
     let mut c = config(&m);

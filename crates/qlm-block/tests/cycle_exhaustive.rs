@@ -2,6 +2,8 @@
 //! enumerates, how the after-execution scorer is called, the beam cut over parents, the result bound, the ALU's
 //! bounds as counted refusals, and the configurations the driver refuses.
 
+#[path = "common/results.rs"]
+mod common_results;
 mod cycle_support;
 
 use cycle_support::*;
@@ -1081,14 +1083,8 @@ fn a_reused_result_is_held_to_the_reads_result_bound_as_a_fresh_one_is() {
     let held = |g: &mut Graph, t: &CycleTypes, a: NodeId, b: NodeId| {
         let types = (t.quantity.value, t.quantity.derived_from);
         let prov = supplied::provenance(&mul[0]).unwrap();
-        let r = qlm_block::quantity::graph::write_result(
-            g,
-            types,
-            qlm_alu::Value::int(6),
-            &[a, b],
-            prov,
-        )
-        .unwrap();
+        let r =
+            common_results::write_result(g, types, qlm_alu::Value::int(6), &[a, b], prov).unwrap();
         g.set_attr(r, t.quantity.level, qlm_alu::Value::int(1))
             .unwrap();
         commit(g, r);

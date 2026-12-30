@@ -33,16 +33,20 @@ use super::{
     retention::{Again, RetirementReason},
     SlotView, SlotWriteError,
 };
-use crate::cycle::{apply_writes, selection::Visit, GraphWrite, Place};
-use crate::state::{Graph, Mode, NodeKind, Provenance};
+use crate::cycle::{selection::Visit, GraphWrite, Place};
+use crate::state::{Graph, NodeKind, Provenance};
 use crate::state::{NodeId, TypeId};
 use qlm_alu::Value;
 use std::collections::BTreeSet;
 
 mod history;
 mod plan;
+#[cfg(test)]
+mod tests;
 pub(crate) use plan::BindingWrite;
-pub use plan::{commit_binding, SlotRetirement, BINDING};
+pub use plan::SlotRetirement;
+#[cfg(test)]
+pub(crate) use tests::commit_binding;
 
 /// The graph names of version nodes.
 pub mod names {
@@ -90,22 +94,19 @@ pub(crate) struct Version {
     pub(crate) retired: Option<(RetirementReason, Option<NodeId>)>,
 }
 
-/// How a new version makes room ([`SlotView::plan_binding`]).
-pub(crate) enum Retain<'p> {
-    /// An explicit binding: at most `max` live versions, refused at the bound; revisions must increase.
-    Hard(usize),
-    /// The span policy: at most `max` live versions; at the bound a version no dependency pins is retired for
-    /// the budget: the oldest restated one, else the oldest ([`SlotView::victim`]). Revisions must increase.
-    /// Equality requires the actual head to be among the versions this operation can restate.
-    Span {
-        max: usize,
-        pins: &'p super::Pins,
-        restate: &'p [NodeId],
-        /// The restated head is the writing request's own last effect, which this write replaces.
-        again: bool,
-        /// Debits each link read to choose the version that goes. A slot with room reads none.
-        charge: &'p mut Visit<'p>,
-    },
+/// How a new version makes room ([`SlotView::plan_binding`]): at the bound, a version that no dependency pins is retired
+/// for the budget, the oldest restated one or else the oldest ([`SlotView::victim`]).
+pub(crate) struct Retain<'p> {
+    /// How many versions of a slot may hold a value.
+    pub(crate) max: usize,
+    pub(crate) pins: &'p super::Pins,
+    /// The versions that this operation can say again. Revisions must increase; only the head among these may keep its
+    /// revision.
+    pub(crate) restate: &'p [NodeId],
+    /// The restated head is the writing request's own last effect, which this write replaces.
+    pub(crate) again: bool,
+    /// Debits each link read to choose the version that goes. A slot with room reads none.
+    pub(crate) charge: &'p mut Visit<'p>,
 }
 
 /// The `at`-th node a write list adds, and the count a list has added so far ([`GraphWrite::Node`]).
@@ -328,13 +329,14 @@ pub enum Declared {
     Identity,
 }
 
-/// Interns the relations `declared` (the one place a relation enters the type table): called when a stage, session
-/// or reconstruction is built. Idempotent.
-pub fn declare_relations(g: &mut Graph, declared: &[Declared]) {
+#[cfg(test)]
+pub(crate) fn declare_relations(g: &mut Graph, declared: &[Declared]) {
     declare_in(&mut crate::state::TypedWrite::direct(g), declared)
         .expect("untracked type declaration");
 }
 
+/// Interns the relations `declared` (the one place a relation enters the type table): called when a stage, session
+/// or reconstruction is built. Idempotent.
 pub(crate) fn declare_in(
     g: &mut crate::state::TypedWrite<'_>,
     declared: &[Declared],
@@ -380,7 +382,7 @@ pub fn relation(g: &Graph, v: NodeId) -> Result<RelationKey, VersionError> {
     Ok(RelationKey(t))
 }
 
-/// Whether `name` is a relation [`declare_relations`] interns: the canonical name of a slot class (`slot/<c>`,
+/// Whether `name` is a relation [`declare_in`] interns: the canonical name of a slot class (`slot/<c>`,
 /// interned only by declaration: a write of an undeclared class is refused) or the cycle's identity. Any other
 /// interned type (a row, an edge type) is not a relation.
 fn is_declared_name(name: &str) -> bool {
@@ -464,7 +466,7 @@ fn value_from(g: &Graph, v: NodeId, nodes: Target) -> Result<Option<NodeId>, Ver
 /// ([`VersionError::NoCurrent`]), or two unsuperseded ([`VersionError::Branched`]: hypothetical histories are
 /// kept apart, never resolved here). A head edge, where a
 /// relation has one, is an address and must agree with this; it is never a second currency.
-pub fn current_of(g: &Graph, members: &[NodeId]) -> Result<Option<NodeId>, VersionError> {
+pub(crate) fn current_of(g: &Graph, members: &[NodeId]) -> Result<Option<NodeId>, VersionError> {
     current_of_checked(g, members.iter().copied(), |_| Ok(()), |e| e)
 }
 
