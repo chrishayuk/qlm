@@ -52,17 +52,17 @@ Every transform's scores pass one contract, `cycle::Scorer` ([selection.md](sele
 ## Searches
 
 How the driver searches is declared data, `cycle::Search` (principles.md: families differ only as declared policy data).
-Only the named searches exist; each has a content id (`Search::content_id`, its strategy), and a run is named by its
+There are two; each has a content id (`Search::content_id`, its strategy), and a run is named by its
 whole configuration (`CycleConfig::content_id`: the search and every bound), so two runs that differ in any bound have
 different ids.
 
-| | `Search::PROPOSAL` | `Search::EXHAUSTIVE` |
+| | `Search::Proposal` | `Search::Exhaustive` |
 |---|---|---|
 | used by | invocation, effects, the distribution-step chain | the numeric read's derivations (`quantity::derive_on_graph`) |
-| cut (`Cut`) | `Applied`: at most `beam` proposals applied per depth, best first | `Parents`: every proposal applied, in enumeration order; the best `beam` continued children are the next depth's parents |
+| cut | at most `beam` proposals applied per depth, best first | every proposal applied, in enumeration order; the best `beam` continued children are the next depth's parents |
 | scored (`StepScore`) | `Proposal`: by each transform's log-probabilities, before application | `Executed`: by the transform's scorer, after execution, all children of a depth at once; needs exactly one transform |
-| dedup (`Dedup`) | `Template`: one candidate per template id, before the cut | `None`: every candidate kept (equal templates are distinct derivations of the reference) |
-| a failed graph write (`OnStateRefusal`) | `Refuse`: refused and counted, the cycle goes on | `Fail`: the cycle fails (`SearchError::StateWrite`); nothing is dropped silently |
+| dedup | one candidate per template id, before the cut | every candidate kept (equal templates are distinct derivations of the reference) |
+| a failed graph write | refused and counted, the cycle goes on | the cycle fails (`SearchError::StateWrite`); nothing is dropped silently |
 
 **Bindings** (`cycle::Binding`) of the invoke transform: `Counted` (the address scores capabilities, `invoke::enumerate`
 binds them, the counted bounds apply) or `Exhaustive`. Exhaustive binding offers every binary operation, in a stated
@@ -118,13 +118,13 @@ The driver's own refusals are typed (`SearchError`).
     later ones; their records are kept.
 - **Templates and dedup.** A step's content id hashes (kind, op id, operands), an operand reading an earlier step
   replaced by that step's content id and the output index. A template id hashes the SORTED step content ids
-  (`TEMPLATE_SEMANTICS`), so the same steps in another order are one template. Under `Dedup::Template` candidates are
-  deduplicated by template id before the beam cut (`Search::PROPOSAL`); `Dedup::None` keeps them all. There is NO value-level dedup: equal values from different templates are evidence the
+  (`TEMPLATE_SEMANTICS`), so the same steps in another order are one template. Under `Search::Proposal` candidates are
+  deduplicated by template id before the beam cut; `Search::Exhaustive` keeps them all. There is NO value-level dedup: equal values from different templates are evidence the
   scoring needs.
 - **Determinism.** Candidates are ordered by score, ties by kind (Invoke, Effect, Dense), op id, operand refs, then
   frontier position and template id. Two runs on equal graphs give equal outcomes.
-- **Budgets.** All explicit: `max_steps`, `beam` (under `Cut::Applied`, applications per depth, refusals not
-  counted; under `Cut::Parents`, the parents extended), `max_branches`,
+- **Budgets.** All explicit: `max_steps`, `beam` (under `Search::Proposal`, applications per depth, refusals not
+  counted; under `Search::Exhaustive`, the parents extended), `max_branches`,
   `max_rejected_nodes`, `max_expansions` and `max_work` per kind, and per-kind step bounds (`InvokeBounds`,
   `EffectBounds`; enumeration past a bound is refused with an error, never truncated). An expansion
   account is spent when the next application of that kind would pass it.
