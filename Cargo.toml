@@ -8,7 +8,7 @@ edition = "2021"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-knotrail = { version = "=0.10.1", default-features = false }
+knotrail = { version = "=0.10.2", default-features = false }
 indexmap = "2.14"
 rayon = "1.12"
 pyo3 = "0.29"
