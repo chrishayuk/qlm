@@ -5,10 +5,11 @@ use qlm_alu::{Alu, AluOp, Limits, Value};
 use qlm_block::quantity::scorer::*;
 use qlm_block::quantity::{derive, Derivation, DeriveConfig, Operand};
 use qlm_block::quantity::{QuantityLexicon, QuantityState};
-use qlm_block::sections::{ReadPolicySection, ReadTemplates};
+use qlm_block::sections::{Parameter, ReadPolicySection, ReadTemplates};
 use qlm_block::DerivationPolicy;
 use serde_json::Value as Json;
 use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 
 const DIM: usize = 2;
@@ -425,40 +426,60 @@ fn an_operation_without_a_symbol_is_an_error() {
     assert!(e.err().unwrap().contains("no symbol for DIV"));
 }
 
-/// The scorer parameters of a frozen model, by the names its manifest gives them. They are read as arrays and not as
-/// the model's sections, so the check needs no engine that still runs that model.
-fn frozen_policy(ck: &qlm_format::Checkpoint) -> ReadPolicySection {
-    let policy = &ck.manifest["config"]["read_policy"];
+/// The numbers of a `.npy` file of little-endian doubles in row order, which is all that the archived weights are.
+fn archived(path: &Path) -> Vec<f64> {
+    const PREAMBLE: usize = 10; // the magic, the version, and the header's length in two bytes
+    let bytes = std::fs::read(path).unwrap();
+    let length = usize::from(u16::from_le_bytes([bytes[8], bytes[9]]));
+    let (header, numbers) = bytes[PREAMBLE..].split_at(length);
+    let header = std::str::from_utf8(header).unwrap();
+    assert!(
+        header.contains("'<f8'") && header.contains("'fortran_order': False"),
+        "{header}"
+    );
+    let eight = |b: &[u8]| f64::from_le_bytes(b.try_into().unwrap());
+    numbers.chunks_exact(8).map(eight).collect()
+}
+
+/// The scorer parameters of an archived model, by the names its manifest gives them, and its words. They are read as
+/// arrays and not as a model, so the check needs no engine that still runs that model.
+fn frozen_policy(model: &Path) -> (ReadPolicySection, Vec<String>) {
+    let manifest = json(&std::fs::read_to_string(model.join("manifest.json")).unwrap());
+    let policy = &manifest["config"]["read_policy"];
     let params = (policy["params"].as_array().unwrap().iter()).map(|p| {
         let name = p["name"].as_str().unwrap();
-        let array = &ck.arrays[&format!("read_policy_{name}")];
-        assert_eq!(serde_json::json!(array.shape), p["shape"], "{name}");
-        (name.to_string(), array.clone())
+        let shape: Vec<usize> = serde_json::from_value(p["shape"].clone()).unwrap();
+        let data = archived(&model.join(format!("arrays/read_policy_{name}.npy")));
+        (name.to_string(), Parameter { shape, data })
     });
-    ReadPolicySection {
+    let policy = ReadPolicySection {
         name: policy["name"].as_str().unwrap().into(),
         description: policy["description"].clone(),
         params: params.collect(),
-    }
+    };
+    policy.check().unwrap();
+    let words = std::fs::read_to_string(model.join("vocab.txt")).unwrap();
+    (policy, words.lines().map(String::from).collect())
 }
 
-/// The whole frozen fixture with a frozen model's own weights: QLM_SCORER_CKPT is its folder,
+/// The whole frozen fixture with a frozen model's own weights: QLM_SCORER_MODEL is its folder,
 /// QLM_SCORER_FIXTURE the fixture's `expected.jsonl`, unpacked. The fixture is in the local research archive, at
 /// `qlm-archive/experiments/engine-readiness-2026-12-12/r17-fixture/expected.jsonl.gz` (sha256
 /// 9d85f6fbec880d9909f8cce573625231138b6ed4c69324fbe2613274c6b8bd75). It holds SVAMP text, for parity only. It was made
-/// with the weights of del1-nr7-em (cb96be91); checkpoint 97cd2d6f holds the same 91 arrays.
+/// with the weights of del1-nr7-em (cb96be91); model 97cd2d6f holds the same 91 arrays.
 #[test]
 #[ignore = "needs the archived fixture 9d85f6fb and the weights of cb96be91 or 97cd2d6f, named above"]
 fn the_full_fixture_is_reproduced() {
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
-    let ck = qlm_format::Checkpoint::open(env("QLM_SCORER_CKPT")).unwrap();
-    let policy = frozen_policy(&ck);
+    let (policy, words) = frozen_policy(Path::new(&env("QLM_SCORER_MODEL")));
     let names = serde_json::json!({"theta": "theta", "dense": "w",
         "word_classes": "word_classes", "word_vectors": "word_embedding"});
-    let t =
-        ReadTemplates::from_json(&serde_json::json!({"params": names, "templates": templates()}));
+    let t = ReadTemplates {
+        params: serde_json::from_value(names).unwrap(),
+        templates: templates(),
+    };
     let lex = &lexicon();
-    let data = (t.unwrap()).scorer(&policy, &ck.vocab, lex.number_words.keys());
+    let data = t.scorer(&policy, &words, lex.number_words.keys());
     let data = Arc::new(data.unwrap());
     let (derive_config, alu) = (config(), alu());
     let (mut texts, mut items, mut ds, mut dp) = (0, 0, 0f64, 0f64);

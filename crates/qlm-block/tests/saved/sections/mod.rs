@@ -2,6 +2,7 @@
 mod made;
 mod numeric;
 mod refused;
+mod slots;
 mod whole;
 
 use crate::common::reopened;

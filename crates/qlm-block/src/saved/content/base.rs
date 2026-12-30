@@ -6,7 +6,7 @@ use crate::saved::{
     meaning,
     revision::{field, flag, uint, Node, Revision},
     schema::{axis, name, role},
-    Result,
+    Refusal, Result,
 };
 use crate::{Addressing, Arm, AttentionConfig, Embeddings, Model, Readout, Relevance};
 use knotrail::{ordered2::Value, Id};
@@ -15,6 +15,8 @@ const ATTENTION: &str = "attention";
 const WIDTH: &str = "width";
 const KEY_WIDTH: &str = "key_width";
 const TOP: &str = "top";
+/// The widest state that a model can say it has. Sizes made from it stay numbers that the engine can hold.
+const MOST_WIDTH: usize = u32::MAX as usize;
 const BANDS: [&str; 3] = ["band_0", "band_1", "band_2"];
 const DISTANCES: [&str; 4] = ["distance_0", "distance_1", "distance_2", "distance_3"];
 const EMBEDDING: Shape = Shape {
@@ -116,7 +118,11 @@ pub fn read(
     let model = node.id();
     let n = |name| field(node, name, uint);
     let real = |name| field(node, name, crate::saved::revision::real);
-    let (d, key, v) = (n(WIDTH)?, n(KEY_WIDTH)?, words.words.len());
+    let width = |name| match n(name)? {
+        n if (1..=MOST_WIDTH).contains(&n) => Ok(n),
+        n => Err(Refusal::from(format!("no model has a {name} of {n}"))),
+    };
+    let (d, key, v) = (width(WIDTH)?, width(KEY_WIDTH)?, words.words.len());
     let one = |role| saved.maybe(model, role);
     let memory = one(role::MEMORY)?;
     let arm = Arm {
