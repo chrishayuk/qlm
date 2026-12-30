@@ -123,7 +123,7 @@ pub(crate) fn focus_set_charged(
                 // Ordinary surface text has no such revision.
                 use super::versions::{relation, RelationKey};
                 use crate::cycle::selection::names::IDENTITY;
-                use crate::effects::state::names::STATE_OF;
+                use crate::slots::versions::names::STATE_OF;
                 if let (Some(of), Some(id)) = (g.types.get(STATE_OF), g.types.get(IDENTITY)) {
                     // A valid owner cannot mask a malformed sibling revision.
                     // Check all relations before classifying a detached head.
@@ -278,7 +278,7 @@ pub fn read_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
 
 fn resolved_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
     use super::versions::names::VALUE_OF;
-    use crate::effects::state::names::STATE_OF;
+    use crate::slots::versions::names::STATE_OF;
     let (Some(read), Some(from), Some(value_of), Some(state_of)) = (
         g.types.get(crate::compose::SLOT_READ),
         g.types.get(DERIVED_FROM),

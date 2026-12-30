@@ -152,7 +152,7 @@ pub(super) fn check_operand(g: &Graph, node: NodeId) -> Result<(), super::Scorer
         {
             Err(super::ScorerError::IneligibleResult { node })
         }
-        Some(NodeKind::Quantity) if !crate::effects::is_state_node(g, node) => {
+        Some(NodeKind::Quantity) if !crate::slots::versions::is_state_node(g, node) => {
             match crate::slots::not_current(g, node) {
                 Some(cause) => Err(super::ScorerError::NotCurrent { node, cause }),
                 None => Ok(()),

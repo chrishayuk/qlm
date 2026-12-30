@@ -122,6 +122,28 @@ fn a_part_of_the_numeric_read_without_what_reads_it_is_refused() {
         });
     }
 }
+/// How many versions a slot keeps, and how a mention finds its entity, are the model's to say: a reader supplies neither.
+#[test]
+fn slot_rules_that_leave_out_the_versions_or_the_identity_are_refused() {
+    let was: Whole = unsaved().into();
+    let rules = |s: &Revision<'_>| way(s, stage(s, "slots"), &[CONTENT, "rules"]);
+    refused(&was, "max_versions", |s| {
+        let id = rules(s);
+        let node = s.graph.get(id).unwrap();
+        let mut left: Vec<_> = node.record.properties().collect();
+        let all = left.len();
+        left.retain(|(name, _)| *name != "max_versions");
+        assert_eq!(left.len() + 1, all);
+        let body = Body::new(node.record.label, ORIGIN, &left).unwrap();
+        vec![Edit::PutNode(id, body)]
+    });
+    refused(&was, "identity", |s| {
+        let row = s.graph.row(rules(s)).unwrap();
+        let mut uses = row.uses().iter();
+        let policy = uses.find(|u| u.record.label == "identity").unwrap();
+        vec![Edit::RemoveEdge(policy.id)]
+    });
+}
 #[test]
 fn a_program_says_once_what_it_calls_and_nothing_unknown() {
     let was = frozen(PROGRAM);

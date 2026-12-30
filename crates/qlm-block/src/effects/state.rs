@@ -57,9 +57,6 @@ pub struct EffectTypes {
 
 /// The names of the effects' types (one constant per name, shared with the reconstruction's authority table).
 pub mod names {
-    pub const UNKNOWN: &str = "unknown";
-    pub const STATE_OF: &str = "state_of";
-    pub const VERSION_OF: &str = "version_of";
     pub const AFTER: &str = "after";
     pub const NUMBER: &str = "number";
     /// A role relation's name is this prefix and the role's index.
@@ -85,9 +82,9 @@ impl EffectTypes {
             relation_attr: g.intern(versions::names::RELATION)?,
             revision: g.intern(versions::names::REVISION)?,
             value: g.intern(crate::quantity::graph::names::VALUE)?,
-            unknown: g.intern(names::UNKNOWN)?,
-            state_of: g.intern(names::STATE_OF)?,
-            version_of: g.intern(names::VERSION_OF)?,
+            unknown: g.intern(versions::names::UNKNOWN)?,
+            state_of: g.intern(versions::names::STATE_OF)?,
+            version_of: g.intern(versions::names::VERSION_OF)?,
             after: g.intern(names::AFTER)?,
             derived_from: g.intern(crate::quantity::graph::names::DERIVED_FROM)?,
             number: g.intern(names::NUMBER)?,
@@ -133,13 +130,6 @@ fn chain_error(e: versions::VersionError) -> StateError {
             "not a state node"
         }
     })
-}
-
-/// Whether `n` is an entity's state version: a node with a `state_of` edge (reads only: a graph that never
-/// interned `state_of` has none). Such a node is not a problem quantity ([`crate::invoke::operands`] and the
-/// state features skip it).
-pub fn is_state_node(g: &Graph, n: NodeId) -> bool {
-    (g.types.get("state_of")).is_some_and(|ty| !g.edges(n, ty).is_empty())
 }
 
 /// Whether `s` is a state node of `entity` (it has a `state_of` edge to it).

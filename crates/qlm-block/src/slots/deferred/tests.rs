@@ -571,7 +571,7 @@ fn dependency_resume() {
 
 #[test]
 fn chain_invalidation_controls() {
-    use crate::effects::state::names::VERSION_OF;
+    use crate::slots::versions::names::VERSION_OF;
     let keeps = |w| wake::preserves_chain(&[w], &[91, 51, 41], 17);
     let slot = |n| edge(Place::Node(n), "slot/1", Place::New(0));
     assert!(keeps(slot(22)));

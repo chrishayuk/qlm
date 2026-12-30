@@ -2,8 +2,8 @@
 //! The check runs during settlement. Only the immutable dependency
 //! projection is reusable. Rankings, choices and witness paths are not.
 use super::{names, Eligibility, EligibilityError, Graph, NodeId, Visit};
-use crate::effects::state::names::{STATE_OF, VERSION_OF};
 use crate::slots::versions::names::{RELATION, RETIRED, VALUE_OF};
+use crate::slots::versions::names::{STATE_OF, VERSION_OF};
 use crate::state::Watched;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -510,7 +510,7 @@ mod tests {
             versions::RETIRED_AT,
             versions::RELATION,
             crate::cycle::ENTITY_WORD,
-            crate::effects::state::names::UNKNOWN,
+            crate::slots::versions::names::UNKNOWN,
             crate::quantity::graph::names::VALUE,
             crate::compose::SAID_AUTHOR,
             crate::compose::WORD_AUTHOR,

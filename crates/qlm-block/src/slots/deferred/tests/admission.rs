@@ -138,7 +138,7 @@ fn irrelevant_edges_consume_reads_without_becoming_dependencies() {
     g.add_edge(holder, use_of, t, 1.).unwrap();
     g.add_edge(holder, derived, pin, 1.).unwrap();
     // With no successor relation interned there would be no reverse scan.
-    g.types.id(crate::effects::state::names::VERSION_OF);
+    g.types.id(crate::slots::versions::names::VERSION_OF);
     let clean = measure(&g, holder);
     let support = reference::uses(&g, holder).unwrap();
     assert_eq!(support.len(), 1);
@@ -155,7 +155,7 @@ fn irrelevant_edges_consume_reads_without_becoming_dependencies() {
     assert_eq!(g.arrivals(pin).sources(noise).count(), 16);
     let version = g
         .types
-        .get(crate::effects::state::names::VERSION_OF)
+        .get(crate::slots::versions::names::VERSION_OF)
         .unwrap();
     let mut linked = g.clone();
     for _ in 0..16 {
@@ -255,7 +255,10 @@ fn an_effect_requires_a_unique_indexed_holder_before_admission() {
     }
     assert_eq!(g.mutation_revision(), before);
 
-    let of = g.types.get(crate::effects::state::names::STATE_OF).unwrap();
+    let of = g
+        .types
+        .get(crate::slots::versions::names::STATE_OF)
+        .unwrap();
     for second in [None, Some(holder), Some(holder + 1)] {
         let mut broken = g.clone();
         match second {

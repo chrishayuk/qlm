@@ -188,7 +188,7 @@ fn a_rejected_effect_step_is_not_current_state() {
         // derived from it stays eligible after the rejected step (a rejected successor supersedes nothing)
         // and the rejected state nodes themselves are evidence, never current
         let rejected_states: Vec<NodeId> = (0..g.len())
-            .filter(|&s| is_rejected(&g, s) && qlm_block::effects::is_state_node(&g, s))
+            .filter(|&s| is_rejected(&g, s) && qlm_block::slots::versions::is_state_node(&g, s))
             .collect();
         assert!(
             !rejected_states.is_empty(),
