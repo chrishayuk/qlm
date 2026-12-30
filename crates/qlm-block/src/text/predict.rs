@@ -6,7 +6,7 @@ use super::{last_words, words, Lexis, Text, SELECTS};
 use crate::clause_read::evidence::{values, Link};
 use crate::clause_read::ClauseRead;
 use crate::compose::steps::StepOperator;
-use crate::compose::Composition;
+use crate::compose::{Composition, Stop};
 use crate::cycle::selection::Members;
 use crate::cycle::Selection;
 use crate::exact::ExactMixStep;
@@ -14,6 +14,7 @@ use crate::lexical::Rows;
 use crate::occurrence::reuse::{total, Reuse};
 use crate::occurrence::{paths, Form};
 use crate::selected_read::SelectedRead;
+use crate::state::Mode;
 use crate::Model;
 use knotrail::ordered2::Graph;
 use std::cell::RefCell;
@@ -79,7 +80,9 @@ impl Session {
         })
     }
 
-    pub fn push(&mut self, word: usize) -> Result<(), String> {
+    /// Adds a word, with how it came to be here.
+    pub fn push(&mut self, word: usize, mode: Mode) -> Result<(), String> {
+        crate::token_graph::token_origin(Some(mode))?;
         if word > self.lexis.end {
             return Err(format!("word {word} outside the vocabulary"));
         }
@@ -89,9 +92,21 @@ impl Session {
                 self.max_tokens
             ));
         }
-        self.text.push(word, &self.lexis).map_err(said)?;
+        self.text.push(word, mode, &self.lexis).map_err(said)?;
         self.pushed += 1;
         Ok(())
+    }
+
+    /// The most probable word each time, until `stop`.
+    pub fn generate_greedy(&mut self, stop: Stop) -> Result<Vec<usize>, String> {
+        let (mut out, mut ends) = (vec![], 0);
+        while out.len() < stop.max_tokens && stop.end.is_none_or(|(_, n)| ends < n) {
+            let word = crate::sample::greedy(&self.next_log_probs()?);
+            self.push(word, Mode::Statistical)?;
+            ends += usize::from(stop.end.is_some_and(|(e, _)| e as usize == word));
+            out.push(word);
+        }
+        Ok(out)
     }
 
     /// The log-probability of each word next.

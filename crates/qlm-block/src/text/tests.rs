@@ -1,4 +1,5 @@
 use super::*;
+use crate::state::Mode;
 use crate::{bench_data, Policy, StoryLimits, StorySession};
 
 fn lexis(end: usize) -> Lexis {
@@ -37,7 +38,7 @@ fn the_base_prediction_equals_the_present_one() {
                 left - 1
             };
             old.push_unscored(word).unwrap();
-            text.push(word, &lexis(m.end())).unwrap();
+            text.push(word, Mode::Observed, &lexis(m.end())).unwrap();
         }
         knotrail::ordered2::verify_history(&text.store, text.at, 1 << 30).unwrap();
     }
@@ -52,7 +53,7 @@ fn cut_text() -> Text {
     };
     let mut text = Text::new().unwrap();
     for word in [1, 2, 3, 1, 5, 1] {
-        text.push(word, &lexis).unwrap();
+        text.push(word, Mode::Observed, &lexis).unwrap();
     }
     text
 }
@@ -120,7 +121,7 @@ fn a_push_lets_the_choice_go() {
     let clause = seen::Seen::read(&text.graph().unwrap()).unwrap().clauses[0].0;
     text.choose(&[(clause, 1.0)]).unwrap();
     let choice = text.choice().unwrap().unwrap();
-    text.push(2, &lexis(5)).unwrap();
+    text.push(2, Mode::Observed, &lexis(5)).unwrap();
     assert_eq!(text.choice().unwrap(), None);
     assert!(text.graph().unwrap().get(choice).is_err());
 }
@@ -173,7 +174,7 @@ fn saved_models_predict_the_same() {
             assert_eq!((a.len(), differ), (b.len(), None), "{name} at {i}");
             old.push_unscored(id).unwrap();
             let t = Instant::now();
-            new.push(id as usize).unwrap();
+            new.push(id as usize, Mode::Observed).unwrap();
             push += t.elapsed().as_secs_f64();
             done = i + 1;
         }
@@ -182,6 +183,65 @@ fn saved_models_predict_the_same() {
             us(before), us(after), us(push), new.text.store.in_memory() / 1000, new.text.graph().unwrap().counts());
         knotrail::ordered2::verify_history(&new.text.store, new.text.at, 1 << 34).unwrap();
     }
+}
+
+/// The recorded answers of a saved model: `QLM_ANSWERS` has the requests (`NAME.in`) and what the present engine
+/// answered (`NAME.out`). Every id and every printed log-probability is the same.
+fn answers_the_same(name: &str) {
+    let place = std::env::var("QLM_MODELS").unwrap();
+    let crate::saved::Opened {
+        model,
+        sections,
+        words,
+        ..
+    } = crate::saved::find(&format!("{place}/{name}/model.qlm")).unwrap();
+    let layer = crate::spell::TextLayer::for_sections(words, &sections).unwrap();
+    let c = crate::compose::Composition::from_sections(sections, layer.vocab()).unwrap();
+    let model = std::sync::Arc::new(model);
+    let read = |kind: &str| {
+        let path = format!("{}/{name}.{kind}", std::env::var("QLM_ANSWERS").unwrap());
+        std::io::BufRead::lines(std::io::BufReader::new(std::fs::File::open(path).unwrap()))
+    };
+    let (mut same, mut printed) = (0, 0);
+    for (asked, answer) in read("in").zip(read("out").skip(1)) {
+        let (asked, answer) = (asked.unwrap(), answer.unwrap());
+        let asked: serde_json::Value = serde_json::from_str(&asked).unwrap();
+        let mut text = Session::new(model.clone(), &c, layer.vocab(), 4096).unwrap();
+        for id in layer.encode(asked["prompt"].as_str().unwrap()).unwrap() {
+            text.push(id as usize, Mode::Observed).unwrap();
+        }
+        if asked["distribution"] == true {
+            let row = serde_json::to_string(&text.next_log_probs().unwrap()).unwrap();
+            assert!(
+                answer.contains(&format!("\"log_probs\":{row}")),
+                "{name} {same}"
+            );
+            printed += 1;
+        }
+        let stop = crate::compose::Stop {
+            max_tokens: asked["max_tokens"].as_u64().unwrap() as usize,
+            end: Some((layer.end(), asked["ends"].as_u64().unwrap_or(1) as usize)),
+        };
+        let ids = serde_json::to_string(&text.generate_greedy(stop).unwrap()).unwrap();
+        assert!(
+            answer.contains(&format!("\"ids\":{ids}")),
+            "{name} {same}: {ids}"
+        );
+        same += 1;
+    }
+    println!("{name}: {same} answers equal, {printed} distributions equal");
+}
+
+#[test]
+#[ignore]
+fn the_native_model_answers_the_same() {
+    answers_the_same("native");
+}
+
+#[test]
+#[ignore]
+fn the_composed_model_answers_the_same() {
+    answers_the_same("composed");
 }
 
 /// Not a check: what a push and a read cost. Run with `--release --ignored --nocapture`.
@@ -193,8 +253,12 @@ fn costs() {
     let (mut push, mut read) = (0., 0.);
     for i in 1..=4000usize {
         let t = Instant::now();
-        text.push(if i % 14 == 0 { 700 } else { i % 700 }, &lexis(700))
-            .unwrap();
+        text.push(
+            if i % 14 == 0 { 700 } else { i % 700 },
+            Mode::Observed,
+            &lexis(700),
+        )
+        .unwrap();
         push += t.elapsed().as_secs_f64();
         let t = Instant::now();
         let s = text.open().unwrap().sentence;

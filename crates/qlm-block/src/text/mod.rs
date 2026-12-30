@@ -4,6 +4,7 @@
 //!
 //! This module has no graph of its own: it says which occurrences and uses a text is made of, and hands out
 //! [`knotrail::ordered2::Graph`].
+use crate::state::Mode;
 use knotrail::ordered2::{commit, Body, EdgeDecl, Edit, Graph, Outgoing, Store, Value};
 use knotrail::{Error, Id, Pin};
 
@@ -27,6 +28,8 @@ pub const CHOICE: &str = "choice";
 pub const SELECTS: &str = "selects";
 /// A Token's word.
 pub const WORD: &str = "word";
+/// How a Token came to be in the text.
+pub const MODE: &str = "mode";
 
 /// A text being read or written: the commits so far and the one it is at.
 pub struct Text {
@@ -71,14 +74,14 @@ impl Text {
 
     /// Adds `word` to the open Sentence, and begins the next one if the word ends it. The words of a Sentence that is
     /// complete are held a second time by its Clauses. The choice made for the text as it was is let go.
-    pub fn push(&mut self, word: usize, lexis: &Lexis) -> Result<Id, Error> {
-        let (edits, token, next) = self.pushed(word, lexis)?;
+    pub fn push(&mut self, word: usize, mode: Mode, lexis: &Lexis) -> Result<Id, Error> {
+        let (edits, token, next) = self.pushed(word, mode, lexis)?;
         self.at = commit(&self.store, &[self.at], &edits)?.admit(&mut self.store)?;
         self.next = next;
         Ok(token)
     }
 
-    fn pushed(&self, word: usize, lexis: &Lexis) -> Result<(Vec<Edit>, Id, Id), Error> {
+    fn pushed(&self, word: usize, mode: Mode, lexis: &Lexis) -> Result<(Vec<Edit>, Id, Id), Error> {
         let g = self.graph()?;
         let mut new = New {
             next: self.next,
@@ -99,7 +102,13 @@ impl Text {
             ];
             new.edits.extend(let_go);
         }
-        let token = new.node("Token", &[(WORD, Value::Uint(word as u64))])?;
+        let token = new.node(
+            "Token",
+            &[
+                (WORD, Value::Uint(word as u64)),
+                (MODE, Value::Text(mode.name())),
+            ],
+        )?;
         new.insert(sentence, row.uses().len(), HOLDS, token)?;
         if let Some(form) = lexis.form(word) {
             if g.get(form).is_err() {
