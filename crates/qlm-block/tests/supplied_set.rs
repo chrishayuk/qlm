@@ -32,7 +32,7 @@ fn the_set_is_built_once_and_its_id_is_stable() {
         .ops()
         .flat_map(|op| a.get(op).unwrap().id.bytes())
         .collect();
-    assert_eq!(a.id(), qlm_format::sha256_hex(&bytes));
+    assert_eq!(a.id(), qlm_block::canonical::sha256_hex(&bytes));
 }
 
 /// The supplied entries' ids are content ids, the same in every process and build of this program semantics: one

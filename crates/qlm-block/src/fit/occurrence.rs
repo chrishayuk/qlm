@@ -286,7 +286,7 @@ fn base(counts: &BTreeMap<String, usize>) -> Result<(Model, Vec<String>)> {
             qb: None,
         },
         top: 1,
-        attention: AttentionConfig::legacy(1),
+        attention: AttentionConfig::damped_top(1),
         memory: None,
         readout: Readout {
             din: 1,

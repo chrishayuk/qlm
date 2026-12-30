@@ -8,6 +8,7 @@ use super::*;
 use qlm_block::cycle::identity::{candidates, IdentityReason};
 use qlm_block::cycle::ENTITY_WORD;
 use qlm_block::state::NodeKind;
+use std::collections::BTreeMap;
 
 type Session = ComposedSession<Arc<Model>>;
 

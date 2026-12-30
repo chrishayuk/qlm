@@ -3,6 +3,6 @@ pub mod base;
 pub(super) mod counts;
 pub(super) mod keyed;
 mod memory;
-pub(super) mod settings;
+pub(crate) mod settings;
 pub(super) mod table;
 pub(super) mod vocabulary;

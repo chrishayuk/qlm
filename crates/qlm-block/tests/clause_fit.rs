@@ -1,5 +1,6 @@
 //! The clause read from fit to saved model: the live session applies what was fitted, over the native row and over the
 //! occurrence read, and shares out only what it may.
+use qlm_block::canonical::sha256_hex;
 use qlm_block::clause_read::{Evidence, Source};
 use qlm_block::compose::edit_request::GraphEditRequest as Edit;
 use qlm_block::compose::{ComposedSession, Composition, StepAllowance};
@@ -11,7 +12,6 @@ use qlm_block::occurrence::{gate::Input, reuse::Path as Use};
 use qlm_block::saved::{self, name_of, EntryPoint, Made, Maker};
 use qlm_block::state::Mode;
 use qlm_block::{Model, Policy, Sections};
-use qlm_format::sha256_hex;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
