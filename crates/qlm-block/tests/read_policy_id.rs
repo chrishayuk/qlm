@@ -1,6 +1,6 @@
 //! The read policy's content id (sections::policy, T1.2c): its name, description and every parameter, exactly.
 
-use qlm_block::sections::ReadPolicySection;
+use qlm_block::sections::{Parameter, ReadPolicySection};
 
 fn section(theta: f64) -> ReadPolicySection {
     ReadPolicySection {
@@ -8,7 +8,10 @@ fn section(theta: f64) -> ReadPolicySection {
         description: serde_json::json!({"theta": "weights"}),
         params: vec![(
             "theta".into(),
-            qlm_format::Array::new(vec![2], vec![0.5, theta]),
+            Parameter {
+                shape: vec![2],
+                data: vec![0.5, theta],
+            },
         )],
     }
 }

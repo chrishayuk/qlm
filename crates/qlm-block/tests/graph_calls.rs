@@ -1,7 +1,9 @@
 //! Frozen programs and base. Only the declared composition or observations change.
-#[path = "common/joined.rs"]
-mod joined;
-use joined::{calling, data, MAKER};
+mod common;
+use common::{
+    joined::{calling, data},
+    plain::MAKER,
+};
 use qlm_block::state::Mode::{Observed, Statistical};
 use qlm_block::{
     compose::{ComposedSession, Composition},

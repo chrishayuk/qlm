@@ -286,7 +286,7 @@ fn regulatory_veto_and_strength_share_the_frozen_read() {
         s.contribution = Some(c);
         let config = serde_json::to_value(&s).unwrap();
         assert_eq!(
-            crate::selected_read::SelectedRead::header(&config)
+            taken::<crate::selected_read::SelectedRead>(&config)
                 .unwrap()
                 .contribution,
             s.contribution
@@ -340,11 +340,9 @@ fn result_edges_can_supply_the_same_consumer_without_a_clause() {
     let mut read = selected(0.5);
     read.selects = vec!["source".into()];
     read.members = vec!["witness".into()];
-    let mut old = serde_json::to_value(&read).unwrap();
-    assert!(old.get("contribution").is_none());
-    assert!(SelectedRead::header(&old).is_some());
-    old["contribution"] = serde_json::Value::Null;
-    assert!(SelectedRead::header(&old).is_none());
+    let alone = serde_json::to_value(&read).unwrap();
+    assert!(alone.get("contribution").is_none());
+    assert_eq!(taken::<SelectedRead>(&alone).unwrap(), read);
     read.contribution = Some(Contribution::additive(2.));
     let mut g = d.graph_mut();
     let tokens = g.token_nodes().to_vec();
@@ -456,18 +454,18 @@ fn a_read_without_its_row_index_refuses_at_its_first_word() {
     assert!(s.found(&g).is_err());
 }
 
-/// The encoding of #304 before its conditions were model data (a bare 8 x 16 table) is not a policy: the loader refuses
-/// it as an invalid selected policy, typed (`NativeRefusal::Unadmitted`), never by reading it some other way.
+/// A table of cells without the conditions that they are about is not a policy.
 #[test]
-fn the_old_conditional_encoding_is_not_a_policy() {
+fn a_conditional_table_without_its_conditions_is_not_a_policy() {
+    use crate::selected_read::SelectedRead;
     let mut s = selected(0.5);
     s.contribution = Some(crate::selected_read::Contribution::additive(1.));
-    let mut old = serde_json::to_value(&s).unwrap();
-    assert!(crate::selected_read::SelectedRead::header(&old).is_some());
+    let mut bare = serde_json::to_value(&s).unwrap();
+    assert!(taken::<SelectedRead>(&bare).is_ok());
     let table = vec![vec![0u8; 16]; 8];
-    old["contribution"]["evidence"] = json!({ "conditional": table });
-    old["contribution"]["weight"] = json!("1.0");
-    assert!(crate::selected_read::SelectedRead::header(&old).is_none());
+    bare["contribution"]["evidence"] = json!({ "conditional": table });
+    bare["contribution"]["weight"] = json!("1.0");
+    assert!(taken::<SelectedRead>(&bare).is_err());
 }
 
 #[test]

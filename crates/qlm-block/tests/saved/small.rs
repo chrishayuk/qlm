@@ -46,7 +46,7 @@ pub fn model_over(v: usize) -> Model {
             qb: None,
         },
         top: 4,
-        attention: AttentionConfig::legacy(4),
+        attention: AttentionConfig::damped_top(4),
         memory: None,
         readout: Readout {
             din,

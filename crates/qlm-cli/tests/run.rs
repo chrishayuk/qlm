@@ -80,7 +80,7 @@ fn it_says_what_answers_and_answers_each_request_alone() {
     assert_eq!((out.len(), code), (6, Some(0)), "{out:?}");
     let head = &out[0];
     assert_eq!(head["checkpoint_id"], id.as_str());
-    assert_eq!(head["engine_revision"], qlm_format::ENGINE_REVISION);
+    assert_eq!(head["engine_revision"], qlm_block::ENGINE_REVISION);
     assert_eq!(head["exposure"]["spell"]["fitted"]["value"], "no");
     let record = &out[1]["record"];
     assert_eq!(

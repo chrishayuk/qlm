@@ -74,7 +74,7 @@ fn frame_records_from_segments_equal_the_frame_parse() {
         for line in std::fs::read_to_string(path).unwrap().lines() {
             let j: serde_json::Value = serde_json::from_str(line).unwrap();
             let text = j["prompt"].as_str().or(j["text"].as_str()).unwrap_or("");
-            let words: Vec<String> = qlm_format::text::tokenize(text);
+            let words: Vec<String> = qlm_block::spell::tokenize(text);
             // the document's tokens, each with its word; segment starts (token indices)
             let mut toks: Vec<String> = Vec::new();
             let mut first_tok: Vec<usize> = Vec::new(); // first token of each word

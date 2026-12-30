@@ -438,7 +438,6 @@ fn inventory() -> String {
         "qlm-block",
         "qlm-python",
         "qlm-cli",
-        "qlm-format",
         "qlm-api",
         "qlm-server",
     ] {

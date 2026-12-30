@@ -3,6 +3,7 @@
 use super::tests::{base, bits, document, gated, END, UNKNOWN_ID, WIDTH};
 use super::*;
 use crate::declared::{Declarations, Measure, Pick, Quantity, Reach, Shape};
+use crate::saved::content::settings::taken;
 use crate::state::runs::MATCH;
 
 /// The values as the engine computed them before any declaration existed: one arm per named type, written out
@@ -380,31 +381,24 @@ fn a_relation_the_graph_does_not_have_is_refused() {
     );
 }
 
-/// A section's version chooses the form that reads it, so a policy with declarations must reach the reuse form and
-/// come back as it was written: the path a saved checkpoint takes when it is opened.
+/// A policy with declarations comes back from its settings as it was written; the rarity table is saved beside them.
 #[test]
-fn a_policy_with_declarations_is_admitted_from_its_section() {
-    use crate::occurrence::Form;
-    assert_ne!(VERSION_DECLARED, crate::occurrence::program::VERSION);
-    assert_ne!(VERSION_DECLARED, crate::occurrence::reuse::VERSION);
+fn a_policy_with_declarations_comes_back_from_its_settings() {
+    assert_ne!(VERSION_DECLARED, VERSION);
     let r = declaring();
-    let section = serde_json::to_value(&r).unwrap();
-    let native = qlm_format::VERSION_NATIVE;
-    let admitted = Form::admitted(&section, native, Some(WIDTH)).unwrap();
-    assert_eq!(admitted.to_value().unwrap(), section);
-    // the rarity table is an array the caller reads; with it, this is the policy that was written
-    let Form::Reuse(mut read) = admitted else {
-        panic!("a policy with declarations is a reuse policy")
-    };
+    let settings = serde_json::to_value(&r).unwrap();
+    let mut read: Reuse = taken(&settings).unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), settings);
     read.rarity = r.rarity.clone();
     assert_eq!(read.content(), r.content());
-    // not in an earlier format, and not at another width
-    assert!(Form::admitted(&section, native - 1, Some(WIDTH)).is_err());
-    assert!(Form::admitted(&section, native, Some(WIDTH + 1)).is_err());
+    assert!(read.check(WIDTH).is_ok());
+    // not at another width
+    assert!(read.check(WIDTH + 1).is_err());
     // the version alone does not admit it: the declarations must be there
-    let mut bare = section.clone();
+    let mut bare = settings.clone();
     bare.as_object_mut().unwrap().remove("declared");
-    assert!(Form::admitted(&bare, native, Some(WIDTH)).is_err());
+    let bare: Reuse = taken(&bare).unwrap();
+    assert!(bare.check_policy().is_err());
 }
 
 #[test]
@@ -416,7 +410,7 @@ fn a_policy_with_declarations_has_one_spelling_and_is_checked() {
         spelled["declared"]["paths"][0]["evidence"],
         json!({"name": "referred", "feature": {"of": {"count": {"uses": {"relation": REFERS}}}, "shape": "identity"}})
     );
-    assert_eq!(Reuse::header(&spelled).unwrap().declared, r.declared);
+    assert_eq!(taken::<Reuse>(&spelled).unwrap().declared, r.declared);
     // a policy without declarations is spelled exactly as before: no new key, the old version
     let mut plain = r.clone();
     (plain.version, plain.declared) = (VERSION, None);
